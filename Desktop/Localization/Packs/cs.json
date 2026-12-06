@@ -7514,6 +7514,13 @@
     "settings.effects.disableOnBatteryOrRdp": "Vypnout efekty při napájení z baterie nebo přes RDP",
     "settings.effects.disableOnBatteryOrRdp.hint": "Automaticky vypne vizuální efekty při napájení z baterie, v úsporném režimu nebo během relací vzdálené plochy (RDP).",
     "budgets.viewerBackdropCacheEntries": "Mezipaměť rozmazaného pozadí prohlížeče",
-    "budgets.viewerBackdropCacheEntriesHint": "Maximální počet rozmazaných pozadí uchovávaných v paměti pro rychlé přepínání (výchozí {0}, {1}–{2}; 0 vypne mezipaměť)."
+    "budgets.viewerBackdropCacheEntriesHint": "Maximální počet rozmazaných pozadí uchovávaných v paměti pro rychlé přepínání (výchozí {0}, {1}–{2}; 0 vypne mezipaměť).",
+    "settings.platform.systemAccent": "Použít systémovou akcentní barvu",
+    "settings.platform.systemAccent.hint": "Převezme akcentní barvu z {0} místo z motivu. Podle potřeby se zesvětlí nebo ztmaví, aby text zůstal čitelný (4,5:1). Vysoký kontrast ji vždy vypne.",
+    "settings.platform.systemAccent.source.windows": "nastavení Windows",
+    "settings.platform.systemAccent.source.macos": "systémových nastavení macOS",
+    "settings.platform.systemAccent.source.portal": "nastavení plochy (portál)",
+    "settings.platform.systemFont": "Použít systémové písmo",
+    "settings.platform.systemFont.hint": "Používá písmo rozhraní vašeho systému místo přibaleného Inter. Inter zůstává jako záloha pro chybějící znaky; čtecí text zůstává v Noto Sans."
   }
 }

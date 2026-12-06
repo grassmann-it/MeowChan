@@ -335,6 +335,7 @@ namespace MeowChan
             LoadFooterDraft(config);
             LoadEffectsDraft(config);
             LoadWindowMaterialDraft(config);
+            LoadPlatformMannersDraft(config);
             LoadViewerBackdropInterfaceDraft(config);
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
             InitializeAccentColorPicker();
@@ -982,6 +983,7 @@ namespace MeowChan
             LoadFooterDraft(_config);
             LoadEffectsDraft(_config);
             LoadWindowMaterialDraft(_config);
+            LoadPlatformMannersDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
@@ -1232,6 +1234,7 @@ namespace MeowChan
                 RefreshEffectsTexts();
                 RefreshBooruSearchLabels();
                 RefreshWindowMaterialLabels();
+                RefreshPlatformMannersLabels();
             }
             finally { _refreshingLanguageLabels = wasRefreshing; }
         }
@@ -1422,6 +1425,7 @@ namespace MeowChan
                 candidate.WindowBorderColor = SelectedWindowBorderColor?.Value ?? _config.WindowBorderColor;
                 candidate.DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop;
                 WindowMaterialDraft.ApplyTo(candidate);
+                ApplyPlatformMannersDraft(candidate);
                 candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
                 candidate.StatsHeaderGraph = SelectedStatsHeaderGraph?.Value ?? _config.StatsHeaderGraph;
                 candidate.HeaderTagline = SelectedHeaderTagline?.Value ?? _config.HeaderTagline;
@@ -1632,6 +1636,7 @@ namespace MeowChan
             LoadFooterDraft(_config);
             LoadEffectsDraft(_config);
             LoadWindowMaterialDraft(_config);
+            LoadPlatformMannersDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);

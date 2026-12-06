@@ -7442,6 +7442,13 @@
     "settings.effects.disableOnBatteryOrRdp": "Désactiver les effets sur batterie ou Bureau à distance",
     "settings.effects.disableOnBatteryOrRdp.hint": "Désactive automatiquement les effets visuels sur batterie, en mode économie d’énergie ou lors d’une session Bureau à distance (RDP).",
     "budgets.viewerBackdropCacheEntries": "Cache d’arrière-plan flouté de la visionneuse",
-    "budgets.viewerBackdropCacheEntriesHint": "Nombre maximal d’arrière-plans floutés conservés en mémoire pour un changement rapide (défaut {0}, {1}–{2} ; 0 désactive le cache)."
+    "budgets.viewerBackdropCacheEntriesHint": "Nombre maximal d’arrière-plans floutés conservés en mémoire pour un changement rapide (défaut {0}, {1}–{2} ; 0 désactive le cache).",
+    "settings.platform.systemAccent": "Utiliser la couleur d’accentuation du système",
+    "settings.platform.systemAccent.hint": "Reprend la couleur d’accentuation depuis {0} au lieu du thème. Elle est éclaircie ou assombrie si nécessaire pour que le texte reste lisible (4,5:1). Le contraste élevé la désactive toujours.",
+    "settings.platform.systemAccent.source.windows": "les paramètres Windows",
+    "settings.platform.systemAccent.source.macos": "les réglages système de macOS",
+    "settings.platform.systemAccent.source.portal": "les paramètres du bureau (portail)",
+    "settings.platform.systemFont": "Utiliser la police du système",
+    "settings.platform.systemFont.hint": "Utilise la police d’interface de votre système au lieu d’Inter, fournie avec l’application. Inter reste en secours pour les caractères manquants ; le texte de lecture reste en Noto Sans."
   }
 }

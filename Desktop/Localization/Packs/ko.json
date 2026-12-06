@@ -7307,6 +7307,13 @@
     "settings.effects.disableOnBatteryOrRdp": "배터리 사용 또는 원격 데스크톱에서 효과 끄기",
     "settings.effects.disableOnBatteryOrRdp.hint": "배터리 전원 사용 중, 절전 모드 또는 원격 데스크톱(RDP) 세션 중에 시각 효과를 자동으로 끕니다.",
     "budgets.viewerBackdropCacheEntries": "흐린 뷰어 배경 캐시",
-    "budgets.viewerBackdropCacheEntriesHint": "빠른 전환을 위해 메모리에 유지할 최대 흐린 배경 수입니다(기본값 {0}, {1}–{2}, 0은 캐시를 비활성화)."
+    "budgets.viewerBackdropCacheEntriesHint": "빠른 전환을 위해 메모리에 유지할 최대 흐린 배경 수입니다(기본값 {0}, {1}–{2}, 0은 캐시를 비활성화).",
+    "settings.platform.systemAccent": "시스템 강조 색 사용",
+    "settings.platform.systemAccent.hint": "테마 대신 {0}에서 강조 색을 가져옵니다. 글자를 읽기 쉽게(4.5:1) 필요하면 밝기를 조정합니다. 고대비 모드에서는 항상 꺼집니다.",
+    "settings.platform.systemAccent.source.windows": "Windows 설정",
+    "settings.platform.systemAccent.source.macos": "macOS 시스템 설정",
+    "settings.platform.systemAccent.source.portal": "데스크톱 설정(포털)",
+    "settings.platform.systemFont": "시스템 글꼴 사용",
+    "settings.platform.systemFont.hint": "함께 제공되는 Inter 대신 시스템의 인터페이스 글꼴을 사용합니다. 없는 글자는 Inter로 대체하며, 읽기 텍스트는 Noto Sans를 유지합니다."
   }
 }

@@ -7514,6 +7514,13 @@
     "settings.effects.disableOnBatteryOrRdp": "Wyłącz efekty na baterii lub pulpicie zdalnym",
     "settings.effects.disableOnBatteryOrRdp.hint": "Automatycznie wyłącza efekty wizualne podczas pracy na baterii, w trybie oszczędzania energii lub w sesjach pulpitu zdalnego (RDP).",
     "budgets.viewerBackdropCacheEntries": "Pamięć podręczna rozmytego tła przeglądarki",
-    "budgets.viewerBackdropCacheEntriesHint": "Maksymalna liczba rozmytych teł przechowywanych w pamięci do szybkiego przełączania (domyślnie {0}, {1}–{2}; 0 wyłącza pamięć podręczną)."
+    "budgets.viewerBackdropCacheEntriesHint": "Maksymalna liczba rozmytych teł przechowywanych w pamięci do szybkiego przełączania (domyślnie {0}, {1}–{2}; 0 wyłącza pamięć podręczną).",
+    "settings.platform.systemAccent": "Użyj systemowego koloru akcentu",
+    "settings.platform.systemAccent.hint": "Pobiera kolor akcentu z {0} zamiast z motywu. W razie potrzeby jest rozjaśniany lub przyciemniany, aby tekst pozostał czytelny (4,5:1). Wysoki kontrast zawsze go wyłącza.",
+    "settings.platform.systemAccent.source.windows": "ustawień systemu Windows",
+    "settings.platform.systemAccent.source.macos": "ustawień systemowych macOS",
+    "settings.platform.systemAccent.source.portal": "ustawień pulpitu (portal)",
+    "settings.platform.systemFont": "Użyj czcionki systemowej",
+    "settings.platform.systemFont.hint": "Używa czcionki interfejsu systemu zamiast dołączonej czcionki Inter. Inter zostaje jako zapas dla brakujących znaków; tekst do czytania pozostaje w Noto Sans."
   }
 }

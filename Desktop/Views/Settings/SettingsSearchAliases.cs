@@ -58,6 +58,8 @@ internal static class SettingsSearchAliases
         ["GalleryBackground"] = "gallery viewer image backdrop checkerboard transparency galerie bild hintergrund schachbrett transparenz",
         ["ViewerBackdropMode"] = "viewer background backdrop blurred media solid letterbox effects betrachter hintergrund unscharfes medium einfarbig effekte",
         ["ViewerBackdropIntensityPercent"] = "viewer background backdrop blur intensity strength percent effects betrachter hintergrund unschärfe intensität prozent effekte",
+        ["UseSystemAccent"] = "system accent color highlight windows macos linux portal os theme colour systemakzent akzentfarbe systemfarbe hervorhebung",
+        ["UseSystemFont"] = "system font typeface interface ui inter segoe sf cantarell schrift systemschrift schriftart oberfläche",
         ["DisableEffectsOnBatteryOrRdp"] = "effects battery power saver remote desktop rdp disable off effekte akku akkubetrieb energiesparmodus remotedesktop aus",
         ["ViewerBackdropCacheEntries"] = "viewer backdrop blur cache entries memory gallery betrachter hintergrund unscharf cache speicher einträge",
         ["GalleryWheelMode"] = "gallery mouse wheel scroll zoom browse next previous medium picture video ctrl control galerie mausrad scrollen zoomen blättern nächstes voriges medium bild strg",

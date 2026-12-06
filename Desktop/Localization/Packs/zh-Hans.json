@@ -7307,6 +7307,13 @@
     "settings.effects.disableOnBatteryOrRdp": "在使用电池或远程桌面时关闭效果",
     "settings.effects.disableOnBatteryOrRdp.hint": "在使用电池供电、节能模式或远程桌面（RDP）会话期间自动关闭视觉效果。",
     "budgets.viewerBackdropCacheEntries": "查看器模糊背景缓存",
-    "budgets.viewerBackdropCacheEntriesHint": "为快速切换而在内存中保留的最大模糊背景数量（默认 {0}，{1}–{2}；0 表示禁用缓存）。"
+    "budgets.viewerBackdropCacheEntriesHint": "为快速切换而在内存中保留的最大模糊背景数量（默认 {0}，{1}–{2}；0 表示禁用缓存）。",
+    "settings.platform.systemAccent": "使用系统强调色",
+    "settings.platform.systemAccent.hint": "从{0}获取强调色，而不是使用主题。必要时会调亮或调暗，使文字保持清晰可读（4.5:1）。高对比度模式下始终关闭。",
+    "settings.platform.systemAccent.source.windows": "Windows 设置",
+    "settings.platform.systemAccent.source.macos": "macOS 系统设置",
+    "settings.platform.systemAccent.source.portal": "桌面设置（门户）",
+    "settings.platform.systemFont": "使用系统字体",
+    "settings.platform.systemFont.hint": "使用你系统的界面字体，而不是内置的 Inter。缺少的字符仍由 Inter 补充；阅读文本仍使用 Noto Sans。"
   }
 }

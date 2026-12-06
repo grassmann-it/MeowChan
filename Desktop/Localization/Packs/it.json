@@ -7448,6 +7448,13 @@
     "settings.effects.disableOnBatteryOrRdp": "Disattiva effetti a batteria o su desktop remoto",
     "settings.effects.disableOnBatteryOrRdp.hint": "Disattiva automaticamente gli effetti visivi a batteria, in modalità risparmio energetico o durante le sessioni desktop remoto (RDP).",
     "budgets.viewerBackdropCacheEntries": "Cache dello sfondo sfocato del visualizzatore",
-    "budgets.viewerBackdropCacheEntriesHint": "Numero massimo di sfondi sfocati mantenuti in memoria per passare rapidamente da un elemento all'altro (predefinito {0}, {1}–{2}; 0 disattiva la cache)."
+    "budgets.viewerBackdropCacheEntriesHint": "Numero massimo di sfondi sfocati mantenuti in memoria per passare rapidamente da un elemento all'altro (predefinito {0}, {1}–{2}; 0 disattiva la cache).",
+    "settings.platform.systemAccent": "Usa il colore d’accento di sistema",
+    "settings.platform.systemAccent.hint": "Prende il colore d’accento da {0} invece che dal tema. Viene schiarito o scurito quando serve, così il testo resta leggibile (4,5:1). L’alto contrasto lo disattiva sempre.",
+    "settings.platform.systemAccent.source.windows": "le impostazioni di Windows",
+    "settings.platform.systemAccent.source.macos": "le impostazioni di sistema di macOS",
+    "settings.platform.systemAccent.source.portal": "le impostazioni del desktop (portale)",
+    "settings.platform.systemFont": "Usa il carattere di sistema",
+    "settings.platform.systemFont.hint": "Usa il carattere dell’interfaccia del tuo sistema invece di Inter, incluso nell’app. Inter resta come riserva per i caratteri mancanti; il testo di lettura resta in Noto Sans."
   }
 }

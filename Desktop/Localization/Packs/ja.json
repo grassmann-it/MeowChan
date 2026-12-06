@@ -7307,6 +7307,13 @@
     "settings.effects.disableOnBatteryOrRdp": "バッテリー駆動時やリモートデスクトップ時にエフェクトを無効化",
     "settings.effects.disableOnBatteryOrRdp.hint": "バッテリー駆動時、省電力モード中、またはリモートデスクトップ（RDP）セッション中に視覚効果を自動的にオフにします。",
     "budgets.viewerBackdropCacheEntries": "ぼかしビューアー背景キャッシュ",
-    "budgets.viewerBackdropCacheEntriesHint": "素早い切り替えのためにメモリ上に保持するぼかし背景の最大数です（既定 {0}、{1}〜{2}、0 でキャッシュを無効化）。"
+    "budgets.viewerBackdropCacheEntriesHint": "素早い切り替えのためにメモリ上に保持するぼかし背景の最大数です（既定 {0}、{1}〜{2}、0 でキャッシュを無効化）。",
+    "settings.platform.systemAccent": "システムのアクセントカラーを使う",
+    "settings.platform.systemAccent.hint": "テーマの代わりに{0}からアクセントカラーを取得します。文字が読みやすいよう（4.5:1）、必要に応じて明るさを調整します。ハイコントラスト時は常にオフになります。",
+    "settings.platform.systemAccent.source.windows": "Windows の設定",
+    "settings.platform.systemAccent.source.macos": "macOS のシステム設定",
+    "settings.platform.systemAccent.source.portal": "デスクトップの設定（ポータル）",
+    "settings.platform.systemFont": "システムフォントを使う",
+    "settings.platform.systemFont.hint": "同梱の Inter の代わりに、お使いのシステムのインターフェースフォントを使います。足りない文字は Inter で補い、読み取りテキストは Noto Sans のままです。"
   }
 }

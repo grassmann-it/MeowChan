@@ -7448,6 +7448,13 @@
     "settings.effects.disableOnBatteryOrRdp": "Desativar efeitos na bateria ou na área de trabalho remota",
     "settings.effects.disableOnBatteryOrRdp.hint": "Desativa automaticamente os efeitos visuais na bateria, no modo de economia de energia ou durante sessões de área de trabalho remota (RDP).",
     "budgets.viewerBackdropCacheEntries": "Cache do fundo desfocado do visualizador",
-    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fundos desfocados mantidos na memória para troca rápida (padrão {0}, {1}–{2}; 0 desativa o cache)."
+    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fundos desfocados mantidos na memória para troca rápida (padrão {0}, {1}–{2}; 0 desativa o cache).",
+    "settings.platform.systemAccent": "Usar a cor de destaque do sistema",
+    "settings.platform.systemAccent.hint": "Obtém a cor de destaque de {0} em vez do tema. Ela é clareada ou escurecida quando necessário para o texto continuar legível (4,5:1). O alto contraste sempre a desativa.",
+    "settings.platform.systemAccent.source.windows": "as configurações do Windows",
+    "settings.platform.systemAccent.source.macos": "as configurações do sistema do macOS",
+    "settings.platform.systemAccent.source.portal": "as configurações da área de trabalho (portal)",
+    "settings.platform.systemFont": "Usar a fonte do sistema",
+    "settings.platform.systemFont.hint": "Usa a fonte de interface do seu sistema em vez da Inter incluída. A Inter continua como reserva para caracteres ausentes; o texto de leitura permanece em Noto Sans."
   }
 }

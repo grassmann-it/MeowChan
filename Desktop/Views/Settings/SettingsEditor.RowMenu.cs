@@ -271,6 +271,8 @@ public partial class SettingsEditor
             config => string.Equals(SelectedLanguage?.Code, config.Language, StringComparison.OrdinalIgnoreCase),
             config => SelectedLanguage = LanguageChoices.FirstOrDefault(item => string.Equals(item.Code, config.Language, StringComparison.OrdinalIgnoreCase)) ?? SelectedLanguage);
         yield return Flag(ShowBooruActionsInput, () => ShowBooruActions, value => ShowBooruActions = value, config => config.ShowBooruTools);
+        yield return Flag(UseSystemAccentInput, () => UseSystemAccent, value => UseSystemAccent = value, config => config.UseSystemAccent);
+        yield return Flag(UseSystemFontInput, () => UseSystemFont, value => UseSystemFont = value, config => config.UseSystemFont);
         yield return Flag(ShrinkWindowForBarebonesInput, () => ShrinkWindowForBarebones, value => ShrinkWindowForBarebones = value, config => config.ShrinkWindowForBarebones);
         yield return new(HeaderTaglineFixedIdInput.Name!,
             config => string.Equals(SelectedHeaderTaglineFixed?.Value, ResolveHeaderTaglineFixedChoice(config.HeaderTaglineFixedId)?.Value, StringComparison.Ordinal),
