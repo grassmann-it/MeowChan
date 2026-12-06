@@ -156,6 +156,5 @@
   "viewer.view.zoomAnnounce": {"text": "Zoom {0}%", "reason": "Established zoom term followed by the scale as a percentage."},
   "workview.overview.page.media": {"text": "Media", "reason": "Existing media term in the locale."},
   "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
-  "privateTagKind.meta": {"text": "Meta", "reason": "Same-spelling term for the meta tag category."},
-  "settings.windowMaterial.micaAlt": {"text": "Mica Alt", "reason": "Windows material name."}
+  "privateTagKind.meta": {"text": "Meta", "reason": "Same-spelling term for the meta tag category."}
 }
