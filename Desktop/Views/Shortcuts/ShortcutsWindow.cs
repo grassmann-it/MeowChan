@@ -105,7 +105,8 @@ internal sealed class ShortcutsWindow : Window
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || ShortcutService.IsCapturing) return;
-        if (CommandBindings.Matches(e, "viewer.shortcut-help")) { e.Handled = true; RequestClose(); }
+        if (CommandBindings.Matches(e, "viewer.shortcut-help")) { e.Handled = true; RequestClose(); return; }
+        Editor.TryHandleKey(e);
     }
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)

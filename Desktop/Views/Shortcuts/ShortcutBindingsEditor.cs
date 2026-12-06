@@ -84,7 +84,9 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     private readonly List<Action> _frameTexts = new();
     private readonly List<Action> _rowTexts = new();
     private readonly List<Action> _detailTexts = new();
+    private static readonly ShortcutGesture SaveGesture = ShortcutGesture.Parse("Primary+S");
     private Button _reset = null!, _undo = null!, _discard = null!, _save = null!, _closeSave = null!;
+    private Button? _recordAdditional, _clearBinding, _applyRecording, _takeOver, _cancelRecording;
     private Func<string>? _pendingText;
     private Func<string>? _statusText;
     private IDisposable? _captureLease;
@@ -508,6 +510,8 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _save = Button(() => Texts.T("shortcuts.window.save"), () => _ = SaveAsync(), _frameTexts);
         _save.Name = SaveName;
         _save.Classes.Add("primary");
+        ToolTip.SetShowOnDisabled(_save, true);
+        _frameTexts.Add(RefreshSaveTooltip);
         Border footer = DialogFooter.Build(_save, new Control[] { _undo, _reset, _discard }, _status);
         Grid.SetRow(footer, 6);
         _root.Children.Add(footer);
@@ -703,7 +707,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
             string accessible = string.Join(", ", new[] { label.Text, Binding(), state.Text, ShortcutGroups.Label(row.Group) });
             AutomationProperties.SetName(item, accessible);
             AutomationProperties.SetHelpText(item, string.Join(" · ", new[] { conflict.Text, meta.Text }.Where(t => t.Length > 0)));
-            if (row.HasBlockingConflict || row.Conflicts.Count > 0) ToolTip.SetTip(item, conflict.Text);
+            ToolTip.SetTip(item, row.HasBlockingConflict || row.Conflicts.Count > 0 ? conflict.Text : null);
         }
         _rowTexts.Add(Refresh);
         Refresh();
@@ -714,6 +718,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     {
         _detailTexts.Clear();
         _detail.Children.Clear();
+        _recordAdditional = _clearBinding = _applyRecording = _takeOver = _cancelRecording = null;
         _detailFrame.IsVisible = _selected != null;
         _noSelection.IsVisible = _selected == null;
         if (_selected == null || !CommandCatalog.TryGet(_selected, out var command) || command is null) return;
@@ -741,9 +746,11 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         }
         var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
         actions.Children.Add(Button(() => Texts.T("shortcuts.window.recordReplace"), () => StartRecording(replace: true), _detailTexts));
-        actions.Children.Add(Button(() => Texts.T("settings.shortcutsEditor.recordAdditional"), () => StartRecording(replace: false), _detailTexts));
-        actions.Children.Add(Button(() => Texts.T("settings.shortcutsEditor.clearBinding"), () => _session.Clear(_selected!), _detailTexts));
+        actions.Children.Add(_recordAdditional = Button(() => Texts.T("settings.shortcutsEditor.recordAdditional"), () => StartRecording(replace: false), _detailTexts));
+        actions.Children.Add(_clearBinding = Button(() => Texts.T("settings.shortcutsEditor.clearBinding"), () => _session.Clear(_selected!), _detailTexts));
         actions.Children.Add(Button(() => Texts.T("settings.shortcutsEditor.restoreDefault"), () => _session.RestoreDefault(_selected!), _detailTexts));
+        ToolTip.SetShowOnDisabled(_recordAdditional, true);
+        ToolTip.SetShowOnDisabled(_clearBinding, true);
         _detail.Children.Add(actions);
         _capture.IsEnabled = false;
         AutomationProperties.SetName(_capture, Texts.T("settings.shortcutsEditor.record"));
@@ -752,10 +759,16 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _explicit.Content = Texts.T("settings.shortcutsEditor.keepExplicit");
         _detail.Children.Add(_explicit); _detail.Children.Add(_pendingLabel);
         var commit = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
-        commit.Children.Add(Button(() => Texts.T("settings.shortcutsEditor.applyRecording"), () => ApplyCapture(false), _detailTexts));
-        commit.Children.Add(Button(() => Texts.T("settings.shortcutsEditor.takeOver"), () => ApplyCapture(true), _detailTexts));
-        commit.Children.Add(Button(() => Texts.T("settings.shortcutsEditor.cancelRecording"), CancelCapture, _detailTexts));
+        commit.Children.Add(_applyRecording = Button(() => Texts.T("settings.shortcutsEditor.applyRecording"), () => ApplyCapture(false), _detailTexts));
+        commit.Children.Add(_takeOver = Button(() => Texts.T("settings.shortcutsEditor.takeOver"), () => ApplyCapture(true), _detailTexts));
+        commit.Children.Add(_cancelRecording = Button(() => Texts.T("settings.shortcutsEditor.cancelRecording"), CancelCapture, _detailTexts));
+        _applyRecording.Classes.Add("primary");
+        ToolTip.SetShowOnDisabled(_applyRecording, true);
+        ToolTip.SetShowOnDisabled(_takeOver, true);
+        ToolTip.SetShowOnDisabled(_cancelRecording, true);
         _detail.Children.Add(commit);
+        _detailTexts.Add(RefreshDetailButtonStates);
+        RefreshDetailButtonStates();
     }
 
     private static string SafeDisplay(ShortcutGesture gesture, ShortcutPlatform platform)
@@ -773,6 +786,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _captureLease = ShortcutService.BeginCapture();
         _capture.IsEnabled = true;
         _recording.IsVisible = true;
+        RefreshDetailButtonStates();
         _capture.Focus();
     }
 
@@ -795,11 +809,34 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         else if (e.Key == Key.Delete) { e.Handled = true; _session.Clear(_selected); }
     }
 
-    private void OnEditorKeyDown(object? sender, KeyEventArgs e)
+    private void OnEditorKeyDown(object? sender, KeyEventArgs e) => TryHandleKey(e);
+
+    internal bool TryHandleKey(KeyEventArgs e)
     {
-        if (e.Handled || ShortcutService.IsCapturing || e.Source is TextBox) return;
+        if (e.Handled || ShortcutService.IsCapturing) return false;
         KeyModifiers primary = EffectiveShortcutBindings.CurrentPlatform == ShortcutPlatform.MacOS ? KeyModifiers.Meta : KeyModifiers.Control;
-        if (e.Key == Key.Z && e.KeyModifiers == primary && _session.CanUndo && !_saving) { e.Handled = true; _session.Undo(); }
+        if (e.KeyModifiers != primary) return false;
+        if (e.Key == Key.F)
+        {
+            _search.Focus();
+            _search.SelectAll();
+            e.Handled = true;
+            return true;
+        }
+        if (e.Key == Key.S)
+        {
+            if (!_save.IsEnabled) return false;
+            e.Handled = true;
+            OpenActions.Start(SaveAsync, "shortcuts.window.save");
+            return true;
+        }
+        if (e.Key == Key.Z && e.Source is not TextBox && _session.CanUndo && !_saving)
+        {
+            e.Handled = true;
+            _session.Undo();
+            return true;
+        }
+        return false;
     }
 
     private void CaptureKey(object? sender, KeyEventArgs e)
@@ -814,6 +851,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
             // must not read the rejected AltGr gesture back into _pending.
             _capture.Gesture = null;
             SetPendingText(() => Texts.T("settings.shortcutsEditor.altGrText"));
+            RefreshDetailButtonStates();
         }
     }
 
@@ -866,6 +904,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _pending = pending;
         var reason = EffectiveShortcutBindings.InvalidIssueReason(pending, EffectiveShortcutBindings.CurrentPlatform);
         SetPendingText(() => reason != null ? ShortcutIssueCatalog.Render(reason) : pending.Display(EffectiveShortcutBindings.CurrentPlatform));
+        RefreshDetailButtonStates();
     }
 
     private void ApplyCapture(bool takeOver)
@@ -873,18 +912,62 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         StopCapture();
         if (_selected == null || _pending == null) return;
         if (EffectiveShortcutBindings.InvalidIssueReason(_pending, EffectiveShortcutBindings.CurrentPlatform) is { } reason)
-        { SetPendingText(() => ShortcutIssueCatalog.Render(reason)); return; }
+        { SetPendingText(() => ShortcutIssueCatalog.Render(reason)); RefreshDetailButtonStates(); return; }
         if (!_replaceRecording && _session.Requested(_selected).Count >= ShortcutDraftSession.GestureLimit)
-        { SetPendingText(() => Texts.T("settings.shortcutsEditor.gestureLimit")); return; }
+        { SetPendingText(() => Texts.T("settings.shortcutsEditor.gestureLimit")); RefreshDetailButtonStates(); return; }
         ShortcutGesture pending = _pending;
         _pending = null;
         if (_session.TryAdd(_selected, pending, takeOver, _replaceRecording) == ShortcutAddResult.Limit)
         { _pending = pending; SetPendingText(() => Texts.T("settings.shortcutsEditor.gestureLimit")); }
+        RefreshDetailButtonStates();
     }
 
     private void StopCapture()
     {
         _captureLease?.Dispose(); _captureLease = null; _capture.IsEnabled = false; _recording.IsVisible = false;
+        RefreshDetailButtonStates();
+    }
+
+    private void RefreshDetailButtonStates()
+    {
+        if (_selected == null) return;
+        bool editable = _detail.IsEnabled;
+        int count = _session.Requested(_selected).Count;
+        bool canAdd = count < ShortcutDraftSession.GestureLimit;
+        if (_recordAdditional != null)
+        {
+            _recordAdditional.IsEnabled = canAdd;
+            ToolTip.SetTip(_recordAdditional, !editable && !_saving ? Texts.T("settings.shortcutsEditor.unavailable")
+                : canAdd ? null : Texts.T("settings.shortcutsEditor.gestureLimit"));
+        }
+        bool canClear = count > 0;
+        if (_clearBinding != null)
+        {
+            _clearBinding.IsEnabled = canClear;
+            ToolTip.SetTip(_clearBinding, !editable && !_saving ? Texts.T("settings.shortcutsEditor.unavailable")
+                : canClear ? null : Texts.T("settings.shortcutsEditor.unbound"));
+        }
+        ShortcutIssueReason? invalidReason = _pending == null
+            ? null
+            : EffectiveShortcutBindings.InvalidIssueReason(_pending, EffectiveShortcutBindings.CurrentPlatform);
+        string? invalidTip = invalidReason != null ? ShortcutIssueCatalog.Render(invalidReason) : null;
+        if (_applyRecording != null)
+        {
+            // Keep Apply enabled when an invalid gesture is pending so the rejected-Apply flow
+            // (stopping capture while retaining the localized explanation; ShortcutIssueLanguageRefreshChecks) stays reachable.
+            _applyRecording.IsEnabled = _pending != null;
+            ToolTip.SetTip(_applyRecording, invalidTip);
+        }
+        if (_takeOver != null)
+        {
+            _takeOver.IsEnabled = _pending != null && invalidReason == null;
+            ToolTip.SetTip(_takeOver, invalidTip);
+        }
+        if (_cancelRecording != null)
+        {
+            _cancelRecording.IsEnabled = IsRecording || _pending != null || _pendingText != null;
+            ToolTip.SetTip(_cancelRecording, null);
+        }
     }
 
     /// <summary>
@@ -928,6 +1011,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _saving = true;
         RefreshFooter();
         _detail.IsEnabled = false;
+        RefreshDetailButtonStates();
         bool saved = false;
         try
         {
@@ -961,9 +1045,21 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _reset.IsEnabled = editable;
         _discard.IsEnabled = !_saving && _session.IsDirty;
         _save.IsEnabled = !_saving && SaveHandler != null && _session.IsDirty && IsSaveBlocked?.Invoke() != true;
-        if (_session.HasBlockingIssues) ToolTip.SetTip(_save, Texts.T("shortcuts.window.blocked", _session.BlockingIssues.Count));
-        else ToolTip.SetTip(_save, null);
+        RefreshSaveTooltip();
         if (_statusText == null) _status.Text = StatusSummary();
+    }
+
+    private void RefreshSaveTooltip()
+    {
+        if (_session.HasBlockingIssues)
+            ToolTip.SetTip(_save, Texts.T("shortcuts.window.blocked", _session.BlockingIssues.Count));
+        else if (_save.IsEnabled)
+            ToolTip.SetTip(_save, Texts.T("shortcuts.window.save") + " · "
+                + SaveGesture.Display(EffectiveShortcutBindings.CurrentPlatform));
+        else if (!_session.IsDirty)
+            ToolTip.SetTip(_save, Texts.T("shortcuts.window.noChanges"));
+        else
+            ToolTip.SetTip(_save, null);
     }
 
     private string StatusSummary()
