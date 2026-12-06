@@ -7834,6 +7834,14 @@
     "settings.effects.accentTransitionMs.hint": "Jak długo kolor akcentu płynnie przechodzi przy zmianie medium w przeglądarce; 0 stosuje zmianę natychmiast. Pomijane, gdy włączone jest ograniczenie ruchu. Domyślnie: {0} ms (dozwolone: {1}–{2}).",
     "settings.effects.accentCacheEntries.label": "Pamięć podręczna kolorów akcentu mediów",
     "settings.effects.accentCacheEntries.hint": "Ile wyodrębnionych kolorów akcentu mediów pozostaje w pamięci, aby ponowne otwarcie obrazu lub wideo działało od razu bez ponownego próbkowania. Domyślnie: {0} (dozwolone: {1}–{2}).",
-    "settings.viewerBackdrop.ambient": "Poświata otoczenia"
+    "settings.viewerBackdrop.ambient": "Poświata otoczenia",
+    "settings.effects.motion": "Ruch",
+    "settings.effects.motion.hint": "Steruje przejściami kompozycji dla miniatur, najechania na kafelki, doków i zmian obrazów. „Automatycznie” podąża za systemem operacyjnym. „Ograniczony” zachowuje krótkie zanikanie bez skalowania i przesuwania. Paski postępu i wskaźniki ładowania pozostają zawsze.",
+    "settings.effects.motion.auto": "Automatycznie",
+    "settings.effects.motion.full": "Pełny",
+    "settings.effects.motion.reduced": "Ograniczony",
+    "settings.effects.motion.off": "Wyłączony",
+    "settings.effects.batteryRdp": "Wyłącz efekty na baterii lub w pulpicie zdalnym",
+    "settings.effects.batteryRdp.hint": "Automatycznie wyłącza efekty wizualne i ruchu przy zasilaniu bateryjnym, w trybie oszczędzania energii lub podczas sesji pulpitu zdalnego (RDP). Wysoki kontrast zawsze wyłącza efekty."
   }
 }

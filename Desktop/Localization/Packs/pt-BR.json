@@ -7766,6 +7766,14 @@
     "settings.effects.accentTransitionMs.hint": "Quanto tempo a cor de destaque leva para transitar ao trocar de mídia na galeria; 0 aplica imediatamente. Ignorada quando o movimento reduzido está ativo. Padrão: {0} ms (permitido: {1} a {2}).",
     "settings.effects.accentCacheEntries.label": "Cache de cores de destaque da mídia",
     "settings.effects.accentCacheEntries.hint": "Quantas cores de destaque extraídas de mídias ficam em memória para que revisitar uma imagem ou vídeo aplique imediatamente sem reamostragem. Padrão: {0} (permitido: {1} a {2}).",
-    "settings.viewerBackdrop.ambient": "Brilho ambiente"
+    "settings.viewerBackdrop.ambient": "Brilho ambiente",
+    "settings.effects.motion": "Movimento",
+    "settings.effects.motion.hint": "Controla as transições de composição para miniaturas, destaque ao passar o mouse nos blocos, painéis acoplados e trocas de imagem. “Automático” segue o sistema operacional. “Reduzido” mantém transições curtas de opacidade sem escala nem deslizamento. Barras de progresso e indicadores de carregamento sempre permanecem.",
+    "settings.effects.motion.auto": "Automático",
+    "settings.effects.motion.full": "Completo",
+    "settings.effects.motion.reduced": "Reduzido",
+    "settings.effects.motion.off": "Desativado",
+    "settings.effects.batteryRdp": "Desativar efeitos na bateria ou Área de Trabalho Remota",
+    "settings.effects.batteryRdp.hint": "Desativa automaticamente os efeitos visuais e de movimento ao usar bateria, no modo de economia de energia ou em uma sessão de Área de Trabalho Remota (RDP). O alto contraste sempre desativa os efeitos."
   }
 }

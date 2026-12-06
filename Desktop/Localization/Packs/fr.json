@@ -7760,6 +7760,14 @@
     "settings.effects.accentTransitionMs.hint": "Durée du fondu de la couleur d’accentuation lors du changement de média dans la galerie ; 0 s’applique immédiatement. Ignorée lorsque la réduction des animations est active. Par défaut : {0} ms (autorisé : de {1} à {2}).",
     "settings.effects.accentCacheEntries.label": "Cache des couleurs d’accentuation des médias",
     "settings.effects.accentCacheEntries.hint": "Nombre de couleurs d’accentuation extraites conservées en mémoire afin qu’un retour sur une image ou une vidéo s’applique immédiatement sans recalcul. Par défaut : {0} (autorisé : de {1} à {2}).",
-    "settings.viewerBackdrop.ambient": "Lueur ambiante"
+    "settings.viewerBackdrop.ambient": "Lueur ambiante",
+    "settings.effects.motion": "Mouvement",
+    "settings.effects.motion.hint": "Contrôle les transitions de composition pour les vignettes, le survol des tuiles, les panneaux ancrés et les changements d’image. « Automatique » suit votre système d’exploitation. « Réduit » conserve de brefs fondus sans mise à l’échelle ni glissement. Les barres de progression et les indicateurs de chargement restent toujours.",
+    "settings.effects.motion.auto": "Automatique",
+    "settings.effects.motion.full": "Complet",
+    "settings.effects.motion.reduced": "Réduit",
+    "settings.effects.motion.off": "Désactivé",
+    "settings.effects.batteryRdp": "Désactiver les effets sur batterie ou Bureau à distance",
+    "settings.effects.batteryRdp.hint": "Désactive automatiquement les effets visuels et de mouvement sur batterie, en mode d’économie d’énergie ou dans une session Bureau à distance (RDP). Le contraste élevé désactive toujours les effets."
   }
 }

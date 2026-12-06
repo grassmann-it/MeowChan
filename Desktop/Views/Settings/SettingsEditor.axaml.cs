@@ -96,6 +96,7 @@ namespace MeowChan
         }
         private SettingsChoice? _selectedTheme;
         private SettingsChoice? _selectedAnimations;
+        private bool _disableEffectsOnBatteryOrRdp = true;
         private SettingsChoice? _selectedWorkspaceMode;
         private LanguageInfo? _selectedLanguage;
         private bool _compactDensity;
@@ -303,6 +304,7 @@ namespace MeowChan
             StartInTray = config.StartInTray;
             BandwidthLimiterMB = config.BandwidthLimiter / (1024m * 1024m);
             CompactDensity = config.CompactDensity;
+            DisableEffectsOnBatteryOrRdp = config.DisableEffectsOnBatteryOrRdp;
             VideoAutoplay = config.VideoAutoplay;
             VideoStartMuted = config.VideoStartMuted;
             VideoVolume = config.VideoVolume;
@@ -604,8 +606,16 @@ namespace MeowChan
         public string StartInTrayLabel => Texts.T("settings.startInTray");
         public string StartInTrayHint => Texts.T("settings.startInTrayHint");
         public string ThemeLabel => Texts.T("settings.theme");
-        public string AnimationsLabel => Texts.T("settings.animations");
-        public string AnimationsHint => Texts.T("settings.animations.hint");
+        public string EffectsTitleLabel => Texts.T("settings.effects.title");
+        public string AnimationsLabel => Texts.T("settings.effects.motion");
+        public string AnimationsHint => Texts.T("settings.effects.motion.hint");
+        public string DisableEffectsOnBatteryOrRdpLabel => Texts.T("settings.effects.batteryRdp");
+        public string DisableEffectsOnBatteryOrRdpHint => Texts.T("settings.effects.batteryRdp.hint");
+        public bool DisableEffectsOnBatteryOrRdp
+        {
+            get => _disableEffectsOnBatteryOrRdp;
+            set => SetField(ref _disableEffectsOnBatteryOrRdp, value, nameof(DisableEffectsOnBatteryOrRdp));
+        }
         public string LanguageLabel => Texts.T("settings.language");
         public string LanguagePacksLabel => Texts.T("settings.languagePacksTitle");
         public string LanguagePacksHint => Texts.T("settings.languagePacks");
@@ -965,6 +975,7 @@ namespace MeowChan
             StartInTray = _config.StartInTray;
             BandwidthLimiterMB = _config.BandwidthLimiter / (1024m * 1024m);
             CompactDensity = _config.CompactDensity;
+            DisableEffectsOnBatteryOrRdp = _config.DisableEffectsOnBatteryOrRdp;
             VideoAutoplay = _config.VideoAutoplay;
             VideoStartMuted = _config.VideoStartMuted;
             _initialVideoVolume = _config.VideoVolume;
@@ -1149,7 +1160,7 @@ namespace MeowChan
                     nameof(RecheckLabel), nameof(RecheckFallbackHint), nameof(BandwidthLabel), nameof(BandwidthHint), nameof(BandwidthUnlimitedLabel), nameof(ParallelLabel), nameof(ParallelHint), nameof(ParallelSafetyLabel), nameof(ParallelSafetyHint), nameof(RestoreSessionLabel),
                     nameof(ParallelDownloadsPerSourceLabel), nameof(ParallelDownloadsPerSourceHint), nameof(ParallelDownloadsPerSourceHelp),
                     nameof(MonitorClipboardLabel), nameof(MonitorClipboardHint), nameof(SubmitUrlsOnPasteLabel), nameof(SubmitUrlsOnPasteHint),
-                    nameof(BoardAdmissionWizardLabel), nameof(CloseToTrayLabel), nameof(MinimizeToTrayLabel), nameof(StartInTrayLabel), nameof(StartInTrayHint), nameof(ThemeLabel), nameof(AnimationsLabel), nameof(AnimationsHint),
+                    nameof(BoardAdmissionWizardLabel), nameof(CloseToTrayLabel), nameof(MinimizeToTrayLabel), nameof(StartInTrayLabel), nameof(StartInTrayHint), nameof(ThemeLabel), nameof(EffectsTitleLabel), nameof(AnimationsLabel), nameof(AnimationsHint),
                     nameof(LanguageLabel), nameof(LanguagePacksLabel), nameof(LanguagePacksHint), nameof(WorkspaceModeLabel),
                     nameof(DensityLabel), nameof(CompactLabel), nameof(ModeHint), nameof(SaveLabel),
                     nameof(CancelLabel), nameof(RememberReadingPositionLabel), nameof(ReadingPositionHint), nameof(ForgetReadingPositionLabel),
@@ -1280,9 +1291,10 @@ namespace MeowChan
             RefreshThemeChoices(theme);
             AnimationsChoices = new SettingsChoice[]
             {
-                new SettingsChoice(MeowChan.Desktop.Motion.MotionPolicy.System, Texts.T("settings.animations.system")),
-                new SettingsChoice(MeowChan.Desktop.Motion.MotionPolicy.On, Texts.T("settings.animations.on")),
-                new SettingsChoice(MeowChan.Desktop.Motion.MotionPolicy.Off, Texts.T("settings.animations.off"))
+                new SettingsChoice(MeowChan.Desktop.Motion.MotionPolicy.System, Texts.T("settings.effects.motion.auto")),
+                new SettingsChoice(MeowChan.Desktop.Motion.MotionPolicy.On, Texts.T("settings.effects.motion.full")),
+                new SettingsChoice(MeowChan.Desktop.Motion.MotionPolicy.ReducedMode, Texts.T("settings.effects.motion.reduced")),
+                new SettingsChoice(MeowChan.Desktop.Motion.MotionPolicy.Off, Texts.T("settings.effects.motion.off"))
             };
             ReadingFontSizeChoices = new SettingsChoice[]
             {
@@ -1327,7 +1339,7 @@ namespace MeowChan
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ReaderPostWidthChoices)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(WorkspaceChoices)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LanguageChoices)));
-            SelectedAnimations = AnimationsChoices.First(item => item.Value == (animations ?? _config.Animations));
+            SelectedAnimations = AnimationsChoices.First(item => item.Value == MeowChan.Desktop.Motion.MotionPolicy.NormalizeSetting(animations ?? _config.Animations));
             SelectedReadingFontSize = ReadingFontSizeChoices.First(item => item.Value == (readingFontSize ?? _config.ReadingFontSize));
             SelectedReaderPostWidth = ReaderPostWidthChoices.First(item => item.Value == (readerPostWidth ?? _config.ReaderPostWidth));
             SelectedWorkspaceMode = WorkspaceChoices.First(item => item.Value == mode);
@@ -1465,6 +1477,7 @@ namespace MeowChan
                 candidate.DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop;
                 WindowMaterialDraft.ApplyTo(candidate);
                 candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
+                candidate.DisableEffectsOnBatteryOrRdp = DisableEffectsOnBatteryOrRdp;
                 candidate.StatsHeaderGraph = SelectedStatsHeaderGraph?.Value ?? _config.StatsHeaderGraph;
                 candidate.HeaderTagline = SelectedHeaderTagline?.Value ?? _config.HeaderTagline;
                 candidate.HeaderTaglineFixedId = HeaderTaglineFixedEnabled ? SelectedHeaderTaglineFixed?.Value ?? _config.HeaderTaglineFixedId : _config.HeaderTaglineFixedId;
@@ -1638,6 +1651,7 @@ namespace MeowChan
             ParallelDownloadsSafetyLimit = _config.ParallelDownloadsSafetyLimit;
             ParallelDownloadsPerSource = _config.ParallelDownloadsPerSource;
             BandwidthLimiterMB = _config.BandwidthLimiter / (1024m * 1024m);
+            DisableEffectsOnBatteryOrRdp = _config.DisableEffectsOnBatteryOrRdp;
             VideoAutoplay = _config.VideoAutoplay;
             VideoStartMuted = _config.VideoStartMuted;
             _initialVideoVolume = _config.VideoVolume;

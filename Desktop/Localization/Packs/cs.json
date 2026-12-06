@@ -7834,6 +7834,14 @@
     "settings.effects.accentTransitionMs.hint": "Jak dlouho se barva zvýraznění prolíná při přepnutí média v prohlížeči; 0 se použije okamžitě. Při omezení pohybu se přepne ihned. Výchozí: {0} ms (povoleno: {1} až {2}).",
     "settings.effects.accentCacheEntries.label": "Mezipaměť barev zvýraznění z médií",
     "settings.effects.accentCacheEntries.hint": "Kolik určených barev zvýraznění z médií se uchovává v paměti, aby se při návratu k obrázku nebo videu použily okamžitě bez nového vzorkování. Výchozí: {0} (povoleno: {1} až {2}).",
-    "settings.viewerBackdrop.ambient": "Okolní záře"
+    "settings.viewerBackdrop.ambient": "Okolní záře",
+    "settings.effects.motion": "Pohyb",
+    "settings.effects.motion.hint": "Řídí kompoziční přechody pro miniatury, najetí na dlaždice, doky a přepínání obrázků. „Automaticky“ sleduje nastavení systému. „Omezený“ zachová krátké prolínání bez zvětšování a posouvání. Ukazatele průběhu a indikátory načítání zůstávají vždy.",
+    "settings.effects.motion.auto": "Automaticky",
+    "settings.effects.motion.full": "Plný",
+    "settings.effects.motion.reduced": "Omezený",
+    "settings.effects.motion.off": "Vypnuto",
+    "settings.effects.batteryRdp": "Vypnout efekty na baterii nebo při RDP",
+    "settings.effects.batteryRdp.hint": "Automaticky vypne pohybové a vizuální efekty při napájení z baterie, v úsporném režimu nebo v relaci Vzdálené plochy (RDP). Vysoký kontrast efekty vypíná vždy."
   }
 }

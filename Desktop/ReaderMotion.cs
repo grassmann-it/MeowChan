@@ -12,7 +12,7 @@ internal static class ReaderMotion
 {
     internal static readonly TimeSpan Highlight = TimeSpan.FromMilliseconds(400);
 
-    internal static bool Reduced => MotionPolicy.IsOff;
+    internal static bool Reduced => MotionPolicy.IsOff || MotionPolicy.IsReduced;
 
     /// <summary>True when this environment alone asks for reduced motion.</summary>
     internal static bool IsReduced(Func<string, string?> environment) => MotionPolicy.FromEnvironment(environment) == true;

@@ -260,7 +260,12 @@ internal sealed partial class BooruWorkbenchView
         // Gone while the handle or the sidebar has the focus (the window got narrower, the shortcut): the focus goes back to the hit.
         string? reclaimFocus = !visible && supported && (_mediaSidebar.IsKeyboardFocusWithin || _mediaHandle?.IsKeyboardFocusWithin == true)
             ? _sidebarContent?.Row.Post.PostId ?? _cursorPostId : null;
+        bool wasVisible = _mediaSidebar.IsVisible;
         _mediaSidebar.IsVisible = visible;
+        if (visible && !wasVisible)
+            MeowChan.Desktop.Motion.CompositionMotion.RevealDock(_mediaSidebar, MeowChan.Desktop.Motion.DockEdge.Right);
+        else if (!visible && wasVisible)
+            MeowChan.Desktop.Motion.CompositionMotion.ResetDock(_mediaSidebar);
         ApplyMediaSidebarColumns(visible);
         if (!visible)
         {

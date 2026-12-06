@@ -711,8 +711,16 @@ public partial class MainWindow
             if (inspector.IsVisible != visible)
             {
                 inspector.IsVisible = visible;
-                if (visible) UpdateInspectorPreviewVisibility();
-                else ClearInspectorPreviews();
+                if (visible)
+                {
+                    UpdateInspectorPreviewVisibility();
+                    MeowChan.Desktop.Motion.CompositionMotion.RevealDock(inspector, MeowChan.Desktop.Motion.DockEdge.Right);
+                }
+                else
+                {
+                    MeowChan.Desktop.Motion.CompositionMotion.ResetDock(inspector);
+                    ClearInspectorPreviews();
+                }
             }
             ApplyInspectorHeight(shortWindow);
             bool docked = visible && !narrow;

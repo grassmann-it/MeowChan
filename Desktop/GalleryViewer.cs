@@ -69,6 +69,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private readonly RotateTransform _imageRotation = new();
     private readonly ScaleTransform _imageFlip = new();
     private readonly Image _image = new() { Name = "GalleryImage", Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private int _imageSwitchTransitionRequest = -1;
     private readonly Grid _viewport = new() { Name = "GalleryViewport", ClipToBounds = true, Background = LetterboxBrush };
     private readonly TextBlock _status = new() { Name = "GalleryStatus", TextWrapping = TextWrapping.Wrap, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"), IsHitTestVisible = false };
     private readonly TextBlock _scope = new() { Name = "GalleryScope", TextWrapping = TextWrapping.Wrap };
@@ -1459,6 +1460,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         ResetSavedRotation();
         _info = null; SetImageCommands(false); ClearBitmaps();
         _sessionCancellation = cancellationToken; _videoSuspended = false;
+        bool switchingMedium = _entry != null && _entry.Key != entry.Key;
+        _imageSwitchTransitionRequest = switchingMedium && entry.Kind != SavedMediaKind.Video && entry.Kind != SavedMediaKind.Other
+            ? request : -1;
         if (_entry?.Key != entry.Key) SetFavoriteError(null);
         InvalidateMediaMenu(); // The menu belongs to the medium it was opened on.
         HideFileOnlyPlate();
@@ -1536,6 +1540,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             ApplyEffectiveVideoLoop();
             _video.Configure(resumeAutoplay ?? EffectiveVideoAutoplay, _videoStartMuted, _videoVolume);
             _image.IsVisible = _status.IsVisible = false; _video.IsVisible = true;
+            _imageSwitchTransitionRequest = -1;
+            Motion.CompositionMotion.ClearImageSwitch(_image);
             ApplyOverlayPlacement();
             if (_nativeOverlayUnsupported)
                 Dispatcher.UIThread.Post(() => _nativeOverlayWindow?.Hide(), DispatcherPriority.Loaded);
@@ -1667,6 +1673,11 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 _info = info;
                 _image.Source = _highBitmap ?? bitmap;
                 UpdateSpreadStage();
+                if (_imageSwitchTransitionRequest == session)
+                {
+                    _imageSwitchTransitionRequest = -1;
+                    Motion.CompositionMotion.AnimateImageSwitch(_image, isVideo: false, isSpreadVisible: _spreadStage.IsVisible, hasSource: _image.Source != null);
+                }
                 DisposeBitmap(previous, entry.Key, decodeId, mappingRevision); // Switch Source before releasing its old backing pixels.
                 _status.Text = string.Empty;
                 _mediaFailed = false;
@@ -2256,6 +2267,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         ClearSpread();
         ClearBlurredBackdrop();
+        Motion.CompositionMotion.ClearImageSwitch(_image, preserveOpacity: _spreadStage.IsVisible);
         _image.Source = null;
         DisposeBitmap(_highBitmap, _entry?.Key, _navigationId, AssociationRevision); _highBitmap = null;
         DisposeBitmap(_fitBitmap, _entry?.Key, _navigationId, AssociationRevision); _fitBitmap = null;

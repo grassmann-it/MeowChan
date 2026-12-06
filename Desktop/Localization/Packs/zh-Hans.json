@@ -7623,6 +7623,14 @@
     "settings.effects.accentTransitionMs.hint": "在图库中切换媒体时强调色的平滑过渡时长；设为 0 则立即生效。开启减少动态效果时将立即切换。默认：{0} ms（允许：{1} 至 {2}）。",
     "settings.effects.accentCacheEntries.label": "媒体强调色缓存数量",
     "settings.effects.accentCacheEntries.hint": "在内存中保留的已提取媒体强调色数量，再次查看图片或视频时可立即应用而无需重新采样。默认：{0}（允许：{1} 至 {2}）。",
-    "settings.viewerBackdrop.ambient": "环境光晕"
+    "settings.viewerBackdrop.ambient": "环境光晕",
+    "settings.effects.motion": "动态效果",
+    "settings.effects.motion.hint": "控制缩略图、磁贴悬停、停靠面板和图片切换的合成过渡效果。“自动”跟随操作系统设置。“减弱”仅保留简短淡入淡出，不进行缩放或滑动。进度条和加载指示器始终保留。",
+    "settings.effects.motion.auto": "自动",
+    "settings.effects.motion.full": "完整",
+    "settings.effects.motion.reduced": "减弱",
+    "settings.effects.motion.off": "关闭",
+    "settings.effects.batteryRdp": "电池供电或远程桌面时关闭效果",
+    "settings.effects.batteryRdp.hint": "在使用电池供电、节能模式或远程桌面（RDP）会话时自动关闭动态与视觉效果。高对比度模式下效果始终关闭。"
   }
 }

@@ -1376,8 +1376,10 @@ namespace MeowChan
         private Desktop.Theming.ThemeColorOverrides _themeOverrides = Desktop.Theming.ThemeColorOverrides.Empty;
 
         /// <summary>
-        /// D1: "System" follows the operating system's reduced-motion setting, "On" always animates, "Off" never does.
-        /// The environment (MEOWCHAN_MOTION, MEOWCHAN_REDUCED_MOTION) still wins over this setting; see <see cref="Desktop.Motion.MotionPolicy"/>.
+        /// D1 / FX-09: "System" (Auto, default) follows the operating system's reduced-motion setting, "On" (Full) always animates,
+        /// "Reduced" keeps short opacity fades without spatial scaling or sliding, and "Off" disables animations completely.
+        /// The environment (MEOWCHAN_MOTION, MEOWCHAN_REDUCED_MOTION), high contrast, and battery/RDP suppression still apply;
+        /// see <see cref="Desktop.Motion.MotionPolicy"/>.
         /// </summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string Animations
@@ -2898,7 +2900,6 @@ namespace MeowChan
                 WindowMaterialZones = WindowMaterialZones,
                 WindowMaterialOpacity = WindowMaterialOpacity,
                 WindowMaterialGrain = WindowMaterialGrain,
-                DisableEffectsOnBatteryOrRdp = DisableEffectsOnBatteryOrRdp,
                 GalleryStatusDwellMs = GalleryStatusDwellMs,
                 GalleryPostTagChipLimit = GalleryPostTagChipLimit,
                 GalleryThreadDockHeight = GalleryThreadDockHeight,
@@ -3093,6 +3094,7 @@ namespace MeowChan
                 AccentColorMode = AccentColorMode,
                 MediaAccentTransitionMs = MediaAccentTransitionMs,
                 MediaAccentCacheEntries = MediaAccentCacheEntries,
+                DisableEffectsOnBatteryOrRdp = DisableEffectsOnBatteryOrRdp,
                 Language = Language,
                 WorkspaceMode = WorkspaceMode,
                 CompactDensity = CompactDensity,
@@ -3364,7 +3366,6 @@ namespace MeowChan
             WindowMaterialZones = source.WindowMaterialZones;
             WindowMaterialOpacity = source.WindowMaterialOpacity;
             WindowMaterialGrain = source.WindowMaterialGrain;
-            DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit;
             GalleryThreadDockHeight = source.GalleryThreadDockHeight;
@@ -3908,6 +3909,7 @@ namespace MeowChan
             ThemeOverrides = source.ThemeOverrides;
             Animations = source.Animations;
             CopyAccentEffectsFrom(source);
+            DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
             Language = source.Language;
             foreach (string mode in new[] { "Barebones", "Simple", "Advanced" })
             {

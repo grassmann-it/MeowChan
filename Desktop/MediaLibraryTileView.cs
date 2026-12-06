@@ -546,7 +546,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
             bitmap = null;
             ThumbnailWasCached = false;
             RefreshThumbnailTreatment(resetReveal: false);
-            _tile.Thumbnail = _bitmap;
+            _tile.ShowThumbnail(_bitmap, arrivedAsync: true);
             _placeholder.Text = _bitmap == null ? Texts.T("archive.previewUnavailable") : string.Empty;
         }
         catch (OperationCanceledException) { }

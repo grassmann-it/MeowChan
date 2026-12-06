@@ -7623,6 +7623,14 @@
     "settings.effects.accentTransitionMs.hint": "갤러리에서 미디어를 전환할 때 강조 색상이 부드럽게 바뀌는 시간입니다. 0이면 즉시 적용됩니다. 동작 줄이기가 켜져 있으면 즉시 전환됩니다. 기본값: {0} ms(허용: {1}–{2}).",
     "settings.effects.accentCacheEntries.label": "미디어 강조 색상 캐시",
     "settings.effects.accentCacheEntries.hint": "이미지나 동영상을 다시 볼 때 재계산 없이 바로 적용할 수 있도록 메모리에 보관할 추출 강조 색상 수입니다. 기본값: {0}(허용: {1}–{2}).",
-    "settings.viewerBackdrop.ambient": "앰비언트 글로우"
+    "settings.viewerBackdrop.ambient": "앰비언트 글로우",
+    "settings.effects.motion": "동작",
+    "settings.effects.motion.hint": "썸네일, 타일 호버, 도크, 이미지 전환의 컴포지션 전환 효과를 제어합니다. “자동”은 운영 체제 설정을 따릅니다. “줄이기”는 크기 조절이나 슬라이드 없이 짧은 페이드만 유지합니다. 진행률 표시줄과 로딩 표시기는 항상 유지됩니다.",
+    "settings.effects.motion.auto": "자동",
+    "settings.effects.motion.full": "전체",
+    "settings.effects.motion.reduced": "줄이기",
+    "settings.effects.motion.off": "끄기",
+    "settings.effects.batteryRdp": "배터리 사용 또는 원격 데스크톱에서 효과 끄기",
+    "settings.effects.batteryRdp.hint": "배터리 전원, 절전 모드 또는 원격 데스크톱(RDP) 세션에서는 동작 및 시각 효과를 자동으로 끕니다. 고대비 모드에서는 항상 꺼집니다."
   }
 }

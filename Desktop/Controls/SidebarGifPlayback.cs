@@ -41,7 +41,7 @@ internal sealed class SidebarGifPlayback
     internal static void SetSuspended(Control root, bool value) => root.SetValue(SuspendedProperty, value);
 
     private bool CanPlay => _attached && _visibleTree.All(visual => visual.IsVisible) && !_image.GetValue(SuspendedProperty)
-        && _window is not { WindowState: WindowState.Minimized } && !MotionPolicy.IsOff && _isCurrent?.Invoke() != false;
+        && _window is not { WindowState: WindowState.Minimized } && MotionPolicy.IsFull && _isCurrent?.Invoke() != false;
 
     internal void Show(Bitmap poster, Func<CancellationToken, Task<IGifFrameDecoder?>> open)
     {

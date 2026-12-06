@@ -29,6 +29,8 @@ internal sealed partial class GalleryViewer
         _info = new(bitmap.PixelSize.Width, bitmap.PixelSize.Height, "Sample", false);
         _image.Source = bitmap;
         _image.IsVisible = true;
+        if (previousKey != null && previousKey != entry.Key)
+            Motion.CompositionMotion.AnimateImageSwitch(_image, isVideo: false, isSpreadVisible: _spreadStage.IsVisible, hasSource: true);
         DisposeBitmap(previousFit, previousKey, _navigationId, AssociationRevision);
         DisposeBitmap(previousDetail, previousKey, _navigationId, AssociationRevision);
         _mediaFailed = false;

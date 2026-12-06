@@ -7760,6 +7760,14 @@
     "settings.effects.accentTransitionMs.hint": "Cuánto tarda en fundirse el acento al cambiar de medio en la galería; 0 se aplica de inmediato. Se omite si el movimiento reducido está activo. Predeterminado: {0} ms (permitido: de {1} a {2}).",
     "settings.effects.accentCacheEntries.label": "Caché de colores de acento del medio",
     "settings.effects.accentCacheEntries.hint": "Cuántos colores de acento extraídos de medios se guardan en memoria para que volver a ver una imagen o vídeo se aplique al instante sin remuestrear. Predeterminado: {0} (permitido: de {1} a {2}).",
-    "settings.viewerBackdrop.ambient": "Resplandor ambiental"
+    "settings.viewerBackdrop.ambient": "Resplandor ambiental",
+    "settings.effects.motion": "Movimiento",
+    "settings.effects.motion.hint": "Controla las transiciones de composición para miniaturas, resaltado de mosaicos, paneles acoplados y cambios de imagen. «Automático» sigue al sistema operativo. «Reducido» mantiene fundidos breves sin escalado ni desplazamiento. Las barras de progreso y los indicadores de carga se mantienen siempre.",
+    "settings.effects.motion.auto": "Automático",
+    "settings.effects.motion.full": "Completo",
+    "settings.effects.motion.reduced": "Reducido",
+    "settings.effects.motion.off": "Desactivado",
+    "settings.effects.batteryRdp": "Desactivar efectos con batería o Escritorio remoto",
+    "settings.effects.batteryRdp.hint": "Desactiva automáticamente los efectos visuales y de movimiento al usar batería, en modo de ahorro de energía o en una sesión de Escritorio remoto (RDP). El contraste alto desactiva siempre los efectos."
   }
 }
