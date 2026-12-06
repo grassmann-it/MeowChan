@@ -102,6 +102,7 @@ public partial class MainWindow
     private readonly object _pluginRecoveryGate = new();
     private PluginSession? _pluginRecoverySource;
     private bool _pluginRecoveryPosted;
+    private Dictionary<string, PluginProductionWorkerSnapshot> _pendingPluginRecovery = new(StringComparer.Ordinal);
     private Dictionary<string, (long Registration, long Restarts, bool Blocked)> _seenPluginRecovery = new(StringComparer.Ordinal);
 
     private void StartPluginRecoveryNotices()
@@ -113,7 +114,7 @@ public partial class MainWindow
             _pluginRecoverySource = plugins;
             plugins.ProductionRecoveryChanged += QueuePluginRecoveryNotices;
         }
-        QueuePluginRecoveryNotices(plugins); // Include outcomes that preceded the restore barrier.
+        QueuePluginRecoveryNotices(plugins, plugins.GetProductionWorkerSnapshots()); // Include outcomes that preceded the restore barrier.
     }
 
     private void StopPluginRecoveryNotices()
@@ -123,46 +124,53 @@ public partial class MainWindow
             if (_pluginRecoverySource is { } plugins) plugins.ProductionRecoveryChanged -= QueuePluginRecoveryNotices;
             _pluginRecoverySource = null;
             _pluginRecoveryPosted = false;
+            _pendingPluginRecovery.Clear();
         }
         _seenPluginRecovery.Clear();
     }
 
-    private void QueuePluginRecoveryNotices(PluginSession plugins)
+    private void QueuePluginRecoveryNotices(PluginSession plugins, PluginProductionWorkerSnapshot snapshot) =>
+        QueuePluginRecoveryNotices(plugins, [snapshot]);
+
+    private void QueuePluginRecoveryNotices(PluginSession plugins, IEnumerable<PluginProductionWorkerSnapshot> snapshots)
     {
         lock (_pluginRecoveryGate)
         {
-            if (_pluginRecoverySource != plugins || _pluginRecoveryPosted) return;
+            if (_pluginRecoverySource != plugins) return;
+            foreach (var snapshot in snapshots) _pendingPluginRecovery[snapshot.PluginId] = snapshot;
+            if (_pluginRecoveryPosted) return;
             _pluginRecoveryPosted = true;
         }
-        // Coalesce notifications already pending on the dispatcher, with no periodic wakeup.
+        // Coalesce notifications already pending on the dispatcher, with no periodic wakeup. The snapshots were
+        // captured by the transition event, so a worker exiting before this callback cannot erase its success.
         Dispatcher.UIThread.Post(() =>
         {
+            Dictionary<string, PluginProductionWorkerSnapshot> pending;
             lock (_pluginRecoveryGate)
             {
                 if (_pluginRecoverySource != plugins) return;
+                pending = _pendingPluginRecovery;
+                _pendingPluginRecovery = new(StringComparer.Ordinal);
                 _pluginRecoveryPosted = false;
             }
-            ShowPluginRecoveryNotices(plugins);
+            ShowPluginRecoveryNotices(pending.Values);
         }, DispatcherPriority.Background);
     }
 
-    private void ShowPluginRecoveryNotices(PluginSession plugins)
+    private void ShowPluginRecoveryNotices(IEnumerable<PluginProductionWorkerSnapshot> snapshots)
     {
         if (_isClosing) return;
-        Dictionary<string, (long Registration, long Restarts, bool Blocked)> current = new(StringComparer.Ordinal);
         List<string> restarted = [], blocked = [];
-        foreach (var item in plugins.GetProductionWorkerSnapshots())
+        foreach (var item in snapshots)
         {
             var before = _seenPluginRecovery.GetValueOrDefault(item.PluginId);
             if (before.Registration != item.RegistrationId) before = default;
             bool needsIntervention = item.Worker.State == "intervention-required";
-            current[item.PluginId] = (item.RegistrationId, item.Worker.RecoveryCount, needsIntervention);
+            _seenPluginRecovery[item.PluginId] = (item.RegistrationId, item.Worker.RecoveryCount, needsIntervention);
             string name = item.Name ?? item.PluginId;
             if (needsIntervention && !before.Blocked) blocked.Add(name);
-            else if (!needsIntervention && item.Worker.ProcessId != null && item.Worker.State != "unavailable"
-                && item.Worker.RecoveryCount > before.Restarts) restarted.Add(name);
+            else if (!needsIntervention && item.Worker.RecoveryCount > before.Restarts) restarted.Add(name);
         }
-        _seenPluginRecovery = current;
         List<string> lines = [];
         if (blocked.Count > 0) lines.Add(Texts.T("plugins.worker.pausedNotice", string.Join(", ", blocked.Distinct())));
         if (restarted.Count > 0) lines.Add(Texts.T("plugins.worker.restartedNotice", string.Join(", ", restarted.Distinct())));
