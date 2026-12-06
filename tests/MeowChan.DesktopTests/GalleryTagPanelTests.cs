@@ -650,6 +650,18 @@ public sealed class GalleryTagPanelTests : IDisposable
         }
     }
 
+    // r15-ui-h3 (Befund 10): the dock header and its empty hint must name the thread with the same term the rest of the panel uses.
+    [Fact]
+    public void TheRussianThreadDockNamesTheThreadWithTheThreadTerm()
+    {
+        Texts.SetLanguage("ru");
+        string name = Texts.T("tags.quick.dock.name"), hint = Texts.T("tags.quick.dock.threadEmpty");
+        Assert.Contains("тред", name, StringComparison.Ordinal);
+        Assert.Contains("тред", hint, StringComparison.Ordinal);
+        Assert.DoesNotContain("тем", name, StringComparison.Ordinal);
+        Assert.DoesNotContain("тем", hint, StringComparison.Ordinal);
+    }
+
     private sealed record GalleryTagPanelCatalogEntry(string Key, string English);
 
     private static string Root([CallerFilePath] string source = "") => source;
