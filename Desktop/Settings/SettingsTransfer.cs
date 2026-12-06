@@ -429,6 +429,8 @@ public static class SettingsTransfer
             ShowFooterNetwork = source.ShowFooterNetwork,
             ShowFooterDisk = source.ShowFooterDisk,
             ShowFooterStatus = source.ShowFooterStatus,
+            FooterIconsOnly = source.FooterIconsOnly,
+            FooterStatusMinWidth = source.FooterStatusMinWidth,
             ReaderPostWidth = source.ReaderPostWidth,
             VideoAutoplay = source.VideoAutoplay,
             VideoStartMuted = source.VideoStartMuted,
