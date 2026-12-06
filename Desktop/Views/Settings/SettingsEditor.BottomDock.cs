@@ -33,6 +33,21 @@ public partial class SettingsEditor
         set => SetField(ref _bottomDockMaxHeightPercent, value, nameof(BottomDockMaxHeightPercent));
     }
 
+    private decimal? _galleryMinPictureHeight = Config.GalleryMinPictureHeightDefault;
+
+    public decimal? GalleryMinPictureHeight
+    {
+        get => _galleryMinPictureHeight;
+        set => SetField(ref _galleryMinPictureHeight, value, nameof(GalleryMinPictureHeight));
+    }
+
+    public decimal GalleryMinPictureHeightMinimum => Config.GalleryMinPictureHeightMinimum;
+    public decimal GalleryMinPictureHeightMaximum => Config.GalleryMinPictureHeightMaximum;
+    public string GalleryMinPictureHeightLabel => Texts.T("settings.bottomDock.galleryMinPictureHeight");
+    public string GalleryMinPictureHeightHint => Texts.T("settings.bottomDock.galleryMinPictureHeightHint",
+        Config.GalleryMinPictureHeightDefault, Config.GalleryMinPictureHeightMinimum, Config.GalleryMinPictureHeightMaximum);
+    public string GalleryMinPictureHeightHelp => FieldHelp(nameof(GalleryMinPictureHeightInput), GalleryMinPictureHeightHint);
+
     public string BottomDockLabel => Texts.T("bottomDock.name");
 
     public decimal BottomDockDefaultHeightMinimum => Config.BottomDockDefaultHeightMinimum;
@@ -62,9 +77,11 @@ public partial class SettingsEditor
         BottomDockDefaultHeight = config.BottomDockDefaultHeight;
         BottomDockMinHeight = config.BottomDockMinHeight;
         BottomDockMaxHeightPercent = config.BottomDockMaxHeightPercent;
+        GalleryMinPictureHeight = config.GalleryMinPictureHeight;
         ResetNumber(BottomDockDefaultHeightInput, config.BottomDockDefaultHeight);
         ResetNumber(BottomDockMinHeightInput, config.BottomDockMinHeight);
         ResetNumber(BottomDockMaxHeightPercentInput, config.BottomDockMaxHeightPercent);
+        ResetNumber(GalleryMinPictureHeightInput, config.GalleryMinPictureHeight);
     }
 
     private void ApplyBottomDockDraft(Config candidate)
@@ -75,6 +92,8 @@ public partial class SettingsEditor
             Config.BottomDockMinHeightMinimum, Config.BottomDockMinHeightMaximum);
         candidate.BottomDockMaxHeightPercent = GetInteger(BottomDockMaxHeightPercent, BottomDockMaxHeightPercentLabel,
             Config.BottomDockMaxHeightPercentMinimum, Config.BottomDockMaxHeightPercentMaximum);
+        candidate.GalleryMinPictureHeight = GetInteger(GalleryMinPictureHeight, GalleryMinPictureHeightLabel,
+            Config.GalleryMinPictureHeightMinimum, Config.GalleryMinPictureHeightMaximum);
     }
 
     // The labels name the units (px and %), so the fields carry no unit of their own.
@@ -86,6 +105,8 @@ public partial class SettingsEditor
             Config.BottomDockMinHeightMinimum, Config.BottomDockMinHeightMaximum, true);
         yield return (BottomDockMaxHeightPercentInput, BottomDockMaxHeightPercent, BottomDockMaxHeightPercentLabel, "%",
             Config.BottomDockMaxHeightPercentMinimum, Config.BottomDockMaxHeightPercentMaximum, true);
+        yield return (GalleryMinPictureHeightInput, GalleryMinPictureHeight, GalleryMinPictureHeightLabel, string.Empty,
+            Config.GalleryMinPictureHeightMinimum, Config.GalleryMinPictureHeightMaximum, true);
     }
 
     /// <summary>
@@ -105,13 +126,14 @@ public partial class SettingsEditor
     }
 
     private void NotifyBottomDockHelpChanged() => Raise(
-        [nameof(BottomDockDefaultHeightHelp), nameof(BottomDockMinHeightHelp), nameof(BottomDockMaxHeightPercentHelp)]);
+        [nameof(BottomDockDefaultHeightHelp), nameof(BottomDockMinHeightHelp), nameof(BottomDockMaxHeightPercentHelp), nameof(GalleryMinPictureHeightHelp)]);
 
     private void RaiseBottomDockTextsChanged() => Raise(
     [
         nameof(BottomDockLabel),
         nameof(BottomDockDefaultHeightLabel), nameof(BottomDockDefaultHeightHint), nameof(BottomDockDefaultHeightHelp),
         nameof(BottomDockMinHeightLabel), nameof(BottomDockMinHeightHint), nameof(BottomDockMinHeightHelp),
-        nameof(BottomDockMaxHeightPercentLabel), nameof(BottomDockMaxHeightPercentHint), nameof(BottomDockMaxHeightPercentHelp)
+        nameof(BottomDockMaxHeightPercentLabel), nameof(BottomDockMaxHeightPercentHint), nameof(BottomDockMaxHeightPercentHelp),
+        nameof(GalleryMinPictureHeightLabel), nameof(GalleryMinPictureHeightHint), nameof(GalleryMinPictureHeightHelp)
     ]);
 }

@@ -325,6 +325,7 @@ public static class SettingsTransfer
             BottomDockDefaultHeight = source.BottomDockDefaultHeight,
             BottomDockMinHeight = source.BottomDockMinHeight,
             BottomDockMaxHeightPercent = source.BottomDockMaxHeightPercent,
+            GalleryMinPictureHeight = source.GalleryMinPictureHeight,
             MinimizeToTray = source.MinimizeToTray,
             CloseToTray = source.CloseToTray,
             StartInTray = source.StartInTray,

@@ -584,7 +584,10 @@ public sealed class BottomDockTests
             [
                 "bottomDock.name", "bottomDock.tabs", "bottomDock.expand", "bottomDock.rail",
                 "bottomDock.half", "bottomDock.full", "bottomDock.close", "bottomDock.resize", "bottomDock.resizeHint",
-                "command.dock.bottom.toggle-full"
+                "command.dock.bottom.toggle-full", "bottomDock.tab.media", "bottomDock.tab.posts",
+                "bottomDock.gallery.media.empty", "bottomDock.gallery.posts.empty", "bottomDock.gallery.posts.loading",
+                "bottomDock.gallery.posts.failed", "settings.bottomDock.galleryMinPictureHeight",
+                "settings.bottomDock.galleryMinPictureHeightHint"
             ];
             foreach (string code in codes)
             {

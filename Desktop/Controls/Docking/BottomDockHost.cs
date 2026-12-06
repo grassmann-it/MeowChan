@@ -57,6 +57,11 @@ internal sealed class BottomDockHost : Decorator
     private bool _suppressed;
     private double _minPinWidth = BottomDockPlan.MinPinWidth;
     private bool _wasOverlay;
+    private bool _tabLoadingSuspended;
+    private bool _presentationSuppressed;
+    private bool _applyingFit;
+    private bool _fitInvalidated;
+    private double _bottomInset;
     private Control? _lastMainFocus;
     private Control? _focusBeforeDock;
     private IDisposable? _toggleRegistration;
@@ -140,6 +145,7 @@ internal sealed class BottomDockHost : Decorator
     internal event Action<BottomDockViewState>? StateChanged;
     internal event Action? OverlayOpening;
     internal event Action<string>? ActiveTabChanged;
+    internal event Action? PlanChanged;
 
     internal Control? MainContent
     {
@@ -169,10 +175,27 @@ internal sealed class BottomDockHost : Decorator
     internal BottomDockTabStrip TabStrip => _tabStrip;
     internal bool IsOverlayOpen => Plan.IsOverlay;
     internal bool IsFocusWithinDock => _dockFrame.IsKeyboardFocusWithin || _grip.IsKeyboardFocusWithin;
+    internal bool IsDockInput(object? source) => source is Visual visual && IsInsideDock(visual);
+    internal bool ContainsDockPoint(PixelPoint screenPoint) => _dockFrame.IsEffectivelyVisible && _dockFrame.IsAttachedToVisualTree()
+        && new Rect(_dockFrame.Bounds.Size).Contains(_dockFrame.PointToClient(screenPoint));
 
     internal bool HandleToggleShortcut { get; set; } = true;
+    internal Func<Size, string?, BottomDockFitContext>? FitContext { get; set; }
+    internal Func<bool>? KeepOverlayOnUnpin { get; set; }
+    internal Action? FocusMainFallback { get; set; }
     internal Func<bool>? TryDismissLightbox { get; set; }
     internal Func<bool>? TryDismissOpenPost { get; set; }
+
+    internal double BottomInset
+    {
+        get => _bottomInset;
+        set
+        {
+            if (_bottomInset == value) return;
+            _bottomInset = value;
+            ReapplyIfLaidOut();
+        }
+    }
 
     internal string? HintText
     {
@@ -211,8 +234,6 @@ internal sealed class BottomDockHost : Decorator
             ReapplyIfLaidOut();
         }
     }
-
-    private DockWish EffectiveWish => _suppressed ? _wish with { Mode = DockMode.Hidden } : _wish;
 
     internal bool ForceOverlay
     {
@@ -274,13 +295,14 @@ internal sealed class BottomDockHost : Decorator
 
         if (openIfCollapsed && !Plan.IsBodyOpen)
         {
-            OpenCore(focusDock: false, notifyState: true);
+            OpenCore(focusDock: false, tabChanged);
             if (tabChanged) ActiveTabChanged?.Invoke(tab.Id);
             return;
         }
 
         _tabStrip.UpdateState(Plan.Placement.Mode, _activeTabId);
-        SyncActiveTab();
+        if (tabChanged && FitContext != null) ReapplyIfLaidOut();
+        else SyncActiveTab();
         if (tabChanged)
         {
             ActiveTabChanged?.Invoke(tab.Id);
@@ -318,7 +340,7 @@ internal sealed class BottomDockHost : Decorator
             tabChanged = true;
         }
 
-        OpenCore(focusDock, notifyState: true);
+        OpenCore(focusDock, tabChanged);
         if (tabChanged && _activeTabId != null) ActiveTabChanged?.Invoke(_activeTabId);
     }
 
@@ -357,7 +379,7 @@ internal sealed class BottomDockHost : Decorator
         }
 
         CaptureFocusBeforeDock();
-        if (!Plan.IsBodyOpen) OpenCore(focusDock: true, notifyState: true);
+        if (!Plan.IsBodyOpen) OpenCore(focusDock: true);
         else FocusDock();
     }
 
@@ -386,13 +408,29 @@ internal sealed class BottomDockHost : Decorator
 
     internal void RefreshActiveTab()
     {
-        if (!_hostVisible || !_viewport.HasValue || !Plan.IsBodyOpen) return;
+        if (_tabLoadingSuspended || !_hostVisible || !_viewport.HasValue || !Plan.IsBodyOpen) return;
         BottomDockTab? active = FindVisibleTab(_activeTabId);
         if (active == null) return;
         CancelActiveTabLoad(deactivatePrevious: false);
         _loadedTabId = active.Id;
         StartActiveTabLoad(active);
     }
+
+    internal void SetTabLoadingSuspended(bool suspended)
+    {
+        if (_tabLoadingSuspended == suspended) return;
+        _tabLoadingSuspended = suspended;
+        SyncActiveTab();
+    }
+
+    internal void SetPresentationSuppressed(bool suppressed)
+    {
+        if (_presentationSuppressed == suppressed) return;
+        _presentationSuppressed = suppressed;
+        ReapplyIfLaidOut();
+    }
+
+    internal void RefreshFit() => ReapplyIfLaidOut();
 
     internal void InvalidateTab(string tabId)
     {
@@ -418,19 +456,19 @@ internal sealed class BottomDockHost : Decorator
         Size size = new(
             double.IsFinite(availableSize.Width) ? availableSize.Width : 1280,
             double.IsFinite(availableSize.Height) ? availableSize.Height : 720);
-        if (_viewport != size) Apply(size);
-        _grid.Measure(size);
+        if (_viewport != size || _fitInvalidated) Apply(size);
+        _grid.Measure(DockViewport(size));
         return size;
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        if (_viewport != finalSize)
+        if (_viewport != finalSize || _fitInvalidated)
         {
             Apply(finalSize);
-            _grid.Measure(finalSize);
+            _grid.Measure(DockViewport(finalSize));
         }
-        _grid.Arrange(new Rect(finalSize));
+        _grid.Arrange(new Rect(DockViewport(finalSize)));
         return finalSize;
     }
 
@@ -440,7 +478,7 @@ internal sealed class BottomDockHost : Decorator
         _visibilityPath.AddRange(this.GetSelfAndVisualAncestors());
         foreach (Visual visual in _visibilityPath) visual.PropertyChanged += OnVisibilityPathChanged;
         _hostVisible = _visibilityPath.All(visual => visual.IsVisible);
-        if (TopLevel.GetTopLevel(this) is MainWindow shell)
+        if (HandleToggleShortcut && TopLevel.GetTopLevel(this) is MainWindow shell)
             shell.RegisterBottomDockCommands(this);
         Texts.Changed += OnLanguageChanged;
         ShortcutService.Changed += OnShortcutBindingsChanged;
@@ -514,13 +552,14 @@ internal sealed class BottomDockHost : Decorator
         if (!Plan.IsBodyOpen)
         {
             CaptureFocusBeforeDock();
-            OpenCore(focusDock: false, notifyState: true);
+            OpenCore(focusDock: false, tabChanged);
             if (tabChanged) ActiveTabChanged?.Invoke(tabId);
             return;
         }
 
         _tabStrip.UpdateState(Plan.Placement.Mode, _activeTabId);
-        SyncActiveTab();
+        if (tabChanged && FitContext != null) ReapplyIfLaidOut();
+        else SyncActiveTab();
         if (tabChanged)
         {
             ActiveTabChanged?.Invoke(tabId);
@@ -543,7 +582,7 @@ internal sealed class BottomDockHost : Decorator
         _wish = _wish with { Mode = DockMode.Pinned };
         if (!_overlayOpen)
         {
-            OverlayOpening?.Invoke();
+            if (FitContext == null) OverlayOpening?.Invoke();
             _overlayOpen = true;
         }
         ReapplyIfLaidOut();
@@ -557,7 +596,7 @@ internal sealed class BottomDockHost : Decorator
         SetWishInternal(_wish with { Mode = DockMode.Full }, notify: true);
     }
 
-    private void OpenCore(bool focusDock, bool notifyState)
+    private void OpenCore(bool focusDock, bool tabChanged = false)
     {
         bool canPin = CanPinHalfNow();
         bool changed;
@@ -572,23 +611,38 @@ internal sealed class BottomDockHost : Decorator
             bool wasHidden = _wish.Mode == DockMode.Hidden;
             if (wasHidden) _wish = _wish with { Mode = DockMode.Rail };
             changed = wasHidden || !_overlayOpen;
+            if (FitContext != null)
+            {
+                changed |= _wish.Mode != DockMode.Pinned;
+                _wish = _wish with { Mode = DockMode.Pinned };
+            }
             if (!_overlayOpen)
             {
-                OverlayOpening?.Invoke();
+                if (FitContext == null) OverlayOpening?.Invoke();
                 _overlayOpen = true;
             }
         }
 
         ReapplyIfLaidOut();
         if (focusDock) FocusDock();
-        if (notifyState && changed) NotifyStateChanged();
+        if (changed || tabChanged) NotifyStateChanged();
     }
 
     private bool CanPinHalfNow()
     {
         if (_viewport is not { } viewport) return !_forceOverlay;
-        return BottomDockPlan.Fit(viewport, _wish with { Mode = DockMode.Pinned }, _limits, overlayOpen: false, forceOverlay: _forceOverlay, minPinWidth: _minPinWidth).CanPinHalf;
+        return Fit(viewport, overlayOpen: false, wish: _wish with { Mode = DockMode.Pinned }).CanPinHalf;
     }
+
+    private BottomDockPlan Fit(Size viewport, bool overlayOpen, DockWish? wish = null)
+    {
+        DockWish effectiveWish = wish ?? _wish;
+        if (_suppressed || _presentationSuppressed) effectiveWish = effectiveWish with { Mode = DockMode.Hidden };
+        return BottomDockPlan.Fit(DockViewport(viewport), effectiveWish, _limits, overlayOpen, _forceOverlay,
+            _minPinWidth, FitContext?.Invoke(viewport, _activeTabId));
+    }
+
+    private Size DockViewport(Size viewport) => new(viewport.Width, Math.Max(0, viewport.Height - _bottomInset));
 
     private void SetWishInternal(DockWish wish, bool notify)
     {
@@ -602,25 +656,42 @@ internal sealed class BottomDockHost : Decorator
 
     private void ReapplyIfLaidOut()
     {
-        if (_viewport is { } size) Apply(size);
+        if (_applyingFit) _fitInvalidated = true;
+        else if (_viewport is { } size) Apply(size);
         InvalidateMeasure();
     }
 
     private void Apply(Size viewport)
     {
+        _applyingFit = true;
+        _fitInvalidated = false;
+        try { ApplyFit(viewport); }
+        finally { _applyingFit = false; }
+    }
+
+    private void ApplyFit(Size viewport)
+    {
         if (_viewport != viewport) _grip.StopDrag();
         _viewport = viewport;
 
         // If the viewport grew enough to dock half cleanly, promote a Pinned wish out of transient overlay.
-        BottomDockPlan probe = BottomDockPlan.Fit(viewport, EffectiveWish, _limits, _overlayOpen, _forceOverlay, _minPinWidth);
+        BottomDockPlan previous = Plan;
+        BottomDockPlan probe = Fit(viewport, _overlayOpen);
+        if (previous.IsPinned && probe.IsRail && _wish.Mode == DockMode.Pinned && KeepOverlayOnUnpin?.Invoke() == true)
+        {
+            _overlayOpen = true;
+            probe = Fit(viewport, overlayOpen: true);
+        }
         if (_overlayOpen && probe.CanPinHalf && _wish.Mode == DockMode.Pinned)
         {
             _overlayOpen = false;
-            probe = BottomDockPlan.Fit(viewport, EffectiveWish, _limits, overlayOpen: false, _forceOverlay, _minPinWidth);
+            probe = Fit(viewport, overlayOpen: false);
         }
 
-        Plan = probe;
         bool hadDockFocus = IsFocusWithinDock;
+        Plan = probe;
+        if (FitContext != null && (Plan.IsOverlay && !previous.IsOverlay || Plan.IsFull && !previous.IsFull))
+            OverlayOpening?.Invoke();
 
         if (Plan.IsFull)
         {
@@ -644,6 +715,7 @@ internal sealed class BottomDockHost : Decorator
         _activeTabId = ResolveActiveTabId(_activeTabId);
         _tabStrip.UpdateState(Plan.Placement.Mode, _activeTabId);
         SyncActiveTab();
+        if (Plan != previous) PlanChanged?.Invoke();
 
         if (hadDockFocus && !IsFocusWithinDock)
         {
@@ -656,10 +728,11 @@ internal sealed class BottomDockHost : Decorator
 
     private void PositionDockFrame(BottomDockPlan plan)
     {
-        if (plan.IsOverlay) _dockFrame.Height = plan.Placement.Extent;
-        if (_frameMode == plan.Placement.Mode)
+        bool overlayOverMain = plan.IsOverlay && plan.ReservedHeight <= BottomDockPlan.RailHeight;
+        if (overlayOverMain) _dockFrame.Height = plan.Placement.Extent;
+        if (_frameMode == plan.Placement.Mode && _overlayFrameStyle == overlayOverMain)
         {
-            SyncOverlayReveal(plan.IsOverlay);
+            SyncOverlayReveal(overlayOverMain);
             return;
         }
 
@@ -667,25 +740,25 @@ internal sealed class BottomDockHost : Decorator
         _dockFrame.IsVisible = plan.IsVisible;
         _dockFrame.Classes.Set("bottom-dock-rail", plan.IsRail);
         _dockFrame.Classes.Set("bottom-dock-full", plan.IsFull);
-        if (_overlayFrameStyle != plan.IsOverlay)
+        if (_overlayFrameStyle != overlayOverMain)
         {
-            _overlayFrameStyle = plan.IsOverlay;
-            _dockFrame.Classes.Set("bottom-dock-overlay", plan.IsOverlay);
-            Grid.SetRow(_dockFrame, plan.IsOverlay ? MainRow : DockRow);
-            Grid.SetRowSpan(_dockFrame, plan.IsOverlay ? 2 : 1);
-            _dockFrame.VerticalAlignment = plan.IsOverlay ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
-            _dockFrame.ZIndex = plan.IsOverlay ? 3 : 0;
-            _dockFrame.CornerRadius = plan.IsOverlay
+            _overlayFrameStyle = overlayOverMain;
+            _dockFrame.Classes.Set("bottom-dock-overlay", overlayOverMain);
+            Grid.SetRow(_dockFrame, overlayOverMain ? MainRow : DockRow);
+            Grid.SetRowSpan(_dockFrame, overlayOverMain ? 2 : 1);
+            _dockFrame.VerticalAlignment = overlayOverMain ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
+            _dockFrame.ZIndex = overlayOverMain ? 3 : 0;
+            _dockFrame.CornerRadius = overlayOverMain
                 ? new CornerRadius(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, 0, 0) : default;
-            _dockFrame[!Border.BackgroundProperty] = new DynamicResourceExtension(plan.IsOverlay ? "Workspace.Overlay" : "Workspace.Panel");
-            _dockFrame[!Border.BorderBrushProperty] = new DynamicResourceExtension(plan.IsOverlay ? "Workspace.CardEdge" : "Workspace.Border");
-            if (plan.IsOverlay) _dockFrame[!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay");
+            _dockFrame[!Border.BackgroundProperty] = new DynamicResourceExtension(overlayOverMain ? "Workspace.Overlay" : "Workspace.Panel");
+            _dockFrame[!Border.BorderBrushProperty] = new DynamicResourceExtension(overlayOverMain ? "Workspace.CardEdge" : "Workspace.Border");
+            if (overlayOverMain) _dockFrame[!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay");
             else _dockFrame.ClearValue(Border.BoxShadowProperty);
         }
-        _dockFrame.Height = plan.IsOverlay ? plan.Placement.Extent : double.NaN;
-        _dockFrame.BorderThickness = plan.IsOverlay ? new Thickness(1, 1, 1, 0)
+        if (!overlayOverMain) _dockFrame.Height = double.NaN;
+        _dockFrame.BorderThickness = overlayOverMain ? new Thickness(1, 1, 1, 0)
             : plan.IsFull || plan.ShowsGrip ? default : new Thickness(0, 1, 0, 0);
-        SyncOverlayReveal(plan.IsOverlay);
+        SyncOverlayReveal(overlayOverMain);
     }
 
     private void SyncOverlayReveal(bool isOverlay)
@@ -724,7 +797,7 @@ internal sealed class BottomDockHost : Decorator
     private void SyncActiveTab()
     {
         BottomDockTab? active = FindVisibleTab(_activeTabId);
-        if (!_hostVisible || !_viewport.HasValue || !Plan.IsBodyOpen || active == null)
+        if (_tabLoadingSuspended || !_hostVisible || !_viewport.HasValue || !Plan.IsBodyOpen || active == null)
         {
             CancelActiveTabLoad(deactivatePrevious: true);
             _bodyHost.IsVisible = false;
@@ -824,36 +897,7 @@ internal sealed class BottomDockHost : Decorator
 
         // Esc chain inside dock: 1. Lightbox -> 2. Open post -> 3. Full -> Half -> 4. Focus back.
         // Esc never closes the dock to Hidden (zu).
-        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && IsFocusWithinDock)
-        {
-            if (TryDismissLightbox?.Invoke() == true)
-            {
-                e.Handled = true;
-                return;
-            }
-            if (TryDismissOpenPost?.Invoke() == true || FindVisibleTab(_activeTabId)?.TryHandleEscape?.Invoke() == true)
-            {
-                e.Handled = true;
-                return;
-            }
-            if (Plan.IsFull)
-            {
-                RequestHalf();
-                if (!IsFocusWithinDock) FocusDock();
-                e.Handled = true;
-                return;
-            }
-            if (Plan.IsOverlay)
-            {
-                DismissOverlay(restoreFocus: true);
-                e.Handled = true;
-                return;
-            }
-
-            RestoreFocusToMain();
-            e.Handled = true;
-            return;
-        }
+        if (IsFocusWithinDock && HandleEscape(e)) return;
 
         if (!HandleToggleShortcut || _toggleRegistration != null || !CanUseDockCommands || ShortcutService.IsCapturing
             || CommandRouter.IsNativeInput(e.Source, e.Key) || !CommandRouter.IsRoutingContextActive(this, e.Source))
@@ -869,6 +913,28 @@ internal sealed class BottomDockHost : Decorator
             ToggleFull();
             e.Handled = true;
         }
+    }
+
+    internal bool HandleEscape(KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return false;
+        DismissByEscape();
+        e.Handled = true;
+        return true;
+    }
+
+    internal void DismissByEscape()
+    {
+        if (TryDismissLightbox?.Invoke() == true || TryDismissOpenPost?.Invoke() == true
+            || FindVisibleTab(_activeTabId)?.TryHandleEscape?.Invoke() == true) return;
+        if (Plan.IsFull)
+        {
+            RequestHalf();
+            if (!IsFocusWithinDock) FocusDock();
+            return;
+        }
+        if (Plan.IsOverlay) DismissOverlay(restoreFocus: true);
+        else RestoreFocusToMain();
     }
 
     private void OnMainGotFocus(object? sender, FocusChangedEventArgs e)
@@ -899,6 +965,7 @@ internal sealed class BottomDockHost : Decorator
         Control? origin = _focusBeforeDock ?? _lastMainFocus;
         _focusBeforeDock = null;
         if (origin != null && !IsInsideDock(origin) && CanTakeFocus(origin) && origin.Focus()) return;
+        if (FocusMainFallback is { } focusMain) { focusMain(); return; }
         if (MainContent is { } main && FocusFirstFocusable(main)) return;
         if (CanTakeFocus(_mainSlot)) _mainSlot.Focus();
     }

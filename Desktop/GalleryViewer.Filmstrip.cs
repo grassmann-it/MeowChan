@@ -12,6 +12,7 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
@@ -86,7 +87,12 @@ internal sealed partial class GalleryViewer
             LoadMoreRequested?.Invoke();
         };
         _filmstrip.TileContextRequested += OnFilmstripTileContextRequested;
-        _filmstrip.ExitRequested += () => { FocusGallerySurface(); _keyboardInteraction = false; };
+        _filmstrip.ExitRequested += () =>
+        {
+            if (BottomDock?.IsFocusWithinDock == true) FocusBottomDockPicture();
+            else FocusGallerySurface();
+            _keyboardInteraction = false;
+        };
         _compactPosition.PropertyChanged += (_, e) =>
         { if (e.Property == TextBlock.TextProperty) RefreshFilmstripPosition(); };
         _contextPanel.SizeChanged += (_, _) => UpdateFilmstripPlacement();
@@ -103,6 +109,7 @@ internal sealed partial class GalleryViewer
         _filmstripPreload = GalleryFilmstripPlan.ClampPreload(preload);
         _filmstripGap = GalleryFilmstripPlan.ClampGap(gap);
         UpdateFilmstripPlacement();
+        BottomDock?.RefreshFit();
     }
 
     /// <summary>
@@ -131,7 +138,11 @@ internal sealed partial class GalleryViewer
         bool before = FilmstripHasChoice(_filmstrip.Count, _filmstrip.HasMore);
         _filmstrip.SetLoadMoreState(available || loading, loading);
         // V4: a single medium with "load more" keeps its band; once the last continuation ends, the band of one tile goes.
-        if (before != FilmstripHasChoice(_filmstrip.Count, _filmstrip.HasMore)) UpdateFilmstripPlacement();
+        if (before != FilmstripHasChoice(_filmstrip.Count, _filmstrip.HasMore))
+        {
+            UpdateFilmstripPlacement();
+            BottomDock?.RefreshFit();
+        }
     }
 
     internal void ReportGalleryContinuationFailure(string diagnosis)
@@ -156,6 +167,7 @@ internal sealed partial class GalleryViewer
         _filmstrip.SetDuration(index, duration);
         if (_entry?.EntryKey == entry.EntryKey) RefreshSpread();
         UpdateFilmstripPlacement();
+        BottomDock?.RefreshFit();
     }
 
     private void OnVideoDurationChanged(TimeSpan? duration)
@@ -214,6 +226,9 @@ internal sealed partial class GalleryViewer
     private bool FilmstripShownFor(GalleryChromePlan plan) => FilmstripEffectiveFor(plan)
         && (!OverlayControlsEffective || !_overlayHidden || _filmstripPeek && plan.FilmstripPeek);
 
+    private int EffectiveFilmstripTileHeight => _focusWalk || Bounds.Height > 0 && Bounds.Height < FilmstripCompactHeight
+        ? Math.Min(_filmstripHeight, Config.GalleryFilmstripHeightMinimum) : _filmstripHeight;
+
     // Places the band, sizes it and shows or hides it. Cheap and idempotent: it runs with every placement, reveal and hide.
     private void UpdateFilmstripPlacement()
     {
@@ -223,8 +238,7 @@ internal sealed partial class GalleryViewer
         // A band that moved to the bottom (or lost its overlay) leaves no peek behind: the bottom strip comes with the controls.
         if (_filmstripPeek && !plan.FilmstripPeek) _filmstripPeek = false;
         bool show = FilmstripShownFor(plan);
-        int tile = _focusWalk || Bounds.Height > 0 && Bounds.Height < FilmstripCompactHeight
-            ? Math.Min(_filmstripHeight, Config.GalleryFilmstripHeightMinimum) : _filmstripHeight;
+        int tile = EffectiveFilmstripTileHeight;
         // The band ends before an open post panel (which starts below the same top row) and starts after the page margin. Only the top
         // band shares a row with the panel; the bottom band lies below it (docked) or in the footer the panel is lifted over (overlay).
         double panelWidth = double.IsFinite(_contextPanel.Width) && _contextPanel.Width > 0 ? _contextPanel.Width : _contextPanel.Bounds.Width;
@@ -234,25 +248,49 @@ internal sealed partial class GalleryViewer
         double panelRight = _contextOpen && _contextPanel.IsVisible && (panelDocked || panelOver)
             ? Math.Max(0, panelWidth + 2 * WorkspaceMetrics.GalleryChromeGap - GalleryFilmstripPlan.PictureMargin) : 0;
         GalleryFilmstripPlan.Placement place = GalleryFilmstripPlan.Place(plan.FilmstripDock, overlay, show, tile, TopRowClearance, panelRight, _nativeOverlayFallback);
-        switch (place.Host)
+        bool bottomBand = BottomDock != null && place.Host != GalleryFilmstripPlan.Host.Picture;
+        bool dockBody = BottomDock?.Plan.IsBodyOpen == true;
+        bool mediaTab = dockBody && BottomDock?.ActiveTabId == BottomDockMediaTab && _bottomDockMediaFilmSlot != null;
+        bool hasChoice = FilmstripHasChoice(_filmstrip.Count, _filmstrip.HasMore);
+        if (mediaTab && BottomDock is { } dock)
         {
-            case GalleryFilmstripPlan.Host.Dock: MoveOverlayControlAt(_filmstrip, _dockStack, 0); break;
-            case GalleryFilmstripPlan.Host.OverlayFooter: MoveOverlayControlAt(_filmstrip, _overlayFooter, 0); break;
-            // The top band follows the way back in the tab order (the way back is the first stop), before the picture and the toolbar.
-            default: MoveOverlayControlAt(_filmstrip, picture, _close != null && ReferenceEquals(_close.Parent, picture) ? picture.Children.IndexOf(_close) + 1 : -1); break;
+            show = FilmstripWanted && hasChoice && !IsPictureOnlySlideshow && !_viewerInteractionStopped;
+            double tileBudget = dock.Plan.Placement.Extent - BottomDockPlan.RailHeight - 1
+                - (dock.Plan.ShowsGrip ? BottomDockPlan.GripHeight : 0) - 2 * GalleryFilmstripPlan.BandPadding;
+            tile = Math.Min(tile, Math.Max(Config.GalleryFilmstripHeightMinimum, (int)tileBudget));
+            MoveOverlayControl(_filmstrip, _bottomDockMediaFilmSlot!);
         }
-        Grid.SetRow(_filmstrip, _nativeOverlayFallback && !_nativeOverlayActive ? 1 : 0); Grid.SetRowSpan(_filmstrip, 1);
+        else if (bottomBand)
+        {
+            show = !dockBody && (BottomDock?.Wish.Mode == DockMode.Hidden ? show : FilmstripEffectiveFor(plan));
+            MoveOverlayControl(_filmstrip, _bottomDockFilmBand!);
+        }
+        else if (place.Host == GalleryFilmstripPlan.Host.Picture)
+        {
+            // The top band follows the way back in the tab order (the way back is the first stop), before the picture and the toolbar.
+            MoveOverlayControlAt(_filmstrip, picture, _close != null && ReferenceEquals(_close.Parent, picture) ? picture.Children.IndexOf(_close) + 1 : -1);
+            if (BottomDock?.Plan.IsFull == true) show = false;
+        }
+        else if (place.Host == GalleryFilmstripPlan.Host.Dock) MoveOverlayControlAt(_filmstrip, _dockStack, 0);
+        else MoveOverlayControlAt(_filmstrip, _overlayFooter, 0);
+
+        Grid.SetRow(_filmstrip, !mediaTab && !bottomBand && _nativeOverlayFallback && !_nativeOverlayActive ? 1 : 0); Grid.SetRowSpan(_filmstrip, 1);
         double rightMargin = place.Host != GalleryFilmstripPlan.Host.Picture && DockSharesColumnWithPanel ? 0 : place.Right;
-        _filmstrip.Margin = new Thickness(place.Left, place.Top, rightMargin, place.Bottom);
+        _filmstrip.Margin = mediaTab ? default
+            : bottomBand ? new Thickness(GalleryFilmstripPlan.DockMargin, 0, rightMargin, 0)
+            : new Thickness(place.Left, place.Top, rightMargin, place.Bottom);
         // GL1+GL2: a shown band in the dock is its first row; the tools surface below it gives up its own top margin (ApplyDockMargin).
-        bool headsDock = show && place.Host == GalleryFilmstripPlan.Host.Dock;
+        bool headsDock = show && !mediaTab && !bottomBand && place.Host == GalleryFilmstripPlan.Host.Dock;
         if (headsDock != _filmstripHeadsDock) { _filmstripHeadsDock = headsDock; ApplyDockMargin(); }
-        _filmstrip.SetDock(plan.FilmstripDock == GalleryFilmstripDock.Bottom);
-        _filmstrip.Configure(tile, _filmstripPreload, _filmstripGap);
-        ApplyFilmstripBackground(overlay);
+        _filmstrip.SetDock(mediaTab || plan.FilmstripDock == GalleryFilmstripDock.Bottom);
+        _filmstrip.Configure(tile, _filmstripPreload, _filmstripGap, preserveScrollAnchor: BottomDock != null);
+        ApplyFilmstripBackground(overlay && !mediaTab && !bottomBand);
         WorkViewGate.Apply(_filmstrip, _workView, stateVisible: show, nonDefaultState: FilmstripForced);
+        if (_bottomDockMediaEmpty?.Parent is StackPanel empty) empty.IsVisible = !show || !mediaTab;
+        if (_bottomDockShowFilmstrip != null) _bottomDockShowFilmstrip.IsVisible = hasChoice && !FilmstripWanted;
         // The top band, docked, pushes the picture down; the overlay floats over it. The bottom band never touches the picture.
-        if (_viewport.Margin.Top != place.PictureTopInset) _viewport.Margin = new Thickness(0, place.PictureTopInset, 0, 0);
+        double pictureInset = mediaTab ? 0 : place.PictureTopInset;
+        if (_viewport.Margin.Top != pictureInset) _viewport.Margin = new Thickness(0, pictureInset, 0, 0);
         _filmstrip.Refresh();
         RefreshFilmstripPosition();
         RefreshFilmstripToggle();
@@ -347,12 +385,14 @@ internal sealed partial class GalleryViewer
         if (_terminalRetirement) return;
         bool show = !FilmstripWanted;
         _filmstripPeek = false;
-        if (_filmstrip.IsKeyboardFocusWithin && !show) FocusGallerySurface();
+        bool returnToMediaTab = !show && _filmstrip.IsKeyboardFocusWithin && BottomDock?.IsFocusWithinDock == true;
+        if (_filmstrip.IsKeyboardFocusWithin && !show && !returnToMediaTab) FocusGallerySurface();
         GalleryChromeMode mode = ShownChromeMode;
         ChangeLayoutChoice(mode, LayoutChoice(mode) with { Filmstrip = show });
         // In overlay mode the strip needs the controls up to be seen at all.
         if (show && OverlayControlsEffective) RevealOverlayControls();
         UpdateFilmstripPlacement();
+        if (returnToMediaTab && _bottomDockShowFilmstrip?.IsEffectivelyVisible == true) _bottomDockShowFilmstrip.Focus();
     }
 
     // A click or Home/End on a tile asks the shell for the same relative move the arrows use, so the list, the preload and the

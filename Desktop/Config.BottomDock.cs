@@ -115,10 +115,14 @@ public partial class Config
     public int BottomDockMinHeight { get; set; } = BottomDockMinHeightDefault;
     internal const int BottomDockMinHeightDefault = 120, BottomDockMinHeightMinimum = 96, BottomDockMinHeightMaximum = 240;
 
-    /// <summary>The largest share of the content height the dock may take (%); the main area always keeps its 240 DIP floor.</summary>
+    /// <summary>The largest share of the content height a pinned dock may take (%), subject to the main area's height floor.</summary>
     public int BottomDockMaxHeightPercent { get; set; } = BottomDockMaxHeightPercentDefault;
     internal const int BottomDockMaxHeightPercentDefault = 70, BottomDockMaxHeightPercentMinimum = 40,
         BottomDockMaxHeightPercentMaximum = 85;
+
+    /// <summary>The minimum gallery picture height protected by the half-dock layout in DIP.</summary>
+    public int GalleryMinPictureHeight { get; set; } = GalleryMinPictureHeightDefault;
+    internal const int GalleryMinPictureHeightDefault = 240, GalleryMinPictureHeightMinimum = 160, GalleryMinPictureHeightMaximum = 480;
 
     // ---- View preference (profile-local): what each view remembers -------------------------------------------------
 
@@ -182,6 +186,9 @@ public partial class Config
             throw new ArgumentOutOfRangeException(nameof(BottomDockMinHeight), $"Supported range is {BottomDockMinHeightMinimum} to {BottomDockMinHeightMaximum}.");
         if (BottomDockMaxHeightPercent is < BottomDockMaxHeightPercentMinimum or > BottomDockMaxHeightPercentMaximum)
             throw new ArgumentOutOfRangeException(nameof(BottomDockMaxHeightPercent), $"Supported range is {BottomDockMaxHeightPercentMinimum} to {BottomDockMaxHeightPercentMaximum}.");
+        if (GalleryMinPictureHeight is < GalleryMinPictureHeightMinimum or > GalleryMinPictureHeightMaximum)
+            throw new ArgumentOutOfRangeException(nameof(GalleryMinPictureHeight), $"Supported range is {GalleryMinPictureHeightMinimum} to {GalleryMinPictureHeightMaximum}.");
+
         // The default height is what Enter, a double-click on the grip and a new profile use; it must be a height the dock can have.
         if (BottomDockDefaultHeight < BottomDockMinHeight)
             throw new ArgumentOutOfRangeException(nameof(BottomDockDefaultHeight), "The default height of the bottom dock must be at least its minimum height.");
@@ -197,6 +204,7 @@ public partial class Config
         BottomDockDefaultHeight = source.BottomDockDefaultHeight;
         BottomDockMinHeight = source.BottomDockMinHeight;
         BottomDockMaxHeightPercent = source.BottomDockMaxHeightPercent;
+        GalleryMinPictureHeight = source.GalleryMinPictureHeight;
     }
 
     /// <summary>
@@ -209,6 +217,7 @@ public partial class Config
         BottomDockMinHeight = Math.Clamp(BottomDockMinHeight, BottomDockMinHeightMinimum, BottomDockMinHeightMaximum);
         BottomDockMaxHeightPercent = Math.Clamp(BottomDockMaxHeightPercent, BottomDockMaxHeightPercentMinimum, BottomDockMaxHeightPercentMaximum);
         if (BottomDockDefaultHeight < BottomDockMinHeight) BottomDockDefaultHeight = BottomDockMinHeight;
+        GalleryMinPictureHeight = Math.Clamp(GalleryMinPictureHeight, GalleryMinPictureHeightMinimum, GalleryMinPictureHeightMaximum);
     }
 }
 

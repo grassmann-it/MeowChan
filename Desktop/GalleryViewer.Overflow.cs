@@ -511,7 +511,10 @@ internal sealed partial class GalleryViewer
         PresentModeSwitch();
     }
 
-    private bool ContextOverPicture => PostOverlayEffective || Bounds.Width < CompactPostWidth;
+    private bool ContextOverPicture => PostOverlayEffective
+        || (BottomDock != null && double.IsFinite(_bottomDockLayoutWidth) && _bottomDockLayoutWidth > 0
+            ? _bottomDockLayoutWidth : Bounds.Width) < CompactPostWidth
+        || BottomDock != null && _nativeOverlayFallback && _playbackPreferences.OverlayPostContext;
 
     // The side panel's wished width (V2), fitted to the viewer: the overlay option only has to fit, the narrow placement keeps a strip
     // of the picture free as far as the panel's minimum width allows.

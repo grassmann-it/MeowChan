@@ -55,6 +55,10 @@ internal readonly record struct BottomDockViewState(DockMode Mode, double Height
         new(BottomDockPlan.NormalizeWishMode(Mode), BottomDockPlan.NormalizeExtent(Height, limits));
 }
 
+/// <summary>Gallery dimensions inside the host, plus the gallery width before subtracting the inspector.</summary>
+internal readonly record struct BottomDockFitContext(
+    double GalleryWidth, double MinPictureHeight, double ReservedChromeHeight, bool NativeVideo);
+
 /// <summary>
 /// Effective bottom-dock geometry derived from viewport height, user wish and configured limits.
 /// Fitting a viewport never mutates the user's remembered <see cref="DockWish"/>.
@@ -120,20 +124,27 @@ internal readonly record struct BottomDockPlan(
         BottomDockLimits limits,
         bool overlayOpen = false,
         bool forceOverlay = false,
-        double minPinWidth = MinPinWidth)
+        double minPinWidth = MinPinWidth,
+        BottomDockFitContext? context = null)
     {
         BottomDockLimits normalized = limits.Normalize();
-        double width = Dimension(viewport.Width);
+        double width = Dimension(context?.GalleryWidth ?? viewport.Width);
         double height = Dimension(viewport.Height);
         DockMode mode = NormalizeWishMode(wish.Mode);
         double desired = NormalizeExtent(wish.Extent, normalized);
 
-        double mainBudget = Math.Max(0, height - MinMainHeight);
-        double percentCap = normalized.MaxHeightFor(height);
+        double netHeight = Math.Max(0, height - Dimension(context?.ReservedChromeHeight ?? 0));
+        double mainBudget = Math.Max(0, netHeight - (context?.MinPictureHeight ?? MinMainHeight));
+        double percentCap = normalized.MaxHeightFor(netHeight);
+        if (context is { NativeVideo: true })
+            mainBudget = Math.Min(mainBudget, Math.Max(0, netHeight - GalleryVideoPlayer.NativeMinimumHeight));
         double maxDocked = Math.Min(mainBudget, percentCap);
         bool canPinHalf = !forceOverlay && width >= minPinWidth && maxDocked >= normalized.MinHeight;
 
-        double overlayCap = height < RailHeight ? 0 : Math.Min(height, Math.Max(normalized.MinHeight, percentCap));
+        double overlayCap = Math.Min(netHeight, Math.Max(normalized.MinHeight, percentCap));
+        bool separateOverlayRow = context is { NativeVideo: true };
+        if (separateOverlayRow)
+            overlayCap = Math.Min(overlayCap, Math.Max(0, netHeight - GalleryVideoPlayer.NativeMinimumHeight));
         double overlayExtent = height < RailHeight
             ? 0
             : Math.Clamp(desired, Math.Min(RailHeight, height), Math.Max(RailHeight, overlayCap));
@@ -174,12 +185,13 @@ internal readonly record struct BottomDockPlan(
 
         // Either the user chose Rail/AutoHide, or Pinned does not fit alongside the 240 DIP main floor:
         // rest on the 32 DIP rail without shifting the main area, and open as an overlay on demand.
-        if (overlayOpen)
+        if (overlayOpen && (!separateOverlayRow || overlayCap >= normalized.MinHeight))
         {
+            double reserved = separateOverlayRow ? overlayExtent : RailHeight;
             return new(
                 new DockPlacement(DockMode.AutoHide, overlayExtent),
-                ReservedHeight: RailHeight,
-                MainHeight: Math.Max(0, height - RailHeight),
+                ReservedHeight: reserved,
+                MainHeight: Math.Max(0, height - reserved),
                 OverlayExtent: overlayExtent,
                 CanPinHalf: canPinHalf,
                 Limits: normalized);

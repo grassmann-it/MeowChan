@@ -287,12 +287,23 @@ internal sealed class BottomDockTabStrip : Border
         _expandButton.IsVisible = !open;
         _railButton.IsVisible = open;
         _halfButton.IsVisible = open;
-        _fullButton.IsVisible = open;
-        _closeButton.IsVisible = open;
+        _fullButton.IsVisible = open || ShowRailActions;
+        _closeButton.IsVisible = open || ShowRailActions;
 
         SetActiveAction(_halfButton, isHalf);
         SetActiveAction(_fullButton, isFull);
         UpdateHintVisibility();
+    }
+
+    internal bool ShowRailActions
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            ApplyStateVisuals();
+        }
     }
 
     private void UpdateHintVisibility() =>

@@ -50,5 +50,18 @@ internal static class BottomDockCatalog
         ("settings.bottomDock.maxHeightPercentHint", "The largest share of the content height the dock may take; the main area always keeps at least 240 px. Default {0}, from {1} to {2}.",
             "Der größte Anteil der Inhaltshöhe, den das Dock einnehmen darf; die Hauptfläche behält immer mindestens 240 px. Standard {0}, von {1} bis {2}."),
         ("settings.bottomDock.defaultBelowMinimum", "The default height ({0}) must be at least the minimum height ({1}).", "Die Standardhöhe ({0}) muss mindestens der Mindesthöhe ({1}) entsprechen."),
+        // BD-08: gallery dock states and the minimum height kept for the picture.
+        ("bottomDock.gallery.media.empty", "There are no other media items to show in the filmstrip.",
+            "Für den Filmstreifen sind keine weiteren Medien vorhanden."),
+        ("bottomDock.gallery.posts.empty", "There are no archived posts for this medium.",
+            "Zu diesem Medium gibt es keine archivierten Posts."),
+        ("bottomDock.gallery.posts.loading", "Loading archived posts…",
+            "Archivierte Posts werden geladen…"),
+        ("bottomDock.gallery.posts.failed", "The archived posts could not be loaded.",
+            "Die archivierten Posts konnten nicht geladen werden."),
+        ("settings.bottomDock.galleryMinPictureHeight", "Minimum picture height in the gallery (DIP)",
+            "Mindestbildhöhe in der Galerie (DIP)"),
+        ("settings.bottomDock.galleryMinPictureHeightHint", "Minimum height reserved for the picture when the gallery dock is pinned at half height. Default {0}, from {1} to {2}.",
+            "Diese Höhe bleibt für das Bild frei, wenn das Galerie-Dock auf halber Höhe angedockt ist. Standard {0}, von {1} bis {2}."),
     };
 }

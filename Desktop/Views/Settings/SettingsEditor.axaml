@@ -777,6 +777,18 @@
                     </Border>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="GalleryMinPictureHeightFieldLabel" Text="{Binding GalleryMinPictureHeightLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding GalleryMinPictureHeightHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="GalleryMinPictureHeightInput" Value="{Binding GalleryMinPictureHeight, Mode=TwoWay}" Minimum="{Binding GalleryMinPictureHeightMinimum}" Maximum="{Binding GalleryMinPictureHeightMaximum}" Increment="8" AutomationProperties.LabeledBy="{Binding ElementName=GalleryMinPictureHeightFieldLabel}" AutomationProperties.Name="{Binding GalleryMinPictureHeightLabel}" AutomationProperties.HelpText="{Binding GalleryMinPictureHeightHelp}" />
+                                <TextBlock x:Name="GalleryMinPictureHeightInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
                                 <TextBlock x:Name="AccentColorModeFieldLabel" Text="{Binding AccentColorModeLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding AccentColorModeHint}" Classes="workspace-help" TextWrapping="Wrap" />

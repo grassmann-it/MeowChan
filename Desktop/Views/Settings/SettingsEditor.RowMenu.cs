@@ -177,6 +177,7 @@ public partial class SettingsEditor
             Number(BottomDockDefaultHeightInput, () => BottomDockDefaultHeight, value => BottomDockDefaultHeight = value, config => config.BottomDockDefaultHeight),
             Number(BottomDockMinHeightInput, () => BottomDockMinHeight, value => BottomDockMinHeight = value, config => config.BottomDockMinHeight),
             Number(BottomDockMaxHeightPercentInput, () => BottomDockMaxHeightPercent, value => BottomDockMaxHeightPercent = value, config => config.BottomDockMaxHeightPercent),
+            Number(GalleryMinPictureHeightInput, () => GalleryMinPictureHeight, value => GalleryMinPictureHeight = value, config => config.GalleryMinPictureHeight),
             Number(GalleryPreloadAheadInput, () => GalleryPreloadAhead, value => GalleryPreloadAhead = value, config => config.GalleryPreloadAhead),
             Number(GalleryPreloadBehindInput, () => GalleryPreloadBehind, value => GalleryPreloadBehind = value, config => config.GalleryPreloadBehind),
             Number(ImageTileDiskCacheMiBInput, () => ImageTileDiskCacheMiB, value => ImageTileDiskCacheMiB = value, config => config.ImageTileDiskCacheMiB),

@@ -188,18 +188,18 @@ internal sealed partial class GalleryViewer
     /// Lays the body's columns for the docked panel: the picture keeps its minimum, the handle takes its fixed column and the panel
     /// column carries the wished width. When the panel is laid over the picture instead, the picture takes the whole body again.
     /// </summary>
-    private void ApplyPanelColumns(bool docked, double top, double bottom)
+    private void ApplyPanelColumns(bool docked, double top, double bottom, double? fallbackOverlayWidth = null)
     {
         ColumnDefinitions columns = _body.ColumnDefinitions;
         if (docked)
         {
-            columns[0].MinWidth = MinimumPictureWidth;
+            columns[0].MinWidth = fallbackOverlayWidth.HasValue ? 0 : MinimumPictureWidth;
             columns[0].MaxWidth = double.PositiveInfinity;
             columns[0].Width = new GridLength(1, GridUnitType.Star);
             columns[1].Width = new GridLength(PanelSplitterWidth);
             columns[2].MinWidth = Config.GalleryPanelWidthMinimum;
             columns[2].MaxWidth = Config.GalleryPanelWidthMaximum;
-            columns[2].Width = new GridLength(DockedContextWidth);
+            columns[2].Width = new GridLength(fallbackOverlayWidth ?? DockedContextWidth);
             _panelSplitter.Margin = new Thickness(0, top, 0, bottom);
             _panelSplitter.IsVisible = true;
         }
