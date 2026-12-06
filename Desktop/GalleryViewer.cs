@@ -539,6 +539,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         AutomationProperties.SetAutomationId(_image, "GalleryImage");
         AutomationProperties.SetAutomationId(_quality, "GalleryQuality");
         _viewport.Children.Add(_themeBackdrop);
+        InitializeBlurredBackdrop();
         _viewport.Children.Add(_image);
         InitializeSpreadStage();
         _statusPlate.Child = _status;
@@ -629,6 +630,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 hostWindow.Deactivated += OnHostWindowDeactivated;
             }
             UpdateGifPresentation();
+            AttachBlurredBackdropEnvironment();
             ApplyOverlayPlacement();
             UpdateViewerInteractionTimer();
         };
@@ -645,6 +647,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             }
             _favoriteGestureKey = null;
             _scaleOwner = null;
+            DetachBlurredBackdropEnvironment();
             StopViewerInteraction();
         };
         // The star keeps its place beside the way back, and the panels start below the top row, whatever width the label gives it.
@@ -1064,6 +1067,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         SetImageCommands(false); _exportOriginal.IsEnabled = _saveFrame.IsEnabled = false;
         _importSidecar.IsEnabled = CanImportSidecar;
         _info = null; ClearBitmaps();
+        UpdateBlurredBackdropForCurrentImage();
         StopSlideshow();
         HideFileOnlyPlate();
         _status.Text = Texts.T("gallery.mediaUnavailable");
@@ -1475,6 +1479,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             if (_nativeOverlayActive)
                 Dispatcher.UIThread.Post(CheckNativeOverlayTransparency, DispatcherPriority.Loaded);
             _video.PrepareRotation(_rotation, _flipped);
+            UpdateBlurredBackdropForCurrentVideo();
             await _video.ShowAsync(entry, cancellationToken);
             if (request != _request || cancellationToken.IsCancellationRequested || AllowsMedia?.Invoke(entry) == false) return;
             _videoReadyRequest = request;
@@ -1491,6 +1496,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         {
             StopSlideshow();
             ShowFileOnlyPlate(entry);
+            UpdateBlurredBackdropForCurrentImage();
             CompleteFilmstripContextRequest(entry, filmstripContextRequest);
             return;
         }
@@ -1598,6 +1604,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 SetImageCommands(true);
                 FitIfAutomatic();
                 ApplyRestoredState();
+                UpdateBlurredBackdropForCurrentImage();
                 if (decode is GalleryDecodeRequest.Fit) ReleaseDetailAtFit(); // P-065: a fresh fit buffer replaces the detail at fit
                 MarkVisibleImageReady();
                 if (_manualZoom && !HasOriginal) _ = EnsureDetailAsync();
@@ -2141,6 +2148,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private void ClearBitmaps()
     {
         ClearSpread();
+        ClearBlurredBackdrop();
         _image.Source = null;
         DisposeBitmap(_highBitmap, _entry?.Key, _navigationId, AssociationRevision); _highBitmap = null;
         DisposeBitmap(_fitBitmap, _entry?.Key, _navigationId, AssociationRevision); _fitBitmap = null;
@@ -2200,6 +2208,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _decodeQueue.Dispose();
         await RetireGifAsync();
         InvalidateMediaMenu();
+        DisposeBlurredBackdrop();
         ClearBitmaps(); _entry = null; _info = null; _restore = null;
         _provenance.Text = string.Empty; _provenance.IsVisible = false;
         _exportOriginal.IsEnabled = _importSidecar.IsEnabled = false; _saveFrame.IsEnabled = false;
