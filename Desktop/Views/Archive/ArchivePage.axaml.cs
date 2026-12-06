@@ -125,6 +125,21 @@ public partial class ArchivePage : UserControl
         }
     }
     internal Func<bool, Task>? SaveMediaTiles { get; set; }
+    // Dialog page sizes applied from the profile (ReaderSettingsPreferences); each dialog clamps again.
+    private int _filenameSearchPageSize = Config.FilenameSearchPageSizeDefault;
+    private int _mediaHashSearchPageSize = Config.MediaHashSearchPageSizeDefault;
+    /// <summary>Rows per page of the archive file-name search dialog (Config › Archive &amp; media index).</summary>
+    internal int FilenameSearchPageSize
+    {
+        get => _filenameSearchPageSize;
+        set => _filenameSearchPageSize = Math.Clamp(value, Config.DialogPageLimitMinimum, Config.DialogPageLimitMaximum);
+    }
+    /// <summary>Rows per page of the SHA-256 media hash search dialog.</summary>
+    internal int MediaHashSearchPageSize
+    {
+        get => _mediaHashSearchPageSize;
+        set => _mediaHashSearchPageSize = Math.Clamp(value, Config.DialogPageLimitMinimum, Config.DialogPageLimitMaximum);
+    }
     private bool _allVersions = true;
     private int _mediaSort;
     private bool _localizingMediaChoices;

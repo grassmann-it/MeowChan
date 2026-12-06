@@ -1466,6 +1466,7 @@ namespace MeowChan
             FolderSourceHashReadMiBPerMinute = Math.Clamp(FolderSourceHashReadMiBPerMinute,
                 FolderSourceHashReadMiBPerMinuteMinimum, FolderSourceHashReadMiBPerMinuteMaximum);
             SetPhotoHashOptions(GetPhotoHashOptions().Clamped());
+            SetDialogPageLimitOptions(GetDialogPageLimitOptions().Clamped());
             TrayHostProbeMinutes = Math.Clamp(TrayHostProbeMinutes, TrayHostProbeMinutesMinimum, TrayHostProbeMinutesMaximum);
             CompletionScanVisibleMilliseconds = Math.Clamp(CompletionScanVisibleMilliseconds,
                 Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum);
@@ -2229,6 +2230,14 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(BoardArchiveCacheLimit), $"Board archive cache size must be between {BoardArchiveCacheLimitMinimum} and {BoardArchiveCacheLimitMaximum} boards.");
             if (BooruHiddenTagTooltipLimit is < BooruHiddenTagTooltipLimitMinimum or > BooruHiddenTagTooltipLimitMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruHiddenTagTooltipLimit), $"The Booru tooltip tag limit must be between {BooruHiddenTagTooltipLimitMinimum} and {BooruHiddenTagTooltipLimitMaximum} tags.");
+            if (FilenameSearchPageSize is < DialogPageLimitMinimum or > DialogPageLimitMaximum)
+                throw new ArgumentOutOfRangeException(nameof(FilenameSearchPageSize), $"The file name search page size must be between {DialogPageLimitMinimum} and {DialogPageLimitMaximum} rows.");
+            if (MediaHashSearchPageSize is < DialogPageLimitMinimum or > DialogPageLimitMaximum)
+                throw new ArgumentOutOfRangeException(nameof(MediaHashSearchPageSize), $"The media hash search page size must be between {DialogPageLimitMinimum} and {DialogPageLimitMaximum} rows.");
+            if (MediaConflictsPageSize is < DialogPageLimitMinimum or > DialogPageLimitMaximum)
+                throw new ArgumentOutOfRangeException(nameof(MediaConflictsPageSize), $"The media conflicts page size must be between {DialogPageLimitMinimum} and {DialogPageLimitMaximum} entries.");
+            if (ArchiveLocalFileCheckPageSize is < DialogPageLimitMinimum or > DialogPageLimitMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ArchiveLocalFileCheckPageSize), $"The local file check page size must be between {DialogPageLimitMinimum} and {DialogPageLimitMaximum} findings.");
             if (FollowUpJitterSeconds is < FollowUpJitterSecondsMinimum or > FollowUpJitterSecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(FollowUpJitterSeconds), $"The follow-up check jitter must be between {FollowUpJitterSecondsMinimum} and {FollowUpJitterSecondsMaximum} seconds.");
             if (HostRecoverySeconds is < HostRecoverySecondsMinimum or > HostRecoverySecondsMaximum)
@@ -2638,6 +2647,10 @@ namespace MeowChan
                 BoardSuggestionScanThreads = BoardSuggestionScanThreads,
                 BoardArchiveCacheLimit = BoardArchiveCacheLimit,
                 BooruHiddenTagTooltipLimit = BooruHiddenTagTooltipLimit,
+                FilenameSearchPageSize = FilenameSearchPageSize,
+                MediaHashSearchPageSize = MediaHashSearchPageSize,
+                MediaConflictsPageSize = MediaConflictsPageSize,
+                ArchiveLocalFileCheckPageSize = ArchiveLocalFileCheckPageSize,
                 BackgroundProfileEnabled = BackgroundProfileEnabled,
                 FollowUpJitterSeconds = FollowUpJitterSeconds,
                 HostRecoverySeconds = HostRecoverySeconds,
@@ -3032,6 +3045,7 @@ namespace MeowChan
             BoardSuggestionScanThreads = source.BoardSuggestionScanThreads;
             BoardArchiveCacheLimit = source.BoardArchiveCacheLimit;
             BooruHiddenTagTooltipLimit = source.BooruHiddenTagTooltipLimit;
+            SetDialogPageLimitOptions(source.GetDialogPageLimitOptions());
             BackgroundProfileEnabled = source.BackgroundProfileEnabled;
             FollowUpJitterSeconds = source.FollowUpJitterSeconds;
             HostRecoverySeconds = source.HostRecoverySeconds;
@@ -3364,6 +3378,7 @@ namespace MeowChan
             BoardSuggestionScanThreads = source.BoardSuggestionScanThreads;
             BoardArchiveCacheLimit = source.BoardArchiveCacheLimit;
             BooruHiddenTagTooltipLimit = source.BooruHiddenTagTooltipLimit;
+            SetDialogPageLimitOptions(source.GetDialogPageLimitOptions());
             BackgroundProfileEnabled = source.BackgroundProfileEnabled;
             FollowUpJitterSeconds = source.FollowUpJitterSeconds;
             HostRecoverySeconds = source.HostRecoverySeconds;

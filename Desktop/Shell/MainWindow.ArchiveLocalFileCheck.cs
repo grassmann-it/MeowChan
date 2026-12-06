@@ -13,7 +13,8 @@ public partial class MainWindow
     {
         if (_isClosing || _localFileCheckDialog != null || !origin.IsEffectivelyVisible) return;
         using var dialog = new ArchiveLocalFileCheckDialog(scope,
-            (progress, token) => _session.CheckArchiveLocalFilesAsync(scope, progress, token));
+            (progress, token) => _session.CheckArchiveLocalFilesAsync(scope, progress, token),
+            _config.GetDialogPageLimitOptions().Clamped().ArchiveLocalFileCheckPageSize);
         _localFileCheckDialog = dialog;
         try
         {

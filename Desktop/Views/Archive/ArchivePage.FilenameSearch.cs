@@ -109,7 +109,7 @@ public partial class ArchivePage
         try
         {
             if (!FilenameSearchMayReturn(operation)) return;
-            var dialog = new FilenameSearchDialog(_openReader!, query);
+            var dialog = new FilenameSearchDialog(_openReader!, query, FilenameSearchPageSize);
             operation.Dialog = dialog;
             ArchiveFilenameHit? selected;
             try
