@@ -285,11 +285,16 @@ internal static class ExternalJsonThemes
 
     private static Dictionary<string, string> StringMembers(JsonElement element)
     {
-        // The last duplicate wins, like the JSON parsers VS Code and Windows Terminal use. Non-string values (null unsets a color) are skipped.
+        // The last duplicate wins, like the JSON parsers VS Code and Windows Terminal use. A null value unsets the
+        // member and removes any earlier value, so a revoked color stays revoked; other non-strings are skipped.
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (JsonProperty property in element.EnumerateObject())
+        {
             if (property.Value.ValueKind == JsonValueKind.String && property.Value.GetString() is { } value)
                 result[property.Name] = value;
+            else if (property.Value.ValueKind == JsonValueKind.Null)
+                result.Remove(property.Name);
+        }
         return result;
     }
 

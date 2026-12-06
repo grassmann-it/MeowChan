@@ -225,6 +225,36 @@ public sealed class ExternalJsonThemesTests
         Assert.Contains(imported.ImportReport!.ByOutcome(ThemeImportOutcome.Omitted), entry => entry.SourceKey == "sideBar.background");
     }
 
+    [Fact]
+    public async Task ANullForADuplicateColorKeyRevokesTheEarlierValue()
+    {
+        // The last duplicate wins, like the JSON parsers VS Code and Windows Terminal use: a null value unsets
+        // the color and removes any earlier value, and a value after the null sets it again.
+        string json = """
+            {
+              "type": "dark",
+              "colors": {
+                "editor.background": "#282A36",
+                "editor.foreground": "#F8F8F2",
+                "sideBar.background": "#21222C",
+                "sideBar.background": null,
+                "activityBar.background": "#343746",
+                "descriptionForeground": "#C4C8D8",
+                "descriptionForeground": null,
+                "descriptionForeground": "#D4D8E8"
+              }
+            }
+            """;
+        ThemeFileData imported = await ReadAsync(json, "revoked.json");
+        Assert.Equal("#343746", imported.Overrides.Dark["Workspace.Panel"]);
+        Assert.Equal("#D4D8E8", imported.Overrides.Dark["Workspace.Muted"]);
+
+        // A Windows Terminal scheme with a revoked background is unusable instead of keeping the earlier color.
+        string scheme = "{\"name\": \"Revoked\", \"background\": \"#282A36\", \"background\": null, \"foreground\": \"#F8F8F2\"}";
+        ThemeFileException failure = await Assert.ThrowsAsync<ThemeFileException>(() => ReadAsync(scheme, "revoked.json"));
+        Assert.Equal(ThemeFileError.Invalid, failure.Reason);
+    }
+
     [Theory]
     [InlineData("[]")]
     [InlineData("{}")]
