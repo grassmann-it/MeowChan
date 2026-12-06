@@ -489,8 +489,6 @@ public static class SettingsTransfer
             YtDlpExecutablePath = source.YtDlpExecutablePath,
             YtDlpSocketTimeoutSeconds = source.YtDlpSocketTimeoutSeconds,
             GtkCssImportLimitKiB = source.GtkCssImportLimitKiB,
-            MascotFileLimitKiB = source.MascotFileLimitKiB,
-            MascotSourceEdgePx = source.MascotSourceEdgePx,
             ReaderThumbnailWidth = source.ReaderThumbnailWidth,
             ReaderFoldLines = source.ReaderFoldLines,
             ReaderPreviewLines = source.ReaderPreviewLines,

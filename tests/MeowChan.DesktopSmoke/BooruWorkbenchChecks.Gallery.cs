@@ -9,6 +9,7 @@ using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
 using MeowChan.PluginSdk;
 using MeowChan.Testing;

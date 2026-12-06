@@ -2650,7 +2650,12 @@
         <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" />
         <Setter Property="Padding" Value="0" /><Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Button.panel-close, Button.panel-close /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.panel-close">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="Button.panel-close /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
@@ -3049,6 +3054,10 @@
                 <controls:IconGlyph Role="chevrons-right" SlotSize="{StaticResource Workspace.Icon.Slot.ChevronCompact}" />
             </DataTemplate>
         </Setter>
+    </Style>
+    <Style Selector="TabItem /template/ ContentPresenter#PART_HeaderPresenter > AccessText">
+        <Setter Property="MaxLines" Value="1" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
     <Style Selector="Expander">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />

@@ -130,7 +130,7 @@ internal sealed partial class BooruWorkbenchView
             // Validate/measure the full label independently of the visible variant.
             TextBlock measure = new() { Text = _label.Text, FontFamily = _label.FontFamily, FontSize = _label.FontSize,
                 FontWeight = _label.FontWeight, FontStyle = _label.FontStyle };
-            measure.Measure(Size.Infinity);
+            measure.Measure(Avalonia.Size.Infinity);
             return Math.Max(square, measure.DesiredSize.Width + icon + ToolbarGap + WorkspaceTokens.Space(16));
         }
     }
@@ -166,7 +166,7 @@ internal sealed partial class BooruWorkbenchView
             _view._openWatchers.Width = _tier == 0 ? Math.Min(watcher, 136) : _height;
             _view._previewPrivacyButton.Width = _tier <= 1 ? Math.Min(privacy, 154) : _height;
             _view._more.Width = _view._searchHelp.Width = _height;
-            _view._pageActions.Measure(Size.Infinity);
+            _view._pageActions.Measure(Avalonia.Size.Infinity);
 
             bool search = _view._searchHead.IsVisible;
             double actionBudget = _tier == 0 ? 336 : _tier == 1 ? 284 : 148;
@@ -229,7 +229,7 @@ internal sealed partial class BooruWorkbenchView
             _sourceMeasure.FontWeight = picker.FontWeight;
             _sourceMeasure.FontStyle = picker.FontStyle;
             _sourceMeasure.FontStretch = picker.FontStretch;
-            _sourceMeasure.Measure(Size.Infinity);
+            _sourceMeasure.Measure(Avalonia.Size.Infinity);
             double glyphWidth = picker.TryFindResource("ComboBoxIconWidth", out object? token) && token is double width
                 ? width : _height;
             return Math.Ceiling(_sourceMeasure.DesiredSize.Width + picker.Padding.Left + picker.Padding.Right + glyphWidth) + 1;

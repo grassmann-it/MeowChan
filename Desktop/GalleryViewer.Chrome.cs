@@ -75,6 +75,7 @@ internal sealed partial class GalleryViewer
     private Grid _controlsGrid = null!;
     private readonly ToggleButton _modeView = new() { Name = "GalleryModeView", Classes = { "gallery-toolbar-action" } };
     private readonly ToggleButton _modeTag = new() { Name = "GalleryModeTag", Classes = { "gallery-toolbar-action" } };
+    private Border? _trashMenuSeparator;
     private readonly Button _moveToTrash = new() { Name = "GalleryMoveToTrash", IsVisible = false };
     private Func<GalleryEntry, Func<bool>, Task>? _moveToTrashAction;
     private bool _movingToTrash;
@@ -151,7 +152,7 @@ internal sealed partial class GalleryViewer
     private void InitializeMoveToTrash()
     {
         WorkViewElement.SetId(_moveToTrash, "gallery.toolbar.move-to-trash"); Mark(_moveToTrash);
-        AddOverflowSeparator(_moveToTrash);
+        _trashMenuSeparator = AddOverflowSeparator(_moveToTrash);
         AddOverflowItem(_moveToTrash, CommandCatalog.MoveMediaToTrash, label: () => Texts.T("gallery.toolbar.trash"));
         _moveToTrash.Click += (_, _) => RequestMoveToTrash();
         foreach (Control owner in new Control[] { this, _nativeVideoOverlay })

@@ -121,7 +121,7 @@ internal class PanelResizeGrip : GridSplitter
         ResizeCompleted?.Invoke();
     }
 
-    private double? Offset() => this.GetVisualRoot() is Visual root && this.TranslatePoint(default, root) is { } point
+    private double? Offset() => TopLevel.GetTopLevel(this) is { } root && this.TranslatePoint(default, root) is { } point
         ? Orientation == Orientation.Horizontal ? point.Y : point.X
         : null;
 }

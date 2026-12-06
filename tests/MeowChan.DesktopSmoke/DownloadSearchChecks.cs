@@ -199,7 +199,6 @@ internal static class DownloadSearchChecks
                         ActionToolBar toolbar = window.FindControl<ActionToolBar>("WorkspaceListActions")!;
                         Button intake = window.FindControl<Button>("DownloadsIntakeMenuButton")!;
                         MenuFlyout menu = (MenuFlyout)intake.Flyout!;
-                        var details = window.FindControl<Button>("DetailsToggleButton")!;
                         Require(toolbar.DirectHost!.Children.Contains(columns) && toolbar.DirectHost.Children.Contains(details)
                             && columns.Bounds.Right <= details.Bounds.Left && !toolbar.More!.IsVisible,
                             "The Downloads list must keep Columns before Details and have no results More.");

@@ -27,6 +27,8 @@ using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001",
+    Justification = "The workspace host calls EndLifetime to cancel page work and retire the page command routers.")]
 public partial class ArchivePage : UserControl
 {
     internal const int DefaultPageSize = Config.ArchivePageSizeDefault;

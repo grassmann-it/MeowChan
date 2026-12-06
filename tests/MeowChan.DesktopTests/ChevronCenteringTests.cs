@@ -17,6 +17,7 @@ using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.DesktopTests.Support;
 using MeowChan.Gallery;
+using MeowChan.Tests.Shared;
 using MeowChan.Storage;
 using Ursa.Controls;
 
@@ -186,13 +187,13 @@ public sealed class ChevronCenteringTests
             CheckDropDown(window, page.LayoutButton, () => page.LayoutFlyout.ShowAt(page.LayoutButton), page.LayoutFlyout.Hide);
             window.Content = info;
             info.SetTags(["clothed", "bikini"], null, canEdit: true);
-            info.ShowExpansion(false);
+            info.ShowExpansion(open: false, pinned: false);
             ContextGestures.Settle(window);
             var glyph = Assert.IsType<IconGlyph>(info.Expand.Content);
             AssertCentered(window, glyph, WorkspaceMetrics.ChevronNormal);
             Assert.Equal(WorkspaceMetrics.InputHeight, info.Expand.Bounds.Height);
             Assert.Equal(edit.Bounds.Height, info.Expand.Bounds.Height);
-            Assert.Equal(Texts.T("media.sidebar.expand"), ToolTip.GetTip(info.Expand));
+            Assert.Equal(Texts.T("media.sidebar.pin"), ToolTip.GetTip(info.Expand));
             double center = Bounds(info.Expand, window).Center.Y;
             Assert.InRange(Math.Abs(center - Bounds(edit, window).Center.Y), 0, 0.5);
             Assert.InRange(Math.Abs(center - Bounds(rating.StarButtons[0], window).Center.Y), 0, 0.5);
@@ -208,9 +209,9 @@ public sealed class ChevronCenteringTests
             Hover(window, info.Expand);
             Assert.Equal(hover, Presenter(info.Expand).Background);
 
-            info.ShowExpansion(true);
+            info.ShowExpansion(open: true, pinned: true);
             Assert.Equal(WorkspaceIcons.ChevronDown, glyph.Role);
-            Assert.Equal(Texts.T("media.sidebar.collapse"), ToolTip.GetTip(info.Expand));
+            Assert.Equal(Texts.T("media.sidebar.unpin"), ToolTip.GetTip(info.Expand));
             AssertCentered(window, glyph, WorkspaceMetrics.ChevronNormal);
         }
         finally

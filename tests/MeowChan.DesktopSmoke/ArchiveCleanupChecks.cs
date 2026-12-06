@@ -262,7 +262,10 @@ internal static class ArchiveCleanupChecks
         string[] mediaAfter = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
         Require(mediaBefore.Keys.Order(StringComparer.Ordinal).SequenceEqual(mediaAfter), "Preview changed the media file inventory.");
         foreach (string path in mediaAfter)
-            Require(mediaBefore[path].SequenceEqual(await File.ReadAllBytesAsync(path)), "Preview changed " + Path.GetRelativePath(root, path));
+        {
+            byte[] current = await File.ReadAllBytesAsync(path);
+            Require(mediaBefore[path].SequenceEqual(current), "Preview changed " + Path.GetRelativePath(root, path));
+        }
         var after = Durable(profile);
         Require(protectedBefore.Keys.Order().SequenceEqual(after.Keys.Order()) && protectedBefore.All(pair => pair.Value.SequenceEqual(after[pair.Key])),
             "Cleanup changed durable watches/suppression/protection/settings: " + string.Join(", ", protectedBefore.Keys.Union(after.Keys)

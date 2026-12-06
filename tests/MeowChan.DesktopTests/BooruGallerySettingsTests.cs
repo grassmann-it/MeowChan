@@ -13,6 +13,7 @@ using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginHost.Http;
+using MeowChan.Tests.Shared;
 using SkiaSharp;
 
 namespace MeowChan.DesktopTests;

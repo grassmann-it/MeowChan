@@ -17,7 +17,7 @@ internal static partial class MediaPageChecks
         await UntilAsync(() => host.State == DesktopSessionState.Ready && shell.FindControl<Button>("AddUrlButton")!.IsEnabled);
         SmokeNavigation.GoTo(shell, MainWindow.WorkspacePage.Archive);
         ArchivePage page = shell.ArchivePage;
-        await UntilAsync(() => page.IsEffectivelyVisible && page.IsAvailable);
+        await UntilAsync(() => page.IsEffectivelyVisible && page.FindControl<Button>("ArchiveTagManage")?.IsEnabled == true);
         Task tagsClosed = page.OpenTagManagerAsync();
         string before = Texts.Language;
         try

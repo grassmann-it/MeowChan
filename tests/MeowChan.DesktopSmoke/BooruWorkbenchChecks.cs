@@ -483,10 +483,10 @@ internal static partial class BooruWorkbenchChecks
             {
                 Texts.SetLanguage(language);
                 await SettleAsync(owner);
-                MenuFlyout menu = OpenFilter(page);
-                Require((FilterEntry(menu, "booru.search.watch").Header as string)?.StartsWith(Texts.T("booru.toolbar.watchSearch"),
+                MenuFlyout filter = OpenFilter(page);
+                Require((FilterEntry(filter, "booru.search.watch").Header as string)?.StartsWith(Texts.T("booru.toolbar.watchSearch"),
                     StringComparison.Ordinal) == true, "Watch label not localized to " + language);
-                menu.Hide();
+                filter.Hide();
                 Require(!Text(page).Contains("booru.ui."), "A raw key is visible in " + language + ".");
             }
             Application.Current.RequestedThemeVariant = ThemeVariant.Dark;

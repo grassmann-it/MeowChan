@@ -15,6 +15,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls.Docking;
@@ -231,8 +232,6 @@ internal sealed class BottomDockTabStrip : Border
         string tabsLabel = Texts.T("bottomDock.tabs");
         AutomationProperties.SetName(this, Texts.T("bottomDock.name"));
         AutomationProperties.SetName(_tabsPanel, tabsLabel);
-        LocalizeAction(_expandButton, Texts.T("bottomDock.expand"));
-        LocalizeAction(_railButton, Texts.T("bottomDock.rail"));
         LocalizeAction(_halfButton, Texts.T("bottomDock.half"));
         LocalizeAction(_fullButton, Texts.T("bottomDock.full"));
         LocalizeAction(_closeButton, Texts.T("bottomDock.close"));

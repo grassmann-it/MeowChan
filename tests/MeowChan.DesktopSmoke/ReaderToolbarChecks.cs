@@ -892,6 +892,7 @@ internal static class ReaderToolbarChecks
     {
         ReaderMediaPreferences preferences = page.ReaderMedia;
         ActionToolBar bar = Bar(page);
+        var byWidth = new Dictionary<double, string>();
         try
         {
             // In the detached reader the panel stays open throughout the sweep. The list and the automatic
@@ -899,7 +900,6 @@ internal static class ReaderToolbarChecks
             page.ApplyReaderMediaPreferences(preferences with { Sidebar = true, SidebarRight = true, SidebarWidth = 400 });
             await SizeAsync(page, window, "Advanced", 800);
             int previous = bar.LabelTier;
-            var byWidth = new Dictionary<double, string>();
             foreach (int direction in new[] { 1, -1 })
             {
                 byWidth.Clear();

@@ -43,8 +43,8 @@ public partial class MainWindow
         };
         (int Done, int Total)? progress = StorageProgress;
         bool checking = (stateKey is "shell.ready" or "shell.paused") && (progress != null || _storageCheck != null);
-        string progressText = checking && progress is { } count
-            ? Texts.T("footer.statistics.progress", count.Done, count.Total) : string.Empty;
+        string progressText = checking && progress is { } storageProgress
+            ? Texts.T("footer.statistics.progress", storageProgress.Done, storageProgress.Total) : string.Empty;
         string state = checking ? Texts.T("footer.statistics.storage") : Texts.T(stateKey);
         WorkspaceStatus.Text = state;
         WorkspaceStatusProgress.Text = progressText;

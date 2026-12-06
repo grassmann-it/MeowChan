@@ -33,6 +33,7 @@ public partial class MainWindow
     internal ThumbnailDecodeGate InspectorSplitPreviewGate => InspectorRecentList.PreviewGate;
     private readonly ReaderInlineVideoController _inspectorSplitVideoController = new();
     private ThumbnailDecodeGate _inspectorSplitThumbnailGate = null!;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The field tracks the active picture request; its async operation disposes the source in finally.")]
     private CancellationTokenSource? _inspectorSplitLoad;
     private IReadOnlyList<GalleryEntry> _shownInspectorSplitEntries = Array.Empty<GalleryEntry>();
     private GalleryFitPreferences _inspectorSplitFit;
@@ -437,6 +438,7 @@ public partial class MainWindow
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The field tracks the active thumbnail request; its async operation disposes the source after joining the thumbnail tasks.")]
     private CancellationTokenSource? _inspectorSplitStripLoad;
 
     private void UpdateInspectorSplitStrip(bool samePost)

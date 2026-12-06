@@ -44,10 +44,6 @@
                 </Border>
             </ControlTemplate>
         </Setter>
-        <Style Selector="^ /template/ ContentPresenter#PART_HeaderPresenter > AccessText">
-            <Setter Property="MaxLines" Value="1" />
-            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-        </Style>
         <Style Selector="^[TabStripPlacement=Bottom]">
             <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.TopThickness}" />
             <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlBottom}" />

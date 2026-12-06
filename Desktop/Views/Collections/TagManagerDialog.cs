@@ -30,6 +30,8 @@ namespace MeowChan;
 /// changed. A selected tag lists its other names (aliases), and probable duplicates are offered as suggestions only.
 /// Every change is bound to the listed revision.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001",
+    Justification = "The Closed handler disposes the command router at the end of the dialog lifetime.")]
 internal sealed class TagManagerDialog : Window
 {
     private const string ManageRatingsCommand = "media.rating.manage";

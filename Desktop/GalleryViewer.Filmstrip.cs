@@ -111,6 +111,8 @@ internal sealed partial class GalleryViewer
     /// </summary>
     internal void ConfigureFilmstripFlags(FilmstripFlagSettings settings) => _filmstrip.ConfigureFlags(settings);
 
+    internal void SetFilmstripFlagSource(Func<GalleryEntry, FilmstripFlagKinds, FilmstripFlagFacts>? source) => _filmstrip.FlagSource = source;
+
     /// <summary>A favourite, rating or tag changed: the tiles in view read their flags again.</summary>
     internal void RefreshFilmstripFlags() => _filmstrip.RefreshFlags();
 

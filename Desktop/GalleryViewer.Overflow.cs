@@ -269,11 +269,12 @@ internal sealed partial class GalleryViewer
         button.HorizontalContentAlignment = row ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
     }
 
-    private void AddOverflowSeparator(Control? visibleWith = null)
+    private Border AddOverflowSeparator(Control? visibleWith = null)
     {
         Border separator = OverflowSeparator();
         if (visibleWith != null) separator.Bind(IsVisibleProperty, visibleWith.GetObservable(IsVisibleProperty));
         _overflowPanel.Children.Add(separator);
+        return separator;
     }
 
     private static Border OverflowSeparator() => new() { Classes = { "gallery-menu-separator" }, IsHitTestVisible = false };

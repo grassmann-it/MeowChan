@@ -425,7 +425,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     }
 
     // The shortcut of "Show details" from the thread list: the panel opens and the focus lands in the post list once it has posts.
-    private static async Task OpenByKeyboardAsync(MainWindow window, DownloadWindowFixture downloads, ListBox recent, Border panel)
+    private static async Task OpenByKeyboardAsync(MainWindow window, DownloadWindowFixture downloads, InspectorRecentPostList recent, Border panel)
     {
         KeyGesture details = CommandBindings.Gesture("thread.details")!;
         if (panel.IsVisible) Press(window, details.Key, details.KeyModifiers);
