@@ -4076,6 +4076,8 @@
     "media.compare.needsImages": "로컬에 저장된 이미지 두 개를 선택하세요.",
     "media.compare.loading": "이미지 로드 중…",
     "media.compare.failed": "저장된 이미지 두 개를 모두 열 수 없습니다.",
+    "media.compare.zoomFit": "화면에 맞춤",
+    "media.compare.zoomRelative": "화면 맞춤 대비 {0}×",
     "media.selection.count": "{0}개 선택됨",
     "media.selection.countNotSaved": "{0}개 선택됨, 그중 {1}개는 저장되지 않음",
     "media.selection.reason.none": "먼저 타일을 하나 이상 선택하세요.",

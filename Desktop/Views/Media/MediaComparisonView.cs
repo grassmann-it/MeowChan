@@ -1,6 +1,8 @@
 using System;
+using System.Globalization;
 using Avalonia;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
 
@@ -19,6 +21,17 @@ internal readonly record struct MediaComparisonView(double Zoom, Point Center)
 {
     internal const double MaximumZoom = 16;
     internal static MediaComparisonView Fit => new(1, new Point(.5, .5));
+
+    internal static bool IsFitZoom(double zoom) => !double.IsFinite(zoom) || zoom <= 1.0001;
+
+    /// <summary>The common magnification relative to the fitted view (never a percentage or original pixels).</summary>
+    internal static string FormatZoomStatus(double zoom, CultureInfo? culture = null)
+    {
+        if (IsFitZoom(zoom)) return Texts.T("media.compare.zoomFit");
+        double clamped = Math.Clamp(zoom, 1, MaximumZoom);
+        string factor = clamped.ToString("0.##", culture ?? Texts.Culture);
+        return Texts.T("media.compare.zoomRelative", factor);
+    }
 
     internal MediaComparisonView ZoomBy(double factor, MediaComparisonPane pane, Point anchor)
     {

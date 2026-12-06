@@ -4301,6 +4301,8 @@
     "media.compare.needsImages": "Выберите два изображения, сохранённых локально.",
     "media.compare.loading": "Загрузка изображений…",
     "media.compare.failed": "Не удалось открыть оба сохранённых изображения.",
+    "media.compare.zoomFit": "По размеру окна",
+    "media.compare.zoomRelative": "{0}× относительно по размеру окна",
     "media.selection.count": "Выбрано: {0}",
     "media.selection.countNotSaved": "Выбрано: {0}, из них не сохранено: {1}",
     "media.selection.reason.none": "Сначала выберите хотя бы одну плитку.",

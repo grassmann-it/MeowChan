@@ -4041,6 +4041,8 @@
     "media.compare.needsImages": "Vyberte dva místně uložené obrázky.",
     "media.compare.loading": "Načítání obrázků…",
     "media.compare.failed": "Oba uložené obrázky se nepodařilo otevřít.",
+    "media.compare.zoomFit": "Přizpůsobeno",
+    "media.compare.zoomRelative": "{0}× oproti přizpůsobenému zobrazení",
     "media.selection.count": "Vybráno: {0}",
     "media.selection.oneNotSaved": "Vybráno: {0} · neuloženo",
     "media.selection.editTags.hint": "Přidat nebo odebrat štítky u vybraného souboru",
