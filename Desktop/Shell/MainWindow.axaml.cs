@@ -566,7 +566,7 @@ public partial class MainWindow : Window
             if (_isClosing) return;
             RefreshSession();
             _restoreCompleted = _session.Projection.View.State == DesktopSessionState.Ready;
-            if (_restoreCompleted) _downloadCompletionTracker.Seed(_session.Projection.View.Threads);
+            ObserveDownloadCompletions(_session.Projection.View);
             if (_restoreCompleted) StartPluginRecoveryNotices();
             if (_selectedPage == WorkspacePage.Settings) _settingsEditor?.RefreshVisibleBooruAccounts();
             if (!_restoreCompleted)
@@ -1385,7 +1385,10 @@ public partial class MainWindow : Window
             await FlushGalleryPreferencesAsync();
             int mediaTagListWidthBefore = ConfiguredMediaTagListWidth();
             string readerColorSchemeBefore = _config.ReaderColorScheme;
+            bool downloadNotificationsWereEnabled = _config.SystemNotifyDownloads;
             bool readingFilesCleanedUp = await _session.ApplySettingsAsync(candidate);
+            if (downloadNotificationsWereEnabled != _config.SystemNotifyDownloads)
+                ObserveDownloadCompletions(_session.Projection.View);
             if (_session.BackgroundWork.DeferBackgroundWork) _mediaPage?.DeferAudioProbe();
             _booruPage?.View.RefreshTabTitles();
             ApplyMediaTagListWidthAfterSettings(mediaTagListWidthBefore);

@@ -229,6 +229,21 @@ internal sealed class SystemNotificationCoordinator : IDisposable
     private bool _disposed;
 
     internal SystemNotificationCoordinator(
+        Func<SystemNotificationSettings> readSettings,
+        Func<bool> isInForeground,
+        Func<SystemNotificationRequest, bool> showFallback,
+        TimeProvider? clock = null)
+    {
+        _readSettings = readSettings ?? throw new ArgumentNullException(nameof(readSettings));
+        _isInForeground = isInForeground ?? throw new ArgumentNullException(nameof(isInForeground));
+        _showFallback = showFallback ?? throw new ArgumentNullException(nameof(showFallback));
+        _clock = clock ?? TimeProvider.System;
+        _rateLimiter = new SystemNotificationRateLimiter(_clock);
+        _backend = new AvaloniaLabsNotificationBackend();
+        _backend.Activated += OnBackendActivated;
+    }
+
+    internal SystemNotificationCoordinator(
         ISystemNotificationBackend? backend,
         Func<SystemNotificationSettings> readSettings,
         Func<bool> isInForeground,
@@ -245,27 +260,6 @@ internal sealed class SystemNotificationCoordinator : IDisposable
     }
 
     internal event Action<SystemNotificationActivation>? Activated;
-
-    internal static SystemNotificationCoordinator CreateDefault(
-        Func<SystemNotificationSettings> readSettings,
-        Func<bool> isInForeground,
-        Func<SystemNotificationRequest, bool> showFallback,
-        TimeProvider? clock = null)
-    {
-        ArgumentNullException.ThrowIfNull(readSettings);
-        ArgumentNullException.ThrowIfNull(isInForeground);
-        ArgumentNullException.ThrowIfNull(showFallback);
-        AvaloniaLabsNotificationBackend backend = new();
-        try
-        {
-            return new SystemNotificationCoordinator(backend, readSettings, isInForeground, showFallback, clock);
-        }
-        catch
-        {
-            backend.Dispose();
-            throw;
-        }
-    }
 
     internal bool IsNativeAvailable => !_disposed && _backend?.IsAvailable == true;
 
