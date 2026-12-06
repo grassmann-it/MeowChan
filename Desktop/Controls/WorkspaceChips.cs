@@ -25,15 +25,15 @@ internal static class WorkspaceChips
     internal const string Chip = "chip";
     /// <summary>An own tag (filled).</summary>
     internal const string Own = "chip-own";
-    /// <summary>An own tag that is offered, not assigned (solid outline, no fill): "+ name" in the tag bar and dialogs.</summary>
+    /// <summary>An own tag that is offered but unassigned, such as a suggestion in the tag bar.</summary>
     internal const string Available = "chip-available";
     /// <summary>An own tag that comes from the thread, not from the file; the chip shows a small thread mark besides.</summary>
     internal const string Thread = "chip-thread";
-    /// <summary>A provider tag (dashed outline, muted text, category mark). Never one of the user's own tags.</summary>
+    /// <summary>A provider tag with a dashed outline and category mark.</summary>
     internal const string Source = "chip-source";
     /// <summary>An applied or drafted filter value; removable.</summary>
     internal const string Filter = "chip-filter";
-    /// <summary>A filter value that hides matches (error-coloured, thicker outline; its label says "without").</summary>
+    /// <summary>An excluded value in a filter or search draft, with a thicker error-coloured outline.</summary>
     internal const string Exclude = "chip-exclude";
     /// <summary>The small size for tiles and cards.</summary>
     internal const string Compact = "chip-compact";

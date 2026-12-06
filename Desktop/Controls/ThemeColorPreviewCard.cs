@@ -17,7 +17,7 @@ namespace MeowChan.Desktop.Controls;
 /// TH3: the live preview of the colour dialog. A small page (background), a panel on it with text, muted text, an accent button, a chip,
 /// the favorite star and an error line, all painted from the <see cref="ThemePalette"/> the draft would give, not from the colours
 /// the window shows now, so the Light preview is Light even while the app is Dark. Drawn with the same palette keys as the real
-/// controls (Background, Card, CardEdge, Text, Muted, Accent, OnAccent, ChipSurface, ChipBorder, Favorite, Error, ErrorSurface). It takes
+/// controls (Background, Card, CardEdge, Text, Muted, Accent, OnAccent, ChipFill, ChipBorder, Favorite, Error, ErrorSurface). It takes
 /// no input; the accessible name is the title, and the sample lines are read as the text they are.
 /// </summary>
 internal sealed partial class ThemeColorPreviewCard : Border
@@ -107,7 +107,7 @@ internal sealed partial class ThemeColorPreviewCard : Border
         _muted.Foreground = Brush("Workspace.Muted");
         _button.Background = Brush("Workspace.Accent");
         _buttonText.Foreground = Brush("Workspace.OnAccent");
-        _chip.Background = Brush("Workspace.ChipSurface");
+        _chip.Background = Brush("Workspace.ChipFill");
         _chip.BorderBrush = Brush("Workspace.ChipBorder");
         _chipText.Foreground = Brush("Workspace.Text");
         _star.Stroke = Brush(FavoriteStar.Token);

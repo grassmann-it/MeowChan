@@ -67,6 +67,11 @@ internal sealed class ThemePalette
     /// <summary>The Dark disabled outline: the interactive outline mixed half-way into the panel (sRGB).</summary>
     internal const double DisabledOutlineMix = 0.5;
     private const double SegmentPressedMix = 0.08;
+    private const double DarkChipFillMix = 0.27;
+    private const double DarkChipHoverMix = 0.35;
+    private const double LightChipFillMix = 0.34;
+    private const double LightChipHoverMix = 0.42;
+    private const double ChipSelectedTint = 0.16;
     private const byte MediaBarAlpha = 0xE6;
 
     private static readonly ThemeVariationRule PrimaryPressedRule =
@@ -76,6 +81,18 @@ internal sealed class ThemePalette
         new(ThemeTokenVariation.SegmentPressed, ["Workspace.Hover", "Workspace.ControlBorder"],
             seed => Mix(seed("Workspace.ControlBorder"), seed("Workspace.Hover"), SegmentPressedMix), "Hover mixed 8 % toward ControlBorder");
 
+    private static Color ChipFill(Func<string, Color> seed, double amount) =>
+        Mix(seed("Workspace.Text"), seed("Workspace.Panel"), amount);
+
+    private static ThemeVariationRule ChipFillRule(ThemeTokenVariation variation, double amount) =>
+        new(variation, ["Workspace.Panel", "Workspace.Text"], seed => ChipFill(seed, amount),
+            "Panel mixed toward Text for a visible chip fill");
+
+    private static ThemeVariationRule ChipSelectedFillRule(double amount) =>
+        new(ThemeTokenVariation.ChipSelectedFill, ["Workspace.Panel", "Workspace.Text", "Workspace.ChipSelectedBorder"],
+            seed => Mix(seed("Workspace.ChipSelectedBorder"), ChipFill(seed, amount), ChipSelectedTint),
+            "ChipFill mixed 16 % toward ChipSelectedBorder");
+
     private static readonly FrozenDictionary<ThemeTokenVariation, ThemeVariationRule> DarkRules = new ThemeVariationRule[]
     {
         new(ThemeTokenVariation.DisabledOutline, ["Workspace.ControlBorder", "Workspace.Panel"],
@@ -84,6 +101,9 @@ internal sealed class ThemePalette
         new(ThemeTokenVariation.PressedAccent, ["Workspace.Accent"], seed => seed("Workspace.Accent"), "Accent"),
         PrimaryPressedRule,
         SegmentPressedRule,
+        ChipFillRule(ThemeTokenVariation.ChipFill, DarkChipFillMix),
+        ChipFillRule(ThemeTokenVariation.ChipHoverFill, DarkChipHoverMix),
+        ChipSelectedFillRule(DarkChipFillMix),
         new(ThemeTokenVariation.PressedAccentBorder, ["Workspace.AccentHover"], seed => seed("Workspace.AccentHover"), "AccentHover"),
         new(ThemeTokenVariation.PressedAccentText, ["Workspace.AccentHover"], seed => seed("Workspace.AccentHover"), "AccentHover"),
         new(ThemeTokenVariation.AccentPreview, ["Workspace.Accent"], seed => WithAlpha(seed("Workspace.Accent"), PreviewAlpha), "Accent at 40 % alpha"),
@@ -100,6 +120,9 @@ internal sealed class ThemePalette
         new(ThemeTokenVariation.PressedAccent, ["Workspace.Accent"], seed => Scale(seed("Workspace.Accent"), PressedStep), "Accent × 0.8"),
         PrimaryPressedRule,
         SegmentPressedRule,
+        ChipFillRule(ThemeTokenVariation.ChipFill, LightChipFillMix),
+        ChipFillRule(ThemeTokenVariation.ChipHoverFill, LightChipHoverMix),
+        ChipSelectedFillRule(LightChipFillMix),
         new(ThemeTokenVariation.PressedAccentBorder, ["Workspace.Accent"], seed => Scale(seed("Workspace.Accent"), PressedStep), "Accent × 0.8 (pressed accent)"),
         new(ThemeTokenVariation.PressedAccentText, ["Workspace.Accent"], seed => Scale(seed("Workspace.Accent"), PressedStep), "Accent × 0.8 (pressed accent)"),
         new(ThemeTokenVariation.AccentPreview, ["Workspace.Accent"], seed => WithAlpha(seed("Workspace.Accent"), PreviewAlpha), "Accent at 40 % alpha"),

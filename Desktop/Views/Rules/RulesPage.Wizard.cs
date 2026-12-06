@@ -193,7 +193,7 @@ public partial class RulesPage
             // The mark is a word, not a colour: a review step with an invalid field or a changed saved rule says so on the chip.
             chip.Content = Texts.T("rules.wizard.stepChip", (int)value, StepTitle(value))
                 + (attention ? " · " + Texts.T("rules.wizard.needsAttention") : string.Empty);
-            // R4: distinguish current (accent border), completed (filled neutral chip) and upcoming (outlined chip-available); never warning colour.
+            // The current step has an accent outline, and upcoming steps use a quieter outline than completed ones.
             chip.Classes.Set("chip-selected", current);
             chip.Classes.Set("chip-available", !current && !completed);
             chip.IsEnabled = IsEditable && _wizard.CanGoTo(value);

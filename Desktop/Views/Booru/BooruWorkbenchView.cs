@@ -227,7 +227,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         AutomationProperties.SetAutomationId(_cancel, CancelName);
         AutomationProperties.SetAutomationId(_retry, RetryName);
         AutomationProperties.SetAutomationId(_more, "BooruMore");
-        InstallTagDraftStyles();
         // Every key of the workbench, on the Danbooru page and in its window, runs in the "booru" context (S3 P2-4): a default that a saved binding took
         // away only elsewhere (a partial yield) stays active here (EffectiveShortcutBindings.EnterKeyContext).
         _keyContextHost = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "booru");

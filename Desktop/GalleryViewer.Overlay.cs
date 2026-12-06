@@ -577,7 +577,8 @@ internal sealed partial class GalleryViewer
         SetOverlayBackground(_chrome, OverlayControlsEffective, background);
         // V2: docked, the info line stands on the dock without a plate of its own; over the picture it keeps the translucent plate.
         _infoOverlay.Background = InfoLineBackground(OverlayControlsEffective, background);
-        SetOverlayBackground(_contextPanel, ContextOverPicture, background);
+        // The side panel contains text and chips whose contrast should be independent of the picture.
+        SetOverlayBackground(_contextPanel, ContextOverPicture, new SolidColorBrush(tone));
         if (_video?.TransportControl is Border transport)
         {
             SetOverlayBackground(transport, OverlayControlsEffective, background);
