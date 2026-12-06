@@ -66,11 +66,11 @@ internal static partial class Program
         }
         // Successful handoff needs neither Avalonia nor a secondary log writer. Keep the usual startup/error
         // path if the owner cannot acknowledge, including when an older version holds the profile lease.
-        if (ProfileStartup.TryActivationOnLockConflict && ProfileActivation.ResolveStartupWorkingProfile() is { } working &&
-            ProfileActivation.HasContendingLease(working))
+        if (ProfileStartup.TryActivationOnLockConflict)
         {
-            ProfileStartup.TryActivationOnLockConflict = false;
-            if (ProfileActivation.TryActivateAsync(working).GetAwaiter().GetResult()) return 0;
+            (bool contended, bool activated) = ProfileActivation.TryHandOff();
+            if (contended) ProfileStartup.TryActivationOnLockConflict = false;
+            if (activated) return 0;
         }
         StartupFolderSession? folderSession = startupFolder == null ? null : new StartupFolderSession(startupFolder);
         ProfileStartup.FolderSession = folderSession;
