@@ -7631,6 +7631,26 @@
     "settings.effects.motion.reduced": "减弱",
     "settings.effects.motion.off": "关闭",
     "settings.effects.batteryRdp": "电池供电或远程桌面时关闭效果",
-    "settings.effects.batteryRdp.hint": "在使用电池供电、节能模式或远程桌面（RDP）会话时自动关闭动态与视觉效果。高对比度模式下效果始终关闭。"
+    "settings.effects.batteryRdp.hint": "在使用电池供电、节能模式或远程桌面（RDP）会话时自动关闭动态与视觉效果。高对比度模式下效果始终关闭。",
+    "effects.linux.compositor.kwin": "KDE / KWin",
+    "effects.linux.compositor.hyprland": "Hyprland",
+    "effects.linux.compositor.sway": "Sway / SwayFX",
+    "effects.linux.compositor.niri": "niri",
+    "effects.linux.compositor.wayfire": "Wayfire",
+    "effects.linux.compositor.picom": "picom (X11)",
+    "effects.linux.compositor.gnome": "GNOME (Mutter)",
+    "effects.linux.compositor.unknown": "未知合成器",
+    "effects.linux.guidance.kwin": "已检测到 KWin：Blur 将使用 KWin 原生背景模糊。媒体查看器和视频始终保持不透明。",
+    "effects.linux.guidance.rule": "已检测到 {0}：请选择 Transparent，并在合成器中为 WM_CLASS“{1}”添加规则（见帮助）。媒体查看器和视频始终保持不透明。",
+    "effects.linux.guidance.gnome": "已检测到 GNOME（无模糊）：Mutter 在 X11/XWayland 下不提供背景模糊。Transparent 会直接透出未模糊的桌面内容，可能影响可读性。",
+    "effects.linux.guidance.unknown": "未检测到支持背景模糊的合成器。窗口材质将回退到不透明的主题表面；Transparent 绝不会自动启用。",
+    "effects.linux.recipe.kwin": "KWin：在 MeowChan 中选择 Blur；KWin 会通过 _KDE_NET_WM_BLUR_BEHIND_REGION 自动模糊窗口背景。",
+    "effects.linux.recipe.hyprland": "Hyprland：选择 Transparent，并匹配 WM_CLASS“{0}”（例如：windowrule = opacity 0.90 0.85, match:class ^({0})$ 或 windowrulev2 = opacity 0.90 0.85, class:^({0})$）。",
+    "effects.linux.recipe.sway": "SwayFX：选择 Transparent，并在 Sway 配置中启用模糊及 for_window [class=\"^{0}$\"] opacity 0.92（不含 SwayFX 的原版 Sway 不支持模糊）。",
+    "effects.linux.recipe.niri": "niri (≥ 26.04)：选择 Transparent，并为 app-id=\"^{0}$\" 添加启用 background-effect 模糊的 window-rule（见帮助）。",
+    "effects.linux.recipe.wayfire": "Wayfire：选择 Transparent，并在 wayfire.ini 中启用 blur 插件；带有 WM_CLASS“{0}”的半透明窗口会自动获得模糊效果。",
+    "effects.linux.recipe.picom": "picom (X11)：选择 Transparent 并启用 blur-method = \"dual_kawase\"（需要时可配合 class_g = '{0}'）。",
+    "effects.linux.recipe.gnome": "GNOME：X11/XWayland 下无背景模糊。除非使用 Blur my Shell 等 Wayland 扩展，否则请将窗口材质保持关闭。",
+    "effects.linux.recipe.unknown": "请参阅用户指南中针对 KWin、Hyprland、SwayFX、niri、Wayfire 与 picom（使用 WM_CLASS“{0}”）的配置示例。"
   }
 }

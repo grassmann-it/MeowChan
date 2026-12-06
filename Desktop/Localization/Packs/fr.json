@@ -7768,6 +7768,26 @@
     "settings.effects.motion.reduced": "Réduit",
     "settings.effects.motion.off": "Désactivé",
     "settings.effects.batteryRdp": "Désactiver les effets sur batterie ou Bureau à distance",
-    "settings.effects.batteryRdp.hint": "Désactive automatiquement les effets visuels et de mouvement sur batterie, en mode d’économie d’énergie ou dans une session Bureau à distance (RDP). Le contraste élevé désactive toujours les effets."
+    "settings.effects.batteryRdp.hint": "Désactive automatiquement les effets visuels et de mouvement sur batterie, en mode d’économie d’énergie ou dans une session Bureau à distance (RDP). Le contraste élevé désactive toujours les effets.",
+    "effects.linux.compositor.kwin": "KDE / KWin",
+    "effects.linux.compositor.hyprland": "Hyprland",
+    "effects.linux.compositor.sway": "Sway / SwayFX",
+    "effects.linux.compositor.niri": "niri",
+    "effects.linux.compositor.wayfire": "Wayfire",
+    "effects.linux.compositor.picom": "picom (X11)",
+    "effects.linux.compositor.gnome": "GNOME (Mutter)",
+    "effects.linux.compositor.unknown": "Compositeur inconnu",
+    "effects.linux.guidance.kwin": "KWin détecté : Blur utilise le flou d’arrière-plan natif de KWin. La visionneuse et la vidéo restent opaques.",
+    "effects.linux.guidance.rule": "{0} détecté : choisissez Transparent et ajoutez une règle de compositeur pour WM_CLASS « {1} » (voir l’Aide). La visionneuse et la vidéo restent opaques.",
+    "effects.linux.guidance.gnome": "GNOME détecté (sans flou) : Mutter ne fournit aucun flou d’arrière-plan sous X11/XWayland. Transparent laisse voir le bureau sans flou et peut nuire à la lisibilité.",
+    "effects.linux.guidance.unknown": "Aucun compositeur avec flou pris en charge détecté. Le matériau de fenêtre revient à une surface opaque du thème ; Transparent n’est jamais activé automatiquement.",
+    "effects.linux.recipe.kwin": "KWin : choisissez Blur dans MeowChan ; KWin floute automatiquement l’arrière-plan via _KDE_NET_WM_BLUR_BEHIND_REGION.",
+    "effects.linux.recipe.hyprland": "Hyprland : choisissez Transparent et ciblez WM_CLASS « {0} » (par ex. : windowrule = opacity 0.90 0.85, match:class ^({0})$ ou windowrulev2 = opacity 0.90 0.85, class:^({0})$).",
+    "effects.linux.recipe.sway": "SwayFX : choisissez Transparent et activez le flou dans votre configuration Sway avec for_window [class=\"^{0}$\"] opacity 0.92 (Sway standard sans SwayFX n’a pas de flou).",
+    "effects.linux.recipe.niri": "niri (≥ 26.04) : choisissez Transparent et ajoutez une règle window-rule ciblant app-id=\"^{0}$\" avec le flou background-effect activé (voir l’Aide).",
+    "effects.linux.recipe.wayfire": "Wayfire : choisissez Transparent et activez le greffon blur dans wayfire.ini ; les fenêtres translucides avec WM_CLASS « {0} » sont floutées automatiquement.",
+    "effects.linux.recipe.picom": "picom (X11) : choisissez Transparent et activez blur-method = \"dual_kawase\" (avec class_g = '{0}' si besoin).",
+    "effects.linux.recipe.gnome": "GNOME : aucun flou sous X11/XWayland. Laissez le matériau de fenêtre désactivé sauf si vous utilisez une extension Wayland telle que Blur my Shell.",
+    "effects.linux.recipe.unknown": "Consultez le guide d’utilisation pour les recettes KWin, Hyprland, SwayFX, niri, Wayfire et picom utilisant WM_CLASS « {0} »."
   }
 }

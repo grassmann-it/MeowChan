@@ -15,6 +15,7 @@ internal static class PlatformDiagnostics
     internal const string MotionKey = "platform:motion-signal";
     internal const string SummaryKey = "platform:summary";
     internal const string LogConfigurationKey = "platform:log-configuration";
+    internal const string CompositorKey = "platform:linux-compositor";
 
     internal static IReadOnlyList<DiagnosticEntry> Entries()
     {
@@ -50,7 +51,29 @@ internal static class PlatformDiagnostics
             logLine + Environment.NewLine + DesktopLog.LogLevelEnvironmentVariable + ", " + DesktopLog.FileSizeMiBEnvironmentVariable + ", "
             + DesktopLog.RetainedFilesEnvironmentVariable + ", " + DesktopLog.RetainedDaysEnvironmentVariable, null)
         { Kind = DiagnosticKind.Information });
+        if (OperatingSystem.IsLinux())
+            entries.Add(CompositorEntry(LinuxCompositor.Current));
         return entries;
+    }
+
+    internal static DiagnosticEntry CompositorEntry(LinuxCompositorInfo compositor)
+    {
+        ArgumentNullException.ThrowIfNull(compositor);
+        string blur = compositor.BlurSupport switch
+        {
+            LinuxBlurSupport.NativeBlurBehind => "native blur-behind (_KDE_NET_WM_BLUR_BEHIND_REGION)",
+            LinuxBlurSupport.CompositorRule => "Transparent + compositor rule",
+            _ when compositor.HasNoBlurWarning => "no blur on X11/XWayland (warning)",
+            _ => "no blur detected"
+        };
+        string summary = $"Linux compositor: {compositor.Name} ({blur})";
+        string details = summary + Environment.NewLine
+            + $"Detection source: {compositor.DetectionSource}" + Environment.NewLine
+            + $"WM_CLASS: {LinuxCompositor.WmClass}" + Environment.NewLine
+            + $"Recommended opt-in level: {compositor.RecommendedOptInLevel}; auto-transparency allowed: {(compositor.AllowsAutoTransparency ? "yes" : "no")}" + Environment.NewLine
+            + "Media viewer and LibVLC video surfaces always remain opaque.";
+        return new DiagnosticEntry(CompositorKey, Texts.T("diagnostics.platform"), "MeowChan", summary, details, null)
+        { Kind = DiagnosticKind.Information };
     }
 
     /// <summary>Short state word: tells "signal not read" apart from "signal says off".</summary>

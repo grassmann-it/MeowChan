@@ -7842,6 +7842,26 @@
     "settings.effects.motion.reduced": "Omezený",
     "settings.effects.motion.off": "Vypnuto",
     "settings.effects.batteryRdp": "Vypnout efekty na baterii nebo při RDP",
-    "settings.effects.batteryRdp.hint": "Automaticky vypne pohybové a vizuální efekty při napájení z baterie, v úsporném režimu nebo v relaci Vzdálené plochy (RDP). Vysoký kontrast efekty vypíná vždy."
+    "settings.effects.batteryRdp.hint": "Automaticky vypne pohybové a vizuální efekty při napájení z baterie, v úsporném režimu nebo v relaci Vzdálené plochy (RDP). Vysoký kontrast efekty vypíná vždy.",
+    "effects.linux.compositor.kwin": "KDE / KWin",
+    "effects.linux.compositor.hyprland": "Hyprland",
+    "effects.linux.compositor.sway": "Sway / SwayFX",
+    "effects.linux.compositor.niri": "niri",
+    "effects.linux.compositor.wayfire": "Wayfire",
+    "effects.linux.compositor.picom": "picom (X11)",
+    "effects.linux.compositor.gnome": "GNOME (Mutter)",
+    "effects.linux.compositor.unknown": "Neznámý kompozitor",
+    "effects.linux.guidance.kwin": "Detekován KWin: Blur používá nativní rozmazání pozadí v KWin. Prohlížeč médií a video zůstávají neprůhledné.",
+    "effects.linux.guidance.rule": "Detekován {0}: zvolte Transparent a přidejte pravidlo kompozitoru pro WM_CLASS „{1}“ (viz Nápověda). Prohlížeč médií a video zůstávají neprůhledné.",
+    "effects.linux.guidance.gnome": "Detekován GNOME (bez Blur): Mutter v X11/XWayland neposkytuje rozmazání pozadí. Transparent zobrazí nerozmazaný obsah plochy a může zhoršit čitelnost.",
+    "effects.linux.guidance.unknown": "Nebyl detekován podporovaný kompozitor s rozmazáním. Materiál okna se vrací k neprůhledné ploše motivu; Transparent se nikdy nezapíná automaticky.",
+    "effects.linux.recipe.kwin": "KWin: zvolte v MeowChan Blur; KWin automaticky rozmaže pozadí okna přes _KDE_NET_WM_BLUR_BEHIND_REGION.",
+    "effects.linux.recipe.hyprland": "Hyprland: zvolte Transparent a použijte pravidlo pro WM_CLASS „{0}“ (např. windowrule = opacity 0.90 0.85, match:class ^({0})$ nebo windowrulev2 = opacity 0.90 0.85, class:^({0})$).",
+    "effects.linux.recipe.sway": "SwayFX: zvolte Transparent a zapněte rozmazání v konfiguraci Sway pomocí for_window [class=\"^{0}$\"] opacity 0.92 (běžný Sway bez SwayFX rozmazání nemá).",
+    "effects.linux.recipe.niri": "niri (≥ 26.04): zvolte Transparent a přidejte pravidlo window-rule pro app-id=\"^{0}$\" se zapnutým background-effect rozmazáním (viz Nápověda).",
+    "effects.linux.recipe.wayfire": "Wayfire: zvolte Transparent a zapněte plugin blur v wayfire.ini; průsvitná okna s WM_CLASS „{0}“ se rozmažou automaticky.",
+    "effects.linux.recipe.picom": "picom (X11): zvolte Transparent a zapněte blur-method = \"dual_kawase\" (případně s class_g = '{0}').",
+    "effects.linux.recipe.gnome": "GNOME: v X11/XWayland bez rozmazání. Ponechte materiál okna vypnutý, pokud nepoužíváte rozšíření Waylandu jako Blur my Shell.",
+    "effects.linux.recipe.unknown": "Postupy pro KWin, Hyprland, SwayFX, niri, Wayfire a picom s WM_CLASS „{0}“ najdete v uživatelské příručce."
   }
 }

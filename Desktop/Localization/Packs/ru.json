@@ -7820,6 +7820,26 @@
     "settings.effects.motion.reduced": "Уменьшенное",
     "settings.effects.motion.off": "Выключено",
     "settings.effects.batteryRdp": "Отключать эффекты от батареи или по RDP",
-    "settings.effects.batteryRdp.hint": "Автоматически отключает визуальные эффекты и движение при питании от батареи, в режиме энергосбережения или в сеансе удалённого рабочего стола (RDP). При высокой контрастности эффекты всегда отключены."
+    "settings.effects.batteryRdp.hint": "Автоматически отключает визуальные эффекты и движение при питании от батареи, в режиме энергосбережения или в сеансе удалённого рабочего стола (RDP). При высокой контрастности эффекты всегда отключены.",
+    "effects.linux.compositor.kwin": "KDE / KWin",
+    "effects.linux.compositor.hyprland": "Hyprland",
+    "effects.linux.compositor.sway": "Sway / SwayFX",
+    "effects.linux.compositor.niri": "niri",
+    "effects.linux.compositor.wayfire": "Wayfire",
+    "effects.linux.compositor.picom": "picom (X11)",
+    "effects.linux.compositor.gnome": "GNOME (Mutter)",
+    "effects.linux.compositor.unknown": "Неизвестный композитор",
+    "effects.linux.guidance.kwin": "Обнаружен KWin: Blur использует встроенное размытие фона KWin. Просмотрщик медиа и видео остаются непрозрачными.",
+    "effects.linux.guidance.rule": "Обнаружен {0}: выберите Transparent и добавьте правило композитора для WM_CLASS «{1}» (см. Справку). Просмотрщик медиа и видео остаются непрозрачными.",
+    "effects.linux.guidance.gnome": "Обнаружен GNOME (без размытия): Mutter не поддерживает размытие фона в X11/XWayland. Режим Transparent показывает рабочий стол без размытия и может снижать читаемость.",
+    "effects.linux.guidance.unknown": "Поддерживаемый композитор с размытием не обнаружен. Материал окна возвращается к непрозрачной поверхности темы; Transparent никогда не включается автоматически.",
+    "effects.linux.recipe.kwin": "KWin: выберите Blur в MeowChan; KWin автоматически размывает фон окна через _KDE_NET_WM_BLUR_BEHIND_REGION.",
+    "effects.linux.recipe.hyprland": "Hyprland: выберите Transparent и настройте правило для WM_CLASS «{0}» (например: windowrule = opacity 0.90 0.85, match:class ^({0})$ или windowrulev2 = opacity 0.90 0.85, class:^({0})$).",
+    "effects.linux.recipe.sway": "SwayFX: выберите Transparent и включите размытие в конфигурации Sway с for_window [class=\"^{0}$\"] opacity 0.92 (обычный Sway без SwayFX не поддерживает размытие).",
+    "effects.linux.recipe.niri": "niri (≥ 26.04): выберите Transparent и добавьте правило window-rule для app-id=\"^{0}$\" с включённым размытием background-effect (см. Справку).",
+    "effects.linux.recipe.wayfire": "Wayfire: выберите Transparent и включите модуль blur в wayfire.ini; полупрозрачные окна с WM_CLASS «{0}» размываются автоматически.",
+    "effects.linux.recipe.picom": "picom (X11): выберите Transparent и включите blur-method = \"dual_kawase\" (при необходимости с class_g = '{0}').",
+    "effects.linux.recipe.gnome": "GNOME: в X11/XWayland размытие отсутствует. Оставьте материал окна выключенным, если не используете расширение Wayland вроде Blur my Shell.",
+    "effects.linux.recipe.unknown": "Смотрите руководство пользователя для рецептов KWin, Hyprland, SwayFX, niri, Wayfire и picom с WM_CLASS «{0}»."
   }
 }

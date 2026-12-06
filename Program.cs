@@ -122,6 +122,7 @@ internal static partial class Program
         AppContext.SetSwitch("Avalonia.Diagnostics.Diagnostic.IsEnabled", true);
         return AppBuilder.Configure<App>()
             .UsePlatformDetect()
+            .With(new X11PlatformOptions { WmClass = LinuxCompositor.WmClass })
             .WithInterFont()
             .With(MeowChan.Desktop.ReaderFonts.ManagerOptions())
             .LogToTrace();

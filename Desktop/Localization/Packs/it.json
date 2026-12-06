@@ -7774,6 +7774,26 @@
     "settings.effects.motion.reduced": "Ridotto",
     "settings.effects.motion.off": "Disattivato",
     "settings.effects.batteryRdp": "Disattiva effetti a batteria o Desktop remoto",
-    "settings.effects.batteryRdp.hint": "Disattiva automaticamente gli effetti visivi e di movimento con alimentazione a batteria, in modalità risparmio energetico o in una sessione Desktop remoto (RDP). Il contrasto elevato disattiva sempre gli effetti."
+    "settings.effects.batteryRdp.hint": "Disattiva automaticamente gli effetti visivi e di movimento con alimentazione a batteria, in modalità risparmio energetico o in una sessione Desktop remoto (RDP). Il contrasto elevato disattiva sempre gli effetti.",
+    "effects.linux.compositor.kwin": "KDE / KWin",
+    "effects.linux.compositor.hyprland": "Hyprland",
+    "effects.linux.compositor.sway": "Sway / SwayFX",
+    "effects.linux.compositor.niri": "niri",
+    "effects.linux.compositor.wayfire": "Wayfire",
+    "effects.linux.compositor.picom": "picom (X11)",
+    "effects.linux.compositor.gnome": "GNOME (Mutter)",
+    "effects.linux.compositor.unknown": "Compositore sconosciuto",
+    "effects.linux.guidance.kwin": "Rilevato KWin: Blur usa la sfocatura nativa dello sfondo di KWin. Il visualizzatore multimediale e il video restano opachi.",
+    "effects.linux.guidance.rule": "Rilevato {0}: scegli Transparent e aggiungi una regola del compositore per WM_CLASS «{1}» (vedi Guida). Il visualizzatore multimediale e il video restano opachi.",
+    "effects.linux.guidance.gnome": "Rilevato GNOME (senza sfocatura): Mutter non offre sfocatura dello sfondo su X11/XWayland. Transparent mostra il desktop senza sfocatura e può ridurre la leggibilità.",
+    "effects.linux.guidance.unknown": "Nessun compositore con sfocatura supportato rilevato. Il materiale della finestra torna a una superficie opaca del tema; Transparent non viene mai attivato automaticamente.",
+    "effects.linux.recipe.kwin": "KWin: scegli Blur in MeowChan; KWin sfoca automaticamente dietro l’interfaccia tramite _KDE_NET_WM_BLUR_BEHIND_REGION.",
+    "effects.linux.recipe.hyprland": "Hyprland: scegli Transparent e abbina WM_CLASS «{0}» (ad esempio: windowrule = opacity 0.90 0.85, match:class ^({0})$ oppure windowrulev2 = opacity 0.90 0.85, class:^({0})$).",
+    "effects.linux.recipe.sway": "SwayFX: scegli Transparent e attiva la sfocatura nella configurazione di Sway con for_window [class=\"^{0}$\"] opacity 0.92 (Sway standard senza SwayFX non ha sfocatura).",
+    "effects.linux.recipe.niri": "niri (≥ 26.04): scegli Transparent e aggiungi una regola window-rule per app-id=\"^{0}$\" con sfocatura background-effect attiva (vedi Guida).",
+    "effects.linux.recipe.wayfire": "Wayfire: scegli Transparent e attiva il plugin blur in wayfire.ini; le finestre traslucide con WM_CLASS «{0}» vengono sfocate automaticamente.",
+    "effects.linux.recipe.picom": "picom (X11): scegli Transparent e attiva blur-method = \"dual_kawase\" (usando class_g = '{0}' se necessario).",
+    "effects.linux.recipe.gnome": "GNOME: nessuna sfocatura su X11/XWayland. Lascia il materiale della finestra disattivato a meno che non usi un’estensione Wayland come Blur my Shell.",
+    "effects.linux.recipe.unknown": "Consulta la guida utente per le ricette di KWin, Hyprland, SwayFX, niri, Wayfire e picom con WM_CLASS «{0}»."
   }
 }

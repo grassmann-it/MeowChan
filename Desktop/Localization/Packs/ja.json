@@ -7631,6 +7631,26 @@
     "settings.effects.motion.reduced": "軽減",
     "settings.effects.motion.off": "オフ",
     "settings.effects.batteryRdp": "バッテリー駆動時・リモートデスクトップ時はエフェクトをオフ",
-    "settings.effects.batteryRdp.hint": "バッテリー駆動時、省電力モード時、またはリモートデスクトップ（RDP）セッション中はモーションと視覚エフェクトを自動的にオフにします。ハイコントラスト時は常にオフになります。"
+    "settings.effects.batteryRdp.hint": "バッテリー駆動時、省電力モード時、またはリモートデスクトップ（RDP）セッション中はモーションと視覚エフェクトを自動的にオフにします。ハイコントラスト時は常にオフになります。",
+    "effects.linux.compositor.kwin": "KDE / KWin",
+    "effects.linux.compositor.hyprland": "Hyprland",
+    "effects.linux.compositor.sway": "Sway / SwayFX",
+    "effects.linux.compositor.niri": "niri",
+    "effects.linux.compositor.wayfire": "Wayfire",
+    "effects.linux.compositor.picom": "picom (X11)",
+    "effects.linux.compositor.gnome": "GNOME (Mutter)",
+    "effects.linux.compositor.unknown": "不明なコンポジター",
+    "effects.linux.guidance.kwin": "KWin を検出しました: Blur は KWin のネイティブ背景ぼかしを使用します。メディアビューアーと動画は不透明のままです。",
+    "effects.linux.guidance.rule": "{0} を検出しました: Transparent を選択し、WM_CLASS「{1}」向けのコンポジタールールを追加してください（ヘルプ参照）。メディアビューアーと動画は不透明のままです。",
+    "effects.linux.guidance.gnome": "GNOME を検出しました（ぼかしなし）: Mutter は X11/XWayland で背景ぼかしを提供しません。Transparent はぼかしのないデスクトップ背景が透け、可読性が低下するおそれがあります。",
+    "effects.linux.guidance.unknown": "対応するぼかしコンポジターが検出されませんでした。ウィンドウ素材はテーマの不透明サーフェスにフォールバックします。Transparent が自動で有効になることはありません。",
+    "effects.linux.recipe.kwin": "KWin: MeowChan で Blur を選択すると、KWin が _KDE_NET_WM_BLUR_BEHIND_REGION により自動で背景をぼかします。",
+    "effects.linux.recipe.hyprland": "Hyprland: Transparent を選択し、WM_CLASS「{0}」に一致するルールを設定してください（例: windowrule = opacity 0.90 0.85, match:class ^({0})$ または windowrulev2 = opacity 0.90 0.85, class:^({0})$）。",
+    "effects.linux.recipe.sway": "SwayFX: Transparent を選択し、Sway 設定でぼかしと for_window [class=\"^{0}$\"] opacity 0.92 を有効にしてください（通常の Sway にはぼかし機能がありません）。",
+    "effects.linux.recipe.niri": "niri (≥ 26.04): Transparent を選択し、app-id=\"^{0}$\" に一致して background-effect のぼかしを有効にする window-rule を追加してください（ヘルプ参照）。",
+    "effects.linux.recipe.wayfire": "Wayfire: Transparent を選択し、wayfire.ini で blur プラグインを有効にしてください。WM_CLASS「{0}」の半透明ウィンドウは自動でぼかされます。",
+    "effects.linux.recipe.picom": "picom (X11): Transparent を選択し、blur-method = \"dual_kawase\" を有効にしてください（必要に応じて class_g = '{0}' を指定）。",
+    "effects.linux.recipe.gnome": "GNOME: X11/XWayland ではぼかしを利用できません。Blur my Shell などの Wayland 拡張を使わない限り、ウィンドウ素材はオフのままにしてください。",
+    "effects.linux.recipe.unknown": "WM_CLASS「{0}」を使った KWin、Hyprland、SwayFX、niri、Wayfire、picom の設定例はユーザーガイドを参照してください。"
   }
 }
