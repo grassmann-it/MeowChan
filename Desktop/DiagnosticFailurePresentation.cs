@@ -115,7 +115,8 @@ internal static class DiagnosticFailurePresentation
                 : failure.Kind == FailureKind.Storage ? Next("diagnostics.observed.checkStorage", retry)
                 : IsWaiting(progress) ? Next("diagnostics.observed.wait")
                 : failure.Kind == FailureKind.InvalidData
-                    || failure.HttpStatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound
+                    || (failure.DiagnosticCode != FailureDiagnostics.ProxyTunnelCode
+                        && failure.HttpStatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound)
                     ? Next("diagnostics.observed.checkSourceRetry", retry)
                 : Next("diagnostics.observed.retry", retry));
         return Redact(string.Join(Environment.NewLine, lines));
@@ -222,7 +223,8 @@ internal static class DiagnosticFailurePresentation
         if (failure.DiagnosticCode == BrowserChallengeException.Code)
             return [Of("work.browserChallenge", "work.browserChallenge")];
         List<Fact> facts = new();
-        if (failure.DiagnosticCode == FailureDiagnostics.ProxyTunnelCode)
+        bool proxyTunnel = failure.DiagnosticCode == FailureDiagnostics.ProxyTunnelCode;
+        if (proxyTunnel)
             facts.Add(Of("diagnostics.observed.proxyTunnel", "failure.short.proxyTunnel"));
         if (operation == DiagnosticOperation.Media && failure.DiagnosticCode == FailureDiagnostics.ResponseEndedCode)
             facts.Add(Of("work.responseEnded", "work.responseEnded"));
@@ -232,7 +234,9 @@ internal static class DiagnosticFailurePresentation
             facts.Add(operation == DiagnosticOperation.Selection
                 ? Of("diagnostics.observed.unknown", "failure.short.unknown", known: false)
                 : Of("diagnostics.observed.storage", "failure.short.storage"));
-        if (failure.HttpStatusCode is System.Net.HttpStatusCode http)
+        // A status that accompanies a proxy tunnel failure comes from the proxy, not from the target site;
+        // it stays visible on the technical line but is not interpreted as a target response.
+        if (!proxyTunnel && failure.HttpStatusCode is System.Net.HttpStatusCode http)
             facts.Add(HttpEvidence((int)http, operation));
         if (failure.NetworkStage is FailureNetworkStage stage)
         {

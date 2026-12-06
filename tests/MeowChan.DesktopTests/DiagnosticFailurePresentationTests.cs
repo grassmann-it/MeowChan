@@ -597,6 +597,23 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.DoesNotContain("classified-canary", details);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, "diagnostics.observed.http403")]
+    [InlineData(HttpStatusCode.NotFound, "diagnostics.observed.http404")]
+    [InlineData(HttpStatusCode.TooManyRequests, "diagnostics.observed.http429")]
+    public void ProxyTunnelStatusIsNotInterpretedAsATargetSiteResponse(HttpStatusCode status, string targetKey)
+    {
+        FailureInfo failure = FailureInfo.FromException(new HttpRequestException(HttpRequestError.ProxyTunnelError,
+            "Opaque failure", statusCode: status), media: false);
+        string details = DiagnosticFailurePresentation.Format(failure, DiagnosticOperation.Thread);
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), details);
+        Assert.Contains("HTTP " + (int)status, details);
+        Assert.DoesNotContain(Texts.T(targetKey), details);
+        Assert.DoesNotContain(DiagnosticFailurePresentation.Next("diagnostics.observed.checkSourceRetry",
+            DiagnosticFailurePresentation.RetryButton(DiagnosticOperation.Thread)), details);
+        Assert.Equal(Texts.T("failure.short.proxyTunnel"), DiagnosticFailurePresentation.Short(failure, DiagnosticOperation.Thread));
+    }
+
     [Fact]
     public void ProxyTunnelEvidenceIsShownAlongsideHttpStatus()
     {
