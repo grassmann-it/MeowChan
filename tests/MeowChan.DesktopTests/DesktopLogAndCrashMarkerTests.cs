@@ -4,6 +4,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Testing;
 using Serilog;
+using Serilog.Core;
 using Serilog.Events;
 
 namespace MeowChan.DesktopTests;
@@ -124,14 +125,19 @@ public sealed class DesktopLogAndCrashMarkerTests
         string root = TemporaryWorkspacePaths.CreateDirectory("meowchan-flush-");
         try
         {
-            using Logger log = DesktopLog.Configure(new LoggerConfiguration(), root, flushDelay: TimeSpan.FromSeconds(60)).CreateLogger();
-            log.Information("last-info-line");
-            Assert.Empty(Directory.GetFiles(root, "meowchan-*.log"));
+            using (Logger log = DesktopLog.Configure(new LoggerConfiguration(), root, flushDelay: TimeSpan.FromSeconds(60)).CreateLogger())
+            {
+                log.Information("last-info-line");
+                Assert.Empty(Directory.GetFiles(root, "meowchan-*.log"));
+                DesktopLog.Flush();
+                DesktopLog.Flush();
+                string text = string.Concat(Directory.GetFiles(root, "meowchan-*.log").Select(File.ReadAllText));
+                Assert.Contains("last-info-line", text);
+                Assert.Equal(1, text.Split("last-info-line").Length - 1);
+            }
             DesktopLog.Flush();
-            DesktopLog.Flush();
-            string text = string.Concat(Directory.GetFiles(root, "meowchan-*.log").Select(File.ReadAllText));
-            Assert.Contains("last-info-line", text);
-            Assert.Equal(1, text.Split("last-info-line").Length - 1);
+            string afterDispose = string.Concat(Directory.GetFiles(root, "meowchan-*.log").Select(File.ReadAllText));
+            Assert.Equal(1, afterDispose.Split("last-info-line").Length - 1);
         }
         finally { Directory.Delete(root, recursive: true); }
     }

@@ -253,11 +253,16 @@ internal static class DesktopLog
         int? retainedFileCount = null, TimeSpan? retainedFileAge = null)
     {
         Directory = directory;
-        if (directory == null) return configuration;
+        if (directory == null)
+        {
+            lock (FlushGate) _fileSink = null;
+            return configuration;
+        }
         LogRetentionOptions environment = ResolveRetention();
         LogRetentionOptions retention = new(fileSizeLimitBytes ?? environment.FileSizeLimitBytes,
             retainedFileCount ?? environment.RetainedFileCount, retainedFileAge ?? environment.RetainedFileAge);
-        ActiveRetention = retention;
+        if (fileSizeLimitBytes == null && retainedFileCount == null && retainedFileAge == null)
+            ActiveRetention = retention;
         BufferedLogSink? sink = null;
         try
         {
