@@ -258,6 +258,7 @@ public partial class SettingsEditor
             Number(PerfHistorySamplesInput, () => PerfHistorySamples, value => PerfHistorySamples = value, config => config.PerfHistorySamples),
             Number(PerfExportMinutesInput, () => PerfExportMinutes, value => PerfExportMinutes = value, config => config.PerfExportMinutes),
             Number(PerfUnattributedReadThresholdMiBInput, () => PerfUnattributedReadThresholdMiB, value => PerfUnattributedReadThresholdMiB = value, config => config.PerfUnattributedReadThresholdMiB),
+            Number(PerfUnattributedReadMinutesInput, () => PerfUnattributedReadMinutes, value => PerfUnattributedReadMinutes = value, config => config.PerfUnattributedReadMinutes),
             Text(DownloadPathInput, () => DownloadPath, value => DownloadPath = value, config => config.DownloadPath),
             Text(ExportFilenameTemplateInput, () => ExportFilenameTemplate, value => ExportFilenameTemplate = value, config => config.ExportFilenameTemplate),
     }

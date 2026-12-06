@@ -498,6 +498,76 @@ public sealed class PerformanceMonitorHubTests
     }
 
     [Fact]
+    public void UnattributedDiskReadDiagnosedAfterSingleMinuteWhenConfiguredToOne()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc) { ProcessReadSource = ProcessDiskReadSource.LinuxReadBytes };
+        using PerformanceMonitorHub hub = new(probe, clock,
+            new PerformanceMonitorOptions { SampleIntervalMs = 60_000, UnattributedReadMinutes = 1 },
+            activateGlobalCounters: false);
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+
+        probe.Step(TimeSpan.FromMinutes(1), 0, 0, 0, 0, 64UL << 20);
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        Assert.True(hub.Snapshot().HasSustainedUnattributedDiskRead);
+    }
+
+    [Fact]
+    public void UnattributedDiskReadWaitsForConfiguredConsecutiveMinutes()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc) { ProcessReadSource = ProcessDiskReadSource.LinuxReadBytes };
+        using PerformanceMonitorHub hub = new(probe, clock,
+            new PerformanceMonitorOptions { SampleIntervalMs = 60_000, UnattributedReadMinutes = 3 },
+            activateGlobalCounters: false);
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+
+        void HighMinute()
+        {
+            probe.Step(TimeSpan.FromMinutes(1), 0, 0, 0, 0, 64UL << 20);
+            clock.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        HighMinute();
+        Assert.False(hub.Snapshot().HasSustainedUnattributedDiskRead);
+        HighMinute();
+        Assert.False(hub.Snapshot().HasSustainedUnattributedDiskRead);
+        HighMinute();
+        Assert.True(hub.Snapshot().HasSustainedUnattributedDiskRead);
+    }
+
+    [Fact]
+    public void ConfigureChangingUnattributedReadMinutesResetsSustainedMinuteStreak()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc) { ProcessReadSource = ProcessDiskReadSource.LinuxReadBytes };
+        using PerformanceMonitorHub hub = new(probe, clock,
+            new PerformanceMonitorOptions { SampleIntervalMs = 60_000, UnattributedReadMinutes = 3 },
+            activateGlobalCounters: false);
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+
+        void HighMinute()
+        {
+            probe.Step(TimeSpan.FromMinutes(1), 0, 0, 0, 0, 64UL << 20);
+            clock.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        HighMinute();
+        HighMinute();
+        Assert.False(hub.Snapshot().HasSustainedUnattributedDiskRead);
+
+        // Lowering the threshold from 3 to 2 resets the active streak instead of triggering retroactively.
+        hub.Configure(new PerformanceMonitorOptions { SampleIntervalMs = 60_000, UnattributedReadMinutes = 2 });
+        Assert.False(hub.Snapshot().HasSustainedUnattributedDiskRead);
+
+        HighMinute();
+        Assert.False(hub.Snapshot().HasSustainedUnattributedDiskRead);
+        HighMinute();
+        Assert.True(hub.Snapshot().HasSustainedUnattributedDiskRead);
+    }
+
+    [Fact]
     public async Task TsvExportWritesUtf8WithoutBomTruncatesExistingFileAndHandlesCancel()
     {
         using MemoryStorageFile file = new();

@@ -449,6 +449,7 @@ public static class SettingsTransfer
             PerfHistorySamples = source.PerfHistorySamples,
             PerfExportMinutes = source.PerfExportMinutes,
             PerfUnattributedReadThresholdMiB = source.PerfUnattributedReadThresholdMiB,
+            PerfUnattributedReadMinutes = source.PerfUnattributedReadMinutes,
             StatsHeaderGraph = source.StatsHeaderGraph,
             StatsHeaderIcons = source.StatsHeaderIcons,
             GalleryImageCacheMiB = source.GalleryImageCacheMiB,

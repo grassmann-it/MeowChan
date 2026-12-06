@@ -1523,6 +1523,7 @@ namespace MeowChan
             MediaBadgeHideBelow = Math.Clamp(MediaBadgeHideBelow, MediaBadgeHideBelowMinimum, MediaBadgeHideBelowMaximum);
             MediaBadgeMaxPerCorner = Math.Clamp(MediaBadgeMaxPerCorner, MediaBadgeMaxPerCornerMinimum, MediaBadgeMaxPerCornerMaximum);
             NormalizeYtDlp();
+            PerfUnattributedReadMinutes = Math.Clamp(PerfUnattributedReadMinutes, PerfUnattributedReadMinutesMinimum, PerfUnattributedReadMinutesMaximum);
 
             // The new profiles win even if a hand-edited file places legacy active
             // preference fields after LayoutProfiles.
@@ -2470,6 +2471,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(PerfExportMinutes), "PerfExportMinutes is outside its supported range (" + PerfExportMinutesMinimum + " to " + PerfExportMinutesMaximum + ").");
             if (PerfUnattributedReadThresholdMiB is < PerfUnattributedReadThresholdMiBMinimum or > PerfUnattributedReadThresholdMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(PerfUnattributedReadThresholdMiB), "PerfUnattributedReadThresholdMiB is outside its supported range (" + PerfUnattributedReadThresholdMiBMinimum + " to " + PerfUnattributedReadThresholdMiBMaximum + ").");
+            if (PerfUnattributedReadMinutes is < PerfUnattributedReadMinutesMinimum or > PerfUnattributedReadMinutesMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PerfUnattributedReadMinutes), "PerfUnattributedReadMinutes is outside its supported range (" + PerfUnattributedReadMinutesMinimum + " to " + PerfUnattributedReadMinutesMaximum + ").");
             if (GalleryImageCacheMiB is < GalleryImageCacheMiBMinimum or > GalleryImageCacheMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(GalleryImageCacheMiB), "GalleryImageCacheMiB is outside its supported range (" + GalleryImageCacheMiBMinimum + " to " + GalleryImageCacheMiBMaximum + ").");
             if (GalleryPreloadAhead is < GalleryPreloadAheadMinimum or > GalleryPreloadAheadMaximum)
@@ -2860,6 +2863,7 @@ namespace MeowChan
                 PerfHistorySamples = PerfHistorySamples,
                 PerfExportMinutes = PerfExportMinutes,
                 PerfUnattributedReadThresholdMiB = PerfUnattributedReadThresholdMiB,
+                PerfUnattributedReadMinutes = PerfUnattributedReadMinutes,
                 StatsHeaderGraph = StatsHeaderGraph,
                 StatsHeaderIcons = StatsHeaderIcons,
                 HeaderTagline = HeaderTagline,
@@ -3300,6 +3304,7 @@ namespace MeowChan
             PerfHistorySamples = source.PerfHistorySamples;
             PerfExportMinutes = source.PerfExportMinutes;
             PerfUnattributedReadThresholdMiB = source.PerfUnattributedReadThresholdMiB;
+            PerfUnattributedReadMinutes = source.PerfUnattributedReadMinutes;
             StatsHeaderGraph = source.StatsHeaderGraph;
             StatsHeaderIcons = source.StatsHeaderIcons;
             HeaderTagline = source.HeaderTagline;
@@ -3690,6 +3695,7 @@ namespace MeowChan
             PerfHistorySamples = source.PerfHistorySamples;
             PerfExportMinutes = source.PerfExportMinutes;
             PerfUnattributedReadThresholdMiB = source.PerfUnattributedReadThresholdMiB;
+            PerfUnattributedReadMinutes = source.PerfUnattributedReadMinutes;
             StatsHeaderGraph = source.StatsHeaderGraph;
             StatsHeaderIcons = source.StatsHeaderIcons;
             HeaderTagline = source.HeaderTagline;
