@@ -199,6 +199,7 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         string? retryReason = retry.IsEnabled ? null
             : selected == null ? Texts.T("diagnostics.choose")
             : removed ? Texts.T("diagnostics.removed")
+            : _retryBusy ? Texts.T("menu.unavailable.busy")
             : Texts.T("menu.unavailable.target");
         CommandBindings.ApplyLabeled(retry, "watch.check", retryLabel,
             _ => CommandBindings.Tooltip("watch.check", retryReason, retryLabel, "diagnostics"),
