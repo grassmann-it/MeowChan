@@ -41,6 +41,7 @@
     <PackageReference Include="Irihi.Ursa" Version="$(UrsaVersion)" />
     <PackageReference Include="Irihi.Ursa.Themes.Semi" Version="$(UrsaVersion)" />
     <PackageReference Include="Avalonia" Version="$(MeowChanAvaloniaVersion)" />
+    <PackageReference Include="Xaml.Behaviors.Interactions.DragAndDrop" Version="12.2.0" />
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.1" />
     <PackageReference Include="Avalonia.Controls.DataGrid" Version="$(AvaloniaDataGridVersion)" />
     <PackageReference Include="Avalonia.Desktop" Version="$(MeowChanAvaloniaVersion)" />
