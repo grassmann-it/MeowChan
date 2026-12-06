@@ -15,6 +15,15 @@ public partial class MainWindow
     {
         _trayStatusItem = CreateTrayCommandItem("navigation.status");
         _trayStatusItem.Click += (_, _) => ShowStatisticsFromTray();
+        if (LinuxTrayStatisticsShortcut is { } shortcut)
+        {
+            NativeMenuItem fallback = _trayStatusItem;
+            fallback.IsVisible = !shortcut.IsVisible;
+            shortcut.PropertyChanged += (_, args) =>
+            {
+                if (args.Property == NativeMenuItem.IsVisibleProperty) fallback.IsVisible = !shortcut.IsVisible;
+            };
+        }
         menu.Items.Add(_trayStatusItem);
         _traySettingsItem = CreateTrayCommandItem("navigation.settings");
         _traySettingsItem.Click += (_, _) =>
