@@ -39,9 +39,10 @@ internal sealed class NativeTransferPreviewDialog : Window
     private readonly TextBlock _notice = new() { Name = "NativeTransferPreviewNotice", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _error = new() { Name = "NativeTransferPreviewError", TextWrapping = TextWrapping.Wrap };
     private NativeTransferPreviewSnapshot _display;
-    private long _operation, _pickerOperation;
-    private bool _closed, _pickerPending;
-    private string? _fileName;
+    private (string? FileName, TransferImportPreview Inventory)? _completed;
+    private long _operation;
+    private bool _closed, _pickerPending, _pickerCanceled;
+    private string? _attemptFileName;
     private Task? _cleanupTask;
 
     internal NativeTransferPreviewDialog(NativeTransferPreviewSession session, Func<Task<string?>> chooseFile,
@@ -84,7 +85,7 @@ internal sealed class NativeTransferPreviewDialog : Window
         DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error)), modal: true);
 
         Closed += (_, _) => _ = TerminateAsync();
-        // Escape first cancels a running read, then closes.
+        // Escape cancels the pending choice or read before closing.
         DialogEscape.Attach(this, () =>
         {
             if (!_cancel.IsEnabled) return false;
@@ -166,40 +167,51 @@ internal sealed class NativeTransferPreviewDialog : Window
         ToolTip.SetTip(button, text);
     }
 
-    private bool IsChoosing => _pickerPending && _pickerOperation == _operation;
+    private bool IsChoosing => _pickerPending && !_pickerCanceled;
 
     private async Task OnChooseAsync()
     {
         if (_closed || _pickerPending) return;
-        long operation = ++_operation;
-        _pickerOperation = operation;
         _pickerPending = true;
-        _fileName = null;
-        _session.Cancel();
-        Render(_session.Current);
+        _pickerCanceled = false;
+        Render(_display);
+
+        string? path = null;
+        bool pickerFailed = false;
+        try { path = await _chooseFile(); }
+        catch (Exception) { pickerFailed = true; } // Never expose picker/provider diagnostics.
+
+        // Cancel invalidates the choice but cannot dismiss the native picker. Only now
+        // can another picker open. A dismissed picker does not touch the inspection.
+        _pickerPending = false;
+        if (_closed) return;
+        if (_pickerCanceled || string.IsNullOrWhiteSpace(path))
+        {
+            Render(pickerFailed && !_pickerCanceled && _display.State != NativeTransferPreviewState.Reading
+                ? _display with { State = NativeTransferPreviewState.Rejected, Error = NativeTransferPreviewError.ReadFailure }
+                : _display);
+            return;
+        }
+
+        await InspectAsync(path);
+    }
+
+    private async Task InspectAsync(string path)
+    {
+        long operation = ++_operation;
         try
         {
-            string? path;
-            try { path = await _chooseFile(); }
-            finally
-            {
-                // Cancel invalidates the result, but does not dismiss a native picker. Do not
-                // allow another picker until the first actually returns (including after Esc).
-                _pickerPending = false;
-                RefreshControls();
-            }
-            if (_closed || operation != _operation) return;
-            if (string.IsNullOrWhiteSpace(path)) { Render(_session.Current); return; }
-
-            _fileName = Path.GetFileName(path);
+            string? fileName = _attemptFileName = Path.GetFileName(path);
             Task<NativeTransferPreviewSnapshot> pending = _session.InspectAsync(path);
             Render(_session.Current);
             NativeTransferPreviewSnapshot result = await pending;
-            if (!_closed && operation == _operation) Render(result);
+            if (_closed || operation != _operation) return;
+            // Publish the filename and inventory together, only for the current successful read.
+            if (result.Inventory is { } inventory) _completed = (fileName, inventory);
+            Render(result);
         }
         catch (Exception)
         {
-            // Picker/provider details deliberately never become user-facing diagnostics.
             if (!_closed && operation == _operation)
                 Render(new(operation, NativeTransferPreviewState.Rejected,
                     NativeTransferPreviewError.ReadFailure, null, _session.Current.CleanupRetained));
@@ -208,13 +220,23 @@ internal sealed class NativeTransferPreviewDialog : Window
         {
             // A stale operation may refresh ONLY the sticky cleanup warning, not inventory,
             // errors, the chosen file or state. This also exposes cleanup after Cancel.
-            if (!_closed) Render(_display);
+            if (!_closed && operation != _operation) Render(_display);
         }
     }
 
     private void OnCancel()
     {
         if (_closed || !_cancel.IsEnabled) return;
+        if (IsChoosing)
+        {
+            _pickerCanceled = true;
+            if (_display.State != NativeTransferPreviewState.Idle)
+            {
+                Render(_display);
+                return;
+            }
+            // Preserve the cancellation feedback for a first choice with no prior inspection.
+        }
         ++_operation;
         _session.Cancel();
         Render(_session.Current);
@@ -234,13 +256,14 @@ internal sealed class NativeTransferPreviewDialog : Window
         _display = snapshot;
         RefreshControls();
         Title = Label("transfer.preview.title");
-        _source.Text = _fileName == null ? Label("transfer.preview.noSource") : Label("transfer.preview.source", _fileName);
+        string? displayedFileName = _completed is { } completed ? completed.FileName : _attemptFileName;
+        _source.Text = displayedFileName == null ? Label("transfer.preview.noSource") : Label("transfer.preview.source", displayedFileName);
         _state.Text = Label(IsChoosing ? "transfer.preview.choosing" : StateKey(snapshot));
         _notice.Text = snapshot.CleanupRetained
             ? Label("transfer.preview.inventoryOnly") + Environment.NewLine + Label("transfer.preview.cleanupRetained")
             : Label("transfer.preview.inventoryOnly");
         _error.Text = snapshot.Error == NativeTransferPreviewError.None ? string.Empty : Label(ErrorKey(snapshot.Error));
-        if (snapshot.Inventory is not { } inventory)
+        if ((_completed?.Inventory ?? snapshot.Inventory) is not { } inventory)
         {
             _summary.Text = string.Empty;
             _details.Text = string.Empty;
