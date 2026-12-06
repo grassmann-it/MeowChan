@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Media;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
@@ -16,7 +17,7 @@ namespace MeowChan.Desktop.Controls;
 internal sealed class ThemeStudioSlider : StackPanel
 {
     private readonly TextBlock _label = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } };
-    private readonly TextBlock _value = new() { MinWidth = 56, TextAlignment = Avalonia.Media.TextAlignment.End, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _value = new() { MinWidth = 56, TextAlignment = TextAlignment.End, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _hint = new() { TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
     private readonly Slider _slider = new() { TickFrequency = 1, IsSnapToTickEnabled = true, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly int _default;

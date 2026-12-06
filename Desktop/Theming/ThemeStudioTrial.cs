@@ -52,7 +52,7 @@ internal sealed class ThemeStudioTrial
     {
         if (_on == on) return;
         _on = on;
-        if (on) Show(); else Restore();
+        if (on) Show(startingTrial: true); else Restore();
     }
 
     /// <summary>A dimension of the draft changed.</summary>
@@ -92,14 +92,15 @@ internal sealed class ThemeStudioTrial
         if (_on && _deferred && !_dragging) Show();
     }
 
-    private void Show()
+    private void Show(bool startingTrial = false)
     {
         if (!_canShow()) { _deferred = true; return; }
         _deferred = false;
         ThemeStudioDimensions draft = _draft();
         _apply(draft);
         _shown = !draft.Equals(_saved());
-        if (_schedule != null) _cancelTimer = _schedule(StructuralMilliseconds, OnIntervalEnd);
+        // Showing the unchanged baseline when first enabled leaves the first edit free to apply immediately.
+        if (_schedule != null && (!startingTrial || _shown)) _cancelTimer = _schedule(StructuralMilliseconds, OnIntervalEnd);
     }
 
     private void OnIntervalEnd()

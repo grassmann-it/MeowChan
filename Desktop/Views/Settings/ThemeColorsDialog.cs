@@ -31,7 +31,7 @@ internal sealed partial class ThemeColorsDialog : Window
         bool ReaderHint = false, IReadOnlyList<ThemeTokenDiagnostic>? Diagnostics = null);
 
     private readonly ThemeConfiguratorModel _model;
-    private readonly Func<string?, ThemeColorOverrides, Task> _commit;
+    private readonly Func<string?, ThemeColorOverrides?, ThemeStudioDimensions?, Task> _commit;
     private readonly NamedTheme? _namedTheme;
     private readonly TextBlock _nameLabel = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } };
     private readonly TextBox _name = new() { Name = "ThemeNameInput" };
@@ -66,7 +66,16 @@ internal sealed partial class ThemeColorsDialog : Window
 
     internal ThemeColorsDialog(ThemeConfiguratorModel model, ThemeTokenTheme initialVariant, Func<string?, ThemeColorOverrides, Task> commit,
         NamedTheme? namedTheme, Action<ThemeColorOverrides>? applyLive, Action<ThemeTokenTheme?>? applyTrialVariant,
-        Func<ThemeColorOverrides, bool>? tryApplyDocument = null, ThemeStudioHost? studio = null)
+        Func<ThemeColorOverrides, bool>? tryApplyDocument = null)
+        : this(model, initialVariant, (name, overrides, _) => commit(name, overrides!), namedTheme, applyLive, applyTrialVariant, tryApplyDocument, null)
+    {
+        ArgumentNullException.ThrowIfNull(commit);
+    }
+
+    internal ThemeColorsDialog(ThemeConfiguratorModel model, ThemeTokenTheme initialVariant,
+        Func<string?, ThemeColorOverrides?, ThemeStudioDimensions?, Task> commit,
+        NamedTheme? namedTheme, Action<ThemeColorOverrides>? applyLive, Action<ThemeTokenTheme?>? applyTrialVariant,
+        Func<ThemeColorOverrides, bool>? tryApplyDocument, ThemeStudioHost? studio)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         _commit = commit ?? throw new ArgumentNullException(nameof(commit));
@@ -134,7 +143,8 @@ internal sealed partial class ThemeColorsDialog : Window
         Grid.SetColumn(preview, 1);
         body.Children.Add(preview);
         // The reason Apply is off is a full-width line above the actions, so a long sentence never squeezes the buttons.
-        Border footer = DialogFooter.Build(_apply, [_cancel], _status, statusAbove: true, leading: [_resetAll, _fixContrast]);
+        Border footer = DialogFooter.Build(_apply, [_cancel], _status, statusAbove: true,
+            leading: studio == null ? [_resetAll] : [_resetAll, _fixContrast]);
         DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error), fillBody: true), modal: true, captionName: "ThemeColorsChrome");
 
         _variant.SelectedIndex = initialVariant == ThemeTokenTheme.Light ? 0 : 1;
@@ -367,15 +377,14 @@ internal sealed partial class ThemeColorsDialog : Window
         _busy = true;
         _error.Text = string.Empty;
         RefreshAll();
-        ThemeColorOverrides draft = _model.Draft;
+        ThemeColorOverrides? colors = _model.IsDirty || _namedTheme?.NameError != null ? _model.Draft : null;
+        ThemeStudioDimensions? dimensions = StudioDirty ? _studioDraft!.Draft : null;
         try
         {
-            bool colorsChanged = _model.IsDirty || _namedTheme?.NameError != null;
-            if (colorsChanged) await _commit(_name.Text, draft);
+            await _commit(_name.Text, colors, dimensions);
             if (_closed) return;
-            if (colorsChanged) _model.MarkSaved(draft);
-            await CommitStudioAsync();
-            if (_closed) return;
+            if (colors != null) _model.MarkSaved(colors);
+            if (dimensions != null) _studioDraft!.MarkSaved(dimensions);
             _closeConfirmed = true;
             Close();
         }

@@ -1,5 +1,10 @@
+using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
@@ -420,23 +425,23 @@ public sealed class ThemeStudioTests : IDisposable
 
     // ---- the studio frame ---------------------------------------------------------------------------------------------
 
-    private static ThemeColorsDialog Dialog(out List<ThemeStudioDimensions> applied, out List<ThemeStudioDimensions> committed,
-        out List<ThemeColorOverrides> colors, ThemeStudioDimensions? saved = null)
+    private static ThemeColorsDialog Dialog(out List<ThemeStudioDimensions> applied, out List<ThemeColorOverrides> colors,
+        ThemeStudioDimensions? saved = null, Func<string?, ThemeColorOverrides?, ThemeStudioDimensions?, Task>? commit = null)
     {
-        List<ThemeStudioDimensions> appliedDimensions = [], committedDimensions = [];
+        List<ThemeStudioDimensions> appliedDimensions = [];
         List<ThemeColorOverrides> liveColors = [];
-        applied = appliedDimensions; committed = committedDimensions; colors = liveColors;
-        ThemeStudioHost host = new(saved ?? ThemeStudioDimensions.Default, new ThemeStudioCapabilities(), appliedDimensions.Add,
-            dimensions => { committedDimensions.Add(dimensions); return Task.CompletedTask; });
+        applied = appliedDimensions;
+        colors = liveColors;
+        ThemeStudioHost host = new(saved ?? ThemeStudioDimensions.Default, new ThemeStudioCapabilities(), appliedDimensions.Add);
         ThemeConfiguratorModel model = new(ThemeColorOverrides.Empty, ThemePaletteTests.Base);
-        return new ThemeColorsDialog(model, ThemeTokenTheme.Dark, (_, _) => Task.CompletedTask, null, liveColors.Add, null, null, host);
+        return new ThemeColorsDialog(model, ThemeTokenTheme.Dark, commit ?? ((_, _, _) => Task.CompletedTask), null, liveColors.Add, null, null, host);
     }
 
     [Fact]
     public void TheStudioHasTheSevenTabsInOrderEachWithItsOwnPage() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        ThemeColorsDialog dialog = Dialog(out _, out _, out _);
+        ThemeColorsDialog dialog = Dialog(out _, out _);
         Assert.Equal(new[] { "colors", "shape", "type", "depth", "motion", "assets", "reader" }, ThemeColorsDialog.StudioTabIds);
         Assert.Equal(7, dialog.StudioTabs!.Items.Count);
         foreach (string id in ThemeColorsDialog.StudioTabIds) Assert.NotNull(dialog.StudioPage(id));
@@ -454,36 +459,157 @@ public sealed class ThemeStudioTests : IDisposable
         Assert.Null(dialog.StudioDraft);
     });
 
-    [Fact]
-    public void CancelPutsEveryDimensionBackAndApplyCommitsTheDraftOnce() => BooruComponentDispatcher.Run(async () =>
+    [Theory]
+    [InlineData("built-in")]
+    [InlineData("edit")]
+    [InlineData("create")]
+    public void ApplyPublishesColorsAndDimensionsOnceAndKeepsBothDraftsOnSaveFailure(string kind) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        ThemeColorsDialog dialog = Dialog(out var applied, out var committed, out _);
-        dialog.Show();
-        dialog.TypeSlider.Slider.Value = 130;
-        dialog.MotionSlider.Slider.Value = 50;
-        Assert.Empty(applied); // Try in window is off: the window shows nothing
-        dialog.TryCheckBox.IsChecked = true;
-        Assert.True(dialog.StudioTrial!.IsShowing);
-        Assert.Equal((130, 50), (applied[^1].UiTextPercent, applied[^1].MotionPercent));
-        Assert.True(dialog.StudioDraft!.IsDirty);
-        dialog.CloseWithOwner();
-        Assert.Equal(ThemeStudioDimensions.Default, applied[^1]);
-        Assert.Empty(committed);
+        using TempDirectory profile = new();
+        FieldInfo runtimeHost = typeof(ThemeRuntime).GetField("s_host", BindingFlags.Static | BindingFlags.NonPublic)!;
+        object? previousHost = runtimeHost.GetValue(null);
+        runtimeHost.SetValue(null, null);
+        try
+        {
+            ThemeRuntime.Install(Application.Current!);
+            Assert.True(ThemeRuntime.IsInstalled);
+            Config config = new() { Theme = ThemePreference.Dark, DownloadPath = Path.Combine(profile.Path, "media") };
+            UserTheme? existing = null;
+            if (kind == "edit")
+            {
+                Assert.Equal(UserThemeError.None, config.UserThemes.TryAdd("Existing", ThemeTokenTheme.Dark, ThemeColorOverrides.Empty,
+                    out UserThemeLibrary library, out existing));
+                config.UserThemes = library;
+                config.Theme = existing!.Preference;
+            }
+            config.SaveConfig(profile.Path);
+            ThemeStudioDimensions savedDimensions = ThemeStudioDimensions.From(config);
+            string savedTheme = config.Theme;
+            List<Config> attempts = [];
+            bool fail = true;
+            SettingsWindow owner = new(config, candidate =>
+            {
+                attempts.Add(candidate);
+                if (fail && candidate.UiTextPercent == 130) throw new IOException("Simulated settings write failure");
+                candidate.SaveConfig(profile.Path);
+                return Task.CompletedTask;
+            });
+            owner.Show();
+            try
+            {
+                string button = kind == "create" ? "CreateThemeButton" : "ThemeColorsButton";
+                owner.Editor.FindControl<Button>(button)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ThemeColorsDialog dialog = Assert.IsType<ThemeColorsDialog>(owner.Editor.ThemeColorsWindow);
+                if (kind == "create") dialog.ThemeNameInput.Text = "New theme";
+                dialog.Model.SetRole(dialog.Variant, ThemeUserColors.Accent, C("#6DC793"));
+                dialog.TypeSlider.Slider.Value = 130;
+                dialog.MotionSlider.Slider.Value = 50;
+                ThemeColorOverrides colors = dialog.Model.Draft;
+                ThemeStudioDraft draft = Assert.IsType<ThemeStudioDraft>(dialog.StudioDraft);
+                ThemeStudioDimensions dimensions = draft.Draft;
+                Assert.True(dialog.ApplyButton.IsEnabled);
 
-        ThemeColorsDialog second = Dialog(out _, out var commits, out _);
-        second.TypeSlider.Slider.Value = 120;
-        Assert.True(second.ApplyButton.IsEnabled);
-        await second.ApplyNowAsync();
-        Assert.Equal(120, Assert.Single(commits).UiTextPercent);
-        Assert.False(second.StudioDraft!.IsDirty);
+                await dialog.ApplyNowAsync();
+
+                Assert.Equal(Texts.T("theme.colors.saveFailed"), dialog.ErrorText.Text);
+                Assert.True(dialog.IsVisible);
+                Assert.True(dialog.Model.IsDirty);
+                Assert.True(draft.IsDirty);
+                Assert.Equal(ThemeColorOverrides.Empty, dialog.Model.Saved);
+                Assert.Equal(savedDimensions, draft.Saved);
+                Assert.Equal(colors, dialog.Model.Draft);
+                Assert.Equal(dimensions, draft.Draft);
+                foreach (Config unchanged in new[] { config, Config.LoadConfig(profile.Path) })
+                {
+                    Assert.Equal(savedTheme, unchanged.Theme);
+                    Assert.Equal(existing, unchanged.ActiveUserTheme);
+                    Assert.Equal(existing == null ? 0 : 1, unchanged.UserThemes.Themes.Length);
+                    Assert.Equal(ThemeColorOverrides.Empty, unchanged.EffectiveThemeOverrides);
+                    Assert.Equal(savedDimensions, ThemeStudioDimensions.From(unchanged));
+                }
+                Config attempted = Assert.Single(attempts);
+                Assert.Equal(colors, attempted.EffectiveThemeOverrides);
+                Assert.Equal(dimensions, ThemeStudioDimensions.From(attempted));
+
+                fail = false;
+                await dialog.ApplyNowAsync();
+
+                Assert.False(dialog.IsVisible);
+                Assert.False(dialog.Model.IsDirty);
+                Assert.False(draft.IsDirty);
+                Assert.Equal(2, attempts.Count);
+                foreach (Config saved in new[] { config, Config.LoadConfig(profile.Path) })
+                {
+                    Assert.Equal(colors, saved.EffectiveThemeOverrides);
+                    Assert.Equal(dimensions, ThemeStudioDimensions.From(saved));
+                    Assert.Equal(kind == "create" ? "New theme" : existing?.Name, saved.ActiveUserTheme?.Name);
+                    Assert.Equal(kind == "built-in" ? 0 : 1, saved.UserThemes.Themes.Length);
+                    Assert.Equal(config.Theme, saved.Theme);
+                }
+            }
+            finally
+            {
+                owner.Editor.ThemeColorsWindow?.CloseWithOwner();
+                owner.CloseWithoutAsking();
+            }
+        }
+        finally { runtimeHost.SetValue(null, previousHost); }
+    });
+
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("escape")]
+    [InlineData("close")]
+    public void DismissingTheStudioRestoresColorsAndDimensionsTogether(string dismiss) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ThemeStudioDimensions saved = new() { UiTextPercent = 110, ReaderScheme = "Yotsuba" };
+        int commits = 0;
+        ThemeColorsDialog dialog = Dialog(out var applied, out var colors, saved,
+            (_, _, _) => { commits++; return Task.CompletedTask; });
+        dialog.Show();
+        try
+        {
+            dialog.Model.ApplyPreset(ThemeAccentPresets.Find("green")!);
+            dialog.TypeSlider.Slider.Value = 130;
+            dialog.MotionSlider.Slider.Value = 50;
+            dialog.StudioDraft!.Edit(d => d with { ReaderScheme = "Photon" }, ThemeChangeKind.Structural);
+            Assert.Empty(applied);
+            Assert.Empty(colors);
+            dialog.TryCheckBox.IsChecked = true;
+            Assert.True(dialog.StudioTrial!.IsShowing);
+            Assert.Equal(dialog.StudioDraft.Draft, applied[^1]);
+            Assert.Equal(dialog.Model.Draft, colors[^1]);
+
+            if (dismiss == "escape")
+            {
+                KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+                dialog.RaiseEvent(escape);
+                Assert.True(escape.Handled);
+            }
+            else if (dismiss == "cancel") dialog.CancelButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            else dialog.Close();
+
+            Assert.True(dialog.IsVisible);
+            Window prompt = Assert.Single(dialog.OwnedWindows, window => window.IsVisible);
+            Button discard = Assert.Single(prompt.GetVisualDescendants().OfType<Button>(),
+                button => Equals(button.Content, Texts.T("dialog.discardChanges")));
+            discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => !dialog.IsVisible, "the studio to close after discarding its drafts");
+
+            Assert.Equal(saved, applied[^1]);
+            Assert.Equal(dialog.Model.Saved, colors[^1]);
+            Assert.Equal(0, commits);
+        }
+        finally { if (dialog.IsVisible) dialog.CloseWithOwner(); }
     });
 
     [Fact]
     public void AControlCannotLeaveItsBoundsThroughTheStudio() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        ThemeColorsDialog dialog = Dialog(out _, out _, out _);
+        ThemeColorsDialog dialog = Dialog(out _, out _);
         Assert.Equal(Config.UiTextPercentMinimum, dialog.TypeSlider.Slider.Minimum);
         Assert.Equal(Config.UiTextPercentMaximum, dialog.TypeSlider.Slider.Maximum);
         Assert.Equal(Config.MotionDurationPercentMaximum, dialog.MotionSlider.Slider.Maximum);
@@ -496,7 +622,7 @@ public sealed class ThemeStudioTests : IDisposable
     public void ControlsWhoseOwnerPackageIsNotThereYetAreDisabledWithAnExplanation() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        ThemeColorsDialog dialog = Dialog(out _, out _, out _);
+        ThemeColorsDialog dialog = Dialog(out _, out _);
         Assert.False(dialog.ShapeSlider.Enabled);
         Assert.False(dialog.DensitySlider.Enabled);
         Assert.False(dialog.MascotBox.IsEnabled);
@@ -509,7 +635,7 @@ public sealed class ThemeStudioTests : IDisposable
     public void ResetAllResetsTheDimensionsToo() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        ThemeColorsDialog dialog = Dialog(out _, out _, out _, new ThemeStudioDimensions { UiTextPercent = 140 });
+        ThemeColorsDialog dialog = Dialog(out _, out _, new ThemeStudioDimensions { UiTextPercent = 140 });
         Assert.True(dialog.ResetAllButton.IsEnabled);
         dialog.ResetAllButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(ThemeStudioDimensions.Default, dialog.StudioDraft!.Draft);
@@ -519,7 +645,7 @@ public sealed class ThemeStudioTests : IDisposable
     public void FixContrastIsOnlyEnabledWhileTheGateRefusesTheDraft() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        ThemeColorsDialog dialog = Dialog(out _, out _, out _);
+        ThemeColorsDialog dialog = Dialog(out _, out _);
         Assert.False(dialog.FixContrastButton.IsEnabled);
         dialog.Model.SetRole(ThemeTokenTheme.Dark, ThemeUserColors.Text, dialog.Model.Preview(ThemeTokenTheme.Dark).Palette.Colors["Workspace.Panel"]);
         Assert.True(dialog.FixContrastButton.IsEnabled);

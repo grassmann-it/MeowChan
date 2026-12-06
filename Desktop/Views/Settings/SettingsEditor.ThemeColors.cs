@@ -388,13 +388,15 @@ public partial class SettingsEditor
                 ReaderHint: theme.Document?.Variants.Values.Any(layer => layer.Reader != null) == true);
             ThemeTokenTheme variant = UserThemeBase(theme);
             await ShowNamedThemeDialogAsync(owner, variant, theme.Overrides, edit,
-                (_, draft) => SaveEditedThemeAsync(theme, variant, draft), theme.Document);
+                (_, draft, dimensions) => draft != null
+                    ? SaveEditedThemeAsync(theme, variant, draft, dimensions)
+                    : CommitThemeColorsAsync(null, dimensions), theme.Document);
             return;
         }
 
         ThemeConfiguratorModel model = new(_config.ThemeOverrides, BuiltInPalette);
-        ThemeColorsDialog dialog = new(model, SelectedBase(owner), (_, draft) => CommitThemeColorsAsync(draft), null, ApplyTrialOverrides, ApplyTrialVariant,
-            studio: CreateStudioHost());
+        ThemeColorsDialog dialog = new(model, SelectedBase(owner), (_, draft, dimensions) => CommitThemeColorsAsync(draft, dimensions),
+            null, ApplyTrialOverrides, ApplyTrialVariant, null, CreateStudioHost());
         await ShowThemeDialogAsync(owner, dialog);
     }
 
@@ -539,7 +541,7 @@ public partial class SettingsEditor
         var entry = new ThemeColorsDialog.NamedTheme(UserThemeText + title, name, NameError, importOrigin, adjustedForContrast,
             document?.Variants.Count == 2, document?.Variants.Values.Any(layer => layer.Reader != null) == true, diagnostics);
         return ShowNamedThemeDialogAsync(owner, baseTheme, colors, entry,
-            (draftName, draft) => SaveNewThemeAsync(draftName, baseTheme, draft, document), document);
+            (draftName, draft, dimensions) => SaveNewThemeAsync(draftName, baseTheme, draft!, document, dimensions), document);
     }
 
     private string? NameError(string? name) => _config.UserThemes.ValidateName(name) switch
@@ -550,7 +552,7 @@ public partial class SettingsEditor
     };
 
     private Task ShowNamedThemeDialogAsync(Window owner, ThemeTokenTheme baseTheme, ThemeColorOverrides colors,
-        ThemeColorsDialog.NamedTheme named, Func<string?, ThemeColorOverrides, Task> save, ThemeTokenDocument? document = null)
+        ThemeColorsDialog.NamedTheme named, Func<string?, ThemeColorOverrides?, ThemeStudioDimensions?, Task> save, ThemeTokenDocument? document = null)
     {
         ThemeConfiguratorModel model = new(colors, BuiltInPalette, baseTheme);
         bool PreviewDocument(ThemeColorOverrides draft)
@@ -569,7 +571,11 @@ public partial class SettingsEditor
     {
         _themeColorsDialog = dialog;
         try { await dialog.ShowDialog(owner); }
-        finally { _themeColorsDialog = null; }
+        finally
+        {
+            _themeColorsDialog = null;
+            _trialPersonal = null;
+        }
     }
 
     private async Task<T> PickThemeFileAsync<T>(Func<CancellationToken, Task<T>> picker)
@@ -598,21 +604,23 @@ public partial class SettingsEditor
             app.RequestedThemeVariant = trial is { } baseTheme ? ThemeRuntime.Variant(baseTheme) : ThemePreference.Variant(_config);
     });
 
-    private async Task CommitThemeColorsAsync(ThemeColorOverrides draft)
+    private async Task CommitThemeColorsAsync(ThemeColorOverrides? draft, ThemeStudioDimensions? dimensions = null)
     {
         EnsureThemeCanBeSaved();
         IsBusy = true;
         try
         {
-            await ThemeColorsCommit.CommitAsync(_config, draft, _applySettings, _applySettingsPublishesConfig);
-            if (!_isClosed && _applySettings == null) ThemeRuntime.TryApplyConfiguration(_config, out _);
-            if (!_isClosed) RefreshAccentColorDisplay();
+            await ThemeColorsCommit.CommitAsync(_config, draft, _applySettings, _applySettingsPublishesConfig, dimensions);
+            if (_isClosed) return;
+            if (draft != null) RefreshAccentColorDisplay();
+            if (dimensions != null) SyncStudioDraftsFromConfig();
             ClearThemeError();
         }
         finally { IsBusy = false; }
     }
 
-    private async Task SaveNewThemeAsync(string? name, ThemeTokenTheme baseTheme, ThemeColorOverrides colors, ThemeTokenDocument? document)
+    private async Task SaveNewThemeAsync(string? name, ThemeTokenTheme baseTheme, ThemeColorOverrides colors,
+        ThemeTokenDocument? document, ThemeStudioDimensions? dimensions)
     {
         Config candidate = _config.Clone();
         if (candidate.UserThemes.TryAdd(name, baseTheme, colors, out UserThemeLibrary library, out UserTheme? theme, document) != UserThemeError.None || theme == null)
@@ -620,17 +628,18 @@ public partial class SettingsEditor
         ValidateDocument(theme.Document);
         candidate.UserThemes = library;
         candidate.Theme = theme.Preference;
-        await CommitUserThemeSettingsAsync(candidate);
+        await CommitNamedThemeAsync(candidate, dimensions);
         if (!_isClosed) SetStatusMessage(UserThemeText + "saved");
     }
 
-    private async Task SaveEditedThemeAsync(UserTheme theme, ThemeTokenTheme baseTheme, ThemeColorOverrides colors)
+    private async Task SaveEditedThemeAsync(UserTheme theme, ThemeTokenTheme baseTheme, ThemeColorOverrides colors,
+        ThemeStudioDimensions? dimensions = null)
     {
         Config candidate = _config.Clone();
         candidate.UserThemes = candidate.UserThemes.Update(theme, colors, baseTheme);
         ValidateDocument(candidate.UserThemes.Find(theme.Preference)?.Document);
         candidate.Theme = theme.Preference;
-        await CommitUserThemeSettingsAsync(candidate);
+        await CommitNamedThemeAsync(candidate, dimensions);
         if (!_isClosed) SetStatusMessage(UserThemeText + "saved");
     }
 
@@ -656,23 +665,21 @@ public partial class SettingsEditor
         if (!IsEditable || _isClosed) throw new InvalidOperationException("The settings are busy or unavailable.");
     }
 
-    // A theme dialog confirms its own changes. Its candidate is based on the saved profile, so it leaves other settings drafts intact.
-    private async Task CommitUserThemeSettingsAsync(Config candidate)
+    private Task CommitUserThemeSettingsAsync(Config candidate) => CommitNamedThemeAsync(candidate, null);
+
+    // Theme changes start from the saved profile so unrelated settings drafts remain intact.
+    private async Task CommitNamedThemeAsync(Config candidate, ThemeStudioDimensions? dimensions)
     {
         EnsureThemeCanBeSaved();
         IsBusy = true;
         try
         {
-            if (_applySettings == null) candidate.SaveConfig();
-            else await _applySettings(candidate);
-            if (!_applySettingsPublishesConfig)
-            {
-                _config.UserThemes = candidate.UserThemes;
-                _config.Theme = candidate.Theme;
-            }
+            await ThemeColorsCommit.CommitCandidateAsync(_config, candidate, _applySettings, _applySettingsPublishesConfig,
+                dimensions, userThemeChanged: true);
             if (_isClosed) return;
             if (_applySettings == null) ApplyTrialVariant(null);
             RefreshThemeChoices(_config.Theme);
+            if (dimensions != null) SyncStudioDraftsFromConfig();
             ClearThemeError();
         }
         finally { IsBusy = false; }

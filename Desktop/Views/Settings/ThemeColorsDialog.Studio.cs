@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -143,14 +143,6 @@ internal sealed partial class ThemeColorsDialog
     {
         if (_busy || _model.FixContrast() == 0) return;
         _fixContrast.Focus();
-    }
-
-    private async Task CommitStudioAsync()
-    {
-        if (_studio == null || _studioDraft is not { IsDirty: true } draft) return;
-        ThemeStudioDimensions dimensions = draft.Draft;
-        await _studio.Commit(dimensions);
-        if (!_closed) draft.MarkSaved(dimensions);
     }
 
     /// <summary>Closing however (Cancel, Escape, ×, owner): the saved dimensions and reader scheme go back on the window.</summary>
