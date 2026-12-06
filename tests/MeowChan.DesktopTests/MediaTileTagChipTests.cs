@@ -57,7 +57,8 @@ public sealed class MediaTileTagChipTests : IDisposable
         MediaLibraryEntry entry = Entry("1", 'a');
         PrivateTagDefinition cat = Tag(1, "cat"), dog = Tag(2, "dog"), owl = Tag(3, "owl");
         List<Guid> filtered = new();
-        MediaLibraryTileView view = new() { TagFilter = filtered.Add, DataContext = Row(new MediaLibraryTile(entry, [entry]), cat, dog, owl) };
+        MediaLibraryTileView view = new() { TagFilter = filtered.Add, DataContext = Row(new MediaLibraryTile(entry, [entry]), cat, dog, owl),
+            Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All) };
 
         Button[] visible = Chips(view).Where(chip => chip.IsVisible).ToArray();
         Assert.Equal(new[] { "cat", "dog" }, visible.Select(Label));
@@ -104,6 +105,7 @@ public sealed class MediaTileTagChipTests : IDisposable
             ReadUserData = () => data
         };
         page.InitializeSharedMediaMenus();
+        page.ApplyLayout(MediaPageLayout.Standard with { Caption = MediaTileCaption.All }, save: false);
         Window window = new() { Width = 1440, Height = 840, Content = page };
         try
         {
@@ -168,7 +170,8 @@ public sealed class MediaTileTagChipTests : IDisposable
     {
         MediaLibraryEntry first = Entry("1", 'a'), second = Entry("2", 'a');
         PrivateTagDefinition cat = Tag(1, "cat"), dog = Tag(2, "dog");
-        MediaLibraryTileView view = new() { DataContext = Row(new MediaLibraryTile(first, [first, second], MediaLibraryFavoriteState.None), cat, dog) };
+        MediaLibraryTileView view = new() { DataContext = Row(new MediaLibraryTile(first, [first, second], MediaLibraryFavoriteState.None), cat, dog),
+            Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All) };
         Assert.Equal(new[] { "cat" }, Chips(view).Where(chip => chip.IsVisible).Select(Label));
         Assert.Equal("+1", More(view).Text);
         TextBlock favorite = view.GetLogicalDescendants().OfType<TextBlock>().Single(text => text.Name == "MediaTileFavorite");
@@ -193,7 +196,8 @@ public sealed class MediaTileTagChipTests : IDisposable
         MediaLibraryEntry entry = Entry("1", 'a');
         PrivateTagDefinition cat = Tag(1, "cat"), rpt = Tag(2, "rpt");
         List<Guid> filtered = new();
-        MediaLibraryTileView view = new() { TagFilter = filtered.Add, DataContext = Row(new MediaLibraryTile(entry, [entry]), [cat], [rpt]) };
+        MediaLibraryTileView view = new() { TagFilter = filtered.Add, DataContext = Row(new MediaLibraryTile(entry, [entry]), [cat], [rpt]),
+            Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All) };
         Button[] visible = Chips(view).Where(chip => chip.IsVisible).ToArray();
         Assert.Equal(new[] { "cat", "rpt" }, visible.Select(Label));
         // Both are own tags (same filled form); the thread tag adds a shape mark and the word "Thread" in its name.

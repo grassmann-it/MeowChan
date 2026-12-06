@@ -228,6 +228,9 @@ public sealed partial class MediaPage
         else ApplyLayoutPlan();
     }
 
+    /// <summary>The media tile gap that Settings saved (UIX-13): shown now, nothing saved again.</summary>
+    internal void ApplySavedTileGap(int gap) => ApplyLayout(_layout with { TileGap = gap }, save: false);
+
     private void SaveLayout()
     {
         if (SaveLayoutAsync is not { } saveLayout || _lifetime.IsCancellationRequested) return;

@@ -1404,19 +1404,30 @@
     <Style Selector="Grid.gallery-menu-setting > :is(Control).gallery-menu-input">
         <Setter Property="Height" Value="{DynamicResource Workspace.Size.Control}" />
     </Style>
-    <!-- Reserve the selection edge in every state so the label holds its position. Special-purpose lists own their row geometry. -->
-    <Style Selector="ComboBoxItem, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.inspector-media-grid) > ListBoxItem:not(.chip-item)">
-        <Setter Property="BorderBrush" Value="Transparent" />
-        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
-        <Setter Property="Padding" Value="10,4,12,4" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
+    <!-- UIX-13: the media grid gives the whole cell to the tile. The tile itself draws the square selection ring, so the container adds no second edge.
+         Astra review 6.12. (1.2.0 blocker for the grid): the generic row states below are declared after this style and won at equal priority, so
+         every realized media tile got the 11/7 padding and the 1-dip edge, on selection the 3-dip bar with another padding: a wider visible gap
+         and content that moved. The grid is therefore exempted from all four generic states (ListBox:not(.media-tile-grid) below). -->
+    <Style Selector="ListBox.media-tile-grid:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item)">
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="0" /><Setter Property="MinHeight" Value="0" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="VerticalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="ListBox.media-tile-grid:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item):selected">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+    </Style>
+    <Style Selector="ComboBoxItem, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item)">
+        <Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" /><Setter Property="Padding" Value="11,7" />
     </Style>
     <Style Selector="ComboBoxItem">
         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Active}" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
     </Style>
-    <Style Selector="ComboBoxItem:selected, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):selected">
+    <Style Selector="ComboBoxItem:selected, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.inspector-media-grid):not(.inspector-recent-posts):not(.media-tile-grid) > ListBoxItem:not(.chip-item):selected">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="ComboBoxItem:selected, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):selected">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="3,0,0,0" /><Setter Property="Padding" Value="9,8,12,8" />
     </Style>
 
     <!-- Tagging rows reserve room for their optional preview and grow if the text needs more space. -->
@@ -3193,6 +3204,11 @@
         <Setter Property="Width" Value="12" /><Setter Property="Height" Value="12" />
         <Setter Property="Stroke" Value="{DynamicResource Workspace.OnAccent}" /><Setter Property="StrokeThickness" Value="2" />
         <Setter Property="StrokeLineCap" Value="Round" /><Setter Property="StrokeJoin" Value="Round" />
+    </Style>
+    <!-- UIX-13: one quiet 2-DIP ring, square like the media grid; no shadow, animation or layout work. -->
+    <Style Selector="Border.tile-selection-ring">
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="BorderThickness" Value="2" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.None}" />
     </Style>
 
     <!-- D5 typography. Subtitle (16, SemiBold): the heading of a DialogFrame (whatever class the dialog gave it: page-title 20 or

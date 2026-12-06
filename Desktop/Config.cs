@@ -700,6 +700,10 @@ namespace MeowChan
         internal const int MediaPanelWidthDefault = 360;
         internal const int MediaPanelWidthMinimum = 240;
         internal const int MediaPanelWidthMaximum = 900;
+        /// <summary>UIX-13: the visual gap between two media tiles, in dip (kept in <see cref="MediaLayout"/> with the other tile layout choices).</summary>
+        internal const int MediaTileGapDefault = 8;
+        internal const int MediaTileGapMinimum = 0;
+        internal const int MediaTileGapMaximum = 32;
         /// <summary>The panel hides by itself while the Media page body is narrower than this many dip; the choice to show it stays.</summary>
         public int MediaPanelMinimumPageWidth { get; set; } = MediaPanelMinimumPageWidthDefault;
         internal const int MediaPanelMinimumPageWidthDefault = 1000;
@@ -1694,6 +1698,9 @@ namespace MeowChan
         /// <summary>Draft only: the settings page's media panel width as it was loaded, for the same reason as <see cref="SettingsBaselineMediaTagListWidth"/> (the panel's handle changes the layout directly).</summary>
         [JsonIgnore]
         internal int? SettingsBaselineMediaPanelWidth { get; set; }
+        /// <summary>Draft only: the settings page's media tile gap as it was loaded; the Layout menu can change the same value directly.</summary>
+        [JsonIgnore]
+        internal int? SettingsBaselineMediaTileGap { get; set; }
 
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool ArchiveMediaTiles { get => ActiveProfile.ArchiveMediaTiles; set => ActiveProfile.ArchiveMediaTiles = value; }
@@ -3214,6 +3221,7 @@ namespace MeowChan
                 SettingsBaselineGalleryFilmstrip = GalleryFilmstrip,
                 SettingsBaselineMediaTagListWidth = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode).TagListWidth,
                 SettingsBaselineMediaPanelWidth = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode).PanelWidth,
+                SettingsBaselineMediaTileGap = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode).TileGap,
                 // A fresh draft captures the current normalized state. Session admission
                 // restores the editor's original baseline after freezing via Clone().
                 SettingsBaselineGalleryPlayback = GalleryPlaybackPreferences.FromConfig(this),
@@ -3932,6 +3940,11 @@ namespace MeowChan
             Desktop.MediaPageLayout panelLayout = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode);
             if (draftPanelWidth != (source.SettingsBaselineMediaPanelWidth ?? panelLayout.PanelWidth) && draftPanelWidth != panelLayout.PanelWidth)
                 MediaLayout = (panelLayout with { PanelWidth = draftPanelWidth }).Format();
+            // The tile gap follows the same draft rule: an unchanged older Settings draft must not undo a newer Layout choice.
+            int draftTileGap = Desktop.MediaPageLayout.Parse(source.MediaLayout, source.MediaBooruMode).TileGap;
+            Desktop.MediaPageLayout gapLayout = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode);
+            if (draftTileGap != (source.SettingsBaselineMediaTileGap ?? gapLayout.TileGap) && draftTileGap != gapLayout.TileGap)
+                MediaLayout = (gapLayout with { TileGap = draftTileGap }).Format();
             MediaBadgeCollapseBelow = source.MediaBadgeCollapseBelow;
             MediaBadgeHideBelow = source.MediaBadgeHideBelow;
             MediaBadgeMaxPerCorner = source.MediaBadgeMaxPerCorner;

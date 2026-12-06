@@ -359,7 +359,8 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
         MediaLibraryEntry entry = Entry();
         MediaLibraryTileRow row = Row(entry, Tag(1, "cat"), Tag(2, "dog"), Tag(3, "owl"));
         List<(MediaLibraryTileRow Row, Control Anchor)> edited = new();
-        MediaLibraryTileView view = new() { EditTags = (r, anchor) => edited.Add((r, anchor)), DataContext = row };
+        MediaLibraryTileView view = new() { EditTags = (r, anchor) => edited.Add((r, anchor)), DataContext = row,
+            Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All) };
         Button link = view.MoreTagsLink;
         Assert.True(link.IsVisible);
         Assert.Contains("link", link.Classes);
@@ -433,7 +434,8 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
 
         PrivateTagDefinition cat = Tag(1, "cat");
         List<Guid> included = new(), excluded = new();
-        MediaLibraryTileView view = new() { TagFilter = included.Add, TagExclude = excluded.Add, DataContext = Row(Entry(), cat, Tag(2, "dog"), Tag(3, "owl")) };
+        MediaLibraryTileView view = new() { TagFilter = included.Add, TagExclude = excluded.Add, DataContext = Row(Entry(), cat, Tag(2, "dog"), Tag(3, "owl")),
+            Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All) };
         Button[] shown = Chips(view).Where(chip => chip.IsVisible).ToArray();
         Assert.Equal(2, shown.Length);
         Assert.All(shown, chip => Assert.True(WorkspaceChips.HasMenu(chip)));

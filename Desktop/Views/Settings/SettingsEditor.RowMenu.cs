@@ -458,6 +458,7 @@ public partial class SettingsEditor
         yield return Number(BooruResultTagsShownInput, () => BooruResultTagsShown, value => BooruResultTagsShown = value, config => config.BooruResultTagsShown);
         yield return Number(MediaTagListWidthInput, () => MediaTagListWidth, value => MediaTagListWidth = value, config => MediaPageLayout.Parse(config.MediaLayout, config.MediaBooruMode).TagListWidth);
         yield return Number(MediaPanelWidthInput, () => MediaPanelWidth, value => MediaPanelWidth = value, config => MediaPageLayout.Parse(config.MediaLayout, config.MediaBooruMode).PanelWidth);
+        yield return Number(MediaTileGapInput, () => MediaTileGap, value => MediaTileGap = value, config => MediaPageLayout.Parse(config.MediaLayout, config.MediaBooruMode).TileGap);
         yield return Number(MediaPanelMinimumPageWidthInput, () => MediaPanelMinimumPageWidth, value => MediaPanelMinimumPageWidth = value, config => config.MediaPanelMinimumPageWidth);
     }
 

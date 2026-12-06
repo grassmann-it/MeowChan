@@ -396,6 +396,7 @@ internal static class MediaLibraryCatalog
         ("media.layout.caption.tags", "Tile caption: tag count", "Kachelbeschriftung: Anzahl Tags"),
         ("media.layout.caption.queue", "Tile caption: queue mark", "Kachelbeschriftung: Warteschlangen-Symbol"),
         ("media.layout.caption.source", "Tile caption: source", "Kachelbeschriftung: Quelle"),
+        ("media.layout.caption.details", "Tile caption: extra rows", "Kachelbeschriftung: Zusatzzeilen"),
         ("media.layout.size.small", "Small tiles", "Kleine Kacheln"),
         ("media.layout.size.medium", "Medium tiles", "Mittlere Kacheln"),
         ("media.layout.size.large", "Large tiles", "Große Kacheln"),
@@ -432,6 +433,8 @@ internal static class MediaLibraryCatalog
         ("settings.limits.booruResultTagsShown", "Booru: tags per result", "Booru: Tags je Treffer"),
         ("settings.limits.booruResultTagsShown.hint", "-1 (Automatic, default) fits as many tags as space allows. 0 puts all tags behind +N. Positive values cap the number of visible tags. Set the line limit under “Booru list: tag lines”.", "-1 (Automatisch, Standard) zeigt so viele Tags wie möglich. Bei 0 stehen alle Tags hinter +N. Positive Werte begrenzen die Anzahl sichtbarer Tags. Die Zeilengrenze stellst du unter „Booru-Liste: Tag-Zeilen“ ein."),
         ("settings.limits.mediaTagListWidth", "Tag list: width (DIP)", "Tag-Liste: Breite (DIP)"),
-        ("settings.limits.mediaTagListWidth.hint", "Width of the tag list beside the media. You can also change it by dragging the list's edge.", "Breite der Tag-Liste neben den Medien. Du kannst sie auch ändern, indem du den Rand der Liste ziehst.")
+        ("settings.limits.mediaTagListWidth.hint", "Width of the tag list beside the media. You can also change it by dragging the list's edge.", "Breite der Tag-Liste neben den Medien. Du kannst sie auch ändern, indem du den Rand der Liste ziehst."),
+        ("settings.limits.mediaTileGap", "Media grid: gap (DIP)", "Medienraster: Lücke (DIP)"),
+        ("settings.limits.mediaTileGap.hint", "Space between two media tiles. A smaller gap shows more images; the tile captions and badges keep their own room.", "Abstand zwischen zwei Medienkacheln. Eine kleinere Lücke zeigt mehr Bilder; Kachelbeschriftung und Badges behalten ihren eigenen Platz.")
     };
 }
