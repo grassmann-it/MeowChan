@@ -1257,6 +1257,30 @@ public sealed class ConfigTests
         loaded.Validate();
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(",\"Height\":null")]
+    [InlineData(",\"Height\":\"tall\"")]
+    [InlineData(",\"Height\":0")]
+    [InlineData(",\"Height\":-1")]
+    [InlineData(",\"Height\":1e999")]
+    public void DamagedHeightKeepsDownloadsHiddenAndRetainsTheSelectedTabAcrossSaves(string height)
+    {
+        using TempDirectory directory = new();
+        File.WriteAllText(SettingsPath(directory),
+            "{\"RecheckTimer\":120,\"BottomDockViews\":{\"Downloads\":{\"Mode\":\"Hidden\",\"TabId\":\"media\""
+            + height + "}},\"BottomDockDefaultHeight\":410}");
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Null(loaded.LoadWarning);
+        Assert.Equal(new BottomDockViewState(DockMode.Hidden, 410, "media"), loaded.GetBottomDockState(BottomDockViewKind.Downloads));
+        loaded.Validate();
+
+        loaded.BottomDockDefaultHeight = 450;
+        loaded.SaveConfig(directory.Path);
+        Config reopened = Config.LoadConfig(directory.Path);
+        Assert.Equal(new BottomDockViewState(DockMode.Hidden, 450, "media"), reopened.GetBottomDockState(BottomDockViewKind.Downloads));
+    }
+
     [Fact]
     public void UnknownViewEntriesAreKeptForNewerVersionsAndInvalidStateCannotBeSaved()
     {
