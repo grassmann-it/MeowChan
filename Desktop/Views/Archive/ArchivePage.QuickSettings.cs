@@ -81,7 +81,10 @@ public partial class ArchivePage
     }
 
     private void RestoreReaderSettingsFocus(Control anchor) =>
-        ReturnFocusFromToolbarPopup(anchor, ReaderToolbar, ArchiveReaderPane, FocusSelectedPostOrList);
+        ReturnFocusFromToolbarPopup(anchor, ReaderToolbar, ArchiveReaderPane, () =>
+        {
+            if (!anchor.IsEffectivelyVisible || !anchor.Focus()) FocusSelectedPostOrList();
+        });
 
     internal Action CaptureReaderSettingsReturn(Func<bool> isShown)
     {
@@ -148,8 +151,7 @@ public partial class ArchivePage
     private void UpdateReaderSettingsButton()
     {
         bool marked = !_readerView.IsDefault;
-        string label = Texts.T("reader.settings.button");
-        // Rule 2.11: the label already says "Reader settings"; the tooltip only adds the active view filter, otherwise there is none.
+        string label = Texts.T("settings.reader.display");
         string? tip = marked ? Texts.T("reader.settings.active") : null;
         Button button = ReaderSettingsOpen;
         if (!Equals(button.Content, label)) button.Content = label;

@@ -50,5 +50,14 @@ public partial class ArchivePage
     {
         foreach ((string name, string icon) in ToolButtonIcons)
             CommandBindings.EnsureIconBeforeText(Control<Button>(name), icon);
+        InitializeReaderFindOptions();
+        ReaderToolbar.SizeChanged += (_, _) => RefreshReaderToolbarLabels();
+        ReaderFindOpen.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != ContentControl.ContentProperty) return;
+            string label = CommandCatalog.Label("reader.find");
+            if (!Equals(ReaderFindOpen.Content, label)) ReaderFindOpen.Content = label;
+        };
+        ReaderFindOpen.Content = CommandCatalog.Label("reader.find");
     }
 }

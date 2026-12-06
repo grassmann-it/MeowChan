@@ -7,6 +7,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -14,6 +15,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
 
@@ -30,6 +32,8 @@ public partial class ArchivePage
     private QuickTagStamp? _archiveStamp;
     private ArchiveStampRun? _archiveStampRun;
     private ThreadMediaTarget? _threadMediaTarget;
+    private Button _readerMediaSelectionMenu = null!;
+    private Func<bool>? _readerMediaMenuIsCurrent;
 
     private sealed record ArchiveStampRun(ResourceId Thread, MediaStampRun Stamp);
 
@@ -51,6 +55,7 @@ public partial class ArchivePage
 
     private void InitializeMediaSelection()
     {
+        InitializeReaderMediaSelectionLine();
         foreach (Control list in new Control[] { ArchiveMediaTiles, ArchiveMediaGrid })
         {
             // The focused file is the one single-file actions use while several are selected; a click or the keyboard moves it.
@@ -74,6 +79,78 @@ public partial class ArchivePage
         AutomationProperties.SetLiveSetting(ArchiveMediaSelectionStatus, AutomationLiveSetting.Polite);
     }
 
+    private void InitializeReaderMediaSelectionLine()
+    {
+        // Put the count and clear action at the trailing edge. The working actions may wrap independently.
+        WrapPanel actions = ArchiveMediaSelectionActions;
+        WrapPanel count = ArchiveMediaSelectionBar;
+        actions.Children.Clear();
+        count.Children.Clear();
+        count.Children.Add(ArchiveMediaSelectionStatus);
+        count.Children.Add(ArchiveMediaSelectionClear);
+        ArchiveMediaSelectionClear.Classes.Add(ToolbarBarPresenter.IconsOnlyClass);
+        count.VerticalAlignment = VerticalAlignment.Top;
+        _readerMediaSelectionMenu = new Button();
+        PopupToggle.Prepare(_readerMediaSelectionMenu, "ReaderMediaSelectionMenu");
+        ToolTip.SetShowOnDisabled(_readerMediaSelectionMenu, true);
+        _readerMediaSelectionMenu.Focusable = true;
+        _readerMediaSelectionMenu.Click += OnReaderMediaSelectionMenuClick;
+        actions.Children.Add(ArchiveMediaSelectionGallery);
+        actions.Children.Add(ArchiveMediaSelectionQueue);
+        actions.Children.Add(_readerMediaSelectionMenu);
+        int index = ArchiveMediaSelectionStrip.Children.IndexOf(actions);
+        ArchiveMediaSelectionStrip.Children.RemoveAt(index);
+        Grid line = new() { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, Children = { actions, count } };
+        Grid.SetColumn(count, 1);
+        ArchiveMediaSelectionStrip.Children.Insert(index, line);
+    }
+
+    private void OnReaderMediaSelectionMenuClick(object? sender, RoutedEventArgs e)
+    {
+        Button anchor = _readerMediaSelectionMenu;
+        if (PopupToggle.ConsumeActivation(anchor) || !MediaSelectionReady || FreezeMediaSelection() is not { } frozen) return;
+        ArchiveAssetRow? lead = SelectedMediaRow();
+        var shown = _shownMedia;
+        bool IsCurrent() => MediaSelectionReady && ReferenceEquals(_thread, frozen.Thread) && ReferenceEquals(_shownMedia, shown)
+            && ReferenceEquals(SelectedMediaRow(), lead) && SelectedMediaRows().SequenceEqual(frozen.Rows, ReferenceEqualityComparer.Instance);
+
+        _readerMediaMenuIsCurrent = IsCurrent;
+        ContextMenuBuilder builder = new ContextMenuBuilder().Named(ReaderMediaSelectionMenuName(frozen.Rows.Length));
+        Add("tagging.tag-together", ArchiveMediaSelectionTag, OnMediaSelectionTagClick);
+        Add("media.queue.add", ArchiveMediaSelectionQueue, OnMediaSelectionQueueClick, include: frozen.Rows.Length == 1);
+        Add("gallery.open", ArchiveMediaSelectionGallery, OnMediaSelectionGalleryClick, include: frozen.Rows.Length > 1);
+        Add("media.export-original", ArchiveMediaSelectionExport, OnMediaSelectionExportClick);
+        builder.Section();
+        Add(QuickTagCommands.StampApply, ArchiveMediaSelectionStamp, OnMediaSelectionStampClick);
+        Add(PhotoSimilarityMenu.CommandId, ArchiveMediaSelectionSimilar, OnFindSimilarMediaClick, include: FindSimilarMediaRequested != null);
+
+        ContextMenu menu = builder.Build()!;
+        menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
+        anchor.ContextMenu = menu;
+        PopupToggle.Track(anchor, menu);
+        menu.Closed += (_, _) =>
+        {
+            anchor.ContextMenu = null;
+            _readerMediaMenuIsCurrent = null;
+            if (!_ended && ArchiveMediaTab.IsSelected && anchor.IsEffectivelyVisible && !CommandRouter.HasOpenPopup(this)) anchor.Focus();
+        };
+        menu.Open(anchor);
+
+        void Add(string id, Button button, Action<object?, RoutedEventArgs> invoke, bool include = true)
+        {
+            if (!include) return;
+            bool Available() => IsCurrent() && button.IsEnabled;
+            builder.Command(id, () =>
+            {
+                PopupToggle.Close(anchor);
+                if (Available()) invoke(anchor, new RoutedEventArgs());
+            }, Available(), ToolTip.GetTip(button) as string, button.Content as string, availableWhen: Available, keyContext: "reader");
+        }
+    }
+
+    private static string ReaderMediaSelectionMenuName(int count) => Texts.T("tagging.page.selection.name")
+        + " · " + ArchiveMediaSelection.Status(count);
+
     private void NoteMediaLead(object? source)
     {
         if (source is not Visual visual) return;
@@ -86,6 +163,7 @@ public partial class ArchivePage
     {
         if (_rebindingMedia || row == null || ReferenceEquals(row, _mediaLead)) return;
         _mediaLead = row;
+        if (_readerMediaMenuIsCurrent?.Invoke() == false) PopupToggle.Close(_readerMediaSelectionMenu);
         if (SelectedMediaCount > 1) FollowSavedMediaSelection();
     }
 
@@ -209,7 +287,7 @@ public partial class ArchivePage
         }
         if (e.KeyModifiers == KeyModifiers.Meta && e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
             e.Handled = true;
-        else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && ArchiveMediaSelection.ShowsStatus(SelectedMediaCount))
+        else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && SelectedMediaCount > 0)
         {
             ClearMediaSelection();
             e.Handled = true;
@@ -223,6 +301,7 @@ public partial class ArchivePage
 
     private void LocalizeMediaSelection()
     {
+        PopupToggle.Close(_readerMediaSelectionMenu);
         ArchiveThreadMediaMenuButton.Content = Texts.T("tags.quick.archive.menu");
         ArchiveMediaSelectionStamp.Content = CommandCatalog.Label(QuickTagCommands.StampApply);
         string similarLabel = CommandCatalog.Label(PhotoSimilarityMenu.CommandId);
@@ -232,8 +311,11 @@ public partial class ArchivePage
         ArchiveMediaSelectionTag.Content = Texts.T("media.selection.tag");
         ArchiveMediaSelectionQueue.Content = Texts.T("media.selection.queue");
         ArchiveMediaSelectionGallery.Content = Texts.T("media.selection.gallery");
-        ArchiveMediaSelectionExport.Content = Texts.T("media.selection.export");
-        ArchiveMediaSelectionClear.Content = Texts.T("media.selection.clear");
+        ArchiveMediaSelectionExport.Content = Texts.T("selection.export");
+        string clear = Texts.T("media.selection.clear");
+        ArchiveMediaSelectionClear.Content = clear;
+        AutomationProperties.SetName(ArchiveMediaSelectionClear, clear);
+        ToolTip.SetTip(ArchiveMediaSelectionClear, clear);
         RefreshMediaSelectionHelp();
         AutomationProperties.SetName(ArchiveMediaSelectionBar, Texts.T("archive.media.selection.name"));
         UpdateMediaSelectionBar();
@@ -251,10 +333,10 @@ public partial class ArchivePage
         if (_archiveStampRun is { } run && (_ended || run.Thread != _selectedThread)) ClearArchiveStampRun();
         if (_threadMediaTarget is { } target && !ReferenceEquals(target.Thread, _thread)) _threadMediaTarget = null;
         int count = _ended ? 0 : SelectedMediaCount;
-        bool show = ArchiveMediaSelection.ShowsStatus(count);
         bool showActions = ArchiveMediaTab.IsSelected && count > 0;
+        if (_readerMediaMenuIsCurrent?.Invoke() == false) PopupToggle.Close(_readerMediaSelectionMenu);
         ArchiveMediaSelectionActions.IsVisible = showActions;
-        ArchiveMediaSelectionBar.IsVisible = show;
+        ArchiveMediaSelectionBar.IsVisible = showActions;
         ArchiveMediaStampResult.IsVisible = _archiveStampRun?.Stamp.StatusText != null;
         ArchiveMediaSelectionStrip.IsVisible = showActions || ArchiveMediaStampResult.IsVisible;
         UpdateArchiveStampResult();
@@ -267,15 +349,24 @@ public partial class ArchivePage
             (bool similarAvailable, string? similarReason) = EvaluateArchiveSelectionSimilar(count);
             SetArchiveStampAction(ArchiveMediaSelectionSimilar, PhotoSimilarityMenu.CommandId, similarAvailable ? null : similarReason ?? MediaMenuReasons.Unavailable);
         }
-        if (!show) return;
+        if (!showActions) return;
         ArchiveMediaSelectionStatus.Text = ArchiveMediaSelection.Status(count);
-        bool ready = _available && !_busy && !_ended && !IsReaderDialogOpen && !_mediaSelectionBusy && _thread != null;
+        bool ready = MediaSelectionReady;
+        ArchiveMediaSelectionGallery.IsVisible = count == 1 && OpenMediaGallery != null;
+        ArchiveMediaSelectionGallery.Content = count == 1 ? CommandCatalog.Label("gallery.open") : Texts.T("media.selection.gallery");
+        ArchiveMediaSelectionQueue.IsVisible = count > 1 && AddToTagQueue != null;
+        _readerMediaSelectionMenu.IsEnabled = ready;
+        IconButtons.Apply(_readerMediaSelectionMenu, "more-horizontal", ReaderMediaSelectionMenuName(count));
+        if (!ready) ToolTip.SetTip(_readerMediaSelectionMenu, Texts.T("archive.command.busy"));
         SetMediaSelectionAction(ArchiveMediaSelectionTag, ready && MediaTagServices != null, MediaTagServices != null, "media.selection.tag.hint");
         SetMediaSelectionAction(ArchiveMediaSelectionQueue, ready && AddToTagQueue != null, AddToTagQueue != null, "media.selection.queue.hint");
         SetMediaSelectionAction(ArchiveMediaSelectionGallery, ready && OpenMediaGallery != null, OpenMediaGallery != null, "media.selection.gallery.hint");
         SetMediaSelectionAction(ArchiveMediaSelectionExport, ready, true, "media.selection.export.hint");
         ArchiveMediaSelectionClear.IsEnabled = !_ended;
     }
+
+    private bool MediaSelectionReady => _available && !_busy && !_ended && !IsReaderDialogOpen && !_mediaSelectionBusy
+        && ArchiveMediaTab.IsSelected && _thread != null && _selectedThread == _thread.Summary.Id;
 
     private void ObserveArchiveStamp()
     {
@@ -399,8 +490,9 @@ public partial class ArchivePage
     private static void SetMediaSelectionAction(Button button, bool enabled, bool wired, string hintKey)
     {
         button.IsEnabled = enabled;
-        string hint = enabled ? Texts.T(hintKey) : wired ? string.Empty : Texts.T("media.selection.reason.unavailable");
-        ToolTip.SetTip(button, hint.Length == 0 ? null : hint);
+        string hint = Texts.T(enabled ? hintKey : wired ? "archive.command.busy" : "media.selection.reason.unavailable");
+        ToolTip.SetShowOnDisabled(button, true);
+        ToolTip.SetTip(button, hint);
         AutomationProperties.SetHelpText(button, hint);
     }
 
@@ -415,16 +507,16 @@ public partial class ArchivePage
     }
 
     private async void OnMediaSelectionTagClick(object? sender, RoutedEventArgs e) =>
-        await RunMediaSelectionButtonAsync(ArchiveMediaSelectionTag, (thread, rows, entries, origin) => TagMediaSelectionAsync(thread, rows, entries, origin));
+        await RunMediaSelectionButtonAsync(ArchiveMediaSelectionTag, sender as Control, (thread, rows, entries, origin) => TagMediaSelectionAsync(thread, rows, entries, origin));
 
     private async void OnMediaSelectionQueueClick(object? sender, RoutedEventArgs e) =>
-        await RunMediaSelectionButtonAsync(ArchiveMediaSelectionQueue, (thread, rows, entries, origin) => AddMediaSelectionToQueueAsync(thread, rows, entries));
+        await RunMediaSelectionButtonAsync(ArchiveMediaSelectionQueue, sender as Control, (thread, rows, entries, origin) => AddMediaSelectionToQueueAsync(thread, rows, entries));
 
     private async void OnMediaSelectionGalleryClick(object? sender, RoutedEventArgs e) =>
-        await RunMediaSelectionButtonAsync(ArchiveMediaSelectionGallery, (thread, rows, entries, origin) => OpenMediaSelectionGalleryAsync(thread, rows, entries, origin));
+        await RunMediaSelectionButtonAsync(ArchiveMediaSelectionGallery, sender as Control, (thread, rows, entries, origin) => OpenMediaSelectionGalleryAsync(thread, rows, entries, origin));
 
     private async void OnMediaSelectionExportClick(object? sender, RoutedEventArgs e) =>
-        await RunMediaSelectionButtonAsync(ArchiveMediaSelectionExport, (thread, rows, _, origin) => ExportMediaSelectionAsync(thread, rows, origin));
+        await RunMediaSelectionButtonAsync(ArchiveMediaSelectionExport, sender as Control, (thread, rows, _, origin) => ExportMediaSelectionAsync(thread, rows, origin));
 
     private void OnMediaSelectionClearClick(object? sender, RoutedEventArgs e)
     {
@@ -433,12 +525,12 @@ public partial class ArchivePage
         VisibleMediaList.Focus();
     }
 
-    private async Task RunMediaSelectionButtonAsync(Button button, Func<ArchivedThreadView, ArchiveAssetRow[], GalleryEntry[], Control, Task> action)
+    private async Task RunMediaSelectionButtonAsync(Button button, Control? origin, Func<ArchivedThreadView, ArchiveAssetRow[], GalleryEntry[], Control, Task> action)
     {
-        if (!button.IsEnabled || FreezeMediaSelection() is not { } frozen) return;
-        FocusSelectedMedia();
+        if (!MediaSelectionReady || !button.IsEnabled || FreezeMediaSelection() is not { } frozen) return;
+        if (origin != null) origin.Focus();
         Action<string> reportError = CaptureActionErrorReporter();
-        try { await action(frozen.Thread, frozen.Rows, frozen.Entries, button); }
+        try { await action(frozen.Thread, frozen.Rows, frozen.Entries, origin ?? button); }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception error) { reportError(error.Message); }
     }
@@ -485,7 +577,7 @@ public partial class ArchivePage
                 IsCurrent = () => !_ended && _available && ReferenceEquals(_thread, thread) && _selectedThread == threadId,
                 Name = "ArchiveSelectionTagPopover",
                 TooltipKeyContext = "reader",
-                FocusFallback = () => threadCount != null && origin.Focus() || FocusAfterRateAndTag(),
+                FocusFallback = () => ((threadCount != null || ReferenceEquals(origin, _readerMediaSelectionMenu)) && origin.Focus()) || FocusAfterRateAndTag(),
                 Decision = DecisionFor?.Invoke(decided, initialFocus)
             });
             shown = popover;
@@ -570,6 +662,7 @@ public partial class ArchivePage
 
     private void EndMediaSelectionLifetime()
     {
+        PopupToggle.Close(_readerMediaSelectionMenu);
         if (_archiveStamp != null) _archiveStamp.Changed -= UpdateMediaSelectionBar;
         _archiveStamp = null;
         ClearArchiveStampRun();

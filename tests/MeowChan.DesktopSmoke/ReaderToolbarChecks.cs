@@ -7,10 +7,13 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using System.Security.Cryptography;
+using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Testing;
@@ -18,16 +21,7 @@ using Texts = MeowChan.Desktop.Localization.Texts;
 
 namespace MeowChan.DesktopSmoke;
 
-// The embedded reader in a private profile exercises the action group and the view controls, including the Threads switch.
-// The same page is then detached to check the large reader's view controls.
-//   reader-toolbar-order        the bar's order and groups at 1380 in all three work views, the lines between groups (and none for a group that moved
-//                               under More), Full screen and sidebar switches docked at the right, and all actions direct when the row fits
-//   reader-toolbar-read-icon    Large reader carries external-link (the catalog has no expand arrow), the gear, tags and thread their icons
-//   reader-settings-sections    the popover's sections, session rows, media rows and a conditional row
-//   reader-settings-session-dot a view filter of the session puts the accent dot on the gear (and its tip and accessible name), switching off removes it
-//   reader-toolbar-760          Simple and Barebones overflow, and the gear opens its popover from More in Barebones
-// Captures wanted from the central run (also written here): smoke-reader-toolbar-<width>-<view>-<theme>.png for 1380 and 760, the three work views, light
-// and dark, plus smoke-reader-settings-popover-<theme>.png.
+// The same private reader exercises the command surfaces in the archive split and the detached host.
 internal static class ReaderToolbarChecks
 {
     private const string ThreadId = "7400";
@@ -49,9 +43,12 @@ internal static class ReaderToolbarChecks
             CapturedPost[] posts = Enumerable.Range(0, 12).Select(index => new CapturedPost((7400 + index).ToString(), index, PostFieldPresence.All,
                 PostedAt: DateTimeOffset.UnixEpoch.AddMinutes(index), Html: "<p>Reader toolbar post " + (7400 + index) + ".</p>",
                 Attachments: index % 2 == 0 ? new[] { new CapturedAttachment(0, "media-" + (7400 + index), OriginalFileName: "picture-" + (7400 + index) + ".png") } : null)).ToArray();
+            posts = await BindReaderMediaAsync(profile, id, posts);
             await catalog.CaptureAsync(new CapturedThreadSnapshot(id, "https://boards.4chan.org/g/thread/" + ThreadId, "Reader toolbar " + ThreadId,
                 ThreadSourceState.Active, DateTimeOffset.UtcNow, profile, posts));
             page = new ArchivePage(token => ArchiveReader.OpenAsync(profile, token), (_, _) => Task.CompletedTask, _ => { });
+            page.OpenGallery = (_, _, _) => Task.CompletedTask;
+            page.OpenMediaGallery = (_, _, _) => Task.CompletedTask;
             Config config = new();
             page.QuickSettingsHost = ReaderSettingsProbe.StandIn(config);
             window = new Window { Width = 1380, Height = 820, Content = page, Title = "Private reader toolbar" };
@@ -64,9 +61,10 @@ internal static class ReaderToolbarChecks
             {
                 await CheckPostReferenceAsync(page, window, catalog, id, profile, posts);
                 page.AttachPrivateTags(owner.SessionHost);
-                await CheckThreadToolsOverflowKeysAsync(page, window);
             }
 
+            await CheckReaderToolsAsync(page, window);
+            await CheckMediaSelectionAsync(page, window);
             await CheckOrderAsync(page, window);
             Console.WriteLine("SMOKE reader-toolbar-order: actions and separators follow their groups, with Full screen and the sidebar switches docked at the right in all three views.");
             CheckReadIcon(page);
@@ -77,8 +75,9 @@ internal static class ReaderToolbarChecks
             await CheckSessionDotAsync(page, window);
             Console.WriteLine("SMOKE reader-settings-session-dot: an active view filter marks the gear (dot, tip, accessible name), switching it off clears it.");
             await CheckNarrowAsync(page, window);
-            Console.WriteLine("SMOKE reader-toolbar-760: Read and Gallery stay on the bar, and the Barebones gear opens its popover from More.");
+            Console.WriteLine("SMOKE reader-toolbar-narrow: Find and Thread stay reachable, and the display popover opens from a saved menu slot.");
             await CheckSidebarHostTransitionsAsync(page, window);
+            await CheckReaderToolsAsync(page, window);
             Console.WriteLine("SMOKE reader-toolbar-right-edge: Full screen precedes Media with the thread list shown, hidden or unavailable, including the detached reader and a wide media sidebar.");
             await SizeAsync(page, window, "Advanced", 1380);
             ActionToolBar bar = Bar(page);
@@ -102,51 +101,157 @@ internal static class ReaderToolbarChecks
         }
     }
 
-    private static async Task CheckThreadToolsOverflowKeysAsync(ArchivePage page, Window window)
+    private static async Task<CapturedPost[]> BindReaderMediaAsync(string directory, ResourceId thread, CapturedPost[] posts)
     {
-        ActionToolBar bar = Bar(page);
-        var posts = page.FindControl<ListBox>("ArchivePosts")!;
-        using MediaNativeInput input = new(window);
+        Dictionary<string, object> entries = new();
+        foreach (CapturedAttachment attachment in posts.SelectMany(post => post.Attachments ?? []))
+        {
+            string file = attachment.OriginalFileName!;
+            byte[] png = BooruUiFixtures.Png(entries.Count + 1);
+            await File.WriteAllBytesAsync(Path.Combine(directory, file), png);
+            entries.Add(file, new
+            {
+                MediaIdentifier = attachment.MediaId, Variant = attachment.Variant, SourceUrl = "https://offline.invalid/" + file,
+                FileName = file, OriginalFileName = file, Length = png.Length, Md5 = Convert.ToBase64String(MD5.HashData(png)),
+                Sha256 = Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant()
+            });
+        }
+        await File.WriteAllTextAsync(Path.Combine(directory, ".meowchan-manifest.json"), JsonSerializer.Serialize(new { Version = 1, Entries = entries }));
+        return await StrictMediaFixture.BindAsync(directory, thread, posts);
+    }
+
+    private static async Task CheckMediaSelectionAsync(ArchivePage page, Window window)
+    {
+        await SizeAsync(page, window, "Simple", 800);
+        await page.MediaLoadTask;
+        var tabs = page.FindControl<TabControl>("ArchiveContentTabs")!;
+        var tiles = page.FindControl<ListBox>("ArchiveMediaTiles")!;
+        var status = page.FindControl<TextBlock>("ArchiveMediaSelectionStatus")!;
+        var strip = page.FindControl<Control>("ArchiveMediaSelectionStrip")!;
+        Button gallery = Named(page, "ArchiveMediaSelectionGallery"), queue = Named(page, "ArchiveMediaSelectionQueue");
+        var originalOpen = page.OpenMediaGallery;
+        var originalQueue = page.AddToTagQueue;
+        List<int> opened = new();
+        List<int> queued = new();
+        page.OpenMediaGallery = (entries, _, _) => { opened.Add(entries.Count); return Task.CompletedTask; };
+        page.AddToTagQueue = entries => { queued.Add(entries.Count); return Task.FromResult(string.Empty); };
         try
         {
-            await SizeAsync(page, window, "Advanced", 1920);
-            foreach (string name in new[] { "ReaderFindOpen", "ReaderTagsOpen" })
-            {
-                Button button = Named(page, name);
-                Require(OnBar(bar, button) && button.Focusable && button.IsTabStop && button.Focus(NavigationMethod.Tab),
-                    name + " is not a focusable direct action at wide width.");
-            }
+            tabs.SelectedItem = page.FindControl<TabItem>("ArchiveMediaTab");
+            await Program.WaitUntilAsync(() => tiles.IsEffectivelyVisible && tiles.ItemCount >= 3);
+            page.ClearMediaSelection();
+            Require(!strip.IsVisible, "The media selection strip occupies space without a selection.");
+            tiles.Selection.Select(0);
+            Require(strip.IsVisible && gallery.IsVisible && !queue.IsVisible && status.Text == Texts.T("media.selection.count", 1),
+                "A single file must offer Gallery and an explicit selection count.");
+            SmokeActionClick.Execute(gallery);
+            Require(opened.SequenceEqual(new[] { 1 }), "The single-file Gallery action did not open exactly one file.");
 
-            // Constrain the actual Reader toolbar below the point where even high-priority Find fits.
-            bar.MaxWidth = 280;
-            await SizeAsync(page, window, "Barebones", 760);
-            foreach ((string opener, string field) in new[] { ("ReaderFindOpen", "ReaderFindQuery"), ("ReaderTagsOpen", "ReaderTagInput") })
-            {
-                Button button = Named(page, opener);
-                var editor = page.FindControl<Control>(field)!;
-                ToggleButton more = bar.More!;
-                Require(UnderMore(bar, button) && more.IsEffectivelyVisible && more.Focus(NavigationMethod.Tab),
-                    opener + " is not offered under the narrow Reader's More.");
-                await input.KeyAsync(MediaNativeInput.Space);
-                await Program.WaitUntilAsync(() => more.IsChecked == true && bar.OverflowHost?.Children.Any(item => item.IsKeyboardFocusWithin) == true);
-                for (int step = 0; step < bar.Items.Count && !button.IsFocused; step++)
-                    await input.KeyAsync(MediaNativeInput.Down);
-                Require(button.IsFocused, opener + " was skipped by keyboard navigation under More.");
+            tiles.Selection.Select(1);
+            Require(status.Text == Texts.T("media.selection.count", 2) && !gallery.IsVisible && queue.IsVisible,
+                "Two selected files must offer the queue with the new count.");
+            SmokeActionClick.Execute(queue);
+            Require(queued.SequenceEqual(new[] { 2 }), "The queue action did not use both selected files.");
 
-                await input.KeyAsync(MediaNativeInput.Space);
-                await Program.WaitUntilAsync(() => editor.IsKeyboardFocusWithin && more.IsChecked != true,
-                    () => opener + " did not move focus into its editor and close More.");
-                await input.KeyAsync(MediaNativeInput.Escape);
-                await Program.WaitUntilAsync(() => posts.IsKeyboardFocusWithin && !editor.IsEffectivelyVisible,
-                    () => opener + " did not return focus to posts after Escape.");
-            }
+            window.UpdateLayout();
+            Button more = strip.GetVisualDescendants().OfType<Button>().Single(button =>
+                AutomationProperties.GetAutomationId(button) == "ReaderMediaSelectionMenu");
+            SmokeActionClick.Execute(more);
+            ContextMenu menu = more.ContextMenu ?? throw new InvalidOperationException("The media selection menu did not open.");
+            Require(menu.IsOpen && AutomationProperties.GetName(menu).Contains(status.Text!, StringComparison.Ordinal),
+                "The selection menu does not name its target count.");
+            tiles.Selection.Select(2);
+            Require(!menu.IsOpen && status.Text == Texts.T("media.selection.count", 3), "An outdated menu survived a selection change.");
+            SmokeActionClick.Execute(more);
+            var current = more.ContextMenu ?? throw new InvalidOperationException("The media selection menu did not reopen.");
+            SmokeActionClick.Execute(current.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "gallery.open")));
+            Require(!current.IsOpen && opened.SequenceEqual(new[] { 1, 3 }), "Selection as gallery did not use the updated scope.");
+            SmokeActionClick.Execute(Named(page, "ArchiveMediaSelectionClear"));
+            Require(page.SelectedMediaRows().Count == 0 && !strip.IsVisible, "Clear selection did not restore the zero-selection state.");
         }
         finally
         {
-            bar.MaxWidth = double.PositiveInfinity;
-            await SizeAsync(page, window, "Advanced", 1380);
+            page.OpenMediaGallery = originalOpen;
+            page.AddToTagQueue = originalQueue;
+            tabs.SelectedIndex = 0;
         }
-        Console.WriteLine("SMOKE reader-toolbar-thread-tools: native Space and Down reach Find and Tags under More; Escape returns to posts.");
+    }
+
+    private static async Task CheckReaderToolsAsync(ArchivePage page, Window window)
+    {
+        await SizeAsync(page, window, "Simple", 1280);
+        var posts = page.FindControl<ListBox>("ArchivePosts")!;
+        var find = page.FindControl<Control>("ReaderFindBar")!;
+        var query = page.FindControl<TextBox>("ReaderFindQuery")!;
+        var optionRows = page.FindControl<Control>("ReaderFindFilters")!;
+        Button thread = Named(page, "ReaderThreadOpen");
+        KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+        KeyEventArgs Press(Control source, Key key) => new()
+        {
+            RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = primary, Source = source
+        };
+
+        await page.FocusPostAsync("7402");
+        Require(page.TryOpenReaderFindByKey(Press(posts, Key.F)) && find.IsVisible && query.IsFocused,
+            "Primary+F did not open Find and focus its editor.");
+        query.Text = "Reader toolbar post";
+        query.SelectionStart = 0;
+        query.SelectionEnd = 6;
+        await page.ThreadFindTask;
+        Require(query.IsFocused && query.SelectionStart == 0 && query.SelectionEnd == 6,
+            "Searching moved focus or changed the selected text in the editor.");
+        Require(!optionRows.IsEffectivelyVisible, "Find starts with its filters exposed.");
+        Button options = find.GetVisualDescendants().OfType<Button>().Single(button =>
+            AutomationProperties.GetAutomationId(button) == "ReaderSearchOptions");
+        SmokeActionClick.Execute(options);
+        Require(optionRows.IsEffectivelyVisible, "Search options did not reveal the filters.");
+        Require(page.TryDismissOverlay(options) && find.IsVisible && !optionRows.IsEffectivelyVisible && options.IsFocused,
+            "Escape did not close the options and return to their opener inside Find.");
+        Require(page.TryOpenReaderFindByKey(Press(query, Key.F)) && !find.IsVisible,
+            "Primary+F did not close Find from its editor.");
+
+        Require(thread.Focus(), "Thread cannot receive keyboard focus.");
+        SmokeActionClick.Execute(thread);
+        Require(thread.ContextMenu is { IsOpen: true }, "Thread did not open its menu.");
+        SmokeActionClick.Execute(thread);
+        Require(thread.ContextMenu?.IsOpen != true, "A second Thread activation did not close the menu.");
+        foreach (string command in new[] { "reader.thread-info", "reader.jump-to-day" })
+        {
+            SmokeActionClick.Execute(thread);
+            ContextMenu menu = thread.ContextMenu ?? throw new InvalidOperationException("The Thread menu is missing.");
+            MenuItem[] entries = menu.Items.OfType<MenuItem>().ToArray();
+            foreach (string id in new[] { "reader.thread-info", "reader.jump-to-day", "thread.tags", "thread.favorite-toggle", "export.open-html-dialog" })
+                Require(entries.Count(item => Equals(item.Tag, id)) == 1, $"Thread must offer {id} exactly once.");
+            Require(!entries.Any(item => Equals(item.Tag, "archive.delete-permanently")), "Thread offers a permanent-delete command.");
+            CommandBindings.InvokeAction(entries.Single(item => Equals(item.Tag, command)));
+            await Program.WaitUntilAsync(() => page.IsReaderThreadInfoOpen && !menu.IsOpen,
+                () => command + " opened no tool or left its menu underneath.");
+            Require(page.TryDismissOverlay(), command + " could not be dismissed.");
+            await Program.WaitUntilAsync(() => !page.IsReaderThreadInfoOpen && thread.IsFocused,
+                () => command + " did not return focus to Thread.");
+        }
+        Require(page.TryRouteReaderThreadKey(Press(posts, Key.T)) && page.FindControl<Control>("ReaderTagBar")!.IsVisible,
+            "Primary+T did not open tags for the reader's thread.");
+        Require(page.TryRouteReaderThreadKey(Press(posts, Key.T)) && !page.FindControl<Control>("ReaderTagBar")!.IsVisible,
+            "Primary+T did not close the tag tool.");
+
+        await page.MediaLoadTask;
+        await page.FocusPostAsync("7402");
+        ArchiveAttachmentView? attachment = null;
+        await Program.WaitUntilAsync(() =>
+        {
+            window.UpdateLayout();
+            attachment = posts.GetVisualDescendants().OfType<ArchiveAttachmentView>()
+                .FirstOrDefault(view => view.GetVisualAncestors().OfType<ListBoxItem>()
+                    .Any(card => card.DataContext is ArchivePostRow { Id: "7402" }));
+            return attachment is { IsEffectivelyVisible: true };
+        });
+        attachment!.PreviewButton.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Apps });
+        await Program.WaitUntilAsync(() => page.ArchiveMediaMenu is { IsOpen: true });
+        ContextMenu attachmentMenu = page.ArchiveMediaMenu!;
+        Require(page.ArchiveMediaMenuSession?.Target?.PostId == "7402" && attachmentMenu.Items.OfType<MenuItem>()
+            .Any(item => Equals(item.Tag, "gallery.open") && item.IsEnabled), "The attachment menu lost its exact post or Gallery action.");
+        attachmentMenu.Close();
     }
 
     private static async Task CheckPostReferenceAsync(ArchivePage page, Window window, ArchiveCatalog catalog,
@@ -266,6 +371,13 @@ internal static class ReaderToolbarChecks
             SmokeActionClick.Execute(open);
             await Program.WaitUntilAsync(() => host.IsVisible && page.IsLargeReader && !page.IsBusy && OnReadingPost(),
                 () => "The existing reader action did not open the same post in the large reader.");
+            var galleryHost = window.FindControl<ContentControl>("GalleryHost")!;
+            SmokeActionClick.Execute(Named(page, "ArchiveOpenGallery"));
+            await Program.WaitUntilAsync(() => galleryHost.IsVisible && galleryHost.Content is GalleryViewer,
+                () => "Gallery did not open from the large reader's toolbar.");
+            GalleryViewerChecksAccess.Click((GalleryViewer)galleryHost.Content!, "GalleryClose");
+            await Program.WaitUntilAsync(() => !galleryHost.IsVisible && host.IsVisible && OnReadingPost(),
+                () => "Leaving the gallery did not return to the exact post in the large reader.");
             Require(!open.IsVisible && close.IsEffectivelyVisible && close.Focus(), "The detached reader did not offer just its own way back.");
             SmokeActionClick.Execute(close);
             await Program.WaitUntilAsync(() => !host.IsVisible && !page.IsLargeReader && OnReadingPost()
@@ -327,11 +439,9 @@ internal static class ReaderToolbarChecks
                 CheckRightEdge(page, context);
             }
 
-            // The narrower embedded reader has live overflow while the sidebar and thread list are both shown.
-            // Detach at the same width so restored actions have to rejoin the toolbar in the large reader.
-            ActionToolBar bar = Bar(page);
-            Require(page.IsMediaSidebarShown && bar.More?.IsEffectivelyVisible == true,
-                "The embedded Reader must show its media sidebar and More before detaching.");
+            // Both sidebars reduce the reader's measured width before detaching it into a larger host.
+            Require(page.IsMediaSidebarShown && list.IsEffectivelyVisible && OnBar(Bar(page), Named(page, "ReaderFindOpen")),
+                "The reduced embedded Reader did not keep Find reachable alongside both sidebars.");
             window.Content = page.DetachReader();
             foreach (double width in new[] { 1920d, 760d, 1920d })
             {
@@ -371,82 +481,47 @@ internal static class ReaderToolbarChecks
     private static async Task CheckOrderAsync(ArchivePage page, Window window)
     {
         ActionToolBar bar = Bar(page);
-        string[] order = ["ArchiveReadPosts", "ArchiveOpenGallery", "ReaderFindOpen", "ReaderTagsOpen", "ExportArchiveButton", "ReaderThreadOpen", "ReaderSettingsOpen"];
+        Button find = Named(page, "ReaderFindOpen"), thread = Named(page, "ReaderThreadOpen");
+        Button gallery = Named(page, "ArchiveOpenGallery");
+        string[] moved = ["ReaderTagsOpen", "ArchiveCurrentThreadFavorite", "ExportArchiveButton", "ReaderThreadInfoOpen", "ReaderThreadDayOpen"];
         foreach (string view in Views)
         {
-            await SizeAsync(page, window, view, 1920);
-            Control[] offered = bar.Items.OfType<Control>().Where(item => item.IsVisible && !ActionToolBar.GetOmitted(item)).ToArray();
-            Require(offered.All(item => OnBar(bar, item)) && bar.More?.IsEffectivelyVisible != true,
-                $"{view} at 1920 did not keep all {offered.Length} offered actions inline beside the thread list "
-                + $"(toolbar {bar.Bounds.Width:0.##} DIP): {UnplacedActions(bar, offered)}.");
-            Dictionary<Control, double> inlineWidths = offered.ToDictionary(item => item, item => item.DesiredSize.Width);
-            double fullWidth = InlineWidth(offered);
-            Require(fullWidth <= bar.Bounds.Width + 0.5, $"The full toolbar clips at 1920 in {view}: {fullWidth:0.##} > {bar.Bounds.Width:0.##} DIP.");
-
-            await SizeAsync(page, window, view, 1380);
-            string Describe() => $"{view} at {window.ClientSize}, toolbar {bar.Bounds.Width:0.##} DIP";
-            await CheckReachabilityAsync(bar, offered, Describe);
-            // Both widths show the same sidebar labels. Use widths measured on the wide inline controls, including group gaps.
-            if (fullWidth <= bar.Bounds.Width - 0.5)
+            string[]? first = null;
+            foreach (double width in new[] { 800d, 1280d, 1920d, 800d })
             {
-                Require(offered.All(item => OnBar(bar, item)) && bar.More?.IsEffectivelyVisible != true,
-                    $"All actions fit in {Describe()}, but {UnplacedActions(bar, offered)}.");
-            }
-
-            ReaderWorkViewChecks.RequireOverflowFollowsPolicy(page, bar, Describe);
-            // What is on the bar stands in the order of the spec, on one row, left to right.
-            Button[] shown = order.Select(name => Named(page, name)).Where(button => OnBar(bar, button)).ToArray();
-            Require(shown.Length >= 2 && shown.Zip(shown.Skip(1)).All(pair => pair.First.Bounds.Left < pair.Second.Bounds.Left && pair.First.Bounds.Top == pair.Second.Bounds.Top),
-                "The bar's order is wrong in " + Describe() + ": " + string.Join(", ", shown.Select(button => button.Name + "@" + button.Bounds.Left)));
-            CheckRightEdge(page, Describe());
-            Require(OnBar(bar, Named(page, "ArchiveReadPosts")) && OnBar(bar, Named(page, "ArchiveOpenGallery")), "Read and Gallery left the bar in " + Describe() + ".");
-            if (view == "Advanced")
-            {
-                Control[] regularActions = offered.Where(item => !item.GetValue(ActionToolBar.PreferOverflowProperty)).ToArray();
-                double regularWidth = InlineWidth(regularActions) + bar.MoreWidth();
-                Console.WriteLine($"SMOKE reader-toolbar-fit: {Describe()}; all {fullWidth:0.##} DIP, "
-                    + $"ordinary actions with More {regularWidth:0.##} DIP; {UnplacedActions(bar, offered)}.");
-                if (regularWidth <= bar.Bounds.Width - 0.5)
-                    Require(order.All(name => OnBar(bar, Named(page, name))),
-                        $"All seven core actions fit in {Describe()}, but {UnplacedActions(bar, offered)}.");
-                Button threads = Named(page, "ArchiveThreadListToggle");
-                Button media = Named(page, "ReaderMediaSidebarToggle");
-                Require(OnBar(bar, threads), "The Threads switch is missing in " + Describe());
-                Require(threads.Content is "Threads" && media.Content is "Media", "The sidebar buttons are missing their short labels.");
-                Require(ReferenceEquals(threads.Parent, media.Parent), "The sidebar switches are not joined in " + Describe());
-            }
-            CheckSeparators(bar, Named(page, "ArchiveReadPosts"), Describe);
-            await CaptureThemesAsync(window, "smoke-reader-toolbar-1380-" + view.ToLowerInvariant());
-
-            double InlineWidth(IEnumerable<Control> items)
-            {
-                double width = 0;
-                Control? previous = null;
-                foreach (Control item in items)
+                await SizeAsync(page, window, view, width);
+                string Describe() => $"{view} at {width} DIP, toolbar {bar.Bounds.Width:0.##} DIP";
+                Require(OnBar(bar, find) && OnBar(bar, thread) && OnBar(bar, gallery), "A core action is missing at " + Describe());
+                Require(moved.All(name => ActionToolBar.GetOmitted(Named(page, name)) && !UnderMore(bar, Named(page, name))),
+                    "A grouped action still competes with the Thread menu at " + Describe());
+                Control[] offered = bar.Items.OfType<Control>().Where(item => item.IsVisible && !ActionToolBar.GetOmitted(item)).ToArray();
+                await CheckReachabilityAsync(bar, offered, Describe);
+                ActionToolBarPanel panel = PanelOf(bar, find);
+                Control[] inline = panel.Children.Where(item => item.IsVisible).ToArray();
+                Require(inline.All(item => item.Bounds.Width > 0 && item.Bounds.Left >= -0.5 && item.Bounds.Right <= panel.Bounds.Width + 0.5),
+                    "A visible control is clipped at " + Describe());
+                if (width == 1280 || width == 1920)
+                    Require(!find.Classes.Contains(ToolbarBarPresenter.IconsOnlyClass) && !thread.Classes.Contains(ToolbarBarPresenter.IconsOnlyClass),
+                        "Find and Thread lack their labels at " + Describe());
+                if (width == 800)
                 {
-                    width += ActionToolBarPanel.LeadingGap(previous, item) + inlineWidths[item];
-                    previous = item;
+                    string[] arrangement = inline.Select(item => item.Name ?? item.GetType().Name).ToArray();
+                    if (first == null) first = arrangement;
+                    else Require(first.SequenceEqual(arrangement), "The 800 DIP placement changed after resizing back.");
                 }
-                return width;
+                CheckRightEdge(page, Describe());
+                CheckSeparators(bar, find, Describe);
+                if (width == 1280) await CaptureThemesAsync(window, "smoke-reader-toolbar-1280-" + view.ToLowerInvariant());
             }
         }
-        // The lines follow the groups on the bar: Barebones keeps Read and Gallery (one group), so no line stands between them.
-        await SizeAsync(page, window, "Barebones", 1380);
-        ActionToolBarPanel panel = PanelOf(bar, Named(page, "ArchiveReadPosts"));
-        Require(Named(page, "ArchiveOpenGallery") is { } gallery && OnBar(bar, gallery)
-            && !panel.GroupSeparators.Any(line => line.X > Named(page, "ArchiveReadPosts").Bounds.Left && line.X < gallery.Bounds.Right),
-            "A line stands between Read and Gallery.");
         await SizeAsync(page, window, "Advanced", 1380);
     }
-
-    private static string UnplacedActions(ActionToolBar bar, IEnumerable<Control> offered)
-        => "off the bar: " + string.Join(", ", offered.Where(item => !OnBar(bar, item)).Select(item => item.Name));
 
     private static async Task CheckReachabilityAsync(ActionToolBar bar, Control[] offered, Func<string> describe)
     {
         Control[] overflow = offered.Where(item => UnderMore(bar, item)).ToArray();
         Require(offered.All(item => OnBar(bar, item) != UnderMore(bar, item)),
-            $"An offered action must appear on exactly one surface in {describe()}: {UnplacedActions(bar, offered)}.");
+            $"An offered action must appear on exactly one surface in {describe()}.");
         ToggleButton more = bar.More!;
         Require(more.IsEffectivelyVisible == (overflow.Length > 0),
             $"More visibility does not match the offered overflow actions in {describe()}.");
@@ -573,31 +648,41 @@ internal static class ReaderToolbarChecks
 
     private static async Task CheckNarrowAsync(ArchivePage page, Window window)
     {
+        const string key = "ReaderToolbar";
+        ToolbarLayoutSet original = ToolbarCustomization.Current;
         ActionToolBar bar = Bar(page);
-        foreach ((string view, double width) in new[] { ("Simple", 760d), ("Barebones", 1380d), ("Barebones", 760d) })
+        Button settings = Named(page, "ReaderSettingsOpen");
+        Button tags = Named(page, "ReaderTagsOpen");
+        try
         {
-            await SizeAsync(page, window, view, width);
-            string Describe() => view + " at " + width;
-            ReaderWorkViewChecks.RequireOverflowFollowsPolicy(page, bar, Describe);
-            Require(OnBar(bar, Named(page, "ArchiveReadPosts")) && OnBar(bar, Named(page, "ArchiveOpenGallery")), "Read and Gallery are not on the bar in " + Describe() + ".");
-            CheckRightEdge(page, Describe());
-            if (view == "Barebones" && width == 760)
-                Require(UnderMore(bar, Named(page, "ReaderSettingsOpen")) && bar.More?.IsEffectivelyVisible == true,
-                    "The 760 DIP fixture does not exercise the gear under More in " + Describe() + ".");
-            CheckSeparators(bar, Named(page, "ArchiveReadPosts"), Describe);
-            await CaptureThemesAsync(window, "smoke-reader-toolbar-" + (int)width + "-" + view.ToLowerInvariant());
+            // Supply a saved layout with one thread tool pinned on the bar and one display tool always in More.
+            ToolbarLayout layout = new(ToolbarLabels.Icons, [],
+                [new("reader.toolbar.tags", ToolbarPlacement.Bar, true), new("reader.toolbar.settings", ToolbarPlacement.Menu, false)]);
+            ToolbarCustomization.Load(original.With(key, layout).Format());
+            page.ApplyToolbarLayouts();
+            foreach (double width in new[] { 800d, 1280d, 1920d, 800d })
+            {
+                await SizeAsync(page, window, "Barebones", width);
+                Require(OnBar(bar, tags) && UnderMore(bar, settings) && bar.More?.IsEffectivelyVisible == true,
+                    $"The saved placements did not survive at {width} DIP.");
+                Require(!page.BuildReaderThreadMenu().Items.OfType<MenuItem>().Any(item => Equals(item.Tag, "thread.tags")),
+                    "The pinned Tags action is duplicated in Thread.");
+            }
+            bar.More!.IsChecked = true;
+            await Program.WaitUntilAsync(() => settings.IsAttachedToVisualTree() && settings.Bounds.Width > 0);
+            Require(settings.Focus(NavigationMethod.Directional), "The display tool cannot receive keyboard focus under More.");
+            SmokeActionClick.Execute(settings);
+            await Program.WaitUntilAsync(() => page.IsQuickSettingsOpen && bar.More.IsChecked != true
+                && ReferenceEquals(page.ReaderQuickSettings?.Flyout.Target, bar.More),
+                () => "Display did not replace More with its popover at the same anchor.");
+            await ReaderSettingsProbe.CloseAsync(page);
         }
-        // Under More the gear opens the same popover, anchored at More.
-        Button gear = Named(page, "ReaderSettingsOpen");
-        bar.More!.IsChecked = true;
-        await Program.WaitUntilAsync(() => { window.UpdateLayout(); return gear.IsAttachedToVisualTree() && gear.Bounds.Width > 0; }, () => "the gear is not shown in the opened More popup");
-        Require(gear.Focus(NavigationMethod.Directional), "The gear cannot receive keyboard focus under More.");
-        SmokeActionClick.Execute(gear);
-        await Program.WaitUntilAsync(() => page.IsQuickSettingsOpen && ReferenceEquals(page.ReaderQuickSettings?.Flyout.Target, bar.More),
-            () => "the gear under More did not open its popover on More");
-        await ReaderSettingsProbe.CloseAsync(page);
-        bar.More.IsChecked = false;
-        await SizeAsync(page, window, "Advanced", 1380);
+        finally
+        {
+            ToolbarCustomization.Load(original.Format());
+            page.ApplyToolbarLayouts();
+            await SizeAsync(page, window, "Advanced", 1380);
+        }
     }
 
     private static async Task CheckLocalizedResizeAsync(ArchivePage page, Window window)

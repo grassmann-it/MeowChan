@@ -11,16 +11,16 @@ public static partial class WorkViewPolicy
     /// <summary>
     /// The reader toolbar's one keep-visible order (OverflowOrder, lower stays on the bar longer). The toolbar has
     /// PrioritizedOverflow moves actions from the tail of this list into "More" as room runs out.
-    /// The favourite star, Full screen and the sidebar switches stay on the toolbar.
+    /// Find and the Thread menu keep their places while the remaining actions respond to the available width.
     /// </summary>
     public static IReadOnlyList<string> ReaderToolbarKeepVisibleOrder => ReaderKeepVisible();
 
     // A method, not a static field: partial files have no defined field initialization order.
     private static string[] ReaderKeepVisible() =>
     [
-        "reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.find", "reader.toolbar.tags", "reader.toolbar.export",
-        "reader.toolbar.thread", "reader.toolbar.thread-info", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward",
-        "reader.toolbar.thread-day"
+        "reader.toolbar.find", "reader.toolbar.thread", "reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.settings",
+        "reader.toolbar.history-back", "reader.toolbar.history-forward",
+        "reader.toolbar.tags", "reader.toolbar.thread-favorite", "reader.toolbar.thread-info", "reader.toolbar.thread-day", "reader.toolbar.export"
     ];
 
     private static int ReaderOrder(string id) => 10 * (System.Array.IndexOf(ReaderKeepVisible(), id) + 1);
@@ -33,15 +33,12 @@ public static partial class WorkViewPolicy
         // ---- Way back and state navigation: Required (never under More). ----
         Same("reader.header.back", WorkViewPage.Reader, WorkViewKind.Element, Required, "archive.back-to-list"),
         Same("reader.toolbar.close", WorkViewPage.Reader, WorkViewKind.Action, Required, "reader.close"),
-        // J5: the thread star is a mark, not a tool; it stays where it always was.
-        Same("reader.toolbar.thread-favorite", WorkViewPage.Reader, WorkViewKind.Action, Required, "thread.favorite-toggle"),
         // The reading mark and its return appear only when there is one (state); the view never hides them.
         Same("reader.toolbar.unread-return", WorkViewPage.Reader, WorkViewKind.Action, Required),
         Same("reader.toolbar.gallery-return", WorkViewPage.Reader, WorkViewKind.Action, Required, "gallery.return"),
         Same("reader.toolbar.media-return", WorkViewPage.Reader, WorkViewKind.Action, Required, "media.return"),
         Same("reader.toolbar.skip-unavailable", WorkViewPage.Reader, WorkViewKind.Action, Required, "reader.skip-unavailable-group-member"),
 
-        // Keep Full screen beside the sidebar group at the right edge in every view.
         Same("reader.toolbar.fullscreen", WorkViewPage.Reader, WorkViewKind.Action, Required, "window.fullscreen"),
         // Threads is offered only in the embedded reader.
         Same("reader.toolbar.media-sidebar", WorkViewPage.Reader, WorkViewKind.Action, Required),
@@ -51,19 +48,14 @@ public static partial class WorkViewPolicy
         ReaderTool("reader.toolbar.gallery", Direct, Direct, Direct, "gallery.open"),
         ReaderTool("reader.toolbar.read", Direct, Direct, Direct, "reader.expand"),
         ReaderTool("reader.toolbar.find", Direct, Direct, Direct, "reader.find"),
-        // The date jump (the day calendar) keeps its place under More; the Thread menu and the command palette reach it too.
+        ReaderTool("reader.toolbar.thread", Direct, Direct, Direct, "reader.thread-menu"),
+        // The Thread menu supplies these default entries. Keep the existing IDs and policy for explicitly placed actions.
         ReaderTool("reader.toolbar.thread-day", Overflow, Overflow, Overflow, "reader.jump-to-day"),
-        ReaderTool("reader.toolbar.tags", Overflow, Direct, Direct, "thread.tags"),
-        ReaderTool("reader.toolbar.export", Overflow, Direct, Direct, "export.open-html-dialog"),
-        // R2: the thread's downloader-side actions (capture, check now, retry media, media rules, details, folder, source, link, watch);
-        // a menu button, so Barebones moves it under More, where it opens the same menu. F16 (21.11.): Thread stands before the gear.
-        ReaderTool("reader.toolbar.thread", Overflow, Direct, Direct, "reader.thread-menu"),
-        // R15: the thread overview (counts, period, media, links) stands in the thread group beside the Thread menu and the gear, on the bar in
-        // Simple and Advanced like they are, and under More in Barebones; it no longer hops beside Find.
-        ReaderTool("reader.toolbar.thread-info", Overflow, Direct, Direct, "reader.thread-info"),
-        // RL1: the gear "Settings" is the former View menu and the quick settings popover in one (a popover, not a menu); under More
-        // it opens the same popover, anchored at More.
-        ReaderTool("reader.toolbar.settings", Overflow, Direct, Direct, null),
+        ReaderTool("reader.toolbar.tags", Overflow, Overflow, Overflow, "thread.tags"),
+        ReaderTool("reader.toolbar.thread-favorite", Overflow, Overflow, Overflow, "thread.favorite-toggle"),
+        ReaderTool("reader.toolbar.export", Overflow, Overflow, Overflow, "export.open-html-dialog"),
+        ReaderTool("reader.toolbar.thread-info", Overflow, Overflow, Overflow, "reader.thread-info"),
+        ReaderTool("reader.toolbar.settings", Direct, Direct, Direct, "reader.quick-settings"),
         // Shown only with a history (state); as a navigation it stays on the bar in every view while it fits.
         ReaderTool("reader.toolbar.history-back", Direct, Direct, Direct, "reader.history-back"),
         ReaderTool("reader.toolbar.history-forward", Direct, Direct, Direct, "reader.history-forward"),

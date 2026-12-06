@@ -75,7 +75,7 @@ public partial class ArchivePage
     /// Opens the popover at <paramref name="origin"/> (or under More when the button is folded away). The button that opened it closes it again;
     /// the other opener switches to its own page instead of just closing the one that is open.
     /// </summary>
-    internal void OpenReaderThreadInfo(Button origin, ThreadInfoPage page)
+    internal void OpenReaderThreadInfo(Button origin, ThreadInfoPage page, Control? menuAnchor = null)
     {
         if (_ended || IsReaderDialogOpen) return;
         if (_readerThreadInfo != null)
@@ -93,7 +93,9 @@ public partial class ArchivePage
 
         bool daysOnly = page == ThreadInfoPage.Days;
         string? shownPostId = (ArchivePosts.SelectedItem as ArchivePostRow)?.Id;
-        Control anchor = ToolbarPopupAnchor(origin, ReaderToolbar, ReaderToolbar);
+        Control anchor = menuAnchor ?? ToolbarPopupAnchor(origin, ReaderToolbar, ReaderThreadOpen);
+        if (menuAnchor == null && InReaderThreadMenu(origin))
+            anchor = ToolbarPopupAnchor(ReaderThreadOpen, ReaderToolbar, ReaderToolbar);
         if (ReferenceEquals(anchor, ReaderToolbar.More)) ReaderToolbar.More!.IsChecked = false;
 
         bool hideMedia = _readerView.HideMedia;
@@ -124,7 +126,7 @@ public partial class ArchivePage
         surface.DaysRequested += () =>
         {
             flyout.Hide();
-            OpenReaderThreadInfo(ReaderThreadDayOpen, ThreadInfoPage.Days);
+            OpenReaderThreadInfo(ReaderThreadDayOpen, ThreadInfoPage.Days, menuAnchor);
         };
         if (!daysOnly) surface.SetActions(BuildThreadInfoActions(flyout, summary));
 
@@ -133,18 +135,18 @@ public partial class ArchivePage
             // The overlay presenter is capped at 400 dip by its style; this popover is a little wider.
             if (surface.GetVisualAncestors().OfType<FlyoutPresenter>().FirstOrDefault() is { } presenter) presenter.MaxWidth = 440;
             PopupToggle.Present(origin, true);
-            if (ReferenceEquals(anchor, ReaderToolbar.More) && ReaderToolbar.More is { } more) PopupToggle.Present(more, true);
+            if (!ReferenceEquals(anchor, origin) && anchor is Button anchorButton) PopupToggle.Present(anchorButton, true);
         };
         flyout.Closed += (_, _) =>
         {
             PopupToggle.Present(origin, false);
-            if (ReferenceEquals(anchor, ReaderToolbar.More) && ReaderToolbar.More is { } more) PopupToggle.Present(more, false);
+            if (!ReferenceEquals(anchor, origin) && anchor is Button anchorButton) PopupToggle.Present(anchorButton, false);
             if (ReferenceEquals(_readerThreadInfo, flyout))
             {
                 _readerThreadInfo = null;
                 _readerThreadInfoOrigin = null;
             }
-            if (!jumping) ReturnFocusFromToolbarPopup(anchor, ReaderToolbar, ArchiveReaderPane, FocusSelectedPostOrList);
+            if (!jumping) ReturnFocusFromToolbarPopup(anchor, ReaderToolbar, ArchiveReaderPane, () => FocusReaderThreadMenu(anchor));
         };
 
         _readerThreadInfo = flyout;
