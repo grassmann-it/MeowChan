@@ -1,5 +1,7 @@
 using System;
+using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -8,6 +10,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace MeowChan.Desktop.Theming;
 
@@ -32,6 +35,8 @@ internal static class DesignEffectsPolicy
     private static bool _highContrast;
     private static bool _installed;
     private static int _subscribers;
+    private static bool _observing;
+    private static EventHandler<PlatformColorValues>? _colorHandler;
     private static readonly ConditionalWeakTable<TopLevel, object> Attached = new();
 
     internal static event EventHandler? Changed;
@@ -42,6 +47,7 @@ internal static class DesignEffectsPolicy
     internal static bool IsRdpSignal => _rdpSession;
     internal static bool IsHighContrastSignal => _highContrast;
     internal static int Subscribers => _subscribers;
+    internal static bool IsObservingSystemSignals => _observing;
 
     /// <summary>
     /// True when elevation and focus-glow effects may apply to non-fullscreen windows right now.
@@ -99,6 +105,7 @@ internal static class DesignEffectsPolicy
             || _disableOnBatteryOrRdp != disableOnBatteryOrRdp;
         _elevationAndFocusGlow = elevationAndFocusGlow;
         _disableOnBatteryOrRdp = disableOnBatteryOrRdp;
+        UpdateObservers();
         if (elevationAndFocusGlow) RefreshSignals(raiseIfUnchanged: changed);
         else if (changed) Raise();
     }
@@ -119,6 +126,7 @@ internal static class DesignEffectsPolicy
         _onBattery = false;
         _rdpSession = false;
         _highContrast = false;
+        UpdateObservers();
     }
 
     internal static void RefreshSignals(bool raiseIfUnchanged = false)
@@ -153,6 +161,7 @@ internal static class DesignEffectsPolicy
         };
         Changed += handler;
         Interlocked.Increment(ref _subscribers);
+        top.Loaded += (_, _) => MarkElevationHost(top);
 
         EventHandler<AvaloniaPropertyChangedEventArgs>? stateHandler = null;
         Window? window = top as Window;
@@ -179,7 +188,7 @@ internal static class DesignEffectsPolicy
     {
         if (_installed) return;
         _installed = true;
-        RefreshSignals();
+        if (_elevationAndFocusGlow) RefreshSignals();
         Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) =>
         {
             Attach(window);
@@ -187,8 +196,50 @@ internal static class DesignEffectsPolicy
         });
         TemplatedControl.TemplateAppliedEvent.AddClassHandler<PopupRoot>((root, _) => Attach(root));
         Control.LoadedEvent.AddClassHandler<PopupRoot>((root, _) => Attach(root));
-        if (Application.Current?.PlatformSettings is { } platform)
-            platform.ColorValuesChanged += (_, _) => RefreshSignals();
+        UpdateObservers();
+    }
+
+    /// <summary>
+    /// Couples the system-signal observer (and with it all battery/sysfs/RDP/contrast reads) to the opt-in:
+    /// nothing is subscribed or read while the effect is off.
+    /// </summary>
+    private static void UpdateObservers()
+    {
+        if (!_installed) return;
+        bool want = _elevationAndFocusGlow;
+        if (want == _observing) return;
+        if (Application.Current?.PlatformSettings is not { } platform) return;
+        if (want)
+        {
+            _colorHandler = (_, _) => { if (_elevationAndFocusGlow) RefreshSignals(); };
+            platform.ColorValuesChanged += _colorHandler;
+        }
+        else if (_colorHandler != null)
+        {
+            platform.ColorValuesChanged -= _colorHandler;
+            _colorHandler = null;
+        }
+        _observing = want;
+    }
+
+    private static void MarkElevationHost(TopLevel top)
+    {
+        // Popups and dialogs have no XAML-declared Border; tag the template border of the real host so the
+        // elevation styles reach it. Done once per host; classes are inert unless the policy class is set.
+        try
+        {
+            if (top is PopupRoot)
+            {
+                Border? border = top.GetVisualDescendants().OfType<Border>().FirstOrDefault();
+                border?.Classes.Add("workspace-elevation-popup");
+            }
+            else if (top is Window { Owner: not null } dialog)
+            {
+                Border? border = dialog.GetVisualDescendants().OfType<Border>().FirstOrDefault();
+                border?.Classes.Add("workspace-elevation-dialog");
+            }
+        }
+        catch (Exception) { /* purely decorative */ }
     }
 
     internal static bool ReadOnBattery()
@@ -202,10 +253,33 @@ internal static class DesignEffectsPolicy
                 return false;
             }
             if (OperatingSystem.IsLinux()) return ReadLinuxOnBattery("/sys/class/power_supply");
+            if (OperatingSystem.IsMacOS()) return ReadMacOnBattery();
             return false;
         }
         catch (Exception) { return false; }
     }
+
+    internal static bool ReadMacOnBattery()
+    {
+        try
+        {
+            using Process? process = Process.Start(new ProcessStartInfo("pmset", "-g batt")
+            {
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            if (process == null) return false;
+            string output = process.StandardOutput.ReadToEnd();
+            if (!process.WaitForExit(1500)) { process.Kill(); return false; }
+            return ParseMacPowerSource(output);
+        }
+        catch (Exception) { return false; }
+    }
+
+    /// <summary>True when `pmset -g batt` reports that the Mac currently draws from its battery (not AC).</summary>
+    internal static bool ParseMacPowerSource(string? pmsetOutput) =>
+        pmsetOutput != null && pmsetOutput.Contains("drawing from 'Battery Power'", StringComparison.OrdinalIgnoreCase);
 
     internal static bool ReadLinuxOnBattery(string powerSupplyRoot)
     {

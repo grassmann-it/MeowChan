@@ -194,6 +194,36 @@ public sealed class DesignEffectsFx11Tests : IDisposable
     }
 
     [Fact]
+    public void PortableSettingsExportCarriesGlowOnAndBatteryGuardOff()
+    {
+        Config source = new() { ElevationAndFocusGlow = true, DisableEffectsOnBatteryOrRdp = false };
+        string json = SettingsTransfer.Export(source, "1.2.0").ToJsonString();
+        Config restored = System.Text.Json.JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!;
+        Assert.True(restored.ElevationAndFocusGlow);
+        Assert.False(restored.DisableEffectsOnBatteryOrRdp);
+    }
+
+    [Theory]
+    [InlineData("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1) 80%; discharging", true)]
+    [InlineData("Now drawing from 'AC Power'\n -InternalBattery-0 (id=1) 80%; charging", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void MacPowerSourceParserDetectsBatteryButNotAcOrDesktops(string? output, bool expected) =>
+        Assert.Equal(expected, DesignEffectsPolicy.ParseMacPowerSource(output));
+
+    [Fact]
+    public void DisabledEffectDoesNotObserveSystemSignals() => BooruComponentDispatcher.Run(() =>
+    {
+        DesignEffectsPolicy.Install();
+        DesignEffectsPolicy.SetSettings(false, true);
+        Assert.False(DesignEffectsPolicy.IsObservingSystemSignals);
+        DesignEffectsPolicy.SetSettings(true, true);
+        Assert.True(DesignEffectsPolicy.IsObservingSystemSignals);
+        DesignEffectsPolicy.SetSettings(false, true);
+        Assert.False(DesignEffectsPolicy.IsObservingSystemSignals);
+    });
+
+    [Fact]
     public void ConfigDefaultsAreOptInOffAndBatteryRdpGuardOnAndRoundTripThroughSerializationAndCopies()
     {
         Config config = new();
