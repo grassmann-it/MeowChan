@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 
 namespace MeowChan.FolderSources;
 
@@ -383,6 +384,7 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
             if (before.Length != item.Length || before.LastWriteTimeUtc.Ticks != item.ModifiedTicks) return (FolderSourceHashOutcome.Changed, null);
             if (!allowRecall && FolderSourceEntries.NeedsRecall(before.Attributes)) return (FolderSourceHashOutcome.NotLocal, null);
             using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
             int blockBytes = waitForRead == null ? BufferBytes : BackgroundBlockBytes;
             byte[] buffer = ArrayPool<byte>.Shared.Rent(blockBytes);
             long total = 0;
@@ -400,6 +402,7 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
                     if (waitForRead != null) await waitForRead(count).ConfigureAwait(false);
                     int read = await stream.ReadAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
                     if (read == 0) break;
+                    Interlocked.Add(ref counters.DiskRead, read);
                     hash.AppendData(buffer, 0, read);
                     total += read;
                     token.ThrowIfCancellationRequested();
