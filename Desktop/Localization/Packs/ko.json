@@ -7362,6 +7362,16 @@
     "settings.bottomDock.maxHeightPercent": "하단 도크 최대 높이(%)",
     "settings.bottomDock.maxHeightPercentHint": "도크가 차지할 수 있는 콘텐츠 높이의 최대 비율입니다. 기본 영역은 항상 240 px 이상을 유지합니다. 기본 {0}, {1}~{2}.",
     "settings.bottomDock.minHeight": "하단 도크 최소 높이(px)",
-    "settings.bottomDock.minHeightHint": "반 크기 도크의 가장 작은 높이입니다. 절반 아래로 끌면 도크가 레일로 접힙니다. 기본 {0}, {1}~{2}."
+    "settings.bottomDock.minHeightHint": "반 크기 도크의 가장 작은 높이입니다. 절반 아래로 끌면 도크가 레일로 접힙니다. 기본 {0}, {1}~{2}.",
+    "media.fact.sha256": "SHA-256",
+    "media.fact.locationValue": "{0} /{1}/ · {2}",
+    "media.fact.locationPostValue": "{0} /{1}/ · {2} · #{3}",
+    "gallery.post.association": "#{0} · {1}",
+    "gallery.post.associationPost": "#{0}",
+    "gallery.quality.zoomPercent": "{0}%",
+    "gallery.quality.dimensions": "{0} × {1}",
+    "gallery.quality.segment": "{0} · {1}",
+    "gallery.mode.announce.tagClosed": "태그 모드: 태그 패널이 닫혀 있습니다. 태그 입력을 열어 계속 태그하세요.",
+    "gallery.tagInput.open": "태그 입력"
   }
 }

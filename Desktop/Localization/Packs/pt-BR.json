@@ -7503,6 +7503,16 @@
     "settings.bottomDock.maxHeightPercent": "Altura máxima do painel inferior (%)",
     "settings.bottomDock.maxHeightPercentHint": "A maior fatia da altura do conteúdo que o painel pode ocupar; a área principal sempre mantém pelo menos 240 px. Padrão {0}, de {1} a {2}.",
     "settings.bottomDock.minHeight": "Altura mínima do painel inferior (px)",
-    "settings.bottomDock.minHeightHint": "A menor altura do painel no tamanho metade. Arrastar abaixo da metade recolhe o painel para a barra. Padrão {0}, de {1} a {2}."
+    "settings.bottomDock.minHeightHint": "A menor altura do painel no tamanho metade. Arrastar abaixo da metade recolhe o painel para a barra. Padrão {0}, de {1} a {2}.",
+    "media.fact.sha256": "SHA-256",
+    "media.fact.locationValue": "{0} /{1}/ · {2}",
+    "media.fact.locationPostValue": "{0} /{1}/ · {2} · #{3}",
+    "gallery.post.association": "#{0} · {1}",
+    "gallery.post.associationPost": "#{0}",
+    "gallery.quality.zoomPercent": "{0}%",
+    "gallery.quality.dimensions": "{0} × {1}",
+    "gallery.quality.segment": "{0} · {1}",
+    "gallery.mode.announce.tagClosed": "Modo de tags: o painel de tags está fechado. Abra a entrada de tags para continuar.",
+    "gallery.tagInput.open": "Entrada de tags"
   }
 }

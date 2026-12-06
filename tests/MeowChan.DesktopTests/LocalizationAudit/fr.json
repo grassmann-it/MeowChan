@@ -149,5 +149,12 @@
   "workview.overview.page": {"text": "Page", "reason": "Same-spelling French term “Page” in this context."},
   "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
   "workview.presence.direct": {"text": "Direct", "reason": "Same-spelling French term “Direct” in this context."},
-  "settings.windowMaterial.grain": {"text": "Grain", "reason": "Same-spelling French term “Grain” for a visual texture."}
+  "settings.windowMaterial.grain": {"text": "Grain", "reason": "Same-spelling French term “Grain” for a visual texture."},
+  "media.fact.sha256": {"text": "SHA-256", "reason": "Standard cryptographic hash algorithm name."},
+  "media.fact.locationValue": {"text": "{0} /{1}/ · {2}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "media.fact.locationPostValue": {"text": "{0} /{1}/ · {2} · #{3}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.post.association": {"text": "#{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.post.associationPost": {"text": "#{0}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.quality.dimensions": {"text": "{0} × {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.quality.segment": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."}
 }

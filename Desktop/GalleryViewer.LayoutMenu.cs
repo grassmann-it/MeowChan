@@ -28,7 +28,7 @@ namespace MeowChan.Desktop;
 // Texts: gallery.layout.* (GalleryLayoutCatalog); the command gallery.layout-menu opens the menu from the keyboard (unbound by default).
 internal sealed partial class GalleryViewer
 {
-    private readonly Button _layoutButton = new() { Name = "GalleryLayoutButton", Classes = { "media-control" }, MinHeight = 32 };
+    private readonly Button _layoutButton = new() { Name = "GalleryLayoutButton", Classes = { "gallery-toolbar-action" } };
     private readonly Flyout _layoutFlyout = new() { Placement = PlacementMode.TopEdgeAlignedRight };
     private readonly TextBlock _layoutButtonText = new() { VerticalAlignment = VerticalAlignment.Center };
     private LayoutMenuPanel _layoutPanel = null!;
@@ -156,7 +156,6 @@ internal sealed partial class GalleryViewer
         AutomationProperties.SetHelpText(_layoutButton, help);
         AutomationProperties.SetAcceleratorKey(_layoutButton, CommandCatalog.ShortcutDisplay(GalleryLayoutMenu.OpenCommandId) ?? string.Empty);
         ToolTip.SetTip(_layoutButton, tip);
-        _layoutButton.Padding = _compactToolbar ? new Thickness(8, 0) : new Thickness(12, 0);
         RefreshLayoutMenu();
     }
 

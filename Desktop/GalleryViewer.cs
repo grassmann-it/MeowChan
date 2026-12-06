@@ -88,7 +88,12 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private readonly TextBlock _quality = new() { TextWrapping = TextWrapping.Wrap };
     private readonly MediaPanelSections _context = new();
     private readonly Border _contextPanel = new() { Name = "GalleryContext", Classes = { "workspace-section" }, IsVisible = false };
-    private readonly Grid _body = new() { ColumnDefinitions = new ColumnDefinitions("*,0,0") };
+    // The picture and lower dock share column 0. The splitter separates them from the full-height side panel.
+    private readonly Grid _body = new()
+    {
+        ColumnDefinitions = new ColumnDefinitions("*,0,0"),
+        RowDefinitions = new RowDefinitions("*,Auto,Auto")
+    };
     private readonly Grid _visualRoot = new() { Background = Brushes.Transparent, ClipToBounds = true, RowDefinitions = new RowDefinitions("*,Auto,Auto") };
     private readonly Grid _nativeVideoOverlay = new NativeVideoOverlayRoot() { Background = Brushes.Transparent, ClipToBounds = true };
     private readonly Button _previous;
@@ -109,11 +114,11 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private readonly Button _helpButton;
     private Button _fullscreenButton = null!;
     private readonly Border _helpPanel = new() { Name = "GalleryShortcutHelp", Classes = { "workspace-section" }, IsVisible = false };
-    private readonly StackPanel _helpContent = new() { Spacing = 8 };
+    private readonly StackPanel _helpContent = new() { Spacing = WorkspaceMetrics.Space8 };
     private readonly TextBlock _helpTitle = new();
-    private readonly Button _helpClose;
+    private readonly PanelCloseButton _helpClose;
     private readonly Border _chrome = new() { Name = "GalleryOverlayControls", Classes = { "workspace-media-tools" },
-        Margin = new Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8, 0), [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.MediaTools"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        Margin = new Thickness(WorkspaceMetrics.GalleryChromeGap, 0, WorkspaceMetrics.GalleryChromeGap, 0), [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.MediaTools"), HorizontalAlignment = HorizontalAlignment.Stretch };
     // GL1+GL2: the docked dock below the picture, without a gap to it: [filmstrip (when at the bottom)] [_chrome: video bar row
     // (GalleryDockTransportHost, GL2), tools] [info line]. The floating footer (_overlayFooter) has the same order: [filmstrip]
     // [GalleryOverlayTransportHost] [_chrome] [info]. The Windows transparency fallback keeps the video bar under the picture.
@@ -121,7 +126,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     // V2 (polish plan 04.12.2026): the info line is no second bar under the toolbar: no frame of its own and, docked, no surface of its own
     // (ApplyOverlayBackgrounds keeps the translucent plate only over the picture, where the text needs it). Its texts are muted meta text.
     private readonly Border _infoOverlay = new() { Name = "GalleryOverlayInfo", Classes = { "workspace-media-caption" },
-        Margin = new Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8, WorkspaceMetrics.Space8),
+        Margin = new Thickness(WorkspaceMetrics.GalleryChromeGap, 0, WorkspaceMetrics.GalleryChromeGap, WorkspaceMetrics.GalleryChromeGap),
         [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.GalleryInfo"), HorizontalAlignment = HorizontalAlignment.Stretch,
         BorderThickness = new Thickness(0), Background = Brushes.Transparent }; // GL5b: one 20 dip line (it grows with a safety line)
     private readonly Border _statusPlate = new() { Classes = { "workspace-media-caption" },
@@ -435,7 +440,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         navigation.Children.Remove(_close);
         _close.HorizontalAlignment = HorizontalAlignment.Left;
         _close.VerticalAlignment = VerticalAlignment.Top;
-        _close.Margin = new Thickness(12);
+        _close.Margin = new Thickness(WorkspaceMetrics.GalleryFloatingInset);
         _close.ZIndex = 17; // Above the picture, the edge hints and the favorite badge; below the post panel and the help.
         _close.Classes.Add("gallery-back");
         PointerFocusReclaim.SetExempt(_close, true); // the way back leaves the viewer: nothing to give the keys back to
@@ -523,9 +528,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _helpTitle.Classes.Add("section-title");
         _helpTitle.VerticalAlignment = VerticalAlignment.Center;
         _helpTitle.TextWrapping = TextWrapping.Wrap;
-        Grid helpHeader = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(0, 0, 0, 8) };
+        Grid helpHeader = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8, Margin = new Thickness(0, 0, 0, WorkspaceMetrics.Space8) };
         helpHeader.Children.Add(_helpTitle);
-        _helpClose = CloseLayerButton("GalleryHelpClose", () => SetHelp(false));
+        _helpClose = CreatePanelCloseButton("GalleryHelpClose", () => SetHelp(false));
         helpHeader.Children.Add(_helpClose); Grid.SetColumn(_helpClose, 1);
         ScrollViewer helpScroll = new() { Content = _helpContent, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Grid helpRoot = new() { RowDefinitions = new RowDefinitions("Auto,*") };
@@ -534,7 +539,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _helpPanel.Child = helpRoot;
         _helpPanel.HorizontalAlignment = HorizontalAlignment.Right;
         _helpPanel.VerticalAlignment = VerticalAlignment.Top;
-        _helpPanel.Margin = new Thickness(12, TopRowClearance, 12, 12); // below the top row of the way back and the star (kept below it: the help is also centred over the picture in narrow viewers)
+        _helpPanel.Margin = new Thickness(WorkspaceMetrics.GalleryFloatingInset, TopRowClearance, WorkspaceMetrics.GalleryFloatingInset, WorkspaceMetrics.GalleryFloatingInset); // below the top row of the way back and the star (kept below it: the help is also centred over the picture in narrow viewers)
         _helpPanel.MaxWidth = 390;
         _helpPanel.MaxHeight = 350;
         AutomationProperties.SetAutomationId(_viewport, "GalleryViewport");
@@ -563,13 +568,13 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         };
         _context.ReserveScrollGutter(postScroll, new Thickness(0, 0, WorkspaceMetrics.PanelScrollGutter, 0));
         CreateSidePanel(postScroll);
-        _body.Children.Add(_contextPanel); Grid.SetColumn(_contextPanel, 2);
+        _body.Children.Add(_contextPanel); Grid.SetColumn(_contextPanel, 2); Grid.SetRow(_contextPanel, 0); Grid.SetRowSpan(_contextPanel, 3);
         root.Children.Add(_close); // First child: first in the tab order, as the toolbar button was.
         GalleryControlTransfer.Track(_close, () => !_terminalRetirement);
         root.Children.Add(_body);
         _dockStack.Children.Add(_chrome);
         _dockStack.Children.Add(_infoOverlay);
-        root.Children.Add(_dockStack); Grid.SetRow(_dockStack, 1);
+        _body.Children.Add(_dockStack); Grid.SetColumn(_dockStack, 0); Grid.SetRow(_dockStack, 1);
         root.Children.Add(_helpPanel);
         root.Children.Add(_modeAnnouncement); // the mode's live region, at no size (GalleryViewer.Chrome.cs)
         AutomationProperties.SetLiveSetting(_pictureOnlyAnnouncement, AutomationLiveSetting.Polite);
@@ -1243,7 +1248,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _helpPanel.IsVisible = _helpOpen;
         _helpContent.Children.Clear();
         _helpTitle.Text = Texts.T("viewer.help.title");
-        RefreshCloseLayerButton(_helpClose, Texts.T("viewer.help.close"));
+        _helpClose?.Localize(Texts.T("viewer.help.close"));
         if (!_helpOpen) return;
         string[] ids = _helpExpanded
             ? new[] { "gallery.previous", "gallery.next", "gallery.first", "gallery.last", "gallery.tools-toggle", "gallery.fit", "gallery.actual-size", "gallery.zoom-in", "gallery.zoom-out", "favorites.add", "favorites.remove", "favorites.toggle", "gallery.context-toggle", "video.play-pause", "gallery.slideshow-toggle", "gallery.overlay-toggle", "gallery.post-overlay-toggle", "window.fullscreen", "gallery.close" }
@@ -1304,7 +1309,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         Grid.SetRow(_body, fallback ? 1 : 0);
         Grid.SetRow(_dockStack, fallback ? 2 : 1);
         // In the fallback row 0 lies above the picture and the way back is in the picture row, so the help needs no clearance there.
-        _helpPanel.Margin = fallback ? new Thickness(12) : new Thickness(12, TopRowClearance, 12, 12);
+        _helpPanel.Margin = fallback ? new Thickness(WorkspaceMetrics.GalleryFloatingInset) : new Thickness(WorkspaceMetrics.GalleryFloatingInset, TopRowClearance, WorkspaceMetrics.GalleryFloatingInset, WorkspaceMetrics.GalleryFloatingInset);
         ApplyOverlayPlacement();
     }
 
@@ -1760,7 +1765,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (associations.Count > 1)
         {
             ComboBox selector = new() { Name = "GalleryPostAssociation", HorizontalAlignment = HorizontalAlignment.Stretch,
-                ItemsSource = associations.Select(value => "#" + value.Post!.PostId + " · " + (value.Attachment?.Position + 1)).ToArray(),
+                ItemsSource = associations.Select(FormatPostAssociation).ToArray(),
                 SelectedIndex = associations.ToList().FindIndex(value => value.Post?.PostId == entry.Post?.PostId && value.Attachment?.Position == entry.Attachment?.Position) };
             AutomationProperties.SetName(selector, Texts.T("gallery.viewer9"));
             int generation = _contextGeneration;
@@ -1821,13 +1826,28 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         return new(info, actions);
     }
 
+    internal static string FormatPostAssociation(GalleryEntry entry)
+    {
+        string postId = entry.Post!.PostId;
+        return entry.Attachment is { } attachment
+            ? Texts.T("gallery.post.association", postId, attachment.Position + 1)
+            : Texts.T("gallery.post.associationPost", postId);
+    }
+
+    internal static string FormatLocation(GalleryEntry entry)
+    {
+        ResourceId thread = entry.Key.Thread;
+        string threadId = thread.Thread ?? string.Empty;
+        return entry.Post is { } post
+            ? Texts.T("media.fact.locationPostValue", thread.Source, thread.Board, threadId, post.PostId)
+            : Texts.T("media.fact.locationValue", thread.Source, thread.Board, threadId);
+    }
+
     internal static void AddFileFacts(Panel panel, GalleryEntry entry)
     {
         MediaFactGrid facts = new("GalleryPostFacts");
         var post = entry.Post;
-        string location = entry.Key.Thread.Source + " /" + entry.Key.Thread.Board + "/ · " + entry.Key.Thread.Thread
-            + (post != null ? " · #" + post.PostId : string.Empty);
-        facts.Add(Texts.T("media.fact.location"), location, "GalleryPostWhere");
+        facts.Add(Texts.T("media.fact.location"), FormatLocation(entry), "GalleryPostWhere");
         facts.Add(Texts.T("media.fact.author"), ArchivePresentation.PlainText(post?.Author));
         facts.Add(Texts.T("media.fact.posted"), TimestampText.Detail(post?.PostedAt));
         facts.Add(Texts.T("media.fact.file"), entry.Asset.OriginalFileName ?? entry.Asset.RequestedFileName, "GalleryPostFile", fileName: true);
@@ -1837,31 +1857,11 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             facts.Add(Texts.T("media.fact.source"), SizeText.Format(size), "GalleryPostSourceSize");
         if (binding?.Provider.ProviderSizeHint is { } hint)
             facts.Add(Texts.T("media.fact.sourceHint"), Texts.T("media.fact.sizeHint", hint.RawValue, hint.UnitLabel, hint.Precision));
-        facts.Add("SHA-256", entry.Asset.Sha256, "GalleryPostHash");
+        facts.Add(Texts.T("media.fact.sha256"), entry.Asset.Sha256, "GalleryPostHash");
         panel.Children.Add(facts);
         string provenance = MediaProvenanceText.Summary(binding, entry.Asset);
         if (provenance.Length > 0) AddContext(panel, provenance, "workspace-meta");
         if (entry.Historical) AddContext(panel, Texts.T("gallery.viewer8"), "workspace-meta");
-    }
-
-    /// <summary>A "×" that closes the layer it sits in (help, post panel): 32×32, top right, tooltip "{what it does} · Esc".</summary>
-    private static Button CloseLayerButton(string name, Action close)
-    {
-        Button button = new() { Name = name, Classes = { "command-icon" }, Width = 32, Height = 32, MinWidth = 32,
-            Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
-        button.Content = CommandBindings.ButtonIcon("gallery.close", 16);
-        button.Click += (_, _) => close();
-        return button;
-    }
-
-    private static void RefreshCloseLayerButton(Button? button, string label)
-    {
-        if (button == null) return;
-        string tip = Texts.T("viewer.closeLayer", label);
-        AutomationProperties.SetName(button, label);
-        AutomationProperties.SetHelpText(button, tip);
-        ToolTip.SetTip(button, tip);
     }
 
     private static SelectableTextBlock AddContext(Panel panel, string text, string style, string? name = null)

@@ -7362,6 +7362,16 @@
     "settings.bottomDock.maxHeightPercent": "底部停靠栏最大高度（%）",
     "settings.bottomDock.maxHeightPercentHint": "停靠栏可占内容高度的最大比例；主区域始终至少保留 240 像素。默认 {0}，范围 {1}～{2}。",
     "settings.bottomDock.minHeight": "底部停靠栏最小高度（像素）",
-    "settings.bottomDock.minHeightHint": "半高停靠栏的最小高度。拖动到低于其一半时，停靠栏会收起为窄栏。默认 {0}，范围 {1}～{2}。"
+    "settings.bottomDock.minHeightHint": "半高停靠栏的最小高度。拖动到低于其一半时，停靠栏会收起为窄栏。默认 {0}，范围 {1}～{2}。",
+    "media.fact.sha256": "SHA-256",
+    "media.fact.locationValue": "{0} /{1}/ · {2}",
+    "media.fact.locationPostValue": "{0} /{1}/ · {2} · #{3}",
+    "gallery.post.association": "#{0} · {1}",
+    "gallery.post.associationPost": "#{0}",
+    "gallery.quality.zoomPercent": "{0}%",
+    "gallery.quality.dimensions": "{0} × {1}",
+    "gallery.quality.segment": "{0} · {1}",
+    "gallery.mode.announce.tagClosed": "标签模式：标签面板已关闭。打开标签输入以继续添加标签。",
+    "gallery.tagInput.open": "标签输入"
   }
 }

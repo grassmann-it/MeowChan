@@ -19,7 +19,7 @@ internal sealed partial class GalleryViewer
     private object? _retainedGifCleanupFailure;
     private Window? _gifOwner;
     private readonly ToggleButton _gifPlayPause = new()
-    { Name = "GalleryGifPlayPause", Classes = { "media-control" }, Width = 32, Height = 32, IsVisible = false };
+    { Name = "GalleryGifPlayPause", Classes = { "icon-only" }, IsVisible = false };
     internal GifPlaybackEvidence? GifEvidence => _gif?.Evidence;
     internal GalleryGifPlayback? GifPlayback => _gif;
     // Controlled ownership fixtures only; ordinary presentation never supplies either seam.

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using MeowChan.Desktop;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
@@ -34,11 +35,19 @@ internal static class MediaToolbarLayout
     /// The least gap between the filter toggle and the order (the space scale's 24, Workspace.Space.24): the gap of two groups of a toolbar row,
     /// wider than the 8 dip between the items of one group. The search gives up width (down to <see cref="SearchMinWidth"/>) before this gap does.
     /// </summary>
-    internal const double GroupGap = 24;
+    internal const double GroupGap = WorkspaceMetrics.Space24;
 
-    internal const double HorizontalMargin = 12;
-    /// <summary>The narrowest row the page gives the toolbar: the 640 dip window minimum less both horizontal margins. The Compact stage must fit it.</summary>
-    internal const double NarrowestRowWidth = 640 - 2 * HorizontalMargin;
+    internal const double HorizontalMargin = WorkspaceMetrics.Space12;
+    /// <summary>Minimum width the main window allows (MainWindow.axaml / MainWindow.Startup.cs).</summary>
+    internal const double WindowMinimumWidth = 340;
+    /// <summary>The narrowest toolbar row width at <see cref="WindowMinimumWidth"/> less both horizontal margins (316 dip).</summary>
+    internal const double NarrowestWindowRowWidth = WindowMinimumWidth - 2 * HorizontalMargin;
+    /// <summary>
+    /// The narrowest row width that keeps the full Compact toolbar unclipped beside sidebars (616 dip, reserved by
+    /// <see cref="MediaPanelColumns.MinimumCombinedContentWidth"/>). Below this floor sidebars have already collapsed
+    /// while the window may still narrow down to <see cref="WindowMinimumWidth"/> (row width <see cref="NarrowestWindowRowWidth"/>).
+    /// </summary>
+    internal const double NarrowestRowWidth = 616;
 
     /// <summary>The named Collections button uses room from the wide toolbar's spacer.</summary>
     internal static bool ShowsCollections(double width) => !double.IsFinite(width) || width <= 0 || width >= 1080;

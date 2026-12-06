@@ -183,7 +183,8 @@ public sealed class WorkViewGalleryTests
         // pair at the left (a narrow viewer) and at the top otherwise; the help starts below the top row.
         string overlay = ReadSource("Desktop/GalleryViewer.Overlay.cs");
         Assert.Equal(2, Regex.Matches(overlay, @"_contextPanel\.Margin = new Thickness\([^;]*PostPanelTopInset\(").Count);
-        Assert.Contains("TopRowClearance, 12, 12", viewer);
+        Assert.Contains("TopRowClearance, WorkspaceMetrics.GalleryFloatingInset, WorkspaceMetrics.GalleryFloatingInset", viewer);
+        Assert.Equal(12, MeowChan.Desktop.WorkspaceMetrics.GalleryFloatingInset);
         // The clearance holds the way back (12 margin + a 32 dip button + an 8 gap).
         Assert.True(MeowChan.Desktop.GalleryViewer.TopRowClearance >= 12 + 32 + 8);
     }

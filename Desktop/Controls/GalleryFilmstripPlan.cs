@@ -14,7 +14,7 @@ internal static class GalleryFilmstripPlan
     /// <summary>The default gap between two tiles in dip (GL5e: 8, the setting <c>GalleryFilmstripTileGap</c> chooses 4 to 16); every function that places tiles takes the chosen gap as its last argument.</summary>
     internal const double TileGap = Config.GalleryFilmstripTileGapDefault;
     /// <summary>Vertical room above and below the tiles inside the band, in dip.</summary>
-    internal const double BandPadding = 4;
+    internal const double BandPadding = WorkspaceMetrics.Space4;
 
     /// <summary>Where the band sits in the gallery's tree: over the picture (Top), first in the docked dock, or first in the floating footer.</summary>
     internal enum Host { Picture, Dock, OverlayFooter }
@@ -26,7 +26,7 @@ internal static class GalleryFilmstripPlan
     internal readonly record struct Placement(Host Host, double Left, double Top, double Right, double Bottom, double PictureTopInset, bool PeeksAtTopEdge);
 
     /// <summary>Margin of the band inside the dock or the footer: the page margin of the toolbar below it, so both stand on one line.</summary>
-    internal const double DockMargin = 8;
+    internal const double DockMargin = WorkspaceMetrics.GalleryChromeGap;
 
     /// <summary>
     /// The top margin of the bottom band. Docked it is the dock's first row and touches the picture as the video bar and the tools do
@@ -36,7 +36,7 @@ internal static class GalleryFilmstripPlan
     internal static double BottomBandTop(bool overlay, bool transparencyFallback) => overlay || transparencyFallback ? DockMargin : 0;
 
     /// <summary>Margin at the sides of the band over the picture (below the top row of the way back and the star).</summary>
-    internal const double PictureMargin = 12;
+    internal const double PictureMargin = WorkspaceMetrics.GalleryFloatingInset;
 
     /// <summary>
     /// Where the band goes. <b>Bottom</b> (Tom's default, E1): the first child of the dock (docked) or of the floating footer (overlay), so

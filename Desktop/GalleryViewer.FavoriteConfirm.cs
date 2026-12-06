@@ -30,7 +30,7 @@ internal sealed partial class GalleryViewer
     {
         Name = "GalleryFavoriteConfirm", Classes = { "workspace-section" }, IsVisible = false,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(12), MaxWidth = 380
+        Margin = new Thickness(WorkspaceMetrics.GalleryFloatingInset), MaxWidth = 380
     };
     private readonly TextBlock _favoriteConfirmTitle = new() { Classes = { "section-title" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly TextBlock _favoriteConfirmHint = new() { Classes = { "workspace-help" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
@@ -54,7 +54,7 @@ internal sealed partial class GalleryViewer
         actions.Children.Add(_favoriteConfirmRemove);
         _favoriteConfirmPanel.Child = new StackPanel
         {
-            Spacing = 8, Children = { _favoriteConfirmTitle, _favoriteConfirmHint, actions }
+            Spacing = WorkspaceMetrics.Space8, Children = { _favoriteConfirmTitle, _favoriteConfirmHint, actions }
         };
         _favoriteConfirmPanel.ZIndex = 40;
         _visualRoot.Children.Add(_favoriteConfirmPanel);

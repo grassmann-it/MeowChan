@@ -58,6 +58,9 @@ internal static class GalleryActionsCatalog
         ("gallery.mode.tag", "Tag", "Taggen"),
         ("gallery.mode.announce.tag", "Tag mode: favorite, rating and tags are in the tag panel.", "Modus Taggen: Favorit, Bewertung und Tags stehen im Tag-Panel."),
         ("gallery.mode.announce.view", "View mode.", "Modus Ansehen."),
+        // Q1-L: the tag panel can be collapsed without leaving Tag mode; this is the way back to the input.
+        ("gallery.mode.announce.tagClosed", "Tag mode: the tag panel is closed. Open the tag input to continue tagging.", "Modus Taggen: Das Tag-Panel ist geschlossen. Öffne die Tag-Eingabe, um weiter zu taggen."),
+        ("gallery.tagInput.open", "Tag input", "Tag-Eingabe"),
         ("gallery.toolbar.label.info", "Info", "Info"),
         ("gallery.toolbar.label.edit", "Edit", "Bearbeiten"),
         ("gallery.toolbar.label.help", "Help", "Hilfe"),

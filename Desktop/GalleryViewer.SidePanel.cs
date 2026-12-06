@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
@@ -16,7 +17,7 @@ namespace MeowChan.Desktop;
 // The slot keeps its placement (docked from 900 dip, over the picture below), its auto-hide hold while open (Reading), its work-view
 // row "gallery.post-panel" and its focus return to the picture; the host adds the segment "Post | Tags", the isolated close button
 // and the drag width. The post card is _context in a ScrollViewer; the tag panel (GalleryViewer.TagPanel.cs) puts its surface into
-// the Tags slot while it is open. P shows the post, Ctrl+Shift+T the tags, Esc and × close the host.
+// the Tags slot while it is open. Shift+P shows the post, Primary+Shift+T (Ctrl+Shift+T / Cmd+Shift+T on macOS) the tags, Esc and × close the host.
 internal sealed partial class GalleryViewer
 {
     /// <summary>The width of the drag handle between the picture and the docked side panel.</summary>
@@ -60,12 +61,23 @@ internal sealed partial class GalleryViewer
     // Docked beside the picture: the wish, as long as the picture keeps its minimum width.
     private double DockedContextWidth => GallerySidePanel.EffectiveWidth(_panelWidth, Bounds.Width, overlayOption: false, narrow: false, MinimumPictureWidth);
 
+    /// <summary>Unified close button for gallery layers (side panel and shortcut help): 32×32 <see cref="PanelCloseButton"/> with <c>bar-flat</c>.</summary>
+    internal static PanelCloseButton CreatePanelCloseButton(string name, Action close)
+    {
+        PanelCloseButton button = new(name)
+        {
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        button.Classes.Add("bar-flat");
+        button.Click += (_, _) => close();
+        return button;
+    }
+
     private void CreateSidePanel(Control postContent)
     {
         // The × keeps the name every smoke uses; it closes the whole host and the focus returns to the picture.
-        PanelCloseButton close = new("GalleryReturnImage");
-        close.Classes.Add("bar-flat");
-        close.Click += (_, _) => { if (_contextOpen) SetContextOpen(false); };
+        PanelCloseButton close = CreatePanelCloseButton("GalleryReturnImage", () => { if (_contextOpen) SetContextOpen(false); });
         _sidePanel = new GallerySidePanel(close) { PostContent = postContent };
         _sidePanel.ReserveContentInsets();
         _sidePanel.SegmentRequested += OnSidePanelSegmentRequested;
@@ -85,7 +97,7 @@ internal sealed partial class GalleryViewer
         _panelSplitter.DragCompleted += (_, _) => CommitPanelWidth();
         _panelSplitter.KeyUp += (_, _) => CommitPanelWidth();
         Grid.SetColumn(_panelSplitter, 1);
-        Grid.SetRowSpan(_panelSplitter, 1);
+        Grid.SetRowSpan(_panelSplitter, 3);
         _body.Children.Add(_panelSplitter);
         CreateOverlayGrip();
         double inset = WorkspaceMetrics.SectionInset;
@@ -252,7 +264,7 @@ internal sealed partial class GalleryViewer
         if (focusContent) _sidePanel.FocusContent();
     }
 
-    // The post takes the host over from the tag panel (and is remembered as open): P, the Post segment.
+    // The post takes the host over from the tag panel (and is remembered as open): Shift+P, the Post segment.
     private bool _postFactsVisible = true;
 
     private void TogglePostFacts()

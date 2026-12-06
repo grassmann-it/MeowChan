@@ -25,7 +25,7 @@ internal sealed partial class GalleryViewer
         Name = "GalleryFocusPreviousTagsList", Classes = { "workspace-help" }, VerticalAlignment = VerticalAlignment.Center,
         TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2
     };
-    private readonly Button _copyPreviousTags = new() { Name = "GalleryFocusCopyPreviousTags", MinHeight = 32 };
+    private readonly Button _copyPreviousTags = new() { Name = "GalleryFocusCopyPreviousTags", Classes = { "gallery-toolbar-action" } };
 
     private void AddFocusTagTransferRow(Panel content)
     {

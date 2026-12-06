@@ -32,7 +32,7 @@ public sealed class IdenticalLocalizationStringsAuditTests
 
     internal static string[] AllowedMediaFacts(string code)
     {
-        List<string> keys = [];
+        List<string> keys = ["media.fact.locationPostValue", "media.fact.locationValue", "media.fact.sha256"];
         if (SharedHintFormat.Contains(code, StringComparer.Ordinal)) keys.Add("media.fact.sizeHint");
         if (code == "fr") keys.Add("media.fact.dimensions");
         if (code == "it") keys.Add("media.fact.file");
