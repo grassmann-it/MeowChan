@@ -1,16 +1,22 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
+using MeowChan.Ratings;
 
 namespace MeowChan.DesktopTests;
 
@@ -151,4 +157,55 @@ public sealed class MediaPanelColorLabelTests
                 "the refreshed tile badge state after dismissing the narrow popover");
         }, duplicateBytes: grouped);
 
+    [Fact]
+    public void TheSwatchesCarryAContourAndLookTheirColoursUpAgainOnEveryThemeChange() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaColorLabelEditor editor = new();
+        editor.Configure(() => true, true, "red", async _ => { });
+        Window window = new() { Content = editor, Width = 200, Height = 100, RequestedThemeVariant = ThemeVariant.Dark, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            // A token-sized swatch with the shared vector chevron beside it.
+            StackPanel content = Assert.IsType<StackPanel>(editor.Content);
+            Ellipse swatch = Assert.Single(content.Children.OfType<Ellipse>());
+            Assert.Equal((WorkspaceMetrics.Space8, WorkspaceMetrics.Space8), (swatch.Width, swatch.Height));
+            Assert.Equal(WorkspaceIcons.ChevronDown, Assert.Single(content.Children.OfType<Avalonia.Controls.Shapes.Path>()).Tag);
+
+            // A swatch for every colour; the entry that clears the label keeps the catalog icon.
+            MenuFlyout menu = Assert.IsType<MenuFlyout>(editor.Flyout);
+            MenuItem[] items = menu.Items.OfType<MenuItem>().ToArray();
+            Assert.Equal(MediaLabelColors.All.Count + 1, items.Length);
+            MenuItem Choice(string color) => Assert.Single(items, item => item.Name == "MediaPanelColorLabel" + char.ToUpperInvariant(color[0]) + color[1..]);
+            (string Color, Ellipse Swatch)[] swatches = MediaLabelColors.All
+                .Select(color => (Color: color, Swatch: Assert.IsType<Ellipse>(Choice(color).Icon))).Append((Color: MediaLabelColors.Red, Swatch: swatch)).ToArray();
+            MenuItem clear = Assert.Single(items, item => item.Icon is not Ellipse);
+            Assert.Equal("MediaPanelColorLabelClear", clear.Name);
+            Assert.IsType<Border>(clear.Icon);
+
+            // Light and dark alike: every swatch takes its label colour from the resources once more, and the shown swatch keeps
+            // a resolved contour. (The menu swatches are not in a visual tree while the flyout is closed.)
+            foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+            {
+                (string Color, Ellipse Swatch, IBrush? Fill)[] before = swatches.Select(entry => (entry.Color, entry.Swatch, entry.Swatch.Fill)).ToArray();
+                window.RequestedThemeVariant = theme;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(theme, editor.ActualThemeVariant);
+                foreach ((string color, Ellipse icon, IBrush? fill) in before)
+                {
+                    Assert.Equal(1, icon.StrokeThickness);
+                    Assert.NotSame(fill, icon.Fill);
+                    Color label = MediaLabelText.Of(editor, color);
+                    Assert.NotEqual(default, label);
+                    Assert.Equal(label, Assert.IsType<SolidColorBrush>(icon.Fill).Color);
+                }
+                Assert.IsType<SolidColorBrush>(swatch.Stroke);
+            }
+        }
+        finally { window.Close(); }
+    });
 }

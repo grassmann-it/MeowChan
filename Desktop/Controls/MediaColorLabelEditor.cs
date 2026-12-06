@@ -5,11 +5,14 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Ratings;
 
 namespace MeowChan.Desktop.Controls;
@@ -26,7 +29,7 @@ internal sealed class MediaColorLabelEditor : Button
         TextTrimming = TextTrimming.CharacterEllipsis,
         VerticalAlignment = VerticalAlignment.Center
     };
-    private readonly Avalonia.Controls.Shapes.Ellipse _swatch = new() { Width = 8, Height = 8 };
+    private readonly Ellipse _swatch = CreateSwatch();
     private Func<bool>? _available;
     private Func<string?, Task>? _write;
     private string? _color;
@@ -43,16 +46,18 @@ internal sealed class MediaColorLabelEditor : Button
         Name = name;
         AutomationProperties.SetAutomationId(this, Name);
         Classes.Add("panel-action");
-        Height = 32;
+        Height = WorkspaceMetrics.InputHeight;
         MaxWidth = 200;
         HorizontalAlignment = HorizontalAlignment.Left;
         Focusable = IsTabStop = true;
-        Padding = new Thickness(8, 0);
+        Padding = new Thickness(WorkspaceMetrics.Space8, 0);
+        Control chevron = WorkspaceIcons.CreateChevron();
+        chevron.VerticalAlignment = VerticalAlignment.Center;
         Content = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Children = { _swatch, _caption, CommandBindings.IconFromKey("chevron-down", 12) }
+            Spacing = WorkspaceMetrics.Space8,
+            Children = { _swatch, _caption, chevron }
         };
         Flyout = _menu;
         ToolTip.SetShowOnDisabled(this, true);
@@ -74,7 +79,30 @@ internal sealed class MediaColorLabelEditor : Button
             }
         };
         AttachedToVisualTree += (_, _) => { Refresh(); Localize(); };
+        // The swatch colours are resolved once in code: a palette apply looks again while the editor is in the tree, a theme
+        // variant change in OnThemeChanged.
+        ThemeRuntime.FollowApplied(this, RefreshSwatches);
         IsVisible = false;
+    }
+
+    private static Ellipse CreateSwatch() => new()
+    {
+        Width = WorkspaceMetrics.Space8,
+        Height = WorkspaceMetrics.Space8,
+        VerticalAlignment = VerticalAlignment.Center,
+        StrokeThickness = 1,
+        [!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.ControlBorder")
+    };
+
+    // Fills the editor's swatch and every menu swatch with its label colour as the resources resolve it now.
+    private void RefreshSwatches()
+    {
+        if (_color != null) _swatch.Fill = new SolidColorBrush(MediaLabelText.Of(this, _color));
+        foreach (var (color, item) in _choices)
+        {
+            if (color != null && item.Icon is Ellipse ellipse)
+                ellipse.Fill = new SolidColorBrush(MediaLabelText.Of(this, color));
+        }
     }
 
     private void AddChoice(string? color, string suffix)
@@ -133,7 +161,6 @@ internal sealed class MediaColorLabelEditor : Button
             : _color == null ? Texts.T("media.label.none") : MediaLabelText.Name(_color);
         _caption.Text = value;
         _swatch.IsVisible = _known && _color != null;
-        if (_color != null) _swatch.Fill = new SolidColorBrush(MediaLabelText.Of(this, _color));
         string label = Texts.T("media.rating.accessibleValue", title, value);
         AutomationProperties.SetName(this, label);
         AutomationProperties.SetHelpText(this, TargetName);
@@ -141,15 +168,24 @@ internal sealed class MediaColorLabelEditor : Button
         foreach (var (color, item) in _choices)
         {
             item.Header = CommandCatalog.Label(color == null ? "media.label.clear" : MediaLabelText.CommandId(color));
+            // The swatch gets its colour from RefreshSwatches below; clearing the label keeps the catalog icon.
             if (item.Icon == null && this.IsAttachedToVisualTree())
-            {
-                item.Icon = color != null
-                    ? new Avalonia.Controls.Shapes.Ellipse
-                    {
-                        Width = 8, Height = 8, Fill = new SolidColorBrush(MediaLabelText.Of(this, color))
-                    }
-                    : CommandBindings.Icon("media.label.clear");
-            }
+                item.Icon = color != null ? CreateSwatch() : CommandBindings.Icon("media.label.clear");
         }
+        RefreshSwatches();
     }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        ActualThemeVariantChanged += OnThemeChanged;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        ActualThemeVariantChanged -= OnThemeChanged;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e) => RefreshSwatches();
 }
