@@ -2372,6 +2372,18 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="MediaTileGapFieldLabel" Text="{Binding MediaTileGapLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MediaTileGapHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="MediaTileGapInput" Value="{Binding MediaTileGap, Mode=TwoWay}" Minimum="{Binding MediaTileGapMinimum}" Maximum="{Binding MediaTileGapMaximum}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=MediaTileGapFieldLabel}" AutomationProperties.Name="{Binding MediaTileGapLabel}" AutomationProperties.HelpText="{Binding MediaTileGapHelp}" />
+                                <TextBlock x:Name="MediaTileGapInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="MediaPanelMinimumPageWidthFieldLabel" Text="{Binding MediaPanelMinimumPageWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MediaPanelMinimumPageWidthHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>

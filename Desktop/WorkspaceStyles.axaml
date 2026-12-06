@@ -1265,6 +1265,15 @@
     <Style Selector="Grid.gallery-menu-setting > :is(Control).gallery-menu-input">
         <Setter Property="Height" Value="{StaticResource Workspace.Size.Control}" />
     </Style>
+    <!-- UIX-13: the media grid gives the whole cell to the tile. The tile itself draws the square selection ring, so the container adds no second edge. -->
+    <Style Selector="ListBox.media-tile-grid:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item)">
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="0" /><Setter Property="MinHeight" Value="0" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="VerticalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="ListBox.media-tile-grid:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item):selected">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+    </Style>
     <Style Selector="ComboBoxItem, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item)">
         <Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" /><Setter Property="Padding" Value="11,7" />
     </Style>
@@ -3035,6 +3044,11 @@
         <Setter Property="Width" Value="12" /><Setter Property="Height" Value="12" />
         <Setter Property="Stroke" Value="{DynamicResource Workspace.OnAccent}" /><Setter Property="StrokeThickness" Value="2" />
         <Setter Property="StrokeLineCap" Value="Round" /><Setter Property="StrokeJoin" Value="Round" />
+    </Style>
+    <!-- UIX-13: one quiet 2-DIP ring, square like the media grid; no shadow, animation or layout work. -->
+    <Style Selector="Border.tile-selection-ring">
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="BorderThickness" Value="2" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.None}" />
     </Style>
 
     <!-- D5 typography. Subtitle (16, SemiBold): the heading of a DialogFrame (whatever class the dialog gave it: page-title 20 or

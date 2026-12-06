@@ -23,7 +23,8 @@ internal static class MediaLayoutMenu
         PanelId = IdPrefix + "panel", PanelSideLeftId = IdPrefix + "panelSide.left", PanelSideRightId = IdPrefix + "panelSide.right",
         ChipsId = IdPrefix + "chips", StatusId = IdPrefix + "status", SubtitleId = IdPrefix + "subtitle",
         CaptionNameId = IdPrefix + "caption.name", CaptionTagsId = IdPrefix + "caption.tags", CaptionQueueId = IdPrefix + "caption.queue",
-        CaptionSourceId = IdPrefix + "caption.source", SizeSmallId = IdPrefix + "size.small", SizeMediumId = IdPrefix + "size.medium",
+        CaptionSourceId = IdPrefix + "caption.source", CaptionDetailsId = IdPrefix + "caption.details",
+        SizeSmallId = IdPrefix + "size.small", SizeMediumId = IdPrefix + "size.medium",
         SizeLargeId = IdPrefix + "size.large", PresetStandardId = IdPrefix + "preset.standard", PresetBooruId = IdPrefix + "preset.booru",
         PresetGridSidebarId = IdPrefix + "preset.gridSidebar", ResetId = IdPrefix + "reset";
 
@@ -35,7 +36,8 @@ internal static class MediaLayoutMenu
         (CaptionNameId, MediaTileCaption.Name, "type"),
         (CaptionTagsId, MediaTileCaption.TagCount, "tag"),
         (CaptionQueueId, MediaTileCaption.QueueMark, "list"),
-        (CaptionSourceId, MediaTileCaption.Source, "globe")
+        (CaptionSourceId, MediaTileCaption.Source, "globe"),
+        (CaptionDetailsId, MediaTileCaption.Details, "list")
     ];
 
     private static readonly (string Id, string Key, MediaTileSize Size)[] Sizes =

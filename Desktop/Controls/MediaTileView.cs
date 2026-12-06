@@ -21,15 +21,22 @@ internal sealed class MediaTileView : Grid
     private readonly Image _image = new() { Stretch = Stretch.Uniform };
     private readonly BooruPreviewPresentation? _booruPreview;
     private readonly Border _selectionCheck;
+    private readonly Border? _selectionRing;
     private IDisposable? _selection;
 
     protected override Type StyleKeyOverride => typeof(Grid);
 
     internal MediaTileView(Control placeholder, ToggleButton favorite, MediaBadgeView badges, string selectionName,
-        bool favoriteAtTopLeft = false, Func<bool>? canRevealBooruPreview = null)
+        bool favoriteAtTopLeft = false, Func<bool>? canRevealBooruPreview = null, bool selectionRing = false)
     {
         Badges = badges;
         _selectionCheck = WorkspaceChips.CreateSelectionCheck(selectionName);
+        _selectionRing = selectionRing ? new Border
+        {
+            Name = selectionName + "Ring", Classes = { "tile-selection-ring" }, IsVisible = false,
+            IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch
+        } : null;
+        if (_selectionRing != null) AutomationProperties.SetAccessibilityView(_selectionRing, AccessibilityView.Raw);
         _selectionCheck.HorizontalAlignment = HorizontalAlignment.Right;
         UpdateSelectionInset();
         Badges.PlanChanged += UpdateSelectionInset;
@@ -52,6 +59,11 @@ internal sealed class MediaTileView : Grid
         Children.Add(_preview);
         SetRow(Title, 1);
         Children.Add(Title);
+        if (_selectionRing != null)
+        {
+            Grid.SetRowSpan(_selectionRing, 5);
+            Children.Add(_selectionRing);
+        }
     }
 
     internal TextBlock Title { get; } = new() { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -73,9 +85,9 @@ internal sealed class MediaTileView : Grid
         }
     }
 
-    internal void SetPreviewSize(double width, double height)
+    internal void SetPreviewSize(double width, double height, bool stretchWidth = false)
     {
-        _preview.MaxWidth = _image.MaxWidth = width;
+        _preview.MaxWidth = _image.MaxWidth = stretchWidth ? double.PositiveInfinity : width;
         _preview.Height = _image.MaxHeight = height;
         RowDefinitions[0].Height = new GridLength(height);
     }
@@ -85,14 +97,14 @@ internal sealed class MediaTileView : Grid
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        _selection = WorkspaceChips.ObserveSelection(this, _selectionCheck);
+        _selection = WorkspaceChips.ObserveSelection(this, _selectionCheck, _selectionRing);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _selection?.Dispose();
         _selection = null;
-        WorkspaceChips.ShowSelection(_selectionCheck, false);
+        WorkspaceChips.ShowSelection(_selectionCheck, false, _selectionRing);
         base.OnDetachedFromVisualTree(e);
     }
 

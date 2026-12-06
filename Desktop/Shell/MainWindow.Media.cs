@@ -86,15 +86,18 @@ public partial class MainWindow
     private int ConfiguredMediaTagListWidth() => MediaPageLayout.Parse(_session.Config.MediaLayout, _session.Config.MediaBooruMode).TagListWidth;
 
     private int ConfiguredMediaPanelWidth() => MediaPageLayout.Parse(_session.Config.MediaLayout, _session.Config.MediaBooruMode).PanelWidth;
+    private int ConfiguredMediaTileGap() => MediaPageLayout.Parse(_session.Config.MediaLayout, _session.Config.MediaBooruMode).TileGap;
 
-    // M1: the settings page saved another tag list width (or media panel width); the page shows it now (nothing is saved again). A save that left the
-    // width alone changes nothing: the page keeps the width the person dragged it to. The panel's video options and fit follow the settings too.
-    private void ApplyMediaTagListWidthAfterSettings(int widthBefore)
+    // M1/UIX-13: the settings page saved another tag list width, panel width or tile gap; the page shows it now (nothing is saved again). A save that left
+    // a value alone changes nothing: the page keeps what the person chose directly. The panel's video options and fit follow the settings too.
+    private void ApplyMediaTagListWidthAfterSettings(int widthBefore, int gapBefore)
     {
         int width = ConfiguredMediaTagListWidth();
         if (width != widthBefore) _mediaPage?.ApplySavedTagListWidth(width);
         // A save that left the panel width alone still lays the page out again: the page width below which the panel hides may have changed.
         _mediaPage?.ApplySavedPanelWidth(ConfiguredMediaPanelWidth());
+        int gap = ConfiguredMediaTileGap();
+        if (gap != gapBefore) _mediaPage?.ApplySavedTileGap(gap);
         ConfigureMediaPanel();
     }
 
