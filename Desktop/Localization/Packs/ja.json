@@ -7080,6 +7080,17 @@
     "budgets.photoHashDecodeMiB": "写真の類似度: デコーダーバッファ上限 (MiB)",
     "budgets.photoHashDecodeMiBHint": "実行中の写真類似ジョブ全体で確保できるネイティブデコーダーバッファの推定上限です。既定: {0} MiB。範囲: {1}〜{2} MiB。",
     "budgets.photoHashCacheMiB": "写真の類似度: インデックスキャッシュ上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。",
+    "booru.tabs.previous": "前の Booru タブ",
+    "booru.tabs.next": "次の Booru タブ",
+    "booru.tabs.moveLeft": "タブを左へ移動",
+    "booru.tabs.moveRight": "タブを右へ移動",
+    "settings.booru.closedTabsDepth": "開き直すために保持する閉じた Booru タブ数",
+    "settings.booru.closedTabsDepth.hint": "このセッションで保持する閉じた Booru 検索タブの最大数です。既定: {0}（範囲: {1}〜{2}）。",
+    "booru.bulk.pageButton": "このページをダウンロード",
+    "booru.bulk.pageShort": "ページをダウンロード",
+    "booru.bulk.pageHint": "新しい検索リクエストを送らず、現在のページに読み込まれた投稿をキューに追加します。",
+    "booru.bulk.pageRunning": "「{1}」のページ {0} をキューに追加中: 確認した投稿 {2}、キュー済み {3}。",
+    "booru.bulk.pageResult": "「{1}」のページ {0} をダウンロード: 投稿 {2}、キュー済み {3}、すでにキュー内 {4}、保存済み {5}、オリジナルなし {6}、失敗 {7}。"
   }
 }

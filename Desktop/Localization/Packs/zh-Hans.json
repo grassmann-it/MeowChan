@@ -7080,6 +7080,17 @@
     "budgets.photoHashDecodeMiB": "照片相似度：解码器缓冲预算 (MiB)",
     "budgets.photoHashDecodeMiBHint": "运行中的照片相似度任务合计可预留的最大估算原生解码器缓冲内存。默认：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.photoHashCacheMiB": "照片相似度：索引缓存上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "booru.tabs.previous": "上一个 Booru 标签页",
+    "booru.tabs.next": "下一个 Booru 标签页",
+    "booru.tabs.moveLeft": "将标签页左移",
+    "booru.tabs.moveRight": "将标签页右移",
+    "settings.booru.closedTabsDepth": "保留用于重新打开的已关闭 Booru 标签页数",
+    "settings.booru.closedTabsDepth.hint": "此会话中最多保留的已关闭 Booru 搜索标签页数量。默认：{0}（范围：{1}–{2}）。",
+    "booru.bulk.pageButton": "下载此页",
+    "booru.bulk.pageShort": "下载本页",
+    "booru.bulk.pageHint": "将当前页面已加载的帖子加入队列，不发送新的搜索请求。",
+    "booru.bulk.pageRunning": "正在将“{1}”第 {0} 页加入队列：已检查帖子 {2}，已入队 {3}。",
+    "booru.bulk.pageResult": "下载“{1}”第 {0} 页：帖子 {2}，已入队 {3}，已在队列 {4}，已保存 {5}，无原图 {6}，失败 {7}。"
   }
 }

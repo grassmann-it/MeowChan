@@ -133,7 +133,7 @@ internal sealed partial class BooruWorkbenchView
         _alternateSubmit.Click += async (_, _) => await SubmitSearchAsync(alternate: true);
         _downloadAll.Click += async (_, _) =>
         {
-            if (_model.Search.Bulk.IsRunning) _model.Search.CancelBulk();
+            if (_model.Search.Bulk.IsRunning && !_model.Search.Bulk.PageOnly) _model.Search.CancelBulk();
             else await _model.Search.DownloadAllAsync();
         };
         _bulkHost.Child = _bulkText;

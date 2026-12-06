@@ -1,11 +1,15 @@
 using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using MeowChan;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Localization;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
 
@@ -285,4 +289,141 @@ public sealed class BooruSearchTabsAndBulkTests : IDisposable
         await _model.DownloadAllAsync();
         Assert.Equal(BooruBulkPhase.Idle, _model.Bulk.Phase);
     }
+
+    [Fact]
+    public async Task DownloadPageQueuesLoadedPostsWithoutSendingAnotherSearchRequest()
+    {
+        _ = new BooruSearchTabs(_model);
+        BooruPostView[] posts = Enumerable.Range(1, 20)
+            .Select(i => BooruUiFixtures.Post(i.ToString(), preview: false)).ToArray();
+        _h.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, page, isEnd: false, posts)));
+        HashSet<string> alreadySaved = ["1", "2", "3", "4", "5"];
+        _h.Queue.OnLoad = (post, _) => Task.FromResult(new BooruLoadResult(
+            alreadySaved.Contains(post.PostId) ? BooruLoadStatus.AlreadyLoaded : BooruLoadStatus.Queued));
+
+        await BooruTestSupport.SearchAsync(_model, "cat");
+        int searchesBefore = _h.Search.Searches.Count;
+        Assert.True(_model.CanDownloadPage);
+
+        await _model.DownloadPageAsync();
+
+        BooruBulkView bulk = _model.Bulk;
+        Assert.Equal(searchesBefore, _h.Search.Searches.Count);
+        Assert.True(bulk.PageOnly);
+        Assert.Equal(1, bulk.PageNumber);
+        Assert.Equal((BooruBulkPhase.Finished, BooruBulkEnd.SourceEnd, 1, 20, 15, 5, 0, 0, 0),
+            (bulk.Phase, bulk.End, bulk.PagesRead, bulk.Found, bulk.Queued, bulk.AlreadySaved, bulk.AlreadyQueued, bulk.NoOriginal, bulk.Failed));
+        Assert.Equal(20, _h.Queue.Loads.Count);
+        Assert.All(_h.Queue.LoadQueries, query => Assert.Equal("cat", query));
+        Assert.All(_h.Queue.Loads, load => Assert.Equal(BooruLoadOrigin.Search, load.Origin));
+    }
+
+    [Fact]
+    public async Task DownloadPageHonorsCancellationAndContentRulesWithoutSearchingAgain()
+    {
+        BooruUiHarness harness = new();
+        BooruContentSettings allowAll = new(BooruPostClaimRating.Explicit, string.Empty, []);
+        BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, allowAll, new BooruContentFilter(1, allowAll)));
+        using BooruSearchModel model = new([new(harness.Search, harness.Queue, harness.Previews, null, content)], harness.Clock);
+        _ = new BooruSearchTabs(model);
+        harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, page, isEnd: true,
+                BooruUiFixtures.Post("1", rating: BooruRating.General, preview: false),
+                BooruUiFixtures.Post("2", rating: BooruRating.Explicit, preview: false),
+                BooruUiFixtures.Post("3", rating: BooruRating.General, preview: false),
+                BooruUiFixtures.Post("4", rating: BooruRating.General, preview: false))));
+
+        await BooruTestSupport.SearchAsync(model, "cat");
+        int searchesBefore = harness.Search.Searches.Count;
+
+        // Tighten content rules mid-download (after post 1 enters) so post 2 is hidden, then cancel on post 3 so post 4 is skipped.
+        BooruContentSettings generalOnly = new(BooruPostClaimRating.General, string.Empty, []);
+        TaskCompletionSource firstEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseFirst = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource thirdEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseThird = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Queue.OnLoad = async (post, _) =>
+        {
+            if (post.PostId == "1")
+            {
+                firstEntered.TrySetResult();
+                await releaseFirst.Task.ConfigureAwait(false);
+            }
+            else if (post.PostId == "3")
+            {
+                thirdEntered.TrySetResult();
+                await releaseThird.Task.ConfigureAwait(false);
+            }
+            return new BooruLoadResult(BooruLoadStatus.Queued);
+        };
+
+        Task download = model.DownloadPageAsync();
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        content.Publish(new(BooruContentProfileState.Ready, generalOnly, new BooruContentFilter(2, generalOnly)));
+        releaseFirst.SetResult();
+
+        await thirdEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        model.CancelBulk();
+        releaseThird.SetResult();
+        await download.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(searchesBefore, harness.Search.Searches.Count);
+        Assert.True(model.Bulk.PageOnly);
+        Assert.Equal(BooruBulkEnd.Canceled, model.Bulk.End);
+        Assert.Equal(2, model.Bulk.Queued);
+        Assert.Equal(1, model.Bulk.HiddenCount);
+        Assert.Equal(["1", "3"], harness.Queue.Loads.Select(load => load.PostId));
+    }
+
+    [Fact]
+    public async Task DownloadPageIsRefusedWithoutLoadedTagResults()
+    {
+        Assert.False(_model.CanDownloadPage);
+        _h.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, page, isEnd: true)));
+        await BooruTestSupport.SearchAsync(_model, "empty_query");
+        Assert.False(_model.CanDownloadPage);
+        await BooruTestSupport.SearchAsync(_model, "12345", BooruInputMode.Post);
+        Assert.False(_model.CanDownloadPage);
+        await _model.DownloadPageAsync();
+        Assert.Equal(BooruBulkPhase.Idle, _model.Bulk.Phase);
+    }
+
+    [Fact]
+    public void DownloadPageButtonQueuesCurrentPageAndShowsPageResultStatus() => BooruComponentDispatcher.Run(() =>
+    {
+        BooruUiHarness harness = new();
+        BooruPostView[] posts = Enumerable.Range(1, 20)
+            .Select(i => BooruUiFixtures.Post(i.ToString(), preview: false)).ToArray();
+        harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, page, isEnd: false, posts)));
+        HashSet<string> alreadySaved = ["1", "2", "3", "4", "5"];
+        harness.Queue.OnLoad = (post, _) => Task.FromResult(new BooruLoadResult(
+            alreadySaved.Contains(post.PostId) ? BooruLoadStatus.AlreadyLoaded : BooruLoadStatus.Queued));
+
+        using BooruWorkbenchView view = new(harness.Services);
+        BooruSearchModel search = view.Model.Search;
+        Button pageButton = Assert.Single(view.SearchContent.GetLogicalDescendants().OfType<Button>(),
+            control => AutomationProperties.GetAutomationId(control) == BooruWorkbenchView.DownloadPageName);
+        Assert.False(pageButton.IsVisible);
+
+        BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(search, "cat"));
+        Dispatcher.UIThread.RunJobs();
+        int searchesBefore = harness.Search.Searches.Count;
+        Assert.True(pageButton.IsVisible);
+        Assert.True(pageButton.IsEnabled);
+
+        pageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        BooruComponentDispatcher.WaitUntil(() => search.Bulk.Phase == BooruBulkPhase.Finished, "page download finished");
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(searchesBefore, harness.Search.Searches.Count);
+        Assert.Equal((true, 1, 20, 15, 5), (search.Bulk.PageOnly, search.Bulk.PageNumber, search.Bulk.Found, search.Bulk.Queued, search.Bulk.AlreadySaved));
+        Border status = Assert.Single(view.SearchContent.GetLogicalDescendants().OfType<Border>(),
+            control => AutomationProperties.GetAutomationId(control) == BooruWorkbenchView.BulkStatusName);
+        Assert.True(status.IsVisible);
+        TextBlock text = Assert.IsType<TextBlock>(status.Child);
+        Assert.Equal(Texts.T("booru.bulk.pageResult", 1, "cat", 20, 15, 0, 5, 0, 0), text.Text);
+    });
 }

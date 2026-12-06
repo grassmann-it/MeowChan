@@ -1481,6 +1481,7 @@ namespace MeowChan
             SqliteMmapMiB = Math.Clamp(SqliteMmapMiB, SqliteMmapMiBMinimum, SqliteMmapMiBMaximum);
             SqliteWalCheckpointMiB = Math.Clamp(SqliteWalCheckpointMiB, SqliteWalCheckpointMiBMinimum, SqliteWalCheckpointMiBMaximum);
             BooruLocalTagSuggestionCount = Math.Clamp(BooruLocalTagSuggestionCount, BooruLocalTagSuggestionMinimum, BooruLocalTagSuggestionMaximum);
+            NormalizeBooruTabs();
             SlashTagSuggestionCount = Math.Clamp(SlashTagSuggestionCount, SlashTagSuggestionCountMinimum, SlashTagSuggestionCountMaximum);
             GalleryVideoSeekStepSeconds = Math.Clamp(GalleryVideoSeekStepSeconds, GalleryVideoSeekStepSecondsMinimum, GalleryVideoSeekStepSecondsMaximum);
             // A hand-edited file or a newer version with another range must not make the whole profile invalid (Validate throws): clamp like the seek step.
@@ -2324,6 +2325,7 @@ namespace MeowChan
             if (BooruSearchPostsPerPage is < BooruSearchPostsPerPageMinimum or > BooruSearchPostsPerPageMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruSearchPostsPerPage));
             ValidateBooruTabTitles();
+            ValidateBooruTabs();
             if (BooruSavedTabs is < BooruSavedTabsMinimum or > BooruSavedTabsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruSavedTabs));
             if (BooruSavedResultsPerTab is < BooruSavedResultsPerTabMinimum or > BooruSavedResultsPerTabMaximum)
@@ -2692,6 +2694,7 @@ namespace MeowChan
                 BooruSearchPostsPerPage = BooruSearchPostsPerPage,
                 BooruTabTitleFormat = BooruTabTitleFormat,
                 BooruTabSourcePrefixes = new(BooruTabSourcePrefixes, StringComparer.Ordinal),
+                BooruClosedTabsDepth = BooruClosedTabsDepth,
                 BooruSavedTabs = BooruSavedTabs,
                 BooruMd5BatchEnabled = BooruMd5BatchEnabled,
                 BooruSavedResultsPerTab = BooruSavedResultsPerTab,
@@ -3085,6 +3088,7 @@ namespace MeowChan
             BooruSearchPages = source.BooruSearchPages;
             BooruSearchPostsPerPage = source.BooruSearchPostsPerPage;
             CopyBooruTabTitlesFrom(source);
+            CopyBooruTabsFrom(source);
             BooruSavedTabs = source.BooruSavedTabs;
             BooruMd5BatchEnabled = source.BooruMd5BatchEnabled;
             BooruSavedResultsPerTab = source.BooruSavedResultsPerTab;
@@ -3417,6 +3421,7 @@ namespace MeowChan
             BooruSearchPages = source.BooruSearchPages;
             BooruSearchPostsPerPage = source.BooruSearchPostsPerPage;
             CopyBooruTabTitlesFrom(source);
+            CopyBooruTabsFrom(source);
             BooruSavedTabs = source.BooruSavedTabs;
             BooruMd5BatchEnabled = source.BooruMd5BatchEnabled;
             BooruSavedResultsPerTab = source.BooruSavedResultsPerTab;

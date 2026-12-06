@@ -117,7 +117,7 @@ public sealed class EffectiveShortcutBindings
     private static long _nextVersion;
     /// <summary>Revision of the default table. Raise it, and list the command in
     /// <see cref="DefaultChangedInRevision"/>, whenever a default gesture is added to or changed on a command.</summary>
-    public const int DefaultsRevision = 37;
+    public const int DefaultsRevision = 38;
     /// <summary>Command ids that existed in an earlier build and were removed on purpose (the previous/next media-panel keys).
     /// A saved binding for one is dead data, not a typo: <see cref="Build"/> skips it without an issue and the next save drops it
     /// (<see cref="ShortcutBindingsSection.WithoutRetired"/>). A truly unknown id is still reported and kept. The defaults revision does not change.</summary>
@@ -131,6 +131,7 @@ public sealed class EffectiveShortcutBindings
     /// saved binding can date from any earlier revision (including frozen "add another shortcut" lists).</summary>
     private static readonly IReadOnlyDictionary<string, int> DefaultChangedInRevision = new Dictionary<string, int>(StringComparer.Ordinal)
     {
+        ["booru.tabs.new"] = 38, ["booru.tabs.close"] = 38, ["booru.tabs.previous"] = 38, ["booru.tabs.next"] = 38,
         ["booru.preview-privacy"] = 37,
         ["booru.tabs.reopen"] = 36,
         ["workspace.command-palette"] = 35,
@@ -477,6 +478,11 @@ public sealed class EffectiveShortcutBindings
             "booru.search.watch" => Of("Primary+Alt+W", "Primary+Shift+F7"),
             "booru.search.download-all" => Of("Primary+Alt+L", "Primary+Shift+F8"),
             "booru.preview-privacy" => Of("Primary+Alt+P", "Primary+Shift+F9"),
+            // Revision 38: ⌘W stays on window.close (which closes the active Booru tab first on the Booru page), avoiding a shell/booru default conflict.
+            // PageUp/PageDown need Fn on Apple keyboards, so ⇧⌘[ and ⇧⌘] come first for tab switching and ⌘⇞/⌘⇟ stay extras.
+            "booru.tabs.close" => Array.Empty<ShortcutGesture>(),
+            "booru.tabs.previous" => Of("Primary+Shift+OemOpenBrackets", "Primary+PageUp"),
+            "booru.tabs.next" => Of("Primary+Shift+OemCloseBrackets", "Primary+PageDown"),
             _ => null
         };
     }
@@ -579,7 +585,8 @@ public sealed class EffectiveShortcutBindings
                     {
                         var gesture = new ShortcutGesture(g.GetProperty("Key").GetString()!, Array.AsReadOnly(g.GetProperty("Modifiers").EnumerateArray().Select(m => m.GetString()!).ToArray()), g.TryGetProperty("Symbol", out var symbol) ? symbol.GetString() : null);
                         if (InvalidIssueReason(gesture, os) is { } reason) throw reason.ToException();
-                        if (entry.Name is "booru.search.submit" or "booru.search.alternate" or "booru.search.watch" or "booru.search.download-all" or "booru.tabs.reopen"
+                        if (entry.Name is "booru.search.submit" or "booru.search.alternate" or "booru.search.watch" or "booru.search.download-all"
+                            or "booru.tabs.reopen" or "booru.tabs.new" or "booru.tabs.close" or "booru.tabs.previous" or "booru.tabs.next"
                             && !IsBooruSearchInputGesture(gesture.Resolve(os)))
                             throw new ShortcutIssueReason("booruTextInput", "Use Enter, a function key or a Ctrl/Cmd shortcut in the Booru search field.").ToException();
                         gestures.Add(gesture);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -31,6 +32,8 @@ internal sealed record BooruBulkView(BooruBulkPhase Phase, string? Query = null,
     internal long ResultId { get; init; }
     internal (string Source, string Instance) Scope { get; init; }
     internal BooruPagerLimits PagerLimits { get; init; } = BooruPagerLimits.Default;
+    internal bool PageOnly { get; init; }
+    internal int? PageNumber { get; init; }
     internal bool IsRunning => Phase == BooruBulkPhase.Running;
 }
 
@@ -58,6 +61,19 @@ internal sealed partial class BooruSearchModel
     private bool CanDownloadAllLocked() => !_disposed && _content?.HasChoice != false && !_bulk.IsRunning
         && _view.ExecutedQuery is not null && !_view.IsPostResult
         && _view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty && PauseEnd(_view) is null;
+
+    /// <summary>True for a shown tag search page with loaded results that is not busy, not paused and not already being collected.</summary>
+    internal bool CanDownloadPage
+    {
+        get
+        {
+            lock (_gate) return CanDownloadPageLocked();
+        }
+    }
+
+    private bool CanDownloadPageLocked() => !_disposed && _content?.HasChoice != false && !_bulk.IsRunning
+        && _view.ExecutedQuery is not null && !_view.IsPostResult
+        && _view.Status == BooruSearchStatus.Results && !_view.Rows.IsEmpty && PauseEnd(_view) is null;
 
     /// <summary>Stops the running collection; what was queued before stays queued.</summary>
     internal void CancelBulk(int? tabId = null)
@@ -101,6 +117,54 @@ internal sealed partial class BooruSearchModel
         RaiseChanged();
     }
 
+    /// <summary>Queues all allowed loaded posts on the currently displayed results page without issuing another search request.</summary>
+    internal async Task DownloadPageAsync()
+    {
+        using RequestLifetime? lifetime = AcquireModelLifetime();
+        if (lifetime is null) return;
+        using CancellationTokenSource source = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        BooruBulkView state;
+        Binding binding;
+        ImmutableArray<BooruResultRowView> rows;
+        lock (_gate)
+        {
+            if (!CanDownloadPageLocked() || BindingFor(_view) is not { } current) return;
+            binding = current;
+            rows = _view.Rows;
+            _cancelBulk = source.Cancel;
+            _bulk = state = new BooruBulkView(BooruBulkPhase.Running, _view.ExecutedQuery, PagesRead: 1)
+            {
+                TabId = _activeSearchTabId,
+                Scope = (_view.ProviderId, _view.InstanceId),
+                ResultId = _view.ResultId,
+                PagerLimits = _view.PagerLimits,
+                PageOnly = true,
+                PageNumber = _view.Page
+            };
+        }
+        RaiseChanged();
+        BooruBulkEnd end;
+        try
+        {
+            HashSet<BooruPostKey> seen = new();
+            (state, end) = await QueuePostsAsync(state, binding, rows.Select(row => row.Post), seen, source.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate) _cancelBulk = null;
+        }
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _bulk = state with
+            {
+                Phase = BooruBulkPhase.Finished,
+                End = end == BooruBulkEnd.None ? BooruBulkEnd.SourceEnd : end
+            };
+        }
+        RaiseChanged();
+    }
+
     private async Task<(BooruBulkView State, BooruBulkEnd End)> CollectAsync(BooruBulkView state, Binding binding, CancellationToken token)
     {
         string query = state.Query!;
@@ -123,43 +187,52 @@ internal sealed partial class BooruSearchModel
                 break;
             }
             state = state with { PagesRead = page };
-            foreach (BooruPostView post in value.Posts)
-            {
-                if (token.IsCancellationRequested) { end = BooruBulkEnd.Canceled; break; }
-                if (!seen.Add(post.Identity)) continue;
-                state = state with { Found = state.Found + 1 };
-                if (!IsMediaAllowed(post))
-                {
-                    state = state with { HiddenCount = state.HiddenCount + 1 };
-                    Publish(state);
-                    continue;
-                }
-                if (post.OriginalAccess != BooruOriginalAccess.Available)
-                {
-                    state = state with { NoOriginal = state.NoOriginal + 1 };
-                    Publish(state);
-                    continue;
-                }
-                BooruLoadResult load;
-                try { load = await binding.Queue.LoadOriginalAsync(post, BooruLoadOrigin.Search, query, token).ConfigureAwait(false); }
-                catch (OperationCanceledException) { end = BooruBulkEnd.Canceled; break; }
-                catch (Exception exception) when (exception is not OutOfMemoryException)
-                {
-                    load = new BooruLoadResult(BooruLoadStatus.Failed, "exception");
-                }
-                state = load.Status switch
-                {
-                    BooruLoadStatus.Queued => state with { Queued = state.Queued + 1 },
-                    BooruLoadStatus.AlreadyQueued => state with { AlreadyQueued = state.AlreadyQueued + 1 },
-                    BooruLoadStatus.AlreadyLoaded => state with { AlreadySaved = state.AlreadySaved + 1 },
-                    BooruLoadStatus.NoOriginal or BooruLoadStatus.Restricted => state with { NoOriginal = state.NoOriginal + 1 },
-                    _ => state with { Failed = state.Failed + 1 }
-                };
-                Publish(state);
-            }
+            (state, end) = await QueuePostsAsync(state, binding, value.Posts, seen, token).ConfigureAwait(false);
             if (end != BooruBulkEnd.None) break;
             if (value.IsEnd || value.Posts.IsEmpty) end = BooruBulkEnd.SourceEnd;
             else if (page >= limits.Pages) end = BooruBulkEnd.PageLimit;
+        }
+        return (state, token.IsCancellationRequested ? BooruBulkEnd.Canceled : end);
+    }
+
+    private async Task<(BooruBulkView State, BooruBulkEnd End)> QueuePostsAsync(
+        BooruBulkView state, Binding binding, IEnumerable<BooruPostView> posts, HashSet<BooruPostKey> seen, CancellationToken token)
+    {
+        string query = state.Query!;
+        BooruBulkEnd end = BooruBulkEnd.None;
+        foreach (BooruPostView post in posts)
+        {
+            if (token.IsCancellationRequested) { end = BooruBulkEnd.Canceled; break; }
+            if (!seen.Add(post.Identity)) continue;
+            state = state with { Found = state.Found + 1 };
+            if (!IsMediaAllowed(post))
+            {
+                state = state with { HiddenCount = state.HiddenCount + 1 };
+                Publish(state);
+                continue;
+            }
+            if (post.OriginalAccess != BooruOriginalAccess.Available)
+            {
+                state = state with { NoOriginal = state.NoOriginal + 1 };
+                Publish(state);
+                continue;
+            }
+            BooruLoadResult load;
+            try { load = await binding.Queue.LoadOriginalAsync(post, BooruLoadOrigin.Search, query, token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { end = BooruBulkEnd.Canceled; break; }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                load = new BooruLoadResult(BooruLoadStatus.Failed, "exception");
+            }
+            state = load.Status switch
+            {
+                BooruLoadStatus.Queued => state with { Queued = state.Queued + 1 },
+                BooruLoadStatus.AlreadyQueued => state with { AlreadyQueued = state.AlreadyQueued + 1 },
+                BooruLoadStatus.AlreadyLoaded => state with { AlreadySaved = state.AlreadySaved + 1 },
+                BooruLoadStatus.NoOriginal or BooruLoadStatus.Restricted => state with { NoOriginal = state.NoOriginal + 1 },
+                _ => state with { Failed = state.Failed + 1 }
+            };
+            Publish(state);
         }
         return (state, token.IsCancellationRequested ? BooruBulkEnd.Canceled : end);
     }

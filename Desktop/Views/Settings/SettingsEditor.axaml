@@ -1311,6 +1311,18 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruClosedTabsDepthFieldLabel" Text="{Binding BooruClosedTabsDepthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruClosedTabsDepthHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="BooruClosedTabsDepthInput" AutomationProperties.AutomationId="BooruClosedTabsDepthInput" Value="{Binding BooruClosedTabsDepth, Mode=TwoWay}" Minimum="{Binding BooruClosedTabsDepthMinimum, Mode=OneTime}" Maximum="{Binding BooruClosedTabsDepthMaximum, Mode=OneTime}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=BooruClosedTabsDepthFieldLabel}" AutomationProperties.Name="{Binding BooruClosedTabsDepthLabel}" AutomationProperties.HelpText="{Binding BooruClosedTabsDepthHelp}" />
+                                <TextBlock x:Name="BooruClosedTabsDepthInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                     <TextBlock x:Name="SettingsTaggingHeading" Text="{Binding TaggingGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">

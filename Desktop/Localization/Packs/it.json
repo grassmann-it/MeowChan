@@ -7219,6 +7219,17 @@
     "budgets.photoHashDecodeMiB": "Somiglianza foto: budget buffer decodificatore (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria stimata massima dei buffer nativi del decodificatore riservata complessivamente dai lavori attivi di somiglianza foto. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Somiglianza foto: limite cache indice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "booru.tabs.previous": "Scheda Booru precedente",
+    "booru.tabs.next": "Scheda Booru successiva",
+    "booru.tabs.moveLeft": "Sposta scheda a sinistra",
+    "booru.tabs.moveRight": "Sposta scheda a destra",
+    "settings.booru.closedTabsDepth": "Schede Booru chiuse conservate per la riapertura",
+    "settings.booru.closedTabsDepth.hint": "Numero massimo di schede di ricerca Booru chiuse conservate in questa sessione. Predefinito: {0} (intervallo: {1}–{2}).",
+    "booru.bulk.pageButton": "Scarica questa pagina",
+    "booru.bulk.pageShort": "Scarica pagina",
+    "booru.bulk.pageHint": "Mette in coda i post caricati nella pagina corrente senza inviare una nuova richiesta di ricerca.",
+    "booru.bulk.pageRunning": "Accodamento della pagina {0} di «{1}»: post controllati {2}, in coda {3}.",
+    "booru.bulk.pageResult": "Scarica pagina {0} di «{1}»: post {2}, in coda {3}, già in coda {4}, già salvati {5}, senza originale offerto {6}, falliti {7}."
   }
 }

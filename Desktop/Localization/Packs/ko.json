@@ -7080,6 +7080,17 @@
     "budgets.photoHashDecodeMiB": "사진 유사도: 디코더 버퍼 한도(MiB)",
     "budgets.photoHashDecodeMiBHint": "실행 중인 사진 유사도 작업 전체에 예약되는 추정 네이티브 디코더 버퍼 메모리 상한입니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "사진 유사도: 색인 캐시 한도(MiB)",
-    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
+    "booru.tabs.previous": "이전 Booru 탭",
+    "booru.tabs.next": "다음 Booru 탭",
+    "booru.tabs.moveLeft": "탭 왼쪽으로 이동",
+    "booru.tabs.moveRight": "탭 오른쪽으로 이동",
+    "settings.booru.closedTabsDepth": "다시 열기 위해 보관할 닫은 Booru 탭 수",
+    "settings.booru.closedTabsDepth.hint": "이 세션에서 보관하는 닫은 Booru 검색 탭의 최대 수입니다. 기본값: {0}(범위: {1}–{2}).",
+    "booru.bulk.pageButton": "이 페이지 다운로드",
+    "booru.bulk.pageShort": "페이지 다운로드",
+    "booru.bulk.pageHint": "새 검색 요청을 보내지 않고 현재 페이지에 불러온 게시물을 대기열에 추가합니다.",
+    "booru.bulk.pageRunning": "“{1}”의 {0}페이지 대기열에 추가 중: 확인한 게시물 {2}, 대기열 {3}.",
+    "booru.bulk.pageResult": "“{1}”의 {0}페이지 다운로드: 게시물 {2}, 대기열 {3}, 이미 대기열에 있음 {4}, 이미 저장됨 {5}, 원본 없음 {6}, 실패 {7}."
   }
 }

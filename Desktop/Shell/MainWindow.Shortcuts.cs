@@ -17,10 +17,22 @@ public partial class MainWindow
     private void InitializeShortcutRouting()
     {
         _shortcutRouter ??= new CommandRouter(this);
+        bool BooruPageActive() => !_isClosing && _selectedPage == WorkspacePage.Booru && _gallery == null && !_largeReaderOpen && CanOpenBooru
+            && _booruPage?.HasSources(_session.ActiveBooruServices) == true;
         _shortcutRouter.RegisterOwned(new CommandRegistration(BooruWorkbenchView.ReopenSearchTabCommand, BooruPageHost,
-            () => !_isClosing && _selectedPage == WorkspacePage.Booru && _gallery == null && !_largeReaderOpen && CanOpenBooru
-                && _booruPage?.HasSources(_session.ActiveBooruServices) == true,
-            () => _booruPage?.View.CanReopenSearchTab == true, () => _booruPage?.View.ReopenSearchTab(),
+            BooruPageActive, () => _booruPage?.View.CanReopenSearchTab == true, () => _booruPage?.View.ReopenSearchTab(),
+            Priority: 100, AllowInTextInput: true));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(BooruWorkbenchView.NewSearchTabCommand, BooruPageHost,
+            BooruPageActive, () => _booruPage?.View.CanOpenNewSearchTab == true, () => _booruPage?.View.OpenNewSearchTab(),
+            Priority: 100, AllowInTextInput: true));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(BooruWorkbenchView.CloseSearchTabCommand, BooruPageHost,
+            BooruPageActive, () => _booruPage?.View.CanCloseActiveTab == true, () => _ = _booruPage?.View.CloseActiveTab(),
+            Priority: 100, AllowInTextInput: true));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(BooruWorkbenchView.PreviousSearchTabCommand, BooruPageHost,
+            BooruPageActive, () => _booruPage?.View.CanSwitchSearchTab == true, () => _ = _booruPage?.View.SelectAdjacentTab(-1),
+            Priority: 100, AllowInTextInput: true));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(BooruWorkbenchView.NextSearchTabCommand, BooruPageHost,
+            BooruPageActive, () => _booruPage?.View.CanSwitchSearchTab == true, () => _ = _booruPage?.View.SelectAdjacentTab(1),
             Priority: 100, AllowInTextInput: true));
         ShortcutService.Changed += OnShortcutsChanged;
     }

@@ -7219,6 +7219,17 @@
     "budgets.photoHashDecodeMiB": "Semelhança de fotos: limite de buffer do decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memória nativa estimada máxima de buffer do decodificador reservada entre as tarefas ativas de semelhança de fotos. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Semelhança de fotos: limite do cache do índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
+    "booru.tabs.previous": "Aba anterior do Booru",
+    "booru.tabs.next": "Próxima aba do Booru",
+    "booru.tabs.moveLeft": "Mover aba para a esquerda",
+    "booru.tabs.moveRight": "Mover aba para a direita",
+    "settings.booru.closedTabsDepth": "Abas do Booru fechadas mantidas para reabertura",
+    "settings.booru.closedTabsDepth.hint": "Número máximo de abas de pesquisa do Booru fechadas mantidas nesta sessão. Padrão: {0} (faixa: {1}–{2}).",
+    "booru.bulk.pageButton": "Baixar esta página",
+    "booru.bulk.pageShort": "Baixar página",
+    "booru.bulk.pageHint": "Coloca na fila os posts carregados da página atual sem enviar uma nova solicitação de pesquisa.",
+    "booru.bulk.pageRunning": "Colocando na fila a página {0} de “{1}”: posts verificados {2}, na fila {3}.",
+    "booru.bulk.pageResult": "Baixar página {0} de “{1}”: posts {2}, na fila {3}, já na fila {4}, já salvos {5}, sem original oferecido {6}, com falha {7}."
   }
 }

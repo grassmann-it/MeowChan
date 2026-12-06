@@ -243,6 +243,7 @@ internal sealed partial class BooruWorkbenchView
             if (!_applying && _loadFilter.SelectedIndex >= 0)
                 _model.Search.SetLoadFilter((BooruLoadFilter)_loadFilter.SelectedIndex);
         };
+        _viewBar.Children.Add(_downloadPage);
         _viewBar.Children.Add(_loadFilter);
         _viewBar.Children.Add(_sizeGroup);
         _viewBar.Children.Add(_viewToggle);
