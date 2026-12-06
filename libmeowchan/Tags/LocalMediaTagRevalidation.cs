@@ -194,9 +194,8 @@ internal static class LocalMediaTagRevalidation
         }
         try
         {
-            await using Stream verified = await (guardedOpen == null
-                ? manifest.OpenVerifiedReadAsync(asset.AssetId, token)
-                : manifest.OpenVerifiedReadGuardedAsync(asset.AssetId, guardedOpen, token)).ConfigureAwait(false);
+            await using Stream verified = await manifest.OpenVerifiedReadGuardedAsync(asset.AssetId, guardedOpen, token)
+                .ConfigureAwait(false);
             return LocalMediaCheck.Verified;
         }
         catch (OperationCanceledException) { throw; }
