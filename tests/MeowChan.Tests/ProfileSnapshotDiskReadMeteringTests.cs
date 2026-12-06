@@ -11,7 +11,8 @@ public sealed class ProfileSnapshotDiskReadMeteringTests
     {
         using TempDirectory temp = new();
         string profile = Path.Combine(temp.Path, "profile");
-        string backup = Path.Combine(temp.Path, "backup");
+        string backup = Path.Combine(temp.Path, "backups", "snap1");
+        string downloads = Path.Combine(temp.Path, "downloads");
         string restored = Path.Combine(temp.Path, "restored");
         Directory.CreateDirectory(profile);
         byte[] payload = new byte[256 * 1024];
@@ -26,7 +27,7 @@ public sealed class ProfileSnapshotDiskReadMeteringTests
         ProfileSnapshot snapshot;
         using (IntegrityReadMeter.Scope captureScope = IntegrityReadMeter.Measure())
         {
-            snapshot = ProfileSnapshot.CaptureManual(lease, backup, manifest, temp.Path, _ => long.MaxValue, default);
+            snapshot = ProfileSnapshot.CaptureManual(lease, backup, manifest, downloads, _ => long.MaxValue, default);
             // Copy read + destination read-back hash + source verification read.
             Assert.True(captureScope.Bytes >= payload.Length * 3L);
         }
@@ -111,5 +112,11 @@ public sealed class ProfileSnapshotDiskReadMeteringTests
         before = Volatile.Read(ref local.DiskRead);
         Assert.Equal(ProfileRegistryState.Valid, new ProfileRegistry(registryPath).Read().State);
         Assert.True(Volatile.Read(ref local.DiskRead) - before >= registryJson.Length);
+
+        ProfileInstanceIdentity createdIdentity = ProfileInstanceIdentity.ReadOrCreate(lease);
+        long identityBytes = new FileInfo(Path.Combine(profile, ProfileInstanceIdentity.FileName)).Length;
+        before = Volatile.Read(ref local.DiskRead);
+        Assert.Equal(createdIdentity.Id, ProfileInstanceIdentity.TryRead(profile)?.Id);
+        Assert.True(Volatile.Read(ref local.DiskRead) - before >= identityBytes);
     }
 }
