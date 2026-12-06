@@ -163,6 +163,38 @@ public sealed class PageHeaderContractTests
     }
 
     [Theory]
+    [InlineData(0, 1112)]
+    [InlineData(1200, 1200)]
+    public void TheHeaderKeepsItsRowInsideTheBandEvenAfterAnUnboundedProbe(double stackBelowWidth, double inlineNeed)
+    {
+        WrapPanel actions = Actions();
+        PageHeader header = Header(Title(), actions);
+        header.TitleMinWidth = 280;
+        header.StackBelowWidth = stackBelowWidth;
+
+        AtWidth(inlineNeed + 35, stacked: false);
+        AtWidth(inlineNeed, stacked: false);
+        AtWidth(inlineNeed - 1, stacked: true);
+        AtWidth(inlineNeed, stacked: true);
+        AtWidth(inlineNeed + 15, stacked: true);
+        header.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        AtWidth(inlineNeed + 15, stacked: true);
+        AtWidth(inlineNeed + 16, stacked: false);
+        AtWidth(inlineNeed, stacked: false);
+
+        void AtWidth(double width, bool stacked)
+        {
+            for (int pass = 0; pass < 2; pass++)
+            {
+                header.InvalidateMeasure();
+                Layout(header, width);
+                Assert.Equal(stacked, header.IsStacked);
+                Assert.Equal(stacked ? 2 : 0, Grid.GetRow(actions));
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(424, true)]
     [InlineData(1100, false)]
     public void HelpStaysOnTheRightAndOnlyActionsWrap(double width, bool stacked)

@@ -57,7 +57,7 @@ public sealed class ToolbarLabelTiersTests
     public void TheReaderLabelsAndContinuationTooltipExistInEveryPackAndKeepTheirMacShortcuts()
     {
         string[] keys = ["command.reader.expand.compact", "archive.reader.continue", "archive.threadList.compact",
-            "reader.sidebar.compact", "command.window.fullscreen"];
+            "reader.sidebar.compact", "reader.sidebar.collapsed", "reader.sidebar.discover", "command.window.fullscreen"];
         string previousLanguage = Texts.Language;
         Texts.Initialize();
         try
@@ -75,6 +75,7 @@ public sealed class ToolbarLabelTiersTests
         var mac = EffectiveShortcutBindings.Build(null, ShortcutPlatform.MacOS);
         Assert.Equal("⌥⌘↩", CommandCatalog.ShortcutTooltipDisplay("reader.expand", macOS: true, "reader", mac));
         Assert.Equal("⌃⌘F / F11 (Fn)", CommandCatalog.ShortcutTooltipDisplay("window.fullscreen", macOS: true, "reader", mac));
+        Assert.Equal("⇧⌘M", CommandCatalog.ShortcutTooltipDisplay("reader.sidebar.toggle", macOS: true, "reader", mac));
     }
 
     [Theory]

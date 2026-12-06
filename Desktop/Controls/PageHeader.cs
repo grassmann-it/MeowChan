@@ -87,6 +87,7 @@ public sealed class PageHeader : Grid
     public const double StackedActionsGap = 8;
 
     private const double HelpGap = 8;
+    private const double InlineReturnRoom = 16;
 
     /// <summary>The least room the title keeps beside the actions; less, and the actions go under it.</summary>
     public static readonly StyledProperty<double> TitleMinWidthProperty =
@@ -139,18 +140,20 @@ public sealed class PageHeader : Grid
 
     /// <summary>True while the actions stand under the title (pseudo-class <c>:stacked</c>).</summary>
     internal bool IsStacked { get; private set; }
+    private bool _stackedAtFiniteWidth;
 
     /// <summary>
     /// The pure decision: whether a header <paramref name="available"/> dip wide stacks, given the actions' natural single-row width, the
     /// title block's natural width (a short title alone needs no more than itself) and the title's minimum room.
+    /// Once stacked, the header waits for 16 dip of spare room before returning inline.
     /// </summary>
     internal static bool ShouldStack(double available, double actionsWidth, double titleNaturalWidth, double titleMinWidth, double spacing,
-        double stackBelowWidth = 0)
+        double stackBelowWidth = 0, bool currentlyStacked = false)
     {
-        if (actionsWidth <= 0 || double.IsInfinity(available) || double.IsNaN(available)) return false;
-        if (available < stackBelowWidth) return true;
+        if (actionsWidth <= 0 || !double.IsFinite(available)) return false;
         double titleNeed = Math.Min(Math.Max(0, titleNaturalWidth), Math.Max(0, titleMinWidth));
-        return available - actionsWidth - spacing < titleNeed;
+        double inlineNeed = Math.Max(stackBelowWidth, actionsWidth + spacing + titleNeed);
+        return available < inlineNeed + (currentlyStacked ? InlineReturnRoom : 0);
     }
 
     protected override Size MeasureOverride(Size constraint)
@@ -185,7 +188,9 @@ public sealed class PageHeader : Grid
         // In inline-overflow toolbar mode, a trimmable aside (such as the Status strip) shares the trailing span below the toolbar
         // instead of forcing the toolbar onto a second line while the primary action and overflow button fit beside the title.
         double endWidth = inlineOverflow && hasOverflowActions ? actionsReach : Math.Max(asideWidth, actionsReach);
-        bool stacked = ShouldStack(constraint.Width, endWidth, titleWidth, EffectiveTitleMinWidth, Spacing, StackBelowWidth);
+        bool stacked = ShouldStack(constraint.Width, endWidth, titleWidth, EffectiveTitleMinWidth, Spacing, StackBelowWidth, _stackedAtFiniteWidth);
+        // A parent's unbounded natural-width probe must leave the preceding finite decision intact.
+        if (double.IsFinite(constraint.Width)) _stackedAtFiniteWidth = stacked;
         bool hasEndContent = actionsWidth > 0 || asideWidth > 0 || helpWidth > 0;
         double titleGap = stacked || !hasEndContent ? 0 : Spacing;
         bool starActions = !stacked && inlineOverflow && hasOverflowActions && double.IsFinite(constraint.Width);

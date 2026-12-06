@@ -166,7 +166,7 @@ public sealed class PageHeaderToolbarTests
     {
         try
         {
-            Border title = Box(400, 28); // longer than every allowed room, so the room is the limit
+            Border title = Box(600, 28); // longer than every allowed room, so the room is the limit
             PageHeader narrowRoom = new() { InlineOverflow = true };
             FakeOverflowBar bar = new() { MinimumInline = 120 };
             PageHeader.SetRole(bar, PageHeaderRole.Actions);
@@ -181,6 +181,8 @@ public sealed class PageHeaderToolbarTests
             Layout(narrowRoom, 600);
             Assert.True(narrowRoom.IsStacked);
             Layout(narrowRoom, 620);
+            Assert.True(narrowRoom.IsStacked);
+            Layout(narrowRoom, 628);
             Assert.False(narrowRoom.IsStacked);
 
             PageHeader.Configure(99999); // clamped to the maximum

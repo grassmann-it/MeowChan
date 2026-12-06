@@ -255,6 +255,8 @@ public sealed class ReaderMultiMediaTests : IDisposable
         Assert.Null(ReaderMediaMultiRules.DiscoveryHint(off, largeReader: false, 1600, "Ctrl+Shift+M"));
         Assert.Null(ReaderMediaMultiRules.DiscoveryHint(off, true, 872, "Ctrl+Shift+M"));
         Assert.NotNull(ReaderMediaMultiRules.DiscoveryHint(off, true, 873, "Ctrl+Shift+M"));
+        Assert.Contains("⇧⌘M", ReaderMediaMultiRules.DiscoveryHint(off, true, 872, "⇧⌘M", currentlyCollapsed: false));
+        Assert.Null(ReaderMediaMultiRules.DiscoveryHint(off, true, 873, "⇧⌘M", currentlyCollapsed: true));
         // The sidebar is on by default (15.11.2026), so the hint only matters to someone who switched it off; it never changes a preference.
         Assert.True(new Config().ReaderMediaSidebar);
         Assert.False(ReaderMediaSidebarRules.IsShown(off, true, 1920));

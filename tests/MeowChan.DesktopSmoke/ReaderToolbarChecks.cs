@@ -80,6 +80,7 @@ internal static class ReaderToolbarChecks
             await CheckPanelToggleStabilityAsync(page, window);
             await CheckSidebarHostTransitionsAsync(page, window);
             await CheckResizeStabilityAsync(page, window);
+            await CheckSidebarCollapseOnResizeAsync(page, window);
             await CheckReaderToolsAsync(page, window);
             Console.WriteLine("SMOKE reader-toolbar-right-edge: Full screen precedes Media with the thread list shown, hidden or unavailable, including the detached reader and a wide media sidebar.");
             await SizeAsync(page, window, "Advanced", 1380);
@@ -892,6 +893,44 @@ internal static class ReaderToolbarChecks
 
     private static string ToolbarState(ActionToolBar bar) =>
         $"T{bar.LabelTier}/More={bar.More?.IsVisible}/{string.Join(",", bar.OverflowHost?.Children.Select(item => item.Name) ?? [])}";
+
+    private static async Task CheckSidebarCollapseOnResizeAsync(ArchivePage page, Window window)
+    {
+        ReaderMediaPreferences preferences = page.ReaderMedia;
+        try
+        {
+            page.ApplyReaderMediaPreferences(preferences with { Sidebar = true, SidebarWidth = 550, SidebarMinimumReaderWidth = 900 });
+            await SizeAsync(page, window, "Advanced", 960);
+            Require(page.IsMediaSidebarShown, "The media panel must start expanded above the width band.");
+            ReaderMediaSidebar sidebar = page.MediaSidebar!;
+            int transitions = 0;
+            void Observe(object? sender, AvaloniaPropertyChangedEventArgs e)
+            {
+                if (e.Property == Visual.IsVisibleProperty) transitions++;
+            }
+            sidebar.PropertyChanged += Observe;
+            try
+            {
+                foreach ((int width, bool shown, int expectedTransitions) in new[]
+                {
+                    (904, true, 0), (896, true, 0), (904, true, 0), (872, true, 0), (864, false, 1),
+                    (896, false, 1), (904, false, 1), (928, false, 1), (936, true, 2), (904, true, 2), (896, true, 2)
+                })
+                {
+                    await SizeAsync(page, window, "Advanced", width);
+                    Require(page.IsMediaSidebarShown == shown && sidebar.IsEffectivelyVisible == shown && transitions == expectedTransitions,
+                        $"Media panel at {width} DIP: visible={page.IsMediaSidebarShown}, transitions={transitions}, expected {shown}/{expectedTransitions}.");
+                    string state = ToolbarState(Bar(page));
+                    await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                    Require(state == ToolbarState(Bar(page)) && transitions == expectedTransitions,
+                        $"Repeat layout changed the toolbar or media panel at {width} DIP.");
+                }
+            }
+            finally { sidebar.PropertyChanged -= Observe; }
+            Console.WriteLine("SMOKE reader sidebar: one automatic transition per direction across the width band.");
+        }
+        finally { page.ApplyReaderMediaPreferences(preferences); }
+    }
 
     private static async Task CaptureThemesAsync(Window? window, string name)
     {
