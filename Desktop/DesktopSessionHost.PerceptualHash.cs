@@ -35,6 +35,7 @@ internal sealed partial class DesktopSessionHost
     private bool _photoDropViews;
     private bool _photoStopped;
     private Task? _photoWorker;
+    private static readonly TimeSpan PhotoPassRetryDelay = TimeSpan.FromSeconds(5);
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "Detached and disposed in StopPhotoHashAsync.")]
     private FileSystemWatcher? _photoLibraryWatcher;
     private RegularProfileFileIdentity? _watchedPhotoProfile;
@@ -355,6 +356,8 @@ internal sealed partial class DesktopSessionHost
             using Process process = Process.GetCurrentProcess();
             PhotoCpuGovernor cpu = new(process);
             long attempted = -1;
+            long retryRevision = -1;
+            long failedAt = 0;
             while (true)
             {
                 lifetime.ThrowIfCancellationRequested();
@@ -378,6 +381,11 @@ internal sealed partial class DesktopSessionHost
                         TimeSpan startup = TimeSpan.FromSeconds(options.StartupSeconds) - Stopwatch.GetElapsedTime(_photoStarted);
                         TimeSpan idle = PhotoIdleRemaining;
                         delay = startup > idle ? startup : idle;
+                        if (retryRevision == revision)
+                        {
+                            TimeSpan retry = PhotoPassRetryDelay - Stopwatch.GetElapsedTime(failedAt);
+                            if (retry > delay) delay = retry;
+                        }
                         if (delay <= TimeSpan.Zero) _photoPass = pass = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
                     }
                 }
@@ -391,23 +399,34 @@ internal sealed partial class DesktopSessionHost
                 if (pass != null)
                 {
                     using var disposePass = pass;
+                    bool complete;
                     try
                     {
                         await _photoWork.WaitAsync(pass.Token).ConfigureAwait(false);
-                        try { await BuildPhotoPassAsync(options, generation, cpu, pass.Token).ConfigureAwait(false); }
+                        try { complete = await BuildPhotoPassAsync(options, generation, cpu, pass.Token).ConfigureAwait(false); }
                         finally
                         {
                             if (_backgroundWork.WindowHidden) DropPhotoCaches(dropStore: false);
                             _photoWork.Release();
                         }
                     }
-                    catch (OperationCanceledException) { }
+                    catch (OperationCanceledException) { continue; }
                     catch (Exception error) when (PhotoReadFailure(error))
-                    { _logger.Debug(error, "The photo hash index pass could not complete."); }
+                    {
+                        _logger.Debug(error, "The photo hash index pass could not complete.");
+                        complete = false;
+                    }
                     finally { lock (_photoSync) _photoPass = null; }
                     if (!pass.IsCancellationRequested)
                     {
-                        attempted = revision;
+                        if (complete || retryRevision == revision) attempted = revision;
+                        else
+                        {
+                            // One delayed retry for unchanged inputs. A library change or explicit
+                            // search with incomplete coverage can request another attempt.
+                            retryRevision = revision;
+                            failedAt = Stopwatch.GetTimestamp();
+                        }
                         PhotoBackgroundPassFinishedForTests?.Invoke();
                     }
                     continue;
@@ -494,10 +513,10 @@ internal sealed partial class DesktopSessionHost
         }
     }
 
-    private async Task BuildPhotoPassAsync(Config.PhotoHashOptions options, long generation, PhotoCpuGovernor cpu, CancellationToken token)
+    private async Task<bool> BuildPhotoPassAsync(Config.PhotoHashOptions options, long generation, PhotoCpuGovernor cpu, CancellationToken token)
     {
         await WaitForPhotoBackgroundAsync(cpu, options.CpuPercent, token).ConfigureAwait(false);
-        if (LoadPhotoStore(options, token) is not { Full: false } store) return;
+        if (LoadPhotoStore(options, token) is not { Full: false } store) return true;
         PhotoFrame frame = await ReadPhotoFrameAsync(generation, token).ConfigureAwait(false);
         _photoFailures.Configure(generation, options.FailureEntries);
         var pixelBudget = new PixelDecodeAdmission(options.DecodeBytes);
@@ -530,6 +549,7 @@ internal sealed partial class DesktopSessionHost
                     CommitPhotoHashes(store, pending.ToArray(), generation, _startupCancellation.Token);
             }
         }
+        return frame.Snapshot.Complete || store.Full;
     }
 
     private async Task WaitForPhotoBackgroundAsync(PhotoCpuGovernor cpu, int target, CancellationToken token)
@@ -821,7 +841,9 @@ internal sealed partial class DesktopSessionHost
                 }
             }
             CheckPhotoCurrent(generation, token);
-            return new(indexed < groups.Count || !frame.Snapshot.Complete ? PhotoHashSearchStatus.Indexing : PhotoHashSearchStatus.Ready,
+            bool incomplete = indexed < groups.Count || !frame.Snapshot.Complete;
+            if (incomplete && !store.Full) WakePhotoLibrary();
+            return new(incomplete ? PhotoHashSearchStatus.Indexing : PhotoHashSearchStatus.Ready,
                 generation, matches.AsReadOnly(), indexed, groups.Count);
         }
         catch (FileNotFoundException)
@@ -833,6 +855,7 @@ internal sealed partial class DesktopSessionHost
         {
             CheckPhotoCurrent(generation, token);
             _logger.Debug(error, "The photo hash search could not complete.");
+            WakePhotoLibrary();
             return PhotoStatus(PhotoHashSearchStatus.IndexUnavailable, generation);
         }
     }
@@ -918,8 +941,7 @@ internal sealed partial class DesktopSessionHost
                     }
                     if (RegularProfileFile.TryGetIdentity(file) != before) return false;
                 }
-                catch (Exception error) when (background && error is not PhotoOriginalNotAdmittedException
-                    && error is (IOException or InvalidDataException or UnauthorizedAccessException))
+                catch (InvalidDataException) when (background)
                 {
                     CheckPhotoCurrent(generation, token);
                     if (PhotoFileState.Read(asset.Path) == state) _photoFailures.Remember(failureKey, state);
