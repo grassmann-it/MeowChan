@@ -56,19 +56,19 @@ public sealed class BooruTagPinMenuTests
             Assert.DoesNotContain("workspace-error", note.Classes);
             Assert.Contains("blue_eyes", await store.ReadAsync(scope, pins: true));
 
-            for (int i = 1; i < BooruSearchMemoryStore.MaximumPins; i++)
+            for (int i = 1; i < BooruSearchMemoryLimits.DefaultPins; i++)
                 await store.PinAsync(scope, "tag_" + i);
 
             ContextMenuModel fullMenu = Assert.IsType<ContextMenuBuilder>(view.ComposeTagMenu("extra_tag")).ToModel();
             ContextMenuEntry fullPin = Assert.Single(fullMenu.Entries, entry => entry.Id == BooruWorkbenchView.MenuTagPin);
             fullPin.Invoke!();
 
-            string expectedLimitNote = Texts.T("booru.searchMemory.pinLimit", BooruSearchMemoryStore.MaximumPins);
+            string expectedLimitNote = Texts.T("booru.searchMemory.pinLimit", BooruSearchMemoryLimits.DefaultPins);
             await BooruTestSupport.WaitAsync(
                 () => note.IsVisible && note.Text == expectedLimitNote && note.Classes.Contains("workspace-error"),
                 "the pin limit note");
             string[] stored = await store.ReadAsync(scope, pins: true);
-            Assert.Equal(BooruSearchMemoryStore.MaximumPins, stored.Length);
+            Assert.Equal(BooruSearchMemoryLimits.DefaultPins, stored.Length);
             Assert.DoesNotContain("extra_tag", stored);
 
             isPrivate = true;

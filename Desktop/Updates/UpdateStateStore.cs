@@ -54,7 +54,7 @@ public sealed class UpdateStateStore
     internal UpdateState LoadForCheck()
     {
         try { return Load(); }
-        catch (InvalidDataException error) when (error is not UnsupportedUpdateStateVersionException)
+        catch (InvalidDataException error)
         {
             string invalid = FilePath + ".invalid";
             if (File.Exists(invalid) || Directory.Exists(invalid))
@@ -108,7 +108,7 @@ public sealed class UpdateStateStore
 
     /// <summary>State written by a newer schema. Never quarantined or replaced; the check fails without a request.</summary>
     internal sealed class UnsupportedUpdateStateVersionException(int version)
-        : InvalidDataException("Update state uses unsupported schema version " + version + "; it has been preserved.");
+        : IOException("Update state uses unsupported schema version " + version + "; it has been preserved.");
 
     private sealed class StateDocument
     {
