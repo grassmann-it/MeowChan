@@ -4093,10 +4093,7 @@
                                     <TextBlock Text="{Binding PerfCpuDisplayHint}" Classes="workspace-help" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ComboBox x:Name="PerfCpuDisplayInput" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch"
-                                          SelectedIndex="{Binding PerfCpuDisplayIndex, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=PerfCpuDisplayFieldLabel}" AutomationProperties.Name="{Binding PerfCpuDisplayLabel}" AutomationProperties.HelpText="{Binding PerfCpuDisplayHint}">
-                                    <ComboBoxItem Content="{Binding PerfCpuAllCoresLabel}" />
-                                    <ComboBoxItem Content="{Binding PerfCpuOneCoreLabel}" />
-                                </ComboBox>
+                                          ItemsSource="{Binding PerfCpuDisplayChoices}" SelectedIndex="{Binding PerfCpuDisplayIndex, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=PerfCpuDisplayFieldLabel}" AutomationProperties.Name="{Binding PerfCpuDisplayLabel}" AutomationProperties.HelpText="{Binding PerfCpuDisplayHint}" />
                             </Grid>
                         </Border>
                         <Border Classes="settings-divider">

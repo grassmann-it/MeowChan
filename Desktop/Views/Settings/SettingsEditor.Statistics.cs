@@ -42,6 +42,7 @@ public partial class SettingsEditor
     public string PerfCpuDisplayHint => Texts.T("perf.cpu.explanation");
     public string PerfCpuAllCoresLabel => Texts.T("perf.settings.allCores");
     public string PerfCpuOneCoreLabel => Texts.T("perf.settings.oneCore");
+    public IReadOnlyList<string> PerfCpuDisplayChoices => new[] { PerfCpuAllCoresLabel, PerfCpuOneCoreLabel };
     public string PerfGraphMinutesLabel => Texts.T("perf.settings.graphMinutes");
     public string PerfGraphMinutesHint => Texts.T("perf.settings.graphMinutes.hint");
     public string PerfGraphOneMinuteLabel => GraphPresetLabel(1);
@@ -144,7 +145,7 @@ public partial class SettingsEditor
     private static readonly string[] StatisticsTextProperties =
     {
         nameof(StatisticsTitle), nameof(StatisticsIntro),
-        nameof(PerfCpuDisplayLabel), nameof(PerfCpuDisplayHint), nameof(PerfCpuAllCoresLabel), nameof(PerfCpuOneCoreLabel),
+        nameof(PerfCpuDisplayLabel), nameof(PerfCpuDisplayHint), nameof(PerfCpuDisplayChoices), nameof(PerfCpuAllCoresLabel), nameof(PerfCpuOneCoreLabel),
         nameof(PerfGraphMinutesLabel), nameof(PerfGraphMinutesHint),
         nameof(PerfGraphOneMinuteLabel), nameof(PerfGraphSixMinutesLabel), nameof(PerfGraphThirtyMinutesLabel),
         nameof(StatsSampleIntervalMsLabel), nameof(StatsHistorySamplesLabel), nameof(StatsBackgroundIntervalMsLabel), nameof(StatsTrayTooltipLabel),
