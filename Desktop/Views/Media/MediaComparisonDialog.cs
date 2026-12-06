@@ -134,7 +134,7 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
         {
             if (e.Pointer != _drag) return;
             Point position = e.GetPosition(pane.Viewport);
-            SetView(_view.Pan(pane.Dimensions, position - _lastPosition));
+            SetView(_view.Pan(pane.Dimensions, position - _lastPosition), checkSharpness: false);
             _lastPosition = position;
             e.Handled = true;
         };
@@ -169,7 +169,7 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
             _ => default
         };
         if (delta == default) return;
-        SetView(_view.Pan(pane.Dimensions, delta));
+        SetView(_view.Pan(pane.Dimensions, delta), checkSharpness: false);
         e.Handled = true;
     }
 
@@ -210,7 +210,6 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
             _left.Entry = entries[0];
             _right.Entry = entries[1];
             left = right = null;
-            _status.Text = string.Empty;
             SetView(MediaComparisonView.Fit);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -225,14 +224,23 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
         }
     }
 
-    private void SetView(MediaComparisonView requested)
+    private void UpdateZoomStatus()
+    {
+        string text = MediaComparisonView.FormatZoomStatus(_view.Zoom);
+        if (!string.Equals(_status.Text, text, StringComparison.Ordinal))
+            _status.Text = text; // Pan and resize keep the zoom, so the live region stays quiet.
+    }
+
+    private void SetView(MediaComparisonView requested, bool checkSharpness = true)
     {
         if (!Ready) return;
         _view = requested.Clamp(_left.Dimensions, _right.Dimensions);
         Place(_left);
         Place(_right);
-        _fit.IsEnabled = _zoomOut.IsEnabled = _view.Zoom > 1;
+        _fit.IsEnabled = _zoomOut.IsEnabled = !MediaComparisonView.IsFitZoom(_view.Zoom);
         _zoomIn.IsEnabled = _view.Zoom < MediaComparisonView.MaximumZoom;
+        UpdateZoomStatus();
+        if (!checkSharpness) return;
         EnsureSharpness(_left);
         EnsureSharpness(_right);
     }

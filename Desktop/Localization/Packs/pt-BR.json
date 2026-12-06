@@ -3907,6 +3907,8 @@
     "media.compare.needsImages": "Selecione duas imagens salvas localmente.",
     "media.compare.loading": "Carregando imagens…",
     "media.compare.failed": "Não foi possível abrir as duas imagens salvas.",
+    "media.compare.zoomFit": "Ajustado",
+    "media.compare.zoomRelative": "{0}× em relação ao ajuste",
     "media.selection.count": "Selecionados: {0}",
     "media.selection.countNotSaved": "{0} selecionados, {1} deles não salvos",
     "media.selection.reason.none": "Selecione pelo menos um bloco primeiro.",

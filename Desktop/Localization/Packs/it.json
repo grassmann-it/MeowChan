@@ -3907,6 +3907,8 @@
     "media.compare.needsImages": "Seleziona due immagini salvate localmente.",
     "media.compare.loading": "Caricamento delle immagini…",
     "media.compare.failed": "Impossibile aprire entrambe le immagini salvate.",
+    "media.compare.zoomFit": "Adattato",
+    "media.compare.zoomRelative": "{0}× rispetto all’adattamento",
     "media.selection.count": "Selezionati: {0}",
     "media.selection.oneNotSaved": "{0} selezionato · non salvato",
     "media.selection.editTags.hint": "Aggiungi o rimuovi tag dal file selezionato",

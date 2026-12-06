@@ -4169,6 +4169,8 @@
     "media.compare.needsImages": "Sélectionnez deux images enregistrées localement.",
     "media.compare.loading": "Chargement des images…",
     "media.compare.failed": "Impossible d’ouvrir les deux images enregistrées.",
+    "media.compare.zoomFit": "Ajusté",
+    "media.compare.zoomRelative": "{0}× par rapport à l’ajustement",
     "media.selection.count": "Sélectionnés : {0}",
     "media.selection.oneNotSaved": "{0} sélectionné · non enregistré",
     "media.selection.editTags.hint": "Ajouter ou retirer des tags sur le fichier sélectionné",

@@ -3933,6 +3933,8 @@
     "media.compare.needsImages": "Wybierz dwa obrazy zapisane lokalnie.",
     "media.compare.loading": "Wczytywanie obrazów…",
     "media.compare.failed": "Nie udało się otworzyć obu zapisanych obrazów.",
+    "media.compare.zoomFit": "Dopasowano",
+    "media.compare.zoomRelative": "{0}× względem dopasowania",
     "media.selection.count": "Zaznaczone: {0}",
     "media.selection.countNotSaved": "Zaznaczone: {0}, w tym niezapisane: {1}",
     "media.selection.reason.none": "Najpierw zaznacz co najmniej jeden kafelek.",

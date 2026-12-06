@@ -3968,6 +3968,8 @@
     "media.compare.needsImages": "请选择两张保存在本地的图片。",
     "media.compare.loading": "正在加载图片…",
     "media.compare.failed": "无法打开这两张已保存的图片。",
+    "media.compare.zoomFit": "适应窗口",
+    "media.compare.zoomRelative": "相对适应窗口的 {0}×",
     "media.selection.count": "已选 {0} 个",
     "media.selection.oneNotSaved": "已选 {0} 个 · 未保存",
     "media.selection.editTags.hint": "为所选文件添加或移除标签",

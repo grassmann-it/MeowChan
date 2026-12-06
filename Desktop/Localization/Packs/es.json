@@ -4169,6 +4169,8 @@
     "media.compare.needsImages": "Selecciona dos imágenes guardadas localmente.",
     "media.compare.loading": "Cargando imágenes…",
     "media.compare.failed": "No se pudieron abrir ambas imágenes guardadas.",
+    "media.compare.zoomFit": "Ajustado",
+    "media.compare.zoomRelative": "{0}× respecto al ajuste",
     "media.selection.count": "Seleccionados: {0}",
     "media.selection.countNotSaved": "{0} seleccionados, {1} de ellos no guardados",
     "media.selection.reason.none": "Seleccione primero al menos una miniatura.",

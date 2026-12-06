@@ -1,7 +1,12 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Avalonia;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Localization")]
 public sealed class MediaComparisonViewTests
 {
     private static readonly MediaComparisonPane Landscape = new(new Size(400, 300), new Size(1600, 900));
@@ -47,4 +52,49 @@ public sealed class MediaComparisonViewTests
         Assert.Equal(300.0 / 900, view.Center.Y, 10);
         Assert.Equal(MediaComparisonView.Fit, view.ZoomBy(.01, Landscape, default).Clamp(Landscape, Portrait));
     }
+
+    [Fact]
+    public void ZoomStatusIsRelativeToFitInEnglishAndGerman()
+    {
+        string language = Texts.Language;
+        try
+        {
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+            Assert.Equal("Fit", MediaComparisonView.FormatZoomStatus(1.0));
+            Assert.Equal("1.25× of fit", MediaComparisonView.FormatZoomStatus(1.25, CultureInfo.GetCultureInfo("en")));
+            Assert.Equal("2× of fit", MediaComparisonView.FormatZoomStatus(2.0, CultureInfo.GetCultureInfo("en")));
+            Texts.SetLanguage("de");
+            Assert.Equal("Eingepasst", MediaComparisonView.FormatZoomStatus(1.0));
+            Assert.Equal("1,25× gegenüber eingepasst", MediaComparisonView.FormatZoomStatus(1.25, CultureInfo.GetCultureInfo("de")));
+            Assert.Equal("2× gegenüber eingepasst", MediaComparisonView.FormatZoomStatus(2.0, CultureInfo.GetCultureInfo("de")));
+        }
+        finally { Texts.Initialize(); Texts.SetLanguage(language); }
+    }
+
+    [Theory]
+    [InlineData(double.NaN, true)]
+    [InlineData(1, true)]
+    [InlineData(1.25, false)]
+    public void FitZoomIsRecognised(double zoom, bool fit) => Assert.Equal(fit, MediaComparisonView.IsFitZoom(zoom));
+
+    [Theory]
+    [InlineData("cs")] [InlineData("es")] [InlineData("fr")] [InlineData("it")] [InlineData("ja")]
+    [InlineData("ko")] [InlineData("pl")] [InlineData("pt-BR")] [InlineData("ru")] [InlineData("zh-Hans")]
+    public void ZoomStatusIsTranslatedInEveryLanguagePack(string code)
+    {
+        string path = Source("Desktop/Localization/Packs/" + code + ".json");
+        using JsonDocument pack = JsonDocument.Parse(File.ReadAllText(path));
+        JsonElement strings = pack.RootElement.GetProperty("strings");
+        string fit = strings.GetProperty("media.compare.zoomFit").GetString()!;
+        string relative = strings.GetProperty("media.compare.zoomRelative").GetString()!;
+        Assert.NotEqual("Fit", fit);
+        Assert.NotEqual("{0}× of fit", relative);
+        Assert.Contains("{0}", relative);
+        Assert.DoesNotContain("{0}", fit);
+        Assert.DoesNotContain("%", fit + relative);
+    }
+
+    private static string Source(string relative, [CallerFilePath] string source = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "..", "..", relative));
 }
