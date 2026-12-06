@@ -1718,7 +1718,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (associations.Count > 1)
         {
             ComboBox selector = new() { Name = "GalleryPostAssociation", HorizontalAlignment = HorizontalAlignment.Stretch,
-                ItemsSource = associations.Select(value => "#" + value.Post!.PostId + " · " + (value.Attachment?.Position + 1)).ToArray(),
+                ItemsSource = associations.Select(FormatPostAssociation).ToArray(),
                 SelectedIndex = associations.ToList().FindIndex(value => value.Post?.PostId == entry.Post?.PostId && value.Attachment?.Position == entry.Attachment?.Position) };
             AutomationProperties.SetName(selector, Texts.T("gallery.viewer9"));
             int generation = _contextGeneration;
@@ -1778,13 +1778,28 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         return new(info, actions);
     }
 
+    internal static string FormatPostAssociation(GalleryEntry entry)
+    {
+        string postId = entry.Post!.PostId;
+        return entry.Attachment is { } attachment
+            ? Texts.T("gallery.post.association", postId, attachment.Position + 1)
+            : Texts.T("gallery.post.associationPost", postId);
+    }
+
+    internal static string FormatLocation(GalleryEntry entry)
+    {
+        ResourceId thread = entry.Key.Thread;
+        string threadId = thread.Thread ?? string.Empty;
+        return entry.Post is { } post
+            ? Texts.T("media.fact.locationPostValue", thread.Source, thread.Board, threadId, post.PostId)
+            : Texts.T("media.fact.locationValue", thread.Source, thread.Board, threadId);
+    }
+
     internal static void AddFileFacts(Panel panel, GalleryEntry entry)
     {
         MediaFactGrid facts = new("GalleryPostFacts");
         var post = entry.Post;
-        string location = entry.Key.Thread.Source + " /" + entry.Key.Thread.Board + "/ · " + entry.Key.Thread.Thread
-            + (post != null ? " · #" + post.PostId : string.Empty);
-        facts.Add(Texts.T("media.fact.location"), location, "GalleryPostWhere");
+        facts.Add(Texts.T("media.fact.location"), FormatLocation(entry), "GalleryPostWhere");
         facts.Add(Texts.T("media.fact.author"), ArchivePresentation.PlainText(post?.Author));
         facts.Add(Texts.T("media.fact.posted"), TimestampText.Detail(post?.PostedAt));
         facts.Add(Texts.T("media.fact.file"), entry.Asset.OriginalFileName ?? entry.Asset.RequestedFileName, "GalleryPostFile", fileName: true);
@@ -1794,7 +1809,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             facts.Add(Texts.T("media.fact.source"), SizeText.Format(size), "GalleryPostSourceSize");
         if (binding?.Provider.ProviderSizeHint is { } hint)
             facts.Add(Texts.T("media.fact.sourceHint"), Texts.T("media.fact.sizeHint", hint.RawValue, hint.UnitLabel, hint.Precision));
-        facts.Add("SHA-256", entry.Asset.Sha256, "GalleryPostHash");
+        facts.Add(Texts.T("media.fact.sha256"), entry.Asset.Sha256, "GalleryPostHash");
         panel.Children.Add(facts);
         string provenance = MediaProvenanceText.Summary(binding, entry.Asset);
         if (provenance.Length > 0) AddContext(panel, provenance, "workspace-meta");

@@ -164,5 +164,13 @@
   "workview.overview.page.downloads": {"text": "Downloads", "reason": "Established download term in Brazilian Portuguese."},
   "workview.overview.page.plugins": {"text": "Plugins", "reason": "Established extension term in Brazilian Portuguese."},
   "workview.overview.page.status": {"text": "Status", "reason": "Same-spelling Brazilian Portuguese term “Status” in this context."},
-  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."}
+  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
+  "media.fact.sha256": {"text": "SHA-256", "reason": "Standard cryptographic hash algorithm name."},
+  "media.fact.locationValue": {"text": "{0} /{1}/ · {2}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "media.fact.locationPostValue": {"text": "{0} /{1}/ · {2} · #{3}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.post.association": {"text": "#{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.post.associationPost": {"text": "#{0}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.quality.zoomPercent": {"text": "{0}%", "reason": "Number formatted with a percent sign matching locale convention."},
+  "gallery.quality.dimensions": {"text": "{0} × {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.quality.segment": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."}
 }

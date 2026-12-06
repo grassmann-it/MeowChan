@@ -26,8 +26,11 @@ internal sealed partial class GalleryViewer
 {
     private readonly Border _taggingStrip = new()
     {
-        Name = "GalleryTaggingStrip", IsVisible = false, Padding = new Thickness(0, 8, 0, 0), Margin = new Thickness(0, 8, 0, 0),
-        BorderThickness = new Thickness(0, 1, 0, 0)
+        Name = "GalleryTaggingStrip", IsVisible = false,
+        Padding = new Thickness(0, WorkspaceMetrics.Space8, 0, 0),
+        Margin = new Thickness(0, WorkspaceMetrics.Space8, 0, 0),
+        BorderThickness = new Thickness(0, 1, 0, 0),
+        VerticalAlignment = VerticalAlignment.Stretch
     };
     private readonly WrapPanel _taggingActions = new() { Name = "GalleryTaggingActions", ItemSpacing = 8, LineSpacing = 8, Orientation = Orientation.Horizontal };
     private readonly TextBlock _taggingProgress = new() { Name = "GalleryTaggingProgress", Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center };

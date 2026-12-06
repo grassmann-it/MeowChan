@@ -141,7 +141,7 @@ internal sealed partial class GalleryViewer
         OnGalleryModeChanged();
     }
 
-    // M1: the tag panel went without the switch (its ×, Ctrl+Shift+T, the side panel's Post segment or ×, the slot closing): a free Tag
+    // M1: the tag panel went without the switch (its ×, Primary+Shift+T, the side panel's Post segment or ×, the slot closing): a free Tag
     // mode ends with it, so the switch shows View again and Tag opens the panel anew. A walk keeps its mode (its decision row stays).
     private void EndFreeTagModeWithPanel()
     {
@@ -390,10 +390,6 @@ internal sealed partial class GalleryViewer
         Grid.SetRow(_taggingStrip, 1);
         Grid.SetColumn(_taggingStrip, 0);
         Grid.SetColumnSpan(_taggingStrip, 2);
-        _taggingStrip.BorderThickness = new Thickness(0, 1, 0, 0);
-        _taggingStrip.Padding = new Thickness(0, 8, 0, 0);
-        _taggingStrip.Margin = new Thickness(0, 8, 0, 0);
-        _taggingStrip.VerticalAlignment = VerticalAlignment.Stretch;
     }
 
     // A mode change can hide the focused block. Move focus to the mode switch or the picture.

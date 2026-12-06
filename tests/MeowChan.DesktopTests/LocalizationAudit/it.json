@@ -155,5 +155,13 @@
   "viewer.video.volume": {"text": "Volume", "reason": "Same-spelling Italian term “Volume” in this context."},
   "viewer.view.zoomAnnounce": {"text": "Zoom {0}%", "reason": "Established zoom term followed by the scale as a percentage."},
   "workview.overview.page.media": {"text": "Media", "reason": "Existing media term in the locale."},
-  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."}
+  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
+  "media.fact.sha256": {"text": "SHA-256", "reason": "Standard cryptographic hash algorithm name."},
+  "media.fact.locationValue": {"text": "{0} /{1}/ · {2}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "media.fact.locationPostValue": {"text": "{0} /{1}/ · {2} · #{3}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.post.association": {"text": "#{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.post.associationPost": {"text": "#{0}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.quality.zoomPercent": {"text": "{0}%", "reason": "Number formatted with a percent sign matching locale convention."},
+  "gallery.quality.dimensions": {"text": "{0} × {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.quality.segment": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."}
 }
