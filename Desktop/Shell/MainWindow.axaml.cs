@@ -115,6 +115,7 @@ public partial class MainWindow : Window
             MascotStore.Bind(_session.ProfileDirectory, _config.MascotMode);
             // After the saved theme, so the first logo decoded is the one shown. The header has one
             // theme-appropriate cat; the About window owns the documentation/credits pair.
+            AttachThemeStudioLive();
             ThemeLogo.Follow(this);
             ThemeLogo.Follow(WorkspaceLogo, variant => WorkspaceLogo.Source = ThemeLogo.BitmapFor(variant), owner: this);
             ThemeLogo.FollowVisibility(WorkspaceLogo, owner: this);

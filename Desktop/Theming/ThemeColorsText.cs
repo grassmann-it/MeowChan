@@ -60,10 +60,27 @@ internal static class ThemeColorsText
         return Texts.T(view.IsCustom ? "theme.colors.state.custom" : "theme.colors.state.default");
     }
 
-    /// <summary>The sentence under Apply while the gate refuses the draft (naming the role when one owns the failure), or null.</summary>
-    internal static string? BlockText(ThemeApplyBlock? block) => block == null ? null
-        : block.RoleId is { } role ? Texts.T("theme.colors.blocked", VariantName(block.Theme), RoleName(role))
-        : Texts.T("theme.colors.blockedGeneric", VariantName(block.Theme));
+    /// <summary>
+    /// The sentence under Apply while the gate refuses the draft, or null. TS-40: with a failing pair at hand it names the variant, the
+    /// text role, the surface it sits on, the measured ratio and the required one ("in Dark, Text on Surface has 2.1 : 1, needs 4.5 : 1").
+    /// </summary>
+    internal static string? BlockText(ThemeApplyBlock? block)
+    {
+        if (block == null) return null;
+        if (block.Issue is { Ratio: { } ratio } issue)
+            return Texts.T("theme.colors.blockedDetail", VariantName(block.Theme), KeyName(block.Theme, issue.Foreground),
+                KeyName(block.Theme, issue.Background), Ratio(ratio), Ratio(issue.Required));
+        return block.RoleId is { } role ? Texts.T("theme.colors.blocked", VariantName(block.Theme), RoleName(role))
+            : Texts.T("theme.colors.blockedGeneric", VariantName(block.Theme));
+    }
+
+    /// <summary>The role name a resource key belongs to (a seed, a mirror or a derived key); the bare key when no role offers it.</summary>
+    internal static string KeyName(ThemeTokenTheme theme, string key)
+    {
+        foreach (string seed in ThemeCustomization.SeedsOf(theme, key))
+            if (ThemeUserColors.OwnerOf(seed) is { } owner) return RoleName(owner.Id);
+        return key.StartsWith("Workspace.", StringComparison.Ordinal) ? key["Workspace.".Length..] : key;
+    }
 
     /// <summary>WCAG contrast sentence shown inside the color picker.</summary>
     internal static string PickerContrast(ThemeRoleView view)

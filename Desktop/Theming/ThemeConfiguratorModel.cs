@@ -24,7 +24,8 @@ internal sealed record ThemeRoleView(ThemeUserColor Role, ThemeTokenTheme Theme,
 }
 
 /// <summary>Why Apply is refused: the first variant (Light, then Dark) with a text pair below 4.5 : 1 and, when one role owns it, that role.</summary>
-internal sealed record ThemeApplyBlock(ThemeTokenTheme Theme, string? RoleId, int ErrorCount);
+/// <param name="Issue">The first failing pair of the refused variant (foreground, background surface, measured and required ratio), for the sentence under Apply.</param>
+internal sealed record ThemeApplyBlock(ThemeTokenTheme Theme, string? RoleId, int ErrorCount, ThemeContrastIssue? Issue = null);
 
 /// <summary>How a typed colour was taken.</summary>
 internal enum ThemeHexResult { Changed, Unchanged, Invalid }
@@ -33,7 +34,7 @@ internal enum ThemeHexResult { Changed, Unchanged, Invalid }
 /// Keeps the saved overrides, the draft and a preview for each editable base. Every edit builds a new immutable draft.
 /// A role set to its built-in colour is reset. A draft can be committed once every editable base passes the contrast gate.
 /// </summary>
-internal sealed class ThemeConfiguratorModel
+internal sealed partial class ThemeConfiguratorModel
 {
     private static readonly ThemeTokenTheme[] BothVariants = { ThemeTokenTheme.Light, ThemeTokenTheme.Dark };
     private readonly Func<ThemeTokenTheme, ThemePaletteBase> _baseOf;
@@ -183,7 +184,10 @@ internal sealed class ThemeConfiguratorModel
                 bool IsText(ThemeUserColor role, ThemeContrastIssue issue) => ThemeCustomization.SeedsOf(theme, issue.Foreground).Any(role.Seeds.Contains);
                 string? owner = (ThemeUserColors.All.FirstOrDefault(role => Changed(role) && Errors(role).Any(issue => IsText(role, issue)))
                     ?? ThemeUserColors.All.FirstOrDefault(role => Changed(role) && Errors(role).Length > 0))?.Id;
-                return new ThemeApplyBlock(theme, owner, preview.Contrast.Errors.Count);
+                ThemeContrastIssue? issue = preview.Contrast.Errors.FirstOrDefault(error => error.Ratio != null && owner != null
+                    && ThemeCustomization.SeedsOf(theme, error.Foreground).Any(ThemeUserColors.Require(owner).Seeds.Contains))
+                    ?? preview.Contrast.Errors.FirstOrDefault(error => error.Ratio != null);
+                return new ThemeApplyBlock(theme, owner, preview.Contrast.Errors.Count, issue);
             }
             return null;
         }

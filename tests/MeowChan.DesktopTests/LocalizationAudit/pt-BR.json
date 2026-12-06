@@ -158,6 +158,7 @@
   "templates.previewTarget": {"text": "{0} → {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "theme.colors.picker.degrees": {"text": "{0}°", "reason": "Angle with degree symbol."},
   "theme.colors.picker.percent": {"text": "{0} %", "reason": "Number formatted with a percent sign."},
+  "theme.studio.density.normal": {"text": "Normal", "reason": "Brazilian Portuguese adjective for the normal density preset."},
   "urltext.export.board": {"text": "Board: {0}", "reason": "Imageboard term retained alongside a board identifier."},
   "viewer.closeLayer": {"text": "{0} · Esc", "reason": "Shared status template with a keyboard key label."},
   "viewer.export.scope.one": {"text": "{0} · {1} original", "reason": "Same-spelling original label in a summary template."},

@@ -18,11 +18,12 @@ using Serilog;
 namespace MeowChan.Desktop.Views.Settings;
 
 /// <summary>
-/// Edit the named theme's base or the separate built-in Light and Dark colors. The dialog owns the draft, its contrast gate,
+/// TS-40: the theme studio. Its tabs are partial files (<c>ThemeColorsDialog.Tab*.cs</c>), so each dimension package grows its own file. The colour tab
+/// is the original dialog. Edit the named theme's base or the separate built-in Light and Dark colors. The dialog owns the draft, its contrast gate,
 /// and the preview. Apply hands the draft to <c>commit</c>. Escape first dismisses a picker or restores invalid hex text,
 /// then follows the same discard behavior as Cancel and the window close button.
 /// </summary>
-internal sealed class ThemeColorsDialog : Window
+internal sealed partial class ThemeColorsDialog : Window
 {
     /// <summary>A single-base theme. Name validation is supplied when creating a new library entry.</summary>
     internal sealed record NamedTheme(string TitleKey, string? Name, Func<string?, string?>? NameError = null,
@@ -32,7 +33,7 @@ internal sealed class ThemeColorsDialog : Window
         ThemeImportReport? ImportReport = null, string? ReaderPaletteName = null);
 
     private readonly ThemeConfiguratorModel _model;
-    private readonly Func<string?, ThemeColorOverrides, Task> _commit;
+    private readonly Func<string?, ThemeColorOverrides?, ThemeStudioDimensions?, Task> _commit;
     private readonly NamedTheme? _namedTheme;
     private readonly string? _readerPaletteName;
     private readonly TextBlock _nameLabel = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } };
@@ -74,6 +75,15 @@ internal sealed class ThemeColorsDialog : Window
     internal ThemeColorsDialog(ThemeConfiguratorModel model, ThemeTokenTheme initialVariant, Func<string?, ThemeColorOverrides, Task> commit,
         NamedTheme? namedTheme, Action<ThemeColorOverrides>? applyLive, Action<ThemeTokenTheme?>? applyTrialVariant,
         Func<ThemeColorOverrides, bool>? tryApplyDocument = null, string? readerPaletteName = null)
+        : this(model, initialVariant, (name, overrides, _) => commit(name, overrides!), namedTheme, applyLive, applyTrialVariant, tryApplyDocument, null, readerPaletteName)
+    {
+        ArgumentNullException.ThrowIfNull(commit);
+    }
+
+    internal ThemeColorsDialog(ThemeConfiguratorModel model, ThemeTokenTheme initialVariant,
+        Func<string?, ThemeColorOverrides?, ThemeStudioDimensions?, Task> commit,
+        NamedTheme? namedTheme, Action<ThemeColorOverrides>? applyLive, Action<ThemeTokenTheme?>? applyTrialVariant,
+        Func<ThemeColorOverrides, bool>? tryApplyDocument, ThemeStudioHost? studio, string? readerPaletteName = null)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         _commit = commit ?? throw new ArgumentNullException(nameof(commit));
@@ -81,6 +91,7 @@ internal sealed class ThemeColorsDialog : Window
         _readerPaletteName = namedTheme?.ReaderPaletteName ?? readerPaletteName;
         if (applyLive != null) _trial = new ThemeTrialSession(model, applyLive, ScheduleTrialApply, applyTrialVariant, tryApplyDocument);
         _theme = initialVariant;
+        InitializeStudioState(studio);
         _trial?.SetVariant(_theme);
         Name = "ThemeColorsDialog";
         DialogWindow.Configure(this, DialogSize.XL, modal: true);
@@ -147,7 +158,7 @@ internal sealed class ThemeColorsDialog : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         Grid body = new() { Margin = new Thickness(16, 0, 16, 16), ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = ThemeColorsMetrics.ColumnGap };
-        body.Children.Add(list);
+        body.Children.Add(BuildStudioTabs(list));
         Control previewContent = _preview;
         if (namedTheme is { DualVariant: true, PackageMetadata: not null })
         {
@@ -161,7 +172,8 @@ internal sealed class ThemeColorsDialog : Window
         Grid.SetColumn(preview, 1);
         body.Children.Add(preview);
         // The reason Apply is off is a full-width line above the actions, so a long sentence never squeezes the buttons.
-        Border footer = DialogFooter.Build(_apply, [_cancel], _status, statusAbove: true, leading: [_resetAll]);
+        Border footer = DialogFooter.Build(_apply, [_cancel], _status, statusAbove: true,
+            leading: studio == null ? [_resetAll] : [_resetAll, _fixContrast]);
         DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error), fillBody: true), modal: true, captionName: "ThemeColorsChrome");
 
         _variant.SelectedIndex = initialVariant == ThemeTokenTheme.Light ? 0 : 1;
@@ -175,8 +187,9 @@ internal sealed class ThemeColorsDialog : Window
         _model.Changed += OnModelChanged;
         _apply.Click += async (_, _) => await ApplyAsync();
         _cancel.Click += (_, _) => Close();
-        _resetAll.Click += (_, _) => _model.ResetAll();
-        _try.IsCheckedChanged += (_, _) => _trial?.SetOn(_try.IsChecked == true);
+        _resetAll.Click += (_, _) => { _model.ResetAll(); _studioDraft?.ResetAll(); };
+        _fixContrast.Click += (_, _) => OnFixContrast();
+        _try.IsCheckedChanged += (_, _) => { _trial?.SetOn(_try.IsChecked == true); _studioTrial?.SetOn(_try.IsChecked == true); };
         AutomationProperties.SetControlTypeOverride(_presetRow, Avalonia.Automation.Peers.AutomationControlType.Group);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         ToolTip.SetShowOnDisabled(_apply, true);
@@ -185,6 +198,7 @@ internal sealed class ThemeColorsDialog : Window
         Closed += (_, _) =>
         {
             _closed = true; Texts.Changed -= OnLanguageChanged; _model.Changed -= OnModelChanged;
+            CloseStudio(); // TS-40: the saved dimensions, reader scheme and mascot go back with the colours
             _trial?.Close(); // TH5: Cancel, Escape, × and the owner closing all end up here: the saved colours go back on the window
         };
         Opened += (_, _) =>
@@ -287,6 +301,7 @@ internal sealed class ThemeColorsDialog : Window
     private void OnModelChanged(object? sender, EventArgs e)
     {
         _trial?.DraftChanged(); // TH5: with "Try in window" on, the window follows the draft (a refused draft is not shown)
+        _studioTrial?.Resume();
         RefreshAll();
     }
 
@@ -365,6 +380,7 @@ internal sealed class ThemeColorsDialog : Window
         AutomationProperties.SetName(_try, _try.Content.ToString());
         ToolTip.SetTip(_try, Texts.T("theme.colors.tryHint"));
         AutomationProperties.SetHelpText(_try, Texts.T("theme.colors.tryHint"));
+        ApplyStudioTexts();
         _resetAll.Content = Texts.T("theme.colors.resetAll");
         AutomationProperties.SetName(_resetAll, _resetAll.Content.ToString());
         ToolTip.SetTip(_resetAll, Texts.T("theme.colors.resetAll.hint"));
@@ -390,6 +406,7 @@ internal sealed class ThemeColorsDialog : Window
             preset.Dark.Background = new SolidColorBrush(preset.Preset.For(ThemeTokenTheme.Dark) ?? _model.BuiltInAccent(ThemeTokenTheme.Dark));
             preset.Button.IsChecked = preset.Preset == active;
         }
+        RefreshStudio();
         RefreshApplyState();
         _name.IsEnabled = !_busy;
         _presetRow.IsEnabled = !_busy;
@@ -397,7 +414,7 @@ internal sealed class ThemeColorsDialog : Window
         _try.IsEnabled = !_busy;
         _cancel.IsEnabled = !_busy;
         foreach (ThemeColorRow row in _rows) row.IsEnabled = !_busy;
-        _resetAll.IsEnabled = !_model.Draft.IsEmpty && !_busy;
+        _resetAll.IsEnabled = (!_model.Draft.IsEmpty || StudioCanReset) && !_busy;
     }
 
     private void RefreshApplyState()
@@ -406,7 +423,7 @@ internal sealed class ThemeColorsDialog : Window
         string? block = ThemeColorsText.BlockText(_model.Block) ?? (nameError == null ? null : Texts.T(nameError));
         _status.Text = block ?? string.Empty;
         _status.IsVisible = block != null;
-        _apply.IsEnabled = !_busy && block == null && (_namedTheme?.NameError != null || _model.IsDirty);
+        _apply.IsEnabled = !_busy && block == null && (_namedTheme?.NameError != null || _model.IsDirty || StudioDirty);
         ToolTip.SetTip(_apply, _apply.IsEnabled ? null : block);
         AutomationProperties.SetHelpText(_apply, block ?? string.Empty);
     }
@@ -419,12 +436,14 @@ internal sealed class ThemeColorsDialog : Window
         _busy = true;
         _error.Text = string.Empty;
         RefreshAll();
-        ThemeColorOverrides draft = _model.Draft;
+        ThemeColorOverrides? colors = _model.IsDirty || _namedTheme?.NameError != null ? _model.Draft : null;
+        ThemeStudioDimensions? dimensions = StudioDirty ? _studioDraft!.Draft : null;
         try
         {
-            await _commit(_name.Text, draft);
+            await _commit(_name.Text, colors, dimensions);
             if (_closed) return;
-            _model.MarkSaved(draft);
+            if (colors != null) _model.MarkSaved(colors);
+            if (dimensions != null) _studioDraft!.MarkSaved(dimensions);
             _closeConfirmed = true;
             Close();
         }
@@ -470,7 +489,7 @@ internal sealed class ThemeColorsDialog : Window
         // Apply closes the dialog itself once its commit has finished, while it still counts as busy: that close is confirmed and goes through.
         if (_closeConfirmed) return;
         if (_busy) { e.Cancel = true; return; }
-        if (!_model.IsDirty && (_namedTheme?.NameError == null || _name.Text == _namedTheme.Name)) return;
+        if (!_model.IsDirty && !StudioDirty && (_namedTheme?.NameError == null || _name.Text == _namedTheme.Name)) return;
         e.Cancel = true;
         if (!_asking) _ = AskBeforeDiscardingAsync();
     }
