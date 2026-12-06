@@ -27,7 +27,8 @@ internal sealed class ThemeColorsDialog : Window
     /// <summary>A single-base theme. Name validation is supplied when creating a new library entry.</summary>
     internal sealed record NamedTheme(string TitleKey, string? Name, Func<string?, string?>? NameError = null,
         ThemeImportOrigin? ImportOrigin = null, bool AdjustedForContrast = false, bool DualVariant = false,
-        bool ReaderHint = false, IReadOnlyList<ThemeTokenDiagnostic>? Diagnostics = null);
+        bool ReaderHint = false, IReadOnlyList<ThemeTokenDiagnostic>? Diagnostics = null,
+        ThemePackageMetadata? PackageMetadata = null, bool PackHasReferencedAssets = false);
 
     private readonly ThemeConfiguratorModel _model;
     private readonly Func<string?, ThemeColorOverrides, Task> _commit;
@@ -42,6 +43,7 @@ internal sealed class ThemeColorsDialog : Window
     private readonly List<PresetButton> _presets = new();
     private readonly List<ThemeColorRow> _rows = new();
     private readonly ThemeColorPreviewCard _preview = new();
+    private readonly ThemeColorPreviewCard? _alternatePreview;
     private readonly TextBlock _status = new() { Name = "ThemeColorsStatus", TextWrapping = TextWrapping.Wrap, IsVisible = false, Classes = { "workspace-error" } };
     private readonly TextBlock _error = new() { Name = "ThemeColorsError", TextWrapping = TextWrapping.Wrap };
     private readonly Button _apply = new() { Name = "ThemeColorsApply", Classes = { "primary" } };
@@ -125,9 +127,15 @@ internal sealed class ThemeColorsDialog : Window
         };
         Grid body = new() { Margin = new Thickness(16, 0, 16, 16), ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = ThemeColorsMetrics.ColumnGap };
         body.Children.Add(list);
-        Control preview = _namedTheme == null ? _preview : new ScrollViewer
+        Control previewContent = _preview;
+        if (namedTheme is { DualVariant: true, PackageMetadata: not null })
         {
-            Content = _preview, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            _alternatePreview = new ThemeColorPreviewCard { Name = "ThemePackAlternatePreview" };
+            previewContent = new StackPanel { Spacing = 12, Children = { _preview, _alternatePreview } };
+        }
+        Control preview = _namedTheme == null ? previewContent : new ScrollViewer
+        {
+            Content = previewContent, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         Grid.SetColumn(preview, 1);
         body.Children.Add(preview);
@@ -283,6 +291,15 @@ internal sealed class ThemeColorsDialog : Window
             _intro.Text += " " + Texts.T("settings.userThemes.dualVariant");
         if (_namedTheme?.ReaderHint == true)
             _intro.Text += " " + Texts.T("settings.userThemes.readerHint");
+        if (_namedTheme is { PackageMetadata: { } package } namedTheme)
+        {
+            _intro.Text += " " + Texts.T("settings.userThemes.packLicense", package.License);
+            if (package.Author is { } author)
+                _intro.Text += " " + Texts.T("settings.userThemes.packAuthor", author);
+            _intro.Text += " " + Texts.T("settings.userThemes.packPreview");
+            if (namedTheme.PackHasReferencedAssets)
+                _intro.Text += " " + Texts.T("settings.userThemes.packAssetsStored");
+        }
         if (_namedTheme?.Diagnostics is { Count: > 0 } diagnostics)
         {
             string paths = string.Join(", ", diagnostics.Select(issue => issue.TokenPath).Distinct(StringComparer.Ordinal).Take(4));
@@ -324,6 +341,11 @@ internal sealed class ThemeColorsDialog : Window
         IReadOnlyList<ThemeRoleView> roles = _model.Roles(_theme);
         for (int index = 0; index < _rows.Count; index++) _rows[index].Refresh(roles[index]);
         _preview.Show(_model.Preview(_theme).Palette, ThemeColorsText.VariantName(_theme));
+        if (_alternatePreview != null)
+        {
+            ThemeTokenTheme alternate = _theme == ThemeTokenTheme.Dark ? ThemeTokenTheme.Light : ThemeTokenTheme.Dark;
+            _alternatePreview.Show(_model.Preview(alternate).Palette, ThemeColorsText.VariantName(alternate));
+        }
         ThemeAccentPreset? active = _model.ActivePreset;
         foreach (PresetButton preset in _presets)
         {
@@ -372,6 +394,10 @@ internal sealed class ThemeColorsDialog : Window
         catch (ThemeFileException error) when (error.Diagnostic is { } diagnostic)
         {
             _error.Text = Texts.T("settings.userThemes.invalidToken", diagnostic.TokenPath);
+        }
+        catch (ThemeFileException error) when (error.Reason == ThemeFileError.TooLarge)
+        {
+            _error.Text = Texts.T("settings.userThemes.importSize");
         }
         catch (Exception exception)
         {

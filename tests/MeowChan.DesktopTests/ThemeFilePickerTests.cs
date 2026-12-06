@@ -36,7 +36,44 @@ public sealed class ThemeFilePickerTests
         Assert.True(source.Disposed);
         Assert.False(input.CanRead);
         Assert.False(picker.OpenOptions?.AllowMultiple);
-        Assert.Equal(["*.json", "*.colors", "*.yaml", "*.yml"], Assert.Single(picker.OpenOptions!.FileTypeFilter!).Patterns);
+        Assert.Equal(["*.json", "*.colors", "*.yaml", "*.yml", "*.meowpack"], Assert.Single(picker.OpenOptions!.FileTypeFilter!).Patterns);
+    }
+
+    [Fact]
+    public async Task PackExportAndImportWorkWithPathlessPickerGrants()
+    {
+        using var output = new MemoryStream();
+        using var destination = new PickedFile(openRead: () => new MemoryStream(), openWrite: () => output)
+            { Name = "wallpaper.meowpack" };
+        var picker = new Picker { Destination = destination };
+        UserTheme theme = MakeTheme();
+        Assert.True(await ThemeFilePicker.ExportPackAsync(picker, theme, string.Empty, "Export pack", "CC0-1.0",
+            ThemePackageLimits.Default, CancellationToken.None));
+        Assert.Equal("theme.meowpack", picker.SaveOptions?.SuggestedFileName);
+        Assert.Equal("meowpack", picker.SaveOptions?.DefaultExtension);
+        Assert.True(destination.Disposed);
+
+        using var source = new PickedFile(openRead: () => new MemoryStream(output.ToArray())) { Name = "wallpaper.MEOWPACK" };
+        picker.Sources = [source];
+        ThemeFileData? imported = await ThemeFilePicker.ImportAsync(picker, "Open pack", "Theme files");
+        Assert.NotNull(imported);
+        Assert.NotNull(imported.Pack);
+        Assert.Equal(theme.Name, imported.Name);
+        Assert.Equal(theme.BaseTheme, imported.BaseTheme);
+        Assert.Equal(theme.Overrides, imported.Overrides);
+        Assert.Equal("CC0-1.0", imported.Document!.Meta.License);
+        Assert.True(source.Disposed);
+    }
+
+    [Fact]
+    public async Task PackExportRefusesWrongExtensionBeforeOpeningTheDestination()
+    {
+        using var file = new PickedFile(openWrite: () => throw new InvalidOperationException("The destination was opened."));
+        var picker = new Picker { Destination = file };
+        ThemeFileException error = await Assert.ThrowsAsync<ThemeFileException>(() => ThemeFilePicker.ExportPackAsync(
+            picker, MakeTheme(), string.Empty, "Export pack", "CC0-1.0", ThemePackageLimits.Default, CancellationToken.None));
+        Assert.Equal(ThemeFileError.Invalid, error.Reason);
+        Assert.True(file.Disposed);
     }
 
     [Theory]
