@@ -5,12 +5,12 @@
         x:Class="MeowChan.AboutWindow"
         Title="About MeowChan"
         WindowDecorations="BorderOnly" ExtendClientAreaToDecorationsHint="True" ExtendClientAreaTitleBarHeightHint="{x:Static desktop:WorkspaceMetrics.TitleBarHeight}"
-        Background="{DynamicResource Workspace.Background}"
+        Background="{DynamicResource Workspace.Background}" TransparencyBackgroundFallback="{DynamicResource Workspace.Background}"
         Foreground="{DynamicResource Workspace.Text}">
     <Window.Styles>
         <Style Selector="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
     </Window.Styles>
-    <Grid RowDefinitions="Auto,*" Background="{DynamicResource Workspace.Background}">
+    <Grid x:Name="AboutRoot" RowDefinitions="Auto,*" Background="{DynamicResource Workspace.Background}">
         <desktop:WindowChromeBar x:Name="AppCaption" />
         <!-- UX103 P7 dialog frame: fixed header, local error strip, body, fixed footer. Each tab
              keeps its own scrolling (licenses list/text side by side), so the body region itself does

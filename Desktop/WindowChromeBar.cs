@@ -41,7 +41,7 @@ public sealed class WindowChromeBar : UserControl
         Height = WorkspaceMetrics.TitleBarHeight;
         // The system fallback keeps the control (and its names) but shows the platform caption instead.
         IsVisible = WindowChrome.ShowsCaption(WindowChrome.Mode);
-        var frame = new Border { BorderThickness = new Thickness(0, 0, 0, 1) };
+        var frame = MaterialFrame = new Border { BorderThickness = new Thickness(0, 0, 0, 1) };
         frame.Classes.Add("shell-bar");
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Background = Brushes.Transparent };
         WindowDecorationProperties.SetElementRole(header, WindowDecorationsElementRole.User);
@@ -77,6 +77,8 @@ public sealed class WindowChromeBar : UserControl
 
     /// <summary>Fixed-task dialogs may omit the custom maximize button without disabling edge resizing.</summary>
     internal bool OmitMaximizeButton { get; set; }
+
+    internal Border MaterialFrame { get; }
 
     /// <summary>Which caption commands are offered; maximize also follows <see cref="Window.CanResize"/>.</summary>
     internal WindowChromeKind Kind

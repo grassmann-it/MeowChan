@@ -334,6 +334,7 @@ namespace MeowChan
             LoadArchiveThumbnailsDraft(config);
             LoadFooterDraft(config);
             LoadEffectsDraft(config);
+            LoadWindowMaterialDraft(config);
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
             InitializeAccentColorPicker();
             DataContext = this;
@@ -883,6 +884,7 @@ namespace MeowChan
             _destinationWait = null;
             EndSettingsTransferLifetime();
             EndThemeEditorLifetime();
+            CloseWindowMaterialDemo();
             EndBooruAccounts();
             EndSearchVisit();
             _conditionalReveal.Release(keepEdited: false);
@@ -978,6 +980,7 @@ namespace MeowChan
             LoadArchiveThumbnailsDraft(_config);
             LoadFooterDraft(_config);
             LoadEffectsDraft(_config);
+            LoadWindowMaterialDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
@@ -1224,6 +1227,7 @@ namespace MeowChan
                 RefreshChoices(theme, mode, language, readingFontSize, animations, statsHeaderGraph, readerPostWidth, headerTagline, headerTaglineFixed);
                 RefreshEffectsTexts();
                 RefreshBooruSearchLabels();
+                RefreshWindowMaterialLabels();
             }
             finally { _refreshingLanguageLabels = wasRefreshing; }
         }
@@ -1318,6 +1322,7 @@ namespace MeowChan
             {
                 AboutWindow about = new(Updates);
                 WindowsShellBorderColor.Apply(about, _config);
+                about.ApplyWindowMaterial(WindowMaterialDraft);
                 await about.ShowDialog(owner);
             }
         }
@@ -1411,6 +1416,7 @@ namespace MeowChan
                 candidate.Theme = SelectedTheme?.Value ?? _config.Theme;
                 candidate.WindowBorderColor = SelectedWindowBorderColor?.Value ?? _config.WindowBorderColor;
                 candidate.DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop;
+                WindowMaterialDraft.ApplyTo(candidate);
                 candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
                 candidate.StatsHeaderGraph = SelectedStatsHeaderGraph?.Value ?? _config.StatsHeaderGraph;
                 candidate.HeaderTagline = SelectedHeaderTagline?.Value ?? _config.HeaderTagline;
@@ -1619,6 +1625,7 @@ namespace MeowChan
             LoadArchiveThumbnailsDraft(_config);
             LoadFooterDraft(_config);
             LoadEffectsDraft(_config);
+            LoadWindowMaterialDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);

@@ -173,6 +173,61 @@
                             <Button x:Name="ThemeColorsButton" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="340" Content="{Binding ThemeColorsOpenLabel}" AutomationProperties.Name="{Binding ThemeColorsOpenLabel}" AutomationProperties.HelpText="{Binding ThemeColorsHint}" Click="OnThemeColorsClick" IsEnabled="{Binding IsEditable}" />
                         </Grid>
                     </Border>
+                    <TextBlock Text="{Binding WindowMaterialEffectsLabel}" Classes="section-title" Margin="0,8,0,0" />
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
+                                <TextBlock x:Name="WindowMaterialFieldLabel" Text="{Binding WindowMaterialLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding WindowMaterialHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding WindowMaterialPlatformHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                <TextBlock x:Name="WindowMaterialPreviewStatus" Text="{Binding WindowMaterialStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <Button x:Name="WindowMaterialDemoButton" HorizontalAlignment="Left" Classes="settings-action-text" Margin="0,4,0,0"
+                                        Content="{Binding WindowMaterialDemoLabel}" AutomationProperties.Name="{Binding WindowMaterialDemoLabel}" Click="OnWindowMaterialDemoClick" />
+                            </StackPanel>
+                            <ComboBox x:Name="WindowMaterialInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                      ItemsSource="{Binding WindowMaterialChoices}" SelectedItem="{Binding SelectedWindowMaterial, Mode=TwoWay}"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialFieldLabel}" AutomationProperties.Name="{Binding WindowMaterialLabel}" AutomationProperties.HelpText="{Binding WindowMaterialPlatformHint}">
+                                <ComboBox.Styles><Style Selector="ComboBoxItem TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style></ComboBox.Styles>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
+                                <TextBlock x:Name="WindowMaterialOpacityFieldLabel" Text="{Binding WindowMaterialOpacityLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding WindowMaterialOpacityHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Slider x:Name="WindowMaterialOpacityInput" Grid.Column="1" VerticalAlignment="Center"
+                                    Minimum="{x:Static local:SettingsEditor.WindowMaterialOpacityMinimum}" Maximum="{x:Static local:SettingsEditor.WindowMaterialOpacityMaximum}"
+                                    Value="{Binding WindowMaterialOpacity, Mode=TwoWay}" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="5"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialOpacityFieldLabel}" AutomationProperties.Name="{Binding WindowMaterialOpacityLabel}"
+                                    AutomationProperties.HelpText="{Binding WindowMaterialOpacityHint}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
+                                <TextBlock x:Name="WindowMaterialGrainFieldLabel" Text="{Binding WindowMaterialGrainLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding WindowMaterialGrainHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="WindowMaterialGrainInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                          OnContent="{x:Null}" OffContent="{x:Null}" IsChecked="{Binding WindowMaterialGrain, Mode=TwoWay}"
+                                          AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialGrainFieldLabel}"
+                                          AutomationProperties.Name="{Binding WindowMaterialGrainLabel}" AutomationProperties.HelpText="{Binding WindowMaterialGrainHint}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
+                                <TextBlock x:Name="WindowMaterialPowerFieldLabel" Text="{Binding WindowMaterialPowerLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding WindowMaterialPowerHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="WindowMaterialPowerInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                          OnContent="{x:Null}" OffContent="{x:Null}" IsChecked="{Binding DisableEffectsOnBatteryOrRdp, Mode=TwoWay}"
+                                          AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialPowerFieldLabel}"
+                                          AutomationProperties.Name="{Binding WindowMaterialPowerLabel}" AutomationProperties.HelpText="{Binding WindowMaterialPowerHint}" />
+                        </Grid>
+                    </Border>
                     <Border Classes="settings-divider" x:Name="UserThemes">
                         <Grid Classes="settings-row theme-actions-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">

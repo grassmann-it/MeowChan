@@ -416,6 +416,7 @@ public sealed class SettingsResetCoverageTests : IDisposable
     private static string StateOf(Control input) => input switch
     {
         NumericUpDown number => number.Value?.ToString(CultureInfo.InvariantCulture) ?? "(empty)",
+        Slider slider => slider.Value.ToString(CultureInfo.InvariantCulture),
         ToggleButton toggle => toggle.IsChecked == true ? "on" : "off",
         ComboBox box => "item " + box.SelectedIndex.ToString(CultureInfo.InvariantCulture) + (box.SelectedItem is { } item ? " (" + item + ")" : string.Empty),
         TextBox text => "\"" + text.Text + "\"",
@@ -446,6 +447,12 @@ public sealed class SettingsResetCoverageTests : IDisposable
                 bool wanted = ((ToggleButton)twin).IsChecked != true;
                 toggle.IsChecked = wanted;
                 return (toggle.IsChecked == true) == wanted;
+            }
+            case Slider slider:
+            {
+                double shown = ((Slider)twin).Value;
+                slider.Value = shown == slider.Maximum ? slider.Minimum : slider.Maximum;
+                return slider.Value != shown;
             }
             case ComboBox box:
             {

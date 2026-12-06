@@ -38,6 +38,7 @@ public partial class MainWindow : IAsyncDisposable
         _sessionRefresh.Dispose();
         StopPluginRecoveryNotices();
         DisposeSystemNotifications();
+        ReleaseWindowMaterial();
         _trayIcon?.Dispose();
         _trayLogo?.Dispose();
         _trayHostLifetime?.Dispose();

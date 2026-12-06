@@ -47,7 +47,9 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         Padding = new Thickness(8, 0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly GalleryTransportSlider _seek = new() { Name = "GalleryVideoSeek", Classes = { "media-slider" }, Minimum = 0, Maximum = 1000, MinWidth = 80, Height = 32, VerticalAlignment = VerticalAlignment.Center };
     private readonly GalleryVolumeSlider _volume = new() { Name = "GalleryVideoVolume", Classes = { "media-slider" }, Minimum = 0, Maximum = 100, Value = 70, Width = 80, Height = 32, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Grid _root = new() { RowDefinitions = new RowDefinitions("*,Auto") };
+    // Opaque backing for both LibVLC's native child and the software path.
+    // The native transport overlay remains a separate, transparent top-level.
+    private readonly Grid _root = new() { Background = Avalonia.Media.Brushes.Black, RowDefinitions = new RowDefinitions("*,Auto") };
     private readonly PointerFocusReclaim _pointerFocusReclaim;
     private readonly Border _transportPanel = new() { Name = "GalleryVideoTransport", Classes = { "workspace-media-transport" } };
     private Panel? _externalTransportHost;

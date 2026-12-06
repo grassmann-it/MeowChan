@@ -39,6 +39,7 @@ public partial class AboutWindow : Window
     private AboutActionError? _actionError;
     private DispatcherTimer? _copyFeedbackTimer;
     private bool _versionCopied;
+    private WindowMaterialPresentation? _windowMaterial;
     // The photographer's and the business name are proper names: never translated.
     internal const string PhotoCreditName = "Alexander Huxel · Webentwicklung Huxel";
 
@@ -90,6 +91,7 @@ public partial class AboutWindow : Window
         if (_updates != null) _updates.Changed += OnUpdatesChanged;
         Closed += (_, _) =>
         {
+            _windowMaterial?.Dispose();
             _closed = true;
             if (_copyFeedbackTimer != null)
             {
@@ -99,6 +101,13 @@ public partial class AboutWindow : Window
             Texts.Changed -= OnTextsChanged;
             if (_updates != null) _updates.Changed -= OnUpdatesChanged;
         };
+    }
+
+    internal void ApplyWindowMaterial(WindowMaterialPreferences settings)
+    {
+        if (!settings.WantsBackdrop) return;
+        _windowMaterial ??= new(this, AboutRoot, () => { }, AppCaption.MaterialFrame);
+        _windowMaterial.Update(settings);
     }
 
     private void ApplyTexts()

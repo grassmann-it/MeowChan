@@ -55,6 +55,7 @@ public partial class SettingsEditor
         || (SelectedTheme is { } theme && theme.Value != _config.Theme)
         || (SelectedWindowBorderColor is { } border && border.Value != _config.WindowBorderColor)
         || DisableEffectsOnBatteryOrRemoteDesktop != _config.DisableEffectsOnBatteryOrRemoteDesktop
+        || WindowMaterialDraft != Desktop.WindowMaterialPreferences.FromConfig(_config)
         || NumberDraftChanged(BandwidthInput, BandwidthLimiterMB, _config.BandwidthLimiter / (1024m * 1024m))
         || NumberDraftChanged(ParallelDownloadsInput, MaxParallelDownloads, _config.MaxParallelDownloads)
         || _groupSlots?.Any(slot => ChangedCount(slot) > 0) == true);
