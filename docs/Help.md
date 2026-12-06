@@ -2039,10 +2039,11 @@ Bereich **0–900**; **0** startet alle ersten Prüfungen sofort). Neue Threads
 und **Jetzt prüfen** starten immer sofort; das Fenster gilt ab dem nächsten
 Start von MeowChan.
 
-The default remains **1 MiB/s** and **5 parallel downloads**. The bandwidth setting
-is in bytes per second after the displayed MiB/s conversion; it is not a promise
-that a remote source can supply that speed. More concurrent requests do not bypass
-source admission, server cooldowns, disk work or media verification.
+The default remains **1 MiB/s** and **5 parallel downloads**. In Settings or the
+first-run setup, enter **0** for **Unlimited**. The bandwidth setting is in bytes
+per second after the displayed MiB/s conversion; it is not a promise that a
+remote source can supply that speed. Neither unlimited bandwidth nor more
+concurrent requests bypass source admission, server cooldowns, disk work or media verification.
 
 **Parallel downloads per source.** Within the total limit, each source can use
 at most this many transfer slots at once, so a single busy source cannot fill

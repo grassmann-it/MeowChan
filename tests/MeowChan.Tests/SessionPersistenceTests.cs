@@ -1094,6 +1094,23 @@ public sealed class SessionPersistenceTests
     }
 
     [Fact]
+    public async Task SessionStartsUnlimitedAndCanReapplyUnlimitedAfterUsingALimit()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard provider = new();
+        await using DownloadQueue queue = new(1, 0);
+        await using Registry registry = CreateRegistry(provider, directory.Path, new ScriptedSessionStore(), queue: queue);
+        await registry.RestoreAsync();
+        Assert.Equal(0L, queue.MaxBandwidthBytesPerSecond);
+
+        await registry.ApplyOptionsAsync(Options(directory.Path, 1, InitialBandwidth), persistSession: false);
+        Assert.Equal(InitialBandwidth, queue.MaxBandwidthBytesPerSecond);
+
+        await registry.ApplyOptionsAsync(Options(directory.Path, 1, 0), persistSession: false);
+        Assert.Equal(0L, queue.MaxBandwidthBytesPerSecond);
+    }
+
+    [Fact]
     public async Task FailedEnabledSessionSaveDoesNotCommitSettingsOrApplyLiveOptions()
     {
         using TempDirectory directory = new TempDirectory();

@@ -69,7 +69,11 @@
                             </StackPanel>
                             <TextBox x:Name="SetupParallelInput" Grid.Row="1" Grid.Column="1" Width="{StaticResource Setup.NumberFieldWidth}" HorizontalAlignment="Left" TextAlignment="Right" TextChanged="OnDraftChanged"
                                      AutomationProperties.LabeledBy="{Binding ElementName=SetupParallelLabel}" />
-                            <TextBlock x:Name="SetupBandwidthHint" Grid.Row="2" Classes="workspace-help" />
+                            <StackPanel Grid.Row="2" Spacing="{StaticResource Workspace.Space.4}">
+                                <TextBlock x:Name="SetupBandwidthUnlimited" Classes="workspace-help" TextWrapping="Wrap"
+                                           IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+                                <TextBlock x:Name="SetupBandwidthHint" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
                             <TextBlock x:Name="SetupEffectiveParallelLimit" Grid.Row="2" Grid.Column="1" Classes="workspace-help"
                                        AutomationProperties.LiveSetting="Polite" />
                         </Grid>

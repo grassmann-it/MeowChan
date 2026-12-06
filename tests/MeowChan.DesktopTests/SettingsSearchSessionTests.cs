@@ -49,7 +49,7 @@ public sealed class SettingsSearchSessionTests : IDisposable
     {
         Doc("download", "Download folder", "Where new files are saved.", "Downloads", "DownloadPath"),
         Doc("parallel", "Parallel downloads", "How many files load at once.", "Downloads", "ParallelDownloads"),
-        Doc("bandwidth", "Bandwidth limit (MiB/s)", "Zero does not mean unlimited.", "Downloads", "Bandwidth"),
+        Doc("bandwidth", "Bandwidth limit (MiB/s)", "Zero means unlimited.", "Downloads", "Bandwidth"),
         Doc("language", "Language", "The language of the interface.", "Interface", "Language"),
     });
 

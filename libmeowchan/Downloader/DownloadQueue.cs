@@ -516,9 +516,9 @@ public partial class DownloadQueue : IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(maxParallelDownloads), "Max parallel downloads must be greater than zero.");
         }
 
-        if (maxBandwidthBytesPerSecond <= 0)
+        if (maxBandwidthBytesPerSecond < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(maxBandwidthBytesPerSecond), "Max bandwidth must be greater than zero.");
+            throw new ArgumentOutOfRangeException(nameof(maxBandwidthBytesPerSecond), "Max bandwidth must be nonnegative; zero means unlimited.");
         }
 
         if (maxPendingDownloads <= 0) throw new ArgumentOutOfRangeException(nameof(maxPendingDownloads));

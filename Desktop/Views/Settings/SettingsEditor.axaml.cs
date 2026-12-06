@@ -243,6 +243,8 @@ namespace MeowChan
         {
             ArgumentNullException.ThrowIfNull(config);
             InitializeComponent();
+            BandwidthInput.RejectDraft = (text, rate) => Config.IsBandwidthRoundedToZero(text, rate) ||
+                !Config.TryConvertBandwidthMiB(rate, out _);
             _videoAutoplayInput = VideoAutoplayFieldLabel.FindLogicalAncestorOfType<Grid>()?.Children.OfType<ToggleSwitch>().FirstOrDefault();
             if (_videoAutoplayInput != null) _videoAutoplayInput.Name = "VideoAutoplayInput";
             MarketplaceSettingsRow.IsVisible = _marketplaceEnabled;
@@ -554,6 +556,8 @@ namespace MeowChan
         public string ParallelDownloadsPerSourceHint => Texts.T("settings.parallelDownloadsPerSourceHint");
         public string ParallelHint => Texts.T("settings.parallelHint");
         public string BandwidthHint => Texts.T("settings.bandwidthHint");
+        public string BandwidthUnlimitedLabel => Texts.T("settings.bandwidthUnlimited");
+        public bool IsBandwidthUnlimited => BandwidthLimiterMB == Config.BandwidthLimiterMinimumMiB;
         // Live from the two drafts: the smaller value is what the queue applies. Empty while
         // either draft is not a valid whole number (the field errors already say why).
         public string ParallelEffectiveText =>
@@ -734,7 +738,13 @@ namespace MeowChan
         public decimal? BandwidthLimiterMB
         {
             get => _bandwidthLimiterMB;
-            set => SetField(ref _bandwidthLimiterMB, value, nameof(BandwidthLimiterMB));
+            set
+            {
+                if (_bandwidthLimiterMB == value) return;
+                SetField(ref _bandwidthLimiterMB, value, nameof(BandwidthLimiterMB));
+                if (!_isClosed)
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsBandwidthUnlimited)));
+            }
         }
 
         public bool SaveUrlsOnExit
@@ -1081,7 +1091,7 @@ namespace MeowChan
                     nameof(GalleryPlaybackModeHelp), nameof(GalleryMediaFocusLabel), nameof(GalleryOverlayControlsLabel),
                     nameof(GalleryAutoHideControlsLabel), nameof(GalleryOverlayPostContextLabel), nameof(GalleryOverlayHelp), nameof(GalleryPlaybackProfileHelp),
                     nameof(BehaviorTitle), nameof(DownloadPathLabel), nameof(BrowseLabel), nameof(PathHint),
-                    nameof(RecheckLabel), nameof(RecheckFallbackHint), nameof(BandwidthLabel), nameof(BandwidthHint), nameof(ParallelLabel), nameof(ParallelHint), nameof(ParallelSafetyLabel), nameof(ParallelSafetyHint), nameof(RestoreSessionLabel),
+                    nameof(RecheckLabel), nameof(RecheckFallbackHint), nameof(BandwidthLabel), nameof(BandwidthHint), nameof(BandwidthUnlimitedLabel), nameof(ParallelLabel), nameof(ParallelHint), nameof(ParallelSafetyLabel), nameof(ParallelSafetyHint), nameof(RestoreSessionLabel),
                     nameof(ParallelDownloadsPerSourceLabel), nameof(ParallelDownloadsPerSourceHint), nameof(ParallelDownloadsPerSourceHelp),
                     nameof(MonitorClipboardLabel), nameof(MonitorClipboardHint), nameof(SubmitUrlsOnPasteLabel), nameof(SubmitUrlsOnPasteHint),
                     nameof(BoardAdmissionWizardLabel), nameof(CloseToTrayLabel), nameof(MinimizeToTrayLabel), nameof(ThemeLabel), nameof(AnimationsLabel), nameof(AnimationsHint),
@@ -1471,12 +1481,9 @@ namespace MeowChan
                 ApplyLimitsDraft(candidate);
                 ApplyFooterDraft(candidate);
 
-                if (!BandwidthLimiterMB.HasValue || BandwidthLimiterMB.Value <= 0)
-                {
-                    throw new ArgumentException(Texts.T("settings.bandwidthPositive"));
-                }
-
-                candidate.BandwidthLimiter = checked((long)(BandwidthLimiterMB.Value * 1024m * 1024m));
+                if (BandwidthLimiterMB is not decimal rate || !Config.TryConvertBandwidthMiB(rate, out long bandwidth))
+                    throw new ArgumentException(Texts.T("settings.bandwidthRange", BandwidthLabel, Config.BandwidthLimiterMaximumMiB));
+                candidate.BandwidthLimiter = bandwidth;
                 try { candidate.Validate(); }
                 catch (ArgumentException exception) when (exception.ParamName == nameof(Config.DownloadPath))
                 {

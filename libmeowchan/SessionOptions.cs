@@ -12,6 +12,7 @@ public sealed class SessionOptions
     public int MaxParallelDownloads { get; init; } = 5;
     public int ParallelDownloadsSafetyLimit { get; init; } = DownloadQueue.ProtectiveParallelDownloadsCeiling;
     public int ParallelDownloadsPerSource { get; init; } = DownloadQueue.MaximumParallelDownloadsSafetyLimit;
+    /// <summary>Combined download rate in bytes per second; zero means unlimited.</summary>
     public long BandwidthBytesPerSecond { get; init; } = 1024 * 1024;
 
     public void Validate()
@@ -25,6 +26,6 @@ public sealed class SessionOptions
             throw new ArgumentOutOfRangeException(nameof(ParallelDownloadsSafetyLimit));
         if (ParallelDownloadsPerSource is < 1 or > DownloadQueue.MaximumParallelDownloadsSafetyLimit)
             throw new ArgumentOutOfRangeException(nameof(ParallelDownloadsPerSource));
-        if (BandwidthBytesPerSecond <= 0) throw new ArgumentOutOfRangeException(nameof(BandwidthBytesPerSecond));
+        if (BandwidthBytesPerSecond < 0) throw new ArgumentOutOfRangeException(nameof(BandwidthBytesPerSecond));
     }
 }

@@ -249,12 +249,12 @@ internal static class FirstRunSetupChecks
             TextBox count = window.FindControl<TextBox>("SetupParallelInput")!;
             Button accept = window.FindControl<Button>("SetupAcceptButton")!;
             path.Text = folder;
-            rate.Text = "0";
+            rate.Text = "-1";
             // Intentionally no dispatcher drain/sleep: validation must survive the
             // queued TextChanged events produced by these immediate assignments.
             Click(accept);
             await Program.WaitUntilAsync(() => rate.IsFocused && window.FindControl<TextBlock>("SetupLimitsError")!.IsVisible);
-            Require(rate.Text == "0" && attempts == 0, "Invalid zero rate was corrected or accepted.");
+            Require(rate.Text == "-1" && attempts == 0, "Invalid negative rate was corrected or accepted.");
             rate.Text = "2";
             string fractionalCount = 1.5m.ToString(Texts.Culture);
             count.Text = fractionalCount;

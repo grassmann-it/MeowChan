@@ -20,7 +20,7 @@ public sealed class SettingsSearchMatcherTests : IDisposable
         Doc("theme", "Colour scheme", "Light, dark or follow the system.", "Interface", "Theme", "settings.interface"),
         Doc("language", "Language", "The language of the interface.", "Interface", "Language", "settings.interface"),
         Doc("download", "Download folder", "Where new files are saved.", "Downloads", "DownloadPath"),
-        Doc("bandwidth", "Bandwidth limit (MiB/s)", "Zero does not mean unlimited.", "Downloads", "Bandwidth"),
+        Doc("bandwidth", "Bandwidth limit (MiB/s)", "Zero means unlimited.", "Downloads", "Bandwidth"),
         Doc("parallel", "Parallel downloads", "How many files load at once.", "Downloads", "ParallelDownloads"),
         Doc("reserve", "Free-space reserve (GiB)", "Downloads pause below this.", "Storage and limits", "Reserve", "settings.worker-budgets"),
         Doc("poster", "Poster cache size (MiB)", "Thumbnails of videos are kept here.", "Storage and limits", "PosterCacheLimitMiB", "settings.worker-budgets"),
@@ -205,7 +205,7 @@ public sealed class SettingsSearchMatcherTests : IDisposable
     {
         var index = SettingsSearchMatcher.Build(new[]
         {
-            Doc("bandwidth", "Bandbreitenlimit (MiB/s)", "Null bedeutet nicht unbegrenzt.", "Downloads", "Bandwidth", "settings.downloads", "Bandwidth limit (MiB/s)", "Zero does not mean unlimited."),
+            Doc("bandwidth", "Bandbreitenlimit (MiB/s)", "Null bedeutet unbegrenzt.", "Downloads", "Bandwidth", "settings.downloads", "Bandwidth limit (MiB/s)", "Zero means unlimited."),
             Doc("theme", "Farbschema", "Hell, dunkel oder wie das System.", "Oberfläche", "Theme", "settings.interface", "Colour scheme", "Light, dark or follow the system."),
             Doc("poster", "Poster-Cache (MiB)", "Vorschaubilder von Videos.", "Speicher und Grenzen", "PosterCacheLimitMiB", "settings.worker-budgets", "Poster cache (MiB)", "Thumbnails of videos."),
         });
