@@ -7503,6 +7503,17 @@
     "systemNotify.export.collectionBody": "Export sbírky dokončen · Vlákna: {0} · Soubory: {1}",
     "systemNotify.export.transferBody": "Export přenosu archivu dokončen · Balíčky: {0}",
     "systemNotify.export.originalsBody": "Export originálů dokončen · Zkopírováno: {0}",
-    "systemNotify.export.linksBody": "Export seznamu odkazů dokončen · Odkazy: {0}"
+    "systemNotify.export.linksBody": "Export seznamu odkazů dokončen · Odkazy: {0}",
+    "settings.effects": "Efekty",
+    "settings.viewerBackdrop": "Pozadí prohlížeče",
+    "settings.viewerBackdrop.hint": "Určuje, zda prohlížeč galerie ponechá jednobarevné okraje, nebo je vyplní rozmazanou a ztmavenou kopií aktuálního média. Prohlížeč i video zůstávají vždy neprůhledné.",
+    "settings.viewerBackdrop.solid": "Jednobarevné",
+    "settings.viewerBackdrop.blurredMedia": "Rozmazané médium",
+    "settings.viewerBackdropIntensity": "Intenzita rozmazání",
+    "settings.viewerBackdropIntensity.hint": "Síla rozmazaného pozadí prohlížeče v oblasti okrajů (výchozí {0} %, {1}–{2} %; 0 % efekt skryje).",
+    "settings.effects.disableOnBatteryOrRdp": "Vypnout efekty při napájení z baterie nebo přes RDP",
+    "settings.effects.disableOnBatteryOrRdp.hint": "Automaticky vypne vizuální efekty při napájení z baterie, v úsporném režimu nebo během relací vzdálené plochy (RDP).",
+    "budgets.viewerBackdropCacheEntries": "Mezipaměť rozmazaného pozadí prohlížeče",
+    "budgets.viewerBackdropCacheEntriesHint": "Maximální počet rozmazaných pozadí uchovávaných v paměti pro rychlé přepínání (výchozí {0}, {1}–{2}; 0 vypne mezipaměť)."
   }
 }

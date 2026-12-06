@@ -80,6 +80,7 @@ public partial class SettingsEditor
         AddHandler(Avalonia.Controls.Primitives.ToggleButton.IsCheckedChangedEvent, OnSettingValueChanged, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(Avalonia.Controls.Primitives.SelectingItemsControl.SelectionChangedEvent, OnSettingValueChanged, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(NumericUpDown.ValueChangedEvent, OnSettingValueChanged, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(Avalonia.Controls.Primitives.RangeBase.ValueChangedEvent, OnSettingValueChanged, RoutingStrategies.Bubble, handledEventsToo: true);
         _searchBox.QueryChanged += (_, _) => OnSearchQueryChanged();
         _searchBox.ExitRequested += (_, e) => { FocusSettingsContent(); e.Handled = true; };
         _searchBox.AddHandler(KeyDownEvent, OnSearchKeyDown, RoutingStrategies.Tunnel);

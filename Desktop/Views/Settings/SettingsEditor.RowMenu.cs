@@ -173,6 +173,7 @@ public partial class SettingsEditor
             Number(GalleryPreloadBehindInput, () => GalleryPreloadBehind, value => GalleryPreloadBehind = value, config => config.GalleryPreloadBehind),
             Number(ImageTileDiskCacheMiBInput, () => ImageTileDiskCacheMiB, value => ImageTileDiskCacheMiB = value, config => config.ImageTileDiskCacheMiB),
             Number(PixelBufferReleaseSecondsInput, () => PixelBufferReleaseSeconds, value => PixelBufferReleaseSeconds = value, config => config.PixelBufferReleaseSeconds),
+            Number(ViewerBackdropCacheEntriesInput, () => ViewerBackdropCacheEntries, value => ViewerBackdropCacheEntries = value, config => config.ViewerBackdropCacheEntries),
             Number(ImportMaxFilesPerBatchInput, () => ImportMaxFilesPerBatch, value => ImportMaxFilesPerBatch = value, config => config.ImportMaxFilesPerBatch),
             Number(ImportMaxBatchGiBInput, () => ImportMaxBatchGiB, value => ImportMaxBatchGiB = value, config => config.ImportMaxBatchGiB),
             Number(ImportMaxFileMiBInput, () => ImportMaxFileMiB, value => ImportMaxFileMiB = value, config => config.ImportMaxFileMiB),
@@ -237,7 +238,6 @@ public partial class SettingsEditor
             Choice(WindowMaterialInput, () => SelectedWindowMaterial?.Value, value => SelectWindowMaterial(WindowMaterialChoices.First(item => item.Value == value)), config => config.WindowMaterial),
             new(WindowMaterialOpacityInput.Name!, config => WindowMaterialOpacity == config.WindowMaterialOpacity, config => WindowMaterialOpacity = config.WindowMaterialOpacity),
             Flag(WindowMaterialGrainInput, () => WindowMaterialGrain, value => WindowMaterialGrain = value, config => config.WindowMaterialGrain),
-            Flag(WindowMaterialPowerInput, () => DisableEffectsOnBatteryOrRdp, value => DisableEffectsOnBatteryOrRdp = value, config => config.DisableEffectsOnBatteryOrRdp),
             Choice(AnimationsInput, () => SelectedAnimations?.Value, value => SelectedAnimations = AnimationsChoices.FirstOrDefault(item => item.Value == value) ?? SelectedAnimations, config => config.Animations),
             Choice(WorkspaceModeInput, () => SelectedWorkspaceMode?.Value, value => SelectedWorkspaceMode = WorkspaceChoices.FirstOrDefault(item => item.Value == value) ?? SelectedWorkspaceMode, config => config.WorkspaceMode),
             Choice(ReadingFontSizeInput, () => SelectedReadingFontSize?.Value, value => SelectedReadingFontSize = ReadingFontSizeChoices.FirstOrDefault(item => item.Value == value) ?? SelectedReadingFontSize, config => config.ReadingFontSize),
@@ -276,6 +276,19 @@ public partial class SettingsEditor
             config => string.Equals(SelectedHeaderTaglineFixed?.Value, ResolveHeaderTaglineFixedChoice(config.HeaderTaglineFixedId)?.Value, StringComparison.Ordinal),
             config => SelectedHeaderTaglineFixed = ResolveHeaderTaglineFixedChoice(config.HeaderTaglineFixedId) ?? SelectedHeaderTaglineFixed);
         yield return Flag(StatsHeaderMonitorInput, () => StatsHeaderMonitorShown, value => StatsHeaderMonitorShown = value, config => !IoStatsDisplay.HeaderIsOff(config.StatsHeaderGraph));
+        yield return Choice(ViewerBackdropModeInput, () => SelectedViewerBackdropMode?.Value,
+            value => SelectedViewerBackdropMode = Choice(ViewerBackdropModeChoices, value) ?? SelectedViewerBackdropMode,
+            config => config.ViewerBackdropMode);
+        yield return new(ViewerBackdropIntensityPercentInput.Name!,
+            config => Math.Abs(ViewerBackdropIntensityPercent - config.ViewerBackdropIntensityPercent) < 1e-9
+                && Math.Abs(ViewerBackdropIntensityPercentInput.Value - config.ViewerBackdropIntensityPercent) < 1e-9,
+            config =>
+            {
+                ViewerBackdropIntensityPercent = config.ViewerBackdropIntensityPercent;
+                ViewerBackdropIntensityPercentInput.Value = config.ViewerBackdropIntensityPercent;
+            });
+        yield return Flag(DisableEffectsOnBatteryOrRdpInput, () => DisableEffectsOnBatteryOrRdp,
+            value => DisableEffectsOnBatteryOrRdp = value, config => config.DisableEffectsOnBatteryOrRdp);
     }
 
     private IEnumerable<DefaultSetting> ReaderDefaults()

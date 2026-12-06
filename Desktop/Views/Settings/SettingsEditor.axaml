@@ -216,18 +216,6 @@
                                           AutomationProperties.Name="{Binding WindowMaterialGrainLabel}" AutomationProperties.HelpText="{Binding WindowMaterialGrainHint}" />
                         </Grid>
                     </Border>
-                    <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
-                                <TextBlock x:Name="WindowMaterialPowerFieldLabel" Text="{Binding WindowMaterialPowerLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding WindowMaterialPowerHint}" Classes="workspace-help" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <ToggleSwitch x:Name="WindowMaterialPowerInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                          OnContent="{x:Null}" OffContent="{x:Null}" IsChecked="{Binding DisableEffectsOnBatteryOrRdp, Mode=TwoWay}"
-                                          AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialPowerFieldLabel}"
-                                          AutomationProperties.Name="{Binding WindowMaterialPowerLabel}" AutomationProperties.HelpText="{Binding WindowMaterialPowerHint}" />
-                        </Grid>
-                    </Border>
                     <Border Classes="settings-divider" x:Name="UserThemes">
                         <Grid Classes="settings-row theme-actions-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
@@ -385,6 +373,39 @@
                                 <TextBlock Text="{Binding StatsHeaderMonitorHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch x:Name="StatsHeaderMonitorInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" IsChecked="{Binding StatsHeaderMonitorShown, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=StatsHeaderMonitorFieldLabel}" AutomationProperties.Name="{Binding StatsHeaderMonitorLabel}" AutomationProperties.HelpText="{Binding StatsHeaderMonitorHint}" ToolTip.Tip="{Binding StatsHeaderMonitorHint}" OnContent="{x:Null}" OffContent="{x:Null}" Click="OnHeaderMonitorClick" />
+                        </Grid>
+                    </Border>
+                    <TextBlock x:Name="EffectsHeading" Text="{Binding EffectsHeadingLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
+                                <TextBlock x:Name="ViewerBackdropModeFieldLabel" Text="{Binding ViewerBackdropModeLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ViewerBackdropModeHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="ViewerBackdropModeInput" VerticalAlignment="Center" AutomationProperties.AutomationId="ViewerBackdropModeInput" AutomationProperties.LabeledBy="{Binding ElementName=ViewerBackdropModeFieldLabel}" AutomationProperties.Name="{Binding ViewerBackdropModeLabel}" AutomationProperties.HelpText="{Binding ViewerBackdropModeHint}" ToolTip.Tip="{Binding ViewerBackdropModeHint}" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding ViewerBackdropModeChoices}" SelectedItem="{Binding SelectedViewerBackdropMode, Mode=TwoWay}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
+                                <TextBlock x:Name="ViewerBackdropIntensityPercentFieldLabel" Text="{Binding ViewerBackdropIntensityPercentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ViewerBackdropIntensityPercentHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Grid Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" VerticalAlignment="Center">
+                                <Slider x:Name="ViewerBackdropIntensityPercentInput" Value="{Binding ViewerBackdropIntensityPercent, Mode=TwoWay}" Minimum="0" Maximum="100" SmallChange="5" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center" AutomationProperties.AutomationId="ViewerBackdropIntensityPercentInput" AutomationProperties.LabeledBy="{Binding ElementName=ViewerBackdropIntensityPercentFieldLabel}" AutomationProperties.Name="{Binding ViewerBackdropIntensityPercentLabel}" AutomationProperties.HelpText="{Binding ViewerBackdropIntensityPercentHint}" ToolTip.Tip="{Binding ViewerBackdropIntensityPercentHint}" />
+                                <TextBlock Grid.Column="1" Text="{Binding ViewerBackdropIntensityDisplay}" Classes="workspace-meta" MinWidth="40" TextAlignment="Right" VerticalAlignment="Center" />
+                            </Grid>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="DisableEffectsOnBatteryOrRdpFieldLabel" Text="{Binding DisableEffectsOnBatteryOrRdpLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding DisableEffectsOnBatteryOrRdpHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="DisableEffectsOnBatteryOrRdpInput" IsChecked="{Binding DisableEffectsOnBatteryOrRdp, Mode=TwoWay}" AutomationProperties.AutomationId="DisableEffectsOnBatteryOrRdpInput" AutomationProperties.Name="{Binding DisableEffectsOnBatteryOrRdpLabel}" AutomationProperties.HelpText="{Binding DisableEffectsOnBatteryOrRdpHint}" ToolTip.Tip="{Binding DisableEffectsOnBatteryOrRdpHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=DisableEffectsOnBatteryOrRdpFieldLabel}" />
                         </Grid>
                     </Border>
                         </StackPanel>
@@ -2509,6 +2530,18 @@
                         </Grid>
                     </Border>
                     <StackPanel x:Name="LimitsMediaDecoderRows" Spacing="0" />
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ViewerBackdropCacheEntriesFieldLabel" Text="{Binding ViewerBackdropCacheEntriesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ViewerBackdropCacheEntriesHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="ViewerBackdropCacheEntriesInput" Value="{Binding ViewerBackdropCacheEntries, Mode=TwoWay}" Minimum="0" Maximum="512" Increment="16" AutomationProperties.AutomationId="ViewerBackdropCacheEntriesInput" AutomationProperties.LabeledBy="{Binding ElementName=ViewerBackdropCacheEntriesFieldLabel}" AutomationProperties.Name="{Binding ViewerBackdropCacheEntriesLabel}" AutomationProperties.HelpText="{Binding ViewerBackdropCacheEntriesHelp}" />
+                                <TextBlock x:Name="ViewerBackdropCacheEntriesInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                     <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="LimitsImportHeading" Text="{Binding ImportGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="LimitsImportGroupResetButton" Tag="settings.group-reset.limits-import" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetImportGroupLabel}" ToolTip.Tip="{Binding ResetImportGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />

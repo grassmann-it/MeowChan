@@ -98,8 +98,6 @@ public partial class SettingsEditor
         + " " + Texts.T(MaterialText + "contrast");
     public string WindowMaterialGrainLabel => Texts.T(MaterialText + "grain");
     public string WindowMaterialGrainHint => Texts.T(MaterialText + "grainHint");
-    public string WindowMaterialPowerLabel => Texts.T(MaterialText + "power");
-    public string WindowMaterialPowerHint => Texts.T(MaterialText + "powerHint");
     public string WindowMaterialStatus => WindowMaterialTexts.Status(WindowMaterialDraft, _windowMaterialState);
     public string WindowMaterialDemoLabel => Texts.T(MaterialText + "demo");
 
@@ -136,7 +134,7 @@ public partial class SettingsEditor
         RefreshWindowMaterialChoices(SelectedWindowMaterial?.Value ?? _config.WindowMaterial);
         Raise([nameof(WindowMaterialEffectsLabel), nameof(WindowMaterialLabel), nameof(WindowMaterialHint), nameof(WindowMaterialPlatformHint),
             nameof(WindowMaterialOpacityLabel), nameof(WindowMaterialOpacityHint), nameof(WindowMaterialGrainLabel),
-            nameof(WindowMaterialGrainHint), nameof(WindowMaterialPowerLabel), nameof(WindowMaterialPowerHint),
+            nameof(WindowMaterialGrainHint),
             nameof(WindowMaterialStatus), nameof(WindowMaterialDemoLabel)]);
         _windowMaterialDemo?.RefreshLabels();
     }

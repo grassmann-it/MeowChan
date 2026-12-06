@@ -26,7 +26,6 @@ public partial class Config
     // The pre-release WindowMaterialTint key mixed in the accent. It is no longer read;
     // WindowMaterialOpacity remains the persisted tint strength so existing choices survive.
     public bool WindowMaterialGrain { get; set; } = Desktop.WindowMaterialPreferences.GrainDefault;
-    public bool DisableEffectsOnBatteryOrRdp { get; set; } = Desktop.WindowMaterialPreferences.DisableOnBatteryOrRdpDefault;
 }
 
 internal sealed class WindowMaterialOpacityConverter : JsonConverter<int>

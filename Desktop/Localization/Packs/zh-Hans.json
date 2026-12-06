@@ -7296,6 +7296,17 @@
     "systemNotify.export.collectionBody": "合集导出已完成 · 串数：{0} · 文件：{1}",
     "systemNotify.export.transferBody": "归档传输导出已完成 · 传输包：{0}",
     "systemNotify.export.originalsBody": "原图导出已完成 · 已复制：{0}",
-    "systemNotify.export.linksBody": "链接列表导出已完成 · 链接：{0}"
+    "systemNotify.export.linksBody": "链接列表导出已完成 · 链接：{0}",
+    "settings.effects": "效果",
+    "settings.viewerBackdrop": "查看器背景",
+    "settings.viewerBackdrop.hint": "选择画廊查看器是保留纯色留白，还是用当前媒体的模糊变暗副本填充。查看器和视频始终保持不透明。",
+    "settings.viewerBackdrop.solid": "纯色",
+    "settings.viewerBackdrop.blurredMedia": "模糊媒体",
+    "settings.viewerBackdropIntensity": "模糊强度",
+    "settings.viewerBackdropIntensity.hint": "查看器留白区域模糊背景的强度（默认 {0} %，{1}–{2} %；0 % 隐藏该效果）。",
+    "settings.effects.disableOnBatteryOrRdp": "在使用电池或远程桌面时关闭效果",
+    "settings.effects.disableOnBatteryOrRdp.hint": "在使用电池供电、节能模式或远程桌面（RDP）会话期间自动关闭视觉效果。",
+    "budgets.viewerBackdropCacheEntries": "查看器模糊背景缓存",
+    "budgets.viewerBackdropCacheEntriesHint": "为快速切换而在内存中保留的最大模糊背景数量（默认 {0}，{1}–{2}；0 表示禁用缓存）。"
   }
 }

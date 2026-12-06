@@ -51,6 +51,7 @@ public partial class SettingsEditor
         GalleryPreloadBehind = config.GalleryPreloadBehind;
         ImageTileDiskCacheMiB = config.ImageTileDiskCacheMiB;
         PixelBufferReleaseSeconds = config.PixelBufferReleaseSeconds;
+        LoadViewerBackdropCacheDraft(config);
         ImportMaxFilesPerBatch = config.ImportMaxFilesPerBatch;
         ImportMaxBatchGiB = config.ImportMaxBatchGiB;
         ImportMaxFileMiB = config.ImportMaxFileMiB;

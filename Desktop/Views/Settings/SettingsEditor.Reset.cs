@@ -309,6 +309,7 @@ public partial class SettingsEditor
         RefreshHeaderTaglineChoices(defaults.HeaderTagline, defaults.HeaderTaglineFixedId);
         LoadHeaderTaglineIntervalDraft(defaults.HeaderTaglineIntervalMinutes);
         RefreshStatsHeaderGraphChoices(defaults.StatsHeaderGraph);
+        ResetViewerBackdropInterfaceDraft(defaults);
     }
 
     private void ResetReadingMediaDraft()
@@ -466,6 +467,7 @@ public partial class SettingsEditor
         ResetGroupNumber(GalleryPreloadBehindInput, defaults.GalleryPreloadBehind);
         ResetGroupNumber(ImageTileDiskCacheMiBInput, defaults.ImageTileDiskCacheMiB);
         ResetGroupNumber(PixelBufferReleaseSecondsInput, defaults.PixelBufferReleaseSeconds);
+        ResetViewerBackdropCacheGroupDraft(defaults);
     }
 
     private void ResetLimitsImportGroupDraft()

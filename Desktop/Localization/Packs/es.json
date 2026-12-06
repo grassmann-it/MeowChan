@@ -7431,6 +7431,17 @@
     "systemNotify.export.collectionBody": "Exportación de colección finalizada · Hilos: {0} · Archivos: {1}",
     "systemNotify.export.transferBody": "Exportación de transferencia de archivo finalizada · Paquetes: {0}",
     "systemNotify.export.originalsBody": "Exportación de originales finalizada · Copiados: {0}",
-    "systemNotify.export.linksBody": "Exportación de lista de enlaces finalizada · Enlaces: {0}"
+    "systemNotify.export.linksBody": "Exportación de lista de enlaces finalizada · Enlaces: {0}",
+    "settings.effects": "Efectos",
+    "settings.viewerBackdrop": "Fondo del visor",
+    "settings.viewerBackdrop.hint": "Elige si el visor de la galería mantiene franjas de color sólido o las rellena con una copia desenfocada y oscurecida del medio actual. El visor y el vídeo permanecen siempre opacos.",
+    "settings.viewerBackdrop.solid": "Color sólido",
+    "settings.viewerBackdrop.blurredMedia": "Medio desenfocado",
+    "settings.viewerBackdropIntensity": "Intensidad del desenfoque",
+    "settings.viewerBackdropIntensity.hint": "Intensidad del fondo desenfocado del visor en la zona de franjas (predeterminado {0} %, {1}–{2} %; 0 % oculta el efecto).",
+    "settings.effects.disableOnBatteryOrRdp": "Desactivar efectos con batería o escritorio remoto",
+    "settings.effects.disableOnBatteryOrRdp.hint": "Desactiva automáticamente los efectos visuales con batería, en modo de ahorro de energía o durante sesiones de escritorio remoto (RDP).",
+    "budgets.viewerBackdropCacheEntries": "Caché del fondo desenfocado del visor",
+    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fondos desenfocados mantenidos en memoria para cambiar rápido de imagen (predeterminado {0}, {1}–{2}; 0 desactiva la caché)."
   }
 }

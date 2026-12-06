@@ -7503,6 +7503,17 @@
     "systemNotify.export.collectionBody": "Eksport kolekcji zakończony · Wątki: {0} · Pliki: {1}",
     "systemNotify.export.transferBody": "Eksport transferu archiwum zakończony · Pakiety: {0}",
     "systemNotify.export.originalsBody": "Eksport oryginałów zakończony · Skopiowano: {0}",
-    "systemNotify.export.linksBody": "Eksport listy linków zakończony · Linki: {0}"
+    "systemNotify.export.linksBody": "Eksport listy linków zakończony · Linki: {0}",
+    "settings.effects": "Efekty",
+    "settings.viewerBackdrop": "Tło przeglądarki mediów",
+    "settings.viewerBackdrop.hint": "Wybiera, czy przeglądarka galerii zachowuje jednolite tło marginesów, czy wypełnia je rozmytym i przyciemnionym obrazem bieżącego pliku. Przeglądarka i wideo zawsze pozostają nieprzezroczyste.",
+    "settings.viewerBackdrop.solid": "Jednolite",
+    "settings.viewerBackdrop.blurredMedia": "Rozmyte medium",
+    "settings.viewerBackdropIntensity": "Intensywność rozmycia",
+    "settings.viewerBackdropIntensity.hint": "Natężenie rozmytego tła w obszarze marginesów przeglądarki (domyślnie {0} %, {1}–{2} %; 0 % ukrywa efekt).",
+    "settings.effects.disableOnBatteryOrRdp": "Wyłącz efekty na baterii lub pulpicie zdalnym",
+    "settings.effects.disableOnBatteryOrRdp.hint": "Automatycznie wyłącza efekty wizualne podczas pracy na baterii, w trybie oszczędzania energii lub w sesjach pulpitu zdalnego (RDP).",
+    "budgets.viewerBackdropCacheEntries": "Pamięć podręczna rozmytego tła przeglądarki",
+    "budgets.viewerBackdropCacheEntriesHint": "Maksymalna liczba rozmytych teł przechowywanych w pamięci do szybkiego przełączania (domyślnie {0}, {1}–{2}; 0 wyłącza pamięć podręczną)."
   }
 }

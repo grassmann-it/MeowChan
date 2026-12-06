@@ -335,6 +335,7 @@ namespace MeowChan
             LoadFooterDraft(config);
             LoadEffectsDraft(config);
             LoadWindowMaterialDraft(config);
+            LoadViewerBackdropInterfaceDraft(config);
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
             InitializeAccentColorPicker();
             DataContext = this;
@@ -981,6 +982,7 @@ namespace MeowChan
             LoadFooterDraft(_config);
             LoadEffectsDraft(_config);
             LoadWindowMaterialDraft(_config);
+            LoadViewerBackdropInterfaceDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
@@ -1149,6 +1151,7 @@ namespace MeowChan
                 RaiseMediaVerificationTextsChanged();
                 RaiseArchiveThumbnailsTextsChanged();
                 RaiseFooterTextsChanged();
+                RaiseViewerBackdropTextsChanged();
                 RaiseTransferTextsChanged();
                 RaiseThemeEditorTextsChanged();
                 RefreshWorkViewOverviewTexts();
@@ -1220,11 +1223,12 @@ namespace MeowChan
             string readerPostWidth = SelectedReaderPostWidth?.Value ?? _config.ReaderPostWidth;
             string headerTagline = SelectedHeaderTagline?.Value ?? _config.HeaderTagline;
             string headerTaglineFixed = SelectedHeaderTaglineFixed?.Value ?? _config.HeaderTaglineFixedId;
+            string viewerBackdropMode = SelectedViewerBackdropMode?.Value ?? _config.ViewerBackdropMode;
             bool wasRefreshing = _refreshingLanguageLabels;
             _refreshingLanguageLabels = true;
             try
             {
-                RefreshChoices(theme, mode, language, readingFontSize, animations, statsHeaderGraph, readerPostWidth, headerTagline, headerTaglineFixed);
+                RefreshChoices(theme, mode, language, readingFontSize, animations, statsHeaderGraph, readerPostWidth, headerTagline, headerTaglineFixed, viewerBackdropMode);
                 RefreshEffectsTexts();
                 RefreshBooruSearchLabels();
                 RefreshWindowMaterialLabels();
@@ -1232,7 +1236,7 @@ namespace MeowChan
             finally { _refreshingLanguageLabels = wasRefreshing; }
         }
 
-        private void RefreshChoices(string theme, string mode, string language, string? readingFontSize = null, string? animations = null, string? statsHeaderGraph = null, string? readerPostWidth = null, string? headerTagline = null, string? headerTaglineFixed = null)
+        private void RefreshChoices(string theme, string mode, string language, string? readingFontSize = null, string? animations = null, string? statsHeaderGraph = null, string? readerPostWidth = null, string? headerTagline = null, string? headerTaglineFixed = null, string? viewerBackdropMode = null)
         {
             RefreshThemeChoices(theme);
             AnimationsChoices = new SettingsChoice[]
@@ -1267,6 +1271,7 @@ namespace MeowChan
             if (_refreshingLanguageLabels)
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsGallerySlideshow)));
             RefreshViewerChoices();
+            RefreshViewerBackdropChoices(viewerBackdropMode ?? _config.ViewerBackdropMode);
             RefreshVideoDecodingChoices();
             WorkspaceChoices = new SettingsChoice[]
             {
@@ -1516,6 +1521,7 @@ namespace MeowChan
                 ApplyQuickTagDraft(candidate);
                 ApplyLimitsDraft(candidate);
                 ApplyFooterDraft(candidate);
+                ApplyViewerBackdropDraft(candidate);
 
                 if (BandwidthLimiterMB is not decimal rate || !Config.TryConvertBandwidthMiB(rate, out long bandwidth))
                     throw new ArgumentException(Texts.T("settings.bandwidthRange", BandwidthLabel, Config.BandwidthLimiterMaximumMiB));
@@ -1626,6 +1632,7 @@ namespace MeowChan
             LoadFooterDraft(_config);
             LoadEffectsDraft(_config);
             LoadWindowMaterialDraft(_config);
+            LoadViewerBackdropInterfaceDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
@@ -1705,7 +1712,7 @@ namespace MeowChan
                 bool rebindingChoice = _refreshingLanguageLabels && propertyName is
                     nameof(SelectedTheme) or nameof(SelectedWindowBorderColor) or nameof(SelectedAnimations) or nameof(SelectedWorkspaceMode) or nameof(SelectedLanguage) or
                     nameof(SelectedReadingFontSize) or nameof(SelectedReaderPostWidth) or nameof(SelectedGalleryPlaybackMode) or nameof(SelectedStatsHeaderGraph) or nameof(SelectedHeaderTagline) or nameof(SelectedHeaderTaglineFixed) or nameof(SelectedReaderDateStyle) or nameof(SelectedReaderColorScheme) or nameof(SelectedReaderSpoilers) or nameof(SelectedGalleryFitUpscale)
-                    or nameof(SelectedGallerySlideshowVideoRule) or nameof(SelectedVideoDecoding) or nameof(SelectedReaderMediaSidebarSide) or nameof(SelectedReaderMediaSidebarScope) or nameof(SelectedReaderMediaClick) or nameof(SelectedReaderNavigationMode) or nameof(SelectedGalleryFilmstripFlagUntagged) or nameof(SelectedGalleryWheelMode)
+                    or nameof(SelectedGallerySlideshowVideoRule) or nameof(SelectedVideoDecoding) or nameof(SelectedReaderMediaSidebarSide) or nameof(SelectedReaderMediaSidebarScope) or nameof(SelectedReaderMediaClick) or nameof(SelectedReaderNavigationMode) or nameof(SelectedGalleryFilmstripFlagUntagged) or nameof(SelectedGalleryWheelMode) or nameof(SelectedViewerBackdropMode)
                     or nameof(SelectedTaggingCard1) or nameof(SelectedTaggingCard2) or nameof(SelectedTaggingCard3) or nameof(SelectedTaggingCard4) or nameof(SelectedTaggingCard5);
                 if (!rebindingChoice && propertyName is not (nameof(IsBusy) or nameof(ErrorMessage) or nameof(ErrorDetails) or nameof(StatusMessage)))
                 {

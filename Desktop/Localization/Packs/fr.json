@@ -7431,6 +7431,17 @@
     "systemNotify.export.collectionBody": "Exportation de collection terminée · Fils : {0} · Fichiers : {1}",
     "systemNotify.export.transferBody": "Exportation du transfert d’archive terminée · Paquets : {0}",
     "systemNotify.export.originalsBody": "Exportation des originaux terminée · Copiés : {0}",
-    "systemNotify.export.linksBody": "Exportation de la liste de liens terminée · Liens : {0}"
+    "systemNotify.export.linksBody": "Exportation de la liste de liens terminée · Liens : {0}",
+    "settings.effects": "Effets",
+    "settings.viewerBackdrop": "Arrière-plan de la visionneuse",
+    "settings.viewerBackdrop.hint": "Choisit si la visionneuse conserve des bandes unies ou les remplit avec une copie floutée et assombrie du média actuel. La visionneuse et la vidéo restent toujours opaques.",
+    "settings.viewerBackdrop.solid": "Uni",
+    "settings.viewerBackdrop.blurredMedia": "Média flouté",
+    "settings.viewerBackdropIntensity": "Intensité du flou",
+    "settings.viewerBackdropIntensity.hint": "Intensité de l’arrière-plan flouté dans les bandes de la visionneuse (défaut {0} %, {1}–{2} % ; 0 % masque l’effet).",
+    "settings.effects.disableOnBatteryOrRdp": "Désactiver les effets sur batterie ou Bureau à distance",
+    "settings.effects.disableOnBatteryOrRdp.hint": "Désactive automatiquement les effets visuels sur batterie, en mode économie d’énergie ou lors d’une session Bureau à distance (RDP).",
+    "budgets.viewerBackdropCacheEntries": "Cache d’arrière-plan flouté de la visionneuse",
+    "budgets.viewerBackdropCacheEntriesHint": "Nombre maximal d’arrière-plans floutés conservés en mémoire pour un changement rapide (défaut {0}, {1}–{2} ; 0 désactive le cache)."
   }
 }

@@ -7437,6 +7437,17 @@
     "systemNotify.export.collectionBody": "Exportação de coleção concluída · Tópicos: {0} · Arquivos: {1}",
     "systemNotify.export.transferBody": "Exportação de transferência do acervo concluída · Pacotes: {0}",
     "systemNotify.export.originalsBody": "Exportação de originais concluída · Copiados: {0}",
-    "systemNotify.export.linksBody": "Exportação da lista de links concluída · Links: {0}"
+    "systemNotify.export.linksBody": "Exportação da lista de links concluída · Links: {0}",
+    "settings.effects": "Efeitos",
+    "settings.viewerBackdrop": "Fundo do visualizador",
+    "settings.viewerBackdrop.hint": "Escolhe se o visualizador da galeria mantém faixas em cor sólida ou as preenche com uma cópia desfocada e escurecida da mídia atual. O visualizador e o vídeo permanecem sempre opacos.",
+    "settings.viewerBackdrop.solid": "Cor sólida",
+    "settings.viewerBackdrop.blurredMedia": "Mídia desfocada",
+    "settings.viewerBackdropIntensity": "Intensidade do desfoque",
+    "settings.viewerBackdropIntensity.hint": "Intensidade do fundo desfocado nas faixas do visualizador (padrão {0} %, {1}–{2} %; 0 % oculta o efeito).",
+    "settings.effects.disableOnBatteryOrRdp": "Desativar efeitos na bateria ou na área de trabalho remota",
+    "settings.effects.disableOnBatteryOrRdp.hint": "Desativa automaticamente os efeitos visuais na bateria, no modo de economia de energia ou durante sessões de área de trabalho remota (RDP).",
+    "budgets.viewerBackdropCacheEntries": "Cache do fundo desfocado do visualizador",
+    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fundos desfocados mantidos na memória para troca rápida (padrão {0}, {1}–{2}; 0 desativa o cache)."
   }
 }

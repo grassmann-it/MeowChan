@@ -7481,6 +7481,17 @@
     "systemNotify.export.collectionBody": "Экспорт коллекции завершён · Тредов: {0} · Файлов: {1}",
     "systemNotify.export.transferBody": "Экспорт переноса архива завершён · Пакетов: {0}",
     "systemNotify.export.originalsBody": "Экспорт оригиналов завершён · Скопировано: {0}",
-    "systemNotify.export.linksBody": "Экспорт списка ссылок завершён · Ссылок: {0}"
+    "systemNotify.export.linksBody": "Экспорт списка ссылок завершён · Ссылок: {0}",
+    "settings.effects": "Эффекты",
+    "settings.viewerBackdrop": "Фон просмотрщика",
+    "settings.viewerBackdrop.hint": "Выбирает, оставляет ли просмотрщик однотонные поля или заполняет их размытой и затемнённой копией текущего медиафайла. Просмотрщик и видео всегда остаются непрозрачными.",
+    "settings.viewerBackdrop.solid": "Однотонный",
+    "settings.viewerBackdrop.blurredMedia": "Размытый медиафайл",
+    "settings.viewerBackdropIntensity": "Интенсивность размытия",
+    "settings.viewerBackdropIntensity.hint": "Сила размытого фона на полях просмотрщика (по умолчанию {0} %, {1}–{2} %; 0 % скрывает эффект).",
+    "settings.effects.disableOnBatteryOrRdp": "Отключать эффекты от батареи или в удалённом рабочем столе",
+    "settings.effects.disableOnBatteryOrRdp.hint": "Автоматически отключает визуальные эффекты при работе от батареи, в режиме энергосбережения или в сеансах удалённого рабочего стола (RDP).",
+    "budgets.viewerBackdropCacheEntries": "Кэш размытого фона просмотрщика",
+    "budgets.viewerBackdropCacheEntriesHint": "Максимальное число размытых фонов в памяти для быстрого переключения (по умолчанию {0}, {1}–{2}; 0 отключает кэш)."
   }
 }
