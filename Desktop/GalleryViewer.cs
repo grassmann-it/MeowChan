@@ -1673,7 +1673,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             {
                 Button edit = ContextCommand(parts.Actions, "GalleryPostTagsEdit", Texts.T("gallery.post.tags.edit"),
                     () => OnSidePanelSegmentRequested(GallerySidePanelSegment.Tags, focusContent: true));
-                PanelActionStack.Present(edit, CommandCatalog.Get("media.tags.edit").Icon, compactLabel: true, compactSpacing: true);
+                PanelActionStack.Present(edit, CommandCatalog.Get("media.tags.edit").Icon, compactLabel: true, compactSpacing: true, fill: true);
             }
             _context.Actions = parts.Actions.Children.Count > 0 ? parts.Actions : null;
         }
@@ -1705,7 +1705,11 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private GalleryPostParts BuildPostParts(GalleryEntry entry, Func<Panel, string, string, Action, Button> command)
     {
         StackPanel info = new() { Name = "GalleryPostInfo", Spacing = 8 };
-        PanelActionStack actions = new("GalleryPostActions") { KeepPairOnOneLine = true };
+        PanelActionStack actions = new("GalleryPostActions")
+        {
+            FillRow = true,
+            StackBelowWidth = WorkspaceMetrics.MediaFactStackWidth
+        };
         IReadOnlyList<GalleryEntry> associations = _associationIndex?.For(entry.Key) ?? Array.Empty<GalleryEntry>();
         if (associations.Count > 1)
         {
@@ -1743,7 +1747,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             Button show = command(actions, "GalleryReadPost", Texts.T("gallery.viewer10"),
                 () => { PauseSlideshow(); ReadPostRequested?.Invoke(entry); });
             PanelActionStack.Present(show, CommandCatalog.Get("gallery.show-in-thread").Icon,
-                compactLabel: true, compactSpacing: true, allowIconOnly: true);
+                compactLabel: true, compactSpacing: true, fill: true);
         }
         else if (_tagPanelOpen && _tagSurface is { } surface && ProviderContext is { } read
             && BooruMediaIdentity.IsBooruThread(entry.Key.Thread))

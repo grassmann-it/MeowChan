@@ -178,13 +178,18 @@ public sealed class SidePanelDesignTests
             else Assert.True(value.Bounds.Left > label.Bounds.Right);
         }
         Button[] actions = sections.Actions!.GetVisualDescendants().OfType<Button>()
-            .Where(button => button.IsEffectivelyVisible).OrderBy(button => In(button, frame).Y).ToArray();
+            .Where(button => button.IsEffectivelyVisible)
+            .OrderBy(button => In(button, frame).Y)
+            .ThenBy(button => In(button, frame).X)
+            .ToArray();
         Assert.NotEmpty(actions);
         for (int i = 0; i < actions.Length; ++i)
         {
             Rect button = In(actions[i], frame);
             Assert.True(button.Left >= left - 0.5 && button.Right <= right + 0.5);
-            Near(actions[i].DesiredSize.Width, button.Width);
+            bool filled = actions[i].Parent is PanelActionStack { FillRow: true };
+            if (filled) Assert.True(actions[i].DesiredSize.Width <= button.Width + 0.5);
+            else Near(actions[i].DesiredSize.Width, button.Width);
             Near(32, button.Height);
             if (actions[i].GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Classes.Contains("panel-action-label")) is { } label)
             {
@@ -204,10 +209,22 @@ public sealed class SidePanelDesignTests
             else
             {
                 Rect previous = In(actions[i - 1], frame);
-                if (i == 1 && actions[i].Parent == actions[i - 1].Parent
-                    && actions[i].Parent is PanelActionStack { KeepPairOnOneLine: true })
-                    Near(previous.Top, button.Top);
-                if (button.Top == previous.Top) Near(previous.Right + 8, button.Left);
+                if (i == 1 && filled && actions[i].Parent == actions[i - 1].Parent)
+                {
+                    if (right - left < WorkspaceMetrics.MediaFactStackWidth)
+                    {
+                        Near(previous.Bottom + 8, button.Top);
+                        Near(right, previous.Right);
+                        Near(right, button.Right);
+                    }
+                    else
+                    {
+                        Near(previous.Top, button.Top);
+                        Near(right, button.Right);
+                        Near(previous.Width, button.Width);
+                    }
+                }
+                if (Math.Abs(button.Top - previous.Top) < 0.5) Near(previous.Right + 8, button.Left);
                 else { Near(left, button.Left); Near(previous.Bottom + 8, button.Top); }
             }
         }

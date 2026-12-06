@@ -21,7 +21,7 @@ namespace MeowChan.DesktopTests;
 public sealed class GalleryPanelPresentationTests
 {
     private static readonly string[] BuiltInLanguages = ["en", "de"];
-    private static readonly int[] PanelWidths = [280, 320];
+    private static readonly int[] PanelWidths = [280, 320, 480];
     private static readonly bool[] Modes = [false, true];
 
     public static IEnumerable<object[]> ActionCases() =>
@@ -52,18 +52,32 @@ public sealed class GalleryPanelPresentationTests
                     p => p.IsEffectivelyVisible && p.Name == "GalleryPostActions");
                 Button[] pair = actions.Children.OfType<Button>().ToArray();
                 Assert.Equal(2, pair.Length);
-                Assert.Equal(pair[0].Bounds.Y, pair[1].Bounds.Y, 0.5);
-                Assert.Equal(pair[0].Bounds.Right + 8, pair[1].Bounds.Left, 0.5);
-                Assert.True(pair[1].Bounds.Right <= actions.Bounds.Width + 0.5);
+                double rowWidth = actions.Bounds.Width;
+                double halfWidth = (rowWidth - 8) / 2;
+                bool sideBySide = Math.Abs(pair[0].Bounds.Y - pair[1].Bounds.Y) < 0.5;
+                if (rowWidth < WorkspaceMetrics.MediaFactStackWidth) Assert.False(sideBySide);
+                if (width >= 480 || width >= 320 && language == "en") Assert.True(sideBySide);
+                if (sideBySide)
+                {
+                    Assert.Equal(0, pair[0].Bounds.Left, 0.5);
+                    Assert.Equal(pair[0].Bounds.Right + 8, pair[1].Bounds.Left, 0.5);
+                    Assert.Equal(rowWidth, pair[1].Bounds.Right, 0.5);
+                    Assert.Equal(pair[0].Bounds.Width, pair[1].Bounds.Width, 0.5);
+                    Assert.Equal(halfWidth, pair[0].Bounds.Width, 0.5);
+                }
+                else
+                {
+                    Assert.Equal(0, pair[0].Bounds.Left, 0.5);
+                    Assert.Equal(0, pair[1].Bounds.Left, 0.5);
+                    Assert.Equal(rowWidth, pair[0].Bounds.Width, 0.5);
+                    Assert.Equal(rowWidth, pair[1].Bounds.Width, 0.5);
+                    Assert.Equal(pair[0].Bounds.Bottom + 8, pair[1].Bounds.Top, 0.5);
+                }
                 foreach (Button button in pair)
                 {
                     var label = Assert.Single(button.GetVisualDescendants().OfType<TextBlock>(), t => t.Classes.Contains("panel-action-label"));
-                    if (label.IsEffectivelyVisible) Assert.DoesNotContain(label.TextLayout.TextLines, line => line.HasCollapsed);
-                    else
-                    {
-                        Assert.Same(pair[0], button);
-                        Assert.Equal(32, button.Bounds.Width, 0.5);
-                    }
+                    Assert.True(label.IsEffectivelyVisible);
+                    Assert.DoesNotContain(label.TextLayout.TextLines, line => line.HasCollapsed);
                 }
                 string name = CommandCatalog.Label("gallery.show-in-thread");
                 Assert.Equal(name, AutomationProperties.GetName(pair[0]));
@@ -72,6 +86,56 @@ public sealed class GalleryPanelPresentationTests
                 Assert.Same(owner.Entries[0], Assert.Single(opened));
                 opened.Clear();
             }
+        });
+
+    [Theory]
+    [InlineData("en", 280, false)]
+    [InlineData("en", 320, true)]
+    [InlineData("en", 360, true)]
+    [InlineData("en", 480, true)]
+    [InlineData("de", 280, false)]
+    [InlineData("de", 360, true)]
+    [InlineData("de", 480, true)]
+    public void PostActionsSwitchBetweenEqualColumnsAndFullWidthRows(string language, int width, bool expectedSideBySide) =>
+        WithViewer(language, 1200, width, (window, viewer, _) =>
+        {
+            var frame = Assert.IsType<Border>(viewer.SidePanel.Parent);
+            Assert.Equal(width, frame.Bounds.Width, 0.5);
+            var actions = Assert.Single(viewer.SidePanel.GetVisualDescendants().OfType<PanelActionStack>(),
+                p => p.IsEffectivelyVisible && p.Name == "GalleryPostActions");
+            Button[] pair = actions.Children.OfType<Button>().ToArray();
+            Assert.Equal(2, pair.Length);
+            double rowWidth = actions.Bounds.Width;
+            Assert.Equal(width - 2 * WorkspaceMetrics.SectionInset - frame.BorderThickness.Left - frame.BorderThickness.Right, rowWidth, 0.5);
+            if (expectedSideBySide)
+            {
+                Assert.Equal(pair[0].Bounds.Y, pair[1].Bounds.Y, 0.5);
+                Assert.Equal(0, pair[0].Bounds.Left, 0.5);
+                Assert.Equal(pair[0].Bounds.Right + 8, pair[1].Bounds.Left, 0.5);
+                Assert.Equal(rowWidth, pair[1].Bounds.Right, 0.5);
+                Assert.Equal(pair[0].Bounds.Width, pair[1].Bounds.Width, 0.5);
+            }
+            else
+            {
+                Assert.Equal(0, pair[0].Bounds.Left, 0.5);
+                Assert.Equal(0, pair[1].Bounds.Left, 0.5);
+                Assert.Equal(rowWidth, pair[0].Bounds.Width, 0.5);
+                Assert.Equal(rowWidth, pair[1].Bounds.Width, 0.5);
+                Assert.Equal(pair[0].Bounds.Bottom + 8, pair[1].Bounds.Top, 0.5);
+            }
+        });
+
+    [Fact]
+    public void SinglePostActionFillsTheFullRowWidth() =>
+        WithViewer("en", 1200, 320, (window, viewer, _) =>
+        {
+            viewer.SetMediaTags(null, "Not taggable");
+            Settle(window);
+            var actions = Assert.Single(viewer.SidePanel.GetVisualDescendants().OfType<PanelActionStack>(),
+                p => p.IsEffectivelyVisible && p.Name == "GalleryPostActions");
+            Button only = Assert.Single(actions.Children.OfType<Button>());
+            Assert.Equal(0, only.Bounds.Left, 0.5);
+            Assert.Equal(actions.Bounds.Width, only.Bounds.Width, 0.5);
         });
 
     [Theory]
