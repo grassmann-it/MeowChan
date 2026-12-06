@@ -1,7 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -414,11 +417,11 @@ public sealed class GalleryFilmstripTests : IDisposable
     public void TheStripHasNoRestingFrameArrowsOnlyWhenNeededAndFadedEnds()
     {
         string strip = Source("Desktop/Controls/GalleryFilmstrip.cs");
-        // A tile has no border of its own: the frame is an overlay, 2 dip accent when shown, 1 dip when hovered, nothing at rest.
+        // A tile has no border of its own: the frame is an overlay, 3 dip accent when both shown and focused, 2 dip when shown or focused, 1 dip when hovered, nothing at rest.
         Assert.DoesNotContain("BorderThickness = new Thickness(2);", strip);
-        Assert.Contains("_frame.BorderThickness = new Thickness(_current ? 2 : _hover ? 1 : 0);", strip);
-        // 32 dip arrows over the strip's ends, shown only where there is somewhere to scroll and the pointer or keyboard is in the band.
-        Assert.Contains("button.Width = 32; button.Height = 32;", strip);
+        Assert.Contains("_frame.BorderThickness = new Thickness(_current && _focused ? 3 : accent ? 2 : _hover ? 1 : 0);", strip);
+        // 32 dip arrows (WorkspaceMetrics.InputHeight) over the strip's ends, shown only where there is somewhere to scroll and the pointer or keyboard is in the band.
+        Assert.Contains("button.Width = WorkspaceMetrics.InputHeight; button.Height = WorkspaceMetrics.InputHeight;", strip);
         Assert.Contains("_backShown = active && _back.IsEnabled;", strip);
         Assert.Contains("_forwardShown = active && _forward.IsEnabled;", strip);
         Assert.Contains("bool active = TransientHover.WindowUsable(this) && (_pointerOver || _keyboardFocus);", strip);
@@ -466,6 +469,161 @@ public sealed class GalleryFilmstripTests : IDisposable
             window.Close();
             strip.Retire();
         }
+    });
+
+    [Fact]
+    public void FilmstripTileFocusVisualShowsForKeyboardAndResetsOnLostFocusAndUnbind() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        GalleryFilmstrip strip = new() { ThumbnailLoader = (_, _, _) => Task.FromResult<Bitmap?>(null) };
+        Window window = new() { Width = 400, Height = 160, Content = strip };
+        IBrush lightAccent = new SolidColorBrush(Color.FromRgb(0x80, 0x3B, 0x06));
+        IBrush lightControlBorder = new SolidColorBrush(Color.FromRgb(0x72, 0x68, 0x58));
+        IBrush lightBackground = new SolidColorBrush(Color.FromRgb(0xF6, 0xF5, 0xF2));
+        window.Resources["Workspace.Accent"] = lightAccent;
+        window.Resources["Workspace.ControlBorder"] = lightControlBorder;
+        window.Resources["Workspace.Background"] = lightBackground;
+
+        GalleryEntry[] entries = Enumerable.Range(0, 20).Select(i =>
+        {
+            string id = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            MediaAssetReference asset = new(id, id, "original", $"cat-{id}.png", $"cat-{id}.png", 1,
+                new string('a', 64), $"https://offline.invalid/cat-{id}.png", $"cat-{id}.png", true);
+            MediaAssetSnapshot manifest = new(".", MediaManifestStatus.Available, 1, "fixture", [asset]);
+            return new GalleryEntry(new(new("fixture", "b", "1"), ".", asset.AssetId), manifest, asset, null, null,
+                Historical: false, Unassigned: true);
+        }).ToArray();
+        strip.SetEntries(entries, entries.Length);
+        strip.SetCurrent(0);
+
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+
+            Control tile0 = Assert.IsAssignableFrom<Border>(strip.TileControl(0));
+            Control tile1 = Assert.IsAssignableFrom<Border>(strip.TileControl(1));
+            var (frame0, inner0) = FramesOf(tile0);
+            var (frame1, inner1) = FramesOf(tile1);
+            Size initialSize = tile1.Bounds.Size;
+            Assert.True(initialSize.Width > 0 && initialSize.Height > 0);
+
+            // At rest: current tile has 2 dip accent + control border; non-current tile has no frame.
+            Assert.Equal(new Thickness(2), frame0.BorderThickness);
+            Assert.Same(lightAccent, frame0.BorderBrush);
+            Assert.Same(lightControlBorder, inner0.BorderBrush);
+            Assert.Equal(new Thickness(0), frame1.BorderThickness);
+            Assert.Equal(Brushes.Transparent, frame1.BorderBrush);
+            Assert.Equal(Brushes.Transparent, inner1.BorderBrush);
+
+            // Tab focus on non-current tile shows 2 dip accent + contrast ring in Light and Dark without changing tile size.
+            Assert.True(tile1.Focus(NavigationMethod.Tab));
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(new Thickness(2), frame1.BorderThickness);
+            Assert.Same(lightAccent, frame1.BorderBrush);
+            Assert.Same(lightBackground, inner1.BorderBrush);
+            Assert.Equal(initialSize, tile1.Bounds.Size);
+
+            IBrush darkAccent = new SolidColorBrush(Color.FromRgb(0x82, 0xB3, 0xFF));
+            IBrush darkControlBorder = new SolidColorBrush(Color.FromRgb(0x85, 0x85, 0x96));
+            IBrush darkBackground = new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1D));
+            window.Resources["Workspace.Accent"] = darkAccent;
+            window.Resources["Workspace.ControlBorder"] = darkControlBorder;
+            window.Resources["Workspace.Background"] = darkBackground;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(darkAccent, frame1.BorderBrush);
+            Assert.Same(darkBackground, inner1.BorderBrush);
+
+            // LostFocus clears the focus frame completely.
+            Assert.True(strip.Focus(NavigationMethod.Tab));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new Thickness(0), frame1.BorderThickness);
+            Assert.Equal(Brushes.Transparent, frame1.BorderBrush);
+            Assert.Equal(Brushes.Transparent, inner1.BorderBrush);
+
+            // Directional focus also shows the focus frame; pointer focus does not.
+            Assert.True(tile1.Focus(NavigationMethod.Directional));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new Thickness(2), frame1.BorderThickness);
+            Assert.Same(darkAccent, frame1.BorderBrush);
+            Assert.Same(darkBackground, inner1.BorderBrush);
+
+            Assert.True(strip.Focus(NavigationMethod.Tab));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(tile1.Focus(NavigationMethod.Pointer));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new Thickness(0), frame1.BorderThickness);
+            Assert.Equal(Brushes.Transparent, frame1.BorderBrush);
+            Assert.Equal(Brushes.Transparent, inner1.BorderBrush);
+
+            // Current + focused tile reinforces the frame (3 dip accent + background contrast ring) and restores on LostFocus.
+            Assert.True(tile0.Focus(NavigationMethod.Tab));
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(new Thickness(3), frame0.BorderThickness);
+            Assert.Same(darkAccent, frame0.BorderBrush);
+            Assert.Same(darkBackground, inner0.BorderBrush);
+            Assert.Equal(initialSize, tile0.Bounds.Size);
+
+            Assert.True(strip.Focus(NavigationMethod.Tab));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new Thickness(2), frame0.BorderThickness);
+            Assert.Same(darkAccent, frame0.BorderBrush);
+            Assert.Same(darkControlBorder, inner0.BorderBrush);
+
+            // Recycling a focused tile via scroll/pool leaves no focus frame on the recycled or newly bound tiles.
+            Assert.True(tile1.Focus(NavigationMethod.Tab));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new Thickness(2), frame1.BorderThickness);
+            strip.ScrollTo(10_000);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new Thickness(0), frame1.BorderThickness);
+            Assert.Equal(Brushes.Transparent, frame1.BorderBrush);
+            Assert.Equal(Brushes.Transparent, inner1.BorderBrush);
+            Assert.All(strip.LiveTileIndices, index =>
+            {
+                var (frame, inner) = FramesOf(strip.TileControl(index));
+                Assert.Equal(new Thickness(0), frame.BorderThickness);
+                Assert.Equal(Brushes.Transparent, frame.BorderBrush);
+                Assert.Equal(Brushes.Transparent, inner.BorderBrush);
+            });
+
+            // Retiring while a tile is focused resets _focused via Unbind() directly.
+            Control lastTile = Assert.IsAssignableFrom<Border>(strip.TileControl(strip.VisibleRange.Last));
+            var (lastFrame, lastInner) = FramesOf(lastTile);
+            Assert.True(lastTile.Focus(NavigationMethod.Directional));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new Thickness(2), lastFrame.BorderThickness);
+            strip.Retire();
+            Assert.Equal(new Thickness(0), lastFrame.BorderThickness);
+            Assert.Equal(Brushes.Transparent, lastFrame.BorderBrush);
+            Assert.Equal(Brushes.Transparent, lastInner.BorderBrush);
+        }
+        finally
+        {
+            window.Close();
+            strip.Retire();
+        }
+
+        static (Border Frame, Border Inner) FramesOf(Control? control)
+        {
+            Border tile = Assert.IsAssignableFrom<Border>(control);
+            Border clip = Assert.IsType<Border>(tile.Child);
+            Border frame = Assert.Single(Assert.IsType<Grid>(clip.Child).Children.OfType<Border>());
+            Border inner = Assert.IsType<Border>(frame.Child);
+            return (frame, inner);
+        }
+    });
+
+    [Fact]
+    public void GalleryFilmstripPositionUsesTabularFigures() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        GalleryFilmstrip strip = new() { ThumbnailLoader = (_, _, _) => Task.FromResult<Bitmap?>(null) };
+        TextBlock position = Assert.Single(strip.GetVisualDescendants().OfType<TextBlock>(), tb => tb.Name == "GalleryFilmstripPosition");
+        Assert.Contains("workspace-meta", position.Classes);
+        Assert.Contains("tnum", position.Classes);
     });
 
     // ---- policy, command, texts ----
