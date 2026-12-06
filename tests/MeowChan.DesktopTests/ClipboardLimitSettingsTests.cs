@@ -126,6 +126,31 @@ public sealed class ClipboardLimitSettingsTests
     }
 
     [Fact]
+    public async Task LoweringTheUrlLimitAfterAddingAHostOffersThePreviouslyUnsupportedFirstUrl()
+    {
+        ClipboardUrlMonitor monitor = new();
+        monitor.SetEnabled(true);
+        monitor.Configure(3, 4 * 1024);
+        const string first = "https://other.invalid/b/thread/1";
+        const string second = Url + "1";
+        const string text = first + "\n" + second;
+        Task Poll(IReadOnlyCollection<string> hosts) =>
+            monitor.PollAsync(() => true, () => Task.FromResult<string?>(text), hosts, Classify);
+
+        await Poll(Hosts);
+        Assert.Equal(second, Assert.Single(monitor.Pending));
+        monitor.Dismiss();
+        Assert.Empty(monitor.Pending);
+
+        string[] expandedHosts = [.. Hosts, "other.invalid"];
+        monitor.SetSupportedHosts(expandedHosts);
+        monitor.Configure(1, 4 * 1024);
+        await Poll(expandedHosts);
+        Assert.Equal(first, Assert.Single(monitor.Pending));
+        Assert.Equal(ClipboardNotice.UrlsCut, monitor.Notice);
+    }
+
+    [Fact]
     public async Task LateClassificationUnderTheOldLimitCannotReplaceTheNewOffer()
     {
         ClipboardUrlMonitor monitor = new();

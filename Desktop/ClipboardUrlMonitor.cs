@@ -41,8 +41,7 @@ internal sealed class ClipboardUrlMonitor
     private int _ownWritesInProgress;
     private (int Length, string Digest)? _ownText;
     private string? _lastTextHash, _pendingHash, _supportedHostsHash, _startupBaselineTextHash;
-    private string? _lastOfferedTextHash;
-    private (string TextHash, int UrlLimit)? _dismissedOffer;
+    private (string TextAndHostsHash, int UrlLimit)? _dismissedOffer;
     internal IReadOnlyList<string> Pending { get; private set; } = Array.Empty<string>();
     /// <summary>Most URLs of one text that are checked (the "Clipboard: URLs checked per read" setting).</summary>
     internal int UrlLimit { get; private set; } = MaximumUrls;
@@ -89,7 +88,6 @@ internal sealed class ClipboardUrlMonitor
         Pending = Array.Empty<string>();
         Notice = ClipboardNotice.None; _oversized = false;
         _pendingHash = _lastTextHash = _startupBaselineTextHash = null;
-        _lastOfferedTextHash = null;
         _dismissedOffer = null;
         _ownText = null;
         _seen.Clear(); _seenOrder.Clear();
@@ -108,7 +106,6 @@ internal sealed class ClipboardUrlMonitor
             _ownText = text.Length <= MaximumTextLimitKiB * 1024 ? (text.Length, OwnTextDigest(text)) : null;
             _startupBaselinePending = false;
             _startupBaselineTextHash = _lastTextHash = _pendingHash = null;
-            _lastOfferedTextHash = null;
             _dismissedOffer = null;
             Pending = Array.Empty<string>();
             Notice = ClipboardNotice.None;
@@ -137,7 +134,8 @@ internal sealed class ClipboardUrlMonitor
         ++_generation;
         if (_pendingHash is string hash)
         {
-            if (_lastOfferedTextHash is string textHash) _dismissedOffer = (textHash, UrlLimit);
+            // A pending batch belongs to the last completed poll's text and host set.
+            if (_lastTextHash is string textAndHostsHash) _dismissedOffer = (textAndHostsHash, UrlLimit);
             if (_seen.Add(hash))
             {
                 _seenOrder.Enqueue(hash);
@@ -223,11 +221,9 @@ internal sealed class ClipboardUrlMonitor
             if (hash == _lastTextHash) return;
             // A newer clipboard never leaves an older suggestion actionable during classification.
             Pending = Array.Empty<string>(); _pendingHash = null; Notice = ClipboardNotice.None;
-            string? textHash = null;
             if (_dismissedOffer is { } dismissed)
             {
-                textHash = Hash(text);
-                if (textHash != dismissed.TextHash) _dismissedOffer = null;
+                if (hash != dismissed.TextAndHostsHash) _dismissedOffer = null;
                 else if (UrlLimit < dismissed.UrlLimit)
                 {
                     // A lower limit must not revive the offer (or its notice) with a different batch hash.
@@ -255,7 +251,6 @@ internal sealed class ClipboardUrlMonitor
             string batchHash = Hash(string.Join('\n', accepted));
             if (_seen.Contains(batchHash)) return;
             Pending = Array.AsReadOnly(accepted.ToArray()); _pendingHash = batchHash;
-            _lastOfferedTextHash = textHash ?? Hash(text);
             if (truncated) Notice = ClipboardNotice.UrlsCut;
         }
         catch
