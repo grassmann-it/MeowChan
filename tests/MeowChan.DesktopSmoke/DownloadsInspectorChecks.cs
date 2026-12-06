@@ -37,7 +37,7 @@ internal static class DownloadsInspectorChecks
             var openingMedia = window.FindControl<InspectorMediaGrid>("InspectorOpeningMedia")!;
             var recent = window.FindControl<ListBox>("InspectorRecentList")!;
             Require(previews.ActiveTabId == MainWindow.DockPostsTab, "The Posts tab was not the default.");
-            await Program.WaitUntilAsync(() => recent.ItemCount == 9 && Loaded(openingMedia), Details);
+            await Program.WaitUntilAsync(() => recent.ItemCount == 10 && Loaded(openingMedia), Details);
             var openingPanel = (MediaTilePanel)openingMedia.ItemsPanelRoot!;
             Require(!openingPanel.FitSquareCells && openingPanel.Columns == 1
                 && openingPanel.ItemHeight == openingPanel.ColumnWidth, "The opening post stopped using its fixed preview size.");
@@ -49,7 +49,9 @@ internal static class DownloadsInspectorChecks
             Require(window.FindControl<TextBlock>("InspectorPostSubject")!.Text == "Alpine light",
                 "The opening post subject was not shown.");
             Require(tiles.ItemCount == 0, "The media tab was populated before being selected.");
-            Require(((InspectorRecentPost)recent.Items[0]!).Id == ShowcaseData.InspectorLongReply, "The most recent reply was not first.");
+            Require(((InspectorRecentPost)recent.Items[0]!).Id == ShowcaseData.Hero.Thread
+                && ((InspectorRecentPost)recent.Items[1]!).Id == ShowcaseData.InspectorLongReply,
+                "The opening post and most recent reply were out of order.");
 
             window.Hide();
             Require(!Loaded(openingMedia), "Hiding the window retained the opening post bitmap.");
@@ -152,7 +154,7 @@ internal static class DownloadsInspectorChecks
                 () => $"image reply={(imageReply.DataContext as InspectorRecentPost)?.Id}, expanded={imageDetails.IsVisible}, "
                     + $"media={openMedia.Bounds}, row={imageReply.Bounds}; {Details()}");
 
-            bool ReadyImageRow() => imageReply.IsFocused && ReferenceEquals(recent.ContainerFromIndex(2), imageReply)
+            bool ReadyImageRow() => imageReply.IsFocused && ReferenceEquals(recent.ContainerFromIndex(3), imageReply)
                 && imageReply.DataContext is InspectorRecentPost { Id: ShowcaseData.InspectorImageReply };
             Button readImage = Part<Button>(imageReply, "RecentPostRead");
             Press(imageReply, Key.Tab);
@@ -163,7 +165,7 @@ internal static class DownloadsInspectorChecks
             await CheckImageReaderAndReturnAsync();
 
             Control reply = await RealizeRecentAsync(3);
-            recent.SelectedIndex = 3;
+            recent.SelectedIndex = 4;
             reply.Focus();
             Press(reply, Key.Enter);
             await Program.WaitUntilAsync(() => reader.IsVisible
@@ -189,7 +191,7 @@ internal static class DownloadsInspectorChecks
             Require(await window.ArchivePage.UnhidePostAsync(ShowcaseData.Hero, ShowcaseData.Hero.Thread!)
                 && await window.ArchivePage.UnhidePostAsync(ShowcaseData.Hero, ShowcaseData.InspectorLongReply),
                 "The fixture filters could not be restored.");
-            await Program.WaitUntilAsync(() => recent.ItemCount == 9 && Loaded(openingMedia), Details);
+            await Program.WaitUntilAsync(() => recent.ItemCount == 10 && Loaded(openingMedia), Details);
 
             window.ArchivePage.ReaderView.HideMedia = true;
             window.ArchivePage.ReaderView.HideMedia = false;
@@ -200,7 +202,7 @@ internal static class DownloadsInspectorChecks
                 && !Part<StackPanel>(recent.ContainerFromIndex(0)!, "RecentPostDetails").IsVisible,
                 "The new thread inherited the previous reply or its expansion.");
             threads.SelectedItem = synthetic.Threads[0];
-            await Program.WaitUntilAsync(() => recent.ItemCount == 9, Details);
+            await Program.WaitUntilAsync(() => recent.ItemCount == 10, Details);
 
             previews.TabStrip.FocusActiveTab();
             Press((Control)window.FocusManager!.GetFocusedElement()!, Key.Right);
@@ -278,6 +280,10 @@ internal static class DownloadsInspectorChecks
             Press(tile, Key.P);
             Require(Overlay(tile) == null, "Keyboard preview bypassed Hide Media.");
             window.ArchivePage.ReaderView.HideMedia = false;
+            await Program.WaitUntilAsync(() => tiles.ContainerFromIndex(1) is ListBoxItem ready && HasBitmap(ready), Details);
+            tiles.SelectedIndex = 1;
+            tile = (ListBoxItem)tiles.ContainerFromIndex(1)!;
+            tile.Focus();
             ShowBorrowedPreview(tile);
             Press(tile, Key.Left);
             Require(Overlay(tile) == null && tiles.SelectedIndex == 0, "Arrow navigation left a stale image preview.");
@@ -307,7 +313,7 @@ internal static class DownloadsInspectorChecks
                 && recent.ItemCount == 0 && tiles.ItemCount == 0, Details);
             downloadTabs.SelectedIndex = 0;
             threads.SelectedItem = synthetic.Threads[0];
-            await Program.WaitUntilAsync(() => recent.ItemCount == Config.InspectorPostLimitMinimum, Details);
+            await Program.WaitUntilAsync(() => recent.ItemCount == Config.InspectorPostLimitMinimum + 1, Details);
             previews.SelectTab(MainWindow.DockMediaTab);
             await Program.WaitUntilAsync(() => tiles.ItemCount == Config.InspectorTileCountMinimum && Loaded(tiles), Details);
 
@@ -342,9 +348,10 @@ internal static class DownloadsInspectorChecks
 
             async Task<ListBoxItem> RealizeRecentAsync(int index)
             {
-                var expected = (InspectorRecentPost)recent.Items[index]!;
+                int firstReply = recent.Items[0] is InspectorRecentPost post && post.Id == ShowcaseData.Hero.Thread ? 1 : 0;
+                var expected = (InspectorRecentPost)recent.Items[index + firstReply]!;
                 ListBoxItem? row = null;
-                int currentIndex = index;
+                int currentIndex = index + firstReply;
                 await Program.WaitUntilAsync(() =>
                 {
                     window.UpdateLayout();
