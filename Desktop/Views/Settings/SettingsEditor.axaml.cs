@@ -268,6 +268,7 @@ namespace MeowChan
             CommandBindings.ShowIconBeforeText(CreateThemeButton, "plus", wrapLabel: true);
             CommandBindings.ShowIconBeforeText(ImportThemeButton, "download-cloud", wrapLabel: true);
             CommandBindings.ShowIconBeforeText(ExportThemeButton, "download", wrapLabel: true);
+            CommandBindings.ShowIconBeforeText(ExportThemePackButton, "download", wrapLabel: true);
             CommandBindings.ShowIconBeforeText(RemoveThemeButton, "minus", wrapLabel: true);
             CommandBindings.EnsureIconBeforeText(ManageDownloadStorageButton, "hard-drive");
             CommandBindings.EnsureIconBeforeText(MarketplaceSettingsButton, CommandCatalog.Get("navigation.sources").Icon);

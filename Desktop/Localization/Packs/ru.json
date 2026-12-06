@@ -6665,7 +6665,7 @@
     "settings.userThemes.export": "Экспортировать тему…",
     "settings.userThemes.remove": "Удалить тему…",
     "settings.userThemes.fileType": "Тема MeowChan",
-    "settings.userThemes.importFileType": "Файлы тем (.json, .jsonc, .colors, .yaml, .yml, .css)",
+    "settings.userThemes.importFileType": "Файлы тем (.json, .jsonc, .colors, .yaml, .yml, .css, .meowpack)",
     "settings.userThemes.importKdeNotice": "Импорт цветов из KDE. MeowChan определил основу по цветам фона и текста и сопоставил цветовые роли схемы. Рамки и эффекты окон KDE не импортируются.",
     "settings.userThemes.importBase16Notice": "Импорт цветов из Base16. Основа указана в файле, все 16 ячеек палитры сопоставлены цветовым ролям. Производные роли и возможные поправки контрастности указаны в отчёте ниже.",
     "settings.userThemes.importBase16InferredNotice": "Импорт цветов из Base16. MeowChan определил основу по цветам фона и текста и сопоставил все 16 ячеек палитры цветовым ролям. Производные роли и возможные поправки контрастности указаны в отчёте ниже.",
@@ -8053,6 +8053,14 @@
     "about.mascotCreditTitle": "Собственный талисман",
     "about.mascotCredit": "Пакет «{0}», версия {1}. Лицензия: {2}.",
     "about.mascotCreditAuthor": "Автор: {0}.",
-    "about.mascotExeHint": "Этот пакет заменяет кошек только в заголовке, в окнах и в системном лотке. Две кошки выше и их фото-кредит остаются частью MeowChan; значок файла программы остаётся рыжей кошкой."
+    "about.mascotExeHint": "Этот пакет заменяет кошек только в заголовке, в окнах и в системном лотке. Две кошки выше и их фото-кредит остаются частью MeowChan; значок файла программы остаётся рыжей кошкой.",
+    "settings.transfer.exportThemePacksHint": "Чтобы перенести файлы тем, экспортируйте пакеты тем отдельно.",
+    "settings.userThemes.exportPack": "Экспортировать пакет темы…",
+    "settings.userThemes.exportPackSize": "Этот пакет превышает заданные ограничения для пакетов тем.",
+    "settings.userThemes.packLicensePrompt": "Укажите лицензию, на условиях которой вы делитесь этой темой.",
+    "settings.userThemes.packLicense": "Пакет распространяется по лицензии {0}.",
+    "settings.userThemes.packAuthor": "Автор пакета — {0}.",
+    "settings.userThemes.packPreview": "Проверьте цвета перед применением. После подтверждения пакет будет установлен и активирован.",
+    "settings.userThemes.packAssetsStored": "Эта версия сохраняет пользовательские ресурсы для экспорта и отображает встроенные ресурсы."
   }
 }

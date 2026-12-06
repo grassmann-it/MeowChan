@@ -6469,7 +6469,7 @@
     "settings.userThemes.export": "テーマをエクスポート…",
     "settings.userThemes.remove": "テーマを削除…",
     "settings.userThemes.fileType": "MeowChan テーマ",
-    "settings.userThemes.importFileType": "テーマファイル (.json, .jsonc, .colors, .yaml, .yml, .css)",
+    "settings.userThemes.importFileType": "テーマファイル (.json, .jsonc, .colors, .yaml, .yml, .css, .meowpack)",
     "settings.userThemes.importKdeNotice": "KDE カラーインポートです。MeowChan は背景色と文字色からベースを判定し、配色のカラーロールを取り込みました。ウィンドウ枠や KDE のウィンドウ効果は取り込みません。",
     "settings.userThemes.importBase16Notice": "Base16 カラーインポートです。ファイルでベースが指定されており、16 枠すべてのパレット色をカラーロールに割り当てます。派生ロールやコントラスト調整は下のレポートに表示されます。",
     "settings.userThemes.importBase16InferredNotice": "Base16 カラーインポートです。MeowChan は背景色と文字色からベースを判定し、16 枠すべてのパレット色をカラーロールに割り当てました。派生ロールやコントラスト調整は下のレポートに表示されます。",
@@ -7864,6 +7864,14 @@
     "about.mascotCreditTitle": "独自のマスコット",
     "about.mascotCredit": "パッケージ「{0}」、バージョン {1}。ライセンス: {2}。",
     "about.mascotCreditAuthor": "作者: {0}。",
-    "about.mascotExeHint": "このパッケージが置き換えるのは、ヘッダー、ウィンドウ、トレイの猫だけです。上の 2 匹の猫とその写真クレジットは MeowChan の一部のままです。プログラムファイルのアイコンはオレンジの猫のままです。"
+    "about.mascotExeHint": "このパッケージが置き換えるのは、ヘッダー、ウィンドウ、トレイの猫だけです。上の 2 匹の猫とその写真クレジットは MeowChan の一部のままです。プログラムファイルのアイコンはオレンジの猫のままです。",
+    "settings.transfer.exportThemePacksHint": "テーマのファイルも含めるには、テーマパックを別途エクスポートしてください。",
+    "settings.userThemes.exportPack": "テーマパックをエクスポート…",
+    "settings.userThemes.exportPackSize": "このパックは、設定されたテーマパックの上限を超えています。",
+    "settings.userThemes.packLicensePrompt": "このテーマを共有する際のライセンスを入力してください。",
+    "settings.userThemes.packLicense": "このパックのライセンスは {0} です。",
+    "settings.userThemes.packAuthor": "作成者は {0} です。",
+    "settings.userThemes.packPreview": "適用する前に配色を確認してください。適用するとパックがインストールされ、有効になります。",
+    "settings.userThemes.packAssetsStored": "このバージョンでは、書き出し用にカスタム素材を保持し、内蔵の素材を表示します。"
   }
 }

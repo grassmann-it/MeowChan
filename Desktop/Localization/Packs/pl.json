@@ -6687,7 +6687,7 @@
     "settings.userThemes.export": "Eksportuj motyw…",
     "settings.userThemes.remove": "Usuń motyw…",
     "settings.userThemes.fileType": "Motyw MeowChan",
-    "settings.userThemes.importFileType": "Pliki motywów (.json, .jsonc, .colors, .yaml, .yml, .css)",
+    "settings.userThemes.importFileType": "Pliki motywów (.json, .jsonc, .colors, .yaml, .yml, .css, .meowpack)",
     "settings.userThemes.importKdeNotice": "Import kolorów KDE. MeowChan określił podstawę na podstawie kolorów tła i tekstu oraz odwzorował role kolorów schematu. Obramowania i efekty okien KDE nie są importowane.",
     "settings.userThemes.importBase16Notice": "Import kolorów Base16. Plik określa podstawę i przypisuje wszystkie 16 pozycji palety do ról kolorów. Role pochodne oraz ewentualne korekty kontrastu są wymienione w raporcie poniżej.",
     "settings.userThemes.importBase16InferredNotice": "Import kolorów Base16. MeowChan określił podstawę na podstawie kolorów tła i tekstu oraz przypisał wszystkie 16 pozycji palety do ról kolorów. Role pochodne oraz ewentualne korekty kontrastu są wymienione w raporcie poniżej.",
@@ -8075,6 +8075,14 @@
     "about.mascotCreditTitle": "Własna maskotka",
     "about.mascotCredit": "Pakiet „{0}”, wersja {1}. Licencja: {2}.",
     "about.mascotCreditAuthor": "Autor: {0}.",
-    "about.mascotExeHint": "Ten pakiet zastępuje koty tylko w nagłówku, w oknach i w zasobniku. Dwa koty powyżej i ich kredyt fotograficzny pozostają częścią MeowChana; ikona pliku programu pozostaje pomarańczowym kotem."
+    "about.mascotExeHint": "Ten pakiet zastępuje koty tylko w nagłówku, w oknach i w zasobniku. Dwa koty powyżej i ich kredyt fotograficzny pozostają częścią MeowChana; ikona pliku programu pozostaje pomarańczowym kotem.",
+    "settings.transfer.exportThemePacksHint": "Aby dołączyć pliki motywów, wyeksportuj pakiety motywów osobno.",
+    "settings.userThemes.exportPack": "Eksportuj pakiet motywu…",
+    "settings.userThemes.exportPackSize": "Ten pakiet przekracza ustawione limity pakietów motywów.",
+    "settings.userThemes.packLicensePrompt": "Podaj licencję, na której udostępniasz ten motyw.",
+    "settings.userThemes.packLicense": "Pakiet jest udostępniany na licencji {0}.",
+    "settings.userThemes.packAuthor": "Autor pakietu to {0}.",
+    "settings.userThemes.packPreview": "Sprawdź kolory przed zatwierdzeniem. Zatwierdzenie zainstaluje i włączy pakiet.",
+    "settings.userThemes.packAssetsStored": "Ta wersja zachowuje własne zasoby na potrzeby eksportu i wyświetla zasoby wbudowane."
   }
 }

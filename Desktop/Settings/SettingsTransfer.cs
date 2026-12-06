@@ -664,7 +664,7 @@ public static class SettingsTransfer
             FollowSystemAccent = source.FollowSystemAccent,
             WindowBorderColor = source.WindowBorderColor,
             DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop,
-            UserThemes = source.UserThemes, // immutable like the built-in overrides
+            UserThemes = source.UserThemes.ForPortableSettings(),
             ThemeOverrides = source.ThemeOverrides, // immutable: sharing the instance is a detached value copy
             ThemeManifestKiB = source.ThemeManifestKiB,
             ThemeTokenEntries = source.ThemeTokenEntries,

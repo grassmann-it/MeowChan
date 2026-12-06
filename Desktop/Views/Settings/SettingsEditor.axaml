@@ -270,6 +270,8 @@
                                     <Button x:Name="ExportThemeButton" Classes="settings-action-text" Content="{Binding ExportThemeLabel}" AutomationProperties.Name="{Binding ExportThemeLabel}" Click="OnExportThemeClick" />
                                     <Button x:Name="RemoveThemeButton" Classes="settings-action-text" Grid.Column="1" Content="{Binding RemoveThemeLabel}" AutomationProperties.Name="{Binding RemoveThemeLabel}" Click="OnRemoveThemeClick" />
                                 </Grid>
+                                <Button x:Name="ExportThemePackButton" Classes="settings-action-text" IsVisible="{Binding CanPackageStandaloneTheme}"
+                                        Content="{Binding ExportThemePackLabel}" AutomationProperties.Name="{Binding ExportThemePackLabel}" Click="OnExportThemePackClick" />
                             </StackPanel>
                         </Grid>
                     </Border>

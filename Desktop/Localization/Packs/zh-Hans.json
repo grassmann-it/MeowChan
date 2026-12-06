@@ -6469,7 +6469,7 @@
     "settings.userThemes.export": "导出主题…",
     "settings.userThemes.remove": "移除主题…",
     "settings.userThemes.fileType": "MeowChan 主题",
-    "settings.userThemes.importFileType": "主题文件（.json、.jsonc、.colors、.yaml、.yml、.css）",
+    "settings.userThemes.importFileType": "主题文件（.json、.jsonc、.colors、.yaml、.yml、.css、.meowpack）",
     "settings.userThemes.importKdeNotice": "KDE 配色导入。MeowChan 根据背景色和文字色推断了基础主题，并映射了该配色的颜色角色。不会导入窗口边框和 KDE 窗口效果。",
     "settings.userThemes.importBase16Notice": "Base16 配色导入。基础主题由文件指定，全部 16 个调色板槽位均已映射到颜色角色。派生角色和对比度调整会列在下方报告中。",
     "settings.userThemes.importBase16InferredNotice": "Base16 配色导入。MeowChan 根据背景色和文字色推断了基础主题，并将全部 16 个调色板槽位映射到颜色角色。派生角色和对比度调整会列在下方报告中。",
@@ -7864,6 +7864,14 @@
     "about.mascotCreditTitle": "自己的吉祥物",
     "about.mascotCredit": "包“{0}”，版本 {1}。许可证：{2}。",
     "about.mascotCreditAuthor": "作者：{0}。",
-    "about.mascotExeHint": "此包仅替换页眉、窗口和托盘中的猫咪。上面的两只猫及其照片署名仍是 MeowChan 的一部分；程序文件的图标仍是橘猫。"
+    "about.mascotExeHint": "此包仅替换页眉、窗口和托盘中的猫咪。上面的两只猫及其照片署名仍是 MeowChan 的一部分；程序文件的图标仍是橘猫。",
+    "settings.transfer.exportThemePacksHint": "如需包含主题文件，请单独导出主题包。",
+    "settings.userThemes.exportPack": "导出主题包…",
+    "settings.userThemes.exportPackSize": "此主题包超出了设置的主题包限制。",
+    "settings.userThemes.packLicensePrompt": "请输入用于共享此主题的许可证。",
+    "settings.userThemes.packLicense": "此主题包采用 {0} 许可证。",
+    "settings.userThemes.packAuthor": "作者为 {0}。",
+    "settings.userThemes.packPreview": "请先预览配色。应用后会安装并启用此主题包。",
+    "settings.userThemes.packAssetsStored": "此版本保留自定义资源以供导出，并显示内置资源。"
   }
 }

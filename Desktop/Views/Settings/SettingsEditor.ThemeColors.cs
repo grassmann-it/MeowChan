@@ -66,7 +66,9 @@ public partial class SettingsEditor
     public string ImportThemeLabel => Texts.T(UserThemeText + "import");
     public bool CanImportDesktopTheme => DesktopThemeDiscovery.IsAvailable;
     public string ImportDesktopThemeLabel => Texts.T(UserThemeText + "importDesktop");
-    public string ExportThemeLabel => Texts.T(UserThemeText + "export");
+    public string ExportThemeLabel => SelectedUserTheme?.PackageId == null ? Texts.T(UserThemeText + "export") : ExportThemePackLabel;
+    public string ExportThemePackLabel => Texts.T(UserThemeText + "exportPack");
+    public bool CanPackageStandaloneTheme => SelectedUserTheme is { PackageId: null };
     public string RemoveThemeLabel => Texts.T(UserThemeText + "remove");
 
     internal ThemeColorsDialog? ThemeColorsWindow => _themeColorsDialog;
@@ -97,7 +99,8 @@ public partial class SettingsEditor
     {
         Raise(new[]
         {
-            nameof(HasSelectedUserTheme), nameof(ThemeColorsHint), nameof(ThemeColorsOpenLabel), nameof(CreateThemeLabel)
+            nameof(HasSelectedUserTheme), nameof(ThemeColorsHint), nameof(ThemeColorsOpenLabel), nameof(CreateThemeLabel),
+            nameof(ExportThemeLabel), nameof(CanPackageStandaloneTheme)
         });
         RefreshAccentColorDisplay();
     }
@@ -105,7 +108,7 @@ public partial class SettingsEditor
     private void RaiseThemeEditorTextsChanged()
     {
         Raise(new[] { nameof(AccentColorLabel), nameof(FollowSystemAccentLabel), nameof(FollowSystemAccentHint), nameof(ThemeColorsLabel), nameof(UserThemesLabel), nameof(UserThemesHint),
-            nameof(ImportThemeLabel), nameof(ImportDesktopThemeLabel), nameof(ExportThemeLabel), nameof(RemoveThemeLabel) });
+            nameof(ImportThemeLabel), nameof(ImportDesktopThemeLabel), nameof(ExportThemeLabel), nameof(ExportThemePackLabel), nameof(RemoveThemeLabel) });
         RaiseSelectedThemeActions();
     }
 
@@ -416,7 +419,7 @@ public partial class SettingsEditor
             ThemeTokenTheme baseTheme = copy != null ? UserThemeBase(copy) : SelectedBase(owner);
             ThemeColorOverrides colors = copy?.Overrides ?? SelectedBuiltInColors(baseTheme);
             string title = copy == null ? "createTitle" : "copyTitle";
-            await ShowNewThemeAsync(owner, baseTheme, colors, title, document: copy?.Document);
+            await ShowNewThemeAsync(owner, baseTheme, colors, title, document: copy?.Document, packageId: copy?.PackageId);
         }
         catch (Exception error)
         {
@@ -435,24 +438,7 @@ public partial class SettingsEditor
             ThemeSchemeSelector chooseScheme = (names, _) => Dispatcher.UIThread.InvokeAsync(() => ThemeSchemeChoiceDialog.ChooseAsync(owner, names));
             ThemeFileData? file = await PickThemeFileAsync(cancellation => ThemeFilePicker.ImportAsync(owner.StorageProvider,
                 Texts.T(UserThemeText + "importTitle"), Texts.T(UserThemeText + "importFileType"), cancellation, _config.ForeignThemeFileKiB, chooseScheme, limit, _config.ThemeLimits));
-            if (file != null && !_isClosed && IsEditable)
-            {
-                if (file.Origin != null)
-                    file = ExternalThemeContrast.Fit(file, BuiltInPalette(file.BaseTheme));
-                IReadOnlyList<ThemeTokenDiagnostic> notices = file.Diagnostics;
-                if (file.Document is { } document)
-                {
-                    ThemeResolution resolution = ThemeResolver.Resolve(document, BuiltInPalette);
-                    if (!resolution.Accepted)
-                    {
-                        ReportThemeDiagnostic(resolution.Diagnostics.First(issue => issue.Severity == ThemeTokenDiagnosticSeverity.Error));
-                        return;
-                    }
-                    notices = notices.Concat(resolution.Diagnostics).ToArray();
-                }
-                await ShowNewThemeAsync(owner, file.BaseTheme, file.Overrides, "importTitle", file.Name, file.Origin,
-                    file.AdjustedForContrast, file.Document, notices, file.ImportReport);
-            }
+            if (file != null) await ReviewImportedThemeAsync(owner, file);
         }
         catch (OperationCanceledException) { }
         catch (ThemeFileException error)
@@ -491,7 +477,7 @@ public partial class SettingsEditor
             int limit = _config.GtkCssImportLimitKiB;
             ThemeFileData file = await PickThemeFileAsync(cancellation => Task.Run(() =>
                 DesktopThemeDiscovery.ReadAsync(entry, limit, cancellation), cancellation));
-            await PreviewImportedThemeAsync(owner, file);
+            await ReviewImportedThemeAsync(owner, file);
         }
         catch (OperationCanceledException) { }
         catch (ThemeFileException error) { await ShowThemeImportErrorAsync(owner, error.Reason); }
@@ -529,15 +515,6 @@ public partial class SettingsEditor
         return dialog.ShowDialog<DesktopThemeDiscovery.Entry?>(owner);
     }
 
-    private Task PreviewImportedThemeAsync(Window owner, ThemeFileData file)
-    {
-        if (_isClosed || !IsEditable) return Task.CompletedTask;
-        if (file.Origin != null)
-            file = ExternalThemeContrast.Fit(file, BuiltInPalette(file.BaseTheme));
-        return ShowNewThemeAsync(owner, file.BaseTheme, file.Overrides, "importTitle", file.Name, file.Origin,
-            file.AdjustedForContrast, importReport: file.ImportReport);
-    }
-
     private Task ShowThemeImportErrorAsync(Window owner, ThemeFileError error)
     {
         if (_isClosed) return Task.CompletedTask;
@@ -556,13 +533,49 @@ public partial class SettingsEditor
         DialogPrompt.BuildNotice(Texts.T(UserThemeText + "importTitle"), Texts.T(UserThemeText + key),
             Texts.T("action.close"), automationId).ShowDialog(owner);
 
-    private async void OnExportThemeClick(object? sender, RoutedEventArgs e)
+    internal async Task ReviewImportedThemeAsync(Window owner, ThemeFileData file)
+    {
+        if (_isClosed || !IsEditable) return;
+        if (file.Origin != null)
+            file = ExternalThemeContrast.Fit(file, BuiltInPalette(file.BaseTheme));
+        IReadOnlyList<ThemeTokenDiagnostic> notices = file.Diagnostics;
+        if (file.Document is { } document)
+        {
+            ThemeResolution resolution = ThemeResolver.Resolve(document, BuiltInPalette);
+            if (!resolution.Accepted)
+            {
+                ReportThemeDiagnostic(resolution.Diagnostics.First(issue => issue.Severity == ThemeTokenDiagnosticSeverity.Error));
+                return;
+            }
+            notices = notices.Concat(resolution.Diagnostics).ToArray();
+        }
+        await ShowNewThemeAsync(owner, file.BaseTheme, file.Overrides, "importTitle", file.Name, file.Origin,
+            file.AdjustedForContrast, file.Document, notices, pack: file.Pack, importReport: file.ImportReport);
+    }
+
+    private void OnExportThemeClick(object? sender, RoutedEventArgs e) => ExportSelectedTheme(asPack: SelectedUserTheme?.PackageId != null);
+
+    private void OnExportThemePackClick(object? sender, RoutedEventArgs e) => ExportSelectedTheme(asPack: true);
+
+    private async void ExportSelectedTheme(bool asPack)
     {
         try
         {
             if (GetThemeDialogOwner() is not { } owner || SelectedUserTheme is not { } theme) return;
-            bool exported = await PickThemeFileAsync(cancellation => ThemeFilePicker.ExportAsync(owner.StorageProvider, theme,
-                ExportThemeLabel, Texts.T(UserThemeText + "fileType"), cancellation));
+            bool exported;
+            if (asPack)
+            {
+                string? license = theme.Document?.Meta.License;
+                if (!UserThemeLibrary.IsPackLicense(license)) license = await AskForThemePackLicenseAsync(owner);
+                if (license == null || _isClosed || !IsEditable) return;
+                exported = await PickThemeFileAsync(cancellation => ThemeFilePicker.ExportPackAsync(owner.StorageProvider, theme,
+                    _config.ProfileDirectory ?? Config.GetConfigDirectory(), ExportThemePackLabel, license, _config.ThemeLimits, cancellation));
+            }
+            else
+            {
+                exported = await PickThemeFileAsync(cancellation => ThemeFilePicker.ExportAsync(owner.StorageProvider, theme,
+                    ExportThemeLabel, Texts.T(UserThemeText + "fileType"), cancellation));
+            }
             if (exported && !_isClosed)
             {
                 ClearThemeError();
@@ -571,7 +584,26 @@ public partial class SettingsEditor
         }
         catch (OperationCanceledException) { }
         catch (ThemeExportUnsafeTargetException) { ReportThemeError(UserThemeText + "exportNeedsSafeTarget"); }
+        catch (ThemeFileException error) when (error.Reason == ThemeFileError.TooLarge) { ReportThemeError(UserThemeText + "exportPackSize"); }
         catch (Exception) { ReportThemeError(UserThemeText + "exportFailed"); }
+    }
+
+    private Task<string?> AskForThemePackLicenseAsync(Window owner)
+    {
+        Window dialog = DialogWindow.Create(ExportThemePackLabel, DialogSize.S, modal: true, heightToContent: true);
+        TextBlock label = new() { Text = Texts.T(UserThemeText + "packLicensePrompt"), TextWrapping = TextWrapping.Wrap };
+        TextBox input = new() { Name = "ThemePackLicense", MaxLength = DesignTokenBounds.MaxMetadataLength };
+        AutomationProperties.SetLabeledBy(input, label);
+        Button accept = new() { Content = ExportThemePackLabel, IsEnabled = false, Classes = { "primary" } };
+        Button cancel = new() { Content = Texts.T("action.cancel") };
+        StackPanel body = new() { Margin = new Thickness(16, 0, 16, 16), Spacing = 8, Children = { label, input } };
+        DialogWindow.Frame(dialog, DialogFrame.Build(header: null, body, DialogFooter.Build(accept, [cancel])), modal: true);
+        input.TextChanged += (_, _) => accept.IsEnabled = UserThemeLibrary.IsPackLicense(input.Text?.Trim());
+        accept.Click += (_, _) => dialog.Close(input.Text?.Trim());
+        cancel.Click += (_, _) => dialog.Close();
+        dialog.Opened += (_, _) => input.Focus();
+        DialogEscape.Attach(dialog);
+        return dialog.ShowDialog<string?>(owner);
     }
 
     private async void OnRemoveThemeClick(object? sender, RoutedEventArgs e)
@@ -633,13 +665,13 @@ public partial class SettingsEditor
     private Task ShowNewThemeAsync(Window owner, ThemeTokenTheme baseTheme, ThemeColorOverrides colors, string title,
         string? name = null, ThemeImportOrigin? importOrigin = null, bool adjustedForContrast = false,
         ThemeTokenDocument? document = null, IReadOnlyList<ThemeTokenDiagnostic>? diagnostics = null,
-        ThemeImportReport? importReport = null)
+        ThemePack? pack = null, Guid? packageId = null, ThemeImportReport? importReport = null)
     {
         var entry = new ThemeColorsDialog.NamedTheme(UserThemeText + title, name, NameError, importOrigin, adjustedForContrast,
             document?.Variants.Count == 2, document?.Variants.Values.Any(layer => layer.Reader != null) == true, diagnostics,
-            importReport, ActiveReaderPresetName());
+            pack?.Theme.Document?.Meta, pack?.HasReferencedAssets == true, importReport, ActiveReaderPresetName());
         return ShowNamedThemeDialogAsync(owner, baseTheme, colors, entry,
-            (draftName, draft) => SaveNewThemeAsync(draftName, baseTheme, draft, document), document);
+            (draftName, draft) => SaveNewThemeAsync(draftName, baseTheme, draft, document, pack, packageId), document);
     }
 
     private string? NameError(string? name) => _config.UserThemes.ValidateName(name) switch
@@ -660,8 +692,9 @@ public partial class SettingsEditor
                 document!.WithColors(baseTheme, draft), draft, _config, out _));
             return accepted;
         }
-        ThemeColorsDialog dialog = new(model, baseTheme, save, named, ApplyTrialOverrides, ApplyTrialVariant,
-            document == null ? null : PreviewDocument);
+        bool packagePreview = named.PackageMetadata != null;
+        ThemeColorsDialog dialog = new(model, baseTheme, save, named, packagePreview ? null : ApplyTrialOverrides,
+            packagePreview ? null : ApplyTrialVariant, document == null || packagePreview ? null : PreviewDocument);
         return ShowThemeDialogAsync(owner, dialog);
     }
 
@@ -712,10 +745,17 @@ public partial class SettingsEditor
         finally { IsBusy = false; }
     }
 
-    private async Task SaveNewThemeAsync(string? name, ThemeTokenTheme baseTheme, ThemeColorOverrides colors, ThemeTokenDocument? document)
+    private async Task SaveNewThemeAsync(string? name, ThemeTokenTheme baseTheme, ThemeColorOverrides colors, ThemeTokenDocument? document,
+        ThemePack? pack, Guid? packageId)
     {
         Config candidate = _config.Clone();
-        if (candidate.UserThemes.TryAdd(name, baseTheme, colors, out UserThemeLibrary library, out UserTheme? theme, document) != UserThemeError.None || theme == null)
+        if (pack != null)
+        {
+            candidate.PendingThemePack = new PendingThemePack(Guid.NewGuid(), pack);
+            packageId = candidate.PendingThemePack.Id;
+        }
+        if (candidate.UserThemes.TryAdd(name, baseTheme, colors, out UserThemeLibrary library, out UserTheme? theme, document, packageId)
+            != UserThemeError.None || theme == null)
             throw new InvalidOperationException("The theme name is no longer available.");
         ValidateDocument(theme.Document);
         candidate.UserThemes = library;

@@ -6630,7 +6630,7 @@
     "settings.userThemes.export": "Esporta tema…",
     "settings.userThemes.remove": "Rimuovi tema…",
     "settings.userThemes.fileType": "Tema MeowChan",
-    "settings.userThemes.importFileType": "File di tema (.json, .jsonc, .colors, .yaml, .yml, .css)",
+    "settings.userThemes.importFileType": "File di tema (.json, .jsonc, .colors, .yaml, .yml, .css, .meowpack)",
     "settings.userThemes.importKdeNotice": "Importazione colori KDE. MeowChan ha dedotto la base dai colori di sfondo e del testo e ha mappato i ruoli colore dello schema. I bordi e gli effetti delle finestre KDE non vengono importati.",
     "settings.userThemes.importBase16Notice": "Importazione colori Base16. Il file specifica la base e assegna tutti i 16 slot della tavolozza ai ruoli colore. I ruoli derivati e gli eventuali adattamenti di contrasto sono elencati nel resoconto qui sotto.",
     "settings.userThemes.importBase16InferredNotice": "Importazione colori Base16. MeowChan ha dedotto la base dai colori di sfondo e del testo e ha assegnato tutti i 16 slot della tavolozza ai ruoli colore. I ruoli derivati e gli eventuali adattamenti di contrasto sono elencati nel resoconto qui sotto.",
@@ -8007,6 +8007,14 @@
     "about.mascotCreditTitle": "Mascotte personale",
     "about.mascotCredit": "Pacchetto «{0}», versione {1}. Licenza: {2}.",
     "about.mascotCreditAuthor": "Autore: {0}.",
-    "about.mascotExeHint": "Questo pacchetto sostituisce i gatti solo nell’intestazione, nelle finestre e nell’area di notifica. I due gatti qui sopra e il loro credito fotografico restano parte di MeowChan; l’icona del file del programma resta il gatto arancione."
+    "about.mascotExeHint": "Questo pacchetto sostituisce i gatti solo nell’intestazione, nelle finestre e nell’area di notifica. I due gatti qui sopra e il loro credito fotografico restano parte di MeowChan; l’icona del file del programma resta il gatto arancione.",
+    "settings.transfer.exportThemePacksHint": "Esporta separatamente i pacchetti dei temi per includere i relativi file.",
+    "settings.userThemes.exportPack": "Esporta pacchetto del tema…",
+    "settings.userThemes.exportPackSize": "Questo pacchetto supera i limiti impostati per i pacchetti dei temi.",
+    "settings.userThemes.packLicensePrompt": "Inserisci la licenza con cui condividi questo tema.",
+    "settings.userThemes.packLicense": "Il pacchetto è distribuito con licenza {0}.",
+    "settings.userThemes.packAuthor": "Creato da {0}.",
+    "settings.userThemes.packPreview": "Controlla i colori prima di applicare. Il pacchetto verrà installato e attivato.",
+    "settings.userThemes.packAssetsStored": "Questa versione conserva le risorse personalizzate per l’esportazione e mostra le risorse integrate."
   }
 }

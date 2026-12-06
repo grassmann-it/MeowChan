@@ -6624,7 +6624,7 @@
     "settings.userThemes.export": "Exportar tema…",
     "settings.userThemes.remove": "Quitar tema…",
     "settings.userThemes.fileType": "Tema de MeowChan",
-    "settings.userThemes.importFileType": "Archivos de tema (.json, .jsonc, .colors, .yaml, .yml, .css)",
+    "settings.userThemes.importFileType": "Archivos de tema (.json, .jsonc, .colors, .yaml, .yml, .css, .meowpack)",
     "settings.userThemes.importKdeNotice": "Importación de colores de KDE. MeowChan ha deducido la base a partir de los colores de fondo y del texto y ha asignado los roles de color del esquema. Los marcos y efectos de ventana de KDE no se importan.",
     "settings.userThemes.importBase16Notice": "Importación de colores de Base16. El archivo indica la base y asigna las 16 posiciones de la paleta a roles de color. Los roles derivados y posibles ajustes de contraste figuran en el informe de abajo.",
     "settings.userThemes.importBase16InferredNotice": "Importación de colores de Base16. MeowChan ha deducido la base a partir de los colores de fondo y del texto y ha asignado las 16 posiciones de la paleta a roles de color. Los roles derivados y posibles ajustes de contraste figuran en el informe de abajo.",
@@ -8001,6 +8001,14 @@
     "about.mascotCreditTitle": "Mascota propia",
     "about.mascotCredit": "Paquete «{0}», versión {1}. Licencia: {2}.",
     "about.mascotCreditAuthor": "Autor: {0}.",
-    "about.mascotExeHint": "Este paquete solo reemplaza los gatos de la cabecera, de las ventanas y de la bandeja. Los dos gatos de arriba y su crédito fotográfico siguen formando parte de MeowChan; el icono del archivo del programa sigue siendo el gato naranja."
+    "about.mascotExeHint": "Este paquete solo reemplaza los gatos de la cabecera, de las ventanas y de la bandeja. Los dos gatos de arriba y su crédito fotográfico siguen formando parte de MeowChan; el icono del archivo del programa sigue siendo el gato naranja.",
+    "settings.transfer.exportThemePacksHint": "Exporta los paquetes de temas por separado para incluir sus archivos.",
+    "settings.userThemes.exportPack": "Exportar paquete de tema…",
+    "settings.userThemes.exportPackSize": "Este paquete supera los límites configurados para los paquetes de temas.",
+    "settings.userThemes.packLicensePrompt": "Introduce la licencia con la que compartes este tema.",
+    "settings.userThemes.packLicense": "El paquete usa la licencia {0}.",
+    "settings.userThemes.packAuthor": "Creado por {0}.",
+    "settings.userThemes.packPreview": "Revisa los colores antes de aplicar. Al aplicar se instala y activa el paquete.",
+    "settings.userThemes.packAssetsStored": "Esta versión conserva los recursos personalizados para exportarlos y muestra los recursos integrados."
   }
 }

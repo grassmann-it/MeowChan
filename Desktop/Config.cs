@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using MeowChan.Boards.Base;
 using MeowChan.Models;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Theming;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Taggers;
@@ -4164,9 +4165,9 @@ namespace MeowChan
             if (System.Text.Encoding.UTF8.GetByteCount(json) > SettingsFileCeilingBytes)
                 throw new InvalidDataException($"The settings are larger than their fixed {SettingsFileCeilingBytes / (1024 * 1024)} MiB file ceiling; nothing was written.");
 
-            LoadStatus currentStatus = TryRead(filePath, _relativePathBaseDirectory, out _, out _);
+            LoadStatus currentStatus = TryRead(filePath, _relativePathBaseDirectory, out Config? previous, out _);
             string backupPath = filePath + ".bak";
-            LoadStatus backupStatus = TryRead(backupPath, _relativePathBaseDirectory, out _, out _);
+            LoadStatus backupStatus = TryRead(backupPath, _relativePathBaseDirectory, out Config? backup, out _);
             // Recheck destination too: a freshly constructed Config is not a recovery bypass.
             if (currentStatus is LoadStatus.Invalid or LoadStatus.Unsupported || backupStatus == LoadStatus.Unsupported
                 || currentStatus == LoadStatus.Missing && backupStatus != LoadStatus.Missing
@@ -4178,8 +4179,28 @@ namespace MeowChan
             if (currentStatus == LoadStatus.Valid && backupStatus == LoadStatus.Invalid)
                 AtomicJsonFile.PreserveFile(backupPath);
 
-            AtomicJsonFile.WriteAllText(filePath, json, backupCurrentFile: currentStatus == LoadStatus.Valid,
-                allowEquivalentWindowsAcl: _writeLease != null);
+            PendingThemePack? installed = PendingThemePack;
+            if (installed != null)
+            {
+                UserTheme theme = UserThemes.Themes.Single(theme => theme.PackageId == installed.Id);
+                ThemePackStore.Install(directory, installed, theme, ThemeLimits);
+            }
+            try
+            {
+                AtomicJsonFile.WriteAllText(filePath, json, backupCurrentFile: currentStatus == LoadStatus.Valid,
+                    allowEquivalentWindowsAcl: _writeLease != null);
+            }
+            catch
+            {
+                if (installed != null) ThemePackStore.Retire(directory, installed.Id);
+                throw;
+            }
+            PendingThemePack = null;
+            // The previous primary just became the backup. Keep assets reachable from either snapshot.
+            if (currentStatus == LoadStatus.Valid && previous != null && backup != null)
+                foreach (UserTheme old in backup.UserThemes.Themes)
+                    if (old.PackageId is { } id && !previous.UserThemes.ReferencesPackage(id) && !UserThemes.ReferencesPackage(id))
+                        ThemePackStore.Retire(directory, id);
             _profileDirectory = directory;
             Origin = ProfileOrigin.ExistingValid;
             LoadWarning = null;

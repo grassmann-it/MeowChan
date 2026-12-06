@@ -26,6 +26,9 @@ public partial class Config
     [JsonIgnore]
     internal SettingsThemeBaseline? SettingsBaselineTheme { get; set; }
 
+    [JsonIgnore]
+    internal PendingThemePack? PendingThemePack { get; set; }
+
     /// <summary>Reconciles edited theme fields with settings saved since the draft was made.</summary>
     internal void MergeThemeSettings(Config live, SettingsThemeBaseline? baseline)
     {

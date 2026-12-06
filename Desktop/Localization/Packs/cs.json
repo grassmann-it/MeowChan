@@ -6687,7 +6687,7 @@
     "settings.userThemes.export": "Exportovat motiv…",
     "settings.userThemes.remove": "Odebrat motiv…",
     "settings.userThemes.fileType": "Motiv MeowChan",
-    "settings.userThemes.importFileType": "Soubory motivů (.json, .jsonc, .colors, .yaml, .yml, .css)",
+    "settings.userThemes.importFileType": "Soubory motivů (.json, .jsonc, .colors, .yaml, .yml, .css, .meowpack)",
     "settings.userThemes.importKdeNotice": "Barevný import KDE. MeowChan odvodil základ z barvy pozadí a textu a převzal barevné role schématu. Rámečky oken ani efekty oken KDE se neimportují.",
     "settings.userThemes.importBase16Notice": "Barevný import Base16. Základ určuje soubor a všech 16 pozic palety se přiřadí barevným rolím. Odvozené role a případné úpravy kontrastu jsou uvedeny v přehledu níže.",
     "settings.userThemes.importBase16InferredNotice": "Barevný import Base16. MeowChan odvodil základ z barvy pozadí a textu a všech 16 pozic palety přiřadil barevným rolím. Odvozené role a případné úpravy kontrastu jsou uvedeny v přehledu níže.",
@@ -8075,6 +8075,14 @@
     "about.mascotCreditTitle": "Vlastní maskot",
     "about.mascotCredit": "Balíček „{0}“, verze {1}. Licence: {2}.",
     "about.mascotCreditAuthor": "Autor: {0}.",
-    "about.mascotExeHint": "Tento balíček nahrazuje kočky pouze v záhlaví, v oknech a v oznamovací oblasti. Dvě kočky výše a jejich fotokredit zůstávají součástí MeowChanu; ikona souboru programu zůstává oranžovou kočkou."
+    "about.mascotExeHint": "Tento balíček nahrazuje kočky pouze v záhlaví, v oknech a v oznamovací oblasti. Dvě kočky výše a jejich fotokredit zůstávají součástí MeowChanu; ikona souboru programu zůstává oranžovou kočkou.",
+    "settings.transfer.exportThemePacksHint": "Chcete-li přenést i soubory motivů, exportujte balíčky motivů samostatně.",
+    "settings.userThemes.exportPack": "Exportovat balíček motivu…",
+    "settings.userThemes.exportPackSize": "Tento balíček překračuje nastavené limity pro balíčky motivů.",
+    "settings.userThemes.packLicensePrompt": "Zadejte licenci, pod kterou tento motiv sdílíte.",
+    "settings.userThemes.packLicense": "Licence balíčku je {0}.",
+    "settings.userThemes.packAuthor": "Vytvořil(a) {0}.",
+    "settings.userThemes.packPreview": "Před potvrzením si prohlédněte barvy. Potvrzením se balíček nainstaluje a aktivuje.",
+    "settings.userThemes.packAssetsStored": "Tato verze uchovává vlastní prostředky pro export a zobrazuje vestavěné prostředky."
   }
 }
