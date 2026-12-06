@@ -65,7 +65,7 @@ internal static class LocalMediaTagRevalidation
         // link of the post to its saved asset says whether the occurrence still exists. Without a reader they stay Unreadable.
         int[] booru = Enumerable.Range(0, observations.Count)
             .Where(index => BooruMediaIdentity.IsBooruThread(observations[index].Locator.Thread)).ToArray();
-        if (booru.Length > 0 && readBooru != null && (!verifyBytes || guardBooruOpen != null))
+        if (booru.Length > 0 && readBooru != null)
             await CheckBooruAsync(observations, booru, readBooru, openManifest, verifyBytes, results, token, guardBooruOpen)
                 .ConfigureAwait(false);
         if (imported.Length + folders.Length + booru.Length == observations.Count) return results;

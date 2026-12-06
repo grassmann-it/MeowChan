@@ -372,6 +372,86 @@ public sealed class MediaStampScopeTests
         Assert.Equal(tagged, Snapshot(session).Revision);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MatchEditorCancelsAWaitingBatchOrUndoWhenTheQueryIsEdited(bool undo) => WithProfile(async (window, session, _) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        MediaSelectionTagServices services = Assert.IsType<MediaSelectionTagServices>(page.TagServices);
+        var add = services.AddEntry;
+        var undoEntry = services.UndoEntry;
+        Assert.NotNull(add);
+        Assert.NotNull(undoEntry);
+        TaskCompletionSource<(Func<bool> Current, CancellationToken Token)> blocked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken deadline = BooruComponentDispatcher.Cancellation;
+        async Task HoldAsync(Func<bool> current, CancellationToken ct)
+        {
+            blocked.SetResult((current, ct));
+            await release.Task.WaitAsync(deadline);
+        }
+        page.TagServices = services with
+        {
+            AddEntry = undo ? add : async (names, subjects, revision, current, ct) =>
+            {
+                await HoldAsync(current, ct);
+                return await add(names, subjects, revision, current, ct);
+            },
+            UndoEntry = !undo ? undoEntry : async (entry, current, ct) =>
+            {
+                await HoldAsync(current, ct);
+                return await undoEntry(entry, current, ct);
+            }
+        };
+
+        InvokeMediaMatchAction(page, "MediaStampTagAll");
+        QuickTagPopover popover = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
+        Click(Assert.IsType<QuickTagSurface>(popover.Surface).AdvancedButton);
+        await BooruTestSupport.WaitAsync(() => page.SelectionTagWindow is { IsVisible: true }, "the advanced match editor");
+        MediaSelectionTagDialog dialog = Assert.IsType<MediaSelectionTagDialog>(page.SelectionTagWindow);
+        Assert.True(dialog.Session.Count >= 2);
+        PrivateTagStoreSnapshot before = Snapshot(session);
+        dialog.Input.Text = "query-batch-one, query-batch-two";
+        if (undo)
+        {
+            Click(dialog.AddButton);
+            await BooruTestSupport.WaitAsync(() => dialog.UndoButton.IsEffectivelyVisible && dialog.UndoButton.IsEffectivelyEnabled,
+                "the successful batch to offer undo");
+            await page.PresentTask;
+            PrivateTagStoreSnapshot added = Snapshot(session);
+            Assert.Equal(before.Revision + 1, added.Revision);
+            Assert.All(dialog.Session.Subjects(), subject =>
+            {
+                Assert.Contains(added.TagsOf(subject), tag => tag.Name.Display == "query-batch-one");
+                Assert.Contains(added.TagsOf(subject), tag => tag.Name.Display == "query-batch-two");
+            });
+            before = added;
+        }
+        string file = Path.Combine(session.ProfileDirectory, PrivateTagStore.FileName);
+        byte[] original = File.ReadAllBytes(file);
+        try
+        {
+            Click(undo ? dialog.UndoButton : dialog.AddButton);
+            var (current, writeToken) = await blocked.Task.WaitAsync(deadline);
+            Assert.True(current());
+            page.NameFilter.Debounce = TimeSpan.FromMinutes(1);
+            page.NameFilter.Text = "no-fixture-matches";
+            Assert.True(page.NameFilter.IsQueryPending);
+            Assert.True(dialog.IsVisible); // The posted close has yet to cancel the dialog lifetime.
+            Assert.True(writeToken.IsCancellationRequested);
+            Assert.False(current());
+        }
+        finally { release.TrySetResult(); }
+
+        await BooruTestSupport.WaitAsync(() => !dialog.Session.Busy && !dialog.IsVisible, "the cancelled batch to finish");
+        Assert.Equal(before.Revision, Snapshot(session).Revision);
+        Assert.Equal(original, File.ReadAllBytes(file));
+    });
+
     [Fact]
     public void ConfirmedMatchStampStopsAtANameEditBeforeTheFirstWrite() => WithProfile(async (window, session, fixture) =>
     {

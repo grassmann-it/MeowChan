@@ -1192,7 +1192,7 @@ internal sealed partial class PrivateTagStore
 
     // The change also sees the exact bytes it starts from (a merge keeps them for its undo).
     private PrivateTagCommit Mutate(ProfileAdmissionToken admission, long? expectedRevision, CancellationToken token,
-        Func<Model, byte[], (bool Changed, TagId Tag)> change, Action? beforePublish = null)
+        Func<Model, byte[], (bool Changed, TagId Tag)> change, Action? beforePublish = null, Action? checkAuthority = null)
     {
         ArgumentNullException.ThrowIfNull(admission);
         return _lease.RunStoreWrite(admission, () =>
@@ -1205,7 +1205,7 @@ internal sealed partial class PrivateTagStore
             if (!changed) return new PrivateTagCommit(false, tag, model.Snapshot(bytes));
             byte[] next = PrepareMutation(model, bytes.Length, out int priorVersion);
             beforePublish?.Invoke();
-            return new PrivateTagCommit(true, tag, PublishMutation(model, bytes, next, priorVersion, token));
+            return new PrivateTagCommit(true, tag, PublishMutation(model, bytes, next, priorVersion, token, checkAuthority));
         });
     }
 
@@ -1221,7 +1221,8 @@ internal sealed partial class PrivateTagStore
         return PrepareWrite(model, priorLength, ignoreConfiguredLimit);
     }
 
-    private PrivateTagStoreSnapshot PublishMutation(Model model, byte[] prior, byte[] next, int priorVersion, CancellationToken token)
+    private PrivateTagStoreSnapshot PublishMutation(Model model, byte[] prior, byte[] next, int priorVersion, CancellationToken token,
+        Action? checkAuthority = null)
     {
         // The exact v1 bytes are secured before the replace; ".bak" alone would lose them at the next write.
         if (prior.Length > 0 && model.Version > priorVersion)
@@ -1233,7 +1234,7 @@ internal sealed partial class PrivateTagStore
         WritePhaseForTests?.Invoke(PrivateTagWritePhase.BeforeReplace);
         // One atomic replace publishes registrations together with the assignments that name them.
         // The serialized bytes are written as UTF-8 directly, without a string round trip (P-062).
-        AtomicJsonFile.WriteAllUtf8(_path, next, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true);
+        AtomicJsonFile.WriteAllUtf8(_path, next, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true, checkAuthority: checkAuthority);
         // The replaced primary, parsed in full above, is what ".bak" now holds for the next write's check.
         if (prior.Length > 0)
         {
