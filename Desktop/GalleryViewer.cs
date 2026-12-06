@@ -392,7 +392,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         // The "where am I" line goes through the work-view gate (ApplyChrome), which needs its id from the first frame.
         WorkViewElement.SetId(_scope, "gallery.info.scope");
         // Subscribe before any of these subtrees can enter a presentation root.
-        foreach (Control control in new Control[] { _overlayFooter, _chrome, _infoOverlay,
+        foreach (Control control in new Control[] { _overlayFooterSlot, _chrome, _infoOverlay,
             _contextPanel, _helpPanel, _favoriteConfirmScrim, _favoriteConfirmPanel, _controlsEdgeIndicator, _postEdgeIndicator })
             GalleryControlTransfer.Track(control, () => !_terminalRetirement);
         foreach (Control indicator in new Control[] { _controlsEdgeIndicator, _postEdgeIndicator })
@@ -659,6 +659,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             }
             UpdateGifPresentation();
             AttachBlurredBackdropEnvironment();
+            _lastOverlayActivity = Stopwatch.GetTimestamp();
             ApplyOverlayPlacement();
             UpdateViewerInteractionTimer();
         };
@@ -1183,14 +1184,18 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         bool hadFocus = _contextPanel.IsKeyboardFocusWithin;
         _hoverContextOpen = hover && open;
         if (!hover && !open && notify) _suppressPostHoverUntilExit = true;
-        if (_contextOpen == open) return;
+        if (_contextOpen == open)
+        {
+            if (open) OnFooterWorkChanged();
+            return;
+        }
         _contextOpen = open;
         bool tagOnly = !open && ReleaseTagPanel(); // the slot closed under the tag panel: it goes, the post panel's preference stays
         // Deliberate reading stops automatic progression until explicit restart;
         // opening a panel is never permission to pause the native video itself.
         // In the tagging mode the tag panel is part of the work, not reading: the slideshow may go on (it waits while the panel is worked in).
         if (open && SlideshowBlockedByPanel) PauseSlideshow(pauseVideo: false);
-        if (!hover) RevealOverlayControls();
+        OnFooterWorkChanged();
         EnsureContextCurrent();
         LayoutContext();
         UpdateContextButton();
@@ -1353,7 +1358,12 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (_restore is not { } state || _entry == null || state.Key != _entry.Key || state.PostId != _entry.Post?.PostId
             || state.AttachmentPosition != _entry.Attachment?.Position) return;
         if (state.AssetSha256 != _entry.Asset.Sha256) { _restore = null; return; }
-        _restore = null; _contextOpen = state.ContextOpen;
+        _restore = null;
+        if (_contextOpen != state.ContextOpen)
+        {
+            _contextOpen = state.ContextOpen;
+            OnFooterWorkChanged();
+        }
         if (_contextOpen) HoldSlideshowAdvance();
         EnsureContextCurrent(); LayoutContext(); UpdateContextButton();
         UpdateLayout(); // Restored zoom uses the viewport after the context panel has been measured.
@@ -2226,13 +2236,18 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         window.AddHandler(KeyDownEvent, OnUnfocusedNativeWindowKeyDown, RoutingStrategies.Bubble);
         window.AddHandler(KeyUpEvent, OnFavoriteKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         window.Deactivated += OnHostWindowDeactivated;
+        window.Activated += OnHostWindowActivated;
     }
 
     private void UnbindNativeShortcutWindow()
     {
         _nativeShortcutWindow?.RemoveHandler(KeyDownEvent, OnUnfocusedNativeWindowKeyDown);
         _nativeShortcutWindow?.RemoveHandler(KeyUpEvent, OnFavoriteKeyUp);
-        if (_nativeShortcutWindow != null) _nativeShortcutWindow.Deactivated -= OnHostWindowDeactivated;
+        if (_nativeShortcutWindow != null)
+        {
+            _nativeShortcutWindow.Deactivated -= OnHostWindowDeactivated;
+            _nativeShortcutWindow.Activated -= OnHostWindowActivated;
+        }
         _nativeShortcutWindow = null;
     }
 
@@ -2326,7 +2341,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         UpdateFavoriteIndicators();
         // Permanently close both owners' placement admission before the FIRST await.
         // In particular, player disposal happens only after GIF retirement below.
-        foreach (Control control in new Control[] { _overlayFooter, _chrome, _infoOverlay,
+        foreach (Control control in new Control[] { _overlayFooterSlot, _chrome, _infoOverlay,
             _contextPanel, _helpPanel, _favoriteConfirmPanel, _controlsEdgeIndicator, _postEdgeIndicator, _close })
             GalleryControlTransfer.Cancel(control);
         RetireFilmstrip();

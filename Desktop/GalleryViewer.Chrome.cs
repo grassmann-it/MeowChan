@@ -351,6 +351,7 @@ internal sealed partial class GalleryViewer
     // StartTaggingMode and EndTaggingMode: the switch, the chrome and the screen reader follow the mode.
     private void OnGalleryModeChanged()
     {
+        OnFooterWorkChanged();
         RefreshSpread();
         PresentModeSwitch();
         ApplyChrome();
