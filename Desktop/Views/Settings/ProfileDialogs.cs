@@ -116,6 +116,9 @@ internal sealed class NewProfileDialog : Window, IDisposable
         _chooseDownloads.Click += async (_, _) => await ChooseAsync(_downloads, "profile.new.chooseDownloads");
         _chooseMedia.Click += async (_, _) => await ChooseAsync(_media, "profile.new.chooseMedia");
         _media.TextChanged += (_, _) => ClearError();
+        MirrorPathTooltip(_folder);
+        MirrorPathTooltip(_downloads);
+        MirrorPathTooltip(_media);
         _mediaOption.IsCheckedChanged += (_, _) =>
         {
             _mediaRow.IsVisible = _mediaOption.IsChecked == true;
@@ -235,6 +238,19 @@ internal sealed class NewProfileDialog : Window, IDisposable
         _downloadsRow.IsEnabled = !_folderIsProfile && !_busy;
         _create.Content = Texts.T(_folderIsProfile ? "profile.new.open" : "profile.new.create");
         AutomationProperties.SetName(_create, (string)_create.Content!);
+    }
+
+    private static void MirrorPathTooltip(TextBox box)
+    {
+        ToolTip.SetShowOnDisabled(box, true);
+        UpdatePathTooltip(box);
+        box.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty) UpdatePathTooltip(box); };
+    }
+
+    private static void UpdatePathTooltip(TextBox box)
+    {
+        string? path = box.Text?.Trim();
+        ToolTip.SetTip(box, string.IsNullOrEmpty(path) ? null : path);
     }
 
     private void ClearError() { _errorKey = null; _error.Text = string.Empty; }
@@ -402,7 +418,7 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
         _newProfile.Name = "SwitchProfileNew";
         _close.Classes.Add("subtle");
         StackPanel body = new() { Spacing = 12, Margin = new Thickness(16, 0, 16, 16), Children = { _listLabel, _listState, _rows, _empty, _closeAfter } };
-        Border footer = DialogFooter.Build(_close, new Control[] { _newProfile });
+        Border footer = DialogFooter.Build(_close, leading: [_newProfile]);
         DialogWindow.Frame(this, DialogFrame.Build(_intro, body, footer, DialogFrame.ErrorStrip(_error, maxHeight: 96)), modal: true, captionName: "SwitchProfileChrome");
         _close.Click += (_, _) => { if (!_busy) Close(); };
         _rows.SizeChanged += (_, args) => ArrangeActions(args.NewSize.Width);
@@ -526,7 +542,7 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
     {
         ProfileRegistryEntry entry = state.Entry;
         TextBlock name = new() { Text = entry.Name, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
-        TextBlock path = new() { Text = entry.Path, TextWrapping = TextWrapping.Wrap };
+        SelectableTextBlock path = new() { Text = entry.Path, TextWrapping = TextWrapping.Wrap, Focusable = true };
         path.Classes.Add("workspace-meta");
         TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
         state.StatusText = status;
@@ -542,6 +558,7 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
             Button open = new() { Content = Texts.T("profile.switch.open"), Tag = entry.Path };
             open.Classes.Add("primary");
             AutomationProperties.SetName(open, Texts.T("profile.switch.openName", entry.Name));
+            ToolTip.SetShowOnDisabled(open, true);
             open.Click += async (_, _) => await OpenAsync(entry.Path);
             state.Open = open;
             StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8,
@@ -597,7 +614,13 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
         state.StatusText.Classes.Set("workspace-error", problem);
         state.StatusText.Classes.Set("workspace-meta", !problem);
         // Only a folder that answered "fine" can be opened; a row that is still being checked or did not answer cannot.
-        if (state.Open != null) state.Open.IsEnabled = state.Status == ProfileRowStatus.Ready;
+        if (state.Open != null)
+        {
+            bool canOpen = state.Status == ProfileRowStatus.Ready;
+            state.Open.IsEnabled = canOpen;
+            ToolTip.SetTip(state.Open, canOpen ? null : text);
+            AutomationProperties.SetHelpText(state.Open, canOpen ? string.Empty : text);
+        }
         if (state.Grid != null) AutomationProperties.SetName(state.Grid, entry.Name + ", " + text);
     }
 
