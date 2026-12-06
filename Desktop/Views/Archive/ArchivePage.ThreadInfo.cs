@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -279,7 +280,7 @@ public partial class ArchivePage
         {
             _daysOnly = daysOnly;
             MinWidth = 360;
-            Width = daysOnly ? 380 : 410;
+            Width = daysOnly ? 380 : 436;
             Spacing = 0;
             AutomationProperties.SetName(this, title);
             AutomationProperties.SetAutomationId(this, "ReaderThreadInfo");
@@ -315,7 +316,7 @@ public partial class ArchivePage
                 _tabs.First.Content = Texts.T("readerThreadInfo.tab.overview");
                 _tabs.Second.Content = Texts.T("readerThreadInfo.tile.media");
                 _tabs.Third.Content = Texts.T("readerThreadInfo.tile.links");
-                _tabs.HorizontalAlignment = HorizontalAlignment.Left;
+                _tabs.HorizontalAlignment = HorizontalAlignment.Stretch;
                 _tabs.Margin = new Thickness(Inset, 0, Inset, WorkspaceMetrics.Space8);
                 AutomationProperties.SetName(_tabs, Texts.T("readerThreadInfo.tabs"));
                 AutomationProperties.SetAutomationId(_tabs, "ReaderThreadInfoTabs");
@@ -405,15 +406,21 @@ public partial class ArchivePage
             StackPanel view = new() { Spacing = WorkspaceMetrics.Space12 };
             AutomationProperties.SetAutomationId(view, "ReaderThreadInfoOverview");
 
-            Grid tiles = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
+            Grid tiles = new()
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,*"),
+                RowDefinitions = new RowDefinitions("Auto,Auto"),
+                ColumnSpacing = WorkspaceMetrics.Space8,
+                RowSpacing = WorkspaceMetrics.Space8
+            };
             string mediaDetail = Texts.T("readerThreadInfo.tile.mediaDetail", overview.ImageCount, overview.VideoCount)
                 + (overview.MediaBytes is long bytes ? " · " + SizeText.Format(bytes) : "");
-            AddTile(tiles, 0, overview.TotalPosts, "readerThreadInfo.tile.posts",
+            AddTile(tiles, 0, 0, overview.TotalPosts, "readerThreadInfo.tile.posts",
                 overview.ShownPosts != overview.TotalPosts ? Texts.T("readerThreadInfo.tile.postsShown", overview.ShownPosts) : null);
-            AddTile(tiles, 1, overview.MediaCount, "readerThreadInfo.tile.media", mediaDetail);
-            AddTile(tiles, 2, overview.LinkCount, "readerThreadInfo.tile.links",
+            AddTile(tiles, 0, 1, overview.MediaCount, "readerThreadInfo.tile.media", mediaDetail);
+            AddTile(tiles, 1, 0, overview.LinkCount, "readerThreadInfo.tile.links",
                 Texts.T("readerThreadInfo.tile.linksDomains", overview.DomainCount));
-            AddTile(tiles, 3, overview.ActiveDays, "readerThreadInfo.tile.days", null, daysButton: true);
+            AddTile(tiles, 1, 1, overview.ActiveDays, "readerThreadInfo.tile.days", null, daysButton: true);
             view.Children.Add(tiles);
 
             StackPanel facts = new() { Spacing = WorkspaceMetrics.Space8 };
@@ -447,19 +454,44 @@ public partial class ArchivePage
             return view;
         }
 
-        private void AddTile(Grid tiles, int column, int value, string labelKey, string? detail, bool daysButton = false)
+        private void AddTile(Grid tiles, int column, int row, int value, string labelKey, string? detail, bool daysButton = false)
         {
-            StackPanel content = new() { Spacing = 2 };
-            content.Children.Add(new TextBlock { Text = value.ToString("N0", Texts.Culture), Classes = { "section-title", "tnum" } });
+            TextBlock number = new() { Text = value.ToString("N0", Texts.Culture), Classes = { "section-title", "tnum" } };
+            StackPanel content = new();
+            content[!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.2");
+            if (daysButton)
+            {
+                Control chevron = CommandBindings.NamedIcon("chevron-right", 14);
+                chevron[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
+                chevron.IsHitTestVisible = false;
+                chevron.VerticalAlignment = VerticalAlignment.Center;
+                Grid header = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+                header.Children.Add(number);
+                Grid.SetColumn(chevron, 1);
+                header.Children.Add(chevron);
+                content.Children.Add(header);
+            }
+            else
+            {
+                content.Children.Add(number);
+            }
             content.Children.Add(new TextBlock { Text = Texts.T(labelKey), Classes = { "workspace-meta" }, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis });
             if (detail != null)
                 content.Children.Add(new TextBlock { Text = detail, Classes = { "workspace-meta", "tnum" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
-            Border card = new() { CornerRadius = new CornerRadius(6) };
+            Border card = new();
+            card[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
             card[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
             if (daysButton)
             {
-                Button open = new() { Content = content, Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
+                Button open = new()
+                {
+                    Content = content,
+                    Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8),
+                    Cursor = PointerCursors.Hand,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch
+                };
                 open.Classes.Add("subtle");
                 AutomationProperties.SetAutomationId(open, "ReaderThreadInfoDays");
                 AutomationProperties.SetName(open, Texts.T("readerThreadInfo.openDay"));
@@ -469,10 +501,11 @@ public partial class ArchivePage
             }
             else
             {
-                content.Margin = new Thickness(8);
+                content.Margin = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8);
                 card.Child = content;
             }
             Grid.SetColumn(card, column);
+            Grid.SetRow(card, row);
             tiles.Children.Add(card);
         }
 
@@ -501,7 +534,7 @@ public partial class ArchivePage
             filter.Second.Content = Texts.T("readerThreadInfo.images", images);
             filter.Third.Content = Texts.T("readerThreadInfo.videos", videos);
             AutomationProperties.SetAutomationId(filter, "ReaderThreadInfoMediaFilter");
-            TextBox name = new() { PlaceholderText = Texts.T("readerThreadInfo.filterName") };
+            SearchBox name = new() { PlaceholderText = Texts.T("readerThreadInfo.filterName") };
             AutomationProperties.SetName(name, Texts.T("readerThreadInfo.filterName"));
             AutomationProperties.SetAutomationId(name, "ReaderThreadInfoMediaSearch");
             ThreadInfoListPane list = NewList("ReaderThreadInfoMedia", Texts.T("readerThreadInfo.media", info.Media.Count), "ReaderThreadInfoMediaJump");
