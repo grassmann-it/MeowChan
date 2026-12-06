@@ -13,7 +13,8 @@ namespace MeowChan.Desktop.Booru;
 
 internal sealed partial class BooruWorkbenchView
 {
-    private readonly WrapPanel _pagerRow = new() { HorizontalAlignment = HorizontalAlignment.Center, Classes = { "workspace-toolbar" } };
+    // Pager in the middle column, jump to the right of the same-width side columns: the pager itself, not pager plus jump, sits on the footer centre.
+    private readonly Grid _pagerRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox _jumpPage = new() { Width = 64, MaxLength = 4 };
     private readonly Button _jump = new() { Focusable = false, IsTabStop = false };
     private BooruResultRevision? _jumpRevision;
@@ -26,8 +27,13 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAutomationId(_bottomBar, "BooruResultsFooter");
         AutomationProperties.SetAutomationId(_jumpPage, "BooruPageNumber");
         AutomationProperties.SetAutomationId(_jump, "BooruPageJump");
+        Grid.SetColumn(_pager, 1);
         _pagerRow.Children.Add(_pager);
-        _pagerRow.Children.Add(new StackPanel { Classes = { "workspace-tool-group" }, Children = { _jumpPage, _jump } });
+        StackPanel jumpGroup = new() { Classes = { "workspace-tool-group" }, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        jumpGroup.Children.Add(_jumpPage);
+        jumpGroup.Children.Add(_jump);
+        Grid.SetColumn(jumpGroup, 2);
+        _pagerRow.Children.Add(jumpGroup);
         _jumpPage.TextChanged += (_, _) => _jump.IsEnabled = JumpTarget(_model.Search.View).HasValue;
         _jumpPage.AddHandler(KeyDownEvent, async (_, e) =>
         {
