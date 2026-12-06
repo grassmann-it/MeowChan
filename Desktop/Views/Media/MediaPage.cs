@@ -1110,6 +1110,13 @@ public sealed partial class MediaPage : UserControl
                 else ShowSelectionNote(MediaMenuReasons.Unavailable);
                 return;
             }
+            // media.similar.find: local similarity search on one eligible saved medium.
+            if (CommandBindings.Matches(e, PhotoSimilarityMenu.CommandId))
+            {
+                e.Handled = true;
+                TryFindSimilarOnSelection(explain: true);
+                return;
+            }
             // media.tags.edit: several selected tiles tag together (the selection bar's action), one edits its own tags.
             if (CommandBindings.Matches(e, "media.tags.edit"))
             {
@@ -1621,9 +1628,10 @@ public sealed partial class MediaPage : UserControl
         context.Add(MediaMenuBuilder.ContextItem(session, "media.occurrences", () => { ShowOccurrences(tile); return Task.CompletedTask; },
             () => tile.IsGroup, Run, MediaMenuReasons.Unavailable, "list"));
         (bool similarAvailable, string? similarReason) = PhotoSimilarityMenu.Evaluate(entry, several, FindSimilarPhotosRequested != null);
-        context.Add(MediaMenuBuilder.ContextItem(session, PhotoSimilarityMenu.ActionId,
+        context.Add(MediaMenuBuilder.ContextCommandItem(session, PhotoSimilarityMenu.CommandId,
             () => { FindSimilarPhotosRequested?.Invoke(entry); return Task.CompletedTask; },
-            () => similarAvailable && FindSimilarPhotosRequested != null, Run, similarReason, PhotoSimilarityMenu.Icon));
+            () => similarAvailable && FindSimilarPhotosRequested != null, Run, similarReason,
+            CommandCatalog.Label(PhotoSimilarityMenu.CommandId)));
         context.Add(MediaMenuBuilder.ContextCommandItem(session, "rules.edit-scope", () => { EditThreadRules?.Invoke(entry); return Task.CompletedTask; },
             () => EditThreadRules != null && HasThreadRules(entry), Run, Texts.T("media.rulesThreadUnavailable"), Texts.T("rules.thisThread")));
         // "Tag the selection" is the common "Rate and tag…" entry when several tiles are selected (one entry, one surface).

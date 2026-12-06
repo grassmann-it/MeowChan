@@ -47,6 +47,7 @@ public sealed partial class MediaPage
     };
     private readonly Button _selTag = new() { Name = "MediaSelectionTag" };
     private readonly Button _selGallery = new() { Name = "MediaSelectionGallery" };
+    private readonly Button _selSimilar = new() { Name = "MediaSelectionFindSimilar" };
     private readonly Button _selExport = new() { Name = "MediaSelectionExport" };
     private readonly Button _selContactSheet = new() { Name = "MediaSelectionContactSheet" };
     private readonly Button _selClear = new() { Name = "MediaSelectionClear" };
@@ -82,7 +83,7 @@ public sealed partial class MediaPage
         _selectionText.FontWeight = FontWeight.SemiBold;
         BuildSelectionEnd();
         // MP2: "Add to tagging queue" comes before "Tag together": choosing and queueing is the way into the Tagging page.
-        foreach (Control control in new Control[] { _selQueue, _selTag, _selGallery, _selCompare, _selStamp, _selAddToAlbum, _selExport, _selContactSheet, _selCopyTable, _selMore })
+        foreach (Control control in new Control[] { _selQueue, _selTag, _selGallery, _selSimilar, _selCompare, _selStamp, _selAddToAlbum, _selExport, _selContactSheet, _selCopyTable, _selMore })
         { control.VerticalAlignment = VerticalAlignment.Center; _selectionActions.Children.Add(control); }
         _selectionContext = new MatchContextLine(_selectionReason, () => !_selectionReason.IsVisible);
         Avalonia.Controls.Grid.SetColumn(_selectionContext, 1);
@@ -95,6 +96,10 @@ public sealed partial class MediaPage
         CommandBindings.EnsureIconBeforeText(_selQueue, CommandCatalog.Get("media.queue.add").Icon);
         CommandBindings.EnsureIconBeforeText(_selTag, CommandCatalog.Get("tagging.tag-together").Icon);
         CommandBindings.EnsureIconBeforeText(_selGallery, CommandCatalog.Get("gallery.open").Icon);
+        CommandBindings.EnsureIconBeforeText(_selSimilar, CommandCatalog.Get(PhotoSimilarityMenu.CommandId).Icon);
+        ToolTip.SetShowOnDisabled(_selSimilar, true);
+        AutomationProperties.SetAutomationId(_selSimilar, _selSimilar.Name);
+        CommandBindings.ObservePresentation(_selSimilar, UpdateSelectionSimilarPresentation);
         CommandBindings.EnsureIconBeforeText(_selExport, CommandCatalog.Get("media.export-original").Icon);
         CommandBindings.EnsureIconBeforeText(_selContactSheet, CommandCatalog.Get("media.export-original").Icon);
         ToolTip.SetShowOnDisabled(_selContactSheet, true);
@@ -103,6 +108,7 @@ public sealed partial class MediaPage
         CommandBindings.EnsureIconBeforeText(_selClear, "x");
         _selTag.Click += async (_, _) => await TagSelectionAsync();
         _selGallery.Click += (_, _) => OpenActions.Start(OpenSelectionGalleryAsync, "media.selection.gallery");
+        _selSimilar.Click += (_, _) => TryFindSimilarOnSelection(explain: true);
         WireSelectionCompare();
         _selCopyTable.Click += (_, _) => OpenActions.Start(CopySelectionTableAsync, "media.selection.copyTable");
         _selExport.Click += async (_, _) => await ExportSelectionAsync();
@@ -142,6 +148,7 @@ public sealed partial class MediaPage
         _selContactSheet.Content = Texts.T("media.selection.contactSheet");
         AutomationProperties.SetName(_selContactSheet, (string)_selContactSheet.Content);
         AutomationProperties.SetName(_selectionEnd, Texts.T("media.selection.exportScope"));
+        LocalizeSelectionSimilar();
         LocalizeSelectionCompare();
         ApplyClearLabel();
         LocalizeQueue();
@@ -274,6 +281,7 @@ public sealed partial class MediaPage
         UpdateQueueActions(ready, reason);
         SetAction(_selGallery, ready && OpenGallery != null, reason, OpenGallery != null, count == 1 ? "media.selection.openGallery" : "media.selection.gallery.hint");
         SetAction(_selExport, ready && ExportOriginals != null, reason, ExportOriginals != null, "media.selection.export.hint");
+        UpdateSelectionSimilar(count, ready, reason);
         UpdateSelectionCompare(count, ready, reason);
         string? sheetReason = reason ?? (count > MediaContactSheet.MaximumTiles
             ? Texts.T("media.selection.contactSheet.limit", MediaContactSheet.MaximumTiles)
@@ -335,6 +343,74 @@ public sealed partial class MediaPage
         ToolTip.SetTip(button, hint.Length == 0 ? null : hint);
         ToolTip.SetShowOnDisabled(button, true);
         AutomationProperties.SetHelpText(button, hint);
+    }
+
+    private void LocalizeSelectionSimilar()
+    {
+        string label = CommandCatalog.Label(PhotoSimilarityMenu.CommandId);
+        _selSimilar.Content = label;
+        AutomationProperties.SetName(_selSimilar, label);
+    }
+
+    private void UpdateSelectionSimilarPresentation()
+    {
+        LocalizeSelectionSimilar();
+        int count = _grid.Selection.Count;
+        string? reason = count == 0 ? Texts.T("media.selection.reason.none") : _building != null ? Texts.T("media.selection.reason.building") : null;
+        UpdateSelectionSimilar(count, reason == null && !_selectionBusy && !_lifetime.IsCancellationRequested, reason);
+    }
+
+    private void UpdateSelectionSimilar(int count, bool ready, string? reason)
+    {
+        (bool available, string? similarReason) = SelectedRow is { } row
+            ? PhotoSimilarityMenu.Evaluate(row.Entry, count > 1, FindSimilarPhotosRequested != null)
+            : (false, MediaMenuReasons.Unavailable);
+        bool enabled = ready && available;
+        string? blocked = reason ?? (available ? null : similarReason);
+        _selSimilar.IsEnabled = enabled;
+        string tip = CommandBindings.Tooltip(PhotoSimilarityMenu.CommandId, enabled ? null : blocked, keyContext: "media");
+        ToolTip.SetTip(_selSimilar, tip);
+        AutomationProperties.SetHelpText(_selSimilar, tip);
+    }
+
+    internal bool CanFindSimilarByShortcut
+    {
+        get
+        {
+            if (_lifetime.IsCancellationRequested || _building != null || FindSimilarPhotosRequested == null) return false;
+            if (_panel is { IsKeyboardFocusWithin: true } && _panelShown && _panelRow is { } panelRow)
+                return PhotoSimilarityMenu.Evaluate(panelRow.Entry, several: false, wired: true).Available;
+            return _grid.Selection.Count == 1 && SelectedRow is { } row
+                && PhotoSimilarityMenu.Evaluate(row.Entry, several: false, wired: true).Available;
+        }
+    }
+
+    internal void TryFindSimilarByShortcut()
+    {
+        if (_panel is { IsKeyboardFocusWithin: true } && _panelShown && _panelRow is { } panelRow)
+            TryFindSimilarOnEntry(panelRow.Entry, several: false, explain: true);
+        else TryFindSimilarOnSelection(explain: true);
+    }
+
+    private void TryFindSimilarOnSelection(bool explain)
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        if (_building != null) { if (explain) ShowSelectionNote(Texts.T("media.selection.reason.building")); return; }
+        if (_grid.Selection.Count == 0 || SelectedRow is not { } row)
+        {
+            if (explain) ShowSelectionNote(MediaMenuReasons.Unavailable);
+            return;
+        }
+        TryFindSimilarOnEntry(row.Entry, several: _grid.Selection.Count > 1, explain);
+    }
+
+    private void TryFindSimilarOnEntry(MediaLibraryEntry entry, bool several, bool explain)
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        if (_building != null) { if (explain) ShowSelectionNote(Texts.T("media.selection.reason.building")); return; }
+        (bool available, string? reason) = PhotoSimilarityMenu.Evaluate(entry, several, FindSimilarPhotosRequested != null);
+        if (available) FindSimilarPhotosRequested?.Invoke(entry);
+        else if (explain && !string.IsNullOrWhiteSpace(reason)) ShowSelectionNote(reason);
     }
 
     // KB-06: unavailable batch shortcuts must acknowledge the selection instead of consuming a key silently.

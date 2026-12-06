@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.MediaActions;
 
 namespace MeowChan;
 
@@ -25,6 +26,7 @@ public partial class ArchivePage
         ("ArchiveMediaSelectionExport", CommandCatalog.Get("media.export-original").Icon),
         ("ArchiveMediaSelectionClear", "x"),
         ("ArchiveMediaSelectionStamp", CommandCatalog.Get("tags.quick.stamp-apply").Icon),
+        ("ArchiveMediaSelectionSimilar", CommandCatalog.Get(PhotoSimilarityMenu.CommandId).Icon),
         ("ArchiveMediaStampUndo", CommandCatalog.Get("tags.queue.back").Icon),
         ("ArchiveFavoritesFilter", CommandCatalog.Get("favorites.filter").Icon),
         ("ArchiveThreadMediaMenuButton", CommandCatalog.Get("thread.tag-media").Icon),

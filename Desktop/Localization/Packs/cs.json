@@ -3331,6 +3331,7 @@
     "command.media.export-original": "Exportovat",
     "command.media.show-in-folder": "Zobrazit ve složce",
     "command.media.details": "Zobrazit podrobnosti média",
+    "command.media.similar.find": "Najít podobné…",
     "command.media.copy-path": "Kopírovat cestu k souboru",
     "command.media.open-external": "Otevřít ve výchozím programu",
     "command.post.copy-link": "Kopírovat odkaz na příspěvek",

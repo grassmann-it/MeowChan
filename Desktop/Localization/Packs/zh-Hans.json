@@ -3537,6 +3537,7 @@
     "command.media.export-original": "导出",
     "command.media.show-in-folder": "在文件夹中显示",
     "command.media.details": "显示媒体详情",
+    "command.media.similar.find": "查找相似媒体…",
     "command.post.copy-link": "复制帖子链接",
     "command.post.open-source": "在来源处打开帖子",
     "command.media.copy-path": "复制文件路径",

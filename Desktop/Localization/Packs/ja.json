@@ -3537,6 +3537,7 @@
     "command.media.export-original": "エクスポート",
     "command.media.show-in-folder": "フォルダーで表示",
     "command.media.details": "メディアの詳細を表示",
+    "command.media.similar.find": "類似メディアを検索…",
     "command.post.copy-link": "投稿のリンクをコピー",
     "command.post.open-source": "投稿をソースで開く",
     "command.media.copy-path": "ファイルパスをコピー",

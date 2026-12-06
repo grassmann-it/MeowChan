@@ -14,6 +14,7 @@ internal sealed partial class BooruWorkbenchView
 {
     internal const string MenuLoad = "booru.menu.load";
     internal const string MenuShowInMedia = "booru.menu.show-in-media";
+    internal const string MenuFindSimilar = PhotoSimilarityMenu.CommandId;
     internal const string MenuOpenPost = "booru.menu.open-post";
     internal const string MenuCopyLink = "booru.menu.copy-link";
     internal const string MenuCopyAttribution = "booru.menu.copy-attribution";
@@ -51,13 +52,20 @@ internal sealed partial class BooruWorkbenchView
             string id = command.Action == ResultAction.Cancel && row.CanRetry ? "booru.menu.cancel-original" : MenuLoad;
             AddResultItem(menu, result, command, id);
         }
+        bool IsTargetCurrent() => result.IsCurrent() && current?.Invoke() != false;
         if (commands.Any(command => command.Action == ResultAction.ShowInMedia))
             menu.Command("thread.show-in-media", () => result.Run(ResultAction.ShowInMedia), entryId: MenuShowInMedia,
                 showShortcut: false, availableWhen: () => result.IsCurrent() && result.CanRun(ResultAction.ShowInMedia));
+        if (result.HasFindSimilarHost)
+        {
+            (bool similarAvailable, string? similarReason) = result.EvaluateFindSimilar(row);
+            menu.Command(PhotoSimilarityMenu.CommandId, () => result.Run(ResultAction.FindSimilar),
+                available: similarAvailable, reason: similarReason, keyContext: "booru",
+                availableWhen: () => IsTargetCurrent() && result.CanRun(ResultAction.FindSimilar));
+        }
         menu.Section();
         foreach (ResultCommand link in commands.Where(command => command.Action is ResultAction.Open or ResultAction.Copy))
             AddResultItem(menu, result, link, link.Action == ResultAction.Open ? MenuOpenPost : MenuCopyLink);
-        bool IsTargetCurrent() => result.IsCurrent() && current?.Invoke() != false;
         if (result.AttributionText(row) is not null)
             menu.Item(MenuCopyAttribution, Texts.T("booru.ui.attribution.copy"),
                 () => { if (IsTargetCurrent()) result.CopyAttribution(); },

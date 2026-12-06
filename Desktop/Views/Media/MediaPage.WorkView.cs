@@ -101,6 +101,7 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_untaggedLink, "media.status.untagged");
         WorkViewElement.SetId(_selectionText, "media.selection.status");
         WorkViewElement.SetId(_selGallery, "media.selection.gallery");
+        WorkViewElement.SetId(_selSimilar, "media.selection.similar");
         WorkViewElement.SetId(_selCompare, CompareAction);
         WorkViewElement.SetId(_selClear, "media.selection.clear");
         WorkViewElement.SetId(_selMore, "media.selection.more");
@@ -235,6 +236,7 @@ public sealed partial class MediaPage
         SetSelectionAvailability(_selCopyTable, true);
         SetSelectionAvailability(_selQueue, AddToTagQueue != null);
         SetSelectionAvailability(_selGallery, OpenGallery != null);
+        SetSelectionAvailability(_selSimilar, FindSimilarPhotosRequested != null && _grid.Selection.Count == 1);
         SetSelectionAvailability(_selCompare, ResolveComparisonAsync != null && _grid.Selection.Count == 2);
         SetSelectionAvailability(_selStamp, TagServices != null && _stampHasTags);
         SetSelectionAvailability(_selAddToAlbum, _albumStore != null);

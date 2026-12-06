@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Tags;
@@ -22,6 +23,7 @@ internal static class TaggingCommands
     internal const string MarkOpen = "tagging.mark-open";
     internal const string MarkSkipped = "tagging.mark-skipped";
     internal const string OpenGallery = "gallery.open";
+    internal const string FindSimilar = PhotoSimilarityMenu.CommandId;
     internal const string ShowInThread = "gallery.show-in-thread";
     internal const string ShowInMedia = "tagging.show-in-media";
     internal const string ShowInFolder = "media.show-in-folder";
@@ -46,7 +48,7 @@ internal static class TaggingCommands
     [
         [ContinueHere, Tag, TagTogether, ApplyStamp],
         [MarkDone, MarkOpen, MarkSkipped],
-        [OpenGallery, ShowInThread, ShowInMedia, ShowInFolder],
+        [OpenGallery, FindSimilar, ShowInThread, ShowInMedia, ShowInFolder],
         [CopyPath, CopyFileName],
         [MoveUp, MoveDown, MoveFirst, MoveLast],
         [Remove]
@@ -58,9 +60,9 @@ internal static class TaggingCommands
 
 /// <summary>What the host can do for the page right now (the shell wires these; a page without the shell has none of the optional ones).</summary>
 internal sealed record TaggingCapabilities(bool CanChange, bool CanContinue, bool CanTag, bool StampHasTags, bool CanOpenGallery,
-    bool CanShowInThread, bool CanShowInMedia, bool CanShowInFolder, bool CanCopy)
+    bool CanShowInThread, bool CanShowInMedia, bool CanShowInFolder, bool CanCopy, bool CanFindSimilar = false)
 {
-    internal static TaggingCapabilities None { get; } = new(false, false, false, false, false, false, false, false, false);
+    internal static TaggingCapabilities None { get; } = new(false, false, false, false, false, false, false, false, false, false);
 }
 
 /// <summary>Everything the availability of a selection command depends on, as plain data (no control, no host).</summary>
@@ -126,6 +128,11 @@ internal static class TaggingRowCommands
             case TaggingCommands.MarkSkipped: return Mark(can, selected, TagQueueState.Skipped);
             case TaggingCommands.OpenGallery:
                 return can.CanOpenGallery ? TaggingCommandState.Yes : TaggingCommandState.No("tagging.menu.reason.notReady");
+            case TaggingCommands.FindSimilar:
+            {
+                (bool available, string? reason) = PhotoSimilarityMenu.Evaluate(lead.Item.ToLibraryEntry(), several: selected.Count != 1, wired: can.CanFindSimilar);
+                return available ? TaggingCommandState.Yes : new TaggingCommandState(false, reason);
+            }
             case TaggingCommands.ShowInThread:
                 if (selected.Count != 1) return TaggingCommandState.No("tagging.menu.reason.needOne");
                 if (!HasThread(lead.Item)) return TaggingCommandState.No("tagging.menu.reason.noThread");
