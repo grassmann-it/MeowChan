@@ -35,7 +35,7 @@ internal static class StatisticsReadabilityChecks
                 Texts.SetLanguage(code);
                 page.Apply(Traffic());
                 await WaitForLayoutAsync(page, host, expectTraffic: true, expectCompactRows: true);
-                Require(page.FindControl<TextBlock>("HistoryStart")!.Text == "−750 s", "The default 300 × 2500 ms axis is not 750 seconds.");
+                Require(page.FindControl<TextBlock>("HistoryStart")!.Text == Texts.T("perf.span.seconds", 750.ToString(Texts.Culture)), "The default 300 × 2500 ms axis is not 750 seconds.");
                 Require(page.FindControl<TextBlock>("HistoryEnd")!.Text == Texts.T("stats.now"), "The newest tick is not localized.");
                 Require(page.FindControl<Control>("CompactSources")!.IsVisible && !page.RowsGrid.IsVisible, "640 dip did not select compact rows.");
                 Expander first = page.GetVisualDescendants().OfType<Expander>().First();
@@ -101,7 +101,7 @@ internal static class StatisticsReadabilityChecks
             hub.Configure(hub.Options with { SampleIntervalMs = 500, HistorySamples = 120 });
             page.Apply(hub.Snapshot());
             await WaitForLayoutAsync(page, host, expectTraffic: false, expectCompactRows: false);
-            Require(page.FindControl<TextBlock>("HistoryStart")!.Text == "−60 s", "Axis did not follow live options.");
+            Require(page.FindControl<TextBlock>("HistoryStart")!.Text == Texts.T("perf.span.seconds", 60.ToString(Texts.Culture)), "Axis did not follow live options.");
             Require(hub.ActiveTimerCount == 0, "Page created an unexpected sampling or persistence timer.");
             Console.WriteLine("SMOKE statistics readability: deterministic 750/60 s axes; labeled scale; EN/DE 640 dip expandable counters; wide table; Cancel/Escape/reset without layout shift; zero traffic PASS.");
         }

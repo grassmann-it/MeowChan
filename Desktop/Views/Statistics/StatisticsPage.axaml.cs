@@ -207,7 +207,7 @@ public partial class StatisticsPage : UserControl, IDisposable
         int interval = _hub?.Options.SampleIntervalMs ?? Config.StatsSampleIntervalMsDefault;
         int seconds = IoStatsDisplay.HistorySeconds(snapshot.Series.Capacity, interval);
         HistoryTitle.Text = Texts.T("stats.history", seconds);
-        string start = "−" + seconds + " s", now = Texts.T("stats.now");
+        string start = Texts.T("perf.span.seconds", seconds.ToString(Texts.Culture)), now = Texts.T("stats.now");
         foreach (TextBlock text in new[] { HistoryStart, WriteHistoryStart, ReadHistoryStart }) text.Text = start;
         foreach (TextBlock text in new[] { HistoryEnd, WriteHistoryEnd, ReadHistoryEnd }) text.Text = now;
         ApplyGraph(NetGraph, NetScale, "stats.metric.net", snapshot.Series, seconds, ref _netGraphName);
