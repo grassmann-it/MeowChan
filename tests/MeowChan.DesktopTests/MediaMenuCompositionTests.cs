@@ -25,7 +25,8 @@ public sealed class MediaMenuCompositionTests : IDisposable
     private static MediaMenuFacts Full(MediaMenuSurface surface) => new(surface, Target())
     {
         Favorite = MediaMenuFavorite.Off,
-        Posts = MediaMenuPostScope.Single
+        Posts = MediaMenuPostScope.Single,
+        CopyFileWired = true
     };
 
     private static string[] Ids(MediaMenuModel model) => model.Items.Select(item => item.Id).ToArray();
@@ -35,12 +36,14 @@ public sealed class MediaMenuCompositionTests : IDisposable
     {
         string[] expected = { "gallery.open", "favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original",
             "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details", "gallery.show-in-thread" };
+        string[] galleryExpected = { "favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original",
+            "media.copy-file", "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details", "gallery.show-in-thread" };
         // The media page opens with the same single gallery command (Enter) as every other surface.
         foreach (MediaMenuSurface surface in All.Where(item => item is not (MediaMenuSurface.Gallery or MediaMenuSurface.NativeVideoOverlay)))
             Assert.Equal(expected, Ids(MediaMenuComposition.Compose(Full(surface))));
-        // The gallery is the open gallery: everything else, in the same order.
+        // The gallery is the open gallery: everything else, plus "Copy file", in the same order.
         foreach (MediaMenuSurface surface in new[] { MediaMenuSurface.Gallery, MediaMenuSurface.NativeVideoOverlay })
-            Assert.Equal(expected.Skip(1), Ids(MediaMenuComposition.Compose(Full(surface))));
+            Assert.Equal(galleryExpected, Ids(MediaMenuComposition.Compose(Full(surface))));
         Assert.Equal(MediaMenuComposition.Order, Enum.GetValues<MediaMenuAction>());
     }
 
@@ -85,8 +88,9 @@ public sealed class MediaMenuCompositionTests : IDisposable
                 {
                     MediaMenuItemModel[] shown = models.Select(model => model.Items.SingleOrDefault(item => item.Action == action))
                         .OfType<MediaMenuItemModel>().ToArray();
-                    // Only the gallery and its overlay leave out "open"; provider actions need provider media.
-                    Assert.Equal(action == MediaMenuAction.Open ? 4 : action is MediaMenuAction.OpenProviderPost or MediaMenuAction.CopyProviderPost ? 0 : All.Length,
+                    // Only the gallery and its overlay leave out "open" and add "copy file"; provider actions need provider media.
+                    Assert.Equal(action == MediaMenuAction.Open ? 4 : action == MediaMenuAction.CopyFile ? 2
+                        : action is MediaMenuAction.OpenProviderPost or MediaMenuAction.CopyProviderPost ? 0 : All.Length,
                         shown.Length);
                     Assert.True(shown.Length == 0 || shown.Select(item => item.Label).Distinct().Count() == 1, action + " label");
                     Assert.True(shown.Length == 0 || shown.Select(item => item.Available).Distinct().Count() == 1, action + " availability");

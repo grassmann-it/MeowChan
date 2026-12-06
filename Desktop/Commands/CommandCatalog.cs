@@ -233,6 +233,8 @@ public static class CommandCatalog
         new("gallery.close", "command.gallery.close", "Close gallery", "Galerie schließen", "x", "Escape", CommandScope.Gallery, new[] { "gallery-toolbar" }),
         new("gallery.previous", "command.gallery.previous", "Previous media", "Voriges Medium", "chevron-left", "Left", CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.next", "command.gallery.next", "Next media", "Nächstes Medium", "chevron-right", "Right", CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
+        new("gallery.first", "command.gallery.first", "First media", "Erstes Medium", "chevron-left", "Home", CommandScope.Gallery, new[] { "gallery-keyboard" }),
+        new("gallery.last", "command.gallery.last", "Last media", "Letztes Medium", "chevron-right", "End", CommandScope.Gallery, new[] { "gallery-keyboard" }),
         new("gallery.fit", "command.gallery.fit", "Fit", "Einpassen", "image", "Primary+0", CommandScope.Gallery, new[] { "gallery-toolbar", "image-double-click" }),
         new("gallery.fit-width", "command.gallery.fit-width", "Fit to width", "An Breite anpassen", "image", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.fit-height", "command.gallery.fit-height", "Fit to height", "An Höhe anpassen", "image", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
@@ -403,6 +405,7 @@ public static class CommandCatalog
         new("media.show-in-folder", "command.media.show-in-folder", "Show in folder", "Im Ordner anzeigen", "folder", "Primary+O", CommandScope.Gallery | CommandScope.Media, new[] { "media-context-menu", "gallery-menu" }),
         new("media.details", "command.media.details", "Show media details", "Mediendetails anzeigen", "info", "I", CommandScope.Gallery | CommandScope.Media, new[] { "media-context-menu", "gallery-menu" }),
         new("media.copy-path", "command.media.copy-path", "Copy file path", "Dateipfad kopieren", "copy", "Primary+Shift+C", CommandScope.Gallery | CommandScope.Media, new[] { "media-context-menu", "gallery-menu" }),
+        new("media.copy-file", "command.media.copy-file", "Copy file", "Datei kopieren", "copy", null, CommandScope.Gallery, new[] { "gallery-media-menu", "gallery-keyboard" }, new[] { "gallery" }),
         new("media.copy-file-name", "command.media.copy-file-name", "Copy file names", "Dateinamen kopieren", "copy", null, CommandScope.Archive | CommandScope.Reader | CommandScope.Gallery | CommandScope.Media, new[] { "media-context-menu", "gallery-menu", "tagging" }),
         new("media.open-external", "command.media.open-external", "Open with default program", "Mit Standardprogramm öffnen", "external-link", "Primary+Shift+O", CommandScope.Gallery, new[] { "gallery-file-only" }),
         // Revision 19: Primary+Shift+C copies the selected post's link, like the file path of a medium (Ctrl/Cmd+C stays text copy).

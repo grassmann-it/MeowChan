@@ -84,6 +84,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         _viewer.CloseRequested += Close;
         _viewer.FullscreenRequested += _toolbar.ToggleFullscreen;
         _viewer.MoveRequested += Move;
+        _viewer.BoundaryMoveRequested += last => Move(last ? 1 : -1, toBoundary: true);
 
         _toolbar.Move = Move;
         _toolbar.MoveToBoundary = last => Move(last ? 1 : -1, toBoundary: true);

@@ -229,6 +229,7 @@ public sealed class MediaMenuHandlerGuardTests
         MediaMenuAction.Export => "media.export-original",
         MediaMenuAction.ShowInFolder => "media.show-in-folder",
         MediaMenuAction.CopyPath => "media.copy-path",
+        MediaMenuAction.CopyFile => "media.copy-file",
         MediaMenuAction.CopyFileName => "media.copy-file-name",
         MediaMenuAction.OpenExternal => "media.open-external",
         MediaMenuAction.Details => "media.details",

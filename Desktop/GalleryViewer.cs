@@ -179,6 +179,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal event Action? CloseRequested;
     internal event Action? ReadPostsRequested;
     internal event Action<int>? MoveRequested;
+    internal event Action<bool>? BoundaryMoveRequested;
     internal event Action<GalleryEntry>? ReadPostRequested;
     internal event Action<ArchiveQuote>? QuoteRequested;
     internal event Action<GalleryEntry>? AssociationRequested;
@@ -1051,7 +1052,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     // Capture expectedRequestGeneration before asynchronous shell resolution. Admission
     // and native retirement happen synchronously; only the guarded UI teardown awaits.
-    internal Task SetMediaUnavailable(string diagnosis, int? expectedRequestGeneration = null)
+    internal Task SetMediaUnavailable(string diagnosis, int? expectedRequestGeneration = null, bool showDiagnosis = false, string? displayReason = null)
     {
         if (_viewerInteractionStopped || _sessionCancellation.IsCancellationRequested
             || expectedRequestGeneration is int expected && expected != _request) return Task.CompletedTask;
@@ -1067,8 +1068,18 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _info = null; ClearBitmaps();
         StopSlideshow();
         HideFileOnlyPlate();
-        _status.Text = Texts.T("gallery.mediaUnavailable");
-        _status.IsVisible = true;
+        if (_entry != null && _fileOnlyPlate != null)
+        {
+            string reason = displayReason ?? (showDiagnosis && !string.IsNullOrWhiteSpace(diagnosis)
+                ? diagnosis : SafeMediaUnavailableReason(diagnosis));
+            ShowErrorPlate(_entry, reason);
+        }
+        else if (_status != null)
+        {
+            _status.Text = showDiagnosis && !string.IsNullOrWhiteSpace(diagnosis)
+                ? diagnosis : Texts.T("gallery.mediaUnavailable");
+            _status.IsVisible = true;
+        }
         GalleryVideoPlayer? retiring = _video;
         Task cleanup = Task.WhenAll(RetireGifAsync(), retiring?.StopUnavailableAsync() ?? Task.CompletedTask);
         ReportDiagnostic("media-unavailable", diagnosis, mediaUnavailable: true);
@@ -1209,7 +1220,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     /// </summary>
     internal Views.Shortcuts.ShortcutHelpContext ShortcutHelp()
     {
-        string[] ids = { "gallery.previous", "gallery.next", "gallery.tools-toggle", "gallery.fit", "gallery.actual-size", "gallery.zoom-in",
+        string[] ids = { "gallery.previous", "gallery.next", "gallery.first", "gallery.last", "gallery.tools-toggle", "gallery.fit", "gallery.actual-size", "gallery.zoom-in",
             "gallery.zoom-out", "favorites.add", "favorites.remove", "favorites.toggle", "gallery.context-toggle", "video.play-pause",
             "gallery.slideshow-toggle", "gallery.overlay-toggle", "gallery.post-overlay-toggle", "window.fullscreen", "gallery.close" };
         string[] preferred = ids.Concat(CommandCatalog.All.Where(command => command.IsImplemented
@@ -1231,8 +1242,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         RefreshCloseLayerButton(_helpClose, Texts.T("viewer.help.close"));
         if (!_helpOpen) return;
         string[] ids = _helpExpanded
-            ? new[] { "gallery.previous", "gallery.next", "gallery.tools-toggle", "gallery.fit", "gallery.actual-size", "gallery.zoom-in", "gallery.zoom-out", "favorites.add", "favorites.remove", "favorites.toggle", "gallery.context-toggle", "video.play-pause", "gallery.slideshow-toggle", "gallery.overlay-toggle", "gallery.post-overlay-toggle", "window.fullscreen", "gallery.close" }
-            : new[] { "gallery.previous", "gallery.next", "gallery.fit", "favorites.add", "favorites.remove", "gallery.context-toggle", "gallery.slideshow-toggle" };
+            ? new[] { "gallery.previous", "gallery.next", "gallery.first", "gallery.last", "gallery.tools-toggle", "gallery.fit", "gallery.actual-size", "gallery.zoom-in", "gallery.zoom-out", "favorites.add", "favorites.remove", "favorites.toggle", "gallery.context-toggle", "video.play-pause", "gallery.slideshow-toggle", "gallery.overlay-toggle", "gallery.post-overlay-toggle", "window.fullscreen", "gallery.close" }
+            : new[] { "gallery.previous", "gallery.next", "gallery.first", "gallery.last", "gallery.fit", "favorites.add", "favorites.remove", "gallery.context-toggle", "gallery.slideshow-toggle" };
         foreach (string id in ids.Concat(CommandCatalog.All.Where(command => command.IsImplemented
             && command.ExecutionContexts.Contains("gallery") && command.ShortcutDisplay != null).Select(command => command.Id))
             .Select(id => id == "media.sidebar.autohide" ? "gallery.post-overlay-toggle" : id).Distinct())
@@ -1334,8 +1345,22 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         if (IsPictureOnlySlideshow)
         {
-            if (sender is Control surface && e.GetCurrentPoint(surface).Properties.IsLeftButtonPressed)
-                e.Handled = TryExitPictureOnlySlideshow();
+            if (sender is Control surface)
+            {
+                if (e.GetCurrentPoint(surface).Properties.IsLeftButtonPressed)
+                    e.Handled = TryExitPictureOnlySlideshow();
+                else if (IsMouseXButton(e, surface, out bool forward) && !forward)
+                    e.Handled = TryExitPictureOnlySlideshow();
+            }
+            return;
+        }
+        // Side mouse buttons browse before the failed-media gate: XButton1 goes back, XButton2 forward.
+        if (sender is Control xRoot && IsMouseXButton(e, xRoot, out bool xForward)
+            && !_viewerInteractionStopped && _interactionAvailable && !_sessionCancellation.IsCancellationRequested
+            && IsEffectivelyVisible && !ItemActivation.IsOwnedByInteractivePart(e.Source, xRoot))
+        {
+            Move(xForward ? 1 : -1);
+            e.Handled = true;
             return;
         }
         // VideoView forwards unhandled overlay presses to its owner. In particular,
@@ -1362,6 +1387,18 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (!e.GetCurrentPoint(root).Properties.IsLeftButtonPressed) return;
         Focus();
         _dragging = true; _dragPoint = e.GetPosition(root); e.Pointer.Capture(root); e.Handled = true;
+    }
+
+    private static bool IsMouseXButton(PointerPressedEventArgs e, Control root, out bool forward)
+    {
+        forward = false;
+        if (e.Pointer.Type != PointerType.Mouse || e.KeyModifiers != KeyModifiers.None) return false;
+        switch (e.GetCurrentPoint(root).Properties.PointerUpdateKind)
+        {
+            case PointerUpdateKind.XButton1Pressed: forward = false; return true;
+            case PointerUpdateKind.XButton2Pressed: forward = true; return true;
+            default: return false;
+        }
     }
 
     // A plain click on the picture (not on a control of the transport) gives the keys a target again: with no focused element the
@@ -1611,7 +1648,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 {
                     // Preserve the existing failed-decode progression guard, including
                     // an original/detail decode failure with older safe fit pixels present.
-                    await SetMediaUnavailable(error.Message, session);
+                    await SetMediaUnavailable(error.Message, session, displayReason: SafeMediaFailureReason(error));
                 }
             }
             finally
@@ -1845,6 +1882,28 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _navigationPending = true; // No old-media timer while the shell resolves the next entry.
         MoveRequested?.Invoke(delta);
     }
+
+    private void RouteBoundary(KeyEventArgs e, string commandId, bool last)
+    {
+        bool assigned = ShortcutService.CurrentSection is { IsEditable: true } bindings && bindings.HasOverride(commandId);
+        GalleryViewGeometry? geometry = CurrentGeometry;
+        if (!assigned && !_spreadStage.IsVisible && !_manualZoom && CanSelectImageFitMode
+            && geometry is { } fit && fit.FitScrollLimit(_zoom) > 0)
+        {
+            // While a fitted axis overflows, Home/End scroll to its start/end instead of leaving the picture.
+            ScrollFitImage(fit, last ? 10000 : -10000);
+            return;
+        }
+        RequestGalleryBoundary(last);
+    }
+
+    private void RequestGalleryBoundary(bool last)
+    {
+        if (!(last ? _galleryNextAvailable : _galleryPreviousAvailable)) return;
+        _browseQueue.Clear();
+        _navigationPending = true;
+        BoundaryMoveRequested?.Invoke(last);
+    }
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         // Every key here is handled in the gallery's context: a default that a saved binding of another page took away (a saved archive command on F, say)
@@ -1974,7 +2033,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             if (CommandBindings.Matches(e, "video.pause")) { _ = _video.PauseAsync(); e.Handled = true; return; }
             if (CommandBindings.Matches(e, "video.stop")) { _ = _video.StopPlaybackAsync(); e.Handled = true; return; }
         }
-        if (CommandBindings.Matches(e, "gallery.previous")) MoveOrScrollFit(e, "gallery.previous", -1);
+        if (CommandBindings.Matches(e, "gallery.first")) RouteBoundary(e, "gallery.first", last: false);
+        else if (CommandBindings.Matches(e, "gallery.last")) RouteBoundary(e, "gallery.last", last: true);
+        else if (CommandBindings.Matches(e, "gallery.previous")) MoveOrScrollFit(e, "gallery.previous", -1);
         else if (CommandBindings.Matches(e, "gallery.next")) MoveOrScrollFit(e, "gallery.next", 1);
         else if (CommandBindings.Matches(e, "gallery.zoom-in")) Zoom(1.1);
         else if (CommandBindings.Matches(e, "gallery.zoom-out")) Zoom(1 / 1.1);
@@ -1988,6 +2049,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         else if (CommandBindings.Matches(e, "media.export-original")) { if (_entry != null) ExportOriginalRequested?.Invoke(_entry); }
         else if (CommandBindings.Matches(e, "media.show-in-folder")) { if (_entry != null) ShowInFolderRequested?.Invoke(_entry); }
         else if (CommandBindings.Matches(e, "media.copy-path")) { if (_entry != null) CopyPathRequested?.Invoke(_entry); }
+        else if (CommandBindings.Matches(e, "media.copy-file")) { if (_entry != null) CopyFileRequested?.Invoke(_entry); }
         else if (CommandBindings.Matches(e, "media.open-external")) { if (_entry != null) OpenExternalRequested?.Invoke(_entry); }
         else if (CommandBindings.Matches(e, "media.details")) { if (_entry != null) DetailsRequested?.Invoke(_entry); }
         else if (CommandBindings.Matches(e, "gallery.show-in-thread"))
