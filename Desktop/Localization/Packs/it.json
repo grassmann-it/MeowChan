@@ -4,7 +4,7 @@
   "nativeName": "Italiano (Untested)",
   "strings": {
     "settings.windowMaterial.label": "Materiale della finestra",
-    "settings.windowMaterial.hint": "Le modifiche sono subito visibili in questa finestra. Salvale per mantenerle. Le schede dei contenuti restano opache.",
+    "settings.windowMaterial.hint": "Automatico è l’impostazione predefinita. Prova Mica, acrilico e sfocatura in quest’ordine e infine usa uno sfondo opaco. L’effetto attivo è indicato qui sotto. Salva per conservare le modifiche. Le schede dei contenuti e i video restano opachi.",
     "settings.windowMaterial.off": "Disattivato",
     "settings.windowMaterial.automatic": "Automatico",
     "settings.windowMaterial.mica": "Mica (su Windows 11)",
@@ -7169,6 +7169,8 @@
     "perf.cpu.title": "CPU del processo principale",
     "perf.cpu.caption": "Utilizzo CPU",
     "perf.cpu.peak": "Picco: {0}",
+    "perf.windowMaterial.hint": "Con il materiale della finestra attivo, l’utilizzo della CPU è rimasto più elevato durante il rendering. Per fare un confronto, scegli Disattivato nelle impostazioni del materiale della finestra.",
+    "perf.windowMaterial.help": "Quando questa scheda è visibile e il materiale della finestra è attivo, l’app confronta l’utilizzo della CPU durante il rendering con quello dei periodi di minore attività. Se l’utilizzo resta più elevato durante il rendering, qui appare un avviso. Il materiale scelto resta attivo.",
     "perf.memory.title": "Memoria (RSS / Heap gestito)",
     "perf.memory.rss": "Residente (RSS)",
     "perf.memory.heap": "Heap gestito",

@@ -6,7 +6,7 @@ using Avalonia.Platform;
 
 namespace MeowChan.Desktop;
 
-// Queried by the settings picker and by opted-in windows only. The X11 probe
+// Queried for manual effect choices. The X11 probe
 // reads the compositor selection and KWin's Blur effect announcement from the
 // root (not an environment hint that can remain set after a WM change).
 internal static class WindowMaterialSystem

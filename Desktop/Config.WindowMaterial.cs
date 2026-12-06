@@ -6,7 +6,9 @@ namespace MeowChan;
 
 public partial class Config
 {
-    private string _windowMaterial = nameof(Desktop.WindowMaterialMode.Off);
+    // Older profiles with no WindowMaterial key inherit the default. A stored Off
+    // must be preserved since older versions serialized it for explicit choices too.
+    private string _windowMaterial = nameof(Desktop.WindowMaterialMode.Automatic);
     private int _windowMaterialOpacity = Desktop.WindowMaterialPreferences.OpacityDefault;
 
     [JsonConverter(typeof(DesktopPreferenceStringConverter))]

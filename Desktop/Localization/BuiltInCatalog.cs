@@ -11,7 +11,7 @@ internal static class BuiltInCatalog
     private static readonly (string Key, string English, string German)[] Entries =
     {
         ("settings.windowMaterial.label", "Window material", "Fenster-Material"),
-        ("settings.windowMaterial.hint", "Changes preview live on this window. Save to keep them. Content cards stay opaque.", "Änderungen sind hier sofort sichtbar. Speichern übernimmt sie. Inhaltskarten bleiben deckend."),
+        ("settings.windowMaterial.hint", "Automatic is the default. It tries Mica, Acrylic and Blur in that order, then uses an opaque background. The active effect is shown below. Save to keep your changes. Content cards and video stay opaque.", "Automatisch ist die Vorgabe. Die Reihenfolge ist Mica, Acryl, Weichzeichner und schließlich ein deckender Hintergrund. Darunter steht der aktive Effekt. Speichere, um Änderungen zu übernehmen. Inhaltskarten und Videos bleiben deckend."),
         ("settings.windowMaterial.off", "Off", "Aus"),
         ("settings.windowMaterial.automatic", "Automatic", "Automatisch"),
         ("settings.windowMaterial.mica", "Mica (Windows 11)", "Mica (Windows 11)"),

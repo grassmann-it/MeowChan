@@ -1,4 +1,5 @@
 using System.Threading;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Performance;
@@ -78,10 +79,16 @@ public partial class MainWindow
         _perfClaim.Mode = want;
         if (want == PerformanceMonitorMode.Visible)
         {
+            RefreshWindowMaterialPerformance();
             _perfMonitor.Sampled += OnPerformanceSampled;
             _perfUpdate?.RequestImmediate();
         }
     }
+
+    private void RefreshWindowMaterialPerformance() =>
+        _perfMonitor?.SetWindowMaterialLevel(PerformanceMonitorClaim == PerformanceMonitorMode.Visible
+            ? _windowMaterial?.State.Level ?? WindowTransparencyLevel.None
+            : WindowTransparencyLevel.None);
 
     private void OnPerformanceSampled() => Volatile.Read(ref _perfUpdate)?.Request();
 

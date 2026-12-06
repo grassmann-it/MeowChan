@@ -4,7 +4,7 @@
   "nativeName": "Español (Untested)",
   "strings": {
     "settings.windowMaterial.label": "Material de la ventana",
-    "settings.windowMaterial.hint": "Los cambios se ven al instante en esta ventana. Guárdalos para conservarlos. Las tarjetas de contenido siguen siendo opacas.",
+    "settings.windowMaterial.hint": "Automático es la opción predeterminada. Prueba Mica, acrílico y desenfoque en ese orden y, por último, usa un fondo opaco. El efecto activo se indica abajo. Guarda los cambios para conservarlos. Las tarjetas de contenido y los vídeos siguen siendo opacos.",
     "settings.windowMaterial.off": "Desactivado",
     "settings.windowMaterial.automatic": "Automático",
     "settings.windowMaterial.mica": "Mica (en Windows 11)",
@@ -7163,6 +7163,8 @@
     "perf.cpu.title": "CPU del proceso principal",
     "perf.cpu.caption": "Uso de CPU",
     "perf.cpu.peak": "Pico: {0}",
+    "perf.windowMaterial.hint": "Con el material de ventana activo, el uso de CPU se mantuvo más alto durante el renderizado. Para comparar, selecciona Desactivado en Material de ventana en los ajustes.",
+    "perf.windowMaterial.help": "Con esta pestaña visible y el material de ventana activo, la aplicación compara el uso de CPU durante el renderizado con el de periodos de menor actividad. Si el uso se mantiene más alto durante el renderizado, aparece un aviso aquí. El material elegido sigue activo.",
     "perf.memory.title": "Memoria (RSS / Montón administrado)",
     "perf.memory.rss": "Residente (RSS)",
     "perf.memory.heap": "Montón administrado",

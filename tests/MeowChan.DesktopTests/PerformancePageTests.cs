@@ -81,6 +81,25 @@ public sealed class PerformancePageTests
     });
 
     [Fact]
+    public void ShowsAndRelocalizesTheMaterialLoadHintOnlyWhenReported() => Run(() =>
+    {
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+        TextBlock hint = page.FindControl<TextBlock>("WindowMaterialLoadHint")!;
+        Assert.False(hint.IsVisible);
+
+        page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64, materialLoad: true));
+        Assert.True(hint.IsVisible);
+        string? english = hint.Text;
+        Texts.SetLanguage("de");
+        Assert.Equal(Texts.T("perf.windowMaterial.hint"), hint.Text);
+        Assert.NotEqual(english, hint.Text);
+
+        page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64));
+        Assert.False(hint.IsVisible);
+    });
+
+    [Fact]
     public void ThemeSwitchBetweenLightAndDarkUpdatesSparklinePensAndKeepsDynamicBrushes() => Run(() =>
     {
         using PerformancePage page = new();
@@ -360,7 +379,7 @@ public sealed class PerformancePageTests
     }
 
     private static PerformanceMonitorSnapshot BuildSnapshot(bool deferredInTray, bool paused, int readBudgetMiB,
-        int completedVerifications = 18, bool processDiskReadAvailable = true, bool canExport = true)
+        int completedVerifications = 18, bool processDiskReadAvailable = true, bool canExport = true, bool materialLoad = false)
     {
         VerificationDiagnosticsSnapshot verification = new(
             PendingScheduledVerifications: 12,
@@ -460,7 +479,8 @@ public sealed class PerformancePageTests
             PeakRssBytes = 460L << 20,
             PeakDiskReadBytesPerMinute = 64L << 20,
             PeakRecheckBytesPerMinute = 32L << 20,
-            HasSustainedUnattributedDiskRead = processDiskReadAvailable
+            HasSustainedUnattributedDiskRead = processDiskReadAvailable,
+            HasSustainedWindowMaterialLoad = materialLoad
         };
     }
 

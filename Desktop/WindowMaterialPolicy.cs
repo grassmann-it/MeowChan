@@ -54,7 +54,7 @@ internal readonly record struct WindowMaterialCapabilities(WindowMaterialPlatfor
 {
     internal WindowMaterialUnavailable Unavailable(WindowMaterialMode mode) => mode switch
     {
-        WindowMaterialMode.Off => WindowMaterialUnavailable.None,
+        WindowMaterialMode.Off or WindowMaterialMode.Automatic => WindowMaterialUnavailable.None,
         WindowMaterialMode.MicaAlt => WindowMaterialUnavailable.LaterRelease,
         _ => Platform switch
         {
@@ -64,11 +64,11 @@ internal readonly record struct WindowMaterialCapabilities(WindowMaterialPlatfor
                 WindowMaterialMode.Acrylic when !WindowsAcrylic => WindowMaterialUnavailable.WindowsComposition,
                 _ => WindowMaterialUnavailable.None,
             },
-            WindowMaterialPlatform.Mac => mode is WindowMaterialMode.Automatic or WindowMaterialMode.Blur
+            WindowMaterialPlatform.Mac => mode == WindowMaterialMode.Blur
                 ? WindowMaterialUnavailable.None : WindowMaterialUnavailable.MacVibrancyOnly,
             WindowMaterialPlatform.Linux => mode switch
             {
-                WindowMaterialMode.Automatic or WindowMaterialMode.Blur => KWinBlur ? WindowMaterialUnavailable.None : WindowMaterialUnavailable.NeedsKWin,
+                WindowMaterialMode.Blur => KWinBlur ? WindowMaterialUnavailable.None : WindowMaterialUnavailable.NeedsKWin,
                 WindowMaterialMode.Transparent => X11Composited ? WindowMaterialUnavailable.None : WindowMaterialUnavailable.NeedsCompositor,
                 _ => WindowMaterialUnavailable.WindowsComposition,
             },
@@ -84,8 +84,7 @@ internal static class WindowMaterialPolicy
     internal static readonly IReadOnlyList<WindowTransparencyLevel> Opaque = Array.AsReadOnly(new[] { None });
     private static readonly IReadOnlyList<WindowTransparencyLevel> Plain = Array.AsReadOnly(new[] { Transparent, None });
     private static readonly IReadOnlyList<WindowTransparencyLevel> Blurred = Array.AsReadOnly(new[] { Blur, None });
-    // Avalonia.Native 12.2 maps AcrylicBlur, not Blur, to the single NSVisualEffectView mode.
-    private static readonly IReadOnlyList<WindowTransparencyLevel> Vibrancy = Array.AsReadOnly(new[] { AcrylicBlur, None });
+    private static readonly IReadOnlyList<WindowTransparencyLevel> AutomaticChain = Array.AsReadOnly(new[] { Mica, AcrylicBlur, Blur });
     private static readonly IReadOnlyList<WindowTransparencyLevel> AcrylicChain = Array.AsReadOnly(new[] { AcrylicBlur, Blur, None });
     private static readonly IReadOnlyList<WindowTransparencyLevel> MicaChain = Array.AsReadOnly(new[] { Mica, AcrylicBlur, Blur, None });
 
@@ -95,19 +94,19 @@ internal static class WindowMaterialPolicy
     internal static IReadOnlyList<WindowTransparencyLevel> Hints(WindowMaterialMode mode, WindowMaterialCapabilities capabilities) =>
         capabilities.Unavailable(mode) != WindowMaterialUnavailable.None ? Opaque : mode switch
         {
-            WindowMaterialMode.Automatic => capabilities.Platform switch
-            {
-                WindowMaterialPlatform.Windows when capabilities.Windows11 => MicaChain,
-                WindowMaterialPlatform.Windows when capabilities.WindowsAcrylic => AcrylicChain,
-                WindowMaterialPlatform.Mac => Vibrancy,
-                _ => Blurred,
-            },
+            WindowMaterialMode.Automatic => AutomaticChain,
             WindowMaterialMode.Mica => MicaChain,
             WindowMaterialMode.Acrylic => AcrylicChain,
-            WindowMaterialMode.Blur => capabilities.Platform == WindowMaterialPlatform.Mac ? Vibrancy : Blurred,
+            // Both choices select the same Vibrancy effect on macOS. Reapplying equivalent
+            // hints to Avalonia.Native 12.2 can reset an already active AcrylicBlur to None.
+            WindowMaterialMode.Blur => capabilities.Platform == WindowMaterialPlatform.Mac ? AutomaticChain : Blurred,
             WindowMaterialMode.Transparent => Plain,
             _ => Opaque,
         };
+
+    internal static WindowTransparencyLevel PreferredLevel(WindowMaterialMode mode, WindowMaterialPlatform platform,
+        IReadOnlyList<WindowTransparencyLevel> hints) =>
+        mode == WindowMaterialMode.Blur && platform == WindowMaterialPlatform.Mac ? AcrylicBlur : hints[0];
 
     // X11 can report Transparent even when None was requested. Never paint a
     // translucent surface unless the actual level is in the requested chain.

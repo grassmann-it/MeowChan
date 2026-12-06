@@ -43,7 +43,9 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         if (tintWorkspace != _tintWorkspace) RemoveGrain();
         _tintWorkspace = tintWorkspace;
         if (settings.WantsBackdrop && (!_settings.WantsBackdrop || settings.Mode != _settings.Mode))
-            _capabilities = WindowMaterialSystem.Capabilities();
+            _capabilities = settings.Mode == WindowMaterialMode.Automatic
+                ? new(WindowMaterialPolicy.Platform)
+                : WindowMaterialSystem.Capabilities();
         _settings = settings;
         WindowMaterialUnavailable unavailable = settings.WantsBackdrop ? _capabilities.Unavailable(settings.Mode) : default;
         if (!settings.WantsBackdrop || unavailable != WindowMaterialUnavailable.None)
@@ -61,7 +63,6 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
             if (_platformSettings != null) _platformSettings.ColorValuesChanged += OnColorValuesChanged;
             _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
             _timer.Tick += OnTimerTick;
-            if (window.IsVisible) _timer.Start();
         }
         RefreshEnvironment();
         // The slider and grain can change while the compositor level remains the same.
@@ -100,11 +101,15 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         var actual = WindowMaterialPolicy.EffectiveLevel(_hints, window.ActualTransparencyLevel);
         if (actual == None) RestoreOpaqueSurfaces();
         else if (_surfaceOverrides == null) RefreshPalette();
-        Publish(new(actual, Fallback: actual != _hints[0]));
+        Publish(new(actual, Fallback: actual != WindowMaterialPolicy.PreferredLevel(_settings.Mode, _capabilities.Platform, _hints)));
     }
 
     private void Publish(WindowMaterialState state)
     {
+        // An opaque platform fallback can wake us through ActualTransparencyLevelChanged.
+        // Poll power and session state only while an effect is active or paused.
+        if (window.IsVisible && (state.Level != None || state.Pause != WindowMaterialPause.None)) _timer?.Start();
+        else _timer?.Stop();
         if (State == state) return;
         State = state;
         levelChanged();
@@ -130,12 +135,13 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
 
     private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
     {
-        if (change.Property == TopLevel.ActualTransparencyLevelProperty && !_settingHint) RefreshActual();
+        if (change.Property == TopLevel.ActualTransparencyLevelProperty && !_settingHint)
+            Dispatcher.UIThread.Post(RefreshEnvironment, DispatcherPriority.Send);
         else if (change.Property == Window.WindowStateProperty) RefreshEnvironment();
         else if (change.Property == TopLevel.ActualThemeVariantProperty) RefreshPalette();
         else if (change.Property == Visual.IsVisibleProperty)
         {
-            if (window.IsVisible) { _timer?.Start(); RefreshEnvironment(); }
+            if (window.IsVisible) RefreshEnvironment();
             else _timer?.Stop();
         }
     }

@@ -32,5 +32,6 @@ public partial class MainWindow
     {
         if (SettingsPageHost.IsVisible)
             _settingsEditor?.ShowWindowMaterialState(_windowMaterial?.State ?? WindowMaterialState.Opaque);
+        RefreshWindowMaterialPerformance();
     }
 }

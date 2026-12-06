@@ -166,7 +166,7 @@
                             </StackPanel>
                             <ComboBox x:Name="WindowMaterialInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center"
                                       ItemsSource="{Binding WindowMaterialChoices}" SelectedItem="{Binding SelectedWindowMaterial, Mode=TwoWay}"
-                                      AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialFieldLabel}" AutomationProperties.Name="{Binding WindowMaterialLabel}" AutomationProperties.HelpText="{Binding WindowMaterialPlatformHint}">
+                                      AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialFieldLabel}" AutomationProperties.Name="{Binding WindowMaterialLabel}" AutomationProperties.HelpText="{Binding WindowMaterialHint}">
                                 <ComboBox.Styles><Style Selector="ComboBoxItem TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style></ComboBox.Styles>
                             </ComboBox>
                         </Grid>

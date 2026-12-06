@@ -4,7 +4,7 @@
   "nativeName": "简体中文 (Untested)",
   "strings": {
     "settings.windowMaterial.label": "窗口材质",
-    "settings.windowMaterial.hint": "此窗口会即时预览更改。保存后即可保留。内容卡片保持不透明。",
+    "settings.windowMaterial.hint": "默认选项为“自动”。它依次尝试云母、亚克力和模糊，最后使用不透明背景。当前生效的效果显示在下方。请保存以保留更改。内容卡片和视频保持不透明。",
     "settings.windowMaterial.off": "关闭",
     "settings.windowMaterial.automatic": "自动",
     "settings.windowMaterial.mica": "云母（Windows 11）",
@@ -7034,6 +7034,8 @@
     "perf.cpu.title": "主进程 CPU",
     "perf.cpu.caption": "CPU 使用率",
     "perf.cpu.peak": "峰值：{0}",
+    "perf.windowMaterial.hint": "启用窗口材质时，渲染期间的 CPU 使用率持续偏高。若要比较，请在设置中关闭窗口材质。",
+    "perf.windowMaterial.help": "此标签页可见且窗口材质已启用时，应用会将渲染期间的 CPU 使用率与较空闲时段进行比较。如果渲染期间的使用率持续偏高，此处会显示提示。所选材质保持启用。",
     "perf.memory.title": "内存 (RSS / 托管堆)",
     "perf.memory.rss": "常驻内存 (RSS)",
     "perf.memory.heap": "托管堆",

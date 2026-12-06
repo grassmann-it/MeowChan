@@ -4,7 +4,7 @@
   "nativeName": "Polski (Untested)",
   "strings": {
     "settings.windowMaterial.label": "Materiał okna",
-    "settings.windowMaterial.hint": "Zmiany są od razu widoczne w tym oknie. Zapisz je, aby je zachować. Karty zawartości pozostają nieprzezroczyste.",
+    "settings.windowMaterial.hint": "Ustawieniem domyślnym jest tryb automatyczny. Próbuje kolejno efektów Mica, Akryl i Rozmycie, a na końcu używa nieprzezroczystego tła. Aktywny efekt jest podany poniżej. Zapisz zmiany, aby je zachować. Karty zawartości i filmy pozostają nieprzezroczyste.",
     "settings.windowMaterial.off": "Wyłączony",
     "settings.windowMaterial.automatic": "Automatyczny",
     "settings.windowMaterial.mica": "Mica (w Windows 11)",
@@ -7231,6 +7231,8 @@
     "perf.cpu.title": "CPU głównego procesu",
     "perf.cpu.caption": "Użycie CPU",
     "perf.cpu.peak": "Szczyt: {0}",
+    "perf.windowMaterial.hint": "Przy aktywnym materiale okna użycie CPU podczas renderowania utrzymywało się na wyższym poziomie. Aby porównać wyniki, wyłącz materiał okna w ustawieniach.",
+    "perf.windowMaterial.help": "Gdy ta karta jest widoczna, a materiał okna aktywny, aplikacja porównuje użycie CPU podczas renderowania z okresami mniejszej aktywności. Jeśli podczas renderowania użycie utrzymuje się na wyższym poziomie, pojawi się tu komunikat. Wybrany materiał pozostaje aktywny.",
     "perf.memory.title": "Pamięć (RSS / sterta zarządzana)",
     "perf.memory.rss": "Rezydentna (RSS)",
     "perf.memory.heap": "Sterta zarządzana",

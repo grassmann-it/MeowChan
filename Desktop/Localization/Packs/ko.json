@@ -4,7 +4,7 @@
   "nativeName": "한국어 (Untested)",
   "strings": {
     "settings.windowMaterial.label": "창 재질",
-    "settings.windowMaterial.hint": "변경 사항은 이 창에 즉시 표시됩니다. 유지하려면 저장하세요. 콘텐츠 카드는 불투명하게 유지됩니다.",
+    "settings.windowMaterial.hint": "기본값은 자동입니다. Mica, 아크릴, 흐림 순서로 시도한 뒤 불투명한 배경을 사용합니다. 현재 적용된 효과는 아래에 표시됩니다. 변경 사항을 유지하려면 저장하세요. 콘텐츠 카드와 동영상은 불투명하게 유지됩니다.",
     "settings.windowMaterial.off": "끔",
     "settings.windowMaterial.automatic": "자동",
     "settings.windowMaterial.mica": "Mica(Windows 11)",
@@ -7034,6 +7034,8 @@
     "perf.cpu.title": "메인 프로세스 CPU",
     "perf.cpu.caption": "CPU 사용률",
     "perf.cpu.peak": "최대: {0}",
+    "perf.windowMaterial.hint": "창 재질이 활성화된 동안 렌더링 시 CPU 사용률이 계속 높았습니다. 비교하려면 설정에서 창 재질을 끄기로 설정하세요.",
+    "perf.windowMaterial.help": "이 탭이 표시되고 창 재질이 활성화되어 있으면 렌더링 중과 부하가 낮은 구간의 CPU 사용률을 비교합니다. 렌더링 중 사용률이 계속 높으면 여기에 안내가 표시됩니다. 선택한 재질은 활성 상태로 유지됩니다.",
     "perf.memory.title": "메모리 (RSS / 관리 힙)",
     "perf.memory.rss": "상주 메모리 (RSS)",
     "perf.memory.heap": "관리 힙",

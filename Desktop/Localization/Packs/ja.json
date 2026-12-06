@@ -4,7 +4,7 @@
   "nativeName": "日本語 (Untested)",
   "strings": {
     "settings.windowMaterial.label": "ウィンドウの素材",
-    "settings.windowMaterial.hint": "変更はこのウィンドウにすぐ反映されます。変更を保持するには保存してください。コンテンツカードは不透明のままです。",
+    "settings.windowMaterial.hint": "既定は「自動」です。Mica、アクリル、ぼかしの順に試し、使える効果がなければ不透明な背景になります。適用中の効果は下に表示されます。変更を保持するには保存してください。コンテンツカードと動画は不透明のままです。",
     "settings.windowMaterial.off": "オフ",
     "settings.windowMaterial.automatic": "自動",
     "settings.windowMaterial.mica": "Mica（Windows 11）",
@@ -7034,6 +7034,8 @@
     "perf.cpu.title": "メインプロセス CPU",
     "perf.cpu.caption": "CPU 使用率",
     "perf.cpu.peak": "最大: {0}",
+    "perf.windowMaterial.hint": "ウィンドウ素材が有効な間、描画時の CPU 使用率が継続して高くなりました。比較するには、設定のウィンドウ素材を「オフ」にしてください。",
+    "perf.windowMaterial.help": "このタブが表示され、ウィンドウ素材が有効な間、描画時と負荷の低い時間帯の CPU 使用率を比較します。描画時の使用率が継続して高い場合は、ここに通知が表示されます。選択した素材は有効のままです。",
     "perf.memory.title": "メモリ (RSS / マネージドヒープ)",
     "perf.memory.rss": "常駐メモリ (RSS)",
     "perf.memory.heap": "マネージドヒープ",

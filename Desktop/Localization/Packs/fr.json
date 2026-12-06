@@ -4,7 +4,7 @@
   "nativeName": "Français (Untested)",
   "strings": {
     "settings.windowMaterial.label": "Matériau de la fenêtre",
-    "settings.windowMaterial.hint": "Les changements sont visibles immédiatement dans cette fenêtre. Enregistrez-les pour les conserver. Les cartes de contenu restent opaques.",
+    "settings.windowMaterial.hint": "Automatique est le réglage par défaut. Il essaie Mica, Acrylique puis Flou, avant d’utiliser un fond opaque. L’effet actif est affiché ci-dessous. Enregistrez vos modifications pour les conserver. Les cartes de contenu et les vidéos restent opaques.",
     "settings.windowMaterial.off": "Désactivé",
     "settings.windowMaterial.automatic": "Automatique",
     "settings.windowMaterial.mica": "Mica (sous Windows 11)",
@@ -7163,6 +7163,8 @@
     "perf.cpu.title": "CPU du processus principal",
     "perf.cpu.caption": "Utilisation CPU",
     "perf.cpu.peak": "Pic : {0}",
+    "perf.windowMaterial.hint": "Avec le matériau de fenêtre actif, l’utilisation du processeur est restée plus élevée pendant le rendu. Pour comparer, choisissez Désactivé dans les paramètres du matériau de fenêtre.",
+    "perf.windowMaterial.help": "Lorsque cet onglet est visible et que le matériau de fenêtre est actif, l’application compare l’utilisation du processeur pendant le rendu à celle de périodes plus calmes. Si elle reste plus élevée pendant le rendu, un avis s’affiche ici. Le matériau choisi reste actif.",
     "perf.memory.title": "Mémoire (RSS / Tas géré)",
     "perf.memory.rss": "Résidente (RSS)",
     "perf.memory.heap": "Tas géré",

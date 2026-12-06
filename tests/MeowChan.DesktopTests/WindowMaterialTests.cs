@@ -18,15 +18,16 @@ public sealed class WindowMaterialTests
     [InlineData("Acrylic", "Windows", false, true, false, false, "AcrylicBlur,Blur,None")]
     [InlineData("Acrylic", "Windows", false, false, false, false, "None")]
     [InlineData("Blur", "Windows", false, true, false, false, "Blur,None")]
-    [InlineData("Blur", "Mac", false, false, false, false, "AcrylicBlur,None")]
+    [InlineData("Blur", "Mac", false, false, false, false, "Mica,AcrylicBlur,Blur")]
     [InlineData("Transparent", "Linux", false, false, false, true, "Transparent,None")]
     [InlineData("Transparent", "Linux", false, false, false, false, "None")]
-    [InlineData("Automatic", "Windows", true, true, false, false, "Mica,AcrylicBlur,Blur,None")]
-    [InlineData("Automatic", "Windows", false, true, false, false, "AcrylicBlur,Blur,None")]
-    [InlineData("Automatic", "Windows", false, false, false, false, "Blur,None")]
-    [InlineData("Automatic", "Mac", false, false, false, false, "AcrylicBlur,None")]
-    [InlineData("Automatic", "Linux", false, false, true, false, "Blur,None")]
-    [InlineData("Automatic", "Linux", false, false, false, false, "None")]
+    [InlineData("Automatic", "Windows", true, true, false, false, "Mica,AcrylicBlur,Blur")]
+    [InlineData("Automatic", "Windows", false, true, false, false, "Mica,AcrylicBlur,Blur")]
+    [InlineData("Automatic", "Windows", false, false, false, false, "Mica,AcrylicBlur,Blur")]
+    [InlineData("Automatic", "Mac", false, false, false, false, "Mica,AcrylicBlur,Blur")]
+    [InlineData("Automatic", "Linux", false, false, true, false, "Mica,AcrylicBlur,Blur")]
+    [InlineData("Automatic", "Linux", false, false, false, false, "Mica,AcrylicBlur,Blur")]
+    [InlineData("Automatic", "Other", false, false, false, false, "Mica,AcrylicBlur,Blur")]
     [InlineData("MicaAlt", "Windows", true, true, false, false, "None")]
     [InlineData("Mica", "Mac", false, false, false, false, "None")]
     [InlineData("Mica", "Linux", false, false, true, true, "None")]
@@ -48,6 +49,23 @@ public sealed class WindowMaterialTests
         var transparent = WindowMaterialPolicy.Hints(WindowMaterialMode.Transparent, new WindowMaterialCapabilities(WindowMaterialPlatform.Linux, X11Composited: true));
         Assert.Equal(WindowTransparencyLevel.Transparent, WindowMaterialPolicy.EffectiveLevel(transparent, WindowTransparencyLevel.Transparent));
         Assert.Equal(WindowTransparencyLevel.None, WindowMaterialPolicy.EffectiveLevel(transparent, WindowTransparencyLevel.Mica));
+    }
+
+    [Fact]
+    public void AutomaticReportsTheAchievedLevelOrOpaqueAndMacBlurStillUsesVibrancy()
+    {
+        var caps = new WindowMaterialCapabilities(WindowMaterialPlatform.Windows, Windows11: true, WindowsAcrylic: true);
+        var hints = WindowMaterialPolicy.Hints(WindowMaterialMode.Automatic, caps);
+        Assert.Equal(WindowTransparencyLevel.Mica, WindowMaterialPolicy.EffectiveLevel(hints, WindowTransparencyLevel.Mica));
+        Assert.Equal(WindowTransparencyLevel.AcrylicBlur, WindowMaterialPolicy.EffectiveLevel(hints, WindowTransparencyLevel.AcrylicBlur));
+        Assert.Equal(WindowTransparencyLevel.Blur, WindowMaterialPolicy.EffectiveLevel(hints, WindowTransparencyLevel.Blur));
+        Assert.Equal(WindowTransparencyLevel.None, WindowMaterialPolicy.EffectiveLevel(hints, WindowTransparencyLevel.None));
+        Assert.Equal(WindowTransparencyLevel.None, WindowMaterialPolicy.EffectiveLevel(hints, WindowTransparencyLevel.Transparent));
+
+        var mac = new WindowMaterialCapabilities(WindowMaterialPlatform.Mac);
+        var macBlur = WindowMaterialPolicy.Hints(WindowMaterialMode.Blur, mac);
+        Assert.Same(WindowMaterialPolicy.Hints(WindowMaterialMode.Automatic, mac), macBlur);
+        Assert.Equal(WindowTransparencyLevel.AcrylicBlur, WindowMaterialPolicy.PreferredLevel(WindowMaterialMode.Blur, mac.Platform, macBlur));
     }
 
     [Fact]
@@ -106,13 +124,34 @@ public sealed class WindowMaterialTests
     }
 
     [Fact]
-    public void ConfigDefaultsAreOptInAndClampToConceptBounds()
+    public void ConfigDefaultsToAutomatic()
     {
         var config = new Config();
-        Assert.Equal("Off", config.WindowMaterial);
+        Assert.Equal("Automatic", config.WindowMaterial);
+        Assert.True(WindowMaterialPreferences.FromConfig(config).WantsBackdrop);
         Assert.Equal(WindowMaterialPreferences.OpacityDefault, config.WindowMaterialOpacity);
         Assert.True(config.WindowMaterialGrain);
         Assert.True(config.DisableEffectsOnBatteryOrRdp);
+    }
+
+    [Theory]
+    [InlineData("{}", "Automatic")]
+    [InlineData("""{"PreferenceDefaultsRevision":3,"WindowMaterialOpacity":90}""", "Automatic")]
+    [InlineData("""{"WindowMaterial":"Off"}""", "Off")]
+    [InlineData("""{"PreferenceDefaultsRevision":3,"WindowMaterial":"Off"}""", "Off")]
+    [InlineData("""{"WindowMaterial":"Acrylic"}""", "Acrylic")]
+    [InlineData("""{"WindowMaterial":"Automatic"}""", "Automatic")]
+    public void ExistingProfilesInheritAutomaticOnlyWithoutAStoredMode(string json, string expected)
+    {
+        Config config = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!;
+        Assert.Equal(expected, config.WindowMaterial);
+        Config fullCopy = new(), settingsCopy = new();
+        fullCopy.CopyFrom(config);
+        settingsCopy.CopySettingsFieldsFrom(config);
+        Config roundTrip = JsonSerializer.Deserialize(JsonSerializer.Serialize(config, ConfigJsonContext.Default.Config), ConfigJsonContext.Default.Config)!;
+        Config portable = SettingsTransfer.Export(config, "1.2.0").Deserialize(ConfigJsonContext.Default.Config)!;
+        foreach (Config copy in new[] { config.Clone(), fullCopy, settingsCopy, roundTrip, portable })
+            Assert.Equal(expected, copy.WindowMaterial);
     }
 
     [Theory]
@@ -164,7 +203,8 @@ public sealed class WindowMaterialTests
         using Stream stream = Texts.OpenBundledPack(code)!;
         using JsonDocument pack = JsonDocument.Parse(stream);
         JsonElement strings = pack.RootElement.GetProperty("strings");
-        var keys = BuiltInCatalog.English.Keys.Where(key => key.StartsWith(WindowMaterialTexts.Prefix, StringComparison.Ordinal)).ToArray();
+        var keys = BuiltInCatalog.English.Keys.Where(key => key.StartsWith(WindowMaterialTexts.Prefix, StringComparison.Ordinal)
+            || key.StartsWith("perf.windowMaterial.", StringComparison.Ordinal)).ToArray();
         Assert.NotEmpty(keys);
         foreach (string key in keys)
         {
@@ -193,6 +233,7 @@ public sealed class WindowMaterialEditorTests
             // The saved mode stays in the draft even when the current machine cannot render it.
             Assert.Equal(WindowMaterialMode.Blur, editor.WindowMaterialDraft.Mode);
             Assert.Equal(87, editor.WindowMaterialDraft.Opacity);
+            Assert.True(editor.WindowMaterialChoices.Single(choice => choice.Value == "Automatic").IsEnabled);
 
             var micaAlt = editor.WindowMaterialChoices.Single(choice => choice.Value == "MicaAlt");
             Assert.False(micaAlt.IsEnabled);

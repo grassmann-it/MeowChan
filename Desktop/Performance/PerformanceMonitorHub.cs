@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using Avalonia.Controls;
 using MeowChan.Diagnostics;
 using MeowChan.Downloader;
 
@@ -55,6 +56,7 @@ internal sealed class PerformanceMonitorSnapshot
     internal double PeakDiskReadBytesPerMinute { get; init; }
     internal double PeakRecheckBytesPerMinute { get; init; }
     internal bool HasSustainedUnattributedDiskRead { get; init; }
+    internal bool HasSustainedWindowMaterialLoad { get; init; }
 }
 
 /// <summary>Holds a mode claim on <see cref="PerformanceMonitorHub"/>. Timers and counters exist only while at least one claim is active.</summary>
@@ -114,6 +116,8 @@ internal sealed class PerformanceMonitorHub : IDisposable
     private ITimer? _sampleTimer;
     private IDisposable? _workCountersActivation;
     private PerformanceDiagnostics.PhaseObserver? _phaseObserver;
+    private WindowMaterialLoadMonitor? _windowMaterialLoad;
+    private WindowTransparencyLevel _windowMaterialLevel = WindowTransparencyLevel.None;
     private PerformanceMonitorMode _mode = PerformanceMonitorMode.None;
     private int _sampleIntervalMs;
     private int _sampleGeneration;
@@ -160,6 +164,18 @@ internal sealed class PerformanceMonitorHub : IDisposable
     internal bool HasAllocatedRing { get { lock (_gate) return _ring != null; } }
     internal int VisibleNotificationCount => Volatile.Read(ref _visibleNotifications);
     internal int HiddenSampleCount => Volatile.Read(ref _hiddenSamples);
+
+    internal void SetWindowMaterialLevel(WindowTransparencyLevel level)
+    {
+        lock (_gate)
+        {
+            if (_disposed || level == _windowMaterialLevel) return;
+            StopWindowMaterialLoadLocked();
+            if (_mode != PerformanceMonitorMode.Visible || level == WindowTransparencyLevel.None) return;
+            _windowMaterialLoad = new WindowMaterialLoadMonitor();
+            _windowMaterialLevel = level;
+        }
+    }
 
     /// <summary>
     /// Pure mode resolver for the desktop shell: zero cost when closing or when the Performance segment is not selected;
@@ -244,6 +260,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
             _minuteHistory?.Clear();
             _partialHistory?.Clear();
             _phaseObserver?.TakeDelta();
+            _windowMaterialLoad?.Clear();
             _previousReading = null;
             _minuteStartReading = null;
             _latestReading = null;
@@ -282,7 +299,8 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 PeakRssBytes = _peakRssBytes,
                 PeakDiskReadBytesPerMinute = _peakDiskReadPerMin,
                 PeakRecheckBytesPerMinute = _peakRecheckPerMin,
-                HasSustainedUnattributedDiskRead = _highUnattributedMinutes >= HighUnattributedMinutesRequired
+                HasSustainedUnattributedDiskRead = _highUnattributedMinutes >= HighUnattributedMinutesRequired,
+                HasSustainedWindowMaterialLoad = _windowMaterialLoad?.HasSustainedLoad == true
             };
         }
     }
@@ -367,6 +385,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
 
         bool wasInactive = _mode == PerformanceMonitorMode.None;
         _mode = wanted;
+        if (wanted != PerformanceMonitorMode.Visible) StopWindowMaterialLoadLocked();
         if (wasInactive)
         {
             _ring ??= new PerformanceRing(_options.HistorySamples);
@@ -417,6 +436,14 @@ internal sealed class PerformanceMonitorHub : IDisposable
         _workCountersActivation = null;
         _phaseObserver?.Dispose();
         _phaseObserver = null;
+        StopWindowMaterialLoadLocked();
+    }
+
+    private void StopWindowMaterialLoadLocked()
+    {
+        _windowMaterialLoad?.Dispose();
+        _windowMaterialLoad = null;
+        _windowMaterialLevel = WindowTransparencyLevel.None;
     }
 
     private void CaptureBaselineOutsideLock(int recordingGeneration)
@@ -556,6 +583,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
                     RecordingGeneration = recordingGeneration
                 };
 
+                _windowMaterialLoad?.Observe(elapsedSeconds, procCpuPct, _sampleIntervalMs / 1000.0);
                 _ring.Add(in sample);
                 _latestSample = sample;
                 _previousReading = current;

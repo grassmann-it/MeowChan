@@ -4,7 +4,7 @@
   "nativeName": "Čeština (Untested)",
   "strings": {
     "settings.windowMaterial.label": "Materiál okna",
-    "settings.windowMaterial.hint": "Změny se v tomto okně projeví okamžitě. Uložením je zachováte. Karty obsahu zůstanou neprůhledné.",
+    "settings.windowMaterial.hint": "Výchozí volba je Automaticky. Zkouší postupně Mica, akryl a rozostření a nakonec použije neprůhledné pozadí. Aktivní efekt je uveden níže. Změny zachováte uložením. Karty obsahu a video zůstávají neprůhledné.",
     "settings.windowMaterial.off": "Vypnuto",
     "settings.windowMaterial.automatic": "Automaticky",
     "settings.windowMaterial.mica": "Mica (ve Windows 11)",
@@ -7231,6 +7231,8 @@
     "perf.cpu.title": "CPU hlavního procesu",
     "perf.cpu.caption": "Využití CPU",
     "perf.cpu.peak": "Špička: {0}",
+    "perf.windowMaterial.hint": "Při aktivním materiálu okna zůstávalo využití CPU během vykreslování zvýšené. Pro porovnání v nastavení u položky Materiál okna zvolte Vypnuto.",
+    "perf.windowMaterial.help": "Je-li tato karta viditelná a materiál okna aktivní, aplikace porovnává využití CPU při vykreslování s klidnějšími obdobími. Pokud zůstane využití při vykreslování zvýšené, zobrazí se zde upozornění. Zvolený materiál zůstane aktivní.",
     "perf.memory.title": "Paměť (RSS / spravovaná halda)",
     "perf.memory.rss": "Rezidentní (RSS)",
     "perf.memory.heap": "Spravovaná halda",
