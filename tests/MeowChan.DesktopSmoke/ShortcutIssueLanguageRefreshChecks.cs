@@ -55,7 +55,7 @@ internal static class ShortcutIssueLanguageRefreshChecks
         await WithFixtureAsync(owner, "viewport-pending-user-search", new ShortcutBindingsSection(), (window, editor) =>
             PendingUserTakeoverAsync(window, editor, templates));
         Console.WriteLine("SMOKE shortcut issue viewport user takeover: additional error-search/error-capture/pending-search guards passed.");
-        Console.WriteLine("SMOKE shortcut issue refresh: 20 EN/DE/ES/FR/RU cells passed (conflict, retained schema, active invalid capture, rejected Apply). Managed input only; no language-quality/native-OS-keyboard claim.");
+        Console.WriteLine("SMOKE shortcut issue refresh: 20 EN/DE/ES/FR/RU cells passed (conflict, retained schema, active invalid capture, disabled Apply). Managed input only; no language-quality/native-OS-keyboard claim.");
     }
 
     private static async Task IssuesAsync(ShortcutsWindow window, ShortcutBindingsEditor editor,
@@ -141,7 +141,17 @@ internal static class ShortcutIssueLanguageRefreshChecks
         // Managed event only. Never inject Alt+F4 into the OS/native desktop.
         focused.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F4, KeyModifiers = KeyModifiers.Alt });
         await Program.WaitUntilAsync(() => capture.Gesture is { Key: Key.F4, KeyModifiers: KeyModifiers.Alt });
-        Require(pending.Text == Expected(templates[Texts.Language], "reservedSystem"), "Capture did not produce the reserved-system reason.");
+        Button apply = ActionButton(editor, "applyRecording");
+        Button takeOver = ActionButton(editor, "takeOver");
+        Button cancel = ActionButton(editor, "cancelRecording");
+        string initialReason = Expected(templates[Texts.Language], "reservedSystem");
+        Require(pending.Text == initialReason, "Capture did not produce the reserved-system reason.");
+        Require(!apply.IsEffectivelyEnabled && ToolTip.GetShowOnDisabled(apply)
+            && ToolTip.GetTip(apply) as string == initialReason
+            && !takeOver.IsEffectivelyEnabled && ToolTip.GetShowOnDisabled(takeOver)
+            && ToolTip.GetTip(takeOver) as string == initialReason
+            && cancel.IsEffectivelyEnabled,
+            "Invalid capture must disable Apply/Take over with the localized reason while keeping Cancel enabled.");
         pending.BringIntoView();
         await SettleAsync(window);
         Require(Visible(window, capture) && Visible(window, pending) && capture.IsKeyboardFocusWithin,
@@ -150,24 +160,39 @@ internal static class ShortcutIssueLanguageRefreshChecks
         var activeState = new EditorState(window, editor, search, actions);
         await RefreshPendingAsync(activeState, active: true);
 
-        // Apply only the original invalid recording: no recapture, replacement key,
-        // checkbox toggle, Load, private-field write or draft reset after refresh.
-        Button apply = ActionButton(editor, "applyRecording");
-        Click(apply);
+        // Apply/Take over stay disabled for the original invalid recording (never clickable);
+        // leaving capture via a real focus shift releases capture routing suppression while
+        // keeping the disabled buttons, localized reason and unchanged dirty draft intact.
+        string activeReason = Expected(templates[Texts.Language], "reservedSystem");
+        Require(!apply.IsEffectivelyEnabled && ToolTip.GetShowOnDisabled(apply)
+            && ToolTip.GetTip(apply) as string == activeReason
+            && !takeOver.IsEffectivelyEnabled && ToolTip.GetShowOnDisabled(takeOver)
+            && ToolTip.GetTip(takeOver) as string == activeReason
+            && editor.Draft.Raw.GetRawText() == activeState.Raw && editor.IsDirty
+            && ReferenceEquals(capture.Gesture, originalGesture),
+            "Invalid recording did not keep Apply/Take over disabled with the localized reason and unchanged draft.");
+        await FocusAsync(window, search); // New explicit setup for the independent inactive-pending journey.
         await SettleAsync(window);
         Require(!ShortcutService.IsCapturing && !capture.IsEffectivelyEnabled
+            && !apply.IsEffectivelyEnabled && ToolTip.GetShowOnDisabled(apply)
+            && ToolTip.GetTip(apply) as string == activeReason
+            && !takeOver.IsEffectivelyEnabled && ToolTip.GetShowOnDisabled(takeOver)
+            && ToolTip.GetTip(takeOver) as string == activeReason
+            && cancel.IsEffectivelyEnabled
+            && pending.Text == activeReason
             && editor.Draft.Raw.GetRawText() == activeState.Raw && editor.IsDirty
-            && ReferenceEquals(capture.Gesture, originalGesture), "Rejected Apply changed the draft/gesture or retained capture routing suppression.");
-        await FocusAsync(window, apply); // New explicit setup for the independent post-Apply journey.
+            && ReferenceEquals(capture.Gesture, originalGesture),
+            "Leaving invalid capture changed the draft/gesture, enabled Apply/Take over, lost the localized reason or retained capture routing suppression.");
+        apply.BringIntoView();
         pending.BringIntoView();
         await SettleAsync(window);
-        Require(Visible(window, apply) && Visible(window, pending), "Rejected-Apply fixture is not visible.");
-        var appliedState = new EditorState(window, editor, search, actions);
-        await RefreshPendingAsync(appliedState, active: false);
+        Require(Visible(window, search) && Visible(window, apply) && Visible(window, pending), "Disabled-Apply fixture is not visible.");
+        var inactiveState = new EditorState(window, editor, search, actions);
+        await RefreshPendingAsync(inactiveState, active: false);
 
         async Task RefreshPendingAsync(EditorState state, bool active)
         {
-            string scenario = active ? "pending-active" : "pending-after-rejected-apply";
+            string scenario = active ? "pending-active" : "pending-disabled-apply";
             state.Trace(window, editor, scenario + ":before-idle");
             await SettleAsync(window);
             state.Trace(window, editor, scenario + ":after-idle");
@@ -185,19 +210,29 @@ internal static class ShortcutIssueLanguageRefreshChecks
                     && ReferenceEquals(PendingLabel(capture), pending) && ReferenceEquals(capture.Gesture, originalGesture)
                     && ShortcutService.IsCapturing == active && capture.IsEffectivelyEnabled == active,
                     "Refresh replaced capture/pending controls, changed the invalid gesture or capture lease state.");
+                string expectedReason = Expected(templates[language], "reservedSystem");
                 // Passive split of the unchanged compound oracle; no raw text or extra geometry dump.
                 Console.WriteLine("SMOKE shortcut pending gate: " + JsonSerializer.Serialize(new
                 {
                     Language = language, Active = active,
-                    TextMatches = pending.Text == Expected(templates[language], "reservedSystem"),
+                    TextMatches = pending.Text == expectedReason,
                     PendingVisible = Visible(window, pending), CaptureVisible = Visible(window, capture)
                 }));
-                Require(pending.Text == Expected(templates[language], "reservedSystem") && Visible(window, pending),
+                Require(pending.Text == expectedReason && Visible(window, pending),
                     language + ": pending invalid reason stayed frozen or is not visible.");
+                Require(ReferenceEquals(ActionButton(editor, "applyRecording"), apply)
+                    && !apply.IsEffectivelyEnabled && ToolTip.GetShowOnDisabled(apply)
+                    && ToolTip.GetTip(apply) as string == expectedReason
+                    && ReferenceEquals(ActionButton(editor, "takeOver"), takeOver)
+                    && !takeOver.IsEffectivelyEnabled && ToolTip.GetShowOnDisabled(takeOver)
+                    && ToolTip.GetTip(takeOver) as string == expectedReason
+                    && ReferenceEquals(ActionButton(editor, "cancelRecording"), cancel)
+                    && cancel.IsEffectivelyEnabled,
+                    language + ": invalid pending gesture did not keep Apply/Take over disabled with the localized reason or Cancel enabled.");
                 Require(AutomationProperties.GetName(capture) == T("settings.shortcutsEditor.record"),
                     language + ": live capture accessible name stayed stale.");
                 if (active) Require(capture.IsKeyboardFocusWithin && Visible(window, capture), "Active invalid capture lost visible focus.");
-                Console.WriteLine($"SMOKE shortcut issue pending {(active ? "active" : "after-rejected-apply")} cell passed: {language}");
+                Console.WriteLine($"SMOKE shortcut issue pending {(active ? "active" : "disabled-apply")} cell passed: {language}");
             }
         }
     }
