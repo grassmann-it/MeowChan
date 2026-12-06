@@ -165,7 +165,7 @@ public partial class ArchivePage
         Add("thread.details", async () => await ShowArchiveDetailsAsync(lead));
         // QW-A #7: from a thread to its media (the thread: chip of the Media page); several selected threads open as one thread set.
         if (ids.Length == 1)
-            Add("thread.show-in-media", () => ShowThreadInMediaRequested?.Invoke(lead.Summary.Id, lead.Summary.Title),
+            Add("thread.show-in-media", () => ShowThreadInMediaRequested?.Invoke(lead.Summary.Id, lead.TitleOrId),
                 () => ShowThreadInMediaRequested != null, null);
         else
             Add("thread.show-in-media", () => ShowArchiveSelectionInMedia(ids, lead),

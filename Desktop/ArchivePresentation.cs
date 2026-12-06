@@ -16,10 +16,12 @@ namespace MeowChan.Desktop;
 internal sealed partial record ArchiveThreadRow(ArchiveThreadSummary Summary, ThreadWorkSnapshot? Work = null)
 {
     public string PreviewText { get; init; } = string.Empty;
+    /// <summary>Opening-post text for the title only; empty when the stored thread has no OP (the preview may be a reply).</summary>
+    public string OpeningText { get; init; } = string.Empty;
     public ArchiveAttachmentRow? PreviewAttachment { get; init; }
     public bool HasPreviewAttachment => PreviewAttachment != null;
     public string Title => Summary.Title;
-    public string TitleOrId => string.IsNullOrWhiteSpace(Title) ? "#" + Summary.Id.Thread : Title;
+    public string TitleOrId => ThreadTitleText.Display(Summary.Id, Title, OpeningText);
     public string Identity => Summary.Id.Source + " /" + Summary.Id.Board + "/ · " + Summary.Id.Thread;
     public string Status => Summary.LastCapturedAt == null ? Texts.T("archive.mediaOnly")
         : Texts.Count("archive.postsCount", Summary.PostCount);

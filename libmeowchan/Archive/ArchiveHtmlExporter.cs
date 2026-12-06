@@ -188,7 +188,7 @@ public static class ArchiveHtmlExporter
         await using FileStream output = new(Path.Combine(stage, pagePath), FileMode.CreateNew, FileAccess.Write, FileShare.None,
             81920, FileOptions.Asynchronous);
         await using StreamWriter html = new(output, new UTF8Encoding(false));
-        await html.WriteLineAsync("<!doctype html><html lang=\"" + text.Language + "\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"" + ContentSecurityPolicy + "\"><title>" + Encode(view.Summary.Title) + "</title><link rel=\"stylesheet\" href=\"" + Encode(rootPrefix + "style.css") + "\"></head><body>" + HtmlExportChrome.ThemeInputs(text) + HtmlExportChrome.AboutInput(text) + "<div class=\"page\"><header class=\"top\"><div class=\"bar\"><div class=\"heading\"><h1>" + Encode(view.Summary.Title) + "</h1><p class=\"source\">" + Encode(view.Summary.Id.Source + " /" + view.Summary.Id.Board + "/ " + view.Summary.Id.Thread) + "</p></div><div class=\"controls\">" + HtmlExportChrome.ThemeSwitch(text) + HtmlExportChrome.AboutButton(text) + "</div></div><p class=\"meta\">"
+        await html.WriteLineAsync("<!doctype html><html lang=\"" + text.Language + "\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"" + ContentSecurityPolicy + "\"><title>" + Encode(view.DisplayTitle) + "</title><link rel=\"stylesheet\" href=\"" + Encode(rootPrefix + "style.css") + "\"></head><body>" + HtmlExportChrome.ThemeInputs(text) + HtmlExportChrome.AboutInput(text) + "<div class=\"page\"><header class=\"top\"><div class=\"bar\"><div class=\"heading\"><h1>" + Encode(view.DisplayTitle) + "</h1><p class=\"source\">" + Encode(view.Summary.Id.Source + " /" + view.Summary.Id.Board + "/ " + view.Summary.Id.Thread) + "</p></div><div class=\"controls\">" + HtmlExportChrome.ThemeSwitch(text) + HtmlExportChrome.AboutButton(text) + "</div></div><p class=\"meta\">"
             + text.Html(HtmlExportText.LastCapture, view.Summary.LastCapturedAt?.ToString("u", CultureInfo.InvariantCulture) ?? text.Get(HtmlExportText.NoPosts))
             + "</p><p class=\"meta\">" + text.Html(HtmlExportText.Retention) + " "
             + text.Html(quoteResolver == null ? HtmlExportText.ExternalThreads : HtmlExportText.UncapturedReferences) + "</p></header><main>");
@@ -271,7 +271,7 @@ public static class ArchiveHtmlExporter
         {
             (HtmlExportText.AboutSource, view.Summary.Id.Source + " /" + view.Summary.Id.Board + "/"),
             (HtmlExportText.AboutThreadNumber, view.Summary.Id.Thread),
-            (HtmlExportText.AboutThreadTitle, view.Summary.Title),
+            (HtmlExportText.AboutThreadTitle, view.DisplayTitle),
             (HtmlExportText.AboutPosts, posts.ToString(CultureInfo.InvariantCulture)),
             (HtmlExportText.AboutMedia, shown.ToString(CultureInfo.InvariantCulture)),
             (HtmlExportText.AboutFirstPost, postedAt.Length == 0 ? null : postedAt.Min().ToString("u", CultureInfo.InvariantCulture)),

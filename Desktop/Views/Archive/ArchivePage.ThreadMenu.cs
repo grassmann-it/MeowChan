@@ -193,7 +193,7 @@ public partial class ArchivePage
         {
             e.Handled = true;
             if (ThreadMenuReady && ShowThreadInMediaRequested != null && _thread.Summary.Id.Thread != null)
-                ShowThreadInMediaRequested(_thread.Summary.Id, _thread.Summary.Title);
+                ShowThreadInMediaRequested(_thread.Summary.Id, _thread.DisplayTitle);
             else Message(Texts.T("archive.command.busy"));
             return true;
         }

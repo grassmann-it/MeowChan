@@ -107,6 +107,9 @@ public sealed class ArchivedThreadView
     }
     internal string? ProfileDirectory { get; }
     public ArchiveThreadSummary Summary { get; }
+    /// <summary>Display title of this thread (subject, else shortened opening text, else board/number); never persisted.</summary>
+    internal string DisplayTitle => ThreadTitleText.Display(this);
+    internal string? OpeningHtmlForTitle => ThreadTitleText.OpeningHtml(Summary.Id, _posts);
     // Preserve the stored nullable contract for passive native export; sorting's legacy
     // fallback is an interpretation, not a reason to rewrite the captured contract.
     internal bool? DecimalPostOrder { get; }

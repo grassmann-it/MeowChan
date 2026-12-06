@@ -1,4 +1,5 @@
 using System;
+using MeowChan.Archive;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -44,7 +45,7 @@ internal sealed record MediaLibraryTileRow(MediaLibraryTile Tile, int Index, Fun
         : Entry.BooruPostId is { } postId ? Texts.T("booru.tabs.post", postId)
         : IsImported ? Texts.T("import.media.tile", Entry.ThreadTitle)
         : IsFolderFile ? Texts.T("folderSource.media.board", Entry.ThreadTitle)
-        : Texts.T("media.tile.thread", string.IsNullOrWhiteSpace(Entry.ThreadTitle) ? "#" + Entry.Thread.Thread : Entry.ThreadTitle);
+        : Texts.T("media.tile.thread", ThreadTitleText.Display(Entry.Thread, Entry.ThreadTitle, null));
     public string Detail => Entry.Presence == MediaLibraryPresence.Missing ? Texts.T("media.tile.missing")
         : Entry.Unassigned && !IsProviderMedium && !IsImported && !IsFolderFile ? Texts.T("media.tile.unassigned")
         : Entry.Length is long length ? SizeText.Format(length) : string.Empty;

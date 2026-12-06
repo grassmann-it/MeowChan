@@ -15,6 +15,12 @@ namespace MeowChan.Archive;
 public sealed record ArchiveThreadPreview(ResourceId Id, string? FirstPostId,
     string FirstCapturedText, CapturedAttachment? FirstAttachment)
 {
+    /// <summary>
+    /// The opening post's text, only when the first stored post really is the OP (its post ID equals the thread ID). A partial
+    /// archive that starts with a reply leaves this empty so a reply is never shown as the thread title.
+    /// </summary>
+    public string OpeningText { get; init; } = string.Empty;
+
     /// <summary>The opening post's attachments by position (ascending); empty when it has none.</summary>
     public IReadOnlyList<CapturedAttachment> Attachments { get; init; } =
         FirstAttachment == null ? Array.Empty<CapturedAttachment>() : new[] { FirstAttachment };
@@ -105,7 +111,8 @@ public sealed partial class ArchiveReader
                             ProviderSizeHint = ArchiveSql.ReadSizeHint(media.IsDBNull(14) ? null : media.GetString(14)) });
             }
             previews[id] = new ArchiveThreadPreview(id, postId, text, attachments.Count > 0 ? attachments[0] : null)
-                { Attachments = attachments.ToArray() };
+                { Attachments = attachments.ToArray(),
+                    OpeningText = postId != null && string.Equals(postId, id.Thread, StringComparison.Ordinal) ? text : string.Empty };
         }
         return new ReadOnlyDictionary<ResourceId, ArchiveThreadPreview>(previews);
     }

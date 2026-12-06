@@ -150,7 +150,7 @@ public static class ArchiveCollectionHtmlExporter
                     token.ThrowIfCancellationRequested();
                     ArchivedThreadView view = snapshot.View;
                     string page = PagePath(view.Summary.Id);
-                    await index.WriteLineAsync("<article><h2><a href=\"" + page + "\">" + ArchiveHtmlExporter.Encode(view.Summary.Title) + "</a></h2><p class=\"source\">" + ArchiveHtmlExporter.Encode(view.Summary.Id.Source + " /" + view.Summary.Id.Board + "/ " + view.Summary.Id.Thread) + "</p><p class=\"meta\">"
+                    await index.WriteLineAsync("<article><h2><a href=\"" + page + "\">" + ArchiveHtmlExporter.Encode(view.DisplayTitle) + "</a></h2><p class=\"source\">" + ArchiveHtmlExporter.Encode(view.Summary.Id.Source + " /" + view.Summary.Id.Board + "/ " + view.Summary.Id.Thread) + "</p><p class=\"meta\">"
                         + text.Html(HtmlExportText.LastCapture, view.Summary.LastCapturedAt?.ToString("u", CultureInfo.InvariantCulture) ?? text.Get(HtmlExportText.NoPosts))
                         + " · " + text.Html(HtmlExportText.PostCount, view.PostCount) + "</p><p class=\"posts\">");
                     foreach (CapturedPost post in view.Posts)
