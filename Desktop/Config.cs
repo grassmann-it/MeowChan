@@ -2868,6 +2868,7 @@ namespace MeowChan
                 PhotoHashCacheMiB = PhotoHashCacheMiB,
                 _booruSearchMemoryLimits = GetBooruSearchMemoryLimits(),
                 PhotoHashStartupSeconds = PhotoHashStartupSeconds,
+                PageHeaderTitleMinWidth = PageHeaderTitleMinWidth,
                 PhotoHashBatchSize = PhotoHashBatchSize,
                 PhotoHashFailureEntries = PhotoHashFailureEntries,
                 FolderSourceHashMaxFileGiB = FolderSourceHashMaxFileGiB,

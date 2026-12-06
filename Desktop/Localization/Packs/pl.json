@@ -7514,6 +7514,8 @@
     "settings.effects.disableOnBatteryOrRdp": "Wyłącz efekty na baterii lub pulpicie zdalnym",
     "settings.effects.disableOnBatteryOrRdp.hint": "Automatycznie wyłącza efekty wizualne podczas pracy na baterii, w trybie oszczędzania energii lub w sesjach pulpitu zdalnego (RDP).",
     "budgets.viewerBackdropCacheEntries": "Pamięć podręczna rozmytego tła przeglądarki",
-    "budgets.viewerBackdropCacheEntriesHint": "Maksymalna liczba rozmytych teł przechowywanych w pamięci do szybkiego przełączania (domyślnie {0}, {1}–{2}; 0 wyłącza pamięć podręczną)."
+    "budgets.viewerBackdropCacheEntriesHint": "Maksymalna liczba rozmytych teł przechowywanych w pamięci do szybkiego przełączania (domyślnie {0}, {1}–{2}; 0 wyłącza pamięć podręczną).",
+    "interface.pageHeaderTitleMinWidth": "Nagłówek strony: szerokość tytułu",
+    "interface.pageHeaderTitleMinWidthHint": "Najmniejsza szerokość tytułu strony obok jej działań, zanim działania przejdą pod tytuł (Archiwum, Media, Wtyczki, Stan). Domyślnie: {0}. Zakres: {1}–{2}."
   }
 }

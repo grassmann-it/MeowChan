@@ -17,7 +17,7 @@ namespace MeowChan;
 
 public sealed partial class MediaPage
 {
-    private readonly HeaderBar _mediaTitleBar = new() { Name = "MediaTitleBar" };
+    private readonly HeaderBar _mediaTitleBar = new() { Name = "MediaTitleBar", Classes = { PageHeader.ToolbarHeaderClass } };
     private readonly Button _managedImages = new()
     {
         Name = "MediaManagedImages", IsVisible = false,

@@ -11,14 +11,14 @@
   </UserControl.Styles>
   <Grid RowDefinitions="Auto,*" Margin="{StaticResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}">
     <StackPanel>
-      <controls:PageHeader x:Name="PluginsPageHeader" StackBelowWidth="876">
+      <controls:PageHeader x:Name="PluginsPageHeader" Classes="page-header-toolbar" InlineOverflow="True" StackBelowWidth="876">
         <StackPanel x:Name="PluginsTitleStack" Classes="workspace-page-header">
           <TextBlock x:Name="PluginsTitle" Classes="page-title" />
           <TextBlock x:Name="PluginsSubtitle" TextWrapping="Wrap" Classes="muted" />
         </StackPanel>
         <pluginsPage:PluginHeaderActions x:Name="PluginsHeaderActions" controls:PageHeader.Role="Actions" VerticalAlignment="Top" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
           <Button x:Name="PluginsReviewRepairs" wv:WorkViewElement.Id="plugins.header.review-repairs" Click="OnReviewBundledRepairsClick" />
-          <Button x:Name="PluginsAdd" wv:WorkViewElement.Id="plugins.header.add" Click="OnAddClick" />
+          <Button x:Name="PluginsAdd" Classes="primary" wv:WorkViewElement.Id="plugins.header.add" Click="OnAddClick" />
           <Button x:Name="PluginsMarketplace" Click="OnMarketplaceClick" IsVisible="False" />
           <Button x:Name="PluginsLocalTagger" Click="OnLocalTaggerClick" IsVisible="False" />
           <Border x:Name="PluginsRefreshSlot"><Button x:Name="PluginsRefresh" wv:WorkViewElement.Id="plugins.header.refresh" Click="OnRefreshClick" /></Border>

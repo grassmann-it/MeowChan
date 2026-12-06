@@ -310,6 +310,7 @@ public partial class SettingsEditor
         LoadHeaderTaglineIntervalDraft(defaults.HeaderTaglineIntervalMinutes);
         RefreshStatsHeaderGraphChoices(defaults.StatsHeaderGraph);
         ResetViewerBackdropInterfaceDraft(defaults);
+        ResetCatalogRows(SettingsResetScope.Interface, defaults); // UIX-11: the page header title room
     }
 
     private void ResetReadingMediaDraft()

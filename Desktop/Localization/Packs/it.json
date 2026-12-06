@@ -7448,6 +7448,8 @@
     "settings.effects.disableOnBatteryOrRdp": "Disattiva effetti a batteria o su desktop remoto",
     "settings.effects.disableOnBatteryOrRdp.hint": "Disattiva automaticamente gli effetti visivi a batteria, in modalità risparmio energetico o durante le sessioni desktop remoto (RDP).",
     "budgets.viewerBackdropCacheEntries": "Cache dello sfondo sfocato del visualizzatore",
-    "budgets.viewerBackdropCacheEntriesHint": "Numero massimo di sfondi sfocati mantenuti in memoria per passare rapidamente da un elemento all'altro (predefinito {0}, {1}–{2}; 0 disattiva la cache)."
+    "budgets.viewerBackdropCacheEntriesHint": "Numero massimo di sfondi sfocati mantenuti in memoria per passare rapidamente da un elemento all'altro (predefinito {0}, {1}–{2}; 0 disattiva la cache).",
+    "interface.pageHeaderTitleMinWidth": "Intestazione pagina: larghezza del titolo",
+    "interface.pageHeaderTitleMinWidthHint": "Larghezza minima riservata al titolo della pagina accanto alle sue azioni prima che queste passino sotto (Archivio, Media, Plugin, Stato). Predefinito: {0}. Intervallo: {1}–{2}."
   }
 }

@@ -7442,6 +7442,8 @@
     "settings.effects.disableOnBatteryOrRdp": "Desactivar efectos con batería o escritorio remoto",
     "settings.effects.disableOnBatteryOrRdp.hint": "Desactiva automáticamente los efectos visuales con batería, en modo de ahorro de energía o durante sesiones de escritorio remoto (RDP).",
     "budgets.viewerBackdropCacheEntries": "Caché del fondo desenfocado del visor",
-    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fondos desenfocados mantenidos en memoria para cambiar rápido de imagen (predeterminado {0}, {1}–{2}; 0 desactiva la caché)."
+    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fondos desenfocados mantenidos en memoria para cambiar rápido de imagen (predeterminado {0}, {1}–{2}; 0 desactiva la caché).",
+    "interface.pageHeaderTitleMinWidth": "Cabecera de página: ancho del título",
+    "interface.pageHeaderTitleMinWidthHint": "Ancho mínimo que conserva el título de la página junto a sus acciones antes de que estas pasen debajo (Archivo, Medios, Complementos, Estado). Predeterminado: {0}. Rango: {1}–{2}."
   }
 }

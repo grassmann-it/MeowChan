@@ -7307,6 +7307,8 @@
     "settings.effects.disableOnBatteryOrRdp": "배터리 사용 또는 원격 데스크톱에서 효과 끄기",
     "settings.effects.disableOnBatteryOrRdp.hint": "배터리 전원 사용 중, 절전 모드 또는 원격 데스크톱(RDP) 세션 중에 시각 효과를 자동으로 끕니다.",
     "budgets.viewerBackdropCacheEntries": "흐린 뷰어 배경 캐시",
-    "budgets.viewerBackdropCacheEntriesHint": "빠른 전환을 위해 메모리에 유지할 최대 흐린 배경 수입니다(기본값 {0}, {1}–{2}, 0은 캐시를 비활성화)."
+    "budgets.viewerBackdropCacheEntriesHint": "빠른 전환을 위해 메모리에 유지할 최대 흐린 배경 수입니다(기본값 {0}, {1}–{2}, 0은 캐시를 비활성화).",
+    "interface.pageHeaderTitleMinWidth": "페이지 머리글: 제목 너비",
+    "interface.pageHeaderTitleMinWidthHint": "작업이 제목 아래로 내려가기 전에 페이지 제목이 작업 옆에서 확보하는 최소 너비입니다(아카이브, 미디어, 플러그인, 상태). 기본값: {0}. 범위: {1}–{2}."
   }
 }

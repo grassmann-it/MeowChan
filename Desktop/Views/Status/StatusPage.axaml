@@ -8,7 +8,7 @@
          unchanged StatisticsPage and DiagnosticsPage, hosted below and shown one at a time like the Downloads tabs. -->
     <Grid RowDefinitions="Auto,Auto,*">
         <!-- The shared page head (PageHeader): the strip stands top right while it leaves the title its room, else under the title. -->
-        <controls:PageHeader x:Name="StatusPageHeader" Margin="12,12,12,0">
+        <controls:PageHeader x:Name="StatusPageHeader" Classes="page-header-toolbar" InlineOverflow="True" Margin="12,12,12,0">
             <StackPanel Classes="workspace-page-header">
                 <TextBlock x:Name="StatusTitle" Classes="page-title" Text="Status" />
                 <TextBlock x:Name="StatusHint" Classes="muted" TextWrapping="Wrap" />

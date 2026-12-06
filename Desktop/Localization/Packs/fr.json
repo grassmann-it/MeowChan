@@ -7442,6 +7442,8 @@
     "settings.effects.disableOnBatteryOrRdp": "Désactiver les effets sur batterie ou Bureau à distance",
     "settings.effects.disableOnBatteryOrRdp.hint": "Désactive automatiquement les effets visuels sur batterie, en mode économie d’énergie ou lors d’une session Bureau à distance (RDP).",
     "budgets.viewerBackdropCacheEntries": "Cache d’arrière-plan flouté de la visionneuse",
-    "budgets.viewerBackdropCacheEntriesHint": "Nombre maximal d’arrière-plans floutés conservés en mémoire pour un changement rapide (défaut {0}, {1}–{2} ; 0 désactive le cache)."
+    "budgets.viewerBackdropCacheEntriesHint": "Nombre maximal d’arrière-plans floutés conservés en mémoire pour un changement rapide (défaut {0}, {1}–{2} ; 0 désactive le cache).",
+    "interface.pageHeaderTitleMinWidth": "En-tête de page : largeur du titre",
+    "interface.pageHeaderTitleMinWidthHint": "Largeur minimale réservée au titre de la page à côté de ses actions avant que celles-ci passent dessous (Archive, Médias, Plugins, État). Défaut : {0}. Plage : {1}–{2}."
   }
 }

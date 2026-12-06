@@ -23,7 +23,7 @@ namespace MeowChan.Desktop;
 /// Reparents the original controls: commands, disabled reasons and live gestures have
 /// exactly one presentation. No command routing or shortcut resolution lives here.
 /// </summary>
-public sealed class ActionToolBar : ToolBar
+public sealed class ActionToolBar : ToolBar, Controls.IPageHeaderOverflowActions
 {
     protected override Type StyleKeyOverride => typeof(ToolBar);
     internal Panel? OverflowHost;
@@ -325,6 +325,53 @@ public sealed class ActionToolBar : ToolBar
     internal static double MoreSlot(double toggleWidth, double minWidth, Thickness margin) =>
         Math.Max(minWidth, toggleWidth) + margin.Left + margin.Right;
 
+    /// <summary>
+    /// UIX-11: minimum single-row width needed beside a <see cref="Controls.PageHeader"/> title without mutating overflow state:
+    /// non-overflowable (<see cref="OverflowMode.Never"/>) and primary (<c>primary</c>, unless fixed in overflow) visible items plus
+    /// the "More" slot whenever another visible item can overflow.
+    /// </summary>
+    double Controls.IPageHeaderOverflowActions.MeasureMinimumInlineWidth() => MeasureMinimumInlineWidth();
+
+    internal double MeasureMinimumInlineWidth()
+    {
+        if (!IsVisible) return 0;
+        ApplyTemplate();
+        Control[] items = _generatedItems;
+        if (items.Length == 0) return 0;
+        Size unbounded = new(double.PositiveInfinity, double.PositiveInfinity);
+        double width = 0;
+        Control? previous = null;
+        bool hasOverflowable = false;
+        bool hasVisible = false;
+        for (int i = 0; i < items.Length; i++)
+        {
+            Control item = items[i];
+            if (!item.IsVisible || GetOmitted(item)) continue;
+            hasVisible = true;
+            OverflowMode mode = ToolBar.GetOverflowMode(item);
+            bool keepInline = mode == OverflowMode.Never
+                || (mode != OverflowMode.Always && item.Classes.Contains("primary"));
+            if (keepInline)
+            {
+                item.Measure(unbounded);
+                width += ActionToolBarPanel.LeadingGap(previous, item) + ActionToolBarPanel.DecisionWidth(item);
+                previous = item;
+            }
+            else
+            {
+                hasOverflowable = true;
+            }
+        }
+        if (!hasVisible) return 0;
+        if (hasOverflowable)
+        {
+            double more = MoreWidth();
+            if (previous == null) more = Math.Max(0, more - ActionToolBarPanel.ItemGap);
+            width += more;
+        }
+        return width;
+    }
+
     private bool _overflowShown;
 
     /// <summary>
@@ -454,7 +501,7 @@ public sealed class ActionToolBarPanel : StackPanel
     internal static double DecisionWidth(bool reduced, double barWidth, double desiredWidth) =>
         reduced && !double.IsNaN(barWidth) && !double.IsInfinity(barWidth) ? barWidth : desiredWidth;
 
-    private static double DecisionWidth(Control item)
+    internal static double DecisionWidth(Control item)
     {
         bool reduced = item.Classes.Contains(ReducedPseudoClass);
         double desired = item.DesiredSize.Width;

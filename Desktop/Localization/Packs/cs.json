@@ -7514,6 +7514,8 @@
     "settings.effects.disableOnBatteryOrRdp": "Vypnout efekty při napájení z baterie nebo přes RDP",
     "settings.effects.disableOnBatteryOrRdp.hint": "Automaticky vypne vizuální efekty při napájení z baterie, v úsporném režimu nebo během relací vzdálené plochy (RDP).",
     "budgets.viewerBackdropCacheEntries": "Mezipaměť rozmazaného pozadí prohlížeče",
-    "budgets.viewerBackdropCacheEntriesHint": "Maximální počet rozmazaných pozadí uchovávaných v paměti pro rychlé přepínání (výchozí {0}, {1}–{2}; 0 vypne mezipaměť)."
+    "budgets.viewerBackdropCacheEntriesHint": "Maximální počet rozmazaných pozadí uchovávaných v paměti pro rychlé přepínání (výchozí {0}, {1}–{2}; 0 vypne mezipaměť).",
+    "interface.pageHeaderTitleMinWidth": "Záhlaví stránky: šířka nadpisu",
+    "interface.pageHeaderTitleMinWidthHint": "Nejmenší šířka nadpisu stránky vedle jejích akcí, než se akce přesunou pod nadpis (Archiv, Média, Zásuvné moduly, Stav). Výchozí: {0}. Rozsah: {1}–{2}."
   }
 }

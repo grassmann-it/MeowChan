@@ -161,6 +161,7 @@ internal static class SettingsSearchAliases
         ["PhotoHashCacheMiB"] = "phash similar photos index cache database disk size mib datenbank speicher",
         ["PluginConsecutiveFailedStartLimit"] = "plugin worker consecutive failed start retry intervention restart limit startversuche neustart fehlgeschlagen",
         ["PluginExitDrainGraceSeconds"] = "plugin worker exit drain grace timeout kill process tree seconds beenden prozessbaum wartezeit sekunden",
+        ["PageHeaderTitleMinWidth"] = "page header title width minimum maximum toolbar actions overflow more seitenkopf titel breite werkzeugzeile überlauf",
         ["PhotoHashStartupSeconds"] = "phash similar photos startup delay start karenz hintergrund",
         ["PhotoHashBatchSize"] = "phash similar photos batch transaction sqlite stapel transaktion",
         ["PhotoHashFailureEntries"] = "phash similar photos failed files memo failure cache fehler dateien",

@@ -83,7 +83,7 @@
     <Grid x:Name="ArchiveRoot" Margin="{StaticResource Workspace.Inset.Page}" RowDefinitions="Auto,*,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
         <!-- The shared page head (PageHeader): the header toolbar stands top right while it leaves the title its room, else under the title
              (the toolbar still folds what does not fit into "More"), so the title and description are never pushed out of a narrow window. -->
-        <controls:PageHeader x:Name="ArchivePageHeader">
+        <controls:PageHeader x:Name="ArchivePageHeader" Classes="page-header-toolbar" InlineOverflow="True">
             <StackPanel Classes="workspace-page-header">
                 <TextBlock Tag="nav.archive" Classes="page-title localized" />
                 <TextBlock x:Name="ArchiveSubtitle" Tag="archive.subtitle" Classes="muted localized" TextWrapping="Wrap" />
@@ -95,7 +95,7 @@
                 <Button x:Name="ArchiveTransferPreview" wv:WorkViewElement.Id="archive.header.transfer-preview" Click="OnTransferPreviewClick" ursa:ToolBar.OverflowMode="AsNeeded" />
                 <Button x:Name="ArchiveTransferExport" wv:WorkViewElement.Id="archive.header.transfer-export" Click="OnTransferExportClick" ursa:ToolBar.OverflowMode="AsNeeded" />
                 <Button x:Name="ArchiveCleanupOpen" wv:WorkViewElement.Id="archive.header.cleanup" Click="OnArchiveCleanupClick" ursa:ToolBar.OverflowMode="AsNeeded" />
-                <Button x:Name="RefreshArchiveButton" wv:WorkViewElement.Id="archive.header.refresh" Tag="archive.refresh" Classes="localized" Click="OnRefreshClick" ursa:ToolBar.OverflowMode="AsNeeded" />
+                <Button x:Name="RefreshArchiveButton" wv:WorkViewElement.Id="archive.header.refresh" Tag="archive.refresh" Classes="localized primary" Click="OnRefreshClick" ursa:ToolBar.OverflowMode="AsNeeded" />
             </desktop:ActionToolBar>
         </controls:PageHeader>
         <!-- ARCH-DENSE-01: while no error banner is shown the split also spans the empty

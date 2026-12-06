@@ -2,6 +2,9 @@
 
 ## 1.2.0
 
+- Archive, Media, Plugins and Status share one page header: the title, one primary
+  action and a "More" menu on a single row. Under Interface, set how much room the
+  title keeps before the actions move below it.
 - Open What's new from the About window to read the installed version's changes offline.
 - Choose which bundled sources to enable during setup. If a bundled plugin needs
   repair, review it from the startup warning and confirm it for the next start.
