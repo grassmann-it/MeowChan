@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
@@ -202,6 +203,116 @@ public sealed class MediaDialogsUx14Tests : IDisposable
                 Assert.False(footerStatus.IsVisible);
             }
             finally { populatedDialog.Close(); }
+        });
+
+    [Fact]
+    public void MediaPersonEditorLeavesEnterUnhandledDuringImeComposition() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            MediaPerson alex = new(Guid.NewGuid(), "Alex", "Actor", []);
+            MediaPersonSnapshot snapshot = new(1, [alex], [], LocalMediaRegistry.Empty);
+            MediaPersonEditorRow[] rows = [new(null, "missing.png", false)];
+
+            MediaPersonEditor dialog = new(null!, snapshot, rows, () => true, CancellationToken.None, showOccurrences: true);
+            try
+            {
+                dialog.Show();
+                Dispatcher.UIThread.RunJobs();
+                dialog.UpdateLayout();
+
+                ListBox results = dialog.GetVisualDescendants().OfType<ListBox>()
+                    .Single(c => c.Name == "MediaPersonResults");
+                results.SelectedIndex = 0;
+                Dispatcher.UIThread.RunJobs();
+                dialog.UpdateLayout();
+
+                Button edit = dialog.GetVisualDescendants().OfType<Button>()
+                    .Single(b => b.Name == "MediaPersonEdit");
+                edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                dialog.UpdateLayout();
+
+                TextBox name = dialog.GetVisualDescendants().OfType<TextBox>()
+                    .Single(t => t.Name == "MediaPersonName");
+                TextBox qualifier = dialog.GetVisualDescendants().OfType<TextBox>()
+                    .Single(t => t.Name == "MediaPersonQualifier");
+                Button save = dialog.GetVisualDescendants().OfType<Button>()
+                    .Single(b => b.Name == "MediaPersonSave");
+                Border errorStrip = dialog.GetVisualDescendants().OfType<Border>()
+                    .Single(b => b.Name == DialogFrame.ErrorStripName);
+                TextBlock status = dialog.GetLogicalDescendants().OfType<TextBlock>()
+                    .Single(t => t.Name == "MediaPersonStatus");
+
+                Assert.True(name.IsEffectivelyVisible);
+                Assert.True(qualifier.IsEffectivelyVisible);
+                Assert.True(save.IsEffectivelyEnabled);
+
+                bool? enterHandledAtName = null;
+                name.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+                {
+                    if (e.Key is Key.Enter or Key.Return) enterHandledAtName = e.Handled;
+                }, RoutingStrategies.Bubble, handledEventsToo: true);
+
+                TextPresenter namePresenter = Assert.Single(name.GetVisualDescendants().OfType<TextPresenter>());
+                namePresenter.SetCurrentValue(TextPresenter.PreeditTextProperty, "やまだ");
+                KeyEventArgs nameCompositionEnter = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };
+                name.RaiseEvent(nameCompositionEnter);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.False(enterHandledAtName);
+                Assert.False(nameCompositionEnter.Handled);
+                Assert.True(name.IsEffectivelyVisible);
+                Assert.False(errorStrip.IsVisible);
+                Assert.Equal("Alex", name.Text);
+                Assert.Equal("やまだ", namePresenter.PreeditText);
+
+                bool? enterHandledAtQualifier = null;
+                qualifier.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+                {
+                    if (e.Key is Key.Enter or Key.Return) enterHandledAtQualifier = e.Handled;
+                }, RoutingStrategies.Bubble, handledEventsToo: true);
+
+                namePresenter.SetCurrentValue(TextPresenter.PreeditTextProperty, null);
+                TextPresenter qualifierPresenter = Assert.Single(qualifier.GetVisualDescendants().OfType<TextPresenter>());
+                qualifierPresenter.SetCurrentValue(TextPresenter.PreeditTextProperty, "はいゆう");
+                KeyEventArgs qualifierCompositionEnter = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };
+                qualifier.RaiseEvent(qualifierCompositionEnter);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.False(enterHandledAtQualifier);
+                Assert.False(qualifierCompositionEnter.Handled);
+                Assert.True(qualifier.IsEffectivelyVisible);
+                Assert.False(errorStrip.IsVisible);
+                Assert.Equal("Actor", qualifier.Text);
+                Assert.Equal("はいゆう", qualifierPresenter.PreeditText);
+
+                qualifierPresenter.SetCurrentValue(TextPresenter.PreeditTextProperty, null);
+                name.Text = "   ";
+                namePresenter.SetCurrentValue(TextPresenter.PreeditTextProperty, "やまだ");
+                KeyEventArgs blankCompositionEnter = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };
+                name.RaiseEvent(blankCompositionEnter);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.False(blankCompositionEnter.Handled);
+                Assert.False(errorStrip.IsVisible);
+
+                namePresenter.SetCurrentValue(TextPresenter.PreeditTextProperty, null);
+                KeyEventArgs nameCommitEnter = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };
+                name.RaiseEvent(nameCommitEnter);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.True(nameCommitEnter.Handled);
+                Assert.True(errorStrip.IsVisible);
+                Assert.Equal(Texts.T("media.persons.invalidName"), status.Text);
+
+                KeyEventArgs qualifierCommitEnter = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };
+                qualifier.RaiseEvent(qualifierCommitEnter);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.True(qualifierCommitEnter.Handled);
+            }
+            finally { dialog.Close(); }
         });
 
     [Fact]

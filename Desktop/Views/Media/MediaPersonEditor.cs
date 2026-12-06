@@ -7,12 +7,13 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -145,8 +146,8 @@ internal sealed class MediaPersonEditor : Window
             _search.Text = string.Empty;
             _search.Focus();
         };
-        _name.AddHandler(KeyDownEvent, OnFormFieldKeyDown, RoutingStrategies.Tunnel);
-        _qualifier.AddHandler(KeyDownEvent, OnFormFieldKeyDown, RoutingStrategies.Tunnel);
+        _name.KeyDown += OnFormFieldKeyDown;
+        _qualifier.KeyDown += OnFormFieldKeyDown;
         _new.Click += (_, _) => OpenForm(null);
         _edit.Click += (_, _) => { if (Selected is { } person) OpenForm(person); };
         _add.Click += async (_, _) => { if (Selected is { } person) await AssignAsync(person.PersonId, null, true); };
@@ -249,11 +250,16 @@ internal sealed class MediaPersonEditor : Window
 
     private void OnFormFieldKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || e.Key is not (Key.Enter or Key.Return) || e.KeyModifiers != KeyModifiers.None || !_form.IsVisible || !_save.IsEffectivelyEnabled)
+        if (e.Handled || e.Key is not (Key.Enter or Key.Return) || e.KeyModifiers != KeyModifiers.None
+            || !_form.IsVisible || !_save.IsEffectivelyEnabled || FieldIsComposing(sender))
             return;
         e.Handled = true;
         OpenActions.Start(SaveAsync, "media.persons.save");
     }
+
+    private static bool FieldIsComposing(object? field) => field is Visual visual
+        && visual.GetSelfAndVisualDescendants().OfType<TextPresenter>()
+            .Any(presenter => !string.IsNullOrEmpty(presenter.PreeditText));
 
     private void OpenForm(MediaPerson? person)
     {
