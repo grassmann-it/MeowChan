@@ -7,6 +7,13 @@ using MeowChan.Storage;
 
 namespace MeowChan.Tests;
 
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class DiskReadMeteringCollection
+{
+    public const string Name = "Disk read metering audit";
+}
+
+[Collection(DiskReadMeteringCollection.Name)]
 public sealed class DiskReadMeteringAuditTests
 {
     private const long MiB = 1L << 20;
@@ -84,6 +91,62 @@ public sealed class DiskReadMeteringAuditTests
         using (MemoryStream secondSource = new(secondPayload))
             await new MediaStore().CommitAsync(second, secondSource, CancellationToken.None);
         Assert.True(Volatile.Read(ref local.DiskRead) - beforeReplace >= 2 * manifestLength);
+    }
+
+    [Fact]
+    public async Task ColdRestoreManifestWaitDoesNotBlockCommitAndRechecksThePublishedGeneration()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        using CancellationTokenSource stop = new(TestWait.Timeout);
+        MediaStore store = new();
+        store.SetWriterManifestCacheMiB(0);
+        byte[] payload = [1, 2, 3, 4];
+        DownloadItem first = CreateItem(board, directory.Path, "first", payload);
+        using (MemoryStream source = new(payload))
+            await store.CommitAsync(first, source, stop.Token);
+
+        string manifest = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        await File.AppendAllTextAsync(manifest, new string(' ', 512 * 1024), stop.Token);
+        long oldLength = new FileInfo(manifest).Length;
+
+        DownloadItem second = CreateItem(board, directory.Path, "second", payload);
+        // Without independent size/MD5, restore can only find this file in the winning manifest.
+        DownloadItem lookup = new(second.DownloadUri, second.DestinationPath, board, second.Thread, second.MediaIdentifier);
+        BudgetTime clock = new();
+        using IntegrityReadMeter.Scope scope = IntegrityReadMeter.Measure(new BandwidthLimiter(MiB / 60, clock));
+        Task<MediaCommitResult?> restore = store.TryRestoreAsync(lookup, stop.Token);
+        try
+        {
+            await TestWait.UntilAsync(() => clock.TimerCount > 0 || restore.IsCompleted);
+            Assert.False(restore.IsCompleted);
+            Assert.InRange(scope.Bytes, 1, oldLength - 1);
+
+            MediaCommitResult published;
+            using (IntegrityReadMeter.Measure()) // A foreground commit does not share the background scope.
+            using (MemoryStream source = new(payload))
+                published = await store.CommitAsync(second, source, stop.Token).WaitAsync(stop.Token);
+            Assert.False(restore.IsCompleted);
+
+            while (!restore.IsCompleted)
+            {
+                stop.Token.ThrowIfCancellationRequested();
+                clock.Advance(TimeSpan.FromMinutes(1));
+                await Task.WhenAny(restore, Task.Delay(5, stop.Token));
+            }
+            MediaCommitResult? restored = await restore;
+            Assert.NotNull(restored);
+            Assert.True(restored.Reused);
+            Assert.Equal(published.AssetId, restored.AssetId);
+            Assert.Equal(published.Path, restored.Path);
+            Assert.True(scope.Bytes >= oldLength + new FileInfo(manifest).Length);
+        }
+        finally
+        {
+            stop.Cancel();
+            try { await restore.WaitAsync(TestWait.Timeout); }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        }
     }
 
     [Fact]
@@ -275,7 +338,7 @@ public sealed class DiskReadMeteringAuditTests
     }
 
     [Fact]
-    public void ProfileCopyOperationCopyAndVerifyCountLocalDiskRead()
+    public async Task ProfileCopyOperationCountsEachReadOnceAndHonorsTheBudget()
     {
         using TempDirectory directory = new();
         byte[] payload = new byte[512 * 1024];
@@ -284,17 +347,44 @@ public sealed class DiskReadMeteringAuditTests
         string destination = Path.Combine(directory.Path, "copy.bin");
         File.WriteAllBytes(source, payload);
 
-        ProfileCopyOperation operation = new(null, null, CancellationToken.None);
+        using CancellationTokenSource stop = new(TestWait.Timeout);
+        ProfileCopyOperation operation = new(null, null, stop.Token);
         SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        BudgetTime clock = new();
 
         long beforeCopy = Volatile.Read(ref local.DiskRead);
-        string sha256 = operation.Copy(source, destination, payload.Length);
-        // Copy reads source once during transfer and reads destination back once to verify its SHA-256.
-        Assert.True(Volatile.Read(ref local.DiskRead) - beforeCopy >= 2L * payload.Length);
+        string sha256;
+        using (IntegrityReadMeter.Scope scope = IntegrityReadMeter.Measure(new BandwidthLimiter(MiB, clock)))
+        {
+            Task<string> copy = Task.Run(() => operation.Copy(source, destination, payload.Length), stop.Token);
+            try
+            {
+                await TestWait.UntilAsync(() => clock.TimerCount > 0 || copy.IsCompleted);
+                Assert.False(copy.IsCompleted);
+                Assert.Equal(128 * 1024L, Volatile.Read(ref local.DiskRead) - beforeCopy);
+                while (!copy.IsCompleted)
+                {
+                    stop.Token.ThrowIfCancellationRequested();
+                    clock.Advance(TimeSpan.FromSeconds(1));
+                    await Task.WhenAny(copy, Task.Delay(5, stop.Token));
+                }
+                sha256 = await copy;
+                Assert.Equal(2L * payload.Length, scope.Bytes);
+            }
+            finally
+            {
+                stop.Cancel();
+                await Task.WhenAny(copy).WaitAsync(TestWait.Timeout);
+            }
+        }
+        // Copy reads the source once and the destination once for the read-back checksum.
+        Assert.Equal(2L * payload.Length, Volatile.Read(ref local.DiskRead) - beforeCopy);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(payload)), sha256);
 
         long beforeVerify = Volatile.Read(ref local.DiskRead);
-        operation.Verify(destination, new ProfileSnapshotFile("copy.bin", payload.Length, sha256));
-        Assert.True(Volatile.Read(ref local.DiskRead) - beforeVerify >= payload.Length);
+        new ProfileCopyOperation(null, null, CancellationToken.None)
+            .Verify(destination, new ProfileSnapshotFile("copy.bin", payload.Length, sha256));
+        Assert.Equal(payload.LongLength, Volatile.Read(ref local.DiskRead) - beforeVerify);
     }
 
     [Fact]

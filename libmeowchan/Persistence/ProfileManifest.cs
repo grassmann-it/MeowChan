@@ -288,9 +288,16 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
     internal static bool HasUtf8Bom(FileStream stream)
     {
         Span<byte> prefix = stackalloc byte[3];
-        int count = stream.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false);
-        stream.Position = 0;
-        return prefix[..count].SequenceEqual(System.Text.Encoding.UTF8.Preamble);
+        try
+        {
+            int count = stream.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false);
+            return prefix[..count].SequenceEqual(Encoding.UTF8.Preamble);
+        }
+        finally
+        {
+            RegularProfileFile.CountLocalDiskRead(stream.Position);
+            stream.Position = 0;
+        }
     }
 
     private static BooruCatalogJsonInspection InspectBooruCatalog(Stream stream, bool checkCollections, CancellationToken cancellationToken)

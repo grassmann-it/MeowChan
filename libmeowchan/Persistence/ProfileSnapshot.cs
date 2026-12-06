@@ -11,6 +11,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Downloader;
 using MeowChan.Favorites;
 using MeowChan.Http;
 using MeowChan.Lifecycle;

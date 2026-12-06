@@ -63,7 +63,7 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
 
             (string Name, RegularProfileFileIdentity File)? stamp = null;
             var manifest = await MediaAssetReader.OpenInDirectoryAsync(directory, root, token, allowRecall: false,
-                onManifestRead: useCache ? (name, file) => stamp = (name, file) : null).ConfigureAwait(false);
+                onManifestRead: useCache ? (name, file) => stamp = (name, file) : null, throttle: true).ConfigureAwait(false);
             Interlocked.Increment(ref _reads);
             if (useCache)
                 _last = stamp is { } read && (read.File.Inode != 0 || read.File.InodeHigh != 0)

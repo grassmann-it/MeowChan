@@ -374,13 +374,13 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             }
             using FileStream file = RegularProfileFile.OpenRead(path);
             using var bounded = name == BooruCatalogStore.FileName ? new ProfileBooruCatalogReadStream(file) : null;
-            Stream contents = bounded ?? (Stream)file;
-            bool detectEncoding = name is "settings.json" or "saved_urls.json";
             try
             {
+                Stream contents = bounded ?? (Stream)file;
+                bool detectEncoding = name is "settings.json" or "saved_urls.json";
                 if (!detectEncoding && !(readUtf8Bom && name is ("booru-catalog.json" or "private-tags.json" or "local-imports.json")
                     && ProfileManifest.HasUtf8Bom(file))) return JsonNode.Parse(contents);
-                using StreamReader reader = new(contents, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: detectEncoding);
+                using StreamReader reader = new(contents, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: detectEncoding, leaveOpen: true);
                 return JsonNode.Parse(reader.ReadToEnd());
             }
             finally
@@ -640,6 +640,8 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
 
     private static JsonDocument ParseDocumentRoot(FileStream file, ProfileBooruCatalogReadStream? bounded, StreamReader? reader)
     {
+        // The BOM probe was already counted, and some callers skip it before parsing.
+        long start = file.Position;
         try
         {
             return reader is null
@@ -648,7 +650,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         }
         finally
         {
-            if (bounded is null) RegularProfileFile.CountLocalDiskRead(file.Position);
+            if (bounded is null) RegularProfileFile.CountLocalDiskRead(file.Position - start);
         }
     }
 }
