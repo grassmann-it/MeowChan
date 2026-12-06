@@ -130,6 +130,8 @@ internal sealed class PhotoLibraryProjection : IDisposable
         _write = null;
     }
 
+    internal bool IsOpenForTests { get { lock (_gate) return _db.State == System.Data.ConnectionState.Open; } }
+
     internal IDisposable? TryRetain()
     {
         lock (_gate)

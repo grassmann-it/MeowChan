@@ -370,6 +370,98 @@ public sealed class GalleryImageCacheTests
     }
 
     [Fact]
+    public async Task ReplacedPreloadsKeepTheirBuffersUntilTheDecoderReturnsAndOnlyTheNewestStarts()
+    {
+        using TempDirectory temp = new();
+        IReadOnlyList<GalleryEntry> entries = await EntriesAsync(temp.Path, "a.png", "b.png", "c.png", "d.png");
+        long oneOriginal = PooledMediaSource.BufferBytes(entries[1].Asset.Length);
+        PixelDecodeAdmission inputs = new(oneOriginal);
+        GalleryImageCache<Img> cache = Cache(Hundred * 10);
+        TaskCompletionSource firstStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource newestStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseFirst = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseNewest = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int supersededStarts = 0;
+        GalleryPreloader<Img> preloader = new(cache, async (entry, _, _, _) =>
+        {
+            if (entry == entries[1])
+            {
+                firstStarted.TrySetResult();
+                await releaseFirst.Task;
+            }
+            else if (entry == entries[3])
+            {
+                newestStarted.TrySetResult();
+                await releaseNewest.Task;
+            }
+            else Interlocked.Increment(ref supersededStarts);
+            return (new Img(100, 100), Info());
+        }, TimeSpan.Zero, inputs);
+        TimeSpan timeout = TimeSpan.FromSeconds(10);
+        Task first = preloader.Schedule(entries, 0, Fit(), ahead: 1, behind: 0);
+        Task superseded = Task.CompletedTask, newest = Task.CompletedTask;
+        try
+        {
+            await firstStarted.Task.WaitAsync(timeout);
+            superseded = preloader.Schedule(entries, 1, Fit(), ahead: 1, behind: 0);
+            newest = preloader.Schedule(entries, 2, Fit(), ahead: 1, behind: 0);
+            await superseded.WaitAsync(timeout);
+            Assert.Equal(oneOriginal, inputs.BytesInUse);
+            Assert.Equal(0, inputs.Waiting); // The next window has not started opening originals.
+            Assert.False(newestStarted.Task.IsCompleted);
+
+            releaseFirst.SetResult();
+            await newestStarted.Task.WaitAsync(timeout);
+            Assert.Equal(0, Volatile.Read(ref supersededStarts));
+            preloader.Cancel(); // Simulate closing while a native decoder drains.
+            Assert.Equal(oneOriginal, inputs.BytesInUse);
+            releaseNewest.SetResult();
+            await newest.WaitAsync(timeout);
+            Assert.Equal(0, inputs.BytesInUse);
+            Assert.Equal(0, cache.Count);
+        }
+        finally
+        {
+            preloader.Cancel();
+            releaseFirst.TrySetResult();
+            releaseNewest.TrySetResult();
+            await Task.WhenAll(first, superseded, newest).WaitAsync(timeout);
+            cache.Clear();
+        }
+    }
+
+    [Fact]
+    public async Task AnOriginalThatCannotFitIsNotOpenedByThePreloader()
+    {
+        using TempDirectory temp = new();
+        IReadOnlyList<GalleryEntry> entries = await EntriesAsync(temp.Path, "a.png", "b.png");
+        long charge = PooledMediaSource.BufferBytes(entries[1].Asset.Length);
+        PixelDecodeAdmission inputs = new(charge - 1);
+        GalleryImageCache<Img> cache = Cache(Hundred * 10);
+        int starts = 0;
+        GalleryPreloader<Img> preloader = new(cache, (_, _, _, _) =>
+        {
+            Interlocked.Increment(ref starts);
+            return Task.FromResult((new Img(100, 100), Info()));
+        }, TimeSpan.Zero, inputs);
+        using var run = MeowChan.Diagnostics.PerformanceDiagnostics.BeginRun("preload-input-budget", "fixture", "png");
+        await preloader.Schedule(entries, 0, Fit(), ahead: 1, behind: 0);
+        Assert.Equal(0, starts);
+        Assert.Equal(0, inputs.BytesInUse);
+        Assert.DoesNotContain(run.Snapshot().Events, e => e.Phase == "media.original.verify" && e.Asset == entries[1].Asset.AssetId);
+
+        inputs.BudgetBytes = charge;
+        try
+        {
+            await preloader.Schedule(entries, 0, Fit(), ahead: 1, behind: 0);
+            Assert.Equal(1, starts);
+            Assert.Equal(0, inputs.BytesInUse);
+            Assert.Equal(1, cache.Count);
+        }
+        finally { cache.Clear(); }
+    }
+
+    [Fact]
     public async Task ThePreloaderWaitsAQuietMomentSoHoldingTheArrowKeyDecodesNothing()
     {
         using TempDirectory temp = new();

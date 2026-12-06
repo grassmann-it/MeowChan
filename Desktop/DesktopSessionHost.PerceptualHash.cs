@@ -72,6 +72,7 @@ internal sealed partial class DesktopSessionHost
     internal event Action? PhotoHashContentChanged;
 
     internal PixelDecodeAdmission PhotoPixelsForTests => _photoPixels;
+    internal long PhotoPosterBytesForTests => _photoPosterBuffer.BytesInUse;
     internal readonly record struct PhotoPreviewContent(long Generation, RegularProfileFileIdentity Profile,
         RegularProfileFileIdentity Catalog, RegularProfileFileIdentity? Pending, long RatingRevision, long ObservationRevision);
 

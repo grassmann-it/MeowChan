@@ -150,6 +150,44 @@ public sealed class PerceptualHashTests
     }
 
     [Fact]
+    public void DroppingTheProjectionClosesSqliteAfterTheLastReader()
+    {
+        using PhotoLibraryProjection projection = new(photoFileBytes: 100);
+        projection.Seal();
+        using var reader = projection.TryRetain();
+        Assert.NotNull(reader);
+        projection.Dispose();
+        Assert.Null(projection.TryRetain());
+        Assert.True(projection.IsOpenForTests);
+        Assert.Empty(projection.ReadPage(0, 16, false, CancellationToken.None));
+        reader.Dispose();
+        Assert.False(projection.IsOpenForTests);
+    }
+
+    [Fact]
+    public void WarmHashBudgetCanBeClearedOrDisabledWithoutRemovingSqliteRows()
+    {
+        using TempDirectory profile = new();
+        PerceptualHashStore store = new(profile.Path, 8, maxWarmBytes: 1024);
+        Assert.True(store.Initialize(CancellationToken.None));
+        var entries = Enumerable.Range(1, 64).Select(i => (new PhotoHashKey(i.ToString("x64"), i), (ulong)i)).ToArray();
+        store.RememberBatch(entries);
+        Assert.InRange(store.WarmBytes, 1, 1024);
+        store.ClearWarm();
+        Assert.Equal(0, store.WarmBytes);
+        Assert.True(store.TryGet(entries[0].Item1, out ulong first));
+        Assert.Equal(1UL, first);
+        Assert.InRange(store.WarmBytes, 1, 1024);
+
+        PerceptualHashStore diskOnly = new(profile.Path, 8, maxWarmBytes: 0);
+        Assert.True(diskOnly.Initialize(CancellationToken.None));
+        Assert.Equal(entries.Length, diskOnly.ReadPhotos(16, CancellationToken.None).Count());
+        Assert.True(diskOnly.TryGet(entries[^1].Item1, out ulong last));
+        Assert.Equal(64UL, last);
+        Assert.Equal(0, diskOnly.WarmBytes);
+    }
+
+    [Fact]
     public void OldCacheUpgradesAndOnlyTheExactByteKeyIsReusableAfterRestart()
     {
         using TempDirectory profile = new();
