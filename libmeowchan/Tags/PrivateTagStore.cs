@@ -470,7 +470,7 @@ internal sealed partial class PrivateTagStore
 
         internal PrivateTagStoreSnapshot Snapshot(byte[] bytes) =>
             new(Revision, Convert.ToHexString(SHA256.HashData(bytes)), Catalog.Definitions, Threads, Media,
-                 new LocalMediaRegistry(Occurrences), Local, Version, Aliases, Formers, CustomKinds);
+                new LocalMediaRegistry(Occurrences), Local, Version, Aliases, Formers, CustomKinds);
 
         /// <summary>The tag a typed name stands for: by name, else through an alias (exact, then fold). Null: none.</summary>
         internal PrivateTagDefinition? Resolve(PrivateTagName name) =>

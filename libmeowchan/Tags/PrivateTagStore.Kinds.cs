@@ -53,13 +53,6 @@ internal sealed partial class PrivateTagStore
         CancellationToken token = default)
     {
         using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(token);
-        var (id, commit) = CreateCustomKindAdmitted(name, admission, expectedRevision, token);
-        return (id, commit.Snapshot);
-    }
-
-    internal (PrivateTagKind Id, PrivateTagCommit Commit) CreateCustomKindAdmitted(string? name, ProfileAdmissionToken admission,
-        long? expectedRevision = null, CancellationToken token = default)
-    {
         return SetKindAdmitted(tag, kind, admission, expectedRevision, token);
     }
 
@@ -79,6 +72,13 @@ internal sealed partial class PrivateTagStore
         CancellationToken token = default)
     {
         using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(token);
+        var (id, commit) = CreateCustomKindAdmitted(name, admission, expectedRevision, token);
+        return (id, commit.Snapshot);
+    }
+
+    internal (PrivateTagKind Id, PrivateTagCommit Commit) CreateCustomKindAdmitted(string? name, ProfileAdmissionToken admission,
+        long? expectedRevision = null, CancellationToken token = default)
+    {
         PrivateTagName parsed = RequireName(name);
         PrivateTagKind id = PrivateTagKind.Custom(Guid.NewGuid());
         PrivateTagCommit commit = Mutate(admission, expectedRevision, token, model =>
