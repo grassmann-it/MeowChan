@@ -10,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -192,43 +193,24 @@ public partial class SettingsEditor
         EndResetLifetime();
         _resetConfirmationOrigin = origin;
 
-        var question = new TextBlock { Text = ResetQuestion(scope), TextWrapping = TextWrapping.Wrap };
-        AutomationProperties.SetLiveSetting(question, AutomationLiveSetting.Polite);
-        var confirm = new Button { Content = Texts.T("settings.reset.confirm"), HorizontalAlignment = HorizontalAlignment.Stretch };
-        confirm.Classes.Add("danger");
-        AutomationProperties.SetAutomationId(confirm, "settings.reset.confirm");
-        AutomationProperties.SetName(confirm, Texts.T("settings.reset.confirm"));
-        var cancel = new Button { Content = Texts.T("settings.reset.cancel"), HorizontalAlignment = HorizontalAlignment.Stretch };
-        cancel.Classes.Add("ghost");
-        AutomationProperties.SetAutomationId(cancel, "settings.reset.cancel");
-        AutomationProperties.SetName(cancel, Texts.T("settings.reset.cancel"));
-        var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        actions.Children.Add(confirm);
-        actions.Children.Add(cancel);
-        var panel = new Border
-        {
-            Padding = new Thickness(12),
-            MaxWidth = 360,
-            Child = new StackPanel { Spacing = 12, Children = { question, actions } }
-        };
-        AutomationProperties.SetName(panel, ResetQuestion(scope));
-        var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight, Content = panel };
+        // The shared confirmation (R15 E4): header with ×, the question, Cancel (calm, first focus) and the one danger button in the platform's order.
+        ConfirmPopover popover = new(Texts.T("settings.reset.confirm"), ResetQuestion(scope), Texts.T("settings.reset.confirm"),
+            Texts.T("settings.reset.cancel"), "settings.reset.confirm", "settings.reset.cancel");
+        Flyout flyout = popover.Flyout;
         _resetConfirmation = flyout;
-        confirm.Click += (_, _) =>
+        popover.Confirmed += () =>
         {
             ResetDraft(scope);
             flyout.Hide();
         };
-        cancel.Click += (_, _) => flyout.Hide();
-        flyout.Closed += (_, _) =>
+        popover.Closed += () =>
         {
-            panel.IsVisible = false;
+            popover.Content.IsVisible = false;
             if (!ReferenceEquals(_resetConfirmation, flyout)) return;
             _resetConfirmation = null;
             if (IsEffectivelyVisible && !_isClosed && !origin.Focus()) FocusSettingsContent();
         };
-        flyout.ShowAt(origin);
-        if (flyout.IsOpen) cancel.Focus();
+        popover.Show(origin);
     }
 
     // Internal for the tests (SettingsResetCoverageTests): they run every scope against the real controls.

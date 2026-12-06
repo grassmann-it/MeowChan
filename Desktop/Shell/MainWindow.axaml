@@ -618,8 +618,13 @@
                                 </TabControl>
                                 <Button x:Name="InspectorMediaSettings" Grid.Column="1" Classes="ghost icon-square">
                                     <Button.Flyout>
-                                        <Flyout Opening="OnInspectorMediaSettingsOpening" Opened="OnInspectorMediaSettingsOpened" Closed="OnInspectorMediaSettingsClosed">
+                                        <Flyout Placement="BottomEdgeAlignedRight" FlyoutPresenterClasses="workspace-popover"
+                                                Opening="OnInspectorMediaSettingsOpening" Opened="OnInspectorMediaSettingsOpened" Closed="OnInspectorMediaSettingsClosed">
                                             <StackPanel Spacing="{StaticResource Workspace.Space.8}" MinWidth="190">
+                                                <controls:HeaderBar x:Name="InspectorMediaSettingsHeader">
+                                                    <TextBlock x:Name="InspectorMediaSettingsTitle" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                                    <Button x:Name="InspectorMediaSettingsClose" controls:HeaderBar.IsEnd="True" />
+                                                </controls:HeaderBar>
                                                 <TextBlock x:Name="InspectorPostCountLabel" Classes="localized workspace-meta" Tag="detail.postLimit" />
                                                 <desktop:SettingsNumberInput x:Name="InspectorPostCount" AutomationProperties.LabeledBy="{Binding ElementName=InspectorPostCountLabel}" />
                                                 <TextBlock x:Name="InspectorTileCountLabel" Classes="localized workspace-meta" Tag="detail.tileCount" />
@@ -858,21 +863,24 @@
                 </StackPanel>
             </Border>
         </Grid>
-        <Border x:Name="ShellHelpOverlay" Grid.RowSpan="4" IsVisible="False" ZIndex="200"
-                Classes="workspace-overlay" Margin="16" MaxWidth="620"
-                HorizontalAlignment="Stretch" VerticalAlignment="Center">
-            <!-- Modal header bar: the title, then the close cross at the right edge like a dialog (HeaderBar end slot). The footer held
-                 only this Close, so it is gone; Escape still dismisses the help (OnShellKeyDown). -->
-            <Grid RowDefinitions="Auto,*">
-                <controls:HeaderBar x:Name="ShellHelpHeader" Margin="16,16,16,12">
-                    <TextBlock x:Name="ShellHelpTitle" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
-                    <Button x:Name="ShellHelpClose" Classes="subtle icon-square" controls:HeaderBar.IsEnd="True" VerticalAlignment="Top" />
-                </controls:HeaderBar>
-                <ScrollViewer Grid.Row="1" Margin="16,0,16,16" Classes="InsetContent"
-                              HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                    <TextBlock x:Name="ShellHelpText" TextWrapping="Wrap" LineHeight="22" />
-                </ScrollViewer>
-            </Grid>
+        <!-- The in-window help is the E5 modal shape: the full scrim (ShellHelpOverlay, hit-testable backdrop) with the overlay card
+             (ShellHelpCard) inside it; the card keeps a 16 dip margin to the window edge and scrolls its text (MainWindow.Presentation.cs
+             sets its MaxHeight). Tab cycle, Escape and the focus return come from OverlayFrame.Attach (MainWindow.Fullscreen.cs). -->
+        <Border x:Name="ShellHelpOverlay" Grid.RowSpan="4" IsVisible="False" ZIndex="200" Classes="workspace-scrim">
+            <Border x:Name="ShellHelpCard" Classes="workspace-overlay" Margin="16" MaxWidth="620" MaxHeight="560"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                <!-- Modal header bar: the title, then the close cross at the right edge like a dialog (HeaderBar end slot). -->
+                <Grid RowDefinitions="Auto,*">
+                    <controls:HeaderBar x:Name="ShellHelpHeader" Margin="16,16,16,12">
+                        <TextBlock x:Name="ShellHelpTitle" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <Button x:Name="ShellHelpClose" Classes="subtle icon-square" controls:HeaderBar.IsEnd="True" VerticalAlignment="Top" />
+                    </controls:HeaderBar>
+                    <ScrollViewer Grid.Row="1" Margin="16,0,16,16" Classes="InsetContent"
+                                  HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <TextBlock x:Name="ShellHelpText" TextWrapping="Wrap" LineHeight="22" />
+                    </ScrollViewer>
+                </Grid>
+            </Border>
         </Border>
     </Grid>
 </Window>

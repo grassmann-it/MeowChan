@@ -328,7 +328,7 @@
         </ScrollViewer>
 
         <!-- Transient status confirmation overlay (TSV exported / history cleared / error) -->
-        <Border x:Name="ExportStatusPanel" Classes="workspace-section" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12" MaxWidth="360">
+        <Border x:Name="ExportStatusPanel" Classes="workspace-overlay" Padding="12" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12" MaxWidth="360">
             <TextBlock x:Name="PerformanceStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
         </Border>
     </Grid>

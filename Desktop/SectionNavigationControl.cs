@@ -14,11 +14,14 @@ public sealed class SectionNavigationControl : Expander
 {
     protected override Type StyleKeyOverride => typeof(Expander);
     private readonly WrapPanel _links = new();
+    internal ComboBox CompactSelection => _selection;
     private readonly ComboBox _selection = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _go = new();
     private readonly Grid _compact = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
     private readonly TextBlock _notice = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private SectionNavigationController? _controller;
+    private SectionDescriptor? _openedWith;
+    private bool _pickOpen;
 
     public SectionNavigationControl()
     {
@@ -33,6 +36,11 @@ public sealed class SectionNavigationControl : Expander
         Commands.CommandBindings.BindExisting(_go, "sections.go-to");
         _go.IsEnabled = false;
         _selection.SelectionChanged += (_, _) => _go.IsEnabled = _selection.SelectedItem is SectionDescriptor;
+        // Narrow mode: picking a section in the open list jumps there at once (no third click on Go). Only a pick made while the list is
+        // open counts, so arrow keys on the closed box and programmatic selection (Refresh, resizing) never navigate; Go stays for the
+        // keyboard path and assistive technology.
+        _selection.DropDownOpened += (_, _) => BeginSelectionPick();
+        _selection.DropDownClosed += (_, _) => CompleteSelectionPick();
         _go.Click += (_, _) => { if (_selection.SelectedItem is SectionDescriptor section) Navigate(section.Id); };
         SizeChanged += (_, _) => UpdateWidth();
         AutomationProperties.SetLiveSetting(_notice, AutomationLiveSetting.Polite);
@@ -74,6 +82,19 @@ public sealed class SectionNavigationControl : Expander
         UpdateWidth();
         if (focusedLink != null && IsExpanded)
             _links.Children.OfType<Button>().FirstOrDefault(button => Equals(button.Tag, focusedLink))?.Focus();
+    }
+
+    /// <summary>The compact list opened: remembers the selection a pick is measured against (internal for the tests).</summary>
+    internal void BeginSelectionPick() { _pickOpen = true; _openedWith = _selection.SelectedItem as SectionDescriptor; }
+
+    /// <summary>The compact list closed: a different section than at opening is a pick and jumps there (internal for the tests).</summary>
+    internal void CompleteSelectionPick()
+    {
+        if (!_pickOpen) return;
+        _pickOpen = false;
+        SectionDescriptor? before = _openedWith;
+        _openedWith = null;
+        if (_selection.SelectedItem is SectionDescriptor picked && !ReferenceEquals(picked, before)) Navigate(picked.Id);
     }
 
     public void OpenNavigation() { if (_controller?.IsAvailable != true) return; IsExpanded = true; Focus(); }
