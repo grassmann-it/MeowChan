@@ -146,6 +146,41 @@ public sealed class PerceptualHashTests
         Assert.False(bucket.TryTake(1, out _));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SmallPhotoReadsCannotPassAFolderBlockButCancellationUnblocksThem(bool cancelFolder)
+    {
+        BudgetTime clock = new();
+        LocalMediaReadBudget bucket = new(clock) { MiBPerMinute = 1 };
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
+        using CancellationTokenSource folderCancellation = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+        await bucket.ReserveAsync(LocalMediaReadBudget.BlockBytes, deadline.Token);
+        Task folder = bucket.ReserveAsync(LocalMediaReadBudget.BlockBytes, folderCancellation.Token);
+        await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(15));
+
+        clock.Advance(TimeSpan.FromSeconds(3.75));
+        Task photo = bucket.ReserveAsync(64 * 1024, deadline.Token);
+        Assert.False(photo.IsCompleted);
+        Assert.False(bucket.TryTake(8, out _));
+
+        if (cancelFolder)
+        {
+            folderCancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => folder);
+        }
+        else
+        {
+            clock.Advance(TimeSpan.FromSeconds(11.25));
+            await folder;
+            Assert.False(photo.IsCompleted);
+            await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(18.75));
+            clock.Advance(TimeSpan.FromSeconds(3.75));
+        }
+        await photo;
+        Assert.False(bucket.TryTake(1, out _));
+    }
+
     private sealed class TestClock : TimeProvider
     {
         internal TimeSpan Now;

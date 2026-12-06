@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Reflection;
 using System.Security.Cryptography;
 using MeowChan.Archive;
 using MeowChan.Booru;
@@ -7,6 +10,7 @@ using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using Microsoft.Data.Sqlite;
 using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
@@ -24,6 +28,27 @@ public sealed class PhotoHashSessionTests
         await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(15));
         Assert.Equal(DesktopSessionState.Ready, host.State);
         Assert.False(host.Config.PhotoHashEnabled);
+        Assert.False(File.Exists(Path.Combine(profile.Path, PerceptualHashStore.FileName)));
+    }
+
+    [Fact]
+    public async Task ObservedPageRevokesContentEvenWithPhotoHashDisabled()
+    {
+        using TempDirectory profile = new();
+        new Config { DownloadPath = Path.Combine(profile.Path, "downloads"), SaveUrlsOnExit = false }.SaveConfig(profile.Path);
+        await using DesktopSessionHost host = Open(profile.Path);
+        await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        Assert.False(host.Config.PhotoHashEnabled);
+
+        long before = host.PhotoHashContentGeneration;
+        int notifications = 0;
+        host.PhotoHashContentChanged += () => Interlocked.Increment(ref notifications);
+        BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
+        using IDisposable page = catalog.HoldObservedPage([new("danbooru", "102", BooruPostClaimPresence.Rating,
+            Rating: BooruPostClaimRating.Explicit, RawRating: "e")]);
+        Assert.True(host.PhotoHashContentGeneration > before);
+        Assert.Equal(1, Volatile.Read(ref notifications));
         Assert.False(File.Exists(Path.Combine(profile.Path, PerceptualHashStore.FileName)));
     }
 
@@ -332,20 +357,75 @@ public sealed class PhotoHashSessionTests
         Assert.Equal(next.AssetId, Assert.Single(after.Matches).Entry.AssetId);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASourceThatCannotBeIndexedDoesNotReportIndexing(bool fillDatabase)
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        const int cacheMiB = 8;
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "downloads"), SaveUrlsOnExit = false, PhotoHashEnabled = true,
+            BackgroundProfileEnabled = true, PhotoHashCacheMiB = cacheMiB, PhotoHashMegapixels = 1
+        }.SaveConfig(profile.Path);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        if (fillDatabase)
+        {
+            Assert.True(new PerceptualHashStore(profile.Path, cacheMiB).Initialize(deadline.Token));
+            using SqliteConnection connection = new(new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(profile.Path, PerceptualHashStore.FileName), Pooling = false
+            }.ToString());
+            connection.Open();
+            using SqliteCommand command = connection.CreateCommand();
+            // Make the first source insert require more pages than the real cache limit permits.
+            command.CommandText = $"""
+                CREATE TABLE padding (data BLOB);
+                CREATE TRIGGER fill_on_insert BEFORE INSERT ON photo_hashes BEGIN
+                    INSERT INTO padding VALUES (zeroblob({(cacheMiB + 1) * 1048576}));
+                END;
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        await using DesktopSessionHost host = Open(profile.Path);
+        host.SetWindowHiddenInTray(true);
+        MediaLibraryEntry origin = Assert.Single(await ImportPhotosAsync(host, source.Path, count: 1, deadline.Token,
+            side: fillDatabase ? 32 : 1024));
+        if (!fillDatabase)
+        {
+            // Fill the negative cache after its policy has been initialized, without decoding 131,072 files.
+            host.BeforePhotoOriginalForTests = (_, _) =>
+            {
+                var entries = Assert.IsType<ConcurrentDictionary<PhotoHashKey, byte>>(typeof(DesktopSessionHost)
+                    .GetField("_photoSkipped", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host));
+                for (int i = 0; i < 131_072; ++i) entries.TryAdd(new(i.ToString("x64", CultureInfo.InvariantCulture), origin.Length!.Value), 0);
+                Assert.False(entries.ContainsKey(new(origin.Sha256!, origin.Length!.Value)));
+                return Task.CompletedTask;
+            };
+        }
+
+        PhotoHashSearchResult result = await host.FindSimilarPhotosAsync(origin, deadline.Token);
+        Assert.Equal(fillDatabase ? PhotoHashSearchStatus.IndexUnavailable : PhotoHashSearchStatus.SourceUnavailable, result.Status);
+        Assert.Empty(result.Matches);
+    }
+
     private static void ConfigureImportProfile(string profile, int maxResults) => new Config
     {
         DownloadPath = Path.Combine(profile, "downloads"), SaveUrlsOnExit = false, PhotoHashEnabled = true,
         BackgroundProfileEnabled = true, PhotoHashMaxResults = maxResults, PhotoHashDistance = 64
     }.SaveConfig(profile);
 
-    private static async Task<MediaLibraryEntry[]> ImportPhotosAsync(DesktopSessionHost host, string source, int count, CancellationToken token)
+    private static async Task<MediaLibraryEntry[]> ImportPhotosAsync(DesktopSessionHost host, string source, int count, CancellationToken token, int side = 32)
     {
         await host.StartAsync().WaitAsync(token);
         Assert.Equal(DesktopSessionState.Ready, host.State);
         host.ManualImportFreeSpaceForTests = _ => null;
         for (int i = 0; i < count; ++i)
         {
-            using SKBitmap bitmap = new(32, 32, SKColorType.Bgra8888, SKAlphaType.Premul);
+            using SKBitmap bitmap = new(side, side, SKColorType.Bgra8888, SKAlphaType.Premul);
             bitmap.Erase(new SKColor((byte)(i * 13), 0, 0));
             using SKData encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
             await File.WriteAllBytesAsync(Path.Combine(source, $"{i:D2}.png"), encoded.ToArray(), token);

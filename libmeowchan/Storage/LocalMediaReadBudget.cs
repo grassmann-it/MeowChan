@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace MeowChan.Storage;
 
@@ -8,6 +11,8 @@ internal sealed class LocalMediaReadBudget(TimeProvider clock)
     internal const int BlockBytes = 256 * 1024;
     internal const int DefaultMiBPerMinute = 64, MinimumMiBPerMinute = 1, MaximumMiBPerMinute = 4096;
     private readonly object _gate = new();
+    private readonly LinkedList<TaskCompletionSource> _waiters = new();
+    private TaskCompletionSource? _rateChanged;
     private int _rate = DefaultMiBPerMinute;
     private double _credit = BlockBytes;
     private long _last = clock.GetTimestamp();
@@ -19,12 +24,18 @@ internal sealed class LocalMediaReadBudget(TimeProvider clock)
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(value, MinimumMiBPerMinute);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaximumMiBPerMinute);
-            lock (_gate) { Refill(); _rate = value; }
+            lock (_gate)
+            {
+                if (_rate == value) return;
+                Refill();
+                _rate = value;
+                _rateChanged?.TrySetResult();
+                _rateChanged = null;
+            }
         }
     }
 
-    // Reserve at most a block before reading. Charging the request is conservative on a short read;
-    // failed/short reads cannot subsidize another consumer or manufacture bucket credit.
+    // Non-blocking fast path: never bypass a waiter. Charge the requested bytes, even on short reads.
     internal bool TryTake(int bytes, out TimeSpan delay)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bytes);
@@ -32,16 +43,79 @@ internal sealed class LocalMediaReadBudget(TimeProvider clock)
         lock (_gate)
         {
             Refill();
-            if (_credit >= bytes)
+            if (_waiters.Count == 0 && Spend(bytes))
             {
-                _credit -= bytes;
                 delay = TimeSpan.Zero;
                 return true;
             }
-            delay = TimeSpan.FromMilliseconds(Math.Max(1, Math.Ceiling((bytes - _credit) * 60_000 / (_rate * 1048576d))));
+            delay = _waiters.Count == 0 ? DelayFor(bytes) : Timeout.InfiniteTimeSpan;
             return false;
         }
     }
+
+    // Only the FIFO head can spend or wait for refill. Everyone else waits for their turn without a timer.
+    internal async Task ReserveAsync(int bytes, CancellationToken token)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bytes);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(bytes, BlockBytes);
+        LinkedListNode<TaskCompletionSource> waiter;
+        lock (_gate)
+        {
+            token.ThrowIfCancellationRequested();
+            if (_waiters.Count == 0)
+            {
+                Refill();
+                if (Spend(bytes)) return;
+            }
+            waiter = _waiters.AddLast(new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        }
+
+        try
+        {
+            while (true)
+            {
+                Task wake;
+                TimeSpan delay;
+                lock (_gate)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (_waiters.First == waiter)
+                    {
+                        Refill();
+                        if (Spend(bytes)) return;
+                        wake = (_rateChanged ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+                        delay = DelayFor(bytes);
+                    }
+                    else
+                    {
+                        wake = waiter.Value.Task;
+                        delay = Timeout.InfiniteTimeSpan;
+                    }
+                }
+                try { await wake.WaitAsync(delay, clock, token).ConfigureAwait(false); }
+                catch (TimeoutException) { }
+            }
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                bool wasFirst = _waiters.First == waiter;
+                _waiters.Remove(waiter);
+                if (wasFirst) _waiters.First?.Value.TrySetResult();
+            }
+        }
+    }
+
+    private bool Spend(int bytes)
+    {
+        if (_credit < bytes) return false;
+        _credit -= bytes;
+        return true;
+    }
+
+    private TimeSpan DelayFor(int bytes) =>
+        TimeSpan.FromMilliseconds(Math.Max(1, Math.Ceiling((bytes - _credit) * 60_000 / (_rate * 1048576d))));
 
     private void Refill()
     {

@@ -157,17 +157,7 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
     internal int BackgroundReadMiBPerMinute
     {
         get => _readBudget.MiBPerMinute;
-        set
-        {
-            ArgumentOutOfRangeException.ThrowIfLessThan(value, MinimumBackgroundReadMiBPerMinute);
-            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaximumBackgroundReadMiBPerMinute);
-            lock (_sync)
-            {
-                if (_readBudget.MiBPerMinute == value) return;
-                _readBudget.MiBPerMinute = value;
-                Wake();
-            }
-        }
+        set => _readBudget.MiBPerMinute = value;
     }
 
     /// <summary>Raised after digests were committed (on a worker; observers coalesce).</summary>
@@ -429,21 +419,37 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
             lock (_sync)
             {
                 if (job.Priority != FolderSourceHashPriority.Background) return;
-                TimeSpan idleWait = IdleDelay - TimeSpan.FromTicks(DateTime.UtcNow.Ticks - Interlocked.Read(ref _lastActivityTicks));
-                TimeSpan budgetWait = TimeSpan.Zero;
-                if (!_paused && !_backgroundDeferred && idleWait <= TimeSpan.Zero && _readBudget.TryTake(bytes, out budgetWait))
+                wait = BackgroundReadDeferralLocked();
+                if (wait == TimeSpan.Zero && _readBudget.TryTake(bytes, out _))
                     return;
-                wait = _paused || _backgroundDeferred ? Timeout.InfiniteTimeSpan
-                    : idleWait > budgetWait ? idleWait : budgetWait;
                 wake = _wake.Task;
             }
             // Foreground work may take the slot while this file keeps its partial hash.
             Release(job);
-            try { await wake.WaitAsync(wait, _readClock, token).ConfigureAwait(false); }
-            catch (TimeoutException) { }
+            bool reserved = false;
+            if (wait == TimeSpan.Zero)
+            {
+                // Keep our FIFO position until admitted, unless a policy change or promotion interrupts the wait.
+                using var reservation = CancellationTokenSource.CreateLinkedTokenSource(token);
+                Task credit = _readBudget.ReserveAsync(bytes, reservation.Token);
+                if (await Task.WhenAny(credit, wake).ConfigureAwait(false) == wake) reservation.Cancel();
+                try { await credit.ConfigureAwait(false); reserved = true; }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+            }
+            else
+            {
+                try { await wake.WaitAsync(wait, _readClock, token).ConfigureAwait(false); }
+                catch (TimeoutException) { }
+            }
             await AcquireAsync(job, token).ConfigureAwait(false);
+            // A block granted just as work was paused is charged but not read.
+            lock (_sync)
+                if (reserved && (job.Priority != FolderSourceHashPriority.Background || BackgroundReadDeferralLocked() == TimeSpan.Zero)) return;
         }
     }
+
+    private TimeSpan BackgroundReadDeferralLocked() => _paused || _backgroundDeferred ? Timeout.InfiniteTimeSpan
+        : TimeSpan.FromTicks(Math.Max(0, IdleDelay.Ticks - (DateTime.UtcNow.Ticks - Interlocked.Read(ref _lastActivityTicks))));
 
     // True when the file and each folder between it and the root exist as plain entries (none is a link or junction; a cloud
     // placeholder is plain, see FolderSourceEntries).

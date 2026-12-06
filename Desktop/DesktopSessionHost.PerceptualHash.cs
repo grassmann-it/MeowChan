@@ -96,7 +96,7 @@ internal sealed partial class DesktopSessionHost
 
     private void ApplyPhotoHashSettings(Config config)
     {
-        // The folder hasher also uses this bucket. Go through its setter if alive so it wakes on rate changes.
+        // The folder hasher also uses this bucket; rate changes wake its FIFO head.
         lock (_folderSourceSync)
         {
             if (_folderSourceHasher is { } folder) folder.BackgroundReadMiBPerMinute = config.FolderSourceHashReadMiBPerMinute;
@@ -128,23 +128,28 @@ internal sealed partial class DesktopSessionHost
                 _photoStarted = Stopwatch.GetTimestamp();
                 Interlocked.Exchange(ref _photoActivity, _photoStarted);
             }
-            if (!_photoOptions.Enabled || _photoWorker != null) return;
+            if (_photoContent != null && (!_photoOptions.Enabled || _photoWorker != null)) return;
         }
         // Loading the workspace content may take the profile lease. Never take that lock under the photo gate.
         Booru.BooruWorkspaceContent content = LocalMediaContent;
         BooruCatalogStore? catalog = LocalMediaCatalog;
         lock (_photoSync)
         {
-            if (_photoStopped || State != DesktopSessionState.Ready || !_photoOptions.Enabled || _photoWorker != null) return;
-            _photoContent = content;
-            _photoContent.Changed += InvalidatePhotoHashContent;
-            _photoCatalog = catalog;
-            if (_photoCatalog is not null)
+            if (_photoStopped || State != DesktopSessionState.Ready) return;
+            // Even a disabled search window can display a Booru source name that must be withdrawn.
+            if (_photoContent == null)
             {
-                _photoCatalog.LocalRatingChanged += InvalidatePhotoHashContent;
-                _photoCatalog.ObservedPageStarted += InvalidatePhotoHashContent;
-                _photoCatalog.ObservedPageFinished += WakePhotoLibrary;
+                _photoContent = content;
+                _photoContent.Changed += InvalidatePhotoHashContent;
+                _photoCatalog = catalog;
+                if (_photoCatalog is not null)
+                {
+                    _photoCatalog.LocalRatingChanged += InvalidatePhotoHashContent;
+                    _photoCatalog.ObservedPageStarted += InvalidatePhotoHashContent;
+                    _photoCatalog.ObservedPageFinished += WakePhotoLibrary;
+                }
             }
+            if (!_photoOptions.Enabled || _photoWorker != null) return;
             FolderSourcesChanged += WakePhotoLibrary;
             _downloadQueue.MediaManifestPublished += WakePhotoLibrary;
             _photoWorker = Task.Run(() => RunPhotoWorkerAsync(_startupCancellation.Token));
@@ -502,18 +507,14 @@ internal sealed partial class DesktopSessionHost
 
     private async Task ReservePhotoReadAsync(int bytes, bool background, CancellationToken token)
     {
-        while (true)
+        do
         {
-            token.ThrowIfCancellationRequested();
-            if (background && PhotoBackgroundDeferred)
+            while (background && PhotoBackgroundDeferred)
                 await Task.Delay(TimeSpan.FromMilliseconds(200), token).ConfigureAwait(false);
-            else if (_localMediaReads.TryTake(bytes, out TimeSpan delay))
-            {
-                PhotoReadReservedForTests?.Invoke(bytes);
-                return;
-            }
-            else await Task.Delay(delay <= TimeSpan.FromMilliseconds(200) ? delay : TimeSpan.FromMilliseconds(200), token).ConfigureAwait(false);
-        }
+            await _localMediaReads.ReserveAsync(bytes, token).ConfigureAwait(false);
+        } while (background && PhotoBackgroundDeferred);
+        token.ThrowIfCancellationRequested();
+        PhotoReadReservedForTests?.Invoke(bytes);
     }
 
     private PerceptualHashStore? LoadPhotoStore(Config.PhotoHashOptions options, CancellationToken token)
@@ -697,7 +698,7 @@ internal sealed partial class DesktopSessionHost
                 decode: !store.Hashes.ContainsKey(key), background: false, generation, token).ConfigureAwait(false))
                 return PhotoStatus(PhotoHashSearchStatus.SourceUnavailable, generation);
             if (!store.Hashes.TryGetValue(key, out ulong hash))
-                return PhotoStatus(_photoSkipped.ContainsKey(key) ? PhotoHashSearchStatus.SourceUnavailable : PhotoHashSearchStatus.Indexing, generation);
+                return PhotoStatus(store.Full ? PhotoHashSearchStatus.IndexUnavailable : PhotoHashSearchStatus.SourceUnavailable, generation);
 
             Dictionary<PhotoHashKey, PhotoGroup> groups = EnumeratePhotoGroups(frame.Snapshot.Entries, frame, options, source, token);
             int indexed = 0;
