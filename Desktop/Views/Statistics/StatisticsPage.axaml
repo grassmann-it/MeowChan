@@ -249,11 +249,12 @@
                         </DataGrid.Columns>
                     </controls:RowFocusDataGrid>
                     <StackPanel x:Name="CompactSources" IsVisible="False" Spacing="{StaticResource Workspace.Space.4}">
-                        <Grid ColumnDefinitions="*,90,90,64" ColumnSpacing="{StaticResource Workspace.Space.8}" Margin="32,0,12,0">
-                            <TextBlock x:Name="CompactSourceHeader" TextWrapping="Wrap" />
-                            <TextBlock x:Name="CompactRateHeader" Grid.Column="1" TextWrapping="Wrap" TextAlignment="Right" />
-                            <TextBlock x:Name="CompactSessionHeader" Grid.Column="2" TextWrapping="Wrap" TextAlignment="Right" />
-                            <TextBlock x:Name="CompactErrorsHeader" Grid.Column="3" TextWrapping="Wrap" TextAlignment="Right" />
+                        <!-- Left edge aligns with ExpanderHeaderMargin/Padding (0); right 24 dip matches Semi's chevron column (ExpanderIconMargin 8 + InnerPathIcon 16). -->
+                        <Grid ColumnDefinitions="*,90,90,64" ColumnSpacing="{StaticResource Workspace.Space.8}" Margin="0,0,24,0">
+                            <TextBlock x:Name="CompactSourceHeader" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock x:Name="CompactRateHeader" Grid.Column="1" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Right" />
+                            <TextBlock x:Name="CompactSessionHeader" Grid.Column="2" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Right" />
+                            <TextBlock x:Name="CompactErrorsHeader" Grid.Column="3" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Right" />
                         </Grid>
                         <ItemsControl x:Name="StatisticsCompactList">
                             <ItemsControl.ItemTemplate>
@@ -267,7 +268,7 @@
                                                 <TextBlock Grid.Column="3" Text="{Binding Errors}" Classes="stats-num" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                             </Grid>
                                         </Expander.Header>
-                                        <StackPanel Margin="12,4" Spacing="{StaticResource Workspace.Space.4}">
+                                        <StackPanel Margin="0,4" Spacing="{StaticResource Workspace.Space.4}">
                                             <TextBlock Text="{Binding Details}" TextWrapping="Wrap" FontFeatures="tnum" />
                                             <Button Classes="subtle stats-error-link" Content="{Binding ErrorsLinkText}" HorizontalAlignment="Left" IsVisible="{Binding CanOpenDiagnostics}" />
                                         </StackPanel>

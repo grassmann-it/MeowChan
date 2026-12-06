@@ -1,7 +1,11 @@
 using System;
 using System.Linq;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
@@ -21,20 +25,61 @@ public partial class StatisticsPage
             ? gridTarget.Find<DataGridRow>()?.DataContext as StatisticsRow : StatisticsGrid.SelectedItem as StatisticsRow), () => StatisticsGrid.Focus());
         ContextMenuTarget compactTarget = new(StatisticsCompactList);
         _compactMenu = new ContextMenuHost(StatisticsCompactList, () => ComposeRowMenu(StatisticsCompactList,
-            compactTarget.Find<Expander>()?.DataContext as StatisticsRow), () => StatisticsCompactList.Focus());
-        // Interaction audit 1.1.0: Ctrl/Cmd+C on the selected row is the menu's "Copy row" (tunnel: before the table copies its cell texts).
-        StatisticsGrid.AddHandler(KeyDownEvent, OnStatisticsCopyKey, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            compactTarget.Find<Expander>()?.DataContext as StatisticsRow), () => { if (!TryFocusCompactRow()) FocusReset(); });
+        // Interaction audit 1.1.0: Ctrl/Cmd+C on the selected or focused row is the menu's "Copy row" (tunnel: before the table copies its cell texts).
+        StatisticsGrid.AddHandler(KeyDownEvent, OnStatisticsGridCopyKey, RoutingStrategies.Tunnel);
+        StatisticsCompactList.AddHandler(KeyDownEvent, OnStatisticsCompactCopyKey, RoutingStrategies.Tunnel);
     }
 
-    private void OnStatisticsCopyKey(object? sender, Avalonia.Input.KeyEventArgs e)
+    private void OnStatisticsGridCopyKey(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || _ended || MeowChan.Desktop.Commands.ShortcutService.IsCapturing
+        if (e.Handled || _ended || ShortcutService.IsCapturing
             || !MainWindow.IsListCommandSource(e.Source, StatisticsGrid)
-            || !MeowChan.Desktop.Commands.CommandBindings.Matches(e, StatisticsRowMenu.CopyRow)
             || StatisticsGrid.SelectedItem is not StatisticsRow row) return;
-        e.Handled = true;
-        int retention = _last?.RetentionDays ?? Config.StatsRetentionDaysDefault;
-        _ = CopyMenuTextAsync(StatisticsGrid, StatisticsRowMenu.RowText(row, retention));
+        TryHandleStatisticsCopyKey(StatisticsGrid, row, e);
+    }
+
+    private void OnStatisticsCompactCopyKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || _ended || ShortcutService.IsCapturing
+            || FindCompactCommandRow(e.Source, e.Key) is not StatisticsRow row) return;
+        TryHandleStatisticsCopyKey(StatisticsCompactList, row, e);
+    }
+
+    private void TryHandleStatisticsCopyKey(Control owner, StatisticsRow row, KeyEventArgs e)
+    {
+        if (CommandBindings.Matches(e, StatisticsRowMenu.CopyRow))
+        {
+            e.Handled = true;
+            int retention = _last?.RetentionDays ?? Config.StatsRetentionDaysDefault;
+            _ = CopyMenuTextAsync(owner, StatisticsRowMenu.RowText(row, retention));
+            return;
+        }
+        if (!row.IsTotal && CommandBindings.Matches(e, StatisticsRowMenu.CopySource))
+        {
+            e.Handled = true;
+            _ = CopyMenuTextAsync(owner, row.Name);
+        }
+    }
+
+    private StatisticsRow? FindCompactCommandRow(object? source, Key key)
+    {
+        if (source is not Visual visual || CommandRouter.IsNativeInput(source, key)) return null;
+        Expander? expander = null;
+        bool insideList = false;
+        foreach (Visual node in visual.GetSelfAndVisualAncestors())
+        {
+            if (ReferenceEquals(node, StatisticsCompactList)) { insideList = true; break; }
+            if (node is Expander candidate && expander == null) expander = candidate;
+        }
+        if (!insideList || expander == null) return null;
+        foreach (Visual node in visual.GetSelfAndVisualAncestors())
+        {
+            if (ReferenceEquals(node, expander)) break;
+            if (PointerFocusReclaim.IsTextInput(node) || node is SelectableTextBlock or MenuItem or Slider or TabItem) return null;
+            if (node is Button button && !ReferenceEquals(button.TemplatedParent, expander)) return null;
+        }
+        return expander.DataContext as StatisticsRow;
     }
 
     /// <summary>The menu hosts of the table and of the compact list; read by the smokes.</summary>
