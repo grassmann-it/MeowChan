@@ -53,12 +53,13 @@ internal sealed class BottomDockHost : Decorator
     private Size? _viewport;
     private bool _overlayOpen;
     private bool _forceOverlay;
+    private bool _suppressed;
+    private double _minPinWidth = BottomDockPlan.MinPinWidth;
     private bool _wasOverlay;
     private Control? _lastMainFocus;
     private Control? _focusBeforeDock;
     private IDisposable? _toggleRegistration;
     private IDisposable? _toggleFullRegistration;
-    private bool _suppressed;
     private readonly List<Visual> _visibilityPath = new();
     private bool _hostVisible;
     private DockMode? _frameMode;
@@ -160,6 +161,8 @@ internal sealed class BottomDockHost : Decorator
 
     internal DockWish Wish => _wish;
     internal BottomDockPlan Plan { get; private set; }
+    /// <summary>Whether the host has been laid out once, so <see cref="Plan"/> describes a real viewport.</summary>
+    internal bool HasPlan => _viewport.HasValue;
     internal string? ActiveTabId => _activeTabId;
     internal IReadOnlyList<BottomDockTab> Tabs => _tabs;
     internal BottomDockTabStrip TabStrip => _tabStrip;
@@ -174,6 +177,22 @@ internal sealed class BottomDockHost : Decorator
     {
         get => _tabStrip.HintText;
         set => _tabStrip.HintText = value;
+    }
+
+    /// <summary>
+    /// The least width of this host at which the half-size dock may stay pinned. A view whose host is only a column of the
+    /// content (Downloads keeps its details panel beside it) lowers it by the width the neighbour takes (BD-04).
+    /// </summary>
+    internal double MinPinWidth
+    {
+        get => _minPinWidth;
+        set
+        {
+            double next = double.IsFinite(value) ? Math.Max(0, value) : BottomDockPlan.MinPinWidth;
+            if (_minPinWidth == next) return;
+            _minPinWidth = next;
+            ReapplyIfLaidOut();
+        }
     }
 
     /// <summary>
@@ -565,7 +584,7 @@ internal sealed class BottomDockHost : Decorator
     private bool CanPinHalfNow()
     {
         if (_viewport is not { } viewport) return !_forceOverlay;
-        return BottomDockPlan.Fit(viewport, _wish with { Mode = DockMode.Pinned }, _limits, overlayOpen: false, forceOverlay: _forceOverlay).CanPinHalf;
+        return BottomDockPlan.Fit(viewport, _wish with { Mode = DockMode.Pinned }, _limits, overlayOpen: false, forceOverlay: _forceOverlay, minPinWidth: _minPinWidth).CanPinHalf;
     }
 
     private void SetWishInternal(DockWish wish, bool notify)
@@ -590,11 +609,11 @@ internal sealed class BottomDockHost : Decorator
         _viewport = viewport;
 
         // If the viewport grew enough to dock half cleanly, promote a Pinned wish out of transient overlay.
-        BottomDockPlan probe = BottomDockPlan.Fit(viewport, EffectiveWish, _limits, _overlayOpen, _forceOverlay);
+        BottomDockPlan probe = BottomDockPlan.Fit(viewport, EffectiveWish, _limits, _overlayOpen, _forceOverlay, _minPinWidth);
         if (_overlayOpen && probe.CanPinHalf && _wish.Mode == DockMode.Pinned)
         {
             _overlayOpen = false;
-            probe = BottomDockPlan.Fit(viewport, EffectiveWish, _limits, overlayOpen: false, _forceOverlay);
+            probe = BottomDockPlan.Fit(viewport, EffectiveWish, _limits, overlayOpen: false, _forceOverlay, _minPinWidth);
         }
 
         Plan = probe;

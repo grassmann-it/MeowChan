@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
@@ -218,6 +219,29 @@ public sealed class BottomDockTests
             Assert.Equal("MediaBody", body.Child?.Name);
             Assert.False(tracker.LastMediaToken.IsCancellationRequested);
         }, tracker: tracker);
+    }
+
+    [Fact]
+    public void ResizingAnOpenDockLeavesItsChromeAndTabPresentationAlone()
+    {
+        Show((window, host) =>
+        {
+            host.Open();
+            Settle(window);
+            Border frame = Find<Border>(host, "BottomDockFrame");
+            TextBlock title = Find<TextBlock>(host, "BottomDockTabTitle_posts");
+            frame.Background = Brushes.Magenta;
+            host.Tabs.Single(tab => tab.Id == "posts").Title = "Updated title";
+
+            host.SetWish(new(DockMode.Pinned, 320));
+            Settle(window);
+            Assert.Equal(320, host.Plan.Placement.Extent);
+            Assert.Same(Brushes.Magenta, frame.Background);
+            Assert.Equal("Posts", title.Text);
+
+            host.TabStrip.RefreshText();
+            Assert.Equal("Updated title", title.Text);
+        });
     }
 
     [Fact]
@@ -554,7 +578,8 @@ public sealed class BottomDockTests
             string[] keys =
             [
                 "bottomDock.name", "bottomDock.tabs", "bottomDock.expand", "bottomDock.rail",
-                "bottomDock.half", "bottomDock.full", "bottomDock.close", "bottomDock.resize", "bottomDock.resizeHint"
+                "bottomDock.half", "bottomDock.full", "bottomDock.close", "bottomDock.resize", "bottomDock.resizeHint",
+                "command.dock.bottom.toggle-full"
             ];
             foreach (string code in codes)
             {
