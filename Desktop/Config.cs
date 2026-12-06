@@ -2973,6 +2973,8 @@ namespace MeowChan
                 ThemeFontFiles = ThemeFontFiles,
                 IconMaskMaxDimensionPx = IconMaskMaxDimensionPx,
                 IconCacheBudgetMiB = IconCacheBudgetMiB,
+                SystemFontFamilyLimit = SystemFontFamilyLimit,
+                SystemFontConfigKiB = SystemFontConfigKiB,
                 IconPreference = IconPreference,
                 SettingsBaselineTheme = new(Theme, UserThemes, ThemeOverrides) { IconPreference = IconPreference },
                 Animations = Animations,
@@ -3387,6 +3389,8 @@ namespace MeowChan
             ThemeFontFiles = source.ThemeFontFiles;
             IconMaskMaxDimensionPx = source.IconMaskMaxDimensionPx;
             IconCacheBudgetMiB = source.IconCacheBudgetMiB;
+            SystemFontFamilyLimit = source.SystemFontFamilyLimit;
+            SystemFontConfigKiB = source.SystemFontConfigKiB;
             IconPreference = source.IconPreference;
             Animations = source.Animations;
             UiTextPercent = source.UiTextPercent;
@@ -3770,6 +3774,8 @@ namespace MeowChan
             ThemeFontFiles = source.ThemeFontFiles;
             IconMaskMaxDimensionPx = source.IconMaskMaxDimensionPx;
             IconCacheBudgetMiB = source.IconCacheBudgetMiB;
+            SystemFontFamilyLimit = source.SystemFontFamilyLimit;
+            SystemFontConfigKiB = source.SystemFontConfigKiB;
             IconPreference = source.IconPreference;
             Animations = source.Animations;
             UiTextPercent = source.UiTextPercent;

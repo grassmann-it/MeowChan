@@ -1,5 +1,6 @@
 using System;
 using System.Text.Json.Serialization;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
@@ -60,6 +61,20 @@ public partial class Config
     {
         get => _iconCacheBudgetMiB;
         set => _iconCacheBudgetMiB = Math.Clamp(value, ThemePackageLimits.IconCacheMinimum, ThemePackageLimits.IconCacheMaximum);
+    }
+
+    private int _systemFontFamilyLimit = SystemFontCatalog.FamilyLimitDefault;
+    public int SystemFontFamilyLimit
+    {
+        get => _systemFontFamilyLimit;
+        set => _systemFontFamilyLimit = Math.Clamp(value, SystemFontCatalog.FamilyLimitMinimum, SystemFontCatalog.FamilyLimitMaximum);
+    }
+
+    private int _systemFontConfigKiB = SystemFontCatalog.ConfigKiBDefault;
+    public int SystemFontConfigKiB
+    {
+        get => _systemFontConfigKiB;
+        set => _systemFontConfigKiB = Math.Clamp(value, SystemFontCatalog.ConfigKiBMinimum, SystemFontCatalog.ConfigKiBMaximum);
     }
 
     private string _iconPreference = IconRuntime.UseTheme;

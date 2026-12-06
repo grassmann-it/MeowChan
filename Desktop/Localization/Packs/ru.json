@@ -12,6 +12,8 @@
     "budgets.themeRange": "По умолчанию {0}. Допустимый диапазон {1}–{2}.",
     "budgets.iconMask": "Максимальная длина стороны маски значка (px)",
     "budgets.iconCache": "Кэш значков (МиБ)",
+    "budgets.systemFontFamilies": "Семейства системных шрифтов",
+    "budgets.systemFontConfig": "Файл настроек шрифтов Linux (КиБ)",
     "budgets.iconPixels": "Пиксели (px)",
     "settings.userThemes.invalidToken": "В теме указано недопустимое значение в поле {0}.",
     "settings.userThemes.tokenRange": "В поле {0} значение {1} выходит за допустимый диапазон {2}–{3}.",

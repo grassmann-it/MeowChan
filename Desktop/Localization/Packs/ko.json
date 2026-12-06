@@ -12,6 +12,8 @@
     "budgets.themeRange": "기본값은 {0}이고 허용 범위는 {1}~{2}입니다.",
     "budgets.iconMask": "아이콘 마스크의 최대 변 길이 (px)",
     "budgets.iconCache": "아이콘 캐시 (MiB)",
+    "budgets.systemFontFamilies": "시스템 글꼴 패밀리",
+    "budgets.systemFontConfig": "Linux 글꼴 설정 파일 (KiB)",
     "budgets.iconPixels": "픽셀 (px)",
     "settings.userThemes.invalidToken": "테마의 {0}에 잘못된 값이 있습니다.",
     "settings.userThemes.tokenRange": "{0}의 값 {1}이 허용 범위 {2}~{3}을 벗어났습니다.",

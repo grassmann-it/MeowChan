@@ -12,6 +12,8 @@
     "budgets.themeRange": "Valeur par défaut {0}. Plage autorisée {1}–{2}.",
     "budgets.iconMask": "Longueur maximale du côté du masque d’icône (px)",
     "budgets.iconCache": "Cache des icônes (MiB)",
+    "budgets.systemFontFamilies": "Familles de polices système",
+    "budgets.systemFontConfig": "Fichier de configuration des polices Linux (Kio)",
     "budgets.iconPixels": "Pixels (en px)",
     "settings.userThemes.invalidToken": "Le thème contient une valeur non valide dans {0}.",
     "settings.userThemes.tokenRange": "Dans {0}, la valeur {1} est hors de la plage autorisée de {2} à {3}.",

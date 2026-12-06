@@ -423,6 +423,8 @@ public static class SettingsTransfer
             ThemeFontFiles = source.ThemeFontFiles,
             IconMaskMaxDimensionPx = source.IconMaskMaxDimensionPx,
             IconCacheBudgetMiB = source.IconCacheBudgetMiB,
+            SystemFontFamilyLimit = source.SystemFontFamilyLimit,
+            SystemFontConfigKiB = source.SystemFontConfigKiB,
             IconPreference = source.IconPreference == IconRuntime.Feather ? IconRuntime.Feather : IconRuntime.UseTheme,
             Animations = source.Animations,
             UiTextPercent = source.UiTextPercent,

@@ -12,6 +12,8 @@
     "budgets.themeRange": "Wartość domyślna {0}. Dozwolony zakres {1}–{2}.",
     "budgets.iconMask": "Maksymalna długość boku maski ikony (px)",
     "budgets.iconCache": "Pamięć podręczna ikon (MiB)",
+    "budgets.systemFontFamilies": "Rodziny czcionek systemowych",
+    "budgets.systemFontConfig": "Plik ustawień czcionek w Linuksie (KiB)",
     "budgets.iconPixels": "Piksele (px)",
     "settings.userThemes.invalidToken": "Motyw zawiera nieprawidłową wartość w polu {0}.",
     "settings.userThemes.tokenRange": "W polu {0} wartość {1} wykracza poza dozwolony zakres {2}–{3}.",

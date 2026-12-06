@@ -12,6 +12,8 @@
     "budgets.themeRange": "Valor predeterminado {0}. Intervalo permitido {1}–{2}.",
     "budgets.iconMask": "Longitud máxima del lado de la máscara del icono (px)",
     "budgets.iconCache": "Caché de iconos (MiB)",
+    "budgets.systemFontFamilies": "Familias de fuentes del sistema",
+    "budgets.systemFontConfig": "Archivo de configuración de fuentes de Linux (KiB)",
     "budgets.iconPixels": "Píxeles (px)",
     "settings.userThemes.invalidToken": "El tema contiene un valor no válido en {0}.",
     "settings.userThemes.tokenRange": "En {0}, el valor {1} está fuera del intervalo permitido de {2} a {3}.",

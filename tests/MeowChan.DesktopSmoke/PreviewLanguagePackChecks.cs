@@ -21,6 +21,13 @@ internal static class PreviewLanguagePackChecks
     internal static async Task RunAsync(MainWindow window)
     {
         CheckEmojiShaping();
+        if (OperatingSystem.IsMacOS())
+        {
+            string? head = SystemFontCatalog.SystemHead(FontSlot.Ui);
+            Require(head != null && FontManager.Current.TryGetGlyphTypeface(new Typeface(new FontFamily(head)), out GlyphTypeface? native)
+                && !SystemFontCatalog.IsSilentSubstitute(head, native.FamilyName), "CoreText did not verify the macOS system face.");
+            Console.WriteLine("SMOKE macOS system font: " + head);
+        }
         var session = window.SessionHost;
         string profile = session.ProfileDirectory;
         CultureInfo processCulture = CultureInfo.CurrentCulture;

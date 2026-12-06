@@ -68,6 +68,7 @@ public partial class Config
         TypePersonalScale: UiTextPercent == UiTextPercentDefault ? null : UiTextPercent / 100d,
         MotionScale: MotionDurationPercent == MotionDurationPercentDefault ? null : MotionDurationPercent / 100d,
         MotionEasing: MotionEasing != MotionEasingTheme && MotionEasingCurve.TryParsePreset(MotionEasing, out MotionEasingPreset easing) ? easing : null,
+        SystemFontConfigKiB: SystemFontConfigKiB,
         DensityPreset: CompactDensity ? DensityPreset.Compact : null), PersonalAppearance);
 
     private PersonalAppearance _personalAppearance = PersonalAppearance.Default;
