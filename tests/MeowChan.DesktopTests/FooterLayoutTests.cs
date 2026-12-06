@@ -642,19 +642,24 @@ public sealed class FooterLayoutTests
         // 74b4de840 added accessible help for the network, disk and status-line display switches.
         string[] expectedSuffixes =
         [
-            "title", "displays", "statusLines", "network.hint", "disk.hint", "statusLines.hint", "help", "booruHint",
+            "title", "displays", "statistics", "statistics.hint", "statistics.off", "statistics.compact", "statistics.detailed",
+            "network.hint", "disk.hint", "help", "booruHint",
             "booruActions", "booruActions.hint", "show", "always", "moveUp", "moveDown", "reset", "reset.hint", "position", "shortcut",
             "shortcutsHelp", "iconsOnly", "iconsOnly.hint", "statusMinWidth", "statusMinWidth.hint"
         ];
         string[] keys = FooterSettingsCatalog.Entries.Select(entry => entry.Key).ToArray();
-        Assert.Equal(expectedSuffixes.Select(suffix => prefix + suffix).Order(StringComparer.Ordinal), keys.Order(StringComparer.Ordinal));
-        Assert.All(keys, key => Assert.StartsWith(prefix, key, StringComparison.Ordinal));
+        // The footer activity texts (footer.statistics.*) live in the same catalog but outside the settings.footer namespace.
+        Assert.Equal(expectedSuffixes.Select(suffix => prefix + suffix).Order(StringComparer.Ordinal),
+            keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+        Assert.Contains(keys, key => key.StartsWith("footer.statistics.", StringComparison.Ordinal));
         Assert.Equal(keys.Length, keys.Distinct().Count());
         foreach (var entry in FooterSettingsCatalog.Entries)
         {
             Assert.Equal(entry.English, BuiltInCatalog.English[entry.Key]);
             Assert.Equal(entry.German, BuiltInCatalog.German[entry.Key]);
-            Assert.NotEqual(entry.English, entry.German);
+            // The progress format is identical in English and German by design; every other text is translated.
+            if (entry.Key != "footer.statistics.progress")
+                Assert.NotEqual(entry.English, entry.German);
         }
         string[] codes = Texts.BundledPackCodes().ToArray();
         Assert.Equal(10, codes.Length);
@@ -668,7 +673,8 @@ public sealed class FooterLayoutTests
                 Assert.True(strings.TryGetProperty(entry.Key, out JsonElement value), code + " lacks " + entry.Key);
                 string text = value.GetString() ?? "";
                 Assert.False(string.IsNullOrWhiteSpace(text), code + " " + entry.Key);
-                Assert.NotEqual(entry.English, text); // a real translation, not the English text
+                if (entry.Key != "footer.statistics.progress")
+                    Assert.NotEqual(entry.English, text); // a real translation, not the English text
                 foreach (string placeholder in new[] { "{0}", "{1}", "{2}" })
                     Assert.Equal(entry.English.Contains(placeholder, StringComparison.Ordinal), text.Contains(placeholder, StringComparison.Ordinal));
             }
