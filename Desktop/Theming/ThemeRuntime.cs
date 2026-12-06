@@ -24,6 +24,7 @@ internal sealed class ThemeRuntimeHost
     private readonly FrozenDictionary<ThemeTokenTheme, ThemePaletteBase> _bases;
     private readonly ThemePalette _sepia;
     private readonly Dictionary<ThemeTokenTheme, ThemePalette> _palettes = new();
+    private readonly Dictionary<ThemeTokenTheme, ThemePalette> _baseApplied = new();
     // The stored overrides last handled per base (applied or refused), so an unchanged settings save does not rebuild the palette.
     private readonly Dictionary<ThemeTokenTheme, IReadOnlyDictionary<string, string>> _requested = new();
     private ResourceDictionary? _generated;
@@ -47,6 +48,12 @@ internal sealed class ThemeRuntimeHost
 
     internal ThemePalette? Current(ThemeVariant variant) =>
         variant == ThemePreference.SepiaVariant ? _sepia : Current(ThemeRuntime.Base(variant));
+
+    /// <summary>The last saved/base palette applied through <see cref="Use"/> (before any transient dynamic accent).</summary>
+    internal ThemePalette? BaseApplied(ThemeTokenTheme theme) => _baseApplied.GetValueOrDefault(theme);
+
+    internal ThemePalette? BaseApplied(ThemeVariant variant) =>
+        variant == ThemePreference.SepiaVariant ? _sepia : BaseApplied(ThemeRuntime.Base(variant));
 
     /// <summary>The built-in base of a theme as read at startup.</summary>
     internal ThemePaletteBase BaseOf(ThemeTokenTheme theme) => _bases[theme];
@@ -104,7 +111,11 @@ internal sealed class ThemeRuntimeHost
     {
         ArgumentNullException.ThrowIfNull(palettes);
         if (palettes.Length == 0) return;
-        foreach (ThemePalette palette in palettes) _palettes[palette.Theme] = palette;
+        foreach (ThemePalette palette in palettes)
+        {
+            _palettes[palette.Theme] = palette;
+            _baseApplied[palette.Theme] = palette;
+        }
         var next = new ResourceDictionary();
         foreach (var (key, value) in _palettes) next.ThemeDictionaries[ThemeRuntime.Variant(key)] = ToDictionary(value);
         next.ThemeDictionaries[ThemePreference.SepiaVariant] = ToDictionary(_sepia);
@@ -112,6 +123,31 @@ internal sealed class ThemeRuntimeHost
         _target.MergedDictionaries.Add(next);
         if (_generated != null) _target.MergedDictionaries.Remove(_generated);
         _generated = next;
+    }
+
+    /// <summary>
+    /// FX-06: updates only the changed <see cref="SolidColorBrush"/> colours in place for <paramref name="theme"/>
+    /// without replacing the merged dictionary, so 200 ms accent transitions do not trigger tree-wide resource swaps.
+    /// Does not alter stored-override bookkeeping (<c>_requested</c>) or <c>_baseApplied</c>.
+    /// </summary>
+    internal bool UpdateBrushesInPlace(ThemeTokenTheme theme, IReadOnlyDictionary<string, Color> colors, ThemePalette? settledPalette = null)
+    {
+        ArgumentNullException.ThrowIfNull(colors);
+        if (_generated == null || !_generated.ThemeDictionaries.TryGetValue(ThemeRuntime.Variant(theme), out IThemeVariantProvider? provider)
+            || provider is not ResourceDictionary dictionary)
+            return false;
+
+        bool changed = false;
+        foreach (var (key, color) in colors)
+        {
+            if (dictionary.TryGetValue(key, out object? existing) && existing is SolidColorBrush brush && brush.Color != color)
+            {
+                brush.Color = color;
+                changed = true;
+            }
+        }
+        if (settledPalette != null) _palettes[theme] = settledPalette;
+        return changed;
     }
 
     /// <summary>One theme dictionary: a new SolidColorBrush per colour key (brushes are not shared between keys) and the shadows.</summary>
@@ -242,6 +278,23 @@ internal static class ThemeRuntime
 
     /// <summary>The palette in use for a variant, or null when the runtime palette is not installed.</summary>
     internal static ThemePalette? Current(ThemeVariant variant) => s_host?.Current(variant);
+
+    /// <summary>The last saved base palette for a variant (before any transient media accent), or null.</summary>
+    internal static ThemePalette? BaseApplied(ThemeVariant variant) => s_host?.BaseApplied(variant);
+
+    /// <summary>FX-06 animation step: mutates only the changed accent brushes in place without raising <see cref="Applied"/>.</summary>
+    internal static bool UpdateDynamicAccentFrame(ThemeTokenTheme theme, IReadOnlyDictionary<string, Color> colors) =>
+        s_host?.UpdateBrushesInPlace(theme, colors) ?? false;
+
+    /// <summary>FX-06 settled palette: commits the final accent palette in place and raises <see cref="Applied"/> once if anything changed.</summary>
+    internal static bool CommitDynamicAccentPalette(ThemePalette palette)
+    {
+        ArgumentNullException.ThrowIfNull(palette);
+        if (s_host == null) return false;
+        bool changed = s_host.UpdateBrushesInPlace(palette.Theme, palette.Colors, palette);
+        if (changed) Applied?.Invoke();
+        return changed;
+    }
 
     /// <summary>The built-in base of a variant: Light, Dark, or what a custom variant inherits from. Default has none.</summary>
     internal static ThemeTokenTheme Base(ThemeVariant variant)

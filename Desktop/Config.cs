@@ -1487,6 +1487,7 @@ namespace MeowChan
             MediaBadgeCollapseBelow = Math.Clamp(MediaBadgeCollapseBelow, MediaBadgeCollapseBelowMinimum, MediaBadgeCollapseBelowMaximum);
             MediaBadgeHideBelow = Math.Clamp(MediaBadgeHideBelow, MediaBadgeHideBelowMinimum, MediaBadgeHideBelowMaximum);
             MediaBadgeMaxPerCorner = Math.Clamp(MediaBadgeMaxPerCorner, MediaBadgeMaxPerCornerMinimum, MediaBadgeMaxPerCornerMaximum);
+            ClampAccentEffectsOnDeserialized();
 
             // The new profiles win even if a hand-edited file places legacy active
             // preference fields after LayoutProfiles.
@@ -2336,6 +2337,7 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(BooruPreviewCacheMiB), "BooruPreviewCacheMiB is outside its supported range (" + BooruPreviewCacheMiBMinimum + " to " + BooruPreviewCacheMiBMaximum + ").");
             ValidateBooruGalleryLimits();
             ValidateBooruListLayout();
+            ValidateAccentEffects();
             if (MediaPanelMinimumPageWidth is < MediaPanelMinimumPageWidthMinimum or > MediaPanelMinimumPageWidthMaximum)
                 throw new ArgumentOutOfRangeException(nameof(MediaPanelMinimumPageWidth), "MediaPanelMinimumPageWidth is outside its supported range (" + MediaPanelMinimumPageWidthMinimum + " to " + MediaPanelMinimumPageWidthMaximum + ").");
             if (ProfileRegistryLimit is < ProfileRegistryLimitMinimum or > ProfileRegistryLimitMaximum)
@@ -2876,6 +2878,10 @@ namespace MeowChan
                 ThemeOverrides = ThemeOverrides,
                 SettingsBaselineTheme = new(Theme, UserThemes, ThemeOverrides),
                 Animations = Animations,
+                AccentColorMode = AccentColorMode,
+                DisableEffectsOnBatteryOrRdp = DisableEffectsOnBatteryOrRdp,
+                MediaAccentTransitionMs = MediaAccentTransitionMs,
+                MediaAccentCacheEntries = MediaAccentCacheEntries,
                 Language = Language,
                 WorkspaceMode = WorkspaceMode,
                 CompactDensity = CompactDensity,
@@ -3252,6 +3258,7 @@ namespace MeowChan
             UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
             Animations = source.Animations;
+            CopyAccentEffectsFrom(source);
             Language = source.Language;
             WorkspaceMode = source.WorkspaceMode;
             CompactDensity = source.CompactDensity;
@@ -3592,6 +3599,7 @@ namespace MeowChan
             UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
             Animations = source.Animations;
+            CopyAccentEffectsFrom(source);
             Language = source.Language;
             foreach (string mode in new[] { "Barebones", "Simple", "Advanced" })
             {
