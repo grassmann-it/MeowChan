@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using MeowChan.Archive;
@@ -214,6 +215,30 @@ public sealed class MediaTextBreakdownTests : IDisposable
         row.EverywhereButton.RaiseEvent(new RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
         Assert.Equal(1, everywhere);
     }
+
+    [Fact]
+    public void ANarrowRowKeepsTheEverywhereButtonInsideItselfWhileTheHintWrapsAndTheChipsUseTabularFigures() =>
+        BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaTextBreakdownRow row = new();
+        // The long Russian "nothing here · hits elsewhere" line (r16 screenshot): a horizontal StackPanel would never wrap it
+        // and push the link out of the row; the narrow media column (360 DIP) is the reported regression.
+        row.Show(View(Tag, null, "Ничего в области: имена файлов, заголовки тредов · 57 в других местах", Tag));
+        Window window = new() { Content = new Border { Width = 360, Child = row } };
+        try
+        {
+            window.Show();
+            await BooruTestSupport.WaitAsync(() => row.Bounds.Width > 0 && row.EverywhereButton.Bounds.Width > 0, "the laid out row");
+            Assert.True(row.Bounds.Width <= 360.5);
+            Assert.True(row.EverywhereButton.Bounds.Right <= row.Bounds.Width + 0.5);
+            Assert.All(row.PartButtons, button => Assert.Contains("tnum", button.Classes));
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
 
     [Fact]
     public void TheRowIsOneTabStopThatStaysOnAPartThatIsStillThere()

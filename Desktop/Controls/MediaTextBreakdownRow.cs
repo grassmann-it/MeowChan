@@ -33,20 +33,24 @@ internal sealed record MediaTextBreakdownView(string Name, IReadOnlyList<MediaTe
 /// </summary>
 internal sealed class MediaTextBreakdownRow : StackPanel
 {
-    private readonly WrapPanel _parts = new() { Name = "MediaTextBreakdownParts", ItemSpacing = 8, LineSpacing = 8 };
+    private readonly WrapPanel _parts = new() { Name = "MediaTextBreakdownParts", ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8 };
     private readonly TextBlock _note = new() { Name = "MediaTextBreakdownNote", TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false, Classes = { "workspace-meta" } };
     private readonly TextBlock _elsewhere = new() { Name = "MediaTextBreakdownElsewhere", TextWrapping = Avalonia.Media.TextWrapping.Wrap,
         VerticalAlignment = VerticalAlignment.Center, Classes = { "workspace-meta" } };
-    private readonly Button _everywhere = new() { Name = "MediaTextBreakdownEverywhere", Classes = { "link" }, VerticalAlignment = VerticalAlignment.Center };
-    private readonly StackPanel _elsewhereRow = new() { Orientation = Orientation.Horizontal, Spacing = 8, IsVisible = false };
+    private readonly Button _everywhere = new() { Name = "MediaTextBreakdownEverywhere", Classes = { "link" }, VerticalAlignment = VerticalAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Right, MinHeight = 0, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
+    // Columns "*,Auto": the hint wraps in the first one and a long translation can never push the link out of the row (a horizontal
+    // StackPanel would measure the hint with an unbounded width and never wrap it).
+    private readonly Grid _elsewhereRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8, IsVisible = false };
     private readonly Dictionary<MediaTextFields, ToggleButton> _buttons = new();
     private MediaTextFields _current = MediaTextFields.All;
 
     internal MediaTextBreakdownRow()
     {
-        Spacing = 4;
+        Spacing = WorkspaceMetrics.Space4;
         AutomationProperties.SetControlTypeOverride(this, AutomationControlType.Group);
         _elsewhereRow.Children.Add(_elsewhere);
+        Grid.SetColumn(_everywhere, 1);
         _elsewhereRow.Children.Add(_everywhere);
         Children.Add(_parts);
         Children.Add(_note);
@@ -97,7 +101,7 @@ internal sealed class MediaTextBreakdownRow : StackPanel
             if (!_buttons.TryGetValue(part.Field, out ToggleButton? button))
             {
                 button = new ToggleButton { Name = "MediaTextBreakdown" + (part.Field == MediaTextFields.All ? "All" : MediaTextBreakdown.Key(part.Field)),
-                    Tag = part.Field, Classes = { "breakdown-chip" } };
+                    Tag = part.Field, Classes = { "breakdown-chip", "tnum" } };
                 ToggleButton created = button;
                 button.Click += (_, _) => PartInvoked?.Invoke(FieldOf(created));
                 button.GotFocus += (_, _) => MarkCurrent(FieldOf(created));
