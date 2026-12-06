@@ -647,6 +647,7 @@ public static class SettingsTransfer
             MediaBooruMode = source.MediaBooruMode,
             MediaTagListSort = source.MediaTagListSort,
             MediaLayout = source.MediaLayout,
+            ToolbarLayouts = source.ToolbarLayouts, // R15: the toolbar layouts travel with the profile settings
             ArchiveMediaTileSize = source.ArchiveMediaTileSize,
             TaggingPageView = source.TaggingPageView,
             BooruPageView = source.BooruPageView,

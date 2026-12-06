@@ -93,7 +93,10 @@ public static partial class WorkViewPolicy
     /// </summary>
     public static Presence Resolve(string id, WorkView view, bool nonDefaultState = false)
     {
-        Presence presence = Get(id).For(view);
+        WorkViewEntry entry = Get(id);
+        Presence presence = entry.For(view);
+        // R15: the person's own toolbar layout (Required and Hidden never change, and a state below still raises an action).
+        if (entry.Kind == WorkViewKind.Action) presence = ToolbarCustomization.Customize(id, presence);
         return nonDefaultState && Rank(presence) < Rank(Presence.Direct) ? Presence.Direct : presence;
     }
 

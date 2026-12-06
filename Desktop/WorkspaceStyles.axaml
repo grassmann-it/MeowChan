@@ -2471,6 +2471,11 @@
     <Style Selector="ToggleButton.compact-details:not(:in-overflow) TextBlock">
         <Setter Property="IsVisible" Value="False" />
     </Style>
+    <!-- R15: a bar set to "icons only" (Customize toolbar…) hides the text beside the icon of its icon-and-text buttons (ToolbarBarPresenter);
+         under "More" (:in-overflow) the entry keeps its text. A button without an icon in front of its text is never given this class. -->
+    <Style Selector="Button.bar-icons-only:not(:in-overflow) StackPanel > TextBlock, ToggleButton.bar-icons-only:not(:in-overflow) StackPanel > TextBlock">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
     <!-- Segmented switches and filter controls keep their frame. Standalone toolbar switches share the flat action styles
          until checked. The checked tint tracks the visible surface or selected mode. -->
     <Style Selector="ToggleButton.toolbar-toggle.segment, ToggleButton.toolbar-toggle.filter-toggle">

@@ -257,6 +257,13 @@ public sealed partial class MediaPage
 
     // The tools of the header a view moved under More, in policy order, with their own state still wanting them (R6 raised the rest).
     // A tool the view leaves out of every surface (Hidden) is in no menu, so it neither fills More nor keeps its button alive (MediaToolbarLayout.IsUnderMore).
+    // R15: the header tools the person may place (the same set the header's More menu is built from).
+    private Control[] CustomizableHeaderTools() => new Control[] { _layoutButton, _focus, _refresh, _shuffle, _exportAll, _manageRatings, _sizeOverviewTool,
+        _booruOpen, _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders, _collections, _albums };
+
+    /// <summary>The person's toolbar layouts changed: the header applies them again (placement and the order under More).</summary>
+    internal void ApplyToolbarLayouts() => RefreshWorkView();
+
     private List<Control> HeaderOverflow() => Overflowed(_layoutButton, _focus, _refresh, _shuffle, _exportAll, _manageRatings, _sizeOverviewTool, _booruOpen, _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders, _collections, _albums)
         .Where(IsHeaderOverflow).ToList();
 
@@ -270,7 +277,7 @@ public sealed partial class MediaPage
     }
 
     private static List<Control> Overflowed(params Control[] controls) => controls.Where(WorkViewGate.HiddenByView)
-        .OrderBy(control => WorkViewPolicy.Get(WorkViewElement.GetId(control)!).OverflowOrder).ToList();
+        .OrderBy(control => ToolbarCustomization.OrderOf(WorkViewElement.GetId(control)!)).ToList(); // R15: the person's order first
 
     // R7: the button says how many actions it holds.
     private void UpdateMore(Button more, List<Control> items)
