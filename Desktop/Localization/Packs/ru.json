@@ -4904,6 +4904,7 @@
     "media.menu.copyBooruTags.empty": "У этого файла нет тегов для копирования.",
     "media.menu.note.selection": "Эти действия относятся ко всем выбранным элементам ({0}). Сведения, папка и путь к файлу доступны только для одного элемента.",
     "media.menu.details.posts": "Посты: {0}",
+    "media.menu.selectionAndMatches": "Выбранное и результаты",
     "booru.media.tags.copyAll": "Копировать все исходные теги",
     "booru.media.tags.copySelected": "Копировать отмеченные теги",
     "booru.media.tags.copyCategory": "Копировать",

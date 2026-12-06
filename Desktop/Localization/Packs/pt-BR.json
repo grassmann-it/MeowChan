@@ -4622,6 +4622,7 @@
     "media.menu.copyBooruTags.empty": "Esta mídia não tem tags para copiar.",
     "media.menu.note.selection": "Estas ações valem para todos os itens selecionados ({0}). Detalhes, pasta e caminho do arquivo exigem um único item.",
     "media.menu.details.posts": "Postagens: {0}",
+    "media.menu.selectionAndMatches": "Seleção e resultados",
     "drop.links.title": "Solte links de tópicos para baixar",
     "drop.links.detail": "Eles são adicionados exatamente como links digitados no campo de URL.",
     "drop.files.title": "Solte para importar {0} arquivos ou pastas",

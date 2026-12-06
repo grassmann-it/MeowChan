@@ -4654,6 +4654,7 @@
     "media.menu.copyBooruTags.empty": "Ten plik nie ma tagów do skopiowania.",
     "media.menu.note.selection": "Te akcje dotyczą wszystkich zaznaczonych elementów ({0}). Szczegóły, folder i ścieżka pliku wymagają jednego elementu.",
     "media.menu.details.posts": "Posty: {0}",
+    "media.menu.selectionAndMatches": "Zaznaczenie i wyniki",
     "drop.links.title": "Upuść linki do wątków, aby je pobrać",
     "drop.links.detail": "Są dodawane tak samo jak linki wpisane w pole URL.",
     "drop.files.title": "Upuść, aby zaimportować {0} plików lub folderów",

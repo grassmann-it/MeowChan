@@ -4882,6 +4882,7 @@
     "media.menu.copyBooruTags.empty": "Ce média n’a aucun tag à copier.",
     "media.menu.note.selection": "Ces actions s’appliquent à tous les éléments sélectionnés ({0}). Les détails, le dossier et le chemin du fichier nécessitent un seul élément.",
     "media.menu.details.posts": "Messages : {0}",
+    "media.menu.selectionAndMatches": "Sélection et résultats",
     "booru.media.tags.copyAll": "Copier tous les tags source",
     "booru.media.tags.copySelected": "Copier les tags marqués",
     "booru.media.tags.copyCategory": "Copier",

@@ -1626,33 +1626,44 @@ public sealed partial class MediaPage : UserControl
             () => similarAvailable && FindSimilarPhotosRequested != null, Run, similarReason, PhotoSimilarityMenu.Icon));
         context.Add(MediaMenuBuilder.ContextCommandItem(session, "rules.edit-scope", () => { EditThreadRules?.Invoke(entry); return Task.CompletedTask; },
             () => EditThreadRules != null && HasThreadRules(entry), Run, Texts.T("media.rulesThreadUnavailable"), Texts.T("rules.thisThread")));
+        IReadOnlyList<MediaLibraryEntry> queueEntries = queueTiles is { Count: > 1 }
+            ? queueTiles.Select(tileEntry => tileEntry.Entry).ToArray() : new[] { entry };
         // "Tag the selection" is the common "Rate and tag…" entry when several tiles are selected (one entry, one surface).
         if (!panel)
         {
+            List<Control> selectionAndMatches = new();
             foreach ((Button action, string key, string labelKey, string icon) in new[] {
                 (_selGallery, "media.selection.gallery", "media.selection.gallery", MenuIcon("gallery.open")),
                 (_selExport, "media.selection.export", "selection.export", MenuIcon("media.export-original")) })
             {
                 Button selectedAction = action;
-                context.Add(MediaMenuBuilder.ContextItem(session, key, Texts.T(labelKey), () =>
+                selectionAndMatches.Add(MediaMenuBuilder.ContextItem(session, key, Texts.T(labelKey), () =>
                 {
                     selectedAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     return Task.CompletedTask;
                 }, () => selectedAction.IsEnabled, Run, ToolTip.GetTip(selectedAction) as string ?? MediaMenuReasons.Unavailable, icon));
             }
             if (queueTiles is { Count: 2 } && ResolveComparisonAsync != null)
-                context.Add(MediaMenuBuilder.ContextItem(session, CompareAction, () => OpenSelectionComparisonAsync(origin),
+                selectionAndMatches.Add(MediaMenuBuilder.ContextItem(session, CompareAction, () => OpenSelectionComparisonAsync(origin),
                     () => _selCompare.IsEnabled, Run, ToolTip.GetTip(_selCompare) as string, CompareIcon));
-            context.Add(MediaMenuBuilder.ContextItem(session, "media.exportAll", ExportAllAsync, () => _exportAll.IsEnabled, Run,
-                icon: MenuIcon("export.open-all-results-html-dialog")));
-            context.Add(MediaMenuBuilder.ContextItem(session, "media.queue.all", AddAllShownToQueueAsync, () => AddToTagQueue != null && _tiles.Count > 0 && MatchProjectionReady, Run,
+            selectionAndMatches.Add(new Separator());
+            selectionAndMatches.Add(MediaMenuBuilder.ContextItem(session, "media.exportAll", ExportAllAsync, () => _exportAll.IsEnabled, Run,
+                ToolTip.GetTip(_exportAll) as string ?? MediaMenuReasons.Unavailable, MenuIcon("export.open-all-results-html-dialog")));
+            selectionAndMatches.Add(MediaMenuBuilder.ContextItem(session, "media.queue.all", AddAllShownToQueueAsync, () => AddToTagQueue != null && _tiles.Count > 0 && MatchProjectionReady, Run,
                 MediaMenuReasons.Unavailable, MenuIcon("media.queue.all")));
+            List<Control> md5Batch = new();
+            AddMd5BatchItems(md5Batch, session, queueEntries, Run);
+            if (md5Batch.Count > 0)
+            {
+                selectionAndMatches.Add(new Separator());
+                selectionAndMatches.AddRange(md5Batch);
+            }
+            context.Add(MediaMenuBuilder.Submenu(session, "media.menu.selectionAndMatches",
+                Texts.T("media.menu.selectionAndMatches"), selectionAndMatches, icon: MenuIcon("media.select-all")));
         }
-        IReadOnlyList<MediaLibraryEntry> queueEntries = queueTiles is { Count: > 1 }
-            ? queueTiles.Select(tileEntry => tileEntry.Entry).ToArray() : new[] { entry };
         if (QueueGroupMenu(session, queueEntries, Run) is { } groups) context.Add(groups);
         AddOwnedMediaMenuItems(context, session, entry, several, Run);
-        AddMd5BatchItems(context, session, queueEntries, Run);
+        if (panel) AddMd5BatchItems(context, session, queueEntries, Run);
         // The media panel's menu of a video starts with the playback group (play / pause, mute, repeat), as the reader's menu of a video does.
         // While the index is being built every action of the menu refuses (the guard above), like the selection bar's: the menu says why, on top.
         List<Control>? leading = ReaderPlaybackMenu.MenuItems(playback, session, Run);

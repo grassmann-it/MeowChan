@@ -4677,6 +4677,7 @@
     "media.menu.copyBooruTags.empty": "このメディアにはコピーできるタグがありません。",
     "media.menu.note.selection": "これらの操作は、選択した{0}件すべてに適用されます。詳細、フォルダー、ファイルパスは1件だけ選択したときに使えます。",
     "media.menu.details.posts": "投稿: {0}",
+    "media.menu.selectionAndMatches": "選択範囲と検索結果",
     "booru.media.tags.copyAll": "すべてのソースタグをコピー",
     "booru.media.tags.copySelected": "マークしたタグをコピー",
     "booru.media.tags.copyCategory": "コピー",

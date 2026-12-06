@@ -103,19 +103,30 @@ internal static class MediaMenuSurfacesChecks
         Require(ReferenceEquals(page.Grid.SelectedItem, bound) && page.Grid.Selection.Count == 1, "A right-click outside the selection must select the clicked tile alone.");
         RequireOrder(menu);
         MenuItem openExternal = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "media.open-external"));
-        await UntilAsync(() => openExternal.IsEnabled);
+        await UntilAsync(() => openExternal.IsEnabled && menu.Bounds.Height > 0);
         string[] boundSnapshot = Snapshot(menu);
         Console.WriteLine("SMOKE media menu media page (bound): " + string.Join(" | ", boundSnapshot));
         RequireContextSectionLast(menu);
         Require(menu.Items.OfType<MenuItem>().Any(item => item.Tag as string == "media.filter.onlyThread"),
             "The media page lost its own context-specific section.");
         MenuItem singleExport = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.export-original");
-        MenuItem selectionExport = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.export");
-        MenuItem exportAll = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.exportAll");
+        MenuItem selectionMenu = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.menu.selectionAndMatches");
+        Require(Equals(selectionMenu.Header, Texts.T("media.menu.selectionAndMatches")),
+            "Media page Selection & matches submenu label is wrong.");
+        MenuItem[] bulkItems = selectionMenu.Items.OfType<MenuItem>().ToArray();
+        MenuItem selectionExport = bulkItems.Single(item => item.Tag as string == "media.selection.export");
+        MenuItem exportAll = bulkItems.Single(item => item.Tag as string == "media.exportAll");
+        Require(bulkItems.Any(item => item.Tag as string == "media.selection.gallery")
+            && bulkItems.Any(item => item.Tag as string == "media.queue.all")
+            && !menu.Items.OfType<MenuItem>().Any(item => item.Tag as string is "media.selection.gallery" or "media.selection.export" or "media.exportAll" or "media.queue.all"),
+            "Media page selection and all-matches actions must live in the Selection & matches submenu.");
         Require(!Equals(singleExport.Header, selectionExport.Header)
             && !Equals(selectionExport.Header, exportAll.Header)
             && Equals(selectionExport.Header, Texts.T("selection.export")),
             "Media page menu export labels must be distinct.");
+        double maxMenuHeight = WorkspaceMetrics.MenuFlyoutMaxHeight(shell.ClientSize.Height);
+        Require(menu.Bounds.Height <= maxMenuHeight + 1,
+            $"Media page context menu height {menu.Bounds.Height:0.#} exceeds 70% of window height ({maxMenuHeight:0.#} of {shell.ClientSize.Height:0.#}).");
         Capture(menu, "media-page");
         menu.Close();
 

@@ -4882,6 +4882,7 @@
     "media.menu.copyBooruTags.empty": "Este archivo multimedia no tiene etiquetas para copiar.",
     "media.menu.note.selection": "Estas acciones se aplican a todos los elementos seleccionados ({0}). Los detalles, la carpeta y la ruta del archivo requieren un solo elemento.",
     "media.menu.details.posts": "Publicaciones: {0}",
+    "media.menu.selectionAndMatches": "Selección y resultados",
     "booru.media.tags.copyAll": "Copiar todas las etiquetas de origen",
     "booru.media.tags.copySelected": "Copiar las etiquetas marcadas",
     "booru.media.tags.copyCategory": "Copiar",

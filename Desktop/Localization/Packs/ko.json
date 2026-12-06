@@ -4677,6 +4677,7 @@
     "media.menu.copyBooruTags.empty": "이 미디어에 복사할 태그가 없습니다.",
     "media.menu.note.selection": "이 동작은 선택한 항목 {0}개 모두에 적용됩니다. 상세 정보, 폴더, 파일 경로는 항목 하나만 선택해야 합니다.",
     "media.menu.details.posts": "게시물: {0}",
+    "media.menu.selectionAndMatches": "선택 항목 및 검색 결과",
     "booru.media.tags.copyAll": "모든 소스 태그 복사",
     "booru.media.tags.copySelected": "표시한 태그 복사",
     "booru.media.tags.copyCategory": "복사",

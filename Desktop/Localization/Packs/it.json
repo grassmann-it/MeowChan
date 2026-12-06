@@ -4622,6 +4622,7 @@
     "media.menu.copyBooruTags.empty": "Questo contenuto multimediale non ha tag da copiare.",
     "media.menu.note.selection": "Queste azioni valgono per tutti gli elementi selezionati ({0}). Dettagli, cartella e percorso del file richiedono un solo elemento.",
     "media.menu.details.posts": "Post: {0}",
+    "media.menu.selectionAndMatches": "Selezione e risultati",
     "drop.links.title": "Rilascia i link dei thread per scaricarli",
     "drop.links.detail": "Vengono aggiunti esattamente come i link digitati nel campo URL.",
     "drop.files.title": "Rilascia per importare {0} file o cartelle",

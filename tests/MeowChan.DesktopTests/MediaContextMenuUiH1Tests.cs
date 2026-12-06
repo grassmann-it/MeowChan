@@ -61,14 +61,13 @@ public sealed class MediaContextMenuUiH1Tests
             try
             {
                 ListBoxItem tile = Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(0));
-                // Items widened by MenuFlyoutMaxWidth = 480 (plus the renamed second export); bulk queue-all moves to a submenu in UI-Ne1.
+                // Top-level items widened by MenuFlyoutMaxWidth = 480, including the Selection & matches submenu (UI-Ne1).
                 string[] expectedUntrimmed =
                 [
                     "gallery.open", "favorites.toggle", "media.rating.edit", "media.export-original",
                     "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external",
                     "media.details", "gallery.show-in-thread", "media.filter.onlyThread", "media.occurrences",
-                    "media.find-similar", "rules.edit-scope", "media.selection.gallery", "media.selection.export",
-                    "media.exportAll", "media.menu.unavailable"
+                    "media.find-similar", "rules.edit-scope", "media.menu.selectionAndMatches", "media.menu.unavailable"
                 ];
 
                 foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
@@ -98,8 +97,9 @@ public sealed class MediaContextMenuUiH1Tests
                             Assert.InRange(menu.Bounds.Width, MenuLayout.DefaultMinimumWidth - 1, WorkspaceMetrics.MenuFlyoutMaxWidth + 1);
 
                             MenuItem singleExport = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.export-original"));
-                            MenuItem selectionExport = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.selection.export"));
-                            MenuItem exportAll = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.exportAll"));
+                            MenuItem selectionMenu = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.menu.selectionAndMatches"));
+                            MenuItem selectionExport = Assert.Single(selectionMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.selection.export"));
+                            MenuItem exportAll = Assert.Single(selectionMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.exportAll"));
 
                             Assert.Equal(CommandCatalog.Label("media.export-original"), singleExport.Header);
                             Assert.Equal(Texts.T("selection.export"), selectionExport.Header);
