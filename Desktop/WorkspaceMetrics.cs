@@ -45,9 +45,22 @@ public static class WorkspaceMetrics
     /// resource; a test keeps both equal.</summary>
     public const double TitleBarHeight = 48;
 
+    /// <summary>Minimum width of popup menus in dip (28 steps of 8). Code mirror of the MenuFlyoutMinWidth
+    /// resource in WorkspaceStyles.axaml; a test keeps both equal.</summary>
+    public const double MenuFlyoutMinWidth = 224;
+
     /// <summary>Maximum width of popup menus in dip (60 steps of 8). Code mirror of the MenuFlyoutMaxWidth
     /// resource in WorkspaceStyles.axaml; a test keeps both equal.</summary>
     public const double MenuFlyoutMaxWidth = 480;
+
+    /// <summary>Maximum share of the host window's height a popup menu may occupy (UI-Ne1).</summary>
+    public const double MenuFlyoutMaxWindowHeightRatio = 0.70;
+
+    /// <summary>Maximum popup menu height in dip for a host window of <paramref name="windowHeight"/> dip (at most 70 %).</summary>
+    public static double MenuFlyoutMaxHeight(double windowHeight) =>
+        windowHeight > 0 && !double.IsNaN(windowHeight) && !double.IsInfinity(windowHeight)
+            ? Math.Floor(windowHeight * MenuFlyoutMaxWindowHeightRatio)
+            : double.PositiveInfinity;
 
     /// <summary>The title bar as a grid row, for <c>RowDefinition Height="{x:Static desktop:WorkspaceMetrics.TitleBarRow}"</c>.</summary>
     public static readonly GridLength TitleBarRow = new(TitleBarHeight);

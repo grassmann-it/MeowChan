@@ -70,7 +70,8 @@
                         Background="{DynamicResource MenuFlyoutBackground}" BorderBrush="{DynamicResource MenuFlyoutBorderBrush}"
                         BorderThickness="{DynamicResource MenuFlyoutBorderThickness}" BoxShadow="{DynamicResource MenuFlyoutBorderBoxShadow}"
                         CornerRadius="{DynamicResource MenuFlyoutCornerRadius}">
-                    <ScrollViewer Theme="{DynamicResource MenuScrollViewer}" CornerRadius="{DynamicResource MenuFlyoutCornerRadius}">
+                    <ScrollViewer Theme="{DynamicResource MenuScrollViewer}" HorizontalScrollBarVisibility="Disabled"
+                                  CornerRadius="{DynamicResource MenuFlyoutCornerRadius}">
                         <ItemsPresenter Name="PART_ItemsPresenter" Grid.IsSharedSizeScope="True" ItemsPanel="{TemplateBinding ItemsPanel}" />
                     </ScrollViewer>
                 </Border>

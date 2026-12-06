@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -17,7 +18,7 @@ public sealed class MenuLayoutTests : IDisposable
     private const double Pitch = 7;
     private const double Leading = 16 + 24 + 8;
     private const double Trailing = 16;
-    private static readonly MenuLayoutPlan.Options Options = new(224, MenuLayout.DefaultMaximumWidth, 24, Leading, Trailing, 24);
+    private static readonly MenuLayoutPlan.Options Options = new(MenuLayout.DefaultMinimumWidth, MenuLayout.DefaultMaximumWidth, 24, Leading, Trailing, 24);
 
     public MenuLayoutTests() { Texts.Initialize(); Texts.SetLanguage("en"); }
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage("en"); }
@@ -134,5 +135,14 @@ public sealed class MenuLayoutTests : IDisposable
         MenuLayoutPlan.Result result = MenuLayoutPlan.Resolve(RowsOf(menu), Options);
         Assert.Equal(Leading + Measure("Remove from the list of watched threads") + Trailing, result.Width);
         Assert.False(result.Capped);
+    }
+
+    [Fact]
+    public void MenuWidthAndWindowHeightBudgetUseWorkspaceMetricsTokens()
+    {
+        Assert.Equal(WorkspaceMetrics.MenuFlyoutMinWidth, MenuLayout.DefaultMinimumWidth);
+        Assert.Equal(WorkspaceMetrics.MenuFlyoutMaxWidth, MenuLayout.DefaultMaximumWidth);
+        Assert.Equal(560, WorkspaceMetrics.MenuFlyoutMaxHeight(800));
+        Assert.Equal(644, WorkspaceMetrics.MenuFlyoutMaxHeight(920));
     }
 }
