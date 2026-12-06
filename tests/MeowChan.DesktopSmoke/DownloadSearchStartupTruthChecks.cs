@@ -42,7 +42,8 @@ internal static class DownloadSearchStartupTruthChecks
             .With(new X11PlatformOptions { RenderingMode = [X11RenderingMode.Software] })
             .AfterSetup(_ => Dispatcher.UIThread.Post(async () =>
             {
-                var desktop = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+                var desktop = Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime
+                    ?? throw new InvalidOperationException("Desktop smoke requires a classic desktop lifetime.");
                 try
                 {
                     await RunAsync((MainWindow)desktop.MainWindow!);

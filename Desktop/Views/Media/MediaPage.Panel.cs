@@ -172,7 +172,13 @@ public sealed partial class MediaPage
     {
         if (e.Handled || _lifetime.IsCancellationRequested || !_panelShown || !ReaderVideoKeys.IsPostNavigationKey(e.Key)) return false;
         _grid.Focus(NavigationMethod.Pointer);
-        _grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = e.Key, KeyModifiers = e.KeyModifiers, PhysicalKey = e.PhysicalKey, KeyDeviceType = e.KeyDeviceType, Source = _grid });
+        _grid.RaiseEvent(new KeyEventArgs
+        {
+            RoutedEvent = InputElement.KeyDownEvent, Source = _grid,
+            Key = e.Key, KeyModifiers = e.KeyModifiers, PhysicalKey = e.PhysicalKey, KeyDeviceType = e.KeyDeviceType,
+            KeySymbol = e.KeySymbol, KeyText = e.KeyText, AlternateKeyText = e.AlternateKeyText,
+            ConsumedModifiers = e.ConsumedModifiers, PlatformKeyInfo = e.PlatformKeyInfo
+        });
         return true;
     }
 
