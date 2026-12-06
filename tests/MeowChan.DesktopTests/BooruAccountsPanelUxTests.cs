@@ -11,6 +11,7 @@ using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Http;
 using MeowChan.Persistence;
+using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Http;
 using MeowChan.PluginHost.Secrets;
 using MeowChan.PluginHost.Sources.Booru;
@@ -221,8 +222,7 @@ public sealed class BooruAccountsPanelUxTests : IDisposable
             await BooruTestSupport.WaitAsync(() => HasOwnedWindow(window, "DanbooruUserAgentConsent"), "user-agent consent dialog");
             Window consent = OwnedWindow(window, "DanbooruUserAgentConsent");
             string prompt = ById<TextBlock>(consent, "DanbooruUserAgentConsent.message").Text!;
-            Assert.Contains("42", prompt, StringComparison.Ordinal);
-            Assert.DoesNotContain(" 42 ", prompt, StringComparison.Ordinal);
+            Assert.Equal(Texts.T("booru.accounts.uaConfirm", "42", BooruUserAgent.DanbooruMetadataHost), prompt);
             Click(ById<Button>(consent, "DanbooruUserAgentConsent.accept"));
 
             await BooruTestSupport.WaitAsync(() => preference.UserId == "42" && disable.IsVisible, "enabled user-agent ID");
