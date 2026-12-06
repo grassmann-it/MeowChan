@@ -41,6 +41,7 @@ public sealed class DownloadsInspectorUx5Tests
         fixture.ShowThreads([uncaptured]);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.CallWindow("OpenInspectorSourceDetails");
         fixture.Layout();
 
         Button close = fixture.Find<Button>("InspectorCloseButton");

@@ -178,6 +178,7 @@ public partial class MainWindow
             }
             if (_mediaPage != null) _mediaPage.ArchiveTagFilterTagsPerListPreference = _config.ArchiveTagFilterTagsPerList;
             ApplyFooterDisplayPreferences();
+            ApplyDownloadsDockPreferences();
             RefreshSubmitOnPaste();
             UpdateMediaFocusChrome(); // the "hide the app header" setting applies to a focus mode that is already on
             if (_gallery?.TagPanelController is { } tagPanel
@@ -493,8 +494,9 @@ public partial class MainWindow
         if (IsDownloadsWatcherTab)
         {
             InspectorSummaryScroll.IsVisible = InspectorFooter.IsVisible = false;
-            InspectorPreviewHeader.IsVisible = InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible = false;
+            InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible = InspectorDockSummary.IsVisible = _inspectorPostsWanted = false;
             ClearInspectorPreviews();
+            RefreshDownloadsDockSelection(false);
             BindInspectorCopyValues(null, null, null);
             RefreshInspectorOptions([], false);
             RenderDownloadsWatcherInspector();
@@ -505,7 +507,7 @@ public partial class MainWindow
         DownloadsWatcherInspector.IsVisible = false;
         if (_sessionRowsApplying) return;
         RefreshInspectorRemoveLabel();
-        if (!WorkspaceInspector.IsVisible || _selectedPage != WorkspacePage.Downloads)
+        if (_selectedPage != WorkspacePage.Downloads)
         {
             ClearInspectorPreviews();
             return;
@@ -516,6 +518,13 @@ public partial class MainWindow
         BoardRow[] boards = selected is BoardRow ? SelectedBoards() : [];
         int count = threads.Length + boards.Length;
         bool single = count == 1;
+        // BD-04: Posts and Media belong to the bottom dock, so they follow the selection whether or not the details panel is open.
+        if (!WorkspaceInspector.IsVisible)
+        {
+            RefreshInspectorPreviews(selected, single);
+            return;
+        }
+
         InspectorEmptyState.IsVisible = selected == null;
         InspectorSummaryScroll.IsVisible = selected != null;
         InspectorFooter.IsVisible = selected != null;
@@ -531,7 +540,7 @@ public partial class MainWindow
 
         bool isThread = selected is ThreadRow;
         RefreshInspectorLocalActions(single ? selected as ThreadRow : null);
-        InspectorSourceDetails.IsVisible = single;
+        InspectorSourceDetails.IsVisible = single && (_inspectorSourceDetailsOpen || !isThread);
         InspectorMediaSection.IsVisible = isThread;
         InspectorStatusChip.IsVisible = single;
         InspectorOpenFolderButton.IsVisible = single;
@@ -715,14 +724,14 @@ public partial class MainWindow
                 {
                     UpdateInspectorPreviewVisibility();
                     MeowChan.Desktop.Motion.CompositionMotion.RevealDock(inspector, MeowChan.Desktop.Motion.DockEdge.Right);
+                    if (narrow) DownloadsDock?.DismissOverlay();
                 }
                 else
                 {
                     MeowChan.Desktop.Motion.CompositionMotion.ResetDock(inspector);
-                    ClearInspectorPreviews();
                 }
             }
-            ApplyInspectorHeight(shortWindow);
+            ApplyDownloadsDockLayout(narrow);
             bool docked = visible && !narrow;
             splitter.IsVisible = docked;
             // A narrow window opens details over the right side of the table. Reserving a
@@ -750,6 +759,7 @@ public partial class MainWindow
         else _workspaceInspectorVisible = true;
         UpdateWorkspaceLayout();
         RefreshWorkspace();
+        RequestInspectorPostFocus();
     }
 
     private void OnDetailsToggleClick(object? sender, RoutedEventArgs e)
@@ -781,6 +791,7 @@ public partial class MainWindow
         else _workspaceInspectorVisible = !_workspaceInspectorVisible;
         UpdateWorkspaceLayout();
         RefreshWorkspace();
+        if (!closing) RequestInspectorPostFocus();
     }
 
     private void OnWorkspaceTabChanged(object? sender, SelectionChangedEventArgs e)

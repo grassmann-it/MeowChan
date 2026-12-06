@@ -28,6 +28,8 @@ internal sealed class ThumbnailDecodeGate
     /// only delay the one the user looks at. Documented here instead of being a hidden literal at the call site.
     /// </summary>
     internal const int ArchiveSlots = 2;
+    /// <summary>MR-03: at most two panel-sized inspector previews (including the next-post preload) decode at once.</summary>
+    internal const int InspectorPostMediaSlots = 2;
 
     internal sealed class Waiter
     {

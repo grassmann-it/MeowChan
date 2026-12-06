@@ -166,6 +166,8 @@
                     <SolidColorBrush x:Key="Workspace.Background">#000000</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Panel">#101014</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Raised">#161619</SolidColorBrush>
+                    <!-- MR-07: E3 (elevated card, field). Lighter than Panel in Dark, brighter than Panel in Light; no outline needed. -->
+                    <SolidColorBrush x:Key="Workspace.Elevated">#2A2A2F</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Border">#303037</SolidColorBrush>
                     <!-- Interactive outlines use ControlBorder. Decorative lines use Border. -->
                     <SolidColorBrush x:Key="Workspace.ControlBorder">#858596</SolidColorBrush>
@@ -451,7 +453,9 @@
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="Workspace.Background">#E3DFD8</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Panel">#EFECE6</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.Raised">#DBD5CB</SolidColorBrush>
+                     <SolidColorBrush x:Key="Workspace.Raised">#DBD5CB</SolidColorBrush>
+                     <!-- MR-07: E3 (elevated card, field). Lighter than Panel in Light. -->
+                     <SolidColorBrush x:Key="Workspace.Elevated">#FFFFFF</SolidColorBrush>
                                         <!-- UX review 2026-11-13: decorative lines (grid lines, section and panel edges, dividers, disabled outlines) were #A89F92, 2.22:1 on
                          Panel and 1.79:1 on Raised, so on the column head and the selected row the line vanished. #948A7D: 2.88:1 on Panel, 2.55:1 on
                          Background, 2.32:1 on Raised, 2.35:1 on AccentSurface, 3.17:1 on Card; still decorative (below 3:1), but visible. -->
@@ -1286,7 +1290,7 @@
     <Style Selector="ComboBoxItem:pressed, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item):pressed">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
-    <Style Selector="ComboBoxItem:selected, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.inspector-media-grid) > ListBoxItem:not(.chip-item):selected">
+    <Style Selector="ComboBoxItem:selected, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):selected">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="3,0,0,0" /><Setter Property="Padding" Value="9,8,12,8" />
     </Style>
 
@@ -1485,42 +1489,39 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="1" />
     </Style>
     <Style Selector="Border.inspector-preview-tile">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
-        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+        <Setter Property="BorderThickness" Value="0" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+    </Style>
+    <Style Selector="Border.inspector-preview-tile.inspector-opening-post">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Elevated}" />
     </Style>
     <Style Selector="Border.inspector-video-badge">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" /><Setter Property="Padding" Value="4,2" />
         <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Badge}" />
     </Style>
-    <!-- Polish 05.12.: the Post/Media header draws one rule under the whole row (InspectorPreviewHeader), so Semi's own rule under the tab strip,
-         which stopped before the settings and collapse buttons, is hidden. -->
+    <!-- MR-01: the Post/Media header is one raised surface (InspectorPreviewHeader), so Semi's own rule under the tab strip is hidden. -->
     <Style Selector="TabControl.inspector-preview-tabs /template/ Border#PART_BorderSeparator"><Setter Property="IsVisible" Value="False" /></Style>
     <Style Selector="TabControl.inspector-preview-tabs TabItem">
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
         <Setter Property="Padding" Value="8,4" />
         <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
     </Style>
-    <Style Selector="ToggleButton.inspector-preview-toggle">
-        <Setter Property="Width" Value="{StaticResource Workspace.Size.Control}" />
-        <Setter Property="Padding" Value="0" />
-    </Style>
-    <Style Selector="ToggleButton.inspector-preview-toggle /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.inspector-preview-toggle:checked /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
-    </Style>
-    <Style Selector="ToggleButton.inspector-preview-toggle:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.inspector-preview-toggle:checked:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
-    </Style>
-    <Style Selector="ToggleButton.inspector-preview-toggle:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.inspector-preview-toggle:checked:disabled /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
-        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
-    </Style>
     <Style Selector="ListBox.inspector-recent-posts">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" />
     </Style>
+    <!-- MR-07: rows carry no frame. The selection is a tinted surface with a 2-px bar on the leading edge, not a full accent outline. -->
     <Style Selector="ListBox.inspector-recent-posts > ListBoxItem">
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-        <Setter Property="Padding" Value="4,2" />
+        <Setter Property="Padding" Value="6,4" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="ListBox.inspector-recent-posts > ListBoxItem:selected">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="BorderThickness" Value="2,0,0,0" />
+    </Style>
+    <Style Selector="ListBox.inspector-recent-posts TextBlock.inspector-recent-meta">
+        <Setter Property="TextWrapping" Value="NoWrap" /><Setter Property="FontFeatures" Value="tnum" />
     </Style>
     <Style Selector="ScrollViewer.inspector-post-text">
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.InsetViewportFocusAdorner}" />
@@ -3284,6 +3285,43 @@
          The control keeps IsVisible while there is somewhere to scroll and moves only Opacity (code: GalleryFilmstrip.UpdateChevrons). -->
     <Style Selector=":is(TopLevel):not(.motion-off) Button.filmstrip-chevron">
         <Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.08" /></Transitions></Setter>
+    </Style>
+    <!-- BD-09: bottom dock (Posts / Media). Structure and state are in code (BottomDockHost/TabStrip/Plan); these
+         styles only give the dock the workspace surface language. Tokens only (no hardcoded colors) so the UIX
+         surface ladder can retune the same roles later. The tab/action buttons already carry bar-flat/icon-square. -->
+    <Style Selector="Border.bottom-dock-tab-strip">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.bottom-dock-tab">
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
+    </Style>
+    <Style Selector="Button.bottom-dock-tab /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+    </Style>
+    <Style Selector="Button.bottom-dock-tab.bottom-dock-tab-active /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="TextBlock.bottom-dock-hint">
+        <Setter Property="Margin" Value="8,0,0,0" />
+        <Setter Property="Opacity" Value="0.9" />
+    </Style>
+    <Style Selector="Button.bottom-dock-action.bottom-dock-action-active /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="Button.bottom-dock-action.bottom-dock-action-active:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="GridSplitter.bottom-dock-grip">
+        <Setter Property="MinHeight" Value="8" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
+    </Style>
+    <Style Selector="GridSplitter.bottom-dock-grip:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
     </Style>
     <!-- E5: motion-off also silences transitions the theme brings along on the roles above. -->
     <Style Selector=":is(TopLevel).motion-off Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Transitions" Value="{x:Null}" /></Style>

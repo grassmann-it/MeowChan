@@ -245,13 +245,17 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     });
 
     [Fact]
-    public void DownloadsInspectorSourceShowsBothCopyActionsWithoutAnExpander() => RunWithGrid(fixture =>
+    public void DownloadsInspectorSourceIsBehindTheMoreMenuAndShowsBothCopyActionsOnDemand() => RunWithGrid(fixture =>
     {
         fixture.ShowThreads([Thread(1)]);
         fixture.Select(1);
         var details = fixture.Find<ToggleButton>("DetailsToggleButton");
         if (details.IsChecked != true) Click(fixture, details);
         var source = fixture.Find<StackPanel>("InspectorSourceDetails");
+        fixture.Layout();
+        // MR-01: URL and folder no longer take header room; the "..." menu offers them and shows this block on demand.
+        Assert.False(source.IsEffectivelyVisible);
+        fixture.CallWindow("OpenInspectorSourceDetails");
         fixture.Layout();
         Assert.True(source.IsEffectivelyVisible);
         foreach (var (textName, buttonName) in new[]

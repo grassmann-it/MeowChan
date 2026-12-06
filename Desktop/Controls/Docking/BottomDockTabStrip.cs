@@ -155,6 +155,7 @@ internal sealed class BottomDockTabStrip : Border
         Child = row;
 
         RefreshText();
+        CommandBindings.ObservePresentation(this, RefreshText);
         ApplyStateVisuals();
     }
 

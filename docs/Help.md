@@ -446,11 +446,10 @@ echten Bildern braucht es ein separat freigegebenes Modell und einen CPU-Inferen
    to open the Reader, or right-click for **Read posts**, **Open in gallery** and
    **Export as HTML**. Downloads thread rows also open the reader on double-click;
    use Shift+Enter or the context menu for the gallery. Board rows open their
-   details instead. Under **Recent posts** in the Downloads thread details, click a
-   reply or press Space on its row to expand it in place. For a long reply, Tab
-   moves into the text. Use the arrow keys, Page Up, Page Down, Home or End to
-   scroll, then Tab to **Open in reader**. Double-click the row or press Enter
-   to jump straight to that reply. Opening local
+   details instead. Under **Recent posts** in the Downloads thread details, press
+   Space on a reply to open it in place with its images, and Space again to show
+   an image in the gallery (see [Replies in the details panel](#replies-in-the-details-panel)).
+   Double-click the row or press Enter to jump straight to that reply. Opening local
    content never initiates a download. Saved media remain usable offline. Reading
    requires captured posts.
 
@@ -1870,6 +1869,71 @@ If letter keys trigger actions by mistake, for example with speech input, turn o
 shortcuts** in Settings. Shortcuts with Ctrl or ⌘, the F-keys, Enter, Space and the
 arrow keys stay, and so do your own bindings.
 
+#### Replies in the details panel
+
+**Show details** opens the panel of the selected Downloads thread. Opened by
+keyboard, the focus moves into **Recent posts** as soon as the replies are loaded,
+so the next key works on the replies. Space never closes the panel. The keys are the
+same on every platform; macOS shows its glyphs for them (␣ ⎋ ↩ ← →).
+
+| Key | Action |
+| --- | --- |
+| Space | A closed reply opens in place with every image. Space again shows the current image in the gallery, limited to this thread. |
+| Left / Right | Switch between the images of an opened reply. With three or more, the current image is the large one. |
+| Up / Down | Select the previous or next reply. While a reply is open, the opening moves with the selection. |
+| Enter / double-click | Open the reply in the reader. |
+| Esc | One step back: the gallery, then the opened reply, then the details panel. |
+| Tab | From a closed reply to the **Post** and **Media** tabs; from an opened reply through its own buttons (quoted post, **Replies**) first to **Open in reader**, then to the tabs. Never to **Stop watching**. |
+
+A click on the head of a reply opens or folds it. A click on one of its images
+opens the gallery at that image. Rows carry no tooltip; screen readers read the
+keys and the full date of a reply as its help text.
+
+**Quotes inside an opened reply.** A click on a `>>N` in an opened reply opens the
+quoted post of the same thread compactly inside that reply, below its text, with
+its own header and the first lines of its text; the same quote again closes it.
+Resting the pointer on a `>>N` shows a small preview of the quoted post (the delay
+and size are the reader's own quote-preview settings). A quote that has no captured
+post stays inactive; a quote into another thread, a post a filter hides and a quote
+inside the compact post itself open the reader instead. Below the text, **Replies**
+lists the posts that answer the opened reply as `>>N` buttons (oldest first, then
+"+n more"); each opens that answer inside the reply the same way. Esc folds the
+quoted post first, then the reply. The number of lines of a quoted post and of
+listed answers are settings of the details panel (**Lines of a quoted post** 2–20,
+default 6; **Replies listed per post** 4–48, default 12). The answers need the
+complete thread, which is read once and shared with the Media tab.
+
+**Deutsch:** **Details anzeigen** öffnet die Leiste des in Downloads ausgewählten
+Threads. Wird sie per Tastatur geöffnet, springt der Fokus in **Letzte Posts**,
+sobald die Posts geladen sind. Die Leertaste schließt die Leiste nie. **Leertaste**
+klappt einen Post mit allen Bildern auf; ein zweites Mal zeigt sie das aktuelle
+Bild in der Galerie, beschränkt auf diesen Thread. **Links** und **Rechts** wechseln
+zwischen den Bildern eines offenen Posts (ab drei Bildern ist das aktuelle das
+große). **Hoch** und **Runter** wählen den vorigen oder nächsten Post; ist einer
+offen, wandert das Offene mit. **Eingabetaste** oder Doppelklick öffnet den Post im
+Reader. **Esc** geht eine Stufe zurück: Galerie, offener Post, Details-Leiste.
+**Tab** führt von einem geschlossenen Post zu den Tabs **Post** und **Medien**, von
+einem offenen Post zuerst zu **Im Reader öffnen** und dann zu den Tabs, nie zu
+**Beobachtung beenden**. Ein Klick auf den Kopf eines Posts klappt ihn auf oder zu,
+ein Klick auf ein Bild öffnet die Galerie bei diesem Bild. Zeilen zeigen keinen
+Tooltip; Screenreader lesen die Tasten und das volle Datum als Hilfetext.
+
+**Zitate im offenen Post.** Ein Klick auf ein `>>N` in einem offenen Post klappt den
+zitierten Post desselben Threads kompakt darin auf, unter dem Text, mit eigener
+Kopfzeile und den ersten Zeilen seines Textes; dasselbe Zitat noch einmal schließt
+ihn. Ruht der Zeiger auf einem `>>N`, erscheint eine kleine Vorschau des zitierten
+Posts (Verzögerung und Größe sind die Zitat-Vorschau-Einstellungen des Readers).
+Ein Zitat ohne erfassten Post bleibt ohne Wirkung; ein Zitat in einen anderen
+Thread, ein per Filter verborgener Post und ein Zitat im kompakten Post selbst
+öffnen den Reader. Unter dem Text listet **Antworten** die Posts, die den offenen
+Post zitieren, als `>>N`-Schaltflächen (älteste zuerst, danach „+n weitere“); jede
+öffnet diese Antwort auf dieselbe Weise im Post. **Esc** klappt zuerst den
+zitierten Post zu, dann den Post. Die Zeilenzahl eines zitierten Posts und die
+Zahl der aufgelisteten Antworten sind Einstellungen der Details-Leiste (**Zeilen
+eines zitierten Posts** 2–20, Standard 6; **Antworten pro Post in der Liste**
+4–48, Standard 12). Die Antworten brauchen den vollständigen Thread, der einmal
+gelesen und mit dem Medien-Tab geteilt wird.
+
 ### Header tagline and help notes
 
 In Settings → **Interface → Header tagline**, choose a fixed line, one per day,
@@ -2015,6 +2079,19 @@ Press **Ctrl+Shift+B** (**⌘⇧B** on macOS) to open the bottom dock and move f
 
 **Deutsch:** Drücke **Strg+Umschalt+B** (**⌘⇧B** auf macOS), um das untere Dock zu öffnen und den Fokus hineinzubewegen. Befindet sich der Fokus bereits in einem geöffneten Dock, klappt derselbe Tastenkombination es zurück auf die Schiene und gibt den Fokus an das vorherige Element zurück. Das Dock schließt sich mit dieser Taste nie vollständig; nutze seine Schließen-Aktion oder die Schiene, um es einzuklappen. Der Halb-/Voll-Umschalt ist ein separater Befehl ohne Standardtaste.
 
+**Downloads:** Posts and Media of the selected thread are the tabs of the bottom dock under the thread table (half open by default); the details panel keeps the facts, the actions and the opening post's short form, with a link to the dock. The dock remembers its state, height and tab for this view. A closed dock (rail or closed) reads nothing; in a narrow window it opens as an overlay, and the details panel and the dock overlay never open together. **Esc** inside the dock first closes the picture preview, then the open post, then returns from full to half, then moves the focus back to the table; it never closes the dock. The default, minimum and maximum height are settings (Interface).
+
+**Deutsch – Downloads:** Posts und Medien des ausgewählten Threads sind die Tabs des unteren Docks unter der Thread-Tabelle (standardmäßig halb geöffnet); das Detailpanel behält die Fakten, die Aktionen und die Kurzfassung des Eröffnungsposts samt Link zum Dock. Das Dock merkt sich Zustand, Höhe und Tab je Ansicht. Ein geschlossenes Dock (Schiene oder zu) liest nichts; in einem schmalen Fenster öffnet es als Overlay, Detailpanel und Dock-Overlay öffnen nie zugleich. **Esc** im Dock schließt zuerst die Bildvorschau, dann den offenen Post, dann geht es von voll zurück auf halb, dann wandert der Fokus zurück zur Tabelle; das Dock schließt Esc nie. Standard-, Mindest- und Maximalhöhe sind Einstellungen (Oberfläche).
+
+**Archive:** the reader has a bottom dock under its posts area. It shows the counterpart of what the reader shows: with the **Posts** tab in front the dock lists the thread's **Media** as a strip of small pictures; with **Saved media** in front it lists the thread's **Posts**, one line each. **Enter** or a double-click opens the medium in the gallery, or the post in the reader. The dock starts on its rail, remembers its state, height and tab for this view, and reads nothing while it is closed; in a narrow reader it opens as an overlay. The shortcut (⌘⇧B / Ctrl+Shift+B), Esc and the three heights work as in Downloads. A new profile shows the media sidebar on the right, beside the posts; a saved choice stays.
+
+**Deutsch – Archiv:** Der Reader hat unter dem Posts-Bereich ein unteres Dock. Es zeigt das Gegenstück zu dem, was der Reader zeigt: Steht der Tab **Posts** vorn, listet das Dock die **Medien** des Threads als Streifen kleiner Bilder; steht **Gespeicherte Medien** vorn, listet es die **Posts** des Threads, eine Zeile je Post. **Eingabetaste** oder Doppelklick öffnet das Medium in der Galerie oder den Post im Reader. Das Dock startet auf der Schiene, merkt sich Zustand, Höhe und Tab je Ansicht und liest nichts, solange es geschlossen ist; in einem schmalen Reader öffnet es als Overlay. Kürzel (⌘⇧B / Strg+Umschalt+B), Esc und die drei Höhen gelten wie bei Downloads. Ein neues Profil zeigt die Medienleiste rechts neben den Posts; eine gespeicherte Wahl bleibt.
+
+**Media library:** the page has a bottom dock under the tag list, the grid and the side panel. The grid is the main area, so the dock shows what lies around the selected medium: the **Post** tab the post it came from (a small picture and the text), the **From this thread** tab the thread's other media as a strip of small pictures, the selected one marked. **Enter** or a double-click on a picture selects that medium in the grid, or narrows the page to the thread when the grid does not show it. A downloaded provider medium or an imported file has no post and no thread; the tabs say so. The dock starts on its rail, remembers its state, height and tab for this view, and reads nothing while it is closed (no post is read, no picture decoded); in a narrow window it opens as an overlay. It is off in the focus mode and in an empty library. The shortcut (⌘⇧B / Ctrl+Shift+B), Esc and the three heights work as in Downloads.
+
+**Deutsch – Medienbibliothek:** Die Seite hat unter Tag-Liste, Raster und Seitenpanel ein unteres Dock. Das Raster ist die Hauptfläche, deshalb zeigt das Dock, was um das gewählte Medium liegt: der Tab **Post** den Post, aus dem es stammt (kleines Bild und Text), der Tab **Aus diesem Thread** die übrigen Medien des Threads als Streifen kleiner Bilder, das gewählte markiert. **Eingabetaste** oder Doppelklick auf ein Bild wählt dieses Medium im Raster aus oder schränkt die Seite auf den Thread ein, wenn das Raster es nicht zeigt. Ein geladenes Provider-Medium oder eine importierte Datei hat keinen Post und keinen Thread; die Tabs sagen das. Das Dock startet auf der Schiene, merkt sich Zustand, Höhe und Tab je Ansicht und liest nichts, solange es geschlossen ist (kein Post gelesen, kein Bild dekodiert); in einem schmalen Fenster öffnet es als Overlay. Im Fokusmodus und bei leerer Bibliothek ist es aus. Kürzel (⌘⇧B / Strg+Umschalt+B), Esc und die drei Höhen gelten wie bei Downloads.
+
+
 Back and **Back to …** for pages and overlays stand at the far left of their
 header row, before the title, separated by a gap and thin divider, and come first
 in the Tab order. The other buttons are right-aligned. This holds for the Archive
@@ -2034,7 +2111,9 @@ The gallery keeps **Back to {target}** at the far left, followed by the favorite
 heart and, when there is room, the rating stars. Tooltips and screen-reader names
 keep the full action and target, including in narrow rows. **Esc** first dismisses
 open controls such as a menu or help, then leaves fullscreen, and only then
-closes the gallery or the large Reader.
+closes the gallery or the large Reader. In the Downloads details panel, **Esc**
+closes the gallery, then folds the opened reply, and closes the panel only when no
+reply is open (see [Replies in the details panel](#replies-in-the-details-panel)).
 
 Dialogs keep their title-bar × at the right; information windows such as media
 details and About have no extra Close button. Esc first ends a local edit, recording

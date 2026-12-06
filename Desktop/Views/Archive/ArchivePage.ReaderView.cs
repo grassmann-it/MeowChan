@@ -486,7 +486,7 @@ public partial class ArchivePage
         return concealed > 0 ? " · " + Texts.Count("reader.view.hiddenCount", concealed, concealed) : string.Empty;
     }
 
-    private static string ReaderStubText(string postId, string? reason)
+    internal static string ReaderStubText(string postId, string? reason)
     {
         string text = Texts.T("reader.view.stub", postId, reason ?? string.Empty);
         return string.IsNullOrEmpty(reason) ? text.TrimEnd().TrimEnd('·').TrimEnd() : text;

@@ -496,6 +496,7 @@ public partial class ArchivePage
             pane.Children.Add(export);
             ReaderHostingStep("detach.08");
             _largeReader = true;
+            SyncArchiveDock();
             ReaderHostingStep("detach.09");
             // A disposable override preserves the original value source (including
             // styles, bindings and an unset local value) when the pane is reattached.
@@ -541,6 +542,7 @@ public partial class ArchivePage
         StopObservingReaderMediaKeys();
         ++_readerFocusRequest;
         _largeReader = false;
+        SyncArchiveDock();
         _readerTabScope?.Dispose();
         _readerTabScope = null;
         pane.ClearValue(ReaderPostLayout.LargeReaderProperty);

@@ -42,8 +42,13 @@ internal sealed class LocalBooruPreviewPolicy
         BooruPreviewTreatment treatment = BooruPreviewTreatment.Show;
         foreach (MediaLibraryEntry occurrence in tile.Occurrences)
         {
-            if (occurrence.BooruPostId is null) continue;
-            BooruPreviewTreatment next = occurrence.BooruIdentity is { } identity ? For(identity) : BooruPreviewTreatment.Hide;
+            BooruPreviewTreatment next;
+            if (occurrence.BooruPostId != null)
+                next = occurrence.BooruIdentity is { } identity ? For(identity) : BooruPreviewTreatment.Hide;
+            else if (BooruMediaIdentity.IsProviderNamespace(occurrence.Thread))
+                next = BooruMediaIdentity.TryGetPostKey(occurrence.Thread, out BooruPostKey post)
+                    ? For(post) : BooruPreviewTreatment.Hide;
+            else continue;
             if (next == BooruPreviewTreatment.Hide) return next;
             if (next == BooruPreviewTreatment.Blur) treatment = next;
         }

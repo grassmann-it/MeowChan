@@ -161,6 +161,7 @@ public partial class ArchivePage : UserControl
         InitializeArchiveWorkView();
         InitializeArchiveMediaCounts();
         InitializeMediaLayoutSwitch();
+        InitializeArchiveDock();
         InitializeReaderDisplay();
         InitializeReaderView(); AttachPostFilter(); AttachConversationView();
         AttachReaderFontZoom();
@@ -781,6 +782,7 @@ public partial class ArchivePage : UserControl
         if (total > 0) ArchiveThreadMediaTotal.Text = Texts.T("thread.media.total", total);
         UpdateActions();
         FollowSavedMediaSelection();
+        SyncArchiveDock();
     }
 
     private IReadOnlyList<ArchiveAssetRow> VisibleAssets()
@@ -1444,6 +1446,7 @@ public partial class ArchivePage : UserControl
         CloseQuotePreview();
         CloseQuickSettings();
         _ended = true;
+        UnbindDockLists();
         _sourceTagSuggestions.End();
         DismissReaderThreadInfo();
         _readerChangesDialog?.Close();

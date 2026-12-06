@@ -503,7 +503,7 @@
                 <GridSplitter x:Name="WorkspaceInspectorSplitter" Grid.Column="1" Width="6" HorizontalAlignment="Stretch"
                               ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent" />
                 <Border x:Name="WorkspaceInspector" Grid.Column="2" Classes="workspace-section-flush" ClipToBounds="True">
-                    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
+                    <Grid RowDefinitions="Auto,*,Auto,Auto,Auto">
                         <controls:HeaderBar Margin="12,8,8,4">
                             <TextBlock x:Name="InspectorHeading" Tag="detail.title" Classes="localized section-title" Text="Details" VerticalAlignment="Center" />
                             <controls:ShrinkRowPanel x:Name="DownloadsWatcherHeading" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
@@ -522,7 +522,7 @@
                             <StackPanel x:Name="InspectorSelection" Margin="12,4,12,8" Spacing="{StaticResource Workspace.Space.8}">
                                 <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                                     <SelectableTextBlock x:Name="InspectorTitle" Classes="card-title" TextWrapping="Wrap"
-                                                         MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                                         MaxLines="1" TextTrimming="CharacterEllipsis" />
                                     <controls:ShrinkRowPanel FillFirst="True" Spacing="{StaticResource Workspace.Space.4}">
                                         <TextBlock x:Name="InspectorSource" Classes="workspace-meta" TextWrapping="NoWrap"
                                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
@@ -531,10 +531,13 @@
                                         </Border>
                                     </controls:ShrinkRowPanel>
                                 </StackPanel>
+                                <!-- MR-01: everything below the title and status shrinks away (InspectorHeaderDetails) while the post list scrolls or a post is open,
+                                     so the list keeps the panel. -->
+                                <StackPanel x:Name="InspectorHeaderDetails" Spacing="{StaticResource Workspace.Space.8}">
                                 <StackPanel x:Name="InspectorMediaSection" Spacing="{StaticResource Workspace.Space.4}">
-                                    <SelectableTextBlock x:Name="InspectorProgress" Classes="workspace-meta tnum" TextWrapping="Wrap"
-                                                         MaxLines="2" TextTrimming="CharacterEllipsis" />
-                                    <ProgressBar x:Name="InspectorProgressBar" Minimum="0" Maximum="100" Height="{StaticResource Workspace.Space.4}" MinHeight="0" MaxHeight="{StaticResource Workspace.Space.4}" />
+                                    <SelectableTextBlock x:Name="InspectorProgress" Classes="workspace-meta tnum" TextWrapping="NoWrap"
+                                                         MaxLines="1" TextTrimming="CharacterEllipsis" />
+                                    <ProgressBar x:Name="InspectorProgressBar" Minimum="0" Maximum="100" Height="2" MinHeight="0" MaxHeight="2" />
                                 </StackPanel>
                                 <SelectableTextBlock x:Name="InspectorContext" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
                                 <Border x:Name="InspectorErrorSection" wv:WorkViewElement.Id="downloads.inspector.error"
@@ -572,6 +575,7 @@
                                         <Button.Flyout>
                                             <MenuFlyout Opening="OnInspectorMoreActionsOpening">
                                                 <MenuItem x:Name="InspectorHtmlExport" Click="OnInspectorHtmlExport" />
+                                                <MenuItem x:Name="InspectorSourceDetailsMenu" Click="OnInspectorSourceDetailsMenuClick" />
                                                 <MenuItem x:Name="InspectorCopyUrlMenu" Click="OnInspectorCopyUrlClick" />
                                                 <MenuItem x:Name="InspectorCopyDirectoryMenu" Click="OnInspectorCopyDirectoryClick" />
                                                 <MenuItem x:Name="InspectorPriorityMenu" />
@@ -580,43 +584,82 @@
                                         </Button.Flyout>
                                     </Button>
                                 </controls:ActionLabelRow>
-                                <StackPanel x:Name="InspectorSourceDetails" wv:WorkViewElement.Id="downloads.inspector.source-details">
+                                <TextBlock x:Name="InspectorCopyUrlStatus" Classes="localized workspace-meta"
+                                           IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <TextBlock x:Name="InspectorCopyDirectoryStatus" Classes="localized workspace-meta"
+                                           IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <!-- MR-01: URL and folder are reached through the "..." menu (copy, or "Show URL and folder" for this block). -->
+                                <StackPanel x:Name="InspectorSourceDetails" wv:WorkViewElement.Id="downloads.inspector.source-details" IsVisible="False">
                                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
                                         <ContentControl x:Name="InspectorUrlIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                         <SelectableTextBlock x:Name="InspectorUrl" Grid.Column="1" Classes="workspace-meta"
                                                              TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                         <Button x:Name="InspectorCopyUrlButton" Grid.Column="2" Classes="ghost icon-square" Click="OnInspectorCopyUrlClick" />
                                     </Grid>
-                                    <TextBlock x:Name="InspectorCopyUrlStatus" Classes="localized workspace-meta"
-                                               IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
                                         <ContentControl x:Name="InspectorDirectoryIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                         <SelectableTextBlock x:Name="InspectorDirectory" Grid.Column="1" Classes="workspace-meta"
                                                              TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                         <Button x:Name="InspectorCopyDirectoryButton" Grid.Column="2" Classes="ghost icon-square" Click="OnInspectorCopyDirectoryClick" />
                                     </Grid>
-                                    <TextBlock x:Name="InspectorCopyDirectoryStatus" Classes="localized workspace-meta"
-                                               IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                 </StackPanel>
+                                </StackPanel>
+                            <!-- BD-04: Posts and Media live in the bottom dock (DownloadsDock). The panel keeps the opening post's short form and the way to the dock. -->
+                            <StackPanel x:Name="InspectorDockSummary" Margin="0,4,0,0" Spacing="{StaticResource Workspace.Space.8}" VerticalAlignment="Top" IsVisible="False">
+                                <Border Height="1" Background="{DynamicResource Workspace.Border}" />
+                                <Border x:Name="InspectorOpeningPost" Classes="inspector-preview-tile inspector-opening-post"
+                                        Padding="8" IsVisible="False">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                        <StackPanel Spacing="{StaticResource Workspace.Space.4}">
+                                            <TextBlock x:Name="InspectorPostSubject" Classes="card-title" MaxLines="2"
+                                                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock x:Name="InspectorPostMetadata" Classes="workspace-meta" TextTrimming="CharacterEllipsis" />
+                                            <ScrollViewer x:Name="InspectorPostScroll" Classes="inspector-post-text" Focusable="False" IsTabStop="False"
+                                                          AutomationProperties.LabeledBy="{Binding ElementName=InspectorPostMetadata}"
+                                                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
+                                                <desktop:ReaderBodyTextBlock x:Name="InspectorPostText" TextWrapping="Wrap" />
+                                            </ScrollViewer>
+                                            <Button x:Name="InspectorPostMore" Classes="ghost" HorizontalAlignment="Left"
+                                                    IsVisible="{Binding #InspectorPostText.IsFoldable}" Content="{Binding #InspectorPostText.FoldLabel}"
+                                                    Click="OnInspectorPostMoreClick" />
+                                        </StackPanel>
+                                        <controls:InspectorMediaGrid x:Name="InspectorOpeningMedia" Grid.Column="1" Classes="inspector-media-grid"
+                                                                     VerticalAlignment="Top" AutoScrollToSelectedItem="False"
+                                                                     KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                                     ScrollViewer.VerticalScrollBarVisibility="Disabled" IsVisible="False" />
+                                    </Grid>
+                                </Border>
+                                <Button x:Name="InspectorDockLink" Classes="ghost detail-action" HorizontalAlignment="Left" Click="OnInspectorDockLinkClick" />
+                            </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
-                        <!-- One rule above and one under the whole row (tabs, settings, collapse); the tab strip's own rule is hidden (WorkspaceStyles). -->
-                        <Border x:Name="InspectorPreviewHeader" Grid.Row="2" Margin="12,0,12,8" BorderBrush="{DynamicResource Workspace.Border}"
-                                BorderThickness="0,1,0,1" Padding="0,4,0,0" IsVisible="False">
-                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
-                                <TabControl x:Name="InspectorPreviewTabs" Classes="inspector-preview-tabs" Padding="0"
-                                            SelectionChanged="OnInspectorPreviewTabChanged" SelectedIndex="0">
-                                    <TabControl.ItemsPanel>
-                                        <ItemsPanelTemplate><UniformGrid Rows="1" Columns="2" /></ItemsPanelTemplate>
-                                    </TabControl.ItemsPanel>
-                                    <TabItem x:Name="InspectorPostTab">
-                                        <TabItem.Header><TextBlock x:Name="InspectorPostTabLabel" TextTrimming="CharacterEllipsis" /></TabItem.Header>
-                                    </TabItem>
-                                    <TabItem x:Name="InspectorMediaTab">
-                                        <TabItem.Header><TextBlock x:Name="InspectorMediaTabLabel" TextTrimming="CharacterEllipsis" /></TabItem.Header>
-                                    </TabItem>
-                                </TabControl>
-                                <Button x:Name="InspectorMediaSettings" Grid.Column="1" Classes="ghost icon-square">
+                        <!-- BD-04: the dock's tab content lives here until DownloadsDock takes it over (InitializeDownloadsDock); the names stay stable for the code that fills it. -->
+                        <Panel x:Name="DownloadsDockStore" Grid.Row="3" IsVisible="False">
+                        <Grid x:Name="InspectorPostBody" RowDefinitions="Auto,*"
+                              RowSpacing="{StaticResource Workspace.Space.4}" Margin="12,4,4,8" IsVisible="False">
+                            <TextBlock x:Name="InspectorPostNotice" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False"
+                                       AutomationProperties.LiveSetting="Polite" />
+                            <Grid x:Name="InspectorRecentPosts" Grid.Row="1" RowDefinitions="Auto,*" IsVisible="False">
+                                <TextBlock x:Name="InspectorRecentHeading" Classes="section-title" Margin="0,4" AutomationProperties.LiveSetting="Polite" />
+                                <controls:InspectorRecentPostList x:Name="InspectorRecentList" Grid.Row="1" Classes="inspector-recent-posts"
+                                         KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                            </Grid>
+                        </Grid>
+                        <Grid x:Name="InspectorMediaBody" RowDefinitions="Auto,*" Margin="12,4,4,8" IsVisible="False">
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,0,8,0" ColumnSpacing="{StaticResource Workspace.Space.4}">
+                                <TextBlock x:Name="InspectorMediaNotice" Classes="workspace-meta" Margin="0,4"
+                                           AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+                                <Button x:Name="InspectorMediaShowAll" Grid.Column="1" Classes="ghost" Click="OnInspectorShowAllMedia" />
+                            </Grid>
+                            <!-- Keep the gutter stable when a reflow changes the number of rows. -->
+                            <controls:InspectorMediaGrid x:Name="InspectorMediaGrid" Grid.Row="1" Classes="inspector-media-grid" AutoScrollToSelectedItem="False"
+                                     KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.AllowAutoHide="False" IsVisible="False" />
+                            <ItemsControl x:Name="InspectorMediaSkeleton" Grid.Row="1" IsVisible="False" IsHitTestVisible="False"
+                                          AutomationProperties.AccessibilityView="Raw" />
+                        </Grid>
+                                <Button x:Name="InspectorMediaSettings" Classes="ghost icon-square" VerticalAlignment="Top" Margin="0,4,8,0">
                                     <Button.Flyout>
                                         <Flyout Placement="BottomEdgeAlignedRight" FlyoutPresenterClasses="workspace-popover"
                                                 Opening="OnInspectorMediaSettingsOpening" Opened="OnInspectorMediaSettingsOpened" Closed="OnInspectorMediaSettingsClosed">
@@ -631,63 +674,21 @@
                                                 <desktop:SettingsNumberInput x:Name="InspectorTileCount" AutomationProperties.LabeledBy="{Binding ElementName=InspectorTileCountLabel}" />
                                                 <TextBlock x:Name="InspectorTileSizeLabel" Classes="localized workspace-meta" Tag="detail.tileSize" />
                                                 <desktop:SettingsNumberInput x:Name="InspectorTileSize" AutomationProperties.LabeledBy="{Binding ElementName=InspectorTileSizeLabel}" />
+                                                <TextBlock x:Name="InspectorMediaHeightLabel" Classes="localized workspace-meta" Tag="detail.mediaHeight" />
+                                                <desktop:SettingsNumberInput x:Name="InspectorMediaHeight" AutomationProperties.LabeledBy="{Binding ElementName=InspectorMediaHeightLabel}" />
+                                                <TextBlock x:Name="InspectorMediaStripLabel" Classes="localized workspace-meta" Tag="detail.mediaStrip" />
+                                                <desktop:SettingsNumberInput x:Name="InspectorMediaStrip" AutomationProperties.LabeledBy="{Binding ElementName=InspectorMediaStripLabel}" />
+                                                <TextBlock x:Name="InspectorQuoteLinesLabel" Classes="localized workspace-meta" Tag="detail.quoteLines" />
+                                                <desktop:SettingsNumberInput x:Name="InspectorQuoteLines" AutomationProperties.LabeledBy="{Binding ElementName=InspectorQuoteLinesLabel}" />
+                                                <TextBlock x:Name="InspectorReplyRefsLabel" Classes="localized workspace-meta" Tag="detail.replyRefs" />
+                                                <desktop:SettingsNumberInput x:Name="InspectorReplyRefs" AutomationProperties.LabeledBy="{Binding ElementName=InspectorReplyRefsLabel}" />
                                                 <Button x:Name="InspectorMediaApply" Classes="localized primary" Tag="settings.save" Click="OnInspectorMediaSettingsSave" />
                                             </StackPanel>
                                         </Flyout>
                                     </Button.Flyout>
                                 </Button>
-                                <ToggleButton x:Name="InspectorPreviewToggle" Grid.Column="2" Classes="inspector-preview-toggle"
-                                              Click="OnInspectorPreviewToggleClick" />
-                            </Grid>
-                        </Border>
-                        <Grid x:Name="InspectorPostBody" Grid.Row="3" RowDefinitions="Auto,Auto,*"
-                              RowSpacing="{StaticResource Workspace.Space.4}" Margin="12,0,12,8" IsVisible="False">
-                            <TextBlock x:Name="InspectorPostNotice" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False"
-                                       AutomationProperties.LiveSetting="Polite" />
-                            <Border x:Name="InspectorOpeningPost" Grid.Row="1" Classes="inspector-preview-tile"
-                                    Padding="8" IsVisible="False">
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                    <StackPanel Spacing="{StaticResource Workspace.Space.4}">
-                                        <TextBlock x:Name="InspectorPostSubject" Classes="card-title" MaxLines="2"
-                                                   TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock x:Name="InspectorPostMetadata" Classes="workspace-meta" TextTrimming="CharacterEllipsis" />
-                                        <ScrollViewer x:Name="InspectorPostScroll" Classes="inspector-post-text" Focusable="False" IsTabStop="False"
-                                                      AutomationProperties.LabeledBy="{Binding ElementName=InspectorPostMetadata}"
-                                                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
-                                            <desktop:ReaderBodyTextBlock x:Name="InspectorPostText" TextWrapping="Wrap" />
-                                        </ScrollViewer>
-                                        <Button x:Name="InspectorPostMore" Classes="ghost" HorizontalAlignment="Left"
-                                                IsVisible="{Binding #InspectorPostText.IsFoldable}" Content="{Binding #InspectorPostText.FoldLabel}"
-                                                Click="OnInspectorPostMoreClick" />
-                                    </StackPanel>
-                                    <controls:InspectorMediaGrid x:Name="InspectorOpeningMedia" Grid.Column="1" Classes="inspector-media-grid"
-                                                                 VerticalAlignment="Top" AutoScrollToSelectedItem="False"
-                                                                 KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                                                 ScrollViewer.VerticalScrollBarVisibility="Disabled" IsVisible="False" />
-                                </Grid>
-                            </Border>
-                            <Grid x:Name="InspectorRecentPosts" Grid.Row="2" RowDefinitions="Auto,*" IsVisible="False">
-                                <TextBlock x:Name="InspectorRecentHeading" Classes="section-title" Margin="0,4" AutomationProperties.LiveSetting="Polite" />
-                                <controls:InspectorRecentPostList x:Name="InspectorRecentList" Grid.Row="1" Classes="inspector-recent-posts"
-                                         KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                         ScrollViewer.VerticalScrollBarVisibility="Auto" />
-                            </Grid>
-                        </Grid>
-                        <Grid x:Name="InspectorMediaBody" Grid.Row="3" RowDefinitions="Auto,*" Margin="12,0,4,8" IsVisible="False">
-                            <Grid ColumnDefinitions="*,Auto" Margin="0,0,8,0" ColumnSpacing="{StaticResource Workspace.Space.4}">
-                                <TextBlock x:Name="InspectorMediaNotice" Classes="workspace-meta" Margin="0,4"
-                                           AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
-                                <Button x:Name="InspectorMediaShowAll" Grid.Column="1" Classes="ghost" Click="OnInspectorShowAllMedia" />
-                            </Grid>
-                            <!-- Keep the gutter stable when a reflow changes the number of rows. -->
-                            <controls:InspectorMediaGrid x:Name="InspectorMediaGrid" Grid.Row="1" Classes="inspector-media-grid" AutoScrollToSelectedItem="False"
-                                     KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                     ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.AllowAutoHide="False" IsVisible="False" />
-                            <ItemsControl x:Name="InspectorMediaSkeleton" Grid.Row="1" IsVisible="False" IsHitTestVisible="False"
-                                          AutomationProperties.AccessibilityView="Raw" />
-                        </Grid>
-                        <Border x:Name="InspectorFooter" Grid.Row="4" Padding="12,8" BorderBrush="{DynamicResource Workspace.Border}"
-                                BorderThickness="0,1,0,0" IsVisible="False">
+                        </Panel>
+                        <Border x:Name="InspectorFooter" Grid.Row="4" Padding="12,8" IsVisible="False">
                             <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                                 <Button x:Name="InspectorRemoveButton" wv:WorkViewElement.Id="downloads.inspector.remove"
                                         Classes="subtle danger" HorizontalAlignment="Stretch" Click="OnInspectorRemoveClick" />

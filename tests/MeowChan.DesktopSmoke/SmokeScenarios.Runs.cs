@@ -417,6 +417,11 @@ internal static partial class SmokeScenarios
                 config.InspectorTileCount = Config.InspectorTileCountMaximum;
             }
         },
+        ["downloads-dock-scale"] = new(SmokeStage.AfterCommandRefresh, DownloadsDockScaleChecks.RunAsync)
+        {
+            App = AppBuilder.Configure<ShowcaseSmokeApp>,
+            Seed = DownloadsDockScaleChecks.SeedAsync
+        },
         ["details-action-row"] = new(SmokeStage.AfterCommandRefresh, mainWindow => DetailsActionRowChecks.RunAsync(mainWindow)),
         ["storage-confirmation-surfaces"] = new(SmokeStage.AfterCommandRefresh, mainWindow => StorageConfirmationSurfaceChecks.RunAsync(mainWindow)),
         ["settings-groups-reset"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsGroupsResetChecks.RunAsync(mainWindow)),

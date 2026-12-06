@@ -114,7 +114,8 @@ public partial class ArchivePage
         }
     }
 
-    private async Task OpenAssetGalleryAsync(ArchiveAssetRow row, Control? origin)
+    private async Task OpenAssetGalleryAsync(ArchiveAssetRow row, Control? origin,
+        IReadOnlyList<ArchiveAssetRow>? allowed = null, Func<bool>? stillAllowed = null)
     {
         if (!_available || _ended || _lifetime.IsCancellationRequested || _busy || IsReaderDialogOpen
             || _selectedThread == null || OpenMediaGallery == null || _thread == null) return;
@@ -127,7 +128,7 @@ public partial class ArchivePage
         int content = _contentRequest;
         ResourceId threadId = _selectedThread;
         ArchivedThreadView thread = _thread;
-        ArchiveAssetRow[] visible = VisibleAssets().ToArray();
+        ArchiveAssetRow[] visible = (allowed ?? VisibleAssets()).ToArray();
         ArchiveAssetRow[] assets = _assets.ToArray();
         GalleryAssetKey key = new(threadId, row.Manifest.Directory, row.Asset.AssetId);
         // Freeze the visible sequence on the UI thread; matching a large archive runs off it.
@@ -137,7 +138,7 @@ public partial class ArchivePage
             bool Current() => _available && !_ended && !_busy && !IsReaderDialogOpen
                 && !token.IsCancellationRequested && request == _gallerySelectionRequest && content == _contentRequest
                 && _selectedThread == threadId && ReferenceEquals(_thread, thread) && _showReader
-                && ReferenceEquals(open, OpenMediaGallery);
+                && ReferenceEquals(open, OpenMediaGallery) && stillAllowed?.Invoke() != false;
             if (!Current()) return;
             GalleryEntry? selected = entries.FirstOrDefault(entry => entry.Key == key);
             if (selected != null)

@@ -33,6 +33,7 @@ public partial class MainWindow
         InspectorDirectoryIcon.Content ??= CommandBindings.NamedIcon("folder", 14);
         AutomationProperties.SetName(InspectorUrl, Texts.T("detail.url"));
         AutomationProperties.SetName(InspectorDirectory, Texts.T("detail.directory"));
+        SetInspectorSourceDetailsMenuText();
         LocalizeInspectorCopyMenu(InspectorCopyUrlMenu, "action.copyUrl");
         LocalizeInspectorCopyMenu(InspectorCopyDirectoryMenu, "detail.copyDirectory");
         UpdateInspectorCopyDirectoryTip(_inspectorCopyValues == null || !string.IsNullOrWhiteSpace(_inspectorCopyValues.Directory));
@@ -212,7 +213,6 @@ public partial class MainWindow
     {
         // The action row fits its labels to its own width (ActionLabelRow); nothing here switches them at a fixed panel width.
         InspectorStatusChip.MaxWidth = Math.Max(80, e.NewSize.Width * .43);
-        ApplyInspectorHeight(Bounds.Height is > 0 and < 760);
     }
 
     /// <summary>
@@ -251,7 +251,8 @@ public partial class MainWindow
         bool exportEntry = single;
         bool retryEntry = hasThreads && (!single || !InspectorMediaRetryButton.IsEffectivelyVisible);
         InspectorHtmlExport.IsVisible = exportEntry && !MeowChan.Desktop.Controls.ActionLabelRow.OnRow(InspectorExportAction);
-        InspectorCopyUrlMenu.IsVisible = InspectorCopyDirectoryMenu.IsVisible = InspectorSourceDetails.IsVisible;
+        InspectorCopyUrlMenu.IsVisible = InspectorCopyDirectoryMenu.IsVisible = InspectorSourceDetailsMenu.IsVisible = single;
+        SetInspectorSourceDetailsMenuText();
         InspectorRetryMenu.IsVisible = retryEntry && !MeowChan.Desktop.Controls.ActionLabelRow.OnRow(InspectorRetryAction);
         // "More" never opens empty: when the row carries everything the menu would hold, the menu repeats those actions.
         if (!InspectorHtmlExport.IsVisible && !InspectorCopyUrlMenu.IsVisible && !InspectorPriorityMenu.IsVisible && !InspectorRetryMenu.IsVisible)

@@ -489,6 +489,8 @@ public static class CommandCatalog
         // BD-03: opens the bottom dock and focuses it; when focus is already inside an open dock, collapses it to the rail and returns focus (BottomDockHost.ToggleFocusOrCollapse). Bound by default to ⌘⇧B / Strg+Umschalt+B.
         new("dock.bottom.toggle", "command.dock.bottom.toggle", "Toggle bottom dock", "Unteres Dock umschalten", "panel-bottom", "Primary+Shift+B", CommandScope.Downloads | CommandScope.Archive | CommandScope.Media, new[] { "shell" }, new[] { "downloads", "archive", "media" }),
         new("dock.bottom.toggle-full", "command.dock.bottom.toggle-full", "Switch bottom dock between half and full height", "Unteres Dock zwischen halber und voller Höhe umschalten", "panel-bottom", null, CommandScope.Downloads | CommandScope.Archive | CommandScope.Media, new[] { "shell" }, new[] { "downloads", "archive", "media" }),
+        new("dock.bottom.toggle-full", "command.dock.bottom.toggle-full", "Switch bottom dock between half and full height", "Unteres Dock zwischen halber und voller Höhe umschalten", "panel-bottom",
+            null, CommandScope.Application, new[] { "shell" }),
     };
     private static readonly IReadOnlyDictionary<string, CommandDefinition> ById =
         new ReadOnlyDictionary<string, CommandDefinition>(Entries.ToDictionary(x => x.Id, StringComparer.Ordinal));

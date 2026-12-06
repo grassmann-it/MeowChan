@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Persistence;
 
 namespace MeowChan;
 
@@ -11,10 +12,14 @@ public partial class MainWindow
     private PostFilterSession? _postFilterSession;
     private bool _postFiltersLoading;
 
+    private bool DockPostFiltersReady => _postFilterSession == null
+        || _postFilterSession.CurrentForSettings is { State: PostFilterStoreState.Ready };
+
     private void InitializePostFilters()
     {
         PostFilterSession filters = new(_session.PostFilterService);
         _postFilterSession = filters;
+        ArchivePage.DockPostFiltersReady = () => DockPostFiltersReady;
         ArchivePage.PostFilters = filters;
         filters.Changed += OnPostFiltersChanged;
         ArchivePage.ReaderView.Changed += OnInspectorReaderViewChanged;
@@ -32,27 +37,31 @@ public partial class MainWindow
 
     private void OnInspectorReaderViewChanged(object? sender, EventArgs e)
     {
+        _mediaPage?.RefreshMediaDockPolicy();
         if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
     }
 
     private void OnInspectorPostFiltersChanged(object? sender, EventArgs e)
     {
         if (!_workspaceInitialized || _isClosing) return;
-        ClearInspectorMedia();
-        _inspectorCountStamp = null;
-        if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
+        _mediaPage?.RefreshMediaDockPolicy();
+        InvalidateInspectorPreviews();
     }
 
     private void OnPostFiltersChanged(object? sender, EventArgs e)
     {
         if (Dispatcher.UIThread.CheckAccess()) ApplyPostFilterChange();
-        else Dispatcher.UIThread.Post(ApplyPostFilterChange);
+        else Dispatcher.UIThread.Post(ApplyPostFilterChange, DispatcherPriority.Send);
     }
 
     private void ApplyPostFilterChange()
     {
         if (_postFilterSession?.Current != null)
             _session.StateChanged -= OnPostFilterSessionStateChanged;
+        _archivePage?.RefreshArchiveDockPresentation();
+        _mediaPage?.RefreshMediaDockPolicy();
+        if (_workspaceInitialized && !_isClosing && !DockPostFiltersReady) ClearInspectorPreviews();
+        if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
         RefreshSettingsPostFilters();
     }
 
