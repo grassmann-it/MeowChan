@@ -99,12 +99,14 @@ public sealed class GalleryPanelPresentationTests
     public void PostActionsSwitchBetweenEqualColumnsAndFullWidthRows(string language, int width, bool expectedSideBySide) =>
         WithViewer(language, 1200, width, (window, viewer, _) =>
         {
+            var frame = Assert.IsType<Border>(viewer.SidePanel.Parent);
+            Assert.Equal(width, frame.Bounds.Width, 0.5);
             var actions = Assert.Single(viewer.SidePanel.GetVisualDescendants().OfType<PanelActionStack>(),
                 p => p.IsEffectivelyVisible && p.Name == "GalleryPostActions");
             Button[] pair = actions.Children.OfType<Button>().ToArray();
             Assert.Equal(2, pair.Length);
             double rowWidth = actions.Bounds.Width;
-            Assert.Equal(width - 2 * WorkspaceMetrics.SectionInset, rowWidth, 0.5);
+            Assert.Equal(width - 2 * WorkspaceMetrics.SectionInset - frame.BorderThickness.Left - frame.BorderThickness.Right, rowWidth, 0.5);
             if (expectedSideBySide)
             {
                 Assert.Equal(pair[0].Bounds.Y, pair[1].Bounds.Y, 0.5);
@@ -207,54 +209,6 @@ public sealed class GalleryPanelPresentationTests
                 window.Close();
                 Texts.SetLanguage(previous);
             }
-        });
-
-    [Theory]
-    [InlineData("en", 280, false)]
-    [InlineData("en", 320, true)]
-    [InlineData("en", 360, true)]
-    [InlineData("en", 480, true)]
-    [InlineData("de", 280, false)]
-    [InlineData("de", 360, true)]
-    [InlineData("de", 480, true)]
-    public void PostActionsSwitchBetweenEqualColumnsAndFullWidthRows(string language, int width, bool expectedSideBySide) =>
-        WithViewer(language, 1200, width, (window, viewer, _) =>
-        {
-            var actions = Assert.Single(viewer.SidePanel.GetVisualDescendants().OfType<PanelActionStack>(),
-                p => p.IsEffectivelyVisible && p.Name == "GalleryPostActions");
-            Button[] pair = actions.Children.OfType<Button>().ToArray();
-            Assert.Equal(2, pair.Length);
-            double rowWidth = actions.Bounds.Width;
-            Assert.Equal(width - 2 * WorkspaceMetrics.SectionInset, rowWidth, 0.5);
-            if (expectedSideBySide)
-            {
-                Assert.Equal(pair[0].Bounds.Y, pair[1].Bounds.Y, 0.5);
-                Assert.Equal(0, pair[0].Bounds.Left, 0.5);
-                Assert.Equal(pair[0].Bounds.Right + 8, pair[1].Bounds.Left, 0.5);
-                Assert.Equal(rowWidth, pair[1].Bounds.Right, 0.5);
-                Assert.Equal(pair[0].Bounds.Width, pair[1].Bounds.Width, 0.5);
-            }
-            else
-            {
-                Assert.Equal(0, pair[0].Bounds.Left, 0.5);
-                Assert.Equal(0, pair[1].Bounds.Left, 0.5);
-                Assert.Equal(rowWidth, pair[0].Bounds.Width, 0.5);
-                Assert.Equal(rowWidth, pair[1].Bounds.Width, 0.5);
-                Assert.Equal(pair[0].Bounds.Bottom + 8, pair[1].Bounds.Top, 0.5);
-            }
-        });
-
-    [Fact]
-    public void SinglePostActionFillsTheFullRowWidth() =>
-        WithViewer("en", 1200, 320, (window, viewer, _) =>
-        {
-            viewer.SetMediaTags(null, "Not taggable");
-            Settle(window);
-            var actions = Assert.Single(viewer.SidePanel.GetVisualDescendants().OfType<PanelActionStack>(),
-                p => p.IsEffectivelyVisible && p.Name == "GalleryPostActions");
-            Button only = Assert.Single(actions.Children.OfType<Button>());
-            Assert.Equal(0, only.Bounds.Left, 0.5);
-            Assert.Equal(actions.Bounds.Width, only.Bounds.Width, 0.5);
         });
 
     private static void Settle(Window window)
