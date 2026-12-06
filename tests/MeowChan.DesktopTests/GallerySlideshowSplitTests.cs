@@ -126,7 +126,7 @@ public sealed class GallerySlideshowSplitTests : IDisposable
         Assert.Contains("_slideshowMenuButton.Flyout = _slideshowFlyout;", menu); // a click, Enter or Space opens it; HasGalleryPopup sees it
         string overflow = ReadSource("Desktop/GalleryViewer.Overflow.cs");
         Assert.Contains("_slideshowSplit.Children.Insert(0, _slideshowToggle);", overflow);
-        Assert.Contains("_viewTools.Children.Insert(_viewTools.Children.IndexOf(_overflowButton), _slideshowSplit);", overflow);
+        Assert.Contains("_viewTools.Children.Insert(_viewTools.Children.IndexOf(_layoutButton), _slideshowSplit);", overflow);
         // The toggle leaves the bar: the menu button goes with it, the borrowed rows go back first.
         Assert.Contains("if (!inline) CloseSlideshowMenu();", overflow);
     }
@@ -194,8 +194,9 @@ public sealed class GallerySlideshowSplitTests : IDisposable
     public void TheMenuButtonUsesTokensAndAnIconInsteadOfAGlyphCharacter()
     {
         string menu = ReadSource("Desktop/GalleryViewer.SlideshowMenu.cs");
-        Assert.Contains("WorkspaceIcons.CreateChevron()", menu);
-        Assert.Contains("Create(ChevronDown)", ReadSource("Desktop/Controls/WorkspaceIcons.cs"));
+        Assert.Contains("_slideshowMenuButton.Content = CreateToolbarChevron(WorkspaceIcons.ChevronDown);", menu);
+        Assert.Contains("WorkspaceIcons.CreateChevron(direction)", menu);
+        Assert.Contains("Path icon = Create(direction);", ReadSource("Desktop/Controls/WorkspaceIcons.cs"));
         Assert.DoesNotContain("Brush.Parse", menu);
         Assert.DoesNotContain("Color.Parse", menu);
         Assert.DoesNotContain("Colors.", menu);
