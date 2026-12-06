@@ -97,7 +97,7 @@ internal sealed partial class BooruWorkbenchView
                 && view.InstanceId == BooruPostKey.DefaultInstance);
         _sourcePicker.SelectedItem = selection;
         string selectedName = selection?.Content as string ?? label;
-        AutomationProperties.SetName(_sourcePicker, label + " · " + selectedName);
+        AutomationProperties.SetName(_sourcePicker, selection is null ? label : label + " · " + selectedName);
         ToolTip.SetTip(_sourcePicker, selectedName);
         // A restored draft can refer to a removed source or instance. Let the user choose its replacement.
         bool visible = items.Length > 1 || (items.Length == 1 && selection is null);
@@ -199,13 +199,14 @@ internal sealed partial class BooruWorkbenchView
         menu.Opening += (_, _) =>
         {
             overflowTab = _tabs.SelectedItem;
-            _searchOptionsTarget = CaptureSearchMenuTarget();
-            RenderSearchToolbar(_searchOptionsTarget.View);
+            SearchMenuTarget target = CaptureSearchMenuTarget();
+            _searchOptionsTarget = target;
+            RenderSearchToolbar(target.View);
             restoreOverflowFocus = _searchOverflow.IsFocused && !pointerActivation;
             pointerActivation = false;
             EffectiveShortcutBindings bindings = ShortcutService.Current;
             foreach (SearchAction action in _searchOptions) action.RefreshGesture(bindings);
-            PopulateSearchOptions(menu, _searchOptionsTarget);
+            PopulateSearchOptions(menu, target);
         };
         menu.Closed += (_, _) =>
         {

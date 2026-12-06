@@ -191,8 +191,8 @@ public sealed class BooruGalleryInlineTests
                 Assert.Equal("101", view.CursorPostId);
                 Assert.Same(gallery, Results(view).Children.Single());
                 Assert.Equal(BooruGalleryPicture.Preview, gallery.Picture);
-                TextBlock position = GalleryPosition(gallery);
-                Assert.Equal("Post 1 of 3", position.Text);
+                Button position = GalleryPosition(view);
+                Assert.Contains(Texts.T("booru.toolbar.postPage", 1, 3, 1), AutomationProperties.GetName(position));
                 Assert.False(gallery.PreviousButton.IsEnabled);
                 Assert.True(gallery.NextButton.IsEnabled);
 
@@ -208,13 +208,13 @@ public sealed class BooruGalleryInlineTests
                 gallery.Stage.RaiseEvent(right);
                 Assert.True(right.Handled);
                 Assert.Equal("102", gallery.CurrentPostId);
-                Assert.Equal("Post 2 of 3", position.Text);
+                Assert.Contains(Texts.T("booru.toolbar.postPage", 2, 3, 1), AutomationProperties.GetName(position));
                 Assert.Equal(BooruGalleryPicture.Preview, gallery.Picture);
                 await BooruTestSupport.WaitAsync(() => harness.Previews.SampleRequests.Count == 2, "the request of 102");
                 Assert.Equal(BooruGallerySampleState.Loading, gallery.SampleState);
                 gallery.Stage.RaiseEvent(Press(Key.Right, gallery.Stage));
                 Assert.Equal("103", gallery.CurrentPostId);
-                Assert.Equal("Post 3 of 3", position.Text);
+                Assert.Contains(Texts.T("booru.toolbar.postPage", 3, 3, 1), AutomationProperties.GetName(position));
                 await BooruTestSupport.WaitAsync(() => secondCanceled, "the cancellation of the sample of 102");
                 Assert.Equal(BooruGallerySampleState.NotOffered, gallery.SampleState);
                 Assert.Contains("offers no reduced-size version", gallery.StatusText);
@@ -641,7 +641,8 @@ public sealed class BooruGalleryInlineTests
             await BooruTestSupport.WaitAsync(() => notice.IsEffectivelyVisible, "the notice for the newly saved post");
             Assert.StartsWith(Texts.T("booru.ui.post.title", "101"), notice.Text);
 
-            BooruResultActionsTests.Click(view.Gallery.NextButton);
+            BooruResultActionsTests.Click(Assert.Single(view.GetLogicalDescendants().OfType<Button>(),
+                button => button.Name == BooruWorkbenchView.NextName));
             Assert.Equal("102", view.Gallery.CurrentPostId);
             Assert.False(notice.IsEffectivelyVisible);
         }
@@ -658,27 +659,22 @@ public sealed class BooruGalleryInlineTests
             Texts.SetLanguage("de");
             Assert.True(view.OpenGallery("101"));
             CheckBox selection = view.Gallery.SelectBox;
-            StackPanel content = Assert.IsType<StackPanel>(selection.Content);
-            TextBlock label = Assert.IsType<TextBlock>(content.Children[0]);
-            Border keycap = Assert.IsType<Border>(content.Children[1]);
-            Assert.Contains(KeyCapText.CapClass, keycap.Classes);
-            TextBlock key = Assert.IsType<TextBlock>(keycap.Child);
-            TextBlock position = GalleryPosition(view.Gallery);
-            Assert.Equal("Post 1 von 3", position.Text);
+            TextBlock label = Assert.IsType<TextBlock>(selection.Content);
+            Button position = GalleryPosition(view);
+            Assert.Contains(Texts.T("booru.toolbar.postPage", 1, 3, 1), AutomationProperties.GetName(position));
             Assert.Equal("Ausgewählt", label.Text);
-            Assert.Equal("Leertaste", key.Text);
-            Assert.Equal(key.Text, AutomationProperties.GetAcceleratorKey(selection));
+            Assert.Equal("Leertaste", AutomationProperties.GetAcceleratorKey(selection));
 
             Texts.SetLanguage("ja");
-            await BooruTestSupport.WaitAsync(() => key.Text == Texts.Own("key.space"), "the localized gallery shortcut");
-            Assert.Equal(Texts.T("booru.gallery.position", 1, 3), position.Text);
+            await BooruTestSupport.WaitAsync(() => AutomationProperties.GetAcceleratorKey(selection) == Texts.Own("key.space"),
+                "the localized gallery shortcut");
+            Assert.Contains(Texts.T("booru.toolbar.postPage", 1, 3, 1), AutomationProperties.GetName(position));
             Assert.Equal(Texts.Own("media.tile.selected"), label.Text);
-            Assert.Equal(key.Text, AutomationProperties.GetAcceleratorKey(selection));
         }
     });
 
-    private static TextBlock GalleryPosition(BooruGalleryPanel gallery) => gallery.GetLogicalDescendants().OfType<TextBlock>()
-        .Single(block => block.Name == "BooruGalleryPosition");
+    private static Button GalleryPosition(BooruWorkbenchView view) => view.GetLogicalDescendants().OfType<Button>()
+        .Single(button => button.Name == "BooruResultPosition");
 
     private sealed class WindowScope : IDisposable
     {

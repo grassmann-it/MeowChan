@@ -129,8 +129,9 @@ public sealed class ToolbarVisualIconAuditTests
         using TestWindow window = new(page);
         BooruComponentDispatcher.Wait(page.ActivateAsync());
         Settle(window);
-        Audit(Bar(page, "BooruSearchActions"), BooruWorkbenchView.DownloadAllName);
-        Assert.Equal("download", IconButtons.KeyOf(Bar<Button>(page, BooruWorkbenchView.DownloadAllName)));
+        Control search = Bar(page, "BooruSearchToolbar");
+        Audit(search, BooruWorkbenchView.SubmitName, BooruWorkbenchView.SearchOverflowName);
+        Assert.Equal("sliders", IconButtons.KeyOf(Bar<Button>(search, BooruWorkbenchView.SearchOverflowName)));
         Button watchers = Bar<Button>(page.View.Header, BooruWorkbenchView.OpenWatchersName);
         Assert.True(HasRenderedIcon(watchers));
         Assert.Equal("eye", IconButtons.KeyOf(watchers));

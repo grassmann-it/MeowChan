@@ -294,7 +294,7 @@ public sealed class BooruSearchDestinationTests
 
         void AssertLabel(string label, string tip)
         {
-            Assert.Equal(label, button.Content);
+            Assert.Equal(label, Assert.Single(Assert.IsAssignableFrom<Panel>(button.Content).Children.OfType<TextBlock>()).Text);
             Assert.Equal(label, AutomationProperties.GetName(button));
             Assert.Contains(tip, Assert.IsType<string>(ToolTip.GetTip(button)));
             Assert.Equal(ToolTip.GetTip(button), AutomationProperties.GetHelpText(button));
@@ -302,7 +302,7 @@ public sealed class BooruSearchDestinationTests
     });
 
     [Fact]
-    public void PageTabsAndActionsStayInOneRowAboveAlignedSearchAndResults() => BooruComponentDispatcher.Run(() =>
+    public void PageTabsSearchAndActionsShareOneRowAboveAlignedResults() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
@@ -323,7 +323,7 @@ public sealed class BooruSearchDestinationTests
             BooruComponentDispatcher.Wait(page.View.SubmitSearchAsync());
             Settle(window);
 
-            Grid toolbar = Named<Grid>("BooruPageToolbar");
+            Panel toolbar = Named<Panel>("BooruPageToolbar");
             TextBlock heading = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(),
                 text => AutomationProperties.GetHeadingLevel(text) == 1);
             TabControl tabs = page.View.Tabs;
@@ -331,9 +331,9 @@ public sealed class BooruSearchDestinationTests
             ToggleButton privacy = FindVisual<ToggleButton>(toolbar, "BooruPreviewPrivacy");
             Button more = FindVisual<Button>(toolbar, "BooruMore");
             HelpButton help = Named<HelpButton>(BooruWorkbenchView.SearchHelpName);
-            Control search = FindVisual<Control>(page.View.Body, "BooruSearchToolbar");
-            Grid resultTools = Named<Grid>("BooruResultTools");
-            StackPanel pager = Named<StackPanel>("BooruPagerRow");
+            Control search = FindVisual<Control>(page.View.Header, "BooruSearchToolbar");
+            Panel resultTools = Named<Panel>("BooruResultTools");
+            Grid pager = Named<Grid>("BooruResultNavigation");
             ScrollViewer viewport = Named<ScrollViewer>("BooruResultScroll");
             Border resultLine = Named<Border>("BooruResultsLine");
             double gap = WorkspaceTokens.Space(8);
@@ -353,18 +353,17 @@ public sealed class BooruSearchDestinationTests
                     Assert.Equal(Texts.Own("booru.tabs.searchTabs"), AutomationProperties.GetName(tabs));
                     Assert.True(((TabItem)tabs.SelectedItem!).IsSelected);
                     Assert.InRange(toolbar.Bounds.Height, 1, 36);
-                    AssertAligned(InPage(tabs).Left, InPage(search).Left);
-                    AssertAligned(InPage(toolbar).Right, InPage(search).Right);
+                    AssertAligned(InPage(tabs).Left, InPage(resultTools).Left);
                     AssertAligned(InPage(toolbar).Right, InPage(help).Right);
-                    AssertAligned(InPage(toolbar).Right, InPage(pager).Right);
-                    AssertAligned(InPage(search).Left, InPage(resultLine).Left);
-                    AssertAligned(InPage(search).Right, InPage(resultLine).Right);
-                    AssertAligned(gap, InPage(search).Top - InPage(toolbar).Bottom);
+                    AssertAligned(InPage(resultTools).Left, InPage(pager).Left);
+                    AssertAligned(InPage(resultTools).Left, InPage(resultLine).Left);
+                    AssertAligned(InPage(resultTools).Right, InPage(resultLine).Right);
+                    AssertAligned(InPage(toolbar).Top, InPage(search).Top);
                     AssertAligned(gap, InPage(resultTools).Top - InPage(search).Bottom);
-                    AssertAligned(gap, InPage(viewport).Top - InPage(pager).Bottom);
+                    AssertAligned(gap, InPage(viewport).Top - InPage(resultTools).Bottom);
                     AssertAligned(gap, InPage(resultLine).Top - InPage(viewport).Bottom);
 
-                    Control previous = tabs;
+                    Control previous = search;
                     foreach (Control action in new Control[] { watchers, privacy, more, help })
                     {
                         Assert.True(action.IsEffectivelyVisible && InPage(action).Width > 0);
@@ -404,7 +403,7 @@ public sealed class BooruSearchDestinationTests
     });
 
     [Fact]
-    public void VisibleProfilePickerFitsNarrowHeaderAndSupportsKeyboardSelectionAndCancel() => BooruComponentDispatcher.Run(() =>
+    public void ProfileMenuFitsTheHeaderAndRejectsADisplacedChoice() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
@@ -448,7 +447,6 @@ public sealed class BooruSearchDestinationTests
             HelpButton help = page.View.Header.GetVisualDescendants().OfType<HelpButton>()
                 .Single(control => control.Name == BooruWorkbenchView.SearchHelpName);
             StackPanel actions = Assert.IsType<StackPanel>(help.GetVisualParent());
-            ComboBox profiles = FindVisual<ComboBox>(actions, "BooruContentProfileQuickSelect");
             ToggleButton privacy = FindVisual<ToggleButton>(actions, "BooruPreviewPrivacy");
             Button more = FindVisual<Button>(actions, "BooruMore");
             Border browser = page.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "BooruPageBody");
@@ -459,26 +457,22 @@ public sealed class BooruSearchDestinationTests
                 foreach (double width in new[] { 800d, 1280d, 1920d })
                 {
                     BooruReviewTestPlatform.Resize(window, width);
-                    Assert.True(profiles.IsEffectivelyVisible);
-                    Assert.True(profiles.IsEffectivelyEnabled);
-                    Rect profilesBox = InPage(profiles);
+                    Assert.True(more.IsEffectivelyVisible && more.IsEffectivelyEnabled);
                     Rect browserBox = InPage(browser);
                     Rect actionsBox = InPage(actions);
-                    Assert.True(profilesBox.Width >= profiles.MinWidth - 0.5 && profilesBox.Width <= profiles.MaxWidth + 0.5);
-                    Assert.True(profilesBox.Left >= browserBox.Left - 0.5 && profilesBox.Right <= browserBox.Right + 0.5);
-                    Assert.True(InPage(button).Right <= profilesBox.Left);
-                    Assert.True(profilesBox.Right <= InPage(privacy).Left);
+                    Assert.True(actionsBox.Left >= browserBox.Left && actionsBox.Right <= browserBox.Right + 0.5);
+                    Assert.True(InPage(button).Right <= InPage(privacy).Left);
                     Assert.Equal(8d, browserBox.Top - actionsBox.Bottom, 0);
                     Assert.True(InPage(page.View.Tabs).Right <= actionsBox.Left);
 
                     IFocusManager focus = window.FocusManager!;
                     Assert.True(button.Focus());
-                    foreach (Control next in new Control[] { profiles, privacy, more, help })
+                    foreach (Control next in new Control[] { privacy, more, help })
                     {
                         Press(PhysicalKey.Tab);
                         Assert.Same(next, focus.GetFocusedElement());
                     }
-                    foreach (Control previous in new Control[] { more, privacy, profiles, button })
+                    foreach (Control previous in new Control[] { more, privacy, button })
                     {
                         Press(PhysicalKey.Tab, RawInputModifiers.Shift);
                         Assert.Same(previous, focus.GetFocusedElement());
@@ -489,28 +483,27 @@ public sealed class BooruSearchDestinationTests
             Texts.SetLanguage("en");
             BooruReviewTestPlatform.Resize(window, 760);
             IFocusManager keyboardFocus = window.FocusManager!;
-            Assert.True(button.Focus());
-            Press(PhysicalKey.Tab);
-            Assert.Same(profiles, keyboardFocus.GetFocusedElement());
-
-            // Open via keyboard and cancel with Escape: active profile stays unchanged.
-            Press(PhysicalKey.Space);
-            Assert.True(profiles.IsDropDownOpen);
+            Assert.True(more.Focus());
+            Press(PhysicalKey.Enter);
+            ContextMenu popup = Assert.IsType<ContextMenu>(more.ContextMenu);
+            MenuItem profiles = BooruReviewTestPlatform.ContentProfiles(popup);
+            Assert.Contains(BooruNamedContentProfileDialog.DisplayName(first), Assert.IsType<string>(profiles.Header));
+            Assert.True(BooruReviewTestPlatform.ProfileChoice(profiles, first.Id).IsChecked);
+            MenuItem stale = BooruReviewTestPlatform.ProfileChoice(profiles, second.Id);
             Press(PhysicalKey.Escape);
-            Assert.False(profiles.IsDropDownOpen);
+            Assert.False(popup.IsOpen);
             Assert.Equal(first.Id, content.Snapshot.ActiveProfileId);
             Assert.Empty(switches);
+            Assert.Same(more, keyboardFocus.GetFocusedElement());
 
-            // Select the long-named profile via keyboard (open, Down, Enter) and verify focus and bounded width remain intact.
-            Press(PhysicalKey.Space);
-            Assert.True(profiles.IsDropDownOpen);
-            Press(PhysicalKey.ArrowDown);
-            Press(PhysicalKey.Enter);
-            Assert.False(profiles.IsDropDownOpen);
+            page.View.ShowWatchers();
+            stale.Command!.Execute(null);
+            Assert.Empty(switches);
+            MenuItem fresh = BooruReviewTestPlatform.OpenContentProfiles(page.View.Header);
+            BooruReviewTestPlatform.ProfileChoice(fresh, second.Id).Command!.Execute(null);
+            Settle(window);
             Assert.Equal(second.Id, content.Snapshot.ActiveProfileId);
             Assert.Equal([second.Id], switches);
-            Assert.Same(profiles, keyboardFocus.GetFocusedElement());
-            Assert.True(InPage(profiles).Width <= profiles.MaxWidth + 0.5);
 
             Rect InPage(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
 
@@ -827,7 +820,7 @@ public sealed class BooruSearchDestinationTests
     }
 
     private static T SearchControl<T>(BooruWorkbenchView view, string automationId) where T : Control
-        => FindVisual<T>(view.SearchContent, automationId);
+        => FindVisual<T>(view.Header, automationId);
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 

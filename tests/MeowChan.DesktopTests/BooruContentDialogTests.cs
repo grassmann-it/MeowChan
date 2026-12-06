@@ -110,13 +110,13 @@ public sealed class BooruContentDialogTests
         Assert.Equal(BooruPostClaimRating.Sensitive, content.Snapshot.Settings.MaximumRating);
         Assert.Equal(BooruPreviewTreatment.Blur, content.Snapshot.Settings.SensitivePreviewTreatment);
         Assert.Equal("cat", content.Snapshot.Settings.GlobalBlacklist);
-        ComboBox quick = ById<ComboBox>(page.View.Header, "BooruContentProfileQuickSelect");
-        await BooruTestSupport.WaitAsync(() => quick.IsEffectivelyEnabled && quick.IsEffectivelyVisible && quick.SelectedIndex == 1,
-            "the new preset is selected in the quick picker");
         window.PlatformImpl!.Activated?.Invoke();
-        quick.SelectedIndex = 0;
+        MenuItem profiles = BooruReviewTestPlatform.OpenContentProfiles(page.View.Header);
+        MenuItem active = Assert.Single(profiles.Items.OfType<MenuItem>(), item => item.IsChecked);
+        Assert.Equal("Shared screen", active.Header);
+        BooruReviewTestPlatform.ProfileChoice(profiles, BooruContentProfileStore.DefaultProfileId).Command!.Execute(null);
         await BooruTestSupport.WaitAsync(() => content.Snapshot.ActiveProfileId == BooruContentProfileStore.DefaultProfileId,
-            "the quick picker restored the original live content ceiling");
+            "the page menu restored the original live content ceiling");
         Assert.Equal(BooruPostClaimRating.General, content.Snapshot.Settings.MaximumRating);
         Assert.Equal(BooruPreviewTreatment.Show, content.Snapshot.Settings.SensitivePreviewTreatment);
         Assert.Equal("cat", content.Snapshot.Settings.GlobalBlacklist);

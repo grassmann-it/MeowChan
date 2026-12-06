@@ -250,11 +250,9 @@ internal sealed partial class BooruWorkbenchView
             || !SelectionInGallery(view) && _resultSelection.IsVisible;
         WorkViewElement.SetStateVisible(_statusHost, !below && !_disabledSourceHost.IsVisible);
         string? executed = ExecutedSearchText(view);
-        string? summary = compact ? string.Join(Environment.NewLine, _statusText.Text, executed) : executed;
-        ToolTip.SetTip(_pageInfo, summary);
-        AutomationProperties.SetLiveSetting(_pageInfo, compact ? AutomationLiveSetting.Polite : AutomationLiveSetting.Off);
-        AutomationProperties.SetName(_pageInfo, compact ? $"{_pageInfo.Text} · {_statusText.Text}" : null);
-        AutomationProperties.SetHelpText(_pageInfo, executed);
+        _positionStatus = compact ? string.Join(Environment.NewLine, _statusText.Text, executed) : executed;
+        AutomationProperties.SetLiveSetting(_position, compact ? AutomationLiveSetting.Polite : AutomationLiveSetting.Off);
+        RenderResultPosition(view, _compactResults);
         if (!below) return;
         _bottomStatusText.Text = compact ? filterSummary : _statusText.Text;
         AutomationProperties.SetName(_bottomStatusText, _bottomStatusText.Text);

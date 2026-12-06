@@ -139,6 +139,7 @@ internal sealed partial class BooruWorkbenchView
                 button.ContextMenu?.Close();
         }
         _sidebarPictureMenu?.Close();
+        _sidebarViewMenu?.Close();
     }
 
     private void ToggleCatalogUsage()

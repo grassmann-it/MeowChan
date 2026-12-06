@@ -256,7 +256,7 @@ internal static class BooruCompositionChecks
             Capture(shell, shots, "composition-queued-light");
 
             // ---- watcher through the real scheduler -------------------------------------------------------------------------
-            Click(Find<Button>(page, BooruWorkbenchView.CreateWatcherName));
+            BooruWorkbenchChecks.InvokeFilterCommand(page, "booru.search.watch");
             await Program.WaitUntilAsync(() => Text(page).Contains("Watcher created for"), () => "created notice missing");
             Require(host.BooruComposition.Originals.ActiveCount == 1, "Creating the watcher queued existing posts.");
             TabControl tabs = Find<TabControl>(page, BooruWorkbenchView.TabsName);

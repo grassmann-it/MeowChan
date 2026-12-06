@@ -409,23 +409,33 @@ public sealed class BooruListLayoutTests
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
             BooruComponentDispatcher.Wait(page.Model.Search.RefreshLocalStatesAsync());
             Dispatcher.UIThread.RunJobs();
-            ComboBox filter = Find<ComboBox>(page, "BooruLoadFilter");
-
-            filter.SelectedIndex = (int)BooruLoadFilter.Saved;
+            SelectFilter(BooruLoadFilter.Saved);
             AssertStatus(["101"], 3, "booru.ui.loadFilter.saved");
             Assert.Equal(Texts.T("booru.ui.tile.local"), Find<TextBlock>(page, "BooruListStatus:101").Text);
-            filter.SelectedIndex = (int)BooruLoadFilter.ToLoad;
+            SelectFilter(BooruLoadFilter.ToLoad);
             AssertStatus(["102", "103"], 3, "booru.ui.loadFilter.toLoad");
 
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "dog"));
-            filter.SelectedIndex = (int)BooruLoadFilter.Saved;
+            SelectFilter(BooruLoadFilter.Saved);
             AssertStatus([], 2, "booru.ui.loadFilter.saved");
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "bird"));
             BooruComponentDispatcher.Wait(page.Model.Search.RefreshLocalStatesAsync());
-            filter.SelectedIndex = (int)BooruLoadFilter.Saved;
+            SelectFilter(BooruLoadFilter.Saved);
             AssertStatus(["101"], 1, "booru.ui.loadFilter.saved");
         }
         finally { window.Close(); }
+
+        void SelectFilter(BooruLoadFilter selection)
+        {
+            Button anchor = Find<Button>(page, BooruWorkbenchView.SearchOverflowName);
+            MenuFlyout menu = Assert.IsType<MenuFlyout>(anchor.Flyout);
+            menu.ShowAt(anchor);
+            ContextGestures.Settle(window);
+            MenuItem entry = Assert.Single(menu.Items.OfType<MenuItem>(),
+                item => AutomationProperties.GetAutomationId(item) == "BooruLoadFilter:" + selection);
+            ContextGestures.Click(entry);
+            Assert.False(menu.IsOpen);
+        }
 
         void AssertStatus(string[] visibleIds, int total, string filterKey)
         {

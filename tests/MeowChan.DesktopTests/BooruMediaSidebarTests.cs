@@ -28,6 +28,36 @@ namespace MeowChan.DesktopTests;
 public sealed class BooruMediaSidebarTests
 {
     [Fact]
+    public void TheRightmostSlotSwitchesBetweenTheMediaPanelAndTheGalleryTags() => InWindow((harness, model, view, window) =>
+    {
+        harness.Serve(pages: 1, perPage: 2);
+        Search(model, view);
+        Resize(window, 1280);
+        ToggleButton media = ById<ToggleButton>(view, "BooruMediaToggle");
+        ToggleButton tags = ById<ToggleButton>(view, "BooruGalleryTagsToggle");
+        Assert.True(media.IsEffectivelyVisible && media.IsChecked == true);
+        Assert.True(Sidebar(view).IsEffectivelyVisible);
+        Assert.False(tags.IsEffectivelyVisible);
+        double right = In(media, view).Right;
+
+        view.SetResultView(BooruResultView.Grid, save: false);
+        Settle(window);
+        Assert.InRange(Math.Abs(In(media, view).Right - right), 0, 1);
+        Assert.True(view.OpenGallery("102"));
+        Settle(window);
+        Assert.False(media.IsEffectivelyVisible);
+        Assert.False(Sidebar(view).IsEffectivelyVisible);
+        Assert.True(tags.IsEffectivelyVisible && tags.IsChecked == true);
+        Assert.InRange(Math.Abs(In(tags, view).Right - right), 0, 1);
+        ContextGestures.Click(tags);
+        Assert.False(tags.IsChecked);
+        view.SetResultView(BooruResultView.Grid, save: false);
+        Settle(window);
+        Assert.True(media.IsEffectivelyVisible && media.IsChecked == true);
+        Assert.True(Sidebar(view).IsEffectivelyVisible);
+    });
+
+    [Fact]
     public void TheInfoToggleAndShortcutShareTheFactsChoiceWithTheReader() => InWindow((harness, model, view, window) =>
     {
         Config config = new() { MediaSidebarInfo = "Off", MediaSidebarFacts = true };

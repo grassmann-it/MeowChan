@@ -3,6 +3,8 @@ using System.Xml.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
@@ -91,6 +93,44 @@ public sealed class BooruGalleryAccessibilityTests : IDisposable
 
         string source = File.ReadAllText(Root("Desktop/Views/Booru/BooruGalleryPanel.cs"));
         Assert.Contains("AutomationProperties.SetHelpText(_stage, _status.Text);", source);
+    });
+
+    [Fact]
+    public void InlineSelectionIsOneCheckboxBelowTheStageAndSpaceTogglesItOnce() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Serve();
+        using BooruPage page = new(harness.Services);
+        Window host = new() { Content = page, Width = 1280, Height = 680 };
+        try
+        {
+            host.Show();
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            Assert.True(page.View.OpenGallery("101"));
+            ContextGestures.Settle(host);
+
+            BooruGalleryPanel gallery = page.View.Gallery;
+            CheckBox selection = Assert.Single(gallery.GetVisualDescendants().OfType<CheckBox>(), control => control.IsEffectivelyVisible);
+            Assert.True(selection.TranslatePoint(default, gallery)!.Value.Y >=
+                gallery.Stage.TranslatePoint(default, gallery)!.Value.Y + gallery.Stage.Bounds.Height);
+            Assert.False(selection.IsChecked);
+            Assert.Equal(Texts.T("key.space"), AutomationProperties.GetAcceleratorKey(selection));
+            Assert.True(gallery.Stage.Focus());
+            ContextGestures.KeyStroke(gallery.Stage, Key.Space, PhysicalKey.Space);
+            Assert.True(selection.IsChecked);
+            TextBlock count = SidePanelDesignTests.ById<TextBlock>(page, "BooruSelectionCount");
+            Assert.True(count.IsEffectivelyVisible);
+            Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(count));
+
+            Assert.True(selection.Focus());
+            ContextGestures.KeyStroke(selection, Key.Space, PhysicalKey.Space);
+            Assert.False(selection.IsChecked);
+            Assert.False(count.IsEffectivelyVisible);
+            Assert.Empty(harness.Queue.Loads);
+        }
+        finally { host.Close(); }
     });
 
     [Fact]

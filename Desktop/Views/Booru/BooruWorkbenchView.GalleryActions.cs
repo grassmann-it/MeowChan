@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
+using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -41,7 +42,7 @@ internal sealed partial class BooruWorkbenchView
         download.Classes.Add("split-main");
         download.Content = _downloadLabel;
         _gallerySplit.Children.AddRange([download, _galleryMore]);
-        _galleryMore.Content = CommandBindings.ButtonIcon("chevron-down", 14, byKey: true);
+        _galleryMore.Content = CommandBindings.IconFromKey("chevron-down", 14, deferMask: true);
         _galleryMore.SizeChanged += (_, e) =>
         {
             if (e.HeightChanged && _galleryMore.Content is Control chevron)
@@ -108,7 +109,7 @@ internal sealed partial class BooruWorkbenchView
         if (_downloadIcon != icon)
         {
             _downloadIcon = icon;
-            _downloadLabel.Icon = CommandBindings.ButtonIcon(icon, 16, byKey: true);
+            _downloadLabel.SetIcon(icon);
         }
         RenderDownloadLabel(target.Row, _compactResults);
     }

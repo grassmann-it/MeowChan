@@ -52,7 +52,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal const string StatusName = "BooruStatus";
     internal const string PreviousName = "BooruPreviousPage";
     internal const string NextName = "BooruNextPage";
-    internal const string CreateWatcherName = "BooruCreateWatcher";
     internal const string ResultsName = "BooruResults";
     internal const string WatchersName = "BooruWatchers";
     internal const string RemoveNoteName = "BooruRemoveNote";
@@ -145,7 +144,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private readonly Border _statusHost = new() { Name = StatusName };
     private readonly TextBlock _statusText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button _retry = new() { Name = RetryName, HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly Grid _pager = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = WorkspaceTokens.Space(8), HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly Grid _pager = new() { Name = "BooruResultNavigation", ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = WorkspaceTokens.Space(8), HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Button _previous = new() { Name = PreviousName, Classes = { "icon-square" } };
     private readonly Button _next = new() { Name = NextName, Classes = { "icon-square" } };
     private readonly TextBlock _pageInfo = new() { Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center,
@@ -484,7 +483,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             DismissLocalTags();
             await SubmitSearchAsync();
         };
-        _cancel.Click += (_, _) => _model.Search.Cancel();
+        _cancel.Click += (_, _) => { if (IsCurrentSearchSurface()) _model.Search.Cancel(); };
         _retry.Click += async (_, _) => await RetrySearchAsync();
 
         StackPanel status = new() { Spacing = WorkspaceTokens.Space(8) };
@@ -1998,6 +1997,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         DismissSearchPopups();
         _pageMenu.Dispose();
         _galleryMenu.Dispose();
+        _inlineToolbarFocus?.Dispose();
         DismissResultViewer();
         _gallery.Dispose();
         DisposeMediaSidebar();

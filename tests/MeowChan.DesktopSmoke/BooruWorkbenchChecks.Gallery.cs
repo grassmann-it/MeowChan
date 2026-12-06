@@ -189,50 +189,48 @@ internal static partial class BooruWorkbenchChecks
         Click(Find<Button>(page, "BooruView:101"));
         BooruGalleryPanel gallery = page.View.Gallery;
         Border resultLine = Find<Border>(page, "BooruResultsLine");
-        TextBlock pageInfo = FindById<TextBlock>(page, "BooruPageInfo");
+        Button position = FindById<Button>(page, "BooruResultPosition");
+        Button previous = FindById<Button>(page, BooruWorkbenchView.PreviousName);
+        Button next = FindById<Button>(page, BooruWorkbenchView.NextName);
+        Button more = FindById<Button>(page, "BooruGalleryActions");
         string result = BooruText.SearchStatus(page.Model.Search.View, false);
-        Require(!resultLine.IsVisible && pageInfo.IsEffectivelyVisible
-            && AutomationProperties.GetLiveSetting(pageInfo) == AutomationLiveSetting.Polite
-            && AutomationProperties.GetName(pageInfo)!.Contains(result) && (ToolTip.GetTip(pageInfo) as string)?.Contains(result) == true,
+        Require(!resultLine.IsVisible && position.IsEffectivelyVisible
+            && AutomationProperties.GetLiveSetting(position) == AutomationLiveSetting.Polite
+            && AutomationProperties.GetHelpText(position)?.Contains(result) == true,
             "The gallery pager must keep the result status as accessible help and a polite announcement.");
-        TextBlock position = Find<TextBlock>(gallery, "BooruGalleryPosition");
-        Require(position.Text == "Post 1 of 3" && !gallery.PreviousButton.IsEnabled, "The gallery must start at the first result.");
+        bool At(int index) => AutomationProperties.GetName(position)?.Contains(Texts.T("booru.toolbar.postPage", index, 3, 1)) == true;
+        Require(At(1) && !previous.IsEnabled, "The gallery must start at the first result.");
         gallery.Stage.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
         await SettleAsync(owner);
-        Require(position.Text == "Post 2 of 3" && gallery.CurrentPostId == "102", "Right on the stage did not advance the gallery.");
+        Require(At(2) && gallery.CurrentPostId == "102", "Right on the stage did not advance the gallery.");
 
-        Button openPost = Find<Button>(gallery, "BooruGalleryOpenPost");
-        Button openWindow = Find<Button>(gallery, "BooruGalleryOpenWindow");
-        Rect previous = SearchLayoutBounds(gallery.PreviousButton, owner), count = SearchLayoutBounds(position, owner);
-        Rect next = SearchLayoutBounds(gallery.NextButton, owner), selection = SearchLayoutBounds(gallery.SelectBox, owner);
-        Rect download = SearchLayoutBounds(gallery.DownloadButton, owner), post = SearchLayoutBounds(openPost, owner);
-        Button fullscreen = Find<Button>(gallery, "BooruGalleryFullscreen");
-        Rect window = SearchLayoutBounds(openWindow, owner), bar = SearchLayoutBounds(Find<Border>(gallery, "BooruGalleryBar"), owner);
-        Rect full = SearchLayoutBounds(fullscreen, owner);
-        Require(previous.Size == new Size(32, 32) && next.Size == previous.Size
-            && Math.Abs(download.Height - previous.Height) <= 1
-            && Math.Abs(post.Height - previous.Height) <= 1 && Math.Abs(window.Height - previous.Height) <= 1
-            && post.Width >= previous.Width && window.Width >= previous.Width
-            && Math.Abs(selection.Center.Y - previous.Center.Y) <= 1
-            && Math.Abs(count.Left - previous.Right - 4) <= 1 && Math.Abs(next.Left - count.Right - 4) <= 1
-            && Math.Abs((previous.Left + next.Right) / 2 - bar.Center.X) <= 1
-            && selection.Right < previous.Left && next.Right < download.Left
-            && Math.Abs(post.Left - download.Right - 4) <= 1 && Math.Abs(window.Left - post.Right - 4) <= 1
-            && Math.Abs(full.Right - bar.Right) <= 1,
-            $"Gallery toolbar groups are misaligned: previous={previous}, count={count}, next={next}, selection={selection}, download={download}, post={post}, window={window}, bar={bar}");
-        Require(gallery.DownloadButton.Classes.Contains("primary")
-            && openPost.Classes.Contains("subtle") && openPost.Classes.Contains("gallery-toolbar-action")
-            && !openPost.Classes.Contains("icon-only") && openPost.Content is GalleryToolbarActionContent
-            && openWindow.Classes.Contains("subtle") && openWindow.Classes.Contains("gallery-toolbar-action")
-            && !openWindow.Classes.Contains("icon-only") && openWindow.Content is GalleryToolbarActionContent
-            && AutomationProperties.GetName(openWindow) == "Open in new window" && ToolTip.GetTip(openWindow) as string == "Open in new window"
-            && AutomationProperties.GetName(openPost) == "Open post 102 in the browser"
-            && (ToolTip.GetTip(openPost) as string)?.Contains("/posts/102", StringComparison.Ordinal) == true,
-            "The gallery toolbar actions lack their visual hierarchy or tooltips.");
+        Rect left = SearchLayoutBounds(previous, owner), count = SearchLayoutBounds(position, owner);
+        Rect right = SearchLayoutBounds(next, owner), selection = SearchLayoutBounds(gallery.SelectBox, owner);
+        Rect download = SearchLayoutBounds(gallery.DownloadButton, owner), split = SearchLayoutBounds(more, owner);
+        Rect stage = SearchLayoutBounds(gallery.Stage, owner);
+        Require(left.Size == new Size(32, 32) && right.Size == left.Size && split.Size == left.Size
+            && Math.Abs(download.Height - left.Height) <= 1 && Math.Abs(split.Left - download.Right + 1) <= 1
+            && Math.Abs(count.Left - left.Right - 6) <= 1 && Math.Abs(right.Left - count.Right - 6) <= 1
+            && Math.Abs(download.Left - right.Right - 16) <= 1
+            && Math.Abs(download.Center.Y - left.Center.Y) <= 1 && selection.Top >= stage.Bottom,
+            $"Gallery toolbar groups are misaligned: previous={left}, count={count}, next={right}, selection={selection}, download={download}, split={split}");
+        Require(gallery.DownloadButton.Classes.Contains("primary") && more.IsEffectivelyEnabled,
+            "The original lacks a primary action and a usable menu.");
         Capture(owner, shots, "gallery-toolbar-light");
         WindowState before = owner.WindowState;
         ShellPresentationChecks.RequireFooter(owner, visible: true);
-        Click(fullscreen);
+        Click(more);
+        ContextMenu actions = more.ContextMenu ?? throw new InvalidOperationException("The post menu did not open.");
+        MenuItem openPost = PostAction("BooruGalleryOpenPost");
+        MenuItem openWindow = PostAction("BooruGalleryOpenWindow");
+        Require(Equals(openWindow.Header, Texts.T("booru.gallery.openWindow"))
+            && (ToolTip.GetTip(openPost) as string)?.Contains("/posts/102", StringComparison.Ordinal) == true,
+            "The gallery menu lost its current post or popout action.");
+        PostAction("window.fullscreen").Command!.Execute(null);
+        actions.Close();
+
+        MenuItem PostAction(string id) => actions.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetAutomationId(item) == id);
+
         await Program.WaitUntilAsync(() => owner.WindowState == WindowState.FullScreen);
         ShellPresentationChecks.RequireFooter(owner, visible: false);
         gallery.Stage.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
@@ -285,7 +283,7 @@ internal static partial class BooruWorkbenchChecks
             await Picture("101");
             await native.KeyAsync(MediaNativeInput.Right);
             await Picture("102");
-            await native.ClickAsync(gallery.NextButton);
+            await native.ClickAsync(FindById<Button>(page, BooruWorkbenchView.NextName));
             await Picture("103");
             await native.KeyAsync(MediaNativeInput.Right);
             await Picture("104");
@@ -303,7 +301,14 @@ internal static partial class BooruWorkbenchChecks
             await native.KeyAsync(MediaNativeInput.Enter);
             await Picture("104");
 
-            Button nextPage = Find<Button>(page, BooruWorkbenchView.NextName);
+            Button position = FindById<Button>(page, "BooruResultPosition");
+            async Task NextPageAsync()
+            {
+                await native.ClickAsync(position);
+                Flyout flyout = (Flyout)position.Flyout!;
+                await Program.WaitUntilAsync(() => flyout.IsOpen);
+                await native.ClickAsync(FindById<Button>((Control)flyout.Content!, "BooruNextPageInFlyout"));
+            }
             var serve = h.Search.OnSearch!;
             TaskCompletionSource pageReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
             h.Search.OnSearch = async (query, number, cancellationToken) =>
@@ -311,8 +316,8 @@ internal static partial class BooruWorkbenchChecks
                 if (number is 2 or 3) await pageReady.Task.WaitAsync(cancellationToken);
                 return await serve(query, number, cancellationToken);
             };
-            nextPage.BringIntoView();
-            await native.ClickAsync(nextPage);
+            position.BringIntoView();
+            await NextPageAsync();
             await Program.WaitUntilAsync(() => page.Model.Search.View.IsBusy);
             pageReady.SetResult();
             await Picture("201");
@@ -338,17 +343,18 @@ internal static partial class BooruWorkbenchChecks
             Require(tabs.Items.IndexOf(copy) == tabs.Items.IndexOf(original) + 1,
                 "The duplicate must be the next tab for the loaded-tab arrow-key check.");
             Require(gallery.SelectBox.IsChecked == false && page.Model.Search.View.Page == 2, "The duplicate did not take the page and cursor with an independent selection.");
-            gallery.NextButton.Focus(NavigationMethod.Tab);
+            Button nextPost = FindById<Button>(page, BooruWorkbenchView.NextName);
+            nextPost.Focus(NavigationMethod.Tab);
             await native.KeyAsync(MediaNativeInput.Space);
             await Picture("203", focused: false);
-            Require(gallery.NextButton.IsFocused, "Keyboard activation of the gallery toolbar took focus from the button.");
+            Require(nextPost.IsFocused, "Keyboard activation of the gallery toolbar took focus from the button.");
             await native.ClickAsync(original);
             await Picture("202", focused: false);
             Require(gallery.SelectBox.IsChecked == true, "Moving in the duplicate changed the original tab.");
 
             pageReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            nextPage.BringIntoView();
-            await native.ClickAsync(nextPage);
+            position.BringIntoView();
+            await NextPageAsync();
             await Program.WaitUntilAsync(() => page.Model.Search.View.IsBusy);
             Require(help.Focus(NavigationMethod.Tab), "Could not move focus to the search help while paging.");
             pageReady.SetResult();
@@ -372,12 +378,12 @@ internal static partial class BooruWorkbenchChecks
             await Program.WaitUntilAsync(() => Math.Abs(window.ClientSize.Height - 520) <= 1);
             await SettleAsync(window);
             Vector offsetBeforePager = results.Offset;
-            nextPage.BringIntoView();
+            position.BringIntoView();
             await SettleAsync(window);
             Rect shortMode = SearchLayoutBounds(toggle, window);
-            Rect pager = SearchLayoutBounds(nextPage, window);
+            Rect pager = SearchLayoutBounds(position, window);
             Rect viewport = SearchLayoutBounds(results, window);
-            Require(results.Offset == offsetBeforePager && mode == shortMode && shortMode.Bottom <= pager.Top
+            Require(results.Offset == offsetBeforePager && mode == shortMode && Math.Abs(shortMode.Center.Y - pager.Center.Y) <= 1
                 && pager.Top >= 0 && pager.Bottom <= viewport.Top + 1,
                 $"Bringing the pager into view at {window.ClientSize} changed the layout or scroll position. "
                 + $"Mode before and after resize: {mode}, {shortMode}. Viewport={viewport}, pager={pager}, "
@@ -394,10 +400,11 @@ internal static partial class BooruWorkbenchChecks
             ScrollViewer strip = Find<ScrollViewer>(page, "BooruTabStrip");
             double overflow = strip.Extent.Width - strip.Viewport.Width;
             Require(overflow > 0, "The filled tab strip must overflow at 760 DIP.");
-            double wideWidth = Math.Ceiling(window.ClientSize.Width + overflow) + 1;
-            window.Width = wideWidth;
-            await Program.WaitUntilAsync(() => Math.Abs(window.ClientSize.Width - wideWidth) <= 1 && strip.Offset.X == 0,
-                () => $"The widened tab strip did not reset: window={window.ClientSize.Width}, extent={strip.Extent.Width}, viewport={strip.Viewport.Width}, offset={strip.Offset.X}.");
+            window.Width = 1920;
+            await Program.WaitUntilAsync(() => Math.Abs(window.ClientSize.Width - 1920) <= 1);
+            await SettleAsync(window);
+            Require(strip.Viewport.Width > 200 && SearchLayoutBounds(add, window).Right < window.ClientSize.Width,
+                "The wider tab strip displaced the fixed add button.");
             window.Width = 760;
             await Program.WaitUntilAsync(() => Math.Abs(window.ClientSize.Width - 760) <= 1);
             await SettleAsync(window);

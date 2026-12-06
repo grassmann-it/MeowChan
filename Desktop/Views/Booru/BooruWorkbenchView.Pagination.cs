@@ -47,6 +47,8 @@ internal sealed partial class BooruWorkbenchView
     private readonly Button _nextResultPage = new() { Name = "BooruNextPageInFlyout" };
     private readonly TextBlock _pageRange = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
     private Flyout _pageFlyout = null!;
+    private PointerFocusReclaim? _inlineToolbarFocus;
+    private string? _positionStatus;
     private SearchMenuTarget? _pageMenuTarget;
     private bool _canPage;
     private readonly TextBox _jumpPage = new() { Width = 64, MaxLength = 4 };
@@ -115,6 +117,7 @@ internal sealed partial class BooruWorkbenchView
             ItemSpacing = ToolbarGroupGap, LineSpacing = WorkspaceTokens.Space(8),
             Children = { _pager, _gallerySplit }
         };
+        _inlineToolbarFocus = PointerFocusReclaim.Attach(leading, FocusGalleryStage);
         return new ResultsToolbarLayout(this, leading);
     }
 
@@ -226,6 +229,8 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAutomationId(_pagerRow, _pagerRow.Name);
         AutomationProperties.SetAutomationId(_previous, PreviousName);
         AutomationProperties.SetAutomationId(_next, NextName);
+        AutomationProperties.SetAutomationId(_previousResultPage, _previousResultPage.Name);
+        AutomationProperties.SetAutomationId(_nextResultPage, _nextResultPage.Name);
         AutomationProperties.SetAutomationId(_pageInfo, "BooruPageInfo");
         AutomationProperties.SetAutomationId(_bottomBar, "BooruResultsFooter");
         AutomationProperties.SetAutomationId(_jumpPage, "BooruPageNumber");
@@ -264,7 +269,9 @@ internal sealed partial class BooruWorkbenchView
             {
                 if (target is not null && IsCurrentSearchSurface() && ReferenceEquals(target.Tab, _tabs.SelectedItem)
                     && !_pageFlyout.IsOpen && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is null)
-                    _position.Focus();
+                {
+                    if (!_position.Focus()) FocusSearchInput();
+                }
             }, DispatcherPriority.Input);
         };
         _previousResultPage.Click += async (_, _) => await ChangePageFromFlyoutAsync(-1);
@@ -379,6 +386,7 @@ internal sealed partial class BooruWorkbenchView
         if (_pageMenuTarget is not { } target || !IsCurrentSearchMenuTarget(target)
             || !CanGoToPage(target.View, delta)) return Task.CompletedTask;
         _pageFlyout.Hide();
+        if (GalleryResult(target.View)) FocusGalleryStage();
         return ChangePageAsync(delta, fromPagerButton: true);
     }
 
@@ -464,8 +472,11 @@ internal sealed partial class BooruWorkbenchView
         string fullPosition = compact && GalleryResult(view)
             ? Texts.T("booru.toolbar.postPage", _gallery.CurrentIndex + 1, _gallery.VisiblePostCount, view.Page) : position;
         string name = Texts.T("booru.toolbar.changePage");
-        ToolTip.SetTip(_position, fullPosition + " · " + name);
-        AutomationProperties.SetName(_position, fullPosition + " · " + name);
+        string label = fullPosition + " · " + name;
+        string tip = _positionStatus is null ? label : label + Environment.NewLine + _positionStatus;
+        ToolTip.SetTip(_position, tip);
+        AutomationProperties.SetName(_position, label);
+        AutomationProperties.SetHelpText(_position, tip);
     }
 
     private static void PresentNavigation(Button previous, Button next, bool gallery)

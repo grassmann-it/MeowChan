@@ -266,10 +266,11 @@ public sealed class BooruPrivacyIntegrationTests
 
     private static async Task SwitchProfile(Window window, BooruPage page, BooruWorkspaceContent content, Guid id)
     {
-        var picker = ById<ComboBox>(page.View.Header, "BooruContentProfileQuickSelect");
-        Assert.True(picker.IsEffectivelyVisible && picker.IsEffectivelyEnabled);
-        picker.SelectedItem = Assert.Single(picker.Items.OfType<BooruNamedContentProfileDialog.Choice>(), item => item.Id == id);
-        await BooruTestSupport.WaitAsync(() => content.Snapshot.ActiveProfileId == id && picker.IsEffectivelyEnabled,
+        MenuItem profiles = BooruReviewTestPlatform.OpenContentProfiles(page.View.Header);
+        MenuItem option = BooruReviewTestPlatform.ProfileChoice(profiles, id);
+        Assert.False(option.IsChecked);
+        option.Command!.Execute(null);
+        await BooruTestSupport.WaitAsync(() => content.Snapshot.ActiveProfileId == id,
             "the named profile switch");
         ContextGestures.Settle(window);
     }
