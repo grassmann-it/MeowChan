@@ -1,6 +1,7 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop;
@@ -17,7 +18,7 @@ namespace MeowChan.Desktop;
 // and no queue write exists in this path.
 internal sealed partial class GalleryViewer
 {
-    private readonly Button _tagInputButton = new() { Name = "GalleryTagInputOpen", Classes = { "gallery-toolbar-action" }, IsVisible = false };
+    private readonly Button _tagInputButton = new() { Name = "GalleryTagInputOpen", Classes = { "command-icon", "gallery-toolbar-action" }, IsVisible = false };
 
     /// <summary>The way back to the tag input (tests and smokes).</summary>
     internal Button TagInputButton => _tagInputButton;
@@ -37,6 +38,7 @@ internal sealed partial class GalleryViewer
 
     private void InitializeTagInputButton(Panel group)
     {
+        ToolTip.SetShowOnDisabled(_tagInputButton, true);
         group.Children.Add(_tagInputButton);
         _tagInputButton.Click += (_, _) => ReopenTagInput();
     }
@@ -55,7 +57,18 @@ internal sealed partial class GalleryViewer
     private void PresentTagInputButton()
     {
         string label = Texts.T("gallery.tagInput.open");
-        _tagInputButton.Content = _compactToolbar ? CommandBindings.NamedIcon("edit-2", 16) : label;
+        if (_tagInputButton.Content is GalleryToolbarActionContent content)
+        {
+            content.Text = label;
+        }
+        else
+        {
+            content = new GalleryToolbarActionContent(CommandBindings.Icon("media.tags.edit", 16), label);
+            _tagInputButton.Content = content;
+        }
+        content.ShowLabel = !_compactToolbar;
+        content.AllowLabel = !_compactToolbar;
+        _tagInputButton.Classes.Set("icon-only", _compactToolbar);
         string tip = CommandBindings.Tooltip("media.tags.edit", null, label);
         AutomationProperties.SetName(_tagInputButton, label);
         AutomationProperties.SetHelpText(_tagInputButton, tip);

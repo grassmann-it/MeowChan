@@ -1,14 +1,27 @@
 using System.Runtime.CompilerServices;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
+using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
 
 // G1 + GL0 (PLAN-TAGGING-GALERIE-UX-1.1 §3/§6, PLAN-GALERIE-LAYOUT-BLOECKE §4): the gallery chrome is one pure plan. These tests cover the
 // whole matrix without a window: mode × work view × layout choice × state (GL0), mode × view × width × panel × video (G1), the overflow
 // priority, E1's favourite placement, the slideshow hold of the tagging mode, and the source hooks that make the viewer apply the plan.
+[Collection("Avalonia global state")]
 public sealed class GalleryChromePlanTests
 {
     private static readonly WorkView[] Views = [WorkView.Barebones, WorkView.Simple, WorkView.Advanced];
@@ -495,7 +508,92 @@ public sealed class GalleryChromePlanTests
         Assert.DoesNotContain("Margin", loupe);
         Assert.DoesNotContain("Spacing", loupe);
         Assert.Contains("\"gallery-toolbar-action\"", loupe);
+        Assert.Contains("ToolTip.SetShowOnDisabled(_tagInputButton, true);", loupe);
     }
+
+    [Fact]
+    public void TheCollapsedTagInputButtonShowsIconAndLabelWhenWideAndIconOnlyWhenCompact() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        string previous = Texts.Language;
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        IGalleryTagPanelOwner owner = GalleryRatingKeyTests.LayoutOwner(new PrivateTagStore(temp.Path, lease));
+        GalleryViewer viewer = new()
+        {
+            DecodeImageAsync = (_, _, _) =>
+                Task.FromResult<(Bitmap, GalleryImageInfo)>((new RenderTargetBitmap(new PixelSize(64, 64)), new(64, 64, "PNG", false)))
+        };
+        viewer.ApplyWorkView(WorkView.Simple);
+        viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: false, AutoHideControls: false));
+        Window window = new() { Width = 1440, Height = 900, Content = viewer, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            Texts.SetLanguage("de");
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            viewer.SetInteractionAvailable(true);
+            BooruComponentDispatcher.Wait(viewer.ShowAsync(owner.Entries[0], CancellationToken.None));
+            viewer.StartFreeTagMode(owner);
+            viewer.CloseTagPanel();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Button button = viewer.TagInputButton;
+            string expectedLabel = Texts.T("gallery.tagInput.open");
+            Assert.Equal("GalleryTagInputOpen", button.Name);
+            Assert.True(button.IsVisible);
+            Assert.True(ToolTip.GetShowOnDisabled(button));
+            Assert.Contains("gallery-toolbar-action", button.Classes);
+            Assert.Contains("command-icon", button.Classes);
+            Assert.False(viewer.IsCompactToolbar);
+            Assert.DoesNotContain("icon-only", button.Classes);
+
+            GalleryToolbarActionContent content = Assert.IsType<GalleryToolbarActionContent>(button.Content);
+            Assert.Equal(expectedLabel, content.Text);
+            Assert.True(content.ShowLabel);
+            Assert.True(content.AllowLabel);
+            Assert.Equal(expectedLabel, AutomationProperties.GetName(button));
+            Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(button) as string));
+
+            BooruReviewTestPlatform.Resize(window, 900);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Assert.True(viewer.IsCompactToolbar);
+            Assert.True(button.IsVisible);
+            Assert.Same(content, button.Content);
+            Assert.Contains("icon-only", button.Classes);
+            Assert.False(content.ShowLabel);
+            Assert.False(content.AllowLabel);
+            Assert.InRange(button.Bounds.Width, 31.5, 32.5);
+            Assert.InRange(button.Bounds.Height, 31.5, 32.5);
+            Assert.Equal(expectedLabel, AutomationProperties.GetName(button));
+            Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(button) as string));
+
+            BooruReviewTestPlatform.Resize(window, 1440);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Assert.False(viewer.IsCompactToolbar);
+            Assert.DoesNotContain("icon-only", button.Classes);
+            Assert.True(content.ShowLabel);
+            Assert.True(content.AllowLabel);
+        }
+        finally
+        {
+            BooruComponentDispatcher.Wait(viewer.StopAsync());
+            window.Close();
+            Texts.SetLanguage(previous);
+        }
+    });
 
     [Theory]
     [InlineData(ShortcutPlatform.Windows)]
