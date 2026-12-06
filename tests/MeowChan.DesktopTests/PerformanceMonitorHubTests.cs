@@ -439,15 +439,15 @@ public sealed class PerformanceMonitorHubTests
         CultureInfo en = CultureInfo.GetCultureInfo("en-US");
         CultureInfo de = CultureInfo.GetCultureInfo("de-DE");
 
-        Assert.Equal("512 KiB/min", PerformanceUnits.RatePerMinute(512L << 10, en));
-        Assert.Equal("64 MiB/min", PerformanceUnits.RatePerMinute(64L << 20, en));
-        Assert.Equal("1.5 GiB/min", PerformanceUnits.RatePerMinute(1.5 * (1L << 30), en));
-        Assert.Equal("1,5 GiB/min", PerformanceUnits.RatePerMinute(1.5 * (1L << 30), de));
-        Assert.Equal("12.5 %", PerformanceUnits.Percent(12.5, en));
-        Assert.Equal("12,5 %", PerformanceUnits.Percent(12.5, de));
-        Assert.Equal("\u22126 min", PerformanceUnits.HistorySpanAxis(180, 2000, en));
-        Assert.Equal("\u221290 s", PerformanceUnits.HistorySpanAxis(45, 2000, en));
-        Assert.Equal("1 h 05 min", PerformanceUnits.Duration(3900, en));
+        Assert.Equal("512\u00A0KiB/min", PerformanceUnits.RatePerMinute(512L << 10, en));
+        Assert.Equal("64\u00A0MiB/min", PerformanceUnits.RatePerMinute(64L << 20, en));
+        Assert.Equal("1.5\u00A0GiB/min", PerformanceUnits.RatePerMinute(1.5 * (1L << 30), en));
+        Assert.Equal("1,5\u00A0GiB/min", PerformanceUnits.RatePerMinute(1.5 * (1L << 30), de));
+        Assert.Equal("12.5\u00A0%", PerformanceUnits.Percent(12.5, en));
+        Assert.Equal("12,5\u00A0%", PerformanceUnits.Percent(12.5, de));
+        Assert.Equal("\u22126\u00A0min", PerformanceUnits.HistorySpanAxis(180, 2000, en));
+        Assert.Equal("\u221290\u00A0s", PerformanceUnits.HistorySpanAxis(45, 2000, en));
+        Assert.Equal("1\u00A0h\u00A005\u00A0min", PerformanceUnits.Duration(3900, en));
     }
 
     private sealed class FakePerformanceProbe(DateTimeOffset startUtc) : IPerformanceProbe
