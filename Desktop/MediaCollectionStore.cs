@@ -22,7 +22,7 @@ internal sealed record MediaCollectionTerm(MediaFilterField Field, string Value,
     internal MediaFilterTerm ToFilterTerm()
     {
         if (!Enum.IsDefined(Field) || !MediaFilterTerm.HasQueryText(Field) || Value is null || Value.Length > 4096
-            || Scope is { Length: > 4096 } || (Scope is not null) != (Field == MediaFilterField.Board)
+            || Scope is { Length: > 4096 } || (Scope is not null) != (Field is MediaFilterField.Board or MediaFilterField.SourceCategory)
             || (Resource is not null) != (Field == MediaFilterField.Thread)
             || Resource is { } resource && (string.IsNullOrEmpty(resource.Source) || string.IsNullOrEmpty(resource.Board)
                 || resource.Thread != Value || string.IsNullOrEmpty(resource.Thread)

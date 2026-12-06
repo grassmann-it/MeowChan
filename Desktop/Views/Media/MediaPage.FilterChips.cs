@@ -205,6 +205,10 @@ public sealed partial class MediaPage
             case MediaFilterField.SourceTag:
                 // MP4: a tag of the provider (Danbooru), as the tag list of the Booru mode adds it.
                 return (Texts.T(term.Exclude ? "media.filter.sourceTagExcludeChip" : "media.filter.sourceTagChip", term.Value), term.Value);
+            case MediaFilterField.SourceCategory when MediaFilterTerm.SourceCategoryOf(term.Scope) is { } category:
+                // TA-01: a source tag of one reported kind, the kind named in the user's language (the term itself stays neutral).
+                string categoryName = Texts.T("booru.tagCategory." + category);
+                return (Texts.T(term.Exclude ? "media.filter.sourceCategoryExcludeChip" : "media.filter.sourceCategoryChip", categoryName, term.Value), term.Value);
             default:
                 return null;
         }
