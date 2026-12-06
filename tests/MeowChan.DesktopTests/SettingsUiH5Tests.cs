@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -95,5 +96,79 @@ public sealed class SettingsUiH5Tests
         // A middle row can move up.
         Button secondUp = editor.MoveButtonOf(pages[1], up: true)!;
         Assert.True(secondUp.IsEnabled);
+    });
+
+    [Fact]
+    public void SubheadingsCategoryHoverAndOpacitySliderDisplayMatchContract() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        Config config = new() { DownloadPath = profile.Path };
+        using SettingsEditor editor = new(config, _ => throw new InvalidOperationException("The layout check must not save."))
+        {
+            IsAvailable = true
+        };
+        Window window = new() { Width = 1100, Height = 800, Content = editor };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            // No settings-row may fall back to 280 DIP.
+            Grid[] rows = editor.GetLogicalDescendants().OfType<Grid>().Where(row => row.Classes.Contains("settings-row")).ToArray();
+            Assert.NotEmpty(rows);
+            Assert.All(rows, row =>
+            {
+                Assert.Equal(2, row.ColumnDefinitions.Count);
+                Assert.True(row.ColumnDefinitions[1].Width.IsAbsolute);
+                Assert.Equal(340, row.ColumnDefinitions[1].Width.Value);
+            });
+
+            // The three subsection headings use settings-subheading (H3) instead of section-title (H2).
+            TextBlock windowMaterialHeading = Assert.Single(editor.GetLogicalDescendants().OfType<TextBlock>(),
+                text => text.Text == editor.WindowMaterialEffectsLabel);
+            TextBlock galleryPlaybackHeading = editor.FindControl<TextBlock>("SettingsGalleryPlaybackHeading")!;
+            TextBlock systemNotificationsHeading = editor.FindControl<TextBlock>("SettingsSystemNotificationsHeading")!;
+            foreach (TextBlock heading in new[] { windowMaterialHeading, galleryPlaybackHeading, systemNotificationsHeading })
+            {
+                Assert.Contains("settings-subheading", heading.Classes);
+                Assert.Contains("workspace-field-label", heading.Classes);
+                Assert.DoesNotContain("section-title", heading.Classes);
+            }
+
+            // Category toggle buttons sit on the 32 DIP height grid.
+            StackPanel categories = editor.FindControl<StackPanel>("SettingsCategoryLinks")!;
+            ToggleButton[] categoryButtons = categories.Children.OfType<ToggleButton>().ToArray();
+            Assert.NotEmpty(categoryButtons);
+            Assert.All(categoryButtons, button => Assert.Equal(32, button.MinHeight));
+
+            // Both percent displays use tabular numerals and WindowMaterialOpacityDisplay tracks the slider live.
+            Slider opacitySlider = editor.FindControl<Slider>("WindowMaterialOpacityInput")!;
+            TextBlock opacityDisplay = editor.FindControl<TextBlock>("WindowMaterialOpacityDisplay")!;
+            Assert.Contains("tnum", opacityDisplay.Classes);
+            Assert.Equal(Texts.T("theme.colors.picker.percent", config.WindowMaterialOpacity), opacityDisplay.Text);
+
+            opacitySlider.Value = 65;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(65, editor.WindowMaterialOpacity);
+            Assert.Equal(Texts.T("theme.colors.picker.percent", 65), opacityDisplay.Text);
+
+            Texts.SetLanguage("ja");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Texts.T("theme.colors.picker.percent", 65), opacityDisplay.Text);
+
+            Slider backdropSlider = editor.FindControl<Slider>("ViewerBackdropIntensityPercentInput")!;
+            Grid backdropGrid = Assert.IsType<Grid>(backdropSlider.Parent);
+            TextBlock backdropDisplay = Assert.Single(backdropGrid.Children.OfType<TextBlock>());
+            Assert.Contains("tnum", backdropDisplay.Classes);
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage("en");
+        }
     });
 }

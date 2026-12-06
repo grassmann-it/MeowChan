@@ -6,8 +6,12 @@
             <Setter Property="BorderBrush" Value="Transparent" />
             <!-- D4: the chosen category carries a 3-px accent bar besides the tint; the bar's width is always reserved. -->
             <Setter Property="BorderThickness" Value="3,0,0,0" />
-            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Normal}" />
             <Setter Property="Padding" Value="12,8" />
+        </Style>
+        <Style Selector="ToggleButton.settings-category:pointerover:not(:checked) /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
         </Style>
         <Style Selector="ToggleButton.settings-category:checked /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
@@ -147,9 +151,11 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <TextBlock x:Name="IconPackFieldLabel" Classes="workspace-field-label settings-label"
-                                       VerticalAlignment="Center" Text="{Binding IconPackLabel}" TextWrapping="Wrap" />
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="IconPackFieldLabel" Classes="workspace-field-label"
+                                           Text="{Binding IconPackLabel}" TextWrapping="Wrap" />
+                            </StackPanel>
                             <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center"
                                       AutomationProperties.LabeledBy="{Binding ElementName=IconPackFieldLabel}"
                                       AutomationProperties.Name="{Binding IconPackLabel}" IsEnabled="{Binding IsEditable}"
@@ -178,7 +184,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="UseSystemAccentFieldLabel" Text="{Binding UseSystemAccentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding UseSystemAccentHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -187,7 +193,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="UseSystemFontFieldLabel" Text="{Binding UseSystemFontLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding UseSystemFontHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -204,9 +210,9 @@
                             <Button x:Name="ThemeColorsButton" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" Content="{Binding ThemeColorsOpenLabel}" AutomationProperties.Name="{Binding ThemeColorsOpenLabel}" AutomationProperties.HelpText="{Binding ThemeColorsHint}" Click="OnThemeColorsClick" IsEnabled="{Binding IsEditable}" />
                         </Grid>
                     </Border>
-                    <TextBlock Text="{Binding WindowMaterialEffectsLabel}" Classes="section-title" Margin="0,8,0,0" />
+                    <TextBlock Text="{Binding WindowMaterialEffectsLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
                                 <TextBlock x:Name="WindowMaterialFieldLabel" Text="{Binding WindowMaterialLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding WindowMaterialHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -223,7 +229,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
                                 <TextBlock x:Name="WindowMaterialZonesFieldLabel" Text="{Binding WindowMaterialZonesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding WindowMaterialZonesHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -248,20 +254,23 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
                                 <TextBlock x:Name="WindowMaterialOpacityFieldLabel" Text="{Binding WindowMaterialOpacityLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding WindowMaterialOpacityHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
-                            <Slider x:Name="WindowMaterialOpacityInput" Grid.Column="1" VerticalAlignment="Center"
-                                    Minimum="{x:Static local:SettingsEditor.WindowMaterialOpacityMinimum}" Maximum="{x:Static local:SettingsEditor.WindowMaterialOpacityMaximum}"
-                                    Value="{Binding WindowMaterialOpacity, Mode=TwoWay}" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="5"
-                                    AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialOpacityFieldLabel}" AutomationProperties.Name="{Binding WindowMaterialOpacityLabel}"
-                                    AutomationProperties.HelpText="{Binding WindowMaterialOpacityHint}" />
+                            <Grid Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" VerticalAlignment="Center">
+                                <Slider x:Name="WindowMaterialOpacityInput" VerticalAlignment="Center"
+                                        Minimum="{x:Static local:SettingsEditor.WindowMaterialOpacityMinimum}" Maximum="{x:Static local:SettingsEditor.WindowMaterialOpacityMaximum}"
+                                        Value="{Binding WindowMaterialOpacity, Mode=TwoWay}" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="5"
+                                        AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialOpacityFieldLabel}" AutomationProperties.Name="{Binding WindowMaterialOpacityLabel}"
+                                        AutomationProperties.HelpText="{Binding WindowMaterialOpacityHint}" />
+                                <TextBlock x:Name="WindowMaterialOpacityDisplay" Grid.Column="1" Classes="workspace-meta tnum" VerticalAlignment="Center" MinWidth="44" TextAlignment="Right" Text="{Binding WindowMaterialOpacityDisplay}" />
+                            </Grid>
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
                                 <TextBlock x:Name="WindowMaterialGrainFieldLabel" Text="{Binding WindowMaterialGrainLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding WindowMaterialGrainHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -295,7 +304,7 @@
                     </Border>
                     <TextBlock Text="{Binding MascotHeadingLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider" x:Name="Mascot">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="MascotModeFieldLabel" Text="{Binding MascotModeLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MascotModeHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -309,7 +318,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="MascotLicenseFieldLabel" Text="{Binding MascotLicenseLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MascotLicenseHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -345,7 +354,7 @@
                     </Border>
                     <TextBlock Text="{Binding EffectsLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
                                 <TextBlock x:Name="WindowBorderColorFieldLabel" Text="{Binding WindowBorderColorLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding WindowBorderColorHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -358,8 +367,8 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="DisableEffectsOnBatteryOrRemoteDesktopFieldLabel" Text="{Binding DisableEffectsOnBatteryOrRemoteDesktopLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding DisableEffectsOnBatteryOrRemoteDesktopHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
@@ -391,7 +400,7 @@
                     <TextBlock Text="{Binding FooterDisplaysLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="ShowFooterNetworkFieldLabel" Text="{Binding FooterNetworkLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch x:Name="ShowFooterNetworkInput" IsChecked="{Binding ShowFooterNetwork, Mode=TwoWay}" AutomationProperties.Name="{Binding FooterNetworkLabel}" AutomationProperties.HelpText="{Binding FooterNetworkHint}" ToolTip.Tip="{Binding FooterNetworkHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=ShowFooterNetworkFieldLabel}" />
@@ -399,7 +408,7 @@
                     </Border>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="ShowFooterDiskFieldLabel" Text="{Binding FooterDiskLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch x:Name="ShowFooterDiskInput" IsChecked="{Binding ShowFooterDisk, Mode=TwoWay}" AutomationProperties.Name="{Binding FooterDiskLabel}" AutomationProperties.HelpText="{Binding FooterDiskHint}" ToolTip.Tip="{Binding FooterDiskHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=ShowFooterDiskFieldLabel}" />
@@ -407,7 +416,7 @@
                     </Border>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="ShowFooterStatusFieldLabel" Text="{Binding FooterStatusLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch x:Name="ShowFooterStatusInput" IsChecked="{Binding ShowFooterStatus, Mode=TwoWay}" AutomationProperties.Name="{Binding FooterStatusLabel}" AutomationProperties.HelpText="{Binding FooterStatusHint}" ToolTip.Tip="{Binding FooterStatusHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=ShowFooterStatusFieldLabel}" />
@@ -423,7 +432,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="FooterStatusMinWidthFieldLabel" Text="{Binding FooterStatusMinWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding FooterStatusMinWidthHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -435,7 +444,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="ShrinkWindowForBarebonesFieldLabel" Text="{Binding ShrinkWindowForBarebonesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding ShrinkWindowForBarebonesHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -465,7 +474,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
                                 <TextBlock x:Name="DisableEffectsOnBatteryOrRdpFieldLabel" Text="{Binding DisableEffectsOnBatteryOrRdpLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding DisableEffectsOnBatteryOrRdpHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -474,7 +483,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="MotionDurationPercentFieldLabel" Text="{Binding MotionDurationPercentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MotionDurationPercentHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -486,7 +495,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="MotionEasingFieldLabel" Text="{Binding MotionEasingLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MotionEasingHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -498,7 +507,7 @@
                     </Border>
                     <TextBlock Text="{Binding MotionCategoriesHint}" Classes="workspace-help" TextWrapping="Wrap" Margin="0,4,0,4" />
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
                                 <TextBlock x:Name="MotionFeedbackFieldLabel" Text="{Binding MotionFeedbackLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MotionFeedbackHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -510,7 +519,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
                                 <TextBlock x:Name="MotionSurfacesFieldLabel" Text="{Binding MotionSurfacesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MotionSurfacesHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -522,7 +531,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
                                 <TextBlock x:Name="MotionContentFieldLabel" Text="{Binding MotionContentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MotionContentHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -534,7 +543,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="UiTextPercentFieldLabel" Text="{Binding UiTextPercentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding UiTextPercentHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -546,7 +555,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="OverlayDepthFieldLabel" Text="{Binding OverlayDepthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding OverlayDepthHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -557,7 +566,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="DensityFieldLabel" Text="{Binding DensityLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
@@ -595,7 +604,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="ShapePercentFieldLabel" Text="{Binding ShapePercentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding ShapePercentHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -607,7 +616,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="UiFontFieldLabel" Text="{Binding UiFontLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding UiFontHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -618,7 +627,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="ReadingFontFieldLabel" Text="{Binding ReadingFontLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding ReadingFontHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -629,7 +638,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="MonoFontFieldLabel" Text="{Binding MonoFontLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MonoFontHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -642,7 +651,7 @@
                     <TextBlock Text="{Binding FontPickerNote}" Classes="workspace-help" TextWrapping="Wrap" Margin="0,4,0,4" />
                     <StackPanel x:Name="InterfacePageHeaderRows" Spacing="0" />
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
                                 <TextBlock x:Name="HeaderTaglineFieldLabel" Text="{Binding HeaderTaglineLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding HeaderTaglineHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -685,7 +694,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
                                 <TextBlock x:Name="ViewerBackdropModeFieldLabel" Text="{Binding ViewerBackdropModeLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding ViewerBackdropModeHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -696,14 +705,14 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
                                 <TextBlock x:Name="ViewerBackdropIntensityPercentFieldLabel" Text="{Binding ViewerBackdropIntensityPercentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding ViewerBackdropIntensityPercentHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <Grid Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" VerticalAlignment="Center">
                                 <Slider x:Name="ViewerBackdropIntensityPercentInput" Value="{Binding ViewerBackdropIntensityPercent, Mode=TwoWay}" Minimum="0" Maximum="100" SmallChange="5" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center" AutomationProperties.AutomationId="ViewerBackdropIntensityPercentInput" AutomationProperties.LabeledBy="{Binding ElementName=ViewerBackdropIntensityPercentFieldLabel}" AutomationProperties.Name="{Binding ViewerBackdropIntensityPercentLabel}" AutomationProperties.HelpText="{Binding ViewerBackdropIntensityPercentHint}" ToolTip.Tip="{Binding ViewerBackdropIntensityPercentHint}" />
-                                <TextBlock Grid.Column="1" Text="{Binding ViewerBackdropIntensityDisplay}" Classes="workspace-meta" MinWidth="40" TextAlignment="Right" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding ViewerBackdropIntensityDisplay}" Classes="workspace-meta tnum" MinWidth="44" TextAlignment="Right" VerticalAlignment="Center" />
                             </Grid>
                         </Grid>
                     </Border>
@@ -711,7 +720,7 @@
                          dock (state, height, active tab) is a view preference, not a setting: no row shows it. -->
                     <TextBlock x:Name="BottomDockHeading" Text="{Binding BottomDockLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="BottomDockDefaultHeightFieldLabel" Text="{Binding BottomDockDefaultHeightLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding BottomDockDefaultHeightHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -723,7 +732,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="BottomDockMinHeightFieldLabel" Text="{Binding BottomDockMinHeightLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding BottomDockMinHeightHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -735,7 +744,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="BottomDockMaxHeightPercentFieldLabel" Text="{Binding BottomDockMaxHeightPercentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding BottomDockMaxHeightPercentHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -747,7 +756,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
                                 <TextBlock x:Name="AccentColorModeFieldLabel" Text="{Binding AccentColorModeLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding AccentColorModeHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -758,7 +767,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
                                 <TextBlock x:Name="MediaAccentTransitionMsFieldLabel" Text="{Binding MediaAccentTransitionMsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MediaAccentTransitionMsHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -770,7 +779,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
                                 <TextBlock x:Name="MediaAccentCacheEntriesFieldLabel" Text="{Binding MediaAccentCacheEntriesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MediaAccentCacheEntriesHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -819,7 +828,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="ReaderFontDipFieldLabel" Text="{Binding ReaderFontDipLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding ReaderFontDipHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -833,7 +842,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="ReaderLineHeightPercentFieldLabel" Text="{Binding ReaderLineHeightPercentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding ReaderLineHeightPercentHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -892,7 +901,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="ReaderFindHistoryLimitFieldLabel" Text="{Binding ReaderFindHistoryLimitLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding ReaderFindHistoryLimitHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -904,7 +913,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="ReaderTagQuickSuggestionLimitFieldLabel" Text="{Binding ReaderTagQuickSuggestionLimitLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding ReaderTagQuickSuggestionLimitHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -1332,7 +1341,7 @@
                             </Border>
                         </StackPanel>
                     </Expander>
-                    <TextBlock x:Name="SettingsGalleryPlaybackHeading" Text="{Binding GalleryPlaybackTitle}" Classes="section-title settings-subheading" TextWrapping="Wrap" />
+                    <TextBlock x:Name="SettingsGalleryPlaybackHeading" Text="{Binding GalleryPlaybackTitle}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding GalleryPlaybackProfileHelp}" Classes="workspace-help" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
@@ -1448,7 +1457,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="GalleryVideoSeekStepSecondsFieldLabel" Text="{Binding GalleryVideoSeekStepSecondsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding GalleryVideoSeekStepSecondsHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -1476,7 +1485,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="GalleryVideoSeekShortSecondsFieldLabel" Text="{Binding GalleryVideoSeekShortSecondsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding GalleryVideoSeekShortSecondsHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -1488,7 +1497,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="GalleryVideoSeekFarSecondsFieldLabel" Text="{Binding GalleryVideoSeekFarSecondsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding GalleryVideoSeekFarSecondsHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -1500,7 +1509,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="GalleryVideoVolumeWheelStepFieldLabel" Text="{Binding GalleryVideoVolumeWheelStepLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding GalleryVideoVolumeWheelStepHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -1512,7 +1521,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="GalleryMediaFocusFieldLabel" Text="{Binding GalleryMediaFocusLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
@@ -1700,7 +1709,7 @@
                     </Border>
                     <!-- Gallery tag sidebar: maximum height of the expanded bottom thread dock in dip. -->
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="GalleryThreadDockHeightFieldLabel" Text="{Binding GalleryThreadDockHeightLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding GalleryThreadDockHeightHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -1932,7 +1941,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="BooruClosedTabsDepthFieldLabel" Text="{Binding BooruClosedTabsDepthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding BooruClosedTabsDepthHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -2137,7 +2146,7 @@
                     </Border>
                     <Border Classes="settings-divider settings-conditional" desktop:SettingsConditional.When="{Binding AdaptiveRecheckEnabled}">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="AdaptiveRecheckStartFieldLabel" Text="{Binding AdaptiveRecheckStartLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -2151,7 +2160,7 @@
                     </Border>
                     <Border Classes="settings-divider settings-conditional" desktop:SettingsConditional.When="{Binding AdaptiveRecheckEnabled}">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="AdaptiveRecheckMinimumFieldLabel" Text="{Binding AdaptiveRecheckMinimumLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -2165,7 +2174,7 @@
                     </Border>
                     <Border Classes="settings-divider settings-conditional" desktop:SettingsConditional.When="{Binding AdaptiveRecheckEnabled}">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="AdaptiveRecheckMaximumFieldLabel" Text="{Binding AdaptiveRecheckMaximumLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -2447,7 +2456,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="PrivateTagParentLimitFieldLabel" Text="{Binding PrivateTagParentLimitLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding PrivateTagParentLimitHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -2459,7 +2468,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="SavedMediaFilterLimitFieldLabel" Text="{Binding SavedMediaFilterLimitLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding SavedMediaFilterLimitHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -2471,7 +2480,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="MediaIndexCacheMiBFieldLabel" Text="{Binding MediaIndexCacheMiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MediaIndexCacheMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -2880,7 +2889,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="MediaPanelMinimumPageWidthFieldLabel" Text="{Binding MediaPanelMinimumPageWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MediaPanelMinimumPageWidthHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -3041,7 +3050,7 @@
                     </Border>
                     <StackPanel x:Name="LimitsMediaDecoderRows" Spacing="0" />
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="ViewerBackdropCacheEntriesFieldLabel" Text="{Binding ViewerBackdropCacheEntriesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding ViewerBackdropCacheEntriesHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -3146,7 +3155,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="YtDlpExecutablePathFieldLabel" Text="{Binding YtDlpExecutablePathLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding YtDlpExecutablePathHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -3161,7 +3170,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="YtDlpSocketTimeoutSecondsFieldLabel" Text="{Binding YtDlpSocketTimeoutSecondsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding YtDlpSocketTimeoutSecondsHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -3656,7 +3665,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="UpdateIntervalFieldLabel" Text="{Binding UpdateIntervalLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding UpdateIntervalHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -3668,7 +3677,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="UpdateRetryFieldLabel" Text="{Binding UpdateRetryLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding UpdateRetryHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -3725,10 +3734,10 @@
                     </Border>
                     <Expander x:Name="SettingsSystemNotificationsGroup" wv:WorkViewElement.Id="settings.group.system-notifications" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,8,0,0">
                         <StackPanel x:Name="SettingsSystemNotificationsBody" Spacing="0" Margin="0,8,0,0">
-                            <TextBlock x:Name="SettingsSystemNotificationsHeading" Text="{Binding SystemNotificationsHeading}" Classes="section-title" TextWrapping="Wrap" Margin="0,0,0,4" />
+                            <TextBlock x:Name="SettingsSystemNotificationsHeading" Text="{Binding SystemNotificationsHeading}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding SystemNotificationsHint}" Classes="workspace-help" TextWrapping="Wrap" Margin="0,0,0,8" />
                             <Border Classes="settings-divider">
-                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                     <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                         <TextBlock x:Name="SystemNotifyDownloadsFieldLabel" Text="{Binding SystemNotifyDownloadsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding SystemNotifyDownloadsHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -3737,7 +3746,7 @@
                                 </Grid>
                             </Border>
                             <Border Classes="settings-divider">
-                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                     <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                         <TextBlock x:Name="SystemNotifyImportsFieldLabel" Text="{Binding SystemNotifyImportsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding SystemNotifyImportsHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -3746,7 +3755,7 @@
                                 </Grid>
                             </Border>
                             <Border Classes="settings-divider">
-                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                     <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                         <TextBlock x:Name="SystemNotifyExportsFieldLabel" Text="{Binding SystemNotifyExportsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding SystemNotifyExportsHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -3755,7 +3764,7 @@
                                 </Grid>
                             </Border>
                             <Border Classes="settings-divider">
-                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                     <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                         <TextBlock x:Name="SystemNotificationsMaxPerMinuteFieldLabel" Text="{Binding SystemNotificationsMaxPerMinuteLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding SystemNotificationsMaxPerMinuteHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -3767,7 +3776,7 @@
                                 </Grid>
                             </Border>
                             <Border Classes="settings-divider">
-                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                     <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                         <TextBlock x:Name="SystemNotificationQuietHoursEnabledFieldLabel" Text="{Binding SystemNotificationQuietHoursEnabledLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding SystemNotificationQuietHoursEnabledHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -3776,7 +3785,7 @@
                                 </Grid>
                             </Border>
                             <Border Classes="settings-divider settings-conditional" desktop:SettingsConditional.When="{Binding SystemNotificationQuietHoursEnabled}">
-                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}" IsEnabled="{Binding SystemNotificationQuietHoursEnabled}">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}" IsEnabled="{Binding SystemNotificationQuietHoursEnabled}">
                                     <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                         <TextBlock x:Name="SystemNotificationQuietHoursStartFieldLabel" Text="{Binding SystemNotificationQuietHoursStartLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding SystemNotificationQuietHoursStartHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -3788,7 +3797,7 @@
                                 </Grid>
                             </Border>
                             <Border Classes="settings-divider settings-conditional" desktop:SettingsConditional.When="{Binding SystemNotificationQuietHoursEnabled}">
-                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}" IsEnabled="{Binding SystemNotificationQuietHoursEnabled}">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}" IsEnabled="{Binding SystemNotificationQuietHoursEnabled}">
                                     <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                         <TextBlock x:Name="SystemNotificationQuietHoursEndFieldLabel" Text="{Binding SystemNotificationQuietHoursEndLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding SystemNotificationQuietHoursEndHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -3872,7 +3881,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="ShutdownTimeLimitSecondsFieldLabel" Text="{Binding ShutdownTimeLimitSecondsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding ShutdownTimeLimitSecondsHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -4061,7 +4070,7 @@
                             </Grid>
                         </Border>
                         <Border Classes="settings-divider">
-                            <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                 <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                     <TextBlock x:Name="PerfUnattributedReadMinutesFieldLabel" Text="{Binding PerfUnattributedReadMinutesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding PerfUnattributedReadMinutesHint}" Classes="workspace-help" TextWrapping="Wrap" />
