@@ -561,6 +561,7 @@ public sealed class ThemeStudioTests : IDisposable
     [InlineData("cancel")]
     [InlineData("escape")]
     [InlineData("close")]
+    [InlineData("owner")]
     public void DismissingTheStudioRestoresColorsAndDimensionsTogether(string dismiss) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -582,25 +583,54 @@ public sealed class ThemeStudioTests : IDisposable
             Assert.Equal(dialog.StudioDraft.Draft, applied[^1]);
             Assert.Equal(dialog.Model.Draft, colors[^1]);
 
-            if (dismiss == "escape")
+            if (dismiss == "owner") dialog.CloseWithOwner();
+            else
             {
-                KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
-                dialog.RaiseEvent(escape);
-                Assert.True(escape.Handled);
-            }
-            else if (dismiss == "cancel") dialog.CancelButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            else dialog.Close();
+                if (dismiss == "escape")
+                {
+                    KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+                    dialog.RaiseEvent(escape);
+                    Assert.True(escape.Handled);
+                }
+                else if (dismiss == "cancel") dialog.CancelButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                else dialog.Close();
 
-            Assert.True(dialog.IsVisible);
-            Window prompt = Assert.Single(dialog.OwnedWindows, window => window.IsVisible);
-            Button discard = Assert.Single(prompt.GetVisualDescendants().OfType<Button>(),
-                button => Equals(button.Content, Texts.T("dialog.discardChanges")));
-            discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(dialog.IsVisible);
+                Window prompt = Assert.Single(dialog.OwnedWindows, window => window.IsVisible);
+                Button discard = Assert.Single(prompt.GetVisualDescendants().OfType<Button>(),
+                    button => Equals(button.Content, Texts.T("dialog.discardChanges")));
+                discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
             await BooruTestSupport.WaitAsync(() => !dialog.IsVisible, "the studio to close after discarding its drafts");
 
             Assert.Equal(saved, applied[^1]);
             Assert.Equal(dialog.Model.Saved, colors[^1]);
             Assert.Equal(0, commits);
+        }
+        finally { if (dialog.IsVisible) dialog.CloseWithOwner(); }
+    });
+
+    [Fact]
+    public void ApplyCommitsDimensionsOnceWhenColorsAreUnchanged() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        List<(ThemeColorOverrides? Colors, ThemeStudioDimensions? Dimensions)> commits = [];
+        ThemeColorsDialog dialog = Dialog(out _, out _, commit: (_, colors, dimensions) =>
+        {
+            commits.Add((colors, dimensions));
+            return Task.CompletedTask;
+        });
+        dialog.Show();
+        try
+        {
+            dialog.TypeSlider.Slider.Value = 120;
+            Assert.True(dialog.ApplyButton.IsEnabled);
+            await dialog.ApplyNowAsync();
+
+            var (colors, dimensions) = Assert.Single(commits);
+            Assert.Null(colors);
+            Assert.Equal(120, Assert.IsType<ThemeStudioDimensions>(dimensions).UiTextPercent);
+            Assert.False(dialog.StudioDraft!.IsDirty);
         }
         finally { if (dialog.IsVisible) dialog.CloseWithOwner(); }
     });
