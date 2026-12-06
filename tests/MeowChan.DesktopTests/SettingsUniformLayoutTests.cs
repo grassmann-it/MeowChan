@@ -223,7 +223,7 @@ public sealed class SettingsUniformLayoutTests
     public void ConditionalRowsAreMarkedAndIndentedUnderTheirParent()
     {
         XElement[] rows = Markup().Descendants().Where(e => e.Attribute(Desktop + "SettingsConditional.When") != null).ToArray();
-        Assert.Equal(13, rows.Length);
+        Assert.Equal(15, rows.Length);
         foreach (XElement row in rows)
         {
             Assert.Equal("Border", row.Name.LocalName);
@@ -239,6 +239,11 @@ public sealed class SettingsUniformLayoutTests
         {
             XElement row = Assert.Single(rows, r => r.Descendants().Any(d => Name(d) == "AdaptiveRecheck" + interval + "SecondsInput"));
             Assert.Equal("{Binding AdaptiveRecheckEnabled}", (string?)row.Attribute(Desktop + "SettingsConditional.When"));
+        }
+        foreach (string bound in new[] { "Start", "End" })
+        {
+            XElement row = Assert.Single(rows, r => r.Descendants().Any(d => Name(d) == "SystemNotificationQuietHours" + bound + "Input"));
+            Assert.Equal("{Binding SystemNotificationQuietHoursEnabled}", (string?)row.Attribute(Desktop + "SettingsConditional.When"));
         }
         // The two slideshow sub-rows are one level deeper.
         Assert.Equal(2, rows.Count(r => HasClass(r, "settings-conditional-nested")));
