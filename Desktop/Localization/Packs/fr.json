@@ -4,7 +4,7 @@
   "nativeName": "Français (Untested)",
   "strings": {
     "settings.windowMaterial.label": "Matériau de la fenêtre",
-    "settings.windowMaterial.hint": "Automatique est le réglage par défaut. Il essaie Mica, Acrylique puis Flou, avant d’utiliser un fond opaque. L’effet actif est affiché ci-dessous. Enregistrez vos modifications pour les conserver. Les cartes de contenu et les vidéos restent opaques.",
+    "settings.windowMaterial.hint": "Désactivé est le réglage par défaut. Le mode Automatique essaie Mica, Acrylique puis Flou, avant d’utiliser un fond opaque. L’effet actif est affiché ci-dessous. Enregistrez vos modifications pour les conserver. Les cartes de contenu et les vidéos restent opaques.",
     "settings.windowMaterial.off": "Désactivé",
     "settings.windowMaterial.automatic": "Automatique",
     "settings.windowMaterial.mica": "Mica (sous Windows 11)",

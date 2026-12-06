@@ -4,7 +4,7 @@
   "nativeName": "Polski (Untested)",
   "strings": {
     "settings.windowMaterial.label": "Materiał okna",
-    "settings.windowMaterial.hint": "Ustawieniem domyślnym jest tryb automatyczny. Próbuje kolejno efektów Mica, Akryl i Rozmycie, a na końcu używa nieprzezroczystego tła. Aktywny efekt jest podany poniżej. Zapisz zmiany, aby je zachować. Karty zawartości i filmy pozostają nieprzezroczyste.",
+    "settings.windowMaterial.hint": "Ustawienie domyślne to Wyłączony. Tryb automatyczny próbuje kolejno efektów Mica, Akryl i Rozmycie, a na końcu używa nieprzezroczystego tła. Aktywny efekt jest podany poniżej. Zapisz zmiany, aby je zachować. Karty zawartości i filmy pozostają nieprzezroczyste.",
     "settings.windowMaterial.off": "Wyłączony",
     "settings.windowMaterial.automatic": "Automatyczny",
     "settings.windowMaterial.mica": "Mica (w Windows 11)",

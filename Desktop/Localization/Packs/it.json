@@ -4,7 +4,7 @@
   "nativeName": "Italiano (Untested)",
   "strings": {
     "settings.windowMaterial.label": "Materiale della finestra",
-    "settings.windowMaterial.hint": "Automatico è l’impostazione predefinita. Prova Mica, acrilico e sfocatura in quest’ordine e infine usa uno sfondo opaco. L’effetto attivo è indicato qui sotto. Salva per conservare le modifiche. Le schede dei contenuti e i video restano opachi.",
+    "settings.windowMaterial.hint": "Disattivato è l’impostazione predefinita. La modalità Automatica prova Mica, acrilico e sfocatura in quest’ordine e infine usa uno sfondo opaco. L’effetto attivo è indicato qui sotto. Salva per conservare le modifiche. Le schede dei contenuti e i video restano opachi.",
     "settings.windowMaterial.off": "Disattivato",
     "settings.windowMaterial.automatic": "Automatico",
     "settings.windowMaterial.mica": "Mica (su Windows 11)",

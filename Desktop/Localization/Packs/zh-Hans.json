@@ -4,7 +4,7 @@
   "nativeName": "简体中文 (Untested)",
   "strings": {
     "settings.windowMaterial.label": "窗口材质",
-    "settings.windowMaterial.hint": "默认选项为“自动”。它依次尝试云母、亚克力和模糊，最后使用不透明背景。当前生效的效果显示在下方。请保存以保留更改。内容卡片和视频保持不透明。",
+    "settings.windowMaterial.hint": "默认选项为“关闭”。“自动”模式会依次尝试云母、亚克力和模糊，最后使用不透明背景。当前生效的效果显示在下方。请保存以保留更改。内容卡片和视频保持不透明。",
     "settings.windowMaterial.off": "关闭",
     "settings.windowMaterial.automatic": "自动",
     "settings.windowMaterial.mica": "云母（Windows 11）",

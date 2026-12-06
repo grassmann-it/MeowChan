@@ -6,9 +6,8 @@ namespace MeowChan;
 
 public partial class Config
 {
-    // Older profiles with no WindowMaterial key inherit the default. A stored Off
-    // must be preserved since older versions serialized it for explicit choices too.
-    private string _windowMaterial = nameof(Desktop.WindowMaterialMode.Automatic);
+    // Older profiles with no WindowMaterial key inherit Off. The setter keeps stored choices.
+    private string _windowMaterial = nameof(Desktop.WindowMaterialMode.Off);
     private int _windowMaterialOpacity = Desktop.WindowMaterialPreferences.OpacityDefault;
     private Desktop.WindowMaterialZones _windowMaterialZones = Desktop.WindowMaterialPreferences.DefaultZones;
 

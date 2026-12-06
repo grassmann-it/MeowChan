@@ -4,7 +4,7 @@
   "nativeName": "Čeština (Untested)",
   "strings": {
     "settings.windowMaterial.label": "Materiál okna",
-    "settings.windowMaterial.hint": "Výchozí volba je Automaticky. Zkouší postupně Mica, akryl a rozostření a nakonec použije neprůhledné pozadí. Aktivní efekt je uveden níže. Změny zachováte uložením. Karty obsahu a video zůstávají neprůhledné.",
+    "settings.windowMaterial.hint": "Výchozí volba je Vypnuto. Režim Automaticky zkouší postupně Mica, akryl a rozostření a nakonec použije neprůhledné pozadí. Aktivní efekt je uveden níže. Změny zachováte uložením. Karty obsahu a video zůstávají neprůhledné.",
     "settings.windowMaterial.off": "Vypnuto",
     "settings.windowMaterial.automatic": "Automaticky",
     "settings.windowMaterial.mica": "Mica (ve Windows 11)",

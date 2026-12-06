@@ -4,7 +4,7 @@
   "nativeName": "Português (Brasil) (Untested)",
   "strings": {
     "settings.windowMaterial.label": "Material da janela",
-    "settings.windowMaterial.hint": "Automático é o padrão. Ele tenta Mica, Acrílico e Desfoque nessa ordem e, por fim, usa um fundo opaco. O efeito ativo aparece abaixo. Salve para manter as alterações. Os cartões de conteúdo e os vídeos continuam opacos.",
+    "settings.windowMaterial.hint": "Desativado é o padrão. O modo Automático tenta Mica, Acrílico e Desfoque nessa ordem e, por fim, usa um fundo opaco. O efeito ativo aparece abaixo. Salve para manter as alterações. Os cartões de conteúdo e os vídeos continuam opacos.",
     "settings.windowMaterial.off": "Desativado",
     "settings.windowMaterial.automatic": "Automático",
     "settings.windowMaterial.mica": "Mica (no Windows 11)",

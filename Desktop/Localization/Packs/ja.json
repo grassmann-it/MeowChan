@@ -4,7 +4,7 @@
   "nativeName": "日本語 (Untested)",
   "strings": {
     "settings.windowMaterial.label": "ウィンドウの素材",
-    "settings.windowMaterial.hint": "既定は「自動」です。Mica、アクリル、ぼかしの順に試し、使える効果がなければ不透明な背景になります。適用中の効果は下に表示されます。変更を保持するには保存してください。コンテンツカードと動画は不透明のままです。",
+    "settings.windowMaterial.hint": "既定は「オフ」です。「自動」ではMica、アクリル、ぼかしの順に試し、使える効果がなければ不透明な背景になります。適用中の効果は下に表示されます。変更を保持するには保存してください。コンテンツカードと動画は不透明のままです。",
     "settings.windowMaterial.off": "オフ",
     "settings.windowMaterial.automatic": "自動",
     "settings.windowMaterial.mica": "Mica（Windows 11）",

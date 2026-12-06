@@ -4,7 +4,7 @@
   "nativeName": "한국어 (Untested)",
   "strings": {
     "settings.windowMaterial.label": "창 재질",
-    "settings.windowMaterial.hint": "기본값은 자동입니다. Mica, 아크릴, 흐림 순서로 시도한 뒤 불투명한 배경을 사용합니다. 현재 적용된 효과는 아래에 표시됩니다. 변경 사항을 유지하려면 저장하세요. 콘텐츠 카드와 동영상은 불투명하게 유지됩니다.",
+    "settings.windowMaterial.hint": "기본값은 끔입니다. 자동 모드에서는 Mica, 아크릴, 흐림 순서로 시도한 뒤 불투명한 배경을 사용합니다. 현재 적용된 효과는 아래에 표시됩니다. 변경 사항을 유지하려면 저장하세요. 콘텐츠 카드와 동영상은 불투명하게 유지됩니다.",
     "settings.windowMaterial.off": "끔",
     "settings.windowMaterial.automatic": "자동",
     "settings.windowMaterial.mica": "Mica(Windows 11)",

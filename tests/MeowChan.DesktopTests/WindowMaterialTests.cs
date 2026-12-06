@@ -142,11 +142,11 @@ public sealed class WindowMaterialTests
     }
 
     [Fact]
-    public void ConfigDefaultsToAutomatic()
+    public void ConfigDefaultsToOff()
     {
         var config = new Config();
-        Assert.Equal("Automatic", config.WindowMaterial);
-        Assert.True(WindowMaterialPreferences.FromConfig(config).WantsBackdrop);
+        Assert.Equal("Off", config.WindowMaterial);
+        Assert.False(WindowMaterialPreferences.FromConfig(config).WantsBackdrop);
         Assert.Equal(WindowMaterialPreferences.OpacityDefault, config.WindowMaterialOpacity);
         Assert.True(config.WindowMaterialGrain);
         Assert.True(config.DisableEffectsOnBatteryOrRdp);
@@ -155,13 +155,14 @@ public sealed class WindowMaterialTests
     }
 
     [Theory]
-    [InlineData("{}", "Automatic")]
-    [InlineData("""{"PreferenceDefaultsRevision":3,"WindowMaterialOpacity":90}""", "Automatic")]
+    [InlineData("{}", "Off")]
+    [InlineData("""{"PreferenceDefaultsRevision":3,"WindowMaterialOpacity":90}""", "Off")]
     [InlineData("""{"WindowMaterial":"Off"}""", "Off")]
     [InlineData("""{"PreferenceDefaultsRevision":3,"WindowMaterial":"Off"}""", "Off")]
     [InlineData("""{"WindowMaterial":"Acrylic"}""", "Acrylic")]
     [InlineData("""{"WindowMaterial":"Automatic"}""", "Automatic")]
-    public void ExistingProfilesInheritAutomaticOnlyWithoutAStoredMode(string json, string expected)
+    [InlineData("""{"PreferenceDefaultsRevision":3,"WindowMaterial":"Automatic"}""", "Automatic")]
+    public void ExistingProfilesInheritOffUnlessTheyHaveAStoredMode(string json, string expected)
     {
         Config config = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!;
         Assert.Equal(expected, config.WindowMaterial);

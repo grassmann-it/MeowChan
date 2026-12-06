@@ -87,6 +87,20 @@ public sealed class SettingsResetCoverageTests : IDisposable
     }
 
     [Fact]
+    public void InterfaceResetReturnsWindowMaterialToOff()
+    {
+        var config = new Config { WindowMaterial = "Automatic" };
+        WithEditors(config, (editor, _) =>
+        {
+            editor.IsAvailable = true;
+            Assert.Equal(WindowMaterialMode.Automatic, editor.WindowMaterialDraft.Mode);
+            editor.ResetDraft(SettingsEditor.SettingsResetScope.Interface);
+            Assert.Equal(WindowMaterialMode.Off, editor.WindowMaterialDraft.Mode);
+            Assert.Equal("Automatic", config.WindowMaterial);
+        });
+    }
+
+    [Fact]
     public void TheResetStatusIsRetiredByTheNextEditAndByDiscard()
     {
         // "Defaults loaded into the draft. Save to apply them." is only true right after the reset. An edit or a discard
