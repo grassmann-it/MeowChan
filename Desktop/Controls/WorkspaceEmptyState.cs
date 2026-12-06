@@ -100,7 +100,7 @@ internal sealed class WorkspaceEmptyState : StackPanel
                 _compactContent = compact;
                 Control[] content = Children.Where(child => !ReferenceEquals(child, _mascot)).ToArray();
                 foreach (Control child in content) Children.Remove(child);
-                if (_titleText != null) compact.Children.Add(_titleText);
+                // The title is already one of the children (PlaceHeader put it there): each child moves exactly once.
                 foreach (Control child in content) compact.Children.Add(child);
                 Children.Add(compact);
                 Classes.Add(CompactClass);
