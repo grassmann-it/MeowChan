@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -35,12 +36,13 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
     private readonly Actions _actions;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly ListBox _entries = new() { MaxHeight = 208 };
-    private readonly StackPanel _details = new() { Spacing = 8 };
+    private readonly StackPanel _details = new() { Spacing = WorkspaceMetrics.Space8 };
     private readonly Expander _recoveryDetails = new()
     {
         Name = "LegacyTrashRecoveryDetails", HorizontalContentAlignment = HorizontalAlignment.Stretch
     };
-    private readonly TextBlock _empty = Line("LegacyTrashEmpty");
+    private readonly WorkspaceEmptyState _emptyState = WorkspaceEmptyState.Create("LegacyTrashEmptyState", Texts.T("legacyTrash.empty"),
+        sentenceName: "LegacyTrashEmpty");
     private readonly TextBlock _hiddenNotice = Line("LegacyTrashHiddenCount");
     private readonly TextBlock _purgeUnavailable = Line("LegacyTrashPurgeUnavailable");
     private readonly TextBlock _status = Line("LegacyTrashStatus");
@@ -69,13 +71,20 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         AutomationProperties.SetName(_entries, Texts.T("legacyTrash.entries"));
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Assertive);
-        _entries.ItemTemplate = new FuncDataTemplate<LegacyTrashEntry>((entry, _) => entry == null ? null : new StackPanel
+        ScrollViewer.SetHorizontalScrollBarVisibility(_entries, ScrollBarVisibility.Disabled);
+        _entries.ItemTemplate = new FuncDataTemplate<LegacyTrashEntry>((entry, _) =>
         {
-            Children =
+            if (entry == null) return null;
+            TextBlock name = new() { Text = entry.Snapshot.Original.Name, TextTrimming = TextTrimming.CharacterEllipsis };
+            ToolTip.SetTip(name, entry.Snapshot.Original.Name);
+            return new StackPanel
             {
-                new TextBlock { Text = entry.Snapshot.Original.Name, TextTrimming = TextTrimming.CharacterEllipsis },
-                new TextBlock { Text = DescribePhase(entry), Classes = { "muted" } }
-            }
+                Children =
+                {
+                    name,
+                    new TextBlock { Text = DescribePhase(entry), Classes = { "muted" } }
+                }
+            };
         });
 
         _entries.SelectionChanged += (_, _) => RenderSelection();
@@ -94,23 +103,23 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         var entryActions = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
-            ItemSpacing = 8,
-            LineSpacing = 8,
+            ItemSpacing = WorkspaceMetrics.Space8,
+            LineSpacing = WorkspaceMetrics.Space8,
             Children = { _return, _recheck, _restore, _release }
         };
         var body = new StackPanel
         {
-            Margin = new Thickness(16, 0, 16, 16),
-            Spacing = 12,
-            Children = { _empty, _hiddenNotice, _entries, _details, entryActions, _recoveryDetails, _purgeUnavailable }
+            Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset),
+            Spacing = WorkspaceMetrics.Space12,
+            Children = { _emptyState, _hiddenNotice, _entries, _details, entryActions, _recoveryDetails, _purgeUnavailable }
         };
         DialogWindow.Frame(this, DialogFrame.Build(null, body, DialogFooter.Build(
-            _close, [_refresh, _emptyBin], _status, statusAbove: true), _error), modal: true);
+            _close, status: _status, statusAbove: true, leading: [_refresh, _emptyBin]), _error), modal: true);
         DialogEscape.Attach(this, isBusy: () => _busy);
         Opened += (_, _) =>
         {
             _close.Focus();
-            OpenActions.Start(() => RunAsync(RefreshAsync), "legacy-trash.load");
+            OpenActions.Start(() => RunAsync(RefreshAsync, focusEntriesOnLoad: true), "legacy-trash.load");
         };
         Closing += (_, e) => { if (_busy && e.CloseReason == WindowCloseReason.WindowClosing) e.Cancel = true; };
         Closed += (_, _) => EndLifetime();
@@ -130,7 +139,9 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         _recoveryDetails.IsVisible = false;
         _entries.MaxHeight = entry is { CanReturn: true } ? 104 : 208;
         _entries.IsVisible = _shown.Count > 0;
-        SetMessage(_empty, _loaded && _shown.Count == 0 && _hidden == 0 ? Texts.T("legacyTrash.empty") : null);
+        bool empty = _loaded && _shown.Count == 0 && _hidden == 0;
+        _emptyState.IsVisible = empty;
+        SetMessage(_emptyState.Sentence!, empty ? Texts.T("legacyTrash.empty") : null);
         SetMessage(_hiddenNotice, _loaded && _hidden > 0 ? MediaLibraryCatalog.ContentBoundaryCount(_hidden) : null);
         SetMessage(_purgeUnavailable, !_actions.CanPurge && _shown.Count > 0 ? Texts.T("legacyTrash.purgeUnavailable") : null);
         if (entry != null)
@@ -473,7 +484,7 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         await RefreshAsync(token);
     }
 
-    private async Task RunAsync(Func<CancellationToken, Task> execute)
+    private async Task RunAsync(Func<CancellationToken, Task> execute, bool focusEntriesOnLoad = false)
     {
         if (_busy || _closed) return;
         var previousFocus = FocusManager?.GetFocusedElement() as Control;
@@ -494,6 +505,8 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
             {
                 SetMessage(_status, null);
                 UpdateActions();
+                if (focusEntriesOnLoad && _shown.Count > 0 && _entries is { IsVisible: true, IsEffectivelyEnabled: true })
+                    _entries.Focus();
                 if (FocusManager?.GetFocusedElement() == null)
                 {
                     if (previousFocus is not { IsVisible: true, IsEffectivelyEnabled: true } || !previousFocus.Focus())
