@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Storage;
 
 namespace MeowChan.FolderSources;
 
@@ -57,8 +58,9 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
 {
     internal const int DefaultParallelism = 2, MinimumParallelism = 1, ParallelismCeiling = 8;
     internal const int DefaultMaxFileGiB = 8, MinimumMaxFileGiB = 1, MaxFileGiBCeiling = 1_024;
-    internal const int DefaultBackgroundReadMiBPerMinute = 64, MinimumBackgroundReadMiBPerMinute = 1,
-        MaximumBackgroundReadMiBPerMinute = 4_096;
+    internal const int DefaultBackgroundReadMiBPerMinute = LocalMediaReadBudget.DefaultMiBPerMinute,
+        MinimumBackgroundReadMiBPerMinute = LocalMediaReadBudget.MinimumMiBPerMinute,
+        MaximumBackgroundReadMiBPerMinute = LocalMediaReadBudget.MaximumMiBPerMinute;
     /// <summary>Fixed: how long the user must have been idle before the background pass reads again.</summary>
     internal static readonly TimeSpan IdleDelay = TimeSpan.FromSeconds(3);
     /// <summary>Fixed: background digests committed in one transaction at most, and the longest a background digest waits for it.</summary>
@@ -67,7 +69,7 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
     /// <summary>Waiting view jobs by default: the gallery window of 16 files on each side and the opened one.</summary>
     internal const int DefaultViewQueueLimit = 33;
     private const int BufferBytes = 1024 * 1024;
-    private const int BackgroundBlockBytes = 256 * 1024;
+    private const int BackgroundBlockBytes = LocalMediaReadBudget.BlockBytes;
 
     private sealed class Job(Guid item, FolderSourceHashPriority priority, CancellationTokenSource cancel)
     {
@@ -107,10 +109,7 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
     private int _active;
     private long _order;
     private long _maxFileBytes = (long)DefaultMaxFileGiB * 1024 * 1024 * 1024;
-    // At most one background block of credit can accumulate while idle.
-    private int _backgroundReadMiBPerMinute = DefaultBackgroundReadMiBPerMinute;
-    private double _backgroundReadCredit = BackgroundBlockBytes;
-    private long _lastBudgetRefill;
+    private readonly LocalMediaReadBudget _readBudget;
     private long _hashed;
     private long _lastActivityTicks = DateTime.UtcNow.Ticks - TimeSpan.FromHours(1).Ticks;
     private bool _paused;
@@ -120,12 +119,13 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
     private CancellationTokenSource? _backgroundStop;
     private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    internal FolderSourceHasher(FolderSourceCatalog catalog, Func<DateTimeOffset>? clock = null, TimeProvider? readClock = null)
+    internal FolderSourceHasher(FolderSourceCatalog catalog, Func<DateTimeOffset>? clock = null, TimeProvider? readClock = null,
+        LocalMediaReadBudget? readBudget = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
         _readClock = readClock ?? TimeProvider.System;
-        _lastBudgetRefill = _readClock.GetTimestamp();
+        _readBudget = readBudget ?? new(_readClock);
         _commitTimer = new Timer(_ => _ = CommitPendingAsync(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
@@ -155,16 +155,15 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
 
     internal int BackgroundReadMiBPerMinute
     {
-        get { lock (_sync) return _backgroundReadMiBPerMinute; }
+        get => _readBudget.MiBPerMinute;
         set
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(value, MinimumBackgroundReadMiBPerMinute);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaximumBackgroundReadMiBPerMinute);
             lock (_sync)
             {
-                if (_backgroundReadMiBPerMinute == value) return;
-                RefillReadBudgetLocked();
-                _backgroundReadMiBPerMinute = value;
+                if (_readBudget.MiBPerMinute == value) return;
+                _readBudget.MiBPerMinute = value;
                 Wake();
             }
         }
@@ -417,14 +416,6 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
         { return (FolderSourceHashOutcome.Unreadable, null); }
     }
 
-    private void RefillReadBudgetLocked()
-    {
-        long now = _readClock.GetTimestamp();
-        _backgroundReadCredit = Math.Min(BackgroundBlockBytes, _backgroundReadCredit +
-            _readClock.GetElapsedTime(_lastBudgetRefill, now).TotalMinutes * _backgroundReadMiBPerMinute * BufferBytes);
-        _lastBudgetRefill = now;
-    }
-
     private async Task WaitForBackgroundReadAsync(Job job, int bytes, CancellationToken token)
     {
         while (true)
@@ -435,16 +426,12 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
             lock (_sync)
             {
                 if (job.Priority != FolderSourceHashPriority.Background) return;
-                RefillReadBudgetLocked();
                 TimeSpan idleWait = IdleDelay - TimeSpan.FromTicks(DateTime.UtcNow.Ticks - Interlocked.Read(ref _lastActivityTicks));
-                if (!_paused && !_backgroundDeferred && idleWait <= TimeSpan.Zero && _backgroundReadCredit >= bytes)
-                {
-                    _backgroundReadCredit -= bytes;
+                TimeSpan budgetWait = TimeSpan.Zero;
+                if (!_paused && !_backgroundDeferred && idleWait <= TimeSpan.Zero && _readBudget.TryTake(bytes, out budgetWait))
                     return;
-                }
-                double budgetWait = (bytes - _backgroundReadCredit) * 60_000 / (_backgroundReadMiBPerMinute * (double)BufferBytes);
                 wait = _paused || _backgroundDeferred ? Timeout.InfiniteTimeSpan
-                    : TimeSpan.FromMilliseconds(Math.Max(1, Math.Ceiling(Math.Max(idleWait.TotalMilliseconds, budgetWait))));
+                    : idleWait > budgetWait ? idleWait : budgetWait;
                 wake = _wake.Task;
             }
             // Foreground work may take the slot while this file keeps its partial hash.

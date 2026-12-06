@@ -205,7 +205,7 @@ internal static class BooruMediaProjection
     /// times) without the manifest being opened: equal identity means equal bytes, so the lookup would find the same record.
     /// </summary>
     internal static async Task<Result> EntriesAsync(BooruCatalogSnapshot catalog, MediaManifestCache manifests, MediaLibrarySnapshot? previous,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Func<ResourceId, bool>? mayRead = null)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(manifests);
@@ -227,7 +227,7 @@ internal static class BooruMediaProjection
                 ? DanbooruPostReference.ComparePostIds(left.PostId, right.PostId) : string.CompareOrdinal(left.PostId, right.PostId))))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!record.Identity.IsValid) continue;
+            if (!record.Identity.IsValid || mayRead?.Invoke(BooruMediaIdentity.Thread(record.Identity)) == false) continue;
             MediaAssetReference? asset = null;
             MediaAssetSnapshot? manifest = null;
             string? directory = DirectoryOf(record);

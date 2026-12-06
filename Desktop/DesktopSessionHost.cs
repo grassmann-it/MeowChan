@@ -92,6 +92,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         // One profile per process: every session policy without its own value follows this profile's setting (P-075).
         MeowChan.Http.RequestPolicyState.DefaultRecoveryQuietPeriod = TimeSpan.FromSeconds(config.HostRecoverySeconds);
         if (_backgroundWork.SetEnabled(config.BackgroundProfileEnabled)) ApplyBackgroundWork();
+        ApplyPhotoHashSettings(config);
     }
 
     // P-096: the opt-in background profile, driven by the window's tray state.
@@ -122,6 +123,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             catchUpRescan = !_backgroundWork.DeferBackgroundWork && _folderSourceRescanPending;
             if (catchUpRescan) _folderSourceRescanPending = false;
         }
+        if (_backgroundWork.DeferBackgroundWork) DeferPhotoBackground();
         if (catchUpRescan) _ = Task.Run(RescanAllFolderSourcesOnTimerAsync);
     }
     internal long ReceivedMediaBytes => _registry.ReceivedMediaBytes;
@@ -278,6 +280,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 TryCleanup("performance monitor", StopPerformanceMonitor);
                 TryCleanup("download queue", () => queue?.DisposeAsync().AsTask().GetAwaiter().GetResult());
                 TryCleanup("folder sources", () => StopFolderSourcesAsync().GetAwaiter().GetResult());
+                TryCleanup("photo work gate", _photoWork.Dispose);
                 // The probe may already be running describe workers and writing its cache.
                 TryCleanup("startup cancellation", _startupCancellation.Cancel);
                 TryCleanup("performance minutes", () => _performanceMinutesTask.GetAwaiter().GetResult());
@@ -475,6 +478,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (State == DesktopSessionState.Ready) StartMediaInventory();
             if (State == DesktopSessionState.Ready) _downloadQueue.DeferLegacyTargetChecks = false;
             StorageRelocation?.StartFollowUp();
+            if (State == DesktopSessionState.Ready) StartPhotoHash();
         }
         catch (Exception exception)
         {
@@ -1116,6 +1120,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         using var measurement = MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.shutdown.engine", epoch: _epoch);
         lock (_lifecycle) { _booruHiddenRelease?.Dispose(); _booruHiddenRelease = null; }
         Task startupCanceled = _startupCancellation.CancelAsync();
+        Task photoStopped = StopPhotoHashAsync();
         // Danbooru watchers stop first, while the shared queue still runs and the profile still accepts writes.
         if (_storageConfirmation is { } storage)
         {
@@ -1131,6 +1136,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         await Drain(startupCanceled).ConfigureAwait(false);
         await Drain(_performanceMinutesTask).ConfigureAwait(false);
         await Drain(restoration).ConfigureAwait(false);
+        await Drain(photoStopped).ConfigureAwait(false);
         await Drain(_mediaInventoryTask).ConfigureAwait(false);
         if (_storageRelocation is { } relocation)
             await Drain(relocation.DisposeAsync().AsTask()).ConfigureAwait(false);

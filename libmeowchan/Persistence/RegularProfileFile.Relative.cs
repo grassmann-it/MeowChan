@@ -9,7 +9,7 @@ internal static partial class RegularProfileFile
 {
     // The verified parent is the lookup root, even if its old path now names another directory.
     internal static FileStream OpenReadRelative(SafeFileHandle directory, string name, bool allowRecall = true,
-        bool forRename = false, bool pinName = false, bool forDelete = false)
+        bool forRename = false, bool pinName = false, bool forDelete = false, int bufferSize = 81920)
     {
         if (name.Length == 0 || name is "." or ".." || name.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
             throw new InvalidDataException("A single regular filename was expected.");
@@ -30,7 +30,7 @@ internal static partial class RegularProfileFile
             if (!regular) throw new InvalidDataException("The saved file is not a regular file.");
             if (localDarwin && !Storage.LegacyMediaPosixFile.IsMaterializedDarwinFile(file, null))
                 throw new IOException("The local file is unavailable.");
-            stream = new FileStream(file, FileAccess.Read, 81920, isAsync: false);
+            stream = new FileStream(file, FileAccess.Read, bufferSize, isAsync: false);
             file = null; // The constructed stream now owns the validated handle.
         }
         finally

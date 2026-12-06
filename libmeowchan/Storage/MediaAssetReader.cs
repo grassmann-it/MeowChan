@@ -171,8 +171,13 @@ public sealed class MediaAssetSnapshot
     internal Task<Stream> OpenSessionVerifiedReadAsync(string assetId, VerifiedFileMemo? memo, CancellationToken cancellationToken = default) =>
         OpenVerifiedReadCoreAsync(assetId, memo, cancellationToken);
 
+    internal Task<Stream> OpenSessionVerifiedReadAsync(string assetId, VerifiedFileMemo memo,
+        Func<int, CancellationToken, Task> reserveRead, Func<Func<FileStream>, FileStream> guardedOpen, CancellationToken token) =>
+        OpenVerifiedReadCoreAsync(assetId, memo, token, reserveRead: reserveRead, guardedOpen: guardedOpen);
+
     private async Task<Stream> OpenVerifiedReadCoreAsync(string assetId, VerifiedFileMemo? memo,
-        CancellationToken cancellationToken, ProfileDirectoryIdentity? directoryIdentity = null, Action<string>? hashed = null)
+        CancellationToken cancellationToken, ProfileDirectoryIdentity? directoryIdentity = null, Action<string>? hashed = null,
+        Func<int, CancellationToken, Task>? reserveRead = null, Func<Func<FileStream>, FileStream>? guardedOpen = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         FileStream? ownedStream = null;
@@ -196,7 +201,14 @@ public sealed class MediaAssetSnapshot
                 bool useIdentityMemo = memo != null && (!windows || directoryIdentity == null);
                 RegularProfileFileIdentity? identity = useIdentityMemo && !windows ? RegularProfileFile.TryGetIdentity(asset.Path) : null;
                 long? changeSequence = null;
-                ownedStream = OpenAssetStream(asset.Path, directoryIdentity);
+                if (reserveRead == null) ownedStream = OpenAssetStream(asset.Path, directoryIdentity);
+                else
+                {
+                    using var parent = ProfileDirectoryIdentity.OpenDirectory(Path.GetDirectoryName(asset.Path)!);
+                    ownedStream = guardedOpen!(() => RegularProfileFile.OpenReadRelative(parent, Path.GetFileName(asset.Path),
+                        allowRecall: false, bufferSize: 1));
+                    if (identity != RegularProfileFile.TryGetIdentity(ownedStream)) identity = null;
+                }
                 if (useIdentityMemo && windows
                     && RegularProfileFile.TryGetStableWindowsHandleIdentity(ownedStream, deniesWriters: true) is { } stable)
                     (identity, changeSequence) = (stable.Identity, stable.ChangeSequence);
@@ -210,7 +222,8 @@ public sealed class MediaAssetSnapshot
                 }
                 else
                 {
-                    byte[] digest = await HashAssetAsync(asset.Path, ownedStream, cancellationToken, hashed).ConfigureAwait(false);
+                    using var budgeted = reserveRead == null ? null : new BudgetedMediaReadStream(ownedStream, reserveRead, cancellationToken);
+                    byte[] digest = await HashAssetAsync(asset.Path, budgeted ?? (Stream)ownedStream, cancellationToken, hashed).ConfigureAwait(false);
                     if (!string.Equals(Convert.ToHexString(digest), asset.Sha256, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("The recorded media asset no longer matches its committed checksum.");
                     cancellationToken.ThrowIfCancellationRequested();
@@ -286,6 +299,25 @@ public static class MediaAssetReader
     internal static Task<MediaAssetSnapshot> OpenForPreviewAsync(string threadDirectory, CancellationToken cancellationToken = default) =>
         Open(threadDirectory, preview: true, cancellationToken);
 
+    internal static async Task<MediaAssetSnapshot> OpenLocalForPhotoHashAsync(string directory, string profile, CancellationToken token,
+        Func<Func<FileStream>, FileStream> guardedOpen, bool includeReservations = true)
+    {
+        string full = Path.GetFullPath(directory);
+        MediaAssetSnapshot snapshot;
+        if (VirtualMediaManifests.TryOpen(full, token, out Task<MediaAssetSnapshot> virtualManifest, preview: true))
+            snapshot = await virtualManifest.ConfigureAwait(false);
+        else
+        {
+            token.ThrowIfCancellationRequested();
+            if (!System.IO.Directory.Exists(full))
+                return new(full, MediaManifestStatus.Missing, null, null, Array.Empty<MediaAssetReference>());
+            using var root = ProfileDirectoryIdentity.OpenDirectory(full);
+            snapshot = await MediaStore.ReadAssetSnapshotAsync(full, token, root, allowRecall: false,
+                guardedOpen: guardedOpen).ConfigureAwait(false);
+        }
+        return snapshot.ForProfile(profile, includeReservations ? LegacyTrashService.ReadReservedPaths(profile, snapshot.OriginalDirectory) : null);
+    }
+
     private static Task<MediaAssetSnapshot> Open(string threadDirectory, bool preview, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(threadDirectory);
@@ -315,14 +347,14 @@ public sealed partial class MediaStore
 
     internal static async Task<MediaAssetSnapshot> ReadAssetSnapshotAsync(string directory, CancellationToken cancellationToken,
         SafeFileHandle? root = null, bool allowRecall = true, bool includeLegacy = true,
-        Action<string, RegularProfileFileIdentity>? onManifestRead = null)
+        Action<string, RegularProfileFileIdentity>? onManifestRead = null, Func<Func<FileStream>, FileStream>? guardedOpen = null)
     {
         string fileName = ManifestFileName;
-        ManifestRead read = await ReadManifestAsync(directory, fileName, cancellationToken, root, allowRecall).ConfigureAwait(false);
+        ManifestRead read = await ReadManifestAsync(directory, fileName, cancellationToken, root, allowRecall, guardedOpen: guardedOpen).ConfigureAwait(false);
         if (read.Missing && includeLegacy)
         {
             fileName = LegacyManifestFileName;
-            read = await ReadManifestAsync(directory, fileName, cancellationToken, root, allowRecall).ConfigureAwait(false);
+            read = await ReadManifestAsync(directory, fileName, cancellationToken, root, allowRecall, guardedOpen: guardedOpen).ConfigureAwait(false);
         }
         if (read.Missing)
             return new MediaAssetSnapshot(directory, MediaManifestStatus.Missing, null, null,
