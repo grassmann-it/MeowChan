@@ -530,7 +530,7 @@ public partial class MainWindow
 
         bool isThread = selected is ThreadRow;
         RefreshInspectorLocalActions(single ? selected as ThreadRow : null);
-        InspectorSourceDetails.IsVisible = single;
+        InspectorSourceDetails.IsVisible = single && (_inspectorSourceDetailsOpen || !isThread);
         InspectorMediaSection.IsVisible = isThread;
         InspectorStatusChip.IsVisible = single;
         InspectorOpenFolderButton.IsVisible = single;
@@ -713,7 +713,7 @@ public partial class MainWindow
                 if (visible) UpdateInspectorPreviewVisibility();
                 else ClearInspectorPreviews();
             }
-            ApplyInspectorHeight(shortWindow);
+            ApplyInspectorHeight();
             bool docked = visible && !narrow;
             splitter.IsVisible = docked;
             // A narrow window opens details over the right side of the table. Reserving a

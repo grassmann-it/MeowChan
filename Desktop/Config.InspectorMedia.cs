@@ -9,10 +9,13 @@ public partial class Config
     internal const int InspectorTileCountDefault = 48, InspectorTileCountMinimum = 6, InspectorTileCountMaximum = 240;
     internal const int InspectorTileSizeDefault = 72, InspectorTileSizeMinimum = 56, InspectorTileSizeMaximum = 120;
     internal const int InspectorPostLimitDefault = 24, InspectorPostLimitMinimum = 5, InspectorPostLimitMaximum = 100;
+    // MR-01: share of the details panel height the header may take before the post list; the list keeps the rest.
+    internal const int InspectorHeaderPercentDefault = 30, InspectorHeaderPercentMinimum = 20, InspectorHeaderPercentMaximum = 50;
     internal const double DownloadsInspectorDockWidthDefault = 320, DownloadsInspectorDockWidthMinimum = 288,
         DownloadsInspectorDockWidthMaximum = 600;
     private double _downloadsInspectorDockWidth = DownloadsInspectorDockWidthDefault;
     private int _inspectorPostLimit = InspectorPostLimitDefault;
+    private int _inspectorHeaderPercent = InspectorHeaderPercentDefault;
     private int _inspectorTileCount = InspectorTileCountDefault;
     private int _inspectorTileSize = InspectorTileSizeDefault;
 
@@ -29,6 +32,12 @@ public partial class Config
     {
         get => _inspectorPostLimit;
         set => _inspectorPostLimit = Math.Clamp(value, InspectorPostLimitMinimum, InspectorPostLimitMaximum);
+    }
+
+    public int InspectorHeaderPercent
+    {
+        get => _inspectorHeaderPercent;
+        set => _inspectorHeaderPercent = Math.Clamp(value, InspectorHeaderPercentMinimum, InspectorHeaderPercentMaximum);
     }
 
     public int InspectorTileCount

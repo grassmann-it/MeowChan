@@ -1472,35 +1472,19 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="1" />
     </Style>
     <Style Selector="Border.inspector-preview-tile">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
-        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+        <Setter Property="BorderThickness" Value="0" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
     </Style>
     <Style Selector="Border.inspector-video-badge">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" /><Setter Property="Padding" Value="4,2" />
         <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Badge}" />
     </Style>
-    <!-- Polish 05.12.: the Post/Media header draws one rule under the whole row (InspectorPreviewHeader), so Semi's own rule under the tab strip,
-         which stopped before the settings and collapse buttons, is hidden. -->
+    <!-- MR-01: the Post/Media header is one raised surface (InspectorPreviewHeader), so Semi's own rule under the tab strip is hidden. -->
     <Style Selector="TabControl.inspector-preview-tabs /template/ Border#PART_BorderSeparator"><Setter Property="IsVisible" Value="False" /></Style>
     <Style Selector="TabControl.inspector-preview-tabs TabItem">
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
         <Setter Property="Padding" Value="8,4" />
         <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
-    </Style>
-    <Style Selector="ToggleButton.inspector-preview-toggle">
-        <Setter Property="Width" Value="{StaticResource Workspace.Size.Control}" />
-        <Setter Property="Padding" Value="0" />
-    </Style>
-    <Style Selector="ToggleButton.inspector-preview-toggle /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.inspector-preview-toggle:checked /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
-    </Style>
-    <Style Selector="ToggleButton.inspector-preview-toggle:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.inspector-preview-toggle:checked:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
-    </Style>
-    <Style Selector="ToggleButton.inspector-preview-toggle:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.inspector-preview-toggle:checked:disabled /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
-        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <Style Selector="ListBox.inspector-recent-posts">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" />

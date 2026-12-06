@@ -32,6 +32,24 @@ internal sealed class InspectorRecentPostList : ListBox
 
     protected override Type StyleKeyOverride => typeof(ListBox);
     internal event Action<InspectorRecentPost, ListBoxItem>? OpenRequested;
+    /// <summary>The list scrolled or a reply opened or closed (the details header shrinks accordingly).</summary>
+    internal event Action? StateChanged;
+    private ScrollViewer? _outerScroll;
+
+    internal bool HasOpenPost => _expandedPost != null;
+    internal double ScrollOffset => _outerScroll?.Offset.Y ?? 0;
+    internal double ScrollExtent => _outerScroll?.Extent.Height ?? 0;
+    internal double ScrollViewport => _outerScroll?.Viewport.Height ?? 0;
+
+    protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
+    {
+        base.OnApplyTemplate(e);
+        if (_outerScroll != null) _outerScroll.ScrollChanged -= OnOuterScrollChanged;
+        _outerScroll = e.NameScope.Find<ScrollViewer>("PART_ScrollViewer");
+        if (_outerScroll != null) _outerScroll.ScrollChanged += OnOuterScrollChanged;
+    }
+
+    private void OnOuterScrollChanged(object? sender, ScrollChangedEventArgs e) => StateChanged?.Invoke();
 
     public InspectorRecentPostList()
     {
@@ -51,8 +69,10 @@ internal sealed class InspectorRecentPostList : ListBox
         if (ReferenceEquals(ItemsSource, posts)) return;
         string? selected = (SelectedItem as InspectorRecentPost)?.Id;
         bool hadFocus = IsKeyboardFocusWithin;
+        bool hadOpen = _expandedPost != null;
         if (_expandedPost != null && posts?.Any(post => post.Id == _expandedPost) != true) _expandedPost = null;
         ItemsSource = posts;
+        if (hadOpen && _expandedPost == null) StateChanged?.Invoke();
         if (posts == null || selected == null) return;
         for (int i = 0; i < posts.Count; i++)
         {
@@ -99,6 +119,7 @@ internal sealed class InspectorRecentPostList : ListBox
         item.Focus();
         foreach (Row row in _realized)
             if (row.DataContext is InspectorRecentPost reply && (reply.Id == post.Id || reply.Id == previous)) row.RefreshExpansion();
+        StateChanged?.Invoke();
     }
 
     private void OpenPost(InspectorRecentPost post, ListBoxItem item)

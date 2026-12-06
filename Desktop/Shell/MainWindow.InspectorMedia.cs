@@ -36,11 +36,11 @@ public partial class MainWindow
     private InspectorThreadStamp? _inspectorMediaStamp;
     private CancellationTokenSource? _inspectorMediaRead;
     private GalleryEntry[] _inspectorMediaEntries = Array.Empty<GalleryEntry>();
-    private bool _inspectorPreviewExpanded = true;
     private bool _applyingInspectorTab;
     private int? _inspectorMediaCount;
     private readonly Dictionary<WorkView, bool> _inspectorTabsByView = new();
-    private bool _inspectorShortWindow;
+    private bool _inspectorHeaderCompact;
+    private bool _inspectorSourceDetailsOpen;
     private bool _inspectorMediaNeedsRead;
     private int _inspectorMediaVisit;
     private string? _inspectorMediaNoticeKey;
@@ -60,12 +60,8 @@ public partial class MainWindow
             return await reader.ReadThreadExcerptAsync(thread, recent, token).ConfigureAwait(false);
         });
 
-    private Control? _inspectorMediaDown, _inspectorMediaRight;
-
     private void InitializeInspectorMedia()
     {
-        _inspectorMediaDown = CommandBindings.NamedIcon("chevron-down", 12);
-        _inspectorMediaRight = CommandBindings.NamedIcon("chevron-right", 12);
         ThumbnailDecodeGate gate = _archivePage?.ListThumbnailGate ?? new ThumbnailDecodeGate(ThumbnailDecodeGate.ArchiveSlots);
         InspectorMediaGrid.FitSquareCellsToViewport();
         InspectorMediaGrid.UseDecodeGate(gate);
@@ -79,7 +75,7 @@ public partial class MainWindow
                 && CanActivateInspectorPost(stamp) && AllowsInspectorLargePreview(stamp.Capture.Thread),
             () => _config.TileHoverPreview);
         InspectorPreviewTabs.AddHandler(KeyDownEvent, OnInspectorPreviewTabKey, RoutingStrategies.Tunnel);
-        InspectorPreviewTabs.AddHandler(TappedEvent, OnInspectorPreviewTabTapped, RoutingStrategies.Bubble, handledEventsToo: true);
+        InspectorRecentList.StateChanged += UpdateInspectorHeaderCompact;
         InitializeInspectorPosts(gate);
         InspectorTileCount.Minimum = Config.InspectorTileCountMinimum;
         InspectorTileCount.Maximum = Config.InspectorTileCountMaximum;
@@ -118,28 +114,63 @@ public partial class MainWindow
         string label = _inspectorMediaCount is int count ? Texts.T("detail.mediaCount", count) : Texts.T("detail.media");
         InspectorMediaTabLabel.Text = label;
         SetInspectorControlText(InspectorMediaTab, label, label);
-        string toggle = Texts.T(_inspectorPreviewExpanded ? "detail.collapsePreviews" : "detail.expandPreviews");
-        InspectorPreviewToggle.Content = _inspectorPreviewExpanded ? _inspectorMediaDown : _inspectorMediaRight;
-        InspectorPreviewToggle.IsChecked = _inspectorPreviewExpanded;
-        SetInspectorControlText(InspectorPreviewToggle, toggle, toggle);
     }
 
-    private void ApplyInspectorHeight(bool shortWindow)
-    {
-        SizeInspectorSummary();
-        if (_inspectorShortWindow == shortWindow) return;
-        _inspectorShortWindow = shortWindow;
-        _inspectorPreviewExpanded = !shortWindow;
-        if (WorkspaceInspector.IsVisible) RefreshWorkspaceInspector();
-    }
+    private void ApplyInspectorHeight() => SizeInspectorSummary();
+
+    // MR-01: the header takes at most Config.InspectorHeaderPercent of the panel; the post list keeps the rest.
+    internal static double InspectorSummaryMaxHeight(double panelHeight, int percent) =>
+        Math.Max(96, panelHeight * Math.Clamp(percent, Config.InspectorHeaderPercentMinimum, Config.InspectorHeaderPercentMaximum) / 100d);
 
     private void SizeInspectorSummary()
     {
         double height = WorkspaceInspector.Bounds.Height;
-        if (height > 0)
-            InspectorSummaryScroll.MaxHeight = InspectorPreviewHeader.IsVisible && _inspectorPreviewExpanded
-                ? Math.Max(96, height * 0.45)
-                : Math.Max(96, height - (InspectorPreviewHeader.IsVisible ? 158 : 112));
+        if (height > 0) InspectorSummaryScroll.MaxHeight = InspectorSummaryMaxHeight(height, _config.InspectorHeaderPercent);
+    }
+
+    /// <summary>
+    /// The header shrinks to title and status while a reply is open or the list has scrolled. A header that shrank because of
+    /// scrolling stays small until the list is back at the top with room to scroll again, so the shrink cannot make the list fit
+    /// and flip the header back and forth.
+    /// </summary>
+    internal static bool InspectorHeaderShouldCompact(bool compact, bool anyOpen, double offset, double extent, double viewport, double reserve)
+    {
+        if (anyOpen) return true;
+        if (!compact) return offset > 0.5 && extent > viewport;
+        return !(offset <= 0.5 && extent - viewport > reserve);
+    }
+
+    private void UpdateInspectorHeaderCompact()
+    {
+        InspectorRecentPostList list = InspectorRecentList;
+        bool compact = InspectorHeaderShouldCompact(_inspectorHeaderCompact, list.HasOpenPost,
+            list.ScrollOffset, list.ScrollExtent, list.ScrollViewport, InspectorHeaderGrowReserve);
+        SetInspectorHeaderCompact(compact && InspectorPostBody.IsVisible && InspectorRecentPosts.IsVisible);
+    }
+
+    private const double InspectorHeaderGrowReserve = 120;
+
+    private void SetInspectorHeaderCompact(bool compact)
+    {
+        _inspectorHeaderCompact = compact;
+        InspectorHeaderDetails.IsVisible = !compact;
+    }
+
+    private void OnInspectorSourceDetailsMenuClick(object? sender, RoutedEventArgs e) => SetInspectorSourceDetailsOpen(!_inspectorSourceDetailsOpen);
+
+    internal void OpenInspectorSourceDetails() => SetInspectorSourceDetailsOpen(true);
+
+    private void SetInspectorSourceDetailsOpen(bool open)
+    {
+        _inspectorSourceDetailsOpen = open;
+        SetInspectorSourceDetailsMenuText();
+        RefreshWorkspaceInspector();
+    }
+
+    private void SetInspectorSourceDetailsMenuText()
+    {
+        InspectorSourceDetailsMenu.Header = Texts.T(_inspectorSourceDetailsOpen ? "detail.hideSource" : "detail.showSource");
+        InspectorSourceDetailsMenu.Icon ??= CommandBindings.NamedIcon("link");
     }
 
     private bool InspectorShowsMedia => InspectorPreviewTabs.SelectedIndex == 1;
@@ -148,13 +179,6 @@ public partial class MainWindow
     {
         if (e.KeyModifiers != KeyModifiers.None || e.Source is not TabItem item
             || !InspectorPreviewTabs.Items.Contains(item)) return;
-        if (!_inspectorPreviewExpanded && e.Key is (Key.Space or Key.Enter) && ReferenceEquals(item, InspectorPreviewTabs.SelectedItem))
-        {
-            e.Handled = true;
-            _inspectorPreviewExpanded = true;
-            RefreshWorkspaceInspector();
-            return;
-        }
         int index = e.Key switch
         {
             Key.Left or Key.Right => ReferenceEquals(item, InspectorPostTab) ? 1 : 0,
@@ -168,14 +192,6 @@ public partial class MainWindow
         ((TabItem)InspectorPreviewTabs.Items[index]!).Focus(NavigationMethod.Directional);
     }
 
-    private void OnInspectorPreviewTabTapped(object? sender, TappedEventArgs e)
-    {
-        if (_inspectorPreviewExpanded || e.Source is not Avalonia.Visual visual
-            || !ReferenceEquals(visual.FindAncestorOfType<TabItem>(includeSelf: true), InspectorPreviewTabs.SelectedItem)) return;
-        _inspectorPreviewExpanded = true;
-        RefreshWorkspaceInspector();
-    }
-
     private void OnInspectorPreviewTabChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (!_workspaceInitialized || _applyingInspectorTab || !ReferenceEquals(e.Source, InspectorPreviewTabs)) return;
@@ -183,18 +199,10 @@ public partial class MainWindow
         bool media = InspectorShowsMedia;
         _inspectorTabsByView[view] = media;
         string mode = _config.WorkspaceMode;
-        _inspectorPreviewExpanded = true;
         ++_inspectorMediaVisit;
         RefreshWorkspaceInspector();
         OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.GetLayoutProfile(mode).InspectorShowsMedia = media),
             "inspector.preview-tab");
-    }
-
-    private void OnInspectorPreviewToggleClick(object? sender, RoutedEventArgs e)
-    {
-        _inspectorPreviewExpanded = InspectorPreviewToggle.IsChecked == true;
-        ++_inspectorMediaVisit;
-        RefreshWorkspaceInspector();
     }
 
     private void UpdateInspectorPreviewVisibility()
@@ -271,11 +279,14 @@ public partial class MainWindow
         finally { _applyingInspectorTab = false; }
 
         InspectorPreviewHeader.IsVisible = selection != null;
-        bool expanded = selection != null && _inspectorPreviewExpanded;
+        bool expanded = selection != null;
         InspectorMediaBody.IsVisible = expanded && InspectorShowsMedia;
         InspectorPostBody.IsVisible = expanded && !InspectorShowsMedia;
         InspectorMediaSettings.IsVisible = single && selection is ThreadRow;
         SizeInspectorSummary();
+        // The compact header belongs to the post list only (not the media tab, not an empty selection).
+        if (!InspectorPostBody.IsVisible) SetInspectorHeaderCompact(false);
+        else UpdateInspectorHeaderCompact();
 
         if (!CanShowInspectorPreviews())
         {
@@ -482,6 +493,7 @@ public partial class MainWindow
     {
         ClearInspectorMedia();
         ClearInspectorPosts();
+        SetInspectorHeaderCompact(false);
         _inspectorThreadReads?.Reset();
         _inspectorSelectionWatch = null;
         _inspectorSelectionThread = null;

@@ -107,6 +107,7 @@ public static class SettingsTransfer
             InspectorTileCount = source.InspectorTileCount,
             InspectorTileSize = source.InspectorTileSize,
             InspectorPostLimit = source.InspectorPostLimit,
+            InspectorHeaderPercent = source.InspectorHeaderPercent,
             DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth,
             MinimizeToTray = source.MinimizeToTray,
             CloseToTray = source.CloseToTray,

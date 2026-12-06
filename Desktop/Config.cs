@@ -2645,6 +2645,7 @@ namespace MeowChan
                 InspectorTileCount = InspectorTileCount,
                 InspectorTileSize = InspectorTileSize,
                 InspectorPostLimit = InspectorPostLimit,
+                InspectorHeaderPercent = InspectorHeaderPercent,
                 DownloadsPaused = DownloadsPaused,
                 MinimizeToTray = MinimizeToTray,
                 CloseToTray = CloseToTray,
@@ -3082,6 +3083,7 @@ namespace MeowChan
             InspectorTileCount = source.InspectorTileCount;
             InspectorTileSize = source.InspectorTileSize;
             InspectorPostLimit = source.InspectorPostLimit;
+            InspectorHeaderPercent = source.InspectorHeaderPercent;
             DownloadsPaused = source.DownloadsPaused;
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
