@@ -221,7 +221,7 @@ public partial class SettingsEditor
                 TopLevel.GetTopLevel(target) is not { } window ||
                 target.TranslatePoint(new Point(0, target.Bounds.Height), window) is not { } anchor)
             {
-                e.Cancel = true;
+                if (e is CancelEventArgs opening) opening.Cancel = true;
                 return;
             }
 
