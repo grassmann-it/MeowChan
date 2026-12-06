@@ -140,7 +140,6 @@ internal static class SettingsSearchAliases
         ["ShowBooruActions"] = "booru danbooru actions tools page show hide footer master aktionen anzeigen ausblenden fußleiste",
         ["HeaderTagline"] = "tagline slogan quip fortune motto header title bar spruch kopfleiste titelleiste kopfzeile",
         ["HeaderTaglineIntervalMinutes"] = "tagline slogan quip interval rotate rotation minutes change spruch intervall wechsel wechseln minuten",
-        // BD-02: the three limits of the bottom dock (words for the dock and what it shows, in English and German).
         ["HeaderTaglineFixedId"] = "tagline slogan quip fortune motto fixed spruch fest",
         ["StatsHeaderGraph"] = "statistics graph network disk traffic statistik diagramm netz platte",
         ["StatsPersist"] = "statistics history save verlauf speichern statistik",

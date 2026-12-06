@@ -89,7 +89,7 @@ internal readonly record struct BottomDockPlan(
     internal bool ShowsGrip => Placement.Mode == DockMode.Pinned;
     internal bool UsesOverlayWhenOpened => !CanPinHalf;
 
-    /// <summary>Downloads starts hidden; every other view starts on the rail.</summary>
+    /// <summary>Every view starts with the internal bottom dock hidden.</summary>
     internal static DockMode DefaultMode(BottomDockViewKind view) => DockMode.Hidden;
 
     internal static DockWish DefaultWish(BottomDockViewKind view, BottomDockLimits limits) =>

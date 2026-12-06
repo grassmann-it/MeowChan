@@ -270,7 +270,6 @@ public static class SettingsTransfer
         nameof(Config.StatusPageSegment),
         nameof(Config.LastTaglineVersion),
         nameof(Config.HeaderTaglineHistory),
-        // What each view remembers about its bottom dock (state, height, active tab): view state of this window and profile.
     ];
 
     private static readonly HashSet<string> ExcludedKeySet = new(ExcludedKeys, StringComparer.Ordinal);
