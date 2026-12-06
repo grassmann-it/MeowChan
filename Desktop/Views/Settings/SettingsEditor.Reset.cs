@@ -390,6 +390,7 @@ public partial class SettingsEditor
     private void ResetLimitsCatalogsGroupDraft()
     {
         Config defaults = ResetDefaults.Values;
+        ResetCatalogRows(SettingsResetScope.LimitsCatalogs, defaults);
         BooruCatalogMiB = defaults.BooruCatalogLimitMiB;
         BooruRetryAfterCooldownHours = defaults.BooruRetryAfterCooldownHours;
         PrivateTagLimit = defaults.PrivateTagLimit;

@@ -413,7 +413,11 @@ public static class SettingsTransfer
             DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop,
             UserThemes = source.UserThemes, // immutable like the built-in overrides
             ThemeOverrides = source.ThemeOverrides, // immutable: sharing the instance is a detached value copy
+            PersonalAppearance = source.PersonalAppearance, // immutable record
             Animations = source.Animations,
+            UiTextPercent = source.UiTextPercent,
+            MotionDurationPercent = source.MotionDurationPercent,
+            OverlayDepth = source.OverlayDepth,
             Language = source.Language,
             WorkspaceMode = source.WorkspaceMode,
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds,

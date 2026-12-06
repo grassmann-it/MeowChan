@@ -1423,6 +1423,7 @@ namespace MeowChan
                 candidate.DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop;
                 WindowMaterialDraft.ApplyTo(candidate);
                 candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
+                SaveDesignTokenDraft(candidate);
                 candidate.StatsHeaderGraph = SelectedStatsHeaderGraph?.Value ?? _config.StatsHeaderGraph;
                 candidate.HeaderTagline = SelectedHeaderTagline?.Value ?? _config.HeaderTagline;
                 candidate.HeaderTaglineFixedId = HeaderTaglineFixedEnabled ? SelectedHeaderTaglineFixed?.Value ?? _config.HeaderTaglineFixedId : _config.HeaderTaglineFixedId;
@@ -1710,7 +1711,7 @@ namespace MeowChan
             {
                 field = value;
                 bool rebindingChoice = _refreshingLanguageLabels && propertyName is
-                    nameof(SelectedTheme) or nameof(SelectedWindowBorderColor) or nameof(SelectedAnimations) or nameof(SelectedWorkspaceMode) or nameof(SelectedLanguage) or
+                    nameof(SelectedTheme) or nameof(SelectedWindowBorderColor) or nameof(SelectedAnimations) or nameof(SelectedOverlayDepth) or nameof(SelectedWorkspaceMode) or nameof(SelectedLanguage) or
                     nameof(SelectedReadingFontSize) or nameof(SelectedReaderPostWidth) or nameof(SelectedGalleryPlaybackMode) or nameof(SelectedStatsHeaderGraph) or nameof(SelectedHeaderTagline) or nameof(SelectedHeaderTaglineFixed) or nameof(SelectedReaderDateStyle) or nameof(SelectedReaderColorScheme) or nameof(SelectedReaderSpoilers) or nameof(SelectedGalleryFitUpscale)
                     or nameof(SelectedGallerySlideshowVideoRule) or nameof(SelectedVideoDecoding) or nameof(SelectedReaderMediaSidebarSide) or nameof(SelectedReaderMediaSidebarScope) or nameof(SelectedReaderMediaClick) or nameof(SelectedReaderNavigationMode) or nameof(SelectedGalleryFilmstripFlagUntagged) or nameof(SelectedGalleryWheelMode) or nameof(SelectedViewerBackdropMode)
                     or nameof(SelectedTaggingCard1) or nameof(SelectedTaggingCard2) or nameof(SelectedTaggingCard3) or nameof(SelectedTaggingCard4) or nameof(SelectedTaggingCard5);

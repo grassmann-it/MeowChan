@@ -16,10 +16,9 @@ public sealed class ThemeLiveFollowTests
         Assert.Contains("ThemeRuntime.FollowApplied(this, ApplyOverlayBackgrounds);", overlay, StringComparison.Ordinal);
         Assert.DoesNotContain("TryFindResource(\"Workspace.Accent\"", search, StringComparison.Ordinal);
         Assert.Contains("run[!TextElement.ForegroundProperty] = new DynamicResourceExtension(\"Workspace.Accent\");", search, StringComparison.Ordinal);
-        Assert.Contains("ThemeRuntime.ApplyOverrides(_config.EffectiveThemeOverrides)", window, StringComparison.Ordinal);
-        Assert.Contains("ThemeColorOverrides overrides = _config.EffectiveThemeOverrides", window, StringComparison.Ordinal);
-        Assert.Contains("ThemeRuntime.NeedsApply(overrides)", window, StringComparison.Ordinal);
-        Assert.Contains("if (recolor) applied = ThemeRuntime.ApplyOverrides(overrides)", window, StringComparison.Ordinal);
+        Assert.Contains("ThemeRuntime.TryApplyConfiguration(_config, out _startupThemeColors)", window, StringComparison.Ordinal);
+        Assert.Contains("ThemeRuntime.NeedsApply(_config)", window, StringComparison.Ordinal);
+        Assert.Contains("if (recolor && !ThemeRuntime.TryApplyConfiguration(_config, out applied)) return;", window, StringComparison.Ordinal);
         Assert.Contains("NotifyThemeContrastFallback(_startupThemeColors)", window, StringComparison.Ordinal);
         Assert.Contains("NotifyThemeContrastFallback(applied)", window, StringComparison.Ordinal);
         Assert.Contains("Texts.T(\"settings.themeColors.savedContrastFallback\", theme)", window, StringComparison.Ordinal);

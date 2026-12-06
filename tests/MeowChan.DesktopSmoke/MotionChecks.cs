@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -81,7 +82,19 @@ internal static class MotionChecks
             MotionPolicy.SetSetting(MotionPolicy.System);
             await UntilAsync(() => Presenter().Transitions != null, "the hover transitions did not come back");
 
-            // Overlay: hidden until .shown, then the 180 ms transition runs to full opacity; under motion-off the class does nothing.
+            // Personal token changes apply to the existing presenter. The policy still takes precedence.
+            try
+            {
+                ThemeRuntime.TryApplyConfiguration(new Config { MotionDurationPercent = 150 }, out _);
+                await UntilAsync(() => Presenter().Transitions is { Count: 3 } scaled &&
+                    scaled.OfType<BrushTransition>().All(item => item.Duration == TimeSpan.FromMilliseconds(120)), "the saved duration scale did not reach the hover transitions");
+                ThemeRuntime.TryApplyConfiguration(new Config { MotionDurationPercent = 0 }, out _);
+                await UntilAsync(() => window.Classes.Contains("motion-off") && Presenter().Transitions == null, "zero duration did not silence decorative transitions");
+            }
+            finally { ThemeRuntime.TryApplyConfiguration(new Config(), out _); }
+            await UntilAsync(() => overlay.Transitions?.OfType<DoubleTransition>().SingleOrDefault()?.Duration == TimeSpan.FromMilliseconds(150), "the normal duration did not reach the open overlay");
+
+            // Overlay: hidden until .shown, then the normal transition runs to full opacity; under motion-off the class does nothing.
             Require(overlay.Opacity == 0 && overlay.Transitions is { Count: 1 }, "The overlay must wait for .shown while motion is on: " + overlay.Opacity);
             overlay.Classes.Add("shown");
             await UntilAsync(() => Math.Abs(overlay.Opacity - 1) < 0.001, "the overlay never reached full opacity");
@@ -236,7 +249,7 @@ internal static class MotionChecks
                 image.Source = null;
             }
 
-            // Frame interval during a page-sized fade (120 ms) and an overlay reveal (180 ms) on a 1200-label tree, motion on.
+            // Frame interval during a page-sized fade (120 ms) and an overlay reveal (150 ms) on a 1200-label tree, motion on.
             MotionPolicy.SetSetting(MotionPolicy.On);
             await UntilAsync(() => !window.Classes.Contains("motion-off"), "motion on for the frame measurement");
             overlay.Classes.Remove("shown");

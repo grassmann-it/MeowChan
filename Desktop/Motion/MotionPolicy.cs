@@ -41,6 +41,8 @@ internal static class MotionPolicy
     /// <summary>The reader and every other caller ask this: should short fades be skipped?</summary>
     internal static bool Reduced => IsOff;
 
+    internal static bool DecorationsOff => IsOff || Theming.DesignTokenRuntime.PersonalMotionOff;
+
     /// <summary>Live <see cref="Changed"/> subscriptions made by <see cref="Attach"/> (one per window or popup root, never more).</summary>
     internal static int Subscribers => _subscribers;
 
@@ -116,7 +118,7 @@ internal static class MotionPolicy
     {
         ArgumentNullException.ThrowIfNull(element);
         StyledElement target = element is Visual visual && TopLevel.GetTopLevel(visual) is { } top ? top : element;
-        target.Classes.Set(OffClass, IsOff);
+        target.Classes.Set(OffClass, DecorationsOff);
     }
 
     /// <summary>

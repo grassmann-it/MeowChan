@@ -26,7 +26,8 @@ internal sealed class ThemeColorsDialog : Window
 {
     /// <summary>A single-base theme. Name validation is supplied when creating a new library entry.</summary>
     internal sealed record NamedTheme(string TitleKey, string? Name, Func<string?, string?>? NameError = null,
-        ThemeImportOrigin? ImportOrigin = null, bool AdjustedForContrast = false);
+        ThemeImportOrigin? ImportOrigin = null, bool AdjustedForContrast = false, bool DualVariant = false,
+        bool ReaderHint = false, IReadOnlyList<ThemeTokenDiagnostic>? Diagnostics = null);
 
     private readonly ThemeConfiguratorModel _model;
     private readonly Func<string?, ThemeColorOverrides, Task> _commit;
@@ -63,12 +64,13 @@ internal sealed class ThemeColorsDialog : Window
     }
 
     internal ThemeColorsDialog(ThemeConfiguratorModel model, ThemeTokenTheme initialVariant, Func<string?, ThemeColorOverrides, Task> commit,
-        NamedTheme? namedTheme, Action<ThemeColorOverrides>? applyLive, Action<ThemeTokenTheme?>? applyTrialVariant)
+        NamedTheme? namedTheme, Action<ThemeColorOverrides>? applyLive, Action<ThemeTokenTheme?>? applyTrialVariant,
+        Func<ThemeColorOverrides, bool>? tryApplyDocument = null)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         _commit = commit ?? throw new ArgumentNullException(nameof(commit));
         _namedTheme = namedTheme;
-        if (applyLive != null) _trial = new ThemeTrialSession(model, applyLive, ScheduleTrialApply, applyTrialVariant);
+        if (applyLive != null) _trial = new ThemeTrialSession(model, applyLive, ScheduleTrialApply, applyTrialVariant, tryApplyDocument);
         _theme = initialVariant;
         _trial?.SetVariant(_theme);
         Name = "ThemeColorsDialog";
@@ -277,6 +279,15 @@ internal sealed class ThemeColorsDialog : Window
         if (importNotice != null) _intro.Text += " " + Texts.T(importNotice);
         if (_namedTheme?.AdjustedForContrast == true)
             _intro.Text += " " + Texts.T("settings.userThemes.importAdjustedContrast");
+        if (_namedTheme?.DualVariant == true)
+            _intro.Text += " " + Texts.T("settings.userThemes.dualVariant");
+        if (_namedTheme?.ReaderHint == true)
+            _intro.Text += " " + Texts.T("settings.userThemes.readerHint");
+        if (_namedTheme?.Diagnostics is { Count: > 0 } diagnostics)
+        {
+            string paths = string.Join(", ", diagnostics.Select(issue => issue.TokenPath).Distinct(StringComparer.Ordinal).Take(4));
+            _intro.Text += " " + Texts.T("settings.userThemes.importWarnings", diagnostics.Count, paths);
+        }
         _nameLabel.Text = Texts.T("settings.userThemes.name");
         AutomationProperties.SetName(_name, _nameLabel.Text);
         _presetsLabel.Text = Texts.T("theme.colors.presets");
@@ -357,6 +368,10 @@ internal sealed class ThemeColorsDialog : Window
             _model.MarkSaved(draft);
             _closeConfirmed = true;
             Close();
+        }
+        catch (ThemeFileException error) when (error.Diagnostic is { } diagnostic)
+        {
+            _error.Text = Texts.T("settings.userThemes.invalidToken", diagnostic.TokenPath);
         }
         catch (Exception exception)
         {

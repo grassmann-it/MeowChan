@@ -104,8 +104,8 @@ public partial class MainWindow : Window
             Texts.SetLanguage(_config.Language);
             if (Application.Current != null)
             {
-                _startupThemeColors = ThemeRuntime.ApplyOverrides(_config.EffectiveThemeOverrides);
-                Application.Current.RequestedThemeVariant = ThemePreference.Variant(_config);
+                if (ThemeRuntime.TryApplyConfiguration(_config, out _startupThemeColors))
+                    Application.Current.RequestedThemeVariant = ThemePreference.Variant(_config);
             }
             MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
             // After the saved theme, so the first logo decoded is the one shown. The header has one
@@ -1416,13 +1416,12 @@ public partial class MainWindow : Window
         // Motion is switched off only for a real theme change; saving other settings must not cut running transitions short.
         Application? app = Application.Current;
         ThemeVariant? next = app == null ? null : ThemeChangeNeeded(app.RequestedThemeVariant, ThemePreference.Variant(_config));
-        ThemeColorOverrides overrides = _config.EffectiveThemeOverrides;
-        bool recolor = ThemeRuntime.NeedsApply(overrides);
+        bool recolor = ThemeRuntime.NeedsApply(_config);
         ThemeOverridesApplyResult? applied = null;
         if (next != null || recolor)
             MeowChan.Desktop.Motion.MotionPolicy.WhileThemeChanges(() =>
             {
-                if (recolor) applied = ThemeRuntime.ApplyOverrides(overrides);
+                if (recolor && !ThemeRuntime.TryApplyConfiguration(_config, out applied)) return;
                 if (app != null && next != null) app.RequestedThemeVariant = next;
             });
         if (OperatingSystem.IsWindows()) RefreshTrayMenuIcons();
