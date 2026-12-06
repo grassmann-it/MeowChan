@@ -25,7 +25,7 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal sealed class FooterLayoutEditor : UserControl
 {
-    private readonly StackPanel _rows = new() { Name = "FooterLayoutRows", Spacing = 4 };
+    private readonly StackPanel _rows = new() { Name = "FooterLayoutRows", Spacing = WorkspaceMetrics.Space4 };
     private readonly TextBlock _status = new() { Name = "FooterLayoutStatus", TextWrapping = TextWrapping.Wrap };
     private readonly Button _reset = new() { Name = "FooterLayoutReset" };
     private FooterLayout _layout = FooterLayout.Default;
@@ -47,7 +47,7 @@ internal sealed class FooterLayoutEditor : UserControl
         _reset.Click += (_, _) => Change(FooterLayout.Default, null, null, announce: false, reset: true);
         // Audit V15: Alt+Up / Alt+Down on any control of a row move that row, like its up and down buttons.
         _rows.AddHandler(KeyDownEvent, OnRowsKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        Content = new StackPanel { Spacing = 8, Children = { _rows, _reset, _status } };
+        Content = new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { _rows, _reset, _status } };
         Texts.Changed += OnLanguageChanged;
         DetachedFromVisualTree += (_, _) => Texts.Changed -= OnLanguageChanged;
         AttachedToVisualTree += (_, _) => { Texts.Changed -= OnLanguageChanged; Texts.Changed += OnLanguageChanged; Render(null, null); };
@@ -153,16 +153,25 @@ internal sealed class FooterLayoutEditor : UserControl
             string id = order[index];
             string label = CommandCatalog.Label(id);
             bool pinned = !MainPageOrder.CanHideFromFooter(id);
-            var row = new Grid { Tag = id, ColumnDefinitions = new ColumnDefinitions("*,*,Auto,Auto,Auto"), ColumnSpacing = Space(8) };
-            row.ColumnDefinitions[1].MaxWidth = 168;
+            var row = new Grid { Tag = id, ColumnDefinitions = new ColumnDefinitions("*,*,Auto,Auto,Auto"), ColumnSpacing = Space(8), MinHeight = WorkspaceMetrics.CompactRowHeight };
+            row.ColumnDefinitions[1].MaxWidth = 220;
             row.Classes.Add("footer-layout-row");
             var title = new TextBlock { Name = "FooterPageLabel" + MainPageOrder.ControlStem(id), Text = label, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
             title.Classes.Add("workspace-field-label");
             row.Children.Add(title);
             int digit = numbering.ToList().IndexOf(id) + 1;
-            var shortcut = new TextBlock { Name = "FooterShortcut" + MainPageOrder.ControlStem(id), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+            var shortcut = new TextBlock
+            {
+                Name = "FooterShortcut" + MainPageOrder.ControlStem(id),
+                MinWidth = 0,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                TextAlignment = TextAlignment.Right,
+                TextWrapping = TextWrapping.Wrap
+            };
             shortcut.Text = ShortcutText(id, digit);
             shortcut.Classes.Add("workspace-meta");
+            shortcut.Classes.Add("tnum");
             AutomationProperties.SetAccessibilityView(shortcut, AccessibilityView.Content);
             AutomationProperties.SetName(shortcut, Texts.T("settings.footer.shortcut", label, shortcut.Text));
             Grid.SetColumn(shortcut, 1);
@@ -171,6 +180,7 @@ internal sealed class FooterLayoutEditor : UserControl
             string captured = id;
             Button up = MoveButton("FooterMoveUp", "arrow-up", Texts.T("settings.footer.moveUp", label), index > 0 && !pinned);
             Button down = MoveButton("FooterMoveDown", "arrow-down", Texts.T("settings.footer.moveDown", label), index < order.Count - 1);
+            up.VerticalAlignment = down.VerticalAlignment = VerticalAlignment.Center;
             up.Click += (_, _) => Change(_layout.Move(captured, -1), captured, true, movedPage: captured);
             down.Click += (_, _) => Change(_layout.Move(captured, 1), captured, false, movedPage: captured);
             Grid.SetColumn(up, 2);
@@ -187,7 +197,11 @@ internal sealed class FooterLayoutEditor : UserControl
             AutomationProperties.SetName(check, label + ": " + Texts.T("settings.footer.show"));
             AutomationProperties.SetHelpText(check, hint);
             ToolTip.SetTip(check, hint);
-            if (pinned) ToolTip.SetShowOnDisabled(check, true);
+            if (pinned)
+            {
+                ToolTip.SetTip(title, hint);
+                ToolTip.SetShowOnDisabled(check, true);
+            }
             check.IsCheckedChanged += (_, _) =>
             {
                 bool shown = check.IsChecked == true;

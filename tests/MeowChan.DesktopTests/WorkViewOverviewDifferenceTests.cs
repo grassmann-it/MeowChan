@@ -165,7 +165,7 @@ public sealed class WorkViewOverviewDifferenceTests
             Assert.True(clear.IsVisible);
             Assert.True(clear.IsEnabled);
             Assert.NotEqual("diagnostics.clearFilters", Texts.T("diagnostics.clearFilters"));
-            Assert.Equal(Texts.T("diagnostics.clearFilters"), Assert.IsType<TextBlock>(clear.Content).Text);
+            Assert.Equal(Texts.T("diagnostics.clearFilters"), Assert.IsType<string>(clear.Content));
             Assert.Equal(Texts.T("diagnostics.clearFilters"), AutomationProperties.GetName(clear));
             Assert.Contains(clear, Assert.IsType<Grid>(Assert.IsType<Grid>(overview.Content).Children[1]).Children);
 
@@ -211,7 +211,7 @@ public sealed class WorkViewOverviewDifferenceTests
                 Assert.Equal(target.Id, overview.TextFilter);
                 Assert.Equal(target.Id, Assert.IsType<WorkViewOverview.Row>(table.SelectedItem).Id);
                 AssertIds(expectedIds, View(overview));
-                Assert.Equal(Texts.T("diagnostics.clearFilters"), Assert.IsType<TextBlock>(Clear(overview).Content).Text);
+                Assert.Equal(Texts.T("diagnostics.clearFilters"), Assert.IsType<string>(Clear(overview).Content));
                 foreach (WorkView active in WorkViewSetting.All)
                 {
                     overview.SetActiveView(active);

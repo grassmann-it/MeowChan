@@ -71,6 +71,7 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
         _description = Wrap("");
         _description.Classes.Add("workspace-help");
         _pageLabel = Wrap("");
+        _pageLabel.Classes.Add("workspace-field-label");
         // Polish 05.12.: a fixed 220 under its label. Stretch with MaxWidth 220 centred the box in its wider star column, 80 dip right of "Page".
         _pages = new ComboBox { Name = "WorkViewOverviewPageFilter", MinWidth = 0, Width = 220,
             HorizontalAlignment = HorizontalAlignment.Left };
@@ -78,16 +79,18 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
             HorizontalAlignment = HorizontalAlignment.Stretch };
         _pages.SelectionChanged += OnPageChanged;
         _filter.TextChanged += OnTextChanged;
-        var pageField = new StackPanel { Spacing = 4, Children = { _pageLabel, _pages } };
-        var fields = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 8 };
+        var pageField = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _pageLabel, _pages } };
+        var fields = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         fields.Children.Add(pageField);
         // A visible label, not only a placeholder which disappears while searching.
         _textLabel = Wrap("");
         _textLabel.Name = "WorkViewOverviewTextLabel";
-        var textField = new StackPanel { Spacing = 4, Children = { _textLabel, _filter } };
+        _textLabel.Classes.Add("workspace-field-label");
+        var textField = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _textLabel, _filter } };
         Grid.SetColumn(textField, 1); fields.Children.Add(textField);
         _clearFilters = new Button { Name = "WorkViewOverviewClearFilters", MinWidth = 0,
             VerticalAlignment = VerticalAlignment.Bottom };
+        _clearFilters.Classes.Add("subtle");
         _clearFilters.Click += OnClearFilters;
         Grid.SetColumn(_clearFilters, 2); fields.Children.Add(_clearFilters);
 
@@ -130,8 +133,10 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
         }
         _status = Wrap("");
         _status.Name = "WorkViewOverviewStatus";
+        _status.Classes.Add("workspace-meta");
+        _status.Classes.Add("tnum");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Off); // live only while the result is empty (UpdateStatus)
-        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = 8 };
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
         layout.Children.Add(_description);
         Grid.SetRow(fields, 1); layout.Children.Add(fields);
         Grid.SetRow(_table, 2); layout.Children.Add(_table);
@@ -246,7 +251,8 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
         ToolTip.SetTip(_filter!, filterLabel + " · " + ShortcutGesture.Parse("Primary+F").Display(EffectiveShortcutBindings.CurrentPlatform));
         // Reuse the existing generic filter-reset wording; no new catalog entry or raw UI text.
         string clearLabel = Texts.T("diagnostics.clearFilters");
-        _clearFilters!.Content = Wrap(clearLabel);
+        _clearFilters!.Content = clearLabel;
+        CommandBindings.EnsureIconBeforeText(_clearFilters, "rotate-ccw");
         AutomationProperties.SetName(_clearFilters, clearLabel);
         AutomationProperties.SetName(_table, T("settings.section.workViews"));
         _view = new DataGridCollectionView(_rows) { Filter = item => MatchesFilter((WorkViewOverview.Row)item) };
@@ -374,7 +380,7 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
         internal OverviewCell(WorkViewOverviewControl owner, WorkViewOverview.Row row, WorkView? view)
         {
             _owner = owner; _row = row; _view = view;
-            TextWrapping = TextWrapping.Wrap; Margin = new Thickness(4); MinWidth = 0;
+            TextWrapping = TextWrapping.Wrap; Margin = new Thickness(WorkspaceMetrics.Space4); MinWidth = 0;
             AttachedToVisualTree += (_, _) => { _owner._cells.Add(this); Refresh(); };
             DetachedFromVisualTree += (_, _) => _owner._cells.Remove(this);
             Refresh();
