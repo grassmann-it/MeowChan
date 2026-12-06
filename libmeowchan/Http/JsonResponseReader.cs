@@ -144,6 +144,8 @@ public sealed class JsonResponseReader
     /// </summary>
     private sealed class LimitedReadStream : Stream
     {
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
+            Justification = "ReadAsync owns and disposes the stream around this non-owning byte-counting view.")]
         private readonly Stream _inner;
         private long _remainingBytes;
 
