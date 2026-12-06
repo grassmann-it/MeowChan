@@ -230,7 +230,8 @@ internal static class DiagnosticFailurePresentation
         if (IsProxyTunnel(failure))
             return [Of("diagnostics.observed.proxyTunnel", "failure.short.proxyTunnel")];
         List<Fact> facts = new();
-        if (failure.DiagnosticCode == FailureDiagnostics.ProxyTunnelCode)
+        bool proxyTunnel = failure.DiagnosticCode == FailureDiagnostics.ProxyTunnelCode;
+        if (proxyTunnel)
             facts.Add(Of("diagnostics.observed.proxyTunnel", "failure.short.proxyTunnel"));
         if (operation == DiagnosticOperation.Media && failure.DiagnosticCode == FailureDiagnostics.ResponseEndedCode)
             facts.Add(Of("work.responseEnded", "work.responseEnded"));
@@ -240,7 +241,9 @@ internal static class DiagnosticFailurePresentation
             facts.Add(operation == DiagnosticOperation.Selection
                 ? Of("diagnostics.observed.unknown", "failure.short.unknown", known: false)
                 : Of("diagnostics.observed.storage", "failure.short.storage"));
-        if (failure.HttpStatusCode is System.Net.HttpStatusCode http)
+        // A status that accompanies a proxy tunnel failure comes from the proxy, not from the target site;
+        // it stays visible on the technical line but is not interpreted as a target response.
+        if (!proxyTunnel && failure.HttpStatusCode is System.Net.HttpStatusCode http)
             facts.Add(HttpEvidence((int)http, operation));
         if (failure.NetworkStage is FailureNetworkStage stage)
         {

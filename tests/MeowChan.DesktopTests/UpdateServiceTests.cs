@@ -230,7 +230,7 @@ public sealed class UpdateServiceTests
 
     [Theory]
     [InlineData("{broken")]
-    [InlineData("{\"SchemaVersion\":999}")]
+    [InlineData("{\"SchemaVersion\":0}")]
     [InlineData("{\"SchemaVersion\":1,\"SkippedVersion\":\"invalid\"}")]
     [InlineData("{\"SchemaVersion\":1,\"FoundVersion\":\"2.0.0\"}")]
     [InlineData("{\"SchemaVersion\":1,\"ReleaseUrl\":\"https://evil.invalid/\"}")]
@@ -244,6 +244,21 @@ public sealed class UpdateServiceTests
         Assert.Equal(contents, File.ReadAllText(fixture.Store.FilePath + ".invalid"));
         Assert.Equal("2.0.0", fixture.Store.Load().FoundUpdate?.Version.ToString());
         Assert.Equal(1, fixture.Handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(999)]
+    public async Task NewerStateSchemaStaysAtItsOriginalPathAndFailsTheCheckWithoutARequest(int version)
+    {
+        using Fixture fixture = new(Release("2.0.0"));
+        string contents = "{\"SchemaVersion\":" + version + ",\"FutureField\":true}";
+        File.WriteAllText(fixture.Store.FilePath, contents);
+        UpdateCheckResult result = await fixture.Service.CheckAsync(UpdateCheckKind.Automatic);
+        Assert.Equal(UpdateCheckError.Persistence, result.Error);
+        Assert.Equal(contents, File.ReadAllText(fixture.Store.FilePath));
+        Assert.Empty(Directory.GetFiles(fixture.DirectoryPath, "*.invalid"));
+        Assert.Equal(0, fixture.Handler.Requests);
     }
 
     [Fact]

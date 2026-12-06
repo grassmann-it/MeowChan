@@ -26,7 +26,10 @@ public sealed class UpdateStateStore
         try
         {
             StateDocument? document = JsonSerializer.Deserialize<StateDocument>(stream);
-            if (document is null || document.SchemaVersion != 1) throw new InvalidDataException("Unsupported update state.");
+            if (document is null) throw new InvalidDataException("Unsupported update state.");
+            // A newer schema is valid data of a newer build, not corruption; it must stay at its original path.
+            if (document.SchemaVersion > 1) throw new UnsupportedUpdateStateVersionException(document.SchemaVersion);
+            if (document.SchemaVersion != 1) throw new InvalidDataException("Unsupported update state.");
             SemanticVersion? skipped = null;
             if (document.SkippedVersion is not null && !SemanticVersion.TryParse(document.SkippedVersion, out skipped))
                 throw new InvalidDataException("Invalid skipped update version.");
@@ -51,7 +54,7 @@ public sealed class UpdateStateStore
     internal UpdateState LoadForCheck()
     {
         try { return Load(); }
-        catch (InvalidDataException error)
+        catch (InvalidDataException error) when (error is not UnsupportedUpdateStateVersionException)
         {
             string invalid = FilePath + ".invalid";
             if (File.Exists(invalid) || Directory.Exists(invalid))
@@ -102,6 +105,10 @@ public sealed class UpdateStateStore
             catch (UnauthorizedAccessException) { }
         }
     }
+
+    /// <summary>State written by a newer schema. Never quarantined or replaced; the check fails without a request.</summary>
+    internal sealed class UnsupportedUpdateStateVersionException(int version)
+        : InvalidDataException("Update state uses unsupported schema version " + version + "; it has been preserved.");
 
     private sealed class StateDocument
     {
