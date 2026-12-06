@@ -364,6 +364,8 @@
     "budgets.pluginSharedCrashIsolation": "Počet pádů sdíleného procesu před izolací",
     "budgets.pluginSharedCrashIsolationHint": "Po tomto počtu pádů spojených se stejným pluginem v intervalu restartů poběží plugin po zbytek relace ve vlastním procesu. Změny se projeví po restartu aplikace. Výchozí: {0}. Rozsah: {1}–{2}.",
     "budgets.pluginSourcesPerWorkerHint": "Kolik vestavěných zdrojových pluginů může sdílet jeden proces workeru pro úsporu RAM při zachování oddělených oprávnění a kontextů (vlastní sestavení, balíčky z tržiště, filtry a taggery běží vždy ve vlastním procesu; platí po restartu). Nastavte 1 pro přísnou izolaci; zvyšte při mnoha vestavěných zdrojích na systémech s malou RAM. Výchozí: {0}. Rozsah: {1}–{2}.",
+    "budgets.profileActivationTimeoutMilliseconds": "Čekání na spuštěné okno (milisekundy)",
+    "budgets.profileActivationTimeoutMillisecondsHint": "Při opětovném spuštění MeowChanu se stejným profilem se po tuto dobu čeká, než otevřené okno potvrdí aktivaci. Pokud neodpoví, zobrazí se chyba spuštění. Výchozí hodnota: {0} ms. Rozsah: {1}–{2} ms.",
     "budgets.trayHostProbeMinutes": "Záložní kontrola služby oznamovací oblasti v Linuxu (minuty)",
     "budgets.trayHostProbeMinutesHint": "Pouze Linux: záložní interval při skrytí v oznamovací oblasti pro ověření dostupnosti panelu plochy, pokud panel neposílá signály D-Bus (běžné restarty panelu se rozpoznají okamžitě). Snižte jen u vlastních linuxových lišt, z nichž ikony tiše mizí. Výchozí: {0} min. Rozsah: {1}–{2} min.",
     "budgets.dirtyResourceBudget": "Změněná sledovaná vlákna před obnovou seznamu",

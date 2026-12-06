@@ -159,6 +159,7 @@ public static class SettingsTransfer
             CompletedMediaVerificationStartDelaySeconds = source.CompletedMediaVerificationStartDelaySeconds,
             CompletedMediaVerificationReadMiBPerMinute = source.CompletedMediaVerificationReadMiBPerMinute,
             TrayHostProbeMinutes = source.TrayHostProbeMinutes,
+            ProfileActivationTimeoutMilliseconds = source.ProfileActivationTimeoutMilliseconds,
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds,
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds,
             DownloadTrimAfterJobs = source.DownloadTrimAfterJobs,

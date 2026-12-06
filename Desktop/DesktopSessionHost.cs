@@ -134,6 +134,16 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     internal IReadOnlyList<ThreadWorkSnapshot> GetThreadWorkSnapshots() => _registry.GetWorkSnapshots();
     internal VideoDecodingSession VideoDecoding { get; }
     public string ProfileDirectory => _profileLease.ProfileDirectory;
+
+    internal void EnableProfileActivation(Func<CancellationToken, Task<bool>> activate) => _profileLease.RunExclusive(() =>
+    {
+#pragma warning disable CA2000 // The lease's Closing event owns the listener and closes it before the OS lock is released.
+        if (ProfileActivation.TryListen(ProfileDirectory, activate) is { } listener)
+            _profileLease.Closing += listener.Dispose;
+#pragma warning restore CA2000
+        return true;
+    });
+
     public DesktopSessionState State => _state;
     public string? StartupError => Volatile.Read(ref _startupError);
     public event Action? StateChanged;

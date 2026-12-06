@@ -352,6 +352,8 @@
     "budgets.pluginSharedCrashIsolation": "共有ワーカーを分離するまでのクラッシュ回数",
     "budgets.pluginSharedCrashIsolationHint": "再起動を集計する期間内に同じプラグインでこの回数のクラッシュが起きると、そのプラグインはセッション終了まで専用プロセスで動作します。変更はアプリの再起動後に適用されます。既定: {0}。範囲: {1}〜{2}。",
     "budgets.pluginSourcesPerWorkerHint": "個別の権限とコンテキストを保ったままRAMを節約するため、1つのワーカープロセスを共有できる同梱ソースプラグインの数です（独自ビルド、マーケットプレイスのパッケージ、フィルター、タガーは常に専用プロセスで動作し、再起動後に適用）。厳密に分離するには1にし、低RAM環境で多くの同梱ソースを使う場合は上げてください。既定: {0}。範囲: {1}〜{2}。",
+    "budgets.profileActivationTimeoutMilliseconds": "起動済みのウィンドウを待つ時間（ミリ秒）",
+    "budgets.profileActivationTimeoutMillisecondsHint": "同じプロファイルで MeowChan を再度起動したとき、起動済みのウィンドウがアクティブ化を確認するまで待つ時間です。応答がなければ起動エラーを表示します。既定値: {0} ミリ秒。範囲: {1}〜{2} ミリ秒。",
     "budgets.trayHostProbeMinutes": "Linuxトレイサービスのフォールバック確認（分）",
     "budgets.trayHostProbeMinutesHint": "Linux専用: トレイ収納中、D-Bus通知を出さないデスクトップパネルがまだ応答するか確認する予備間隔です（通常のパネル再起動は即座に検知されます）。トレイアイコンが黙って消える特殊なLinuxバーでのみ小さくしてください。既定: {0} 分。範囲: {1}〜{2} 分。",
     "budgets.dirtyResourceBudget": "一覧全体を再読み込みするまでの変更監視スレッド数",

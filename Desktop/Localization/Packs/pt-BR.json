@@ -359,6 +359,8 @@
     "budgets.pluginSharedCrashIsolation": "Falhas do processo compartilhado antes do isolamento",
     "budgets.pluginSharedCrashIsolationHint": "Após esse número de falhas associadas ao mesmo plugin na janela de reinicialização, o plugin roda em processo próprio pelo resto da sessão. As alterações se aplicam após reiniciar o aplicativo. Padrão: {0}. Faixa: {1}–{2}.",
     "budgets.pluginSourcesPerWorkerHint": "Quantos plugins de origem integrados podem compartilhar um mesmo processo worker para economizar RAM mantendo permissões e contextos separados (builds próprias, pacotes do catálogo de extensões, filtros e taggers sempre rodam em processo próprio; vale após reiniciar). Use 1 para isolamento estrito por plugin; aumente ao usar muitas fontes integradas com pouca RAM. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.profileActivationTimeoutMilliseconds": "Espera pela janela já aberta (milissegundos)",
+    "budgets.profileActivationTimeoutMillisecondsHint": "Ao iniciar o MeowChan novamente com o mesmo perfil, espere este tempo para que a janela aberta confirme a ativação. Se não houver resposta, o erro de inicialização será exibido. Padrão: {0} ms. Faixa: {1}–{2} ms.",
     "budgets.trayHostProbeMinutes": "Verificação reserva do serviço de bandeja no Linux (minutos)",
     "budgets.trayHostProbeMinutesHint": "Somente Linux: intervalo reserva enquanto oculto na bandeja para confirmar se o painel da área de trabalho continua acessível caso não envie sinais D-Bus (reinícios normais do painel são detectados na hora). Reduza apenas em barras personalizadas do Linux que percam o ícone silenciosamente. Padrão: {0} min. Faixa: {1}–{2} min.",
     "budgets.dirtyResourceBudget": "Tópicos acompanhados alterados antes de recarregar a lista",
