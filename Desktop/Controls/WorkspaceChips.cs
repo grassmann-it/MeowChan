@@ -234,7 +234,6 @@ internal static class WorkspaceChips
         Border mark = new() { Name = name, Child = glyph, Classes = { Chip, Badge, Compact, Corner, "tile-mark" }, IsVisible = false,
             HorizontalAlignment = horizontal, VerticalAlignment = vertical };
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
-        if (keepLayout) ShowSelection(mark, false, keepLayout: true);
         return mark;
     }
 
@@ -288,6 +287,7 @@ internal static class WorkspaceChips
     {
         Border mark = new() { Name = name, Classes = { "tile-selection-check" }, IsVisible = keepLayout, VerticalAlignment = VerticalAlignment.Top };
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
+        if (keepLayout) ShowSelection(mark, false, keepLayout: true);
         return mark;
     }
 

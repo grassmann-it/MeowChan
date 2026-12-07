@@ -38,7 +38,7 @@ internal sealed partial class BooruWorkbenchView
     private const double OverlayMargin = 48;
     private readonly Border _overlayShadow = new()
     {
-        Name = "BooruMediaOverlayShadow", IsVisible = false, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Right,
+        Name = "BooruMediaOverlayShadow", IsVisible = false, IsHitTestVisible = false, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
         [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E4"),
         [!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay")
     };
@@ -323,7 +323,7 @@ internal sealed partial class BooruWorkbenchView
         if (overlay == _sidebarOverlay) return;
         _sidebarOverlay = overlay;
         Grid.SetColumn(_mediaSidebar, overlay ? 0 : 2);
-        _mediaSidebar.HorizontalAlignment = overlay ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        _mediaSidebar.HorizontalAlignment = overlay ? Avalonia.Layout.HorizontalAlignment.Right : Avalonia.Layout.HorizontalAlignment.Stretch;
         _mediaSidebar.ZIndex = _overlayShadow.ZIndex = overlay ? 10 : 0;
         if (overlay) _mediaSidebar[!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E4");
         else
