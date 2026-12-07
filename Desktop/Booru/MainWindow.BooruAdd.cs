@@ -95,7 +95,7 @@ public partial class MainWindow
         string message = Texts.T(addedSafeRating ? "booru.ui.add.openedSafe" : "booru.ui.add.opened");
         if (ignoredSearches > 0) message += " " + Texts.T("booru.ui.add.ignored", ignoredSearches);
         string title = address.SourceId == DanbooruPostReference.ProviderId ? Texts.T("booru.ui.title") : address.SourceName;
-        ShowNotification(title, message, NotificationType.Information, operation: "booru.add.search");
+        ShowNotification(title, message, ignoredSearches > 0 ? NotificationType.Information : NotificationType.Success, operation: "booru.add.search");
         return true;
     }
 

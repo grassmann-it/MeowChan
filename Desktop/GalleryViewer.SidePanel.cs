@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Feedback;
 
 namespace MeowChan.Desktop;
 
@@ -77,7 +78,7 @@ internal sealed partial class GalleryViewer
     {
         // The × keeps the name every smoke uses; it closes the whole host and the focus returns to the picture.
         PanelCloseButton close = CreatePanelCloseButton("GalleryReturnImage", () => { if (_contextOpen) SetContextOpen(false); });
-        _sidePanel = new GallerySidePanel(close) { PostContent = postContent };
+        _sidePanel = new GallerySidePanel(close) { PostContent = postContent, Classes = { ToastHost.RightPaneClass } };
         _sidePanel.ReserveContentInsets();
         _sidePanel.SegmentRequested += OnSidePanelSegmentRequested;
         _panelSplitter = new GridSplitter

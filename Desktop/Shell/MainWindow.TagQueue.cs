@@ -37,8 +37,10 @@ public partial class MainWindow
     private async Task AddGalleryEntryToTagQueueAsync(GalleryEntry entry)
     {
         if (_isClosing) return;
-        string message = await TagQueueActions.AddAsync(_session, new[] { entry });
-        if (!_isClosing) ShowNotification(Texts.T("queue.title"), message, NotificationType.Information, operation: "media.queue.add");
+        (string message, int added, bool needsAttention) = await TagQueueActions.AddGalleryAsync(_session, [entry]);
+        if (_isClosing) return;
+        NotificationType type = needsAttention ? NotificationType.Warning : added > 0 ? NotificationType.Success : NotificationType.Information;
+        ShowNotification(Texts.T("queue.title"), message, type, operation: "media.queue.add");
     }
 
     /// <summary>

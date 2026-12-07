@@ -55,16 +55,18 @@ public sealed class DownloadsFeedbackTests
             window.Show();
             Button first = Find("FeedbackToastActionButton");
             Button second = Find("FeedbackToastActionButton2");
-            Button third = Find("FeedbackToastActionButton3");
-            first.MinWidth = second.MinWidth = third.MinWidth = 100;
+            Button more = Find("FeedbackToastMoreActions");
+            first.MinWidth = second.MinWidth = 130;
+            Assert.Equal(2, toast.ActionButtons.Count);
+            Assert.Equal("Remove", Assert.IsType<MenuItem>(Assert.Single(Assert.IsType<MenuFlyout>(more.Flyout).Items)).Header);
             window.UpdateLayout();
 
             Rect firstBounds = Bounds(first);
             Rect secondBounds = Bounds(second);
-            Rect thirdBounds = Bounds(third);
+            Rect moreBounds = Bounds(more);
             Assert.InRange(Math.Abs(secondBounds.Top - firstBounds.Top), 0, 1);
             Assert.InRange(secondBounds.Left - firstBounds.Right, 7, 9);
-            Assert.InRange(thirdBounds.Top - Math.Max(firstBounds.Bottom, secondBounds.Bottom), 3, 5);
+            Assert.InRange(moreBounds.Top - Math.Max(firstBounds.Bottom, secondBounds.Bottom), 0, 12);
         }
         finally { window.Close(); }
 

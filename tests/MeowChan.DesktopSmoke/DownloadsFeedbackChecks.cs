@@ -1,3 +1,4 @@
+using MeowChan.Desktop.Feedback;
 using System.Reflection;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -162,12 +163,14 @@ internal static class DownloadsFeedbackChecks
             await Program.WaitUntilAsync(() =>
             {
                 window.UpdateLayout();
-                toast = Cards(window).Select(card => card.Content).OfType<FeedbackToastContent>().FirstOrDefault(content => content.ActionButtons.Count == 3);
+                toast = Cards(window).Select(card => card.Content).OfType<FeedbackToastContent>().FirstOrDefault(content => content.MoreActionsButton is { IsEffectivelyVisible: true, Bounds.Width: > 0 });
                 return toast != null && toast.ActionButtons.All(button => button.IsEffectivelyVisible && button.Bounds.Width > 0);
             });
             Require(toast!.Title == Texts.T("updates.toastTitle", update.Version)
                 && toast.ActionButtons.Select(button => (string)button.Content!).SequenceEqual(
-                    new[] { Texts.T("updates.toastNotes"), Texts.T("updates.toastLater"), Texts.T("updates.skip") }),
+                    new[] { Texts.T("updates.toastNotes"), Texts.T("updates.toastLater") })
+                && toast.MoreActionsButton?.Flyout is MenuFlyout overflow
+                && overflow.Items.OfType<MenuItem>().Single().Header as string == Texts.T("updates.skip"),
                 "The update toast lost its title or actions in " + current + ".");
             Program.CaptureWindow(window, "smoke-update-toast-" + current + ".png");
             SmokeActionClick.Execute(toast.ActionButtons[1]);
@@ -274,6 +277,8 @@ internal static class DownloadsFeedbackChecks
     {
         Config config = window.SessionHost.Config;
         bool information = config.ShowInformationNotifications;
+        ToastLevel applicationLevel = config.ApplicationToastLevel;
+        int visibleCount = config.ToastVisibleCount;
         const string prefix = "Watch Undo overflow fixture ";
         string[] urls = Enumerable.Range(1, 3).Select(i => $"https://fixture.invalid/a/thread/{i}").ToArray();
         List<string> readmissions = new();
@@ -298,12 +303,16 @@ internal static class DownloadsFeedbackChecks
                 return (undoCard?.Content as FeedbackToastContent)?.ActionButton is { IsEffectivelyVisible: true, Bounds.Width: > 0 };
             });
             config.ShowInformationNotifications = true;
+            config.ApplicationToastLevel = ToastLevel.All;
+            config.ToastVisibleCount = 3;
             for (int i = 1; i <= 5; i++)
                 publish.Invoke(window, new object?[] { prefix + i, "Ordinary toast", NotificationType.Information, null, "fixture.undo-overflow" });
             string[] ActiveFixtureTitles() => Cards(window).Where(card => !card.IsClosing && !card.IsClosed)
                 .Select(card => (card.Content as FeedbackToastContent)?.Title)
                 .OfType<string>().Where(title => title.StartsWith(prefix, StringComparison.Ordinal)).Order().ToArray();
-            await Program.WaitUntilAsync(() => ActiveFixtureTitles().SequenceEqual(Enumerable.Range(3, 3).Select(i => prefix + i)));
+            await Program.WaitUntilAsync(() => ActiveFixtureTitles().SequenceEqual(Enumerable.Range(4, 2).Select(i => prefix + i)));
+            Require(window.GetVisualDescendants().OfType<Button>().Any(button => button.Name == "ToastOverflow"
+                && Equals(button.Content, Texts.T("toast.overflow", 3))), "The three older toasts were not grouped.");
 
             var toast = (FeedbackToastContent)undoCard!.Content!;
             Require(!undoCard.IsClosing && !undoCard.IsClosed && toast.ActionButton is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true },
@@ -318,6 +327,8 @@ internal static class DownloadsFeedbackChecks
         {
             window.CloseAllNotifications();
             config.ShowInformationNotifications = information;
+            config.ApplicationToastLevel = applicationLevel;
+            config.ToastVisibleCount = visibleCount;
         }
     }
 

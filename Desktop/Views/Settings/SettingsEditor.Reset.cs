@@ -843,6 +843,7 @@ public partial class SettingsEditor
         ShowErrorNotifications = defaults.ShowErrorNotifications;
         WorkViewSwitchNoticeSeconds = defaults.WorkViewSwitchNoticeSeconds;
         ResetNumber(WorkViewSwitchNoticeSecondsInput, defaults.WorkViewSwitchNoticeSeconds);
+        LoadToastDraft(defaults);
         LoadSystemNotificationsDraft(defaults);
     }
 

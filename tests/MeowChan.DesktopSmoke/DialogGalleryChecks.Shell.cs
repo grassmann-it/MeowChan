@@ -92,6 +92,7 @@ internal static partial class DialogGalleryChecks
     {
         Config config = owner.SessionHost.Config;
         bool information = config.ShowInformationNotifications, warning = config.ShowWarningNotifications, error = config.ShowErrorNotifications;
+        ToastLevel libraryLevel = config.LibraryToastLevel;
         const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
         MethodInfo publish = typeof(MainWindow).GetMethod("ShowNotification", instance)!;
         MethodInfo publishAction = typeof(MainWindow).GetMethod("ShowActionNotification", instance)!;
@@ -99,6 +100,7 @@ internal static partial class DialogGalleryChecks
         try
         {
             config.ShowInformationNotifications = config.ShowWarningNotifications = config.ShowErrorNotifications = true;
+            config.LibraryToastLevel = ToastLevel.All;
             // The session feedback store records only warnings and errors (SessionFeedbackStore.Record): information, success and
             // action toasts carry no Entry. Each toast is therefore found by its own message text, and the recorded kinds
             // are additionally pinned to their gallery operation.
@@ -160,6 +162,7 @@ internal static partial class DialogGalleryChecks
         finally
         {
             config.ShowInformationNotifications = information; config.ShowWarningNotifications = warning; config.ShowErrorNotifications = error;
+            config.LibraryToastLevel = libraryLevel;
         }
     }
 

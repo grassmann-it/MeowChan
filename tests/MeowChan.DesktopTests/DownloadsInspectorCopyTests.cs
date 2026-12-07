@@ -1,3 +1,4 @@
+using MeowChan.Desktop.Feedback;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -192,6 +193,7 @@ public sealed class DownloadsInspectorCopyTests
             const string second = "https://downloads.invalid/a/thread/2";
             fixture.ShowThreads([Thread(1, first), Thread(2, second), Thread(3, second)]);
             MainWindow window = fixture.Window;
+            window.SessionHost.Config.DownloadToastLevel = ToastLevel.IncludeSuccesses;
             using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
             if (filter)
             {

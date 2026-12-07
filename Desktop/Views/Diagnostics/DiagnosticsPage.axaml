@@ -40,7 +40,7 @@
          viewport during a compact native resize; it must never push the actions below the segment's bottom edge.
          Local tab groups keep the content before the footer in keyboard order despite the docking order. -->
     <DockPanel x:Name="DiagnosticsLayout" Margin="{DynamicResource Workspace.Inset.Page}" LastChildFill="True" VerticalSpacing="{StaticResource Workspace.Space.8}">
-        <StackPanel x:Name="DiagnosticsActions" DockPanel.Dock="Bottom" KeyboardNavigation.TabNavigation="Local" TabIndex="1" Spacing="{StaticResource Workspace.Space.8}">
+        <StackPanel x:Name="DiagnosticsActions" Classes="toast-bottom-bar" DockPanel.Dock="Bottom" KeyboardNavigation.TabNavigation="Local" TabIndex="1" Spacing="{StaticResource Workspace.Space.8}">
             <TextBlock x:Name="StorageConfirmationStatus" Classes="workspace-meta" TextWrapping="Wrap"
                        IsVisible="False" AutomationProperties.LiveSetting="Polite" />
             <ScrollViewer x:Name="DiagnosticsActionErrorScroll" MaxHeight="64" HorizontalScrollBarVisibility="Disabled">

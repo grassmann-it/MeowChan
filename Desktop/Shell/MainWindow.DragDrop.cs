@@ -130,7 +130,7 @@ public partial class MainWindow
         else if (content?.Kind == DroppedContentKind.FileLimit)
             ShowNotification(Texts.T("import.title"), Texts.T("drop.files.limit", _config.ImportMaxFilesPerBatch), NotificationType.Warning, operation: "drop.files");
         else if (content?.Kind == DroppedContentKind.Files)
-            ShowNotification(Texts.T("drop.empty.title"), Texts.T("drop.files.unreadable"), NotificationType.Information, operation: "drop.files");
+            ShowNotification(Texts.T("drop.empty.title"), Texts.T("drop.files.unreadable"), NotificationType.Warning, operation: "drop.files");
         else if (content?.Kind == DroppedContentKind.Empty)
             ShowNotification(Texts.T("drop.empty.title"), Texts.T("drop.empty.detail"), NotificationType.Information, operation: "drop.empty");
         else if (content?.Text is { } text)

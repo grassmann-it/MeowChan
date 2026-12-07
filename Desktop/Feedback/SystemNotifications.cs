@@ -54,7 +54,7 @@ internal sealed record SystemNotificationActivation(string? Tag, string? ActionT
 /// <summary>
 /// Narrow abstraction isolating the unstable Avalonia.Labs.Notifications package behind an owned interface.
 /// Implementations must be safe to call on the UI thread and return <c>false</c> when unavailable so callers can
-/// fall back to <see cref="WindowNotificationManager"/>.
+/// fall back to the in-window toast host.
 /// </summary>
 internal interface ISystemNotificationBackend : IDisposable
 {
@@ -282,7 +282,7 @@ internal sealed class SystemNotificationBundle(bool problems)
 /// Coordinates background-only system notifications: foreground suppression (optional), per-event toggles, optional
 /// quiet hours, bundling of completions into one digest, a minimum interval between deliveries, native OS delivery via
 /// <see cref="ISystemNotificationBackend"/> with the mascot icon, and automatic fallback to the existing
-/// <see cref="WindowNotificationManager"/>. Completions and problems are two lanes with independent intervals, so a
+/// the in-window toast host. Completions and problems are two lanes with independent intervals, so a
 /// failure is never held back by a completion digest, yet a burst of failures is still throttled and bundled.
 /// </summary>
 internal sealed class SystemNotificationCoordinator : IDisposable
@@ -452,7 +452,7 @@ internal sealed class SystemNotificationCoordinator : IDisposable
             }
             catch (Exception error)
             {
-                Log.Warning(error, "Native system notification failed for {Kind}; falling back to WindowNotificationManager.",
+                Log.Warning(error, "Native system notification failed for {Kind}; falling back to the in-window toast host.",
                     request.Kind);
             }
         }

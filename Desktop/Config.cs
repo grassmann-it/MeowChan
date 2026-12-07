@@ -147,7 +147,7 @@ namespace MeowChan
         /// migrated exactly once and values the person chooses after the migration are kept.
         /// </summary>
         public int PreferenceDefaultsRevision { get; set; } = CurrentPreferenceDefaultsRevision;
-        internal const int CurrentPreferenceDefaultsRevision = 3;
+        internal const int CurrentPreferenceDefaultsRevision = 4;
         public bool FirstRunSetupPending { get; set; }
         public int FirstRunSetupVersion { get; set; }
         public Dictionary<string, SourceMediaIntegrityPermission> SourceMediaIntegrityPermissions { get; set; } = new(StringComparer.Ordinal);
@@ -1668,6 +1668,8 @@ namespace MeowChan
                 BooruResultTagsShown = BooruResultTagsShownDefault;
             if (PreferenceDefaultsRevision < 3 && CompletedMediaVerificationHours == 24)
                 CompletedMediaVerificationHours = DownloadQueue.CompletedMediaVerificationDefaultHours;
+            if (PreferenceDefaultsRevision < 4)
+                DownloadToastLevel = LibraryToastLevel = SourceToastLevel = ApplicationToastLevel = Desktop.Feedback.ToastLevel.Important;
             PreferenceDefaultsRevision = CurrentPreferenceDefaultsRevision;
         }
 
@@ -2317,6 +2319,7 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(FooterStatusMinWidth),
                     $"FooterStatusMinWidth is outside its supported range ({FooterStatusMinWidthMinimum} to {FooterStatusMinWidthMaximum}).");
             ValidateSystemNotificationSettings();
+            ValidateToastSettings();
             // f-H3: each feedback limit is validated on its own bounds. ToastMinimumSeconds above
             // ToastMaximumSeconds is deliberately not an error (the editor has no cross-field message);
             // ToastDuration.For treats the larger of the two as the effective maximum.
@@ -2877,6 +2880,14 @@ namespace MeowChan
                 SystemNotifyExports = SystemNotifyExports,
                 SystemNotificationsOnlyWhenInBackground = SystemNotificationsOnlyWhenInBackground,
                 SystemNotificationDefaultsVersion = SystemNotificationDefaultsVersion,
+                ToastPosition = ToastPosition,
+                DownloadToastLevel = DownloadToastLevel,
+                LibraryToastLevel = LibraryToastLevel,
+                SourceToastLevel = SourceToastLevel,
+                ApplicationToastLevel = ApplicationToastLevel,
+                ToastVisibleCount = ToastVisibleCount,
+                ToastMinimumWidth = ToastMinimumWidth,
+                ToastMaximumWidth = ToastMaximumWidth,
                 SystemNotificationQuietHoursEnabled = SystemNotificationQuietHoursEnabled,
                 SystemNotificationQuietHoursStart = SystemNotificationQuietHoursStart,
                 SystemNotificationQuietHoursEnd = SystemNotificationQuietHoursEnd,
@@ -3416,6 +3427,7 @@ namespace MeowChan
             ShowWarningNotifications = source.ShowWarningNotifications;
             ShowErrorNotifications = source.ShowErrorNotifications;
             CopySystemNotificationSettingsFrom(source);
+            CopyToastSettingsFrom(source);
             IncludePrereleaseUpdates = source.IncludePrereleaseUpdates;
             SetUpdateSchedule(source.GetUpdateSchedule());
             MinimumFreeSpaceGiB = source.MinimumFreeSpaceGiB;
@@ -3828,6 +3840,7 @@ namespace MeowChan
             ShowWarningNotifications = source.ShowWarningNotifications;
             ShowErrorNotifications = source.ShowErrorNotifications;
             CopySystemNotificationSettingsFrom(source);
+            CopyToastSettingsFrom(source);
             IncludePrereleaseUpdates = source.IncludePrereleaseUpdates;
             SetUpdateSchedule(source.GetUpdateSchedule());
             MinimumFreeSpaceGiB = source.MinimumFreeSpaceGiB;
@@ -4484,6 +4497,7 @@ namespace MeowChan
                 config.WorkViewSwitchNoticeSeconds = Math.Clamp(config.WorkViewSwitchNoticeSeconds,
                     WorkViewSwitchNoticeSecondsMinimum, WorkViewSwitchNoticeSecondsMaximum);
                 config.NormalizeLoadedSystemNotificationSettings();
+                config.NormalizeLoadedToastSettings();
                 config.ReaderFindHistoryLimit = Math.Clamp(config.ReaderFindHistoryLimit,
                     ReaderFindHistoryLimitMinimum, ReaderFindHistoryLimitMaximum);
                 config.ReaderTagQuickSuggestionLimit = Math.Clamp(config.ReaderTagQuickSuggestionLimit,

@@ -150,7 +150,7 @@ public partial class MainWindow
                 ? Texts.T(note, result.ListNoteArgument, Texts.T("budgets.profileRegistry"), Texts.T("settings.storageLimits"))
                 : Texts.T(note));
         ShowNotification(Texts.T("profile.menu"), message,
-            result.ListNoteKey == null ? NotificationType.Information : NotificationType.Warning, operation: "profile.open");
+            result.ListNoteKey == null ? NotificationType.Success : NotificationType.Warning, operation: "profile.open");
     }
 
     private async Task RecordProfileAfterRestoreAsync()

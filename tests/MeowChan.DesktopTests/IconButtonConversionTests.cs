@@ -61,11 +61,12 @@ public sealed class IconButtonConversionTests
             new FeedbackToastAction("Details", () => Task.CompletedTask, "info"),
             new FeedbackToastAction("Later", () => Task.CompletedTask)
         });
-        Assert.Equal(3, toast.ActionButtons.Count);
+        Assert.Equal(2, toast.ActionButtons.Count);
         Assert.Equal("rotate-ccw", IconButtons.KeyOf(toast.ActionButtons[0]));
         Assert.Equal("info", IconButtons.KeyOf(toast.ActionButtons[1]));
-        Assert.Null(IconButtons.KeyOf(toast.ActionButtons[2])); // no icon asked for: stays text
-        foreach ((Button button, string label) in toast.ActionButtons.Zip(new[] { "Undo", "Details", "Later" }))
+        MenuFlyout overflow = Assert.IsType<MenuFlyout>(toast.MoreActionsButton?.Flyout);
+        Assert.Equal("Later", Assert.IsType<MenuItem>(Assert.Single(overflow.Items)).Header);
+        foreach ((Button button, string label) in toast.ActionButtons.Zip(new[] { "Undo", "Details" }))
         {
             Assert.Equal(label, button.Content);
             Assert.Equal(label, AutomationProperties.GetName(button));

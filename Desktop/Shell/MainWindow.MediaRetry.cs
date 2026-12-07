@@ -47,7 +47,7 @@ public partial class MainWindow
             int accepted = await RetryMissingMediaWithTargetConfirmationAsync(watch);
             ShowNotification(Texts.T("notification.session"), accepted == 0 ? Texts.T(RetryNoneKey(new[] { watch }))
                 : Texts.Count(_session.Projection.IsPaused ? "work.retryPaused" : "work.retryAccepted", accepted),
-                NotificationType.Information, context: watch.ToString(), operation: "media.retry");
+                accepted == 0 ? NotificationType.Warning : NotificationType.Success, context: watch.ToString(), operation: "media.retry");
         }
         catch (OperationCanceledException) { }
         catch (Exception exception)
@@ -96,7 +96,7 @@ public partial class MainWindow
             int accepted = await _session.RetryCompletedMediaAsync(url, confirmedTargets: confirmed);
             ShowNotification(Texts.T("notification.session"), accepted == 0 ? Texts.T("work.retryNoneUnavailable")
                 : Texts.Count(_session.Projection.IsPaused ? "work.retryPaused" : "work.retryAccepted", accepted),
-                NotificationType.Information, context: url, operation: "media.retry");
+                accepted == 0 ? NotificationType.Warning : NotificationType.Success, context: url, operation: "media.retry");
         }
         catch (OperationCanceledException) { }
         catch (Exception exception)

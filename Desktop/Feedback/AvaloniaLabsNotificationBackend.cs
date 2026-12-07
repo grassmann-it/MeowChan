@@ -41,7 +41,7 @@ internal static class SystemNotificationBootstrap
         }
         catch (Exception error)
         {
-            Log.Warning(error, "Native system notifications could not be initialized; WindowNotificationManager fallback will be used.");
+            Log.Warning(error, "Native system notifications could not be initialized; in-window toast fallback will be used.");
             return builder;
         }
     }

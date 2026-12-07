@@ -106,7 +106,7 @@ public partial class MainWindow
 
     internal void ShowBooruWatcherQueued(BooruWatcherCheckNotice notice) =>
         ShowNotification(Texts.T("booru.ui.notify.queued.title"), Texts.T("booru.ui.notify.queued", notice.Query, notice.Queued),
-            NotificationType.Information, context: notice.WatcherId, operation: "booru.watcher.queued");
+            NotificationType.Success, context: notice.WatcherId, operation: "booru.watcher.queued");
 
     private async Task ShowBooruSourceWatchersAsync(string sourceId)
     {

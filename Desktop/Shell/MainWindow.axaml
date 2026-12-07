@@ -1,6 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:local="clr-namespace:MeowChan" xmlns:desktop="clr-namespace:MeowChan.Desktop" xmlns:controls="clr-namespace:MeowChan.Desktop.Controls" xmlns:ursa="https://irihi.tech/ursa" xmlns:wv="using:MeowChan.Desktop.WorkViews" xmlns:docking="using:MeowChan.Desktop.Controls.Docking"
+        xmlns:local="clr-namespace:MeowChan" xmlns:desktop="clr-namespace:MeowChan.Desktop" xmlns:controls="clr-namespace:MeowChan.Desktop.Controls" xmlns:ursa="https://irihi.tech/ursa" xmlns:wv="using:MeowChan.Desktop.WorkViews" xmlns:docking="using:MeowChan.Desktop.Controls.Docking" xmlns:feedback="using:MeowChan.Desktop.Feedback"
         x:Class="MeowChan.MainWindow" x:DataType="local:MainWindow"
         Width="1380" Height="850" MinWidth="340" MinHeight="500"
         WindowDecorations="BorderOnly" ExtendClientAreaToDecorationsHint="True" ExtendClientAreaTitleBarHeightHint="{x:Static desktop:WorkspaceMetrics.TitleBarHeight}"
@@ -508,7 +508,7 @@
                 <GridSplitter x:Name="WorkspaceInspectorSplitter" Grid.Column="1" Width="6" HorizontalAlignment="Stretch"
                               Classes="inspector-dock" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
                               DoubleTapped="OnInspectorSplitterDoubleTapped" />
-                <Border x:Name="WorkspaceInspector" Grid.Column="2" ClipToBounds="True">
+                <Border x:Name="WorkspaceInspector" Classes="toast-right-pane" Grid.Column="2" ClipToBounds="True">
                     <Border x:Name="DownloadsInspectorSurface" Classes="workspace-section-flush" ClipToBounds="True">
                     <Grid x:Name="InspectorLayout" RowDefinitions="Auto,*,Auto,0,Auto">
                         <controls:HeaderBar Margin="12,8,8,4">
@@ -880,6 +880,7 @@
         <ContentControl x:Name="ReaderHost" Grid.Row="1" Grid.RowSpan="2" IsVisible="False" Background="{DynamicResource Workspace.Background}" />
         <ContentControl x:Name="GalleryHost" Grid.Row="1" Grid.RowSpan="2" IsVisible="False"
                         Background="{DynamicResource Workspace.Background}" />
+        <feedback:ToastHost x:Name="WorkspaceToasts" Grid.Row="1" ZIndex="100" />
         <!-- Drop feedback only (MainWindow.DragDrop.cs). It is not hit-testable, so the control below
              stays the drop target and the routed drag events still bubble to WorkspaceRoot. -->
         <Grid x:Name="DropOverlay" Grid.RowSpan="3" ZIndex="150" IsVisible="False" IsHitTestVisible="False">

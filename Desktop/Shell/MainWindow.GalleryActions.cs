@@ -211,7 +211,7 @@ public partial class MainWindow
         if (cancelled || !Allowed()) return;
         string? path = directory == null ? null : await gallery.SaveVideoFrameAsync(entry, request, directory, Allowed);
         if (_isClosing) return;
-        if (path != null) ShowNotification(Texts.T("gallery.frame.saved"), path, NotificationType.Information, operation: "video.snapshot");
+        if (path != null) ShowNotification(Texts.T("gallery.frame.saved"), path, NotificationType.Success, operation: "video.snapshot");
         else ShowNotification(Texts.T("notification.error"), Texts.T("gallery.frame.failed"), NotificationType.Warning, operation: "video.snapshot");
     }
 
@@ -235,7 +235,7 @@ public partial class MainWindow
             if (CopyTextForTests is { } seam) await seam(path);
             else if (Clipboard is { } clipboard) await clipboard.SetTextAsync(path);
             else throw new InvalidOperationException("The clipboard is unavailable.");
-            ShowNotification(Texts.T("media.copyPath.done"), path, NotificationType.Information, operation: "media.copy-path");
+            ShowNotification(Texts.T("media.copyPath.done"), path, NotificationType.Success, operation: "media.copy-path");
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         { ShowNotification(Texts.T("notification.error"), Texts.T("media.copyPath.failed"), NotificationType.Warning, operation: "media.copy-path"); }
@@ -270,7 +270,7 @@ public partial class MainWindow
             }
             ShowNotification(Texts.T("media.copyFile.done"),
                 MediaFileActions.FileName(entry.Asset.OriginalFileName, entry.Asset.Path) ?? entry.Asset.Path,
-                NotificationType.Information, operation: "media.copy-file");
+                NotificationType.Success, operation: "media.copy-file");
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         { ShowNotification(Texts.T("notification.error"), Texts.T("media.copyFile.failed"), NotificationType.Warning, operation: "media.copy-file"); }
@@ -323,7 +323,7 @@ public partial class MainWindow
             if (CopyProviderPageForTests != null) await CopyProviderPageForTests(url);
             else if (Clipboard is { } clipboard) await clipboard.SetTextAsync(url.AbsoluteUri);
             else throw new InvalidOperationException("The clipboard is unavailable.");
-            ShowNotification(Texts.T("booru.media.copied"), url.AbsoluteUri, NotificationType.Information, operation: "gallery.provider-post");
+            ShowNotification(Texts.T("booru.media.copied"), url.AbsoluteUri, NotificationType.Success, operation: "gallery.provider-post");
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         { ShowNotification(Texts.T("notification.error"), Texts.T("booru.media.copyFailed"), NotificationType.Warning, operation: "gallery.provider-post"); }

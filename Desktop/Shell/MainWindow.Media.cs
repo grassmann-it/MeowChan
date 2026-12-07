@@ -55,7 +55,7 @@ public partial class MainWindow
             void Report(string? hint)
             {
                 if (!string.IsNullOrWhiteSpace(hint))
-                    ShowNotification(CommandCatalog.Label(id), hint, NotificationType.Information);
+                    ShowNotification(CommandCatalog.Label(id), hint, NotificationType.Information, operation: id);
             }
             if (_archivePage is { } archive && archive.FindControl<Control>("ArchiveReaderPane") is { } readerPane)
                 _shortcutRouter.RegisterOwned(new CommandRegistration(id, readerPane,
@@ -75,7 +75,7 @@ public partial class MainWindow
             void Report(string? hint)
             {
                 if (!string.IsNullOrWhiteSpace(hint))
-                    ShowNotification(CommandCatalog.Label(id), hint, NotificationType.Information);
+                    ShowNotification(CommandCatalog.Label(id), hint, NotificationType.Information, operation: id);
             }
             _shortcutRouter.RegisterOwned(new CommandRegistration(id, media,
                 () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
@@ -209,7 +209,7 @@ public partial class MainWindow
         _mediaPage.AttachCollections(_session.MediaCollections);
         _mediaPage.AttachAlbums(_session.MediaAlbums, (entries, start, current, token) =>
             OpenMediaLibraryGalleryAsync(entries, start, current, useThreadCount: false, fromAlbum: true, cancellationToken: token),
-            () => ShowNotification(Texts.T("media.albums.title"), Texts.T("media.albums.galleryUnavailable"), NotificationType.Warning));
+            () => ShowNotification(Texts.T("media.albums.title"), Texts.T("media.albums.galleryUnavailable"), NotificationType.Warning, operation: "media.albums.gallery"));
         _mediaPage.AttachManagedImages(() => OpenManagedImagesAsync(), CopyExistingManagedImageAsync);
         _mediaPage.AttachMediaTrash(() => OpenLegacyTrashAsync(), TrashExistingMediaAsync);
         _mediaPage.SetBooruPreviewPolicy(_session.CreateLocalBooruPreviewPolicy());
@@ -347,7 +347,7 @@ public partial class MainWindow
         Func<bool> current = CaptureMediaPageMenuGuard();
         (string message, int added) = await TagQueueActions.AddCountedAsync(_session, entries, groupId);
         if (added > 0 && current())
-            ShowActionNotification(Texts.T("queue.title"), message, NotificationType.Information,
+            ShowActionNotification(Texts.T("queue.title"), message, NotificationType.Success,
                 new[] { new FeedbackToastAction(Texts.T("media.queue.walkNow"),
                     () => OpenTagQueueGalleryAsync(new TaggingWalkScope(groupId, Ungrouped: false), current)) },
                 operation: "media.queue.add");

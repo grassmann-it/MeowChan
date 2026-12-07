@@ -110,13 +110,14 @@ public partial class MainWindow
         Dispatcher.UIThread.VerifyAccess();
         if (!_hasOpened || _allowClose || _isClosing) return false;
         TrackFeedbackReturnFocus();
+        RefreshToastPlacement();
         FeedbackToastContent content = new(request.Title, request.Message, null, toast =>
         {
             if (_allowClose) return;
             if (toast.IsKeyboardFocusWithin) RestoreFeedbackDismissFocus();
-            _notificationManager.Close(toast);
+            WorkspaceToasts.Close(toast);
         }, actions: null, copyText: CopyNotificationTextAsync, dismissAll: CloseAllNotifications);
-        _notificationManager.Show(content, request.FallbackType,
+        WorkspaceToasts.Show(content, request.FallbackType,
             ToastDuration.For(request.FallbackType, request.Title.Length + request.Message.Length, hasAction: false),
             onClose: () =>
             {

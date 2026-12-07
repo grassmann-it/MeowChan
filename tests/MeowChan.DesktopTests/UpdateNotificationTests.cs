@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Avalonia.Automation;
+using Avalonia.Controls;
 using MeowChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
@@ -132,13 +133,18 @@ public sealed class UpdateNotificationTests
                     new FeedbackToastAction(Texts.T("updates.toastLater"), () => { ran.Add("later"); return Task.CompletedTask; }),
                     new FeedbackToastAction(Texts.T("updates.skip"), () => { ran.Add("skip"); return Task.CompletedTask; })
                 });
-            Assert.Equal(new[] { notes, later, skip }, toast.ActionButtons.Select(button => (string)button.Content!).ToArray());
+            Assert.Equal(new[] { notes, later }, toast.ActionButtons.Select(button => (string)button.Content!).ToArray());
             Assert.All(toast.ActionButtons, button => Assert.Equal((string)button.Content!, AutomationProperties.GetName(button)));
             Assert.Equal(FeedbackToastContent.AccessibleName(title, Texts.T("updates.toastMessage")), AutomationProperties.GetName(toast));
-            Assert.Equal(3, toast.ActionButtons.Select(button => button.Name).Distinct().Count());
-            await toast.RunActionAsync(1);
-            await toast.RunActionAsync(2); // The toast is done after one choice.
-            Assert.Equal(new[] { "later" }, ran);
+            Assert.Equal(2, toast.ActionButtons.Select(button => button.Name).Distinct().Count());
+            Button overflow = Assert.IsType<Button>(toast.MoreActionsButton);
+            Assert.Equal(Texts.T("toast.moreActions"), AutomationProperties.GetName(overflow));
+            MenuItem skipItem = Assert.IsType<MenuItem>(Assert.Single(Assert.IsType<MenuFlyout>(overflow.Flyout).Items));
+            Assert.Equal(skip, skipItem.Header);
+            skipItem.Command!.Execute(null);
+            await toast.RunActionAsync(1); // The toast is done after one choice.
+            Assert.Equal(new[] { "skip" }, ran);
+            Assert.False(overflow.IsEnabled);
             Assert.Equal(1, closes);
             Assert.All(toast.ActionButtons, button => Assert.False(button.IsEnabled));
         }

@@ -122,7 +122,7 @@ public partial class MainWindow
             {
                 _workViewSwitchNotices.Dismiss(notice);
                 if (ReferenceEquals(_workViewSwitchToast, content)) _workViewSwitchToast = null;
-            });
+            }, operation: "workview.switch");
         _workViewSwitchToast = content;
         if (content == null) _workViewSwitchNotices.Dismiss(notice);
     }
@@ -159,6 +159,6 @@ public partial class MainWindow
     {
         FeedbackToastContent? content = _workViewSwitchToast;
         _workViewSwitchToast = null;
-        if (content != null) _notificationManager.Close(content);
+        if (content != null) WorkspaceToasts.Close(content);
     }
 }

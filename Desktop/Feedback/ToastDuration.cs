@@ -5,7 +5,7 @@ namespace MeowChan.Desktop.Feedback;
 
 /// <summary>
 /// How long a shell toast stays: confirmations leave quickly, warnings stay longer and errors keep the
-/// toast default (they also persist in the shell banner and the diagnostics history). A toast that
+/// toast open (they also persist in the shell banner and the diagnostics history). A toast that
 /// offers an action stays long enough to use it. Longer texts get proportionally more reading time.
 /// </summary>
 internal static class ToastDuration
@@ -17,7 +17,7 @@ internal static class ToastDuration
     private const int ShortTextLength = 40;
     private const int CharactersPerExtraSecond = 25;
 
-    /// <summary>Null keeps the notification manager default.</summary>
+    /// <summary>Null leaves expiry to explicit dismissal.</summary>
     internal static TimeSpan? For(NotificationType type, int textLength, bool hasAction)
     {
         if (hasAction) return Action;
@@ -29,7 +29,7 @@ internal static class ToastDuration
         };
     }
 
-    /// <summary>Same decision with the profile's feedback limits (f-H3); null keeps the notification manager default.</summary>
+    /// <summary>Same decision with the profile's feedback limits (f-H3); null leaves expiry to explicit dismissal.</summary>
     internal static TimeSpan? For(NotificationType type, int textLength, bool hasAction, Config.FeedbackLimitOptions options)
     {
         Config.FeedbackLimitOptions clamped = options.Clamped();

@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls.Notifications;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -25,10 +26,13 @@ public partial class MainWindow
         SyncCompletedThreadsEpoch(projection);
         if (projection.CompletedThreadSequence <= _notifiedCompletedSequence) return;
 
-        int totalCompleted = (int)Math.Min(int.MaxValue, projection.CompletedThreadSequence - _notifiedCompletedSequence);
-        CompletedThreadNotice[] newlyCompleted = projection.RecentCompletedThreads
-            .Where(item => item.Sequence > _notifiedCompletedSequence).ToArray();
+        long previousSequence = _notifiedCompletedSequence;
         _notifiedCompletedSequence = projection.CompletedThreadSequence;
+        if (!ToastPolicy.Allows(_config, "downloads.completed", FeedbackCategory.Success, hasAction: true)) return;
+
+        int totalCompleted = (int)Math.Min(int.MaxValue, projection.CompletedThreadSequence - previousSequence);
+        CompletedThreadNotice[] newlyCompleted = projection.RecentCompletedThreads
+            .Where(item => item.Sequence > previousSequence).ToArray();
 
         string message = Texts.Count("downloads.completed.notice", totalCompleted);
         FeedbackToastAction[] actions =
@@ -36,7 +40,7 @@ public partial class MainWindow
             new FeedbackToastAction(Texts.T("downloads.completed.showInArchive"),
                 () => ShowCompletedThreadsInArchiveAsync(newlyCompleted), "archive")
         ];
-        ShowActionNotification(Texts.T("downloads.title"), message, NotificationType.Information, actions,
+        ShowActionNotification(Texts.T("downloads.title"), message, NotificationType.Success, actions,
             operation: "downloads.completed");
     }
 

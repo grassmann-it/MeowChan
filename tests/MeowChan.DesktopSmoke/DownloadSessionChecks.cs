@@ -1,3 +1,4 @@
+using MeowChan.Desktop.Feedback;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -247,6 +248,7 @@ internal static class DownloadSessionChecks
             Console.WriteLine("SMOKE restored inspector diagnostic: selection=" + restored.FindControl<DataGrid>("ThreadsDataGrid")!.SelectedItems.Count + "; inspector=" + restored.FindControl<Border>("WorkspaceInspector")!.IsVisible + "; checkvisible=" + check.IsEffectivelyVisible + "; checkenabled=" + check.IsEnabled + "; paused=" + restored.SessionHost.IsPaused);
             Program.CaptureWindow(restored, "smoke-download-inspector-selected.png");
             await Program.WaitUntilAsync(() => check.IsEffectivelyVisible && check.IsEnabled);
+            restored.SessionHost.Config.DownloadToastLevel = ToastLevel.IncludeSuccesses;
             Click(check);
             await Program.WaitUntilAsync(() => restored.GetVisualDescendants()
                 .OfType<Avalonia.Controls.Notifications.NotificationCard>().Any(card => card.IsEffectivelyVisible

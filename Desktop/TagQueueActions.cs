@@ -107,10 +107,11 @@ internal static class TagQueueActions
         return AddAsync(host, items, skipped, token);
     }
 
-    internal static Task<string> AddAsync(DesktopSessionHost host, IEnumerable<GalleryEntry> entries, CancellationToken token = default)
+    internal static Task<(string Message, int Added, bool NeedsAttention)> AddGalleryAsync(DesktopSessionHost host,
+        IEnumerable<GalleryEntry> entries, CancellationToken token = default)
     {
         (IReadOnlyList<TagQueueItem> items, int skipped) = ItemsOf(entries, DateTimeOffset.UtcNow);
-        return AddAsync(host, items, skipped, token);
+        return AddCountedItemsAsync(host, items, skipped, token);
     }
 
     /// <summary>
@@ -120,28 +121,29 @@ internal static class TagQueueActions
     internal static Task<(string Message, int Added)> AddCountedAsync(DesktopSessionHost host, IEnumerable<MediaLibraryEntry> entries,
         CancellationToken token = default) => AddCountedAsync(host, entries, groupId: null, token);
 
-    internal static Task<(string Message, int Added)> AddCountedAsync(DesktopSessionHost host, IEnumerable<MediaLibraryEntry> entries,
+    internal static async Task<(string Message, int Added)> AddCountedAsync(DesktopSessionHost host, IEnumerable<MediaLibraryEntry> entries,
         string? groupId, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(entries);
         (IReadOnlyList<TagQueueItem> items, int skipped) = ItemsOf(entries, DateTimeOffset.UtcNow);
         IReadOnlyList<TagQueueItem> scoped = groupId == null ? items : items.Select(item => item with { GroupId = groupId }).ToArray();
-        return AddCountedItemsAsync(host, scoped, skipped, token);
+        (string message, int added, _) = await AddCountedItemsAsync(host, scoped, skipped, token);
+        return (message, added);
     }
 
-    private static async Task<(string Message, int Added)> AddCountedItemsAsync(DesktopSessionHost host, IReadOnlyList<TagQueueItem> items,
+    private static async Task<(string Message, int Added, bool NeedsAttention)> AddCountedItemsAsync(DesktopSessionHost host, IReadOnlyList<TagQueueItem> items,
         int skipped, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(host);
-        if (items.Count == 0) return (Describe(null, skipped), 0);
+        if (items.Count == 0) return (Describe(null, skipped), 0, false);
         try
         {
             TagQueueAddResult result = await host.EnqueueTagQueueAsync(items, token).ConfigureAwait(true);
-            return (Describe(result, skipped), result.Added);
+            return (Describe(result, skipped), result.Added, result.OverLimit > 0);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
-        { return (DescribeFailure(error), 0); }
+        { return (DescribeFailure(error), 0, true); }
     }
 
     /// <summary>Writes the entries and returns the sentence for the surface's status line. A failure is a sentence too, never an exception.</summary>

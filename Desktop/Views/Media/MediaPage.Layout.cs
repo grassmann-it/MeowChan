@@ -18,6 +18,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
+using MeowChan.Desktop.Feedback;
 
 namespace MeowChan;
 
@@ -301,6 +302,7 @@ public sealed partial class MediaPage
         columns[contentColumn].Width = new GridLength(1, GridUnitType.Star);
         _tagHandle.IsVisible = shown;
         _tagSidebar.IsVisible = shown;
+        _tagSidebar.Classes.Set(ToastHost.RightPaneClass, right);
         _tagSidebar.Margin = right ? new Thickness(0, 0, SidebarMargin, density.MediaGridGap)
             : new Thickness(SidebarMargin, 0, 0, density.MediaGridGap);
 
@@ -352,7 +354,11 @@ public sealed partial class MediaPage
             _panelShown = panelShown;
             OnPanelShownChanged(panelShown);
         }
-        if (_panel is { } aligned) AlignPanel(aligned, panelRight, edge);
+        if (_panel is { } aligned)
+        {
+            AlignPanel(aligned, panelRight, edge);
+            aligned.Classes.Set(ToastHost.RightPaneClass, panelRight);
+        }
         AlignToolbarToGrid();
         ReapplyToolbarLabels(force: false);
         if (focusLost || tagFocusLost) FocusGrid();

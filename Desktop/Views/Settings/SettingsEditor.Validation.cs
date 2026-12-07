@@ -208,6 +208,7 @@ public partial class SettingsEditor
         NotifyLimitsHelpChanged();
         NotifyWorkViewNoticeHelpChanged();
         Raise(new[] { nameof(FooterStatusMinWidthHelp) });
+        RaiseToastHelpChanged();
         NotifySystemNotificationsHelpChanged();
         NotifyReaderFindHelpChanged();
         NotifyReaderTagHelpChanged();
@@ -242,6 +243,7 @@ public partial class SettingsEditor
     {
         foreach (var field in WorkViewNoticeNumericFields()) yield return field;
         foreach (var field in FooterNumericFields()) yield return field;
+        foreach (var field in ToastNumericFields()) yield return field;
         foreach (var field in SystemNotificationNumericFields()) yield return field;
         foreach (var field in ReaderFindNumericFields()) yield return field;
         foreach (var field in ReaderTagNumericFields()) yield return field;
