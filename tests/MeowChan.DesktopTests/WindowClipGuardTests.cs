@@ -757,6 +757,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         Button scrolled = new() { Name = "Scrolled", Content = "Scrolled", Width = 120 };
         Button first = new() { Name = "First", Content = "First", Width = 80 };
         Button second = new() { Name = "Second", Content = "Second", Width = 80, Margin = new Thickness(-18, 0, 0, 0) };
+        Button undersized = new() { Name = "Undersized", Classes = { "bar-icons-only" }, Width = 16, Height = 16, MinWidth = 0, MinHeight = 0 };
         TextBlock trimmed = new() { Name = "Trimmed", Text = new string('W', 48), Width = 80, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
         StackPanel root = new()
         {
@@ -765,7 +766,8 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 new Border { Width = 60, ClipToBounds = true, Child = clipped },
                 new ScrollViewer { Width = 60, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Content = scrolled },
                 new StackPanel { Orientation = Orientation.Horizontal, Children = { first, second } },
-                trimmed
+                trimmed,
+                undersized
             }
         };
         Window window = new() { Width = 360, Height = 360, Content = root };
@@ -778,6 +780,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
             Assert.Contains(results, finding => finding.Path.EndsWith("/Clipped") && finding.Kind == "Clip" && finding.Excess > 1);
             Assert.Contains(results, finding => finding.Path.EndsWith("/Second ↔ First") && finding.Kind == "Überlappung");
             Assert.Contains(results, finding => finding.Path.EndsWith("/Trimmed") && finding.Kind == "Ellipsis ohne Tooltip");
+            Assert.Contains(results, finding => finding.Path.EndsWith("/Undersized") && finding.Kind == "Werkzeugleistenbutton unter Mindestmaß");
             Assert.DoesNotContain(results, finding => finding.Path.Contains("/Scrolled"));
 
             ToolTip.SetTip(trimmed, trimmed.Text);

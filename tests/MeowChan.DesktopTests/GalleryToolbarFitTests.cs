@@ -152,6 +152,12 @@ public sealed class GalleryToolbarFitTests : IDisposable
             window.UpdateLayout();
 
             Control toolbar = viewer.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == "GalleryToolbar");
+            List<VisualClipGuard.Finding> toolbarFindings = [];
+            VisualClipGuard.Inspect(window, finding =>
+            {
+                if (finding.Path.Contains("/GalleryToolbar/", StringComparison.Ordinal)) toolbarFindings.Add(finding);
+            });
+            Assert.Empty(toolbarFindings);
             Button previous = Assert.IsAssignableFrom<Button>(viewer.WorkViewControl("gallery.nav.previous"));
             Button next = Assert.IsAssignableFrom<Button>(viewer.WorkViewControl("gallery.nav.next"));
             ToggleButton slideshow = Assert.IsAssignableFrom<ToggleButton>(viewer.WorkViewControl("gallery.toolbar.slideshow"));

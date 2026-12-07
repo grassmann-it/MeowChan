@@ -98,11 +98,13 @@ internal sealed class FlyoutButtonPresenter : ContentPresenter
         UpdateDirection(button);
         _chevron.Measure(availableSize);
 
-        _segmentWidth = _chevron.SlotSize + (Child == null ? 0
-            : _compact ? WorkspaceMetrics.Space2 : WorkspaceMetrics.IconTextGap);
+        _segmentWidth = _chevron.SlotSize + (Child != null && !_compact ? WorkspaceMetrics.IconTextGap : 0);
         Size content = base.MeasureOverride(availableSize.WithWidth(Math.Max(0, availableSize.Width - _segmentWidth)));
         double height = _chevron.DesiredSize.Height + Padding.Top + Padding.Bottom + BorderThickness.Top + BorderThickness.Bottom;
-        return new Size(content.Width + _segmentWidth, Math.Max(content.Height, height));
+        double faceWidth = _compact
+            ? Math.Max(content.Width, WorkspaceMetrics.InputHeight + Padding.Left + Padding.Right + BorderThickness.Left + BorderThickness.Right)
+            : content.Width;
+        return new Size(faceWidth + _segmentWidth, Math.Max(content.Height, height));
     }
 
     protected override Size ArrangeOverride(Size finalSize)
@@ -111,7 +113,7 @@ internal sealed class FlyoutButtonPresenter : ContentPresenter
 
         Rect inner = new Rect(finalSize).Deflate(Padding + BorderThickness);
         double contentWidth = Math.Max(0, inner.Width - _segmentWidth);
-        if (HorizontalContentAlignment != HorizontalAlignment.Stretch)
+        if (!_compact && HorizontalContentAlignment != HorizontalAlignment.Stretch)
             contentWidth = Math.Min(contentWidth, Child?.DesiredSize.Width ?? 0);
         double spare = Math.Max(0, inner.Width - contentWidth - _segmentWidth);
         double x = inner.X + (HorizontalContentAlignment switch
@@ -122,6 +124,8 @@ internal sealed class FlyoutButtonPresenter : ContentPresenter
         });
         if (Child is { } child)
         {
+            double childWidth = _compact ? Math.Min(contentWidth, child.DesiredSize.Width) : contentWidth;
+            double childX = _compact ? x + (contentWidth - childWidth) / 2 : x;
             double contentHeight = VerticalContentAlignment == VerticalAlignment.Stretch
                 ? inner.Height : Math.Min(inner.Height, child.DesiredSize.Height);
             double y = inner.Y + (VerticalContentAlignment switch
@@ -130,7 +134,7 @@ internal sealed class FlyoutButtonPresenter : ContentPresenter
                 VerticalAlignment.Bottom => inner.Height - contentHeight,
                 _ => 0
             });
-            child.Arrange(new Rect(x, y, contentWidth, contentHeight));
+            child.Arrange(new Rect(childX, y, childWidth, contentHeight));
         }
         IconGlyph chevron = _chevron!;
         chevron.Arrange(new Rect(x + contentWidth + _segmentWidth - chevron.SlotSize, inner.Y,

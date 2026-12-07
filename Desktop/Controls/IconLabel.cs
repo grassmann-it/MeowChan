@@ -19,7 +19,10 @@ internal class IconLabel : Panel
     public static readonly StyledProperty<double> LabelGapProperty =
         AvaloniaProperty.Register<IconLabel, double>(nameof(LabelGap), WorkspaceMetrics.IconTextGap);
 
-    static IconLabel() => AffectsMeasure<IconLabel>(LabelGapProperty);
+    public static readonly StyledProperty<bool> ReserveCompactMenuSlotsProperty =
+        AvaloniaProperty.Register<IconLabel, bool>(nameof(ReserveCompactMenuSlots));
+
+    static IconLabel() => AffectsMeasure<IconLabel>(LabelGapProperty, ReserveCompactMenuSlotsProperty);
 
     private bool _showLabel = true;
     private bool _textFirst;
@@ -49,6 +52,7 @@ internal class IconLabel : Panel
     }
 
     public double LabelGap { get => GetValue(LabelGapProperty); set => SetValue(LabelGapProperty, value); }
+    public bool ReserveCompactMenuSlots { get => GetValue(ReserveCompactMenuSlotsProperty); set => SetValue(ReserveCompactMenuSlotsProperty, value); }
     public bool SlotThenCenter { get; set; }
     internal bool TextFirst
     {
@@ -130,9 +134,12 @@ internal class IconLabel : Panel
         Control label = Children[1];
         Control? trailing = Children.Count > 2 && Children[2].IsVisible ? Children[2] : null;
         trailing?.Measure(availableSize);
-        double trailingWidth = trailing is null ? 0 : trailing.DesiredSize.Width + LabelGap;
         double slot = IconSlot.IsVisible ? SlotWidth : 0;
         IconSlot.Measure(new Size(slot, slot));
+        if (UsesCompactMenuSlots(label, trailing))
+            return new Size(WorkspaceMetrics.InputHeight + WorkspaceMetrics.ChevronCompact,
+                Math.Max(slot, WorkspaceMetrics.ChevronCompact));
+        double trailingWidth = trailing is null ? 0 : trailing.DesiredSize.Width + LabelGap;
         Size natural = label is TextBlock ? NaturalTextSize() : default;
         double labelInset = LabelInset.Left + LabelInset.Right;
         double labelNeed = slot + natural.Width + LeadingGap + trailingWidth + labelInset;
@@ -164,6 +171,19 @@ internal class IconLabel : Panel
     {
         Control label = Children[1];
         Control? trailing = Children.Count > 2 && Children[2].IsVisible ? Children[2] : null;
+        if (UsesCompactMenuSlots(label, trailing))
+        {
+            double iconSize = IconSlot.IsVisible ? SlotWidth : 0;
+            double leftEdge = (finalSize.Width - WorkspaceMetrics.InputHeight - WorkspaceMetrics.ChevronCompact) / 2;
+            double middle = finalSize.Height / 2;
+            IconSlot.Arrange(new Rect(leftEdge + (WorkspaceMetrics.InputHeight - iconSize) / 2, middle - iconSize / 2,
+                iconSize, iconSize));
+            label.Arrange(default);
+            trailing!.Arrange(new Rect(leftEdge + WorkspaceMetrics.InputHeight, middle - WorkspaceMetrics.ChevronCompact / 2,
+                WorkspaceMetrics.ChevronCompact, WorkspaceMetrics.ChevronCompact));
+            UpdateTooltip((label as TextBlock)?.Text);
+            return finalSize;
+        }
         double trailingWidth = trailing is null ? 0 : trailing.DesiredSize.Width + LabelGap;
         double slot = IconSlot.IsVisible ? SlotWidth : 0;
         double left = _labelFits ? LabelInset.Left : 0;
@@ -190,6 +210,10 @@ internal class IconLabel : Panel
         UpdateTooltip(trimmed ? text?.Text : null);
         return finalSize;
     }
+
+    private bool UsesCompactMenuSlots(Control label, Control? trailing) =>
+        ReserveCompactMenuSlots && !label.IsVisible
+        && trailing is IconGlyph { Role: WorkspaceIcons.ChevronDown or WorkspaceIcons.ChevronUp };
 
     private double LeadingGap => IconSlot.IsVisible ? LabelGap : 0;
 
