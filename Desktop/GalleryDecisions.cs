@@ -209,7 +209,7 @@ internal sealed class GalleryDecisionSession : IDisposable
 
     /// <summary>The favorite button: when every target is a favorite it takes the flag off all of them, otherwise it gives it to all.</summary>
     internal Task<GalleryDecisionStatus> ToggleFavoriteAsync(IReadOnlyList<GalleryEntry> targets, CancellationToken token = default) =>
-        SetFavoriteAsync(targets, View(targets).NextFavorite, token);
+        SetFavoriteAsync(targets, View(targets, token).NextFavorite, token);
 
     private async Task<GalleryDecisionStatus> Run(IReadOnlyList<GalleryEntry> targets, GalleryDecisionKind kind,
         Func<GalleryDecisionState, GalleryDecisionState> desired, Func<GalleryEntry, CancellationToken, Task> write, CancellationToken token,

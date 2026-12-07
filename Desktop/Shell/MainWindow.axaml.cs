@@ -1553,7 +1553,6 @@ public partial class MainWindow : Window
         if (_isClosing) return;
         UpdateWorkspaceWindowTitle();
         if (_gallery != null) { UpdateGalleryScope(); UpdateGalleryPosition(); }
-        RefreshPerformanceChrome();
         _sessionRefresh.Request();
         RefreshAdmissionStatus();
         RefreshClipboardMonitor();

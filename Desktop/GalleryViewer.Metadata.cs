@@ -21,8 +21,8 @@ internal sealed partial class GalleryViewer
     private readonly MediaDetailsRead _detailsRead = new();
     private readonly MediaDetailsRead _markedDecisionsRead = new();
     private readonly Dictionary<GalleryEntry, GalleryMediaDetails> _neighbourDetails = new();
-    private CancellationTokenSource? _detailsWarmup;
-    private readonly SemaphoreSlim _detailsWarmupSlot = new(1, 1);
+    private Action? _cancelDetailsWarmup;
+    private Action? _pendingDetailsWarmup;
     private GalleryMediaDetails? _mediaDetails;
     private bool _detailsPending;
     private bool _hasPresentedDetails;
@@ -60,9 +60,8 @@ internal sealed partial class GalleryViewer
         _markedDecisionsRead.Cancel();
         _markedDecisionsPending = false;
         MediaDetailsTask = Task.CompletedTask;
-        CancellationTokenSource? warmup = _detailsWarmup;
-        _detailsWarmup = null;
-        warmup?.Cancel();
+        _pendingDetailsWarmup = null;
+        _cancelDetailsWarmup?.Invoke();
     }
 
     private void SuspendMediaDetails()
@@ -159,40 +158,40 @@ internal sealed partial class GalleryViewer
         foreach (GalleryEntry key in _neighbourDetails.Keys.Where(key => !neighbours.Contains(key)).ToArray())
             _neighbourDetails.Remove(key);
         if (neighbours.All(_neighbourDetails.ContainsKey)) return;
-        CancellationTokenSource warmup = CancellationTokenSource.CreateLinkedTokenSource(_sessionCancellation);
-        _detailsWarmup = warmup;
+        if (_cancelDetailsWarmup != null)
+        {
+            // Keep at most the current selection's request while an old reader unwinds.
+            _pendingDetailsWarmup = () => WarmNeighbourDetails(current, read);
+            return;
+        }
         _ = WarmAsync();
 
         async Task WarmAsync()
         {
-            using (warmup)
+            using CancellationTokenSource warmup = CancellationTokenSource.CreateLinkedTokenSource(_sessionCancellation);
+            _cancelDetailsWarmup = warmup.Cancel;
+            CancellationToken token = warmup.Token;
+            try
             {
-                CancellationToken token = warmup.Token;
-                try
+                foreach (GalleryEntry neighbour in neighbours)
                 {
-                    await _detailsWarmupSlot.WaitAsync(token);
-                    try
-                    {
-                        foreach (GalleryEntry neighbour in neighbours)
-                        {
-                            token.ThrowIfCancellationRequested();
-                            if (_neighbourDetails.ContainsKey(neighbour)) continue;
-                            // One reader at a time even when a synchronous metadata source takes time to observe cancellation.
-                            GalleryMediaDetails details = await Task.Run(() => read(neighbour, token), token);
-                            if (!token.IsCancellationRequested && details.CanPreload) _neighbourDetails[neighbour] = details;
-                        }
-                    }
-                    finally { _detailsWarmupSlot.Release(); }
+                    token.ThrowIfCancellationRequested();
+                    if (_neighbourDetails.ContainsKey(neighbour)) continue;
+                    GalleryMediaDetails details = await Task.Run(() => read(neighbour, token), token);
+                    if (!token.IsCancellationRequested && details.CanPreload) _neighbourDetails[neighbour] = details;
                 }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-                catch (Exception error) when (error is not OutOfMemoryException)
-                {
-                    Serilog.Log.Debug(error, "Could not preload gallery metadata");
-                }
-                finally
-                {
-                    if (ReferenceEquals(_detailsWarmup, warmup)) _detailsWarmup = null;
-                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                Serilog.Log.Debug(error, "Could not preload gallery metadata");
+            }
+            finally
+            {
+                _cancelDetailsWarmup = null;
+                Action? pending = _pendingDetailsWarmup;
+                _pendingDetailsWarmup = null;
+                pending?.Invoke();
             }
         }
     }

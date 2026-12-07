@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Performance;

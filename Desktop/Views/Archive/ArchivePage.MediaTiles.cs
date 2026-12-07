@@ -95,15 +95,15 @@ public partial class ArchivePage
         else if (!_mediaTiles)
         {
             DataGrid grid = ArchiveMediaGrid;
-            var first = grid.GetVisualDescendants().OfType<DataGridRow>()
+            var firstVisible = grid.GetVisualDescendants().OfType<DataGridRow>()
                 .Where(row => row.IsVisible && row.DataContext is ArchiveAssetRow)
                 .Select(row => (Row: row, Point: row.TranslatePoint(default, grid)))
                 .Where(row => row.Point.HasValue && row.Point.Value.Y + row.Row.Bounds.Height > MediaHeaderHeight(grid))
                 .OrderBy(row => row.Point!.Value.Y).FirstOrDefault();
-            if (first.Row?.DataContext is ArchiveAssetRow asset)
+            if (firstVisible.Row?.DataContext is ArchiveAssetRow asset)
             {
                 index = _shownMedia.ToList().IndexOf(asset);
-                offset = Math.Max(0, MediaHeaderHeight(grid) - first.Point!.Value.Y);
+                offset = Math.Max(0, MediaHeaderHeight(grid) - firstVisible.Point!.Value.Y);
             }
         }
         MediaIdentity[] selection = SelectedMediaRows().Select(row => MediaKey(_shownMediaThread, row)).ToArray();

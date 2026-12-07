@@ -258,8 +258,8 @@ internal sealed class InspectorPostMediaView : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         double width = double.IsFinite(availableSize.Width) ? availableSize.Width : Config.DownloadsInspectorDockWidthDefault;
-        double height = double.IsFinite(availableSize.Height) ? availableSize.Height : 480;
-        _measuredSize = new Size(width, height);
+        double availableHeight = double.IsFinite(availableSize.Height) ? availableSize.Height : 480;
+        _measuredSize = new Size(width, availableHeight);
         MeasureSlots(_measuredSize);
         double height = 0;
         for (int i = 0; i < _cells.Count; i++)

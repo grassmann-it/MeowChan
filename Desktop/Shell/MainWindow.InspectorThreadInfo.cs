@@ -8,6 +8,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 using MeowChan.Rules;
 using MeowChan.Storage;
 using Microsoft.Data.Sqlite;
