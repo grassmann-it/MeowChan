@@ -1234,8 +1234,8 @@ public sealed class DownloadsBooruWatcherTests
         TabItem watchersTab = window.FindControl<TabItem>("BooruWatchersTab")!;
         tabs.SelectedItem = watchersTab;
         Button setup = window.FindControl<Button>("DownloadsWatcherBrowse")!;
-        TextBlock listState = window.FindControl<TextBlock>("DownloadsWatcherListState")!;
-        await BooruTestSupport.WaitAsync(() => listState.Text == Texts.T("downloads.watcher.empty"), "empty watcher guidance");
+        WorkspaceEmptyState empty = window.FindControl<WorkspaceEmptyState>("DownloadsWatchersEmptyState")!;
+        await BooruTestSupport.WaitAsync(() => empty.IsVisible && empty.Sentence!.Text == Texts.T("downloads.watcher.empty"), "empty watcher guidance");
         Assert.True(setup.IsEffectivelyVisible);
         Assert.Equal(Texts.T("downloads.watcher.setup"), setup.Content);
         setup.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

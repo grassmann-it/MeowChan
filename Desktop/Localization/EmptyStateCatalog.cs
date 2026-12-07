@@ -20,6 +20,21 @@ internal static class EmptyStateCatalog
         ("emptyState.media.selectFirst", "Select first image", "Erstes Bild auswählen"),
         ("emptyState.welcome.title", "Welcome to MeowChan", "Willkommen bei MeowChan"),
         ("emptyState.welcome.description", "Choose a download folder to get started.", "Wähle zum Start einen Download-Ordner."),
-        ("emptyState.welcome.action", "Enter folder path", "Ordnpfad eingeben")
+        ("emptyState.welcome.action", "Enter folder path", "Ordnpfad eingeben"),
+        ("emptyState.readerSidebar.title", "No post selected", "Kein Post ausgewählt"),
+        ("emptyState.tags.title", "No tag selected", "Kein Tag ausgewählt"),
+        ("emptyState.tags.description", "Select a tag to view or edit its details.", "Wähle einen Tag, um seine Details anzuzeigen oder zu bearbeiten."),
+        ("emptyState.details.title", "No item selected", "Kein Eintrag ausgewählt"),
+        ("emptyState.details.watcherTitle", "No watcher selected", "Keine Suchbeobachtung ausgewählt"),
+        ("emptyState.details.watcherDescription", "Select a watcher to see its details.", "Wähle eine Suchbeobachtung, um ihre Details anzuzeigen."),
+        ("emptyState.booru.searchTitle", "Search Booru", "Booru durchsuchen"),
+        ("emptyState.booru.emptyTitle", "No results", "Keine Ergebnisse"),
+        ("emptyState.tagging.title", "Tagging queue is empty", "Tagging-Warteschlange leer"),
+        ("emptyState.tagging.reviewedTitle", "Queue reviewed", "Warteschlange durchgesehen"),
+        ("emptyState.tagging.groupTitle", "Group is empty", "Gruppe ist leer"),
+        ("emptyState.watchers.title", "No watchers yet", "Noch keine Suchbeobachtungen"),
+        ("emptyState.diagnostics.title", "No current problems", "Keine aktuellen Probleme"),
+        ("emptyState.plugins.title", "No plugins to show", "Keine Plugins zum Anzeigen"),
+        ("emptyState.filtered.title", "No matches", "Keine Treffer"),
     };
 }

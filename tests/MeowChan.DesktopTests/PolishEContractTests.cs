@@ -150,6 +150,15 @@ public sealed class PolishEContractTests : IDisposable
             // S3: Empty session messages expander stays hidden.
             Expander feedback = page.FindControl<Expander>("SessionFeedbackSection")!;
             Assert.False(feedback.IsVisible);
+
+            page.Refresh(new DesktopSessionView([], [], [], DesktopSessionState.Ready, null), available: true,
+                snapshot: new DiagnosticsSnapshot(0, 0, 0, 0, []));
+            WorkspaceEmptyState empty = page.FindControl<WorkspaceEmptyState>("DiagnosticsEmptyState")!;
+            Assert.True(empty.IsVisible);
+            Assert.Contains(WorkspaceEmptyState.NarrowClass, empty.Classes);
+            Assert.NotNull(empty.Mascot);
+            Assert.Equal(Texts.T("emptyState.diagnostics.title"), empty.Title);
+            Assert.Equal(Texts.T("diagnostics.empty"), empty.Sentence!.Text);
         });
 
     [Fact]

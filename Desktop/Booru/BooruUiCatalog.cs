@@ -206,7 +206,7 @@ internal static class BooruUiCatalog
 
         ("booru.ui.watchers.intro", "Once the first successful check sets the starting point for a {0} search, later checks queue originals of new matches for download.", "Sobald die erste erfolgreiche Prüfung einer {0}-Suche den Startpunkt gesetzt hat, reihen spätere Prüfungen die Originale neuer Treffer zum Download ein."),
         ("booru.ui.watchers.removeNote", "Removing a watcher only stops watching. Files already downloaded, their source tags and your own tags stay in your library.", "Das Entfernen einer Suchbeobachtung beendet nur das Beobachten. Bereits geladene Dateien, deren Quelltags und deine eigenen Tags bleiben in deiner Bibliothek."),
-        ("booru.ui.watchers.empty", "No watchers yet. Enter tags in the search field and choose “Watch”.", "Noch keine Suchbeobachtungen. Gib Tags in das Suchfeld ein und wähle „Beobachten“."),
+        ("booru.ui.watchers.empty", "Enter tags in the search field and choose “Watch”.", "Gib Tags in das Suchfeld ein und wähle „Beobachten“."),
         ("booru.ui.watchers.loading", "Loading watchers…", "Suchbeobachtungen werden geladen…"),
         ("booru.ui.watchers.loadFailed", "The watcher list could not be read ({0}).", "Die Liste der Suchbeobachtungen konnte nicht gelesen werden ({0})."),
         ("booru.ui.watchers.retry", "Reload", "Neu laden"),

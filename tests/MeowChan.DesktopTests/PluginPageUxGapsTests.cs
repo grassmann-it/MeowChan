@@ -355,7 +355,11 @@ public sealed class PluginPageUxGapsTests
             plugins.SetFilter(SourcesPluginsFilter.ImageFilters);
             window.UpdateLayout();
             Grid listPane = plugins.FindControl<Grid>("PluginListPane")!;
-            Assert.True(plugins.FindControl<MeowChan.Desktop.Controls.WorkspaceEmptyState>("PluginsEmptyState")!.IsVisible);
+            var empty = plugins.FindControl<MeowChan.Desktop.Controls.WorkspaceEmptyState>("PluginsEmptyState")!;
+            Assert.True(empty.IsVisible);
+            Assert.NotNull(empty.Mascot);
+            Assert.Equal(Texts.T("emptyState.plugins.title"), empty.Title);
+            Assert.False(string.IsNullOrWhiteSpace(empty.Sentence!.Text));
             Assert.Equal(2, Grid.GetColumnSpan(listPane));
             plugins.SetFilter(SourcesPluginsFilter.AllPlugins);
             window.UpdateLayout();

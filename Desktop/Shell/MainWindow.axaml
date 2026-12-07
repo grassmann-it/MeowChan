@@ -518,6 +518,9 @@
                             <ListBox x:Name="DownloadsWatcherList" Grid.Row="1" SelectionMode="Single"
                                      AutomationProperties.AutomationId="DownloadsWatcherList"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                            <controls:WorkspaceEmptyState x:Name="DownloadsWatchersEmptyState" Grid.Row="1" IsVisible="False" IsHitTestVisible="False">
+                                <TextBlock x:Name="DownloadsWatchersEmptyText" Classes="workspace-empty-text" AutomationProperties.LiveSetting="Polite" />
+                            </controls:WorkspaceEmptyState>
                         </Grid>
                     </Grid>
                 </Border>
@@ -537,9 +540,9 @@
                             </controls:ShrinkRowPanel>
                             <Button x:Name="InspectorCloseButton" Classes="subtle icon-square" controls:HeaderBar.IsEnd="True" Click="OnDetailsToggleClick" />
                         </controls:HeaderBar>
-                        <TextBlock x:Name="InspectorEmptyState" Grid.Row="1" Grid.RowSpan="3" Margin="12"
-                                   Tag="detail.empty" Classes="localized muted" TextWrapping="Wrap"
-                                   TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <controls:WorkspaceEmptyState x:Name="InspectorEmptyState" Grid.Row="1" Grid.RowSpan="3" Classes="workspace-empty-narrow">
+                            <TextBlock x:Name="InspectorEmptyText" Classes="workspace-empty-text" />
+                        </controls:WorkspaceEmptyState>
                         <StackPanel x:Name="InspectorSelection" Grid.Row="1" Margin="12,4,12,8"
                                     Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
                             <StackPanel Spacing="{StaticResource Workspace.Space.4}">

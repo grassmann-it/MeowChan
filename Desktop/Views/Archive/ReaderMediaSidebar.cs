@@ -297,10 +297,12 @@ internal sealed partial class ReaderMediaSidebar : Border
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         Margin = new Thickness(WorkspaceMetrics.SectionInset)
     }.MetaText();
-    private readonly WorkspaceEmptyState _emptyState = new() { Name = "ReaderMediaSidebarEmptyState", IsVisible = false };
+    private readonly WorkspaceEmptyState _emptyState = new()
+    {
+        Name = "ReaderMediaSidebarEmptyState", IsVisible = false, Classes = { WorkspaceEmptyState.NarrowClass }
+    };
     private readonly Button _emptyAction = new() { Name = "ReaderMediaSidebarEmptyAction", HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
-    private string _emptyText = string.Empty;
-    private bool _emptyUsesDefaultKey;
+    private string? _shownEmptyKey, _shownEmptyTitleKey;
     // Centred on the frame, which is centred on the picture; its size follows the picture that is shown (VideoPlayMark).
     private readonly VideoPlayMarkView _play = new() { Name = "ReaderMediaSidebarPlay", IsVisible = false };
     // The shared media badges over exactly the shown picture. The sidebar keeps its own play button (MediaPlayMarkMode.External) and draws no
@@ -362,7 +364,8 @@ internal sealed partial class ReaderMediaSidebar : Border
     // The texts and the toggle command of the host: the reader's sidebar says "post", the Media page's panel says "medium" (same view, other words).
     /// <summary>The key of the accessible region name and the Media page panel's empty header.</summary>
     internal string TitleKey { get; set; } = "reader.sidebar.title";
-    internal bool ShowEmptyTitle { get; init; }
+    internal bool ShowPanelHeading { get; init; }
+    internal string EmptyTitleKey { get; init; } = "emptyState.readerSidebar.title";
     /// <summary>The key of the text shown while nothing is selected.</summary>
     internal string EmptyKey { get; set; } = "reader.sidebar.empty";
     /// <summary>The optional UIX-15 action key of the themed empty state; null keeps the state without an action.</summary>
@@ -467,7 +470,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// </summary>
     internal ReaderMediaSidebarLoadState Load { get; } = new();
     internal string LiveText => _live.Text ?? string.Empty;
-    internal string StatusText => _emptyState.IsVisible ? _emptyText : _status.IsVisible ? _status.Text ?? string.Empty : string.Empty;
+    internal string StatusText => (_emptyState.IsVisible ? _emptyState.Sentence?.Text : _status.IsVisible ? _status.Text : null) ?? string.Empty;
     internal bool IsDimmed => _image.Opacity < 1;
 
     /// <summary>Raised by a single click on the picture (the host toggles video playback or honours an explicit gallery setting).</summary>
@@ -536,7 +539,6 @@ internal sealed partial class ReaderMediaSidebar : Border
         _frame.Children.Add(_badges);
         _frame.Children.Add(_status);
         _emptyState.Children.Add(new TextBlock { Name = "ReaderMediaSidebarEmptyText", Classes = { WorkspaceEmptyState.TextClass } });
-        _emptyState.Children.Add(_emptyAction);
         _emptyAction.Click += (_, _) => EmptyActionRequested?.Invoke(this, EventArgs.Empty);
         _frame.Children.Add(_emptyState);
         _frame.AddHandler(PointerPressedEvent, OnFramePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -737,14 +739,12 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void LocalizeEmptyState()
     {
-        if (!ShowEmptyTitle || !_emptyState.IsVisible) return;
-        if (_emptyUsesDefaultKey) _emptyText = Texts.T(EmptyKey);
-        _emptyState.Title = Texts.T("emptyState.media.title");
-        if (_emptyState.Sentence is { } sentence) sentence.Text = _emptyText;
-        _emptyState.RefreshAutomation();
+        if (!_emptyState.IsVisible) return;
         string? action = EmptyActionKey == null ? null : Texts.T(EmptyActionKey);
+        _emptyState.Show(Texts.T(_shownEmptyKey ?? EmptyKey), action == null ? null : _emptyAction,
+            Texts.T(_shownEmptyTitleKey ?? EmptyTitleKey));
         _emptyAction.Content = action;
-        _emptyAction.IsVisible = !string.IsNullOrEmpty(action);
+        _emptyAction.IsVisible = action != null;
         _emptyAction.IsEnabled = EmptyActionEnabled;
         AutomationProperties.SetName(_emptyAction, action ?? string.Empty);
     }
@@ -939,7 +939,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void RefreshFacts()
     {
-        _heading.Text = _postLine.Length > 0 ? _postLine : _fileName.Length > 0 ? _fileName : ShowEmptyTitle ? Texts.T(TitleKey) : string.Empty;
+        _heading.Text = _postLine.Length > 0 ? _postLine : _fileName.Length > 0 ? _fileName : ShowPanelHeading ? Texts.T(TitleKey) : string.Empty;
         ToolTip.SetTip(_heading, _heading.Text);
         string size = (_savedBytes ?? _sourceBytes) is long length ? SizeText.Format(length) : "";
         _header.Describe(_fileName, size, hasPostTitle: _postLine.Length > 0);
@@ -1230,7 +1230,6 @@ internal sealed partial class ReaderMediaSidebar : Border
         _placeholder.IsVisible = false;
         _status.IsVisible = false;
         _emptyState.IsVisible = false;
-        _emptyState.Title = null;
         _badgesOn = true;
         _pictureKind = gif != null ? MediaBadgeKind.Gif : playable ? MediaBadgeKind.Video : MediaBadgeKind.Image;
         UpdateBadges();
@@ -1275,7 +1274,6 @@ internal sealed partial class ReaderMediaSidebar : Border
         _play.IsVisible = false;
         _placeholder.IsVisible = true;
         _emptyState.IsVisible = false;
-        _emptyState.Title = null;
         _status.Text = text;
         _status.IsVisible = text.Length > 0;
         _badgesOn = false;
@@ -1297,7 +1295,6 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void Dim(string text)
     {
         _emptyState.IsVisible = false;
-        _emptyState.Title = null;
         _play.IsVisible = false;
         _edge.IsVisible = false;
         _badgesOn = false;
@@ -1316,29 +1313,15 @@ internal sealed partial class ReaderMediaSidebar : Border
         _gif.Refresh();
     }
 
-    /// <summary>No post is selected (or the reader closed): nothing kept.</summary>
-    internal void ShowEmpty()
+    /// <summary>Clears the media and shows the host's localized empty state.</summary>
+    internal void ShowEmpty(string? sentenceKey = null, string? titleKey = null)
     {
-        _emptyUsesDefaultKey = true;
-        ShowEmptyCore(Texts.T(EmptyKey));
-    }
-
-    /// <summary>The empty frame with a final text of the host's choosing (a thread without posts to show, RD-03): nothing kept.</summary>
-    internal void ShowEmpty(string text)
-    {
-        _emptyUsesDefaultKey = false;
-        ShowEmptyCore(text);
-    }
-
-    private void ShowEmptyCore(string text)
-    {
-        _emptyText = text;
-        ShowPlaceholder(text);
+        _shownEmptyKey = sentenceKey;
+        _shownEmptyTitleKey = titleKey;
+        ShowPlaceholder(string.Empty);
         ClearStrip();
         Describe(string.Empty, string.Empty, string.Empty, false);
         ConfigureFavorite(null);
-        if (!ShowEmptyTitle) return;
-        _status.IsVisible = false;
         _emptyState.IsVisible = true;
         LocalizeEmptyState();
     }

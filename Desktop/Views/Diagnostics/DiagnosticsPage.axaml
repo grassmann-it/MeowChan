@@ -102,8 +102,9 @@
                                     <DataGridTextColumn MinWidth="160" Width="2*" Binding="{Binding Summary, DataType=desktop:DiagnosticEntry}" />
                                 </DataGrid.Columns>
                             </controls:RowFocusDataGrid>
-                            <TextBlock x:Name="DiagnosticsEmpty" Classes="workspace-empty-text" Margin="{StaticResource Workspace.Inset.EmptyState}"
-                                       VerticalAlignment="Center" IsHitTestVisible="False" />
+                            <controls:WorkspaceEmptyState x:Name="DiagnosticsEmptyState" Classes="workspace-empty-narrow" IsHitTestVisible="False">
+                                <TextBlock x:Name="DiagnosticsEmpty" Classes="workspace-empty-text" />
+                            </controls:WorkspaceEmptyState>
                         </Grid>
                     </Border>
                     <Border x:Name="DiagnosticDetailPane" wv:WorkViewElement.Id="diagnostics.details" Grid.Row="1" Classes="workspace-section"

@@ -41,7 +41,7 @@ internal static class ThemeLogo
     /// </summary>
     internal static event Action? Changed;
 
-    /// <summary>Whether a mascot belongs in the header at all; the "no mascot" mode hides it there and only there.</summary>
+    /// <summary>Whether a mascot belongs in the header.</summary>
     internal static bool IsHeaderVisible => !MascotStore.IsHidden;
 
     internal static string AssetFor(ThemeVariant? variant) => Theming.ThemePreference.IsDark(variant) ? DarkAsset : LightAsset;

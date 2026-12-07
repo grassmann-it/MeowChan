@@ -533,17 +533,18 @@ public partial class MainWindow
         bool showContentChoice = !loading && contentProblem is not null
             && (anyRows || _downloadsWatcherContent?.Snapshot.State is BooruContentProfileState.Unreadable or BooruContentProfileState.Unsupported);
         bool hasErrors = errors.Count != 0;
+        bool emptyState = rows.Count == 0 && !loading && !showContentChoice && !hasErrors;
+        string emptyKey = anyRows ? "downloads.watcher.filteredEmpty"
+            : canCreateWatcher ? "downloads.watcher.empty" : "booru.ui.status.unavailable";
         if (loading) errors.Add(Texts.T("booru.ui.watchers.loading"));
         else
         {
             if (showContentChoice) errors.Add(contentProblem!);
-            if (rows.Count == 0 && (anyRows || (!hasErrors && !showContentChoice)))
-                errors.Add(Texts.T(anyRows ? "downloads.watcher.filteredEmpty"
-                    : canCreateWatcher ? "downloads.watcher.empty" : "booru.ui.status.unavailable"));
+            if (rows.Count == 0 && anyRows && !emptyState) errors.Add(Texts.T(emptyKey));
         }
-        bool emptyState = rows.Count == 0 && !loading && !showContentChoice && !hasErrors;
-        DownloadsWatcherListState.Classes.Set(WorkspaceEmptyState.TextClass, emptyState);
-        DownloadsWatcherListState.Margin = emptyState ? new Thickness(0, WorkspaceMetrics.Space16, 0, WorkspaceMetrics.Space8) : default;
+        DownloadsWatchersEmptyState.IsVisible = emptyState;
+        if (emptyState) DownloadsWatchersEmptyState.Show(Texts.T(emptyKey),
+            title: Texts.T(anyRows ? "emptyState.filtered.title" : "emptyState.watchers.title"));
         DownloadsWatcherListState.Text = string.Join(Environment.NewLine, errors);
         DownloadsWatcherListState.IsVisible = errors.Count != 0;
         DownloadsWatcherReload.IsVisible = _downloadsWatcherSources.Values.Any(source => source.Model.View.Status == BooruWatcherListStatus.Failed);
@@ -757,6 +758,7 @@ public partial class MainWindow
             DownloadsWatcherInspector.IsVisible = DownloadsWatcherActions.IsVisible = InspectorPreviewHeader.IsVisible = false;
             _downloadsWatcherMediaCount = null;
             InspectorEmptyState.IsVisible = true;
+            LocalizeInspectorEmptyState();
             ResetDownloadsWatcherFindingsVisit();
             SetDownloadsWatcherFindingRows([]);
             DownloadsWatcherFindingsPanel.IsVisible = false;

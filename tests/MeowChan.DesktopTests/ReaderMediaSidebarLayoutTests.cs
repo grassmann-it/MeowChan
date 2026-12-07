@@ -321,6 +321,11 @@ public sealed class ReaderMediaSidebarLayoutTests
             Layout(root, geometries[0]);
             Assert.True(page.IsMediaSidebarShown);
             ReaderMediaSidebar sidebar = page.MediaSidebar!;
+            WorkspaceEmptyState empty = Assert.Single(sidebar.Frame.GetVisualDescendants().OfType<WorkspaceEmptyState>());
+            Assert.True(empty.IsVisible);
+            Assert.NotNull(empty.Mascot);
+            Assert.Equal(Texts.T("emptyState.readerSidebar.title"), empty.Title);
+            Assert.Equal(Texts.T("reader.sidebar.empty"), empty.Sentence!.Text);
             Grid host = (Grid)sidebar.Parent!;
             Border content = page.FindControl<Border>("ArchiveReaderContent")!;
             WrapPanel selection = page.FindControl<WrapPanel>("ArchiveMediaStampResult")!;

@@ -50,6 +50,11 @@ internal sealed class TagManagerDialog : Window
     // Only offered when the manager was opened for a thread (reader, large reader); starts ticked, the user can untick it.
     private readonly CheckBox _scopeOnly = new() { Name = "TagManagerScopeOnly", IsVisible = false };
     private readonly WorkspaceEmptyState _filteredEmpty;
+    private readonly WorkspaceEmptyState _selectionEmpty = new()
+    {
+        Name = "TagManagerSelectionEmptyState", IsVisible = false, Classes = { WorkspaceEmptyState.NarrowClass }
+    };
+    private readonly Control _selectedCard;
     private readonly ListBox _list = new() { Name = "TagManagerList", SelectionMode = SelectionMode.Multiple };
     private readonly TextBlock _selectHint = new() { Name = "TagManagerSelectHint", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
     private readonly ComboBox _sort = TagSortChoice.Create("TagManagerSort", TagListSort.Uses);
@@ -203,7 +208,7 @@ internal sealed class TagManagerDialog : Window
         edit.Children.Add(_name); edit.Children.Add(_rename); Grid.SetColumn(_rename, 1);
         var actions = new WrapPanel { Classes = { "workspace-tool-group" } };
         actions.Children.Add(_delete); actions.Children.Add(_merge); actions.Children.Add(_undoMerge);
-        var selectedCard = DialogSections.Section(null, new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { edit, actions } });
+        _selectedCard = DialogSections.Section(null, new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { edit, actions } });
 
         var confirmActions = new WrapPanel { Classes = { "workspace-tool-group" } };
         foreach (Control action in DialogFooter.Order(_confirmDelete, [_keep])) confirmActions.Children.Add(action);
@@ -284,7 +289,8 @@ internal sealed class TagManagerDialog : Window
         leftPane.Children.Add(_selectHint); Grid.SetRow(_selectHint, 3);
 
         var detail = new StackPanel { Classes = { "workspace-dialog-content" } };
-        detail.Children.Add(selectedCard);
+        detail.Children.Add(_selectionEmpty);
+        detail.Children.Add(_selectedCard);
         detail.Children.Add(_confirmCard);
         detail.Children.Add(_mergeCard);
         detail.Children.Add(_parentCard);
@@ -889,6 +895,10 @@ internal sealed class TagManagerDialog : Window
         bool focusLeaves = empty && _populated.IsVisible && _populated.IsKeyboardFocusWithin;
         _empty.IsVisible = empty;
         _populated.IsVisible = !empty;
+        _selectionEmpty.IsVisible = _session.Snapshot != null && rows.Count > 0 && _selectedIds.Count == 0;
+        if (_selectionEmpty.IsVisible)
+            _selectionEmpty.Show(Texts.T("emptyState.tags.description"), title: Texts.T("emptyState.tags.title"));
+        _selectedCard.IsVisible = !_selectionEmpty.IsVisible || _session.CanUndoMerge;
         if (focusLeaves) _close.Focus(NavigationMethod.Tab);
 
         _status.Text = _session.Snapshot == null ? Texts.T("tags.unavailable")

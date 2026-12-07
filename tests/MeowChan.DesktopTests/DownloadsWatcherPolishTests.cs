@@ -388,16 +388,20 @@ public sealed class DownloadsWatcherPolishTests
                 window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
                 ListBox watchers = window.FindControl<ListBox>("DownloadsWatcherList")!;
                 TextBlock listState = window.FindControl<TextBlock>("DownloadsWatcherListState")!;
+                WorkspaceEmptyState empty = window.FindControl<WorkspaceEmptyState>("DownloadsWatchersEmptyState")!;
                 Button browse = window.FindControl<Button>("DownloadsWatcherBrowse")!;
                 Grid listActions = window.FindControl<Grid>("DownloadsWatcherListActions")!;
                 Grid filters = window.FindControl<Grid>("DownloadsWatcherFilterBar")!;
                 ComboBox filterPicker = window.FindControl<ComboBox>("DownloadsWatcherFilterPicker")!;
 
-                await BooruTestSupport.WaitAsync(() => listState.IsVisible && listState.Text == Texts.T("downloads.watcher.empty"),
+                await BooruTestSupport.WaitAsync(() => empty.IsVisible && empty.Sentence!.Text == Texts.T("downloads.watcher.empty"),
                     "empty watcher list state");
-                Assert.Contains(WorkspaceEmptyState.TextClass, listState.Classes);
-                Assert.Equal(HorizontalAlignment.Center, listState.HorizontalAlignment);
-                Assert.Equal(TextAlignment.Center, listState.TextAlignment);
+                Assert.False(listState.IsVisible);
+                Assert.Equal(Texts.T("emptyState.watchers.title"), empty.Title);
+                Assert.NotNull(empty.Mascot);
+                Assert.Contains(WorkspaceEmptyState.TextClass, empty.Sentence!.Classes);
+                Assert.Equal(HorizontalAlignment.Center, empty.Sentence.HorizontalAlignment);
+                Assert.Equal(TextAlignment.Center, empty.Sentence.TextAlignment);
                 Assert.Same(listActions, browse.Parent);
                 Assert.False(filters.IsVisible);
                 Assert.True(double.IsPositiveInfinity(browse.MaxWidth));
@@ -430,6 +434,7 @@ public sealed class DownloadsWatcherPolishTests
                 Assert.Same(listActions, browse.Parent);
                 Assert.Equal(setupAnchor, browse.TranslatePoint(default, listActions)!.Value);
                 Assert.False(listState.IsVisible);
+                Assert.False(empty.IsVisible);
                 Assert.DoesNotContain(WorkspaceEmptyState.TextClass, listState.Classes);
 
                 BooruReviewTestPlatform.Resize(window, 500);
@@ -446,10 +451,12 @@ public sealed class DownloadsWatcherPolishTests
                 Assert.True(filterPicker.Focus(NavigationMethod.Tab));
 
                 SelectFilter(filterPicker, DownloadsWatcherFilter.Blocked, 0);
-                await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 0 && listState.Text == Texts.T("downloads.watcher.filteredEmpty"),
+                await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 0 && empty.Sentence!.Text == Texts.T("downloads.watcher.filteredEmpty"),
                     "filtered empty watcher list state");
-                Assert.True(listState.IsVisible);
-                Assert.Contains(WorkspaceEmptyState.TextClass, listState.Classes);
+                Assert.True(empty.IsVisible);
+                Assert.False(listState.IsVisible);
+                Assert.Equal(Texts.T("emptyState.filtered.title"), empty.Title);
+                Assert.Contains(WorkspaceEmptyState.TextClass, empty.Sentence!.Classes);
 
                 harness.Watchers.OnList = () => throw new BooruPortException(BooruCodes.SourceUnavailable);
                 await model.RefreshAsync();
@@ -461,6 +468,7 @@ public sealed class DownloadsWatcherPolishTests
                 await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 0 && listState.IsVisible
                     && listState.Text!.Contains(loadFailed, StringComparison.Ordinal),
                     "watcher load error with empty filtered list");
+                Assert.False(empty.IsVisible);
                 Assert.DoesNotContain(WorkspaceEmptyState.TextClass, listState.Classes);
 
                 harness.Watchers.OnList = null;
@@ -470,6 +478,7 @@ public sealed class DownloadsWatcherPolishTests
                 await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 0 && listState.IsVisible
                     && listState.Text!.Contains(Texts.T("booru.content.prompt"), StringComparison.Ordinal),
                     "content choice prompt with empty filtered list");
+                Assert.False(empty.IsVisible);
                 Assert.DoesNotContain(WorkspaceEmptyState.TextClass, listState.Classes);
             }
             finally

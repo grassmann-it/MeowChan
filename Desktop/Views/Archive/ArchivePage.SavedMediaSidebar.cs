@@ -113,7 +113,7 @@ public partial class ArchivePage
         if (_thread is not { } thread || _savedMediaSidebarRow is not { } row)
         {
             OfferSidebarVideo(null, null);
-            sidebar.ShowEmpty(Texts.T("media.panel.empty"));
+            sidebar.ShowEmpty("media.panel.empty", "emptyState.media.title");
             ScheduleSidebarAnnouncement(Texts.T("media.panel.empty"));
             return;
         }

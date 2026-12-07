@@ -161,9 +161,12 @@ public partial class DiagnosticsPage
     // The table is empty when nothing is current (the healthy state) or when the filters hide everything; the text says which.
     private void RefreshEmptyState()
     {
-        TextBlock empty = this.FindControl<TextBlock>("DiagnosticsEmpty")!;
+        WorkspaceEmptyState empty = this.FindControl<WorkspaceEmptyState>("DiagnosticsEmptyState")!;
         empty.IsVisible = _visibleDiagnostics.Count == 0;
-        empty.Text = Texts.T(_entries.Any(entry => entry.Kind != DiagnosticKind.Information) ? "diagnostics.noMatch" : "diagnostics.empty");
+        if (!empty.IsVisible) return;
+        bool filtered = _entries.Any(entry => entry.Kind != DiagnosticKind.Information);
+        empty.Show(Texts.T(filtered ? "diagnostics.noMatch" : "diagnostics.empty"),
+            title: Texts.T(filtered ? "emptyState.filtered.title" : "emptyState.diagnostics.title"));
     }
 
     /// <summary>Primary+F on the Diagnostics page (AP2): the message filter is the page's search field.</summary>
