@@ -195,8 +195,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.Equal(new[] { "Open in reader", "Open in gallery", "Add to tagging queue" },
                 new[] { read, galleryButton, queue }.Select(button => AutomationProperties.GetName(button)));
 
+            width.Width = new GridLength(425);
+            await UntilAsync(downloads, () => actions.ShownLabels.SequenceEqual(new[] { true, true, false }),
+                "the reader and gallery labels with an icon for the queue");
             width.Width = new GridLength(320);
-            await UntilAsync(downloads, () => actions.ShownLabels.SequenceEqual(new[] { false, false, false }), "the compact action buttons");
+            await UntilAsync(downloads, () => actions.ShownLabels.SequenceEqual(new[] { true, false, false }),
+                "the reader label with icons for gallery and queue");
             Assert.All(new[] { read, galleryButton, queue, more }, button =>
                 Assert.Equal(AutomationProperties.GetName(button), ToolTip.GetTip(button)));
 
@@ -699,27 +703,42 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         }, configure: config => config.DownloadsDetailsDockSize = DetailsDockSize.Compact);
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task BottomPostUsesTheVisibleHeightAndPutsTextNextToTheMedia(bool video) =>
+    [InlineData(ThreadPreviewPlacement.Right, false)]
+    [InlineData(ThreadPreviewPlacement.Bottom, false)]
+    [InlineData(ThreadPreviewPlacement.Bottom, true)]
+    public Task InlinePostUsesThePostWidthAndPutsTextAndActionsBelowTheMedia(ThreadPreviewPlacement placement, bool video) =>
         RunAsync(async (window, downloads, recent) =>
         {
-            window.PlatformImpl!.Resize(new Size(1000, 730), WindowResizeReason.User);
+            bool bottom = placement == ThreadPreviewPlacement.Bottom;
+            window.PlatformImpl!.Resize(bottom ? new Size(1000, 730) : new Size(1440, 1080), WindowResizeReason.User);
             downloads.CallWindow("OpenWorkspaceDetails");
+            if (!bottom) downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2].Width = new GridLength(520);
             await UntilAsync(downloads, () => !recent.SplitMode && recent.ItemCount == 6, "the inline posts");
+            Assert.Same(downloads.Find<Grid>(bottom ? "WorkspaceBody" : "WorkspaceContentGrid"),
+                downloads.Find<Border>("WorkspaceInspector").GetVisualParent());
             Assert.True(recent.TryRevealPost("105"));
             await UntilAsync(downloads, () => recent.ContainerFromIndex(Index(recent, "105")) is ListBoxItem row
-                && Media(row).Cells.Count == 1, "the opened post media cell");
+                && Media(row).Cells.Count == 1 && Media(row).Bounds.Width > 0, "the opened post media cell");
             ListBoxItem post = Row(recent, "105");
             InspectorPostMediaView media = Media(post);
-            double frameHeight = Assert.Single(media.Cells).Bounds.Height;
-            var text = Part<Control>(post, "RecentPostText");
-            double mediaRight = media.TranslatePoint(new Point(media.Bounds.Width, 0), post)!.Value.X;
-            double textLeft = text.TranslatePoint(default, post)!.Value.X;
-            Assert.InRange(textLeft - mediaRight, 0, 16);
-            Assert.InRange(frameHeight, recent.ScrollViewport - 54, recent.ScrollViewport);
+            Rect frame = Assert.Single(media.Cells).Bounds;
+            StackPanel details = Details(post);
+            Control text = Part<Control>(post, "RecentPostText");
+            ActionLabelRow actions = Part<ActionLabelRow>(post, "RecentPostActions");
+            Assert.True(details.Bounds.Width > 440);
+            Assert.Equal(details.Bounds.Width, media.Bounds.Width, 1);
+            Assert.True(text.IsEffectivelyVisible && actions.IsEffectivelyVisible);
+            Assert.Equal(media.Bounds.Left, text.Bounds.Left, 1);
+            Assert.True(text.Bounds.Top >= media.Bounds.Bottom);
+            Assert.True(actions.Bounds.Top >= text.Bounds.Bottom);
             Assert.True(text.Bounds.Width > 160);
-        }, videoOnNewestPost: video, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
+            if (bottom) Assert.InRange(frame.Height, recent.ScrollViewport - 54, recent.ScrollViewport);
+            else Assert.InRange(frame.Width, details.Bounds.Width - 1, details.Bounds.Width + 1);
+        }, videoOnNewestPost: video, configure: config =>
+        {
+            config.ThreadPreviewPlacement = placement;
+            config.InspectorSplitMode = InspectorSplitMode.Off;
+        });
 
     [Fact]
     public Task BottomSplitFillsTheAvailableFrameAndReleasesItOnCollapse() => RunAsync(async (window, downloads, recent) =>

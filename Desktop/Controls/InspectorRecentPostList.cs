@@ -485,17 +485,13 @@ internal sealed class InspectorRecentPostList : MountedListBox
         InspectorRecentPost next = posts[index + 1];
         if (_thumbnails?.GetValueOrDefault(next.Id) is not { Count: > 0 } entries) return;
         if (entries[0].Kind != SavedMediaKind.Image || PreviewAllowed?.Invoke(entries[0]) == false) return;
-        (Size box, double scaling) = PreloadBox(entries, next.ExpandedText.Length != 0);
+        (Size box, double scaling) = PreloadBox(entries);
         CancellationTokenSource request = new();
         _preload = request;
         OpenActions.Start(() => PreloadNextAsync(entries[0], box, scaling, request), "inspector.post-media-preload");
     }
 
-    private const double MinimumPostTextWidth = 160;
-
-    private static bool MediaBesideText(double width, bool hasBoth) => hasBoth && width >= 440 && double.IsFinite(width);
-
-    private (Size Box, double Scaling) PreloadBox(IReadOnlyList<GalleryEntry> entries, bool hasText)
+    private (Size Box, double Scaling) PreloadBox(IReadOnlyList<GalleryEntry> entries)
     {
         if (SplitMode && SplitMediaViewport?.Invoke() is { Width: > 0, Height: > 0 } viewport)
         {
@@ -504,7 +500,6 @@ internal sealed class InspectorRecentPostList : MountedListBox
         }
         (double maxHeight, int strip) = MediaLimits(WorkspaceMetrics.InputHeight);
         double width = Bounds.Width > 0 && double.IsFinite(Bounds.Width) ? Bounds.Width : Config.DownloadsInspectorDockWidthDefault;
-        if (MediaBesideText(width, hasText)) width -= MinimumPostTextWidth + WorkspaceMetrics.Space12;
         double?[] aspects = entries.Select(entry => InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height)).ToArray();
         IReadOnlyList<InspectorMediaCell> cells = InspectorPostMediaLayout.ArrangeInline(aspects, width, maxHeight, strip,
             index => entries[index].Kind == SavedMediaKind.Video);
@@ -875,7 +870,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private readonly ReaderBodyTextBlock _body = new() { Name = "RecentPostText", TextWrapping = TextWrapping.Wrap, Focusable = false };
         private readonly InspectorPostMediaView _media = new()
         {
-            Name = "RecentPostMedia", IsVisible = false, FitInlineWidth = true, HorizontalAlignment = HorizontalAlignment.Left
+            Name = "RecentPostMedia", IsVisible = false, FitInlineWidth = true
         };
         private readonly Grid _summary;
         private readonly Button _read, _gallery, _queue;
@@ -895,7 +890,6 @@ internal sealed class InspectorRecentPostList : MountedListBox
         internal Button NestedOpen { get; } = new() { Name = "RecentPostNestedOpen", Classes = { "ghost", "icon-only" }, Content = CommandBindings.NamedIcon("external-link", 14) };
         internal Button NestedClose { get; } = new() { Name = "RecentPostNestedClose", Classes = { "ghost", "icon-only" }, Content = CommandBindings.NamedIcon("x", 14) };
         private readonly StackPanel _details;
-        private readonly Grid _mediaAndBody;
         private readonly Action _resetThumbnailViewport;
         private string? _actionsLanguage;
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "LoadThumbnailAsync disposes the request after the decode has left its gate.")]
@@ -994,12 +988,6 @@ internal sealed class InspectorRecentPostList : MountedListBox
             SetColumn(NestedClose, 2);
             _nested.Child = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { nestedHeader, _nestedBody } };
             AutomationProperties.SetLabeledBy(_nestedBody, _nestedMeta);
-            _mediaAndBody = new Grid
-            {
-                RowDefinitions = new RowDefinitions("Auto,Auto"), RowSpacing = WorkspaceMetrics.Space8, Children = { _media, _body }
-            };
-            SetRow(_body, 1);
-            AutomationProperties.SetLabeledBy(_body, _metadata);
             _read = InspectorPreviewActions.Button("RecentPostRead", InspectorPreviewAction.Reader, () =>
             {
                 if (DataContext is InspectorRecentPost post && Item is { } item) _owner.OpenPost(post, item);
@@ -1012,13 +1000,13 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _more.Click += (_, e) => { e.Handled = true; _moreMenu.Activate(); };
             _actions = new()
             {
-                Name = "RecentPostActions", CollapseLabelsTogether = true, Children = { _read, _gallery, _queue, _more }
+                Name = "RecentPostActions", Children = { _read, _gallery, _queue, _more }
             };
             _details = new StackPanel
             {
                 Name = "RecentPostDetails", Margin = new Thickness(0, WorkspaceMetrics.Space8, 0, Space2),
                 Spacing = WorkspaceMetrics.Space8, IsVisible = false,
-                Children = { _subject, _mediaAndBody, _nested, _replies, _actions }
+                Children = { _subject, _media, _body, _nested, _replies, _actions }
             };
             SetRow(_details, 1);
             Children.Add(_summary);
@@ -1054,18 +1042,6 @@ internal sealed class InspectorRecentPostList : MountedListBox
         protected override Size MeasureOverride(Size availableSize)
         {
             using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.PostRowMeasure);
-            bool opening = DataContext is InspectorRecentPost post && post.Id == _owner._openingPostId;
-            bool sideBySide = !opening && MediaBesideText(availableSize.Width, _media.IsVisible && _body.IsVisible);
-            if (sideBySide != (GetColumn(_body) == 1))
-            {
-                _mediaAndBody.ColumnDefinitions = new ColumnDefinitions(sideBySide ? "Auto,*" : "*");
-                _mediaAndBody.ColumnSpacing = sideBySide ? WorkspaceMetrics.Space12 : 0;
-                SetRow(_body, sideBySide ? 0 : 1);
-                SetColumn(_body, sideBySide ? 1 : 0);
-            }
-            double maxWidth = sideBySide
-                ? Math.Max(0, availableSize.Width - MinimumPostTextWidth - WorkspaceMetrics.Space12) : double.PositiveInfinity;
-            if (_media.MaxWidth != maxWidth) _media.MaxWidth = maxWidth;
             return base.MeasureOverride(availableSize);
         }
 
