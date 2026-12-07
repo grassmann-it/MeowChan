@@ -35,12 +35,14 @@ internal sealed class ArchiveIndexCache(string profileDirectory)
     internal MediaLibraryIndexCacheWrite? LoadedWrite(long limit) => _file is { } file
         ? new(MediaLibraryIndexCacheWriteStatus.Unchanged, file.Size, limit, file) : null;
 
-    internal ArchiveIndexProjection? Load(ArchiveIndexScope scope, long limit, CancellationToken token)
+    internal ArchiveIndexProjection? Load(ArchiveIndexScope scope, long limit, CancellationToken token,
+        Action<ArchiveIndexPreview>? publishPreview = null)
     {
-        lock (_gate) return LoadCore(scope, limit, token);
+        lock (_gate) return LoadCore(scope, limit, token, publishPreview);
     }
 
-    private ArchiveIndexProjection? LoadCore(ArchiveIndexScope scope, long limit, CancellationToken token)
+    private ArchiveIndexProjection? LoadCore(ArchiveIndexScope scope, long limit, CancellationToken token,
+        Action<ArchiveIndexPreview>? publishPreview)
     {
         if (!File.Exists(_path)) return null;
         try
@@ -85,6 +87,16 @@ internal sealed class ArchiveIndexCache(string profileDirectory)
                         || entry.ThreadRevision != row.State.Revision)
                     || !loaded.TryAdd(id, row)) throw Invalid();
                 saved.Add(id, new(new(row), digest, row.Entries.Length, MediaLibraryIndexCache.PlainLowerBoundBytes(row.Entries)));
+
+                if (publishPreview != null && count > ArchiveIndexPreview.ThreadLimit && loaded.Count == ArchiveIndexPreview.ThreadLimit
+                    && RegularProfileFile.TryGetIdentity(_path) == identity)
+                {
+                    var entries = loaded.Values.SelectMany(item => item.Entries)
+                        .Where(entry => entry.Presence == MediaLibraryPresence.Present).Take(ArchiveIndexPreview.EntryLimit);
+                    var threads = loaded.Values.Select(item => item.Summary).ToArray();
+                    publishPreview(new(new MediaLibrarySnapshot(entries, [], [], complete: false,
+                        archiveThreads: Array.AsReadOnly(threads)), count));
+                }
             }
             if (loaded.Count != count || RegularProfileFile.TryGetIdentity(_path) != identity) throw Invalid();
             _file = identity;

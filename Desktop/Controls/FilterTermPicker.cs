@@ -310,6 +310,12 @@ internal class FilterTermPicker : Button
     internal void Refresh()
     {
         PrivateTagStoreSnapshot? snapshot = Snapshot();
+        bool hasUnusedTag = false;
+        if (snapshot is { Tags.Count: > 0 })
+        {
+            IReadOnlySet<TagId> used = Used();
+            hasUnusedTag = snapshot.Tags.Any(tag => !used.Contains(tag.Id));
+        }
         string name;
         string? reason;
         if (_tagsOnly)
@@ -317,13 +323,13 @@ internal class FilterTermPicker : Button
             name = Texts.T("tags.filter.add");
             reason = snapshot == null ? Texts.T("tags.filter.unavailable")
                 : snapshot.Tags.Count == 0 ? Texts.T("tags.filter.none")
-                : Choices(snapshot, Used(), null).Count == 0 ? Texts.T("tags.filter.add.allUsed") : null;
+                : !hasUnusedTag ? Texts.T("tags.filter.add.allUsed") : null;
             _label.Text = name;
         }
         else
         {
             name = Texts.T("media.filter.add");
-            reason = Choices(snapshot, Used(), null).Count == 0 && Others().Count == 0 ? Texts.T("media.filter.add.allUsed") : null;
+            reason = !hasUnusedTag && Others().Count == 0 ? Texts.T("media.filter.add.allUsed") : null;
             _label.Text = Texts.T("media.filter.addChip");
         }
         IsEnabled = reason == null;

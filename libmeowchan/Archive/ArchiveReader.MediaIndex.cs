@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
@@ -80,11 +80,14 @@ public sealed partial class ArchiveReader
             cancellationToken), cancellationToken);
     }
 
+    internal Task<MediaIndexPage> ReadFirstMediaIndexPageAsync(int limit, CancellationToken token) =>
+        ReadAsync((connection, transaction) => ReadMediaIndexPage(connection, transaction, null, null, token, limit), token);
+
     internal static MediaIndexPage ReadMediaIndexPage(SqliteConnection connection, SqliteTransaction transaction,
-        ArchiveThreadCursor? after, string? newerThan, CancellationToken cancellationToken)
+        ArchiveThreadCursor? after, string? newerThan, CancellationToken cancellationToken, int limit = MediaIndexPageSize)
     {
         IReadOnlyList<(ArchiveThreadSummary Summary, ArchiveThreadCursor Cursor)> rows =
-            ArchiveSql.ReadPageAfter(connection, transaction, after, newerThan, MediaIndexPageSize);
+            ArchiveSql.ReadPageAfter(connection, transaction, after, newerThan, limit);
         ArchiveThreadSummary[] items = new ArchiveThreadSummary[rows.Count];
         ArchiveThreadCursor[] cursors = new ArchiveThreadCursor[rows.Count];
         for (int index = 0; index < rows.Count; index++) (items[index], cursors[index]) = rows[index];
@@ -114,26 +117,25 @@ public sealed partial class ArchiveReader
     {
         if (threads.Count == 0) return [];
 
-        string[] keys = new string[threads.Count];
-        using SqliteCommand command = ArchiveSql.Command(connection, transaction, "");
+        string[][] keys = new string[threads.Count][];
         for (int index = 0; index < threads.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             ResourceId id = threads[index].Id;
             ArchiveValidation.ValidateId(id);
-            string suffix = index.ToString(CultureInfo.InvariantCulture);
-            keys[index] = $"({suffix},$source{suffix},$board{suffix},$thread{suffix})";
-            command.Parameters.AddWithValue("$source" + suffix, id.Source);
-            command.Parameters.AddWithValue("$board" + suffix, id.Board);
-            command.Parameters.AddWithValue("$thread" + suffix, id.Thread!);
+            keys[index] = [id.Source, id.Board, id.Thread!];
         }
-        command.CommandText = $"""
-            WITH requested(ordinal,source,board,thread) AS (VALUES {string.Join(",", keys)})
-            SELECT DISTINCT requested.ordinal,d.directory
-            FROM requested CROSS JOIN archive_media_directories d
-            WHERE d.source=requested.source AND d.board=requested.board AND d.thread=requested.thread
-            ORDER BY requested.ordinal,d.directory
-            """;
+        // A catalog page has up to 600 key parts. A single bound value keeps
+        // command preparation and parameter binding independent of that count.
+        using SqliteCommand command = ArchiveSql.Command(connection, transaction, """
+            SELECT DISTINCT requested.key,d.directory
+            FROM json_each($keys) requested CROSS JOIN archive_media_directories d
+            WHERE d.source=json_extract(requested.value,'$[0]')
+              AND d.board=json_extract(requested.value,'$[1]')
+              AND d.thread=json_extract(requested.value,'$[2]')
+            ORDER BY requested.key,d.directory
+            """);
+        command.Parameters.AddWithValue("$keys", JsonSerializer.Serialize(keys));
         List<string>?[] collected = new List<string>?[threads.Count];
         using SqliteDataReader rows = command.ExecuteReader();
         while (rows.Read())

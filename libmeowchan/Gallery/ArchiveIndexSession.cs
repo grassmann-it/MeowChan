@@ -28,6 +28,8 @@ internal sealed partial class ArchiveIndexSession
     private IndexContext? _context;
     private volatile MediaLibrarySnapshot? _firstTiles;
     private volatile ArchiveIndexProjection? _projection;
+    private readonly TaskCompletionSource _cachePreviewReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private volatile ArchiveIndexPreview? _cachePreview;
     private Task<MediaLibrarySnapshot>? _refresh;
     private Request _refreshRequest;
     private bool _indexRequested;
@@ -77,17 +79,32 @@ internal sealed partial class ArchiveIndexSession
             ? Current : null, token).ConfigureAwait(false);
     }
 
+    internal async Task<ArchiveIndexPreview?> ReadCachePreviewAsync(CancellationToken token)
+    {
+        await _cachePreviewReady.Task.WaitAsync(token).ConfigureAwait(false);
+        var context = Volatile.Read(ref _context);
+        var preview = _cachePreview;
+        return preview != null && !_lifetime.IsCancellationRequested && context == ReadContext(out _)
+            && ReferenceEquals(context, Volatile.Read(ref _context)) ? preview : null;
+    }
+
     private void Load()
     {
-        _databaseGate = ProfileDatabaseGate.ForDatabase(_database);
-        _cache.RetireLegacy();
         try
         {
-            _context = ReadContext(out _);
-            if (_context.Scope is not { } scope) return;
+            _lifetime.ThrowIfCancellationRequested();
+            _databaseGate = ProfileDatabaseGate.ForDatabase(_database);
+            _cache.RetireLegacy();
+            IndexContext context = _context = ReadContext(out _);
+            if (context.Scope is not { } scope) return;
             var limits = _limits();
-            ArchiveIndexProjection? cached = _cache.Load(scope, limits.Bytes, _lifetime);
-            if (cached == null || _context != ReadContext(out _)) return;
+            ArchiveIndexProjection? cached = _cache.Load(scope, limits.Bytes, _lifetime, preview =>
+            {
+                if (context != ReadContext(out _)) return;
+                _cachePreview = preview;
+                _cachePreviewReady.TrySetResult();
+            });
+            if (cached == null || context != ReadContext(out _)) return;
             _projection = cached;
             _indexRequested = true;
             _write = _cache.LoadedWrite(limits.Bytes);
@@ -95,6 +112,11 @@ internal sealed partial class ArchiveIndexSession
                 (_saved, _savedLimits) = (cached, limits);
         }
         catch (Exception error) when (ArchiveIndexCache.IsCacheError(error)) { }
+        finally
+        {
+            if (_projection == null) _cachePreview = null;
+            _cachePreviewReady.TrySetResult();
+        }
     }
 
     /// <summary>A caller can end its wait while the window continues to warm the shared projection.</summary>
@@ -248,8 +270,9 @@ internal sealed partial class ArchiveIndexSession
 
     private void Reset(IndexContext context)
     {
+        _cachePreview = null;
         _cache.Discard();
-        _context = context;
+        Volatile.Write(ref _context, context);
         _catalogSweep = null;
         _checkedVersion = null;
         _manifestOffset = 0;
@@ -265,6 +288,7 @@ internal sealed partial class ArchiveIndexSession
     private void Publish(ArchiveIndexProjection current, IndexContext context)
     {
         bool changed = !ReferenceEquals(current, _projection);
+        if (changed) _cachePreview = null;
         _projection = current;
         _firstTiles = null;
         PersistAndNotify(current, context.Scope, changed);

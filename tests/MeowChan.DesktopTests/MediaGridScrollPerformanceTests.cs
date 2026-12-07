@@ -572,6 +572,7 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
                 window, grid, ScrollOf(grid), panel.ItemHeight / 2, afterStep: () =>
                 {
                     var (bound, spare) = panel.MediaContainerCounts;
+                    Assert.InRange(bound, 1, panel.RealizationBudget);
                     peakBound = Math.Max(peakBound, bound);
                     peakSpare = Math.Max(peakSpare, spare);
                     var usage = MediaTileThumbnails.Cache.Usage;
