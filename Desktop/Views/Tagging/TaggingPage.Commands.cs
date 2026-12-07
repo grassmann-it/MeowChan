@@ -472,7 +472,7 @@ public sealed partial class TaggingPage
                     Texts.T("tagging.checklist.batch", needsConfirmation), Texts.T("tagging.checklist.bypass"),
                     Texts.T("queue.ask.no"), danger: false, automationId: "tagging.checklist.batch");
                 if (!accepted || !CanChange) return;
-                if (_queueWork.Refresh())
+                if (await _queueWork.RefreshAsync())
                 {
                     Show();
                     return;

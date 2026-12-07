@@ -938,8 +938,6 @@ public partial class MainWindow : Window
         bool hidden = !IsVisible || WindowState == WindowState.Minimized;
         PixelBufferRelease.Shared.SetWindowHidden(hidden, hidden ? _session.GetDownloadMemoryTrimProgress : null);
         WorkspaceToasts.SetPresentationHidden(hidden);
-        // P53-RAM: the media index is derived data. In the tray it is the largest page-owned graph; show it again
-        // from the cache file instead of keeping it resident while nobody looks at it.
         if (hidden)
         {
             if (_workspaceInitialized) ReleaseLargeInspectorProjection();
@@ -955,7 +953,8 @@ public partial class MainWindow : Window
             if (_mediaWorkspaceSelected && _mediaPage is { } page)
             {
                 page.ResumeVisiblePanel();
-                OpenActions.Start(() => page.ActivateAsync(), "media.restore");
+                RememberMediaProjection();
+                OpenActions.Start(() => page.ActivateAsync(rebuild: TakePendingLegacyMediaRebuild()), "media.restore");
             }
             if (_selectedPage == WorkspacePage.Archive || _largeReaderOpen) _archivePage?.ResumeAfterHidden();
             if (_selectedPage == WorkspacePage.Tagging) _taggingPage?.ResumeVisiblePanel();

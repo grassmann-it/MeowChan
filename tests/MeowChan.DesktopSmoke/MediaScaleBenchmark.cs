@@ -24,7 +24,7 @@ using Ursa.Controls;
 
 namespace MeowChan.DesktopSmoke;
 
-// Branch dispatch: MEOWCHAN_MEDIA_SCALE_BENCHMARK=1, tier MEOWCHAN_MEDIA_SCALE=S|M|L, optional report directory
+// Branch dispatch: MEOWCHAN_MEDIA_SCALE_BENCHMARK=1, tier MEOWCHAN_MEDIA_SCALE=S|M|L|R25, optional report directory
 // MEOWCHAN_MEDIA_SCALE_REPORT. A measurement, not a pass/fail check (PERFORMANCE-GROSSE-SAMMLUNG-2026-11-13, 4.2):
 // the real MainWindow, host and pages on a synthetic large profile (MediaScaleFixture), managed input only, private
 // Xvfb only. Every step records wall time, the synchronous UI-thread part where the step is one call, the UI probe's
@@ -90,9 +90,16 @@ internal static class MediaScaleBenchmark
                 tags = loaded.Snapshot!.Tags.Count, msSinceSeedEnd = Stopwatch.GetElapsedTime(_seedFinishedAt).TotalMilliseconds });
         });
 
-        // 2. Media page, cold: no index cache yet, so the first build reads every thread.
         Button mediaNavigation = window.FindControl<Button>("MediaNavigationButton")!;
         await UntilAsync(() => mediaNavigation.IsVisible && mediaNavigation.IsEffectivelyEnabled, Short, "media navigation");
+        if (_tier == MediaScaleTier.R25)
+        {
+            await RunMediaReopenAsync(window, mediaNavigation, recorder);
+            recorder.Write(_tier, _fixture, _seedMilliseconds);
+            return;
+        }
+
+        // 2. Media page, cold: no index cache yet, so the first build reads every thread.
         string cachePath = Path.Combine(session.ProfileDirectory, "cache", MediaLibraryIndexCache.FileName);
         MediaPage page = null!;
         await recorder.StepAsync("2 media cold", "navigate + build + save", async () =>
@@ -102,7 +109,7 @@ internal static class MediaScaleBenchmark
             return (sync, await BuildDetailsAsync(page, cachePath, null));
         });
 
-        // 3. Media page, warm: a new page (as after a restart) loads the cache synchronously, then rebuilds. Twice.
+        // 3. Media page, warm: a new page (as after a restart) loads the cache in the background. Twice.
         Func<MediaLibraryUserData> userData = typeof(MainWindow).GetMethod("ReadMediaLibraryUserData", BindingFlags.NonPublic | BindingFlags.Instance)!
             .CreateDelegate<Func<MediaLibraryUserData>>(window);
         for (int round = 1; round <= 2; round++)
@@ -290,11 +297,15 @@ internal static class MediaScaleBenchmark
             });
         }
 
-        // 3c. Back to the media page in the same process: the page keeps its index but rebuilds and saves again.
-        await recorder.StepAsync("3 media warm", "revisit in process: rebuild + save", async () =>
+        // 3c. Back to the media page in the same process: validate the retained index.
+        await recorder.StepAsync("3 media warm", "revisit in process: retained rows + validation", async () =>
         {
+            object? before = page.Grid.ItemsSource;
             double sync = Sync(() => mediaNavigation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
-            return (sync, await BuildDetailsAsync(page, cachePath, null));
+            bool retainedImmediately = ReferenceEquals(before, page.Grid.ItemsSource);
+            await page.BuildTask.WaitAsync(Long);
+            await page.PresentTask.WaitAsync(Long);
+            return (sync, new { retainedImmediately, tiles = page.Tiles.Count });
         });
 
         // 10. Gallery from the media page: first image, ten times next, five times previous; then "newest" first image.
@@ -347,11 +358,99 @@ internal static class MediaScaleBenchmark
         recorder.Write(_tier, _fixture, _seedMilliseconds);
     }
 
+    private static async Task RunMediaReopenAsync(MainWindow window, Button navigation, Recorder recorder)
+    {
+        long beforeBytes = await Task.Run(() => GC.GetTotalMemory(forceFullCollection: true));
+        MediaPage page = null!;
+        await recorder.StepAsync("2 media cold", "navigate to first tile and thumbnail", async () =>
+        {
+            Stopwatch watch = Stopwatch.StartNew();
+            double sync = Sync(() => navigation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+            page = window.MediaPageForTests ?? throw new InvalidOperationException("No media page.");
+            await UntilAsync(() => RealizedTiles(page).Any(), Long, "first realized media tile");
+            double firstTileMs = watch.Elapsed.TotalMilliseconds;
+            int firstBatchEntries = page.Snapshot?.Entries.Count ?? 0;
+            await UntilAsync(() => RealizedTiles(page).Any(tile => tile.HasThumbnail), Long, "first decoded media tile");
+            double firstThumbnailMs = watch.Elapsed.TotalMilliseconds;
+            return (sync, new { firstTileMs, firstThumbnailMs, firstBatchEntries,
+                tileTargetMet = firstTileMs < 300, thumbnailTargetMet = firstThumbnailMs < 300 });
+        });
+        await recorder.StepAsync("2 media cold", "finish index and publish", async () =>
+        {
+            await page.BuildTask.WaitAsync(Long);
+            await page.PresentTask.WaitAsync(Long);
+            if (page.Snapshot is not { Complete: true } index || index.Threads.Count != 800 || index.Entries.Count != 50_000)
+                throw new InvalidOperationException("The generated 800-thread, 50,000-media index was not published completely.");
+            return (null, new { threads = index.Threads.Count, entries = index.Entries.Count, tiles = page.Tiles.Count });
+        });
+
+        await page.AudioScanTask.WaitAsync(Long);
+        var snapshot = page.Snapshot!;
+        object? rows = page.Grid.ItemsSource;
+        int publishes = page.PresentCount;
+        int cachedBefore = page.CacheFile?.Writes ?? 0;
+        page.Grid.SelectedIndex = 0;
+        MediaLibraryTileView[] visibleTiles = RealizedTiles(page).ToArray();
+        WindowState shownState = window.WindowState;
+        window.WindowState = WindowState.Minimized;
+        await UntilAsync(() => window.ShellHidden && visibleTiles.All(tile => !tile.HasThumbnail), Short, "released media leases");
+        long hiddenBytes = await Task.Run(() => GC.GetTotalMemory(forceFullCollection: true));
+        recorder.Note("coldManagedBytes", beforeBytes);
+        recorder.Note("minimizedManagedBytes", hiddenBytes);
+        recorder.Note("retainedManagedBytesDelta", hiddenBytes - beforeBytes);
+        // Same coefficients as the previous inactive-Media eviction heuristic. This estimates the index and rows only.
+        recorder.Note("estimatedMediaIndexAndRowsBytes", snapshot.Entries.Count * 768L + snapshot.Threads.Count * 384L + page.Tiles.Count * 256L);
+
+        await recorder.StepAsync("3 media restore", "taskbar restore to accepted selection", async () =>
+        {
+            Stopwatch watch = Stopwatch.StartNew();
+            double sync = Sync(() => window.WindowState = shownState);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (window.ShellHidden || !page.Grid.IsEffectivelyVisible || !page.Grid.IsEffectivelyEnabled
+                    || !ReferenceEquals(snapshot, page.Snapshot) || !ReferenceEquals(rows, page.Grid.ItemsSource)
+                    || page.Grid.SelectedIndex != 0)
+                    throw new InvalidOperationException("Restore lost the visible media index, rows or selection.");
+                page.Grid.SelectedIndex = 1;
+                if (page.Grid.SelectedIndex != 1) throw new InvalidOperationException("The media grid did not accept selection.");
+            }, DispatcherPriority.Input);
+            double usableMs = watch.Elapsed.TotalMilliseconds;
+            return (sync, new { usableMs, targetMet = usableMs < 100 });
+        });
+        await recorder.StepAsync("3 media restore", "verify unchanged index after background validation", async () =>
+        {
+            await page.BuildTask.WaitAsync(Long);
+            await page.PresentTask.WaitAsync(Long);
+            if (!ReferenceEquals(snapshot, page.Snapshot) || !ReferenceEquals(rows, page.Grid.ItemsSource)
+                || page.PresentCount != publishes || page.CacheFile?.Writes != cachedBefore)
+                throw new InvalidOperationException("An unchanged restore replaced the media presentation or rewrote the cache.");
+            return (null, new { retainedRows = page.Tiles.Count, selectedIndex = page.Grid.SelectedIndex });
+        });
+
+        Button downloads = window.FindControl<Button>("DownloadsNavigationButton")!;
+        downloads.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await SettleAsync();
+        await recorder.StepAsync("4 media revisit", "navigate back to retained tiles", async () =>
+        {
+            Stopwatch watch = Stopwatch.StartNew();
+            double sync = Sync(() => navigation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+            if (!ReferenceEquals(snapshot, page.Snapshot) || !ReferenceEquals(rows, page.Grid.ItemsSource))
+                throw new InvalidOperationException("Page navigation dropped the media index or rows.");
+            await UntilAsync(() => RealizedTiles(page).Any(), Short, "first realized tile on revisit");
+            return (sync, new { firstTileMs = watch.Elapsed.TotalMilliseconds });
+        });
+        await page.BuildTask.WaitAsync(Long);
+
+        static IEnumerable<MediaLibraryTileView> RealizedTiles(MediaPage media) =>
+            media.Grid.GetRealizedContainers().OfType<ContentControl>()
+                .Select(container => container.Presenter?.Child).OfType<MediaLibraryTileView>()
+                .Where(tile => tile.IsEffectivelyVisible);
+    }
+
     // Waits for the page's build (and its cache save) and reports what it did.
     private static async Task<object> BuildDetailsAsync(MediaPage page, string cachePath, Task? activation)
     {
         Stopwatch watch = Stopwatch.StartNew();
-        MediaLibrarySnapshot? before = page.Snapshot;
         DateTime cacheBefore = File.Exists(cachePath) ? File.GetLastWriteTimeUtc(cachePath) : DateTime.MinValue;
         TextBlock status = Find<TextBlock>(page, "MediaStatus");
         int ticks = 0;
@@ -359,10 +458,11 @@ internal static class MediaScaleBenchmark
         status.PropertyChanged += OnStatus;
         try
         {
-            await UntilAsync(() => !ReferenceEquals(page.Snapshot, before) && page.Snapshot != null, Long, "index built");
+            await UntilAsync(() => page.Snapshot != null, Long, "first index publication");
             double built = watch.Elapsed.TotalMilliseconds;
             await (activation ?? page.BuildTask).WaitAsync(Long);
             await page.BuildTask.WaitAsync(Long);
+            await page.PresentTask.WaitAsync(Long);
             double done = watch.Elapsed.TotalMilliseconds;
             MediaLibrarySnapshot snapshot = page.Snapshot!;
             if (!snapshot.Complete) throw new InvalidOperationException("Incomplete index: " + string.Join("; ", snapshot.Warnings.Take(5)));
@@ -472,7 +572,8 @@ internal static class MediaScaleBenchmark
             _run = PerformanceDiagnostics.BeginRun(Guid.NewGuid().ToString("N"),
                 Environment.GetEnvironmentVariable("MEOWCHAN_PERF_SOURCE_HASH") ?? "assembly-mvid:" + typeof(App).Module.ModuleVersionId,
                 "media-scale-" + MediaScaleTier.FromEnvironment().Name, capacity: 262144);
-            _probe = new(action => Dispatcher.UIThread.Post(action), TimeSpan.FromMilliseconds(20), TimeSpan.FromSeconds(30),
+            int probeIntervalMs = _tier == MediaScaleTier.R25 ? 5 : 20;
+            _probe = new(action => Dispatcher.UIThread.Post(action), TimeSpan.FromMilliseconds(probeIntervalMs), TimeSpan.FromSeconds(30),
                 report => Console.WriteLine("SMOKE media-scale: UI unanswered for " + report.UnansweredMilliseconds.ToString("0", CultureInfo.InvariantCulture) + " ms"),
                 onAnswer: sample => { lock (_sync) _pings.Add(sample); });
             _peakResettable = ResetPeak();
@@ -526,6 +627,13 @@ internal static class MediaScaleBenchmark
 
         internal void Write(MediaScaleTier tier, MediaScaleFixtureSummary? fixture, double seedMilliseconds)
         {
+            if (tier == MediaScaleTier.R25)
+            {
+                StepResult[] measured = _steps.Where(step => !step.Phase.StartsWith("1 ", StringComparison.Ordinal)).ToArray();
+                _notes["maxUiGapMs"] = measured.Max(step => step.UiMaxGapMs);
+                _notes["maxUiLagMs"] = measured.Max(step => step.UiMaxLagMs);
+                _notes["uiGapTargetMet"] = measured.All(step => step.Pings > 0 && step.UiMaxGapMs <= 50);
+            }
             object report = new
             {
                 benchmark = "media-scale", tier = tier.Name, at = DateTimeOffset.UtcNow, loadAverageAtStart = _loadAtStart, loadAverageAtEnd = LoadAverage(),

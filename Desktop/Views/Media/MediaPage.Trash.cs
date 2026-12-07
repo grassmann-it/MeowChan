@@ -80,6 +80,6 @@ public sealed partial class MediaPage
         if (!entries.All(LegacyTrashSelection.CanOffer)) return;
         items.Add(MediaMenuBuilder.ContextItem(session, CommandCatalog.MoveMediaToTrash, Texts.T("existingMediaTrash.action"),
             () => RunOwnedMediaMenuActionAsync(session, token => move(entries, () => session.IsCurrent, token)),
-            () => _available && _building == null && !_selectionBusy, run, MediaMenuReasons.Unavailable, "trash-2"));
+            () => _available && !IndexActionsBlocked && !_selectionBusy, run, MediaMenuReasons.Unavailable, "trash-2"));
     }
 }

@@ -947,8 +947,11 @@ public partial class ArchivePage : UserControl
                     maximumWidth, maximumHeight, key, loading.Token, _thumbnailGate, useFailureBackoff: false).ConfigureAwait(false);
             if (entry.IsDifferentSavedVersion && key != null)
             {
-                await using Stream verified = await match.Manifest.OpenSessionVerifiedReadAsync(match.Asset.AssetId,
-                    MediaTileThumbnails.Verified, loading.Token).ConfigureAwait(false);
+                await Task.Run(async () =>
+                {
+                    await using Stream verified = await match.Manifest.OpenSessionVerifiedReadAsync(match.Asset.AssetId,
+                        MediaTileThumbnails.Verified, loading.Token).ConfigureAwait(false);
+                }, loading.Token).ConfigureAwait(false);
             }
             // P-063: views missing the same key share one decode, each with its own lease and cancellation.
             return await MediaTileThumbnails.KeepGatedAsync(_thumbnailGate, priority, key,

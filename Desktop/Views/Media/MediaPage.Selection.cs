@@ -310,7 +310,7 @@ public sealed partial class MediaPage
         int count = _grid.Selection.Count;
         UpdateMediaHeaderContext();
         (int notSaved, long savedBytes) = count == 0 ? (0, 0L) : SummarizeSelection();
-        bool building = _building != null;
+        bool building = IndexActionsBlocked;
         string? reason = count == 0 ? Texts.T("media.selection.reason.none") : building ? Texts.T("media.selection.reason.building") : null;
         bool hasSelection = count > 0;
         bool rowFocused = _selectionRow.IsKeyboardFocusWithin;
@@ -493,7 +493,7 @@ public sealed partial class MediaPage
     {
         LocalizeSelectionSimilar();
         int count = _grid.Selection.Count;
-        string? reason = count == 0 ? Texts.T("media.selection.reason.none") : _building != null ? Texts.T("media.selection.reason.building") : null;
+        string? reason = count == 0 ? Texts.T("media.selection.reason.none") : IndexActionsBlocked ? Texts.T("media.selection.reason.building") : null;
         UpdateSelectionSimilar(count, reason == null && !_selectionBusy && !_lifetime.IsCancellationRequested, reason);
     }
 
@@ -514,7 +514,7 @@ public sealed partial class MediaPage
     {
         get
         {
-            if (_lifetime.IsCancellationRequested || _building != null || FindSimilarPhotosRequested == null) return false;
+            if (_lifetime.IsCancellationRequested || IndexActionsBlocked || FindSimilarPhotosRequested == null) return false;
             if (_panel is { IsKeyboardFocusWithin: true } && _panelShown && _panelRow is { } panelRow)
                 return PhotoSimilarityMenu.Evaluate(panelRow.Entry, several: false, wired: true).Available;
             return _grid.Selection.Count == 1 && SelectedRow is { } row
@@ -532,7 +532,7 @@ public sealed partial class MediaPage
     private void TryFindSimilarOnSelection(bool explain, NavigationMethod method = NavigationMethod.Tab)
     {
         if (_lifetime.IsCancellationRequested) return;
-        if (_building != null) { if (explain) ShowSelectionNote(Texts.T("media.selection.reason.building")); return; }
+        if (IndexActionsBlocked) { if (explain) ShowSelectionNote(Texts.T("media.selection.reason.building")); return; }
         if (_grid.Selection.Count == 0 || SelectedRow is not { } row)
         {
             if (explain) ShowSelectionNote(MediaMenuReasons.Unavailable);
@@ -544,7 +544,7 @@ public sealed partial class MediaPage
     private void TryFindSimilarOnEntry(MediaLibraryEntry entry, bool several, bool explain, NavigationMethod method = NavigationMethod.Tab)
     {
         if (_lifetime.IsCancellationRequested) return;
-        if (_building != null) { if (explain) ShowSelectionNote(Texts.T("media.selection.reason.building")); return; }
+        if (IndexActionsBlocked) { if (explain) ShowSelectionNote(Texts.T("media.selection.reason.building")); return; }
         (bool available, string? reason) = PhotoSimilarityMenu.Evaluate(entry, several, FindSimilarPhotosRequested != null);
         if (available)
         {
@@ -560,7 +560,7 @@ public sealed partial class MediaPage
     private void ExplainSelectionUnavailable()
     {
         if (_grid.Selection.Count > 1 && !_lifetime.IsCancellationRequested)
-            ShowSelectionNote(_building != null ? Texts.T("media.selection.reason.building") : MediaMenuReasons.Unavailable);
+            ShowSelectionNote(IndexActionsBlocked ? Texts.T("media.selection.reason.building") : MediaMenuReasons.Unavailable);
     }
 
     private void ShowSelectionNote(string? text)
@@ -634,7 +634,7 @@ public sealed partial class MediaPage
         if (!_selTag.IsEnabled || TagServices is not { } services) { ExplainSelectionUnavailable(); return; }
         if (_grid.Selection.Count == 1 && SelectedRow is { } row)
         {
-            bool Current() => !_lifetime.IsCancellationRequested && _building == null && IsEffectivelyVisible;
+            bool Current() => !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible;
             await OpenRateAndTagAsync(row.Entry, row, anchor ?? (_selTag.IsEffectivelyVisible ? _selTag : _grid), Current, initialFocus);
             return;
         }
@@ -649,7 +649,7 @@ public sealed partial class MediaPage
         ? tile with { Occurrences = tile.Occurrences.Where(passing.Contains).ToArray() } : tile;
 
     private bool SingleTagScopeIsCurrent(long query, long boundary) =>
-        !_lifetime.IsCancellationRequested && IsEffectivelyVisible && _building == null
+        !_lifetime.IsCancellationRequested && IsEffectivelyVisible && !IndexActionsBlocked
         && !(_presentPending && !_presentPendingKeepsView) && query == _queryVersion && boundary == _stampBoundaryVersion;
 
     // User selection changes advance the stamp. Replacing and restoring rows during a data refresh does not.

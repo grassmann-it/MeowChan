@@ -224,7 +224,7 @@ public sealed class MediaTileEnterTests
     });
 
     [Fact]
-    public void ReleaseHiddenStateDropsCachedPresentBaseTagCountIndexAndSourceTagCache() => Run(fixture =>
+    public void ReleaseHiddenStateKeepsPublishedRowsSelectionAndPresentationCaches() => Run(fixture =>
     {
         Type presentBaseType = typeof(MediaPage).GetNestedType("PresentBase", BindingFlags.NonPublic)!;
         object fakePresentBase = RuntimeHelpers.GetUninitializedObject(presentBaseType);
@@ -236,15 +236,20 @@ public sealed class MediaTileEnterTests
         MediaSourceTagIndexCache sourceCache = (MediaSourceTagIndexCache)typeof(MediaPage)
             .GetField("_sourceTagCache", InstanceNonPublic)!.GetValue(fixture.Page)!;
         _ = sourceCache.For(BooruCatalogSnapshot.Empty);
-        Assert.True(fixture.Page.HasRetainedPresentationCacheForTests);
+        var snapshot = new MediaLibrarySnapshot(fixture.Entries, [], [], complete: true);
+        typeof(MediaPage).GetField("_snapshot", InstanceNonPublic)!.SetValue(fixture.Page, snapshot);
+        fixture.Grid.SelectedIndex = Fixture.LocalIndex;
+        object? rows = fixture.Grid.ItemsSource;
 
         fixture.Page.ReleaseHiddenState(deferAudioProbe: false);
 
-        Assert.False(fixture.Page.HasRetainedPresentationCacheForTests);
-        Assert.Null(typeof(MediaPage).GetField("_lastPresent", InstanceNonPublic)!.GetValue(fixture.Page));
-        Assert.Null(typeof(MediaPage).GetField("_tagCountIndex", InstanceNonPublic)!.GetValue(fixture.Page));
-        Assert.Null(fixture.Page.TagCounts);
-        Assert.False(sourceCache.HasCachedIndex);
+        Assert.Same(snapshot, fixture.Page.Snapshot);
+        Assert.Same(rows, fixture.Grid.ItemsSource);
+        Assert.Equal(Fixture.LocalIndex, fixture.Grid.SelectedIndex);
+        Assert.Same(fakePresentBase, typeof(MediaPage).GetField("_lastPresent", InstanceNonPublic)!.GetValue(fixture.Page));
+        Assert.Same(tagIndex, typeof(MediaPage).GetField("_tagCountIndex", InstanceNonPublic)!.GetValue(fixture.Page));
+        Assert.Same(MediaTagCountResult.Empty, fixture.Page.TagCounts);
+        Assert.True(sourceCache.HasCachedIndex);
     });
 
     internal static void Run(Action<Fixture> test) => BooruComponentDispatcher.Run(() =>

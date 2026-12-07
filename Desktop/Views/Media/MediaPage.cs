@@ -79,6 +79,8 @@ public sealed partial class MediaPage : UserControl
     private IReadOnlyList<MediaLibraryTile> _tiles = Array.Empty<MediaLibraryTile>();
     private MediaLibraryProgress? _progress;
     private CancellationTokenSource? _building;
+    private bool _validatingIndex;
+    private bool IndexActionsBlocked => _building != null && !_validatingIndex;
     // The saved index is read once per page, off the UI thread; while it loads the status says so.
     private bool _cacheTried;
     private bool _loadingCache;
@@ -224,7 +226,9 @@ public sealed partial class MediaPage : UserControl
         });
         _grid.ItemTemplate = new FuncDataTemplate<MediaLibraryTileRow>((_, _) => new MediaLibraryTileView
         {
-            ThumbnailLoader = LoadThumbnailAsync, ThumbnailCached = MediaTileThumbnails.TryGetCached, ThumbnailAllowed = AllowsThumbnail,
+            ThumbnailLoader = LoadThumbnailAsync,
+            ThumbnailCached = tile => tile.Occurrences.Any(IsProviderThumbnail) ? null : MediaTileThumbnails.TryGetCached(tile),
+            ThumbnailAllowed = AllowsThumbnail,
             ThumbnailTreatment = BooruPreviewTreatmentForTile, HoverPreview = _tileHoverPreview, ThumbnailRelease = MediaTileThumbnails.Release,
             ThumbnailHandover = TakeHandedOverThumbnail, ThreadFilter = FilterToThread, TagFilter = FilterToTag, TagExclude = ExcludeTag,
             ShowOccurrences = ShowOccurrences, FavoriteToggle = ToggleTileFavoriteAsync, CanToggleFavorite = () => ExecuteMediaMenuActionAsync != null,
@@ -328,29 +332,32 @@ public sealed partial class MediaPage : UserControl
         RefreshContentBoundary();
         RefreshUserData();
         UpdateSearchTip();
-        WarmBooruCatalog();
         RefreshTagQueue(load: true);
         // A known change may have happened after the in-flight build read its inputs.
         if (_building != null && !rebuild) return BuildTask;
-        return BuildTask = BuildAsync(force: false);
+        return BuildTask = BuildAsync(force: false, refresh: !rebuild);
     }
 
-    private void SetSnapshot(MediaLibrarySnapshot snapshot)
+    private void SetSnapshot(MediaLibrarySnapshot snapshot, int? providerEntries = null)
     {
         _snapshot = snapshot;
-        _providerEntries = snapshot.Entries.Count(entry => entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread));
+        _providerEntries = providerEntries ?? CountProviderEntries(snapshot);
+        if (_providerEntries > 0 && _booruPreviewPolicy == null) WarmBooruCatalog();
+        else PrepareBooruPreviews();
     }
 
     /// <summary>Rebuilds the index (reusing unchanged threads), for example after an import added files.</summary>
     internal Task RebuildAsync() => BuildTask = BuildAsync(force: false);
 
-    private async Task BuildAsync(bool force)
+    private async Task BuildAsync(bool force, bool refresh = false)
     {
         if (_lifetime.IsCancellationRequested) return;
         if (force) RefreshContentBoundary();
         _building?.Cancel();
         CancellationTokenSource building = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         _building = building;
+        _validatingIndex = refresh && _snapshot?.Complete == true;
+        _loadingCache = false;
         _failed = false;
         _manifests.Invalidate(); // Files may have changed: earlier manifest views must prove their file identity again.
         Progress<MediaLibraryProgress> posted = new(value => { if (ReferenceEquals(_building, building)) { _progress = value; UpdateStatusText(); } });
@@ -368,14 +375,19 @@ public sealed partial class MediaPage : UserControl
                 MediaLibrarySnapshot? cached;
                 Func<MediaLibraryIndexCacheFile, CancellationToken, Task<MediaLibrarySnapshot?>> load = LoadCache;
                 try { cached = await Task.Run(() => load(cacheFile, building.Token), building.Token); }
-                finally { _loadingCache = false; }
+                finally { if (ReferenceEquals(_building, building)) _loadingCache = false; }
                 if (!ReferenceEquals(_building, building)) return;
                 loaded = cached;
                 if (cached != null && _snapshot == null)
                 {
-                    var visible = await Task.Run(() => _manifests.ForCachedDisplay(cached), building.Token);
+                    var (visible, providerEntries) = await Task.Run(() =>
+                    {
+                        MediaLibrarySnapshot display = _manifests.ForCachedDisplay(cached);
+                        return (display, CountProviderEntries(display));
+                    }, building.Token);
                     if (!ReferenceEquals(_building, building)) return;
-                    SetSnapshot(visible);
+                    SetSnapshot(visible, providerEntries);
+                    _validatingIndex = refresh && visible.Complete;
                     Present(keepView: true);
                 }
                 else UpdateStatus();
@@ -386,32 +398,53 @@ public sealed partial class MediaPage : UserControl
             Func<FolderSources.FolderSourceCatalogSnapshot?>? readFolders = ReadFolderSources;
             // A refresh reads every manifest again (no reuse of kept views); identities are still recorded for the next open.
             MediaManifestCache manifests = force ? _manifests.NewRound(building.Token) : _manifests;
-            await ReadManagedSourceAsync(building.Token);
-            if (!ReferenceEquals(_building, building)) return;
+            Task<bool> managed = ReadManagedSourceAsync(building.Token);
+            MediaLibrarySnapshot? displayed = _snapshot;
+            Func<MediaLibrarySnapshot, Task>? publishFirstTiles = displayed == null && !force ? PublishFirstTilesAsync : null;
             MediaLibrarySnapshot built;
+            bool changed;
+            int providers;
             try
             {
-                built = await Task.Run(() => MediaLibraryIndexBuilder.BuildAsync(_openReader, manifests,
-                    previous, progress, building.Token, readBooru, readImports, readFolders), building.Token);
+                var scan = Task.Run(async () =>
+                {
+                    MediaLibrarySnapshot index = await MediaLibraryIndexBuilder.BuildAsync(_openReader, manifests,
+                        previous, progress, building.Token, readBooru, readImports, readFolders,
+                        publishFirstTiles: publishFirstTiles).ConfigureAwait(false);
+                    bool differs = !refresh || displayed?.Complete != index.Complete
+                        || !MediaLibrarySnapshot.SameContent(displayed, index)
+                        || !displayed!.Warnings.SequenceEqual(index.Warnings);
+                    return (index, differs, differs ? CountProviderEntries(index) : 0);
+                }, building.Token);
+                await Task.WhenAll(scan, managed);
+                (built, changed, providers) = await scan;
             }
-            catch (FileNotFoundException) when (_managedSourceEntries is { Count: > 0 })
+            catch (FileNotFoundException)
             {
-                built = MediaLibrarySnapshot.Empty;
+                await managed;
+                if (_managedSourceEntries is not { Count: > 0 }) throw;
+                (built, changed, providers) = (MediaLibrarySnapshot.Empty, !ReferenceEquals(displayed, MediaLibrarySnapshot.Empty), 0);
             }
+            bool managedChanged = await managed;
             if (!ReferenceEquals(_building, building)) return;
-            SetSnapshot(built);
             _progress = null;
-            Present(keepView: true); // the rebuilt index replaces the rows under the user's eyes: the view stays where it is
+            if (changed) SetSnapshot(built, providers);
+            if (changed || managedChanged) Present(keepView: true);
             if (_cacheFile is { } file)
             {
                 long limit = CacheLimitBytes?.Invoke() ?? MediaLibraryIndexCache.DefaultLimitBytes;
                 // Written only when the index differs from what the file holds; otherwise this is a comparison in memory.
                 (int entryLimit, int threadLimit) = CacheCountLimits?.Invoke() ?? (MediaLibraryIndexCache.DefaultEntryLimit, MediaLibraryIndexCache.DefaultThreadLimit);
-                try { _cacheWrite = await Task.Run(() => file.SaveAsync(built, limit, entryLimit, threadLimit, building.Token), building.Token); }
+                MediaLibrarySnapshot toSave = _snapshot ?? built;
+                try
+                {
+                    var written = await Task.Run(() => file.SaveAsync(toSave, limit, entryLimit, threadLimit, building.Token), building.Token);
+                    if (ReferenceEquals(_building, building)) _cacheWrite = written;
+                }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { } // A cache is optional.
                 if (!ReferenceEquals(_building, building)) return;
             }
-            StartAudioProbe(built);
+            if (_snapshot is { } current && (changed || _audioScan == null)) StartAudioProbe(current);
         }
         catch (OperationCanceledException) when (building.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
@@ -424,7 +457,23 @@ public sealed partial class MediaPage : UserControl
             if (ReferenceEquals(_building, building)) { _building = null; _progress = null; UpdateStatus(); }
             building.Dispose();
         }
+
+        async Task PublishFirstTilesAsync(MediaLibrarySnapshot first)
+        {
+            Task presentation = await Dispatcher.UIThread.InvokeAsync<Task>(() =>
+            {
+                if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return Task.CompletedTask;
+                SetSnapshot(first, providerEntries: 0);
+                Present(keepView: true, background: true);
+                return PresentTask;
+            }, DispatcherPriority.Background, building.Token);
+            await presentation.ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background, building.Token);
+        }
     }
+
+    private static int CountProviderEntries(MediaLibrarySnapshot snapshot) =>
+        snapshot.Entries.Count(entry => entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread));
 
     /// <summary>How often the grid has been rebuilt; lets a test see that typing does not rebuild it per keystroke.</summary>
     internal int PresentCount { get; private set; }
@@ -462,6 +511,7 @@ public sealed partial class MediaPage : UserControl
         private readonly Lazy<(IReadOnlyList<MediaLibraryEntry> Entries, int Hidden)> _visible;
         private readonly Lazy<MediaLibraryPresentIndex> _index;
         private readonly Lazy<ILookup<ResourceId, MediaLibraryEntry>> _byThread;
+        private readonly Lazy<SourceFacet[]> _sourceFacets;
         private readonly bool _hasBoundary;
         private readonly MediaContentBoundary? _boundary;
 
@@ -473,6 +523,7 @@ public sealed partial class MediaPage : UserControl
             _visible = new(() => boundary?.Apply(snapshot.Entries) ?? (snapshot.Entries, 0));
             _index = new(() => new MediaLibraryPresentIndex(Visible.Entries));
             _byThread = new(() => Visible.Entries.ToLookup(entry => entry.Thread));
+            _sourceFacets = new(() => BuildSourceFacets(Visible.Entries));
         }
 
         internal MediaLibrarySnapshot Snapshot { get; }
@@ -480,6 +531,9 @@ public sealed partial class MediaPage : UserControl
         internal (IReadOnlyList<MediaLibraryEntry> Entries, int Hidden) Visible => _visible.Value;
         internal bool NeedsBoundaryRead => _hasBoundary && !_visible.IsValueCreated;
         internal MediaLibraryPresentIndex Index => _index.Value;
+        internal void PrepareSourceFacets() => _ = _sourceFacets.Value;
+        internal bool HasSourceFacets => _sourceFacets.IsValueCreated;
+        internal IReadOnlyList<SourceFacet> SourceFacets => HasSourceFacets ? _sourceFacets.Value : [];
         /// <summary>P-058: the admitted occurrences by thread, made once per index when a tag delta first needs them (MediaPage.RasterRows.cs).</summary>
         internal ILookup<ResourceId, MediaLibraryEntry> ByThread => _byThread.Value;
     }
@@ -528,7 +582,7 @@ public sealed partial class MediaPage : UserControl
     /// True when the data changed and not the query (a rebuilt index, own state, the queue, sound results, the language): the grid keeps its scroll
     /// anchor, the selected tile's place on screen and the previews it shows (MediaPage.ViewKeep.cs). A changed filter, order or search starts fresh.
     /// </param>
-    private void Present(bool keepView = false, bool boundaryChanged = false)
+    private void Present(bool keepView = false, bool boundaryChanged = false, bool background = false)
     {
         if (_lifetime.IsCancellationRequested) return;
         _presenting?.Cancel();
@@ -546,10 +600,10 @@ public sealed partial class MediaPage : UserControl
         PresentInputs inputs = CapturePresentInputs() with { KeepView = keepView };
         inputs = inputs with { TagBase = CaptureTagBase(inputs) };
         RefreshThreadMedia(inputs.CollectionMembers is null ? inputs.Filter : null);
-        // Source tags read the Booru catalog: its first read (tens of MiB) never happens on the UI thread (see WarmBooruCatalog).
-        if (inputs.ResolveAlbum is null && (long)inputs.All.Count + (inputs.ManagedSource?.Count ?? 0) < BackgroundPresentEntries && inputs.Holder?.NeedsBoundaryRead != true
+        // Even a warm Booru catalog read probes the filesystem.
+        if (!background && inputs.ResolveAlbum is null && (long)inputs.All.Count + (inputs.ManagedSource?.Count ?? 0) < BackgroundPresentEntries && inputs.Holder?.NeedsBoundaryRead != true
             && inputs.OrientationMatches == null
-            && !(inputs.PageTerms?.NeedsSourceTags == true && ReadBooruCatalog != null && !_booruCatalogWarm))
+            && !(inputs.PageTerms?.NeedsSourceTags == true && ReadBooruCatalog != null))
         {
             _presentPending = false;
             PresentTask = Task.CompletedTask;
@@ -618,8 +672,6 @@ public sealed partial class MediaPage : UserControl
 
     private PresentInputs CapturePresentInputs()
     {
-        // The source and board choices belong to the index; they are rebuilt here, on the UI thread, when the index changed.
-        if (!ReferenceEquals(_optionsFor, _snapshot)) RenderSourceOptions();
         MediaLibrarySnapshot? snapshot = _snapshot;
         if (snapshot != null && !ReferenceEquals(_presentIndex?.Snapshot, snapshot))
             _presentIndex = new PresentIndexHolder(snapshot, ContentBoundaryForPresentation());
@@ -664,6 +716,7 @@ public sealed partial class MediaPage : UserControl
     private static PresentResult ComputePresent(PresentInputs input, CancellationToken token,
         ScopedAlbumMembers? album = null)
     {
+        input.Holder?.PrepareSourceFacets();
         // P-058: a change of the own tags alone is patched onto the published presentation when that is exact (MediaPage.RasterRows.cs).
         if (album is null && TryPatchTagDelta(input, input.RowStates, token) is { } patched) return patched;
         (IReadOnlyList<MediaLibraryEntry> all, int boundaryHidden) = input.Holder?.Visible ?? (input.All, 0);
@@ -848,11 +901,9 @@ public sealed partial class MediaPage : UserControl
         // (MediaPage.ViewKeep.cs); the previews they show are taken right before the swap.
         ViewKeep? keep = input.KeepView ? CaptureView() : null;
         MediaLibraryTileKey? focusedTile = input.KeepView ? CaptureTileFocus() : null;
-        InactiveMediaPlace? inactive = _inactiveMediaPlace;
-        if (inactive != null && inactive.QueryVersion != _queryVersion) _inactiveMediaPlace = inactive = null;
-        if (result.Tiles.Count == 0) inactive = null;
-        else if (inactive != null) _inactiveMediaPlace = null;
         PresentCount++;
+        if (!ReferenceEquals(_optionsFor, _snapshot) && (input.Holder != null || _providerEntries == 0))
+            RenderSourceOptions();
         CloseSelectionMenu();
         NoteRows(input, result);
         NoteTagDelta(input, result);
@@ -875,10 +926,9 @@ public sealed partial class MediaPage : UserControl
         UpdateAudioNote();
         // The selection may have changed while the rows were made; then it is carried over from what is selected now.
         // Ctrl+A pressed meanwhile (and nothing changed the selection after it) meant every tile of the new list, not of the old one.
-        bool allRequested = _selectAllStamp == _selectionStamp || inactive?.AllSelected == true;
+        bool allRequested = _selectAllStamp == _selectionStamp;
         _selectAllStamp = -1;
         IReadOnlyList<int> restored = allRequested ? Array.Empty<int>()
-            : inactive != null ? MediaLibrarySelection.Restore(inactive.Selected, result.Tiles)
             : input.SelectionStamp == _selectionStamp ? result.Restored
             : MediaLibrarySelection.Restore(SelectedTiles.Select(MediaLibraryTileKey.Of).ToArray(), result.Tiles);
         _tiles = result.Tiles;
@@ -904,15 +954,7 @@ public sealed partial class MediaPage : UserControl
             _grid.ItemsSource = result.Rows;
             if (allRequested) _grid.Selection.SelectAll();
             else SelectIndexes(restored);
-            if (inactive != null)
-            {
-                HoldListScroll();
-                int index = inactive.Anchor is { } anchor
-                    ? MediaLibrarySelection.Restore([anchor], _tiles).FirstOrDefault(-1) : -1;
-                TilePanel()?.RestoreAnchor(index >= 0 ? index : Math.Min(inactive.Index, _tiles.Count - 1), inactive.Offset);
-                focusedTile ??= inactive.Focus;
-            }
-            else if (keep != null) { HoldListScroll(); RestoreView(keep); }
+            if (keep != null) { HoldListScroll(); RestoreView(keep); }
         }
         finally { _restoring = false; }
         RefreshWorkView(); // the shuffle button follows the random order (state) and the view (placement)
@@ -1072,7 +1114,7 @@ public sealed partial class MediaPage : UserControl
         long serial = _mediaMenuSerial;
         object? rows = _grid.ItemsSource;
         object? originData = origin?.DataContext;
-        bool Current() => hostCurrent() && !_lifetime.IsCancellationRequested && _building == null && IsEffectivelyVisible
+        bool Current() => hostCurrent() && !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible
             && revision == _mediaMenuRevision && serial == _mediaMenuSerial
             && ReferenceEquals(rows, _grid.ItemsSource);
 
@@ -1110,8 +1152,8 @@ public sealed partial class MediaPage : UserControl
 
     private BooruPostClaim? ProviderClaim(BooruPostKey identity)
     {
-        // Read a large catalog on the background warm-up path before resolving menus on the UI thread.
-        if (_booruCatalogWarm) return MediaSourceMenu.ReadProvider(identity, ReadBooruCatalog);
+        if (_booruPreviewPolicy is { } policy) return policy.PublishedPost(identity);
+        if (_booruMenuCatalog is { } catalog) return MediaSourceMenu.ReadProvider(identity, () => catalog);
         WarmBooruCatalog();
         return null;
     }
@@ -1138,17 +1180,17 @@ public sealed partial class MediaPage : UserControl
             or ObjectDisposedException or Microsoft.Data.Sqlite.SqliteException) { return null; }
     }
 
-    private volatile bool _booruCatalogWarm;
+    private volatile BooruCatalogSnapshot? _booruMenuCatalog;
     private int _booruCatalogWarming;
 
-    /// <summary>Reads the Booru catalog once in the background, so that later lookups on the UI thread are served from the store's cache.</summary>
+    /// <summary>Reads a catalog for standalone pages without a host preview policy.</summary>
     private void WarmBooruCatalog()
     {
-        if (_booruCatalogWarm || ReadBooruCatalog is not { } read || _lifetime.IsCancellationRequested
+        if (_booruMenuCatalog != null || ReadBooruCatalog is not { } read || _lifetime.IsCancellationRequested
             || Interlocked.Exchange(ref _booruCatalogWarming, 1) == 1) return;
         _ = Task.Run(() =>
         {
-            try { read(); _booruCatalogWarm = true; }
+            try { _booruMenuCatalog = read(); }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException) { }
             finally { Volatile.Write(ref _booruCatalogWarming, 0); }
         });
@@ -1203,7 +1245,7 @@ public sealed partial class MediaPage : UserControl
             {
                 e.Handled = true;
                 if (_grid.Selection.Count > 1) ShowSelectionNote(MediaMenuReasons.SeveralSelected);
-                else if (!_lifetime.IsCancellationRequested && _building == null && SelectedRow is { } ruleRow
+                else if (!_lifetime.IsCancellationRequested && !IndexActionsBlocked && SelectedRow is { } ruleRow
                     && HasThreadRules(ruleRow.Entry) && EditThreadRules != null) EditThreadRules(ruleRow.Entry);
                 else ShowSelectionNote(MediaMenuReasons.Unavailable);
                 return;
@@ -1226,7 +1268,7 @@ public sealed partial class MediaPage : UserControl
             if (CommandBindings.Matches(e, "media.queue.add"))
             {
                 e.Handled = true;
-                if (_grid.Selection.Count > 0 && _building == null && AddToTagQueue != null) await AddSelectionToQueueAsync();
+                if (_grid.Selection.Count > 0 && !IndexActionsBlocked && AddToTagQueue != null) await AddSelectionToQueueAsync();
                 else ExplainSelectionUnavailable();
                 return;
             }
@@ -1265,11 +1307,11 @@ public sealed partial class MediaPage : UserControl
     /// <summary>The Tags shortcut: the same popover as "Rate and tag…" for the one tile or the selection, with the tag field focused.</summary>
     internal async Task EditTagsByShortcutAsync()
     {
-        if (_lifetime.IsCancellationRequested || _building != null || _selectionBusy) return;
+        if (_lifetime.IsCancellationRequested || IndexActionsBlocked || _selectionBusy) return;
         if (_panel is { IsKeyboardFocusWithin: true } panel && _panelShown) { await panel.EditTagsAsync(); return; }
         if (_grid.Selection.Count > 1) { await TagSelectionAsync(initialFocus: QuickTagInitialFocus.TagInput); return; }
         if (SelectedRow is not { } row) return;
-        bool Current() => !_lifetime.IsCancellationRequested && _building == null && IsEffectivelyVisible;
+        bool Current() => !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible;
         MediaLibraryEntry entry = row.Entry;
         Control anchor = _grid.ContainerFromItem(row) ?? _grid;
         await OpenRateAndTagAsync(entry, row, anchor, Current, initialFocus: QuickTagInitialFocus.TagInput);
@@ -1341,7 +1383,7 @@ public sealed partial class MediaPage : UserControl
     {
         if (id == "media.next-untagged") { SelectNextUntagged(); return; }
         if (id == "media.rating.edit") { await RateAndTagByKeyAsync(null); return; }
-        if (_lifetime.IsCancellationRequested || _building != null || _selectionBusy) { ExplainSelectionUnavailable(); return; }
+        if (_lifetime.IsCancellationRequested || IndexActionsBlocked || _selectionBusy) { ExplainSelectionUnavailable(); return; }
         if (id == "media.export-original" && _grid.Selection.Count > 1) { await ExportSelectionAsync(); return; }
         if (_grid.Selection.Count > 1)
         {
@@ -1361,7 +1403,7 @@ public sealed partial class MediaPage : UserControl
         if (ExecuteMediaMenuActionAsync == null || _grid.Selection.Count != 1 || SelectedRow is not { } row || row.Entry.Presence != MediaLibraryPresence.Present) return;
         if (id.StartsWith("media.rating.", StringComparison.Ordinal) && row.State?.RatingKnown != true) return;
         if (id.StartsWith("media.label.", StringComparison.Ordinal) && row.State?.LabelKnown != true) return;
-        bool Current() => !_lifetime.IsCancellationRequested && _building == null && IsEffectivelyVisible;
+        bool Current() => !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible;
         await ExecuteMediaActionAsync(id, row.Entry, Current);
     }
 
@@ -1369,7 +1411,7 @@ public sealed partial class MediaPage : UserControl
     // selected targets or retarget the shortcut to replacement rows. Tiles that cannot be rated are left alone.
     private async Task RateSelectionByShortcutAsync(string id)
     {
-        bool Current() => !_lifetime.IsCancellationRequested && _building == null && IsEffectivelyVisible;
+        bool Current() => !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible;
         MediaLibraryTileRow[] targets = _grid.Selection.SelectedItems.OfType<MediaLibraryTileRow>()
             .Where(row => row.Entry.Presence == MediaLibraryPresence.Present && row.State?.RatingKnown == true)
             .OrderBy(row => row.Index).ToArray();
@@ -1399,7 +1441,7 @@ public sealed partial class MediaPage : UserControl
     // the remaining selected targets or retarget the shortcut to replacement rows. Tiles whose label cannot be written are left alone.
     private async Task LabelSelectionByShortcutAsync(string id)
     {
-        bool Current() => !_lifetime.IsCancellationRequested && _building == null && IsEffectivelyVisible;
+        bool Current() => !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible;
         MediaLibraryTileRow[] targets = _grid.Selection.SelectedItems.OfType<MediaLibraryTileRow>()
             .Where(row => row.Entry.Presence == MediaLibraryPresence.Present && row.State?.LabelKnown == true)
             .OrderBy(row => row.Index).ToArray();
@@ -1443,7 +1485,7 @@ public sealed partial class MediaPage : UserControl
     internal async Task RateAndTagByKeyAsync(Control? source)
     {
         if (_lifetime.IsCancellationRequested) return;
-        if (_building != null) { ShowSelectionNote(Texts.T("media.selection.reason.building")); return; }
+        if (IndexActionsBlocked) { ShowSelectionNote(Texts.T("media.selection.reason.building")); return; }
         if (_selectionBusy) return; // the selection's own popover or dialog is open and has the keyboard
         if (source?.GetSelfAndVisualAncestors().OfType<ListBoxItem>()
                 .FirstOrDefault(item => ReferenceEquals(ItemsControl.ItemsControlFromItemContainer(item), _grid)) is { DataContext: MediaLibraryTileRow focused }
@@ -1452,7 +1494,7 @@ public sealed partial class MediaPage : UserControl
         if (_grid.Selection.Count > 1) { await TagSelectionAsync(initialFocus: QuickTagInitialFocus.TagInput); return; }
         if (SelectedRow is not { } row) { ShowSelectionNote(MediaMenuReasons.Unavailable); return; }
         if (row.Entry.Presence != MediaLibraryPresence.Present) { ShowSelectionNote(MediaMenuReasons.NotSaved); return; }
-        bool Current() => !_lifetime.IsCancellationRequested && _building == null && IsEffectivelyVisible;
+        bool Current() => !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible;
         await OpenRateAndTagAsync(row.Entry, row, _grid.ContainerFromItem(row) ?? _grid, Current, initialFocus: QuickTagInitialFocus.TagInput);
     }
 
@@ -1638,7 +1680,7 @@ public sealed partial class MediaPage : UserControl
         object? originData = origin.DataContext;
         ReaderMediaSidebar? menuSidebar = ReferenceEquals(origin, _panel?.Frame) ? _panel : null;
         bool panel = menuSidebar != null;
-        bool Current() => !_lifetime.IsCancellationRequested && _building == null && IsEffectivelyVisible
+        bool Current() => !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible
             && revision == _mediaMenuRevision && serial == _mediaMenuSerial
             && (panel ? _panelShown && SamePanelTagTarget(row?.Entry, _panelRow?.Entry)
                 : selection.SetEquals(_grid.Selection.SelectedIndexes) && ReferenceEquals(rows, _grid.ItemsSource))
@@ -1651,7 +1693,7 @@ public sealed partial class MediaPage : UserControl
             Task RunBlank(Func<Task> action) => RunMenuActionAsync(action, blank);
             // MP5: empty grid space offers the layout entries (the same as the toolbar's Layout menu) below the two actions on the whole grid.
             List<Control> blankItems = new();
-            if (_building != null) { blankItems.Add(MediaMenuBuilder.Note(Texts.T("media.selection.reason.building"))); blankItems.Add(new Separator()); }
+            if (IndexActionsBlocked) { blankItems.Add(MediaMenuBuilder.Note(Texts.T("media.selection.reason.building"))); blankItems.Add(new Separator()); }
             blankItems.AddRange(new Control[]
             {
                 MediaMenuBuilder.ContextItem(blank, "media.exportAll", ExportAllAsync, () => _exportAll.IsEnabled, RunBlank, icon: MenuIcon("export.open-all-results-html-dialog")),
@@ -1831,7 +1873,7 @@ public sealed partial class MediaPage : UserControl
         // The media panel's menu of a video starts with the playback group (play / pause, mute, repeat), as the reader's menu of a video does.
         // While the index is being built every action of the menu refuses (the guard above), like the selection bar's: the menu says why, on top.
         List<Control>? leading = ReaderPlaybackMenu.MenuItems(playback, session, Run);
-        if (_building != null) (leading ??= new()).Insert(0, MediaMenuBuilder.Note(Texts.T("media.selection.reason.building")));
+        if (IndexActionsBlocked) (leading ??= new()).Insert(0, MediaMenuBuilder.Note(Texts.T("media.selection.reason.building")));
         bool checkExternal = hostActions && !several && entry.Presence == MediaLibraryPresence.Present && entry.Directory != null;
         string? externalReason = MediaMenuReasons.Unavailable;
         MediaSourceMenuData source = provider is { } providerKey

@@ -840,12 +840,6 @@ internal sealed class MediaLibraryIndexCacheFile(string path)
     // The last index refused for its size, so an unchanged oversized index is not written up to the limit on every visit.
     private MediaLibraryIndexCacheWrite? _refused;
     private MediaLibrarySnapshot? _refusedSnapshot;
-    /// <summary>
-    /// Set while a hidden page has given up the index graph. An in-flight save still publishes its file but no longer
-    /// stores the snapshot on this object; the next load fills it again.
-    /// </summary>
-    private volatile bool _released;
-
     private static SemaphoreSlim GateFor(string path)
     {
         string absolute = System.IO.Path.GetFullPath(path);
@@ -864,23 +858,10 @@ internal sealed class MediaLibraryIndexCacheFile(string path)
         try
         {
             MediaLibraryIndexCacheRead? read = await MediaLibraryIndexCache.LoadAsync(path, cancellationToken).ConfigureAwait(false);
-            _released = false;
             (_persisted, _identity, _bytes, _files) = (read?.Snapshot, read?.Identity, read?.Bytes ?? 0, read?.Files ?? default);
             return _persisted;
         }
         finally { _gate.Release(); }
-    }
-
-    /// <summary>
-    /// Drops the index graph this file object retained from the last load or save. The page calls this when it is hidden
-    /// in the tray; the on-disk generation stays usable and is read again when the page is shown.
-    /// </summary>
-    internal void ReleaseRetainedIndex()
-    {
-        _released = true;
-        _persisted = null;
-        _refused = null;
-        _refusedSnapshot = null;
     }
 
     internal Task<MediaLibraryIndexCacheWrite> SaveAsync(MediaLibrarySnapshot snapshot, long limitBytes, CancellationToken cancellationToken = default) =>
@@ -916,12 +897,11 @@ internal sealed class MediaLibraryIndexCacheFile(string path)
             {
                 Writes++;
                 (_identity, _bytes, _files) = (result.Identity, result.Bytes, result.Files);
-                // A page hidden during the save must not receive the graph back through this object.
-                _persisted = _released ? null : snapshot;
+                _persisted = snapshot;
                 (_refused, _refusedSnapshot) = (null, null);
             }
             else if (result.Status is MediaLibraryIndexCacheWriteStatus.TooLarge or MediaLibraryIndexCacheWriteStatus.TooManyEntries)
-                (_refused, _refusedSnapshot) = _released ? (null, null) : (result, snapshot);
+                (_refused, _refusedSnapshot) = (result, snapshot);
             return result;
         }
         finally { _gate.Release(); }

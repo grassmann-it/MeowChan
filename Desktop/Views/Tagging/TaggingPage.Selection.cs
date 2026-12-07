@@ -207,7 +207,7 @@ public sealed partial class TaggingPage
         bool hasSelection = count > 0;
         _selectionText.Text = hasSelection ? MediaLibraryCatalog.SelectionCount(count) : string.Empty;
         TaggingCommandContext context = CommandContext();
-        bool allowed = hasSelection && RowsAllowed(context.Selected);
+        bool allowed = hasSelection && context.Selected.All(row => TaggingItemAllowedForDisplay(row.Item));
         SetSelectionAction(_selTag, SelectionTagCommand, context, allowed);
         SetSelectionAction(_selDone, TaggingCommands.MarkDone, context, allowed);
 

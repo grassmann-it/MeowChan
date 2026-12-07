@@ -15,7 +15,7 @@ public sealed partial class MediaPage
     /// </summary>
     internal void SelectNextUntagged()
     {
-        if (_lifetime.IsCancellationRequested || _building != null || _selectionBusy) { ShowSelectionNote(Texts.T("media.selection.reason.building")); return; }
+        if (_lifetime.IsCancellationRequested || IndexActionsBlocked || _selectionBusy) { ShowSelectionNote(Texts.T("media.selection.reason.building")); return; }
         if (_userData.TagSnapshot == null) { ShowSelectionNote(Texts.T("media.nextUntagged.unknown")); return; }
         int count = _grid.ItemCount;
         int start = _grid.Selection.AnchorIndex is var at && at >= 0 && at < count ? at : _grid.SelectedIndex;
