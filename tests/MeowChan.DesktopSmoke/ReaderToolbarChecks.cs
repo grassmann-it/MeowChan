@@ -425,10 +425,10 @@ internal static class ReaderToolbarChecks
             double originalBarWidth = bar.Width;
             try
             {
-                // Keep the post-column budget constant to isolate the switch from responsive tier changes.
+                // Keep the post-column budget constant to isolate the switch from responsive label changes.
                 bar.Width = bar.LabelDecisionWidth;
                 window.UpdateLayout();
-                int tier = bar.LabelTier;
+                int step = bar.SpaceStep;
                 Button toggle = Named(page, "ArchiveThreadListToggle");
                 var widths = bar.DirectHost!.Children
                     .SelectMany(item => item is SidebarToggleGroup group ? group.Children.AsEnumerable() : new[] { item })
@@ -440,7 +440,7 @@ internal static class ReaderToolbarChecks
                 {
                     page.ArchiveThreadListHiddenPreference = hide;
                     await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                    Require(page.IsThreadListHiddenBySwitch == hide && bar.LabelTier == tier && LabelIs("Reader")
+                    Require(page.IsThreadListHiddenBySwitch == hide && bar.SpaceStep == step && LabelIs("Reader")
                         && Equals(ToolTip.GetTip(open), tip)
                         && widths.All(item => OnBar(bar, item.Key) && Math.Abs(item.Key.Bounds.Width - item.Value) <= 0.5),
                         "Threads changed an action's width or the Reader presentation at a fixed toolbar width.");
@@ -591,11 +591,13 @@ internal static class ReaderToolbarChecks
             {
                 await SizeAsync(page, window, view, width);
                 string Describe() => $"{view} at {width} DIP, toolbar {bar.Bounds.Width:0.##} DIP";
-                Require(OnBar(bar, find) && OnBar(bar, thread) && (OnBar(bar, gallery) || bar.LabelTier == 4 && UnderMore(bar, gallery)),
+                Require(OnBar(bar, find) && OnBar(bar, thread) && (OnBar(bar, gallery) || UnderMore(bar, gallery)),
                     "A core action is missing at " + Describe());
+                bool threadLabel = thread.GetVisualDescendants().OfType<IconLabel>().Any(content => content.Label.IsEffectivelyVisible);
+                double chevronSlot = threadLabel ? WorkspaceMetrics.ChevronNormal : WorkspaceMetrics.ChevronCompact;
                 Require(thread.GetVisualDescendants().OfType<IconGlyph>()
                     .Any(chevron => chevron.IsEffectivelyVisible && chevron.Role == WorkspaceIcons.ChevronDown
-                        && chevron.Bounds.Size == new Size(WorkspaceMetrics.ChevronNormal, WorkspaceMetrics.ChevronNormal)),
+                        && chevron.Bounds.Size == new Size(chevronSlot, chevronSlot)),
                     "The Thread menu lost its chevron at " + Describe());
                 Require(moved.All(name => ActionToolBar.GetOmitted(Named(page, name)) && !UnderMore(bar, Named(page, name))),
                     "A grouped action still competes with the Thread menu at " + Describe());
@@ -605,10 +607,10 @@ internal static class ReaderToolbarChecks
                 Control[] inline = panel.Children.Where(item => item.IsVisible).ToArray();
                 Require(inline.All(item => item.Bounds.Width > 0 && item.Bounds.Left >= -0.5 && item.Bounds.Right <= panel.Bounds.Width + 0.5),
                     "A visible control is clipped at " + Describe());
-                if (width == 1920 || bar.LabelDecisionWidth >= bar.LabelNeeds[2] + ToolbarLabelTiers.LabelReturnRoom)
-                    Require(new[] { find, thread }.All(button => button.GetVisualDescendants().OfType<IconLabel>()
+                if (width == 1920)
+                    Require(new[] { gallery, find, thread }.All(button => button.GetVisualDescendants().OfType<IconLabel>()
                             .Any(content => content.Label.IsEffectivelyVisible)),
-                        "Find and Thread lack their labels at " + Describe());
+                        "Gallery, Find or Thread lacks its label at " + Describe());
                 if (width == 800)
                 {
                     string[] arrangement = inline.Select(item => item.Name ?? item.GetType().Name).ToArray();
@@ -912,7 +914,7 @@ internal static class ReaderToolbarChecks
             // panel-collapse threshold are separate layout changes, so this measures continuous post-column resizing.
             page.ApplyReaderMediaPreferences(preferences with { Sidebar = true, SidebarRight = true, SidebarWidth = 400 });
             await SizeAsync(page, window, "Advanced", 800);
-            int previous = bar.LabelTier;
+            int previous = bar.SpaceStep;
             foreach (int direction in new[] { 1, -1 })
             {
                 byWidth.Clear();
@@ -921,10 +923,10 @@ internal static class ReaderToolbarChecks
                     window.Width = width;
                     await Program.WaitUntilAsync(() => { window.UpdateLayout(); return PresentationChecks.MatchesRequestedSize(window, width, 820); });
                     await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                    Require(page.IsMediaSidebarShown && (bar.LabelTier - previous) * direction <= 0,
-                        $"Reader toolbar reversed its stage at window width {width}, toolbar width {bar.LabelDecisionWidth}.");
+                    Require(page.IsMediaSidebarShown && (bar.SpaceStep - previous) * direction >= 0,
+                        $"Reader toolbar reversed its step at window width {width}, toolbar width {bar.LabelDecisionWidth}.");
                     AssertStableAtWidth();
-                    previous = bar.LabelTier;
+                    previous = bar.SpaceStep;
                 }
             }
             if (Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1"
@@ -936,7 +938,7 @@ internal static class ReaderToolbarChecks
                     : throw new InvalidOperationException("The detached media sidebar has no splitter host.");
                 Point point = splitter.TranslatePoint(new Point(splitter.Bounds.Width / 2, splitter.Bounds.Height / 2), window)!.Value;
                 double before = bar.LabelDecisionWidth;
-                previous = bar.LabelTier;
+                previous = bar.SpaceStep;
                 byWidth.Clear();
                 using MediaNativeInput native = new(window);
                 await native.MoveAsync(splitter);
@@ -947,15 +949,15 @@ internal static class ReaderToolbarChecks
                     {
                         await native.MoveAsync(window, new Point(point.X - dx, point.Y), requireHitTest: false);
                         await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                        Require(bar.LabelTier >= previous, "The reader toolbar reversed its stage during the splitter drag.");
+                        Require(bar.SpaceStep <= previous, "The reader toolbar reversed its step during the splitter drag.");
                         AssertStableAtWidth();
-                        previous = bar.LabelTier;
+                        previous = bar.SpaceStep;
                     }
                 }
                 finally { await native.ButtonAsync(false); }
                 Require(bar.LabelDecisionWidth < before - 4, "Dragging the media splitter did not narrow the post column.");
             }
-            Console.WriteLine("SMOKE reader toolbar: 800–1920–800 DIP in 4-DIP steps, monotonic stages and stable repeated widths.");
+            Console.WriteLine("SMOKE reader toolbar: 800–1920–800 DIP in 4-DIP steps, monotonic steps and stable repeated widths.");
         }
         finally { page.ApplyReaderMediaPreferences(preferences); }
 
@@ -990,7 +992,7 @@ internal static class ReaderToolbarChecks
     }
 
     private static string ToolbarState(ActionToolBar bar) =>
-        $"T{bar.LabelTier}/More={bar.More?.IsVisible}/{string.Join(",", bar.OverflowHost?.Children.Select(item => item.Name) ?? [])}";
+        $"Step {bar.SpaceStep}/More={bar.More?.IsVisible}/{string.Join(",", bar.OverflowHost?.Children.Select(item => item.Name) ?? [])}";
 
     private static async Task CheckSidebarCollapseOnResizeAsync(ArchivePage page, Window window)
     {

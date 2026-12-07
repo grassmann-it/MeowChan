@@ -473,14 +473,14 @@ public sealed class ReaderMediaSidebarLayoutTests
             {
                 host.Width = width;
                 Layout(root, new Size(1600, 820));
-                int tier = toolbar.LabelTier;
+                int step = toolbar.SpaceStep;
                 Control[] overflow = toolbar.OverflowHost?.Children.ToArray() ?? [];
                 Layout(root, new Size(1600, 820));
                 Assert.Equal(width, host.Bounds.Width);
                 Assert.Equal(shown, page.IsMediaSidebarShown);
                 Assert.Equal(shown, sidebar.IsVisible);
                 Assert.Equal(changes, visibilityChanges);
-                Assert.Equal(tier, toolbar.LabelTier);
+                Assert.Equal(step, toolbar.SpaceStep);
                 Assert.Equal(overflow, toolbar.OverflowHost?.Children.ToArray() ?? []);
                 Assert.True(toggle.IsChecked);
                 string collapsedHint = Texts.T("reader.sidebar.collapsed", 932);

@@ -50,16 +50,15 @@ public partial class ArchivePage
     private static bool InReaderThreadMenu(Button button) => WorkViewElement.GetId(button) is { } id
         && !PinnedToBar("ReaderToolbar", id);
 
-    private void InitializeReaderLabelTiers()
+    private void InitializeReaderLabelPlan()
     {
-        ReaderToolbar.UseLabelTiers(
-            (ArchivePostLinkOpen, 1), (RefreshArchiveButton, 1), (ReaderCopyPostLink, 1),
-            (ArchiveHistoryBack, 1), (ArchiveHistoryForward, 1),
-            (ArchiveTransferPreview, 1), (ArchiveTransferExport, 1), (ArchiveCleanupOpen, 1),
-            (ReaderThreadDayOpen, 1), (ReaderTagsOpen, 1), (ExportArchiveButton, 1), (ReaderThreadInfoOpen, 1),
-            (ArchiveReadPosts, 2), (ArchiveOpenGallery, 2), (ReaderSettingsOpen, 2),
-            (ReaderSidebarToggles, 2), (ReaderFindOpen, 3), (ReaderThreadOpen, 3),
-            (ReaderUnreadReturn, 3), (ReaderSkipUnavailableGroupMember, 3));
+        ArchiveCurrentThreadFavorite.UseToolbarLabel();
+        ReaderSidebarToggles.ShowLabels = false;
+        foreach (Control segment in ReaderSidebarToggles.Children) segment.PropertyChanged += (_, e) =>
+        {
+            if (ActionToolBar.IsActionSizeProperty(e.Property)) ReaderToolbar.InvalidateLabelWidths();
+        };
+        ReaderToolbar.UseLabelPlan(WorkViewPolicy.ReaderToolbarLabels);
 
         // Fit to the posts column's arranged width, which changes during a splitter drag
         // even while the host and window keep the same size.

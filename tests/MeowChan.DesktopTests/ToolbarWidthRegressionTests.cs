@@ -13,7 +13,7 @@ namespace MeowChan.DesktopTests;
 public sealed class ToolbarWidthRegressionTests
 {
     [Fact]
-    public void TheReaderAndArchiveSelectionKeepEveryFittingActionAtWorkspaceWidths() =>
+    public void TheReaderFitsRankedStepsAndArchiveSelectionKeepsEveryFittingActionAtWorkspaceWidths() =>
         SavedMediaReaderTests.Run((page, window) =>
         {
             page.ArchiveColumnModePreference = WorkViewSetting.AdvancedName;
@@ -136,7 +136,13 @@ public sealed class ToolbarWidthRegressionTests
         Assert.All(actions, item => Assert.NotEqual(host.Children.Contains(item), parked.Contains(item)));
         Assert.All(host.Children.Where(child => child.IsVisible), child => Assert.True(child.Bounds.Right <= host.Bounds.Width + 0.5));
 
-        foreach (Control candidate in parked.Where(item => ToolBar.GetOverflowMode(item) == OverflowMode.AsNeeded
+        if (bar.UsesLabelPlan)
+        {
+            Assert.True(bar.StepNeeds[bar.SpaceStep] <= host.Bounds.Width + 0.5);
+            for (int step = bar.SpaceStep + 1; step <= bar.Steps.Count; step++)
+                Assert.True(bar.StepNeeds[step] + ToolbarLabelTiers.LabelReturnRoom > host.Bounds.Width - 0.5);
+        }
+        else foreach (Control candidate in parked.Where(item => ToolBar.GetOverflowMode(item) == OverflowMode.AsNeeded
             || item.GetValue(ActionToolBar.PreferOverflowProperty)))
         {
             double width = 0;

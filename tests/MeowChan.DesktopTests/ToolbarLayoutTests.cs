@@ -62,6 +62,57 @@ public sealed class ToolbarLayoutTests : IDisposable
     }
 
     [Fact]
+    public void OldToolbarLayoutTextKeepsItsMeaningAndSpelling()
+    {
+        const string text = """{"ReaderToolbar":{"labels":"icons","order":["reader.toolbar.gallery"],"pin":["reader.toolbar.gallery"]}}""";
+        ToolbarLayoutSet set = ToolbarLayoutSet.Parse(text);
+        ToolbarLayout reader = set.For("ReaderToolbar");
+        Assert.Equal(text, set.Format());
+        ToolbarItemChoice gallery = Assert.Single(reader.Items);
+        Assert.Equal(ToolbarItemLabel.Default, gallery.Label);
+        Assert.Equal(ToolbarItemLabel.Icon, reader.LabelFor(gallery.Id));
+        Assert.True(gallery.Pinned);
+    }
+
+    [Fact]
+    public void ItemLabelsRoundTripAndAnEditOnlyReplacesChoicesForTheEditedRows()
+    {
+        const string gallery = "reader.toolbar.gallery", refresh = "archive.header.refresh", display = "reader.toolbar.settings";
+        ToolbarLayout saved = Layout(ToolbarLabels.Icons, [gallery],
+            new(gallery, ToolbarPlacement.Default, false, ToolbarItemLabel.Text),
+            new(refresh, ToolbarPlacement.Default, false, ToolbarItemLabel.Icon));
+        ToolbarLayout edited = Layout(ToolbarLabels.Icons, items:
+            new ToolbarItemChoice(display, ToolbarPlacement.Menu, true, ToolbarItemLabel.Text));
+        ToolbarLayout merged = ToolbarLayout.MergeEdited(saved, edited, [refresh, display]);
+        const string text = """{"ReaderToolbar":{"labels":"icons","order":["reader.toolbar.gallery"],"menu":["reader.toolbar.settings"],"text":["reader.toolbar.gallery"]}}""";
+        Assert.Equal(text, ToolbarLayoutSet.Empty.With("ReaderToolbar", merged).Format());
+        Assert.Equal(text, ToolbarLayoutSet.Canonical(text));
+        ToolbarLayout read = ToolbarLayoutSet.Parse(text).For("ReaderToolbar");
+        Assert.Null(read.Choice(refresh));
+        Assert.Equal(new ToolbarItemChoice(display, ToolbarPlacement.Menu, false), read.Choice(display));
+        Assert.Equal(ToolbarItemLabel.Text, read.LabelFor(gallery));
+        Assert.Equal(ToolbarItemLabel.Icon, read.LabelFor(refresh));
+
+        string both = ToolbarLayoutSet.Empty.With("ReaderToolbar", saved).Format();
+        Assert.Contains("\"icon\":[\"archive.header.refresh\"]", both);
+        Assert.True(saved.SameAs(ToolbarLayoutSet.Parse(both).For("ReaderToolbar")));
+        Assert.False(Layout(items: new ToolbarItemChoice(refresh, ToolbarPlacement.Default, false, ToolbarItemLabel.Icon)).IsDefault);
+    }
+
+    [Theory]
+    [InlineData(ToolbarLabels.Text, ToolbarItemLabel.Default, ToolbarItemLabel.Default)]
+    [InlineData(ToolbarLabels.Text, ToolbarItemLabel.Text, ToolbarItemLabel.Text)]
+    [InlineData(ToolbarLabels.Text, ToolbarItemLabel.Icon, ToolbarItemLabel.Icon)]
+    [InlineData(ToolbarLabels.Icons, ToolbarItemLabel.Default, ToolbarItemLabel.Icon)]
+    [InlineData(ToolbarLabels.Icons, ToolbarItemLabel.Text, ToolbarItemLabel.Text)]
+    [InlineData(ToolbarLabels.Icons, ToolbarItemLabel.Icon, ToolbarItemLabel.Icon)]
+    public void AnExplicitActionLabelWinsOverTheToolbarDefault(ToolbarLabels bar, ToolbarItemLabel action, ToolbarItemLabel expected)
+    {
+        const string id = "reader.toolbar.gallery";
+        Assert.Equal(expected, Layout(bar, items: new ToolbarItemChoice(id, ToolbarPlacement.Default, false, action)).LabelFor(id));
+    }
+
+    [Fact]
     public void ADefaultLayoutRemovesTheBarAndAMenuEntryIsNeverPinned()
     {
         ToolbarLayoutSet set = ToolbarLayoutSet.Empty.With("ReaderToolbar", Layout(items: new ToolbarItemChoice("reader.toolbar.find", ToolbarPlacement.Bar, false)));
@@ -224,6 +275,42 @@ public sealed class ToolbarLayoutTests : IDisposable
         Assert.False(ToolbarCustomizeDialog.MovesRow(Avalonia.Input.KeyModifiers.Shift));
     }
 
+    [Fact]
+    public void TheToolbarDialogExplainsMenuLabelsAndSavesTheInlineChoice() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ToolbarCustomizeRow[] rows =
+        [
+            new("gallery", "Gallery", defaultOnBar: true, onBar: true, pinned: false, supportsLabel: true),
+            new("display", "Display", defaultOnBar: true, onBar: true, pinned: false,
+                supportsLabel: true, labelPreference: ToolbarItemLabel.Icon)
+        ];
+        ToolbarCustomizeDialog dialog = new("Reader", rows, ["gallery", "display"], ToolbarLabels.Icons, labelsOffered: true, pinsOffered: true);
+        try
+        {
+            dialog.Show();
+            dialog.UpdateLayout();
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Text == Texts.T("toolbar.customize.labelsOff"));
+            Grid gallery = Assert.Single(dialog.GetVisualDescendants().OfType<Grid>(), grid => grid.Name == "ToolbarCustomizeRow_gallery");
+            Grid display = Assert.Single(dialog.GetVisualDescendants().OfType<Grid>(), grid => grid.Name == "ToolbarCustomizeRow_display");
+            ComboBox galleryChoice = Assert.Single(gallery.Children.OfType<ComboBox>());
+            Assert.Equal(3, galleryChoice.Items.Count);
+            galleryChoice.SelectedIndex = (int)ToolbarItemLabel.Text;
+            display.Children.OfType<CheckBox>().First().IsChecked = false;
+            ComboBox displayChoice = Assert.Single(display.Children.OfType<ComboBox>());
+            Assert.False(displayChoice.IsEnabled);
+            Assert.Equal(Texts.T("toolbar.customize.labelMenu"), ToolTip.GetTip(displayChoice));
+            Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button => button.Name == "ToolbarCustomizeDone")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ToolbarLayout result = Assert.IsType<ToolbarLayout>(dialog.Result);
+            Assert.Equal(ToolbarLabels.Icons, result.Labels);
+            Assert.Equal(ToolbarItemLabel.Text, result.Choice("gallery")!.Label);
+            Assert.Equal(new ToolbarItemChoice("display", ToolbarPlacement.Menu, false), result.Choice("display"));
+        }
+        finally { if (dialog.IsVisible) dialog.Close(); }
+    });
+
     // ---- The profile's settings ----
 
     [Fact]
@@ -305,6 +392,7 @@ public sealed class ToolbarLayoutTests : IDisposable
         const string barKey = "ReaderToolbar";
         const string pinId = "archive.header.refresh", menuId = "archive.header.transfer-export";
         ToolbarLayoutSet saved = ToolbarCustomization.Current;
+        Func<string, Task>? savedWriter = ToolbarCustomization.Save;
         ActionToolBar bar = new() { Name = barKey };
         Button pin = Add(pinId, 450, "Archiv aktualisieren");
         Button other = Add("archive.header.transfer-preview", 420, "Transferpaket prüfen");
@@ -313,6 +401,7 @@ public sealed class ToolbarLayoutTests : IDisposable
         Window window = new() { Width = 800, Height = 240, Content = bar };
         try
         {
+            ToolbarCustomization.Save = _ => Task.CompletedTask;
             ToolbarCustomization.Load(ToolbarLayoutSet.Empty.With(barKey, Layout(ToolbarLabels.Icons, items:
             [new ToolbarItemChoice(pinId, ToolbarPlacement.Bar, true), new ToolbarItemChoice(menuId, ToolbarPlacement.Menu, false)])).Format());
             WorkViewPresenter.ApplyToolBar(bar, WorkView.Advanced);
@@ -336,10 +425,20 @@ public sealed class ToolbarLayoutTests : IDisposable
             menu.Close();
             Dispatcher.UIThread.RunJobs();
             Assert.Same(bar.More, window.FocusManager!.GetFocusedElement());
+
+            menu.Open(bar);
+            MenuItem showLabels = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "ToolbarCustomizeShowLabels");
+            showLabels.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            ToolbarLayout changed = ToolbarCustomization.Current.For(barKey);
+            Assert.Equal(ToolbarLabels.Text, changed.Labels);
+            Assert.True(changed.Choice(pinId)!.Pinned);
+            Assert.Equal(ToolbarPlacement.Menu, changed.Choice(menuId)!.Placement);
         }
         finally
         {
             window.Close();
+            ToolbarCustomization.Save = savedWriter;
             ToolbarCustomization.Load(saved.Format());
         }
 
@@ -369,6 +468,7 @@ public sealed class ToolbarLayoutTests : IDisposable
             {
                 string text = Texts.T(key, "KEY");
                 Assert.False(string.IsNullOrWhiteSpace(text), code + " " + key);
+                Assert.False(string.IsNullOrWhiteSpace(Texts.Own(key)), code + " " + key);
                 Assert.NotEqual(key, text);
             }
             // The one hint that names a key shows it; the others carry no placeholder.

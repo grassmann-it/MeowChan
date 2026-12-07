@@ -58,7 +58,7 @@ public sealed class ChevronCenteringTests
             Assert.Equal("ReaderSettingsDot", Assert.IsType<Avalonia.Controls.Shapes.Ellipse>(mark.Children[1]).Name);
 
             ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderToolbar")!;
-            bar.SetLabelMinimum(ToolbarLabels.Icons);
+            bar.SetLabelLayout(ToolbarLayout.Default with { Labels = ToolbarLabels.Icons });
             ContextGestures.Settle(window);
             Assert.False(label.IsEffectivelyVisible);
             AssertCentered(window, FindGlyph(gear), WorkspaceMetrics.ChevronCompact);

@@ -99,7 +99,7 @@ public sealed class ActionToolBarOverflowContractTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ClickingMoreAt1280KeepsTheArrangedActionsWhenTheParentProbesAWiderSlot(bool labelTiers) => BooruComponentDispatcher.Run(() =>
+    public void ClickingMoreAt1280KeepsTheArrangedActionsWhenTheParentProbesAWiderSlot(bool labelPlan) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ActionToolBar bar = new();
@@ -112,7 +112,7 @@ public sealed class ActionToolBarOverflowContractTests
             ToolBar.SetOverflowMode(action, OverflowMode.AsNeeded);
             bar.Items.Add(action);
         }
-        if (labelTiers) bar.UseLabelTiers((actions[0], 1));
+        if (labelPlan) bar.UseLabelPlan(new("FixtureToolbar", [], [], []));
         WideMeasureProbe probe = new() { Child = bar };
         Grid split = new() { ColumnDefinitions = new("440,*"), Children = { probe } };
         Grid.SetColumn(probe, 1);
@@ -133,7 +133,7 @@ public sealed class ActionToolBarOverflowContractTests
             Assert.Equal(actions.Take(3), inline.Children.OfType<Button>());
             Assert.Equal(actions.Skip(3), menu.Children.OfType<Button>());
             Rect[] originalBounds = inline.Children.Append(more).Select(BoundsInBar).ToArray();
-            int tier = bar.LabelTier;
+            int step = bar.SpaceStep;
 
             ContextGestures.Click(more);
             AssertOpenAndUnchanged();
@@ -155,7 +155,7 @@ public sealed class ActionToolBarOverflowContractTests
                 Assert.True(popup.IsOpen);
                 Assert.True(menu.IsEffectivelyVisible);
                 Assert.False(bar.IsVisualAncestorOf(menu));
-                Assert.Equal(tier, bar.LabelTier);
+                Assert.Equal(step, bar.SpaceStep);
                 Assert.Equal(actions.Take(3), inline.Children.OfType<Button>());
                 Assert.Equal(actions.Skip(3), menu.Children.OfType<Button>());
                 Assert.Equal(originalBounds, inline.Children.Append(more).Select(BoundsInBar));

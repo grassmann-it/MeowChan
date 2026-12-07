@@ -149,11 +149,14 @@ public sealed class PageHeaderToolbarTests
             {
                 bool inline = bar.DirectHost!.Children.Contains(action);
                 Assert.True(inline || bar.OverflowHost!.Children.Contains(action) && bar.More!.IsEffectivelyVisible);
-                if (width == 1920) Assert.True(inline && bar.LabelTier == 0);
+                int itemIndex = Array.IndexOf(bar.GeneratedItems, action);
+                int labelStep = bar.Steps.ToList().IndexOf(new(itemIndex, ToolbarSpaceOperation.Label)) + 1;
+                Assert.True(labelStep > 0, action.Name);
+                if (width == 1920) Assert.True(inline && bar.SpaceStep >= labelStep);
                 if (inline)
                 {
                     Assert.True(action.IsEffectivelyVisible && action.IsEffectivelyEnabled);
-                    Assert.Equal(bar.LabelTier == 0, Assert.IsType<IconLabel>(action.Content).Label.IsEffectivelyVisible);
+                    Assert.Equal(bar.SpaceStep >= labelStep, Assert.IsType<IconLabel>(action.Content).Label.IsEffectivelyVisible);
                 }
             }
             Assert.Equal(CommandBindings.Tooltip("archive.refresh", keyContext: "archive"), ToolTip.GetTip(refresh));

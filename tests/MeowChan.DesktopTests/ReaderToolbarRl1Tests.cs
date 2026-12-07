@@ -64,6 +64,23 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
     private static int[] GroupsOf(string[] names, Dictionary<string, int> groups) => names.Select(name => groups[name]).ToArray();
 
     [Fact]
+    public void TheReaderLabelPlanNamesUniquePolicyActionsInItsToolbar()
+    {
+        ToolbarLabelPlan plan = WorkViewPolicy.ReaderToolbarLabels;
+        Assert.Equal("ReaderToolbar", plan.Key);
+        string[] ids = plan.Core.Concat(plan.Secondary).Concat(plan.Never).ToArray();
+        Assert.Equal(ids.Length, ids.Distinct().Count());
+        var toolbarIds = ToolbarItems().SelectMany(item => item.DescendantsAndSelf())
+            .SelectMany(item => item.Attributes()).Where(attribute => attribute.Name.LocalName == "WorkViewElement.Id")
+            .Select(attribute => attribute.Value).ToHashSet();
+        Assert.All(ids, id =>
+        {
+            Assert.NotNull(WorkViewPolicy.Find(id));
+            Assert.Contains(id, toolbarIds);
+        });
+    }
+
+    [Fact]
     public void TheSeparatorRuleDrawsALineOnlyBetweenShownItemsOfDifferentGroups()
     {
         int[] groups = [0, 0, 1, 1, 1, 2, 2, 3, 4];

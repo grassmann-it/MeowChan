@@ -18,7 +18,8 @@ using MeowChan.Desktop.WorkViews;
 namespace MeowChan.Desktop.Controls;
 
 /// <summary>One action of the dialog: its work-view id, the name it shows, and the state the person edits.</summary>
-internal sealed class ToolbarCustomizeRow(string id, string label, bool defaultOnBar, bool onBar, bool pinned, int group = 0)
+internal sealed class ToolbarCustomizeRow(string id, string label, bool defaultOnBar, bool onBar, bool pinned, int group = 0,
+    bool supportsLabel = false, ToolbarItemLabel labelPreference = ToolbarItemLabel.Default)
 {
     internal string Id { get; } = id;
     internal string Label { get; } = label;
@@ -26,13 +27,15 @@ internal sealed class ToolbarCustomizeRow(string id, string label, bool defaultO
     internal bool DefaultOnBar { get; } = defaultOnBar;
     internal bool OnBar { get; set; } = onBar;
     internal bool Pinned { get; set; } = pinned;
+    internal bool SupportsLabel { get; } = supportsLabel;
+    internal ToolbarItemLabel LabelPreference { get; set; } = labelPreference;
     /// <summary>The bar's group of the action: a row moves only inside its group (the bar applies the order per group).</summary>
     internal int Group { get; } = group;
 }
 
 /// <summary>
 /// "Customize toolbar…" (R15, Tom 06.12.): one list of the bar's actions. Each row: a drag handle, a check box (on the bar, or under
-/// More ⋯), "Pinned" (the last to move under More when the window is narrow) and the arrows. Alt+↑/↓ (⌥ on macOS, also ⌘/Ctrl) moves the
+/// More ⋯), "Pinned", the label choice and the arrows. Alt+↑/↓ (⌥ on macOS, also ⌘/Ctrl) moves the
 /// row under the keyboard, Space toggles the check box. "Restore defaults" resets the draft; "Done" returns the layout, Cancel/Escape nothing.
 /// The dialog edits a copy: nothing changes on the bar until Done.
 /// </summary>
@@ -64,7 +67,8 @@ internal sealed class ToolbarCustomizeDialog : Window
     internal ToolbarCustomizeDialog(string barName, IReadOnlyList<ToolbarCustomizeRow> rows, IReadOnlyList<string> baselineOrder,
         ToolbarLabels labels, bool labelsOffered, bool pinsOffered)
     {
-        _initial = rows.Select(row => new ToolbarCustomizeRow(row.Id, row.Label, row.DefaultOnBar, row.OnBar, row.Pinned, row.Group)).ToArray();
+        _initial = rows.Select(row => new ToolbarCustomizeRow(row.Id, row.Label, row.DefaultOnBar, row.OnBar, row.Pinned,
+            row.Group, row.SupportsLabel, row.LabelPreference)).ToArray();
         _baselineOrder = baselineOrder;
         _labelsOffered = labelsOffered;
         _pinsOffered = pinsOffered;
@@ -86,8 +90,14 @@ internal sealed class ToolbarCustomizeDialog : Window
             _labels.Items.Add(new ComboBoxItem { Content = Texts.T("toolbar.customize.labelsText"), Tag = ToolbarLabels.Text });
             _labels.Items.Add(new ComboBoxItem { Content = Texts.T("toolbar.customize.labelsIcons"), Tag = ToolbarLabels.Icons });
             _labels.SelectedIndex = labels == ToolbarLabels.Icons ? 1 : 0;
-            content.Children.Add(DialogSections.Section(null, DialogSections.Field(Texts.T("toolbar.customize.labels"), _labels)));
+            TextBlock iconsHint = DialogSections.Subtitle(Texts.T("toolbar.customize.labelsOff"));
+            iconsHint.IsVisible = labels == ToolbarLabels.Icons;
+            _labels.SelectionChanged += (_, _) => iconsHint.IsVisible = _labels.SelectedIndex == 1;
+            StackPanel labelField = DialogSections.Field(Texts.T("toolbar.customize.labels"), _labels);
+            labelField.Children.Add(iconsHint);
+            content.Children.Add(DialogSections.Section(null, labelField));
         }
+        Grid.SetIsSharedSizeScope(_list, true);
         _list.Styles.Add(new Style(selector => selector.OfType<Border>().Class("toolbar-customize-grip").Class(":pointerover"))
         {
             Setters = { new Setter(Border.BackgroundProperty, new DynamicResourceExtension("Workspace.Hover")) }
@@ -170,16 +180,25 @@ internal sealed class ToolbarCustomizeDialog : Window
         string moveUp = Texts.T("toolbar.customize.moveUp"), moveDown = Texts.T("toolbar.customize.moveDown");
         WorkspaceIcons.MakeSquare(up, WorkspaceIcons.ChevronUp, moveUp + ": " + row.Label, moveUp);
         WorkspaceIcons.MakeSquare(down, WorkspaceIcons.ChevronDown, moveDown + ": " + row.Label, moveDown);
+        ComboBox? labelChoice = _labelsOffered && row.SupportsLabel ? BuildLabelChoice(row) : null;
+        int upColumn = 2 + (_pinsOffered ? 1 : 0) + (_labelsOffered ? 1 : 0);
         Grid panel = new()
         {
-            ColumnDefinitions = new ColumnDefinitions(_pinsOffered ? "Auto,*,Auto,Auto,Auto" : "Auto,*,Auto,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("Auto,*" + (_pinsOffered ? ",Auto" : "")
+                + (_labelsOffered ? ",Auto" : "") + ",Auto,Auto"),
             ColumnSpacing = WorkspaceMetrics.Space8, Name = "ToolbarCustomizeRow_" + row.Id.Replace('.', '_'),
             Children = { grip, onBar, pinned, up, down }
         };
         Grid.SetColumn(onBar, 1);
         Grid.SetColumn(pinned, 2);
-        Grid.SetColumn(up, _pinsOffered ? 3 : 2);
-        Grid.SetColumn(down, _pinsOffered ? 4 : 3);
+        if (labelChoice != null)
+        {
+            panel.ColumnDefinitions[upColumn - 1].SharedSizeGroup = "ToolbarLabelChoice";
+            Grid.SetColumn(labelChoice, upColumn - 1);
+            panel.Children.Add(labelChoice);
+        }
+        Grid.SetColumn(up, upColumn);
+        Grid.SetColumn(down, upColumn + 1);
         RowView view = new() { Row = row, Panel = panel, OnBar = onBar, Pinned = pinned, Up = up, Down = down };
         _rows.Add(view);
         _list.Children.Add(panel);
@@ -189,6 +208,7 @@ internal sealed class ToolbarCustomizeDialog : Window
             row.OnBar = onBar.IsChecked == true;
             pinned.IsEnabled = row.OnBar;
             if (!row.OnBar) { row.Pinned = false; pinned.IsChecked = false; }
+            if (labelChoice != null) UpdateLabelAvailability(labelChoice, row.OnBar);
         };
         pinned.IsCheckedChanged += (_, _) => row.Pinned = pinned.IsChecked == true;
         up.Click += (_, _) => MoveRow(view, -1, focus: up);
@@ -219,6 +239,33 @@ internal sealed class ToolbarCustomizeDialog : Window
         };
         grip.PointerReleased += (_, e) => { _dragFrom = -1; e.Pointer.Capture(null); };
         grip.PointerCaptureLost += (_, _) => _dragFrom = -1;
+    }
+
+    private static ComboBox BuildLabelChoice(ToolbarCustomizeRow row)
+    {
+        ComboBox choice = new() { Name = "ToolbarCustomizeItemLabel", VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch };
+        choice.Items.Add(new ComboBoxItem { Content = Texts.T("toolbar.customize.labelAuto"), Tag = ToolbarItemLabel.Default });
+        choice.Items.Add(new ComboBoxItem { Content = Texts.T("toolbar.customize.labelText"), Tag = ToolbarItemLabel.Text });
+        choice.Items.Add(new ComboBoxItem { Content = Texts.T("toolbar.customize.labelIcon"), Tag = ToolbarItemLabel.Icon });
+        choice.SelectedIndex = (int)row.LabelPreference;
+        choice.SelectionChanged += (_, _) =>
+        {
+            if (choice.SelectedItem is ComboBoxItem { Tag: ToolbarItemLabel label }) row.LabelPreference = label;
+        };
+        AutomationProperties.SetName(choice, row.Label + ", " + Texts.T("toolbar.customize.labels"));
+        ToolTip.SetShowOnDisabled(choice, true);
+        UpdateLabelAvailability(choice, row.OnBar);
+        return choice;
+    }
+
+    private static void UpdateLabelAvailability(ComboBox choice, bool onBar)
+    {
+        choice.IsEnabled = onBar;
+        string? hint = onBar ? null : Texts.T("toolbar.customize.labelMenu");
+        ToolTip.SetTip(choice, hint);
+        if (hint == null) choice.ClearValue(AutomationProperties.HelpTextProperty);
+        else AutomationProperties.SetHelpText(choice, hint);
     }
 
     /// <summary>Alt+↑/↓ everywhere (⌥ on macOS); the primary key (⌘ on macOS, Ctrl elsewhere) does the same.</summary>
@@ -258,7 +305,8 @@ internal sealed class ToolbarCustomizeDialog : Window
         string[] baseline = _baselineOrder.ToArray();
         ToolbarCustomizeRow[] rows = _initial
             .OrderBy(row => { int index = Array.IndexOf(baseline, row.Id); return index < 0 ? int.MaxValue : index; })
-            .Select(row => new ToolbarCustomizeRow(row.Id, row.Label, row.DefaultOnBar, row.DefaultOnBar, pinned: false, row.Group))
+            .Select(row => new ToolbarCustomizeRow(row.Id, row.Label, row.DefaultOnBar, row.DefaultOnBar, pinned: false,
+                row.Group, row.SupportsLabel))
             .ToArray();
         Build(rows);
         if (_labelsOffered) _labels.SelectedIndex = 0;
@@ -272,7 +320,7 @@ internal sealed class ToolbarCustomizeDialog : Window
             ToolbarCustomizeRow row = view.Row;
             ToolbarPlacement placement = row.OnBar == row.DefaultOnBar ? ToolbarPlacement.Default
                 : row.OnBar ? ToolbarPlacement.Bar : ToolbarPlacement.Menu;
-            items.Add(new ToolbarItemChoice(row.Id, placement, _pinsOffered && row.OnBar && row.Pinned)); // a pin is a feature of the bars that overflow by width
+            items.Add(new ToolbarItemChoice(row.Id, placement, _pinsOffered && row.OnBar && row.Pinned, row.LabelPreference));
         }
         string[] order = _rows.Select(view => view.Row.Id).ToArray();
         // An unchanged order is saved as "no order", so the bar keeps following its own order (and later additions).

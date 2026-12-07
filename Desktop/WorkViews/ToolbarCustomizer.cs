@@ -71,7 +71,17 @@ internal static class ToolbarCustomizer
                     DispatcherPriority.Background);
             };
             menu.Items.Add(customize);
-            if (!ToolbarCustomization.Current.For(key).IsDefault)
+            ToolbarLayout layout = ToolbarCustomization.Current.For(key);
+            if (labelsOffered && layout.Labels == ToolbarLabels.Icons)
+            {
+                string text = Texts.T("toolbar.customize.showLabels");
+                MenuItem showLabels = new() { Header = text, Name = "ToolbarCustomizeShowLabels" };
+                AutomationProperties.SetName(showLabels, text);
+                showLabels.Click += (_, _) => OpenActions.Start(() => SaveAsync(key,
+                    ToolbarCustomization.Current.For(key) with { Labels = ToolbarLabels.Text }), "toolbar.customize.showLabels");
+                menu.Items.Add(showLabels);
+            }
+            if (!layout.IsDefault)
             {
                 MenuItem reset = new() { Header = Texts.T("toolbar.customize.menuReset"), Name = "ToolbarCustomizeMenuReset" };
                 AutomationProperties.SetName(reset, Texts.T("toolbar.customize.menuReset"));
@@ -113,7 +123,8 @@ internal static class ToolbarCustomizer
     }
 
     /// <summary>The rows of the dialog for the actions of a bar in <paramref name="view"/>: only actions the person may place.</summary>
-    internal static IReadOnlyList<ToolbarCustomizeRow> Rows(WorkView view, IEnumerable<(string Id, Control Control)> actions, ToolbarLayoutSet layouts, bool labelOf = true)
+    internal static IReadOnlyList<ToolbarCustomizeRow> Rows(WorkView view, IEnumerable<(string Id, Control Control)> actions, ToolbarLayoutSet layouts,
+        bool labelOf = true, Func<Control, bool>? supportsLabel = null)
     {
         List<ToolbarCustomizeRow> rows = new();
         HashSet<string> seen = new(StringComparer.Ordinal);
@@ -122,8 +133,9 @@ internal static class ToolbarCustomizer
             if (WorkViewPolicy.Find(id) is not { } entry || !ToolbarCustomization.IsCustomizable(entry, view) || !seen.Add(id)) continue;
             bool defaultOnBar = WorkViewPolicy.Rank(entry.For(view)) >= WorkViewPolicy.Rank(Presence.Direct);
             bool onBar = WorkViewPolicy.Rank(ToolbarCustomization.Customize(layouts, id, entry.For(view))) >= WorkViewPolicy.Rank(Presence.Direct);
-            rows.Add(new ToolbarCustomizeRow(id, labelOf ? LabelOf(control, entry) : id, defaultOnBar, onBar, onBar && layouts.ChoiceOf(id) is { Pinned: true },
-                ActionToolBar.GetGroup(control)));
+            ToolbarItemChoice? choice = layouts.ChoiceOf(id);
+            rows.Add(new ToolbarCustomizeRow(id, labelOf ? LabelOf(control, entry) : id, defaultOnBar, onBar, onBar && choice?.Pinned == true,
+                ActionToolBar.GetGroup(control), supportsLabel?.Invoke(control) == true, choice?.Label ?? ToolbarItemLabel.Default));
         }
         return rows;
     }
@@ -164,7 +176,8 @@ internal static class ToolbarCustomizer
             Func<string, Task>? save = ToolbarCustomization.Save;
             ToolbarLayoutSet layouts = ToolbarCustomization.Current;
             IReadOnlyList<(string Id, Control Control)> list = actions.ToArray();
-            IReadOnlyList<ToolbarCustomizeRow> rows = Rows(view, list, layouts);
+            IReadOnlyList<ToolbarCustomizeRow> rows = Rows(view, list, layouts,
+                supportsLabel: owner is ActionToolBar toolbar ? toolbar.CanCustomizeLabel : null);
             if (baselineIds == null)
             {
                 // A strip without its own order: the policy's order is the default and the person's order is what the rows show.

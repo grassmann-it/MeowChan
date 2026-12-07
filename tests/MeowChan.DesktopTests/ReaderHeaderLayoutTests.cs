@@ -15,12 +15,14 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
+using Xunit.Abstractions;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Localization")]
-public sealed class ReaderHeaderLayoutTests
+public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
 {
     [Theory]
     [InlineData("en", "8 posts · 29 s ago", "1 post · 29 s ago")]
@@ -65,6 +67,9 @@ public sealed class ReaderHeaderLayoutTests
         {
             window.Show();
             page.IsReadable = true;
+            page.ArchiveLayoutPreference = "List";
+            page.ArchiveSplitPreference = 330;
+            page.ArchiveThreadListHiddenPreference = false;
             page.ApplyReaderMediaPreferences(page.ReaderMedia with { Sidebar = false });
             ResourceId id = new("fixture", "g", "42");
             string subject = "A long thread title " + new string('W', 220);
@@ -100,8 +105,9 @@ public sealed class ReaderHeaderLayoutTests
             Assert.Equal(PageHeaderRole.TrailingTabs, PageHeader.GetRole(tabs));
             Assert.True(header.BackSlotIsFirst && header.EndSlotIsLast);
             Assert.Equal(new Control[] { threads, sidebar }, panels.Children);
-            int previousTier = int.MaxValue;
-            foreach (double width in new[] { 400d, 500d, 776d, 800d, 1280d, 1920d })
+            int previousStep = 0;
+            double? panelWidth = null;
+            foreach (double width in new[] { 400d, 500d, 760d, 776d, 800d, 940d, 1280d, 1920d })
             {
                 pane.Width = width;
                 back.IsVisible = width <= 800;
@@ -143,6 +149,9 @@ public sealed class ReaderHeaderLayoutTests
                 AssertUnderline(posts, media);
 
                 Rect groupBox = Within(panels, toolbar);
+                panelWidth ??= groupBox.Width;
+                Assert.Equal(panelWidth.Value, groupBox.Width, precision: 1);
+                Assert.False(panels.ShowLabels);
                 Assert.Equal(toolbar.Bounds.Width, groupBox.Right, precision: 1);
                 Assert.InRange(groupBox.Left - Within(fullscreen, toolbar).Right,
                     ActionToolBarPanel.ItemGap - 1, ActionToolBarPanel.ItemGap + 1);
@@ -151,14 +160,16 @@ public sealed class ReaderHeaderLayoutTests
                 Assert.InRange(Within(sidebar, panels).Left - Within(threads, panels).Right, -1, 0);
 
                 var state = ToolbarState();
-                Assert.True(state.Tier <= previousTier);
-                if (width == 400) Assert.True(state.Tier > 0);
-                if (width == 1280) Assert.Equal(0, state.Tier);
-                previousTier = state.Tier;
+                Assert.True(state.Step >= previousStep);
+                if (width == 400) Assert.True(state.Step < toolbar.Steps.Count);
+                if (width == 1280) Assert.Equal(toolbar.Steps.Count, state.Step);
+                previousStep = state.Step;
                 int passes = toolbar.DirectHost!.MeasurePassCount;
+                int fits = toolbar.DirectHost.FitPassCount;
                 toolbar.DirectHost.InvalidateMeasure();
                 Layout();
                 Assert.Equal(state, ToolbarState());
+                Assert.Equal(fits, toolbar.DirectHost.FitPassCount);
                 Assert.InRange(toolbar.DirectHost.MeasurePassCount - passes, 1, 2);
                 Assert.Equal(bodyBox, Within(body, pane));
             }
@@ -177,7 +188,7 @@ public sealed class ReaderHeaderLayoutTests
                     ActionToolBarPanel.ItemGap - 1, ActionToolBarPanel.ItemGap + 1);
                 if (width == 1920)
                 {
-                    Assert.Equal(0, toolbar.LabelTier);
+                    Assert.Equal(toolbar.Steps.Count, toolbar.SpaceStep);
                     foreach (string name in new[] { "ArchiveOpenGallery", "ReaderFindOpen", "ArchiveReadPosts",
                         "ReaderThreadOpen", "ReaderSettingsOpen", "ArchivePostLinkOpen", "RefreshArchiveButton" })
                     {
@@ -218,7 +229,45 @@ public sealed class ReaderHeaderLayoutTests
             Assert.True(narrowTabs.Width > 0 && narrowTabs.Right <= header.Bounds.Width + 1);
             Assert.Same(references.Content, body.Child);
 
-            (int Tier, bool More, string Overflow) ToolbarState() => (toolbar.LabelTier, toolbar.More!.IsVisible,
+            Select(posts);
+            page.ShowGalleryReturn(false);
+            pane.ClearValue(Layoutable.WidthProperty);
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with
+            {
+                Sidebar = true, SidebarAlways = true, SidebarRight = true, SidebarWidth = 480
+            });
+            foreach (int width in new[] { 1920, 1280, 940, 760 })
+            {
+                BooruReviewTestPlatform.Resize(window, width);
+                Layout();
+                ActionToolBarPanel inline = toolbar.DirectHost!;
+                output.WriteLine($"{language} · {width} DIP · scale {window.RenderScaling} · slot {toolbar.LabelDecisionWidth} · "
+                    + $"step {toolbar.SpaceStep} · needs [{string.Join(", ", toolbar.StepNeeds)}] · "
+                    + $"inline [{string.Join(", ", inline.Children.Where(item => item.IsVisible).Select(Id))}] · "
+                    + $"menu [{string.Join(", ", toolbar.OverflowHost!.Children.Select(Id))}]");
+                Assert.InRange(toolbar.LabelDecisionWidth, inline.Bounds.Width - 0.5, inline.Bounds.Width + 0.5);
+                Assert.All(inline.Children.Where(item => item.IsVisible), item => Assert.True(item.Bounds.Right <= inline.Bounds.Width + 0.5));
+                foreach ((ToolbarSpaceStep step, int index) in toolbar.Steps.Select((step, index) => (step, index)))
+                {
+                    if (step.Operation != ToolbarSpaceOperation.Label) continue;
+                    Control item = toolbar.GeneratedItems[step.Item];
+                    Assert.Equal(index < toolbar.SpaceStep, HasInlineLabel(item));
+                }
+                if (width != 1920) continue;
+                Assert.Equal(330, Find<Grid>("ArchiveListPane").Bounds.Width, precision: 1);
+                Assert.Equal(480, Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar).Bounds.Width, precision: 1);
+                Assert.Contains(pane.Children, item => item is GridSplitter { IsEffectivelyVisible: true });
+                Assert.All(new[] { "ArchiveOpenGallery", "ArchiveReadPosts", "ReaderFindOpen", "ReaderThreadOpen" },
+                    name => Assert.True(HasInlineLabel(Find<Button>(name)), name));
+                Assert.Contains(Find<Button>("ReaderSettingsOpen"), inline.Children);
+            }
+
+            static string Id(Control item) => WorkViewElement.GetId(item) ?? item.Name ?? item.GetType().Name;
+            bool HasInlineLabel(Control item) => toolbar.DirectHost!.Children.Contains(item)
+                && item.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                    label.IsEffectivelyVisible && label.Bounds.Width > 0 && !string.IsNullOrEmpty(label.Text));
+
+            (int Step, bool More, string Overflow) ToolbarState() => (toolbar.SpaceStep, toolbar.More!.IsVisible,
                 string.Join(",", toolbar.OverflowHost!.Children.Select(item => item.Name)));
 
             void Select(TabItem tab)

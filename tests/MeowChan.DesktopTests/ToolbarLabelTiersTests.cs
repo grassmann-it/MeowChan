@@ -84,7 +84,7 @@ public sealed class ToolbarLabelTiersTests
     [Theory]
     [InlineData("en")]
     [InlineData("de")]
-    public void LocalizedLayoutStaysStableAcrossEveryDipAndReturnsOverflowWithEightDipClearance(string language) =>
+    public void TheReaderKeepsItsCoreLabelsAheadOfOptionalActionsAndFitsOncePerWidth(string language) =>
         BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -92,50 +92,47 @@ public sealed class ToolbarLabelTiersTests
         Texts.Initialize();
         Texts.SetLanguage(language);
         ActionToolBar bar = new() { PrioritizedOverflow = true };
-        Button reader = Tool("reader.expand", "read"), gallery = Tool("gallery.open", "gallery"), display = Tool("reader.quick-settings", "settings");
-        Button find = Tool("reader.find"), thread = Tool("reader.thread-menu"), full = Tool("window.fullscreen");
+        Button reader = Tool("reader.expand", "read"), gallery = Tool("gallery.open", "gallery");
+        Button display = Tool("reader.quick-settings", "settings"), find = Tool("reader.find", "find");
+        Button thread = Tool("reader.thread-menu", "thread"), full = Tool("window.fullscreen", "fullscreen");
         thread.Content = Texts.T("reader.thread.menu");
         CommandBindings.ShowIconBeforeText(thread, "file-text", opensMenu: true);
-        Button historyBack = Tool("reader.history-back", "history-back"), historyForward = Tool("reader.history-forward", "history-forward");
         full.Classes.Add("bar-flat");
         full.Classes.Add("icon-square");
-        SidebarToggleGroup sidebars = new();
-        foreach (string key in new[] { "archive.threadList.compact", "reader.sidebar.compact" })
-        {
-            ToggleButton toggle = new() { Content = Texts.T(key), MinWidth = 56 };
-            CommandBindings.ShowIconBeforeText(toggle, "panel-right");
-            sidebars.Children.Add(toggle);
-        }
-        ToolBar.SetOverflowMode(sidebars, OverflowMode.Never);
-        foreach (Control item in new Control[] { reader, gallery, find, thread, display, historyBack, historyForward, full, sidebars })
-            bar.Items.Add(item);
-        bar.UseLabelTiers((reader, 1), (gallery, 1), (display, 1), (sidebars, 2), (find, 3), (thread, 3));
+        ActionToolBar.SetPanelSlot(full, ToolBarPanelSlot.Right);
+
+        foreach (Control item in new Control[] { reader, gallery, find, thread, display, full }) bar.Items.Add(item);
+        bar.UseLabelPlan(WorkViewPolicy.ReaderToolbarLabels);
         Window window = new() { Width = 1650, Height = 160, Content = bar };
         try
         {
             window.Show();
             ArrangeAt(1600);
-            Assert.Equal(0, bar.LabelTier);
+            Assert.Equal(bar.Steps.Count, bar.SpaceStep);
             AssertThreadChevron(hasLabel: true);
-            var needs = bar.LabelNeeds.ToArray();
-            Assert.All(needs.Zip(needs.Skip(1)), pair => Assert.True(pair.First > pair.Second));
             Assert.Equal(Texts.T("command.reader.expand.compact"), Assert.IsType<IconLabel>(reader.Content).Label.Text);
+            double[] needs = bar.StepNeeds.ToArray();
+            int galleryLabel = bar.Steps.ToList().IndexOf(new(Array.IndexOf(bar.GeneratedItems, gallery), ToolbarSpaceOperation.Label)) + 1;
+            int displayShow = bar.Steps.ToList().IndexOf(new(Array.IndexOf(bar.GeneratedItems, display), ToolbarSpaceOperation.Show)) + 1;
+            Assert.True(galleryLabel > 0 && galleryLabel < displayShow);
+            ArrangeAt(Math.Ceiling(needs[galleryLabel]));
+            Assert.Equal(galleryLabel, bar.SpaceStep);
+            Assert.True(Assert.IsType<IconLabel>(gallery.Content).Label.IsEffectivelyVisible);
+            Assert.Contains(display, bar.OverflowHost!.Children);
+            Assert.True(bar.More!.IsVisible);
+            AssertThreadChevron(hasLabel: false);
+            bar.More.IsChecked = true;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(Assert.IsType<IconLabel>(display.Content).Label.IsEffectivelyVisible);
+            bar.More.IsChecked = false;
 
-            ArrangeAt(needs[3] - 1);
-            Assert.Equal(4, bar.LabelTier);
-            Assert.Same(historyForward, Assert.Single(bar.OverflowHost!.Children));
-            ArrangeAt(needs[3] + 7);
-            Assert.Same(historyForward, Assert.Single(bar.OverflowHost.Children));
-            ArrangeAt(needs[3] + 8);
-            Assert.Empty(bar.OverflowHost.Children);
-            Assert.Equal(4, bar.LabelTier);
-
-            Button[] overflowOrder = [historyForward, historyBack, display, reader, gallery];
-            foreach (IEnumerable<int> sweep in new[] { Enumerable.Range(400, 1201), Enumerable.Range(400, 1201).Reverse() })
+            double fullWidth = full.Bounds.Width;
+            foreach (IEnumerable<int> sweep in new[] { Enumerable.Range(300, 1301), Enumerable.Range(300, 1301).Reverse() })
             {
                 ArrangeAt(sweep.First());
-                int previous = bar.LabelTier;
-                bool growing = sweep.First() == 400;
+                int previous = bar.SpaceStep;
+                bool growing = sweep.First() == 300;
                 foreach (int width in sweep)
                 {
                     int passes = bar.DirectHost!.MeasurePassCount;
@@ -143,31 +140,36 @@ public sealed class ToolbarLabelTiersTests
                     Assert.InRange(bar.DirectHost.MeasurePassCount - passes, 0, 2);
                     var state = State();
                     passes = bar.DirectHost.MeasurePassCount;
-                    int fitPasses = bar.DirectHost.FitPassCount;
+                    int fits = bar.DirectHost.FitPassCount;
                     bar.DirectHost.InvalidateMeasure();
                     window.UpdateLayout();
                     Assert.Equal(state, State());
-                    Assert.Equal(fitPasses, bar.DirectHost.FitPassCount);
+                    Assert.Equal(fits, bar.DirectHost.FitPassCount);
                     Assert.InRange(bar.DirectHost.MeasurePassCount - passes, 1, 2);
-                    Assert.True(growing ? bar.LabelTier <= previous : bar.LabelTier >= previous);
-                    Assert.Equal(bar.LabelTier < 2, sidebars.ShowLabels);
-                    var overflow = bar.OverflowHost.Children;
-                    if (bar.LabelTier < 4) Assert.Empty(overflow);
-                    Assert.Equal(overflowOrder.Take(overflow.Count), overflowOrder.Where(overflow.Contains));
-                    foreach (Button button in new[] { find, thread, full })
-                        Assert.Contains(button, bar.DirectHost.Children);
-                    Assert.Contains(sidebars, bar.DirectHost.Children);
+                    Assert.True(growing ? bar.SpaceStep >= previous : bar.SpaceStep <= previous);
+                    Assert.All(new[] { find, thread, full }, button => Assert.Contains(button, bar.DirectHost.Children));
                     Assert.IsType<Border>(full.Content);
+                    Assert.Equal(fullWidth, full.Bounds.Width, precision: 1);
                     Assert.Equal(full.Bounds.Height, full.Bounds.Width, precision: 1);
-                    previous = bar.LabelTier;
+                    Assert.Equal(bar.Bounds.Width, full.TranslatePoint(new Point(full.Bounds.Width, 0), bar)!.Value.X, precision: 1);
+                    previous = bar.SpaceStep;
                 }
             }
-            Assert.Equal(needs, bar.LabelNeeds);
-            Assert.True(bar.SetLabelMinimum(ToolbarLabels.Icons));
+            Assert.Equal(needs, bar.StepNeeds);
+            Assert.True(bar.SetLabelLayout(ToolbarLayout.Default with { Labels = ToolbarLabels.Icons }));
             ArrangeAt(1600);
-            Assert.Equal(3, bar.LabelTier);
-            Assert.False(sidebars.ShowLabels);
+            Assert.DoesNotContain(bar.Steps, step => step.Operation == ToolbarSpaceOperation.Label);
             AssertThreadChevron(hasLabel: false);
+
+            var forceGallery = new ToolbarItemChoice("reader.toolbar.gallery", ToolbarPlacement.Default, false, ToolbarItemLabel.Text);
+            var hideDisplay = new ToolbarItemChoice("reader.toolbar.settings", ToolbarPlacement.Default, false, ToolbarItemLabel.Icon);
+            Assert.True(bar.SetLabelLayout(new ToolbarLayout(ToolbarLabels.Icons, [], [forceGallery, hideDisplay])));
+            ArrangeAt(1600);
+            Assert.Same(gallery, Assert.Single(new[] { gallery, reader, find, thread, display }.Where(HasLabel)));
+            Assert.True(bar.SetLabelLayout(new ToolbarLayout(ToolbarLabels.Text, [], [hideDisplay])));
+            ArrangeAt(1600);
+            Assert.All(new[] { gallery, reader, find, thread }, item => Assert.True(HasLabel(item), item.Name));
+            Assert.False(HasLabel(display));
         }
         finally
         {
@@ -175,19 +177,14 @@ public sealed class ToolbarLabelTiersTests
             Texts.SetLanguage(previousLanguage);
         }
 
-        static Button Tool(string command, string? policyTool = null)
+        static Button Tool(string command, string policyTool)
         {
-            double minimum = command switch
-            {
-                "reader.history-back" or "reader.history-forward" => 110,
-                "window.fullscreen" => 0,
-                _ => 40
-            };
-            Button button = new() { Name = command.Replace('.', '_'), MinWidth = minimum };
+            string id = "reader.toolbar." + policyTool;
+            Button button = new() { Name = command.Replace('.', '_'), MinWidth = command == "window.fullscreen" ? 0 : 40 };
             CommandBindings.Apply(button, command, iconOnly: command == "window.fullscreen", iconWithLabel: command != "window.fullscreen");
-            ToolBar.SetOverflowMode(button, policyTool != null ? OverflowMode.AsNeeded : OverflowMode.Never);
-            if (policyTool != null)
-                ActionToolBar.SetOverflowPriority(button, WorkViewPolicy.Get("reader.toolbar." + policyTool).OverflowOrder);
+            WorkViewElement.SetId(button, id);
+            ToolBar.SetOverflowMode(button, WorkViewPresenter.ToolBarMode(WorkViewPolicy.Get(id).Advanced));
+            ActionToolBar.SetOverflowPriority(button, WorkViewPolicy.Get(id).OverflowOrder);
             return button;
         }
 
@@ -212,7 +209,10 @@ public sealed class ToolbarLabelTiersTests
                     - label.TranslatePoint(new Point(label.Bounds.Width, 0), thread)!.Value.X, 0.5);
         }
 
-        (int Tier, bool More, string Overflow) State() => (bar.LabelTier, bar.More!.IsVisible,
+        static bool HasLabel(Button button) => button.GetVisualDescendants().OfType<IconLabel>()
+            .Any(content => content.Label.IsEffectivelyVisible);
+
+        (int Step, bool More, string Overflow) State() => (bar.SpaceStep, bar.More!.IsVisible,
             string.Join(",", bar.OverflowHost!.Children.Select(item => item.Name)));
     });
 }

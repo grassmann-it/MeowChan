@@ -1605,7 +1605,7 @@ public partial class ArchivePage : UserControl
         CommandBindings.ShowIconBeforeText(ReaderUnreadReturn, CommandCatalog.Get("reader.history-back").Icon);
         CommandBindings.ShowIconBeforeText(ReaderSkipUnavailableGroupMember, CommandCatalog.Get("reader.skip-unavailable-group-member").Icon);
         InitializeToolButtonIcons();
-        InitializeReaderLabelTiers();
+        InitializeReaderLabelPlan();
     }
 
     private void Localize()

@@ -16,6 +16,7 @@ public sealed class ArchiveThreadFavoriteButton : Button
 {
     protected override Type StyleKeyOverride => typeof(Button);
     private FavoriteStar.MountedMark? _mountedHeart;
+    private IconLabel? _toolbarLabel;
     private ArchiveThreadRow? _row;
     private bool _attached;
     private readonly Action _shortcutRefresh;
@@ -75,6 +76,16 @@ public sealed class ArchiveThreadFavoriteButton : Button
         ShortcutService.Observe(_shortcutRefresh);
     }
 
+    internal void UseToolbarLabel()
+    {
+        _mountedHeart ??= new();
+        _toolbarLabel = new IconLabel(_mountedHeart.View, new TextBlock());
+        Classes.Remove(WorkspaceIcons.SquareClass);
+        ClearValue(WidthProperty);
+        Content = _toolbarLabel;
+        Refresh();
+    }
+
     private void Refresh()
     {
         bool marked = _row?.ThreadFavorite == true;
@@ -88,6 +99,7 @@ public sealed class ArchiveThreadFavoriteButton : Button
             if (Content is Border heart) heart.Opacity = loading ? 0.5 : 1;
         }
         string label = ThreadFavoriteText.Action(marked);
+        if (_toolbarLabel != null) _toolbarLabel.Text = label;
         string description = loading && _row?.ThreadFavoriteError == null && _row != null
             ? Texts.T("archive.threadFavorite.loading") : ThreadFavoriteText.Hint(marked);
         ToolTip.SetShowOnDisabled(this, true);
