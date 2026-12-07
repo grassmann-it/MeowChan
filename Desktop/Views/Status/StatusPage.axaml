@@ -17,14 +17,14 @@
                    AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1"
                    AutomationProperties.Name="{Binding #StatusPageHeader.PageName}" Text="{Binding #StatusPageHeader.PageName}" />
         <controls:PageHeader x:Name="StatusPageHeader" Classes="page-header-toolbar" MaxHeight="36" Margin="{DynamicResource Workspace.Inset.PageHeader}">
-            <controls:TrimTipTextBlock x:Name="StatusStrip" wv:WorkViewElement.Id="status.strip" controls:PageHeader.Role="Context"
-                                       Classes="workspace-meta tnum" VerticalAlignment="Center" />
-            <TabControl x:Name="StatusSegments" wv:WorkViewElement.Id="status.segments" controls:PageHeader.Role="Actions"
+            <TabControl x:Name="StatusSegments" wv:WorkViewElement.Id="status.segments" controls:PageHeader.Role="LeadingTabs"
                         Classes="workspace-tab-headers" Padding="0" VerticalAlignment="Center" SelectionChanged="OnSegmentSelectionChanged">
                 <TabItem x:Name="StatisticsSegmentTab" Header="Statistics" />
                 <TabItem x:Name="DiagnosticsSegmentTab" Header="Diagnostics" />
                 <TabItem x:Name="PerformanceSegmentTab" Header="Performance" />
             </TabControl>
+            <controls:TrimTipTextBlock x:Name="StatusStrip" wv:WorkViewElement.Id="status.strip" controls:PageHeader.Role="Context"
+                                       Classes="workspace-meta tnum" VerticalAlignment="Center" />
             <Button x:Name="StatusMoreButton" controls:PageHeader.Role="More" Classes="bar-flat icon-square"
                     MaxHeight="36" VerticalAlignment="Center" />
         </controls:PageHeader>

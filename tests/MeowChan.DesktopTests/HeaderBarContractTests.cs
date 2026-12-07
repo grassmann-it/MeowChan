@@ -283,7 +283,7 @@ public sealed class HeaderBarContractTests
     }
 
     // The ways back of the reader are the first controls of its header row (left to right: the state returns, the narrow list return, the large reader's
-    // "Back to {origin}"), then the title; the toolbar below keeps no way out.
+    // "Back to {origin}"), followed by tabs and title. The toolbar below keeps no way out.
     [Fact]
     public void TheReaderHeaderStartsWithTheWaysBackAndTheToolbarKeepsNoWayOut()
     {
@@ -291,10 +291,13 @@ public sealed class HeaderBarContractTests
         XElement header = page.Descendants().Single(element => (string?)element.Attribute(X + "Name") == "ReaderHeaderBar");
         Assert.Equal(["ArchiveGalleryReturn", "ArchiveMediaReturn", "ArchiveBackButton", "ArchiveCloseReader", null],
             header.Elements().Select(element => (string?)element.Attribute(X + "Name")));
-        XElement details = Assert.Single(header.Elements(), element => element.Name.LocalName == "ReaderHeaderDetails");
-        Assert.Equal(["ArchiveReaderTitle", "ReaderHeaderMetadataLine", "ArchiveContentTabs"],
-            details.Elements().Select(element => (string?)element.Attribute(X + "Name")));
-        Assert.Equal("TabControl", details.Elements().Last().Name.LocalName);
+        XElement content = Assert.Single(header.Elements(), element => element.Name.LocalName == "PageHeader");
+        XElement tabs = content.Elements().First();
+        Assert.Equal("TabControl", tabs.Name.LocalName);
+        Assert.Equal("ArchiveContentTabs", (string?)tabs.Attribute(X + "Name"));
+        Assert.Equal("LeadingTabs", (string?)tabs.Attributes().Single(attribute => attribute.Name.LocalName == "PageHeader.Role"));
+        XElement details = Assert.Single(content.Elements(), element => element.Name.LocalName == "ReaderHeaderDetails");
+        Assert.Equal(["ArchiveReaderTitle", "ReaderHeaderMetadataLine"], details.Elements().Select(element => (string?)element.Attribute(X + "Name")));
         XElement toolbar = page.Descendants().Single(element => (string?)element.Attribute(X + "Name") == "ReaderToolbar");
         string[] ids = toolbar.Descendants().Select(element => (string?)element.Attribute(XName.Get("WorkViewElement.Id", Wv))).OfType<string>().ToArray();
         foreach (string wayOut in new[] { "reader.toolbar.close", "reader.toolbar.gallery-return", "reader.toolbar.media-return", "reader.header.back" })
