@@ -366,8 +366,6 @@ public partial class MainWindow : Window
             && (_restoreCompleted || _session.Projection.View.State == DesktopSessionState.RecoveryFailed);
         // Status opens after a failed recovery too (its Diagnostics segment); its Statistics segment waits for the restore.
         StatusNavigationButton.IsEnabled = diagnosticsReady;
-        WorkspaceStatisticsButton.IsEnabled = diagnosticsReady;
-        WorkspaceCounts.IsEnabled = diagnosticsReady;
         TitleBarProblems.IsEnabled = diagnosticsReady;
         TitleBarActiveDownloads.IsEnabled = TitleBarStorageProgress.IsEnabled = earlyPages;
         ToolsNavigationButton.IsEnabled = diagnosticsReady;

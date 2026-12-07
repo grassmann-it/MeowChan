@@ -11,7 +11,7 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
-    // The favorite, thread favorite and rating lists warn in the status bar from 75 percent of their limits. Entry counts come
+    // The favorite, thread favorite and rating lists warn in the title bar from 75 percent of their limits. Entry counts come
     // from the loaded lists and sizes from three file lengths, read on a worker; the check runs at most every ten seconds
     // (plus once after the settings changed) and never blocks the UI thread.
     private static readonly long StoreWarningIntervalTicks = Stopwatch.Frequency * 10;
@@ -54,13 +54,13 @@ public partial class MainWindow
     /// <summary>Shows the last measurement in the current language (also called after a language change).</summary>
     private void ShowStoreLimitWarning()
     {
-        (string Text, string Tooltip)? warning = StoreLimitUsage.Present(_storeUsage);
-        WorkspaceStoreWarningButton.IsVisible = warning != null;
-        UpdateFooterStatusStrip();
-        WorkspaceStoreWarning.IsVisible = warning != null;
-        WorkspaceStoreWarning.Text = warning?.Text;
-        Avalonia.Controls.ToolTip.SetTip(WorkspaceStoreWarningButton, warning?.Tooltip);
-        AutomationProperties.SetName(WorkspaceStoreWarningButton, warning?.Tooltip);
+        string? warning = StoreLimitUsage.Present(_storeUsage);
+        bool show = warning != null;
+        bool visibilityChanged = WorkspaceStoreWarningButton.IsVisible != show;
+        WorkspaceStoreWarningButton.IsVisible = show;
+        Avalonia.Controls.ToolTip.SetTip(WorkspaceStoreWarningButton, warning);
+        AutomationProperties.SetName(WorkspaceStoreWarningButton, warning);
+        if (visibilityChanged) ApplyHeaderMonitorVisibility();
     }
 
     // The settings that raise the two limits the warning measures (the names of their inputs without the suffix: Storage and limits).

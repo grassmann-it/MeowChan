@@ -25,7 +25,7 @@ public partial class MainWindow
     private bool GalleryPictureOnly => _gallery?.IsPictureOnlySlideshow == true && !_gallerySuspended;
     private bool TitleBarFloats => _mediaFocusHeaderHidden || WindowState == WindowState.FullScreen;
 
-    /// <summary>The footer band (status strip and navigation in one row, UIX-12) is hidden by the media focus mode (smokes).</summary>
+    /// <summary>The footer band is hidden by the media focus mode (smokes).</summary>
     internal bool MediaFocusFooterHidden => _mediaFocusFooterHidden;
     /// <summary>The title bar is hidden by the media focus mode and floats over the page when shown (smokes).</summary>
     internal bool MediaFocusHeaderHidden => _mediaFocusHeaderHidden;
@@ -114,7 +114,7 @@ public partial class MainWindow
     private void ApplyShellChromePresentation()
     {
         bool hideFooter = _mediaFocusFooterHidden || WindowState == WindowState.FullScreen;
-        bool moveFooterFocus = hideFooter && (WorkspaceStatusBar.IsKeyboardFocusWithin || WorkspaceNavigation.IsKeyboardFocusWithin);
+        bool moveFooterFocus = hideFooter && WorkspaceNavigation.IsKeyboardFocusWithin;
         if (hideFooter && WorkspaceNavigation.IsVisible)
         {
             bool popupOpen = CloseFooterDisplayMenus() || WorkspaceModeComboBox.IsDropDownOpen || ToolsNavigationButton.Flyout?.IsOpen == true;
@@ -124,7 +124,6 @@ public partial class MainWindow
             moveFooterFocus |= WorkspaceNavigation.IsKeyboardFocusWithin || popupOpen && FocusManager?.GetFocusedElement() == null;
         }
         WorkspaceNavigation.IsVisible = !hideFooter;
-        UpdateFooterStatusStrip();
         WorkspaceRoot.RowDefinitions[2].Height = hideFooter ? new GridLength(0) : WorkspaceMetrics.FooterBandRow;
         ApplyTitleBarPresentation();
         UpdateWindowMaterial();

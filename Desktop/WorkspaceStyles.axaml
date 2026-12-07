@@ -1116,7 +1116,7 @@
         <x:Double x:Key="Workspace.Size.TagKey">16</x:Double>
         <x:Double x:Key="Workspace.Space.TagKey">6</x:Double>
         <x:Double x:Key="Workspace.Size.TitleBar">40</x:Double>
-        <!-- UIX-12: the one bottom band (status strip, page navigation, work view selector), code mirror WorkspaceMetrics.FooterBandHeight. -->
+        <!-- UIX-12: the one bottom band (page navigation and work view selector), code mirror WorkspaceMetrics.FooterBandHeight. -->
         <x:Double x:Key="Workspace.Size.FooterBand">40</x:Double>
         <x:Double x:Key="Workspace.Size.Caption">44</x:Double>
         <x:Double x:Key="Workspace.Size.Icon">16</x:Double>

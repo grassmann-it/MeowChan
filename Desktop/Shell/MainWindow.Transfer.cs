@@ -224,7 +224,7 @@ public partial class MainWindow
     /// Fits the status and I/O sections of the widget. The badges take precedence when only one section fits.
     /// The sampling claim follows the visible rate displays and the Statistics segment.
     /// </summary>
-    private void ApplyHeaderMonitorVisibility(bool replanFooter = true)
+    private void ApplyHeaderMonitorVisibility()
     {
         var (room, fixedParts, gap) = HeaderDisplayRoom();
         TitleBarActiveDownloads.IsVisible = _config.ShowTitleBarStatus && _config.ShowTitleBarDownloads;
@@ -233,20 +233,23 @@ public partial class MainWindow
         bool statusFits = statusWidth > 0 && WorkspaceTitleBarFrame.IsVisible
             && HeaderMonitorFit.Fits(room, fixedParts, statusWidth, gap);
         TitleBarStatus.IsVisible = statusFits;
-        WorkspaceStatisticsGroup.IsVisible = _config.ShowFooterStatus
-            && (!statusFits || _session.Projection.View.State != DesktopSessionState.Ready);
-        WorkspaceStatusRow.FillFirst = WorkspaceStatisticsGroup.IsVisible;
         if (statusFits) fixedParts += statusWidth + TitleBarMonitor.Spacing;
 
         double readingRoom = ContinueReadingGroup.IsVisible ? ReadingControlsWidth + WorkspaceHeaderTools.Spacing : 0;
-        bool show = HeaderMonitorShown(_headerLayout.Hidden, Bounds.Width, readingRoom / HeaderIconRoom)
+        bool full = HeaderMonitorShown(_headerLayout.Hidden, Bounds.Width, readingRoom / HeaderIconRoom)
             && HeaderMonitorFitsMeasured(room, fixedParts, gap);
-        bool monitorAppeared = show && !TransferSpeed.IsVisible;
+        Thickness padding = TransferSpeed.Padding, border = TransferSpeed.BorderThickness;
+        double iconWidth = TransferCompactIcon.SlotSize + padding.Left + padding.Right + border.Left + border.Right;
+        bool compact = !full && !ResolveTitleBarLayout(_config, double.PositiveInfinity).Hidden
+            && HeaderMonitorFit.Fits(room, fixedParts, iconWidth, gap);
+        bool show = full || compact;
+        bool layoutChanged = TransferSpeed.IsVisible != show || TransferLayoutGrid.IsVisible != full;
+        TransferLayoutGrid.IsVisible = full;
+        TransferCompactIcon.IsVisible = compact;
         TransferSpeed.IsVisible = show;
         TitleBarMonitor.IsVisible = statusFits || show;
-        bool footerRatesChanged = ApplyFooterRateVisibility(FooterDisplayPreferences.FromConfig(_config));
-        UpdateFooterStatusStrip(replanFooter);
-        if (SpeedSamplingWanted && (monitorAppeared || footerRatesChanged)) _ioUpdate?.RequestImmediate();
+        UpdateSpeedSamplingState();
+        if (layoutChanged && HeaderIoShown && SpeedSamplingWanted) _ioUpdate?.RequestImmediate();
     }
 
     private readonly System.Collections.Generic.Dictionary<(string Text, double Size, string Family, FontWeight Weight), double> _headerTextWidths = new();
@@ -382,7 +385,7 @@ public partial class MainWindow
     private void UpdateSpeedSamplingState()
     {
         if (_ioClaim == null || _ioStats == null) return;
-        IoStatsVisibility want = IoStatsDisplay.Claim(SpeedSamplingWanted, HeaderIoShown || FooterRatesShown, StatisticsSegmentShown,
+        IoStatsVisibility want = IoStatsDisplay.Claim(SpeedSamplingWanted, HeaderIoShown, StatisticsSegmentShown,
             keepHiddenHistory: !_isClosing && ShellHiddenNow);
         IoStatsVisibility previous = _ioClaim.Visibility;
         if (previous == want) return;
@@ -409,29 +412,30 @@ public partial class MainWindow
         // per-source rows) is built only while the statistics segment is shown.
         bool statistics = StatisticsSegmentShown && _statisticsPage != null;
         IoStatsSnapshot? full = statistics ? hub.Snapshot() : null;
+        bool headerFull = HeaderIoShown && TransferLayoutGrid.IsVisible;
         IoStatsLive snapshot = full != null
             ? new IoStatsLive(full.Rate, full.Activity, full.Series, full.HasFreshSample)
-            : hub.Live(withSeries: _headerLayout.NetGraph || _headerLayout.DiskGraph);
-        ApplyFooterRates(snapshot.Rate);
+            : hub.Live(withSeries: headerFull && (_headerLayout.NetGraph || _headerLayout.DiskGraph));
         // Two graph surfaces, each with its own history and scale: network down (solid) and up (dashed), disk read (solid) and write (dashed).
-        if (_headerLayout.NetGraph) TransferSpeedGraph.SetSeries(snapshot.Series);
-        if (_headerLayout.DiskGraph) TransferDiskGraph.SetSeries(snapshot.Series);
-        if (_headerLayout.NetValue)
+        if (headerFull && _headerLayout.NetGraph) TransferSpeedGraph.SetSeries(snapshot.Series);
+        if (headerFull && _headerLayout.DiskGraph) TransferDiskGraph.SetSeries(snapshot.Series);
+        if (headerFull && _headerLayout.NetValue)
         {
             SetHeaderRate(TransferSpeedLabel, snapshot.Rate.NetDown);
             SetHeaderRate(TransferUploadLabel, snapshot.Rate.NetUp);
         }
-        if (_headerLayout.DiskValue)
+        if (headerFull && _headerLayout.DiskValue)
         {
             SetHeaderRate(TransferDiskReadLabel, snapshot.Rate.DiskRead);
             SetHeaderRate(TransferDiskLabel, snapshot.Rate.DiskWrite);
         }
         if (full != null) _statisticsPage!.Apply(full);
         if (_selectedPage == WorkspacePage.Status) _statusPage?.ApplyRates(snapshot.Rate);
-        if (_headerLayout.Hidden) return; // nothing of the header is shown: no sentence to keep up to date
+        if (!HeaderIoShown) return;
         // Set the name and tip only when the sentence changes: no live region, so nothing is read out every second.
+        IoStatsDisplay.HeaderLayout tipLayout = headerFull ? _headerLayout : ResolveTitleBarLayout(_config, double.PositiveInfinity);
         string description = IoStatsDisplay.GraphDescription(snapshot.Rate, snapshot.Activity,
-            _headerLayout.NetValue || _headerLayout.NetGraph, _headerLayout.DiskValue || _headerLayout.DiskGraph);
+            tipLayout.NetValue || tipLayout.NetGraph, tipLayout.DiskValue || tipLayout.DiskGraph);
         if (!string.Equals(description, _graphDescription, StringComparison.Ordinal))
         {
             _graphDescription = description;

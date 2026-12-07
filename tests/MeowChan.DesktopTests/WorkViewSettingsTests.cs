@@ -164,7 +164,7 @@ public sealed class WorkViewSettingsTests
     public void ConfirmedFooterDisplaysDoNotCountAsDraftEdits() => BooruComponentDispatcher.Run(() =>
     {
         TokenApplication.Bind();
-        Config config = new() { WorkspaceMode = WorkView.Barebones.ToSetting(), ShowFooterNetwork = false, ShowFooterDisk = false };
+        Config config = new() { WorkspaceMode = WorkView.Barebones.ToSetting(), ShowTitleBarNetwork = false, ShowTitleBarDisk = false };
         SettingsEditor editor = new(config);
         try
         {
@@ -172,32 +172,32 @@ public sealed class WorkViewSettingsTests
             Assert.False(InterfaceGroup().Expanded);
             Assert.False(editor.HasUnsavedChanges);
 
-            config.ShowFooterNetwork = config.ShowFooterDisk = true;
-            config.ShowFooterStatus = false;
+            config.ShowTitleBarNetwork = config.ShowTitleBarDisk = true;
+            config.ShowTitleBarStatus = false;
             editor.RefreshConfirmedFooterDisplays();
             Dispatcher.UIThread.RunJobs();
 
-            Assert.True(editor.ShowFooterNetwork);
-            Assert.True(editor.ShowFooterDisk);
-            Assert.Equal("Off", editor.SelectedFooterStatistics!.Value);
+            Assert.True(editor.ShowTitleBarNetwork);
+            Assert.True(editor.ShowTitleBarDisk);
+            Assert.False(editor.ShowTitleBarStatus);
             Assert.Equal(0, InterfaceGroup().Changed);
             Assert.False(InterfaceGroup().Expanded);
             Assert.False(editor.HasUnsavedChanges);
 
-            editor.ShowFooterNetwork = false;
-            editor.SelectedFooterStatistics = editor.FooterStatisticsChoices.Single(choice => choice.Value == "Detailed");
+            editor.ShowTitleBarNetwork = false;
+            editor.ShowTitleBarProblems = false;
             editor.CompactDensity = !config.CompactDensity;
             Dispatcher.UIThread.RunJobs();
             Assert.True(InterfaceGroup().Expanded);
             Assert.Equal(3, InterfaceGroup().Changed);
 
-            config.ShowFooterNetwork = config.ShowFooterDisk = false;
+            config.ShowTitleBarNetwork = config.ShowTitleBarDisk = false;
             editor.RefreshConfirmedFooterDisplays();
             Dispatcher.UIThread.RunJobs();
 
-            Assert.False(editor.ShowFooterNetwork);
-            Assert.False(editor.ShowFooterDisk);
-            Assert.Equal("Detailed", editor.SelectedFooterStatistics!.Value);
+            Assert.False(editor.ShowTitleBarNetwork);
+            Assert.False(editor.ShowTitleBarDisk);
+            Assert.False(editor.ShowTitleBarProblems);
             Assert.NotEqual(config.CompactDensity, editor.CompactDensity);
             Assert.Equal(2, InterfaceGroup().Changed);
             Assert.True(editor.HasUnsavedChanges);
@@ -215,21 +215,21 @@ public sealed class WorkViewSettingsTests
         SettingsEditor editor = new(config);
         try
         {
-            Assert.True(editor.ShowFooterNetwork);
+            Assert.True(editor.ShowTitleBarNetwork);
             editor.ResetDraft(SettingsEditor.SettingsResetScope.Interface);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(0, InterfaceGroup().Changed);
 
             // FIX-112-CI round 2 review: a confirmed footer menu choice changes the reference while a reset holds the draft.
-            config.ShowFooterNetwork = false;
+            config.ShowTitleBarNetwork = false;
             editor.RefreshConfirmedFooterDisplays();
             Dispatcher.UIThread.RunJobs();
 
-            Assert.Equal((true, true, "Compact"), (editor.ShowFooterNetwork, editor.ShowFooterDisk, editor.SelectedFooterStatistics!.Value));
+            Assert.True(editor.ShowTitleBarNetwork && editor.ShowTitleBarDisk && editor.ShowTitleBarStatus);
             Assert.Equal(1, InterfaceGroup().Changed);
             Assert.True(editor.HasUnsavedChanges);
 
-            config.ShowFooterNetwork = true;
+            config.ShowTitleBarNetwork = true;
             editor.RefreshConfirmedFooterDisplays();
             Dispatcher.UIThread.RunJobs();
 

@@ -402,7 +402,6 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             await window.StartupTimingRestoreTask;
             ComboBox mode = window.FindControl<ComboBox>("WorkspaceModeComboBox")!;
             Border navigation = window.FindControl<Border>("WorkspaceNavigation")!;
-            Border status = window.FindControl<Border>("WorkspaceStatusBar")!;
             Button downloads = window.FindControl<Button>("DownloadsNavigationButton")!;
             Border title = window.FindControl<Border>("WorkspaceTitleBarFrame")!;
             Assert.True(mode.Focus());
@@ -427,7 +426,6 @@ public sealed class MediaFocusFullscreenTests : IDisposable
                 window.KeyPress(Key.Tab, modifiers, PhysicalKey.Tab, "\t");
                 Assert.NotSame(url, Assert.IsAssignableFrom<Control>(window.FocusManager.GetFocusedElement()));
                 Assert.False(navigation.IsKeyboardFocusWithin);
-                Assert.False(status.IsKeyboardFocusWithin);
             }
 
             Assert.True(pageFocus.Focus());
@@ -674,11 +672,8 @@ public sealed class MediaFocusFullscreenTests : IDisposable
     private static void AssertFooter(MainWindow window, bool visible)
     {
         Grid root = window.FindControl<Grid>("WorkspaceRoot")!;
-        Panel status = window.FindControl<Panel>("WorkspaceStatusRow")!;
-        Assert.Equal(visible && status.Children.Any(child => child.IsVisible),
-            window.FindControl<Border>("WorkspaceStatusBar")!.IsEffectivelyVisible);
         Assert.Equal(visible, window.FindControl<Border>("WorkspaceNavigation")!.IsEffectivelyVisible);
-        // UIX-12: status strip and navigation share the one footer band row.
+        Assert.Equal(2, window.FindControl<Grid>("WorkspaceBandGrid")!.Children.Count);
         Assert.Equal(3, root.RowDefinitions.Count);
         Assert.Equal(visible ? WorkspaceMetrics.FooterBandRow : new GridLength(0), root.RowDefinitions[2].Height);
     }

@@ -112,8 +112,8 @@ internal static class WorkViewCaptures
                                 if (page == "downloads")
                                 {
                                     CheckShellAndDownloads(window, view);
-                                    if (window.FindControl<Control>("TransferSpeed")!.IsEffectivelyVisible != (sizeName == "wide"))
-                                        throw new InvalidOperationException($"downloads/{view}: unexpected transfer monitor visibility at {width} DIPs.");
+                                    if (window.FindControl<Control>("TransferLayoutGrid")!.IsEffectivelyVisible != (sizeName == "wide"))
+                                        throw new InvalidOperationException($"downloads/{view}: unexpected full transfer display visibility at {width} DIPs.");
                                 }
                                 CheckSectionsAndMore(window, page, view);
                                 if (page == "settings") WorkViewSettingsChecks.CheckGroups(window, view);

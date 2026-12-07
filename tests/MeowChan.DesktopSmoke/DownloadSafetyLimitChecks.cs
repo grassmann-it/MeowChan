@@ -20,8 +20,7 @@ internal static class DownloadSafetyLimitChecks
         string media = Path.Combine(profile, "media");
         new Config { DownloadPath = media, MaxParallelDownloads = 90, ParallelDownloadsSafetyLimit = 32,
             AutomaticUpdateChecks = false, SaveUrlsOnExit = false, FirstRunSetupVersion = 1,
-            MinimumFreeSpaceGiB = 0, CloseToTray = false, MinimizeToTray = false, WorkspaceMode = "Advanced",
-            ShowTitleBarStatus = false, FooterStatisticsDetailed = true }.SaveConfig(profile);
+            MinimumFreeSpaceGiB = 0, CloseToTray = false, MinimizeToTray = false, WorkspaceMode = "Advanced" }.SaveConfig(profile);
         Directory.CreateDirectory(media);
         DesktopSessionHost? host = null;
         MainWindow? shell = null;
@@ -65,13 +64,13 @@ internal static class DownloadSafetyLimitChecks
                 && Config.LoadConfig(profile).ParallelDownloadsSafetyLimit == 64,
                 "Real settings save did not persist/apply requested90/cap64.");
             Require(cap.Value == 64 && cap.Text == "64", "Post-save reset lost the cap.");
-            Button statistics = shell.FindControl<Button>("WorkspaceStatisticsButton")!;
-            Panel counts = shell.FindControl<Panel>("WorkspaceCounts")!;
+            Button statistics = shell.FindControl<Button>("TitleBarActiveDownloads")!;
+            var count = shell.FindControl<MeowChan.Desktop.Controls.TitleBarCount>("TitleBarDownloadCount")!;
             string details = Texts.T("downloads.protectionDetails", 90, 64);
             await Program.WaitUntilAsync(() => AutomationProperties.GetName(statistics)?.Contains(details, StringComparison.Ordinal) == true);
             Require(statistics.IsEffectivelyVisible && (ToolTip.GetTip(statistics)?.ToString() ?? "").Contains(details, StringComparison.Ordinal)
-                && !counts.IsVisible,
-                "The footer must explain the effective limit in its tooltip and keep the idle activity row empty.");
+                && count.Text == "0",
+                "The title bar must explain the effective limit in its tooltip and report zero active downloads.");
             Program.CaptureWindow(shell, "smoke-download-safety-limit.png");
             await CloseAsync(shell);
             await shell.DisposeAsync();

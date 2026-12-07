@@ -31,17 +31,14 @@ public sealed class StatusStripTooltipPolishTests : IDisposable
     [InlineData("en")]
     [InlineData("de")]
     [InlineData("ru")]
-    public void StatusTooltipAndAccessibleNameStaySetAcrossSessionTicksAndStartupErrors(string language) =>
+    public void TitleBarTooltipsAndAccessibleNamesStaySetAcrossSessionTicksAndStartupErrors(string language) =>
         DownloadWindowFixture.Run(fixture =>
         {
             MainWindow window = fixture.Window;
-            window.SessionHost.Config.ShowTitleBarStatus = false;
-            window.ApplyFooterDisplayPreferences();
-            DesktopSessionHost session = fixture.WindowField<DesktopSessionHost>("_session");
-            TextBlock status = fixture.Find<TextBlock>("WorkspaceStatus");
-            Button statistics = fixture.Find<Button>("WorkspaceStatisticsButton");
-            ShrinkRowPanel row = fixture.Find<ShrinkRowPanel>("WorkspaceStatusRow");
-            BooruReviewTestPlatform.Resize(window, 800);
+            DesktopSessionHost session = window.SessionHost;
+            Button downloads = fixture.Find<Button>("TitleBarActiveDownloads");
+            Button problems = fixture.Find<Button>("TitleBarProblems");
+            BooruReviewTestPlatform.Resize(window, 1400);
 
             Texts.SetLanguage(language);
             DesktopSessionProjection original = session.Projection;
@@ -56,39 +53,37 @@ public sealed class StatusStripTooltipPolishTests : IDisposable
                 fixture.CallWindow("RefreshSession");
                 fixture.Layout();
 
-                string expectedStatus = Texts.T("shell.paused");
-                string totals = Texts.T("downloads.statusSummary", 0, 0, 0, 0);
-                string open = Texts.T("footer.statistics.open", Texts.T("nav.status"));
-                Assert.Equal(expectedStatus, status.Text);
-                AssertDetails(expectedStatus, totals);
+                string paused = Texts.T("shell.paused");
+                string active = Texts.Count("footer.statistics.active.count", 0);
+                string problemsBefore = Texts.Count("footer.statistics.problems.count", 0);
+                string problem = Texts.Count("footer.statistics.problems.count", 1);
+                AssertBadge(downloads, paused + Environment.NewLine + active);
+                AssertBadge(problems, problemsBefore);
 
-                // Subsequent ticks and ShrinkRowPanel arranges must keep the full-text tooltip intact.
                 fixture.CallWindow("RefreshWorkspaceStatusText");
-                row.InvalidateArrange();
+                window.InvalidateArrange();
                 fixture.Layout();
-                AssertDetails(expectedStatus, totals);
+                AssertBadge(downloads, paused + Environment.NewLine + active);
+                AssertBadge(problems, problemsBefore);
 
-                // With a startup error set, the tooltip carries both the status text and the error (without duplicating identical text).
                 SetStartupError(session, "Storage relocation warning");
                 fixture.CallWindow("RefreshWorkspaceStatusText");
-                fixture.Layout();
-                AssertDetails(expectedStatus, "Storage relocation warning", totals);
+                AssertBadge(problems, problem + Environment.NewLine + "Storage relocation warning");
 
-                SetStartupError(session, expectedStatus);
+                SetStartupError(session, paused);
                 fixture.CallWindow("RefreshWorkspaceStatusText");
-                fixture.Layout();
-                AssertDetails(expectedStatus, totals);
+                AssertBadge(downloads, paused + Environment.NewLine + active);
+                AssertBadge(problems, problem + Environment.NewLine + paused);
 
-                // Clearing the startup error keeps the full status text as tooltip instead of null.
                 SetStartupError(session, null);
                 fixture.CallWindow("RefreshWorkspaceStatusText");
-                fixture.Layout();
-                AssertDetails(expectedStatus, totals);
+                AssertBadge(problems, problemsBefore);
 
-                void AssertDetails(params string[] lines)
+                static void AssertBadge(Button button, string tip)
                 {
-                    Assert.Equal(string.Join(Environment.NewLine, lines), ToolTip.GetTip(statistics));
-                    Assert.Equal(string.Join(Environment.NewLine, lines.Prepend(open)), AutomationProperties.GetName(statistics));
+                    Assert.True(button.IsEffectivelyVisible);
+                    Assert.Equal(tip, ToolTip.GetTip(button));
+                    Assert.Equal(tip, AutomationProperties.GetName(button));
                 }
             }
             finally

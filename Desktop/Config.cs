@@ -147,7 +147,7 @@ namespace MeowChan
         /// migrated exactly once and values the person chooses after the migration are kept.
         /// </summary>
         public int PreferenceDefaultsRevision { get; set; } = CurrentPreferenceDefaultsRevision;
-        internal const int CurrentPreferenceDefaultsRevision = 4;
+        internal const int CurrentPreferenceDefaultsRevision = 5;
         public bool FirstRunSetupPending { get; set; }
         public int FirstRunSetupVersion { get; set; }
         public Dictionary<string, SourceMediaIntegrityPermission> SourceMediaIntegrityPermissions { get; set; } = new(StringComparer.Ordinal);
@@ -236,17 +236,6 @@ namespace MeowChan
         /// <summary>The footer layout of <see cref="FooterPages"/>.</summary>
         [JsonIgnore] internal Desktop.Commands.FooterLayout FooterLayout => Desktop.Commands.FooterLayout.FromStored(_footerPages);
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
-        public bool ShowFooterNetwork { get; set; } = true;
-        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
-        public bool ShowFooterDisk { get; set; } = true;
-        private string _footerIoMode = nameof(FooterIoPlacement.Auto);
-        [JsonConverter(typeof(DesktopPreferenceStringConverter))]
-        public string FooterIoMode
-        {
-            get => _footerIoMode;
-            set => _footerIoMode = FooterIoPlacementCatalog.Parse(value).ToString();
-        }
-        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool ShowTitleBarStatus { get; set; } = true;
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool ShowTitleBarGraph { get; set; } = true;
@@ -258,23 +247,12 @@ namespace MeowChan
         public bool ShowTitleBarDownloads { get; set; } = true;
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool ShowTitleBarProblems { get; set; } = true;
-        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
-        public bool ShowFooterStatus { get; set; } = true;
-        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
-        public bool FooterStatisticsDetailed { get; set; }
         /// <summary>
         /// UIX-12 (Resolve-style bottom band): show only page icons in the footer navigation strip while keeping
         /// localized labels and platform shortcuts in tooltips and accessible names.
         /// </summary>
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool FooterIconsOnly { get; set; }
-        /// <summary>
-        /// Minimum width (in DIP) reserved for the integrated status area inside the single bottom band before
-        /// footer navigation buttons switch to icons or move under More.
-        /// </summary>
-        [JsonConverter(typeof(DesktopPreferenceFooterStatusMinWidthConverter))]
-        public int FooterStatusMinWidth { get; set; } = FooterStatusMinWidthDefault;
-        internal const int FooterStatusMinWidthDefault = 144, FooterStatusMinWidthMinimum = 80, FooterStatusMinWidthMaximum = 480;
         private bool _footerDisplayDraft;
         [JsonIgnore] internal FooterDisplayPreferences? SettingsBaselineFooterDisplays { get; set; }
         internal const int WorkViewSwitchNoticeSecondsMinimum = 0;
@@ -1517,7 +1495,6 @@ namespace MeowChan
             MigratePreferenceDefaults();
             // Couple only after all legacy keys have been read, independent of JSON order.
             NormalizeGalleryControls();
-            FooterStatusMinWidth = Math.Clamp(FooterStatusMinWidth, FooterStatusMinWidthMinimum, FooterStatusMinWidthMaximum);
             BooruCatalogLimitMiB = Math.Clamp(BooruCatalogLimitMiB, BooruCatalogMinimumLimitMiB, BooruCatalogMaximumLimitMiB);
             ImportCatalogLimitMiB = Math.Clamp(ImportCatalogLimitMiB, ImportCatalogLimitMiBMinimum, ImportCatalogLimitMiBMaximum);
             GtkCssImportLimitKiB = Math.Clamp(GtkCssImportLimitKiB, Desktop.Theming.GtkCssColorExtractor.MinimumKiB,
@@ -1680,6 +1657,7 @@ namespace MeowChan
                 CompletedMediaVerificationHours = DownloadQueue.CompletedMediaVerificationDefaultHours;
             if (PreferenceDefaultsRevision < 4)
                 DownloadToastLevel = LibraryToastLevel = SourceToastLevel = ApplicationToastLevel = Desktop.Feedback.ToastLevel.Important;
+            // Revision 5 retires the footer status fields. The JSON reader skips those keys.
             PreferenceDefaultsRevision = CurrentPreferenceDefaultsRevision;
         }
 
@@ -2325,9 +2303,6 @@ namespace MeowChan
                 throw new InvalidDataException($"Unsupported settings schema version: {SchemaVersion}.");
             if (WorkViewSwitchNoticeSeconds is < WorkViewSwitchNoticeSecondsMinimum or > WorkViewSwitchNoticeSecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(WorkViewSwitchNoticeSeconds), "The work-view switch notice duration must be between 0 and 60 seconds.");
-            if (FooterStatusMinWidth is < FooterStatusMinWidthMinimum or > FooterStatusMinWidthMaximum)
-                throw new ArgumentOutOfRangeException(nameof(FooterStatusMinWidth),
-                    $"FooterStatusMinWidth is outside its supported range ({FooterStatusMinWidthMinimum} to {FooterStatusMinWidthMaximum}).");
             ValidateSystemNotificationSettings();
             ValidateToastSettings();
             // f-H3: each feedback limit is validated on its own bounds. ToastMinimumSeconds above
@@ -2840,19 +2815,13 @@ namespace MeowChan
                 ReaderTagQuickSuggestionLimit = ReaderTagQuickSuggestionLimit,
                 ShowBooruTools = ShowBooruTools,
                 FooterPages = (string[])FooterPages.Clone(),
-                ShowFooterNetwork = ShowFooterNetwork,
-                ShowFooterDisk = ShowFooterDisk,
-                FooterIoMode = FooterIoMode,
                 ShowTitleBarStatus = ShowTitleBarStatus,
                 ShowTitleBarGraph = ShowTitleBarGraph,
                 ShowTitleBarNetwork = ShowTitleBarNetwork,
                 ShowTitleBarDisk = ShowTitleBarDisk,
                 ShowTitleBarDownloads = ShowTitleBarDownloads,
                 ShowTitleBarProblems = ShowTitleBarProblems,
-                ShowFooterStatus = ShowFooterStatus,
-                FooterStatisticsDetailed = FooterStatisticsDetailed,
                 FooterIconsOnly = FooterIconsOnly,
-                FooterStatusMinWidth = FooterStatusMinWidth,
                 // Capture a profile's live values on the first clone and retain them when the draft is frozen.
                 // An unbound settings snapshot or an explicit reset applies its complete footer selection.
                 _footerDisplayDraft = true,
@@ -3402,19 +3371,13 @@ namespace MeowChan
             ReaderTagQuickSuggestionLimit = source.ReaderTagQuickSuggestionLimit;
             ShowBooruTools = source.ShowBooruTools;
             FooterPages = (string[])source.FooterPages.Clone();
-            ShowFooterNetwork = source.ShowFooterNetwork;
-            ShowFooterDisk = source.ShowFooterDisk;
-            FooterIoMode = source.FooterIoMode;
             ShowTitleBarStatus = source.ShowTitleBarStatus;
             ShowTitleBarGraph = source.ShowTitleBarGraph;
             ShowTitleBarNetwork = source.ShowTitleBarNetwork;
             ShowTitleBarDisk = source.ShowTitleBarDisk;
             ShowTitleBarDownloads = source.ShowTitleBarDownloads;
             ShowTitleBarProblems = source.ShowTitleBarProblems;
-            ShowFooterStatus = source.ShowFooterStatus;
-            FooterStatisticsDetailed = source.FooterStatisticsDetailed;
             FooterIconsOnly = source.FooterIconsOnly;
-            FooterStatusMinWidth = source.FooterStatusMinWidth;
             PageHeaderTitleMinWidth = source.PageHeaderTitleMinWidth;
             RememberReadingPosition = source.RememberReadingPosition;
             MonitorClipboardUrls = source.MonitorClipboardUrls;
@@ -3838,7 +3801,6 @@ namespace MeowChan
             ShowBooruTools = source.ShowBooruTools;
             FooterPages = (string[])source.FooterPages.Clone();
             FooterDisplayPreferences.FromConfig(source).ApplyChangesTo(this, source.SettingsBaselineFooterDisplays);
-            FooterStatusMinWidth = source.FooterStatusMinWidth;
             PageHeaderTitleMinWidth = source.PageHeaderTitleMinWidth;
             RememberReadingPosition = source.RememberReadingPosition;
             MonitorClipboardUrls = source.MonitorClipboardUrls;

@@ -1,9 +1,7 @@
 using System;
 using System.Threading;
-using Avalonia.Controls;
 using Avalonia.Threading;
 using MeowChan.Desktop;
-using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Performance;
 
 namespace MeowChan;
@@ -80,7 +78,6 @@ public partial class MainWindow
         if (previous == PerformanceMonitorMode.Visible) _perfMonitor.Sampled -= OnPerformanceSampled;
         if (want == PerformanceMonitorMode.Visible) _perfMonitor.Sampled += OnPerformanceSampled;
         _perfClaim.Mode = want;
-        RefreshPerformanceChrome();
         _trayStats?.Refresh();
         if (want == PerformanceMonitorMode.Visible)
         {
@@ -101,7 +98,6 @@ public partial class MainWindow
         PerformanceMonitorHub? monitor = _perfMonitor;
         if (!SpeedSamplingWanted || !PerformanceSegmentShown || _performancePage == null || monitor == null
             || PerformanceMonitorClaim != PerformanceMonitorMode.Visible) return;
-        RefreshPerformanceChrome();
         _performancePage.Apply(_performancePage.TakeSnapshot(monitor));
     }
 
@@ -109,18 +105,4 @@ public partial class MainWindow
         PerformanceMonitorClaim != PerformanceMonitorMode.None && _perfMonitor?.CurrentCpu is { } cpu
             ? PerformanceCpu.Compact(cpu.OneCorePercent, Environment.ProcessorCount, cpu.SingleCore)
             : null;
-
-    private void RefreshPerformanceChrome()
-    {
-        string? text = PerformanceMonitorClaim == PerformanceMonitorMode.Visible ? PerformanceCpuStatus() : null;
-        bool visibilityChanged = FooterCpuUsage.IsVisible != (text != null);
-        if (FooterCpuUsage.Text != text) FooterCpuUsage.Text = text;
-        string? help = text == null ? null : text + "\n" + Texts.T("perf.cpu.explanation");
-        if (!Equals(ToolTip.GetTip(FooterCpuUsage), help)) ToolTip.SetTip(FooterCpuUsage, help);
-        if (visibilityChanged)
-        {
-            FooterCpuUsage.IsVisible = text != null;
-            UpdateFooterStatusStrip();
-        }
-    }
 }

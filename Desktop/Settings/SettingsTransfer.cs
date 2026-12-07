@@ -735,19 +735,13 @@ public static class SettingsTransfer
             ReaderTagQuickSuggestionLimit = source.ReaderTagQuickSuggestionLimit,
             ShowBooruTools = source.ShowBooruTools,
             FooterPages = (string[])source.FooterPages.Clone(), // F1: the footer layout of the profile
-            ShowFooterNetwork = source.ShowFooterNetwork,
-            ShowFooterDisk = source.ShowFooterDisk,
-            FooterIoMode = source.FooterIoMode,
             ShowTitleBarStatus = source.ShowTitleBarStatus,
             ShowTitleBarGraph = source.ShowTitleBarGraph,
             ShowTitleBarNetwork = source.ShowTitleBarNetwork,
             ShowTitleBarDisk = source.ShowTitleBarDisk,
             ShowTitleBarDownloads = source.ShowTitleBarDownloads,
             ShowTitleBarProblems = source.ShowTitleBarProblems,
-            ShowFooterStatus = source.ShowFooterStatus,
-            FooterStatisticsDetailed = source.FooterStatisticsDetailed,
             FooterIconsOnly = source.FooterIconsOnly,
-            FooterStatusMinWidth = source.FooterStatusMinWidth,
             ReaderPostWidth = source.ReaderPostWidth,
             VideoAutoplay = source.VideoAutoplay,
             VideoStartMuted = source.VideoStartMuted,
@@ -929,8 +923,6 @@ public static class SettingsTransfer
         nameof(Config.GalleryPostTagChipLimit) => rawValue is >= Config.GalleryPostTagChipLimitMinimum and <= Config.GalleryPostTagChipLimitMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.GalleryFilmstripTileGap) => rawValue is >= Config.GalleryFilmstripTileGapMinimum and <= Config.GalleryFilmstripTileGapMaximum
-            ? SettingsImportError.None : SettingsImportError.OutOfRange,
-        nameof(Config.FooterStatusMinWidth) => rawValue is >= Config.FooterStatusMinWidthMinimum and <= Config.FooterStatusMinWidthMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.GalleryThreadDockHeight) => rawValue is >= Config.GalleryThreadDockHeightMinimum and <= Config.GalleryThreadDockHeightMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,

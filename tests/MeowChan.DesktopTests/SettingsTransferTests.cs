@@ -268,7 +268,6 @@ public sealed class SettingsTransferTests
     }
 
     [Theory]
-    [InlineData(nameof(Config.FooterStatusMinWidth), Config.FooterStatusMinWidthMinimum, Config.FooterStatusMinWidthMaximum)]
     [InlineData(nameof(Config.GalleryThreadDockHeight), Config.GalleryThreadDockHeightMinimum, Config.GalleryThreadDockHeightMaximum)]
     [InlineData(nameof(Config.MascotFileLimitKiB), Config.MascotFileLimitKiBMinimum, Config.MascotFileLimitKiBMaximum)]
     [InlineData(nameof(Config.MascotSourceEdgePx), Config.MascotSourceEdgePxMinimum, Config.MascotSourceEdgePxMaximum)]

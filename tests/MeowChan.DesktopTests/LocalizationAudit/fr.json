@@ -1,5 +1,4 @@
 {
-  "settings.footer.io.auto": {"text": "Auto", "reason": "Same-spelling abbreviation for the automatic setting."},
   "toast.application": {"text": "Application", "reason": "Same-spelling French term for the application notification category."},
   "footer.statistics.progress": {"text": "{0:N0}/{1:N0}", "reason": "Progress template consisting of numeric placeholders and punctuation."},
   "gallery.toolbar.album": {"text": "Album…", "reason": "The local term for an album has the same spelling as in English."},

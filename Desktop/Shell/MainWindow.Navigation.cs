@@ -735,12 +735,9 @@ public partial class MainWindow
             double separatorWidth = separatorAfter["navigation.status"].Width + separatorAfter["navigation.status"].Margin.Left + separatorAfter["navigation.status"].Margin.Right;
             double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
             Grid layoutGrid = (Grid)panel.Parent!;
-            // UIX-12: status strip (left), navigation (middle) and the work view selector (right) share one band. The selector is fixed and the
-            // status strip keeps the configured minimum or the width required by its compact chips before the navigation compacts.
             double bandInner = width - footer.Padding.Left - footer.Padding.Right;
-            bool statusVisible = WorkspaceStatusBar.IsVisible;
             modes.Measure(unconstrained);
-            double modeWidth = modes.DesiredSize.Width;
+            double available = Math.Max(0, bandInner - modes.DesiredSize.Width - layoutGrid.ColumnSpacing);
             // A page the layout or work view moved to More needs the More button; one that is unavailable does not.
             bool NeedsMore() => destinations.Where((destination, index) => destination.Available && !direct[index]).Any();
             // FooterFitPlanner measures both presentations before moving pages into More. The visible order is the user's order.
@@ -751,23 +748,8 @@ public partial class MainWindow
             FooterFitButton settingsFit = new("navigation.settings", settingsWidth, IconOnlyWidth(settings));
             FooterFitButton toolsFit = new("navigation.tools-menu", toolsWidth, IconOnlyWidth(tools));
             Func<bool[], int> separatorCount = flags => SeparatorFlags(flags).Count(flag => flag);
-            double minimumNavigation = FooterBandLayout.MinimumNavigationWidth(panel.Spacing, separatorWidth, fitPages, "navigation.downloads",
-                settingsFit, toolsFit, separatorCount);
-            double statusReserve = Math.Max(_config.FooterStatusMinWidth, _footerStatusReserve);
-            double available = FooterBandLayout.AvailableNavigationWidth(bandInner, modeWidth, layoutGrid.ColumnSpacing, statusVisible,
-                statusReserve, minimumNavigation);
             FooterFitResult fit = FooterFitPlanner.Plan(available, panel.Spacing, separatorWidth, fitPages, "navigation.downloads",
                 settingsFit, toolsFit, separatorCount, _config.FooterIconsOnly);
-            int columns = statusVisible ? 3 : 2;
-            if (layoutGrid.ColumnDefinitions.Count != columns)
-            {
-                layoutGrid.ColumnDefinitions = new ColumnDefinitions(statusVisible ? "*,Auto,Auto" : "*,Auto");
-                Grid.SetColumn(panel, columns - 2);
-                Grid.SetColumn(modes, columns - 1);
-            }
-            if (statusVisible)
-                layoutGrid.ColumnDefinitions[2].Width = FooterBandLayout.ShouldCenter(bandInner, fit.RequiredWidth, modeWidth,
-                    layoutGrid.ColumnSpacing, statusVisible, statusReserve) ? GridLength.Star : GridLength.Auto;
             for (int index = 0; index < destinations.Length; index++)
                 if (fit.MovedToMore.Contains(destinations[index].Id)) direct[index] = false;
             foreach (var destination in destinations.Where(destination => !destination.IsDownloads))

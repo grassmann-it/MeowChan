@@ -167,7 +167,8 @@ internal static class ShellProjectionReconciliationChecks
                 && shell.FindControl<TextBlock>("ShellActionError")!.Text == warning,
                 "A warning waited for the held row/search transaction before becoming visible.");
             Require(pauseButton.IsEnabled && AutomationProperties.GetName(pauseButton) == Texts.T("action.resume")
-                && shell.FindControl<TextBlock>("WorkspaceStatus")!.Text == Texts.T("shell.paused"),
+                && ToolTip.GetTip(shell.FindControl<Button>("TitleBarActiveDownloads")!) is string status
+                && status.Split(Environment.NewLine)[0] == Texts.T("shell.paused"),
                 "Pause/status presentation waited for the held row/search transaction.");
             SliceCounts activeCounts = Drain(shell, active);
             Require(shell.UrlList.Count == 385 && shell.UrlList.All(row => row.Snapshot.Title.StartsWith("active ", StringComparison.Ordinal))

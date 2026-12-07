@@ -24,8 +24,8 @@ public sealed class TypographyStyleTests
     {
         Assert.Equal("tnum", Setting(Style("TextBlock.tnum, SelectableTextBlock.tnum, DataGrid TextBlock"), "FontFeatures"));
         string main = File.ReadAllText(Root("Desktop/Shell/MainWindow.axaml"));
-        Assert.Contains("x:Name=\"WorkspaceStatusProgress\" Classes=\"tnum\"", main);
-        Assert.Contains("Classes = { \"tnum\" }", File.ReadAllText(Root("Desktop/Shell/MainWindow.FooterStatistics.cs")));
+        Assert.Contains("x:Name=\"TitleBarStorageProgress\"", main);
+        Assert.Contains("Classes = { \"tnum\" }", File.ReadAllText(Root("Desktop/Shell/MainWindow.TitleBarStatus.cs")));
         // The header rate labels are Codex's directional graph labels: they carry tabular figures directly (FontFeatures), not the mono class.
         foreach (string label in new[] { "TransferSpeedLabel", "TransferUploadLabel", "TransferDiskReadLabel", "TransferDiskLabel" })
             Assert.Matches("x:Name=\"" + label + "\"[^>]*FontFeatures=\"tnum\"", main);

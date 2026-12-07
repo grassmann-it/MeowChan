@@ -17,7 +17,7 @@ public sealed class UpdateService : IDisposable
 {
     /// <summary>
     /// Tester switch: <c>MEOWCHAN_UPDATE_SIMULATE=&lt;semantic version&gt;</c> makes every check answer as if that version were the
-    /// latest release, with no network request, so the update toast, footer notice and tray entry can be triggered on any machine.
+    /// latest release, with no network request, so the update toast, title bar notice and tray entry can be triggered on any machine.
     /// Nothing of a simulated check is written to <c>update-state.json</c> (no check time, no found update, no skipped version):
     /// the next start without the variable behaves as if it never happened. <c>MEOWCHAN_DISABLE_UPDATE_CHECK=1</c> still wins.
     /// Unset, empty or not a valid semantic version: the switch is off and a real check runs.
