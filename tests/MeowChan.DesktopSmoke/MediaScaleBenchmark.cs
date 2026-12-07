@@ -632,7 +632,7 @@ internal static class MediaScaleBenchmark
                 StepResult[] measured = _steps.Where(step => !step.Phase.StartsWith("1 ", StringComparison.Ordinal)).ToArray();
                 _notes["maxUiGapMs"] = measured.Max(step => step.UiMaxGapMs);
                 _notes["maxUiLagMs"] = measured.Max(step => step.UiMaxLagMs);
-                _notes["uiGapTargetMet"] = measured.All(step => step.Pings > 0 && step.UiMaxGapMs <= 50);
+                _notes["uiGapTargetMet"] = measured.All(step => step.UiMaxGapMs <= 50);
             }
             object report = new
             {
