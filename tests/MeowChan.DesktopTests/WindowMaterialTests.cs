@@ -494,7 +494,7 @@ public sealed class WindowMaterialEditorTests
     }
 
     [Fact]
-    public void MainWindowRestoresMaterialOnlyAfterTheLastVideoBecomesInvisible() => BooruComponentDispatcher.Run(async () =>
+    public void MainWindowRestoresMaterialOnlyAfterTheLastNativeVideoBecomesInvisible() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using var temp = new TempDirectory();
@@ -532,27 +532,35 @@ public sealed class WindowMaterialEditorTests
 
         await using var inlineVideo = new GalleryVideoPlayer();
         await using var galleryVideo = new GalleryVideoPlayer();
+        bool softwareVideo = OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
         try
         {
             AssertMaterial();
+            if (softwareVideo)
+            {
+                inlineHost.Children.Add(inlineVideo);
+                Assert.True(inlineVideo.IsEffectivelyVisible);
+                AssertMaterial();
+                inlineHost.Children.Remove(inlineVideo);
+            }
             image.IsVisible = false;
-            inlineHost.Children.Add(inlineVideo);
+            ChangeNativeVideo(() => inlineHost.Children.Add(inlineVideo), visible: true);
             AssertOpaque();
 
             galleryHost.Children.Add(galleryVideo);
-            galleryHost.IsVisible = true;
-            inlineHost.Children.Remove(inlineVideo);
+            ChangeNativeVideo(() => galleryHost.IsVisible = true, visible: true);
+            ChangeNativeVideo(() => inlineHost.Children.Remove(inlineVideo), visible: false);
             Dispatcher.UIThread.RunJobs();
             AssertOpaque();
 
-            galleryHost.IsVisible = false;
+            ChangeNativeVideo(() => galleryHost.IsVisible = false, visible: false);
             image.IsVisible = true;
             AssertOpaque();
             AssertMaterial();
 
-            galleryHost.IsVisible = true;
+            ChangeNativeVideo(() => galleryHost.IsVisible = true, visible: true);
             AssertOpaque();
-            galleryVideo.IsVisible = false;
+            ChangeNativeVideo(() => galleryVideo.IsVisible = false, visible: false);
             AssertMaterial();
         }
         finally
@@ -561,6 +569,13 @@ public sealed class WindowMaterialEditorTests
             galleryHost.Children.Remove(galleryVideo);
             root.Children.Remove(inlineHost);
             root.Children.Remove(galleryHost);
+        }
+
+        void ChangeNativeVideo(Action change, bool visible)
+        {
+            change();
+            // Software-video platforms still exercise the shell's native-surface handoff with the same notifications.
+            if (softwareVideo) main.ChangeWindowMaterialVideoCount(visible);
         }
 
         void AssertOpaque()
@@ -794,7 +809,7 @@ public sealed class WindowMaterialEditorTests
         window.Resources["Workspace.Text"] = Brushes.White;
         window.Resources["Workspace.Muted"] = Brushes.White;
         window.Resources["Workspace.Accent"] = Brushes.White;
-        var flyout = new Flyout { Content = new TextBlock { Text = "Popup" } };
+        var flyout = new Flyout { Content = new TextBlock { Text = "Popup" }, FlyoutPresenterClasses = { "gallery-overflow" } };
         try
         {
             using var material = new WindowMaterialPresentation(window, root, () => { },
@@ -804,7 +819,7 @@ public sealed class WindowMaterialEditorTests
             flyout.ShowAt(anchor);
             Dispatcher.UIThread.RunJobs();
             IBrush? themed = Assert.IsType<FlyoutPresenter>(Assert.Single(window.OpenedPopups).Child).Background;
-            Assert.NotNull(themed);
+            Assert.Equal(byte.MaxValue, Assert.IsAssignableFrom<ISolidColorBrush>(themed).Color.A);
             if (!openBeforeMaterial)
             {
                 flyout.Hide();
@@ -829,7 +844,9 @@ public sealed class WindowMaterialEditorTests
             var plate = Assert.IsType<FlyoutPresenter>(Assert.Single(window.OpenedPopups).Child);
             var native = Assert.IsType<PopupRoot>(TopLevel.GetTopLevel(plate));
             Assert.Same(themed, plate.Background);
-            Assert.DoesNotContain(native.TransparencyLevelHint, level => level != WindowTransparencyLevel.None);
+            Assert.Equal(byte.MaxValue, Assert.IsAssignableFrom<ISolidColorBrush>(plate.Background).Color.A);
+            // Avalonia composites transparent rounded corners around the opaque flyout plate.
+            Assert.Equal([WindowTransparencyLevel.Transparent], native.TransparencyLevelHint);
         }
         finally
         {
