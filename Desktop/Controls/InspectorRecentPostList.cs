@@ -797,12 +797,13 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     return;
                 case (Key.Tab, KeyModifiers.None):
                     // MR-04/05: Tab steps through the opened reply's own stops (quoted post's close button, "Replies", the reader button) and
-                    // leaves the list from the last one toward the tabs of the panel; a closed row leaves the list at once. The button below
-                    // the list is never the next stop.
-                    if (!open) e.Handled = TabOut?.Invoke() == true;
+                    // leaves the list from the last one toward the tabs of the panel. A closed row offers its thumbnail before leaving.
+                    if (!open && onRow && RowOf(item)?.ThumbnailFocusTarget is { } thumbnail)
+                        e.Handled = FocusStop(thumbnail, KeyModifiers.None);
+                    else if (!open) e.Handled = TabOut?.Invoke() == true;
                     else if (RowOf(item) is { } opened) e.Handled = StepStop(opened, item, e.Source, 1);
                     return;
-                case (Key.Tab, KeyModifiers.Shift) when open && !onRow && RowOf(item) is { } back:
+                case (Key.Tab, KeyModifiers.Shift) when !onRow && RowOf(item) is { } back:
                     e.Handled = StepStop(back, item, e.Source, -1);
                     return;
             }
@@ -920,7 +921,6 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _excerpt[!TextBlock.LineHeightProperty] = new DynamicResourceExtension("Workspace.LineHeight.Body");
             _metadata.PropertyChanged += (_, e) => { if (e.Property == TextBlock.LineHeightProperty) RefreshSummaryHeight(); };
             _excerpt.PropertyChanged += (_, e) => { if (e.Property == TextBlock.LineHeightProperty) RefreshSummaryHeight(); };
-            AutomationProperties.SetAccessibilityView(_thumbnailFrame, AccessibilityView.Raw);
             AutomationProperties.SetAccessibilityView(_disclosure, AccessibilityView.Raw);
             AutomationProperties.SetLabeledBy(_body, _metadata);
             _media.SetInViewport(false);
@@ -946,6 +946,36 @@ internal sealed class InspectorRecentPostList : MountedListBox
             {
                 if (Item is { } item) _owner.MediaOpenRequested?.Invoke(entry, item);
             };
+            _media.MediaAction = (action, entry) =>
+            {
+                if (Item is { DataContext: InspectorRecentPost post } item)
+                    _owner.ActionRequested?.Invoke(action, post.Id, entry, item);
+            };
+            _media.CanCopyPostLink = entry => entry.Post is { } post && _owner.CanCopyPostLink?.Invoke(post.PostId) == true;
+            bool ThumbnailCurrent(GalleryEntry entry) => !_owner._paused && ReferenceEquals(_entry, entry)
+                && _thumbnailFrame.IsEffectivelyVisible;
+            void OpenThumbnail(GalleryEntry entry)
+            {
+                if (ThumbnailCurrent(entry) && _owner.PreviewAllowed?.Invoke(entry) != false && Item is { } item)
+                    _owner.MediaOpenRequested?.Invoke(entry, item);
+            }
+            _thumbnailFrame.Focusable = true;
+            _thumbnailFrame.KeyDown += (_, e) =>
+            {
+                if (!ItemActivation.IsPrimaryKey(e) || _entry is not { } entry) return;
+                e.Handled = true;
+                OpenThumbnail(entry);
+            };
+            ContextMenuHost.ForMedia(_thumbnailFrame, () => _entry is { } entry
+                ? InspectorPreviewActions.MediaMenu(entry, _thumbnailFrame, () => ThumbnailCurrent(entry),
+                    () => OpenThumbnail(entry))
+                : null);
+            _thumbnailFrame.AddHandler(DoubleTappedEvent, (_, e) =>
+            {
+                if (_entry is not { } entry) return;
+                e.Handled = true;
+                OpenThumbnail(entry);
+            }, RoutingStrategies.Bubble);
             _media.CurrentChanged += RefreshActions;
             _body.QuoteHover += (_, e) => _owner.QuoteHovered?.Invoke(e, _body);
             ReaderBodyTextBlock.SetFoldThresholdLines(_nestedBody, ReaderDisplayLimits.FoldLinesMaximum);
@@ -1168,10 +1198,13 @@ internal sealed class InspectorRecentPostList : MountedListBox
         }
 
         /// <summary>The keyboard stops inside an opened reply, in order: the quoted post's buttons, the reply buttons, the reader button.</summary>
+        internal Control? ThumbnailFocusTarget => _thumbnailFrame.IsEffectivelyVisible ? _thumbnailFrame : null;
+
         internal IReadOnlyList<Control> TabStops()
         {
             List<Control> stops = new(4);
-            stops.AddRange(_media.VideoTabStops());
+            if (_thumbnailFrame.IsEffectivelyVisible) stops.Add(_thumbnailFrame);
+            stops.AddRange(_media.MediaTabStops());
             if (_nested.IsVisible) { stops.Add(NestedOpen); stops.Add(NestedClose); }
             if (_replies.IsVisible) stops.AddRange(_replies.Children.OfType<Button>());
             if (_actions.IsVisible)
@@ -1280,6 +1313,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 _entry = next;
             }
             _thumbnailFrame.IsVisible = next != null;
+            if (next != null) AutomationProperties.SetName(_thumbnailFrame,
+                CommandCatalog.Label("gallery.open") + " · " + (next.Asset.OriginalFileName ?? next.Asset.RequestedFileName));
             RefreshSummaryHeight();
             RefreshThumbnail();
             RefreshActions();

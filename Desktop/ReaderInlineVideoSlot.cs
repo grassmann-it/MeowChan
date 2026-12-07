@@ -177,7 +177,6 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     private string _name = string.Empty;
     private Action? _openGallery;
     private string? _playerKey;
-    private MenuItem? _previewGalleryItem;
     private (IPointer Pointer, string? Key)? _pointerPlay;
     private bool _current;
     private bool _startsBlocked;
@@ -204,20 +203,21 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         _trackViewport = trackViewport;
         _viewport = initialViewport;
         Activator = CreateActivator();
-        if (showPlayMark)
+        if (showPlayMark) AddPlayMark(area, Activator);
+        area.DoubleTapped += (_, e) =>
         {
-            AddPlayMark(area, Activator);
-            MenuItem open = _previewGalleryItem = new();
-            open.Click += (_, _) => _openGallery?.Invoke();
-            area.ContextMenu = new ContextMenu { Items = { open } };
-            area.ContextMenu.Opening += (_, e) => e.Cancel = _openGallery == null;
-        }
+            if (_openGallery is not { } open || e.Source is not Visual source
+                || !Activator.IsVisualAncestorOf(source) && !ReferenceEquals(Activator, source)
+                    && Player?.IsVisualAncestorOf(source) != true && !ReferenceEquals(Player, source)
+                || MediaActions.MediaMenuPresenter.IsNativeTextSource(source)) return;
+            e.Handled = true;
+            open();
+        };
         // A pointer click on the activator is told apart from Space on it: pointer play gives the focus back, keyboard play moves it to the bar.
         // Enter opens the offered medium instead of invoking the button's native playback click.
         Activator.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.Handled || e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || _openGallery == null) return;
-            if (_activatorWhenIdle && !ShortcutService.Current.Matches(e, "gallery.open", ShortcutContext)) return;
             e.Handled = true;
             _openGallery();
         }, RoutingStrategies.Tunnel);
@@ -310,7 +310,6 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         string help = ReaderShortcutHelp.PlayHint(ShortcutContext);
         AutomationProperties.SetHelpText(Activator, help);
         ToolTip.SetTip(Activator, help);
-        if (_previewGalleryItem != null) _previewGalleryItem.Header = CommandCatalog.Label("gallery.open");
     }
 
     private void OnPreviewLanguageChanged(object? sender, EventArgs e)
@@ -377,7 +376,6 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     internal void WithdrawPreview()
     {
         if (_key == null) return;
-        if (_previewGalleryItem != null) _area.ContextMenu?.Close();
         OpenActions.Start(RetireForHostAsync, "reader.video.host-hidden");
         Offer(null, null, null, string.Empty);
     }

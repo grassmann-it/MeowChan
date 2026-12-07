@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -7,6 +9,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Gallery;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -15,8 +18,8 @@ internal sealed partial class BooruWorkbenchView
     internal const string MenuLoad = "booru.menu.load";
     internal const string MenuShowInMedia = "booru.menu.show-in-media";
     internal const string MenuFindSimilar = PhotoSimilarityMenu.CommandId;
-    internal const string MenuOpenPost = "booru.menu.open-post";
-    internal const string MenuCopyLink = "booru.menu.copy-link";
+    internal const string MenuOpenPost = "booru.media.openPost";
+    internal const string MenuCopyLink = "booru.media.copyPost";
     internal const string MenuCopyAttribution = "booru.menu.copy-attribution";
     internal const string MenuCheck = "booru.menu.check";
     internal const string MenuPause = "booru.menu.pause";
@@ -53,10 +56,10 @@ internal sealed partial class BooruWorkbenchView
         card.AttachedToVisualTree += (_, _) => ContextMenuHost.Install(card, compose, fallbackFocus);
     }
 
-    private ContextMenuBuilder? ComposeResultMenu(ResultActions result, Func<bool>? current = null)
+    private ContextMenuBuilder? ComposeResultMenu(ResultActions result, Func<bool> current)
     {
         if (!result.IsCurrent() || result.CurrentRow() is not { } row) return null;
-        bool IsTargetCurrent() => result.IsCurrent() && current?.Invoke() != false;
+        bool IsTargetCurrent() => result.IsCurrent() && current();
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(Texts.T("booru.ui.post.title", result.PostId));
         ResultCommand[] commands = result.Commands(row).ToArray();
         foreach (ResultCommand command in commands.Where(command => command.Action is ResultAction.Load or ResultAction.Cancel or ResultAction.Retry))
@@ -65,18 +68,16 @@ internal sealed partial class BooruWorkbenchView
             AddResultItem(menu, result, command, id, IsTargetCurrent);
         }
         if (commands.Any(command => command.Action == ResultAction.ShowInMedia))
-            menu.Command("thread.show-in-media", () => result.Run(ResultAction.ShowInMedia), entryId: MenuShowInMedia,
+            menu.Command("thread.show-in-media", () => { if (IsTargetCurrent()) result.Run(ResultAction.ShowInMedia); }, entryId: MenuShowInMedia,
                 label: Texts.T("booru.ui.result.showInMedia"), showShortcut: false, availableWhen: () => IsTargetCurrent() && result.CanRun(ResultAction.ShowInMedia));
         if (result.HasFindSimilarHost)
         {
             (bool similarAvailable, string? similarReason) = result.EvaluateFindSimilar(row);
-            menu.Command(PhotoSimilarityMenu.CommandId, () => result.Run(ResultAction.FindSimilar),
+            menu.Command(PhotoSimilarityMenu.CommandId, () => { if (IsTargetCurrent()) result.Run(ResultAction.FindSimilar); },
                 available: similarAvailable, reason: similarReason, keyContext: "booru",
                 availableWhen: () => IsTargetCurrent() && result.CanRun(ResultAction.FindSimilar));
         }
         menu.Section();
-        foreach (ResultCommand link in commands.Where(command => command.Action is ResultAction.Open or ResultAction.Copy))
-            AddResultItem(menu, result, link, link.Action == ResultAction.Open ? MenuOpenPost : MenuCopyLink, IsTargetCurrent);
         if (result.AttributionText(row) is not null)
             menu.Item(MenuCopyAttribution, Texts.T("booru.ui.attribution.copy"),
                 () => { if (IsTargetCurrent()) result.CopyAttribution(); },
@@ -86,8 +87,36 @@ internal sealed partial class BooruWorkbenchView
         return menu;
     }
 
+    private bool CanOpenResultMedia(ResultActions result) => result.CurrentRow() is { } row
+        && !row.Post.IsDeleted && !row.Post.IsBanned && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide;
+
+    private ContextMenu BuildResultMediaMenu(ResultActions result, Func<bool> ownsTarget, Func<bool> openGallery,
+        bool otherSources = false, Action<ContextMenuBuilder>? extendMenu = null)
+    {
+        bool Current() => ownsTarget() && result.IsCurrent();
+        Dictionary<MediaMenuAction, Func<Task>> handlers = new()
+        {
+            [MediaMenuAction.Open] = MediaSurfaceMenu.Action(() => openGallery())
+        };
+        if (result.CanRun(ResultAction.Open))
+            handlers[MediaMenuAction.OpenProviderPost] = MediaSurfaceMenu.Action(() => result.Run(ResultAction.Open));
+        if (result.CanRun(ResultAction.Copy))
+            handlers[MediaMenuAction.CopyProviderPost] = MediaSurfaceMenu.Action(() => result.Run(ResultAction.Copy));
+        IReadOnlyList<Control>? extra = null;
+        if (ComposeResultMenu(result, Current) is { } menu)
+        {
+            if (otherSources) AddOtherSourceMenu(menu, result, Current);
+            extendMenu?.Invoke(menu);
+            extra = menu.ComposeItems();
+        }
+        var post = result.Target.Post.Identity;
+        MediaMenuTarget target = new(BooruMediaIdentity.Thread(post), null, null, post.PostId, null, null, null, null);
+        return MediaSurfaceMenu.Build(MediaMenuSurface.Booru, target, Current, handlers,
+            extraItems: extra, hasProviderPost: true);
+    }
+
     private static void AddResultItem(ContextMenuBuilder menu, ResultActions result, ResultCommand command, string id, Func<bool>? current = null) =>
-        menu.Item(id, command.Label, () => result.Run(command.Action), reason: command.Reason,
+        menu.Item(id, command.Label, () => { if (current?.Invoke() != false) result.Run(command.Action); }, reason: command.Reason,
             availableWhen: () => current?.Invoke() != false && result.IsCurrent() && result.CanRun(command.Action), icon: command.Icon);
 
     private ContextMenuBuilder? ComposeWatcherMenu(Border card, string watcherId, string name, Func<bool> current)

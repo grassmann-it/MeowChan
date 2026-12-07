@@ -28,11 +28,11 @@ internal static class MediaMenuSurfacesChecks
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
     private static readonly ResourceId ThreadA = new("media-fixture", "g", "100");
 
-    // The common section in its one order (the tagging-queue entry sits right after the tag editor since 76620f29); the open command differs by id only (the media page opens its own window).
     private static readonly string[] Order =
     {
         "gallery.open", "favorites.toggle", "media.rating.edit", "media.queue.add",
-        "media.export-original", "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details", "gallery.show-in-thread"
+        "media.export-original", "media.copy-file", "media.copy-path", "media.copy-file-name",
+        "media.show-in-folder", "media.open-external", "media.details", "gallery.show-in-thread", "booru.media.openPost", "booru.media.copyPost"
     };
 
     internal static async Task RunAsync(MainWindow owner)
@@ -399,12 +399,15 @@ internal static class MediaMenuSurfacesChecks
         Require(menu.IsOpen && viewer.MediaMenuSession!.Target == MediaMenuTarget.Of(shown), "The gallery menu is not frozen to the shown medium.");
         string[] pointer = Snapshot(menu);
         Console.WriteLine("SMOKE media menu gallery: " + string.Join(" | ", pointer));
-        RequireOrder(menu, inGallery: true);
+        RequireOrder(menu);
         MenuItem rateAndTag = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.rating.edit");
         Require(rateAndTag.IsEnabled && Equals(rateAndTag.Header, CommandCatalog.Label("media.rating.edit")), "The gallery menu does not offer \"Rate and tag\".");
-        // "Open in gallery" is meaningless inside the gallery; every other common action agrees with the other surfaces.
-        Same("gallery pointer", pointer, "archive tiles", WithoutOpen(archiveTiles));
-        Same("gallery pointer", pointer, "media page", WithoutOpen(mediaPageBound));
+        Require(pointer.Single(line => line.StartsWith("gallery.open|", StringComparison.Ordinal)).Contains("|disabled:", StringComparison.Ordinal),
+            "An already open gallery must disable its open command.");
+        Require(pointer.Single(line => line.StartsWith("media.copy-file|", StringComparison.Ordinal)).Contains("|enabled|", StringComparison.Ordinal),
+            "The gallery must offer copying the shown file.");
+        Same("gallery pointer", WithoutGallerySpecificAvailability(pointer), "archive tiles", WithoutGallerySpecificAvailability(archiveTiles));
+        Same("gallery pointer", WithoutGallerySpecificAvailability(pointer), "media page", WithoutGallerySpecificAvailability(mediaPageBound));
         Capture(menu, "gallery");
         menu.Close();
         await IdleAsync();
@@ -513,13 +516,14 @@ internal static class MediaMenuSurfacesChecks
             return tag + "|" + item.Header + "|" + (item.IsEnabled ? "enabled" : "disabled:" + AutomationProperties.GetHelpText(item)) + "|" + check;
         }).ToArray();
 
-    private static string[] WithoutOpen(string[] snapshot) => snapshot.Where(line => !line.StartsWith("gallery.open|", StringComparison.Ordinal)).ToArray();
+    private static string[] WithoutGallerySpecificAvailability(string[] snapshot) => snapshot.Where(line =>
+        !line.StartsWith("gallery.open|", StringComparison.Ordinal) && !line.StartsWith("media.copy-file|", StringComparison.Ordinal)).ToArray();
 
-    private static void RequireOrder(ContextMenu menu, bool inGallery = false)
+    private static void RequireOrder(ContextMenu menu)
     {
         string[] tags = menu.Items.OfType<MenuItem>().Select(item => item.Tag as string == "media.open" ? "gallery.open" : item.Tag as string ?? "")
             .Where(Order.Contains).ToArray();
-        Require(tags.SequenceEqual(inGallery ? Order.Skip(1) : Order), "The common media section is not in the shared order: " + string.Join(", ", tags));
+        Require(tags.SequenceEqual(Order), "The common media section is not in the shared order: " + string.Join(", ", tags));
     }
 
     // Everything the surface adds itself must come after the common section.

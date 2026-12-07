@@ -65,8 +65,7 @@ public partial class ArchivePage
             list.AddHandler(PointerPressedEvent, OnArchiveListPointerPressed, RoutingStrategies.Tunnel);
             list.AddHandler(ContextRequestedEvent, OnArchiveContextRequested, RoutingStrategies.Tunnel);
         }
-        // The page's own tunnel handler of the media menus (InitializeArchiveMediaCommands, registered after this one) would otherwise see a
-        // right-click on a row's thumbnail or star first and answer it with the media menu of the OPEN thread; the row's own menu is the answer.
+        // A row button other than the media thumbnail opens the thread's context menu.
         AddHandler(ContextRequestedEvent, OnThreadRowContextRequested, RoutingStrategies.Tunnel);
     }
 
@@ -202,6 +201,12 @@ public partial class ArchivePage
     {
         if (sender is not Control list) return;
         bool rightButton = ContextClick.IsPress(e, list);
+        if (rightButton && ReferenceEquals(list, ArchiveThreads) && e.Source is Visual preview
+            && preview.FindAncestorOfType<ArchiveAttachmentView>(includeSelf: true) is { DataContext: ArchiveAttachmentRow { Compact: true } })
+        {
+            ContextClick.RequestOnMacControlPress(e, list);
+            return;
+        }
         if (!MainWindow.IsListCommandSource(e.Source, list)
             && !(rightButton && e.Source is Visual pressed && IsRowButtonPath(pressed.GetSelfAndVisualAncestors(), list))) return;
         _archivePointerContextHandled.Remove(list);

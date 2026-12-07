@@ -7,12 +7,16 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
 
 namespace MeowChan.Desktop;
@@ -255,6 +259,10 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
     private Size _box;
     private int _request;
     private bool _stopping;
+    private ArchiveAttachmentRow? _medium;
+    internal bool IsMediaMenuOpen => _frame.ContextMenu?.IsOpen == true;
+    internal Func<GalleryEntry, bool>? AllowsMedia { get; set; }
+    internal Func<GalleryEntry, Control, Task>? OpenGalleryAsync { get; set; }
 
     internal QuotePreviewMedia()
     {
@@ -275,7 +283,52 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
         _frame.Children.Add(_status);
         _frame.Children.Add(_count);
         View = new StackPanel { Name = "QuotePreviewMedia", Spacing = 4, Children = { _frame, _note } };
+        _frame.Focusable = true;
+        ContextMenuHost.ForMedia(_frame, BuildMediaMenu);
+        _frame.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(_frame).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed)
+                _frame.Focus(NavigationMethod.Pointer);
+        };
+        _frame.DoubleTapped += (_, e) =>
+        {
+            if (MediaMenuPresenter.IsNativeTextSource(e.Source)) return;
+            e.Handled = true;
+            OpenCurrent();
+        };
+        _frame.KeyDown += (_, e) =>
+        {
+            if (!ReferenceEquals(e.Source, _frame) || !ItemActivation.IsPrimaryKey(e)) return;
+            e.Handled = true;
+            OpenCurrent();
+        };
         _ = new VideoPlaybackHost(View, visible => { if (!visible) Clear(); });
+    }
+
+    private bool CanOpen(GalleryEntry entry) => !_stopping && _frame.IsEffectivelyVisible && _frame.IsAttachedToVisualTree()
+        && _medium is { Attachment.IsDeleted: false } row && ReferenceEquals(row.DisplayEntry, entry) && AllowsMedia?.Invoke(entry) != false;
+
+    private void OpenCurrent()
+    {
+        if (_medium?.DisplayEntry is { } entry && CanOpen(entry) && OpenGalleryAsync is { } open)
+            OpenActions.Start(() => open(entry, _frame), "reader.quotePreview.gallery");
+    }
+
+    private ContextMenu? BuildMediaMenu()
+    {
+        if (_medium is not { } row) return null;
+        GalleryEntry? entry = row.DisplayEntry;
+        bool Current() => !_stopping && _frame.IsEffectivelyVisible && _frame.IsAttachedToVisualTree()
+            && ReferenceEquals(_medium, row) && ReferenceEquals(row.DisplayEntry, entry);
+        Dictionary<MediaMenuAction, Func<Task>> handlers = new();
+        if (entry != null)
+        {
+            if (OpenGalleryAsync is { } open)
+                handlers[MediaMenuAction.Open] = () => CanOpen(entry) ? open(entry, _frame) : Task.CompletedTask;
+            MediaSurfaceMenu.AddFileName(handlers, _frame, entry);
+        }
+        return MediaSurfaceMenu.Build(MediaMenuSurface.QuotePreview, entry == null ? null : MediaMenuTarget.Of(entry),
+            Current, handlers, present: entry != null);
     }
 
     /// <summary>The frame and the note line; the page puts it above the preview's text.</summary>
@@ -313,6 +366,7 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
         Clear();
         int request = _request;
         _box = box;
+        _medium = row;
         Kind = QuotePreviewMediaRules.Classify(row.Attachment);
         SetFrame(QuotePreviewMediaRules.Provisional(row.Attachment, box));
         _frame.IsVisible = true;
@@ -481,6 +535,8 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
         Bitmap? bitmap = _bitmap;
         _bitmap = null;
         if (bitmap != null) MediaTileThumbnails.Release(bitmap);
+        _medium = null;
+        _frame.ContextMenu?.Close();
         Kind = QuotePreviewMediaKind.None;
         _frame.IsVisible = false;
         _status.IsVisible = false;

@@ -18,7 +18,14 @@ internal enum MediaMenuSurface
     MediaPage,
     Gallery,
     /// <summary>The transparent window over a natively rendered video (Windows); the same menu as the gallery viewport.</summary>
-    NativeVideoOverlay
+    NativeVideoOverlay,
+    GalleryFilmstrip,
+    Inspector,
+    Booru,
+    Watcher,
+    Tagging,
+    ArchiveThreadPreview,
+    QuotePreview
 }
 
 /// <summary>The common media actions. The declaration order is the menu order on every surface.</summary>
@@ -121,9 +128,10 @@ internal sealed record MediaMenuFacts(MediaMenuSurface Surface, MediaMenuTarget?
     internal bool DetailsWired { get; init; } = true;
     internal MediaMenuPostScope Posts { get; init; } = MediaMenuPostScope.None;
     internal bool ShowInThreadWired { get; init; } = true;
-    /// <summary>The target is a downloaded Danbooru medium; only then the provider post actions exist.</summary>
+    /// <summary>The medium has a provider identity for source-post actions.</summary>
     internal bool ProviderMedia { get; init; }
     internal bool ProviderPostKnown { get; init; }
+    internal bool? ProviderCopyWired { get; init; }
     internal bool ProviderWired { get; init; } = true;
 }
 
@@ -191,8 +199,6 @@ internal static class MediaMenuComposition
 {
     internal static IReadOnlyList<MediaMenuAction> Order { get; } = Enum.GetValues<MediaMenuAction>();
 
-    internal static string OpenCommand(MediaMenuSurface surface) => "gallery.open";
-
     internal static MediaMenuModel Compose(MediaMenuFacts facts)
     {
         ArgumentNullException.ThrowIfNull(facts);
@@ -201,16 +207,14 @@ internal static class MediaMenuComposition
         string? NeedsFile() => facts.Present ? null : MediaMenuReasons.NotSaved;
         void Add(MediaMenuAction action, string? commandId, string label, bool available, string? reason, bool? isChecked = null,
             string? textKey = null, bool showShortcut = true) =>
-            items.Add(new(action, commandId, textKey, label, available, available ? null : reason, isChecked) { ShowShortcut = showShortcut });
+            items.Add(new(action, commandId, textKey, label, available, available ? null : reason, isChecked)
+                { ShowShortcut = showShortcut });
 
-        // "Open in gallery" is meaningless inside the gallery, so the gallery and its overlay do not list it.
-        if (!inGallery)
-        {
-            string reason = NeedsFile() ?? (facts.SeveralSelected ? MediaMenuReasons.SeveralSelected
-                : !facts.InGallerySequence ? MediaMenuReasons.NotInSequence : MediaMenuReasons.Unavailable);
-            Add(MediaMenuAction.Open, OpenCommand(facts.Surface), CommandCatalog.Label("gallery.open"),
-                facts.Present && facts.GalleryWired && facts.InGallerySequence && !facts.SeveralSelected, reason);
-        }
+        string openReason = NeedsFile() ?? (facts.SeveralSelected ? MediaMenuReasons.SeveralSelected
+            : !facts.InGallerySequence ? MediaMenuReasons.NotInSequence : MediaMenuReasons.Unavailable);
+        Add(MediaMenuAction.Open, "gallery.open", CommandCatalog.Label("gallery.open"),
+            !inGallery && facts.Present && facts.GalleryWired && facts.InGallerySequence && !facts.SeveralSelected,
+            openReason, showShortcut: !inGallery);
         string favoriteLabel = facts.Favorite switch
         {
             MediaMenuFavorite.On => Texts.T("viewer.favorite.remove"),
@@ -235,9 +239,8 @@ internal static class MediaMenuComposition
             facts.Present && facts.ExportWired, NeedsFile() ?? MediaMenuReasons.Unavailable);
         // One file each (MD-01/KB-06): with several selected they say so instead of acting on one of them; the other entries act on the selection.
         string? OneFile() => NeedsFile() ?? (facts.SeveralSelected ? MediaMenuReasons.SeveralSelected : null);
-        if (inGallery)
-            Add(MediaMenuAction.CopyFile, "media.copy-file", CommandCatalog.Label("media.copy-file"),
-                facts.Present && facts.CopyFileWired && !facts.SeveralSelected, OneFile() ?? MediaMenuReasons.Unavailable);
+        Add(MediaMenuAction.CopyFile, "media.copy-file", CommandCatalog.Label("media.copy-file"),
+            facts.Present && facts.CopyFileWired && !facts.SeveralSelected, OneFile() ?? MediaMenuReasons.Unavailable);
         Add(MediaMenuAction.CopyPath, "media.copy-path", CommandCatalog.Label("media.copy-path"),
             facts.Present && facts.CopyPathWired && !facts.SeveralSelected, OneFile() ?? MediaMenuReasons.Unavailable);
         Add(MediaMenuAction.CopyFileName, "media.copy-file-name", CommandCatalog.Label("media.copy-file-name"),
@@ -255,13 +258,10 @@ internal static class MediaMenuComposition
             facts.Posts == MediaMenuPostScope.Several ? MediaMenuReasons.SeveralPosts
                 : facts.Posts == MediaMenuPostScope.None ? MediaMenuReasons.NoPost
                 : facts.SeveralSelected ? MediaMenuReasons.SeveralSelected : MediaMenuReasons.Unavailable);
-        if (facts.ProviderMedia)
-        {
-            bool provider = facts.ProviderWired && facts.ProviderPostKnown && !facts.SeveralSelected;
-            string reason = facts.SeveralSelected ? MediaMenuReasons.SeveralSelected : MediaMenuReasons.ProviderPost;
-            Add(MediaMenuAction.OpenProviderPost, null, Texts.T("booru.media.openPost"), provider, reason, textKey: "booru.media.openPost");
-            Add(MediaMenuAction.CopyProviderPost, null, Texts.T("booru.media.copyPost"), provider, reason, textKey: "booru.media.copyPost");
-        }
+        bool provider = facts.ProviderMedia && facts.ProviderPostKnown && !facts.SeveralSelected;
+        string providerReason = facts.SeveralSelected ? MediaMenuReasons.SeveralSelected : MediaMenuReasons.ProviderPost;
+        Add(MediaMenuAction.OpenProviderPost, null, Texts.T("booru.media.openPost"), provider && facts.ProviderWired, providerReason, textKey: "booru.media.openPost");
+        Add(MediaMenuAction.CopyProviderPost, null, Texts.T("booru.media.copyPost"), provider && (facts.ProviderCopyWired ?? facts.ProviderWired), providerReason, textKey: "booru.media.copyPost");
         return new MediaMenuModel(facts.Surface, facts.Target, items);
     }
 }

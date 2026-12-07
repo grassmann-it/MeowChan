@@ -368,8 +368,9 @@ public sealed class DownloadsInspectorUx5Tests
             ListBoxItem remoteRow = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(0));
             remoteRow.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             await BooruTestSupport.WaitAsync(() => window.BooruPageForTests is { IsEffectivelyVisible: true } booru
-                && booru.Model.Search.View.ExecutedPostIdentity == remoteKey,
-                "Enter on a remote-only finding opened the post in Booru");
+                && booru.Model.Search.View.ExecutedPostIdentity == remoteKey
+                && booru.View.ResultView == BooruResultView.Gallery && booru.View.Gallery.CurrentPostId == remoteKey.PostId,
+                "Enter opened the exact remote finding in Booru’s gallery");
             Assert.Equal(["42"], search.PostReads);
 
             window.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

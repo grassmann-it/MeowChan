@@ -8,6 +8,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Input;
 using MeowChan.Archive;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -29,30 +30,38 @@ internal sealed record MiniReaderQuoteContent(string Header, string Body, Archiv
     }
 
     internal static ArchiveAttachmentRow SavedMedium(ArchivedThreadView thread, CapturedPost post, CapturedAttachment attachment,
-        ThumbnailDecodeGate gate, Func<CancellationToken, Task<InspectorManifestSet>> readManifests, bool allowSavedVersions) =>
-        new(attachment)
+        ThumbnailDecodeGate gate, Func<CancellationToken, Task<InspectorManifestSet>> readManifests, bool allowSavedVersions)
+    {
+        ArchiveAttachmentRow row = new(attachment);
+        row = row with
         {
             LoadSized = (width, height, token) => LoadSavedMediumAsync(thread, post, attachment, gate, readManifests,
-                allowSavedVersions, width, height, token)
+                allowSavedVersions, width, height, row.SetDisplayEntry, token)
         };
+        return row;
+    }
 
     private static async Task<Bitmap?> LoadSavedMediumAsync(ArchivedThreadView thread, CapturedPost post, CapturedAttachment attachment,
         ThumbnailDecodeGate gate, Func<CancellationToken, Task<InspectorManifestSet>> readManifests, bool allowSavedVersions,
-        int width, int height, CancellationToken token)
+        int width, int height, Action<GalleryEntry?> show, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         InspectorManifestSet set = await readManifests(token);
-        ArchiveAssetRow? row = await Task.Run(() =>
+        ResolvedMediaAttachment? match = await Task.Run(() =>
         {
             if (set.Failure != null && attachment.AttachmentRevisionKey == null) return null;
             var resolver = new MediaAttachmentResolver.SnapshotSet(set.Manifests, token);
             ResourceId id = thread.Summary.Id;
-            ResolvedMediaAttachment? match = allowSavedVersions
+            return allowSavedVersions
                 ? resolver.ResolveForDisplay(id, post.PostId, attachment, indexVersions: false)
                 : resolver.Resolve(id, post.PostId, attachment) ?? resolver.ResolvePreviewFallback(id, post.PostId, attachment);
-            return match == null ? null : new ArchiveAssetRow(match.Snapshot, match.Asset);
         }, token);
-        if (row == null) return null;
+        token.ThrowIfCancellationRequested();
+        if (match == null) { show(null); return null; }
+        ResourceId resource = thread.Summary.Id;
+        show(new GalleryEntry(new(resource, match.Snapshot.Directory, match.Asset.AssetId), match.Snapshot, match.Asset,
+            post, attachment, !match.Asset.IsCurrent, false) { AttachmentResolution = match });
+        ArchiveAssetRow row = new(match.Snapshot, match.Asset);
         if (!row.Asset.PreviewOnly && SavedMediaTypes.Classify(row.Asset.OriginalFileName ?? row.Asset.Path) == SavedMediaKind.Video)
             return await MediaTileThumbnails.LoadPosterAsync(row.Manifest, row.Asset, null, width, height, null, token, gate);
         return await MediaTileThumbnails.KeepGatedAsync(gate, ThumbnailDecodePriority.Image, key: null,
@@ -61,7 +70,7 @@ internal sealed record MiniReaderQuoteContent(string Header, string Body, Archiv
     }
 }
 
-/// <summary>One passive quote card per Mini-Reader. It uses the Reader's sized media view with still frames.</summary>
+/// <summary>One quote card per Mini-Reader. It uses the Reader's sized media view with still frames.</summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001",
     Justification = "The popup cancels its request on close and detach. ShowAsync disposes the source.")]
 internal sealed class MiniReaderQuotePreview : Popup
@@ -79,6 +88,7 @@ internal sealed class MiniReaderQuotePreview : Popup
     };
     private readonly QuotePreviewMedia _media = new() { Autoplay = false };
     private readonly Border _card;
+    private long _pointerTransferUntil;
     private Control? _anchor;
     private int _revision;
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
@@ -91,7 +101,7 @@ internal sealed class MiniReaderQuotePreview : Popup
         Grid.SetRow(_body, 2);
         _card = new Border
         {
-            Classes = { "workspace-overlay" }, ClipToBounds = true, IsHitTestVisible = false,
+            Classes = { "workspace-overlay" }, ClipToBounds = true,
             Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8),
             Child = new Grid
             {
@@ -100,7 +110,6 @@ internal sealed class MiniReaderQuotePreview : Popup
             }
         };
         _card[!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Elevation.E4.Shadow");
-        IsHitTestVisible = false;
         ShouldUseOverlayLayer = true;
         IsLightDismissEnabled = false;
         Placement = PlacementMode.Custom;
@@ -110,6 +119,7 @@ internal sealed class MiniReaderQuotePreview : Popup
             ViewportToolTip.PlacePassivePopup(placement, () => { if (revision == _revision) Hide(); });
         };
         Child = _card;
+        _card.PointerExited += (_, _) => _pointerTransferUntil = Environment.TickCount64 + QuotePreviewHoverState.CloseGraceMs;
         Closed += (_, _) => Hide();
         DetachedFromVisualTree += (_, _) => Hide();
     }
@@ -122,13 +132,16 @@ internal sealed class MiniReaderQuotePreview : Popup
         Func<CancellationToken, Task<MiniReaderQuoteContent?>> load)
     {
         Hide();
-        TransientHover.Replace(this, anchor, hovered => { if (!hovered) Hide(); });
+        _anchor = anchor;
+        anchor.PointerExited += OnAnchorExited;
+        TransientHover.Replace(this, anchor, hovered => { if (!hovered) Hide(); },
+            extraPointer: () => IsOpen && (_card.IsPointerOver || Environment.TickCount64 <= _pointerTransferUntil),
+            interactivePreview: _card, keepWhilePopup: () => _media.IsMediaMenuOpen);
         if (TransientHover.Current(this)?.IsCurrent != true)
         {
-            TransientHover.Release(this);
+            Hide();
             return;
         }
-        _anchor = anchor;
         CancellationTokenSource request = _pending = new();
         OpenActions.Start(() => ShowAsync(anchor, area, delay, maxLines, load, request), "reader.mini-quote-preview");
     }
@@ -185,9 +198,16 @@ internal sealed class MiniReaderQuotePreview : Popup
             _media.Show(content.Medium!, content.MediaCount, new Size(mediaWidth, mediaHeight), top.RenderScaling, ReaderInlineVideoOptions.Default);
     }
 
+    private void OnAnchorExited(object? sender, PointerEventArgs e)
+    {
+        if (sender is Control anchor) Leave(anchor);
+    }
+
     internal void Leave(Control anchor)
     {
-        if (ReferenceEquals(anchor, _anchor)) Hide();
+        if (!ReferenceEquals(anchor, _anchor)) return;
+        if (ShowsMedia) _pointerTransferUntil = Environment.TickCount64 + QuotePreviewHoverState.CloseGraceMs;
+        else Hide();
     }
 
     internal void Hide()
@@ -196,7 +216,9 @@ internal sealed class MiniReaderQuotePreview : Popup
         ++_revision;
         _pending?.Cancel();
         _pending = null;
+        if (_anchor != null) _anchor.PointerExited -= OnAnchorExited;
         _anchor = null;
+        _pointerTransferUntil = 0;
         TransientHover.Release(this);
         _media.Clear();
         if (IsOpen) IsOpen = false;

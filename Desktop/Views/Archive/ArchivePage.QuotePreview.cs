@@ -192,7 +192,7 @@ public partial class ArchivePage
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            if (_quotePreviewHover.GraceElapsed()) CloseQuotePreview();
+            if (_quotePreviewHover.GraceElapsed() && _quotePreviewMedia?.IsMediaMenuOpen != true) CloseQuotePreview();
         };
         return timer;
     }
@@ -255,6 +255,9 @@ public partial class ArchivePage
         _quotePreviewMedia = new QuotePreviewMedia
         {
             PlaybackGate = PlaybackGate,
+            AllowsMedia = entry => !_ended && _available && !_readerView.HideMedia && _thread?.Summary.Id == entry.Key.Thread
+                && entry.Post is { } post && !PostFilterConceals(post),
+            OpenGalleryAsync = OpenQuotePreviewGalleryAsync,
             FrameSized = size =>
             {
                 if (!QuotePreviewMediaHost.IsVisible) return;
@@ -262,6 +265,8 @@ public partial class ArchivePage
                 card.MaxWidth = Math.Max(QuotePreviewMediaRules.TextOnlyMaxWidth, size.Width + padding.Left + padding.Right + border.Left + border.Right);
             }
         };
+        SidebarQuotePreview.Media.AllowsMedia = _ => !_ended && _available && _mediaSidebarShown && !_readerView.HideMedia;
+        SidebarQuotePreview.Media.OpenGalleryAsync = OpenQuotePreviewGalleryAsync;
         QuotePreviewMediaHost.Children.Add(_quotePreviewMedia.View);
         // The preview takes the pointer: it stays open while the pointer is on it, and a click opens the quoted post (as the reference does).
         card.PointerEntered += (_, _) =>
@@ -276,7 +281,8 @@ public partial class ArchivePage
         card.AddHandler(PointerReleasedEvent, (_, e) =>
         {
             // The video's own click (pause, continue) is handled by its player.
-            if (e.Handled || e.InitialPressMouseButton != MouseButton.Left || _quotePreviewRow is not { } row) return;
+            if (e.Handled || e.InitialPressMouseButton != MouseButton.Left || _quotePreviewRow is not { } row
+                || e.Source is Visual source && source.GetSelfAndVisualAncestors().Contains(_quotePreviewMedia.Frame)) return;
             e.Handled = true;
             OpenActions.Start(() => NavigateQuoteAsync(row), "reader.quotePreview.open");
         }, RoutingStrategies.Bubble);
@@ -359,7 +365,8 @@ public partial class ArchivePage
         {
             TransientHover.Replace(this, target, hovered => { if (!hovered) CloseQuotePreview(); },
                 () => QuotePreviewPopup.IsOpen && (QuotePreviewCard.IsPointerOver
-                    || _quotePreviewCloseTimer?.IsEnabled == true && TopLevel.GetTopLevel(target)?.IsPointerOver == true));
+                    || _quotePreviewCloseTimer?.IsEnabled == true && TopLevel.GetTopLevel(target)?.IsPointerOver == true),
+                interactivePreview: QuotePreviewCard, keepWhilePopup: () => _quotePreviewMedia?.IsMediaMenuOpen == true);
         }
         ShowQuoteHighlight(row);
         if (immediate) { ShowQuotePreview(); return; }
@@ -466,6 +473,20 @@ public partial class ArchivePage
 
     // The quoted post's first medium above its text, as large as the reader and the window allow (QuotePreviewMediaRules). A post whose media the
     // view hides, or that a post filter conceals, shows its text only; a medium that is not saved leaves a short note instead of the frame.
+    private async Task OpenQuotePreviewGalleryAsync(GalleryEntry entry, Control origin)
+    {
+        QuotePreviewMedia? media = ReferenceEquals(origin, SidebarQuotePreview.Media.Frame) ? SidebarQuotePreview.Media : _quotePreviewMedia;
+        if (OpenMediaGallery is not { } open || media?.AllowsMedia?.Invoke(entry) != true) return;
+        ArchivedThreadView? thread = _thread;
+        CompiledPostFilters filters = _postFilter.Filters;
+        Func<bool> current = () => ReferenceEquals(_thread, thread) && ReferenceEquals(filters, _postFilter.Filters)
+            && media.AllowsMedia?.Invoke(entry) == true;
+        GallerySelectionGuard = current;
+        CloseQuotePreview();
+        try { await open([entry], entry.EntryKey, origin); }
+        finally { if (ReferenceEquals(GallerySelectionGuard, current)) GallerySelectionGuard = null; }
+    }
+
     private void ShowQuotePreviewMedia(CapturedPost post, Control target)
     {
         Border card = QuotePreviewCard;

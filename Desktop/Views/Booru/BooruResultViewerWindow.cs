@@ -87,7 +87,6 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
                 throw new InvalidOperationException("The current Booru preview is unavailable.");
             return decoder.DecodeAsync(bytes, request, _appliedLimits, token);
         };
-        _viewer.AddHandler(ContextRequestedEvent, (_, e) => e.Handled = true, RoutingStrategies.Tunnel);
         _toolbar = new("BooruViewer", popout: true, panelToggle: _tagsToggle);
         _tagsToggle.Content = CommandBindings.ButtonIcon("panel-right", 16, byKey: true);
         IconButtons.Record(_tagsToggle, "panel-right");

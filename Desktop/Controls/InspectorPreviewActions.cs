@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
 
 namespace MeowChan.Desktop.Controls;
@@ -44,6 +47,32 @@ internal static class InspectorPreviewActions
         AutomationProperties.SetName(button, label);
         ToolTip.SetShowOnDisabled(button, true);
         ToolTip.SetTip(button, unavailable ?? label);
+    }
+
+    internal static ContextMenu MediaMenu(GalleryEntry entry, Control origin, Func<bool> current,
+        Action openGallery, Action<InspectorPreviewAction>? invoke = null, bool canCopy = false)
+    {
+        Dictionary<MediaMenuAction, Func<Task>> handlers = new() { [MediaMenuAction.Open] = MediaSurfaceMenu.Action(openGallery) };
+        List<Control>? extra = null;
+        MediaSurfaceMenu.AddFileName(handlers, origin, entry);
+        if (invoke != null)
+        {
+            handlers[MediaMenuAction.ShowInFolder] = MediaSurfaceMenu.Action(() => invoke(InspectorPreviewAction.ShowFile));
+            if (TagQueueActions.BlockedReason(entry) == null)
+                handlers[MediaMenuAction.Queue] = MediaSurfaceMenu.Action(() => invoke(InspectorPreviewAction.Queue));
+            if (entry.Post != null)
+                handlers[MediaMenuAction.ShowInThread] = MediaSurfaceMenu.Action(() => invoke(InspectorPreviewAction.Reader));
+            if (canCopy)
+            {
+                MenuItem copy = CommandBindings.CreateMenuItem("post.copy-link",
+                    () => { if (current()) invoke(InspectorPreviewAction.CopyLink); }, current);
+                copy.Tag = "post.copy-link";
+                AutomationProperties.SetAutomationId(copy, "post.copy-link");
+                extra = [copy];
+            }
+        }
+        return MediaSurfaceMenu.Build(MediaMenuSurface.Inspector, MediaMenuTarget.Of(entry),
+            current, handlers, hasPost: entry.Post != null, extraItems: extra);
     }
 
     internal static ContextMenuBuilder Menu(bool primary, bool hasPost, bool canCopy, GalleryEntry? entry,

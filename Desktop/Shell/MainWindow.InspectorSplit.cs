@@ -97,7 +97,9 @@ public partial class MainWindow
             SelectInspectorSplitMedia(index);
             OpenCurrentInspectorSplitGallery();
         };
+        InspectorSplitMedia.StripTargetIsCurrent = target => InspectorSplitEntryFor(target) != null;
         InspectorSplitMedia.OpenTagsAsync = EditInspectorSplitTagsAsync;
+        InstallInspectorSplitMediaMenus();
         InspectorSplitMedia.AddHandler(KeyDownEvent, OnInspectorSplitMediaKey, RoutingStrategies.Tunnel);
         _inspectorSplitResizeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(InspectorVideoPosters.ResizeDelayMilliseconds) };
         _inspectorSplitResizeTimer.Tick += (_, _) =>
@@ -302,6 +304,8 @@ public partial class MainWindow
 
     private void RenderInspectorSplitMedia()
     {
+        InspectorSplitMedia.FrameArea.ContextMenu?.Close();
+        InspectorSplitMedia.Strip.ContextMenu?.Close();
         GalleryEntryKey? previous = InspectorSplitCurrent?.EntryKey;
         _shownInspectorSplitEntries = _inspectorSplitEntries;
         int index = -1;
@@ -584,10 +588,44 @@ public partial class MainWindow
     private Task ReleaseInspectorVideosAsync() => Task.WhenAll(
         InspectorSplitVideo?.RetireForHostAsync() ?? Task.CompletedTask, _inspectorVideoController.ReleaseAllAsync());
 
+    private GalleryEntry? InspectorSplitEntryFor(ReaderMediaSidebar.StripTarget target) =>
+        (uint)target.Index < (uint)_shownInspectorSplitEntries.Count
+        && _shownInspectorSplitEntries[target.Index] is { } entry && InspectorSplitKey(entry) == target.AttachmentKey
+            ? entry : null;
+
+    private void InstallInspectorSplitMediaMenus()
+    {
+        ReaderMediaSidebar sidebar = InspectorSplitMedia;
+        ContextMenuHost.ForMedia(sidebar, () =>
+        {
+            if (InspectorSplitCurrent is not { } entry || sidebar.IsShowingStalePicture) return null;
+            bool Current() => !_inspectorSplitPaused && ReferenceEquals(InspectorSplitCurrent, entry) && !sidebar.IsShowingStalePicture;
+            return InspectorSplitMediaMenu(entry, sidebar.FrameArea, Current);
+        }, resolveOrigin: () => sidebar.FrameArea,
+            acceptSource: source => ReferenceEquals(source, sidebar) || ReferenceEquals(source, sidebar.Frame)
+                || sidebar.IsMediaSurfaceSource(source, InspectorSplitVideo));
+        ContextMenuTarget stripTarget = new(sidebar.Strip);
+        ContextMenuHost.ForMedia(sidebar.Strip, () =>
+        {
+            if (stripTarget.Find<ListBoxItem>() is not { Tag: ReaderMediaSidebar.StripTarget target } item
+                || InspectorSplitEntryFor(target) is not { } entry) return null;
+            bool Current() => !_inspectorSplitPaused && ReferenceEquals(item.Tag, target)
+                && ReferenceEquals(InspectorSplitEntryFor(target), entry) && item.IsAttachedToVisualTree();
+            return InspectorSplitMediaMenu(entry, item, Current);
+        });
+    }
+
+    private ContextMenu InspectorSplitMediaMenu(GalleryEntry entry, Control origin, Func<bool> current) =>
+        InspectorPreviewActions.MediaMenu(entry, origin, current,
+            () => OpenActions.Start(() => OpenInspectorGalleryAsync(entry, origin), "inspector.post-gallery"),
+            entry.Post is { } post
+                ? action => OpenActions.Start(() => RunInspectorPostActionAsync(action, post.PostId, entry, origin), "inspector.split-action")
+                : null, entry.Post is { } linked && InspectorPostLink(linked.PostId) != null);
+
     private void OpenCurrentInspectorSplitGallery()
     {
         FlushInspectorSplitFollow();
-        if (InspectorSplitCurrent is { } entry)
+        if (InspectorSplitCurrent is { } entry && AllowsInspectorSplitMedia(entry))
             OpenActions.Start(() => OpenInspectorGalleryAsync(entry, InspectorSplitMedia), "inspector.post-gallery");
     }
 

@@ -372,7 +372,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _navigationPending = false;
         _browseQueue.Clear();
         PauseSlideshow();
-        CancelFilmstripContextRequest();
         InvalidateMediaMenu();
         SetAssociationIndex(entries, revision);
         if (_filmstrip.IsKeyboardFocusWithin) FocusGallerySurface();
@@ -1190,7 +1189,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         if (_viewerInteractionStopped || _sessionCancellation.IsCancellationRequested
             || expectedRequestGeneration is int expected && expected != _request) return Task.CompletedTask;
-        CancelFilmstripContextRequest();
         int failureRequest = ++_request;
         CancelLoads(); UnbindVideoPlaybackSignals();
         ResetSavedRotation();
@@ -1565,8 +1563,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (_entry?.EntryKey != entry.EntryKey && QuickTagPopover.Current is { } popover
             && ReferenceEquals(popover.Anchor, _filmstrip))
             popover.Close(QuickTagPopoverCloseReason.Stale);
-        if (_filmstripContextTarget is { } contextTarget && contextTarget.Key != entry.Key) CancelFilmstripContextRequest();
-        int filmstripContextRequest = _filmstripContextRequest;
         _favoriteGestureKey = null; // a new medium starts with no held favourite key
         // A retiring/disabled transport otherwise leaves FocusManager with no target;
         // subsequent keys then originate on Window and never tunnel through the viewer.
@@ -1714,7 +1710,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             // during loading may still need Play; never Pause because progression is stopped.
             if (_slideshow.IsRunning) await _video.PlayForSlideshowAsync();
             RefreshPlaybackControls();
-            CompleteFilmstripContextRequest(entry, filmstripContextRequest);
             return;
         }
         ApplyOverlayPlacement();
@@ -1723,13 +1718,11 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             StopSlideshow();
             ShowFileOnlyPlate(entry);
             UpdateBlurredBackdropForCurrentImage();
-            CompleteFilmstripContextRequest(entry, filmstripContextRequest);
             return;
         }
         await LoadSavedRotationAsync(entry, request, keepCurrentRotation, cancellationToken);
         if (!IsSavedRotationCurrent(request, entry, cancellationToken)) return;
         await RequestDecodeAsync(CurrentFitRequest(_rotationToRestore), debounce: false);
-        CompleteFilmstripContextRequest(entry, filmstripContextRequest);
     }
 
     private Task EnsureDetailAsync()
@@ -2099,7 +2092,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private void RequestGalleryMove(int delta)
     {
         if (delta == 0) return;
-        CancelFilmstripContextRequest();
         if (!(delta < 0 ? _galleryPreviousAvailable : _galleryNextAvailable)) return;
         _browseQueue.Clear(); // an explicit move supersedes wheel turns still waiting
         _navigationPending = true; // No old-media timer while the shell resolves the next entry.
@@ -2191,6 +2183,11 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         { ConsumeContextKey(e, menuOwner.ContextMenu); return; }
         if (MeowChan.Desktop.MediaActions.MediaMenuPresenter.IsContextKey(e) && IsLayoutMenuKeySource(e.Source) && ShowLayoutContextMenu())
         { ConsumeContextKey(e, LayoutContextMenu); return; }
+        if (ContextClick.IsKey(e) && _filmstrip.TryRequestTileContext(e.Source))
+        {
+            ConsumeContextKey(e, _mediaMenuPresenter.Menu);
+            return;
+        }
         if (_entry != null && ContextClick.IsKey(e))
         {
             Control? panel = e.Source is Visual source && _contextPanel.IsVisualAncestorOf(source) ? _contextPanel : null;

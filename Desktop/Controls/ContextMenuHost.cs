@@ -23,13 +23,14 @@ internal sealed class ContextMenuHost : IDisposable
     private static readonly TimeSpan PairedRequestWindow = TimeSpan.FromMilliseconds(400);
 
     private readonly Control _origin;
-    private readonly Func<ContextMenuBuilder?> _compose;
+    private readonly Func<ContextMenu?> _compose;
     private readonly Func<Control>? _resolveOrigin;
     private readonly Func<object?, bool>? _acceptSource;
     private readonly bool _toggle;
     private readonly PlacementMode _placement;
     private readonly Button? _toggleAnchor;
     private readonly bool _allowNativeContextKey;
+    private readonly bool _allowItemControls;
     private Control? _openOn;
     private readonly Action? _fallbackFocus;
     private ContextMenu? _menu;
@@ -49,11 +50,23 @@ internal sealed class ContextMenuHost : IDisposable
     internal ContextMenuHost(Control origin, Func<ContextMenuBuilder?> compose, Action? fallbackFocus = null, Func<Control>? resolveOrigin = null,
         Func<object?, bool>? acceptSource = null, bool toggle = false, bool allowNativeContextKey = false, Button? toggleAnchor = null,
         PlacementMode placement = PlacementMode.BottomEdgeAlignedLeft)
+        : this(origin, () => compose()?.Build(), fallbackFocus, resolveOrigin, acceptSource, toggle, allowNativeContextKey, toggleAnchor, placement, false)
+    {
+        ArgumentNullException.ThrowIfNull(compose);
+    }
+
+    internal static ContextMenuHost ForMedia(Control origin, Func<ContextMenu?> compose, Action? fallbackFocus = null,
+        Func<Control>? resolveOrigin = null, Func<object?, bool>? acceptSource = null, bool allowItemControls = false) =>
+        new(origin, compose, fallbackFocus, resolveOrigin, acceptSource, false, false, null, PlacementMode.BottomEdgeAlignedLeft, allowItemControls);
+
+    private ContextMenuHost(Control origin, Func<ContextMenu?> compose, Action? fallbackFocus, Func<Control>? resolveOrigin,
+        Func<object?, bool>? acceptSource, bool toggle, bool allowNativeContextKey, Button? toggleAnchor, PlacementMode placement, bool allowItemControls)
     {
         _toggle = toggle;
         _placement = placement;
         _toggleAnchor = toggleAnchor;
         _allowNativeContextKey = allowNativeContextKey;
+        _allowItemControls = allowItemControls;
         _resolveOrigin = resolveOrigin;
         _acceptSource = acceptSource;
         _origin = origin ?? throw new ArgumentNullException(nameof(origin));
@@ -101,7 +114,7 @@ internal sealed class ContextMenuHost : IDisposable
         if (_disposed || e.Handled || ShortcutService.IsCapturing || _acceptSource?.Invoke(e.Source) == false) return;
         if (!(_allowNativeContextKey ? IsMenuGesture(e) : ContextClick.IsKey(e))) return;
         // In the tunnel phase an interactive part of a row (a nested button or text field) keeps the key.
-        if (_origin is ListBox or DataGrid && ItemActivation.IsOwnedByInteractivePart(e.Source, _origin)) return;
+        if (!_allowItemControls && _origin is (ListBox or DataGrid) && ItemActivation.IsOwnedByInteractivePart(e.Source, _origin)) return;
         _lastKeyOpen = DateTime.UtcNow;
         e.Handled = true;
         if (!_toggle && OpenMenu != null) return;
@@ -111,7 +124,7 @@ internal sealed class ContextMenuHost : IDisposable
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (_disposed || _acceptSource?.Invoke(e.Source) == false || ItemActivation.IsOwnedByInteractivePart(e.Source, _origin)
+        if (_disposed || _acceptSource?.Invoke(e.Source) == false || !_allowItemControls && ItemActivation.IsOwnedByInteractivePart(e.Source, _origin)
             || MediaMenuPresenter.IsNativeTextSource(e.Source)) return;
         ContextClick.RequestOnMacControlPress(e, _origin);
     }
@@ -119,7 +132,7 @@ internal sealed class ContextMenuHost : IDisposable
     private void OnContextRequested(object? sender, ContextRequestedEventArgs e)
     {
         if (_disposed || e.Handled || _acceptSource?.Invoke(e.Source) == false) return;
-        if (_origin is ListBox or DataGrid && ItemActivation.IsOwnedByInteractivePart(e.Source, _origin)) return;
+        if (!_allowItemControls && _origin is (ListBox or DataGrid) && ItemActivation.IsOwnedByInteractivePart(e.Source, _origin)) return;
         bool positioned = e.TryGetPosition(_origin, out _);
         if ((positioned || !_allowNativeContextKey) && MediaMenuPresenter.IsNativeTextSource(e.Source)) return;
         e.Handled = true;
@@ -141,7 +154,7 @@ internal sealed class ContextMenuHost : IDisposable
         Control origin = _resolveOrigin?.Invoke() ?? _origin;
         if (_disposed || !origin.IsAttachedToVisualTree() || !origin.IsEffectivelyVisible || !origin.IsEffectivelyEnabled) return;
         Close();
-        ContextMenu? menu = _compose()?.Build();
+        ContextMenu? menu = _compose();
         if (menu == null) return;
         object? previousFocus = TopLevel.GetTopLevel(origin)?.FocusManager?.GetFocusedElement();
         if (!atPointer)

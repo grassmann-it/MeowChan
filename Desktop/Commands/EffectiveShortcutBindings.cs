@@ -163,7 +163,7 @@ public sealed class EffectiveShortcutBindings
     private static long _nextVersion;
     /// <summary>Revision of the default table. Raise it, and list the command in
     /// <see cref="DefaultChangedInRevision"/>, whenever a default gesture is added to or changed on a command.</summary>
-    public const int DefaultsRevision = 45;
+    public const int DefaultsRevision = 46;
     /// <summary>Command ids that existed in an earlier build and were removed on purpose.
     /// A saved binding for one is dead data, not a typo: <see cref="Build"/> skips it without an issue and the next save drops it
     /// (<see cref="ShortcutBindingsSection.WithoutRetired"/>). A truly unknown id is still reported and kept. The defaults revision does not change.</summary>
@@ -273,7 +273,7 @@ public sealed class EffectiveShortcutBindings
         ["tags.queue.done-next"] = 22, ["tags.queue.back"] = 9, ["tags.queue.play-pause"] = 9,
         // New in revision 9 (PT2): the list keys of the tagging page. They act only in its queue list (context "tagging") and
         // yield to a saved binding of another command like every new default.
-        ["tagging.continue-here"] = 9, ["tagging.move-up"] = 9, ["tagging.move-down"] = 9,
+        ["tagging.move-up"] = 9, ["tagging.move-down"] = 9,
         // PT4 (card mode) joins the same revision 9 of the tagging mode (neither is released yet): K and the card keys 1 to 5.
         ["tags.queue.cards"] = 9, ["tags.queue.card-1"] = 9, ["tags.queue.card-2"] = 9, ["tags.queue.card-3"] = 9,
         ["tags.queue.card-4"] = 9, ["tags.queue.card-5"] = 9,
@@ -362,6 +362,8 @@ public sealed class EffectiveShortcutBindings
         // silence it (B is free in the gallery, the reader, the Media page and the archive).
         // Revision 22 (UX-LEDGER-17): one gesture, one meaning across tagging, reader and video transport.
         // Changed entries above carry 22; explicit saved bindings remain untouched and new defaults yield to them.
+        // Revision 46: Enter opens Tagging media in the gallery. The continue action keeps an independent shortcut.
+        ["tagging.continue-here"] = 46,
     };
     public static IReadOnlyCollection<string> YieldingDefaultCommandIds => DefaultChangedInRevision.Keys.ToArray();
     // Commands whose default changed only in the macOS table: on Windows and Linux their gesture is the old stable one

@@ -422,8 +422,7 @@ internal sealed partial class BooruWorkbenchView
             ClipToBounds = true, Classes = { "booru-tile" }
         };
         tile.ShowSelection(_selectedResults.Contains(postId));
-        ConfigureHitCard(tile, row, result,
-            menu => menu.Section().Command("gallery.open", () => { if (result.IsCurrent()) OpenGallery(postId); }, showShortcut: false));
+        ConfigureHitCard(tile, row, result);
         string providerFacts = BooruText.ProviderRatingAndScore(post);
         tile.SetDescription(BooruText.LocalLoad(row) is { } load ? providerFacts + " · " + load : providerFacts,
             AutomationProperties.GetName(tile), AutomationProperties.GetHelpText(tile));

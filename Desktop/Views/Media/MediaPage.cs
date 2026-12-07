@@ -1764,9 +1764,10 @@ public sealed partial class MediaPage : UserControl
         object? originData = origin.DataContext;
         ReaderMediaSidebar? menuSidebar = ReferenceEquals(origin, _panel?.Frame) ? _panel : null;
         bool panel = menuSidebar != null;
+        MediaLibraryEntry? panelEntry = panel && row != null ? PanelEntry(row) : null;
         bool Current() => !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible
             && revision == _mediaMenuRevision && serial == _mediaMenuSerial
-            && (panel ? _panelShown && SamePanelTagTarget(row?.Entry, _panelRow?.Entry)
+            && (panel ? _panelShown && _panelRow != null && SamePanelTagTarget(panelEntry, PanelEntry(_panelRow))
                 : selection == _selectionStamp && ReferenceEquals(rows, _grid.ItemsSource))
             && origin.IsAttachedToVisualTree() && origin.IsEffectivelyVisible
             && ReferenceEquals(originData, origin.DataContext);
@@ -1794,11 +1795,18 @@ public sealed partial class MediaPage : UserControl
             _mediaMenuPresenter.Show(blankMenu, blank, origin, attachToOrigin: true, fallbackFocus: () => FocusGrid(Current));
             return;
         }
-        MediaLibraryEntry entry = row.Entry;
+        MediaLibraryEntry entry = panelEntry ?? row.Entry;
         MediaLibraryTile tile = row.Tile;
         // The page replaces its lists, never changes them in place: no copy, and the saved positions were found once per presentation.
         (IReadOnlyList<MediaLibraryEntry> galleryWindow, int galleryStart) = MediaLibraryView.GalleryWindow(_shown, PresentPositions, row.Index);
-        MediaLibraryEntryState? state = row.State;
+        if (galleryStart >= 0 && panelEntry != null && galleryWindow[galleryStart] != panelEntry)
+        {
+            MediaLibraryEntry[] versions = galleryWindow.ToArray();
+            versions[galleryStart] = panelEntry;
+            galleryWindow = versions;
+        }
+        bool alternateVersion = panel && PanelShowsAlternateVersion(row);
+        MediaLibraryEntryState? state = alternateVersion ? null : row.State;
         int selectedCount = _grid.Selection.Count;
         // Several: the clicked tile is one of several selected (a tile outside the selection was made the selection, TargetForMenu); every entry then
         // acts on the selection frozen now, and the one-file entries (details, folder, path, gallery, thread) say why they are off.
@@ -1826,10 +1834,10 @@ public sealed partial class MediaPage : UserControl
                     MediaLibraryFlag.No => MediaMenuFavorite.Off,
                     _ => MediaMenuFavorite.Unknown
                 },
-            FavoriteWired = hostActions,
-            RatingWired = hostActions,
+            FavoriteWired = hostActions && !alternateVersion,
+            RatingWired = hostActions && !alternateVersion,
             RatingKnown = state?.RatingKnown == true,
-            TagsWired = TagServices != null || EditTagsForMenuAsync != null || TagPopoverAsync != null || hostActions,
+            TagsWired = !alternateVersion && (TagServices != null || EditTagsForMenuAsync != null || TagPopoverAsync != null || hostActions),
             TagsBlocked = TagsBlockedReason(entry, state),
             TagsBlockedExplained = true,
             QueueWired = AddToTagQueue != null,

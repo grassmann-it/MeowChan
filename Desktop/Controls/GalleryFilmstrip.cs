@@ -128,10 +128,11 @@ internal sealed class GalleryFilmstrip : Border
         _strip.PointerPressed += OnPointerPressed;
         _strip.PointerMoved += OnPointerMoved;
         _strip.PointerReleased += OnPointerReleased;
+        _strip.DoubleTapped += OnTileDoubleTapped;
         _strip.PointerCaptureLost += (_, _) => { _pressed = _dragging = false; };
         _strip.PointerExited += (_, _) => SetHovered(-1);
         PointerWheelChanged += OnWheel;
-        // A right-click on a tile asks for that tile's menu (Menu key and Shift+F10 carry no position and stay with the viewer: the shown medium's).
+        // A right-click resolves the hit tile. The keyboard route resolves its focused tile.
         AddHandler(ContextRequestedEvent, OnContextRequested, Avalonia.Interactivity.RoutingStrategies.Bubble);
         TransientHover.Attach(this, hovered =>
         {
@@ -180,7 +181,7 @@ internal sealed class GalleryFilmstrip : Border
     internal event Action<int>? TileActivated;
     internal event Action? LoadMoreRequested;
     /// <summary>The user right-clicked the tile of an entry (never the "more" tile): the entry's index. The strip opens no menu itself.</summary>
-    internal event Action<int>? TileContextRequested;
+    internal event Action<int, bool>? TileContextRequested;
     /// <summary>The user left the strip with Escape or Enter and wants the picture to take the keyboard back.</summary>
     internal event Action? ExitRequested;
 
@@ -388,7 +389,8 @@ internal sealed class GalleryFilmstrip : Border
         // Enter on the band itself still returns to the current picture. Native Button
         // activation handles Enter and Space; this also honors a remapped gallery-open gesture.
         if (!MeowChan.Desktop.Commands.ShortcutService.IsCapturing
-            && MeowChan.Desktop.Commands.ShortcutService.Current.Matches(e, "gallery.open"))
+            && (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None
+                || MeowChan.Desktop.Commands.ShortcutService.Current.Matches(e, "gallery.open")))
         {
             if (ReferenceEquals(e.Source, _loadMore)) { RequestMore(); return true; }
             if (e.Source is FilmstripTile tile)
@@ -421,6 +423,14 @@ internal sealed class GalleryFilmstrip : Border
 
     // ---- pointer ----
 
+    internal bool TryRequestTileContext(object? source)
+    {
+        if (source is not Visual visual || visual.FindAncestorOfType<FilmstripTile>(includeSelf: true) is not { } tile
+            || !IsVisualAncestorOf(tile)) return false;
+        TileContextRequested?.Invoke(tile.Index, true);
+        return true;
+    }
+
     private void OnContextRequested(object? sender, ContextRequestedEventArgs e)
     {
         if (e.Handled || e.Source is not Visual source || !source.GetSelfAndVisualAncestors().Contains(_strip)
@@ -428,11 +438,16 @@ internal sealed class GalleryFilmstrip : Border
         // The pointer is on the tile strip: it is this tile's menu or none (the gap between tiles and the "more" tile never open the shown medium's).
         e.Handled = true;
         int tile = GalleryFilmstripPlan.TileAt(position.X, _offset, _tile, Slots, _gap);
-        if (tile >= 0 && tile < _count) TileContextRequested?.Invoke(tile);
+        if (tile >= 0 && tile < _count) TileContextRequested?.Invoke(tile, false);
     }
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        if (ContextClick.IsMacControlPress(e, _strip))
+        {
+            ContextClick.RequestOnMacControlPress(e, _strip);
+            return;
+        }
         PointerPoint point = e.GetCurrentPoint(_strip);
         if (!point.Properties.IsLeftButtonPressed) return;
         _pressed = true; _dragging = false;
@@ -460,8 +475,24 @@ internal sealed class GalleryFilmstrip : Border
         _pressed = _dragging = false;
         if (ReferenceEquals(e.Pointer.Captured, _strip)) e.Pointer.Capture(null);
         e.Handled = true;
-        if (click && tile >= 0 && tile < _count && tile == _pressedTile) { _fromStrip = tile != _current; TileActivated?.Invoke(tile); }
+        if (click && tile == _pressedTile) ActivatePointerTile(tile);
         _pressedTile = -1;
+    }
+
+    private void OnTileDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (_dragging) return;
+        int tile = GalleryFilmstripPlan.TileAt(e.GetPosition(_strip).X, _offset, _tile, Slots, _gap);
+        if (tile < 0 || tile >= _count) return;
+        e.Handled = true;
+        ActivatePointerTile(tile);
+    }
+
+    private void ActivatePointerTile(int tile)
+    {
+        if (tile < 0 || tile >= _count) return;
+        _fromStrip = tile != _current;
+        TileActivated?.Invoke(tile);
     }
 
     private void OnWheel(object? sender, PointerWheelEventArgs e)

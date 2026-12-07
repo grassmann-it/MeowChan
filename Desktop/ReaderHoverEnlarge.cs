@@ -9,18 +9,22 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Desktop.MediaActions;
 
 namespace MeowChan.Desktop;
 
 /// <summary>
 /// The reader's optional hover preview: while the pointer rests on an attachment for the configured delay, the picture is shown larger
-/// in a popup beside it. One popup for the whole reader; it takes no input, closes when the pointer leaves, a button is pressed or the
-/// list scrolls, and holds one decoded bitmap at a time (released on close). The decode goes through the same gated, cancellable path
+/// in a popup beside it. One popup for the whole reader routes media gestures to its attachment and closes when the pointer leaves
+/// both surfaces or the list scrolls. It holds one decoded bitmap at a time. The decode goes through the same gated, cancellable path
 /// as every other reader preview (<see cref="ArchiveAttachmentRow.LoadSized"/>). Off unless <see cref="ReaderMediaPreferences.HoverEnlarge"/>.
 /// </summary>
 internal sealed class ReaderHoverEnlarge
 {
     private readonly Popup _popup;
+    private readonly Border _frame;
+    private readonly MediaHoverInput _input;
     private readonly Image _image = new() { Stretch = Stretch.Uniform };
     private readonly DispatcherTimer _timer = new();
     private ArchiveAttachmentView? _target;
@@ -40,7 +44,7 @@ internal sealed class ReaderHoverEnlarge
 
     internal ReaderHoverEnlarge(Panel host)
     {
-        Border frame = new() { Padding = new Thickness(4), IsHitTestVisible = false, BorderThickness = new Thickness(1), Child = _image };
+        Border frame = _frame = new() { Padding = new Thickness(4), BorderThickness = new Thickness(1), Child = _image };
         frame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
         frame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge");
         frame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
@@ -48,8 +52,10 @@ internal sealed class ReaderHoverEnlarge
         {
             Child = frame, IsLightDismissEnabled = false, Placement = PlacementMode.Right,
             PlacementConstraintAdjustment = PopupPositionerConstraintAdjustment.FlipX | PopupPositionerConstraintAdjustment.SlideY,
-            IsHitTestVisible = false
+            ShouldUseOverlayLayer = true
         };
+        _input = new MediaHoverInput(frame, () => _target is { } view && ReferenceEquals(view.DataContext, _row)
+            && view.IsAttachedToVisualTree() ? _anchor : null, Close);
         host.Children.Add(_popup);
         _timer.Tick += (_, _) => { _timer.Stop(); _ = ShowAsync(); };
     }
@@ -68,9 +74,15 @@ internal sealed class ReaderHoverEnlarge
         if (!Enabled || row.LoadSized == null) return;
         Close();
         _target = view; _row = row; _anchor = anchor;
-        TransientHover.Replace(this, anchor, hovered => { if (!hovered) Close(); });
+        anchor.PointerExited += OnAnchorExited;
+        TransientHover.Replace(this, anchor, hovered => { if (!hovered) Close(); },
+            extraPointer: () => _popup.IsOpen && _input.PointerOverOrTransferring,
+            allowsPreview: () => ReferenceEquals(view.DataContext, row) && !row.Attachment.IsDeleted,
+            interactivePreview: _frame);
         _timer.Start();
     }
+
+    private void OnAnchorExited(object? sender, Avalonia.Input.PointerEventArgs e) => _input.AllowPointerTransfer();
 
     internal void Leave(ArchiveAttachmentView view)
     {
@@ -85,6 +97,7 @@ internal sealed class ReaderHoverEnlarge
         CancellationTokenSource? loading = _loading;
         _loading = null;
         try { loading?.Cancel(); } catch (ObjectDisposedException) { }
+        if (_anchor != null) _anchor.PointerExited -= OnAnchorExited;
         _target = null; _row = null; _anchor = null;
         if (_popup.IsOpen) _popup.IsOpen = false;
         _image.Source = null;

@@ -4992,8 +4992,8 @@ Entscheidungen für die Warteschlange. Der Durchgang umfasst die offenen Einträ
 Wechsle von **Erledigt** oder **Übersprungen** zu **Offen** oder **Alle Einträge**, um offene Einträge zu taggen.
 In niedrigen Fenstern bleibt der Filmstreifen verborgen. Die Tastenkürzel funktionieren weiter.
 Esc bringt dich zur Liste oder zum Raster mit dem bisherigen Filter und den darin noch sichtbaren ausgewählten Einträgen.
-In the list, Enter continues at the selected entry, Delete removes it, Alt+Up/Down
-moves it, and the context menu changes its state. **Remove finished** and
+In the list and grid, Enter or a double-click opens the item in the gallery. Ctrl+Enter (Command+Enter) runs **Continue here**.
+Delete removes an entry, Alt+Up/Down moves it, and the context menu changes its state. **Remove finished** and
 **Clear queue…** are both under **More** and change only the queue: media tags, favorites and ratings stay.
 **Walk through tagging queue** in the app menu’s tools also resumes a walk. Missing
 files stay in the queue and are reported rather than silently marked finished.

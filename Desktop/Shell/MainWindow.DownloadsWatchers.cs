@@ -1215,7 +1215,7 @@ public partial class MainWindow
             page.View.ShowSearchForWatcherSetup();
     }
 
-    private async Task OpenDownloadsWatcherInBooruAsync(WatcherRow target, DownloadsWatcherFinding? finding = null)
+    private async Task OpenDownloadsWatcherInBooruAsync(WatcherRow target, DownloadsWatcherFinding? finding = null, bool openGallery = false)
     {
         WatcherSource source = target.Owner;
         DesktopSessionHost session = _session;
@@ -1243,7 +1243,8 @@ public partial class MainWindow
         if (finding is not null)
         {
             if (await source.Model.CanOpenFindingAsync(target.Key.WatcherId, finding.Post) && Current())
-                await page.View.OpenExactInputAsync(source.Services.Search, BooruInputMode.Post, finding.Post.PostId);
+                await page.View.OpenExactInputAsync(source.Services.Search, BooruInputMode.Post, finding.Post.PostId,
+                    openGallery ? Current : null);
             return;
         }
         if (!await page.View.ShowWatcherAsync(source.Services.Search, target.Key.WatcherId, Current) && Current())

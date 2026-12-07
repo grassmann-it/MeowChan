@@ -19,11 +19,13 @@ namespace MeowChan.Desktop.Controls;
 internal sealed class ContextMenuTarget
 {
     private readonly Control _origin;
+    private readonly bool _preferRequestSource;
     private Visual? _pointer;
 
-    internal ContextMenuTarget(Control origin)
+    internal ContextMenuTarget(Control origin, bool preferRequestSource = false)
     {
         _origin = origin ?? throw new ArgumentNullException(nameof(origin));
+        _preferRequestSource = preferRequestSource;
         // Tunnel and handled-too: a list that handles its own presses (selection) must not hide the click from the menu.
         origin.AddHandler(InputElement.PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         origin.AddHandler(InputElement.ContextRequestedEvent, OnContextRequested, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -68,7 +70,8 @@ internal sealed class ContextMenuTarget
     }
 
     private void OnContextRequested(object? sender, ContextRequestedEventArgs e) =>
-        _pointer = e.TryGetPosition(_origin, out _) ? _pointer ?? e.Source as Visual : null;
+        _pointer = e.TryGetPosition(_origin, out _)
+            ? (_preferRequestSource ? e.Source as Visual ?? _pointer : _pointer ?? e.Source as Visual) : null;
 
     private void OnKeyDown(object? sender, KeyEventArgs e) => _pointer = null;
 

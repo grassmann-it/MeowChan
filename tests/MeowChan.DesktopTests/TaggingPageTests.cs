@@ -168,7 +168,7 @@ public sealed class TaggingPageTests : IDisposable
     }
 
     [Theory]
-    [InlineData(ShortcutPlatform.Linux, "tagging.continue-here", "Enter")]
+    [InlineData(ShortcutPlatform.Linux, "tagging.continue-here", "Ctrl+Enter")]
     [InlineData(ShortcutPlatform.Linux, "tagging.remove", "Delete")]
     [InlineData(ShortcutPlatform.Linux, "tagging.move-up", "Alt+Up")]
     [InlineData(ShortcutPlatform.Linux, "tagging.move-down", "Alt+Down")]

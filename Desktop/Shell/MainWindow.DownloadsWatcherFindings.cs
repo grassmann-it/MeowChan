@@ -19,6 +19,7 @@ using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
 using MeowChan.Storage;
 
@@ -520,7 +521,8 @@ public partial class MainWindow
             || !CurrentDownloadsWatcherFinding(target, finding)) return;
         if (finding.State == DownloadsWatcherFindingState.Local)
             OpenActions.Start(() => OpenWatcherGalleryAsync(target, finding, origin), "inspector.gallery");
-        else RunDownloadsWatcherAction(target, WatcherAction.OpenPost, finding);
+        else if (CanOpenBooru && finding.State != DownloadsWatcherFindingState.LocalUnavailable)
+            OpenActions.Start(() => OpenDownloadsWatcherInBooruAsync(target, finding, openGallery: true), "downloads.watcher.gallery");
     }
 
     private async Task OpenWatcherGalleryAsync(WatcherRow target, DownloadsWatcherFinding finding, ListBoxItem origin)
@@ -551,34 +553,35 @@ public partial class MainWindow
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
-    private ContextMenuBuilder? ComposeWatcherTileMenu(BooruPostKey key, ListBoxItem origin, Func<bool> mounted)
+    private ContextMenu? ComposeWatcherTileMenu(BooruPostKey key, ListBoxItem origin, Func<bool> mounted)
     {
         if (SelectedDownloadsWatcher is not { } target || WatcherTileFinding(key) is not { } finding) return null;
         bool Current() => mounted() && CanUseDownloadsWatchers && SelectedDownloadsWatcher is { } selected
             && selected.Key == target.Key && ReferenceEquals(selected.Owner, target.Owner) && CurrentDownloadsWatcherFinding(target, finding);
-        if (!Current()) return null;
-
         var menu = new ContextMenuBuilder().Named("#" + key.PostId);
+        Dictionary<MediaMenuAction, Func<Task>> handlers = new();
+        if (finding.State == DownloadsWatcherFindingState.Local
+            || CanOpenBooru && finding.State != DownloadsWatcherFindingState.LocalUnavailable)
+            handlers[MediaMenuAction.Open] = MediaSurfaceMenu.Action(() => OpenWatcherTile(key, origin));
         if (finding.State == DownloadsWatcherFindingState.Local)
         {
-            menu.Command("gallery.open", () => { if (Current()) OpenWatcherTile(key, origin); }, availableWhen: Current);
             menu.Item("watcher.show-media", Texts.T("booru.ui.result.showInMedia"),
                 () => { if (Current()) RunDownloadsWatcherAction(target, WatcherAction.OpenOriginal, finding); },
                 availableWhen: Current, icon: "image");
-            menu.Command("location.open-folder", () => OpenActions.Start(() => WithCurrentPostAsync(post =>
+            handlers[MediaMenuAction.ShowInFolder] = () => WithCurrentPostAsync(post =>
             {
                 if (BooruMediaProjection.DirectoryOf(post) is { } directory) OpenDirectory(directory);
-            }), "location.open-folder"), availableWhen: Current);
+            });
             menu.Section();
         }
         menu.Item("watcher.open-post", Texts.T("downloads.watcher.fetchPost"),
             () => { if (Current()) RunDownloadsWatcherAction(target, WatcherAction.OpenPost, finding); },
             availableWhen: () => Current() && CanOpenBooru, icon: "external-link");
-        menu.Command("post.copy-link", () => OpenActions.Start(() => WithCurrentPostAsync(post =>
+        handlers[MediaMenuAction.CopyProviderPost] = () => WithCurrentPostAsync(post =>
         {
             if (BooruMediaIdentity.PostUrl(key, post.Post.PostUrl) is { } uri)
                 OpenActions.Start(() => MenuClipboard.CopyAsync(this, uri.AbsoluteUri), "location.copy-url");
-        }), "location.copy-url"), availableWhen: Current);
+        });
         if (finding.State is DownloadsWatcherFindingState.Found or DownloadsWatcherFindingState.Cancelled or DownloadsWatcherFindingState.LocalUnavailable)
         {
             string label = Texts.T(finding.State == DownloadsWatcherFindingState.Found ? "downloads.watcher.details.requestOriginal" : "detail.infoRetry");
@@ -593,7 +596,9 @@ public partial class MainWindow
                 OnDownloadsWatcherChanged();
             }, "media.retry"), availableWhen: Current, label: label);
         }
-        return menu;
+        MediaMenuTarget media = new(BooruMediaIdentity.Thread(key), null, null, key.PostId, null, null, null, null);
+        return MediaSurfaceMenu.Build(MediaMenuSurface.Watcher, media, Current, handlers,
+            hasProviderPost: true, extraItems: menu.ComposeItems());
 
         async Task WithCurrentPostAsync(Action<BooruPostRecord> action)
         {

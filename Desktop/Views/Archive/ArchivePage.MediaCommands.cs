@@ -245,6 +245,43 @@ public partial class ArchivePage
             _mediaMenuPresenter.Invalidate();
     }
 
+    private async Task OpenThreadListMediumAsync(ArchiveAttachmentRow row, Control origin)
+    {
+        if (row.DisplayEntry is not { } entry || OpenMediaGallery is not { } open) return;
+        bool Current() => ArchiveListAcceptsQuickInput() && !_obscuredByGallery
+            && origin.IsAttachedToVisualTree() && origin.IsEffectivelyVisible
+            && (origin is not ArchiveAttachmentView view || ReferenceEquals(view.DataContext, row))
+            && ReferenceEquals(row.DisplayEntry, entry);
+        if (!Current()) return;
+        Func<bool> guard = Current;
+        GallerySelectionGuard = guard;
+        try { await open([entry], entry.EntryKey, origin); }
+        finally { if (ReferenceEquals(GallerySelectionGuard, guard)) GallerySelectionGuard = null; }
+    }
+
+    private void ShowThreadListMediumMenu(ArchiveAttachmentView view, ArchiveAttachmentRow row, bool keyboard)
+    {
+        GalleryEntry? entry = row.DisplayEntry;
+        bool Current() => ArchiveListAcceptsQuickInput() && view.IsAttachedToVisualTree() && view.IsEffectivelyVisible
+            && ReferenceEquals(view.DataContext, row) && ReferenceEquals(row.DisplayEntry, entry);
+        Dictionary<MediaMenuAction, Func<Task>> handlers = new();
+        if (entry != null)
+        {
+            if (OpenMediaGallery != null) handlers[MediaMenuAction.Open] = () => OpenThreadListMediumAsync(row, view);
+            MediaSurfaceMenu.AddFileName(handlers, view, entry);
+            if (CopyFilePathAsync != null) handlers[MediaMenuAction.CopyPath] = () => CopyFilePathAsync(entry.Asset.Path);
+            if (OpenMediaExternallyAsync != null && MediaFileActions.DefaultProgramBlockedReason(entry.Asset.Path) == null)
+                handlers[MediaMenuAction.OpenExternal] = () => OpenMediaExternallyAsync(entry);
+            if (_openFolder != null && Path.GetDirectoryName(entry.Asset.Path) != null)
+                handlers[MediaMenuAction.ShowInFolder] = MediaSurfaceMenu.Action(() => TryShowMediaInFolder(entry.Asset));
+        }
+        ContextMenu menu = MediaSurfaceMenu.Build(MediaMenuSurface.ArchiveThreadPreview,
+            entry == null ? null : MediaMenuTarget.Of(entry), Current, handlers,
+            out MediaMenuSession session, present: entry != null);
+        if (keyboard) menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
+        _mediaMenuPresenter.Show(menu, session, view, attachToOrigin: true);
+    }
+
     private void OnArchiveMediaContextRequested(object? sender, ContextRequestedEventArgs e)
     {
         if (e.Handled || _ended || !_available || e.Source is not Control source) return;
@@ -262,6 +299,12 @@ public partial class ArchivePage
         }
         ArchiveAttachmentView? attachmentView = ancestors.OfType<ArchiveAttachmentView>().FirstOrDefault();
         ArchiveAttachmentRow? attachment = attachmentView?.DataContext as ArchiveAttachmentRow;
+        if (attachmentView != null && attachment is { Compact: true } && ancestors.Contains(ArchiveThreads))
+        {
+            e.Handled = true;
+            ShowThreadListMediumMenu(attachmentView, attachment, keyboard: !e.TryGetPosition(source, out _));
+            return;
+        }
         ArchiveAssetRow? asset = ancestors.Select(control => control.DataContext).OfType<ArchiveAssetRow>().FirstOrDefault();
         Control? origin = attachmentView;
         if (asset != null) origin = ancestors.First(control => control.DataContext is ArchiveAssetRow);
@@ -814,6 +857,7 @@ public partial class ArchivePage
         ArchiveAssetRow? shownSaved = SavedMediaSidebarRow;
         MediaMenuSession session = new(surface, model.Target, () => !_ended && _available && !IsFilenameSearchOpen
             && ReferenceEquals(_thread, thread) && _selectedThread == threadId
+            && (attachment == null || origin is not ArchiveAttachmentView view || ReferenceEquals(view.DataContext, attachment))
             && (menuSidebar == null || _mediaSidebarShown && _displayedSidebarMedium == shownSidebar && ReferenceEquals(SavedMediaSidebarRow, shownSaved)));
         // The popover has its own lifetime. The sidebar editor also tracks the displayed medium.
         Task Run(Func<Task> action) => RunArchiveMenuActionAsync(action, session, reportError);

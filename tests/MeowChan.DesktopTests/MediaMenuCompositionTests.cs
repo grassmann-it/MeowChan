@@ -12,7 +12,7 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class MediaMenuCompositionTests : IDisposable
 {
-    private static readonly string[] Languages = { "en", "de", "es", "fr", "ru" };
+    private static readonly string[] Languages = { "en", "de", "es", "fr", "ru", "cs", "it", "ja", "ko", "pl", "pt-BR", "zh-Hans" };
     private static readonly MediaMenuSurface[] All = Enum.GetValues<MediaMenuSurface>();
     private static readonly ResourceId Thread = new("source", "b", "42");
     private readonly string _previous = Texts.Language;
@@ -35,15 +35,10 @@ public sealed class MediaMenuCompositionTests : IDisposable
     public void EverySurfaceListsTheSameCommonActionsInTheSameOrder()
     {
         string[] expected = { "gallery.open", "favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original",
-            "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details", "gallery.show-in-thread" };
-        string[] galleryExpected = { "favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original",
-            "media.copy-file", "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details", "gallery.show-in-thread" };
-        // The media page opens with the same single gallery command (Enter) as every other surface.
-        foreach (MediaMenuSurface surface in All.Where(item => item is not (MediaMenuSurface.Gallery or MediaMenuSurface.NativeVideoOverlay)))
+            "media.copy-file", "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details",
+            "gallery.show-in-thread", "booru.media.openPost", "booru.media.copyPost" };
+        foreach (MediaMenuSurface surface in All)
             Assert.Equal(expected, Ids(MediaMenuComposition.Compose(Full(surface))));
-        // The gallery is the open gallery: everything else, plus "Copy file", in the same order.
-        foreach (MediaMenuSurface surface in new[] { MediaMenuSurface.Gallery, MediaMenuSurface.NativeVideoOverlay })
-            Assert.Equal(galleryExpected, Ids(MediaMenuComposition.Compose(Full(surface))));
         Assert.Equal(MediaMenuComposition.Order, Enum.GetValues<MediaMenuAction>());
     }
 
@@ -86,16 +81,20 @@ public sealed class MediaMenuCompositionTests : IDisposable
                     Full(surface) with { Present = present, Favorite = favorite, TagsBlocked = present ? "blocked" : null })).ToArray();
                 foreach (MediaMenuAction action in Enum.GetValues<MediaMenuAction>())
                 {
-                    MediaMenuItemModel[] shown = models.Select(model => model.Items.SingleOrDefault(item => item.Action == action))
-                        .OfType<MediaMenuItemModel>().ToArray();
-                    // Only the gallery and its overlay leave out "open" and add "copy file"; provider actions need provider media.
-                    Assert.Equal(action == MediaMenuAction.Open ? 4 : action == MediaMenuAction.CopyFile ? 2
-                        : action is MediaMenuAction.OpenProviderPost or MediaMenuAction.CopyProviderPost ? 0 : All.Length,
-                        shown.Length);
-                    Assert.True(shown.Length == 0 || shown.Select(item => item.Label).Distinct().Count() == 1, action + " label");
-                    Assert.True(shown.Length == 0 || shown.Select(item => item.Available).Distinct().Count() == 1, action + " availability");
-                    Assert.True(shown.Length == 0 || shown.Select(item => item.Reason).Distinct().Count() == 1, action + " reason");
-                    Assert.True(shown.Length == 0 || shown.Select(item => item.Checked).Distinct().Count() == 1, action + " check state");
+                    MediaMenuItemModel[] shown = models.Select(model => model.Items.Single(item => item.Action == action)).ToArray();
+                    Assert.Single(shown.Select(item => item.Label).Distinct());
+                    Assert.Single(shown.Select(item => item.Checked).Distinct());
+                    if (action == MediaMenuAction.Open && present)
+                    {
+                        foreach (MediaMenuModel model in models)
+                            Assert.Equal(model.Surface is not (MediaMenuSurface.Gallery or MediaMenuSurface.NativeVideoOverlay),
+                                model.Items.Single(item => item.Action == action).Available);
+                    }
+                    else
+                    {
+                        Assert.Single(shown.Select(item => item.Available).Distinct());
+                        Assert.Single(shown.Select(item => item.Reason).Distinct());
+                    }
                 }
             }
     }
@@ -106,7 +105,7 @@ public sealed class MediaMenuCompositionTests : IDisposable
         foreach (MediaMenuSurface surface in All)
         {
             MediaMenuModel model = MediaMenuComposition.Compose(Full(surface) with { Present = false });
-            foreach (MediaMenuItemModel item in model.Items.Where(item => item.Action is not (MediaMenuAction.ShowInThread)))
+            foreach (MediaMenuItemModel item in model.Items.Where(item => item.Action is not (MediaMenuAction.ShowInThread or MediaMenuAction.OpenProviderPost or MediaMenuAction.CopyProviderPost)))
             {
                 Assert.False(item.Available, surface + " " + item.Id);
                 Assert.Equal(Texts.T("media.menu.reason.notSaved"), item.Reason);
@@ -178,11 +177,14 @@ public sealed class MediaMenuCompositionTests : IDisposable
     }
 
     [Fact]
-    public void ProviderPostActionsExistOnlyForDanbooruMediaAndNeverGuessAnAddress()
+    public void ProviderPostActionsStayVisibleAndNeverGuessAnAddress()
     {
         foreach (MediaMenuSurface surface in All)
         {
-            Assert.DoesNotContain(MediaMenuComposition.Compose(Full(surface)).Items, item => item.Action is MediaMenuAction.OpenProviderPost or MediaMenuAction.CopyProviderPost);
+            Assert.Collection(MediaMenuComposition.Compose(Full(surface)).Items.Where(item =>
+                item.Action is MediaMenuAction.OpenProviderPost or MediaMenuAction.CopyProviderPost),
+                item => { Assert.Equal("booru.media.openPost", item.Id); Assert.False(item.Available); },
+                item => { Assert.Equal("booru.media.copyPost", item.Id); Assert.False(item.Available); });
             MediaMenuModel known = MediaMenuComposition.Compose(Full(surface) with { ProviderMedia = true, ProviderPostKnown = true, Posts = MediaMenuPostScope.None });
             MediaMenuItemModel[] provider = known.Items.Where(item => item.Action is MediaMenuAction.OpenProviderPost or MediaMenuAction.CopyProviderPost).ToArray();
             Assert.Equal(new[] { "booru.media.openPost", "booru.media.copyPost" }, provider.Select(item => item.Id));
@@ -259,7 +261,7 @@ public sealed class MediaMenuCompositionTests : IDisposable
     public void TheCommonActionsAreGroupedByTheirDeclaredGroup()
     {
         MediaMenuModel model = MediaMenuComposition.Compose(Full(MediaMenuSurface.MediaPage) with { ProviderMedia = true, ProviderPostKnown = true });
-        Assert.Equal(new[] { 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3 }, model.Items.Select(item => item.Group));
+        Assert.Equal(new[] { 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 3, 3, 3 }, model.Items.Select(item => item.Group));
     }
 
     [Fact]
@@ -297,7 +299,7 @@ public sealed class MediaMenuCompositionTests : IDisposable
     }
 
     [Fact]
-    public void EveryMenuTextExistsInAllFiveLanguagesWithItsPlaceholders()
+    public void EveryMenuTextExistsInAllLanguagesWithItsPlaceholders()
     {
         Assert.Equal(MediaMenuCatalog.Entries.Length, MediaMenuCatalog.Entries.Select(entry => entry.Key).Distinct().Count());
         foreach ((string key, string english, string german) in MediaMenuCatalog.Entries)

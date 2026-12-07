@@ -27,7 +27,7 @@ internal sealed partial class InspectorMediaGrid
 {
     internal event Action<BooruPostKey, ListBoxItem>? KeyedOpenRequested;
     internal event EventHandler? KeyedViewportChanged;
-    internal Func<BooruPostKey, ListBoxItem, Func<bool>, ContextMenuBuilder?>? KeyedMenu { get; set; }
+    internal Func<BooruPostKey, ListBoxItem, Func<bool>, ContextMenu?>? KeyedMenu { get; set; }
     internal BooruPostKey? SelectedPost => (SelectedItem as InspectorKeyedMediaItem)?.Key;
 
     internal bool UseKeyedItems { get; private set; }
