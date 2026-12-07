@@ -159,8 +159,7 @@ internal sealed partial class BooruWorkbenchView
     {
         if (e.Handled || e.Key != Key.Space || e.KeyModifiers != KeyModifiers.None || ShortcutServiceCapturing()
             || !ReferenceEquals(e.Source, card)) return false;
-        if (!_selectedResults.Add(postId)) _selectedResults.Remove(postId);
-        Render(force: true);
+        ToggleHitSelection(postId);
         return true;
     }
 

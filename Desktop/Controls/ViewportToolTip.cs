@@ -36,6 +36,19 @@ internal static class ViewportToolTip
         ToolTip.AddToolTipOpeningHandler(target, ConstrainWidth);
     }
 
+    internal static void SetLazyText(Control target, string text)
+    {
+        ToolTip.SetTip(target, text);
+        ToolTip.AddToolTipOpeningHandler(target, Materialize);
+    }
+
+    private static void Materialize(object? sender, CancelRoutedEventArgs e)
+    {
+        if (sender is not Control target) return;
+        if (ToolTip.GetTip(target) is string text) ToolTip.SetTip(target, new ToolTip { Content = text });
+        ConstrainWidth(target, e);
+    }
+
     private static void ConstrainWidth(object? sender, CancelRoutedEventArgs e)
     {
         if (sender is not Control target || ToolTip.GetTip(target) is not ToolTip tip

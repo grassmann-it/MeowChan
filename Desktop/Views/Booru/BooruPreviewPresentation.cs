@@ -17,13 +17,7 @@ internal sealed class BooruPreviewPresentation : Panel
 {
     private BlurEffect? _blur;
     private readonly Border _picture;
-    private readonly TextBlock _notice = new()
-    {
-        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, IsHitTestVisible = false,
-        Classes = { "workspace-meta" }
-    };
-    private readonly Border _noticePill;
+    private Border? _noticePill;
     private readonly Func<bool>? _canReveal;
     private readonly Func<Task<bool>>? _authorizeReveal;
     private long _revealRevision;
@@ -41,16 +35,7 @@ internal sealed class BooruPreviewPresentation : Panel
         ClipToBounds = true;
         Background = Brushes.Transparent;
         _picture = new() { Child = preview };
-        _noticePill = new()
-        {
-            Classes = { "booru-preview-notice" },
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            IsHitTestVisible = false,
-            Child = _notice
-        };
         Children.Add(_picture);
-        Children.Add(_noticePill);
         Apply();
     }
 
@@ -170,11 +155,24 @@ internal sealed class BooruPreviewPresentation : Panel
         Focusable = Treatment == BooruPreviewTreatment.Blur;
         IsTabStop = Focusable;
         _language = Texts.Language;
-        _noticePill.IsVisible = hidden || blurred;
-        AutomationProperties.SetAccessibilityView(_noticePill, Focusable ? AccessibilityView.Raw : AccessibilityView.Content);
         string? hint = hidden ? Texts.T("booru.previewPrivacy.hidden")
             : Treatment == BooruPreviewTreatment.Blur ? Texts.T("booru.previewPrivacy.reveal") : null;
-        _notice.Text = hint;
+        if ((hidden || blurred) && _noticePill is null)
+        {
+            _noticePill = new Border
+            {
+                Classes = { "booru-preview-notice" }, HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+                Child = new TextBlock { TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } }
+            };
+            Children.Add(_noticePill);
+        }
+        if (_noticePill is { } pill)
+        {
+            pill.IsVisible = hidden || blurred;
+            AutomationProperties.SetAccessibilityView(pill, Focusable ? AccessibilityView.Raw : AccessibilityView.Content);
+            ((TextBlock)pill.Child!).Text = hint;
+        }
         AutomationProperties.SetName(this, hint);
     }
 }

@@ -37,12 +37,12 @@ public sealed class BooruGalleryAccessibilityTests : IDisposable
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruPreviewPresentation preview = new(new Border());
         Assert.Contains("booru-preview-blur", preview.Classes);
-        Assert.IsType<Border>(preview.Children[0]);
+        Assert.IsType<Border>(Assert.Single(preview.Children));
+        preview.SetTreatment(BooruPreviewTreatment.Blur);
         Border pill = Assert.IsType<Border>(preview.Children[1]);
         Assert.Contains("booru-preview-notice", pill.Classes);
         TextBlock notice = Assert.IsType<TextBlock>(pill.Child);
 
-        preview.SetTreatment(BooruPreviewTreatment.Blur);
         Assert.True(preview.Focusable);
         Assert.True(preview.IsTabStop);
         Assert.True(pill.IsVisible);
