@@ -298,7 +298,7 @@ public sealed class HeaderBarContractTests
         XElement tabs = Assert.Single(content.Elements().Skip(1));
         Assert.Equal("TabControl", tabs.Name.LocalName);
         Assert.Equal("ArchiveContentTabs", (string?)tabs.Attribute(X + "Name"));
-        Assert.Equal("Actions", (string?)tabs.Attributes().Single(attribute => attribute.Name.LocalName == "PageHeader.Role"));
+        Assert.Equal("TrailingTabs", (string?)tabs.Attributes().Single(attribute => attribute.Name.LocalName == "PageHeader.Role"));
         XElement toolbar = page.Descendants().Single(element => (string?)element.Attribute(X + "Name") == "ReaderToolbar");
         string[] ids = toolbar.Descendants().Select(element => (string?)element.Attribute(XName.Get("WorkViewElement.Id", Wv))).OfType<string>().ToArray();
         foreach (string wayOut in new[] { "reader.toolbar.close", "reader.toolbar.gallery-return", "reader.toolbar.media-return", "reader.header.back" })

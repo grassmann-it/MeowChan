@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -47,20 +48,19 @@ internal sealed class VideoPlaybackHost
 {
     private readonly Control _control;
     private readonly Action<bool> _changed;
-    private Window? _window;
+    private readonly List<Visual> _observedVisuals = [];
 
     internal VideoPlaybackHost(Control control, Action<bool> changed)
     {
         _control = control;
         _changed = changed;
-        control.IsEffectivelyVisibleChanged += (_, _) => Refresh();
-        control.AttachedToVisualTree += (_, _) => WatchWindow();
+        control.AttachedToVisualTree += (_, _) => WatchVisuals();
         control.DetachedFromVisualTree += (_, _) =>
         {
-            UnwatchWindow();
+            UnwatchVisuals();
             SetVisible(false);
         };
-        WatchWindow();
+        WatchVisuals();
     }
 
     internal static bool CanPlay(Control control) =>
@@ -69,26 +69,34 @@ internal sealed class VideoPlaybackHost
 
     private bool _visible;
 
-    private void WatchWindow()
+    private void WatchVisuals()
     {
-        UnwatchWindow();
-        _window = TopLevel.GetTopLevel(_control) as Window;
-        if (_window != null) _window.PropertyChanged += OnWindowChanged;
+        UnwatchVisuals();
+        if (_control.IsAttachedToVisualTree())
+            foreach (Visual visual in _control.GetSelfAndVisualAncestors())
+            {
+                _observedVisuals.Add(visual);
+                visual.PropertyChanged += OnVisualChanged;
+            }
         Refresh();
     }
 
-    private void UnwatchWindow()
+    private void UnwatchVisuals()
     {
-        if (_window != null) _window.PropertyChanged -= OnWindowChanged;
-        _window = null;
+        foreach (Visual visual in _observedVisuals) visual.PropertyChanged -= OnVisualChanged;
+        _observedVisuals.Clear();
     }
 
-    private void OnWindowChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
+    private void OnVisualChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
     {
         if (change.Property == Window.WindowStateProperty || change.Property == Visual.IsVisibleProperty) Refresh();
     }
 
-    private void Refresh() => SetVisible(CanPlay(_control));
+    // IsVisible already holds its new value when the notification arrives. The
+    // framework may still be propagating effective visibility through descendants.
+    private void Refresh() => SetVisible(_observedVisuals.Count != 0
+        && _observedVisuals.TrueForAll(static visual => visual.IsVisible)
+        && (_observedVisuals[^1] is not Window window || window.WindowState != WindowState.Minimized));
 
     private void SetVisible(bool visible)
     {
