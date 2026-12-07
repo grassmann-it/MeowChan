@@ -187,63 +187,60 @@ public sealed class WorkStateTransitionTests
         using StubImageBoard board = new();
         ProbeThread thread = new(board.Board, new Uri(Url));
         using ManualResetEventSlim release = new();
-        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        int held = 0;
-        MediaStore mediaStore = new((from, to, overwrite) =>
-        {
-            // Hold the actual manifest replacement, after final authority and the media move.
-            if (Path.GetFileName(to) == ".meowchan-manifest.json" && Interlocked.Exchange(ref held, 1) == 0)
-            {
-                entered.TrySetResult();
-                if (!release.Wait(TestWait.Timeout)) throw new TimeoutException("Manifest gate not released.");
-            }
-            File.Move(from, to, overwrite);
-        });
+        TaskCompletionSource authorized = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        WorkStateAccess access = WorkStateAccess.For(store);
+        (MediaStore mediaStore, Task<bool> fencedAtAdoption) = ObserveManifestAdoption(access);
         await using DownloadQueue queue = new(1, 1L << 30, mediaStore: mediaStore);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         if (!memory) lease.Admission.CompleteStartup();
         queue.ConfigureWorkState(store); queue.BindWork(thread, owner);
-        Task? suppress = null;
+        Task? competingChange = null;
+        Task<WorkResource>? independentWrite = null;
         try
         {
-            Assert.True(queue.TryEnqueue(Item(board, thread, directory.Path, "a")));
-            await entered.Task.WaitAsync(TestWait.Timeout);
-            WorkStateAccess access = WorkStateAccess.For(store);
-            TaskCompletionSource suppressionStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            suppress = Task.Factory.StartNew(() =>
+            DownloadItem first = Item(board, thread, directory.Path, "a")
+                .WithPublicationAuthorization(() => PausePublication(authorized, release));
+            Assert.True(queue.TryEnqueue(first));
+            await authorized.Task.WaitAsync(TestWait.Timeout);
+            TaskCompletionSource changeStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            competingChange = Task.Factory.StartNew(() =>
             {
-                suppressionStarted.TrySetResult();
+                changeStarted.TrySetResult();
                 if (replace) Assert.True(queue.TryEnqueue(Item(board, thread, directory.Path, "b")));
                 else store.CommitIntent(owner with { Generation = 2, Intent = WorkIntent.Suppressed });
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-            await suppressionStarted.Task.WaitAsync(TestWait.Timeout);
-            // A second same-resource fence is provably unavailable while adoption is held.
-            using CancellationTokenSource blocked = new();
-            Task<IDisposable> probe = access.EnterAsync(Url, blocked.Token).AsTask();
-            Assert.False(probe.IsCompleted);
-            blocked.Cancel();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => { using IDisposable ignored = await probe; });
-            Assert.False(suppress.IsCompleted);
+            await changeStarted.Task.WaitAsync(TestWait.Timeout);
+            Assert.True(await IsResourceFencedAsync(access), "Publication authority must hold the resource fence.");
+            Assert.False(competingChange.IsCompleted, "Work on the same resource must wait for manifest adoption.");
             Task reads = Task.Run(() => { _ = queue.GetThreadCounts([thread]); Assert.False(queue.IsPaused); _ = queue.GetCapacitySnapshot(); });
             await reads.WaitAsync(TestWait.Timeout);
             string otherUrl = "https://stub.test/g/thread/456";
-            await Task.Run(() => store.CommitIntent(owner with { Url = otherUrl })).WaitAsync(TestWait.Timeout);
+            independentWrite = Task.Run(() => store.CommitIntent(owner with { Url = otherUrl }));
+            Assert.Equal(otherUrl, (await independentWrite.WaitAsync(TestWait.Timeout)).Url);
+
+            release.Set();
+            Assert.True(await fencedAtAdoption.WaitAsync(TestWait.Timeout), "The resource fence must still be held at the manifest move.");
+            await competingChange.WaitAsync(TestWait.Timeout);
+            if (replace) await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
         }
         finally
         {
             release.Set();
-            if (suppress != null) await suppress.WaitAsync(TestWait.Timeout);
-            if (replace) await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
-            await queue.StopAllAsync().WaitAsync(TestWait.Timeout);
+            try
+            {
+                if (independentWrite != null) await independentWrite.WaitAsync(TestWait.Timeout);
+                if (competingChange != null) await competingChange.WaitAsync(TestWait.Timeout);
+            }
+            finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
         }
-        Assert.Equal(replace ? WorkIntent.Watching : WorkIntent.Suppressed, WorkStateAccess.For(store).FindResource(Url)!.Intent);
+        Assert.Equal(replace ? WorkIntent.Watching : WorkIntent.Suppressed, access.FindResource(Url)!.Intent);
         if (replace)
         {
             MediaWork saved = Assert.Single(store.LoadMedia(Url, 1));
             Assert.Equal(MediaWorkStatus.Succeeded, saved.Status);
             Assert.Equal(Item(board, thread, directory.Path, "b").AcquisitionRevisionKey, saved.AcquisitionRevisionKey);
         }
-        Assert.Equal(0, WorkStateAccess.For(store).GateCount);
+        Assert.Equal(0, access.GateCount);
     }
 
     [Theory]
@@ -303,21 +300,11 @@ public sealed class WorkStateTransitionTests
         IWorkStateStore store = memory ? new MemoryWorkStateStore() : new WorkStateStore(directory.Path, lease);
         using StubImageBoard board = new();
         using ManualResetEventSlim release = new();
-        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource authorized = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource scanWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource allowScans = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        int held = 0;
-        MediaStore mediaStore = new((from, to, overwrite) =>
-        {
-            if (Path.GetFileName(to) == ".meowchan-manifest.json" && Interlocked.Exchange(ref held, 1) == 0)
-            {
-                entered.TrySetResult();
-                // Only the test/finally releases adoption. A local timeout could silently drain
-                // this worker before the assertions intended to observe it still held.
-                release.Wait();
-            }
-            File.Move(from, to, overwrite);
-        });
+        WorkStateAccess access = WorkStateAccess.For(store);
+        (MediaStore mediaStore, Task<bool> fencedAtAdoption) = ObserveManifestAdoption(access);
         await using DownloadQueue queue = new(1, 1L << 30, mediaStore: mediaStore);
         await using Registry registry = new([board], queue, directory.Path, TimeSpan.FromHours(1), 3600, workStore: store);
         registry.BeforeCompletionScan = () =>
@@ -334,25 +321,28 @@ public sealed class WorkStateTransitionTests
             if (!memory) await registry.StartAsync(lease);
             ProbeThread thread = Assert.IsType<ProbeThread>((await registry.AddAsync(Url)).Thread);
             await scanWaiting.Task.WaitAsync(TestWait.Timeout);
-            Assert.True(queue.TryEnqueue(Item(board, thread, directory.Path, "a")));
-            await entered.Task.WaitAsync(TestWait.Timeout);
+            DownloadItem first = Item(board, thread, directory.Path, "a")
+                .WithPublicationAuthorization(() => PausePublication(authorized, release));
+            Assert.True(queue.TryEnqueue(first));
+            await authorized.Task.WaitAsync(TestWait.Timeout);
             removal = Task.Run(() => registry.RemoveThreadAsync(thread));
-            await TestWait.UntilAsync(() => queue.IsWorkOwnerRetiring(thread));
-            Assert.False(removal.IsCompleted);
-            Assert.Equal(WorkIntent.Watching, WorkStateAccess.For(store).FindResource(Url)!.Intent);
+            await TestWait.UntilAsync(() => queue.IsWorkOwnerRetiring(thread), "The watch must begin retiring while publication is held.");
+            Assert.False(removal.IsCompleted, "Removal must wait for manifest adoption.");
+            Assert.Equal(WorkIntent.Watching, access.FindResource(Url)!.Intent);
             using (IDisposable? earlyReservation = queue.TryReserveArchiveCleanup([cleanup]))
                 Assert.Null(earlyReservation);
             _ = queue.GetThreadCounts([thread]);
             release.Set();
+            Assert.True(await fencedAtAdoption.WaitAsync(TestWait.Timeout), "The resource fence must still be held at the manifest move.");
             await removal.WaitAsync(TestWait.Timeout);
-            Assert.Equal(WorkIntent.Suppressed, WorkStateAccess.For(store).FindResource(Url)!.Intent);
+            Assert.Equal(WorkIntent.Suppressed, access.FindResource(Url)!.Intent);
             Assert.False(thread.IsMediaDownloaded("media"));
             IAsyncDisposable? reservation = await registry.TryReserveArchiveCleanupAsync([cleanup]);
             Assert.NotNull(reservation);
             await reservation!.DisposeAsync();
             ProbeThread replacement = Assert.IsType<ProbeThread>((await registry.AddAsync(Url)).Thread);
             Assert.NotSame(thread, replacement);
-            Assert.Equal(3, WorkStateAccess.For(store).FindResource(Url)!.Generation);
+            Assert.Equal(3, access.FindResource(Url)!.Generation);
             Assert.True(queue.TryEnqueue(Item(board, replacement, directory.Path, "b")));
             await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
             Assert.Equal(MediaWorkStatus.Succeeded, Assert.Single(store.LoadMedia(Url, 3)).Status);
@@ -563,6 +553,33 @@ public sealed class WorkStateTransitionTests
             Assert.Equal(0, queue.RequestMediaRetry(thread));
         }
         finally { await queue.StopAllAsync(); }
+    }
+
+    private static void PausePublication(TaskCompletionSource authorized, ManualResetEventSlim release)
+    {
+        // The resource fence is held here, before MediaStore takes the profile monitor for the move.
+        authorized.TrySetResult();
+        release.Wait();
+    }
+
+    private static (MediaStore Store, Task<bool> FencedAtAdoption) ObserveManifestAdoption(WorkStateAccess access)
+    {
+        TaskCompletionSource<Task<bool>> adopted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        MediaStore store = new();
+        store.ManifestPublished += () =>
+        {
+            if (!adopted.Task.IsCompleted) adopted.TrySetResult(IsResourceFencedAsync(access));
+        };
+        return (store, adopted.Task.Unwrap());
+    }
+
+    private static async Task<bool> IsResourceFencedAsync(WorkStateAccess access)
+    {
+        using CancellationTokenSource cancellation = new();
+        Task<IDisposable> probe = access.EnterAsync(Url, cancellation.Token).AsTask();
+        cancellation.Cancel();
+        try { using IDisposable fence = await probe.ConfigureAwait(false); return false; }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return true; }
     }
 
     private static WorkResource Owner(IWorkStateStore store, string root) => store.CommitIntent(new()
