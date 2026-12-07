@@ -10,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Feedback;
@@ -77,7 +78,7 @@ internal sealed class ToastHost : Panel
         stackLayout.Children.Add(_overflow);
         Children.Add(stackLayout);
         _overflow.Flyout = _overflowMenu;
-        _overflowMenu.Opening += (_, _) => PopulateOverflow();
+        MenuFlyoutContent.PopulateOnOpening(_overflowMenu, PopulateOverflow);
         _overflowMenu.Closed += (_, _) => { _overflowPage = 0; _overflowMenu.Items.Clear(); };
         AttachedToVisualTree += (_, _) => Texts.Changed += OnLanguageChanged;
         DetachedFromVisualTree += (_, _) => { Texts.Changed -= OnLanguageChanged; CloseAll(); };

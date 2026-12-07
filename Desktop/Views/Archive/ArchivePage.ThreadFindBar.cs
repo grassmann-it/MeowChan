@@ -52,7 +52,7 @@ public partial class ArchivePage
             if (e.Property == TextBox.TextProperty) ScheduleThreadFindSearch();
         };
         MenuFlyout history = new() { Placement = PlacementMode.BottomEdgeAlignedLeft };
-        history.Opening += (_, _) => FillThreadFindHistory(history);
+        MenuFlyoutContent.PopulateOnOpening(history, () => FillThreadFindHistory(history));
         PopupToggle.BindFlyout(ReaderFindHistoryButton, history, "ReaderFindHistoryFlyout");
         // BindFlyout makes the button non-focusable; the history opener stays a Tab stop so the focus returns to it on close.
         ReaderFindHistoryButton.Focusable = true;
