@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -11,16 +12,20 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Diagnostics;
+using MeowChan.Gallery;
 
 namespace MeowChan;
 
 public partial class ArchivePage
 {
     private readonly Dictionary<ContextMenu, DispatcherTimer> _archiveMenuRefreshTimers = new();
+    private int _threadMediaMenuRevision;
     internal Action<Uri>? OpenThirdPartyArchive { get; set; }
     internal Func<ResourceId, Control, Task>? CheckLocalFiles { get; set; }
 
@@ -130,7 +135,9 @@ public partial class ArchivePage
 
     private void BuildArchiveSelectionMenu(ContextMenu menu)
     {
+        using var measurement = PerformanceDiagnostics.Measure("archive.thread-media.menu");
         StopArchiveMenuRefresh(menu);
+        DispatcherTimer refresh = new() { Interval = TimeSpan.FromMilliseconds(250) };
         // The table's current selection is authoritative when its menu opens.
         // Freeze these IDs before building commands, including an empty selection.
         DataGrid table = ArchiveThreadTable;
@@ -145,6 +152,8 @@ public partial class ArchivePage
         ArchiveThreadRow[] targets = ArchiveVisibleRows.Where(row => _archiveSelectionIds.Contains(row.Summary.Id)).ToArray();
         ArchiveThreadRow? lead = ArchiveLead;
         if (targets.Length == 0 || lead == null) { ContextMenuBuilder.Clear(menu); return; }
+        ++_threadMediaMenuRevision;
+        StartArchiveMenuRefresh(menu, refresh);
         Control origin = ArchiveSelectionList;
         ResourceId[] ids = targets.Select(row => row.Summary.Id).ToArray();
         string[] urls = targets.Select(row => row.Summary.Url).ToArray();
@@ -188,7 +197,7 @@ public partial class ArchivePage
         {
             Add("thread.tags", async () => await OpenThreadTagsAsync(lead.Summary.Id));
             builder.Section();
-            AddThreadMediaCommands(builder, lead.Summary.Id, origin, disabledReasons);
+            AddThreadMediaCommands(builder, lead.Summary.Id, origin, menu, refresh, disabledReasons);
             builder.Section();
         }
         if (ids.Length == 1) AddThreadTagFilterSubmenu(builder, lead.Summary.Id);
@@ -259,13 +268,16 @@ public partial class ArchivePage
             ToolTip.SetTip(continueItem, continueTip);
             AutomationProperties.SetHelpText(continueItem, continueTip);
         }
-        DispatcherTimer refresh = new() { Interval = TimeSpan.FromMilliseconds(250) };
         refresh.Tick += (_, _) =>
         {
             foreach (MenuItem item in menu.Items.OfType<MenuItem>()) CommandBindings.Refresh(item);
             if (tags != null) tags.IsChecked = ShowsThreadTags(lead.Summary.Id);
             UpdateExplanation();
         };
+    }
+
+    private void StartArchiveMenuRefresh(ContextMenu menu, DispatcherTimer refresh)
+    {
         _archiveMenuRefreshTimers.Add(menu, refresh);
         menu.Closed += OnArchiveSelectionMenuClosed;
         refresh.Start();
@@ -282,29 +294,52 @@ public partial class ArchivePage
         menu.Closed -= OnArchiveSelectionMenuClosed;
     }
 
-    private void AddThreadMediaCommands(ContextMenuBuilder builder, ResourceId? id, Control origin,
+    private bool ThreadMediaListIsCurrent(ResourceId? id, Control origin) => id != null
+        && ReferenceEquals(origin, ArchiveSelectionList) && _archiveSelectionIds.Count == 1 && _archiveSelectionIds.Contains(id);
+
+    private void AddThreadMediaCommands(ContextMenuBuilder builder, ResourceId id, Control origin, ContextMenu menu, DispatcherTimer refresh,
         List<Func<string?>>? disabledReasons = null)
     {
-        string? TagReason() => ThreadMediaBlocked(id);
+        int opening = _threadMediaMenuRevision;
+        bool firstLabel = true;
+        bool IsCurrentOpening() => opening == _threadMediaMenuRevision
+            && _archiveMenuRefreshTimers.TryGetValue(menu, out DispatcherTimer? active) && ReferenceEquals(active, refresh);
+        bool IsCurrentSurface() => origin.IsEffectivelyVisible && (disabledReasons == null
+            ? ArchiveMediaTab.IsSelected : ThreadMediaListIsCurrent(id, origin));
+        string? TagReason() => IsCurrentOpening() && IsCurrentSurface()
+            ? ThreadMediaBlocked(id) : Texts.T("tags.quick.archive.threadNotLoaded");
         string? StampReason() => TagReason() ?? StampBlocked();
         string TagLabel() => MediaLabel("thread.tag-media", "tags.quick.archive.tagAll", false);
         string StampLabel() => MediaLabel("thread.stamp-media", "tags.quick.archive.stampAll", true);
 
         string MediaLabel(string command, string key, bool stamp)
         {
-            if (_thread is not { } thread || thread.Summary.Id != id || _selectedThread != id || _shownMedia.Count == 0
-                || _mediaLoading || _mediaProjectionPending) return CommandCatalog.Label(command);
-            string count = FreezeThreadMedia(thread).Count.Text;
+            if (_ended || !_available || _readerProjectionParked || !IsCurrentOpening() || !IsCurrentSurface()
+                || _thread is not { } thread || thread.Summary.Id != id || _selectedThread != id
+                || _shownMedia.Count == 0 || _mediaLoading || _mediaProjectionPending)
+                return CommandCatalog.Label(command);
+            MediaSelectionProjection projection = GetMediaSelectionProjection(thread, retryFailure: firstLabel);
+            firstLabel = false;
+            Task<ArchiveMediaSelection.MediaCount> pending = GetThreadMediaCount(projection, _shownMedia);
+            if (!pending.IsCompletedSuccessfully) return CommandCatalog.Label(command);
+            string count = pending.Result.Text;
             return stamp ? Texts.T(key, Texts.Count("tags.quick.archive.stampTags", ArchiveStampTagCount()), count) : Texts.T(key, count);
         }
 
         void Add(string command, Func<string?> reason, Func<string> label)
         {
             bool Ready() => reason() == null;
-            builder.Command(command, () => StartThreadMediaCommand(command, id, origin), Ready(), reason(), label(),
+            builder.Command(command, Execute, Ready(), reason(), label(),
                 availableWhen: Ready, reasonWhen: reason, labelWhen: label,
                 keyContext: disabledReasons == null ? "reader" : "archive");
             disabledReasons?.Add(() => reason() is { } why ? CommandCatalog.Label(command) + ": " + why : null);
+
+            void Execute()
+            {
+                // This invocation survives the popup's normal dismissal, but a new opening supersedes it.
+                if (IsCurrentOpening()) StartThreadMediaCommand(command, id, origin,
+                    () => opening == _threadMediaMenuRevision && IsCurrentSurface());
+            }
         }
         Add("thread.tag-media", TagReason, TagLabel);
         Add("thread.stamp-media", StampReason, StampLabel);
@@ -312,12 +347,21 @@ public partial class ArchivePage
 
     private void OnThreadMediaMenuClick(object? sender, RoutedEventArgs e)
     {
-        if (_ended || sender is not Button button || PopupToggle.ConsumeActivation(button)) return;
+        if (_ended || sender is not Button button || PopupToggle.ConsumeActivation(button) || _selectedThread is not { } id) return;
+        using var measurement = PerformanceDiagnostics.Measure("archive.thread-media.toolbar-menu");
         Control anchor = ToolbarPopupAnchor(button, ReaderMediaTools, VisibleMediaList);
         if (anchor is Avalonia.Controls.Primitives.ToggleButton more) more.IsChecked = false;
         ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("tags.quick.archive.menu"));
-        AddThreadMediaCommands(builder, _selectedThread, anchor);
-        ContextMenu menu = builder.Build()!;
+        ContextMenu menu = new();
+        DispatcherTimer refresh = new() { Interval = TimeSpan.FromMilliseconds(250) };
+        ++_threadMediaMenuRevision;
+        StartArchiveMenuRefresh(menu, refresh);
+        AddThreadMediaCommands(builder, id, anchor, menu, refresh);
+        builder.Populate(menu);
+        refresh.Tick += (_, _) =>
+        {
+            foreach (MenuItem item in menu.Items.OfType<MenuItem>()) CommandBindings.Refresh(item);
+        };
         menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
         if (anchor is Button opener) PopupToggle.Track(opener, menu);
         button.ContextMenu = menu;
@@ -343,11 +387,13 @@ public partial class ArchivePage
             : bindings.Matches(e, "thread.stamp-media", keyContext) ? "thread.stamp-media" : null;
         if (command == null) return false;
         e.Handled = true;
-        StartThreadMediaCommand(command, id, origin);
+        StartThreadMediaCommand(command, id, origin, keyContext == "archive"
+            ? () => ThreadMediaListIsCurrent(id, origin)
+            : () => ArchiveMediaTab.IsSelected && ReferenceEquals(origin, VisibleMediaList));
         return true;
     }
 
-    private void StartThreadMediaCommand(string command, ResourceId? id, Control origin)
+    private void StartThreadMediaCommand(string command, ResourceId? id, Control origin, Func<bool> surfaceCurrent)
     {
         bool stamp = command == "thread.stamp-media";
         if ((ThreadMediaBlocked(id) ?? (stamp ? StampBlocked() : null)) is { } reason)
@@ -355,14 +401,24 @@ public partial class ArchivePage
             Message(reason);
             return;
         }
-        ThreadMediaTarget target = FreezeThreadMedia(_thread!);
+        ArchivedThreadView thread = _thread!;
+        IReadOnlyList<ArchiveAssetRow> rows = _shownMedia;
+        Func<bool> viewCurrent = CaptureMediaSelectionAction();
+        TopLevel? root = TopLevel.GetTopLevel(origin);
+        bool Current() => viewCurrent() && surfaceCurrent() && origin.IsEffectivelyVisible && TopLevel.GetTopLevel(origin) == root;
         // Wait for the menu to return focus before the popover records its origin.
-        Dispatcher.UIThread.Post(() =>
+        Dispatcher.UIThread.Post(() => OpenActions.Start(RunAsync, command), DispatcherPriority.Input);
+
+        async Task RunAsync()
         {
-            if (!ReferenceEquals(_thread, target.Thread) || ThreadMediaBlocked(id) != null) return;
-            OpenActions.Start(() => stamp
-                ? ApplyArchiveStampAsync(target.Thread, target.Rows, target.Entries, target.Count)
-                : TagMediaSelectionAsync(target.Thread, target.Rows, target.Entries, origin, threadCount: target.Count), command);
-        }, DispatcherPriority.Input);
+            if (!Current() || ThreadMediaBlocked(id) != null) return;
+            MediaSelectionProjection projection = GetMediaSelectionProjection(thread, retryFailure: true);
+            CancellationToken token = projection.Cancellation.Token;
+            ArchiveMediaSelection.MediaCount count = await GetThreadMediaCount(projection, rows);
+            if (!Current() || token.IsCancellationRequested || ThreadMediaBlocked(id) != null) return;
+            IReadOnlyList<GalleryEntry> entries = await projection.Entries;
+            if (stamp) await ApplyArchiveStampAsync(thread, rows, entries, count, Current, token);
+            else await TagMediaSelectionAsync(thread, rows, entries, origin, threadCount: count, current: Current, token: token);
+        }
     }
 }
