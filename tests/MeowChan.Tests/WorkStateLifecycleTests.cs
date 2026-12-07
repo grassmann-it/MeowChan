@@ -805,9 +805,11 @@ public sealed class WorkStateLifecycleTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Full404LadderSurvivesPollsAndUsesOneOuterAttempt(bool durable)
+    [InlineData(false, 0)]
+    [InlineData(false, 2)]
+    [InlineData(true, 2)]
+    [InlineData(true, 10)]
+    public async Task MissingMediaStopsAtTheConfirmationLimitAndCanBeRetriedManually(bool durable, int retries)
     {
         using TempDirectory directory = new();
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
@@ -818,8 +820,8 @@ public sealed class WorkStateLifecycleTests
         int requests = 0;
         using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
         {
-            Interlocked.Increment(ref requests);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            int attempt = Interlocked.Increment(ref requests);
+            return Task.FromResult(new HttpResponseMessage(attempt % 2 == 1 ? HttpStatusCode.NotFound : HttpStatusCode.Gone));
         });
         ProbeThread thread = new(provider.Board, new Uri(ThreadUrl));
         DownloadItem item = new(new Uri("https://stub.test/media.bin"), Path.Combine(directory.Path, "missing.bin"), provider, thread, "missing");
@@ -827,26 +829,58 @@ public sealed class WorkStateLifecycleTests
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         if (durable) lease.Admission.CompleteStartup();
         queue.ConfigureWorkState(store);
+        if (retries != 2) queue.SetDownloadRetryPolicy(new(3, 1, 5, retries));
         queue.BindWork(thread, owner);
         try
         {
             Assert.True(queue.TryEnqueue(item));
-            int[] minutes = [15, 30, 60, 120, 240, 240];
-            for (int i = 0; i < minutes.Length; i++)
+            for (int expected = 1; expected <= retries; expected++)
             {
-                int expected = i + 1;
-                await TestWait.UntilAsync(() => store.LoadMedia(ThreadUrl, 1).SingleOrDefault()?.Attempts == expected
+                int attempt = expected;
+                await TestWait.UntilAsync(() => store.LoadMedia(ThreadUrl, 1).SingleOrDefault()?.Attempts == attempt
                     && queue.GetCapacitySnapshot().Active == 0);
                 MediaWork failed = Assert.Single(store.LoadMedia(ThreadUrl, 1));
                 Assert.Equal(expected, requests);
+                Assert.Equal(expected, failed.ConsecutiveNotFound);
+                Assert.Equal(expected % 2 == 1 ? 404 : 410, failed.HttpStatus);
                 Assert.Equal(MediaWorkStatus.Waiting, failed.Status);
-                Assert.Equal(TimeSpan.FromMinutes(minutes[i]), failed.DueAt - failed.LastAttemptAt);
+                TimeSpan wait = TimeSpan.FromMinutes(15 * (1 << Math.Min(4, expected - 1)));
+                Assert.Equal(wait, failed.DueAt - failed.LastAttemptAt);
                 Assert.False(queue.TryEnqueue(item));
                 await clock.WaitForTimerAtAsync(failed.DueAt!.Value - DateTimeOffset.UnixEpoch);
-                if (i + 1 < minutes.Length) clock.Advance(TimeSpan.FromMinutes(minutes[i]));
+                clock.Advance(wait);
             }
+            await AssertRemovedAsync(retries + 1);
+            Assert.False(queue.TryEnqueue(item));
+            Assert.Equal(1, queue.RequestMediaRetry(thread, item.MediaIdentifier));
+            await AssertRemovedAsync(retries + 2);
         }
         finally { await queue.StopAllAsync(); }
+
+        async Task AssertRemovedAsync(int attempts)
+        {
+            await TestWait.UntilAsync(() => store.LoadMedia(ThreadUrl, 1).SingleOrDefault()?.Attempts == attempts
+                && queue.GetCapacitySnapshot().Active == 0);
+            MediaWork removed = Assert.Single(store.LoadMedia(ThreadUrl, 1));
+            Assert.Equal(attempts, requests);
+            Assert.Equal(attempts, removed.ConsecutiveNotFound);
+            Assert.Equal(attempts % 2 == 1 ? 404 : 410, removed.HttpStatus);
+            Assert.Equal(MediaWorkStatus.Expired, removed.Status);
+            Assert.Equal(MediaWorkFailureReason.SourceRemoved, removed.FailureReason);
+            Assert.Null(removed.DueAt);
+            Assert.False(removed.ManualAttempt);
+            Assert.True(removed.CanRequestRetry);
+        }
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(11)]
+    public void MissingMediaConfirmationLimitRejectsOutOfRangeSessionOptions(int retries)
+    {
+        using TempDirectory directory = new();
+        SessionOptions options = new() { DownloadPath = directory.Path, DownloadNotFoundRetries = retries };
+        Assert.Equal(nameof(SessionOptions.DownloadNotFoundRetries), Assert.Throws<ArgumentOutOfRangeException>(options.Validate).ParamName);
     }
 
     [Fact]

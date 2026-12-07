@@ -90,7 +90,7 @@ internal sealed record DiagnosticsSnapshot(long Queued, long Active, int Threads
             foreach (KeyValuePair<string, FailureInfo> failure in snapshot.MediaFailures.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
                 if (snapshot.SourceState == MeowChan.Interfaces.ThreadSourceState.Archived
-                    && failure.Value.HttpStatusCode == System.Net.HttpStatusCode.NotFound)
+                    && failure.Value.HttpStatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone)
                 {
                     (archivedNotFoundFailures ??= new()).Add(failure);
                     continue;

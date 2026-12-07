@@ -16,14 +16,17 @@ public partial class Config
     public int DownloadAttemptsPerFile { get; set; } = DownloadAttemptsPerFileDefault;
     public int DownloadFirstRetryMinutes { get; set; } = DownloadFirstRetryMinutesDefault;
     public int DownloadLaterRetryMinutes { get; set; } = DownloadLaterRetryMinutesDefault;
+    public int DownloadNotFoundRetries { get; set; } = DownloadRetryPolicy.NotFoundRetriesDefault;
 
-    internal DownloadRetryPolicy GetDownloadRetryPolicy() => new(DownloadAttemptsPerFile, DownloadFirstRetryMinutes, DownloadLaterRetryMinutes);
+    internal DownloadRetryPolicy GetDownloadRetryPolicy() =>
+        new(DownloadAttemptsPerFile, DownloadFirstRetryMinutes, DownloadLaterRetryMinutes, DownloadNotFoundRetries);
 
     private void ClampDownloadRetrySettings()
     {
         DownloadAttemptsPerFile = Math.Clamp(DownloadAttemptsPerFile, DownloadAttemptsPerFileMinimum, DownloadAttemptsPerFileMaximum);
         DownloadFirstRetryMinutes = Math.Clamp(DownloadFirstRetryMinutes, DownloadRetryMinutesMinimum, DownloadRetryMinutesMaximum);
         DownloadLaterRetryMinutes = Math.Clamp(DownloadLaterRetryMinutes, DownloadRetryMinutesMinimum, DownloadRetryMinutesMaximum);
+        DownloadNotFoundRetries = Math.Clamp(DownloadNotFoundRetries, DownloadRetryPolicy.NotFoundRetriesMinimum, DownloadRetryPolicy.NotFoundRetriesMaximum);
     }
 
     private void CopyDownloadRetrySettings(Config source)
@@ -31,5 +34,6 @@ public partial class Config
         DownloadAttemptsPerFile = source.DownloadAttemptsPerFile;
         DownloadFirstRetryMinutes = source.DownloadFirstRetryMinutes;
         DownloadLaterRetryMinutes = source.DownloadLaterRetryMinutes;
+        DownloadNotFoundRetries = source.DownloadNotFoundRetries;
     }
 }

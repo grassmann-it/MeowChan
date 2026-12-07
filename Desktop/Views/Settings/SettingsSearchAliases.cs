@@ -172,6 +172,7 @@ internal static class SettingsSearchAliases
         ["DownloadAttemptsPerFile"] = "auto retry network failure retries netzfehler wiederholen versuche",
         ["DownloadFirstRetryMinutes"] = "auto retry delay backoff wartezeit wiederholen minuten",
         ["DownloadLaterRetryMinutes"] = "auto retry delay backoff wartezeit wiederholen minuten",
+        ["DownloadNotFoundRetries"] = "404 410 not found gone confirm missing quelle entfernt bestätigen",
         ["PhotoHashCpuPercent"] = "phash similar photos cpu target background throttle prozent hintergrund drosseln",
         ["PhotoHashParallelism"] = "phash similar photos concurrent jobs workers threads parallel gleichzeitig aufträge",
         ["PhotoHashFileMiB"] = "phash similar photos max file size mib dateigröße",

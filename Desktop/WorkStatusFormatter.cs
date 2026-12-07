@@ -214,6 +214,8 @@ public static class WorkStatusFormatter
         if (item.RequiresTargetConfirmation || item.FailureReason == MediaWorkFailureReason.Storage) return ("failure.short.storage", true);
         if (item.Status == MediaWorkStatus.Excluded) return ("work.excludedCause", true);
         if (item.FailureReason == MediaWorkFailureReason.ArchivedOriginalMissing) return ("work.archivedOriginalMissing", true);
+        if (item.FailureReason == MediaWorkFailureReason.SourceRemoved)
+            return (item.HttpStatus == 410 ? "work.sourceRemovedGone" : "work.sourceRemoved", true);
         if (item.FailureReason == MediaWorkFailureReason.BrowserChallenge) return ("work.browserChallenge", true);
         if (item.HttpStatus is int code) return (code.ToString(CultureInfo.InvariantCulture), false);
         if (item.FailureReason == MediaWorkFailureReason.ResponseEnded) return ("work.responseEnded", true);
@@ -276,6 +278,8 @@ public static class WorkStatusFormatter
             MediaWork[] expired = missing.Where(item => item.Status == MediaWorkStatus.Expired).ToArray();
             if (expired.Length > 0 && expired.All(item => item.FailureReason == MediaWorkFailureReason.ArchivedOriginalMissing))
                 return Texts.T("work.guidance.archivedOriginalMissing");
+            if (expired.Any(item => item.FailureReason == MediaWorkFailureReason.SourceRemoved))
+                return Texts.T("work.guidance.sourceRemoved");
             return Texts.T("work.guidance.expired");
         }
         return string.Empty;

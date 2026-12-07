@@ -10,6 +10,7 @@ using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Downloader;
 using MeowChan.Storage;
 using MeowChan.Desktop.Theming;
 using MeowChan.PluginHost.Contracts;
@@ -85,6 +86,10 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.DownloadAttemptsPerFile), "settings.downloadAttemptsPerFile",
             Config.DownloadAttemptsPerFileDefault, Config.DownloadAttemptsPerFileMinimum, Config.DownloadAttemptsPerFileMaximum,
             config => config.DownloadAttemptsPerFile, (config, value) => config.DownloadAttemptsPerFile = value,
+            host: SettingsDownloadsPerformanceBody, scope: SettingsResetScope.DownloadsPerformance);
+        AddCatalogLimitRow(nameof(Config.DownloadNotFoundRetries), "settings.downloadNotFoundRetries",
+            DownloadRetryPolicy.NotFoundRetriesDefault, DownloadRetryPolicy.NotFoundRetriesMinimum, DownloadRetryPolicy.NotFoundRetriesMaximum,
+            config => config.DownloadNotFoundRetries, (config, value) => config.DownloadNotFoundRetries = value,
             host: SettingsDownloadsPerformanceBody, scope: SettingsResetScope.DownloadsPerformance);
         AddCatalogLimitRow(nameof(Config.DownloadFirstRetryMinutes), "settings.downloadFirstRetryMinutes",
             Config.DownloadFirstRetryMinutesDefault, Config.DownloadRetryMinutesMinimum, Config.DownloadRetryMinutesMaximum,

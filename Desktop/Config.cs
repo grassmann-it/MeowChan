@@ -2861,6 +2861,7 @@ namespace MeowChan
                 DownloadAttemptsPerFile = DownloadAttemptsPerFile,
                 DownloadFirstRetryMinutes = DownloadFirstRetryMinutes,
                 DownloadLaterRetryMinutes = DownloadLaterRetryMinutes,
+                DownloadNotFoundRetries = DownloadNotFoundRetries,
                 AutomaticUpdateChecks = AutomaticUpdateChecks,
                 ShowInformationNotifications = ShowInformationNotifications,
                 ShowWarningNotifications = ShowWarningNotifications,

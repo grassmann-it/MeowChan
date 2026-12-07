@@ -55,15 +55,18 @@ public sealed class DownloadQueueRangeRetryTests
             Assert.Null(rig.Row.Failure);
             Assert.Equal(2, body.Reads);
             Assert.Equal(Payload[..Offset], await File.ReadAllBytesAsync(Assert.Single(rig.Partials())));
-            LogEvent warning = Assert.Single(rig.TransferLogs);
+            LogEvent warning = Assert.Single(rig.TransferWarnings);
             Assert.Equal(LogEventLevel.Warning, warning.Level);
+            Assert.Null(warning.Exception);
             Assert.Equal("stub.test", Assert.IsType<ScalarValue>(warning.Properties["Host"]).Value);
             Assert.Equal(0, Assert.IsType<ScalarValue>(warning.Properties["Attempt"]).Value);
             Assert.Equal(3, Assert.IsType<ScalarValue>(warning.Properties["MaxAttempts"]).Value);
             Assert.Equal(rig.Row.DueAt, Assert.IsType<ScalarValue>(warning.Properties["DueAt"]).Value);
             Assert.Equal("1 KiB (1024 bytes)", Assert.IsType<ScalarValue>(warning.Properties["Received"]).Value);
             Assert.Equal("2 KiB (2048 bytes)", Assert.IsType<ScalarValue>(warning.Properties["Expected"]).Value);
-            var failure = Assert.IsType<HttpIOException>(warning.Exception);
+            LogEvent attempt = Assert.Single(rig.TransferFailures);
+            Assert.Equal(LogEventLevel.Debug, attempt.Level);
+            var failure = Assert.IsType<HttpIOException>(attempt.Exception);
             Assert.DoesNotContain("ProfileBodyStream.DisposeAsync", failure.StackTrace, StringComparison.Ordinal);
 
             await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(1));
@@ -149,8 +152,11 @@ public sealed class DownloadQueueRangeRetryTests
             Assert.False(File.Exists(rig.Item.DestinationPath));
             Assert.Null(rig.Row.ResumeReceipt);
             Assert.Empty(rig.Partials());
-            Assert.Equal([LogEventLevel.Warning, LogEventLevel.Warning, LogEventLevel.Error],
-                rig.TransferLogs.Skip(startWithPrefix ? 1 : 0).Select(log => log.Level));
+            Assert.Equal(["Waiting", "NeedsIntervention"],
+                rig.TransferWarnings.Select(log => Assert.IsType<ScalarValue>(log.Properties["Status"]).Value?.ToString()));
+            Assert.All(rig.TransferWarnings, log => Assert.Null(log.Exception));
+            Assert.Equal(startWithPrefix ? 4 : 3, rig.TransferFailures.Count());
+            Assert.All(rig.TransferFailures, log => Assert.Equal(LogEventLevel.Debug, log.Level));
 
             Assert.Equal(1, rig.Queue.RequestMediaRetry(rig.Item.Thread));
             await rig.WaitForAttemptAsync(4);
@@ -182,6 +188,86 @@ public sealed class DownloadQueueRangeRetryTests
         await rig.WaitForAttemptAsync(4);
         Assert.Equal(MediaWorkStatus.NeedsIntervention, rig.Row.Status);
         Assert.Null(rig.Row.DueAt);
+    }
+
+    [Fact]
+    public async Task RestoredOverBudget404BecomesTerminalBeforeItsOldDueTimeAndCanBeRepaired()
+    {
+        int requests = 0;
+        await using Rig rig = new((_, _) => Task.FromResult(Interlocked.Increment(ref requests) == 1
+            ? new HttpResponseMessage(HttpStatusCode.NotFound)
+            : Response(new ByteArrayContent(Payload), 0)), persistent: true);
+        Assert.True(rig.Queue.TryEnqueue(rig.Item));
+        await rig.WaitForAttemptAsync(1);
+        await rig.RestartAsync((store, row) => Assert.True(store.CommitMedia(row with { Attempts = 14, ConsecutiveNotFound = 14 })));
+        await TestWait.UntilAsync(() => rig.Row.Status == MediaWorkStatus.Expired);
+        Assert.Equal(MediaWorkFailureReason.SourceRemoved, rig.Row.FailureReason);
+        Assert.Null(rig.Row.DueAt);
+        Assert.Equal(14, rig.Row.Attempts);
+        Assert.Equal(14, rig.Row.ConsecutiveNotFound);
+        Assert.False(rig.Queue.TryEnqueue(rig.Item));
+        Assert.Equal(1, requests);
+
+        await rig.RestartAsync((_, row) =>
+        {
+            Assert.Equal(MediaWorkStatus.Expired, row.Status);
+            Assert.Equal(MediaWorkFailureReason.SourceRemoved, row.FailureReason);
+        });
+        Assert.Equal(1, rig.Queue.RequestMediaRetry(rig.Item.Thread, rig.Item.MediaIdentifier));
+        await TestWait.UntilAsync(() => rig.Row.Status == MediaWorkStatus.Succeeded);
+        Assert.Equal(2, requests);
+        Assert.Equal(0, rig.Row.ConsecutiveNotFound);
+        Assert.Null(rig.Row.FailureReason);
+        Assert.Equal(Payload, await File.ReadAllBytesAsync(rig.Item.DestinationPath));
+    }
+
+    [Fact]
+    public async Task MissingMediaLogsOnlyStatusChangesAtWarningLevel()
+    {
+        await using Rig rig = new((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Gone)));
+        Assert.True(rig.Queue.TryEnqueue(rig.Item));
+        await rig.WaitForAttemptAsync(1);
+        await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(15));
+        await rig.WaitForAttemptAsync(2);
+        await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(30));
+        await rig.WaitForAttemptAsync(3);
+
+        Assert.Equal(MediaWorkFailureReason.SourceRemoved, rig.Row.FailureReason);
+        Assert.Equal(["Waiting", "Expired"],
+            rig.TransferWarnings.Select(log => Assert.IsType<ScalarValue>(log.Properties["Status"]).Value?.ToString()));
+        Assert.All(rig.TransferWarnings, log => Assert.Null(log.Exception));
+        Assert.Equal(3, rig.TransferFailures.Count());
+        Assert.All(rig.TransferFailures, log =>
+        {
+            Assert.Equal(LogEventLevel.Debug, log.Level);
+            Assert.Equal(HttpStatusCode.Gone, Assert.IsType<HttpRequestException>(log.Exception).StatusCode);
+        });
+    }
+
+    [Fact]
+    public async Task TransientFailureKeepsItsBackoffAndResetsMissingConfirmations()
+    {
+        int requests = 0;
+        await using Rig rig = new((_, _) => Task.FromResult(new HttpResponseMessage(Interlocked.Increment(ref requests) switch
+        {
+            1 => HttpStatusCode.NotFound,
+            2 => HttpStatusCode.ServiceUnavailable,
+            _ => HttpStatusCode.Gone
+        })));
+        rig.Queue.SetDownloadRetryPolicy(DownloadRetryPolicy.Default with { NotFoundRetries = 1 });
+        Assert.True(rig.Queue.TryEnqueue(rig.Item));
+        await rig.WaitForAttemptAsync(1);
+        await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(15));
+        await rig.WaitForAttemptAsync(2);
+        Assert.Equal(0, rig.Row.ConsecutiveNotFound);
+        await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(5));
+        await rig.WaitForAttemptAsync(3);
+        Assert.Equal(1, rig.Row.ConsecutiveNotFound);
+        await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(15));
+        await rig.WaitForAttemptAsync(4);
+        Assert.Equal(2, rig.Row.ConsecutiveNotFound);
+        Assert.Equal(MediaWorkStatus.Expired, rig.Row.Status);
+        Assert.Equal(MediaWorkFailureReason.SourceRemoved, rig.Row.FailureReason);
     }
 
     [Fact]
@@ -686,7 +772,9 @@ public sealed class DownloadQueueRangeRetryTests
         internal DownloadItem Item { get; private set; } = null!;
         internal DownloadQueue Queue { get; private set; } = null!;
         internal MediaWork Row => _journal.LoadMedia(Item.Thread.Url, 1).Single();
-        internal IEnumerable<LogEvent> TransferLogs => _logs.Where(log => log.Exception is HttpIOException);
+        internal IEnumerable<LogEvent> TransferWarnings => _logs.Where(log => log.Level == LogEventLevel.Warning
+            && log.Properties.ContainsKey("Status") && log.Properties.ContainsKey("MediaId"));
+        internal IEnumerable<LogEvent> TransferFailures => _logs.Where(log => log.Exception is HttpIOException or HttpRequestException);
         internal IEnumerable<LogEvent> LegacyResumeLogs => _logs.Where(log => log.Properties.ContainsKey("LegacyResumeCount"));
 
         internal Rig(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send, long? expectedSize = null,
@@ -702,7 +790,7 @@ public sealed class DownloadQueueRangeRetryTests
             _persistent = persistent;
             _mediaStore = mediaStore;
             _start = _clock.GetUtcNow();
-            _logger = new LoggerConfiguration().WriteTo.Sink(this).CreateLogger();
+            _logger = new LoggerConfiguration().MinimumLevel.Debug().WriteTo.Sink(this).CreateLogger();
             OpenQueue(beforeBind);
         }
 
