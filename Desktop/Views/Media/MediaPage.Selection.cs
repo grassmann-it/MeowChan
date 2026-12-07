@@ -333,7 +333,7 @@ public sealed partial class MediaPage
         string tagLabel = CommandCatalog.Label(tagCommand);
         string tagIcon = CommandCatalog.Get(tagCommand).Icon;
         if (IconButtons.KeyOf(_selTag) != tagIcon)
-            CommandBindings.ShowIconBeforeText(_selTag, tagIcon);
+            CommandBindings.ShowIconBeforeText(_selTag, tagIcon, opensMenu: true);
         string galleryLabel = Texts.T(count == 1 ? "media.selection.openGallery" : "media.selection.gallery");
         _selTag.Content = tagLabel;
         _selGallery.Content = galleryLabel;

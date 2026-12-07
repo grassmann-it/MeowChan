@@ -266,7 +266,8 @@ public sealed partial class TaggingPage
         button.Content = label;
         string icon = CommandCatalog.Get(id).Icon;
         if (IconButtons.KeyOf(button) != icon)
-            CommandBindings.ShowIconBeforeText(button, icon, showLabel: _selectionRow.GetObservable(TaggingControlRow.ShowActionLabelsProperty));
+            CommandBindings.ShowIconBeforeText(button, icon, showLabel: _selectionRow.GetObservable(TaggingControlRow.ShowActionLabelsProperty),
+                opensMenu: id == SelectionTagCommand);
         button.IsEnabled = state.Available;
         ToolTip.SetTip(button, tip);
         ToolTip.SetShowOnDisabled(button, true);

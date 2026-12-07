@@ -96,6 +96,7 @@ public sealed partial class TaggingPage
         AutomationProperties.SetAccessibilityView(trigger, AccessibilityView.Raw);
         _stampButton.Content = trigger;
         PopupToggle.BindFlyout(_stampButton, _stampFlyout, StampCommandId);
+        _stampHelp.ShowMenuChevron();
         PopupToggle.BindFlyout(_stampHelp, _stampHelp.Popover);
         CommandBindings.EnsureIconBeforeText(_stampAdd, "plus", wrapLabel: true);
         ToolTip.SetShowOnDisabled(_stampAdd, true);

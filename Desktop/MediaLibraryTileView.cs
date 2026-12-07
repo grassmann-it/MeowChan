@@ -320,7 +320,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
             };
             tags.Children.Add(chip);
         }
-        _moreTagsLink.Content = _moreTags;
+        _moreTagsLink.Content = WorkspaceIcons.WithMenuChevron(_moreTags);
         tags.Children.Add(_moreTagsLink);
         _favorite.VerticalAlignment = VerticalAlignment.Center;
         grid.Children.Add(tags); Grid.SetRow(tags, 4);

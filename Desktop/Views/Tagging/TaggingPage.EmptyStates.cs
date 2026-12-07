@@ -36,10 +36,11 @@ public sealed partial class TaggingPage
     private void InitializeEmptyStates()
     {
         CommandBindings.EnsureIconBeforeText(_emptyMedia, CommandCatalog.Get("navigation.media").Icon);
-        CommandBindings.EnsureIconBeforeText(_emptyHow, "help-circle");
+        CommandBindings.EnsureIconBeforeText(_emptyHow, "help-circle", opensMenu: true);
         CommandBindings.EnsureIconBeforeText(_emptyReviewSkipped, CommandCatalog.Get("tags.queue.skip").Icon);
         AutomationProperties.SetAutomationId(_emptyShowAll, _emptyShowAll.Name);
         WorkViewMoreSurface.PrepareKeyboardToggle(_emptyMore);
+        _help.ShowMenuChevron();
         PopupToggle.BindFlyout(_help, _help.Popover);
         PopupToggle.BindFlyout(_emptyHow, _help.Popover);
         _emptyMore.Click += (_, _) => WorkViewMoreSurface.Open(_emptyMore, EmptyMoreEntries());

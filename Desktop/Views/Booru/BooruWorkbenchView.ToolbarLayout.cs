@@ -24,7 +24,7 @@ internal sealed partial class BooruWorkbenchView
     private readonly ToolbarLabel _privacyLabel = new(CommandCatalog.Get(PreviewPrivacyCommand).Icon);
     private readonly ToolbarLabel _submitLabel = new("search");
     private readonly ToolbarLabel _cancelLabel = new(CardMenuIcons.Cancel);
-    private readonly ToolbarLabel _filterLabel = new("sliders");
+    private readonly ToolbarLabel _filterLabel = new("sliders", opensMenu: true);
 
     private static double ToolbarHeight(Control host) =>
         host.TryFindResource(WorkspaceTokens.SizeControl, out object? token) && token is double height
@@ -76,6 +76,7 @@ internal sealed partial class BooruWorkbenchView
         _searchOverflow.Content = new Panel { Children = { _filterLabel, _filterMark } };
         _searchOverflow.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         _searchOverflow.VerticalContentAlignment = VerticalAlignment.Stretch;
+        _searchHelp.ShowMenuChevron();
         foreach (TemplatedControl control in new TemplatedControl[]
                  { _sourcePicker, _mode, _input, _submit, _cancel, _searchOverflow,
                      _openWatchers, _previewPrivacyButton, _contentRules, _more, _searchHelp, _newTabButton,
@@ -98,9 +99,12 @@ internal sealed partial class BooruWorkbenchView
 
     private sealed class ToolbarLabel : IconLabel
     {
-        internal ToolbarLabel(string icon, bool iconAfterLabel = false)
+        private readonly IconGlyph? _menuChevron;
+
+        internal ToolbarLabel(string icon, bool iconAfterLabel = false, bool opensMenu = false)
             : base(CommandBindings.IconFromKey(icon, deferMask: true), new TextBlock())
         {
+            if (opensMenu) Children.Add(_menuChevron = WorkspaceIcons.CreateChevron(compact: true));
             TextFirst = iconAfterLabel;
             this[!LabelGapProperty] = new DynamicResourceExtension("Workspace.Layout.Space.IconText");
             AutomationProperties.SetAccessibilityView(Label, AccessibilityView.Raw);
@@ -109,7 +113,8 @@ internal sealed partial class BooruWorkbenchView
         internal void SetIcon(string icon) => Icon = CommandBindings.IconFromKey(icon, deferMask: true);
 
         internal double NaturalWidth(double square) =>
-            Math.Max(square, MeasureLabelWidth() + SlotWidth + WorkspaceTokens.Space(16));
+            Math.Max(square, MeasureLabelWidth() + SlotWidth + WorkspaceTokens.Space(16)
+                + (_menuChevron == null ? 0 : _menuChevron.SlotSize + LabelGap));
     }
 
     /// <summary>
@@ -155,7 +160,8 @@ internal sealed partial class BooruWorkbenchView
             double width = double.IsFinite(availableSize.Width) ? availableSize.Width : 1256;
             _height = ToolbarHeight(this);
             _view._newTabButton.Width = _height;
-            _view._contentRules.Width = _view._more.Width = _view._searchHelp.Width = _height;
+            _view._contentRules.Width = _view._more.Width = _height;
+            _view._searchHelp.Width = _height + WorkspaceMetrics.ChevronCompact;
             foreach (Button arrow in new[] { _view._scrollTabsLeft, _view._scrollTabsRight })
             {
                 arrow.Width = _height;
@@ -203,7 +209,7 @@ internal sealed partial class BooruWorkbenchView
                 Source: !hasSource ? 0 : tier == 0 ? sourceNatural : tier >= ShortSourceTier ? 96 : 144,
                 Mode: tier >= ModeTier ? 0 : 136,
                 Submit: tier >= IconSearchTier ? h : submitText,
-                Filter: tier >= IconSearchTier ? h : filterText,
+                Filter: tier >= IconSearchTier ? h + WorkspaceMetrics.ChevronCompact : filterText,
                 Navigation: tier >= CompactTier ? 196 : 256,
                 Chip: tier >= CompactTier ? 56 : 80,
                 View: tier >= IconViewTier ? 3 * h : viewText,

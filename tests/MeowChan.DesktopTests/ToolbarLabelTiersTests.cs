@@ -203,7 +203,8 @@ public sealed class ToolbarLabelTiersTests
         {
             var chevron = Assert.Single(thread.GetVisualDescendants().OfType<IconGlyph>(),
                 icon => icon.Role == WorkspaceIcons.ChevronDown && icon.IsEffectivelyVisible);
-            Assert.Equal(new Size(WorkspaceMetrics.ChevronNormal, WorkspaceMetrics.ChevronNormal), chevron.Bounds.Size);
+            double slot = hasLabel ? WorkspaceMetrics.ChevronNormal : WorkspaceMetrics.ChevronCompact;
+            Assert.Equal(new Size(slot, slot), chevron.Bounds.Size);
             var label = Assert.Single(thread.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("reader.thread.menu"));
             Assert.Equal(hasLabel, label.IsEffectivelyVisible);
             if (hasLabel)

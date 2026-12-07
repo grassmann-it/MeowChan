@@ -49,7 +49,8 @@ internal sealed partial class GalleryVideoPlayer
         HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly Button _fullscreen = new() { Name = "GalleryVideoFullscreen", Classes = { "media-control" }, Width = 32, Height = 32, Padding = new Thickness(0),
         HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
-    private readonly Button _playerMenuButton = new() { Name = "GalleryVideoMenu", Classes = { "media-control" }, Width = 32, Height = 32, Padding = new Thickness(0),
+    private readonly Button _playerMenuButton = new() { Name = "GalleryVideoMenu", Classes = { "media-control" },
+        Width = WorkspaceMetrics.InputHeight + WorkspaceMetrics.ChevronCompact, Height = 32, Padding = new Thickness(0),
         HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly MenuFlyout _playerMenu = new() { Placement = PlacementMode.TopEdgeAlignedRight };
     private readonly ContextMenu _speedMenu = new();
@@ -513,7 +514,7 @@ internal sealed partial class GalleryVideoPlayer
     private void BuildPlayerMenu()
     {
         // The sliders, not a second "⋯": the video options (speed, audio track, repeat, frame) never look like the viewer's own "More" below them.
-        _playerMenuButton.Content = CommandBindings.NamedIcon("sliders", 16);
+        _playerMenuButton.Content = WorkspaceIcons.WithMenuChevron(CommandBindings.NamedIcon("sliders", 16));
         _playerMenuSpeed.Icon = CommandBindings.Icon("video.speed-choose");
         _playerMenuAudio.Icon = CommandBindings.Icon("video.audio-track");
         _playerMenuSaveFrame = CommandBindings.CreateMenuItem("video.snapshot", () => SaveFrameRequested?.Invoke(), () => CanSaveFrame);

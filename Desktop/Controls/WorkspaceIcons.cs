@@ -118,6 +118,25 @@ internal static class WorkspaceIcons
     internal static IconGlyph CreateChevron(string key = ChevronDown, bool compact = false) =>
         new() { Role = key, SlotSize = compact ? WorkspaceMetrics.ChevronCompact : WorkspaceMetrics.ChevronNormal };
 
+    internal static IconGlyph CreateMenuChevron(TextBlock label)
+    {
+        IconGlyph chevron = CreateChevron(compact: !label.IsVisible);
+        label.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == Visual.IsVisibleProperty)
+                chevron.SlotSize = label.IsVisible ? WorkspaceMetrics.ChevronNormal : WorkspaceMetrics.ChevronCompact;
+        };
+        return chevron;
+    }
+
+    internal static StackPanel WithMenuChevron(Control leading) => new()
+    {
+        Orientation = Orientation.Horizontal,
+        Spacing = WorkspaceMetrics.Space4,
+        VerticalAlignment = VerticalAlignment.Center,
+        Children = { leading, CreateChevron(compact: true) }
+    };
+
     internal static IconGlyph Create(string key) => IsChevron(key) ? CreateChevron(key) : new()
     {
         Role = key,

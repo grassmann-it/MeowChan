@@ -156,8 +156,8 @@ public partial class ArchivePage
 
     private void LocalizeArchiveColumns()
     {
-        CommandBindings.ApplyLocallyRoutedButton(ArchiveThreadColumnsButton, "table.choose-columns");
-        CommandBindings.ApplyLocallyRoutedButton(ArchiveMediaColumnsButton, "table.choose-columns");
+        CommandBindings.ApplyLocallyRoutedButton(ArchiveThreadColumnsButton, "table.choose-columns", opensMenu: true);
+        CommandBindings.ApplyLocallyRoutedButton(ArchiveMediaColumnsButton, "table.choose-columns", opensMenu: true);
         DataGrid threads = ArchiveThreadTable;
         for (int i = 0; i < ThreadColumnKeys.Length; i++)
             SetThreadColumnHeader(threads.Columns[i], ThreadColumnKeys[i]);

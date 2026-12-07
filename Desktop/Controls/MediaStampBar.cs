@@ -43,7 +43,7 @@ internal sealed class MediaStampBar : StackPanel
             ? new StackPanel { Spacing = RowGap }
             : new WrapPanel { ItemSpacing = 8, LineSpacing = 4 };
         Spacing = 4;
-        AddAction(_tagAll, "TagAll", TagAll);
+        AddAction(_tagAll, "TagAll", TagAll, opensMenu: true);
         AddAction(_stampAll, "StampAll", StampAll);
         AddAction(_stampSelection, "Apply", QuickTagCommands.StampApply);
         Identify(_undo, "Undo");
@@ -72,10 +72,11 @@ internal sealed class MediaStampBar : StackPanel
             AutomationProperties.SetAutomationId(control, name + suffix);
         }
 
-        void AddAction(Button button, string suffix, string command)
+        void AddAction(Button button, string suffix, string command, bool opensMenu = false)
         {
             Identify(button, suffix);
-            if (layout == MediaStampBarLayout.List) Present(button, CommandCatalog.IconForState(command, null));
+            if (layout == MediaStampBarLayout.List) Present(button, CommandCatalog.IconForState(command, null), opensMenu);
+            else if (opensMenu) CommandBindings.ShowIconBeforeText(button, CommandCatalog.IconForState(command, null), opensMenu: true);
             button.Click += (_, _) => invoke(command, button);
             _actions.Children.Add(button);
         }
@@ -98,7 +99,7 @@ internal sealed class MediaStampBar : StackPanel
         _stampPreview.Text = tags.Count == 0 ? Texts.T("tags.quick.dock.stampEmpty") : Texts.T("tags.quick.dock.stamp", preview);
     }
 
-    private void Present(Button button, string icon)
+    private void Present(Button button, string icon, bool opensMenu = false)
     {
         if (_layout != MediaStampBarLayout.List) return;
         button.Classes.Add("bar-flat");
@@ -117,8 +118,16 @@ internal sealed class MediaStampBar : StackPanel
             Control mark = CommandBindings.ButtonIcon(icon, 16, label, byKey: true);
             mark.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(label, 1);
-            return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = DisclosureButton.IconGap,
+            Grid row = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = DisclosureButton.IconGap,
                 Children = { mark, label } };
+            if (opensMenu)
+            {
+                IconGlyph chevron = WorkspaceIcons.CreateChevron();
+                row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+                Grid.SetColumn(chevron, 2);
+                row.Children.Add(chevron);
+            }
+            return row;
         });
     }
 

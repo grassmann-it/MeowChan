@@ -56,13 +56,14 @@ internal sealed class MediaInfoBar : Grid
         _edit.MinWidth = 0;
         _edit.Classes.Add("panel-action");
         _edit.Classes.Add("media-info-action");
-        _editContent = Horizontal(CommandBindings.IconFromKey(CommandCatalog.Get("media.tags.edit").Icon, 16), _editLabel);
+        _editContent = Horizontal(CommandBindings.IconFromKey(CommandCatalog.Get("media.tags.edit").Icon, 16), _editLabel,
+            WorkspaceIcons.CreateChevron(compact: true));
         _edit.Content = _editContent;
         _edit.Click += (_, _) => edit(_edit);
         Expand.Content = _expansionArrow;
         // The tag icon of the count badge has the colour of its number (white on the accent, not the page's text colour).
         _toggle.Content = Horizontal(CommandBindings.FollowLabel(_tagIcon, _count), _count);
-        _empty.Content = Horizontal(CommandBindings.FollowLabel(_emptyTagIcon, _zero), _zero);
+        _empty.Content = Horizontal(CommandBindings.FollowLabel(_emptyTagIcon, _zero), _zero, WorkspaceIcons.CreateChevron(compact: true));
         foreach (Button button in new Button[] { _toggle, _empty })
         {
             button.Classes.Add("ghost");
@@ -189,6 +190,7 @@ internal sealed class MediaInfoBar : Grid
         double width = Math.Max(0, availableSize.Width - 2 * inset);
         const double stars = 5 * WorkspaceMetrics.RatingStarMinWidth;
         const double gap = WorkspaceMetrics.Space4;
+        const double menuSegment = WorkspaceMetrics.ChevronCompact + gap;
         bool narrow = availableSize.Width < 260;
         double iconWidth = narrow ? WorkspaceMetrics.RatingStarMinWidth : WorkspaceMetrics.InputHeight;
         Expand.Width = iconWidth;
@@ -198,10 +200,12 @@ internal sealed class MediaInfoBar : Grid
         width = Math.Max(0, width - expandWidth);
         var digits = new FormattedText(_count.Text ?? "0", Texts.Culture, FlowDirection,
             new Typeface(_count.FontFamily, _count.FontStyle, _count.FontWeight), _count.FontSize, _count.Foreground);
-        double tagButtonWidth = 16 + gap + Math.Ceiling(digits.WidthIncludingTrailingWhitespace) + 2 * countInset + 2;
+        double tagButtonWidth = 16 + gap + Math.Ceiling(digits.WidthIncludingTrailingWhitespace) + 2 * countInset + 2
+            + (_empty.IsVisible ? menuSegment : 0);
         var text = new FormattedText(_editLabel.Text ?? "", Texts.Culture, FlowDirection,
             new Typeface(_editLabel.FontFamily, _editLabel.FontStyle, _editLabel.FontWeight), _editLabel.FontSize, _editLabel.Foreground);
-        double editWidth = Math.Ceiling(text.WidthIncludingTrailingWhitespace) + 16 + 8 + 24 + 2;
+        double editWidth = Math.Ceiling(text.WidthIncludingTrailingWhitespace) + 16 + 2 * WorkspaceMetrics.Space8 + 24 + 2
+            + WorkspaceMetrics.ChevronCompact;
         double countWidth = Math.Max(64, tagButtonWidth);
         double labelSpace = 0;
         if (_colorLabel is { IsVisible: true } colorLabel)
@@ -219,10 +223,13 @@ internal sealed class MediaInfoBar : Grid
         bool label = width > 288 && width >= starArea + countWidth + gap + editWidth + 8;
         _edit.Classes.Set(WorkspaceIcons.SquareClass, !label);
         _editLabel.IsVisible = label;
-        _editContent.Spacing = label ? WorkspaceMetrics.Space8 : 0;
-        _edit.Width = label ? editWidth : iconWidth;
+        _editContent.Spacing = label ? WorkspaceMetrics.Space8 : gap;
+        _edit.Width = label ? editWidth : 16 + menuSegment + 2;
         // Preserve the count and its pointer target when the icon and digits no longer fit together.
-        double tagSpace = Math.Max(WorkspaceMetrics.RatingStarMinWidth, width - starArea - gap - _edit.Width);
+        double countMinimum = _empty.IsVisible
+            ? Math.Ceiling(digits.WidthIncludingTrailingWhitespace) + menuSegment + 2 * countInset + 2
+            : WorkspaceMetrics.RatingStarMinWidth;
+        double tagSpace = Math.Max(countMinimum, width - starArea - gap - _edit.Width);
         _toggle.MaxWidth = _empty.MaxWidth = tagSpace;
         _tagIcon.IsVisible = _emptyTagIcon.IsVisible = tagSpace >= tagButtonWidth;
         _edit.Padding = new Thickness(label ? WorkspaceMetrics.Space12 : 0, 0);
