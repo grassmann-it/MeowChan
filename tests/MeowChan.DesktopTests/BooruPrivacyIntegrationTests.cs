@@ -44,6 +44,9 @@ public sealed class BooruPrivacyIntegrationTests
             ContentPresenter presenter = Assert.Single(toggle.GetVisualDescendants().OfType<ContentPresenter>(),
                 descendant => descendant.Name == "PART_ContentPresenter");
             Assert.Equal("image", IconButtons.KeyOf(toggle));
+            Assert.True(toggle.TryFindResource("Workspace.Text", out object? text));
+            Color foreground = Assert.IsAssignableFrom<ISolidColorBrush>(text).Color;
+            AssertIconColor();
             Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color);
             ContextGestures.Click(toggle);
             window.MouseMove(new Point(window.ClientSize.Width / 2, window.ClientSize.Height / 2));
@@ -58,6 +61,7 @@ public sealed class BooruPrivacyIntegrationTests
             Assert.False(content.PreviewPrivacyEnabled);
             Assert.False(toggle.IsChecked);
             Assert.Equal("image", IconButtons.KeyOf(toggle));
+            AssertIconColor();
 
             void AssertActive()
             {
@@ -65,9 +69,18 @@ public sealed class BooruPrivacyIntegrationTests
                 Assert.True(toggle.IsChecked == true && content.PreviewPrivacyEnabled);
                 Assert.Equal("eye-off", IconButtons.KeyOf(toggle));
                 Assert.Equal(Texts.T("booru.previewPrivacy.toggle"), AutomationProperties.GetName(toggle));
-                Assert.True(toggle.TryFindResource("Workspace.ToolbarToggleSurface", out object? surface));
+                AssertIconColor();
+                Assert.True(toggle.TryFindResource("Workspace.AccentSurface", out object? surface));
                 Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(surface).Color,
                     Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color);
+            }
+
+            void AssertIconColor()
+            {
+                Border icon = Assert.Single(toggle.GetVisualDescendants().OfType<Border>(),
+                    border => border.IsEffectivelyVisible && border.OpacityMask is ImageBrush { Source: not null });
+                Assert.Equal(IconButtons.KeyOf(toggle), MenuIcons.KeyOf(icon));
+                Assert.Equal(foreground, Assert.IsAssignableFrom<ISolidColorBrush>(icon.Background).Color);
             }
         });
 

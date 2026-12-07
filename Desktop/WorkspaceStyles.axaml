@@ -1858,6 +1858,9 @@
     <Style Selector="Button.icon-only:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon-only:disabled /template/ ContentPresenter#PART_ContentPresenter, Button.icon-only:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon-only:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
     </Style>
+    <Style Selector="ToggleButton#GalleryToolsToggle:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
     <!-- S2: the filter toggle of Archive and Media has the frame, height and corners of the combo box beside it; open = accent surface. -->
     <Style Selector="ToggleButton.filter-toggle">
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
@@ -2935,6 +2938,14 @@
                      ToggleButton.sidebar-toggle:checked:not(:disabled) TextBlock">
         <Setter Property="Foreground" Value="White" />
     </Style>
+    <!-- Preview privacy keeps the page foreground in both states. AccentSurface is paired with it in Light and Dark. -->
+    <Style Selector="ToggleButton.booru-preview-privacy:checked:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
+    <Style Selector="ToggleButton.booru-preview-privacy:checked:not(:disabled) TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
     <Style Selector="ToggleButton.toolbar-toggle.surface-toggle:checked:not(:disabled):not(:in-overflow) /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
         <Setter Property="BorderBrush" Value="Transparent" />
@@ -3722,6 +3733,9 @@
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="Padding" Value="8,4" />
         <Setter Property="Margin" Value="4" />
+    </Style>
+    <Style Selector="Border.booru-preview-notice, Border.booru-preview-badge">
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="Border.booru-preview-notice TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />

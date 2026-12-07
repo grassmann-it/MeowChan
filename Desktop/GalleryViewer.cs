@@ -557,6 +557,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         InitializeOverflowHeadings();
         InitializeLayoutMenu();
         InitializeMoveToTrash();
+        CommandBindings.ObservePresentation(_toolsToggle, UpdateMediaFocusPresentation);
         UpdateMediaFocusPresentation();
         // Reserve navigation below the picture; secondary tools collapse only on request.
         // The media viewport keeps its black matte; the footer follows the host theme.
@@ -1219,7 +1220,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         // GL5d (S1): icon only at every width; the icon is the action (hidden tools: show = eye, shown tools: hide = eye-off), the state's
         // label is its name and tooltip.
         string label = Texts.T(_mediaFocus ? "viewer.tools.show" : "viewer.tools.hide");
-        CommandBindings.Apply(_toolsToggle, "gallery.tools-toggle", iconOnly: true);
         _toolsToggle.Classes.Set("icon-only", true);
         _toolsToggle.Content = CommandBindings.NamedIcon(_mediaFocus ? "eye" : "eye-off", 16);
         string toolsTip = CommandBindings.Tooltip("gallery.tools-toggle", null, label);
