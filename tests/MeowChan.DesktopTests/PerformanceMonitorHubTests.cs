@@ -8,6 +8,7 @@ using MeowChan.Desktop.Performance;
 using MeowChan.Diagnostics;
 using MeowChan.Downloader;
 using MeowChan.PluginHost.Runtime;
+using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
 
@@ -180,6 +181,35 @@ public sealed class PerformanceMonitorHubTests
         Assert.True(restored.Latest.CpuPct > 20.0);
         Assert.True(restored.Latest.DiskReadBytesPerMinute > 0.0);
         Assert.True(restored.Latest.RecheckBytesPerMinute > 0.0);
+    }
+
+    [Fact]
+    public void LiveVerificationRateUsesReadBlocksAndHiddenHistoryHasNoChartProjection()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc) { MediaReads = default(MediaReadTotals) };
+        PerformanceMonitorOptions options = new()
+        {
+            SampleIntervalMs = 1000, HistorySamples = 3600, GraphMinutes = 60, ExportMinutes = 1440, HistoryMiB = 1
+        };
+        using PerformanceMonitorHub hub = new(probe, clock, options, activateGlobalCounters: false);
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+        clock.Advance(TimeSpan.Zero);
+        Assert.Equal(256, hub.Snapshot().HistoryCapacity);
+        Assert.Equal(128, options.ExportCapacity);
+
+        TimeSpan interval = TimeSpan.FromSeconds(1);
+        probe.Step(interval, 0, 3L << 20, 0, 100L << 20);
+        probe.MediaReads = new MediaReadTotals(1L << 20, 128L << 10, 0, 0, 2L << 20, 0, 0, 0, 0, 0);
+        clock.Advance(interval);
+        PerformanceMonitorSnapshot visible = hub.Snapshot();
+        Assert.Equal((1L << 20) + (128L << 10), visible.Latest.RawRecheckBytes);
+        Assert.NotEmpty(visible.Series.CpuPct);
+        sub.Mode = PerformanceMonitorMode.Hidden;
+        Assert.Same(PerformanceSeries.Empty, hub.Snapshot().Series);
+        sub.Mode = PerformanceMonitorMode.Visible;
+        Assert.Equal(visible.SampleCount, hub.Snapshot().SampleCount);
+        Assert.NotEmpty(hub.Snapshot().Series.CpuPct);
     }
 
     [Theory]
@@ -650,6 +680,7 @@ public sealed class PerformanceMonitorHubTests
         internal Action? AfterCapture { get; set; }
         internal TimeSpan WallClockOffset { get; set; }
         internal ProcessDiskReadSource? ProcessReadSource { get; set; }
+        internal MediaReadTotals? MediaReads { get; set; }
 
         internal void Step(TimeSpan delta, long cpuDeltaMs, long diskReadDelta, long diskWriteDelta, long recheckDelta,
             ulong processReadDelta = 0)
@@ -677,7 +708,10 @@ public sealed class PerformanceMonitorHubTests
                 Runtime: new GcAndProcessReading(180L << 20, 240L << 20, 120L << 20, 300L << 20, 8L << 20, 16L << 20,
                     20, 5, 1, 12, 0, 0, 420L << 20, _cpuMs, 38, 12, 2),
                 Workers: new PluginWorkerResourceSample(2, 3, 96L << 20, 1_500, 4L << 20),
-                ProcessDiskRead: ProcessReadSource is { } source ? new ProcessDiskReadCounter(source, _processRead) : null);
+                ProcessDiskRead: ProcessReadSource is { } source ? new ProcessDiskReadCounter(source, _processRead) : null)
+            {
+                MediaReads = MediaReads
+            };
             VerificationDiagnosticsSnapshot verification = new(
                 PendingScheduledVerifications: 12,
                 PendingProvisionalRenewals: 3,

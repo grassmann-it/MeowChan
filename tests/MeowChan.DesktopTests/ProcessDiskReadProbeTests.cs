@@ -14,6 +14,9 @@ public sealed class ProcessDiskReadProbeTests
         Assert.Equal(new ProcessDiskReadCounter(ProcessDiskReadSource.LinuxRchar, 90_000),
             ProcessDiskReadProbe.ParseLinuxProcIo("read_bytes: -42\nrchar: 90000\n"));
         Assert.Null(ProcessDiskReadProbe.ParseLinuxProcIo("rchar: nope\nread_bytes: 18446744073709551616\n"));
+        var (physical, logical) = ProcessDiskReadProbe.ParseLinuxProcIoWithLogical("read_bytes: 0\nrchar: 90000\n");
+        Assert.Equal(new ProcessDiskReadCounter(ProcessDiskReadSource.LinuxReadBytes, 0), physical);
+        Assert.Equal(new ProcessDiskReadCounter(ProcessDiskReadSource.LinuxRchar, 90_000), logical);
     }
 
     [Fact]

@@ -1,11 +1,13 @@
 using System.Reflection;
 using MeowChan.Downloader;
+using MeowChan.Gallery;
 using MeowChan.Storage;
 
 namespace MeowChan.Tests;
 
 // Without a durable file-version proof no receipt is ever kept, so the background recheck lane rereads saved files around
 // the clock. The file rate alone let large videos read hundreds of MiB per minute; the read budget spaces the lane by bytes.
+[Collection("PerformanceDiagnostics")]
 public sealed class CompletedMediaVerificationReadBudgetTests
 {
     private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic;
@@ -133,6 +135,63 @@ public sealed class CompletedMediaVerificationReadBudgetTests
         var error = await Assert.ThrowsAsync<TargetInvocationException>(() => reading.WaitAsync(TestWait.Timeout));
         Assert.IsAssignableFrom<OperationCanceledException>(error.InnerException);
         Assert.Equal(131072L, scope.Bytes);
+    }
+
+    [Fact]
+    public async Task AMinuteOfReceiptReadsTracksActualBlocksAlongsideFolderAndPreviewReads()
+    {
+        const int block = 64 * 1024;
+        const int rate = 4;
+        const int blocksInMinute = rate * (int)MiB / block;
+        BudgetTime clock = new();
+        await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+        queue.CompletedMediaVerificationReadMiBPerMinute = rate;
+        LocalMediaReadBudget folder = new(clock) { MiBPerMinute = 1 };
+        byte[] buffer = new byte[block];
+        using CancellationTokenSource stop = new(TestWait.Timeout);
+        using MemoryStream original = new(new byte[(blocksInMinute + 1) * block]);
+        using GalleryDiskReadStream folderSource = new(new MemoryStream(new byte[2 * (int)MiB]), lane: MediaReadLane.FolderAndPhotoHash);
+        using GalleryDiskReadStream imageSource = new(new MemoryStream(new byte[2 * (int)MiB]), lane: MediaReadLane.Image);
+        MediaReadTotals before = MediaReadAttribution.Capture();
+        TimeSpan minute = TimeSpan.FromMinutes(1);
+        TimeSpan blockDelay;
+        using (IntegrityReadMeter.Scope reads = queue.MeasureCompletedMediaReads(migration: false))
+        using (BudgetedMediaReadStream receipt = Assert.IsType<BudgetedMediaReadStream>(
+            BudgetedMediaReadStream.ForVerification(original, stop.Token)))
+        {
+            long perSecond = reads.Limiter!.MaxBytesPerSecond;
+            blockDelay = TimeSpan.FromTicks((long)Math.Ceiling((decimal)block * TimeSpan.TicksPerSecond / perSecond));
+            for (int step = 0; step < blocksInMinute; step++)
+            {
+                TimeSpan elapsed = TimeSpan.FromTicks(clock.GetTimestamp());
+                Task<int> pending = receipt.ReadAsync(buffer.AsMemory(), stop.Token).AsTask();
+                await clock.WaitForTimerAtAsync(elapsed + blockDelay);
+                while (folder.TryTake(block, out _)) Assert.Equal(block, folderSource.Read(buffer.AsSpan()));
+                if (step < 32) Assert.Equal(block, imageSource.Read(buffer.AsSpan()));
+                if (step == blocksInMinute - 1)
+                {
+                    clock.Advance(minute - elapsed);
+                    MediaReadTotals delta = MediaReadAttribution.Capture().Since(before);
+                    Assert.InRange(delta.Receipt, rate * MiB, rate * MiB + block + (long)Math.Ceiling(reads.Limiter.BurstBytes));
+                    Assert.InRange(delta.FolderAndPhotoHash, MiB, MiB + LocalMediaReadBudget.BlockBytes);
+                    Assert.Equal(2 * MiB, delta.Image);
+                    Assert.Equal(0, delta.Legacy);
+                    clock.Advance(elapsed + blockDelay - minute);
+                }
+                else clock.Advance(blockDelay);
+                Assert.Equal(block, await pending.WaitAsync(TestWait.Timeout));
+            }
+            Assert.Equal(rate * MiB, reads.Bytes);
+        }
+        using IntegrityReadMeter.Scope legacy = queue.MeasureCompletedMediaReads(migration: true);
+        using BudgetedMediaReadStream migration = Assert.IsType<BudgetedMediaReadStream>(
+            BudgetedMediaReadStream.ForVerification(original, stop.Token));
+        TimeSpan legacyStart = TimeSpan.FromTicks(clock.GetTimestamp());
+        Task<int> oneLegacyRead = migration.ReadAsync(buffer.AsMemory(), stop.Token).AsTask();
+        await clock.WaitForTimerAtAsync(legacyStart + blockDelay);
+        clock.Advance(blockDelay);
+        Assert.Equal(block, await oneLegacyRead.WaitAsync(TestWait.Timeout));
+        Assert.Equal(block, MediaReadAttribution.Capture().Since(before).Legacy);
     }
 
     private static void Hash(string path, bool releaseCache)

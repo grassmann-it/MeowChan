@@ -549,11 +549,19 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 long procCpuDeltaMs = Math.Max(0L, current.Minute.Runtime.CpuMs - previous.Minute.Runtime.CpuMs);
                 double procCpuPct = PerformanceCpu.OneCorePercent(procCpuDeltaMs, elapsedMs);
 
-                // Use the larger of PerformanceWorkCounters (Recheck+Legacy) and DownloadQueue's own completed verification counter
-                // so recheck bytes/min stays accurate even when another component toggles counters or during legacy migrations.
-                long workRecheckBytes = workDelta.RecheckBytes + workDelta.LegacyTargetBytes;
-                long queueRecheckBytes = Math.Max(0L, current.Verification.CompletedSessionBytes - previous.Verification.CompletedSessionBytes);
-                long rawRecheckBytes = Math.Max(workRecheckBytes, queueRecheckBytes);
+                long rawRecheckBytes;
+                if (current.Minute.MediaReads is { } actual && previous.Minute.MediaReads is { } baseline)
+                {
+                    var reads = actual.Since(baseline);
+                    rawRecheckBytes = reads.Receipt + reads.Legacy;
+                }
+                else
+                {
+                    // Probes without block attribution report counts from completed work.
+                    long workRecheckBytes = workDelta.RecheckBytes + workDelta.LegacyTargetBytes;
+                    long queueRecheckBytes = Math.Max(0L, current.Verification.CompletedSessionBytes - previous.Verification.CompletedSessionBytes);
+                    rawRecheckBytes = Math.Max(workRecheckBytes, queueRecheckBytes);
+                }
 
                 ProcessDiskReadDelta? processRead = elapsedSeconds > 0
                     ? current.Minute.ProcessDiskRead?.Since(previous.Minute.ProcessDiskRead) : null;

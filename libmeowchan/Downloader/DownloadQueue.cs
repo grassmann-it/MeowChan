@@ -2289,7 +2289,7 @@ public partial class DownloadQueue : IAsyncDisposable
         // download that repaired the file or of whatever sits at the nominal path afterwards.
         long verificationStartedAt = job.Verification == null ? 0 : _timeProvider.GetTimestamp();
         using IntegrityReadMeter.Scope? verificationReads = job.Verification is { } verification
-            ? IntegrityReadMeter.Measure(_verificationReadLimit, verification.Migration ? MediaReadLane.Legacy : MediaReadLane.Receipt)
+            ? MeasureCompletedMediaReads(verification.Migration)
             : null;
         // An external owner has no journal: every job end that is neither a commit nor a reported
         // failure must reach it as a cancellation, or its completion would never terminate.

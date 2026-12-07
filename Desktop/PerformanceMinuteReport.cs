@@ -175,7 +175,7 @@ internal readonly record struct PerformanceMinuteReading(
     PluginWorkerResourceSample Workers,
     ProcessDiskReadCounter? ProcessDiskRead = null)
 {
-    internal MediaReadTotals MediaReads { get; init; }
+    internal MediaReadTotals? MediaReads { get; init; }
     internal ProcessDiskReadCounter? ProcessLogicalRead { get; init; }
     internal string? Phase { get; init; }
 }
@@ -408,7 +408,7 @@ internal readonly record struct PerformanceMinuteDelta(
             Phases: PerformancePhaseSummary.FromSnapshot(phaseDelta),
             ProcessDiskRead: elapsedSeconds > 0 ? current.ProcessDiskRead?.Since(previous.ProcessDiskRead) : null)
         {
-            MediaReads = current.MediaReads.Since(previous.MediaReads),
+            MediaReads = current.MediaReads.GetValueOrDefault().Since(previous.MediaReads.GetValueOrDefault()),
             ProcessLogicalReadBytes = elapsedSeconds > 0 ? current.ProcessLogicalRead?.Since(previous.ProcessLogicalRead)?.Bytes : null,
             Phase = current.Phase
         };
