@@ -351,7 +351,7 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <StackPanel x:Name="ReaderHeaderRows" Spacing="{StaticResource Workspace.Space.4}">
-                    <!-- Tom's rule (14.11. evening): the ways back of the reader stand at the far left of its header row, before the tabs and title,
+                    <!-- Tom's rule (14.11. evening): the ways back of the reader stand at the far left of its header row, before the title and tabs,
                          separated by a gap and a thin separator (HeaderBar back slot), first in the row's tab order: the state returns,
                          the narrow "Back to thread list" and the large reader's "Back to {origin}". The toolbar below keeps only the
                          reader's own actions. -->
@@ -362,8 +362,25 @@
                         <Button x:Name="ArchiveBackButton" AutomationProperties.AutomationId="ArchiveBackButton" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.header.back" Tag="archive.back" Classes="localized" Click="OnBackClick" />
                         <Button x:Name="ArchiveCloseReader" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.close" Tag="reader.close" Classes="localized" IsVisible="False" Click="OnCloseReaderClick" />
                         <controls:PageHeader>
-                            <!-- Native tab selection, with the selected page presented below the toolbar. -->
-                            <TabControl x:Name="ArchiveContentTabs" controls:PageHeader.Role="LeadingTabs" AutomationProperties.AutomationId="ArchiveContentTabs" IsVisible="False">
+                            <controls:ReaderHeaderDetails controls:PageHeader.Role="Context" ClipToBounds="True">
+                                <controls:TrimTipTextBlock x:Name="ArchiveReaderTitle" Classes="section-title" VerticalAlignment="Center" />
+                                <DockPanel x:Name="ReaderHeaderMetadataLine" LastChildFill="False" VerticalAlignment="Center" ClipToBounds="True" Margin="8,0,0,0">
+                                    <TextBlock x:Name="ArchiveReaderStatus" wv:WorkViewElement.Id="reader.status.capture"
+                                               Classes="workspace-meta tnum" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    <DockPanel x:Name="ReaderStatusLine" LastChildFill="False" ClipToBounds="True">
+                                        <TextBlock x:Name="ReaderLiveState" wv:WorkViewElement.Id="reader.status.follow-live" Classes="workspace-meta"
+                                                   IsVisible="False" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0,0,0"
+                                                   ToolTip.Tip="{Binding #ReaderLiveState.Text}"
+                                                   AutomationProperties.LiveSetting="Polite" />
+                                        <Border x:Name="ReaderThumbnailsOnlyNotice" Classes="workspace-status-chip" IsVisible="False"
+                                                VerticalAlignment="Center" Margin="8,0,0,0" AutomationProperties.LiveSetting="Polite">
+                                            <TextBlock x:Name="ReaderThumbnailsOnlyText" Classes="workspace-meta" TextTrimming="CharacterEllipsis" />
+                                        </Border>
+                                    </DockPanel>
+                                </DockPanel>
+                            </controls:ReaderHeaderDetails>
+                            <!-- Keep the tabs at the right and present the selected page below the toolbar. -->
+                            <TabControl x:Name="ArchiveContentTabs" controls:PageHeader.Role="Actions" AutomationProperties.AutomationId="ArchiveContentTabs" IsVisible="False">
                                 <TabControl.ItemsPanel>
                                     <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
                                 </TabControl.ItemsPanel>
@@ -856,24 +873,6 @@
                                     </Grid>
                                 </TabItem>
                             </TabControl>
-                            <!-- Narrow-window sweep: the thread title trims beside the tabs; trimmed, its full text is the tooltip (TrimTipTextBlock). -->
-                            <controls:ReaderHeaderDetails controls:PageHeader.Role="Context" ClipToBounds="True">
-                                <controls:TrimTipTextBlock x:Name="ArchiveReaderTitle" Classes="section-title" VerticalAlignment="Center" />
-                                <DockPanel x:Name="ReaderHeaderMetadataLine" LastChildFill="False" VerticalAlignment="Center" ClipToBounds="True" Margin="8,0,0,0">
-                                    <TextBlock x:Name="ArchiveReaderStatus" wv:WorkViewElement.Id="reader.status.capture"
-                                               Classes="workspace-meta tnum" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                    <DockPanel x:Name="ReaderStatusLine" LastChildFill="False" ClipToBounds="True">
-                                        <TextBlock x:Name="ReaderLiveState" wv:WorkViewElement.Id="reader.status.follow-live" Classes="workspace-meta"
-                                                   IsVisible="False" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0,0,0"
-                                                   ToolTip.Tip="{Binding #ReaderLiveState.Text}"
-                                                   AutomationProperties.LiveSetting="Polite" />
-                                        <Border x:Name="ReaderThumbnailsOnlyNotice" Classes="workspace-status-chip" IsVisible="False"
-                                                VerticalAlignment="Center" Margin="8,0,0,0" AutomationProperties.LiveSetting="Polite">
-                                            <TextBlock x:Name="ReaderThumbnailsOnlyText" Classes="workspace-meta" TextTrimming="CharacterEllipsis" />
-                                        </Border>
-                                    </DockPanel>
-                                </DockPanel>
-                            </controls:ReaderHeaderDetails>
                         </controls:PageHeader>
                     </controls:HeaderBar>
                     <desktop:ActionToolBar x:Name="ReaderToolbar" AutomationProperties.AutomationId="ReaderToolbar" PrioritizedOverflow="True">
@@ -882,7 +881,7 @@
                                 <Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.Input}" />
                                 <Setter Property="Height" Value="{DynamicResource Workspace.Size.Input}" />
                             </Style>
-                            <Style Selector="Button.reader-icon-action:not(:in-overflow) TextBlock">
+                            <Style Selector="Button#ArchiveReaderPageMenu:not(:in-overflow) TextBlock">
                                 <Setter Property="IsVisible" Value="False" />
                             </Style>
                             <Style Selector="Button#ArchiveReaderPageMenu:not(:in-overflow)">
@@ -909,7 +908,7 @@
                     <Button x:Name="ReaderThreadOpen" desktop:ActionToolBar.Group="3" wv:WorkViewElement.Id="reader.toolbar.thread" Click="OnReaderThreadMenuClick" />
                     <!-- RL1: the former "View" menu and the quick settings popover in one popover (session view switches, media, text and layout, thread). -->
                     <Button x:Name="ReaderSettingsOpen" desktop:ActionToolBar.Group="3" wv:WorkViewElement.Id="reader.toolbar.settings" Click="OnReaderSettingsClick" />
-                    <Button x:Name="ArchivePostLinkOpen" Classes="reader-icon-action" AutomationProperties.AutomationId="ArchivePostLinkOpen" wv:WorkViewElement.Id="archive.header.post-link"
+                    <Button x:Name="ArchivePostLinkOpen" AutomationProperties.AutomationId="ArchivePostLinkOpen" wv:WorkViewElement.Id="archive.header.post-link"
                             desktop:ActionToolBar.Group="4" Click="OnArchivePostLinkClick" />
                     <Button x:Name="ArchiveTransferPreview" wv:WorkViewElement.Id="archive.header.transfer-preview" desktop:ActionToolBar.Group="4"
                             Click="OnTransferPreviewClick" />
@@ -917,13 +916,13 @@
                             Click="OnTransferExportClick" />
                     <Button x:Name="ArchiveCleanupOpen" wv:WorkViewElement.Id="archive.header.cleanup" desktop:ActionToolBar.Group="4"
                             Click="OnArchiveCleanupClick" />
-                    <Button x:Name="RefreshArchiveButton" Classes="reader-icon-action" wv:WorkViewElement.Id="archive.header.refresh" desktop:ActionToolBar.Group="4"
+                    <Button x:Name="RefreshArchiveButton" wv:WorkViewElement.Id="archive.header.refresh" desktop:ActionToolBar.Group="4"
                             Click="OnRefreshClick" />
-                    <Button x:Name="ReaderCopyPostLink" Classes="reader-icon-action" desktop:ActionToolBar.Group="4" wv:WorkViewElement.Id="reader.toolbar.copy-post-link"
+                    <Button x:Name="ReaderCopyPostLink" desktop:ActionToolBar.Group="4" wv:WorkViewElement.Id="reader.toolbar.copy-post-link"
                             IsVisible="False" Click="OnReaderCopyPostLinkClick" />
                     <Button x:Name="ArchiveReaderPageMenu" AutomationProperties.AutomationId="ArchiveReaderPageMenu"
                             wv:WorkViewElement.Id="archive.header.reader-menu"
-                            desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" Classes="bar-flat reader-icon-action"
+                            desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" Classes="bar-flat"
                             IsVisible="False" Click="OnArchivePageMenuClick" />
                     <Button x:Name="ReaderUnreadReturn" desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.toolbar.unread-return" IsVisible="False" Click="OnReaderUnreadReturnClick" />
                     <Button x:Name="ArchiveHistoryBack" desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.toolbar.history-back" Click="OnHistoryBack" IsVisible="False" />

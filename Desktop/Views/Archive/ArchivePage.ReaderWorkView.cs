@@ -51,9 +51,13 @@ public partial class ArchivePage
         && !PinnedToBar("ReaderToolbar", id);
 
     private void InitializeReaderLabelTiers() => ReaderToolbar.UseLabelTiers(
-        (ArchiveReadPosts, 1), (ArchiveOpenGallery, 1), (ReaderSettingsOpen, 1),
+        (ArchivePostLinkOpen, 1), (RefreshArchiveButton, 1), (ReaderCopyPostLink, 1),
+        (ArchiveHistoryBack, 1), (ArchiveHistoryForward, 1),
         (ArchiveTransferPreview, 1), (ArchiveTransferExport, 1), (ArchiveCleanupOpen, 1),
-        (ReaderSidebarToggles, 2), (ReaderFindOpen, 3), (ReaderThreadOpen, 3));
+        (ReaderThreadDayOpen, 1), (ReaderTagsOpen, 1), (ExportArchiveButton, 1), (ReaderThreadInfoOpen, 1),
+        (ArchiveReadPosts, 2), (ArchiveOpenGallery, 2), (ReaderSettingsOpen, 2),
+        (ReaderSidebarToggles, 2), (ReaderFindOpen, 3), (ReaderThreadOpen, 3),
+        (ReaderUnreadReturn, 3), (ReaderSkipUnavailableGroupMember, 3));
 
     private Button _readerSearchOptions = null!;
     private StackPanel _readerSearchOptionRows = null!;

@@ -906,7 +906,6 @@ public sealed class ActionToolBarPanel : StackPanel
                 Children.Remove(item); popup.Children.Remove(item); owner.OmittedHost.Children.Remove(item);
                 destination.Children.Insert(Math.Min(index, destination.Children.Count), item);
                 MarkReduced(item, overflow || omitted);
-                if (destination == this) item.Measure(Size.Infinity);
             }
             else if (currentIndex != index)
             {
@@ -918,7 +917,13 @@ public sealed class ActionToolBarPanel : StackPanel
         // where a new group starts (the line stands in its middle), none between two joined segments and none at either end.
         // A trailing joined stretch group (ActionToolBar.Stretch) fills the free room at the end, before "More" when shown.
         _shown.Clear();
-        foreach (Control child in Children) if (child.IsVisible) _shown.Add(child);
+        foreach (Control child in Children)
+        {
+            if (!child.IsVisible) continue;
+            // Arrange can select a different label tier when the final slot differs from measure.
+            child.Measure(Size.Infinity);
+            _shown.Add(child);
+        }
         int run = StretchRunStart(_shown);
         double natural = 0;
         Control? last = null;
