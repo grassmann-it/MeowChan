@@ -6,7 +6,7 @@ using MeowChan.Desktop.WorkViews;
 namespace MeowChan.DesktopSmoke;
 
 /// <summary>
-/// Required items stay direct. Width moves the lowest-priority direct actions into More in their declared order.
+/// Required items stay direct. Width-dependent actions honor the fit and placement policies.
 /// </summary>
 internal static class ReaderWorkViewChecks
 {
@@ -38,12 +38,38 @@ internal static class ReaderWorkViewChecks
             if (PresenceOf(item) == Presence.Overflow && !under && !item.GetValue(ActionToolBar.PreferOverflowProperty) && !singleArchiveMenu)
                 throw new InvalidOperationException($"{view}: {item.Name} belongs under More in this view: " + describe());
         }
-        // The width race: among the visible items the view keeps on the bar, the moved ones are the lowest-ranked tail.
         Control[] racing = items.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item) && PresenceOf(item) is Presence.Direct)
             .OrderBy(item => WorkViewPolicy.Get(Id(item)).OverflowOrder).ToArray();
-        int firstMoved = Array.FindIndex(racing, overflowed.Contains);
-        if (firstMoved >= 0 && racing.Skip(firstMoved).Any(item => !overflowed.Contains(item)))
-            throw new InvalidOperationException($"{view}: {toolbar.Name} moved a more useful action into More before a less useful one: " + describe());
+        if (toolbar.UsesLabelPlan && toolbar.DirectHost is { } inline)
+        {
+            var widths = toolbar.GetActionWidths(TopLevel.GetTopLevel(toolbar)!.RenderScaling);
+            foreach (Control candidate in racing.Where(overflowed.Contains))
+            {
+                double width = 0;
+                Control? previous = null;
+                foreach ((Control item, int index) in toolbar.GeneratedItems.Select((item, index) => (item, index)))
+                {
+                    if (item != candidate && (!item.IsVisible || !inline.Children.Contains(item))) continue;
+                    width += ActionToolBarPanel.LeadingGap(previous, item)
+                        + (item == candidate ? widths[index].Icon : item.DesiredSize.Width);
+                    previous = item;
+                }
+                width += ActionOverflowLayout.MenuSlot(overflowed.Length > 1, width, toolbar.MoreWidth());
+                if (width <= inline.Bounds.Width - 0.5)
+                    throw new InvalidOperationException($"{view}: {candidate.Name} fits in the toolbar at {width} DIP: " + describe());
+            }
+            if (racing.Any(item => (Id(item) is "reader.toolbar.gallery" or "reader.toolbar.read") && overflowed.Contains(item))
+                && racing.Any(item => (Id(item) is "reader.toolbar.find" or "reader.toolbar.thread" or "reader.toolbar.settings")
+                    && inline.Children.Contains(item)))
+                throw new InvalidOperationException($"{view}: a secondary action outlasted Reader or Gallery: " + describe());
+        }
+        else
+        {
+            // These bars still keep only a ranked prefix of the direct actions.
+            int firstMoved = Array.FindIndex(racing, overflowed.Contains);
+            if (firstMoved >= 0 && racing.Skip(firstMoved).Any(item => !overflowed.Contains(item)))
+                throw new InvalidOperationException($"{view}: {toolbar.Name} moved a more useful action into More before a less useful one: " + describe());
+        }
         if (overflowed.Length > 0 && toolbar.More?.IsEffectivelyVisible != true)
             throw new InvalidOperationException($"{view}: {toolbar.Name} has items under More but no visible More: " + describe());
     }

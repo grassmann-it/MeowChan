@@ -262,6 +262,34 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
                 Assert.Contains(Find<Button>("ReaderSettingsOpen"), inline.Children);
             }
 
+            // Dogfood INT-R26: keep the archive list and the media sidebar open at
+            // a fixed window width, and change only the space granted to the posts.
+            BooruReviewTestPlatform.Resize(window, 1920);
+            Layout();
+            Grid toolbarRow = Find<Grid>("ReaderToolbarRow");
+            double paneWidth = pane.Bounds.Width;
+            double divider = ReaderMediaSidebarRules.SplitterWidth + ReaderMediaSidebarRules.Gaps(largeReader: false);
+            Button reader = Find<Button>("ArchiveReadPosts"), gallery = Find<Button>("ArchiveOpenGallery");
+            foreach (int width in new[] { 560, 600, 700, 940, 700, 600, 560 })
+            {
+                int sidebarWidth = (int)Math.Round(paneWidth - divider - width);
+                page.ApplyReaderMediaPreferences(page.ReaderMedia with { SidebarWidth = sidebarWidth });
+                ContextGestures.Settle(window);
+                Assert.True(page.IsMediaSidebarShown);
+                Assert.True(Find<Grid>("ArchiveListPane").IsEffectivelyVisible);
+                Assert.True(panels.IsEffectivelyVisible && threads.IsEffectivelyVisible && sidebar.IsEffectivelyVisible);
+                Assert.InRange(toolbarRow.Bounds.Width, width - 0.5, width + 0.5);
+                Assert.InRange(toolbar.LabelDecisionWidth, width - 0.5, width + 0.5);
+                Assert.Contains(reader, toolbar.DirectHost!.Children);
+                Assert.Contains(gallery, toolbar.DirectHost.Children);
+                if (width >= 600)
+                {
+                    Assert.True(HasInlineLabel(reader), $"Reader label missing at {width} DIP ({language}).");
+                    Assert.True(HasInlineLabel(gallery), $"Gallery label missing at {width} DIP ({language}).");
+                }
+                ToolbarWidthRegressionTests.CheckFit(toolbar);
+            }
+
             static string Id(Control item) => WorkViewElement.GetId(item) ?? item.Name ?? item.GetType().Name;
             bool HasInlineLabel(Control item) => toolbar.DirectHost!.Children.Contains(item)
                 && item.GetVisualDescendants().OfType<TextBlock>().Any(label =>

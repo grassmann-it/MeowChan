@@ -87,6 +87,51 @@ public sealed class ToolbarSpacePlanTests
         Assert.Equal(new double[] { 150, 268, 254 }, plan.Needs);
         Assert.Equal(2, plan.Resolve(254, 2));
         Assert.Equal(2, plan.Resolve(262, 0));
+        bool[] shown = new bool[3], labelled = new bool[3];
+        plan.Project(plan.Resolve(254, 0), 254, shown, labelled);
+        Assert.All(shown, item => Assert.True(item));
+    }
+
+    [Fact]
+    public void TheReaderAndGalleryStayVisibleBeforeSecondaryToolsEvenWithAnIconOverride()
+    {
+        ToolbarSpacePlan plan = Build(
+            new(32, 68, 0, false, ToolbarSpaceMode.Optional, 30, ToolbarLabelClass.Core, Label: ToolbarItemLabel.Icon),
+            new(32, 80, 0, false, ToolbarSpaceMode.Optional, 20, ToolbarLabelClass.Core, 1),
+            new(36, 80, 0, false, ToolbarSpaceMode.Optional, 10, ToolbarLabelClass.Secondary));
+
+        Assert.Equal(new ToolbarSpaceStep[] { new(0, ToolbarSpaceOperation.Show), new(1, ToolbarSpaceOperation.Show),
+            new(1, ToolbarSpaceOperation.Label), new(2, ToolbarSpaceOperation.Show), new(2, ToolbarSpaceOperation.Label) }, plan.Steps);
+        bool[] shown = new bool[3], labelled = new bool[3];
+        plan.Project(plan.Resolve(112, 0), 112, shown, labelled);
+        Assert.Equal(new[] { true, true, false }, shown);
+        Assert.DoesNotContain(true, labelled);
+
+        plan.Project(plan.Resolve(116, 0), 116, shown, labelled);
+        Assert.All(shown, item => Assert.True(item));
+        Assert.DoesNotContain(true, labelled);
+    }
+
+    [Fact]
+    public void ASmallerActionUsesTheExactRemainingSpaceAfterAWiderActionOverflows()
+    {
+        ToolbarSpacePlan plan = Build(
+            new(100, 100, 0, false, ToolbarSpaceMode.Required, 0, ToolbarLabelClass.Never),
+            new(100, 180, 0, false, ToolbarSpaceMode.Optional, 10, ToolbarLabelClass.Core),
+            new(100, 180, 0, false, ToolbarSpaceMode.Optional, 20, ToolbarLabelClass.Core, 1),
+            new(180, 240, 0, false, ToolbarSpaceMode.Optional, 30, ToolbarLabelClass.Secondary),
+            new(36, 90, 0, false, ToolbarSpaceMode.Optional, 40, ToolbarLabelClass.Secondary),
+            new(36, 36, 0, false, ToolbarSpaceMode.Menu, 50, ToolbarLabelClass.Never));
+
+        // 476 DIP for the required control and both core labels, 40 for More,
+        // and exactly 44 left for the small action including its leading gap.
+        bool[] shown = new bool[6], labelled = new bool[6];
+        foreach (int previous in new[] { 0, plan.Steps.Count })
+        {
+            plan.Project(plan.Resolve(560, previous), 560, shown, labelled);
+            Assert.Equal(new[] { true, true, true, false, true, false }, shown);
+            Assert.Equal(new[] { false, true, true, false, false, false }, labelled);
+        }
     }
 
     [Fact]

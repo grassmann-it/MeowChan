@@ -190,7 +190,8 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         foreach (WorkView view in WorkViewSetting.All)
             Assert.Equal(OverflowMode.Never,
                 WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("reader.toolbar.fullscreen", view)));
-        Assert.Equal(["reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward"],
+        Assert.Equal(["reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.find", "reader.toolbar.thread",
+                "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward"],
             WorkViewPolicy.ReaderToolbarKeepVisibleOrder.Where(id => WorkViewPolicy.Get(id).Advanced == Presence.Direct));
         // Every bar item of the XAML has its row (the id registry is checked against the page by the work-view tests).
         XElement[] items = ToolbarItems();

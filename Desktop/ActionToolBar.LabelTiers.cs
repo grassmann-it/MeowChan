@@ -136,8 +136,7 @@ public sealed partial class ActionToolBar
                 : item.GetValue(PreferOverflowProperty) ? ToolbarSpaceMode.Preferred : ToolbarSpaceMode.Menu;
             items[i] = new(widths[i].Icon, widths[i].Text, GetGroup(item),
                 item.Classes.Contains(ActionToolBarPanel.SegmentClass), mode, PrioritizedOverflow ? GetOverflowPriority(item) : i,
-                widths[i].Adaptive ? labelClass : ToolbarLabelClass.Never, rank,
-                _labelLayout.LabelFor(id), choice?.Pinned == true);
+                labelClass, rank, widths[i].Adaptive ? _labelLayout.LabelFor(id) : ToolbarItemLabel.Icon, choice?.Pinned == true);
         }
         ToolbarSpacePlan plan = ToolbarSpacePlan.Build(items, moreWidth, ActionToolBarPanel.ItemGap, ActionToolBarPanel.GroupGap);
         if (_spacePlan == null || !_spacePlan.Steps.SequenceEqual(plan.Steps)) SpaceStep = plan.Steps.Count;
@@ -149,7 +148,7 @@ public sealed partial class ActionToolBar
     internal void ApplySpaceLabels(ToolbarSpacePlan plan, double width, bool[] shown, bool[] labelled)
     {
         SpaceStep = plan.Resolve(width, SpaceStep);
-        plan.Project(SpaceStep, shown, labelled);
+        plan.Project(SpaceStep, width, shown, labelled);
         for (int i = 0; i < GeneratedItems.Length; i++)
         {
             Control item = GeneratedItems[i];

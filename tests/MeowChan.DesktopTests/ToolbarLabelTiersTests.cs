@@ -118,9 +118,10 @@ public sealed class ToolbarLabelTiersTests
             ArrangeAt(Math.Ceiling(needs[galleryLabel]));
             Assert.Equal(galleryLabel, bar.SpaceStep);
             Assert.True(Assert.IsType<IconLabel>(gallery.Content).Label.IsEffectivelyVisible);
+            Assert.Contains(reader, bar.DirectHost!.Children);
             Assert.Contains(display, bar.OverflowHost!.Children);
+            Assert.Contains(thread, bar.OverflowHost.Children);
             Assert.True(bar.More!.IsVisible);
-            AssertThreadChevron(hasLabel: false);
             bar.More.IsChecked = true;
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
@@ -147,7 +148,7 @@ public sealed class ToolbarLabelTiersTests
                     Assert.Equal(fits, bar.DirectHost.FitPassCount);
                     Assert.InRange(bar.DirectHost.MeasurePassCount - passes, 1, 2);
                     Assert.True(growing ? bar.SpaceStep >= previous : bar.SpaceStep <= previous);
-                    Assert.All(new[] { find, thread, full }, button => Assert.Contains(button, bar.DirectHost.Children));
+                    Assert.All(new[] { gallery, reader, full }, button => Assert.Contains(button, bar.DirectHost.Children));
                     Assert.IsType<Border>(full.Content);
                     Assert.Equal(fullWidth, full.Bounds.Width, precision: 1);
                     Assert.Equal(full.Bounds.Height, full.Bounds.Width, precision: 1);
