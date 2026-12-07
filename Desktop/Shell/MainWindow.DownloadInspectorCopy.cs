@@ -27,11 +27,14 @@ public partial class MainWindow
         }
 
         bool hasDirectory = !string.IsNullOrWhiteSpace(directory);
+        bool hasUrl = !string.IsNullOrWhiteSpace(url);
+        InspectorUrlRow.IsVisible = hasUrl;
+        InspectorDirectoryRow.IsVisible = hasDirectory;
         InspectorUrl.Text = url;
-        InspectorDirectory.Text = hasDirectory ? directory : Texts.T("detail.noDirectory");
+        InspectorDirectory.Text = directory;
         ToolTip.SetTip(InspectorUrl, url);
         ToolTip.SetTip(InspectorDirectory, hasDirectory ? directory : null);
-        InspectorCopyUrlButton.IsEnabled = !_isClosing && !string.IsNullOrWhiteSpace(url);
+        InspectorCopyUrlButton.IsEnabled = !_isClosing && hasUrl;
         InspectorCopyDirectoryButton.IsEnabled = !_isClosing && hasDirectory;
         UpdateInspectorCopyDirectoryTip(row == null || hasDirectory);
         InspectorCopyUrlMenu.IsEnabled = InspectorCopyUrlButton.IsEnabled;
@@ -84,11 +87,12 @@ public partial class MainWindow
     private bool IsCurrentInspectorCopy(InspectorCopyValues source) =>
         !_isClosing && ReferenceEquals(source, _inspectorCopyValues) && ReferenceEquals(source.Row, GetWorkspaceSelection());
 
-    private static void SetInspectorCopyStatus(TextBlock status, string? key)
+    private void SetInspectorCopyStatus(TextBlock status, string? key)
     {
         status.Tag = key;
         status.Text = key == null ? string.Empty : Texts.T(key);
         status.Classes.Set("workspace-error", key == "ctxmenu.copyFailed");
         status.IsVisible = key != null;
+        UpdateInspectorInfoSectionsLayout();
     }
 }

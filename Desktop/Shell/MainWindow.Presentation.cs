@@ -69,6 +69,7 @@ public partial class MainWindow
         {
             if (e.Property == TextBlock.TextProperty) RefreshInspectorCondensedStatistics();
         };
+        InspectorLayout.SizeChanged += OnInspectorInfoSizeChanged;
         ApplyWorkspacePreferences();
         InitializeWindowPreferences();
         InstallMacMenu();
@@ -97,7 +98,7 @@ public partial class MainWindow
         ClearInspectorThreadInfo();
         ClearInspectorPreviews();
         WorkspaceHeader.SizeChanged -= OnWorkspaceHeaderSizeChanged;
-        InspectorLayout.SizeChanged -= OnInspectorSizeChanged;
+        InspectorLayout.SizeChanged -= OnInspectorInfoSizeChanged;
         DisposeFooterDisplays();
         StopSpeedSampling();
         DisposeWorkspacePages();
@@ -544,10 +545,13 @@ public partial class MainWindow
         if (selected == null) LocalizeInspectorEmptyState();
         InspectorSelection.IsVisible = selected != null;
         RefreshInspectorPreviews(selected, single);
-        if (single && InspectorInfoBody.IsVisible && selected is ThreadRow infoThread)
+        // Keep the loaded facts for the same selection when switching tabs or opening its original post.
+        bool keepThreadFacts = single && selected is ThreadRow origin && _inspectorThreadInfoKey is { } info
+            && origin.WatchId == info.Thread.Watch && origin.Snapshot.Id == info.Thread.Thread;
+        bool keepOpeningPostInfo = keepThreadFacts && _largeReaderOpen && ReferenceEquals(_readerOriginFocus, InspectorInfoOpenPost);
+        if (!keepOpeningPostInfo && single && InspectorInfoBody.IsVisible && selected is ThreadRow infoThread)
             RefreshInspectorThreadInfo(infoThread);
-        else if (!single || selected is not ThreadRow threadWithFacts || _inspectorThreadInfoKey?.Thread.Watch != threadWithFacts.WatchId
-            || _inspectorThreadInfoKey?.Thread.Thread != threadWithFacts.Snapshot.Id)
+        else if (!keepThreadFacts)
             RefreshInspectorThreadInfo(null);
         if (selected == null)
         {
@@ -561,7 +565,6 @@ public partial class MainWindow
         InspectorActionRow.IsVisible = true;
         bool isThread = selected is ThreadRow;
         RefreshInspectorLocalActions(single ? selected as ThreadRow : null);
-        WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (_inspectorSourceDetailsOpen || !isThread));
         InspectorMediaSection.IsVisible = isThread || problems.Length > 0;
         InspectorProgressBar.IsVisible = isThread;
         if (!isThread) _inspectorStatsParts = [];
@@ -598,15 +601,17 @@ public partial class MainWindow
         ArrangeInspectorHeader();
         SetInspectorTip(InspectorSource, source);
         SetInspectorText(InspectorStatus, status);
-        InspectorInfoStatusHeading.IsVisible = InspectorInfoStatus.IsVisible = single && isThread;
-        SetInspectorText(InspectorInfoStatus, status);
         SetInspectorTip(InspectorStatusChip, string.IsNullOrWhiteSpace(context) ? status : status + Environment.NewLine + context);
         SetInspectorStatusTone(error.Length > 0, single ? selected as ThreadRow : null);
         BindInspectorCopyValues(single ? selected : null, single ? url : null, single ? directory : null);
+        SetInspectorInfoFact(InspectorInfoBoard, single && selected is ThreadRow boardSource ? boardSource.SourceBoard : null);
+        WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (_inspectorSourceDetailsOpen || !isThread)
+            && (isThread || InspectorUrlRow.IsVisible || InspectorDirectoryRow.IsVisible));
 
         SetInspectorText(InspectorContext, context);
         SetInspectorTip(InspectorContext, context.Length > 0 ? context : null);
         InspectorContext.IsVisible = !string.IsNullOrWhiteSpace(context);
+        UpdateInspectorInfoSectionsLayout();
         RefreshInspectorOptions(threads, boards.Length, problems.Length > 0 && problemThread?.CanRetryMedia == true);
 
         bool canCheck = isThread

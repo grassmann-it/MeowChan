@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Avalonia.Interactivity;
 using MeowChan.Archive;
 using MeowChan.Booru;
@@ -30,39 +31,44 @@ public partial class MainWindow
     private void RefreshInspectorThreadInfo(ThreadRow? row)
     {
         InspectorThreadInfo.IsVisible = row != null;
+        InspectorInfoWatchCard.IsVisible = row != null;
         if (row == null)
         {
             ClearInspectorThreadInfo();
-            InspectorInfoExcerptSection.IsVisible = false;
-            InspectorInfoExcerpt.Text = null;
+            SetInspectorInfoMetric(InspectorInfoLastCheck, null);
+            SetInspectorInfoMetric(InspectorInfoNextCheck, null);
+            ApplyInspectorThreadFacts(null);
             return;
         }
 
         ThreadSnapshot snapshot = row.Snapshot;
-        InspectorInfoBoard.Text = row.SourceBoard;
-        InspectorInfoLastCheck.Text = TimestampText.Detail(snapshot.LastCheckAtUtc) ?? "—";
-        InspectorInfoNextCheck.Text = row.NextCheckText.Length == 0 ? "—" : TimestampText.Detail(snapshot.NextCheckAtUtc) ?? "—";
-        InspectorInfoInterval.Text = snapshot.Content != null && _config.GetAdaptiveRecheckSettings() is { } interval
+        SetInspectorInfoMetric(InspectorInfoLastCheck, TimestampText.Detail(snapshot.LastCheckAtUtc));
+        SetInspectorInfoMetric(InspectorInfoNextCheck, row.NextCheckText.Length == 0 ? null : TimestampText.Detail(snapshot.NextCheckAtUtc));
+        SetInspectorInfoFact(InspectorInfoInterval, snapshot.Content != null && _config.GetAdaptiveRecheckSettings() is { } interval
             ? Texts.T("detail.infoAdaptiveInterval", interval.Minimum.TotalSeconds, FormatSeconds(interval.Maximum.TotalSeconds))
-            : FormatSeconds(_config.RecheckTimer);
-        InspectorInfoRulesSummary.Text = FormatInspectorRules(snapshot.Id);
-        bool includePosts = InspectorPostFiltersReady && !BooruMediaIdentity.IsProviderNamespace(snapshot.Id)
-            && !InspectorPostFilters.AppliesTo(snapshot.Id);
-        InspectorInfoCapture.Text = snapshot.Content is { } content
-            ? Texts.T(content.CaptureEnabled ? "readerThreadInfo.capture.on" : "readerThreadInfo.capture.off") : "—";
+            : FormatSeconds(_config.RecheckTimer));
+        SetInspectorInfoFact(InspectorInfoRulesSummary, FormatInspectorRules(snapshot.Id));
+        bool includePosts = CanIncludeInspectorInfoPosts(snapshot.Id);
+        SetInspectorInfoFact(InspectorInfoCapture, snapshot.Content is { } content
+            ? Texts.T(content.CaptureEnabled ? "readerThreadInfo.capture.on" : "readerThreadInfo.capture.off") : null);
         InspectorThreadInfoKey key = new(new(new(row.WatchId, snapshot.Id, snapshot.Content?.CaptureRevision),
             snapshot.DownloadDirectory, row.CompletedMedia, snapshot.CompletedMedia), includePosts, ReaderSettingsPreferences.Spoilers(_config));
-        if (_inspectorThreadInfoKey != key)
+        bool changed = _inspectorThreadInfoKey != key;
+        if (changed)
         {
             if (_inspectorThreadInfoKey?.Thread.Watch != row.WatchId) InspectorInfoBody.Offset = default;
             ClearInspectorThreadInfo();
             _inspectorThreadInfoKey = key;
-            _inspectorThreadInfoRead = new CancellationTokenSource();
-            CancellationToken token = _inspectorThreadInfoRead.Token;
-            OpenActions.Start(() => ReadInspectorThreadInfoAsync(key, token), "inspector.thread-info");
         }
         ApplyInspectorThreadFacts(row.KnownMedia);
+        if (!changed) return;
+        _inspectorThreadInfoRead = new CancellationTokenSource();
+        CancellationToken token = _inspectorThreadInfoRead.Token;
+        OpenActions.Start(() => ReadInspectorThreadInfoAsync(key, token), "inspector.thread-info");
     }
+
+    private bool CanIncludeInspectorInfoPosts(ResourceId id) => InspectorPostFiltersReady
+        && !BooruMediaIdentity.IsProviderNamespace(id) && !InspectorPostFilters.AppliesTo(id);
 
     private async Task ReadInspectorThreadInfoAsync(InspectorThreadInfoKey key, CancellationToken token)
     {
@@ -87,11 +93,14 @@ public partial class MainWindow
         {
             Serilog.Log.Debug("Could not read the Downloads thread info ({FailureType}).", error.GetType().Name);
         }
-        if (token.IsCancellationRequested || _isClosing || _inspectorThreadInfoKey != key) return;
+        if (token.IsCancellationRequested || _isClosing || _inspectorThreadInfoKey != key
+            || key.IncludePosts != CanIncludeInspectorInfoPosts(key.Thread.Thread)
+            || key.Spoilers != ReaderSettingsPreferences.Spoilers(_config)) return;
         _inspectorThreadFacts = facts;
         _inspectorStoredBytes = bytes;
         _inspectorOpeningExcerpt = excerpt;
-        if (GetWorkspaceSelection() is ThreadRow row && row.WatchId == key.Thread.Watch)
+        // A sliced Downloads row update can temporarily withhold the selection. Its final refresh will apply the same facts.
+        if (GetWorkspaceSelection() is ThreadRow row && row.WatchId == key.Thread.Watch && row.Snapshot.Id == key.Thread.Thread)
             ApplyInspectorThreadFacts(row.KnownMedia);
     }
 
@@ -113,30 +122,47 @@ public partial class MainWindow
         return bytes;
     }
 
-    private void ApplyInspectorThreadFacts(int knownMedia)
+    private void ApplyInspectorThreadFacts(int? knownMedia)
     {
-        InspectorInfoCreated.Text = TimestampText.Detail(_inspectorThreadFacts?.CreatedAt) ?? "—";
-        InspectorInfoLastPost.Text = TimestampText.Detail(_inspectorThreadFacts?.LastPostAt) ?? "—";
         ArchivedThreadFacts? facts = _inspectorThreadInfoKey is { IncludePosts: true } ? _inspectorThreadFacts : null;
-        InspectorInfoCounts.Text = Texts.T("detail.infoCountsValue", FormatCount(facts?.PostCount), knownMedia, FormatCount(facts?.ReplyCount));
-        InspectorInfoStorage.Text = _inspectorStoredBytes switch
+        SetInspectorInfoFact(InspectorInfoCreated, TimestampText.Detail(facts?.CreatedAt));
+        SetInspectorInfoFact(InspectorInfoLastPost, TimestampText.Detail(facts?.LastPostAt));
+        SetInspectorInfoMetric(InspectorInfoPosts, FormatCount(facts?.PostCount));
+        SetInspectorInfoMetric(InspectorInfoMedia, FormatCount(knownMedia));
+        SetInspectorInfoMetric(InspectorInfoReplies, FormatCount(facts?.ReplyCount));
+        SetInspectorInfoMetric(InspectorInfoStorage, _inspectorStoredBytes switch
         {
-            null => "—",
-            < 1024 => (_inspectorStoredBytes.Value / 1024).ToString("0.###", Texts.Culture) + " KiB",
-            double bytes => SizeText.FormatScaled(bytes, fixedMebibytes: false)
-        };
+            double bytes when bytes < 1024 => (bytes / 1024).ToString("0.###", Texts.Culture) + " KiB",
+            double bytes => SizeText.FormatScaled(bytes, fixedMebibytes: false),
+            _ => null
+        });
         InspectorInfoExcerpt.Text = _inspectorOpeningExcerpt;
         InspectorInfoExcerptSection.IsVisible = !string.IsNullOrWhiteSpace(_inspectorOpeningExcerpt);
+        UpdateInspectorInfoMetricsLayout();
+        UpdateInspectorInfoSectionsLayout();
 
-        static string FormatCount(int? count) => count?.ToString("N0", Texts.Culture) ?? "—";
+        static string? FormatCount(int? count) => count?.ToString("N0", Texts.Culture);
+    }
+
+    private static void SetInspectorInfoMetric(TextBlock value, string? text) =>
+        SetInspectorInfoValue((Control)value.Parent!.Parent!, value, text);
+
+    private static void SetInspectorInfoFact(TextBlock value, string? text) =>
+        SetInspectorInfoValue((Control)value.Parent!, value, text);
+
+    private static void SetInspectorInfoValue(Control container, TextBlock value, string? text)
+    {
+        SetInspectorText(value, text);
+        SetInspectorTip(value, text);
+        container.IsVisible = !string.IsNullOrWhiteSpace(text);
     }
 
     private static string FormatSeconds(double seconds) =>
         Texts.T("perf.duration.seconds", seconds.ToString("N0", Texts.Culture));
 
-    private string FormatInspectorRules(ResourceId id)
+    private string? FormatInspectorRules(ResourceId id)
     {
-        if (id.Thread is not { } thread) return "—";
+        if (id.Thread is not { } thread) return null;
         EffectiveMediaRule rule = _session.ResolveRules(MediaRuleScope.ForThread(id.Source, id.Board, thread));
         string? activeFilter = rule.ImageFilter.Mode == MediaImageFilterMode.Plugin
             ? Texts.T("rules.overview.filter", rule.ImageFilter.FilterKey) : null;
@@ -151,6 +177,34 @@ public partial class MainWindow
     }
 
     private void OnInspectorInfoWatchSettingsClick(object? sender, RoutedEventArgs e) => ShowSettingsAt(SettingsFieldId.RecheckTimer);
+
+    private void OnInspectorInfoOpenPostClick(object? sender, RoutedEventArgs e) =>
+        OpenActions.Start(OpenInspectorOriginalPostAsync, "inspector.read-opening-post");
+
+    private async Task OpenInspectorOriginalPostAsync()
+    {
+        if (_inspectorThreadInfoKey is not { IncludePosts: true } key || _inspectorThreadInfoRead is not { } read
+            || CaptureDownloadMenu(false) is not { Threads.Length: 1 } target
+            || target.LeadWatch != key.Thread.Watch || target.Lead != key.Thread.Thread) return;
+
+        CancellationToken token = read.Token;
+        var filters = InspectorPostFilters;
+        bool FiltersCurrent() => ReferenceEquals(filters, InspectorPostFilters) && CanIncludeInspectorInfoPosts(key.Thread.Thread)
+            && AllowsInspectorThread(key.Thread.Thread) && key.Spoilers == ReaderSettingsPreferences.Spoilers(_config);
+        bool Current() => !token.IsCancellationRequested && CanShowInspectorPreviews()
+            && InspectorInfoOpenPost.IsEffectivelyVisible && _inspectorThreadInfoKey == key && FiltersCurrent()
+            && SingleSelectedThread() is { } row && row.WatchId == key.Thread.Watch && row.Snapshot.Id == key.Thread.Thread
+            && InspectorLocalActionReason(row) == null;
+
+        if (!Current()) return;
+        ArchivedThreadView? thread = await ReadInspectorArchiveThreadAsync(key.Thread.Thread, token);
+        if (!Current() || thread == null || ArchivePresentation.OpeningPostId(thread) is not { } post) return;
+        await ArchivePage.OpenReaderAtPostAsync(thread, post, () =>
+        {
+            OpenLargeReader(InspectorInfoOpenPost, target.Scope);
+            return _largeReaderOpen;
+        }, FiltersCurrent);
+    }
 
     private void ClearInspectorThreadInfo()
     {

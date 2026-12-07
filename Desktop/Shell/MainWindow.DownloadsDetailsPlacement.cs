@@ -81,6 +81,7 @@ public partial class MainWindow
                 WorkspaceContentGrid.Children.Add(WorkspaceInspector);
             }
 
+            UpdateInspectorInfoSectionsLayout();
             _workspaceRefresh?.Request();
             if (hadFocus)
                 Dispatcher.UIThread.Post(() =>

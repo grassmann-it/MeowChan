@@ -286,8 +286,9 @@ public partial class MainWindow
         InspectorRulesMenu.IsVisible = single;
         InspectorWatchSettingsMenu.IsVisible = single || threads.Length > 0;
         InspectorSourceDetailsMenu.IsVisible = singleThread && WorkViewGate.Visible(InspectorSourceDetails, view);
-        InspectorCopyUrlMenu.IsVisible = InspectorCopyDirectoryMenu.IsVisible = single
-            && (!InspectorInfoBody.IsVisible || !InspectorSourceDetails.IsVisible);
+        bool inlineSource = InspectorInfoBody.IsVisible && InspectorSourceDetails.IsVisible;
+        InspectorCopyUrlMenu.IsVisible = single && !(inlineSource && InspectorUrlRow.IsVisible);
+        InspectorCopyDirectoryMenu.IsVisible = single && !(inlineSource && InspectorDirectoryRow.IsVisible);
         bool remove = count > 0 && Allowed(InspectorRemoveButton);
         InspectorRemoveAction.IsVisible = remove && boardCount > 1;
         InspectorRemoveButton.IsVisible = remove && !InspectorRemoveAction.IsVisible;

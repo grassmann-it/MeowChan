@@ -24,6 +24,9 @@ internal class MinLineWrapPanel : Panel
 
     static MinLineWrapPanel() => AffectsMeasure<MinLineWrapPanel>(ItemSpacingProperty, LineSpacingProperty, MinLineHeightProperty);
 
+    /// <summary>Places a pair on opposite edges when they share one line.</summary>
+    public bool AlignPairToEdges { get; set; }
+
     /// <summary>The gap between two items of one line, in dip.</summary>
     public double ItemSpacing { get => GetValue(ItemSpacingProperty); set => SetValue(ItemSpacingProperty, value); }
     /// <summary>The gap between two lines, in dip.</summary>
@@ -113,6 +116,8 @@ internal class MinLineWrapPanel : Panel
             double x = 0;
             for (int i = line.First; i <= line.Last; i++)
             {
+                if (AlignPairToEdges && _shown.Count == 2 && line.First == 0 && i == 1)
+                    x = finalSize.Width - _sizes[i].Width;
                 double itemWidth = Math.Min(_sizes[i].Width, Math.Max(0, finalSize.Width - x));
                 _shown[i].Arrange(new Rect(x, y, itemWidth, line.Height));
                 x += _sizes[i].Width + ItemSpacing;

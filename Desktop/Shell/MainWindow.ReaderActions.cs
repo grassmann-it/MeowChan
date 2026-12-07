@@ -45,6 +45,7 @@ public partial class MainWindow
         string? reason = InspectorLocalActionReason(singleThread);
         bool canOpenLocal = ready && reason == null;
         InspectorReadPosts.IsEnabled = canOpenLocal;
+        InspectorInfoOpenPost.IsEnabled = canOpenLocal;
         InspectorGallery.IsEnabled = canOpenLocal;
         // The reason stands in the tip of both disabled buttons; each command's own tip returns with the next capture.
         ApplyInspectorLocalActionTip(InspectorReadPosts, "thread.read", reason);
