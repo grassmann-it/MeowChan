@@ -1,11 +1,9 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
-using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop;
@@ -13,7 +11,6 @@ using MeowChan.Desktop.Legal;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Updates;
 using MeowChan.Desktop.Theming;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 using MeowChan.Desktop.Localization;
 using Serilog;
@@ -34,8 +31,6 @@ public partial class AboutWindow : Window
     private bool _updateActionFailed;
     private readonly string _version;
     private readonly string? _releaseNotesVersion;
-    private bool _releaseNotesLoaded;
-    private bool _releaseNotesAvailable;
     private OfflineLegalCatalog? _legal;
     private bool _loadingLegal;
     private bool _stackLicenses;
@@ -72,10 +67,10 @@ public partial class AboutWindow : Window
         Opened += (_, _) =>
         {
             MeowChan.Desktop.Commands.LegacyCommandAdapters.Register(this);
-            if (AboutTabs.SelectedItem == WhatsNewTab) WhatsNewText.Focus();
+            LoadReleaseNotesIfSelected();
+            if (AboutTabs.SelectedItem == WhatsNewTab) FocusReleaseNotes();
             else CopyVersionButton.Focus();
             ArrangeLicenseLayout(Bounds.Width);
-            LoadReleaseNotesIfSelected();
             OpenActions.Start(LoadLicensesIfSelectedAsync, "about.licenses");
         };
         SizeChanged += (_, args) => ArrangeLicenseLayout(args.NewSize.Width);
@@ -133,12 +128,7 @@ public partial class AboutWindow : Window
         CreditsTab.Header = Texts.T("about.tab.credits");
         LicensesTab.Header = Texts.T("about.tab.licenses");
         WhatsNewTab.Header = Texts.T("about.tab.whatsNew");
-        if (_releaseNotesLoaded && !_releaseNotesAvailable)
-        {
-            WhatsNewText.Inlines?.Clear();
-            WhatsNewText.Text = Texts.T("about.whatsNewUnavailable");
-        }
-        UpdateWhatsNewLanguageNote();
+        LocalizeReleaseNotes();
         AutomationProperties.SetName(CatLogoPair, Texts.T("about.logoDescription"));
         // Each cat is named by tooltip (and a name for tools); the images stay out of the accessibility tree.
         AutomationProperties.SetName(CatLogo, Texts.T("about.logoSimba"));
@@ -248,45 +238,6 @@ public partial class AboutWindow : Window
     {
         AboutTabs.SelectedItem = WhatsNewTab;
         LoadReleaseNotesIfSelected();
-    }
-
-    private void UpdateWhatsNewLanguageNote()
-    {
-        WhatsNewLanguageNote.Text = Texts.T("about.whatsNewEnglishOnly");
-        WhatsNewLanguageNote.IsVisible = _releaseNotesLoaded && _releaseNotesAvailable
-            && !Texts.Language.StartsWith("en", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private void LoadReleaseNotesIfSelected()
-    {
-        if (_closed || _releaseNotesLoaded || _releaseNotesVersion == null || AboutTabs.SelectedItem != WhatsNewTab) return;
-        _releaseNotesLoaded = true;
-        IReadOnlyList<AboutReleaseNoteSpan>? spans = null;
-        try { spans = AboutReleaseNotes.ParseBundled(_releaseNotesVersion); }
-        catch (IOException error) { Log.Warning(error, "Could not read the bundled changelog."); }
-        _releaseNotesAvailable = spans != null;
-        if (spans != null)
-        {
-            WhatsNewText.Text = null;
-            InlineCollection inlines = WhatsNewText.Inlines ??= new InlineCollection();
-            inlines.Clear();
-            foreach (AboutReleaseNoteSpan span in spans)
-            {
-                Run run = span.Style switch
-                {
-                    AboutReleaseNoteStyle.Bold => new Run(span.Text) { FontWeight = FontWeight.SemiBold },
-                    AboutReleaseNoteStyle.Code => new Run(span.Text) { [!TextElement.FontFamilyProperty] = new DynamicResourceExtension(ReaderFonts.MonoFamilyResource) },
-                    _ => new Run(span.Text)
-                };
-                inlines.Add(run);
-            }
-        }
-        else
-        {
-            WhatsNewText.Inlines?.Clear();
-            WhatsNewText.Text = Texts.T("about.whatsNewUnavailable");
-        }
-        UpdateWhatsNewLanguageNote();
     }
 
     private void OnRetryLicensesClick(object? sender, RoutedEventArgs e)

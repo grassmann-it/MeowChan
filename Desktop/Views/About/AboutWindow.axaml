@@ -9,6 +9,18 @@
         Foreground="{DynamicResource Workspace.Text}">
     <Window.Styles>
         <Style Selector="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+        <Style Selector="TextBlock.release-notes-heading">
+            <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Subtitle.Size}"/>
+            <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Subtitle.LineHeight}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style Selector="SelectableTextBlock.release-notes-text">
+            <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}"/>
+            <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Body.LineHeight}"/>
+        </Style>
+        <Style Selector="SelectableTextBlock.release-notes-title">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
     </Window.Styles>
     <Grid x:Name="AboutRoot" RowDefinitions="Auto,*" Background="{DynamicResource Workspace.Background}">
         <desktop:WindowChromeBar x:Name="AppCaption" />
@@ -157,12 +169,18 @@
                 </ScrollViewer>
             </TabItem>
             <TabItem x:Name="WhatsNewTab" AutomationProperties.AutomationId="about.whats-new">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                        <TextBlock x:Name="WhatsNewLanguageNote" Classes="workspace-help" IsVisible="False" />
-                        <SelectableTextBlock x:Name="WhatsNewText" TextWrapping="Wrap" Focusable="True" />
-                    </StackPanel>
-                </ScrollViewer>
+                <Grid RowDefinitions="Auto,Auto,*" RowSpacing="{StaticResource Workspace.Space.8}">
+                    <TextBlock x:Name="WhatsNewLanguageNote" Classes="workspace-help" IsVisible="False" />
+                    <WrapPanel x:Name="WhatsNewNavigation" Grid.Row="1" ItemSpacing="{StaticResource Workspace.Space.12}"
+                               LineSpacing="{StaticResource Workspace.Space.4}" IsVisible="False" />
+                    <ScrollViewer x:Name="WhatsNewScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  Focusable="True">
+                        <StackPanel Margin="{StaticResource Workspace.Inset.Right12}">
+                            <SelectableTextBlock x:Name="WhatsNewUnavailable" Classes="release-notes-text" TextWrapping="Wrap" IsVisible="False" />
+                            <StackPanel x:Name="WhatsNewSections" Spacing="{StaticResource Workspace.Space.24}" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
             </TabItem>
         </TabControl>
         </ScrollViewer>

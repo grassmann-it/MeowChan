@@ -1,6 +1,8 @@
 using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -16,8 +18,11 @@ public sealed class AboutReleaseNotesTests
             ? string.Concat(inlines.OfType<Run>().Select(run => run.Text))
             : notes.Text;
 
+    private static string SpanText(IEnumerable<AboutReleaseNoteSpan> spans) =>
+        string.Concat(spans.Select(span => span.Text));
+
     [Theory]
-    [InlineData("1.2.0", "• Installed version")]
+    [InlineData("1.2.0", "Installed version")]
     [InlineData("1.2", null)]
     [InlineData("1.2.1", null)]
     [InlineData("9.0.0", null)]
@@ -38,53 +43,72 @@ public sealed class AboutReleaseNotesTests
             - Previous version
             """);
 
-        Assert.Equal(expected, AboutReleaseNotes.ReadSection(changelog, version));
+        IReadOnlyList<AboutReleaseNoteSection>? sections = AboutReleaseNotes.ReadSection(changelog, version);
+        if (expected == null)
+        {
+            Assert.Null(sections);
+        }
+        else
+        {
+            AboutReleaseNoteEntry entry = Assert.Single(Assert.Single(sections!).Entries);
+            Assert.True(entry.IsListItem);
+            Assert.Equal(expected, SpanText(entry.Summary));
+        }
     }
 
     [Fact]
-    public void ParseSectionJoinsWrappedBulletLinesAndFormatsBoldAndCodeWithoutRawMarkers()
+    public void ReadsHeadingsTitledEntriesAndDetailParagraphsAlongsideLegacyBullets()
     {
-        const string markdown = """
+        using StringReader markdown = new("""
             # Changelog
 
             ## 1.2.0
 
             ### Highlights
 
-            - Open **Settings → Downloads** to configure
+            - **Download checks**
+              Open **Settings → Downloads** to configure
               **Parallel downloads** and reply quotes such as `>>123`.
+
+              See the [release notes](docs/releases/v1.2.0.md).
+
+              A second detail paragraph.
+
             - Unpaired ** and ` markers stay literal.
 
             ## 1.1.3
             - Older change
-            """;
+            """);
 
-        using StringReader sectionReader = new(markdown);
-        string? plain = AboutReleaseNotes.ReadSection(sectionReader, "1.2.0");
-        Assert.NotNull(plain);
-        Assert.DoesNotContain("\n  ", plain, StringComparison.Ordinal);
-        Assert.Contains("Highlights\n\n• Open Settings → Downloads to configure Parallel downloads and reply quotes such as >>123.", plain, StringComparison.Ordinal);
-        Assert.Contains("\n• Unpaired ** and ` markers stay literal.", plain, StringComparison.Ordinal);
+        AboutReleaseNoteSection section = Assert.Single(AboutReleaseNotes.ReadSection(markdown, "1.2.0")!);
+        Assert.Equal("Highlights", section.Heading);
+        Assert.Equal(2, section.Entries.Count);
+        AboutReleaseNoteEntry titled = section.Entries[0];
+        Assert.Equal("Download checks", titled.Title);
+        Assert.Equal("Open Settings → Downloads to configure Parallel downloads and reply quotes such as >>123.", SpanText(titled.Summary));
+        Assert.Contains(new AboutReleaseNoteSpan("Settings → Downloads", AboutReleaseNoteStyle.Bold), titled.Summary);
+        Assert.Contains(new AboutReleaseNoteSpan("Parallel downloads", AboutReleaseNoteStyle.Bold), titled.Summary);
+        Assert.Contains(new AboutReleaseNoteSpan(">>123", AboutReleaseNoteStyle.Code), titled.Summary);
+        Assert.Equal(["See the release notes (docs/releases/v1.2.0.md).", "A second detail paragraph."], titled.Details.Select(SpanText));
 
-        using StringReader spanReader = new(markdown);
-        IReadOnlyList<AboutReleaseNoteSpan>? spans = AboutReleaseNotes.ParseSection(spanReader, "1.2.0");
-        Assert.NotNull(spans);
-        Assert.Equal(plain, string.Concat(spans.Select(span => span.Text)));
-        Assert.Equal(new AboutReleaseNoteSpan("Highlights", AboutReleaseNoteStyle.Bold), spans[0]);
-        Assert.Contains(spans, span => span == new AboutReleaseNoteSpan("Settings → Downloads", AboutReleaseNoteStyle.Bold));
-        Assert.Contains(spans, span => span == new AboutReleaseNoteSpan("Parallel downloads", AboutReleaseNoteStyle.Bold));
-        Assert.Contains(spans, span => span == new AboutReleaseNoteSpan(">>123", AboutReleaseNoteStyle.Code));
+        AboutReleaseNoteEntry legacy = section.Entries[1];
+        Assert.Null(legacy.Title);
+        Assert.True(legacy.IsListItem);
+        Assert.Empty(legacy.Details);
+        Assert.Equal("Unpaired ** and ` markers stay literal.", SpanText(legacy.Summary));
 
-        // Verify the bundled changelog also parses cleanly without raw markers or wrapped hard line breaks.
-        string currentVersion = Config.CurrentInstalledVersion();
-        IReadOnlyList<AboutReleaseNoteSpan>? bundled = AboutReleaseNotes.ParseBundled(currentVersion);
+        IReadOnlyList<AboutReleaseNoteSection>? bundled = AboutReleaseNotes.ReadBundled(Config.CurrentInstalledVersion());
         Assert.NotNull(bundled);
-        string bundledText = string.Concat(bundled.Select(span => span.Text));
+        Assert.Equal(["Added", "Improved", "Fixed", "Platforms"], bundled.Select(item => item.Heading));
+        var entries = bundled.SelectMany(item => item.Entries).ToArray();
+        Assert.All(entries, entry => Assert.False(string.IsNullOrWhiteSpace(entry.Title)));
+        var spans = entries.SelectMany(entry => entry.Summary.Concat(entry.Details.SelectMany(detail => detail))).ToArray();
+        string bundledText = SpanText(spans);
         Assert.DoesNotContain("**", bundledText, StringComparison.Ordinal);
         Assert.DoesNotContain("`", bundledText, StringComparison.Ordinal);
         Assert.DoesNotContain("\n  ", bundledText, StringComparison.Ordinal);
-        Assert.Contains(bundled, span => span.Style == AboutReleaseNoteStyle.Bold);
-        Assert.Contains(bundled, span => span.Style == AboutReleaseNoteStyle.Code);
+        Assert.Contains(spans, span => span.Style == AboutReleaseNoteStyle.Bold);
+        Assert.Contains(spans, span => span.Style == AboutReleaseNoteStyle.Code);
     }
 
     [Theory]
@@ -102,25 +126,62 @@ public sealed class AboutReleaseNotesTests
             window.Show();
             Assembly assembly = typeof(AboutWindow).Assembly;
             string version = versionOverride ?? assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+', 2)[0];
-            string? expected = AboutReleaseNotes.ReadBundled(version);
+            IReadOnlyList<AboutReleaseNoteSection>? expected = AboutReleaseNotes.ReadBundled(version);
             if (versionOverride == null)
-                Assert.False(string.IsNullOrWhiteSpace(expected));
+                Assert.NotNull(expected);
             else
                 Assert.Null(expected);
             Assert.Contains(version + " · ", window.FindControl<SelectableTextBlock>("VersionText")!.Text ?? string.Empty);
 
             TabItem tab = window.FindControl<TabItem>("WhatsNewTab")!;
-            SelectableTextBlock notes = window.FindControl<SelectableTextBlock>("WhatsNewText")!;
+            StackPanel sections = window.FindControl<StackPanel>("WhatsNewSections")!;
+            SelectableTextBlock fallback = window.FindControl<SelectableTextBlock>("WhatsNewUnavailable")!;
+            WrapPanel navigation = window.FindControl<WrapPanel>("WhatsNewNavigation")!;
             Assert.Equal("What's new", tab.Header);
-            Assert.True(string.IsNullOrEmpty(RenderedNotesText(notes)));
+            Assert.Empty(sections.Children);
             window.FindControl<TabControl>("AboutTabs")!.SelectedItem = tab;
-            await BooruTestSupport.WaitAsync(() => TopLevel.GetTopLevel(notes) == window && notes.IsEffectivelyVisible
-                && notes.Bounds.Width > 0 && notes.Bounds.Height > 0, "the What's new tab");
-            Assert.Equal(expected ?? "No local notes are available for this version.", RenderedNotesText(notes));
+            await BooruTestSupport.WaitAsync(() => TopLevel.GetTopLevel(sections) == window && sections.IsEffectivelyVisible
+                && sections.Bounds.Width > 0, "the What's new tab");
+
+            if (expected != null)
+            {
+                Assert.False(fallback.IsVisible);
+                Assert.Equal(["New", "Improved", "Fixed", "Platforms"], navigation.Children.Cast<Button>().Select(button => button.Content as string));
+                Assert.Equal(expected.Count, sections.Children.Count);
+                for (int i = 0; i < expected.Count; i++)
+                {
+                    StackPanel section = Assert.IsType<StackPanel>(sections.Children[i]);
+                    Assert.Equal(expected[i].Entries.Count + 1, section.Children.Count);
+                    foreach (var (item, control) in expected[i].Entries.Zip(section.Children.Skip(1)))
+                    {
+                        StackPanel entry = Assert.IsType<StackPanel>(control);
+                        Assert.Equal(item.Title, Assert.IsType<SelectableTextBlock>(entry.Children[0]).Text);
+                        Assert.Equal(SpanText(item.Summary), RenderedNotesText(Assert.IsType<SelectableTextBlock>(entry.Children[1])));
+                        if (item.Details.Count == 0)
+                        {
+                            Assert.Equal(2, entry.Children.Count);
+                            continue;
+                        }
+                        Expander expander = Assert.IsType<Expander>(entry.Children[2]);
+                        Assert.False(expander.IsExpanded);
+                        StackPanel details = Assert.IsType<StackPanel>(expander.Content);
+                        Assert.Equal(item.Details.Select(SpanText), details.Children.Cast<SelectableTextBlock>().Select(RenderedNotesText));
+                    }
+                }
+            }
+            else
+            {
+                Assert.True(fallback.IsVisible);
+                Assert.Equal("No local notes are available for this version.", fallback.Text);
+                Assert.False(navigation.IsVisible);
+            }
 
             Texts.SetLanguage("de");
             await BooruTestSupport.WaitAsync(() => Equals(tab.Header, "Neu in dieser Version"), "the German What's new tab title");
-            Assert.Equal(expected ?? "Für diese Version sind keine lokalen Versionshinweise verfügbar.", RenderedNotesText(notes));
+            if (expected != null)
+                Assert.Equal(["Neu", "Verbessert", "Behoben", "Plattformen"], navigation.Children.Cast<Button>().Select(button => button.Content as string));
+            else
+                Assert.Equal("Für diese Version sind keine lokalen Versionshinweise verfügbar.", fallback.Text);
         }
         finally
         {
@@ -145,12 +206,32 @@ public sealed class AboutReleaseNotesTests
 
             TabControl tabs = window.FindControl<TabControl>("AboutTabs")!;
             TabItem whatsNew = window.FindControl<TabItem>("WhatsNewTab")!;
-            SelectableTextBlock notes = window.FindControl<SelectableTextBlock>("WhatsNewText")!;
+            ScrollViewer scroll = window.FindControl<ScrollViewer>("WhatsNewScroll")!;
+            StackPanel sections = window.FindControl<StackPanel>("WhatsNewSections")!;
+            WrapPanel navigation = window.FindControl<WrapPanel>("WhatsNewNavigation")!;
             TextBlock languageNote = window.FindControl<TextBlock>("WhatsNewLanguageNote")!;
 
-            await BooruTestSupport.WaitAsync(() => TopLevel.GetTopLevel(notes) == window && notes.IsEffectivelyVisible
-                && notes.Bounds.Width > 0 && notes.Bounds.Height > 0, "the direct What's new tab");
+            await BooruTestSupport.WaitAsync(() => TopLevel.GetTopLevel(sections) == window && sections.IsEffectivelyVisible
+                && sections.Bounds.Width > 0 && sections.Bounds.Height > 0, "the direct What's new tab");
             Assert.Same(whatsNew, tabs.SelectedItem);
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+            Button improved = navigation.Children.Cast<Button>().Single(button => Equals(button.Content, "Improved"));
+            TextBlock improvedHeading = Assert.IsType<TextBlock>(((StackPanel)sections.Children[1]).Children[0]);
+            improved.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            double headingOffset = improvedHeading.TranslatePoint(default, Assert.IsAssignableFrom<Control>(scroll.Content))!.Value.Y;
+            await BooruTestSupport.WaitAsync(() => Math.Abs(scroll.Offset.Y - headingOffset) < 1, "aligning the next section with the viewport top");
+            Button platforms = navigation.Children.Cast<Button>().Single(button => Equals(button.Content, "Platforms"));
+            platforms.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => scroll.Offset.Y > headingOffset + scroll.Viewport.Height, "jumping to Platforms");
+
+            StackPanel added = Assert.IsType<StackPanel>(sections.Children[0]);
+            StackPanel themes = added.Children.OfType<StackPanel>()
+                .Single(entry => Equals((entry.Children[0] as SelectableTextBlock)?.Text, "Theme Studio and theme packs"));
+            Expander detail = Assert.Single(themes.Children.OfType<Expander>());
+            detail.IsExpanded = true;
+            StackPanel paragraphs = Assert.IsType<StackPanel>(detail.Content);
+            SelectableTextBlock notes = Assert.IsType<SelectableTextBlock>(Assert.Single(paragraphs.Children));
+            await BooruTestSupport.WaitAsync(() => notes.IsEffectivelyVisible && notes.Bounds.Height > 0, "expanded release note details");
             Assert.NotNull(notes.Inlines);
             Assert.Contains(notes.Inlines.OfType<Run>(), run => run.FontWeight == FontWeight.SemiBold);
             Assert.True(Avalonia.Application.Current!.TryGetResource(ReaderFonts.MonoFamilyResource, Avalonia.Application.Current.ActualThemeVariant, out object? monoResource),
@@ -163,6 +244,9 @@ public sealed class AboutReleaseNotesTests
             await BooruTestSupport.WaitAsync(() => languageNote.IsVisible
                 && languageNote.Text == Texts.T("about.whatsNewEnglishOnly"), "the German English-only release notes hint");
 
+            Assert.True(detail.IsExpanded);
+            Assert.Equal(Texts.T("action.details"), detail.Header);
+
             Texts.SetLanguage("en");
             await BooruTestSupport.WaitAsync(() => !languageNote.IsVisible, "hiding the English-only hint in English");
 
@@ -172,7 +256,7 @@ public sealed class AboutReleaseNotesTests
             missingWindow.SelectWhatsNewTab();
             missingWindow.Show();
             TextBlock missingNote = missingWindow.FindControl<TextBlock>("WhatsNewLanguageNote")!;
-            SelectableTextBlock missingNotes = missingWindow.FindControl<SelectableTextBlock>("WhatsNewText")!;
+            SelectableTextBlock missingNotes = missingWindow.FindControl<SelectableTextBlock>("WhatsNewUnavailable")!;
             await BooruTestSupport.WaitAsync(() => TopLevel.GetTopLevel(missingNotes) == missingWindow
                 && missingNotes.IsEffectivelyVisible && missingNotes.Bounds.Height > 0, "the unavailable What's new fallback");
             Assert.False(missingNote.IsVisible);

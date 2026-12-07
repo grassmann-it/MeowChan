@@ -2,14 +2,22 @@
 
 ## 1.2.0
 
-- Customize the toolbars of the reader, the archive results, Downloads, the media library header and the gallery: right-click a bar (or press the menu
+### Added
+
+- **Customizable toolbars**
+  Choose, order and pin actions in Reader, Archive, Downloads, Media and
+  Gallery.
+
+  Customize the toolbars of the reader, the archive results, Downloads, the media library header and the gallery: right-click a bar (or press the menu
   key) and choose **Customize toolbar…**. Choose which actions stand on the bar and which always sit under **More (⋯)**, pin actions so they leave the
   bar last when the window is narrow, reorder them by dragging the handle or with Alt+↑/↓ (⌥ on macOS), and show icons only or icons with text.
   **Restore defaults** brings back the work view's layout. The choice is saved per profile and included in the settings export.
-- MeowChan 1.2.0 runs on Avalonia 12.2 (with Semi 12.1 and Ursa 2.3 themes).
-  Tiles show a calm loading shimmer, and the shortcut recorder shows key caps,
-  held modifiers and a **Clear recorded shortcut** button.
-- **Window material** under **Settings → Interface → Effects** is off by
+
+- **Window materials**
+  Choose a translucent material, tint and opacity for app chrome under
+  **Settings → Interface → Effects**.
+
+  **Window material** under **Settings → Interface → Effects** is off by
   default and does nothing until you choose a mode: **Automatic** (Mica, then
   Acrylic, then Blur, then opaque), **Mica (Windows 11)**, **Mica Alt
   (experimental, Windows 11 build 22621 or later)**, **Acrylic**, **Blur** or
@@ -21,20 +29,23 @@
   while a video is visible, and optionally on battery or in remote sessions.
   macOS offers a system blur only; on Linux blur needs KWin. Unsupported modes
   are greyed out with the reason.
-- Optional effects, all off or neutral by default: a **Viewer background** from
+
+- **Optional visual effects**
+  Set the viewer background, media-based accent, motion and elevation under
+  **Effects**.
+
+  Optional effects, all off or neutral by default: a **Viewer background** from
   the shown medium (**Blurred media** or **Ambient glow**, intensity 0–100%,
   default 40%), **Accent color from medium** (System, From medium or Custom),
   a **Motion** setting (Auto, Full, Reduced, Off) with animation duration and
   curve, **Elevation shadows and focus glow**, a Windows 11 **window border
   color**, and **Disable effects on battery or remote desktop** (on by default).
-- A new design direction: soft surface steps instead of outlines, a calmer
-  typography scale, slimmer bars, icon-only footer buttons on request, a denser
-  media grid with a configurable gap (default 8, range 0–32 dip) and optional
-  extra caption lines, empty states with Mila and Simba, one page header across
-  pages, and platform-aware dialog button order (primary action left of
-  Cancel on Windows and KDE, right elsewhere). **Use system accent color** and
-  **Use system font** are opt-in.
-- **Theme format v2, imports and theme packs.** Themes can describe both light
+
+- **Theme Studio and theme packs**
+  Import color schemes, preview and adjust themes, and share fonts, icons and
+  mascots in a theme pack.
+
+  **Theme format v2, imports and theme packs.** Themes can describe both light
   and dark variants with palette aliases, shape, density, type, motion,
   elevation and reader colors (see `docs/theming/README.md`); version 1 files
   keep working. **Import theme…** reads Base16 and Base24 (`.yaml`), KDE color
@@ -52,127 +63,77 @@
   **Settings → Interface**, and use your own mascot (with a required license) in
   the header and tray. Limits sit under **Settings → Storage and limits**.
   Theme sharing through the marketplace comes later.
-- The Downloads mini reader in **Details** has a **Read + media** layout with
-  posts on the left and large media on the right. Resize or collapse the preview,
-  adjust the post-list share and set the excerpt length in **Preview settings**.
-  The details column ranges from 288 to 1200 px as space permits. Double-click
-  its edge to cycle through 320, 560 and 880 px. Automatic placement puts the
-  preview below Downloads under 1120 px of window width. Choose Right or Bottom
-  in **Preview settings**. The bottom dock remembers its height and has a
-  **Details** tab. The split plays saved videos inline and shows file details
-  and tags. Enter in the media grid jumps to the file’s post when the split fits.
-- Reader find has options for case, whole word and regular expressions,
-  post filters (with media, with replies, own tags, author or post ID), F3 and
-  Shift+F3, a result list and a search history (**Find history size**, default
-  12, range 0–50). **Thread overview** shows counts, media and external links,
-  and **Jump to day…** opens a calendar of the thread's posting days. Threads
-  without a subject get a readable title from the opening post. The Reader
-  settings popover has View & Text, Media and Videos tabs.
-- Own tags in the Reader sit in a joined-pill bar: click a tag to filter the
-  archive, remove it with × and undo. **Often used** suggestions
-  (**Quick tag suggestions**, default 8, range 0–24) speed up tagging, and
-  **Manage own tags** can show only the tags of the current thread.
-- Own tags can have a **kind** (Artist, Character, Work / series, General, Meta)
-  and **parent tags** (default up to 8 per tag), and are managed in **Manage own
-  tags** with an **Artist overview…**. **Preview tag adoption…** lets you review
-  Booru source tags and tagger suggestions before they become private tags.
-  Filter the media page with `kind:artist` or `booru-artist:name`, and keep
-  searches with **Saved filters** (default 128, range 8–1,024). Source
-  categories that a Booru does not really provide are shown as unknown.
-- **Mark for deletion** flags a saved original for later review from the
+
+- **Review files marked for deletion**
+  Flag originals from Gallery or Media for review and find them with **Marked
+  only**.
+
+  **Mark for deletion** flags a saved original for later review from the
   context menu in the Gallery and the media library. Nothing is deleted. Review
   the flagged files with **Marked only**; a badge marks them in the library and
   the filmstrip.
-- **Find similar…** (Alt+S, ⌃⌘S on macOS) also works for saved videos when
-  **Include saved video poster images** is on. It uses only poster images
-  that already exist in the cache and never decodes a video. The Similar photos
-  window shows file size and dimensions and can **Compare** a match with the
-  original.
-- Drag and drop: drop files, folders and thread links onto MeowChan to import
+
+- **Drag and drop across the app**
+  Import files and links, copy originals out, and organize albums, tags or the
+  tagging queue by dragging.
+
+  Drag and drop: drop files, folders and thread links onto MeowChan to import
   them or add threads, drag a tile out to copy the original into a file manager,
   Shift-drag a tile to the album target or **Check in a collection…**, drag
   your own tags onto tiles, and reorder the tagging queue and album members.
   Link files (`.url`, `.webloc`, `.desktop`, `.txt`) can be dropped too.
-- A color picker with spectrum, palette, hex, RGB and HSV and a live contrast
+
+- **Color picker**
+  A color picker with spectrum, palette, hex, RGB and HSV and a live contrast
   check replaces the plain color fields for the accent and theme colors.
-- System notifications report finished downloads, imports and exports while
+
+- **System notifications**
+  Get download, import and export notifications in the background, with optional
+  quiet hours.
+
+  System notifications report finished downloads, imports and exports while
   MeowChan is in the background, with a per-minute cap and optional quiet hours
   under **Settings → Notifications**. Where the system backend is unavailable,
   MeowChan falls back to in-window notifications.
-- The quick-tag mode of the gallery stays active when the Tags panel is
-  collapsed; **Tag input** returns to the field. New default shortcuts cover
-  starting tagging, the next untagged medium and copying tags from the previous
-  medium.
-- Archive, Media, Plugins and Status share one page header: the title, one primary
-  action and a "More" menu on a single row. Under Interface, set how much room the
-  title keeps before the actions move below it.
-- The status line and the footer buttons now share one slim 40 px bottom band. Under
-  **Settings → Appearance** you can show the footer buttons as icons only (names and
-  shortcuts stay in the tooltips) and set how much width the status text keeps
-  before the buttons shrink (default 144, from 80 to 480).
-- Open What's new from the About window to read the installed version's changes offline.
-- The Light and Dark themes have a new surface ladder: page, panels, fields and
-  popups are told apart by lightness instead of outlines, Dark no longer uses pure
-  black, and fields are lighter than the page in Light. The earlier look stays
-  available as **Classic (dark)** and **Classic (light)** under **Settings →
-  Interface → Theme**.
-- Icon buttons no longer carry an outline, and panels, sections and the title and
-  footer bars are set apart by their surface instead of a frame. Buttons that
-  say something keep their outline.
-- The accent colour is used more sparingly: the empty-state buttons in
-  Downloads, Boards, Archive, Sources and Plugins are normal buttons, so a view
-  has one filled primary action, and "Chan" in the title bar is no longer
-  accent-coloured.
-- Typography now follows one scale: only the regular and semi-bold weights, tabular
-  figures on counters and tables, and the title-bar tagline is no longer italic.
-- Choose which bundled sources to enable during setup. If a bundled plugin needs
-  repair, review it from the startup warning and confirm it for the next start.
-- Search and filter sources and plugins in one place, and open their details
+
+- **Offline release notes**
+  Open What's new from the About window to read the installed version's changes offline.
+
+- **Unified source and plugin search**
+  Search and filter sources and plugins in one place, and open their details
   from the results.
-- Open the Thread section at the bottom of the gallery's Tags sidebar to add
+
+- **Edit thread tags in Gallery**
+  Open the Thread section at the bottom of the gallery's Tags sidebar to add
   or remove thread tags.
-- Search AIBooru from the Booru source picker. AIBooru has its own source switch.
-- Enable Gelbooru.com in Sources and approve access for searches and single posts
+
+- **AIBooru searches**
+  Search AIBooru from the Booru source picker. AIBooru has its own source switch.
+
+- **Gelbooru.com searches and posts**
+  Approve account access to search Gelbooru.com and open individual posts.
+
+  Enable Gelbooru.com in Sources and approve access for searches and single posts
   using an API key and numeric user ID. Gelbooru.com watchers are unavailable in
   1.2.0; account approval does not enable them.
-- Search Derpibooru by tags or look up a single post by link or ID. An API key
+
+- **Derpibooru support**
+  Search Derpibooru by tags or look up a single post by link or ID. An API key
   is optional.
-- With the new bundled Endchan build, follow boards and threads and save originals
+
+- **Experimental Magrathea source**
+  Follow Magrathea boards and threads and save originals with the bundled
+  Endchan build.
+
+  With the new bundled Endchan build, follow boards and threads and save originals
   from Magrathea as a separate experimental source. Supported older bundled
   Endchan declarations can migrate to the new build; this is not guaranteed for
   manually installed or differing builds.
-- The Plugins page groups sources by type. Its overview groups notices by the
-  saved on/off state and offers a next-step button where available. Plugin details
-  show the selected build and any next step.
-- Open **Downloads → Booru Watchers** to see how many watchers you have, filter
-  them by status and remove supported watchers from the details menu, the context
-  menu or with Delete. Findings and the last check report use plainer wording.
-- The download queue keeps verification receipts in the work journal across
-  restarts. A fresh receipt can skip rereading an unchanged original. Under
-  **Settings → Downloads**, set the receipt lifetime (default 72 hours, range
-  1–720) and the idle recheck rate cap (default 60 files/minute, range 1–600).
-  Expiry alone does not schedule a check. **Check local files…** works
-  independently of receipts. On Linux, receipts are issued for files on local
-  filesystems with fine-grained timestamps and only while no process holds the
-  file open for writing; network and FUSE filesystems and macOS keep hashing.
-  On the first start after an upgrade, files MeowChan has already verified and
-  whose size matches the manifest get a provisional receipt without being read;
-  the full check follows spread over the receipt lifetime, within the read
-  budget, and replaces it.
-- **Check saved media from ended threads only when changed** (on by default)
-  checks file metadata only occasionally for ended threads and paused,
-  unwatched or unreachable sources. A detected change, a manual check or an
-  export still triggers a full check; turning it off restores the previous
-  background check schedule.
-- Background rechecks of saved files are capped by a read budget in MiB per
-  minute in addition to the files-per-minute rate (default 64 MiB/min, range
-  1–256). Receipt checks, archive local file checks and the storage check share
-  this budget, and it applies within large files too. Background folder hashing
-  of media folders and optional local photo similarity indexing share their own
-  budget (default 64 MiB/min, range 1–4096); gallery and manual folder requests
-  read at full speed. Downloads, repairs and retries are not limited by either
-  budget.
-- Find visually similar photos offline with **Find similar…** from the context
+
+- **Offline photo similarity**
+  Find similar saved photos from Media or Gallery, with an optional local index.
+
+  Find visually similar photos offline with **Find similar…** from the context
   menu of any locally saved original photo in **Media** or the
   **Gallery** (excluding animations, preview-only entries, missing files
   and multi-selections). The non-modal **Similar photos** window ranks verified
@@ -189,7 +150,12 @@
   to user activity and foreground gallery decodes, and enforces Booru content
   rules and preview privacy at every step (immediately cancelling and
   withdrawing displayed results and titles when rules change).
-- **Status → Performance** pairs comprehensive app-side disk-read accounting
+
+- **Process and app disk-read counters**
+  Compare app reads against the operating-system total and track sustained
+  unattributed reads.
+
+  **Status → Performance** pairs comprehensive app-side disk-read accounting
   (across storage, manifests, media library, archive exports, native transfers
   and plugins) with operating-system process read counters (Linux `/proc/self/io`,
   Windows `GetProcessIoCounters`, macOS `proc_pid_rusage`), showing app reads,
@@ -203,31 +169,216 @@
   `proc_disk_read_source`), keep existing 63-column log files intact by
   continuing in a `.schema-66` sibling file, and preserve sub-minute `final`
   rows separately across Performance tab switches.
-- Threads whose saved files MeowChan cannot yet match to the confirmed download
-  folder show **Confirm storage location**. Choose **Confirm storage location
-  (n)** in the **⋯** menu next to **Add** in Downloads, or in a thread's context
-  menu, to confirm the folder once for all affected or all selected threads;
-  the same action is on **Status → Diagnostics**. MeowChan checks locally, counts
-  files that are already there as saved, queues only missing ones and never
-  downloads existing files again. The status line shows progress, and
-  **Cancel storage check** stops between two threads. Adding threads, saving
-  settings, the Tagging queue, retry and pause keep working during the check.
-  On restart, matching files at their expected path are adopted from file
-  metadata and a valid receipt. Moving a download folder on the same volume
-  also unbinds legacy journal rows whose stored SHA-256 cannot be verified
-  against a matching copy so they properly offer **Confirm storage location**.
-  Diagnostics groups entries of the same kind — including known classified
-  failures such as HTTP 429 or 404 — under localized summaries while keeping
-  individual details, text filtering and table sizing intact.
-- Restored watches spread their first automatic check over a configurable
-  start window (default 120 seconds, range 0–900; 0 starts all first checks at
-  once), so a large profile no longer checks everything in the first seconds.
-  New watches and **Check now** still start immediately.
-- Under **Settings → Downloads**, **Parallel downloads per source** caps how
+
+- **Per-source download limits**
+  Give a busy source its own transfer cap within the global limit.
+
+  Under **Settings → Downloads**, **Parallel downloads per source** caps how
   many transfer slots a single source may use within the total limit (default
   256, range 1–256). The default adds no cap beyond the total limit; lower it
   so that a busy source cannot fill the whole queue.
-- Bundled source plugins can share worker processes: each runs in its own
+
+### Improved
+
+- **Calmer workspace layout**
+  A clearer hierarchy for surfaces, type and bars leaves more room for content.
+
+  A new design direction: soft surface steps instead of outlines, a calmer
+  typography scale, slimmer bars, icon-only footer buttons on request, a denser
+  media grid with a configurable gap (default 8, range 0–32 dip) and optional
+  extra caption lines, empty states with Mila and Simba, one page header across
+  pages, and platform-aware dialog button order (primary action left of
+  Cancel on Windows and KDE, right elsewhere). **Use system accent color** and
+  **Use system font** are opt-in.
+
+- **Downloads mini reader**
+  Read posts beside large media, resize the preview or move it into the bottom
+  dock.
+
+  The Downloads mini reader in **Details** has a **Read + media** layout with
+  posts on the left and large media on the right. Resize or collapse the preview,
+  adjust the post-list share and set the excerpt length in **Preview settings**.
+  The details column ranges from 288 to 1200 px as space permits. Double-click
+  its edge to cycle through 320, 560 and 880 px. Automatic placement puts the
+  preview below Downloads under 1120 px of window width. Choose Right or Bottom
+  in **Preview settings**. The bottom dock remembers its height and has a
+  **Details** tab. The split plays saved videos inline and shows file details
+  and tags. Enter in the media grid jumps to the file’s post when the split fits.
+
+- **Reader search and navigation**
+  Filter posts, refine and revisit searches, and jump to a day or open the
+  thread overview.
+
+  Reader find has options for case, whole word and regular expressions,
+  post filters (with media, with replies, own tags, author or post ID), F3 and
+  Shift+F3, a result list and a search history (**Find history size**, default
+  12, range 0–50). **Thread overview** shows counts, media and external links,
+  and **Jump to day…** opens a calendar of the thread's posting days. Threads
+  without a subject get a readable title from the opening post. The Reader
+  settings popover has View & Text, Media and Videos tabs.
+
+- **Manage own tags in Reader**
+  Apply frequent tags from the joined tag bar and filter the archive from a tag.
+
+  Own tags in the Reader sit in a joined-pill bar: click a tag to filter the
+  archive, remove it with × and undo. **Often used** suggestions
+  (**Quick tag suggestions**, default 8, range 0–24) speed up tagging, and
+  **Manage own tags** can show only the tags of the current thread.
+
+- **Tag kinds and parent tags**
+  Organize own tags and review source-tag or tagger suggestions before adopting
+  them.
+
+  Own tags can have a **kind** (Artist, Character, Work / series, General, Meta)
+  and **parent tags** (default up to 8 per tag), and are managed in **Manage own
+  tags** with an **Artist overview…**. **Preview tag adoption…** lets you review
+  Booru source tags and tagger suggestions before they become private tags.
+  Filter the media page with `kind:artist` or `booru-artist:name`, and keep
+  searches with **Saved filters** (default 128, range 8–1,024). Source
+  categories that a Booru does not really provide are shown as unknown.
+
+- **Find similar saved video posters**
+  Compare a saved video’s cached poster with visually similar images.
+
+  **Find similar…** (Alt+S, ⌃⌘S on macOS) also works for saved videos when
+  **Include saved video poster images** is on. It uses only poster images
+  that already exist in the cache and never decodes a video. The Similar photos
+  window shows file size and dimensions and can **Compare** a match with the
+  original.
+
+- **Quick tagging in Gallery**
+  Keep quick tagging active with the Tags panel collapsed and use shortcuts to
+  continue.
+
+  The quick-tag mode of the gallery stays active when the Tags panel is
+  collapsed; **Tag input** returns to the field. New default shortcuts cover
+  starting tagging, the next untagged medium and copying tags from the previous
+  medium.
+
+- **Shared page headers**
+  Archive, Media, Plugins and Status put the title, main action and **More** on
+  one row.
+
+  Archive, Media, Plugins and Status share one page header: the title, one primary
+  action and a "More" menu on a single row. Under Interface, set how much room the
+  title keeps before the actions move below it.
+
+- **Slim footer and status line**
+  The status line and navigation share a 40 px band, with an icon-only option.
+
+  The status line and the footer buttons now share one slim 40 px bottom band. Under
+  **Settings → Appearance** you can show the footer buttons as icons only (names and
+  shortcuts stay in the tooltips) and set how much width the status text keeps
+  before the buttons shrink (default 144, from 80 to 480).
+
+- **Light, Dark and Classic themes**
+  Light and Dark distinguish surfaces by tone. The earlier palette is available
+  as Classic.
+
+  The Light and Dark themes have a new surface ladder: page, panels, fields and
+  popups are told apart by lightness instead of outlines, Dark no longer uses pure
+  black, and fields are lighter than the page in Light. The earlier look stays
+  available as **Classic (dark)** and **Classic (light)** under **Settings →
+  Interface → Theme**.
+
+- **Quieter borders**
+  Icon buttons and surrounding surfaces use fewer outlines.
+
+  Icon buttons no longer carry an outline, and panels, sections and the title and
+  footer bars are set apart by their surface instead of a frame. Buttons that
+  say something keep their outline.
+
+- **One accent action per view**
+  The main action uses the filled accent style. Empty-state actions use the
+  standard button style.
+
+  The accent colour is used more sparingly: the empty-state buttons in
+  Downloads, Boards, Archive, Sources and Plugins are normal buttons, so a view
+  has one filled primary action, and "Chan" in the title bar is no longer
+  accent-coloured.
+
+- **Consistent typography**
+  The interface uses one type scale, two weights and tabular digits for
+  counters.
+
+  Typography now follows one scale: only the regular and semi-bold weights, tabular
+  figures on counters and tables, and the title-bar tagline is no longer italic.
+
+- **Source setup and repair**
+  Choose bundled sources during setup and review any startup repair before it is
+  applied.
+
+  Choose which bundled sources to enable during setup. If a bundled plugin needs
+  repair, review it from the startup warning and confirm it for the next start.
+
+- **Clearer plugin status**
+  Find plugins by type, see their saved state and open relevant next steps.
+
+  The Plugins page groups sources by type. Its overview groups notices by the
+  saved on/off state and offers a next-step button where available. Plugin details
+  show the selected build and any next step.
+
+- **Manage Booru watchers**
+  Count, filter and remove watchers from Downloads and see clearer check
+  reports.
+
+  Open **Downloads → Booru Watchers** to see how many watchers you have, filter
+  them by status and remove supported watchers from the details menu, the context
+  menu or with Delete. Findings and the last check report use plainer wording.
+
+- **Persistent verification receipts**
+  Reuse local file verification across restarts and tune receipt lifetime and
+  idle checks.
+
+  The download queue keeps verification receipts in the work journal across
+  restarts. A fresh receipt can skip rereading an unchanged original. Under
+  **Settings → Downloads**, set the receipt lifetime (default 72 hours, range
+  1–720) and the idle recheck rate cap (default 60 files/minute, range 1–600).
+  Expiry alone does not schedule a check. **Check local files…** works
+  independently of receipts. On Linux, receipts are issued for files on local
+  filesystems with fine-grained timestamps and only while no process holds the
+  file open for writing; network and FUSE filesystems and macOS keep hashing.
+  On the first start after an upgrade, files MeowChan has already verified and
+  whose size matches the manifest get a provisional receipt without being read;
+  the full check follows spread over the receipt lifetime, within the read
+  budget, and replaces it.
+
+- **Fewer checks of unchanged media**
+  Saved files on ended or paused threads are checked fully when a change is
+  detected or a check is requested.
+
+  **Check saved media from ended threads only when changed** (on by default)
+  checks file metadata only occasionally for ended threads and paused,
+  unwatched or unreachable sources. A detected change, a manual check or an
+  export still triggers a full check; turning it off restores the previous
+  background check schedule.
+
+- **Background disk-read budgets**
+  Limit disk reads for background verification, folder hashing and similarity
+  indexing.
+
+  Background rechecks of saved files are capped by a read budget in MiB per
+  minute in addition to the files-per-minute rate (default 64 MiB/min, range
+  1–256). Receipt checks, archive local file checks and the storage check share
+  this budget, and it applies within large files too. Background folder hashing
+  of media folders and optional local photo similarity indexing share their own
+  budget (default 64 MiB/min, range 1–4096); gallery and manual folder requests
+  read at full speed. Downloads, repairs and retries are not limited by either
+  budget.
+
+- **Staggered watch restoration**
+  Spread the first automatic checks after startup across a configurable window.
+
+  Restored watches spread their first automatic check over a configurable
+  start window (default 120 seconds, range 0–900; 0 starts all first checks at
+  once), so a large profile no longer checks everything in the first seconds.
+  New watches and **Check now** still start immediately.
+
+- **Shared source plugin workers**
+  Bundled sources share worker resources while keeping their contexts and
+  permissions separate.
+
+  Bundled source plugins can share worker processes: each runs in its own
   isolated slot in a shared host and reuses its runtime and protocol memory,
   while plugin contexts and permissions stay separate. Plugins and Sources show
   which plugins share a worker. Under
@@ -235,34 +386,12 @@
   share one worker (default 8, range 1–32; 1 gives every source plugin its own
   process). Own builds, installed packages, filters and taggers always run
   in their own process. The change applies after a restart.
-- Plugin workers recover automatically in the background after an unexpected
-  exit or lost channel using shared backoff (1/5/30 s) and restart limits,
-  instead of leaving an active source stalled until the next call. Regular
-  disable/unload and shutdown never trigger restarts; when consecutive failures
-  exhaust the budget, **Plugins** offers an explicit **Retry** action. When
-  repeated crashes in a shared worker can be attributed unambiguously to one
-  active plugin slot, that plugin build runs in its own process for the rest of
-  the session while sibling plugins remain in the shared worker (conservative
-  attribution excludes idle slots, concurrent calls and load/unload errors).
-  Configure the threshold via **Shared worker crashes before isolation** under
-  **Settings → Storage and limits → Advanced: plugin processes** (default 2,
-  range 2–10; applies after restart). The Plugins page distinguishes live
-  isolation from pending isolation for the next start.
-- The plugin marketplace is not part of 1.2.0 and arrives with 1.4.0. Local
-  plugin installation and existing plugins are unchanged; saved marketplace
-  settings are kept.
-- Repeated HTTP 429 responses without `Retry-After` now keep escalating across
-  host cooldown expirations until the host has stayed quiet for **Quiet period
-  for resetting the HTTP 429 counter** (default 10 min, range 1–60 min),
-  alongside **Initial download pause after HTTP 429** (default 15 s, range
-  1–60 s) and **Maximum download pause after repeated HTTP 429** (default 300 s,
-  range 60–3600 s) under **Settings → Storage and limits → Advanced: background,
-  tray & pacing**. Marked Cloudflare and browser-challenge pages (including
-  CAPTCHA responses on 429/503/200) are identified as browser checks, honor
-  `Retry-After` and host cooldowns, and avoid blind immediate retries. Chan
-  download workers reject non-media HTTP successes and validate media
-  signatures before publishing files.
-- 2ch / Двач accepts archive thread pages on 2ch.su, 2ch.hk, 2ch.life and
+
+- **Archived 2ch and Wizchan threads**
+  Capture archived threads once and use a preview if 2ch no longer serves the
+  original.
+
+  2ch / Двач accepts archive thread pages on 2ch.su, 2ch.hk, 2ch.life and
   2ch.org, such as `https://2ch.life/media/arch/2022-09-23/res/471209.html`,
   and Wizchan accepts its archived thread pages. An archive thread is captured
   once, without continuous polling or a false alarm for a missing page, and
@@ -270,55 +399,45 @@
   original, MeowChan can save the preview image instead and marks the thread as
   archived with previews only; a preview is never shown as the original and
   the original replaces it if it becomes available. A setting turns this off.
-- Technical limits in Settings are grouped: **Advanced: storage & performance**
+
+- **Grouped advanced limits**
+  Related technical settings now open together and can be reset as a group.
+
+  Technical limits in Settings are grouped: **Advanced: storage & performance**
   (Downloads), **Advanced: background, tray & pacing** and **Advanced: plugin
   processes** (Storage and limits). They start collapsed in Barebones and
   Simple, open in Advanced, and open on their own for changes, errors or
   search hits. Each group has **Reset group…**; labels name their units.
-- The network history graph keeps recording while the window is hidden in the
-  tray or minimized; only drawing pauses, and restoring the window shows the
-  collected history. The tray update interval now serves the tray tooltip
-  alone.
-- On macOS, clicking the Dock icon restores a main window hidden in the tray
-  or minimized, keeping its previous state such as maximized.
-- The Reader recognizes plain-text replies such as `>>123` and can link to
+
+- **Plain-text Reader replies**
+  The Reader recognizes plain-text replies such as `>>123` and can link to
   captured posts even when the source did not provide a hyperlink.
-- Automatic hardware video decoding uses the GPU when possible. MeowChan can
-  retry playback on the CPU after a detected failure. If a crash leaves an
-  automatic attempt unfinished, the next session uses the CPU. To force CPU
-  decoding, choose **Off** under **Settings → Reading & media**; this takes effect
-  when you next open a video.
-- Toolbars move actions that can change places into **More** in a fixed order as
+
+- **Predictable toolbar overflow**
+  Toolbars move actions that can change places into **More** in a fixed order as
   space runs out. Some actions are always in the menu.
-- The Downloads details bar shows labels beside its action icons while the row
+
+- **Labels in Downloads and Booru**
+  Toolbar actions show labels while space permits. The next watch check keeps
+  its full accessible name.
+
+  The Downloads details bar shows labels beside its action icons while the row
   has room; **Check** names the next watch check in its short form, with the
   full wording in the tooltip and screen-reader name. Optional actions such as
   **Export** and **Retry missing media** move into **More** first when space
   runs out, then labels give way from right to left; the details column can be
   widened up to 1200 pixels. The Booru gallery toolbar likewise labels its
   open-post and new-window actions while the bar has room.
-- The ten preview languages are stored compressed in the app and load only when
+
+- **On-demand language packs**
+  The ten preview languages are stored compressed in the app and load only when
   you choose them.
-- Watch-removal **Undo** notifications use a dedicated stack so regular toasts
-  cannot push the 10-second Undo card out early, even when info popups are off.
-  Hidden or minimized Media panels cleanly cancel pending decodes, timers and
-  video autoplay.
-- Reliability and everyday workflow fixes: retrying available originals from
-  metadata-only Booru search rows; stricter Booru content boundaries across
-  restored tabs, ratings, audio probes, manual import deduplication, tag
-  suggestions and Danbooru posts with incomplete tags; batch-only cancel in
-  **Download link collection** (even during pending native clipboard reads);
-  confirmed counts when stopping batch imports or trash purges in **Managed
-  images**; localized error feedback in folder pickers, archive media tiles
-  (separating checksum errors from decode errors) and **About → Licenses** (with
-  in-place **Retry**); immediate offer refresh when clipboard limits change
-  while preserving dismissals; preserving commas in dropped `file:` URIs without
-  blocking on UNC shares; clearing bookmark-note validation banners as soon as
-  notes become valid; dismissing the Reader changes dialog directly on Escape;
-  clearing stuck `"Loading…"` backlink headers on error; and preventing future
-  clock timestamps from delaying automatic 24-hour update checks after clock
-  correction.
-- Cross-app usability and accessibility polish: non-secret Booru account fields
+
+- **Usability and accessibility**
+  Includes searchable lists, clearer focus and keyboard actions, and more
+  readable status and progress displays.
+
+  Cross-app usability and accessibility polish: non-secret Booru account fields
   (usernames and Gelbooru numeric user ID) display in plain text with undo and
   Danbooru user-agent input trims spaces and submits on Enter; live search and
   filtered empty states in **Manage own tags** and **Reading history**; calmer
@@ -334,7 +453,134 @@
   consistent Sparkline axes and disabled-button tooltips on **Performance** and
   across dialogs; safer destructive-button placement away from Close/Cancel; and
   platform- and locale-aware shortcut tooltips (`⎋` on macOS).
-- See the [1.2.0 release notes](docs/releases/v1.2.0.md) for upgrade details
+
+### Fixed
+
+- **Confirm moved download folders**
+  Relink affected threads to saved files in a confirmed folder and see grouped
+  diagnostic summaries.
+
+  Threads whose saved files MeowChan cannot yet match to the confirmed download
+  folder show **Confirm storage location**. Choose **Confirm storage location
+  (n)** in the **⋯** menu next to **Add** in Downloads, or in a thread's context
+  menu, to confirm the folder once for all affected or all selected threads;
+  the same action is on **Status → Diagnostics**. MeowChan checks locally, counts
+  files that are already there as saved, queues only missing ones and never
+  downloads existing files again. The status line shows progress, and
+  **Cancel storage check** stops between two threads. Adding threads, saving
+  settings, the Tagging queue, retry and pause keep working during the check.
+  On restart, matching files at their expected path are adopted from file
+  metadata and a valid receipt. Moving a download folder on the same volume
+  also unbinds legacy journal rows whose stored SHA-256 cannot be verified
+  against a matching copy so they properly offer **Confirm storage location**.
+  Diagnostics groups entries of the same kind — including known classified
+  failures such as HTTP 429 or 404 — under localized summaries while keeping
+  individual details, text filtering and table sizing intact.
+
+- **Plugin worker recovery**
+  Workers retry after crashes and can isolate a repeatedly failing plugin build.
+
+  Plugin workers recover automatically in the background after an unexpected
+  exit or lost channel using shared backoff (1/5/30 s) and restart limits,
+  instead of leaving an active source stalled until the next call. Regular
+  disable/unload and shutdown never trigger restarts; when consecutive failures
+  exhaust the budget, **Plugins** offers an explicit **Retry** action. When
+  repeated crashes in a shared worker can be attributed unambiguously to one
+  active plugin slot, that plugin build runs in its own process for the rest of
+  the session while sibling plugins remain in the shared worker (conservative
+  attribution excludes idle slots, concurrent calls and load/unload errors).
+  Configure the threshold via **Shared worker crashes before isolation** under
+  **Settings → Storage and limits → Advanced: plugin processes** (default 2,
+  range 2–10; applies after restart). The Plugins page distinguishes live
+  isolation from pending isolation for the next start.
+
+- **Rate limits and browser checks**
+  Downloads honor cooldowns across repeated HTTP 429 responses and validate
+  saved media.
+
+  Repeated HTTP 429 responses without `Retry-After` now keep escalating across
+  host cooldown expirations until the host has stayed quiet for **Quiet period
+  for resetting the HTTP 429 counter** (default 10 min, range 1–60 min),
+  alongside **Initial download pause after HTTP 429** (default 15 s, range
+  1–60 s) and **Maximum download pause after repeated HTTP 429** (default 300 s,
+  range 60–3600 s) under **Settings → Storage and limits → Advanced: background,
+  tray & pacing**. Marked Cloudflare and browser-challenge pages (including
+  CAPTCHA responses on 429/503/200) are identified as browser checks, honor
+  `Retry-After` and host cooldowns, and avoid blind immediate retries. Chan
+  download workers reject non-media HTTP successes and validate media
+  signatures before publishing files.
+
+- **Network history in the background**
+  Hidden or minimized windows keep collecting network history for the next time
+  they are shown.
+
+  The network history graph keeps recording while the window is hidden in the
+  tray or minimized; only drawing pauses, and restoring the window shows the
+  collected history. The tray update interval now serves the tray tooltip
+  alone.
+
+- **Undo and hidden media panels**
+  Watch-removal Undo stays available and hidden panels stop playback and pending
+  media work.
+
+  Watch-removal **Undo** notifications use a dedicated stack so regular toasts
+  cannot push the 10-second Undo card out early, even when info popups are off.
+  Hidden or minimized Media panels cleanly cancel pending decodes, timers and
+  video autoplay.
+
+- **Reliability and workflow fixes**
+  Includes original-file retries, safer Booru previews, batch cancellation and
+  clearer error feedback.
+
+  Reliability and everyday workflow fixes: retrying available originals from
+  metadata-only Booru search rows; stricter Booru content boundaries across
+  restored tabs, ratings, audio probes, manual import deduplication, tag
+  suggestions and Danbooru posts with incomplete tags; batch-only cancel in
+  **Download link collection** (even during pending native clipboard reads);
+  confirmed counts when stopping batch imports or trash purges in **Managed
+  images**; localized error feedback in folder pickers, archive media tiles
+  (separating checksum errors from decode errors) and **About → Licenses** (with
+  in-place **Retry**); immediate offer refresh when clipboard limits change
+  while preserving dismissals; preserving commas in dropped `file:` URIs without
+  blocking on UNC shares; clearing bookmark-note validation banners as soon as
+  notes become valid; dismissing the Reader changes dialog directly on Escape;
+  clearing stuck `"Loading…"` backlink headers on error; and preventing future
+  clock timestamps from delaying automatic 24-hour update checks after clock
+  correction.
+
+### Platforms
+
+- **Avalonia 12.2**
+  The Avalonia update brings loading shimmer and a clearer shortcut recorder.
+
+  MeowChan 1.2.0 runs on Avalonia 12.2 (with Semi 12.1 and Ursa 2.3 themes).
+  Tiles show a calm loading shimmer, and the shortcut recorder shows key caps,
+  held modifiers and a **Clear recorded shortcut** button.
+
+- **macOS Dock restore**
+  On macOS, clicking the Dock icon restores a main window hidden in the tray
+  or minimized, keeping its previous state such as maximized.
+
+- **Hardware video decoding**
+  Use GPU decoding where available, with a CPU fallback and an option to force
+  it.
+
+  Automatic hardware video decoding uses the GPU when possible. MeowChan can
+  retry playback on the CPU after a detected failure. If a crash leaves an
+  automatic attempt unfinished, the next session uses the CPU. To force CPU
+  decoding, choose **Off** under **Settings → Reading & media**; this takes effect
+  when you next open a video.
+
+- **Plugin marketplace timing**
+  The marketplace is planned for 1.4.0. Local plugin installation is available
+  in 1.2.0.
+
+  The plugin marketplace is not part of 1.2.0 and arrives with 1.4.0. Local
+  plugin installation and existing plugins are unchanged; saved marketplace
+  settings are kept.
+
+- **Upgrade notes and downloads**
+  See the [1.2.0 release notes](docs/releases/v1.2.0.md) for upgrade details
   and downloads.
 
 ## 1.1.3 — 2026-11-26
