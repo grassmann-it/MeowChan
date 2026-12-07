@@ -585,7 +585,6 @@ public partial class MainWindow
         SetInspectorTip(InspectorStatusChip, string.IsNullOrWhiteSpace(context) ? status : status + Environment.NewLine + context);
         SetInspectorStatusTone(error.Length > 0, single ? selected as ThreadRow : null);
         BindInspectorCopyValues(single ? selected : null, single ? url : null, single ? directory : null);
-        SetInspectorInfoFact(InspectorInfoBoard, single && selected is ThreadRow boardSource ? boardSource.SourceBoard : null);
         WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (_inspectorSourceDetailsOpen || !isThread)
             && (isThread || InspectorUrlRow.IsVisible || InspectorDirectoryRow.IsVisible));
 
