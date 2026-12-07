@@ -103,8 +103,10 @@ public sealed class TaggingPageShellTests
     [Fact]
     public void AQueuedArchiveOccurrenceCanBeRatedAndFavoritedAfterRecapture() => WithTaggingPage(true, async (window, session, key) =>
     {
-        ToggleButton favorite = Find<ToggleButton>(window, "ReaderMediaSidebarFavorite");
-        ToggleButton thirdStar = Find<ToggleButton>(window, "ReaderMediaSidebarDecisionRating3");
+        TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+        ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.PanelForTests);
+        ToggleButton favorite = sidebar.FavoriteButton;
+        ToggleButton thirdStar = sidebar.DecisionRow.StarButtons[2];
         await WaitAsync(window, () => favorite.IsEffectivelyEnabled && thirdStar.IsEffectivelyEnabled
             && thirdStar.IsEffectivelyVisible, "sidebar decisions after verifying the saved picture");
         AssertFavoriteHelp(favorite, "viewer.favorite.add");
@@ -120,7 +122,7 @@ public sealed class TaggingPageShellTests
         Assert.True(Find<ListBoxItem>(window, "TaggingListEntry1").Focus());
         Press(window, PhysicalKey.Digit4);
         await WaitAsync(window, () => session.GetMediaRating(key) == 4
-            && Find<ToggleButton>(window, "ReaderMediaSidebarDecisionRating4").IsChecked == true, "rating from digit 4");
+            && sidebar.DecisionRow.StarButtons[3].IsChecked == true, "rating from digit 4");
 
         Assert.True(Find<ListBoxItem>(window, "TaggingListEntry1").Focus());
         Press(window, PhysicalKey.F);
@@ -144,7 +146,7 @@ public sealed class TaggingPageShellTests
             Assert.True(page.StartButton.Focus());
             Press(window, PhysicalKey.Space);
             ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
-            await WaitAsync(window, () => host.Content is GalleryViewer { IsTaggingMode: true, DecisionRow.View.Available: true },
+            await WaitAsync(window, () => host.Content is GalleryViewer { IsTaggingMode: true, IsFocused: true, DecisionRow.View.Available: true },
                 "the focused gallery and its tag decisions");
             GalleryViewer viewer = Assert.IsType<GalleryViewer>(host.Content);
             QuickTagSurface panel = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
@@ -176,7 +178,7 @@ public sealed class TaggingPageShellTests
             TypeTag(window, Key.S, "s");
             TypeTag(window, Key.D6, "6");
             TypeTag(window, Key.D4, "$", KeyModifiers.Shift);
-            Assert.Equal("1girltfs6$", panel.Input.Text);
+            await WaitAsync(window, () => panel.Input.Text == "1girltfs6$", "typed text in the gallery's tag input");
             CheckUnchanged(4);
 
             panel.Input.Dismiss();
@@ -253,7 +255,7 @@ public sealed class TaggingPageShellTests
             await WaitAsync(window, () => session.GetMediaRating(key) == 4, "rating from the popover's empty field");
             TypeTag(root, Key.D3, "3");
             TypeTag(root, Key.T, "t");
-            Assert.Equal("3t", panel.Input.Text);
+            await WaitAsync(window, () => panel.Input.Text == "3t", "typed text in the queue popover");
             panel.Input.Dismiss();
             TagKeyAtFocus(root, Key.Escape);
             Assert.True(popover.IsOpen);
@@ -327,10 +329,9 @@ public sealed class TaggingPageShellTests
             Assert.False(viewer.ShownChromePlan.Info);
             if (!escape)
             {
-                ToggleButton favorite = Assert.Single(viewer.GetVisualDescendants().OfType<ToggleButton>(),
-                    button => button.Name == "GalleryFavoriteIndicator");
+                ToggleButton favorite = Assert.IsType<GalleryDecisionRow>(viewer.DecisionRow).FavoriteButton;
                 await WaitAsync(window, () => favorite.IsEffectivelyVisible && favorite.IsEffectivelyEnabled && favorite.Focusable,
-                    "the favorite control beside Back to Tagging");
+                    "the favorite control in the Tags panel");
                 Assert.True(favorite.Focus());
             }
 

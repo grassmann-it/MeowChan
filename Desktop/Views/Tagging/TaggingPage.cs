@@ -479,10 +479,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         TagQueueKey? focusedKey = FocusedResultKey();
         HashSet<TagQueueKey> selected = SelectedKeys().ToHashSet();
         TagQueueKey? lead = Lead?.Key;
-        long inputRevision = 0, queueRevision = 0;
-        bool closing = false;
-        bool Current() => isCurrent() && !_queueWork.Ended && IsEffectivelyVisible
-            && (!closing || inputRevision == _focusWalkInputRevision && queueRevision == _queueWork.Queue.Revision);
+        bool CanRestore() => isCurrent() && !_queueWork.Ended && IsEffectivelyVisible;
 
         void RestoreSelection()
         {
@@ -491,42 +488,44 @@ public sealed partial class TaggingPage : UserControl, IDisposable
                 Render(selected.ToArray(), lead, keepScroll: true);
         }
 
-        void RestoreStart(IInputElement? waitingFocus)
-        {
-            if (!Current() || (focus?.GetFocusedElement() is { } current && !ReferenceEquals(current, waitingFocus))) return;
-            RestoreSelection();
-            if (_start.Focus()) return;
-            // Loading or a queue command can keep Start disabled across the close. Resume after UpdateActions.
-            if (IsBusy) _pendingStartReturn = () => RestoreStart(waitingFocus);
-            else FocusContent();
-        }
-
         return () =>
         {
-            if (!Current()) return;
-            // Capture before Refresh or the dispatcher can yield: a click on another row after closing owns both focus
-            // and selection, and a changed queue revision also retires this restoration.
-            inputRevision = _focusWalkInputRevision;
-            queueRevision = _queueWork.Queue.Revision;
-            IInputElement? waitingFocus = ReferenceEquals(origin, _start) ? focus?.GetFocusedElement() : null;
-            closing = true;
-            Refresh(refreshTags: true); // retain surviving selections by key after queue or tag changes
-            Dispatcher.UIThread.Post(() =>
+            if (!CanRestore()) return;
+            long inputRevision = _focusWalkInputRevision;
+            IInputElement? waitingFocus = focus?.GetFocusedElement();
+            bool fromStart = ReferenceEquals(origin, _start);
+            bool Current() => CanRestore() && inputRevision == _focusWalkInputRevision;
+
+            OpenActions.Start(RestoreAsync, "tagging.walk.return");
+
+            async Task RestoreAsync()
+            {
+                // Decisions in the walk can advance the queue revision. Restore against that refreshed
+                // projection, keeping any new page input authoritative while the read and layout settle.
+                await RefreshQueueAsync(refreshTags: true);
+                await Dispatcher.UIThread.InvokeAsync(Restore, DispatcherPriority.Background);
+            }
+
+            void Restore()
             {
                 if (!Current()) return;
+                if (fromStart && focus?.GetFocusedElement() is { } current && !ReferenceEquals(current, waitingFocus)) return;
+                RestoreSelection();
                 if (ReferenceEquals(list, ActiveList)) RestoreQueueOffset(offset);
-                if (ReferenceEquals(origin, _start))
+                if (fromStart)
                 {
-                    RestoreStart(waitingFocus);
+                    if (_start.Focus()) return;
+                    // Loading or a queue command can keep Start disabled across the close. Resume after UpdateActions.
+                    if (IsBusy) _pendingStartReturn = Restore;
+                    else FocusContent();
                     return;
                 }
-                RestoreSelection();
-                if (focusedKey is { } key && _rows.FirstOrDefault(row => row.Key == key) is { } result
+                if (focusedKey is { } key && (_rows.FirstOrDefault(row => row.Key == key) ?? Lead) is { } result
                     && ActiveList.ContainerFromItem(result) is { } container && container.Focus()) return;
                 if (focusedKey == null && origin is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
                     && origin.FindAncestorOfType<TaggingPage>() == this && origin.Focus()) return;
                 FocusContent(focusedKey);
-            }, DispatcherPriority.Background);
+            }
         };
     }
 

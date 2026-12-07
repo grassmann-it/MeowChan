@@ -172,6 +172,7 @@ public partial class MainWindow
         _gallery.SetTaggingAvailable(true); // the switch's Tag half can come back to this walk after View
         _gallery.StartTaggingMode(walk, _galleryTagPanelOwner ??= new GalleryTagPanelOwner(this), _galleryFocusWalkReturn != null, focusTagField);
         UpdateGalleryPosition();
+        if (!focusTagField && !_gallery.IsKeyboardFocusWithin) _gallery.FocusGallerySurface();
     }
 
     /// <summary>
