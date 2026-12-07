@@ -150,6 +150,9 @@ public sealed partial class MediaPage : UserControl
     internal ContextMenu? MediaMenu => _mediaMenuPresenter.Menu;
     internal MediaMenuSession? MediaMenuSession => _mediaMenuPresenter.Session;
     internal Task BuildTask { get; private set; } = Task.CompletedTask;
+    internal ArchiveIndexSession? ArchiveIndex { get; init; }
+    private MediaLibrarySnapshot? _archiveIndexShown;
+    private bool _archiveIndexPending;
     /// <summary>At most this often (5 times a second) does a running build update the status line (the build reports once per thread).</summary>
     internal static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(200);
     /// <summary>Write limit of the saved index in bytes; the shell reads the setting each time. Null: the default limit.</summary>
@@ -349,14 +352,40 @@ public sealed partial class MediaPage : UserControl
     /// <summary>Rebuilds the index (reusing unchanged threads), for example after an import added files.</summary>
     internal Task RebuildAsync() => BuildTask = BuildAsync(force: false);
 
-    private async Task BuildAsync(bool force, bool refresh = false)
+    internal void ArchiveIndexChanged(MediaLibrarySnapshot? snapshot, bool visible)
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        _cacheWrite = ArchiveIndex?.CacheWrite;
+        if (snapshot == null)
+        {
+            _building?.Cancel();
+            _archiveIndexShown = null;
+            SetSnapshot(MediaLibrarySnapshot.Empty, providerEntries: 0);
+            Present(keepView: true, boundaryChanged: true);
+        }
+        else if (visible && !ReferenceEquals(snapshot, _archiveIndexShown))
+        {
+            if (_building != null) _archiveIndexPending = true;
+            else BuildTask = BuildAsync(force: false, refresh: true, usePublishedArchive: true);
+        }
+        else if (visible) UpdateStatusText();
+    }
+
+    internal void ShowEarlyArchiveTiles(MediaLibrarySnapshot first)
+    {
+        if (_building == null || _snapshot != null || _lifetime.IsCancellationRequested) return;
+        SetSnapshot(first, providerEntries: 0);
+        Present(keepView: true, background: true);
+    }
+
+    private async Task BuildAsync(bool force, bool refresh = false, bool usePublishedArchive = false)
     {
         if (_lifetime.IsCancellationRequested) return;
         if (force) RefreshContentBoundary();
         _building?.Cancel();
         CancellationTokenSource building = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         _building = building;
-        _validatingIndex = refresh && _snapshot?.Complete == true;
+        _validatingIndex = (refresh || ArchiveIndex != null) && _snapshot?.Complete == true;
         _loadingCache = false;
         _failed = false;
         _manifests.Invalidate(); // Files may have changed: earlier manifest views must prove their file identity again.
@@ -367,7 +396,15 @@ public sealed partial class MediaPage : UserControl
         try
         {
             MediaLibrarySnapshot? loaded = null;
-            if (!force && _snapshot == null && _cacheFile is { } cacheFile && !_cacheTried)
+            ArchiveIndexSession? archive = ArchiveIndex;
+            if (_snapshot == null && archive != null)
+            {
+                _loadingCache = true;
+                UpdateStatusText();
+                try { loaded = await archive.ReadAsync(building.Token); }
+                finally { if (ReferenceEquals(_building, building)) _loadingCache = false; }
+            }
+            else if (!force && _snapshot == null && _cacheFile is { } cacheFile && !_cacheTried)
             {
                 _cacheTried = true;
                 _loadingCache = true;
@@ -376,48 +413,51 @@ public sealed partial class MediaPage : UserControl
                 Func<MediaLibraryIndexCacheFile, CancellationToken, Task<MediaLibrarySnapshot?>> load = LoadCache;
                 try { cached = await Task.Run(() => load(cacheFile, building.Token), building.Token); }
                 finally { if (ReferenceEquals(_building, building)) _loadingCache = false; }
-                if (!ReferenceEquals(_building, building)) return;
                 loaded = cached;
-                if (cached != null && _snapshot == null)
+            }
+            if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
+            if (loaded != null && _snapshot == null)
+            {
+                var (visible, providerEntries) = await Task.Run(() =>
                 {
-                    var (visible, providerEntries) = await Task.Run(() =>
-                    {
-                        MediaLibrarySnapshot display = _manifests.ForCachedDisplay(cached);
-                        return (display, CountProviderEntries(display));
-                    }, building.Token);
-                    if (!ReferenceEquals(_building, building)) return;
-                    SetSnapshot(visible, providerEntries);
-                    _validatingIndex = refresh && visible.Complete;
-                    Present(keepView: true);
-                }
-                else UpdateStatus();
+                    MediaLibrarySnapshot display = _manifests.ForCachedDisplay(loaded);
+                    return (display, CountProviderEntries(display));
+                }, building.Token);
+                if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
+                SetSnapshot(visible, providerEntries);
+                _validatingIndex = (refresh || archive != null) && visible.Complete;
+                Present(keepView: true, background: archive != null);
             }
             MediaLibrarySnapshot? previous = force ? null : loaded ?? _snapshot;
             Func<BooruCatalogSnapshot?>? readBooru = ReadBooruCatalog;
             Func<Import.ManualImportCatalogSnapshot?>? readImports = ReadImportCatalog;
             Func<FolderSources.FolderSourceCatalogSnapshot?>? readFolders = ReadFolderSources;
-            // A refresh reads every manifest again (no reuse of kept views); identities are still recorded for the next open.
+            // Explicit refresh bypasses the kept views for sources owned by the page.
             MediaManifestCache manifests = force ? _manifests.NewRound(building.Token) : _manifests;
             Task<bool> managed = ReadManagedSourceAsync(building.Token);
             MediaLibrarySnapshot? displayed = _snapshot;
-            Func<MediaLibrarySnapshot, Task>? publishFirstTiles = displayed == null && !force ? PublishFirstTilesAsync : null;
+            Func<MediaLibrarySnapshot, Task>? publishFirstTiles = archive == null && displayed == null && !force ? PublishFirstTilesAsync : null;
             MediaLibrarySnapshot built;
+            MediaLibrarySnapshot? usedArchive = null;
             bool changed;
             int providers;
             try
             {
                 var scan = Task.Run(async () =>
                 {
+                    MediaLibrarySnapshot? latest = archive == null ? null
+                        : (usePublishedArchive ? archive.Current : null)
+                            ?? await archive.RefreshAsync(force).WaitAsync(building.Token).ConfigureAwait(false);
                     MediaLibrarySnapshot index = await MediaLibraryIndexBuilder.BuildAsync(_openReader, manifests,
                         previous, progress, building.Token, readBooru, readImports, readFolders,
-                        publishFirstTiles: publishFirstTiles).ConfigureAwait(false);
+                        publishFirstTiles: publishFirstTiles, archiveIndex: latest == null ? null : manifests.ForCachedDisplay(latest)).ConfigureAwait(false);
                     bool differs = !refresh || displayed?.Complete != index.Complete
                         || !MediaLibrarySnapshot.SameContent(displayed, index)
                         || !displayed!.Warnings.SequenceEqual(index.Warnings);
-                    return (index, differs, differs ? CountProviderEntries(index) : 0);
+                    return (index, differs, differs ? CountProviderEntries(index) : 0, latest);
                 }, building.Token);
                 await Task.WhenAll(scan, managed);
-                (built, changed, providers) = await scan;
+                (built, changed, providers, usedArchive) = await scan;
             }
             catch (FileNotFoundException)
             {
@@ -426,10 +466,15 @@ public sealed partial class MediaPage : UserControl
                 (built, changed, providers) = (MediaLibrarySnapshot.Empty, !ReferenceEquals(displayed, MediaLibrarySnapshot.Empty), 0);
             }
             bool managedChanged = await managed;
-            if (!ReferenceEquals(_building, building)) return;
+            if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
             _progress = null;
+            if (archive != null)
+            {
+                _archiveIndexShown = usedArchive;
+                _cacheWrite = archive.CacheWrite;
+            }
             if (changed) SetSnapshot(built, providers);
-            if (changed || managedChanged) Present(keepView: true);
+            if (changed || managedChanged) Present(keepView: true, background: archive != null);
             if (_cacheFile is { } file)
             {
                 long limit = CacheLimitBytes?.Invoke() ?? MediaLibraryIndexCache.DefaultLimitBytes;
@@ -454,7 +499,18 @@ public sealed partial class MediaPage : UserControl
         }
         finally
         {
-            if (ReferenceEquals(_building, building)) { _building = null; _progress = null; UpdateStatus(); }
+            if (ReferenceEquals(_building, building))
+            {
+                _building = null; _progress = null; UpdateStatus();
+                if (_archiveIndexPending)
+                {
+                    _archiveIndexPending = false;
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (ArchiveIndex?.Current is { } latest) ArchiveIndexChanged(latest, IsEffectivelyVisible);
+                    }, DispatcherPriority.Background);
+                }
+            }
             building.Dispose();
         }
 
@@ -1021,8 +1077,6 @@ public sealed partial class MediaPage : UserControl
         int threads = _snapshot?.Threads.Count ?? 0;
         int missing = _shownMissing;
         List<string> parts = new();
-        if (_loadingCache) parts.Add(Texts.T("media.cache.loading"));
-        if (_progress is { } progress && progress.ThreadsTotal > 0) parts.Add(Texts.Count("media.indexing", progress.ThreadsTotal, progress.ThreadsDone, progress.ThreadsTotal));
         if (_snapshot != null && (_shown.Count > 0 || _managedMatchingIds is not { Count: > 0 }))
             parts.Add(_filterActive && !_filterFailed ? CountPhrases.MediaFilterSummary(_shown.Count, _unfiltered)
                 : CountPhrases.MediaSummary(_shown.Count, threads, missing));
@@ -1041,7 +1095,14 @@ public sealed partial class MediaPage : UserControl
         if (_snapshot == null && _building == null && !_failed && !_available) parts.Add(Texts.T("media.notReady"));
         if (CacheLimitNote() is { } note) parts.Add(note);
         _status.Text = string.Join(" · ", parts);
-        ToolTip.SetTip(_status, _status.Text);
+        string? progressTip = _loadingCache ? Texts.T("media.cache.loading")
+            : _progress is { ThreadsTotal: > 0 } progress
+                ? Texts.Count("media.indexing", progress.ThreadsTotal, progress.ThreadsDone, progress.ThreadsTotal)
+                : _building != null ? Texts.T("archive.index.updating") : null;
+        if (progressTip != null) parts.Add(progressTip);
+        ToolTip.SetTip(_status, parts.Count == 0 ? null : string.Join(" · ", parts));
+        string refreshTip = Texts.T("media.refresh");
+        ToolTip.SetTip(_refresh, progressTip == null ? refreshTip : refreshTip + "\n" + progressTip);
         UpdateMediaHeaderContext();
         UpdateStatusAttention(); // MP5: a status line the layout left out still shows what is not a count
         RefreshFocusRow();

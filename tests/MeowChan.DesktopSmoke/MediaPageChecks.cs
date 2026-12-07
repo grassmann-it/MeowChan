@@ -202,8 +202,12 @@ internal static partial class MediaPageChecks
             second.Show(owner);
             DateTime written = File.GetLastWriteTimeUtc(cache);
             Task update = again.ActivateAsync();
-            Require(again.LoadingCache && again.Snapshot == null && C<TextBlock>(again, "MediaStatus").Text!.Contains(Texts.T("media.cache.loading")),
-                "The cached index was not loading in the background: " + C<TextBlock>(again, "MediaStatus").Text);
+            TextBlock cacheStatus = C<TextBlock>(again, "MediaStatus");
+            string loading = Texts.T("media.cache.loading");
+            Require(again.LoadingCache && again.Snapshot == null
+                && ToolTip.GetTip(cacheStatus)?.ToString()?.Contains(loading, StringComparison.Ordinal) == true
+                && cacheStatus.Text?.Contains(loading, StringComparison.Ordinal) != true,
+                "The saved index should load in the background with progress in the status tooltip.");
             await UntilAsync(() => again.Snapshot != null);
             Require(again.ShownEntries.Count == 3, "Cached index was not shown.");
             await update.WaitAsync(Deadline);

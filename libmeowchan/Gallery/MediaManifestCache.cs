@@ -65,7 +65,7 @@ internal sealed class MediaManifestCache
             .ToHashSet(LegacyTrashReservations.Paths);
         if (heldDirectories.Count == 0) return cached;
         return new(cached.Entries.Where(entry => entry.Directory is not { } dir || !heldDirectories.Contains(dir)),
-            cached.Threads, cached.Warnings, complete: false, cached.ProviderManifests);
+            cached.Threads, cached.Warnings, complete: false, cached.ProviderManifests, cached.ArchiveThreads);
     }
 
     internal MediaManifestCache NewRound(CancellationToken lifetime = default) =>
@@ -144,15 +144,39 @@ internal sealed class MediaManifestCache
 
     /// <summary>
     /// The identity the manifest file has right now, or null when it cannot be pinned (missing, not a regular file, an
-    /// unsupported platform, a custom opener). Only the current manifest name counts: a folder that still has only the
-    /// legacy manifest is always read.
+    /// unsupported platform, a custom opener). The legacy name counts only when the current name is absent.
     /// </summary>
     internal RegularProfileFileIdentity? Probe(string directory)
     {
         if (!_identity || string.IsNullOrWhiteSpace(directory)) return null;
-        if (!MayReuseDirectory(Path.GetFullPath(directory))) return null;
-        try { return RegularProfileFile.TryGetIdentity(Path.Combine(Path.GetFullPath(directory), MediaStore.ManifestFileName)); }
+        try
+        {
+            directory = Path.GetFullPath(directory);
+            if (!MayReuseDirectory(directory) || VirtualMediaManifests.OwnsDirectory(directory)) return null;
+            string current = Path.Combine(directory, MediaStore.ManifestFileName);
+            return RegularProfileFile.TryGetIdentity(current) ?? (IsMissing(current)
+                ? RegularProfileFile.TryGetIdentity(Path.Combine(directory, MediaStore.LegacyManifestFileName)) : null);
+        }
         catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException) { return null; }
+    }
+
+    internal bool AreManifestsMissing(string directory)
+    {
+        if (!_realReader || !_identity || string.IsNullOrWhiteSpace(directory)) return false;
+        try
+        {
+            directory = Path.GetFullPath(directory);
+            if (!MayReuseDirectory(directory) || VirtualMediaManifests.OwnsDirectory(directory)) return false;
+            return IsMissing(Path.Combine(directory, MediaStore.ManifestFileName))
+                && IsMissing(Path.Combine(directory, MediaStore.LegacyManifestFileName));
+        }
+        catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException) { return false; }
+    }
+
+    private static bool IsMissing(string path)
+    {
+        try { _ = File.GetAttributes(path); return false; }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return true; }
     }
 
     /// <summary>The page's own use (thumbnails, sound check, menus): kept until it is no longer valid.</summary>

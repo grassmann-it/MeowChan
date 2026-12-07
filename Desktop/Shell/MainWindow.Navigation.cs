@@ -104,7 +104,9 @@ public partial class MainWindow
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "begin");
         InitializeUpdates();
         InitializeMediaFocusChrome();
+        InitializeArchiveIndex();
         _archivePage = new ArchivePage(_session.OpenArchiveReaderAsync, _session.SetCaptureEnabledAsync, directory => OpenDirectory(directory, _archivePage?.CaptureActionErrorReporter()), _session.OpenMediaManifestAsync);
+        _archivePage.ArchiveIndex = _archiveIndex;
         _archivePage.ReaderWindowThreadTitleChanged += UpdateWorkspaceWindowTitle;
         ReaderHost.PropertyChanged += (_, e) =>
         {
@@ -926,6 +928,7 @@ public partial class MainWindow
 
     private void DisposeWorkspacePages()
     {
+        StopArchiveIndex();
         DisposeUpdates();
         DisposeMacMenu();
         _pluginsPage?.EndLifetime();

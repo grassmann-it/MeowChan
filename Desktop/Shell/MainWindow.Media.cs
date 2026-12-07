@@ -137,8 +137,9 @@ public partial class MainWindow
             return;
         }
         InitializeMediaHostAutomation();
-        _mediaPage = new MediaPage(_session.OpenArchiveReaderAsync, cachePath: Path.Combine(_session.ProfileDirectory, "cache", MediaLibraryIndexCache.FileName), profileDirectory: _session.ProfileDirectory)
+        _mediaPage = new MediaPage(_session.OpenArchiveReaderAsync, profileDirectory: _session.ProfileDirectory)
         {
+            ArchiveIndex = _archiveIndex,
             SidebarVideoSettings = CreateQuickSettingsHost(),
             PanelMetadataDelaySource = () => _config.MediaUnavailableDelayMs,
             OpenGallery = (window, start) => OpenMediaLibraryGalleryAsync(window, start),

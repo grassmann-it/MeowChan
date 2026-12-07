@@ -234,6 +234,7 @@ public partial class MainWindow
             _isClosing = true;
             StopPluginRecoveryNotices();
             StopMediaTrashRetention();
+            StopArchiveIndex();
             _shutdownRunning = true;
             ClearInspectorThreadInfo();
             ClearInspectorPreviews();
@@ -280,6 +281,7 @@ public partial class MainWindow
                 budget.RunAsync("booru-tabs-save", booruSearchTabs),
                 budget.RunAsync("gallery-cleanup", _galleryCleanupTask),
                 budget.RunAsync("inline-videos", inlineVideos),
+                budget.RunAsync("archive-index-drain", _archiveIndexDrain),
                 budget.RunAsync("session-restore", _restoreTask));
             // A faulted drain is NOT proof that its resources were released.
             nativeOwnershipReleased = galleryClosed && _galleryNativeCleanupTask.IsCompletedSuccessfully && inlineVideos.IsCompletedSuccessfully;

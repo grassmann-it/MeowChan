@@ -168,9 +168,8 @@ public partial class MainWindow
         if (previous == null && !state.CacheTried)
         {
             state.CacheTried = true;
-            MediaLibraryIndexCacheRead? read = await MediaLibraryIndexCache.LoadAsync(
-                Path.Combine(_session.ProfileDirectory, "cache", MediaLibraryIndexCache.FileName), token).ConfigureAwait(false);
-            previous = read?.Snapshot;
+            if (_archiveIndex is { } index)
+                previous = await index.ReadAsync(token).ConfigureAwait(false);
         }
         try
         {
