@@ -62,6 +62,7 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
         AvaloniaProperty.RegisterAttached<ActionLabelRow, Control, double>("OptionalLabelWidth");
 
     internal event EventHandler? ProjectionChanged;
+    internal bool CollapseLabelsTogether { get; init; }
 
     static ActionLabelRow()
     {
@@ -265,10 +266,12 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
                 _labels, _parked, fitOptionalIcons ? _optionalLabels : null);
 
             bool changed = false;
+            bool showLabels = !CollapseLabelsTogether || Array.IndexOf(_labels, false, 0, _slots.Count) < 0;
             for (int slot = 0; slot < _slots.Count; slot++)
             {
-                if (_slots[slot].ShowLabel == _labels[slot]) continue;
-                SetLabel(_slots[slot], _labels[slot]);
+                bool show = showLabels && _labels[slot];
+                if (_slots[slot].ShowLabel == show) continue;
+                SetLabel(_slots[slot], show);
                 changed = true;
             }
             for (int i = 0; i < count; i++)

@@ -30,22 +30,24 @@ internal sealed class InspectorRecentPostList : ListBox
     private readonly HashSet<Row> _realized = new();
     private readonly ObservableCollection<InspectorRecentPost> _items = new();
     private IReadOnlyList<InspectorRecentPost>? _posts;
+    private IReadOnlyDictionary<string, IReadOnlyList<GalleryEntry>>? _actionEntries;
     private IReadOnlyDictionary<string, IReadOnlyList<GalleryEntry>>? _thumbnails;
     private int _mediaHeightPercent = Config.InspectorMediaHeightPercentDefault, _mediaStrip = Config.InspectorMediaStripDefault;
     // Visible post media and the next-post preload share two decode slots.
     private readonly ThumbnailDecodeGate _previewGate = new(ThumbnailDecodeGate.InspectorPostMediaSlots);
     private CancellationTokenSource? _preload;
     private InspectorPostMediaPreload? _preloaded;
-    // The row visual can be recycled while the same reply remains expanded.
-    private string? _expandedPost;
+    // The opening post stays expanded independently of the one expanded reply.
+    private string? _openingPostId;
+    private string? _expandedReply;
     private bool _paused = true;
     // MR-04 follow mode: while the list's own arrow navigation runs for one key, a moved selection takes the opening with it.
     private bool _followSelection;
     private bool _splitMode;
     private bool _settingPosts;
     private int _excerptLines = Config.InspectorExcerptLinesDefault;
-    // MR-05: the "Replies" line and the one compact quoted post of the opened reply (both belong to that reply only).
-    private (string PostId, InspectorReplyList Replies)? _replies;
+    // Each open row has its own reply links. The list shows one compact quoted post at a time.
+    private readonly Dictionary<string, InspectorReplyList> _replies = new(StringComparer.Ordinal);
     private (string HostId, InspectorNestedPost Post)? _nested;
     private int _quoteLines = Config.InspectorQuoteLinesDefault;
 
@@ -62,6 +64,8 @@ internal sealed class InspectorRecentPostList : ListBox
     internal event Action<string, ListBoxItem>? NestedReaderRequested;
     /// <summary>MR-04: an image of the opened reply is to be shown in the gallery, at exactly this image.</summary>
     internal event Action<GalleryEntry, ListBoxItem>? MediaOpenRequested;
+    internal event Action<InspectorPreviewAction, string, GalleryEntry?, ListBoxItem>? ActionRequested;
+    internal Func<string, bool>? CanCopyPostLink { get; set; }
     internal event Action<InspectorRecentPost?, IReadOnlyList<GalleryEntry>>? CurrentPostChanged;
     internal ThumbnailDecodeGate PreviewGate => _previewGate;
     internal InspectorVideoPosters VideoPosters { get; set; }
@@ -95,7 +99,7 @@ internal sealed class InspectorRecentPostList : ListBox
     /// <summary>MR-05: the pointer rests on (quote set) or left (null) a quote in an opened reply; the area is the reference in its text.</summary>
     internal event Action<ArchiveQuoteRow?, Rect, ListBoxItem>? QuoteHovered;
     internal readonly record struct ViewportAnchor(string Id, double Top, string? Focused);
-    internal readonly record struct PostPlacement(string? Selected, string? Open, ViewportAnchor? Anchor, double Offset);
+    internal readonly record struct PostPlacement(string? Selected, string? Reply, ViewportAnchor? Anchor, double Offset);
     private ViewportAnchor? _pendingAnchor;
     internal int AnchorCorrections { get; private set; }
 
@@ -103,9 +107,8 @@ internal sealed class InspectorRecentPostList : ListBox
     private ReaderSpoilerMode _spoilers = ReaderSpoilerMode.Hide;
 
     internal bool DecodePaused => _paused;
-    internal bool HasOpenPost => _expandedPost != null;
-    /// <summary>The opened reply (it stays open over a new read of the thread, so its replies are asked for again).</summary>
-    internal string? OpenPostId => _expandedPost;
+    internal string? OpenPostId => _expandedReply ?? _openingPostId;
+    internal bool IsPostExpanded(string id) => id == _openingPostId || id == _expandedReply;
     /// <summary>The post shown compactly inside the opened reply, or null.</summary>
     internal string? NestedPostId => _nested?.Post.Id;
     internal string? NestedHostId => _nested?.HostId;
@@ -142,7 +145,7 @@ internal sealed class InspectorRecentPostList : ListBox
     private void OnOuterScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
         // A taller or shorter visible list moves the share an opened image may take.
-        if (e.ViewportDelta.Y != 0 && _expandedPost != null)
+        if (e.ViewportDelta.Y != 0 && OpenPostId != null)
             foreach (Row row in _realized) row.RelayoutMedia();
         if (e.OffsetDelta.Y != 0)
         {
@@ -250,7 +253,7 @@ internal sealed class InspectorRecentPostList : ListBox
             SelectedItem = post;
             return;
         }
-        Expand(post);
+        Expand(post?.Id == _openingPostId ? null : post);
         NotifyCurrentPost();
     }
 
@@ -268,13 +271,15 @@ internal sealed class InspectorRecentPostList : ListBox
             ?.DataContext as InspectorRecentPost)?.Id;
         ViewportAnchor? anchor = ScrollPresenter() is { } viewport
             ? FindViewportAnchor(viewport, _items.Select(post => post.Id).ToHashSet(StringComparer.Ordinal), focused) : null;
-        return new(selected, _expandedPost, _pendingAnchor ?? anchor, ScrollOffset);
+        return new(selected, _expandedReply, _pendingAnchor ?? anchor, ScrollOffset);
     }
 
-    internal void SetPosts(IReadOnlyList<InspectorRecentPost>? posts, InspectorRecentPost? openFirst = null,
+    internal void SetPosts(IReadOnlyList<InspectorRecentPost>? posts, string? openingPostId = null,
         PostPlacement? restore = null)
     {
-        if (ReferenceEquals(_posts, posts)) return;
+        if (ReferenceEquals(_posts, posts) && _openingPostId == openingPostId && restore == null) return;
+        string? previousOpening = _openingPostId;
+        string? previousReply = _expandedReply;
         _posts = posts;
         posts ??= Array.Empty<InspectorRecentPost>();
         HashSet<string> ids = posts.Select(post => post.Id).ToHashSet(StringComparer.Ordinal);
@@ -286,7 +291,7 @@ internal sealed class InspectorRecentPostList : ListBox
         {
             CancelViewportRestore();
             if (placement.Anchor is { } anchor && ids.Contains(anchor.Id)) QueueViewportAnchor(anchor);
-            _expandedPost = placement.Open;
+            _expandedReply = placement.Reply;
         }
         else if (_pendingAnchor is not { } pending || !ids.Contains(pending.Id))
         {
@@ -294,10 +299,10 @@ internal sealed class InspectorRecentPostList : ListBox
             if (viewport is { IsEffectivelyVisible: true } && ScrollOffset > 0)
                 CaptureViewportAnchor(viewport, ids, focused);
         }
-        bool hadOpen = _expandedPost != null;
-        if (_expandedPost != null && !ids.Contains(_expandedPost)) _expandedPost = null;
+        _openingPostId = openingPostId;
+        if (_expandedReply != null && (_expandedReply == _openingPostId || !ids.Contains(_expandedReply))) _expandedReply = null;
         // A new read of the thread: who answers and what was opened inside are asked for again.
-        _replies = null;
+        _replies.Clear();
         _nested = null;
         HideQuotePreview();
         _settingPosts = true;
@@ -317,21 +322,18 @@ internal sealed class InspectorRecentPostList : ListBox
                 }
                 if (_items[i] != next) _items[i] = next;
             }
-            SelectedIndex = FindIndex(selected);
+            int index = FindIndex(selected);
+            SelectedIndex = index >= 0 ? index : FindIndex(_openingPostId);
         }
         finally { _settingPosts = false; }
 
         foreach (Row row in _realized)
-            if (row.DataContext is InspectorRecentPost post && post.Id == _expandedPost) row.RefreshExpansion();
-        InspectorRecentPost? first = Find(openFirst?.Id);
+            if (row.DataContext is InspectorRecentPost post
+                && (post.Id == previousOpening || post.Id == previousReply || IsPostExpanded(post.Id))) row.RefreshExpansion();
         if (SplitMode)
-            SelectSplitPost(first ?? SelectedItem as InspectorRecentPost ?? _items.FirstOrDefault());
-        else
-        {
-            if (first != null) Expand(first);
-            UpdatePreload();
-        }
-        if (hadOpen && _expandedPost == null) StateChanged?.Invoke();
+            SelectSplitPost(SelectedItem as InspectorRecentPost ?? _items.FirstOrDefault());
+        else UpdatePreload();
+        if (previousOpening != _openingPostId || previousReply != _expandedReply) StateChanged?.Invoke();
         if (restore is { Offset: > 0 } saved && _pendingAnchor == null && _outerScroll is { } scroll)
         {
             Dispatcher.UIThread.Post(() =>
@@ -431,19 +433,35 @@ internal sealed class InspectorRecentPostList : ListBox
         CancelViewportRestore();
         int index = FindIndex(id);
         if (index < 0) return false;
-        SelectSplitPost(_items[index]);
+        InspectorRecentPost post = _items[index];
+        if (SplitMode) SelectSplitPost(post);
+        else
+        {
+            SelectedItem = post;
+            if (post.Id != _openingPostId) Expand(post);
+        }
         ScrollIntoView(index);
         return true;
     }
 
-    internal void SetThumbnails(IReadOnlyDictionary<string, IReadOnlyList<GalleryEntry>>? thumbnails)
+    /// <summary>Saved media are action targets. Only images and videos get inline previews.</summary>
+    internal void SetThumbnails(IReadOnlyDictionary<string, IReadOnlyList<GalleryEntry>>? entries)
     {
-        if (ReferenceEquals(_thumbnails, thumbnails)) return;
-        _thumbnails = thumbnails;
+        if (ReferenceEquals(_actionEntries, entries)) return;
+        _actionEntries = entries;
+        _thumbnails = entries?.ToDictionary(pair => pair.Key, pair => pair.Value.All(IsPreview)
+            ? pair.Value : pair.Value.Where(IsPreview).ToArray(), StringComparer.Ordinal);
         foreach (Row row in _realized) row.RefreshImage();
         if (SplitMode) NotifyCurrentPost();
-        if (thumbnails == null) CancelPreload();
+        if (entries == null) CancelPreload();
         else UpdatePreload();
+
+        static bool IsPreview(GalleryEntry entry) => entry.Kind is SavedMediaKind.Image or SavedMediaKind.Video;
+    }
+
+    internal void LocalizeActions()
+    {
+        foreach (Row row in _realized) row.LocalizeActions();
     }
 
     internal void SetDecodePaused(bool paused)
@@ -461,10 +479,10 @@ internal sealed class InspectorRecentPostList : ListBox
     private void UpdatePreload()
     {
         CancelPreload(keepReady: SplitMode && !_paused);
-        if (_paused || _expandedPost == null || _posts is not { } posts) return;
+        if (_paused || OpenPostId is not { } open || _posts is not { } posts) return;
         int index = -1;
         for (int i = 0; i < posts.Count; i++)
-            if (posts[i].Id == _expandedPost) { index = i; break; }
+            if (posts[i].Id == open) { index = i; break; }
         if (index < 0 || index + 1 >= posts.Count) return;
         InspectorRecentPost next = posts[index + 1];
         if (_thumbnails?.GetValueOrDefault(next.Id) is not { Count: > 0 } entries) return;
@@ -564,8 +582,9 @@ internal sealed class InspectorRecentPostList : ListBox
     {
         AutomationProperties.SetName(owner, post.AccessibleName);
         // MR-04: rows carry no tooltip (it covered the list while reading). Screen readers get the keys and the full date as help text.
-        string help = SplitMode ? InspectorPostKeys.SplitRowHelp(ImageCount(post))
-            : InspectorPostKeys.RowHelp(post.Id == _expandedPost, ImageCount(post));
+        int images = ImageCount(post);
+        string help = post.Id == _openingPostId ? InspectorPostKeys.OpeningRowHelp(images)
+            : SplitMode ? InspectorPostKeys.SplitRowHelp(images) : InspectorPostKeys.RowHelp(IsPostExpanded(post.Id), images);
         if (post.PostedFull.Length > 0) help += " · " + post.PostedFull;
         AutomationProperties.SetHelpText(owner, help);
     }
@@ -583,17 +602,17 @@ internal sealed class InspectorRecentPostList : ListBox
     private static Row? RowOf(ListBoxItem item) => item.GetVisualDescendants().OfType<Row>().FirstOrDefault();
 
     /// <summary>
-    /// The one opened reply (null folds it). An opened reply is selected too, the rows of the previous and of the new reply are refreshed,
+    /// The one opened reply (null or the opening post folds it). An opened reply is selected too, the rows of the old and new reply are refreshed,
     /// and an opened reply is scrolled to the top of the visible list when it would otherwise reach past an edge.
     /// </summary>
     private void Expand(InspectorRecentPost? post, bool reveal = false)
     {
-        string? previous = _expandedPost;
-        string? next = post?.Id;
+        string? previous = _expandedReply;
+        string? next = post?.Id == _openingPostId ? null : post?.Id;
         if (next == previous) return;
-        _expandedPost = next;
-        _replies = null;
-        _nested = null;
+        _expandedReply = next;
+        if (previous != null) _replies.Remove(previous);
+        if (_nested is { } nested && nested.HostId == previous) _nested = null;
         HideQuotePreview();
         if (post != null && !ReferenceEquals(SelectedItem, post)) SelectedItem = post;
         foreach (Row row in _realized)
@@ -607,8 +626,8 @@ internal sealed class InspectorRecentPostList : ListBox
     /// <summary>MR-05: who answers the opened reply arrived. Ignored when another reply is open by now.</summary>
     internal void SetReplies(string postId, InspectorReplyList replies)
     {
-        if (_expandedPost != postId) return;
-        _replies = (postId, replies);
+        if (!IsPostExpanded(postId)) return;
+        _replies[postId] = replies;
         RefreshHost(postId);
     }
 
@@ -618,10 +637,12 @@ internal sealed class InspectorRecentPostList : ListBox
     /// </summary>
     internal void SetNested(string hostId, InspectorNestedPost? post)
     {
-        if (_expandedPost != hostId) return;
+        if (!IsPostExpanded(hostId)) return;
+        string? previous = _nested?.HostId;
         bool same = post != null && _nested is { } current && current.HostId == hostId && current.Post.Id == post.Id;
         _nested = post == null || same ? null : (hostId, post);
         HideQuotePreview();
+        if (previous != null && previous != hostId) RefreshHost(previous);
         RefreshHost(hostId);
         if (_nested != null && Find(hostId) is { } host && ContainerFromItem(host) is ListBoxItem item) RevealOpenPost(item);
     }
@@ -638,7 +659,7 @@ internal sealed class InspectorRecentPostList : ListBox
     {
         HideQuotePreview();
         foreach (Row row in _realized)
-            if (row.DataContext is InspectorRecentPost reply && reply.Id == hostId && _expandedPost == hostId) row.ShowPreview(header, body, area);
+            if (row.DataContext is InspectorRecentPost reply && reply.Id == hostId && IsPostExpanded(hostId)) row.ShowPreview(header, body, area);
     }
 
     internal void HideQuotePreview()
@@ -648,17 +669,22 @@ internal sealed class InspectorRecentPostList : ListBox
 
     private void TogglePost(InspectorRecentPost post, ListBoxItem item)
     {
-        bool open = _expandedPost != post.Id;
-        Expand(open || SplitMode ? post : null, reveal: open);
+        if (post.Id == _openingPostId) SelectedItem = post;
+        else
+        {
+            bool open = !IsPostExpanded(post.Id);
+            Expand(open || SplitMode ? post : null, reveal: open);
+        }
         item.Focus();
     }
 
     /// <summary>Space opens a closed reply, toggles its current video or opens its current image in the gallery.</summary>
     private void Activate(InspectorRecentPost post, ListBoxItem item)
     {
-        if (!SplitMode && _expandedPost != post.Id) TogglePost(post, item);
-        else if (SplitMode ? SplitMediaToggleVideo?.Invoke() == true : RowOf(item)?.Media.TryToggleCurrentVideo() == true) return;
-        else if ((SplitMode ? SplitMediaCurrent?.Invoke() : RowOf(item)?.Media.Current) is { } entry)
+        bool split = SplitMode && post.Id != _openingPostId;
+        if (!IsPostExpanded(post.Id)) TogglePost(post, item);
+        else if (split ? SplitMediaToggleVideo?.Invoke() == true : RowOf(item)?.Media.TryToggleCurrentVideo() == true) return;
+        else if ((split ? SplitMediaCurrent?.Invoke() : RowOf(item)?.Media.Current) is { } entry)
             MediaOpenRequested?.Invoke(entry, item);
     }
 
@@ -668,7 +694,7 @@ internal sealed class InspectorRecentPostList : ListBox
     /// </summary>
     internal bool FoldOpenPost()
     {
-        if (_expandedPost is not { } open || !IsEffectivelyVisible) return false;
+        if (!IsEffectivelyVisible || (_nested?.HostId ?? _expandedReply) is not { } open) return false;
         // The focus that was inside the folded reply (its button) stays with the row.
         bool hadFocus = IsKeyboardFocusWithin;
         // MR-05: a quoted post inside the reply folds first (one step back), then the reply itself.
@@ -712,7 +738,7 @@ internal sealed class InspectorRecentPostList : ListBox
         Dispatcher.UIThread.Post(() =>
         {
             if (_outerScroll is not { } scroll || ScrollPresenter() is not { } viewport
-                || !ReferenceEquals(item.DataContext, requested) || requested.Id != _expandedPost
+                || !ReferenceEquals(item.DataContext, requested) || !IsPostExpanded(requested.Id)
                 || !item.IsEffectivelyVisible || item.TranslatePoint(default, viewport) is not { } top) return;
             double bottom = top.Y + item.Bounds.Height;
             if (bottom <= 0 || top.Y >= scroll.Viewport.Height || (top.Y >= 0 && bottom <= scroll.Viewport.Height)) return;
@@ -756,7 +782,8 @@ internal sealed class InspectorRecentPostList : ListBox
         if (e.Source is Visual source && source.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { } item
             && item.DataContext is InspectorRecentPost post)
         {
-            bool open = _expandedPost == post.Id;
+            bool open = IsPostExpanded(post.Id);
+            bool opening = post.Id == _openingPostId;
             // The row itself has the focus. (Inside an opened reply only its button is focusable; a button keeps its own Space and Enter.)
             bool onRow = ReferenceEquals(e.Source, item);
             switch (e.Key, e.KeyModifiers)
@@ -770,9 +797,9 @@ internal sealed class InspectorRecentPostList : ListBox
                     OpenPost(post, item);
                     return;
                 // Esc folds the opened reply (MR-04); the shell closes the details panel only when no reply is open.
-                case (Key.Escape, KeyModifiers.None) when open && (!SplitMode || _nested != null):
+                case (Key.Escape, KeyModifiers.None) when _nested?.HostId == post.Id || (open && !opening && !SplitMode):
                     e.Handled = true;
-                    if (_nested != null) SetNested(post.Id, null);
+                    if (_nested?.HostId == post.Id) SetNested(post.Id, null);
                     else Expand(null);
                     item.Focus();
                     return;
@@ -781,7 +808,7 @@ internal sealed class InspectorRecentPostList : ListBox
                 case (Key.Right, KeyModifiers.None) when (open || SplitMode) && onRow:
                     e.Handled = true;
                     int delta = e.Key == Key.Right ? 1 : -1;
-                    if (SplitMode) SplitMediaStep?.Invoke(delta);
+                    if (SplitMode && !opening) SplitMediaStep?.Invoke(delta);
                     else RowOf(item)?.Media.Step(delta);
                     return;
                 case (Key.Tab, KeyModifiers.None):
@@ -796,7 +823,7 @@ internal sealed class InspectorRecentPostList : ListBox
                     return;
             }
             // Follow mode (MR-04): the list's own navigation moves the selection; OnRecentSelectionChanged moves the opening with it.
-            if (_expandedPost != null && e.KeyModifiers == KeyModifiers.None
+            if (_expandedReply != null && e.KeyModifiers == KeyModifiers.None
                 && e.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
             {
                 // A control inside the opened reply had the focus: its row is where the navigation starts.
@@ -858,10 +885,10 @@ internal sealed class InspectorRecentPostList : ListBox
         };
         private readonly ReaderBodyTextBlock _body = new() { Name = "RecentPostText", TextWrapping = TextWrapping.Wrap, Focusable = false };
         private readonly InspectorPostMediaView _media = new() { Name = "RecentPostMedia", IsVisible = false };
-        internal Button ReadButton { get; } = new()
-        {
-            Name = "RecentPostRead", Classes = { "ghost" }, HorizontalAlignment = HorizontalAlignment.Left
-        };
+        private readonly Grid _summary;
+        private readonly Button _read, _gallery, _queue;
+        private readonly Button _more = new() { Name = "RecentPostMore", Classes = { "panel-action" } };
+        private readonly ContextMenuHost _moreMenu;
         // MR-05: "Replies" (one button per answering post) and the one compact quoted post, both between the text and the reader button.
         private readonly WrapPanel _replies = new()
         {
@@ -891,7 +918,7 @@ internal sealed class InspectorRecentPostList : ListBox
             _thumbnailFrame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
             _thumbnailFrame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             _thumbnailFrame.Child = new Border { Name = "RecentPostThumbnail", Background = _thumbnail, IsHitTestVisible = false };
-            var header = new Grid
+            _summary = new Grid
             {
                 Name = "RecentPostSummary", ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brushes.Transparent,
                 ColumnSpacing = WorkspaceMetrics.IconTextGap, Cursor = PointerCursors.Hand,
@@ -899,8 +926,8 @@ internal sealed class InspectorRecentPostList : ListBox
             };
             SetColumn(summaryText, 1);
             SetColumn(_disclosure, 2);
-            header.Tapped += OnSummaryTapped;
-            header.DoubleTapped += OnSummaryDoubleTapped;
+            _summary.Tapped += OnSummaryTapped;
+            _summary.DoubleTapped += OnSummaryDoubleTapped;
             AutomationProperties.SetAccessibilityView(_thumbnailFrame, AccessibilityView.Raw);
             AutomationProperties.SetAccessibilityView(_disclosure, AccessibilityView.Raw);
             AutomationProperties.SetLabeledBy(_body, _metadata);
@@ -927,6 +954,7 @@ internal sealed class InspectorRecentPostList : ListBox
             {
                 if (Item is { } item) _owner.MediaOpenRequested?.Invoke(entry, item);
             };
+            _media.CurrentChanged += RefreshActions;
             // MR-05: the pointer resting on a quote shows a preview; a click on a quote in the opened reply opens the quoted post right here.
             _body.QuoteHover += (_, e) =>
             {
@@ -977,16 +1005,28 @@ internal sealed class InspectorRecentPostList : ListBox
             };
             SetRow(_body, 1);
             AutomationProperties.SetLabeledBy(_body, _metadata);
+            _read = InspectorPreviewActions.Button("RecentPostRead", InspectorPreviewAction.Reader, () =>
+            {
+                if (DataContext is InspectorRecentPost post && Item is { } item) _owner.OpenPost(post, item);
+            });
+            _gallery = InspectorPreviewActions.Button("RecentPostGallery", InspectorPreviewAction.Gallery,
+                () => InvokeAction(InspectorPreviewAction.Gallery));
+            _queue = InspectorPreviewActions.Button("RecentPostQueue", InspectorPreviewAction.Queue,
+                () => InvokeAction(InspectorPreviewAction.Queue));
+            _moreMenu = new ContextMenuHost(_more, BuildMoreMenu, toggle: true);
+            _more.Click += (_, e) => { e.Handled = true; _moreMenu.Activate(); };
+            ActionLabelRow actions = new()
+            {
+                Name = "RecentPostActions", CollapseLabelsTogether = true, Children = { _read, _gallery, _queue, _more }
+            };
             _details = new StackPanel
             {
                 Name = "RecentPostDetails", Margin = new Thickness(0, WorkspaceMetrics.Space8, 0, Space2),
                 Spacing = WorkspaceMetrics.Space8, IsVisible = false,
-                Children = { _subject, _mediaAndBody, _nested, _replies, ReadButton }
+                Children = { _subject, _mediaAndBody, _nested, _replies, actions }
             };
-            CommandBindings.EnsureIconBeforeText(ReadButton, CommandCatalog.Get("thread.read").Icon);
-            ReadButton.Click += OnReadClicked;
             SetRow(_details, 1);
-            Children.Add(header);
+            Children.Add(_summary);
             Children.Add(_details);
         }
 
@@ -1010,12 +1050,14 @@ internal sealed class InspectorRecentPostList : ListBox
         protected override void OnDataContextChanged(EventArgs e)
         {
             base.OnDataContextChanged(e);
+            _moreMenu?.Close();
             if (_owner._realized.Contains(this)) RefreshPost();
         }
 
         protected override Size MeasureOverride(Size availableSize)
         {
-            bool sideBySide = MediaBesideText(availableSize.Width, _media.IsVisible && _body.IsVisible);
+            bool opening = DataContext is InspectorRecentPost post && post.Id == _owner._openingPostId;
+            bool sideBySide = !opening && MediaBesideText(availableSize.Width, _media.IsVisible && _body.IsVisible);
             if (sideBySide != (GetColumn(_body) == 1))
             {
                 _mediaAndBody.ColumnDefinitions = new ColumnDefinitions(sideBySide ? "*,*" : "*");
@@ -1033,7 +1075,7 @@ internal sealed class InspectorRecentPostList : ListBox
 
         private void RefreshPost()
         {
-            ReadButton.Content = Texts.T("detail.openRecentPost");
+            LocalizeActions();
             InspectorRecentPost? post = DataContext as InspectorRecentPost;
             _metadata.Text = post == null ? null : post.Metadata + " · " + post.MediaCount;
             _excerpt.Text = post?.Excerpt;
@@ -1045,23 +1087,26 @@ internal sealed class InspectorRecentPostList : ListBox
         internal void RefreshExpansion()
         {
             InspectorRecentPost? post = DataContext as InspectorRecentPost;
-            bool expanded = post != null && _owner._expandedPost == post.Id;
+            bool expanded = post != null && _owner.IsPostExpanded(post.Id);
+            bool opening = post != null && post.Id == _owner._openingPostId;
             _details.IsVisible = expanded;
+            if (!expanded) _moreMenu.Close();
+            _summary.Cursor = opening ? null : PointerCursors.Hand;
             _chevron.Role = expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
-            _disclosure.IsVisible = !_owner.SplitMode;
+            _disclosure.IsVisible = !opening && !_owner.SplitMode;
             _subject.IsVisible = expanded && !string.IsNullOrEmpty(_subject.Text);
             _disclosure.VerticalAlignment = expanded ? VerticalAlignment.Top : VerticalAlignment.Center;
             _excerpt.IsVisible = !expanded && post?.Excerpt.Length > 0;
             bool hasText = expanded && post!.ExpandedText.Length > 0;
             _body.IsVisible = hasText;
-            _body.Expanded = _owner.SplitMode;
+            _body.Expanded = opening || _owner.SplitMode;
             ReaderBodyTextBlock.SetSpoilerMode(_body, _owner._spoilers);
             if (!hasText) { _body.Document = null; _body.Text = null; }
             else if (_owner._posts?.FirstOrDefault(latest => latest.Id == post!.Id)?.Body is { } document)
                 _body.Document = document.Value;
             else { _body.Document = null; _body.Text = post.ExpandedText; }
             RefreshNested(expanded && _owner._nested is { } nested && nested.HostId == post!.Id ? nested.Post : null);
-            RefreshReplies(expanded && _owner._replies is { } replies && replies.PostId == post!.Id ? replies.Replies : null);
+            RefreshReplies(expanded ? _owner._replies.GetValueOrDefault(post!.Id) : null);
             if (post != null && Item is { } item) _owner.SetRowAutomation(item, post);
             RefreshImage();
         }
@@ -1130,7 +1175,10 @@ internal sealed class InspectorRecentPostList : ListBox
             stops.AddRange(_media.VideoTabStops());
             if (_nested.IsVisible) { stops.Add(NestedOpen); stops.Add(NestedClose); }
             if (_replies.IsVisible) stops.AddRange(_replies.Children.OfType<Button>());
-            stops.Add(ReadButton);
+            stops.Add(_read);
+            if (_gallery.IsVisible) stops.Add(_gallery);
+            if (_queue.IsVisible && _queue.IsEnabled) stops.Add(_queue);
+            if (_more.IsVisible) stops.Add(_more);
             return stops;
         }
 
@@ -1161,17 +1209,59 @@ internal sealed class InspectorRecentPostList : ListBox
             _owner.OpenPost(post, item);
         }
 
-        private void OnReadClicked(object? sender, RoutedEventArgs e)
+        internal void LocalizeActions()
         {
-            if (DataContext is not InspectorRecentPost post || Item is not { } item) return;
-            e.Handled = true;
-            _owner.OpenPost(post, item);
+            InspectorPreviewActions.Localize(_read, InspectorPreviewAction.Reader);
+            InspectorPreviewActions.Localize(_gallery, InspectorPreviewAction.Gallery);
+            IconButtons.Apply(_more, "more-horizontal", Texts.T("detail.moreActions"));
+            RefreshActions();
+        }
+
+        private GalleryEntry? ActionEntry(InspectorRecentPost post, bool current)
+        {
+            if (_owner._paused || !_owner.IsPostExpanded(post.Id)) return null;
+            GalleryEntry? entry = _media.Current;
+            if (_owner.SplitMode && post.Id != _owner._openingPostId)
+            {
+                GalleryEntry? shown = current ? _owner.SplitMediaCurrent?.Invoke() : null;
+                entry = shown?.Post?.PostId == post.Id ? shown : _owner._thumbnails?.GetValueOrDefault(post.Id)?.FirstOrDefault();
+            }
+            entry ??= _owner._actionEntries?.GetValueOrDefault(post.Id)?.FirstOrDefault();
+            return entry != null && _owner.PreviewAllowed?.Invoke(entry) != false ? entry : null;
+        }
+
+        private void RefreshActions()
+        {
+            if (DataContext is not InspectorRecentPost post || !_owner.IsPostExpanded(post.Id)) return;
+            GalleryEntry? entry = ActionEntry(post, current: false);
+            _gallery.IsVisible = _queue.IsVisible = entry != null;
+            string? blocked = entry == null ? null : TagQueueActions.BlockedReason(entry);
+            _queue.IsEnabled = blocked == null;
+            InspectorPreviewActions.Localize(_queue, InspectorPreviewAction.Queue, blocked);
+            _more.IsVisible = entry != null || _owner.CanCopyPostLink?.Invoke(post.Id) == true;
+            if (!_more.IsVisible) _moreMenu.Close();
+        }
+
+        private void InvokeAction(InspectorPreviewAction action)
+        {
+            if (DataContext is InspectorRecentPost post && Item is { } item && ActionEntry(post, current: true) is { } entry)
+                _owner.ActionRequested?.Invoke(action, post.Id, entry, item);
+        }
+
+        private ContextMenuBuilder? BuildMoreMenu()
+        {
+            if (DataContext is not InspectorRecentPost post || Item is not { } item) return null;
+            GalleryEntry? entry = ActionEntry(post, current: true);
+            return InspectorPreviewActions.Menu(primary: false, hasPost: true, _owner.CanCopyPostLink?.Invoke(post.Id) == true,
+                entry, action => _owner.ActionRequested?.Invoke(action, post.Id, entry, item),
+                () => ReferenceEquals(DataContext, post) && _owner.IsPostExpanded(post.Id)
+                    && (entry == null || ActionEntry(post, current: true)?.EntryKey == entry.EntryKey));
         }
 
         internal void RefreshImage()
         {
             InspectorRecentPost? post = DataContext as InspectorRecentPost;
-            bool expanded = post != null && _owner._expandedPost == post.Id;
+            bool expanded = post != null && _owner.IsPostExpanded(post.Id);
             IReadOnlyList<GalleryEntry>? images = post == null ? null : _owner._thumbnails?.GetValueOrDefault(post.Id);
             // An opened post shows its images in the media area; only a closed row keeps the 44 px thumbnail of its first image.
             _media.PreviewAllowed = _owner.PreviewAllowed;
@@ -1180,7 +1270,8 @@ internal sealed class InspectorRecentPostList : ListBox
             _media.SetMaximumPreviewPixels(_owner._maximumPreviewPixels);
             _media.Configure(_owner._previewGate, _owner.MediaLimits, _owner.TakePreloaded);
             _media.SetDecodePaused(_owner._paused);
-            if (!_owner.SplitMode) _media.SetEntries(expanded && !_owner._paused ? images : null);
+            if (!_owner.SplitMode || (post != null && post.Id == _owner._openingPostId))
+                _media.SetEntries(expanded && !_owner._paused ? images : null);
             else if (_media.ImageCount > 0) _media.Release();
             // The help text of the opened reply names Space for its images; they can arrive after the reply opened.
             if (expanded && post != null && Item is { } item) _owner.SetRowAutomation(item, post);
@@ -1193,6 +1284,7 @@ internal sealed class InspectorRecentPostList : ListBox
             }
             _thumbnailFrame.IsVisible = next != null;
             RefreshThumbnail();
+            RefreshActions();
         }
 
         private void RefreshThumbnail()
@@ -1243,6 +1335,7 @@ internal sealed class InspectorRecentPostList : ListBox
 
         public void Dispose()
         {
+            _moreMenu.Dispose();
             ReleaseThumbnail();
             _media.Release();
         }

@@ -38,7 +38,7 @@ public partial class MainWindow
 
     private InspectorPostStamp? _inspectorPostStamp;
     private InspectorPostRead? _inspectorPostResult;
-    private (InspectorCaptureStamp Stamp, InspectorRecentPostList.PostPlacement Place)? _parkedInspectorPosts;
+    private readonly Dictionary<ResourceId, InspectorRecentPostList.PostPlacement> _inspectorPostPlacements = new();
     private CancellationTokenSource? _inspectorPostRead;
     private CancellationTokenSource? _inspectorPostVisit;
     private CancellationTokenSource? _inspectorOpeningGalleryRequest;
@@ -53,6 +53,9 @@ public partial class MainWindow
         // MR-04: an image of an opened post opens the thread's gallery at exactly this image.
         InspectorRecentList.MediaOpenRequested += (entry, origin) =>
             OpenActions.Start(() => OpenInspectorGalleryAsync(entry, origin), "inspector.post-gallery");
+        InspectorRecentList.ActionRequested += (action, postId, entry, origin) =>
+            OpenActions.Start(() => RunInspectorPostActionAsync(action, postId, entry, origin), "inspector.post-action");
+        InspectorRecentList.CanCopyPostLink = postId => InspectorPostLink(postId) != null;
         // MR-04: Tab leaves the post list toward the tabs of the panel, never toward the button below the list.
         InspectorRecentList.TabOut = () => (InspectorSplitMedia.IsEffectivelyVisible && InspectorSplitMedia.Focus(NavigationMethod.Tab))
             || FocusInspectorPreviewTabs();
@@ -72,6 +75,7 @@ public partial class MainWindow
     private void LocalizeInspectorPosts()
     {
         AutomationProperties.SetName(InspectorRecentList, Texts.T("detail.recentPosts"));
+        InspectorRecentList.LocalizeActions();
         SetInspectorPostNotice(_inspectorPostNoticeKey);
     }
 
@@ -100,6 +104,7 @@ public partial class MainWindow
             || previous.Stamp.Capture.Thread != stamp.Capture.Thread || previous.Stamp.Filters != stamp.Filters
             || previous.Stamp.MediaOnly != stamp.MediaOnly || previous.Stamp.Spoilers != stamp.Spoilers || !AllowsInspectorThread(media.Thread))
         {
+            SaveInspectorPostPlacement();
             ClearInspectorPostMedia();
             InspectorRecentPosts.IsVisible = false;
             InspectorRecentList.SetPosts(null);
@@ -155,8 +160,13 @@ public partial class MainWindow
             ApplyInspectorPosts(result, stamp.Spoilers);
             _inspectorPostResult = result;
             // MR-05: an opened reply survives a new read; who answers it is read again for that read.
-            if (result != null && InspectorPostBody.IsVisible && InspectorRecentList.OpenPostId is { } open)
-                OpenActions.Start(() => LoadInspectorRepliesAsync(open), "inspector.replies");
+            if (result != null && InspectorPostBody.IsVisible)
+            {
+                string? op = result.Projection.Opening?.Row.Id;
+                if (op != null) OpenActions.Start(() => LoadInspectorRepliesAsync(op), "inspector.replies");
+                if (InspectorRecentList.OpenPostId is { } open && open != op)
+                    OpenActions.Start(() => LoadInspectorRepliesAsync(open), "inspector.replies");
+            }
             RefreshInspectorPostMedia();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested || generation != InspectorReads.Generation)
@@ -304,7 +314,7 @@ public partial class MainWindow
                     ThreadUrl = thread.Summary.Url,
                     AttachmentResolution = match
                 };
-                if (entry.Kind is SavedMediaKind.Image or SavedMediaKind.Video) images.Add(entry);
+                images.Add(entry);
             }
             return images;
         }
@@ -319,18 +329,12 @@ public partial class MainWindow
         InspectorRecentList.SetMediaLimits(_config.InspectorMediaHeightPercent, _config.InspectorMediaStrip);
         InspectorRecentPosts.IsVisible = opening != null || result?.Projection.Recent.Count > 0;
         InspectorRecentPostList.PostPlacement? restore = null;
-        if (_parkedInspectorPosts is { } parked && result is { } read)
-        {
-            if (parked.Stamp.Watch == read.Stamp.Capture.Watch && parked.Stamp.Thread == read.Stamp.Capture.Thread)
-                restore = parked.Place;
-            _parkedInspectorPosts = null;
-        }
-        bool openFirstPost = InspectorPostBody.IsVisible
-            && restore == null && (_inspectorPostResult?.Stamp.Limit is null or 0);
+        if (result is { } read && _inspectorPostPlacements.Remove(read.Stamp.Capture.Thread, out var saved))
+            restore = saved;
         IReadOnlyList<InspectorRecentPost>? posts = result?.Projection.DockPosts;
         if (opening != null && ShouldShowInspectorPostSubject(opening.Post.Subject, InspectorTitle.Text))
             posts = [opening.Row with { Subject = opening.Post.Subject }, .. result!.Projection.Recent];
-        InspectorRecentList.SetPosts(posts, openFirstPost && opening != null ? posts?.FirstOrDefault() : null, restore);
+        InspectorRecentList.SetPosts(posts, opening?.Row.Id, restore);
         if (_inspectorMediaJump?.PostId is { } target && (InspectorRecentList.SelectedItem as InspectorRecentPost)?.Id != target
             && !InspectorRecentList.TryRevealPost(target))
             _inspectorMediaJump = null;
@@ -394,17 +398,13 @@ public partial class MainWindow
     private void SaveInspectorPostPlacement()
     {
         if (_inspectorPostResult is { } result)
-            _parkedInspectorPosts = (result.Stamp.Capture, InspectorRecentList.SavePostPlacement());
+            _inspectorPostPlacements[result.Stamp.Capture.Thread] = InspectorRecentList.SavePostPlacement();
     }
 
     private void ReleaseLargeInspectorProjection()
     {
         long limit = _config.ReaderProjectionMiB * 1048576L;
-        if (_inspectorPostResult is { } result && ReaderProjectionMemory.Estimate(result.Thread) > limit)
-        {
-            SaveInspectorPostPlacement();
-            ClearInspectorPosts();
-        }
+        if (_inspectorPostResult is { } result && ReaderProjectionMemory.Estimate(result.Thread) > limit) ClearInspectorPosts();
         if (_inspectorMediaEntries.Length * 768L
             + _inspectorMediaEntries.Select(entry => entry.Manifest).Distinct().Sum(manifest => manifest.Count * 384L) > limit)
             ClearInspectorMedia();
@@ -412,6 +412,7 @@ public partial class MainWindow
 
     private void ClearInspectorPosts()
     {
+        SaveInspectorPostPlacement();
         PauseInspectorPosts();
         ClearInspectorPostMedia();
         if (_inspectorPostStamp == null && _inspectorPostResult == null && _inspectorPostNoticeKey == null) return;
@@ -441,13 +442,18 @@ public partial class MainWindow
         // A point projection holds only the shown posts: the reader (and a quote to any post) needs the complete thread.
         ArchivedThreadView? thread = result.Complete ? result.Thread : await ReadInspectorCompleteThreadAsync(InspectorPostVisitToken);
         if (thread == null || !ReferenceEquals(_inspectorPostResult, result) || !CanActivateInspectorPost(stamp)
-            || CaptureDownloadMenu(false) is not { } target
             || !InspectorPostProjection.IsShown(result.Complete ? result.Verdicts : null, thread.FindPostIndex(post))) return false;
+        return await OpenInspectorReaderAtAsync(thread, post, origin, () => InspectorPostSettingsCurrent(stamp));
+    }
+
+    private async Task<bool> OpenInspectorReaderAtAsync(ArchivedThreadView thread, string post, Control origin, Func<bool> filtersCurrent)
+    {
+        if (CaptureDownloadMenu(false) is not { } target) return false;
         return await ArchivePage.OpenReaderAtPostAsync(thread, post, () =>
         {
             OpenLargeReader(origin, target.Scope);
             return _largeReaderOpen;
-        }, () => InspectorPostSettingsCurrent(stamp));
+        }, filtersCurrent);
     }
 
     // Same-thread quotes open inline. Foreign quotes retain the Reader route.
@@ -509,7 +515,7 @@ public partial class MainWindow
         if (_inspectorPostResult is not { } result || !InspectorPostBody.IsVisible) return;
         CancellationToken token = InspectorPostVisitToken;
         InspectorReplyList? replies = await ReadInspectorRepliesAsync(result, postId, _config.InspectorReplyRefs, token);
-        if (replies != null && CurrentInspectorPost(result, token) && InspectorPostBody.IsVisible && InspectorRecentList.OpenPostId == postId)
+        if (replies != null && CurrentInspectorPost(result, token) && InspectorPostBody.IsVisible && InspectorRecentList.IsPostExpanded(postId))
             InspectorRecentList.SetReplies(postId, replies);
     }
 
@@ -529,7 +535,7 @@ public partial class MainWindow
         ReaderPostVerdict[]? verdicts = result.Complete ? result.Verdicts : null;
         InspectorNestedPost? nested = await Task.Run(() =>
             InspectorPostProjection.BuildNested(thread, verdicts, targetId, result.Stamp.DateStyle), token);
-        if (!CurrentInspectorPost(result, token) || !InspectorPostBody.IsVisible || InspectorRecentList.OpenPostId != hostId) return;
+        if (!CurrentInspectorPost(result, token) || !InspectorPostBody.IsVisible || !InspectorRecentList.IsPostExpanded(hostId)) return;
         if (nested == null) await OpenInspectorPostAsync(targetId, origin);
         else InspectorRecentList.SetNested(hostId, nested);
     }
