@@ -331,7 +331,7 @@ public sealed class ReaderMediaSidebarLayoutTests
             WrapPanel selection = page.FindControl<WrapPanel>("ArchiveMediaStampResult")!;
             Assert.True(content.IsVisualAncestorOf(selection));
             ToggleButton toggle = page.FindControl<ToggleButton>("ReaderMediaSidebarToggle")!;
-            Assert.Equal("grid", IconButtons.KeyOf(toggle));
+            Assert.Equal("panel-right", IconButtons.KeyOf(toggle));
             Assert.Equal(right ? 2 : 0, Grid.GetColumn(sidebar));
             GridSplitter splitter = Assert.Single(host.Children.OfType<GridSplitter>(), item => item.Name == "ReaderMediaSidebarSplitter");
             Assert.All(new Control[] { sidebar, splitter }, control =>

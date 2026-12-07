@@ -43,13 +43,14 @@ internal sealed class ToolbarSpacePlan
     {
         int[] offered = Enumerable.Range(0, items.Count).Where(i => items[i].Mode != ToolbarSpaceMode.Unavailable).ToArray();
         int[] candidates = offered.Where(i => items[i].Mode != ToolbarSpaceMode.Menu)
-            .OrderBy(i => items[i].Mode == ToolbarSpaceMode.Preferred).ThenBy(i => items[i].Priority).ToArray();
+            .OrderBy(i => !items[i].Pinned).ThenBy(i => items[i].Mode == ToolbarSpaceMode.Preferred)
+            .ThenBy(i => items[i].Priority).ToArray();
         var baseShown = new bool[items.Count];
         var baseLabelled = new bool[items.Count];
         foreach (int i in candidates)
         {
             ToolbarSpaceItem item = items[i];
-            baseShown[i] = item.Mode == ToolbarSpaceMode.Required || item.Pinned;
+            baseShown[i] = item.Mode == ToolbarSpaceMode.Required;
             baseLabelled[i] = baseShown[i] && CanLabel(item) && item.Label == ToolbarItemLabel.Text;
         }
 
@@ -59,6 +60,8 @@ internal sealed class ToolbarSpacePlan
             .OrderBy(i => items[i].LabelRank).ToArray();
         List<ToolbarSpaceStep> steps = [];
         List<double> needs = [Need(shown, labelled)];
+        // Pinned actions take the first slots after the required controls.
+        foreach (int i in candidates.Where(i => items[i].Pinned)) Show(i);
         foreach (int i in core) Show(i);
         int coreShowCount = steps.Count;
         foreach (int i in core)

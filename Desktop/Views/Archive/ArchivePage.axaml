@@ -360,25 +360,30 @@
                         <Button x:Name="ArchiveCloseReader" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.close" Tag="reader.close" Classes="localized" IsVisible="False" Click="OnCloseReaderClick" />
                         <controls:PageHeader ToolbarContextMinWidth="160">
                             <controls:ReaderHeaderDetails controls:PageHeader.Role="Context" ClipToBounds="True">
-                                <controls:TrimTipTextBlock x:Name="ArchiveReaderTitle" Classes="section-title" VerticalAlignment="Center" />
+                                <controls:TrimTipTextBlock x:Name="ArchiveReaderTitle" Classes="section-title" VerticalAlignment="Center"
+                                                           MaxLines="1" LineHeight="{DynamicResource Workspace.Type.Subtitle.LineHeight}" />
                                 <DockPanel x:Name="ReaderHeaderMetadataLine" LastChildFill="False" VerticalAlignment="Center" ClipToBounds="True" Margin="8,0,0,0">
                                     <TextBlock x:Name="ArchiveReaderStatus" wv:WorkViewElement.Id="reader.status.capture"
-                                               Classes="workspace-meta tnum" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                               Classes="workspace-meta tnum" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                               MaxLines="1" LineHeight="{DynamicResource Workspace.Type.Small.LineHeight}" />
                                     <DockPanel x:Name="ReaderStatusLine" LastChildFill="False" ClipToBounds="True">
                                         <TextBlock x:Name="ReaderLiveState" wv:WorkViewElement.Id="reader.status.follow-live" Classes="workspace-meta"
                                                    IsVisible="False" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0,0,0"
+                                                   MaxLines="1" LineHeight="{DynamicResource Workspace.Type.Small.LineHeight}"
                                                    ToolTip.Tip="{Binding #ReaderLiveState.Text}"
                                                    AutomationProperties.LiveSetting="Polite" />
                                         <Border x:Name="ReaderThumbnailsOnlyNotice" Classes="workspace-status-chip" IsVisible="False"
                                                 VerticalAlignment="Center" Margin="8,0,0,0" AutomationProperties.LiveSetting="Polite">
                                             <TextBlock x:Name="ReaderThumbnailsOnlyText" Classes="workspace-meta" TextTrimming="CharacterEllipsis"
+                                                       MaxLines="1" LineHeight="{DynamicResource Workspace.Type.Small.LineHeight}"
                                                        ToolTip.Tip="{Binding #ReaderThumbnailsOnlyText.Text}" />
                                         </Border>
                                     </DockPanel>
                                 </DockPanel>
                             </controls:ReaderHeaderDetails>
                             <!-- Keep the tabs at the right and present the selected page below the toolbar. -->
-                            <TabControl x:Name="ArchiveContentTabs" controls:PageHeader.Role="TrailingTabs" AutomationProperties.AutomationId="ArchiveContentTabs" IsVisible="False">
+                            <TabControl x:Name="ArchiveContentTabs" controls:PageHeader.Role="TrailingTabs" AutomationProperties.AutomationId="ArchiveContentTabs"
+                                        IsVisible="False" SelectedIndex="0">
                                 <TabControl.ItemsPanel>
                                     <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
                                 </TabControl.ItemsPanel>
@@ -392,6 +397,7 @@
                                 <TabControl.Styles>
                                     <Style Selector="TabItem">
                                         <Setter Property="Padding" Value="8,4" />
+                                        <Setter Property="Height" Value="{DynamicResource Workspace.Size.Input}" />
                                         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
                                     </Style>
                                     <Style Selector="TabItem:selected:not(:pointerover)">

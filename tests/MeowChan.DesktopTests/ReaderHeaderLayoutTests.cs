@@ -115,7 +115,11 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
                 Rect titleBox = Within(title, header), statusBox = Within(status, header);
                 Rect tabsBox = Within(tabs, header);
                 if (width >= 776) Assert.False(tabRow.IsStacked);
-                if (!tabRow.IsStacked) Assert.InRange(header.Bounds.Height, 28, 40);
+                if (!tabRow.IsStacked)
+                    Assert.True(header.Bounds.Height is >= 28 and <= 40,
+                        $"{language}, {width} DIP: header {header.Bounds.Height}, back {back.Bounds.Height}, title {titleBox.Height}, status {statusBox.Height}, tabs {tabsBox.Height}");
+                Assert.Single(title.TextLayout.TextLines);
+                Assert.Single(status.TextLayout.TextLines);
                 double contentStart = back.IsVisible ? Within(back, header).Right + HeaderBar.BackGap : 0;
                 Assert.InRange(titleBox.Left, contentStart - 1, contentStart + 1);
                 Assert.InRange(tabsBox.Right, header.Bounds.Width - 1, header.Bounds.Width + 1);

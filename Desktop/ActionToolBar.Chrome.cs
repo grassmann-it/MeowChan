@@ -45,7 +45,7 @@ public sealed partial class ActionToolBar
         scope.Register(presenter.Name, presenter);
         scope.Register(more.Name, more);
         scope.Register(overflow.Name, overflow);
-        Panel popupHost = new() { Children = { more, popup } };
+        Panel popupHost = new OverflowPopupHost { Children = { more, popup } };
         return new Border
         {
             [!Border.PaddingProperty] = new TemplateBinding(PaddingProperty),
@@ -59,6 +59,17 @@ public sealed partial class ActionToolBar
     internal void InvalidateMorePlacement()
     {
         if (More?.Parent?.Parent is Chrome chrome) chrome.InvalidateMorePlacement();
+    }
+
+    private sealed class OverflowPopupHost : Panel
+    {
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            base.MeasureOverride(availableSize);
+            // The action panel already includes the toggle in its desired size.
+            // Opening or hiding it must not change the desired size of this host too.
+            return default;
+        }
     }
 
     private sealed class Chrome : Panel
