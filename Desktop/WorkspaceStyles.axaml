@@ -2391,6 +2391,9 @@
     <Style Selector="TextBox.workspace-invalid, ComboBox.workspace-invalid, NumericUpDown.workspace-invalid">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" />
     </Style>
+    <Style Selector="TextBox#BooruPageNumber.workspace-invalid /template/ Border#PART_ContentPresenterBorder">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" />
+    </Style>
     <!-- The Ursa TagInput draws its edge on a template border that does not follow the control's own BorderBrush. -->
     <Style Selector="ursa|TagInput.workspace-invalid /template/ Border">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" />

@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
@@ -37,9 +38,7 @@ internal readonly record struct BooruPageJumpEvaluation(
 
 internal sealed partial class BooruWorkbenchView
 {
-    internal const string JumpHintName = "BooruPageJumpHint";
-
-    private readonly StackPanel _pagerRow = new() { Name = "BooruPagerRow", Spacing = WorkspaceMetrics.Space8 };
+    private readonly StackPanel _pagerRow = new() { Name = "BooruPagerRow", MinWidth = 216, Spacing = WorkspaceMetrics.Space4 };
     private readonly Button _position = new() { Name = "BooruResultPosition" };
     // Gallery: the arrows page through the posts and the counter between them names their range ("13/20"); the page menu stands
     // apart without arrows. List and grid: the arrows turn pages around the page menu (booru-design-final 3.2).
@@ -55,9 +54,7 @@ internal sealed partial class BooruWorkbenchView
     private readonly StackPanel _resultSlots = new() { Name = "BooruResultSlots", Orientation = Orientation.Horizontal };
     private readonly TextBlock _singlePostPosition = new() { Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly ToolbarLabel _positionLabel = new(WorkspaceIcons.ChevronDown, iconAfterLabel: true);
-    private readonly Button _previousResultPage = new() { Name = "BooruPreviousPageInFlyout" };
-    private readonly Button _nextResultPage = new() { Name = "BooruNextPageInFlyout" };
-    private readonly TextBlock _pageRange = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
+    private readonly StackPanel _pageChoices = new();
     // The first line of the page menu: the load-filter and content-rule summary that used to stand under the results.
     private readonly TextBlock _pageSummary = new()
     {
@@ -68,17 +65,20 @@ internal sealed partial class BooruWorkbenchView
     private string? _positionStatus;
     private SearchMenuTarget? _pageMenuTarget;
     private bool _canPage;
-    private readonly TextBox _jumpPage = new() { Width = 64, MaxLength = 4 };
-    private readonly Button _jump = new();
-    private readonly TextBlock _jumpHint = new()
+    private readonly TextBox _jumpPage = new() { Name = "BooruPageNumber" };
+    private readonly TextBlock _pageSizeLabel = new()
     {
-        Name = JumpHintName,
-        Classes = { "workspace-error" },
-        TextWrapping = TextWrapping.Wrap,
-        TextAlignment = TextAlignment.Center,
-        IsVisible = false
+        Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
     };
-    private BooruResultRevision? _jumpRevision;
+    private readonly ComboBox _pageSize = new()
+    {
+        MinWidth = 60,
+        [!MinHeightProperty] = new DynamicResourceExtension("Workspace.Layout.ControlHeight.Compact")
+    };
+    private bool _presentingPageSize;
+    private bool _savingPageSize;
+
+    internal Func<int, Task>? SavePageSizeAsync { get; set; }
 
     private sealed record SearchMenuTarget(object? Tab, BooruSearchView View, BooruContentProfileSnapshot? Content);
     private SearchMenuTarget CaptureSearchMenuTarget() =>
@@ -328,42 +328,42 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAutomationId(_pagerRow, _pagerRow.Name);
         AutomationProperties.SetAutomationId(_previous, PreviousName);
         AutomationProperties.SetAutomationId(_next, NextName);
-        AutomationProperties.SetAutomationId(_previousResultPage, _previousResultPage.Name);
-        AutomationProperties.SetAutomationId(_nextResultPage, _nextResultPage.Name);
-        AutomationProperties.SetAutomationId(_pageInfo, "BooruPageInfo");
         AutomationProperties.SetAutomationId(_pageSummary, _pageSummary.Name);
-        AutomationProperties.SetAutomationId(_jumpPage, "BooruPageNumber");
-        AutomationProperties.SetAutomationId(_jump, "BooruPageJump");
-        AutomationProperties.SetAutomationId(_jumpHint, JumpHintName);
-        AutomationProperties.SetLiveSetting(_jumpHint, AutomationLiveSetting.Polite);
-        ToolTip.SetShowOnDisabled(_jump, true);
-        StackPanel jumpGroup = new()
+        AutomationProperties.SetAutomationId(_jumpPage, _jumpPage.Name);
+        AutomationProperties.SetAutomationId(_pageSize, "BooruResultsPerPage");
+        Grid pageSizeRow = new()
         {
-            Classes = { "workspace-tool-group" }, VerticalAlignment = VerticalAlignment.Center,
-            Children = { _jumpPage, _jump }
+            ColumnDefinitions = new("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8,
+            Margin = new Thickness(WorkspaceMetrics.Space4, 0), Children = { _pageSizeLabel, _pageSize }
         };
-        _pagerRow.Children.AddRange([
-            _pageSummary, _pageInfo, new StackPanel
-            {
-                Orientation = Orientation.Horizontal, Spacing = ToolbarGap,
-                Children = { _previousResultPage, _nextResultPage }
-            },
-            jumpGroup, _pageRange, _jumpHint, _pageLimit
-        ]);
+        Grid.SetColumn(_pageSize, 1);
+        _jumpPage.Margin = new Thickness(WorkspaceMetrics.Space4, 0);
+        _pagerRow.Children.AddRange([_pageSummary, _pageChoices, _jumpPage, pageSizeRow]);
         _pageFlyout = new Flyout
         {
             Placement = PlacementMode.BottomEdgeAlignedLeft, Content = _pagerRow,
-            FlyoutPresenterClasses = { "workspace-popover" }, OverlayInputPassThroughElement = _position
+            OverlayInputPassThroughElement = _position
         };
+        _pageFlyout.Bind(Flyout.FlyoutPresenterThemeProperty, _position.GetResourceObservable("Workspace.ChoiceFlyout"));
         PopupToggle.BindFlyout(_position, _pageFlyout);
         _position.Focusable = true;
         _position.Content = _positionLabel;
-        _pageFlyout.Opening += (_, _) => _pageMenuTarget = CaptureSearchMenuTarget();
-        _pageFlyout.Opened += (_, _) => _jumpPage.Focus(NavigationMethod.Tab);
+        _pageFlyout.Opening += (_, _) =>
+        {
+            SearchMenuTarget target = CaptureSearchMenuTarget();
+            _pageMenuTarget = target;
+            PresentPageChoices(target);
+        };
+        _pageFlyout.Opened += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (_pageFlyout.IsOpen) _jumpPage.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Loaded);
         _pageFlyout.Closed += (_, _) =>
         {
             var target = _pageMenuTarget;
             _pageMenuTarget = null;
+            _jumpPage.Text = string.Empty;
+            SetJumpError(null);
             Dispatcher.UIThread.Post(() =>
             {
                 if (target is not null && IsCurrentSearchSurface() && ReferenceEquals(target.Tab, _tabs.SelectedItem)
@@ -373,13 +373,11 @@ internal sealed partial class BooruWorkbenchView
                 }
             }, DispatcherPriority.Input);
         };
-        _previousResultPage.Click += async (_, _) => await ChangePageFromFlyoutAsync(-1);
-        _nextResultPage.Click += async (_, _) => await ChangePageFromFlyoutAsync(1);
         _previous.Click += async (_, _) => await MoveResultAsync(-1);
         _next.Click += async (_, _) => await MoveResultAsync(1);
         foreach (Button button in new[] { _previous, _next, _position })
         {
-            button[!HeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(WorkspaceTokens.SizeControl);
+            button[!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl);
             button.MinHeight = button.MinWidth = 0;
             button.Padding = default;
         }
@@ -390,17 +388,14 @@ internal sealed partial class BooruWorkbenchView
         Grid.SetColumn(_next, 2);
         _pager.Children.AddRange([_previous, _position, _postCounter, _singlePostPosition, _next]);
 
-        _jumpPage.TextChanged += (_, _) =>
-        {
-            if (!_closed) RenderJumpFeedback(_model.Search.View);
-        };
-        _jumpPage.AddHandler(KeyDownEvent, async (_, e) =>
+        _jumpPage.TextChanging += (_, _) => SetJumpError(null);
+        _jumpPage.AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Handled || ShortcutServiceCapturing() || e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None) return;
             e.Handled = true;
-            await JumpAsync();
+            OpenActions.Start(JumpAsync, "booru.page.jump");
         }, RoutingStrategies.Tunnel);
-        _jump.Click += async (_, _) => await JumpAsync();
+        _pageSize.SelectionChanged += OnPageSizeChanged;
         AddHandler(KeyDownEvent, OnPageKeyDown, RoutingStrategies.Tunnel);
         KeyDown += OnResultToolsKeyDown;
     }
@@ -432,62 +427,123 @@ internal sealed partial class BooruWorkbenchView
         return new(BooruPageJumpKind.Valid, page, view.Page, effectiveMax);
     }
 
-    internal static string? JumpFeedbackText(BooruPageJumpEvaluation eval) => eval.Kind switch
+    private static string? JumpFeedbackText(BooruPageJumpEvaluation eval) => eval.Kind switch
     {
-        BooruPageJumpKind.BelowMinimum => Texts.T("booru.pageJump.belowMinimum", eval.MaximumPage),
-        BooruPageJumpKind.InvalidNumber => Texts.T("booru.pageJump.range", eval.MaximumPage),
+        BooruPageJumpKind.BelowMinimum => Texts.T("booru.pageJump.belowMinimum"),
+        BooruPageJumpKind.InvalidNumber => Texts.T("booru.pageJump.invalidNumber"),
         BooruPageJumpKind.CurrentPage => Texts.T("booru.pageJump.current", eval.CurrentPage),
         BooruPageJumpKind.AboveMaximum => Texts.T("booru.pageJump.aboveMaximum", eval.MaximumPage),
         BooruPageJumpKind.Unavailable => Texts.T("booru.pageJump.unavailable"),
         _ => null
     };
 
-    private int? JumpTarget(BooruSearchView view) => EvaluateJump(_jumpPage.Text, view).TargetPage;
-
-    private void RenderJumpFeedback(BooruSearchView view)
+    private void SetJumpError(string? error)
     {
-        BooruPageJumpEvaluation eval = EvaluateJump(_jumpPage.Text, view);
-        _jump.IsEnabled = eval.Kind == BooruPageJumpKind.Valid && !_model.Search.IsPaused;
-        string? feedback = JumpFeedbackText(eval);
-        if (feedback is not null)
-        {
-            _jumpHint.Text = feedback;
-            _jumpHint.IsVisible = true;
-            _jumpPage.Classes.Set("workspace-invalid", true);
-            AutomationProperties.SetHelpText(_jumpPage, feedback);
-            ToolTip.SetTip(_jumpPage, feedback);
-            AutomationProperties.SetHelpText(_jump, feedback);
-            ToolTip.SetTip(_jump, feedback);
-            return;
-        }
-
-        _jumpHint.Text = string.Empty;
-        _jumpHint.IsVisible = false;
-        _jumpPage.Classes.Set("workspace-invalid", false);
-        string jump = Texts.T("booru.ui.page.jump");
-        string rangeHelp = Texts.T("booru.pageJump.range", eval.MaximumPage);
-        AutomationProperties.SetHelpText(_jumpPage, rangeHelp);
-        ToolTip.SetTip(_jumpPage, jump + " · " + rangeHelp);
-        AutomationProperties.SetHelpText(_jump, jump);
-        ToolTip.SetTip(_jump, jump);
+        _jumpPage.Classes.Set("workspace-invalid", error is not null);
+        AutomationProperties.SetHelpText(_jumpPage, error);
+        ToolTip.SetTip(_jumpPage, error);
     }
 
     private Task JumpAsync()
     {
-        BooruSearchView view = _model.Search.View;
-        if (JumpTarget(view) is { } page)
-            return ChangePageFromFlyoutAsync(page - view.Page);
-        RenderJumpFeedback(view);
+        if (_pageMenuTarget is not { } target || !IsCurrentSearchMenuTarget(target)) return Task.CompletedTask;
+        BooruPageJumpEvaluation eval = EvaluateJump(_jumpPage.Text, target.View);
+        if (eval.TargetPage is { } page) return ChangePageFromFlyoutAsync(target, page);
+        SetJumpError(JumpFeedbackText(eval));
         return Task.CompletedTask;
     }
 
-    private Task ChangePageFromFlyoutAsync(int delta)
+    private Task ChangePageFromFlyoutAsync(SearchMenuTarget target, int page)
     {
-        if (_pageMenuTarget is not { } target || !IsCurrentSearchMenuTarget(target)
-            || !CanGoToPage(target.View, delta)) return Task.CompletedTask;
+        int delta = page - target.View.Page;
+        if (!ReferenceEquals(target, _pageMenuTarget) || !IsCurrentSearchMenuTarget(target)
+            || delta == 0 || !CanGoToPage(target.View, delta)) return Task.CompletedTask;
         _pageFlyout.Hide();
         if (GalleryResult(target.View)) FocusGalleryStage();
         return ChangePageAsync(delta, fromPagerButton: true);
+    }
+
+    private void PresentPageChoices(SearchMenuTarget target)
+    {
+        BooruSearchView view = target.View;
+        _pageChoices.Children.Clear();
+        int? lastPage = view.LastResultPage ?? (view.IsEnd && !view.Rows.IsEmpty ? view.Page : null);
+        if (lastPage is { } last)
+        {
+            foreach (int page in new[] { 1, view.Page - 1, view.Page, view.Page + 1, last }
+                         .Where(page => page >= 1 && page <= last).Distinct().Order())
+            {
+                AddChoice(page, Texts.T("booru.toolbar.page", page), "BooruPageChoice:" + page.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+        else if (CanGoToPage(view, 1))
+            AddChoice(view.Page + 1, Texts.T("booru.ui.page.loadMore"), "BooruLoadMorePages");
+        _pageChoices.IsVisible = _pageChoices.Children.Count > 0;
+
+        string jump = Texts.T("booru.ui.page.jump");
+        _jumpPage.PlaceholderText = jump;
+        AutomationProperties.SetName(_jumpPage, jump);
+        _pageSizeLabel.Text = Texts.T("booru.ui.page.resultsPerPage");
+        AutomationProperties.SetName(_pageSize, _pageSizeLabel.Text);
+        int minimum = Config.BooruSearchPostsPerPageMinimum;
+        int maximum = _model.Search.MaximumPostsPerPage(view);
+        _presentingPageSize = true;
+        try
+        {
+            _pageSize.ItemsSource = Enumerable.Range(minimum, maximum - minimum + 1).ToArray();
+            _pageSize.SelectedItem = view.PagerLimits.PostsPerPage;
+            _pageSize.IsEnabled = CanChangePageSize(view);
+        }
+        finally { _presentingPageSize = false; }
+
+        void AddChoice(int page, string label, string id)
+        {
+            bool current = page == view.Page;
+            Button choice = new()
+            {
+                Content = label,
+                IsEnabled = !current && CanGoToPage(view, page - view.Page),
+                [!ThemeProperty] = new DynamicResourceExtension("Workspace.ChoiceAction")
+            };
+            choice.Classes.Set("current", current);
+            AutomationProperties.SetAutomationId(choice, id);
+            AutomationProperties.SetName(choice, label);
+            if (current) AutomationProperties.SetItemStatus(choice, Texts.T("archive.currentPage"));
+            choice.Click += (_, _) => OpenActions.Start(() => ChangePageFromFlyoutAsync(target, page), "booru.page.choose");
+            _pageChoices.Children.Add(choice);
+        }
+    }
+
+    private bool CanChangePageSize(BooruSearchView view) => SavePageSizeAsync is not null && !_savingPageSize && CanPage(view)
+        && !_model.Search.IsPaused && _model.Search.MaximumPostsPerPage(view) > Config.BooruSearchPostsPerPageMinimum;
+
+    private void OnPageSizeChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_presentingPageSize || _pageMenuTarget is not { } target || !IsCurrentSearchMenuTarget(target)
+            || !CanChangePageSize(target.View) || SavePageSizeAsync is not { } save || _pageSize.SelectedItem is not int size
+            || size == target.View.PagerLimits.PostsPerPage) return;
+        _savingPageSize = true;
+        // Let the ComboBox finish committing its selection and closing its own popup.
+        Dispatcher.UIThread.Post(() => OpenActions.Start(ApplyAsync, "booru.page.size"), DispatcherPriority.Input);
+
+        async Task ApplyAsync()
+        {
+            try
+            {
+                if (!ReferenceEquals(target, _pageMenuTarget) || !IsCurrentSearchMenuTarget(target)) return;
+                _pageFlyout.Hide();
+                await save(size);
+                BooruSearchModel search = _model.Search;
+                if (IsCurrentSearchSurface() && ReferenceEquals(target.Tab, _tabs.SelectedItem)
+                    && ReferenceEquals(target.Content, search.PreviewContent?.Snapshot))
+                    await search.ChangePageSizeAsync(target.View.ResultRevision, size);
+            }
+            finally
+            {
+                _savingPageSize = false;
+                if (_pageMenuTarget is { } openTarget) _pageSize.IsEnabled = CanChangePageSize(openTarget.View);
+            }
+        }
     }
 
     private static bool CanPage(BooruSearchView view) => view.ExecutedQuery is not null && !view.IsPostResult
@@ -539,32 +595,9 @@ internal sealed partial class BooruWorkbenchView
         _previous.IsEnabled = gallery ? _gallery.PreviousButton.IsEnabled : previousPage;
         _next.IsEnabled = gallery ? _gallery.NextButton.IsEnabled : nextPage;
         if (gallery && (focusedPrevious && !_previous.IsEnabled || focusedNext && !_next.IsEnabled)) FocusGalleryStage();
-        _previousResultPage.IsEnabled = previousPage;
-        _nextResultPage.IsEnabled = nextPage;
         PresentNavigation(_previous, _next, gallery);
-        PresentNavigation(_previousResultPage, _nextResultPage, gallery: false);
         if (gallery) PresentPageEnds();
         RenderResultPosition(view, _compactResults);
-        if (_jumpRevision != view.ResultRevision)
-        {
-            _jumpRevision = view.ResultRevision;
-            _jumpPage.Text = string.Empty;
-        }
-        string jump = Texts.T("booru.ui.page.jump");
-        _jumpPage.PlaceholderText = Texts.T("workview.overview.page");
-        AutomationProperties.SetName(_jumpPage, jump);
-        IconButtons.Apply(_jump, "arrow-right", jump);
-        RenderJumpFeedback(view);
-
-        int? last = view.LastResultPage ?? (view.IsEnd && !view.Rows.IsEmpty ? view.Page : null);
-        _pageInfo.Text = last is { } total
-            ? Texts.T("booru.ui.page.info", view.Page, total, view.PagerLimits.PostsPerPage)
-            : Texts.T("booru.ui.page.current", view.Page, view.PagerLimits.PostsPerPage);
-        _pageRange.Text = Texts.T("booru.pageJump.range", EvaluateJump(null, view).MaximumPage);
-        _pageLimit.IsVisible = view.PageLimitReached;
-        _pageLimit.Text = view.PagerLimits.Pages == Config.BooruSearchPagesMaximum
-            ? Texts.T("booru.ui.page.providerLimit", view.ProviderName, view.PagerLimits.Pages)
-            : Texts.T("booru.ui.page.limit", view.PagerLimits.Pages, view.PagerLimits.PostsPerPage);
     }
 
     private void RenderResultPosition(BooruSearchView view, bool compact)
@@ -581,6 +614,13 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetName(_singlePostPosition, postName);
         string label = page + " · " + Texts.T("booru.toolbar.changePage");
         string tip = _positionStatus is null ? label : label + Environment.NewLine + _positionStatus;
+        if (view.PageLimitReached)
+        {
+            string limit = view.PagerLimits.Pages == Config.BooruSearchPagesMaximum
+                ? Texts.T("booru.ui.page.providerLimit", view.ProviderName, view.PagerLimits.Pages)
+                : Texts.T("booru.ui.page.limit", view.PagerLimits.Pages, view.PagerLimits.PostsPerPage);
+            tip += Environment.NewLine + limit;
+        }
         ToolTip.SetTip(_position, tip);
         AutomationProperties.SetName(_position, label);
         AutomationProperties.SetHelpText(_position, tip);

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.LogicalTree;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -76,30 +77,38 @@ public sealed class BooruPaginationTests
             TextBox input = Find<TextBox>(BooruWorkbenchView.InputName);
             input.Text = "dog";
             Flyout flyout = OpenPager(window, page);
-            Button jump = InPager<Button>(flyout, "BooruPageJump");
             TextBox number = InPager<TextBox>(flyout, "BooruPageNumber");
-            TextBlock label = InPager<TextBlock>(flyout, "BooruPageInfo");
-            Assert.Equal(Texts.T("booru.ui.page.current", 1, 20), label.Text);
+            ComboBox size = InPager<ComboBox>(flyout, "BooruResultsPerPage");
+            Assert.Equal(20, size.SelectedItem);
+            Assert.Equal(Texts.T("booru.ui.page.loadMore"),
+                Assert.Single(PagerButtons(flyout)).Content);
             number.Text = "13";
+            PressEnter(number);
             Layout();
-            Assert.False(jump.IsEnabled);
+            Assert.True(number.Classes.Contains("workspace-invalid"));
+            Assert.Single(harness.Search.Searches);
             number.Text = "9";
-            Layout();
-            Assert.True(jump.IsEnabled);
-            jump.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(number.Classes.Contains("workspace-invalid"));
+            PressEnter(number);
             Layout();
             Assert.Equal(("cat", 9), harness.Search.Searches.Last());
-            Assert.Equal(Texts.T("booru.ui.page.info", 9, 9, 20), label.Text);
+            Assert.Equal(9, page.Model.Search.View.LastResultPage);
             Assert.False(next.IsEnabled);
             Assert.False(flyout.IsOpen);
             var back = new KeyEventArgs { Key = Key.PageUp, KeyModifiers = KeyModifiers.Alt, RoutedEvent = InputElement.KeyDownEvent };
             input.RaiseEvent(back);
             Layout();
             Assert.True(back.Handled);
-            Assert.Equal(Texts.T("booru.ui.page.info", 8, 9, 20), label.Text);
+            Assert.Equal(8, page.Model.Search.View.Page);
             OpenPager(window, page);
+            Assert.Equal(new[] { "BooruPageChoice:1", "BooruPageChoice:7", "BooruPageChoice:8", "BooruPageChoice:9" },
+                PagerButtons(flyout).Select(AutomationProperties.GetAutomationId));
+            Button current = InPager<Button>(flyout, "BooruPageChoice:8");
+            Assert.True(current.Classes.Contains("current"));
+            Assert.False(current.IsEnabled);
+            Assert.Equal(Texts.T("archive.currentPage"), AutomationProperties.GetItemStatus(current));
             number.Text = "2";
-            number.RaiseEvent(new KeyEventArgs { Key = Key.Enter, RoutedEvent = InputElement.KeyDownEvent });
+            PressEnter(number);
             Layout();
             Assert.Equal(new[] { ("cat", 1), ("cat", 9), ("cat", 8), ("cat", 2) }, harness.Search.Searches);
 
@@ -138,6 +147,11 @@ public sealed class BooruPaginationTests
         using BooruPage booru = new(harness.Services, [harness.Services, services]);
         Config profile = new() { BooruSearchPages = 5, BooruSearchPostsPerPage = 20 };
         booru.Model.Search.ReadPagerLimits = () => new(profile.BooruSearchPages, profile.BooruSearchPostsPerPage);
+        booru.View.SavePageSizeAsync = size =>
+        {
+            profile.BooruSearchPostsPerPage = size;
+            return Task.CompletedTask;
+        };
         Window window = new() { Content = booru, Width = 960, Height = 720 };
         try
         {
@@ -150,34 +164,38 @@ public sealed class BooruPaginationTests
 
             Flyout flyout = OpenPager(window, booru);
             TextBox number = InPager<TextBox>(flyout, "BooruPageNumber");
-            Button jump = InPager<Button>(flyout, "BooruPageJump");
-            TextBlock info = InPager<TextBlock>(flyout, "BooruPageInfo");
-            Assert.Equal(Texts.T("booru.ui.page.current", 1, 10), info.Text);
+            ComboBox size = InPager<ComboBox>(flyout, "BooruResultsPerPage");
+            Assert.Equal(10, size.SelectedItem);
+            Assert.Equal(Enumerable.Range(Config.BooruSearchPostsPerPageMinimum, 10), size.Items.OfType<int>());
             number.Text = "3";
+            PressEnter(number);
             Layout();
-            Assert.False(jump.IsEnabled);
-            number.RaiseEvent(new KeyEventArgs { Key = Key.Enter, RoutedEvent = InputElement.KeyDownEvent });
+            Assert.True(number.Classes.Contains("workspace-invalid"));
             BooruComponentDispatcher.Wait(booru.Model.Search.GoToPageAsync(3));
             Assert.Equal(("cat", 1), Assert.Single(bounded.Searches));
 
             profile.BooruSearchPages = 1;
             profile.BooruSearchPostsPerPage = 8;
             number.Text = "2";
-            Layout();
-            Assert.True(jump.IsEnabled);
-            jump.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(number.Classes.Contains("workspace-invalid"));
+            PressEnter(number);
             Layout();
             Assert.Equal(new[] { ("cat", 1), ("cat", 2) }, bounded.Searches);
             Assert.Equal(new[] { 10, 10 }, bounded.SearchLimits);
             Assert.False(Find<Button>(BooruWorkbenchView.NextName).IsEnabled);
-            Assert.Equal(Texts.T("booru.ui.page.current", 2, 10), info.Text);
+            OpenPager(window, booru);
+            Assert.Equal(10, size.SelectedItem);
+            Assert.Empty(PagerButtons(flyout));
+            flyout.Hide();
 
             booru.ShowQuery("dog");
             BooruComponentDispatcher.Wait(booru.Model.Search.SubmitAsync());
             Layout();
             Assert.Equal(("dog", 1), bounded.Searches.Last());
             Assert.Equal(8, bounded.SearchLimits.Last());
-            Assert.Equal(Texts.T("booru.ui.page.current", 1, 8), info.Text);
+            OpenPager(window, booru);
+            Assert.Equal(8, size.SelectedItem);
+            flyout.Hide();
             Assert.False(Find<Button>(BooruWorkbenchView.NextName).IsEnabled);
             Assert.Empty(harness.Search.Searches);
 
@@ -186,10 +204,11 @@ public sealed class BooruPaginationTests
             booru.View.SearchTabs.RestoreTargets(new(0, [saved]));
             Layout();
             OpenPager(window, booru);
-            Assert.Equal(Texts.T("booru.ui.page.current", 1, 10), info.Text);
+            Assert.Equal(10, size.SelectedItem);
             number.Text = "3";
+            PressEnter(number);
             Layout();
-            Assert.False(jump.IsEnabled);
+            Assert.True(number.Classes.Contains("workspace-invalid"));
             Assert.Equal(3, bounded.Searches.Count);
 
             booru.View.SearchTabs.RestoreTargets(new(0, [saved with { Page = 3 }]));
@@ -199,6 +218,25 @@ public sealed class BooruPaginationTests
             BooruComponentDispatcher.Wait(booru.Model.Search.RetryAsync());
             Assert.Equal(("cat", 1), bounded.Searches.Last());
             Assert.Equal(10, bounded.SearchLimits.Last());
+            Layout();
+
+            // The picker saves the profile and restarts the executed query, even with an unsent edit.
+            BooruComponentDispatcher.Wait(booru.Model.Search.GoToPageAsync(2));
+            Find<TextBox>(BooruWorkbenchView.InputName).Text = "fox";
+            Layout();
+            OpenPager(window, booru);
+            size.SelectedItem = 6;
+            Layout();
+            Assert.False(flyout.IsOpen);
+            Assert.Equal(6, profile.BooruSearchPostsPerPage);
+            Assert.Equal(new[] { 10, 10, 8, 10, 10, 6 }, bounded.SearchLimits);
+            Assert.Equal(("cat", 1), bounded.Searches.Last());
+            Assert.Equal("fox", booru.Model.Search.View.Input);
+            Assert.Null(booru.Model.Search.View.LastResultPage);
+
+            OpenPager(window, booru);
+            Assert.Equal(6, size.SelectedItem);
+            Assert.Equal(6, bounded.Searches.Count);
         }
         finally { window.Close(); }
 
@@ -351,94 +389,59 @@ public sealed class BooruPaginationTests
 
             Flyout flyout = OpenPager(window, page);
             TextBox number = InPager<TextBox>(flyout, "BooruPageNumber");
-            Button jump = InPager<Button>(flyout, "BooruPageJump");
-            TextBlock hint = InPager<TextBlock>(flyout, BooruWorkbenchView.JumpHintName);
-
-            Assert.False(hint.IsVisible);
+            Assert.Equal(Texts.T("booru.ui.page.jump"), number.PlaceholderText);
+            Assert.Equal(Texts.T("booru.ui.page.jump"), AutomationProperties.GetName(number));
+            Assert.Null(AutomationProperties.GetHelpText(number));
+            Assert.Null(ToolTip.GetTip(number));
             Assert.False(number.Classes.Contains("workspace-invalid"));
-            Assert.False(jump.IsEnabled);
-            Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(hint));
-            Assert.True(ToolTip.GetShowOnDisabled(jump));
-            Assert.Equal(Texts.T("booru.pageJump.range", 12), AutomationProperties.GetHelpText(number));
+            Assert.Single(PagerButtons(flyout));
+            Assert.Same(number, Assert.Single(((Control)flyout.Content!).GetLogicalDescendants().OfType<TextBox>(),
+                field => field.IsEffectivelyVisible));
+            Assert.Single(((Control)flyout.Content!).GetLogicalDescendants().OfType<TextBlock>(), block => block.IsVisible);
+            Assert.NotNull(flyout.FlyoutPresenterTheme);
+            Assert.Same(flyout.FlyoutPresenterTheme, number.GetVisualAncestors().OfType<FlyoutPresenter>().Single().Theme);
+            Assert.True(number.IsFocused);
             PressEnter(number);
             Layout();
-            Assert.False(hint.IsVisible);
-            Assert.False(number.Classes.Contains("workspace-invalid"));
+            Assert.Null(ToolTip.GetTip(number));
             Assert.Single(harness.Search.Searches);
 
-            number.Text = "abc";
-            Layout();
-            PressEnter(number);
-            Layout();
-            Assert.True(flyout.IsOpen && hint.IsEffectivelyVisible);
-            Assert.Equal(Texts.T("booru.pageJump.range", 12), hint.Text);
-            Assert.True(number.Classes.Contains("workspace-invalid"));
-            Assert.False(jump.IsEnabled);
-            Assert.Single(harness.Search.Searches);
-
-            number.Text = "0";
-            Layout();
-            PressEnter(number);
-            Layout();
-            string zeroHint = hint.Text!;
-            Assert.True(hint.IsVisible);
-            Assert.True(hint.Classes.Contains("workspace-error"));
-            Assert.Equal(Texts.T("booru.pageJump.belowMinimum", 12), zeroHint);
-            Assert.DoesNotContain("booru.pageJump.", zeroHint, StringComparison.Ordinal);
-            Assert.True(number.Classes.Contains("workspace-invalid"));
-            Assert.False(jump.IsEnabled);
-            Assert.Equal(zeroHint, AutomationProperties.GetHelpText(number));
-            Assert.Equal(zeroHint, ToolTip.GetTip(number) as string);
-            Assert.Equal(zeroHint, AutomationProperties.GetHelpText(jump));
-            Assert.Equal(zeroHint, ToolTip.GetTip(jump) as string);
-            Assert.Single(harness.Search.Searches);
-
-            number.Text = "1";
-            Layout();
-            PressEnter(number);
-            Layout();
-            string currentHint = hint.Text!;
-            Assert.True(hint.IsVisible);
-            Assert.Equal(Texts.T("booru.pageJump.current", 1), currentHint);
-            Assert.DoesNotContain("booru.pageJump.", currentHint, StringComparison.Ordinal);
-            Assert.True(number.Classes.Contains("workspace-invalid"));
-            Assert.False(jump.IsEnabled);
-            Assert.Equal(currentHint, AutomationProperties.GetHelpText(number));
-            Assert.Single(harness.Search.Searches);
-
-            number.Text = "13";
-            Layout();
-            PressEnter(number);
-            Layout();
-            string aboveHint = hint.Text!;
-            Assert.True(hint.IsVisible);
-            Assert.Equal(Texts.T("booru.pageJump.aboveMaximum", 12), aboveHint);
-            Assert.DoesNotContain("booru.pageJump.", aboveHint, StringComparison.Ordinal);
-            Assert.True(number.Classes.Contains("workspace-invalid"));
-            Assert.False(jump.IsEnabled);
-            Assert.Equal(aboveHint, AutomationProperties.GetHelpText(number));
-            Assert.Single(harness.Search.Searches);
-
-            Assert.Equal(3, new[] { zeroHint, currentHint, aboveHint }.Distinct(StringComparer.Ordinal).Count());
+            foreach ((string input, string hint) in new[]
+            {
+                ("abc", Texts.T("booru.pageJump.invalidNumber")),
+                ("0", Texts.T("booru.pageJump.belowMinimum")),
+                ("1", Texts.T("booru.pageJump.current", 1)),
+                ("13", Texts.T("booru.pageJump.aboveMaximum", 12))
+            })
+            {
+                number.Text = input;
+                Assert.False(number.Classes.Contains("workspace-invalid"));
+                PressEnter(number);
+                Layout();
+                Assert.True(flyout.IsOpen);
+                Assert.True(number.Classes.Contains("workspace-invalid"));
+                Assert.True(number.TryFindResource("Workspace.Error", out object? errorBrush));
+                Assert.Same(errorBrush, number.BorderBrush);
+                Border outline = Assert.Single(number.GetVisualDescendants().OfType<Border>(),
+                    border => border.Name == "PART_ContentPresenterBorder");
+                Assert.Same(errorBrush, outline.BorderBrush);
+                Assert.Equal(hint, AutomationProperties.GetHelpText(number));
+                Assert.Equal(hint, ToolTip.GetTip(number));
+                Assert.Single(harness.Search.Searches);
+            }
 
             number.Text = "2";
-            Layout();
-            Assert.False(hint.IsVisible);
+            Assert.Null(ToolTip.GetTip(number));
             Assert.False(number.Classes.Contains("workspace-invalid"));
-            Assert.True(jump.IsEnabled);
             PressEnter(number);
             Layout();
             Assert.Equal(new[] { ("cat", 1), ("cat", 2) }, harness.Search.Searches);
             Assert.True(string.IsNullOrEmpty(number.Text));
-            Assert.False(hint.IsVisible);
-            Assert.False(number.Classes.Contains("workspace-invalid"));
-            Assert.False(jump.IsEnabled);
+            Assert.Null(ToolTip.GetTip(number));
 
             Assert.False(flyout.IsOpen);
             OpenPager(window, page);
             number.Text = "9";
-            Layout();
-            Assert.True(jump.IsEnabled);
             PressEnter(number);
             Layout();
             Assert.Equal(new[] { ("cat", 1), ("cat", 2), ("cat", 9) }, harness.Search.Searches);
@@ -448,17 +451,16 @@ public sealed class BooruPaginationTests
             Assert.False(flyout.IsOpen);
             OpenPager(window, page);
             number.Text = "10";
-            Layout();
             PressEnter(number);
             Layout();
-            Assert.True(hint.IsVisible);
-            Assert.Equal(Texts.T("booru.pageJump.aboveMaximum", 9), hint.Text);
             Assert.True(number.Classes.Contains("workspace-invalid"));
-            Assert.False(jump.IsEnabled);
+            Assert.Equal(Texts.T("booru.pageJump.aboveMaximum", 9), ToolTip.GetTip(number));
             Assert.Equal(new[] { ("cat", 1), ("cat", 2), ("cat", 9) }, harness.Search.Searches);
+            InPager<Button>(flyout, "BooruPageChoice:8").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Layout();
+            Assert.Equal(new[] { ("cat", 1), ("cat", 2), ("cat", 9), ("cat", 8) }, harness.Search.Searches);
+            Assert.False(flyout.IsOpen);
 
-            void PressEnter(TextBox box) =>
-                box.RaiseEvent(new KeyEventArgs { Key = Key.Enter, RoutedEvent = InputElement.KeyDownEvent });
             void Layout()
             {
                 Dispatcher.UIThread.RunJobs();
@@ -518,8 +520,10 @@ public sealed class BooruPaginationTests
             Assert.Single(harness.Search.Searches);
 
             Flyout pager = OpenPager(window, page);
-            Assert.Equal(Texts.T("booru.ui.page.current", 1, 20), InPager<TextBlock>(pager, "BooruPageInfo").Text);
-            Click(InPager<Button>(pager, "BooruNextPageInFlyout"));
+            Button more = InPager<Button>(pager, "BooruLoadMorePages");
+            Assert.Equal(Texts.T("booru.ui.page.loadMore"), more.Content);
+            Assert.Same(more, Assert.Single(PagerButtons(pager)));
+            Click(more);
             Assert.Equal(2, page.Model.Search.View.Page);
             Assert.True(prev.IsEffectivelyVisible && prev.IsEnabled);
             Click(prev);
@@ -619,6 +623,12 @@ public sealed class BooruPaginationTests
         Assert.True(flyout.IsOpen);
         return flyout;
     }
+
+    private static void PressEnter(TextBox box) =>
+        box.RaiseEvent(new KeyEventArgs { Key = Key.Enter, RoutedEvent = InputElement.KeyDownEvent });
+
+    private static IEnumerable<Button> PagerButtons(Flyout flyout) =>
+        ((Control)flyout.Content!).GetLogicalDescendants().OfType<Button>();
 
     private static T InPager<T>(Flyout flyout, string id) where T : Control =>
         Assert.Single(Assert.IsAssignableFrom<Control>(flyout.Content).GetLogicalDescendants().OfType<T>(),

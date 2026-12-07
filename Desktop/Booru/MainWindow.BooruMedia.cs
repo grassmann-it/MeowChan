@@ -54,6 +54,7 @@ public partial class MainWindow
     {
         BooruWorkbenchView view = page.View;
         view.SaveResultView = mode => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruPageView = mode.ToString()), "booru.saveResultView");
+        view.SavePageSizeAsync = size => _session.SaveViewPreferencesAsync(config => config.BooruSearchPostsPerPage = size);
         view.SaveMediaSidebar = open => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruMediaSidebar = open), "booru.saveMediaSidebar");
         view.MediaSidebarSettings = CreateQuickSettingsHost();
         // booru-design-final 3: confirmations of the page (a load queued, a tab notice of kind info) are toasts, not lines under the results.
