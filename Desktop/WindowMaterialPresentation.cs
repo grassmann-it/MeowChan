@@ -48,7 +48,7 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
     private SolidColorBrush? _tint;
     private SolidColorBrush? _opaqueTint;
     private DrawingBrush? _grain;
-    private ImageBrush? _grainTile;
+    private WriteableBitmap? _grainBitmap;
     private IBrush? _brush;
     private byte _alpha;
     private List<IDisposable>? _surfaceOverrides;
@@ -250,7 +250,16 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         Tint = default;
     }
 
-    public void Dispose() => Stop();
+    public void Dispose()
+    {
+        try { Stop(); }
+        finally
+        {
+            _grain = null;
+            _grainBitmap?.Dispose();
+            _grainBitmap = null;
+        }
+    }
 
     private void OnTimerTick(object? sender, EventArgs e) => RefreshEnvironment();
 
@@ -386,11 +395,12 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         var drawing = new DrawingGroup();
         drawing.Children.Add(new GeometryDrawing { Geometry = rectangle, Brush = tint });
         // ImageBrush belongs to the window's Avalonia dispatcher.
-        _grainTile ??= new ImageBrush(GrainTile.Create())
+        _grainBitmap ??= GrainTile.Create();
+        var grain = new ImageBrush(_grainBitmap)
         {
             Stretch = Stretch.None, Opacity = WindowMaterialPolicy.GrainOpacity,
         };
-        drawing.Children.Add(new GeometryDrawing { Geometry = rectangle, Brush = _grainTile });
+        drawing.Children.Add(new GeometryDrawing { Geometry = rectangle, Brush = grain });
         return new DrawingBrush
         {
             Drawing = drawing, TileMode = TileMode.Tile, Stretch = Stretch.None,
@@ -405,15 +415,23 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         internal static WriteableBitmap Create()
         {
             var bitmap = new WriteableBitmap(new PixelSize(Size, Size), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
-            var pixels = new int[Size];
-            var random = new Random(317);
-            using var buffer = bitmap.Lock();
-            for (int y = 0; y < Size; y++)
+            try
             {
-                for (int x = 0; x < Size; x++) pixels[x] = random.Next(2) == 0 ? unchecked((int)0xff000000) : -1;
-                Marshal.Copy(pixels, 0, buffer.Address + y * buffer.RowBytes, Size);
+                var pixels = new int[Size];
+                var random = new Random(317);
+                using var buffer = bitmap.Lock();
+                for (int y = 0; y < Size; y++)
+                {
+                    for (int x = 0; x < Size; x++) pixels[x] = random.Next(2) == 0 ? unchecked((int)0xff000000) : -1;
+                    Marshal.Copy(pixels, 0, buffer.Address + y * buffer.RowBytes, Size);
+                }
+                return bitmap;
             }
-            return bitmap;
+            catch
+            {
+                bitmap.Dispose();
+                throw;
+            }
         }
     }
 }

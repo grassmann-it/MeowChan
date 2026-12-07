@@ -67,8 +67,11 @@ internal sealed class ArchiveIndexCache(string profileDirectory)
             var options = MediaLibraryIndexCache.CreateSnapshotReadOptions(token);
             var loaded = ImmutableDictionary.CreateBuilder<ResourceId, ArchiveThreadBlock>();
             Dictionary<ResourceId, SavedRow> saved = new(count);
+            List<ArchiveThreadBlock>? prefix = publishPreview != null && count > ArchiveIndexPreview.ThreadLimit
+                ? new(ArchiveIndexPreview.ThreadLimit) : null;
             using SqliteCommand select = ArchiveSql.Command(db, read, """
                 SELECT source, board, thread, captured, payload, digest FROM threads
+                ORDER BY captured DESC, source, board, thread
                 """);
             using SqliteDataReader rows = select.ExecuteReader();
             while (rows.Read())
@@ -88,15 +91,18 @@ internal sealed class ArchiveIndexCache(string profileDirectory)
                     || !loaded.TryAdd(id, row)) throw Invalid();
                 saved.Add(id, new(new(row), digest, row.Entries.Length, MediaLibraryIndexCache.PlainLowerBoundBytes(row.Entries)));
 
-                if (publishPreview != null && count > ArchiveIndexPreview.ThreadLimit && loaded.Count == ArchiveIndexPreview.ThreadLimit
-                    && RegularProfileFile.TryGetIdentity(_path) == identity)
+                if (prefix == null) continue;
+                prefix.Add(row);
+                if (prefix.Count != ArchiveIndexPreview.ThreadLimit) continue;
+                if (RegularProfileFile.TryGetIdentity(_path) == identity)
                 {
-                    var entries = loaded.Values.SelectMany(item => item.Entries)
+                    var entries = prefix.SelectMany(item => item.Entries)
                         .Where(entry => entry.Presence == MediaLibraryPresence.Present).Take(ArchiveIndexPreview.EntryLimit);
-                    var threads = loaded.Values.Select(item => item.Summary).ToArray();
-                    publishPreview(new(new MediaLibrarySnapshot(entries, [], [], complete: false,
+                    var threads = prefix.Select(item => item.Summary).ToArray();
+                    publishPreview?.Invoke(new(new MediaLibrarySnapshot(entries, [], [], complete: false,
                         archiveThreads: Array.AsReadOnly(threads)), count));
                 }
+                prefix = null;
             }
             if (loaded.Count != count || RegularProfileFile.TryGetIdentity(_path) != identity) throw Invalid();
             _file = identity;
