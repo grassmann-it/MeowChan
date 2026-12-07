@@ -55,7 +55,7 @@ public sealed class IconRoleSourceTests
         }
 
         Assert.Equal(Enum.GetValues<Presentation>(), scanned.Order().ToArray());
-        Assert.True(missing.Count == 0, "Missing icon roles:\n" + string.Join("\n", missing));
+        Assert.True(missing.Count == 0, "Missing icon roles:\n" + string.Join("\n", missing.Distinct()));
 
         void Check(Presentation kind, string role, string file, int line)
         {
@@ -129,6 +129,12 @@ public sealed class IconRoleSourceTests
         foreach (AssignmentExpressionSyntax assignment in root.DescendantNodes().OfType<AssignmentExpressionSyntax>()
                      .Where(assignment => assignment.Left.GetLastToken().ValueText == "Role"))
             yield return (Presentation.Vector, assignment.Right);
+
+        // Workspace role constants also feed glyphs through locals and state tables.
+        foreach (MemberAccessExpressionSyntax member in root.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
+                     .Where(member => member.Expression.GetLastToken().ValueText == "WorkspaceIcons"
+                         && !member.Name.Identifier.ValueText.EndsWith("Class", StringComparison.Ordinal)))
+            yield return (Presentation.Vector, member);
     }
 
     private static IEnumerable<string> RoleValues(ExpressionSyntax expression, IReadOnlyDictionary<string, string> workspaceKeys) =>
