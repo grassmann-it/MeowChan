@@ -32,6 +32,27 @@ public sealed class DownloadsInspectorUx5Tests
     private static readonly DateTimeOffset Now = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public void InspectorWithoutSelectionShowsTheNarrowEmptyState() => Run(fixture =>
+    {
+        fixture.ShowThreads([Thread(1)]);
+        fixture.Select();
+        if (!fixture.Find<Border>("WorkspaceInspector").IsVisible)
+            fixture.CallWindow("ToggleWorkspaceDetails");
+        fixture.Layout();
+
+        WorkspaceEmptyState empty = fixture.Find<WorkspaceEmptyState>("InspectorEmptyState");
+        Assert.True(empty.IsEffectivelyVisible);
+        Assert.Contains(WorkspaceEmptyState.NarrowClass, empty.Classes);
+        Assert.NotNull(empty.Mascot);
+        Assert.Equal(Texts.T("emptyState.details.title"), empty.Title);
+        Assert.Equal(Texts.T("detail.empty"), empty.Sentence!.Text);
+
+        fixture.Select(1);
+        Assert.False(empty.IsVisible);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public void InspectorExplainsDisabledActionsAndUsesPlatformEscapeKey() => Run(fixture =>
     {
         DesktopThreadEntry uncaptured = Thread(1, directory: "");

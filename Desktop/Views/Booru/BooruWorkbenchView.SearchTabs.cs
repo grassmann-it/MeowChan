@@ -225,25 +225,29 @@ internal sealed partial class BooruWorkbenchView
     private void RenderBottomStatus(BooruSearchView view)
     {
         bool below = view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty && !_retry.IsVisible;
-        bool empty = below && view.VisibleRows.IsEmpty;
-        bool paged = below && !empty && _position.IsVisible;
+        bool noResults = below && view.VisibleRows.IsEmpty;
+        bool idle = view.Status == BooruSearchStatus.Idle && !view.NeedsLoad
+            && !_disabledSourceHost.IsVisible && !BooruText.SearchShowsRepair(view, _repair);
+        bool paged = below && !noResults && _position.IsVisible;
         string? resultNotice = paged ? LoadFilterSummary(view, view.VisibleRows.Length) : null;
         if (paged && view.HiddenCount > 0)
         {
             string hidden = Texts.T("booru.content.hidden", view.HiddenCount);
             resultNotice = resultNotice == null ? hidden : hidden + Environment.NewLine + resultNotice;
         }
-        _emptySearchResults.IsVisible = empty;
-        if (empty)
+        _emptySearchResults.IsVisible = idle || noResults;
+        if (_emptySearchResults.IsVisible)
         {
-            _emptySearchResults.Sentence!.Text = _statusText.Text;
-            _resetLoadFilter.IsVisible = LoadFilterSummary(view, 0) is not null;
+            bool filtered = noResults && LoadFilterSummary(view, 0) is not null;
+            string title = idle ? "emptyState.booru.searchTitle" : filtered ? "emptyState.filtered.title" : "emptyState.booru.emptyTitle";
+            _emptySearchResults.Show(_statusText.Text ?? string.Empty, filtered ? _resetLoadFilter : null, Texts.T(title));
+            _resetLoadFilter.IsVisible = filtered;
             _resetLoadFilter.Content = Texts.T("booru.ui.loadFilter.all");
         }
-        _bottomStatusHost.IsVisible = below && !empty && (!paged || resultNotice is not null);
+        _bottomStatusHost.IsVisible = below && !noResults && (!paged || resultNotice is not null);
         _bottomBar.IsVisible = _bottomStatusHost.IsVisible
             || !SelectionInGallery(view) && _resultSelection.IsVisible;
-        WorkViewElement.SetStateVisible(_statusHost, !below && !_disabledSourceHost.IsVisible);
+        WorkViewElement.SetStateVisible(_statusHost, !below && !idle && !_disabledSourceHost.IsVisible);
         string? executed = ExecutedSearchText(view);
         _positionStatus = paged ? string.Join(Environment.NewLine, _statusText.Text, executed) : executed;
         AutomationProperties.SetLiveSetting(_position, paged ? AutomationLiveSetting.Polite : AutomationLiveSetting.Off);

@@ -386,6 +386,44 @@ public sealed class BooruListLayoutTests
         Assert.Empty(fixture.Harness.Queue.Loads);
     });
 
+    [Fact]
+    public void IdleSearchEmptyResultsAndEmptyWatchersUseTheSharedState() => Run(() =>
+    {
+        BooruUiHarness harness = new();
+        harness.Search.OnSearch = (query, number, _) => Task.FromResult(
+            BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(query, number, true, [])));
+        using BooruPage page = new(harness.Services);
+        Window window = new() { Content = page, Width = 1200, Height = 820 };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            WorkspaceEmptyState empty = Find<WorkspaceEmptyState>(page, "BooruEmptySearchResults");
+            Assert.True(empty.IsEffectivelyVisible);
+            Assert.NotNull(empty.Mascot);
+            Assert.Equal(Texts.T("emptyState.booru.searchTitle"), empty.Title);
+            Assert.Equal(Texts.T("booru.ui.status.idle"), empty.Sentence!.Text);
+            Assert.False(Find<Border>(page, BooruWorkbenchView.StatusName).IsEffectivelyVisible);
+
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(empty.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("emptyState.booru.emptyTitle"), empty.Title);
+            Assert.Equal(Texts.T("booru.ui.status.empty", "cat", 1), empty.Sentence!.Text);
+
+            page.View.ShowWatchers();
+            BooruComponentDispatcher.Wait(page.ActivateAsync());
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            WorkspaceEmptyState watchers = Find<WorkspaceEmptyState>(page, "BooruWatchersEmptyState");
+            Assert.True(watchers.IsEffectivelyVisible);
+            Assert.NotNull(watchers.Mascot);
+            Assert.Equal(Texts.T("emptyState.watchers.title"), watchers.Title);
+            Assert.Equal(Texts.T("booru.ui.watchers.empty"), watchers.Sentence!.Text);
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData("en", "Results shown: {0} of {1} · “{2}” hides {3}.")]
     [InlineData("fr", "Résultats affichés : {0} sur {1} · le filtre « {2} » en masque {3}.")]

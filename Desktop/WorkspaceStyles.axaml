@@ -1152,6 +1152,7 @@
         <x:Double x:Key="Workspace.Size.EmptyStateWidth">400</x:Double>
         <!-- UIX-15: empty states and first run use the Display role. The mascot uses the shared 64 DIP runtime size. -->
         <x:Double x:Key="Workspace.Size.EmptyStateMascot">64</x:Double>
+        <x:Double x:Key="Workspace.Size.EmptyStateNarrowMascot">32</x:Double>
         <x:Double x:Key="Workspace.Size.EmptyStateCompactWidth">560</x:Double>
         <Thickness x:Key="Workspace.Inset.Footer">16,12</Thickness>
         <Thickness x:Key="Workspace.Inset.Button">10,5</Thickness>
@@ -1240,6 +1241,18 @@
     <Style Selector="TextBlock.workspace-empty-text, SelectableTextBlock.workspace-empty-text">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /><Setter Property="LineSpacing" Value="{StaticResource Workspace.Space.2}" />
         <Setter Property="HorizontalAlignment" Value="Center" /><Setter Property="TextAlignment" Value="Center" /><Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="controls|WorkspaceEmptyState.workspace-empty-narrow">
+        <Setter Property="Margin" Value="{StaticResource Workspace.Inset.Message}" />
+        <Setter Property="Spacing" Value="{StaticResource Workspace.Space.4}" />
+    </Style>
+    <Style Selector="controls|WorkspaceEmptyState.workspace-empty-narrow > Image.workspace-empty-mascot">
+        <Setter Property="Width" Value="{StaticResource Workspace.Size.EmptyStateNarrowMascot}" />
+        <Setter Property="Height" Value="{StaticResource Workspace.Size.EmptyStateNarrowMascot}" />
+    </Style>
+    <Style Selector="controls|WorkspaceEmptyState.workspace-empty-narrow > TextBlock.workspace-empty-title">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Section}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.LineHeight.Body}" />
     </Style>
     <!-- First run uses the same state as a compact band under Details, so the source choices keep their initial viewport position. -->
     <Style Selector="controls|WorkspaceEmptyState.workspace-empty-compact">

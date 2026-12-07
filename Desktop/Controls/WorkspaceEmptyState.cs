@@ -31,6 +31,9 @@ internal sealed class WorkspaceEmptyState : StackPanel
     /// <summary>The style class of the compact first-run form.</summary>
     internal const string CompactClass = "workspace-empty-compact";
 
+    /// <summary>The centred form with smaller artwork and type for narrow panels.</summary>
+    internal const string NarrowClass = "workspace-empty-narrow";
+
     /// <summary>The style class of the copy column in the compact form.</summary>
     internal const string CompactContentClass = "workspace-empty-compact-content";
 
@@ -79,9 +82,13 @@ internal sealed class WorkspaceEmptyState : StackPanel
                 return;
             }
 
+            bool newHeader = _titleText == null;
             EnsureTitleText().Text = normalized;
-            EnsureMascot();
-            PlaceHeader();
+            if (newHeader)
+            {
+                EnsureMascot();
+                PlaceHeader();
+            }
             UpdateAutomation();
         }
     }
@@ -191,7 +198,12 @@ internal sealed class WorkspaceEmptyState : StackPanel
         if (_mascotFollowing || _mascot == null) return;
         _mascotFollowing = true;
         Image mascot = _mascot;
-        ThemeLogo.Follow(mascot, variant => mascot.Source = ThemeLogo.BitmapFor(variant));
+        ThemeLogo.Follow(mascot, variant =>
+        {
+            bool shown = !MascotStore.IsHidden;
+            mascot.IsVisible = shown;
+            mascot.Source = shown ? ThemeLogo.BitmapFor(variant) : null;
+        });
     }
 
     private void PlaceHeader()

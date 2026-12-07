@@ -199,6 +199,11 @@ public sealed class TaggingLayoutRhythmTests
         {
             RenderSnapshot(page, snapshot, filter, groupId, ungrouped);
             Assert.Equal(kind, page.EmptyKind);
+            WorkspaceEmptyState empty = Assert.IsType<WorkspaceEmptyState>(page.EmptyText.Parent);
+            Assert.True(empty.IsVisible);
+            Assert.NotNull(empty.Mascot);
+            Assert.False(string.IsNullOrWhiteSpace(empty.Title));
+            Assert.False(string.IsNullOrWhiteSpace(empty.Sentence!.Text));
             Button[] recommendations = { page.StartButton, page.EmptyMediaButton, page.EmptyShowAllButton, page.EmptyReviewSkippedButton };
             Assert.Same(primary, Assert.Single(recommendations.Where(b => b.Classes.Contains("primary"))));
             Assert.True(primary.IsEnabled);

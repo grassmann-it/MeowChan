@@ -246,7 +246,7 @@ public sealed partial class TaggingPage
         {
             Name = "TaggingPanel", IsVisible = false, TitleKey = "media.layout.panel", EmptyKey = "tagging.page.panel.empty",
             CloseKey = "media.panel.close", ToggleCommandId = PanelCommand, DecisionKeyContext = "tagging",
-            ShowEmptyTitle = true, SingleClickActs = true, PixelOwner = PreviewOwner.TaggingSidebar,
+            ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.title", SingleClickActs = true, PixelOwner = PreviewOwner.TaggingSidebar,
             Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8)
         };
         panel[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge");

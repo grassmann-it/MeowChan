@@ -122,4 +122,49 @@ public sealed class WorkspaceEmptyStateThemedTests
             }
             finally { window.Close(); }
         });
+
+    [Fact]
+    public void HiddenMascotsReleaseTheirSourceAndKeepTheCopyAndActionDuringModeChanges() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            string originalMode = MascotStore.Mode;
+            Button action = new() { Content = "Open reader" };
+            WorkspaceEmptyState state = WorkspaceEmptyState.Create("Empty", "Choose a thread.", action);
+            state.Classes.Add(WorkspaceEmptyState.NarrowClass);
+            state.Title = "Open a thread";
+            Window window = new() { Width = 180, Height = 300, Content = state };
+            try
+            {
+                MascotStore.SetMode(Config.MascotModeHidden);
+                window.Show();
+                window.UpdateLayout();
+                Image mascot = Assert.IsType<Image>(state.Mascot);
+                Assert.False(mascot.IsEffectivelyVisible);
+                Assert.Null(mascot.Source);
+                Assert.True(state.TitleText!.IsEffectivelyVisible);
+                Assert.True(state.Sentence!.IsEffectivelyVisible);
+                Assert.True(action.IsEffectivelyVisible);
+                double hiddenHeight = state.Bounds.Height;
+
+                MascotStore.SetMode(Config.MascotModeBuiltin);
+                window.UpdateLayout();
+                Assert.True(mascot.IsEffectivelyVisible);
+                Assert.Same(ThemeLogo.BitmapFor(mascot.ActualThemeVariant), mascot.Source);
+                Assert.True(state.Bounds.Height > hiddenHeight);
+
+                MascotStore.SetMode(Config.MascotModeHidden);
+                window.UpdateLayout();
+                Assert.False(mascot.IsEffectivelyVisible);
+                Assert.Null(mascot.Source);
+                Assert.Equal(hiddenHeight, state.Bounds.Height);
+                Assert.Same(action, state.Action);
+                Assert.Equal("Choose a thread.", AutomationProperties.GetHelpText(state));
+            }
+            finally
+            {
+                window.Close();
+                MascotStore.SetMode(originalMode);
+            }
+        });
 }

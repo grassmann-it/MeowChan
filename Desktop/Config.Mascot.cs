@@ -28,9 +28,9 @@ public partial class Config
     internal const int MascotSourceEdgePxMaximum = 4096;
 
     /// <summary>
-    /// TS-30: which mascot the window header, the window icons and the tray show. "Builtin" keeps the orange and grey cats,
+    /// Which mascot the header, empty states, window icons and tray show. "Builtin" keeps the orange and grey cats,
     /// "Custom" uses the own mascot set (a slot that is not filled falls back to the built-in cat of that variant) and "Hidden"
-    /// shows no mascot in the header while windows and the tray keep the built-in cat, because a window without an icon would
+    /// hides the mascot in the header and empty states. Windows and the tray keep the built-in cat, because a window without an icon would
     /// show the platform's executable icon. Independent of the colour theme; the executable and package icons never follow it.
     /// </summary>
     [JsonConverter(typeof(DesktopPreferenceStringConverter))]

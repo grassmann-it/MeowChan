@@ -16,6 +16,10 @@ public sealed class EmptyStateStyleTests
     [InlineData("Desktop/Shell/MainWindow.axaml", "BoardsEmptyPanel", "BoardsEmptyState")]
     [InlineData("Desktop/Views/Archive/ArchivePage.axaml", "ArchiveEmptyState", "ArchiveEmpty")]
     [InlineData("Desktop/Views/Rules/RulesPage.axaml", "RulesOverviewEmpty", "RulesOverviewEmptyText")]
+    [InlineData("Desktop/Shell/MainWindow.axaml", "DownloadsWatchersEmptyState", "DownloadsWatchersEmptyText")]
+    [InlineData("Desktop/Shell/MainWindow.axaml", "InspectorEmptyState", "InspectorEmptyText")]
+    [InlineData("Desktop/Views/Diagnostics/DiagnosticsPage.axaml", "DiagnosticsEmptyState", "DiagnosticsEmpty")]
+    [InlineData("Desktop/Views/Plugins/PluginsPage.axaml", "PluginsEmptyState", "PluginsEmpty")]
     public void TheCentredEmptyStatesAreTheSharedControlWithTheSharedSentenceClass(string file, string panel, string sentence)
     {
         XDocument document = XDocument.Load(Root(file));
@@ -60,9 +64,14 @@ public sealed class EmptyStateStyleTests
         Assert.Equal("Horizontal", Setting("controls|WorkspaceEmptyState.workspace-empty-compact", "Orientation"));
         Assert.Equal("{StaticResource Workspace.Size.EmptyStateCompactWidth}", Setting("controls|WorkspaceEmptyState.workspace-empty-compact", "MaxWidth"));
         Assert.Equal("{StaticResource Workspace.Space.4}", Setting("controls|WorkspaceEmptyState.workspace-empty-compact > StackPanel.workspace-empty-compact-content", "Spacing"));
+        const string narrowMascot = "controls|WorkspaceEmptyState.workspace-empty-narrow > Image.workspace-empty-mascot";
+        Assert.Equal("{StaticResource Workspace.Size.EmptyStateNarrowMascot}", Setting(narrowMascot, "Width"));
+        Assert.Equal("{StaticResource Workspace.Size.EmptyStateNarrowMascot}", Setting(narrowMascot, "Height"));
 
         string control = File.ReadAllText(Root("Desktop/Controls/WorkspaceEmptyState.cs"));
-        Assert.Contains("ThemeLogo.Follow(mascot, variant => mascot.Source = ThemeLogo.BitmapFor(variant));", control);
+        Assert.Contains("ThemeLogo.Follow(mascot, variant =>", control);
+        Assert.Contains("bool shown = !MascotStore.IsHidden;", control);
+        Assert.Contains("mascot.Source = shown ? ThemeLogo.BitmapFor(variant) : null;", control);
         Assert.DoesNotContain("Assets/meowchan", control);
         Assert.DoesNotContain("BoxShadow", control);
         Assert.DoesNotContain("Transitions", control);

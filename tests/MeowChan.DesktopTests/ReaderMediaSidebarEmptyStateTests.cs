@@ -27,7 +27,8 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
             int requests = 0;
             ReaderMediaSidebar sidebar = new()
             {
-                ShowEmptyTitle = true, EmptyKey = "emptyState.media.description", EmptyActionKey = "emptyState.media.selectFirst"
+                ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.title", EmptyKey = "emptyState.media.description",
+                EmptyActionKey = "emptyState.media.selectFirst"
             };
             sidebar.EmptyActionRequested += (_, _) => requests++;
             Window window = new() { Width = 320, Height = 820, Content = sidebar, Classes = { MotionPolicy.OffClass } };
@@ -42,7 +43,9 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
                 Assert.Equal("ReaderMediaSidebarEmptyAction", action.Name);
                 Assert.True(state.IsVisible);
                 Assert.True(action.IsVisible);
-                Assert.NotNull(state.Mascot);
+                Image mascot = Assert.IsType<Image>(state.Mascot);
+                Assert.Contains(WorkspaceEmptyState.NarrowClass, state.Classes);
+                Assert.Equal(32, mascot.Width);
                 Assert.Equal(Texts.T("emptyState.media.title"), state.Title);
                 Assert.Equal(Texts.T("emptyState.media.description"), state.Sentence!.Text);
                 Assert.Equal(Texts.T("emptyState.media.description"), sidebar.StatusText);
@@ -59,6 +62,9 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
                 window.UpdateLayout();
                 Assert.False(state.IsVisible);
                 Assert.Equal("Loading", sidebar.StatusText);
+
+                sidebar.ShowEmpty();
+                Assert.Same(mascot, state.Mascot);
             }
             finally { window.Close(); }
         });

@@ -167,6 +167,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         Name = WatcherNoticeName, Opacity = 0, Height = 0, IsHitTestVisible = false, IsVisible = false
     };
     private readonly TextBlock _watcherListNotice = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly WorkspaceEmptyState _watchersEmpty = new() { Name = "BooruWatchersEmptyState", IsVisible = false };
     private readonly TextBlock _watchersState = new() { Classes = { WorkspaceEmptyState.TextClass } };
     private readonly Button _watchersReload = new() { Classes = { "primary" } };
     private readonly Button _resetCooldown = new()
@@ -802,9 +803,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             Content = _watchers, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
         };
-        var empty = new WorkspaceEmptyState { Children = { _watchersState, _watchersReload } };
-        empty.Bind(IsVisibleProperty, _watchersState.GetObservable(IsVisibleProperty));
-        var viewport = new Panel { Children = { scroll, empty } };
+        _watchersEmpty.Children.Add(_watchersState);
+        _watchersEmpty.Children.Add(_watchersReload);
+        var viewport = new Panel { Children = { scroll, _watchersEmpty } };
         Grid.SetRow(viewport, 1);
         return new Grid
         {
@@ -1154,7 +1155,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
         bool storageVisible = view.Storage is { NearLimit: true };
         WorkViewGate.Apply(_storageHost, _workView, storageVisible, _catalogUsageRevealed);
-        _watchersState.IsVisible = view.Status != BooruWatcherListStatus.Ready;
+        _watchersEmpty.IsVisible = view.Status != BooruWatcherListStatus.Ready;
         _watchersState.Text = view.Status switch
         {
             BooruWatcherListStatus.Loading => Texts.T("booru.ui.watchers.loading"),
@@ -1162,6 +1163,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             BooruWatcherListStatus.Failed => Texts.T("booru.ui.watchers.loadFailed", BooruText.CodeText(view.Code)),
             _ => string.Empty
         };
+        _watchersEmpty.Title = view.Status == BooruWatcherListStatus.Empty ? Texts.T("emptyState.watchers.title") : null;
+        _watchersEmpty.RefreshAutomation();
         _watchersState.Classes.Set("workspace-error", view.Status == BooruWatcherListStatus.Failed);
         AutomationProperties.SetLiveSetting(_watchersState, view.Status == BooruWatcherListStatus.Failed
             ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);

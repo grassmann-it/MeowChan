@@ -257,7 +257,13 @@ public partial class PluginsPage
         C<TextBlock>("PluginsEmpty").Text = Texts.T(filtered ? "diagnostics.noMatch" : _catalog?.Entries.Count == 0 ? "plugins.noPlugins" : Filter switch
         { SourcesPluginsFilter.Sources => "plugins.emptySources", SourcesPluginsFilter.ImageFilters => "plugins.emptyFilters", _ => "plugins.empty" });
         bool empty = list == PluginList && _catalog != null && matches.Length == 0;
-        C<WorkspaceEmptyState>("PluginsEmptyState").IsVisible = empty;
+        WorkspaceEmptyState emptyState = C<WorkspaceEmptyState>("PluginsEmptyState");
+        emptyState.IsVisible = empty;
+        if (empty)
+        {
+            emptyState.Title = Texts.T(filtered ? "emptyState.filtered.title" : "emptyState.plugins.title");
+            emptyState.RefreshAutomation();
+        }
         PluginList.IsVisible = !empty;
         UpdateListEmptySpan();
         C<Button>("PluginsEmptyAdd").IsVisible = !filtered;

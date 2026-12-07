@@ -4,6 +4,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -76,6 +77,13 @@ public sealed class TagManagerDialogSearchAndActionsTests : IDisposable
             Assert.Equal(3, dialog.List.ItemCount);
             Assert.True(dialog.List.IsVisible);
             Assert.False(dialog.FilteredEmptyState.IsVisible);
+            WorkspaceEmptyState empty = Assert.Single(dialog.GetVisualDescendants().OfType<WorkspaceEmptyState>(),
+                state => state.Name == "TagManagerSelectionEmptyState");
+            Assert.True(empty.IsEffectivelyVisible);
+            Assert.Contains(WorkspaceEmptyState.NarrowClass, empty.Classes);
+            Assert.NotNull(empty.Mascot);
+            Assert.Equal(Texts.T("emptyState.tags.title"), empty.Title);
+            Assert.Equal(Texts.T("emptyState.tags.description"), empty.Sentence!.Text);
 
             TagManagerRow catRow = dialog.Session.Rows.Single(row => row.Id == cat);
             TagManagerRow dogRow = dialog.Session.Rows.Single(row => row.Id == dog);
@@ -83,6 +91,7 @@ public sealed class TagManagerDialogSearchAndActionsTests : IDisposable
             dialog.List.SelectedItems!.Add(dogRow);
             Dispatcher.UIThread.RunJobs();
             Assert.True(dialog.MergeButton.IsEnabled);
+            Assert.False(empty.IsVisible);
 
             // Filtering by tag name keeps only matching rows while preserving the multi-tag merge selection.
             dialog.SearchInput.Text = "cat";

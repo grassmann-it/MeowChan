@@ -15,6 +15,8 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
@@ -157,6 +159,25 @@ public sealed class MediaTileEnterTests
             Assert.Single(fixture.Opened);
         }
         finally { current.SetValue(null, original); }
+    });
+
+    [Fact]
+    public void TheMediaPanelWithoutSelectionShowsTheSharedStateAndSelectsTheFirstTile() => Run(fixture =>
+    {
+        fixture.Grid.SelectedIndex = -1;
+        MediaPage page = fixture.Page;
+        page.RestoreLayout(page.PageLayout with { Panel = true });
+        ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+        WorkspaceEmptyState empty = Assert.Single(panel.Frame.GetVisualDescendants().OfType<WorkspaceEmptyState>());
+        Assert.True(empty.IsVisible);
+        Assert.NotNull(empty.Mascot);
+        Assert.Equal(Texts.T("emptyState.media.title"), empty.Title);
+        Assert.Equal(Texts.T("emptyState.media.description"), empty.Sentence!.Text);
+        Button action = Assert.IsType<Button>(empty.Action);
+        Assert.True(action.IsVisible && action.IsEnabled);
+        Assert.Equal(Texts.T("emptyState.media.selectFirst"), action.Content);
+        action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(0, fixture.Grid.SelectedIndex);
     });
 
     [Fact]

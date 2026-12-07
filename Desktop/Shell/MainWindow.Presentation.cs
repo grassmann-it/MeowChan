@@ -334,6 +334,7 @@ public partial class MainWindow
         }
         LocalizeDownloadsIntake();
         LocalizeDownloadsWatchers();
+        LocalizeInspectorEmptyState();
         RefreshWorkspaceModeDescriptions();
         RefreshWorkViewNotice();
         AutomationProperties.SetName(WorkspaceModeComboBox, Texts.T("shell.mode"));
@@ -374,6 +375,10 @@ public partial class MainWindow
         RefreshSourcesPage();
         UpdateDownloadsHeaderLayout(geometryChanged: true);
     }
+
+    private void LocalizeInspectorEmptyState() => InspectorEmptyState.Show(
+        Texts.T(DownloadsWatcherTabShowing ? "emptyState.details.watcherDescription" : "detail.empty"),
+        title: Texts.T(DownloadsWatcherTabShowing ? "emptyState.details.watcherTitle" : "emptyState.details.title"));
 
     private static void LocalizeWorkspaceControl(Control control)
     {
@@ -520,6 +525,7 @@ public partial class MainWindow
         }
 
         InspectorEmptyState.IsVisible = selected == null;
+        if (selected == null) LocalizeInspectorEmptyState();
         InspectorSelection.IsVisible = selected != null;
         RefreshInspectorPreviews(selected, single);
         RefreshInspectorThreadInfo(single && InspectorInfoBody.IsVisible ? selected as ThreadRow : null);

@@ -85,6 +85,15 @@ public sealed partial class TaggingPage
             TaggingEmptyKind.FilterNoHits => Texts.T(Filter == TaggingQueueFilter.Untagged ? "tagging.page.filterEmpty.untagged" : "tagging.page.filterEmpty"),
             _ => null
         };
+        _emptyState.Title = _emptyKind switch
+        {
+            TaggingEmptyKind.QueueEmpty => Texts.T("emptyState.tagging.title"),
+            TaggingEmptyKind.AllDone => Texts.T("emptyState.tagging.reviewedTitle"),
+            TaggingEmptyKind.GroupEmpty => Texts.T("emptyState.tagging.groupTitle"),
+            TaggingEmptyKind.FilterNoHits => Texts.T("emptyState.filtered.title"),
+            _ => null
+        };
+        _emptyState.RefreshAutomation();
         _emptyMedia.Content = Texts.T(decided ? "tagging.page.empty.add" : "tagging.page.empty.media");
         _emptyMedia.IsVisible = _emptyKind is TaggingEmptyKind.QueueEmpty or TaggingEmptyKind.AllDone;
         _emptyHow.IsVisible = _emptyKind == TaggingEmptyKind.QueueEmpty;

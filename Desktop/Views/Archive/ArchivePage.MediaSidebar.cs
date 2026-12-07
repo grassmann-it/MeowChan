@@ -945,12 +945,12 @@ public partial class ArchivePage
             // Say what is true (RD-03, RD-04): a thread being read, a view being prepared or a view without posts is no "select a post".
             bool threadLoading = (_thread == null && _selectedThread != null && _busy) || (_thread != null && Projection == null);
             bool noPosts = _thread != null && Projection is { Count: 0 };
-            string text = Texts.T(ReaderMediaSidebarRules.EmptyTextKey(threadLoading, noPosts));
-            if (threadLoading) sidebar.ShowThreadLoading(text); // the previous picture stays until the new post is known
+            string keyForState = ReaderMediaSidebarRules.EmptyTextKey(threadLoading, noPosts);
+            if (threadLoading) sidebar.ShowThreadLoading(Texts.T(keyForState)); // the previous picture stays until the new post is known
             else
             {
-                sidebar.ShowEmpty(text);
-                ScheduleSidebarAnnouncement(noPosts ? text : Texts.T("reader.sidebar.regionEmpty"));
+                sidebar.ShowEmpty(keyForState, noPosts ? "reader.sidebar.title" : null);
+                ScheduleSidebarAnnouncement(Texts.T(noPosts ? keyForState : "reader.sidebar.regionEmpty"));
             }
             return;
         }
