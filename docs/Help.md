@@ -4154,10 +4154,11 @@ demselben SHA-256 zählen nur einmal zur Bytessumme. Gehört derselbe Inhalt zu
 verschiedenen Endungen, findest du ihn unter **Mehrere Endungen**. Dateien mit
 bekannter Größe und unbestätigtem Hash können in der Detailliste erscheinen.
 
-Use **Managed images…** (**Verwaltete Bilder…**) in the Media toolbar to manage
-saved copies. The **⋯** menu has **Refresh**. On a narrow grid, **Layout** can move into the **View**
-section of this menu. Search and filters stay on the left, and the sort criterion
-and direction stay at the right edge of the grid. **Show captured but missing
+Open **Managed images…** (**Verwaltete Bilder…**) from the **⋯** page menu of Media to manage
+saved copies; an empty library shows it as a button beside the menu. The **⋯** menu also has **Refresh**.
+On a narrow grid, **Layout** can move into the **View** section of this menu. Search, filters, the sort
+criterion and its direction start the one header row; **Layout**, the page menu and the panel switches
+stay at the right edge of the grid. **Show captured but missing
 files** (**Erfasste, aber fehlende Dateien zeigen**) is in Filters, with the
 active chip **Including missing files** (**Mit fehlenden Dateien**).
 
@@ -5708,7 +5709,7 @@ For backups, keep the profile (including `local-imports.json`), the
 
 ## Managed images and recycle bins
 
-Open **Media → Managed images…** and choose **Import as managed…** to store image
+Open **Media → page menu (⋯) → Managed images…** and choose **Import as managed…** to store image
 copies inside the profile. For an eligible image from **Own imports**, open the
 tile’s context menu in Media and choose **Copy to managed images…**. The existing
 file and its references stay in place. The managed copy takes additional space.

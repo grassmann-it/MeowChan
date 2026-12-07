@@ -19,7 +19,8 @@ namespace MeowChan;
 
 public sealed partial class MediaPage
 {
-    private readonly PageHeader _mediaTitleBar = new() { Name = "MediaTitleBar", MaxHeight = 36, Classes = { PageHeader.ToolbarHeaderClass } };
+    private readonly PageHeader _mediaTitleBar = new() { Name = "MediaTitleBar", Classes = { PageHeader.ToolbarHeaderClass } };
+    private readonly Grid _mediaTitleQuery = new() { Name = "MediaTitleQuery", ColumnDefinitions = new("*,Auto") };
     private readonly TrimTipTextBlock _mediaHeaderContext = new()
     {
         Name = "MediaHeaderContext", Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center, IsVisible = false
@@ -117,13 +118,12 @@ public sealed partial class MediaPage
         }
         StyleToolbarButton(_more);
         PageHeader.SetRole(_more, PageHeaderRole.More);
+        // The page-action part of the one header row: the count, placed actions with Layout, and the page menu at its end.
         _mediaTitleBar.Children.AddRange([_mediaHeaderContext, _mediaHeaderActions, _more]);
-        _mediaTitleBar.SizeChanged += (_, e) => { if (e.WidthChanged) ScheduleHeaderFit(); };
         _mediaHeaderContext.PropertyChanged += (_, e) =>
         {
             if (e.Property == TextBlock.TextProperty) ScheduleHeaderFit();
         };
-        AttachToolbarCustomizer(_mediaTitleBar);
         AutomationProperties.SetAutomationId(_managedImages, _managedImages.Name);
         _managedImages.Click += (_, _) =>
         {
@@ -136,7 +136,8 @@ public sealed partial class MediaPage
     private void UpdateMediaHeaderContext()
     {
         int selected = _grid.Selection.Count;
-        _mediaHeaderContext.IsVisible = selected == 0 && !_statusContext.IsVisible && _snapshot != null && _shown.Count > 0;
+        _mediaHeaderContext.IsVisible = selected == 0 && !_statusContext.IsVisible && _snapshot != null
+            && (_shown.Count > 0 || _filterActive && !_filterFailed && _managedMatchingIds is not { Count: > 0 });
         _mediaHeaderContext.Text = !_mediaHeaderContext.IsVisible ? null
             : _filterActive && !_filterFailed ? CountPhrases.MediaFilterSummary(_shown.Count, _unfiltered)
             : Texts.Count("media.count.media", _shown.Count);
@@ -155,7 +156,9 @@ public sealed partial class MediaPage
         LocalizeMediaTrash();
         string name = Texts.T("media.managed.open") + "…";
         _managedImages.Content = name;
-        CommandBindings.EnsureIconBeforeText(_managedImages, "folder"); // "image" already means "Open in gallery" (rule 2.3)
+        // An entry of the page menu beside the recycle bin and the media folders; "image" already means "Open in gallery" (rule 2.3).
+        CommandBindings.EnsureIconBeforeText(_managedImages, "folder");
+        IconButtons.Record(_managedImages, "folder");
         AutomationProperties.SetName(_managedImages, name);
         ToolTip.SetTip(_managedImages, name);
     }

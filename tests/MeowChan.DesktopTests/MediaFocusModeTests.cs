@@ -168,10 +168,13 @@ public sealed class MediaFocusModeTests : IDisposable
     public void TheModeHidesTheToolbarChipsHintStatusAndFilterSectionAndKeepsTheGridTheSelectionBarAndTheError()
     {
         string focus = Source(Focus), page = Source("Desktop/Views/Media/MediaPage.cs");
-        Assert.Contains("Control[] top = { _toolbar!, _searchCarryOffer, (Control)_filterChips.Parent! };", focus);
+        // The header row (search, order, view tools, page menu) sits above the body and is hidden as a whole with its page actions.
+        Assert.Contains("_toolbar!.IsVisible = _mediaTitleBar.IsVisible = !on;", focus);
+        Assert.Contains("Control[] top = { _searchCarryOffer, (Control)_filterChips.Parent! };", focus);
         Assert.Contains("Control[] bottom = { _queryHint, _statusContext, _filterSurface! };", focus);
         // The two groups are the only things hidden; the filter error stays between them, the selection bar and the grid are not in them.
-        Assert.Contains("_topRows!.IsVisible = !on;", focus);
+        Assert.Contains("TrackHeaderGroupVisibility(_topRows, () => !_focusMode);", focus);
+        Assert.Contains("_refreshTopRowsVisibility();", focus);
         Assert.Contains("TrackHeaderGroupVisibility(_bottomRows, () => !_focusMode);", focus);
         Assert.Contains("_refreshBottomRowsVisibility();", focus);
         Assert.DoesNotContain("_filterError.IsVisible", focus);

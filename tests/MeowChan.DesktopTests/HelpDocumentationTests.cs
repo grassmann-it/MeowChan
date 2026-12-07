@@ -729,8 +729,9 @@ public sealed class HelpDocumentationTests
         Assert.Contains("_mediaPage.SaveSortAsync = (sort, direction) => sort == MediaLibrarySort.Random", mediaHost);
         Assert.Contains("MediaSortPreference.Remember(config, sort, direction)", mediaHost);
         Assert.Contains("_mediaPage.RestoreSort(savedSort, savedDirection)", Read("Desktop/Shell/MainWindow.Media.cs"));
-        Assert.Contains("Use Managed images… (Verwaltete Bilder…) in the Media toolbar", text);
-        Assert.Contains("and direction stay at the right edge of the grid", text);
+        Assert.Contains("Open Managed images… (Verwaltete Bilder…) from the ⋯ page menu of Media", text);
+        Assert.Contains("criterion and its direction start the one header row", text);
+        Assert.Contains("stay at the right edge of the grid", text);
         foreach (WorkView view in Enum.GetValues<WorkView>())
             Assert.Equal(Presence.Required, WorkViewPolicy.Resolve("media.sort", view));
         foreach (string key in new[] { "media.queue.all", "media.matches.tag", "media.matches.stamp", "media.exportAll",

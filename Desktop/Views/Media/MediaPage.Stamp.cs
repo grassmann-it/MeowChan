@@ -135,14 +135,11 @@ public sealed partial class MediaPage
         bool fitChanged = _stampHasTags != (stampTags > 0) || !Equals(_selStamp.Content, stampLabel);
         _stampHasTags = stampTags > 0;
         SetStampAction(_selStamp, QuickTagCommands.StampApply, stampLabel, selectionReason ?? (stampTags == 0 ? empty : null));
-        // Keep the caption's fit stable during filter updates. Index progress already has its own status.
-        if (_building == null && !_filterFailed && (StampScopeTotal > 0 || _filterActive))
+        // The status already shows the result count. Show the tag scope when some matches cannot be tagged.
+        if (_building == null && !_filterFailed && TagServices != null && _taggableTiles.Length < StampScopeTotal)
         {
-            string countScope = TagServices != null
-                ? Texts.T("media.matches.summary", GroupCount(StampScopeTotal), GroupCount(_taggableTiles.Length))
-                : Texts.T("media.matches.count", GroupCount(StampScopeTotal));
             string pendingScope = Texts.T("media.matches.updating");
-            UpdateMatchContext(scopeReady ? countScope : pendingScope, scopeReady ? pendingScope : countScope);
+            UpdateMatchContext(scopeReady ? taggableScope : pendingScope, scopeReady ? pendingScope : taggableScope);
         }
         else UpdateMatchContext(null, null);
         bool undoFocused = _stampUndo.IsKeyboardFocusWithin;

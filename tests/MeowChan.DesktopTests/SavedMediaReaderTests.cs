@@ -1280,7 +1280,7 @@ public sealed class SavedMediaReaderTests
             Layout(window);
             Grid body = page.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "MediaBodyRow");
             Grid content = page.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "MediaContentRow");
-            Control toolbar = page.FocusHiddenRows[0];
+            Control toolbar = page.ToolbarRow;
             double width = body.Bounds.Width;
             Assert.True(toolbar.IsEffectivelyVisible);
             Assert.False(page.IsPanelShown);

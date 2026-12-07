@@ -158,7 +158,8 @@ public sealed class ReaderToolbarAppearanceTests
         {
             window.Show();
             Settle(window);
-            var groups = page.ToolbarRow.Children.OfType<StackPanel>().ToArray();
+            var groups = page.ToolbarRow.GetVisualDescendants().OfType<StackPanel>()
+                .Where(item => item.Name is "MediaToolbarSort" or "MediaToolbarEnd").ToArray();
             var end = Assert.Single(groups, item => item.Name == "MediaToolbarEnd");
             Assert.Equal(ActionToolBarPanel.ItemGap, end.Spacing);
             var actions = groups.SelectMany(group => group.GetVisualDescendants().OfType<Button>())

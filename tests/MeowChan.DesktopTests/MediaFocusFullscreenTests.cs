@@ -163,7 +163,8 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         TextBlock context = InMedia<TextBlock>(page, "MediaHeaderContext");
         Button managed = InMedia<Button>(page, "MediaMore");
         TextBlock counts = InMedia<TextBlock>(page, "MediaStatus"), focusText = InMedia<TextBlock>(page, "MediaFocusText");
-        Control tools = InMedia<Control>(page, "MediaHeaderTools"), status = InMedia<Control>(page, "MediaHeaderStatus");
+        // The header row (search, order, view tools, page menu) is the tool row the mode hides; the chip group shows only with chips.
+        Control tools = page.ToolbarRow, status = InMedia<Control>(page, "MediaHeaderStatus");
         Control selection = InMedia<Control>(page, "MediaSelectionRow");
         var selected = Assert.Single(page.SelectedTiles);
         page.Grid.SelectedIndex = -1;
