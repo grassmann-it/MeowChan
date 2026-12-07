@@ -48,7 +48,7 @@ public sealed class ToolbarSpacePlanTests
     public void AStepReturnsOnlyWithItsClearance(bool label, double room)
     {
         ToolbarSpacePlan plan = Build(
-            new(100, 180, 0, false, label ? ToolbarSpaceMode.Required : ToolbarSpaceMode.Optional,
+            new ToolbarSpaceItem(100, 180, 0, false, label ? ToolbarSpaceMode.Required : ToolbarSpaceMode.Optional,
                 0, label ? ToolbarLabelClass.Core : ToolbarLabelClass.Never));
         Assert.Equal(label ? ToolbarSpaceOperation.Label : ToolbarSpaceOperation.Show, Assert.Single(plan.Steps).Operation);
         double need = plan.Needs[1];
@@ -56,6 +56,25 @@ public sealed class ToolbarSpacePlanTests
         Assert.Equal(0, plan.Resolve(need + room - 0.1, 0));
         Assert.Equal(1, plan.Resolve(need + room, 0));
         Assert.Equal(1, plan.Resolve(need, 1));
+    }
+
+    [Fact]
+    public void TheGalleryLabelWinsWhenTheSameSpaceCouldShowDisplayAsAnIcon()
+    {
+        ToolbarSpacePlan plan = Build(
+            new(80, 80, 0, false, ToolbarSpaceMode.Required, 0, ToolbarLabelClass.Never),
+            new(32, 72, 0, false, ToolbarSpaceMode.Optional, 10, ToolbarLabelClass.Core),
+            new(32, 80, 0, false, ToolbarSpaceMode.Optional, 30, ToolbarLabelClass.Secondary),
+            new(32, 80, 0, false, ToolbarSpaceMode.Menu, 40));
+        // After Gallery's icon, both its text and the Display icon cost another 40 DIP.
+        Assert.Equal(40, plan.Needs[2] - plan.Needs[1]);
+        Assert.Equal(40, plan.Needs[3] - plan.Needs[2]);
+        int step = plan.Resolve(200, plan.Steps.Count);
+        Assert.Equal(2, step);
+        bool[] shown = new bool[4], labelled = new bool[4];
+        plan.Project(step, shown, labelled);
+        Assert.True(shown[1] && labelled[1]);
+        Assert.False(shown[2]);
     }
 
     [Fact]

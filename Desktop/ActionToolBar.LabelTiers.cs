@@ -49,7 +49,8 @@ public sealed partial class ActionToolBar
         if (ReferenceEquals(_labelLayout, layout) && _customizationRevision == revision) return false;
         _labelLayout = layout;
         _customizationRevision = revision;
-        InvalidateActionFit();
+        if (UsesLabelPlan) InvalidateActionFit();
+        else InvalidateLabelItems();
         return true;
     }
 
@@ -80,8 +81,9 @@ public sealed partial class ActionToolBar
     {
         var labelled = GeneratedItems.Where(ToolbarBarPresenter.IsLabelled);
         Control[] ranked = (PrioritizedOverflow ? labelled.OrderBy(GetOverflowPriority) : labelled).ToArray();
-        return ranked.Select((item, index) => (item, CompactLabelTier - index * CompactLabelTier / ranked.Length))
-            .ToDictionary(entry => entry.item, entry => entry.Item2);
+        return ranked.Select((item, index) => (Item: item, Tier: CompactLabelTier - index * CompactLabelTier / ranked.Length))
+            .Where(entry => _labelLayout.LabelFor(WorkViewElement.GetId(entry.Item)) != ToolbarItemLabel.Text)
+            .ToDictionary(entry => entry.Item, entry => entry.Tier);
     }
 
     internal ActionWidth[] GetActionWidths(double scale)
@@ -95,10 +97,7 @@ public sealed partial class ActionToolBar
         {
             Control item = GeneratedItems[i];
             if (!item.IsVisible || IsOmitted(item)) continue;
-            bool adaptive = _labelPlan is { } plan
-                ? GetPanelSlot(item) == ToolBarPanelSlot.None && plan.RankOf(WorkViewElement.GetId(item)).Class != ToolbarLabelClass.Never
-                    && ToolbarBarPresenter.IsLabelled(item)
-                : _legacyLabelItems!.ContainsKey(item);
+            bool adaptive = UsesLabelPlan ? CanCustomizeLabel(item) : _legacyLabelItems!.ContainsKey(item);
             // Use each real inline template, including segment and flyout styling.
             bool reduced = item.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass);
             bool compact = IsCompactLabel(item);
@@ -138,8 +137,7 @@ public sealed partial class ActionToolBar
             items[i] = new(widths[i].Icon, widths[i].Text, GetGroup(item),
                 item.Classes.Contains(ActionToolBarPanel.SegmentClass), mode, PrioritizedOverflow ? GetOverflowPriority(item) : i,
                 widths[i].Adaptive ? labelClass : ToolbarLabelClass.Never, rank,
-                _labelLayout.Labels == ToolbarLabels.Icons ? ToolbarItemLabel.Icon : ToolbarItemLabel.Default,
-                choice?.Pinned == true);
+                _labelLayout.LabelFor(id), choice?.Pinned == true);
         }
         ToolbarSpacePlan plan = ToolbarSpacePlan.Build(items, moreWidth, ActionToolBarPanel.ItemGap, ActionToolBarPanel.GroupGap);
         if (_spacePlan == null || !_spacePlan.Steps.SequenceEqual(plan.Steps)) SpaceStep = plan.Steps.Count;
@@ -153,8 +151,19 @@ public sealed partial class ActionToolBar
         SpaceStep = plan.Resolve(width, SpaceStep);
         plan.Project(SpaceStep, shown, labelled);
         for (int i = 0; i < GeneratedItems.Length; i++)
-            GeneratedItems[i].Classes.Set(CompactLabelClass, _actionWidths![i].Adaptive && !labelled[i]);
+        {
+            Control item = GeneratedItems[i];
+            bool compact = _actionWidths![i].Adaptive && !labelled[i];
+            item.Classes.Set(CompactLabelClass, compact);
+            ToolbarBarPresenter.UpdateIconOnlyName(item, compact);
+        }
     }
+
+    internal bool CanCustomizeLabel(Control item) => GetPanelSlot(item) == ToolBarPanelSlot.None
+        && ToolbarBarPresenter.IsLabelled(item) && !item.Classes.Contains("icon-only")
+        && (_labelPlan == null || _labelPlan.RankOf(WorkViewElement.GetId(item)).Class != ToolbarLabelClass.Never);
+
+    internal static void ClearCompactLabel(Control item) => item.Classes.Set(CompactLabelClass, false);
 
     // Existing bars retain their whole-row tiers until they have an explicit space plan.
     internal bool HasLegacyLabelItems => _legacyLabelItems is { Count: > 0 };

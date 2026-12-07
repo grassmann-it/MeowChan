@@ -121,6 +121,11 @@ public sealed class ToolbarLabelTiersTests
             Assert.Contains(display, bar.OverflowHost!.Children);
             Assert.True(bar.More!.IsVisible);
             AssertThreadChevron(hasLabel: false);
+            bar.More.IsChecked = true;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(Assert.IsType<IconLabel>(display.Content).Label.IsEffectivelyVisible);
+            bar.More.IsChecked = false;
 
             double fullWidth = full.Bounds.Width;
             foreach (IEnumerable<int> sweep in new[] { Enumerable.Range(300, 1301), Enumerable.Range(300, 1301).Reverse() })
@@ -155,6 +160,16 @@ public sealed class ToolbarLabelTiersTests
             ArrangeAt(1600);
             Assert.DoesNotContain(bar.Steps, step => step.Operation == ToolbarSpaceOperation.Label);
             AssertThreadChevron(hasLabel: false);
+
+            var forceGallery = new ToolbarItemChoice("reader.toolbar.gallery", ToolbarPlacement.Default, false, ToolbarItemLabel.Text);
+            var hideDisplay = new ToolbarItemChoice("reader.toolbar.settings", ToolbarPlacement.Default, false, ToolbarItemLabel.Icon);
+            Assert.True(bar.SetLabelLayout(new ToolbarLayout(ToolbarLabels.Icons, [], [forceGallery, hideDisplay])));
+            ArrangeAt(1600);
+            Assert.Same(gallery, Assert.Single(new[] { gallery, reader, find, thread, display }.Where(HasLabel)));
+            Assert.True(bar.SetLabelLayout(new ToolbarLayout(ToolbarLabels.Text, [], [hideDisplay])));
+            ArrangeAt(1600);
+            Assert.All(new[] { gallery, reader, find, thread }, item => Assert.True(HasLabel(item), item.Name));
+            Assert.False(HasLabel(display));
         }
         finally
         {
@@ -193,6 +208,9 @@ public sealed class ToolbarLabelTiersTests
                 Assert.Equal(WorkspaceMetrics.IconTextGap, chevron.TranslatePoint(default, thread)!.Value.X
                     - label.TranslatePoint(new Point(label.Bounds.Width, 0), thread)!.Value.X, 0.5);
         }
+
+        static bool HasLabel(Button button) => button.GetVisualDescendants().OfType<IconLabel>()
+            .Any(content => content.Label.IsEffectivelyVisible);
 
         (int Step, bool More, string Overflow) State() => (bar.SpaceStep, bar.More!.IsVisible,
             string.Join(",", bar.OverflowHost!.Children.Select(item => item.Name)));

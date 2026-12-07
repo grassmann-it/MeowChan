@@ -55,7 +55,8 @@ internal static class ToolbarBarPresenter
         if (toolbar.PrioritizedOverflow != wantPrioritized) { toolbar.PrioritizedOverflow = wantPrioritized; changed = true; }
 
         changed |= ApplyOrder(toolbar, state, layout);
-        changed |= toolbar.UsesLabelPlan ? toolbar.SetLabelLayout(layout) : ApplyLabels(toolbar, layout.Labels);
+        changed |= toolbar.SetLabelLayout(layout);
+        if (!toolbar.UsesLabelPlan) changed |= ApplyLabels(toolbar, layout);
         return changed;
     }
 
@@ -103,20 +104,22 @@ internal static class ToolbarBarPresenter
         return true;
     }
 
-    private static bool ApplyLabels(ActionToolBar toolbar, ToolbarLabels labels)
+    private static bool ApplyLabels(ActionToolBar toolbar, ToolbarLayout layout)
     {
         bool changed = false;
         foreach (Control item in toolbar.Items.OfType<Control>())
         {
             if (item is not Button || item.Classes.Contains("icon-only")) continue; // already an icon-only square (ToggleButton is a Button)
-            bool icons = labels == ToolbarLabels.Icons && IsLabelled(item);
+            ToolbarItemLabel label = layout.LabelFor(WorkViewElement.GetId(item));
+            bool icons = label == ToolbarItemLabel.Icon && IsLabelled(item);
+            if (label == ToolbarItemLabel.Text) ActionToolBar.ClearCompactLabel(item);
             if (item.Classes.Contains(IconsOnlyClass) != icons)
             {
                 item.Classes.Set(IconsOnlyClass, icons);
                 ActionToolBarPanel.ForgetBarWidth(item);
                 changed = true;
             }
-            changed |= icons ? NameIconOnly((ContentControl)item) : ReleaseName(item);
+            changed |= UpdateIconOnlyName(item, icons);
         }
         return changed;
     }
@@ -125,9 +128,13 @@ internal static class ToolbarBarPresenter
     internal static bool IsLabelled(Control item) => item is Button button && (button.Content is IconLabel
         || button.Content is string && button.ContentTemplate != null && IconButtons.KeyOf(button) != null);
 
+    internal static bool UpdateIconOnlyName(Control item, bool iconOnly) =>
+        iconOnly && item is ContentControl content ? NameIconOnly(content) : ReleaseName(item);
+
     private static bool NameIconOnly(ContentControl item)
     {
-        if (item.Content is not string text || text.Length == 0) return false;
+        string? text = item.Content is IconLabel label ? label.Text : item.Content as string;
+        if (string.IsNullOrEmpty(text)) return false;
         bool own = OwnNames.TryGetValue(item, out string? previous);
         bool changed = false;
         string? name = AutomationProperties.GetName(item);

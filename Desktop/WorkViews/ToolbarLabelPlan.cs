@@ -7,6 +7,7 @@ internal sealed record ToolbarLabelPlan(string Key, string[] Core, string[] Seco
 {
     internal (ToolbarLabelClass Class, int Rank) RankOf(string? id)
     {
+        if (id == null) return (ToolbarLabelClass.Symbol, 0);
         int core = Array.IndexOf(Core, id);
         if (core >= 0) return (ToolbarLabelClass.Core, core);
         int secondary = Array.IndexOf(Secondary, id);

@@ -13,8 +13,8 @@ public enum ToolbarPlacement { Default, Bar, Menu }
 /// <summary>How the actions of a bar are labelled: icon and text (default) or the icon alone (name stays as tooltip and accessible name).</summary>
 public enum ToolbarLabels { Text, Icons }
 
-/// <summary>One action the person placed differently from the work view's rule (<see cref="Pinned"/>: it leaves the bar last).</summary>
-public sealed record ToolbarItemChoice(string Id, ToolbarPlacement Placement, bool Pinned);
+/// <summary>The person's placement, pin and label choices for one action.</summary>
+public sealed record ToolbarItemChoice(string Id, ToolbarPlacement Placement, bool Pinned, ToolbarItemLabel Label = ToolbarItemLabel.Default);
 
 /// <summary>
 /// The saved choice for ONE bar (R15, Tom 06.12.): which actions stand on the bar or always under "More" (⋯), which ones are pinned
@@ -26,11 +26,19 @@ public sealed record ToolbarLayout(ToolbarLabels Labels, IReadOnlyList<string> O
     public static ToolbarLayout Default { get; } = new(ToolbarLabels.Text, Array.Empty<string>(), Array.Empty<ToolbarItemChoice>());
 
     /// <summary>Nothing chosen: the bar looks and behaves as the work view says.</summary>
-    public bool IsDefault => Labels == ToolbarLabels.Text && Order.Count == 0 && Items.Count == 0;
+    public bool IsDefault => Labels == ToolbarLabels.Text && Order.Count == 0
+        && Items.All(item => item.Placement == ToolbarPlacement.Default && !item.Pinned && item.Label == ToolbarItemLabel.Default);
 
     public ToolbarItemChoice? Choice(string id) => Items.FirstOrDefault(item => string.Equals(item.Id, id, StringComparison.Ordinal));
 
-    /// <summary>Canonical form: valid ids only, no duplicates, no choice that says "default and not pinned", ordered by id so equal layouts format equally.</summary>
+    internal ToolbarItemLabel LabelFor(string? id) => (id == null ? null : Choice(id)?.Label) switch
+    {
+        ToolbarItemLabel.Text => ToolbarItemLabel.Text,
+        ToolbarItemLabel.Icon => ToolbarItemLabel.Icon,
+        _ => Labels == ToolbarLabels.Icons ? ToolbarItemLabel.Icon : ToolbarItemLabel.Default
+    };
+
+    /// <summary>Canonical form: valid ids only, no duplicates or default choices, ordered by id so equal layouts format equally.</summary>
     public ToolbarLayout Normalize()
     {
         List<string> order = new();
@@ -41,10 +49,9 @@ public sealed record ToolbarLayout(ToolbarLabels Labels, IReadOnlyList<string> O
         foreach (ToolbarItemChoice item in Items ?? Array.Empty<ToolbarItemChoice>())
         {
             if (item == null || !ToolbarLayoutSet.IsValidId(item.Id) || !Enum.IsDefined(item.Placement)) continue;
-            if (item.Placement == ToolbarPlacement.Default && !item.Pinned) continue;
-            // A pin only means something for an action that can stand on the bar.
-            ToolbarItemChoice clean = item.Placement == ToolbarPlacement.Menu ? item with { Pinned = false } : item;
-            if (clean.Placement == ToolbarPlacement.Default && !clean.Pinned) continue;
+            ToolbarItemChoice clean = item.Placement == ToolbarPlacement.Menu ? item with { Pinned = false, Label = ToolbarItemLabel.Default }
+                : Enum.IsDefined(item.Label) ? item : item with { Label = ToolbarItemLabel.Default };
+            if (clean.Placement == ToolbarPlacement.Default && !clean.Pinned && clean.Label == ToolbarItemLabel.Default) continue;
             if (items.Count < ToolbarLayoutSet.MaxItemsPerBar) items[clean.Id] = clean;
         }
         return new ToolbarLayout(Enum.IsDefined(Labels) ? Labels : ToolbarLabels.Text, order,
@@ -125,7 +132,7 @@ public sealed class ToolbarLayoutSet
 
     private static bool IsKeyChar(char c) => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '.' or '-' or '_';
 
-    // ---- Text form: {"ReaderToolbar":{"labels":"icons","order":[..],"bar":[..],"menu":[..],"pin":[..]}} ----
+    // ---- Text form: {"ReaderToolbar":{"labels":"icons","order":[..],"bar":[..],"menu":[..],"pin":[..],"text":[..],"icon":[..]}} ----
 
     /// <summary>The set as its saved text; "" when nothing is customized.</summary>
     public string Format()
@@ -144,6 +151,8 @@ public sealed class ToolbarLayoutSet
                 WriteList(writer, "bar", layout.Items.Where(i => i.Placement == ToolbarPlacement.Bar).Select(i => i.Id));
                 WriteList(writer, "menu", layout.Items.Where(i => i.Placement == ToolbarPlacement.Menu).Select(i => i.Id));
                 WriteList(writer, "pin", layout.Items.Where(i => i.Pinned).Select(i => i.Id));
+                WriteList(writer, "text", layout.Items.Where(i => i.Label == ToolbarItemLabel.Text).Select(i => i.Id));
+                WriteList(writer, "icon", layout.Items.Where(i => i.Label == ToolbarItemLabel.Icon).Select(i => i.Id));
                 writer.WriteEndObject();
             }
             writer.WriteEndObject();
@@ -202,6 +211,8 @@ public sealed class ToolbarLayoutSet
                 case "bar": foreach (string id in Strings(member.Value)) Set(items, id, i => i with { Placement = ToolbarPlacement.Bar }); break;
                 case "menu": foreach (string id in Strings(member.Value)) Set(items, id, i => i with { Placement = ToolbarPlacement.Menu }); break;
                 case "pin": foreach (string id in Strings(member.Value)) Set(items, id, i => i with { Pinned = true }); break;
+                case "text": foreach (string id in Strings(member.Value)) Set(items, id, i => i with { Label = ToolbarItemLabel.Text }); break;
+                case "icon": foreach (string id in Strings(member.Value)) Set(items, id, i => i with { Label = ToolbarItemLabel.Icon }); break;
             }
         }
         return new ToolbarLayout(labels, order, items.Values.ToArray());
