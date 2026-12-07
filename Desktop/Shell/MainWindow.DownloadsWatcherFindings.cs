@@ -1,0 +1,605 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Data;
+using Avalonia.Input;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Threading;
+using MeowChan.Archive;
+using MeowChan.Booru;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
+using MeowChan.Storage;
+
+namespace MeowChan;
+
+public partial class MainWindow
+{
+    private enum FindingFilter { All, Saved, Pending, Other, Found, Cancelled, Unavailable }
+    private sealed class FindingSegments() : WorkspaceSegments(4, equalWidth: true)
+    {
+        internal ToggleButton Fourth => SegmentAt(3);
+
+        internal void Present(int index, string label, bool enabled)
+        {
+            var button = SegmentAt(index);
+            if (!Equals(button.Content, label)) Describe(button, label, label);
+            button.IsEnabled = enabled || index == SelectedIndex;
+        }
+    }
+
+    private readonly CountedPopupOption[] _findingFilterOptions =
+        Enum.GetValues<FindingFilter>().Select(_ => new CountedPopupOption()).ToArray();
+    private readonly FindingSegments _findingSegments = new();
+    private ContextMenuHost? _findingOtherMenu;
+    private readonly HashSet<BooruPostKey> _withdrawnWatcherFindings = [];
+    private readonly Dictionary<BooruPostKey, (string? Asset, string? Path, GalleryEntry? Entry, BooruPreviewTreatment Treatment)> _watcherPreviews = new();
+    private FindingFilter _findingFilter;
+    private HashSet<string>? _watcherReportPosts;
+    private long _watcherInvalidationsThrough;
+    private CancellationTokenSource? _watcherPreviewRead;
+    private bool _watcherViewportQueued, _presentingWatcherGrid, _switchingFindingFilter;
+    private DownloadsWatcherFinding[] _shownWatcherFindings = [];
+    private int _watcherNewArrivals;
+
+    private void InitializeDownloadsWatcherGrid()
+    {
+        DownloadsWatcherFindingGrid.EnableKeyedItems();
+        DownloadsWatcherFindingGrid.FitSquareCellsToViewport();
+        DownloadsWatcherFindingGrid.UseDecodeGate(_archivePage?.ListThumbnailGate ?? new ThumbnailDecodeGate(ThumbnailDecodeGate.ArchiveSlots));
+        DownloadsWatcherFindingGrid.EnableLargePreview(() => CanUseDownloadsWatchers && DownloadsWatcherResultsBody.IsEffectivelyVisible
+            && !InspectorHidesMedia, () => _config.TileHoverPreview);
+        DownloadsWatcherFindingGrid.PreviewAllowed = entry => DownloadsWatcherResultsBody.IsEffectivelyVisible
+            && !InspectorHidesMedia && BooruMediaIdentity.TryGetPostKey(entry.Key.Thread, out var key)
+            && WatcherFindingEvidenceAllows(key) && SelectedDownloadsWatcher is { } selected && HasDownloadsWatcherDetailsScope(selected);
+        DownloadsWatcherFindingGrid.KeyedOpenRequested += OpenWatcherTile;
+        DownloadsWatcherFindingGrid.KeyedMenu = ComposeWatcherTileMenu;
+        DownloadsWatcherFindingGrid.KeyedViewportChanged += (_, _) => QueueWatcherPreviewRead();
+        DownloadsWatcherFindingGrid.SelectionChanged += (_, _) =>
+        {
+            if (!_presentingWatcherGrid) ++_downloadsWatcherNavigationRevision;
+        };
+        DownloadsWatcherTileViewport.SizeChanged += (_, _) => LayoutWatcherFindingGrid();
+        DownloadsWatcherResultsBody.SizeChanged += (_, _) => LayoutWatcherFindingGrid();
+        DownloadsWatcherNewArrivals.Click += (_, _) =>
+        {
+            DownloadsWatcherFindingGrid.ScrollKeyedToStart();
+            _watcherNewArrivals = 0;
+            UpdateWatcherArrivalPill();
+            DownloadsWatcherFindingGrid.Focus();
+        };
+        DownloadsWatcherReportFilter.Click += (_, _) =>
+        {
+            _watcherReportPosts = null;
+            ChangeWatcherFindingFilter(_findingFilter);
+        };
+        DownloadsWatcherStateFilter[!ItemsControl.ItemTemplateProperty] = new DynamicResourceExtension("Workspace.CountedPopupOption");
+        DownloadsWatcherStateFilter.SelectionBoxItemTemplate = new FuncDataTemplate<CountedPopupOption>((_, _) => new TrimTipTextBlock
+        {
+            Classes = { "tnum" }, [!TextBlock.TextProperty] = new Binding(nameof(CountedPopupOption.Summary))
+        });
+        DownloadsWatcherStateFilter.ItemsSource = _findingFilterOptions;
+        DownloadsWatcherStateFilter.SelectedIndex = 0;
+        DownloadsWatcherStateFilter.SelectionChanged += (_, _) =>
+        {
+            if (!_switchingFindingFilter && DownloadsWatcherStateFilter.SelectedIndex is int index && index >= 0)
+                ChangeWatcherFindingFilter((FindingFilter)index);
+        };
+        _findingSegments.IsVisible = false;
+        DownloadsWatcherStateFilterHost.Children.Add(_findingSegments);
+        _findingSegments.SelectionChanged += (_, _) =>
+        {
+            if (_switchingFindingFilter) return;
+            if (_findingSegments.SelectedIndex == (int)FindingFilter.Other)
+            {
+                ChangeWatcherFindingFilter(FindingFilter.Other);
+                return;
+            }
+            ChangeWatcherFindingFilter((FindingFilter)_findingSegments.SelectedIndex);
+        };
+        _findingOtherMenu = new ContextMenuHost(_findingSegments.Fourth, () =>
+        {
+            var menu = new ContextMenuBuilder().Named(FindingFilterText(FindingFilter.Other));
+            foreach (FindingFilter filter in new[] { FindingFilter.Other, FindingFilter.Found, FindingFilter.Cancelled, FindingFilter.Unavailable })
+            {
+                var choice = filter;
+                var option = _findingFilterOptions[(int)choice];
+                menu.Item("watcher.filter." + choice, option.Summary, () => ChangeWatcherFindingFilter(choice),
+                    available: option.Count != "0");
+            }
+            return menu;
+        }, toggle: true);
+        _findingSegments.Fourth.Click += (_, _) => _findingOtherMenu.Activate();
+    }
+
+    private void LayoutWatcherFindingGrid()
+    {
+        if (!DownloadsWatcherResultsBody.IsVisible) return;
+        bool compact = _downloadsDetailsAtBottom && DetailsDockRules.Density(DownloadsWatcherResultsBody.Bounds.Height) == DetailsDockDensity.Line;
+        bool wide = InspectorLayout.Bounds.Width >= 560 && !compact;
+        _findingSegments.IsVisible = wide;
+        DownloadsWatcherStateFilter.IsVisible = !wide;
+        var grid = DownloadsWatcherResultsBody;
+        if (grid.ColumnDefinitions.Count == 0) grid.ColumnDefinitions = new("Auto,*");
+        var firstWidth = compact ? GridLength.Auto : new GridLength(0);
+        if (grid.ColumnDefinitions[0].Width != firstWidth) grid.ColumnDefinitions[0].Width = firstWidth;
+        Grid.SetColumn(DownloadsWatcherFindingFilters, compact ? 0 : 1);
+        Grid.SetRowSpan(DownloadsWatcherFindingFilters, compact ? 2 : 1);
+        Grid.SetColumn(DownloadsWatcherTileViewport, 1);
+        Grid.SetRow(DownloadsWatcherTileViewport, compact ? 0 : 1);
+        Grid.SetRowSpan(DownloadsWatcherTileViewport, compact ? 2 : 1);
+        grid.ColumnSpacing = compact ? 8 : 0;
+        double height = DownloadsWatcherTileViewport.Bounds.Height;
+        DownloadsWatcherFindingGrid.SetTileSize(_config.InspectorTileSize);
+        DownloadsWatcherFindingGrid.SetFilmstrip(compact, height);
+    }
+
+    private void OnDownloadsWatcherFindingInvalidated(WatcherSource source, WatcherFindingInvalidation change)
+    {
+        // Keep a bounded ledger. A revision gap fails closed, including ports without detailed notifications.
+        if (source.Invalidations.Count >= 512) source.Invalidations.Clear();
+        source.Invalidations[change.Revision] = change;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!DownloadsWatcherTabShowing || SelectedDownloadsWatcher is not { } target || !ReferenceEquals(target.Owner, source)) return;
+            if (change.ContentChanged && (_downloadsWatcherDetails?.FindingsRevision ?? -1) < change.Revision)
+                RenderDownloadsWatcherInspector();
+            OnDownloadsWatcherChanged();
+        }, change.ContentChanged ? DispatcherPriority.Send : DispatcherPriority.Background);
+    }
+
+    private void OnDownloadsWatcherUnspecifiedInvalidation(WatcherSource source)
+    {
+        long revision = source.Model.FindingsRevision;
+        if (source.Invalidations.ContainsKey(revision)) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (DownloadsWatcherTabShowing && ReferenceEquals(SelectedDownloadsWatcher?.Owner, source)
+                && _downloadsWatcherDetails is { } details && details.FindingsRevision < revision)
+                RenderDownloadsWatcherInspector();
+        }, DispatcherPriority.Send);
+    }
+
+    private void OnDownloadsWatcherRulesChanged()
+    {
+        void Invalidate()
+        {
+            ++_downloadsWatcherNavigationRevision;
+            _downloadsWatcherDetails = null;
+            _pendingWatcherDetails = null;
+            _downloadsWatcherReport.Clear();
+            ResetDownloadsWatcherGrid();
+            RenderDownloadsWatcherInspector();
+            OnDownloadsWatcherChanged();
+        }
+        if (Dispatcher.UIThread.CheckAccess()) Invalidate();
+        else Dispatcher.UIThread.Post(Invalidate, DispatcherPriority.Send);
+    }
+
+    private void PublishDownloadsWatcherDetails()
+    {
+        if (_pendingWatcherDetails is not { } pending) return;
+        _pendingWatcherDetails = null;
+        var details = pending.Details;
+        if (pending.ReadRevision != _downloadsWatcherDetailsRevision || SelectedDownloadsWatcher is not { } selected
+            || selected.Key != details.Key || !ReferenceEquals(selected.Owner, details.Owner)
+            || !ReferenceEquals(details.Filter, _downloadsWatcherContent?.Snapshot.Filter)
+            || details.FindingsRevision != selected.Owner.Model.FindingsRevision || !IsDownloadsWatcherCurrent(selected)) return;
+        _downloadsWatcherDetails = details;
+        _watcherInvalidationsThrough = details.FindingsRevision;
+        _withdrawnWatcherFindings.Clear();
+        foreach (long revision in details.Owner.Invalidations.Keys)
+            if (revision <= details.FindingsRevision) details.Owner.Invalidations.TryRemove(revision, out _);
+        foreach (var (key, preview) in _watcherPreviews.ToArray())
+        {
+            var post = details.Catalog?.TryGetPost(key);
+            if (post is null || post.LocalAssetId != preview.Asset || post.LocalPath != preview.Path)
+                _watcherPreviews.Remove(key);
+        }
+    }
+
+    private void SynchronizeDownloadsWatcherInvalidations(WatcherRow target)
+    {
+        if (_downloadsWatcherDetails is not { } details) return;
+        if (!HasDownloadsWatcherDetailsScope(target) || !IsDownloadsWatcherCurrent(target))
+        {
+            _downloadsWatcherDetails = null;
+            ResetDownloadsWatcherGrid();
+            return;
+        }
+
+        long current = target.Owner.Model.FindingsRevision;
+        for (long revision = _watcherInvalidationsThrough + 1; revision <= current; revision++)
+        {
+            if (!target.Owner.Invalidations.TryGetValue(revision, out var change))
+            {
+                _downloadsWatcherDetails = null;
+                ResetDownloadsWatcherGrid();
+                OnDownloadsWatcherChanged();
+                return;
+            }
+            if (!change.ContentChanged) continue;
+            _withdrawnWatcherFindings.Add(change.Post);
+            _watcherPreviews.Remove(change.Post);
+        }
+        _watcherInvalidationsThrough = current;
+    }
+
+    private void ResetDownloadsWatcherGrid()
+    {
+        CancelWatcherPreviewRead();
+        _watcherPreviews.Clear();
+        _withdrawnWatcherFindings.Clear();
+        _shownWatcherFindings = [];
+        _watcherReportPosts = null;
+        _findingFilter = FindingFilter.All;
+        _watcherNewArrivals = 0;
+        DownloadsWatcherFindingGrid.ClearEntries();
+        UpdateWatcherArrivalPill();
+    }
+
+    private void CancelWatcherPreviewRead()
+    {
+        var read = _watcherPreviewRead;
+        _watcherPreviewRead = null;
+        read?.Cancel();
+        read?.Dispose();
+    }
+
+    private static bool MatchesFindingFilter(DownloadsWatcherFinding finding, FindingFilter filter) => filter switch
+    {
+        FindingFilter.Saved => finding.State == DownloadsWatcherFindingState.Local,
+        FindingFilter.Pending => finding.State == DownloadsWatcherFindingState.Pending,
+        FindingFilter.Other => finding.State is not (DownloadsWatcherFindingState.Local or DownloadsWatcherFindingState.Pending),
+        FindingFilter.Found => finding.State == DownloadsWatcherFindingState.Found,
+        FindingFilter.Cancelled => finding.State == DownloadsWatcherFindingState.Cancelled,
+        FindingFilter.Unavailable => finding.State == DownloadsWatcherFindingState.LocalUnavailable,
+        _ => true
+    };
+
+    private static string FindingFilterText(FindingFilter filter) => Texts.T(filter switch
+    {
+        FindingFilter.Saved => "downloads.watcher.finding.Local",
+        FindingFilter.Pending => "downloads.watcher.finding.Pending",
+        FindingFilter.Found => "downloads.watcher.finding.Found",
+        FindingFilter.Cancelled => "downloads.watcher.finding.Cancelled",
+        FindingFilter.Unavailable => "downloads.watcher.finding.LocalUnavailable",
+        FindingFilter.Other => "downloads.watcher.details.other",
+        _ => "downloads.watcher.state.All"
+    });
+
+    private void ChangeWatcherFindingFilter(FindingFilter filter)
+    {
+        _findingFilter = filter;
+        ++_downloadsWatcherNavigationRevision;
+        _watcherNewArrivals = 0;
+        _watcherFilterChanged = true;
+        RenderDownloadsWatcherInspector();
+        DownloadsWatcherFindingGrid.ScrollKeyedToStart();
+    }
+
+    private bool _watcherFilterChanged;
+
+    private void RenderDownloadsWatcherFindings(WatcherRow target, BooruWatcherView watcher, DownloadsWatcherFindings? findings)
+    {
+        _downloadsWatcherFindingCount = findings?.Hits;
+        RefreshInspectorPreviewHeading();
+        bool showing = DownloadsWatcherResultsBody.IsVisible;
+        DownloadsWatcherFindingGrid.SetDecodePaused(!showing || !_inspectorPreviewVisible || InspectorHidesMedia || _downloadsWatcherContent?.HasChoice != true);
+        if (!showing)
+        {
+            CancelWatcherPreviewRead();
+            return;
+        }
+
+        LayoutWatcherFindingGrid();
+        var rows = RenderDownloadsWatcherVisit(target, findings, watcher);
+        var visible = rows.Where(row => !_withdrawnWatcherFindings.Contains(row.Post) && MatchesFindingFilter(row, _findingFilter)
+            && (_watcherReportPosts is null || _watcherReportPosts.Contains(row.Post.PostId))).ToArray();
+        _switchingFindingFilter = true;
+        try
+        {
+            foreach (FindingFilter filter in Enum.GetValues<FindingFilter>())
+            {
+                int? count = findings?.Rows.Count(row => !_withdrawnWatcherFindings.Contains(row.Post) && MatchesFindingFilter(row, filter));
+                string label = FindingFilterText(filter);
+                string counted = label + " " + (count?.ToString("N0", Texts.Culture) ?? "…");
+                _findingFilterOptions[(int)filter].Update(label, count);
+                if (filter < FindingFilter.Other) _findingSegments.Present((int)filter, counted, count != 0);
+                if (filter == FindingFilter.Other)
+                {
+                    var current = _findingFilter > FindingFilter.Other ? _findingFilter : filter;
+                    var stateCount = current == filter ? count : findings?.Rows.Count(row => MatchesFindingFilter(row, current));
+                    _findingSegments.Present((int)filter, FindingFilterText(current) + " "
+                        + (stateCount?.ToString("N0", Texts.Culture) ?? "…") + " ▾", count != 0);
+                }
+            }
+            _findingSegments.SelectedIndex = Math.Min((int)_findingFilter, (int)FindingFilter.Other);
+            DownloadsWatcherStateFilter.SelectedIndex = (int)_findingFilter;
+        }
+        finally { _switchingFindingFilter = false; }
+        DownloadsWatcherReportFilter.IsVisible = _watcherReportPosts is not null;
+        DownloadsWatcherReportFilter.Content = Texts.T("downloads.watcher.details.fromCheck") + " ×";
+        AutomationProperties.SetName(DownloadsWatcherStateFilter, Texts.T("downloads.watcher.filter"));
+        AutomationProperties.SetName(DownloadsWatcherFindingGrid, Texts.T("downloads.watcher.findings"));
+
+        _shownWatcherFindings = visible;
+        ApplyWatcherTiles(keepAnchor: !_watcherFilterChanged);
+        _watcherFilterChanged = false;
+        bool loading = findings is null && !HasDownloadsWatcherDetails(target);
+        DownloadsWatcherFindingSkeleton.IsVisible = loading;
+        if (loading && DownloadsWatcherFindingSkeleton.ItemsSource is null)
+            DownloadsWatcherFindingSkeleton.ItemsSource = Enumerable.Repeat(_config.InspectorTileSize,
+                ComputeInspectorMediaSkeletonCount(_config.InspectorTileSize, _config.InspectorTileCount, DownloadsWatcherResultsBody.Bounds.Width)).ToArray();
+        else if (!loading) DownloadsWatcherFindingSkeleton.ItemsSource = null;
+        DownloadsWatcherFindingsEmpty.IsVisible = visible.Length == 0;
+        if (visible.Length == 0)
+        {
+            string message = Texts.T(findings is null
+                ? HasDownloadsWatcherDetails(target) ? "downloads.watcher.detailsUnavailable" : "downloads.watcher.detailsLoading"
+                : _downloadsWatcherNoNewFindings ? "downloads.watcher.visit.empty"
+                : findings.Hits == 0 ? "downloads.watcher.noFindings" : "downloads.watcher.details.filterEmpty");
+            if (findings is { Hits: 0 } && target.Next is { } next) message += " · " + next;
+            DownloadsWatcherFindingsEmpty.Show(message);
+        }
+        QueueDownloadsWatcherArrivalFocus(target);
+        QueueWatcherPreviewRead();
+    }
+
+    private bool WatcherFindingEvidenceAllows(BooruPostKey key)
+    {
+        if (_withdrawnWatcherFindings.Contains(key)) return false;
+        if (_session.LocalMediaCatalog?.ObservationsInProgress(key) is not { IsEmpty: false } evidence) return true;
+        return _downloadsWatcherDetails?.Catalog?.TryGetPost(key)?.Post is { } claim
+            && BooruContentFilter.Check(claim, _downloadsWatcherContent?.Snapshot.Filter, inProgress: evidence).IsAllowed;
+    }
+
+    private BooruPreviewTreatment WatcherPreviewTreatment(BooruPostKey key, BooruPreviewTreatment fallback) =>
+        _downloadsWatcherContent is { } content && _downloadsWatcherDetails?.Catalog?.TryGetPost(key)?.Post is { } post
+            ? content.PreviewTreatmentForAllowed(post.Rating != BooruPostClaimRating.General) : fallback;
+
+    private void ApplyWatcherTiles(bool keepAnchor)
+    {
+        _presentingWatcherGrid = true;
+        try
+        {
+            _watcherNewArrivals += DownloadsWatcherFindingGrid.ApplyKeyed(_shownWatcherFindings.Select(row =>
+            {
+                bool fresh = _downloadsWatcherFindingsVisit?.IsNew(row) == true;
+                string status = Texts.T("downloads.watcher.finding." + row.State);
+                string name = status + " · #" + row.Post.PostId + " · " + DisplayTime.Exact(row.FoundAtUtc);
+                if (fresh) name = Texts.T("downloads.watcher.visit.newRow", name);
+                bool resolved = _watcherPreviews.TryGetValue(row.Post, out var preview);
+                bool local = row.State == DownloadsWatcherFindingState.Local;
+                string icon = row.State switch
+                {
+                    DownloadsWatcherFindingState.Local => resolved && preview.Entry is null ? MediaBadgeIcons.Missing : "check",
+                    DownloadsWatcherFindingState.Pending => "refresh-cw",
+                    DownloadsWatcherFindingState.Cancelled => "x",
+                    DownloadsWatcherFindingState.LocalUnavailable => MediaBadgeIcons.Missing,
+                    _ => "circle"
+                };
+                if (local && resolved && preview.Entry is null)
+                    name += " · " + Texts.T("downloads.watcher.finding.LocalUnavailable");
+                return new InspectorKeyedMediaItem(row, new(name, icon, local ? string.Empty : status, fresh,
+                    icon == MediaBadgeIcons.Missing, local ? preview.Entry : null, local && !resolved, WatcherPreviewTreatment(row.Post, preview.Treatment)));
+            }).ToArray(), keepAnchor);
+        }
+        finally { _presentingWatcherGrid = false; }
+        UpdateWatcherArrivalPill();
+    }
+
+    private void UpdateWatcherArrivalPill()
+    {
+        if (DownloadsWatcherFindingGrid.FirstKeyedIndex == 0) _watcherNewArrivals = 0;
+        DownloadsWatcherNewArrivals.IsVisible = _watcherNewArrivals > 0;
+        if (_watcherNewArrivals > 0) DownloadsWatcherNewArrivals.Content = "↑ " + Texts.T("downloads.watcher.visit.onlyNew", _watcherNewArrivals);
+    }
+
+    private void QueueWatcherPreviewRead()
+    {
+        if (_watcherViewportQueued) return;
+        _watcherViewportQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _watcherViewportQueued = false;
+            UpdateWatcherArrivalPill();
+            ReadVisibleWatcherPreviews();
+        }, DispatcherPriority.Background);
+    }
+
+    private void ReadVisibleWatcherPreviews()
+    {
+        if (_watcherPreviewRead is not null || !DownloadsWatcherResultsBody.IsEffectivelyVisible || !_inspectorPreviewVisible
+            || InspectorHidesMedia || _downloadsWatcherVisit is not { } visit || _downloadsWatcherDetails is not { Catalog: not null } details
+            || SelectedDownloadsWatcher is not { } selected || !HasDownloadsWatcherDetails(selected)) return;
+        var realized = DownloadsWatcherFindingGrid.RealizedPosts.ToHashSet();
+        int first = Array.FindIndex(_shownWatcherFindings, row => realized.Contains(row.Post));
+        if (first < 0) return;
+        var pending = _shownWatcherFindings.Skip(first).Take(Math.Max(Config.InspectorTileCountDefault, realized.Count))
+            .Where(row => row.State == DownloadsWatcherFindingState.Local && !_watcherPreviews.ContainsKey(row.Post)).ToArray();
+        if (pending.Length == 0) return;
+
+        var read = CancellationTokenSource.CreateLinkedTokenSource(visit.Token);
+        _watcherPreviewRead = read;
+        CancellationToken token = read.Token;
+        DesktopSessionHost session = _session;
+        var policy = session.CreateLocalBooruPreviewPolicy();
+        OpenActions.Start(async () =>
+        {
+            try
+            {
+                var entries = await Task.Run(() => ResolveWatcherOriginalsAsync(session, details.Catalog!, pending, policy, token), token);
+                if (token.IsCancellationRequested || !ReferenceEquals(_downloadsWatcherDetails?.Catalog, details.Catalog)
+                    || _downloadsWatcherDetails?.Key != details.Key || !HasDownloadsWatcherDetails(selected) || !DownloadsWatcherResultsBody.IsEffectivelyVisible) return;
+                foreach (var (key, preview) in entries) _watcherPreviews[key] = preview;
+                ApplyWatcherTiles(keepAnchor: true);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            finally
+            {
+                if (ReferenceEquals(_watcherPreviewRead, read))
+                {
+                    CancelWatcherPreviewRead();
+                    QueueWatcherPreviewRead();
+                }
+            }
+        }, "inspector.thumbnail");
+    }
+
+    private static async Task<Dictionary<BooruPostKey, (string? Asset, string? Path, GalleryEntry? Entry, BooruPreviewTreatment Treatment)>>
+        ResolveWatcherOriginalsAsync(DesktopSessionHost session, BooruCatalogSnapshot catalog, DownloadsWatcherFinding[] rows,
+            LocalBooruPreviewPolicy policy, CancellationToken token)
+    {
+        Dictionary<BooruPostKey, (string?, string?, GalleryEntry?, BooruPreviewTreatment)> result = new();
+        Dictionary<string, Task<MediaAssetSnapshot>> manifests = new(StringComparer.Ordinal);
+        Task<MediaAssetSnapshot> Manifest(string directory, CancellationToken ct)
+        {
+            if (!manifests.TryGetValue(directory, out var task))
+                manifests.Add(directory, task = session.OpenMediaManifestAsync(directory, ct));
+            return task;
+        }
+        foreach (var row in rows)
+        {
+            token.ThrowIfCancellationRequested();
+            var post = catalog.TryGetPost(row.Post);
+            if (post is null)
+            {
+                result[row.Post] = (null, null, null, BooruPreviewTreatment.Hide);
+                continue;
+            }
+            var treatment = policy.For(row.Post);
+            GalleryEntry? entry = null;
+            if (treatment != BooruPreviewTreatment.Hide && catalog.VisiblePost(row.Post) is not null
+                && BooruMediaProjection.DirectoryOf(post) is { } directory && post.LocalAssetId is { } id)
+            {
+                try
+                {
+                    var manifest = await Manifest(directory, token).ConfigureAwait(false);
+                    if (manifest.FindById(id) is { } asset && BooruMediaProjection.IsTheOriginalOf(asset, row.Post))
+                    {
+                        var indexed = BooruMediaProjection.EntryOf(post, directory, asset);
+                        entry = await BooruMediaGallery.ResolveAsync(indexed, catalog, Manifest, token).ConfigureAwait(false);
+                        if (entry is not null)
+                        {
+                            await using var verified = await manifest.OpenVerifiedReadAsync(asset.AssetId, token).ConfigureAwait(false);
+                        }
+                    }
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    entry = null;
+                }
+            }
+            result[row.Post] = (post.LocalAssetId, post.LocalPath, entry, treatment);
+        }
+        return result;
+    }
+
+    private DownloadsWatcherFinding? WatcherTileFinding(BooruPostKey key) =>
+        Array.Find(_shownWatcherFindings, row => row.Post == key);
+
+    private DownloadsWatcherFinding? SelectedDownloadsWatcherFinding(WatcherRow target) =>
+        DownloadsWatcherFindingGrid.SelectedPost is { } key && WatcherTileFinding(key) is { } finding
+        && CurrentDownloadsWatcherFinding(target, finding) ? finding : null;
+
+    private void OpenWatcherTile(BooruPostKey key, ListBoxItem origin)
+    {
+        if (SelectedDownloadsWatcher is not { } target || WatcherTileFinding(key) is not { } finding
+            || !CurrentDownloadsWatcherFinding(target, finding)) return;
+        if (finding.State == DownloadsWatcherFindingState.Local)
+            OpenActions.Start(() => OpenWatcherGalleryAsync(target, finding, origin), "inspector.gallery");
+        else RunDownloadsWatcherAction(target, WatcherAction.OpenPost, finding);
+    }
+
+    private async Task OpenWatcherGalleryAsync(WatcherRow target, DownloadsWatcherFinding finding, ListBoxItem origin)
+    {
+        if (_downloadsWatcherVisit is not { } visit || _downloadsWatcherDetails is not { Catalog: { } catalog } details
+            || !CanUseDownloadsWatchers || InspectorHidesMedia) return;
+        var session = _session;
+        long navigation = ++_downloadsWatcherNavigationRevision;
+        var sequence = _shownWatcherFindings.Where(row => row.State == DownloadsWatcherFindingState.Local).ToArray();
+        bool Current() => ReferenceEquals(session, _session) && navigation == _downloadsWatcherNavigationRevision
+            && DownloadsWatcherResultsBody.IsEffectivelyVisible && HasDownloadsWatcherDetails(target)
+            && ReferenceEquals(details.Filter, _downloadsWatcherContent?.Snapshot.Filter) && !InspectorHidesMedia;
+        if (!await target.Owner.Model.CanOpenFindingAsync(target.Key.WatcherId, finding.Post) || !Current()) return;
+        var policy = session.CreateLocalBooruPreviewPolicy();
+        CancellationToken token = visit.Token;
+        try
+        {
+            var resolved = await Task.Run(() => ResolveWatcherOriginalsAsync(session, catalog, sequence, policy, token), token);
+            if (!Current()) return;
+            if (resolved.TryGetValue(finding.Post, out var start) && start.Entry is { } first)
+            {
+                var entries = sequence.Select(row => resolved.GetValueOrDefault(row.Post).Entry).OfType<GalleryEntry>().ToArray();
+                await OpenMediaGalleryAsync(entries, first.EntryKey, origin, stillRequested: Current, protectWatcherPreviews: true);
+            }
+            else ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"),
+                Avalonia.Controls.Notifications.NotificationType.Warning, operation: "inspector.gallery");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private ContextMenuBuilder? ComposeWatcherTileMenu(BooruPostKey key, ListBoxItem origin, Func<bool> mounted)
+    {
+        if (SelectedDownloadsWatcher is not { } target || WatcherTileFinding(key) is not { } finding) return null;
+        bool Current() => mounted() && CanUseDownloadsWatchers && SelectedDownloadsWatcher is { } selected
+            && selected.Key == target.Key && ReferenceEquals(selected.Owner, target.Owner) && CurrentDownloadsWatcherFinding(target, finding);
+        if (!Current()) return null;
+
+        var menu = new ContextMenuBuilder().Named("#" + key.PostId);
+        if (finding.State == DownloadsWatcherFindingState.Local)
+        {
+            menu.Command("gallery.open", () => { if (Current()) OpenWatcherTile(key, origin); }, availableWhen: Current);
+            menu.Item("watcher.show-media", Texts.T("booru.ui.result.showInMedia"),
+                () => { if (Current()) RunDownloadsWatcherAction(target, WatcherAction.OpenOriginal, finding); },
+                availableWhen: Current, icon: "image");
+            menu.Command("location.open-folder", () => OpenActions.Start(() => WithCurrentPostAsync(post =>
+            {
+                if (BooruMediaProjection.DirectoryOf(post) is { } directory) OpenDirectory(directory);
+            }), "location.open-folder"), availableWhen: Current);
+            menu.Section();
+        }
+        menu.Item("watcher.open-post", Texts.T("downloads.watcher.fetchPost"),
+            () => { if (Current()) RunDownloadsWatcherAction(target, WatcherAction.OpenPost, finding); },
+            availableWhen: () => Current() && CanOpenBooru, icon: "external-link");
+        menu.Command("post.copy-link", () => OpenActions.Start(() => WithCurrentPostAsync(post =>
+        {
+            if (BooruMediaIdentity.PostUrl(key, post.Post.PostUrl) is { } uri)
+                OpenActions.Start(() => MenuClipboard.CopyAsync(this, uri.AbsoluteUri), "location.copy-url");
+        }), "location.copy-url"), availableWhen: Current);
+        if (finding.State is DownloadsWatcherFindingState.Found or DownloadsWatcherFindingState.Cancelled or DownloadsWatcherFindingState.LocalUnavailable)
+        {
+            string label = Texts.T(finding.State == DownloadsWatcherFindingState.Found ? "downloads.watcher.details.requestOriginal" : "detail.infoRetry");
+            menu.Section().Command("watch.retry-media", () => OpenActions.Start(async () =>
+            {
+                if (_downloadsWatcherVisit is not { } visit || !Current()
+                    || !await target.Owner.Model.CanOpenFindingAsync(target.Key.WatcherId, key) || !Current()) return;
+                var result = await target.Owner.Services.Queue.RetryOriginalAsync(key.PostId, visit.Token);
+                ShowNotification(Texts.T("notification.session"), result.Code is { } code ? BooruText.CodeText(code) : Texts.T("booru.ui.load." + result.Status),
+                    result.Status == BooruLoadStatus.Queued ? Avalonia.Controls.Notifications.NotificationType.Success
+                        : Avalonia.Controls.Notifications.NotificationType.Warning, operation: "media.retry");
+                OnDownloadsWatcherChanged();
+            }, "media.retry"), availableWhen: Current, label: label);
+        }
+        return menu;
+
+        async Task WithCurrentPostAsync(Action<BooruPostRecord> action)
+        {
+            if (!Current() || !await target.Owner.Model.CanOpenFindingAsync(target.Key.WatcherId, key) || !Current()
+                || _downloadsWatcherDetails?.Catalog?.VisiblePost(key) is not { } post) return;
+            action(post);
+        }
+    }
+}

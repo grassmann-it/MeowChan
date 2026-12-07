@@ -118,7 +118,7 @@ public partial class MainWindow
         bool focusContent = bar && !_downloadsDetailsBar && (InspectorPreviewSlot.IsKeyboardFocusWithin
             || InspectorPreviewHeader.IsKeyboardFocusWithin || InspectorProblemsBody.IsKeyboardFocusWithin
             || DownloadsWatcherInspector.IsKeyboardFocusWithin
-            || DownloadsWatcherActions.IsKeyboardFocusWithin);
+            || DownloadsWatcherResultsBody.IsKeyboardFocusWithin);
         bool focusList = fit.ListHidden && WorkspaceContentGrid.IsKeyboardFocusWithin && !WorkspaceInspector.IsKeyboardFocusWithin;
         bool barChanged = _downloadsDetailsBar != bar;
         bool fitChanged = _downloadsDetailsFit != fit;
@@ -131,7 +131,7 @@ public partial class MainWindow
             {
                 InspectorMediaSettings.Flyout?.Hide();
                 InspectorPreviewHeader.IsVisible = InspectorPreviewSlot.IsVisible = InspectorProblemsBody.IsVisible = false;
-                DownloadsWatcherInspector.IsVisible = DownloadsWatcherActions.IsVisible = false;
+                DownloadsWatcherInspector.IsVisible = DownloadsWatcherResultsBody.IsVisible = false;
             }
             UpdateInspectorPreviewVisibility();
             if (IsDownloadsWatcherTab) _workspaceRefresh?.Request();

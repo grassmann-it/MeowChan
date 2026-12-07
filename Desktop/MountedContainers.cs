@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -85,6 +86,23 @@ internal sealed class MountedContainers(Action<Control> add, Action<Control> rem
             }
         }
         remove(container);
+    }
+
+    internal void Reindex(MountedListBox owner, IScrollAnchorProvider? anchors, Dictionary<object, int> indices)
+    {
+        var retained = new List<(Entry Entry, int From, int To)>();
+        foreach (var (index, entry) in _bound.ToArray())
+        {
+            if (entry.Control.DataContext is { } row && indices.TryGetValue(row, out int next))
+            {
+                retained.Add((entry, index, next));
+                _bound.Remove(index);
+            }
+            else Recycle(index, entry, owner, anchors, rebind: true);
+        }
+        foreach (var position in retained) _bound.Add(position.To, position.Entry);
+        foreach (var (entry, from, to) in retained)
+            if (from != to) owner.ItemContainerGenerator.ItemContainerIndexChanged(entry.Control, from, to);
     }
 
     internal void Reset(MountedListBox owner, IScrollAnchorProvider? anchors, int reserve)

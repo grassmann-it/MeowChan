@@ -73,9 +73,10 @@ public partial class MainWindow
         InspectorProblemsTabCount.Text = problems.Length.ToString(Texts.Culture);
         AutomationProperties.SetName(InspectorProblemsTab, tabName);
         ToolTip.SetTip(InspectorProblemsTab, tabName);
-        Button chip = watcher ? DownloadsWatcherProblemsChip : InspectorProblemsChip;
+        Button chip = InspectorProblemsChip;
         chip.IsVisible = hasProblems;
-        chip.Content = Texts.Count("detail.problemCount", problems.Length);
+        chip.Content = watcher ? "⚠ " + problems.Length.ToString(Texts.Culture) : Texts.Count("detail.problemCount", problems.Length);
+        SetInspectorTip(chip, tabName);
         AutomationProperties.SetName(chip, tabName);
         InspectorProblemsBody.IsVisible = !_downloadsDetailsBar && hasProblems && ActiveInspectorTab == InspectorDetailTab.Problems;
 

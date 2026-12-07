@@ -59,6 +59,14 @@ internal sealed class BooruWatcherListModel : IDisposable
     internal event Action? Changed;
 
     internal BooruWatcherListView View { get { lock (_gate) return _view; } }
+    internal event Action<WatcherFindingInvalidation>? FindingInvalidated
+    {
+        add => _port.FindingInvalidated += value;
+        remove => _port.FindingInvalidated -= value;
+    }
+
+    internal event Action? FindingsInvalidated;
+
     internal long FindingsRevision => _port.FindingsRevision;
 
     /// <summary>Watchers that still observe anything (everything but removed ones).</summary>
@@ -182,6 +190,7 @@ internal sealed class BooruWatcherListModel : IDisposable
     {
         OnPortChanged();
         // A locked catalog can delay the read. Invalidate the identification shown by the preceding read now.
+        FindingsInvalidated?.Invoke();
         RaiseChanged();
     }
 

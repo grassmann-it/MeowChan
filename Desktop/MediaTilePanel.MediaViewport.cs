@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -15,7 +16,26 @@ public sealed partial class MediaTilePanel
     private int? _focusedOutsideViewport;
     private Size _mountedMeasureCell;
 
-    private MountedListBox? MountedOwner => ItemsControl as MountedListBox;
+    private MountedListBox? MountedOwner => ItemsControl is InspectorMediaGrid { UseKeyedItems: false }
+        ? null : ItemsControl as MountedListBox;
+
+    private bool _keyedUpdate, _keyedItemsChanged;
+
+    internal void BeginKeyedUpdate() => _keyedUpdate = true;
+
+    internal void EndKeyedUpdate()
+    {
+        _keyedUpdate = false;
+        if (!_keyedItemsChanged) return;
+        _keyedItemsChanged = false;
+        if (MountedOwner is not { } owner) return;
+
+        var indices = Items.Select((item, index) => (item, index))
+            .Where(pair => pair.item is not null)
+            .ToDictionary(pair => pair.item!, pair => pair.index, ReferenceEqualityComparer.Instance);
+        _mounted.Reindex(owner, _scrollAnchors, indices);
+        InvalidateMeasure();
+    }
     internal (int Bound, int Spare) MediaContainerCounts => _mounted.Counts;
     internal void TrimMountedReserve() => _mounted.Trim(0);
 
@@ -72,7 +92,7 @@ public sealed partial class MediaTilePanel
     protected override void OnItemsControlChanged(ItemsControl? oldValue)
     {
         base.OnItemsControlChanged(oldValue);
-        if (oldValue is not MountedListBox owner) return;
+        if (oldValue is not MountedListBox owner || owner is InspectorMediaGrid { UseKeyedItems: false }) return;
         _mounted.Detach(owner, Children);
         _mountedFirst = _mountedLast = -1;
         _focusedOutsideViewport = null;

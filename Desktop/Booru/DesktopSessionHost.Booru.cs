@@ -60,7 +60,7 @@ internal sealed partial class DesktopSessionHost
         foreach (BooruSessionComposition owner in owners) owner.SyncSessionPause();
     }
 
-    private TimeSpan GetBooruWatcherInterval() => TimeSpan.FromMinutes(
+    internal TimeSpan GetBooruWatcherInterval() => TimeSpan.FromMinutes(
         (Volatile.Read(ref _confirmedConfig) ?? Config).ClampedBooruWatcherIntervalMinutes());
 
     private void ApplyBooruWatcherInterval()

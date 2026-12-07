@@ -115,8 +115,13 @@ internal abstract class WorkspaceSegments : Grid
     {
         if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right)) return;
         int direction = e.Key == Key.Left ? -1 : 1;
-        Select(_selected + direction);
-        _buttons[_selected].Focus(NavigationMethod.Directional);
+        for (int next = _selected + direction; next >= 0 && next < _buttons.Length; next += direction)
+        {
+            if (!_buttons[next].IsEffectivelyEnabled) continue;
+            Select(next);
+            _buttons[next].Focus(NavigationMethod.Directional);
+            break;
+        }
         e.Handled = true;
     }
 }

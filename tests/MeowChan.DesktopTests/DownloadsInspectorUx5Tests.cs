@@ -6,7 +6,9 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -226,7 +228,6 @@ public sealed class DownloadsInspectorUx5Tests
             await using DesktopSessionHost session = new(profile.Path, [],
                 updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
             BooruUiHarness harness = new();
-            harness.Watchers.Seed(BooruUiFixtures.Watcher("w", "sky", clock: harness.Clock));
             harness.Watchers.OnOpenFinding = (watcherId, _) => watcherId == "w";
             FakeBooruSearchPort search = new()
             {
@@ -234,6 +235,12 @@ public sealed class DownloadsInspectorUx5Tests
             };
             BooruContentSettings settings = new(BooruPostClaimRating.General, string.Empty, []);
             BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, settings, new(1, settings)));
+            harness.Watchers.Seed(BooruUiFixtures.Watcher("w", "sky", clock: harness.Clock) with
+            {
+                FindingsFilter = content.Snapshot.Filter,
+                LastCheckReport = new(Now, DanbooruWatcherCheckKind.Completed,
+                    [new("41", BooruWatcherCheckRowState.Saved), new("42", BooruWatcherCheckRowState.Saved)])
+            });
             session.BooruServices = new(search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock) { Content = content };
 
             await using MainWindow window = new(session) { Width = 1440, Height = 850, Classes = { MotionPolicy.OffClass } };
@@ -277,44 +284,84 @@ public sealed class DownloadsInspectorUx5Tests
 
             window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
             ListBox watchers = window.FindControl<ListBox>("DownloadsWatcherList")!;
-            ListBox findings = window.FindControl<ListBox>("DownloadsWatcherFindingsList")!;
+            ListBox findings = window.FindControl<ListBox>("DownloadsWatcherFindingGrid")!;
             await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 1, "the seeded watcher");
             watchers.SelectedIndex = 0;
             TabControl tabs = window.FindControl<TabControl>("InspectorPreviewTabs")!;
             TabItem info = window.FindControl<TabItem>("InspectorInfoTab")!;
-            TabItem results = window.FindControl<TabItem>("InspectorPostTab")!;
-            TabItem localMedia = window.FindControl<TabItem>("InspectorMediaTab")!;
-            Assert.Equal(new[] { info, results, localMedia }, tabs.Items.OfType<TabItem>());
+            TabItem results = window.FindControl<TabItem>("InspectorMediaTab")!;
+            Assert.Equal(new[] { info, results }, tabs.Items.OfType<TabItem>().Where(tab => tab.IsVisible));
             Assert.Same(info, tabs.SelectedItem);
-            Assert.Equal(Texts.T("downloads.watcher.findings"), AutomationProperties.GetName(results));
             Assert.True(window.FindControl<Control>("DownloadsWatcherInfoBody")!.IsEffectivelyVisible);
             Assert.False(findings.IsEffectivelyVisible);
 
-            tabs.SelectedItem = localMedia;
-            await BooruTestSupport.WaitAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 1,
-                "only stored originals in the watcher Media tab");
-            Assert.Equal(localKey, Assert.IsType<DownloadsWatcherFinding>(Assert.Single(findings.Items)).Post);
-            Assert.Equal(Texts.T("detail.mediaCount", 1), AutomationProperties.GetName(localMedia));
-            Assert.True(window.FindControl<Button>("DownloadsWatcherOpenMedia")!.IsEffectivelyVisible);
-            Assert.False(window.FindControl<Button>("DownloadsWatcherOpenPost")!.IsEffectivelyVisible);
+            var infoPane = window.FindControl<Control>("DownloadsWatcherInfoBody")!;
+            var decodeGate = new ThumbnailDecodeGate(1);
+            var heldDecode = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var occupied = decodeGate.RunAsync(ThumbnailDecodePriority.Image, () => heldDecode.Task, CancellationToken.None);
+            Assert.Equal(0, decodeGate.Free);
+            Assert.IsType<InspectorMediaGrid>(findings).UseDecodeGate(decodeGate);
+            var report = infoPane.GetVisualDescendants().OfType<BooruWatcherCheckReportExpander>().Single();
+            await BooruTestSupport.WaitAsync(() => report.IsEffectivelyVisible
+                && infoPane.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Name == "DownloadsWatcherMetric0" && label.Text == "2"),
+                "the Info metrics and last check report");
+            Assert.False(report.IsExpanded);
+            report.IsExpanded = true;
+            var groups = Assert.IsType<StackPanel>(report.Content);
+            Assert.Single(groups.Children.OfType<MinLineWrapPanel>());
+            Assert.Equal(2, Assert.Single(groups.Children.OfType<MinLineWrapPanel>()).Children.OfType<Button>().Count());
+            var showCheck = infoPane.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "DownloadsWatcherShowCheckFindings");
+            showCheck.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Same(results, tabs.SelectedItem);
+            Button reportFilter = window.FindControl<Button>("DownloadsWatcherReportFilter")!;
+            Assert.True(reportFilter.IsVisible);
+            reportFilter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(reportFilter.IsVisible);
+            tabs.SelectedItem = info;
+            Grid metrics = window.FindControl<Grid>("DownloadsWatcherInfoMetrics")!;
+            Assert.IsType<Button>(metrics.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Same(results, tabs.SelectedItem);
+            Assert.Equal(localKey, Assert.IsType<InspectorKeyedMediaItem>(Assert.Single(findings.Items)).Key);
+            window.FindControl<ComboBox>("DownloadsWatcherStateFilter")!.SelectedIndex = 0;
 
             tabs.SelectedItem = results;
             await BooruTestSupport.WaitAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 2,
-                "both remote and local findings in the inspector");
-            Assert.Equal("42", Assert.IsType<DownloadsWatcherFinding>(findings.Items[0]).Post.PostId);
-            Assert.Equal(DownloadsWatcherFindingState.Found, Assert.IsType<DownloadsWatcherFinding>(findings.Items[0]).State);
-            Assert.Equal("41", Assert.IsType<DownloadsWatcherFinding>(findings.Items[1]).Post.PostId);
-            Assert.Equal(DownloadsWatcherFindingState.Local, Assert.IsType<DownloadsWatcherFinding>(findings.Items[1]).State);
+                "both local and remote findings in the inspector");
+            Assert.Equal(Texts.T("downloads.watcher.findingsCount", 2), AutomationProperties.GetName(results));
+            var state = window.FindControl<ComboBox>("DownloadsWatcherStateFilter")!;
+            state.SelectedIndex = 1;
+            Assert.Equal(localKey, Assert.IsType<InspectorKeyedMediaItem>(Assert.Single(findings.Items)).Key);
+            state.SelectedIndex = 0;
+            Assert.Equal("42", Assert.IsType<InspectorKeyedMediaItem>(findings.Items[0]).Key.PostId);
+            Assert.Equal(DownloadsWatcherFindingState.Found, Assert.IsType<InspectorKeyedMediaItem>(findings.Items[0]).Finding.State);
+            Assert.Equal("41", Assert.IsType<InspectorKeyedMediaItem>(findings.Items[1]).Key.PostId);
+            Assert.Equal(DownloadsWatcherFindingState.Local, Assert.IsType<InspectorKeyedMediaItem>(findings.Items[1]).Finding.State);
+
+            try
+            {
+                await BooruTestSupport.WaitAsync(() => findings.Items.Cast<InspectorKeyedMediaItem>()
+                    .Single(item => item.Key == localKey).Presentation.Preview is not null,
+                    "the resolved original waiting for its decode slot");
+                ListBoxItem blockedTile = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(1));
+                tabs.SelectedItem = info;
+                Assert.False(findings.IsEffectivelyVisible);
+                heldDecode.TrySetResult(true);
+                await occupied;
+                Assert.DoesNotContain(blockedTile.GetVisualDescendants().OfType<Image>(), image => image.Source is not null);
+            }
+            finally { heldDecode.TrySetResult(true); }
+            tabs.SelectedItem = results;
+            await BooruTestSupport.WaitAsync(() => findings.ContainerFromIndex(1) is { } tile
+                && tile.GetVisualDescendants().OfType<Image>().Any(image => image.Source is not null),
+                "the thumbnail is decoded only for the visible Watcher tab");
 
             window.UpdateLayout();
             ListBoxItem localRow = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(1));
             localRow.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-            await BooruTestSupport.WaitAsync(() => window.MediaPageForTests is { IsEffectivelyVisible: true } media
-                && media.CurrentFilter().Thread == BooruMediaIdentity.Thread(localKey),
-                "Enter on a local finding opened its original in Media");
+            await BooruTestSupport.WaitAsync(GalleryAtOriginal, "Enter opened the saved finding in the gallery");
             Assert.Equal(0, search.Requests);
 
-            window.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CloseWatcherGallery();
             await BooruTestSupport.WaitAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 2,
                 "returning to watcher findings before opening a remote post");
             window.UpdateLayout();
@@ -328,7 +375,7 @@ public sealed class DownloadsInspectorUx5Tests
             window.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await BooruTestSupport.WaitAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 2,
                 "returning to watcher findings before double-clicking a local finding");
-            Assert.False(window.MediaPageForTests!.IsEffectivelyVisible);
+            Assert.NotEqual(true, window.MediaPageForTests?.IsEffectivelyVisible);
             window.UpdateLayout();
             ListBoxItem localRowAgain = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(1));
             using (Avalonia.Input.Pointer pointer = new(Avalonia.Input.Pointer.GetNextFreeId(), PointerType.Mouse, true))
@@ -337,10 +384,17 @@ public sealed class DownloadsInspectorUx5Tests
                     new PointerEventArgs(InputElement.PointerReleasedEvent, localRowAgain, pointer, localRowAgain, default, 0,
                         PointerPointProperties.None, KeyModifiers.None)));
             }
-            await BooruTestSupport.WaitAsync(() => window.MediaPageForTests is { IsEffectivelyVisible: true } media
-                && media.CurrentFilter().Thread == BooruMediaIdentity.Thread(localKey),
-                "Double-clicking a local finding opened its original in Media");
+            await BooruTestSupport.WaitAsync(GalleryAtOriginal, "double-click opened the saved finding in the gallery");
             Assert.Equal(["42"], search.PostReads);
+
+            bool GalleryAtOriginal() => window.FindControl<ContentControl>("GalleryHost") is { IsEffectivelyVisible: true, Content: GalleryViewer gallery }
+                && gallery.CurrentEntry?.Key.Thread == BooruMediaIdentity.Thread(localKey);
+
+            void CloseWatcherGallery()
+            {
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            }
         }
         finally { Texts.SetLanguage(previousLanguage); }
     });

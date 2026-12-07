@@ -423,7 +423,7 @@ public partial class MainWindow
             // keep that view's unavailable count alongside the saved entries it can open.
             int stampTotal = useThreadCount && window.Count == page.PresentPositions.Length ? page.StampScopeTotal : window.Count;
             await OpenMediaGalleryAsync(entries, first.EntryKey, page.Grid, Current, threadPositions: threadPositions,
-                stampScopeTotal: stampTotal);
+                stampScopeTotal: stampTotal, protectWatcherPreviews: continuesBooruHandoff);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {

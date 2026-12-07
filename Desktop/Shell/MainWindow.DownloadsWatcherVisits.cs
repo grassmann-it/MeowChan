@@ -48,6 +48,7 @@ public partial class MainWindow
     private DownloadsWatcherArrival? _downloadsWatcherArrival;
     private Task _downloadsWatcherVisitWrite = Task.CompletedTask;
     private bool _downloadsWatcherVisitCheckQueued;
+    private bool _downloadsWatcherNoNewFindings;
 
     private void InitializeDownloadsWatcherFindingsVisit()
     {
@@ -57,14 +58,14 @@ public partial class MainWindow
             RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(KeyDownEvent, (_, _) => _downloadsWatcherArrival = null,
             RoutingStrategies.Tunnel, handledEventsToo: true);
-        DownloadsWatcherCounts.EffectiveViewportChanged += (_, _) =>
+        DownloadsWatcherStateFilterHost.EffectiveViewportChanged += (_, _) =>
         {
             QueueDownloadsWatcherVisitCheck();
             if (_downloadsWatcherArrival is { } arrival) QueueDownloadsWatcherArrivalFocus(arrival.Target);
         };
         DownloadsWatcherNewFindings.EffectiveViewportChanged += (_, _) => QueueDownloadsWatcherVisitCheck();
         DownloadsWatcherVisitNotice.EffectiveViewportChanged += (_, _) => QueueDownloadsWatcherVisitCheck();
-        DownloadsWatcherQuery.EffectiveViewportChanged += (_, _) =>
+        InspectorTitle.EffectiveViewportChanged += (_, _) =>
         {
             if (_downloadsWatcherArrival is { } arrival) QueueDownloadsWatcherArrivalFocus(arrival.Target);
         };
@@ -76,7 +77,8 @@ public partial class MainWindow
                 return;
             ++_downloadsWatcherNavigationRevision;
             visit.OnlyNew = DownloadsWatcherNewFindings.IsChecked == true;
-            _downloadsWatcherFindingsPage = 0;
+            _watcherFilterChanged = true;
+            _watcherNewArrivals = 0;
             RenderDownloadsWatcherInspector();
         };
     }
@@ -92,7 +94,7 @@ public partial class MainWindow
     {
         DownloadsWatcherVisitNotice.IsVisible = false;
         DownloadsWatcherNewFindings.IsVisible = false;
-        DownloadsWatcherNoNewFindings.IsVisible = false;
+        _downloadsWatcherNoNewFindings = false;
     }
 
     private DownloadsWatcherFinding[] RenderDownloadsWatcherVisit(WatcherRow target, DownloadsWatcherFindings? findings,
@@ -104,7 +106,7 @@ public partial class MainWindow
                 && _downloadsWatcherFindingsVisit is { Baseline.HasVisited: true } existing && MatchesDownloadsWatcherVisit(existing, target))
             {
                 DownloadsWatcherNewFindings.IsEnabled = false;
-                DownloadsWatcherNoNewFindings.IsVisible = false;
+                _downloadsWatcherNoNewFindings = false;
             }
             else HideDownloadsWatcherVisitSummary();
             return findings?.Rows ?? [];
@@ -125,7 +127,7 @@ public partial class MainWindow
             HideDownloadsWatcherVisitSummary();
             return findings.Rows;
         }
-        DownloadsWatcherNoNewFindings.IsVisible = false;
+        _downloadsWatcherNoNewFindings = false;
         DownloadsWatcherVisitNotice.IsVisible = visit.Unavailable || baseline?.HasVisited == false && !watcher.BaselineEstablished
             && watcher.LastCheckedAt is null && watcher.LastCheck is null && watcher.LastCheckReport is null;
         SetInspectorText(DownloadsWatcherVisitNotice, Texts.T(visit.Unavailable
@@ -152,7 +154,7 @@ public partial class MainWindow
             SetInspectorTip(DownloadsWatcherNewFindings, description);
             DownloadsWatcherNewFindings.IsChecked = visit.OnlyNew;
             DownloadsWatcherNewFindings.IsEnabled = CanUseDownloadsWatchers;
-            DownloadsWatcherNoNewFindings.IsVisible = visit.OnlyNew && visit.NewRows.Length == 0;
+            _downloadsWatcherNoNewFindings = visit.OnlyNew && visit.NewRows.Length == 0;
         }
         QueueDownloadsWatcherVisitCheck();
         return visit.OnlyNew ? visit.NewRows : visit.OrderedRows;
@@ -168,9 +170,9 @@ public partial class MainWindow
 
     private bool TryFocusDownloadsWatcherArrivalFallback()
     {
-        if (DownloadsWatcherQuery.IsEffectivelyVisible && DownloadsWatcherQuery.IsEffectivelyEnabled && DownloadsWatcherQuery.Focus())
+        if (InspectorTitle.IsEffectivelyVisible && InspectorTitle.IsEffectivelyEnabled && InspectorTitle.Focus())
         {
-            DownloadsWatcherQuery.BringIntoView();
+            InspectorTitle.BringIntoView();
             return true;
         }
         FocusDownloadsWatcherList();
@@ -195,7 +197,7 @@ public partial class MainWindow
             bool listFallback = ReferenceEquals(focused, DownloadsWatcherList)
                 || ReferenceEquals(focused, DownloadsWatcherList.ContainerFromItem(selected));
             if (focused is not null && !ReferenceEquals(focused, arrival.Fallback)
-                && !DownloadsWatcherQuery.IsKeyboardFocusWithin && !listFallback)
+                && !InspectorTitle.IsKeyboardFocusWithin && !listFallback)
             {
                 _downloadsWatcherArrival = null;
                 return;
@@ -229,7 +231,6 @@ public partial class MainWindow
         catch (Exception error) when (WatcherVisitStorageError(error)) { visit.Unavailable = true; }
         if (token.IsCancellationRequested || !ReferenceEquals(visit, _downloadsWatcherFindingsVisit)) return;
         RenderDownloadsWatcherInspector();
-        SetDownloadsWatcherFindingRows(DownloadsWatcherFindingsList.ItemsSource as DownloadsWatcherFinding[] ?? [], force: true);
     }
 
     private void QueueDownloadsWatcherVisitCheck()
@@ -273,13 +274,13 @@ public partial class MainWindow
     }
 
     private Control DownloadsWatcherVisitAnchor => DownloadsWatcherNewFindings.IsVisible ? DownloadsWatcherNewFindings
-        : DownloadsWatcherVisitNotice.IsVisible ? DownloadsWatcherVisitNotice : DownloadsWatcherCounts;
+        : DownloadsWatcherVisitNotice.IsVisible ? DownloadsWatcherVisitNotice : DownloadsWatcherStateFilterHost;
 
     private bool IsDownloadsWatcherVisitAnchorOnScreen()
     {
         Control summary = DownloadsWatcherVisitAnchor;
         if (!summary.IsEffectivelyVisible || summary.Bounds.Height <= 0
-            || summary.FindAncestorOfType<ScrollContentPresenter>() is not { } viewport
+            || summary.FindAncestorOfType<Window>() is not { } viewport
             || summary.TranslatePoint(default, viewport) is not { } origin)
             return false;
         Rect visible = new Rect(origin, summary.Bounds.Size).Intersect(new Rect(viewport.Bounds.Size));

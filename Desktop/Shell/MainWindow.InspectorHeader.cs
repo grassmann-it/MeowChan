@@ -54,12 +54,6 @@ public partial class MainWindow
         if (_downloadsDetailsAtBottom && width < 850) actionBudget = Math.Min(actionBudget, 310);
         InspectorActionRow.MaxWidth = singleLine ? actionBudget : double.PositiveInfinity;
         InspectorActionRow.PreferOptionalLabels = singleLine;
-        bool watcherActionsInHead = _downloadsDetailsAtBottom && singleLine;
-        MoveInspectorControl(DownloadsWatcherPrimaryActions, watcherActionsInHead
-            ? DownloadsWatcherHeaderActions : DownloadsWatcherBodyActions);
-        DownloadsWatcherPrimaryActions.MaxWidth = watcherActionsInHead ? 320 : double.PositiveInfinity;
-        if (IsDownloadsWatcherTab && DownloadsWatcherHeading.IsVisible)
-            DownloadsWatcherActions.IsVisible = !watcherActionsInHead && !_downloadsDetailsBar;
         if (formChanged)
         {
             foreach (Button action in new[] { InspectorReadPosts, InspectorPauseButton, InspectorCheckButton })
@@ -121,8 +115,8 @@ public partial class MainWindow
     private void RefreshInspectorCondensedStatistics()
     {
         TextBlock block = InspectorCondensedStatistics;
-        bool thread = !IsDownloadsWatcherTab && GetWorkspaceSelection() is ThreadRow;
-        block.IsVisible = thread && _inspectorStatsParts.Length > 0;
+        bool hasStatistics = IsDownloadsWatcherTab ? SelectedDownloadsWatcher is not null : GetWorkspaceSelection() is ThreadRow;
+        block.IsVisible = hasStatistics && _inspectorStatsParts.Length > 0;
         if (!block.IsVisible) return;
 
         List<string> parts = new(_inspectorStatsParts);

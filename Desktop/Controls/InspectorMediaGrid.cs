@@ -13,20 +13,23 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Booru;
+using MeowChan.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
 namespace MeowChan.Desktop.Controls;
 
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "The menu host closes on visual detach and lives with this grid's input handlers.")]
-internal sealed class InspectorMediaGrid : ListBox
+internal sealed partial class InspectorMediaGrid : MountedListBox
 {
-    private readonly AvaloniaList<GalleryEntry> _entries = new();
+    private readonly AvaloniaList<object> _entries = new();
     private readonly HashSet<Tile> _realized = new();
     private readonly MediaTilePanel _panel = new() { AppendWithoutReset = true };
     private readonly TileHoverPreview _largePreview = new();
@@ -36,7 +39,7 @@ internal sealed class InspectorMediaGrid : ListBox
     private Func<bool>? _allowsHover;
     private ThumbnailDecodeGate? _gate;
     private bool _paused = true;
-    private GalleryEntryKey? _pendingFocus;
+    private object? _pendingFocus;
     private bool _singleRow;
     private double _stripCellSize;
 
@@ -53,7 +56,7 @@ internal sealed class InspectorMediaGrid : ListBox
         AutoScrollToSelectedItem = false;
         ItemsSource = _entries;
         ItemsPanel = new FuncTemplate<Panel?>(() => _panel);
-        ItemTemplate = new FuncDataTemplate<GalleryEntry>((_, _) => new Tile(this), supportsRecycling: true);
+        ItemTemplate = new FuncDataTemplate<object>((_, _) => new Tile(this), supportsRecycling: true);
         AddHandler(PointerWheelChangedEvent, (_, e) =>
         {
             if (_singleRow && !e.Handled && e.KeyModifiers == KeyModifiers.None
@@ -64,7 +67,7 @@ internal sealed class InspectorMediaGrid : ListBox
         {
             SetTileName(e.Container, e.Index);
             SizeStripCell(e.Container);
-            if (_pendingFocus is { } key && (uint)e.Index < (uint)_entries.Count && _entries[e.Index].EntryKey == key)
+            if (_pendingFocus is { } key && (uint)e.Index < (uint)_entries.Count && Equals(EntryKey(_entries[e.Index]), key))
                 Dispatcher.UIThread.Post(() => FinishTileFocus(e.Index, key), DispatcherPriority.Loaded);
         };
         _menuTarget = new ContextMenuTarget(this);
@@ -75,6 +78,14 @@ internal sealed class InspectorMediaGrid : ListBox
         };
         AddHandler(KeyDownEvent, OnTileKey, RoutingStrategies.Tunnel);
         AddHandler(TappedEvent, OnTileTapped, RoutingStrategies.Bubble);
+        AddHandler(DoubleTappedEvent, (_, e) =>
+        {
+            if (!UseKeyedItems || !ItemActivation.IsItemDoubleClick(e, this)
+                || ItemActivation.ContainerAt(e.Source, this) is not ListBoxItem origin
+                || RowAt(IndexFromContainer(origin)) is not InspectorKeyedMediaItem item) return;
+            KeyedOpenRequested?.Invoke(item.Key, origin);
+            e.Handled = true;
+        });
         SelectionChanged += (_, _) => _largePreview.Clear();
         LostFocus += (_, _) =>
         {
@@ -169,9 +180,9 @@ internal sealed class InspectorMediaGrid : ListBox
     {
         int prefix = 0;
         while (prefix < count && prefix < _entries.Count
-            && _entries[prefix].EntryKey == entries[prefix].EntryKey && _entries[prefix].Asset == entries[prefix].Asset
-            && _entries[prefix].Attachment?.Width == entries[prefix].Attachment?.Width
-            && _entries[prefix].Attachment?.Height == entries[prefix].Attachment?.Height) prefix++;
+            && _entries[prefix] is GalleryEntry previous && previous.EntryKey == entries[prefix].EntryKey && previous.Asset == entries[prefix].Asset
+            && previous.Attachment?.Width == entries[prefix].Attachment?.Width
+            && previous.Attachment?.Height == entries[prefix].Attachment?.Height) prefix++;
         if (prefix < _entries.Count)
         {
             // Preserve the keyboard cursor when a changed capture actually replaces the preview sequence.
@@ -180,7 +191,7 @@ internal sealed class InspectorMediaGrid : ListBox
             _entries.AddRange(entries.Take(count));
             if (selected != null)
                 for (int i = 0; i < count; i++)
-                    if (_entries[i].EntryKey == selected) { SelectedIndex = i; break; }
+                    if (Equals(EntryKey(_entries[i]), selected)) { SelectedIndex = i; break; }
         }
         else if (prefix < count)
             _entries.AddRange(entries.Skip(prefix).Take(count - prefix));
@@ -224,7 +235,13 @@ internal sealed class InspectorMediaGrid : ListBox
     private void SetTileName(Control container, int index)
     {
         if ((uint)index >= (uint)_entries.Count) return;
-        GalleryEntry entry = _entries[index];
+        if (_entries[index] is InspectorKeyedMediaItem item)
+        {
+            AutomationProperties.SetName(container, item.Presentation.Label);
+            ToolTip.SetTip(container, item.Presentation.Label);
+            return;
+        }
+        GalleryEntry entry = (GalleryEntry)_entries[index];
         string fileName = entry.Asset.OriginalFileName ?? Path.GetFileName(entry.Asset.Path);
         string label = Texts.T(entry.Kind == SavedMediaKind.Video ? "detail.videoTile" : "detail.imageTile", index + 1, _entries.Count, fileName);
         AutomationProperties.SetName(container, label);
@@ -245,12 +262,12 @@ internal sealed class InspectorMediaGrid : ListBox
             _pendingFocus = null;
             known.Focus(NavigationMethod.Directional);
         }
-        else _pendingFocus = _entries[index].EntryKey;
+        else _pendingFocus = EntryKey(_entries[index]);
     }
 
-    private void FinishTileFocus(int index, GalleryEntryKey key)
+    private void FinishTileFocus(int index, object key)
     {
-        if (_pendingFocus != key || SelectedIndex != index || SelectedItem is not GalleryEntry selected || selected.EntryKey != key)
+        if (!Equals(_pendingFocus, key) || SelectedIndex != index || !Equals(EntryKey(SelectedItem), key))
             return;
         _pendingFocus = null;
         if (IsEffectivelyVisible && IsKeyboardFocusWithin)
@@ -259,7 +276,7 @@ internal sealed class InspectorMediaGrid : ListBox
 
     private void OnTileKey(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.P && e.KeyModifiers == KeyModifiers.None &&
+        if ((e.Key == Key.P || UseKeyedItems && e.Key == Key.Space) && e.KeyModifiers == KeyModifiers.None &&
             e.Source is ListBoxItem { IsFocused: true } focused &&
             ReferenceEquals(focused, ContainerFromIndex(SelectedIndex)) &&
             _realized.FirstOrDefault(tile => focused.IsVisualAncestorOf(tile)) is { } previewTile &&
@@ -291,6 +308,14 @@ internal sealed class InspectorMediaGrid : ListBox
             if (index >= 0) FocusItem(index);
             e.Handled = true;
         }
+        else if (UseKeyedItems && e.Key is Key.Enter or Key.Space
+            && (ItemActivation.ContainerAt(e.Source, this) as ListBoxItem ?? ContainerFromIndex(SelectedIndex) as ListBoxItem) is { } keyedOrigin
+            && RowAt(IndexFromContainer(keyedOrigin)) is InspectorKeyedMediaItem item)
+        {
+            e.Handled = true;
+            SelectedItem = item;
+            if (e.Key == Key.Enter) KeyedOpenRequested?.Invoke(item.Key, keyedOrigin);
+        }
         else if (e.Key is Key.Enter or Key.Space && SelectedItem is GalleryEntry entry
             && ContainerFromIndex(SelectedIndex) is ListBoxItem origin)
         {
@@ -320,7 +345,7 @@ internal sealed class InspectorMediaGrid : ListBox
 
     private void OnTileTapped(object? sender, TappedEventArgs e)
     {
-        if (e.Source is not Visual visual || visual.FindAncestorOfType<ListBoxItem>(includeSelf: true) is not { } origin) return;
+        if (UseKeyedItems || e.Source is not Visual visual || visual.FindAncestorOfType<ListBoxItem>(includeSelf: true) is not { } origin) return;
         if (visual.FindAncestorOfType<Button>(includeSelf: true) is { Name: "InspectorMediaTileMore" }) return;
         int index = IndexFromContainer(origin);
         if (index < 0 || index >= _entries.Count) return;
@@ -330,12 +355,20 @@ internal sealed class InspectorMediaGrid : ListBox
             if (!tile.IsVideoSource(visual)) tile.TryToggleVideo();
             return;
         }
-        OpenRequested?.Invoke(_entries[index], origin);
+        OpenRequested?.Invoke((GalleryEntry)_entries[index], origin);
     }
 
     private ContextMenuBuilder? BuildTileMenu()
     {
-        if (_menuTarget.Find<ListBoxItem>() is not { DataContext: GalleryEntry entry } origin) return null;
+        if (_menuTarget.Find<ListBoxItem>() is not { } origin) return null;
+        if (RowAt(IndexFromContainer(origin)) is InspectorKeyedMediaItem item)
+        {
+            bool CurrentItem() => !_paused && IsEffectivelyVisible && ReferenceEquals(RowAt(IndexFromContainer(origin)), item);
+            if (!CurrentItem()) return null;
+            _largePreview.Clear();
+            return KeyedMenu?.Invoke(item.Key, origin, CurrentItem);
+        }
+        if (origin.DataContext is not GalleryEntry entry) return null;
         bool Current() => !_paused && IsEffectivelyVisible && ReferenceEquals(origin.DataContext, entry)
             && origin.IsAttachedToVisualTree() && this.IsVisualAncestorOf(origin) && PreviewAllowed?.Invoke(entry) != false;
         if (!Current()) return null;
@@ -352,6 +385,19 @@ internal sealed class InspectorMediaGrid : ListBox
         private readonly Image _image = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
         private readonly Control _placeholder = CommandBindings.NamedIcon("image", 20);
         private readonly Grid _frame;
+        private readonly BooruPreviewPresentation? _protectedPreview;
+        private readonly TextBlock _postNumber = new()
+        {
+            Classes = { "workspace-meta", "tnum" }, TextTrimming = TextTrimming.CharacterEllipsis,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+        };
+        private readonly MediaBadgeView? _findingBadge;
+        private readonly TextBlock _new = new()
+        {
+            Name = "InspectorMediaTileNew", Text = "●", Classes = { "workspace-meta" }, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6, 2), IsHitTestVisible = false
+        };
+        private GalleryEntry? _previewEntry;
         private readonly ReaderMediaSidebar.VideoFrame _fittedFrame;
         private readonly Button _more = new()
         {
@@ -369,9 +415,24 @@ internal sealed class InspectorMediaGrid : ListBox
             _owner = owner;
             Classes.Add("inspector-preview-tile");
             ClipToBounds = true;
-            _frame = new Grid { ClipToBounds = true, Children = { _loadingSkeleton, _placeholder, _image } };
+            if (owner.UseKeyedItems)
+            {
+                _protectedPreview = new(_image, hint: BooruPreviewHint.Badge) { IsHitTestVisible = false };
+                _findingBadge = new() { FixedSlot = true, Name = "InspectorMediaFindingBadge" };
+            }
+            AutomationProperties.SetAccessibilityView(_new, AccessibilityView.Raw);
+            _new[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Accent");
+            _frame = new Grid { ClipToBounds = true, Children = { _loadingSkeleton, _placeholder, _postNumber, (Control?)_protectedPreview ?? _image } };
             _fittedFrame = new ReaderMediaSidebar.VideoFrame { Child = _frame };
-            Child = new Panel { Children = { _fittedFrame, _more } };
+            var tile = new Panel { Children = { _fittedFrame } };
+            if (_findingBadge is not null)
+            {
+                tile.Children.Add(_findingBadge);
+                tile.Children.Add(_new);
+                SizeChanged += (_, _) => RefreshBadge();
+            }
+            tile.Children.Add(_more);
+            Child = tile;
             _more.Click += (_, e) =>
             {
                 e.Handled = true;
@@ -435,8 +496,8 @@ internal sealed class InspectorMediaGrid : ListBox
         }
 
         private bool CanPreview() => !_owner._paused && _lease != null && InViewport && IsEffectivelyVisible
-            && DataContext is GalleryEntry { Kind: SavedMediaKind.Image }
-            && _owner.AllowsLargePreview;
+            && _previewEntry is { Kind: SavedMediaKind.Image }
+            && (_protectedPreview?.Treatment ?? BooruPreviewTreatment.Show) == BooruPreviewTreatment.Show && _owner.AllowsLargePreview;
 
         private bool CanHover() => !_more.IsPointerOver && _owner._tileMenu.OpenMenu == null
             && _owner._allowsHover?.Invoke() == true && CanPreview();
@@ -445,12 +506,12 @@ internal sealed class InspectorMediaGrid : ListBox
 
         internal bool ShowKeyboardPreview(ListBoxItem origin)
         {
-            if (DataContext is not GalleryEntry entry || _lease == null) return false;
+            if (DataContext is not { } row || _lease == null) return false;
             // A re-realized tile can finish decoding before its first effective viewport arrives.
             if (!InViewport) UpdateLayout();
             return _owner._largePreview.ShowKeyboard(this, () => _lease, () =>
-                origin.IsFocused && origin.IsVisualAncestorOf(this) && ReferenceEquals(_owner.SelectedItem, entry)
-                && ReferenceEquals(DataContext, entry) && CanPreview());
+                origin.IsFocused && origin.IsVisualAncestorOf(this) && ReferenceEquals(_owner.SelectedItem, row)
+                && ReferenceEquals(DataContext, row) && CanPreview());
         }
 
         protected override void OnPointerMoved(PointerEventArgs e)
@@ -483,10 +544,43 @@ internal sealed class InspectorMediaGrid : ListBox
             if (_owner._realized.Contains(this)) Refresh();
         }
 
-        internal void Refresh()
+        internal void RefreshBadge()
         {
+            var item = DataContext as InspectorKeyedMediaItem;
+            _new.IsVisible = item?.Presentation.IsNew == true;
+            if (item is not null)
+            {
+                var state = item.Presentation;
+                var badge = new MediaBadge(state.Warning ? MediaBadgeId.Missing : MediaBadgeId.Finding, MediaBadgeCorner.BottomLeft,
+                    1, state.StatusIcon, Bounds.Width >= 96 && state.StatusText.Length != 0 ? state.StatusText : null);
+                _findingBadge?.Apply(new MediaBadgeState(Finding: badge), Bounds.Size, MediaBadgeOptions.ArchiveTile);
+            }
+            else _findingBadge?.Clear();
+            _postNumber.Text = item is null ? null : "#" + item.Key.PostId;
+            _postNumber.IsVisible = item is not null && _image.Source is null;
+            _placeholder.IsVisible = item is null && _image.Source is null;
+        }
+
+        internal void Refresh(bool preservePreview = false)
+        {
+            var item = DataContext as InspectorKeyedMediaItem;
+            GalleryEntry? entry = item?.Presentation.Preview ?? DataContext as GalleryEntry;
+            var treatment = item?.Presentation.Treatment ?? BooruPreviewTreatment.Show;
+            if (preservePreview && ReferenceEquals(_previewEntry, entry) && (_protectedPreview?.Treatment ?? BooruPreviewTreatment.Show) == treatment)
+            {
+                _loadingSkeleton.IsLoading = !_owner._paused && (item?.Presentation.Loading == true || _pending is not null);
+                RefreshBadge();
+                return;
+            }
             Release();
-            if (DataContext is not GalleryEntry entry) return;
+            _previewEntry = entry;
+            _protectedPreview?.SetTreatment(treatment);
+            RefreshBadge();
+            if (entry is null)
+            {
+                _loadingSkeleton.IsLoading = !_owner._paused && item?.Presentation.Loading == true;
+                return;
+            }
             double? aspect = entry.Kind == SavedMediaKind.Video
                 ? InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height) ?? InspectorPostMediaLayout.DefaultVideoAspect
                 : null;
@@ -495,8 +589,9 @@ internal sealed class InspectorMediaGrid : ListBox
                 _fittedFrame.Aspect = aspect;
                 _fittedFrame.InvalidateMeasure();
             }
-            OfferVideo(entry);
+            if (item is null) OfferVideo(entry);
             if (_owner._paused || _owner._gate is not { } gate || _owner.PreviewAllowed?.Invoke(entry) == false) return;
+            if (entry.Kind is not (SavedMediaKind.Image or SavedMediaKind.Video) || treatment == BooruPreviewTreatment.Hide) return;
             _pending = new CancellationTokenSource();
             CancellationToken token = _pending.Token;
             _loadingSkeleton.IsLoading = true;
@@ -511,7 +606,7 @@ internal sealed class InspectorMediaGrid : ListBox
                     new ArchiveAssetRow(entry.Manifest, entry.Asset),
                     posterCacheDirectory: null, token, gate, lowPriority: false), token);
                 if (bitmap == null) return;
-                if (token.IsCancellationRequested || _owner._paused || !ReferenceEquals(DataContext, entry)
+                if (token.IsCancellationRequested || _owner._paused || !ReferenceEquals(_previewEntry, entry)
                     || _owner.PreviewAllowed?.Invoke(entry) == false
                     || !PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.InspectorGrid,
                         direct: MediaTileThumbnails.Cache.LeasesOf(bitmap) == 0))
@@ -521,7 +616,7 @@ internal sealed class InspectorMediaGrid : ListBox
                 }
                 _lease = bitmap;
                 _image.Source = bitmap;
-                _placeholder.IsVisible = false;
+                RefreshBadge();
                 _loadingSkeleton.IsLoading = false;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -532,7 +627,12 @@ internal sealed class InspectorMediaGrid : ListBox
             }
             finally
             {
-                if (_pending?.Token == token) _loadingSkeleton.IsLoading = false;
+                if (_pending?.Token == token)
+                {
+                    _pending.Dispose();
+                    _pending = null;
+                    _loadingSkeleton.IsLoading = false;
+                }
             }
         }
 
@@ -547,6 +647,7 @@ internal sealed class InspectorMediaGrid : ListBox
             _pending = null;
             _loadingSkeleton.IsLoading = false;
             _image.Source = null;
+            _previewEntry = null;
             _placeholder.IsVisible = true;
             if (_lease != null)
             {

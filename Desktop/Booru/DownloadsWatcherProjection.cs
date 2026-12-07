@@ -27,6 +27,7 @@ internal sealed record DownloadsWatcherFindingProblem(DownloadsWatcherFinding Fi
 
 internal sealed record DownloadsWatcherFindings(DownloadsWatcherFinding[] Rows, int[] StateCounts)
 {
+    internal int HiddenCount { get; init; }
     internal DownloadsWatcherFindingProblem[] Problems { get; init; } = [];
     internal int Hits => Rows.Length;
     internal int Count(DownloadsWatcherFindingState state) => StateCounts[(int)state];
@@ -78,11 +79,12 @@ internal static class DownloadsWatcherProjection
 
     internal static DownloadsWatcherFindings? Findings(BooruCatalogSnapshot? catalog, DownloadsWatcherKey watcher,
         BooruContentFilter? filter = null, CancellationToken token = default, Storage.LegacyTrashReservations? reserved = null,
-        IBooruQueuePort? queue = null, BooruWatcherCheckReportView? report = null)
+        IBooruQueuePort? queue = null, BooruWatcherCheckReportView? report = null, bool hideSensitive = false)
     {
         if (catalog is null) return null;
         int[] counts = new int[Enum.GetValues<DownloadsWatcherFindingState>().Length];
         List<DownloadsWatcherFinding> rows = new();
+        int hidden = 0;
         foreach (BooruPostRecord post in catalog.Posts)
         {
             token.ThrowIfCancellationRequested();
@@ -93,7 +95,12 @@ internal static class DownloadsWatcherProjection
                 if (finding.Kind == BooruFindingKind.Watcher && finding.WatcherId == watcher.WatcherId
                     && (found is null || finding.FoundAtUtc > found.Value)) found = finding.FoundAtUtc;
             if (found is null) continue;
-            if (!catalog.CheckContent(post.Post, filter).IsAllowed) continue;
+            if (!catalog.CheckContent(post.Post, filter).IsAllowed
+                || hideSensitive && post.Post.Rating != BooruPostClaimRating.General)
+            {
+                hidden++;
+                continue;
+            }
             DownloadsWatcherFindingState state = FindingState(post, reserved);
             counts[(int)state]++;
             rows.Add(new(identity, found.Value, state));
@@ -115,7 +122,7 @@ internal static class DownloadsWatcherProjection
                 reportStates.TryGetValue(finding.Post.PostId, out var state) ? state : null, report?.FinishedAtUtc);
             if (problem != null) problems.Add(problem);
         }
-        return new(ordered, counts) { Problems = problems.ToArray() };
+        return new(ordered, counts) { HiddenCount = hidden, Problems = problems.ToArray() };
     }
 
     private static DownloadsWatcherFindingProblem? FindingProblem(BooruPostRecord post, DownloadsWatcherFinding finding,

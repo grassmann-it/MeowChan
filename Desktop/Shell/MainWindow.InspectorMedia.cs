@@ -88,6 +88,7 @@ public partial class MainWindow
         // (later saves re-apply them through ConfigureMediaPanel).
         Config.FeedbackLimitOptions feedback = _config.GetFeedbackLimitOptions().Clamped();
         InspectorMediaGrid.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        DownloadsWatcherFindingGrid.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         // A keyboard opening moves focus into the active tab and into the post list if Posts is selected.
         AddHandler(KeyDownEvent, OnInspectorKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(KeyUpEvent, OnInspectorKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -109,8 +110,14 @@ public partial class MainWindow
         InspectorQuoteLines.Maximum = Config.InspectorQuoteLinesMaximum;
         InspectorReplyRefs.Minimum = Config.InspectorReplyRefsMinimum;
         InspectorReplyRefs.Maximum = Config.InspectorReplyRefsMaximum;
-        InspectorMediaSkeleton.ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel());
-        InspectorMediaSkeleton.ItemTemplate = new FuncDataTemplate<int?>((item, _) =>
+        InitializeInspectorSkeleton(InspectorMediaSkeleton);
+        InitializeInspectorSkeleton(DownloadsWatcherFindingSkeleton);
+    }
+
+    private static void InitializeInspectorSkeleton(ItemsControl skeleton)
+    {
+        skeleton.ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel());
+        skeleton.ItemTemplate = new FuncDataTemplate<int?>((item, _) =>
         {
             if (item is not int size) return new Control();
             return new Border
@@ -163,11 +170,13 @@ public partial class MainWindow
 
     private void RefreshInspectorPreviewHeading()
     {
-        InspectorPostTabLabel.Text = Texts.T(IsDownloadsWatcherTab ? "downloads.watcher.findings" : "detail.postsTab");
+        InspectorPostTabLabel.Text = Texts.T("detail.postsTab");
         AutomationProperties.SetName(InspectorPostTab, InspectorPostTabLabel.Text);
-        int? mediaCount = IsDownloadsWatcherTab ? _downloadsWatcherMediaCount : _inspectorMediaCount;
+        bool watcher = IsDownloadsWatcherTab;
+        int? mediaCount = watcher ? _downloadsWatcherFindingCount : _inspectorMediaCount;
         InspectorMediaTabLabel.Text = mediaCount is int count
-            ? Texts.T("detail.mediaCount", count) : Texts.T("detail.mediaTab");
+            ? Texts.T(watcher ? "downloads.watcher.findingsCount" : "detail.mediaCount", count)
+            : Texts.T(watcher ? "downloads.watcher.findings" : "detail.mediaTab");
         AutomationProperties.SetName(InspectorMediaTab, InspectorMediaTabLabel.Text);
     }
 
@@ -194,7 +203,7 @@ public partial class MainWindow
             InspectorPreviewTabs.SelectedItem = tab switch
             {
                 InspectorDetailTab.Problems when InspectorProblemsTab.IsVisible => InspectorProblemsTab,
-                InspectorDetailTab.Posts => InspectorPostTab,
+                InspectorDetailTab.Posts => watcher ? InspectorMediaTab : InspectorPostTab,
                 InspectorDetailTab.Media => InspectorMediaTab,
                 _ => InspectorInfoTab
             };
@@ -322,7 +331,6 @@ public partial class MainWindow
         if (watcher)
         {
             _watcherInspectorSessionTab = tab;
-            _downloadsWatcherFindingsPage = 0;
             DownloadsWatcherInspector.Offset = default;
         }
         else _inspectorSessionTab = tab;
@@ -362,7 +370,16 @@ public partial class MainWindow
     private void UpdateInspectorPreviewVisibility()
     {
         if (!_workspaceInitialized) return;
-        if (CanShowInspectorPreviews()) _workspaceRefresh?.Request();
+        if (IsDownloadsWatcherTab)
+        {
+            if (!_inspectorPreviewVisible)
+            {
+                DownloadsWatcherFindingGrid.SetDecodePaused(true);
+                CancelWatcherPreviewRead();
+            }
+            else _workspaceRefresh?.Request();
+        }
+        else if (CanShowInspectorPreviews()) _workspaceRefresh?.Request();
         else PauseInspectorPreviews();
     }
 

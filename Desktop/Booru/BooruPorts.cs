@@ -232,6 +232,7 @@ internal interface IBooruWatcherPort
 
     /// <summary>A durable catalog change can invalidate findings while the watcher scheduler is idle.</summary>
     event Action? FindingsChanged { add { } remove { } }
+    event Action<WatcherFindingInvalidation>? FindingInvalidated { add { } remove { } }
     long FindingsRevision => 0;
 
     /// <summary>
@@ -315,3 +316,5 @@ internal sealed class BooruWorkbenchServices
     internal bool CanCreateWatchers => SupportsWatchers && !WatchersWithheld;
     internal BooruWorkspaceContent? Content { get; init; }
 }
+
+internal readonly record struct WatcherFindingInvalidation(BooruPostKey Post, bool ContentChanged, long Revision);

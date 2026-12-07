@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -17,6 +18,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
@@ -32,6 +34,9 @@ public partial class MainWindow
     {
         internal BooruWorkbenchServices Services { get; } = services;
         internal BooruWatcherListModel Model { get; } = model;
+        internal ConcurrentDictionary<long, WatcherFindingInvalidation> Invalidations { get; } = new();
+        internal Action<WatcherFindingInvalidation>? Invalidate { get; set; }
+        internal Action? UnspecifiedInvalidation { get; set; }
     }
     private sealed record WatcherRow(WatcherSource Owner, DownloadsWatcherKey Key, string Source, string Query, string Status,
         string? Next, DownloadsWatcherFilter State);
@@ -47,30 +52,23 @@ public partial class MainWindow
     private bool _downloadsWatcherClockRequested;
     private ContextMenuHost? _downloadsWatcherMenu;
     private ContextMenuHost? _downloadsWatcherDetailsMenu;
-    private readonly BooruWatcherCheckReportExpander _downloadsWatcherReport = new();
+    private readonly BooruWatcherCheckReportExpander _downloadsWatcherReport = new() { GroupResults = true };
     private DispatcherTimer? _downloadsWatcherClock;
     private CancellationTokenSource? _downloadsWatcherVisit;
     private BooruWorkspaceContent? _downloadsWatcherContent;
     private DownloadsWatcherFilter _downloadsWatcherFilter = DownloadsWatcherFilter.All;
     private DownloadsWatcherKey? _downloadsWatcherSelection;
     private bool _restoringDownloadsWatcherSelection;
-    private bool _rebindingDownloadsWatcherFindings;
     private bool _downloadsWatcherDetailsOpen;
     private WatcherAction _downloadsWatcherPauseAction = WatcherAction.Pause;
     private bool _downloadsWatcherHasRetry;
     private long _downloadsWatcherNavigationRevision;
     private long _downloadsWatcherDetailsRevision;
     private bool _readingDownloadsWatcherDetails;
-    private (WatcherSource Owner, DownloadsWatcherKey Key, DownloadsWatcherFindings? Findings, BooruContentFilter? Filter,
-        long FindingsRevision)? _downloadsWatcherDetails;
-    private const int DownloadsWatcherFindingsPageSize = 8;
-    private static readonly DownloadsWatcherFindingState[] DownloadsWatcherSummaryOrder =
-    [
-        DownloadsWatcherFindingState.Local, DownloadsWatcherFindingState.Pending, DownloadsWatcherFindingState.Cancelled,
-        DownloadsWatcherFindingState.Found, DownloadsWatcherFindingState.LocalUnavailable
-    ];
-    private int? _downloadsWatcherMediaCount;
-    private int _downloadsWatcherFindingsPage;
+    private sealed record WatcherDetails(WatcherSource Owner, DownloadsWatcherKey Key, DownloadsWatcherFindings? Findings,
+        BooruContentFilter? Filter, long FindingsRevision, BooruCatalogSnapshot? Catalog);
+    private WatcherDetails? _downloadsWatcherDetails;
+    private (WatcherDetails Details, long ReadRevision)? _pendingWatcherDetails;
     private WatcherRow[] _downloadsWatcherRows = [];
     private WatcherRow? _downloadsWatcherRemovalTarget;
     private bool _downloadsWatcherRemovalFromDetails;
@@ -93,17 +91,10 @@ public partial class MainWindow
 
     private void InitializeDownloadsWatchers()
     {
-        DownloadsWatcherStatus.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == TextBlock.FontFamilyProperty || e.Property == TextBlock.FontSizeProperty
-                || e.Property == TextBlock.FontWeightProperty || e.Property == TextBlock.FontStretchProperty
-                || e.Property == TextBlock.FontStyleProperty || e.Property == FlowDirectionProperty)
-                SizeDownloadsWatcherStatus();
-        };
         DownloadsWatcherNewFindingsIcon.Content = CommandBindings.NamedIcon("filter");
         DownloadsWatcherNewFindings.IsCheckedChanged += (_, _) =>
             DownloadsWatcherNewFindingsIcon.Content = CommandBindings.NamedIcon(DownloadsWatcherNewFindings.IsChecked == true ? "check" : "filter");
-        IconButtons.Apply(DownloadsWatcherMore, "more-horizontal", Texts.T("downloads.watcher.more"));
+
         CommandBindings.EnsureIconBeforeText(DownloadsWatcherRemoveCancel, "x", wrapLabel: true);
         CommandBindings.EnsureIconBeforeText(DownloadsWatcherRemoveConfirm,
             CommandCatalog.Get(DownloadsWatcherIconCommand(WatcherAction.Remove)).Icon, wrapLabel: true);
@@ -112,16 +103,9 @@ public partial class MainWindow
             (DownloadsWatcherReload, "watch.check"),
             (DownloadsWatcherContentRules, "rules.edit-scope"),
             (DownloadsWatcherBrowse, "booru.search.watch"),
-            (DownloadsWatcherCheck, DownloadsWatcherIconCommand(WatcherAction.Check)),
-            (DownloadsWatcherOpenBooru, DownloadsWatcherIconCommand(WatcherAction.OpenBooru)),
-            (DownloadsWatcherOpenLatestLocal, DownloadsWatcherIconCommand(WatcherAction.OpenLatestLocal)),
-            (DownloadsWatcherAccount, DownloadsWatcherIconCommand(WatcherAction.Account)),
-            (DownloadsWatcherOpenPost, DownloadsWatcherIconCommand(WatcherAction.OpenPost)),
-            (DownloadsWatcherOpenMedia, DownloadsWatcherIconCommand(WatcherAction.OpenOriginal))
+            (DownloadsWatcherAccount, DownloadsWatcherIconCommand(WatcherAction.Account))
         })
             CommandBindings.EnsureIconBeforeText(button, CommandCatalog.Get(command).Icon, wrapLabel: true);
-        CommandBindings.EnsureIconBeforeText(DownloadsWatcherFindingsPrevious, WorkspaceIcons.ChevronLeft, size: 12, wrapLabel: true);
-        CommandBindings.EnsureIconBeforeText(DownloadsWatcherFindingsNext, WorkspaceIcons.ChevronRight, size: 12, wrapLabel: true);
 
         _downloadsWatcherUpdate = new(() =>
         {
@@ -131,6 +115,7 @@ public partial class MainWindow
                 _downloadsWatcherClockRequested = false;
                 DownloadsWatcherClockRenders++;
             }
+            PublishDownloadsWatcherDetails();
             RenderDownloadsWatchers();
             if (read) ReadDownloadsWatcherDetails();
         }, TimeSpan.FromMilliseconds(500));
@@ -170,12 +155,15 @@ public partial class MainWindow
                 AutomationProperties.SetName(e.Container, DownloadsWatcherRowAccessibleName(row));
         };
         AttachDownloadsWatcherMenu();
-        _downloadsWatcherDetailsMenu = new ContextMenuHost(DownloadsWatcherMore,
+        _downloadsWatcherDetailsMenu = new ContextMenuHost(InspectorMoreActions,
             () => SelectedDownloadsWatcher is { } target ? ComposeDownloadsWatcherDetailsMenu(target) : null,
-            fallbackFocus: () => { if (!DownloadsWatcherMore.Focus() && !FocusFirstDownloadsWatcherAction()) FocusDownloadsWatcherList(); },
-            toggle: true);
-        DownloadsWatcherMore.Click += (_, _) => _downloadsWatcherDetailsMenu.Activate();
-        DownloadsWatcherCheckReportHost.Content = _downloadsWatcherReport;
+            fallbackFocus: () => { if (!InspectorMoreActions.Focus() && !FocusFirstDownloadsWatcherAction()) FocusDownloadsWatcherList(); },
+            acceptSource: _ => IsDownloadsWatcherTab, toggle: true);
+        _threadInspectorMoreFlyout = InspectorMoreActions.Flyout;
+        InspectorMoreActions.Click += (_, _) =>
+        {
+            if (IsDownloadsWatcherTab) _downloadsWatcherDetailsMenu.Activate();
+        };
         DownloadsWatcherFilterPicker[!ItemsControl.ItemTemplateProperty] = new DynamicResourceExtension("Workspace.CountedPopupOption");
         DownloadsWatcherFilterPicker.SelectionBoxItemTemplate = new FuncDataTemplate<CountedPopupOption>((_, _) => new TrimTipTextBlock
         {
@@ -204,7 +192,7 @@ public partial class MainWindow
             _downloadsWatcherDetails = null;
             ResetDownloadsWatcherFindingsVisit();
             DownloadsWatcherInspector.Offset = default;
-            _downloadsWatcherFindingsPage = 0;
+            ResetDownloadsWatcherGrid();
             _downloadsWatcherReport.Clear();
             if (!_workspaceNarrowLayout && SelectedDownloadsWatcher is not null) ShowDownloadsWatcherDetails();
             else RenderDownloadsWatcherInspector();
@@ -258,53 +246,8 @@ public partial class MainWindow
         DownloadsWatcherRemoveConfirm.Click += (_, _) => CompleteDownloadsWatcherRemoval(confirm: true);
         DownloadsWatcherAccount.Click += (_, _) => RunDownloadsWatcherAction(SelectedDownloadsWatcher, WatcherAction.Account);
         DownloadsWatcherOpenLatestLocal.Click += (_, _) => RunDownloadsWatcherAction(SelectedDownloadsWatcher, WatcherAction.OpenLatestLocal);
-        DownloadsWatcherOpenMedia.Click += (_, _) => RunSelectedDownloadsWatcherFindingAction(WatcherAction.OpenOriginal);
-        DownloadsWatcherOpenPost.Click += (_, _) => RunSelectedDownloadsWatcherFindingAction(WatcherAction.OpenPost);
-        DownloadsWatcherFindingsList.Styles.Add(new Style(selector => selector.OfType<ListBoxItem>())
-        {
-            Setters =
-            {
-                new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch),
-                new Setter(HeightProperty, new DynamicResourceExtension("Workspace.Layout.RowHeight.Active"))
-            }
-        });
-        DownloadsWatcherFindingsList.ItemTemplate = new FuncDataTemplate<DownloadsWatcherFinding>((row, _) =>
-            row is null ? new TextBlock() : CreateDownloadsWatcherFindingRow(row));
-        DownloadsWatcherFindingsList.ContainerPrepared += (_, e) =>
-        {
-            if (DownloadsWatcherFindingsList.Items[e.Index] is DownloadsWatcherFinding finding)
-                AutomationProperties.SetName(e.Container, DownloadsWatcherFindingText(finding, fullTime: true));
-        };
-        DownloadsWatcherFindingsList.SelectionChanged += (_, _) =>
-        {
-            if (!_rebindingDownloadsWatcherFindings) ++_downloadsWatcherNavigationRevision;
-            UpdateDownloadsWatcherFindingActions();
-        };
-        DownloadsWatcherFindingsList.DoubleTapped += (_, e) =>
-        {
-            if (!DownloadsWatcherTabShowing || !ItemActivation.IsItemDoubleClick(e, DownloadsWatcherFindingsList)
-                || ItemActivation.ItemAt<DownloadsWatcherFinding>(e.Source, DownloadsWatcherFindingsList) is not { } finding) return;
-            DownloadsWatcherFindingsList.SelectedItem = finding;
-            e.Handled = true;
-            OpenDownloadsWatcherFinding(finding);
-        };
-        DownloadsWatcherFindingsList.AddHandler(InputElement.KeyDownEvent, (_, e) =>
-        {
-            if (!DownloadsWatcherTabShowing || !ItemActivation.IsPrimaryKey(e)) return;
-            DownloadsWatcherFinding? finding = ItemActivation.ItemAt<DownloadsWatcherFinding>(e.Source, DownloadsWatcherFindingsList);
-            if (finding is null)
-            {
-                if (!ReferenceEquals(e.Source, DownloadsWatcherFindingsList)) return;
-                finding = SelectedDownloadsWatcherFinding(SelectedDownloadsWatcher);
-                if (finding is null) return;
-            }
-            else if (ItemActivation.IsOwnedByInteractivePart(e.Source, DownloadsWatcherFindingsList)) return;
-            DownloadsWatcherFindingsList.SelectedItem = finding;
-            e.Handled = true;
-            OpenDownloadsWatcherFinding(finding);
-        }, RoutingStrategies.Tunnel);
-        DownloadsWatcherFindingsPrevious.Click += (_, _) => ChangeDownloadsWatcherFindingsPage(-1);
-        DownloadsWatcherFindingsNext.Click += (_, _) => ChangeDownloadsWatcherFindingsPage(1);
+        InitializeDownloadsWatcherGrid();
+        InitializeDownloadsWatcherInfo();
         InitializeDownloadsWatcherFindingsVisit();
     }
 
@@ -399,25 +342,10 @@ public partial class MainWindow
     {
         AutomationProperties.SetName(DownloadsWatcherList, Texts.T("downloads.watcher.tab"));
         AutomationProperties.SetName(DownloadsWatcherInspector, Texts.T("detail.title"));
-        // Renames the icon-only details button; its icon content stays (IconButtons.Apply is idempotent).
-        IconButtons.Apply(DownloadsWatcherMore, "more-horizontal", Texts.T("downloads.watcher.more"));
         string setupHint = Texts.T("downloads.watcher.setupHint");
         ToolTip.SetTip(DownloadsWatcherBrowse, setupHint);
         AutomationProperties.SetHelpText(DownloadsWatcherBrowse, setupHint);
-        SizeDownloadsWatcherStatus();
-        // Recreate only the displayed labels, keeping the exact post selection.
-        SetDownloadsWatcherFindingRows(DownloadsWatcherFindingsList.ItemsSource as DownloadsWatcherFinding[] ?? [], force: true);
         RenderDownloadsWatchers();
-    }
-
-    private void SizeDownloadsWatcherStatus()
-    {
-        var status = DownloadsWatcherStatus;
-        Typeface type = new(status.FontFamily, status.FontStyle, status.FontWeight, status.FontStretch);
-        double width = Enum.GetValues<DownloadsWatcherFilter>().Where(state => state != DownloadsWatcherFilter.All)
-            .Max(state => new FormattedText(Texts.T("downloads.watcher.state." + state), Texts.Culture,
-                status.FlowDirection, type, status.FontSize, status.Foreground).Width);
-        status.MinWidth = Math.Ceiling(width);
     }
 
     private void RefreshDownloadsWatcherVisit(bool coalesceProgress)
@@ -426,6 +354,7 @@ public partial class MainWindow
         if (!_config.ShowBooruTools && IsDownloadsWatcherTab) DownloadsTabs.SelectedItem = ThreadsTab;
         BooruWatchersTab.IsVisible = _config.ShowBooruTools;
         RefreshDownloadsWatcherSources();
+        if (_galleryCoversWorkspace && _selectedPage == WorkspacePage.Downloads && IsDownloadsWatcherTab && !_isClosing) return;
         if (!DownloadsWatcherTabShowing)
         {
             DownloadsWatcherBrowse.IsVisible = false;
@@ -438,10 +367,19 @@ public partial class MainWindow
         bool contentChanged = !ReferenceEquals(_downloadsWatcherContent, _session.BooruContent);
         if (contentChanged)
         {
-            if (_downloadsWatcherContent is { } previous) previous.Changed -= OnDownloadsWatcherChanged;
+            if (_downloadsWatcherContent is { } previous)
+            {
+                previous.Changed -= OnDownloadsWatcherRulesChanged;
+                previous.PreviewPresentationChanged -= OnLocalBooruPreviewPresentationChanged;
+            }
             _downloadsWatcherContent = _session.BooruContent;
-            if (_downloadsWatcherContent is { } content) content.Changed += OnDownloadsWatcherChanged;
+            if (_downloadsWatcherContent is { } content)
+            {
+                content.Changed += OnDownloadsWatcherRulesChanged;
+                content.PreviewPresentationChanged += OnLocalBooruPreviewPresentationChanged;
+            }
             _downloadsWatcherDetails = null;
+            ResetDownloadsWatcherGrid();
             ReadDownloadsWatcherDetails();
         }
         if (entering)
@@ -466,6 +404,10 @@ public partial class MainWindow
             WatcherSource source = new(services, model);
             _downloadsWatcherSources.Add(services, source);
             model.Changed += OnDownloadsWatcherChanged;
+            source.Invalidate = change => OnDownloadsWatcherFindingInvalidated(source, change);
+            model.FindingInvalidated += source.Invalidate;
+            source.UnspecifiedInvalidation = () => OnDownloadsWatcherUnspecifiedInvalidation(source);
+            model.FindingsInvalidated += source.UnspecifiedInvalidation;
             services.Queue.LocalStatesChanged += OnDownloadsWatcherChanged;
             OpenActions.Start(model.RefreshAsync, "downloads.watcher.list");
         }
@@ -475,7 +417,11 @@ public partial class MainWindow
     private void RemoveDownloadsWatcherSource(BooruWorkbenchServices services)
     {
         if (_downloadsWatcherSources.Remove(services, out WatcherSource? source))
+        {
             source.Model.Changed -= OnDownloadsWatcherChanged;
+            source.Model.FindingInvalidated -= source.Invalidate;
+            source.Model.FindingsInvalidated -= source.UnspecifiedInvalidation;
+        }
         services.Queue.LocalStatesChanged -= OnDownloadsWatcherChanged;
     }
 
@@ -489,7 +435,11 @@ public partial class MainWindow
         ++_downloadsWatcherNavigationRevision;
         visit.Cancel();
         visit.Dispose();
-        if (_downloadsWatcherContent is { } content) content.Changed -= OnDownloadsWatcherChanged;
+        if (_downloadsWatcherContent is { } content)
+        {
+            content.Changed -= OnDownloadsWatcherRulesChanged;
+            content.PreviewPresentationChanged -= OnLocalBooruPreviewPresentationChanged;
+        }
         _downloadsWatcherContent = null;
         _downloadsWatcherClock?.Stop();
         _downloadsWatcherClockRequested = false;
@@ -497,10 +447,8 @@ public partial class MainWindow
         _downloadsWatcherClockParked = false;
         _downloadsWatcherDetails = null;
         ResetDownloadsWatcherFindingsVisit();
-        _downloadsWatcherFindingsPage = 0;
-        SetDownloadsWatcherFindingRows([]);
-        DownloadsWatcherFindingsPanel.MinHeight = 0;
-        DownloadsWatcherFindingsPanel.IsVisible = false;
+        _pendingWatcherDetails = null;
+        ResetDownloadsWatcherGrid();
     }
 
     private void OnDownloadsWatcherChanged()
@@ -648,7 +596,8 @@ public partial class MainWindow
         }
         finally { _restoringDownloadsWatcherSelection = false; }
         if (listHadFocus) FocusDownloadsWatcherList();
-        if (SelectedDownloadsWatcher is { } selected && !HasDownloadsWatcherDetails(selected))
+        if (SelectedDownloadsWatcher is { } selected && !HasDownloadsWatcherDetailsScope(selected)
+            && _pendingWatcherDetails is null && !_readingDownloadsWatcherDetails)
             ReadDownloadsWatcherDetails();
         RefreshDownloadsToolbarEmptiness(false);
     }
@@ -723,8 +672,8 @@ public partial class MainWindow
 
     private bool FocusFirstDownloadsWatcherAction() => new[]
     {
-        DownloadsWatcherCheck, DownloadsWatcherPause, DownloadsWatcherMore, DownloadsWatcherOpenBooru,
-        DownloadsWatcherOpenLatestLocal, DownloadsWatcherAccount, DownloadsWatcherOpenPost
+        DownloadsWatcherCheck, DownloadsWatcherPause, InspectorMoreActions, DownloadsWatcherOpenBooru,
+        DownloadsWatcherOpenLatestLocal, DownloadsWatcherAccount
     }.FirstOrDefault(button => button.IsAttachedToVisualTree() && button.IsEffectivelyVisible && button.IsEffectivelyEnabled)?.Focus() == true;
 
     private bool IsDownloadsWatcherSourceActive(WatcherSource source) =>
@@ -767,12 +716,18 @@ public partial class MainWindow
                 var watcher = FindDownloadsWatcher(selected, selected.Owner.Model.View)?.Watcher;
                 var report = watcher is { } currentWatcher && currentWatcher.FindingsRevision == findingsRevision
                     && ReferenceEquals(filter, currentWatcher.FindingsFilter) ? currentWatcher.LastCheckReport : null;
+                bool hideSensitive = _downloadsWatcherContent?.Snapshot.Settings.SensitivePreviewTreatment == BooruPreviewTreatment.Hide;
+                BooruCatalogSnapshot? catalog = null;
                 DownloadsWatcherFindings? findings;
                 try
                 {
                     findings = await Task.Run(() =>
-                        DownloadsWatcherProjection.Findings(session.ReadBooruCatalog(), selected.Key, filter, token,
-                            Storage.LegacyTrashStore.ReadReservations(session.ProfileDirectory), selected.Owner.Services.Queue, report), token);
+                    {
+                        catalog = session.ReadBooruCatalog();
+                        return DownloadsWatcherProjection.Findings(catalog, selected.Key, filter, token,
+                            Storage.LegacyTrashStore.ReadReservations(session.ProfileDirectory), selected.Owner.Services.Queue, report,
+                            hideSensitive: hideSensitive);
+                    }, token);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { continue; }
                 if (revision != _downloadsWatcherDetailsRevision || !ReferenceEquals(filter, _downloadsWatcherContent?.Snapshot.Filter)
@@ -781,8 +736,8 @@ public partial class MainWindow
                     && SelectedDownloadsWatcher is { } current && current.Key == selected.Key
                     && ReferenceEquals(current.Owner, selected.Owner) && IsDownloadsWatcherCurrent(selected))
                 {
-                    _downloadsWatcherDetails = (selected.Owner, selected.Key, findings, filter, findingsRevision);
-                    RenderDownloadsWatcherInspector();
+                    _pendingWatcherDetails = (new(selected.Owner, selected.Key, findings, filter, findingsRevision, catalog), revision);
+                    _downloadsWatcherUpdate?.Request();
                 }
                 return;
             }
@@ -797,24 +752,18 @@ public partial class MainWindow
         if (SelectedDownloadsWatcher is not { } selected || FindDownloadsWatcher(selected, selected.Owner.Model.View) is not { } row)
         {
             _downloadsWatcherDetailsMenu?.Close();
-            InspectorHeading.IsVisible = true;
-            DownloadsWatcherHeading.IsVisible = false;
+            InspectorSelection.IsVisible = false;
             ShowInspectorProblems([]);
-            DownloadsWatcherInspector.IsVisible = DownloadsWatcherActions.IsVisible = InspectorPreviewHeader.IsVisible = false;
-            _downloadsWatcherMediaCount = null;
+            DownloadsWatcherInspector.IsVisible = DownloadsWatcherResultsBody.IsVisible = InspectorPreviewHeader.IsVisible = false;
+            InspectorMediaSection.IsVisible = false;
             InspectorEmptyState.IsVisible = true;
             LocalizeInspectorEmptyState();
             ResetDownloadsWatcherFindingsVisit();
-            SetDownloadsWatcherFindingRows([]);
-            DownloadsWatcherFindingsPanel.MinHeight = 0;
-            DownloadsWatcherFindingsPanel.IsVisible = false;
+            ResetDownloadsWatcherGrid();
             return;
         }
         InspectorEmptyState.IsVisible = false;
-        InspectorHeading.IsVisible = false;
-        DownloadsWatcherHeading.IsVisible = true;
-        DownloadsWatcherActions.IsVisible = !_downloadsDetailsBar
-            && !ReferenceEquals(DownloadsWatcherPrimaryActions.Parent, DownloadsWatcherHeaderActions);
+        InspectorSelection.IsVisible = true;
         InspectorPreviewHeader.IsVisible = !_downloadsDetailsBar;
         RenderDownloadsWatcherDetails(selected, row);
     }
@@ -823,24 +772,15 @@ public partial class MainWindow
     {
         WatcherSource source = selected.Owner;
         BooruWatcherView watcher = row.Watcher;
-        if (DownloadsWatcherQuery.Text != watcher.Query)
+        SynchronizeDownloadsWatcherInvalidations(selected);
+        var findings = HasDownloadsWatcherDetailsScope(selected) ? _downloadsWatcherDetails?.Findings : null;
+        if (findings is not null && (_withdrawnWatcherFindings.Count != 0 || _session.LocalMediaCatalog?.HasObservationsInProgress == true))
         {
-            DownloadsWatcherQuery.Text = watcher.Query;
-            ToolTip.SetTip(DownloadsWatcherQuery, watcher.Query + Environment.NewLine + selected.Source);
+            var allowed = findings.Rows.Where(row => WatcherFindingEvidenceAllows(row.Post)).ToArray();
+            int[] counts = new int[findings.StateCounts.Length];
+            foreach (var finding in allowed) counts[(int)finding.State]++;
+            findings = findings with { Rows = allowed, StateCounts = counts };
         }
-        if (DownloadsWatcherStatus.Text != selected.Status)
-        {
-            DownloadsWatcherStatus.Text = selected.Status;
-            AutomationProperties.SetName(DownloadsWatcherStatus, selected.Status);
-        }
-        DownloadsWatcherStatusChip.Classes.Set("workspace-status-active",
-            selected.State is DownloadsWatcherFilter.Waiting or DownloadsWatcherFilter.Checking);
-        DownloadsWatcherStatusChip.Classes.Set("workspace-status-warning", selected.State == DownloadsWatcherFilter.Paused);
-        DownloadsWatcherStatusChip.Classes.Set("workspace-status-error", selected.State == DownloadsWatcherFilter.Blocked);
-        string lastCheck = Texts.T("booru.ui.watcher.lastCheck", BooruText.Time(watcher.LastCheckedAt, "booru.ui.watcher.never"));
-        SetInspectorText(DownloadsWatcherSource, selected.Source);
-        SetInspectorText(DownloadsWatcherLastCheck, lastCheck);
-        SetInspectorText(DownloadsWatcherTiming, selected.Next);
         string? contentProblem = DownloadsWatcherContentProblem();
         var accountState = GetWatcherAccountState(source.Services);
         string? account = BooruWatcherPresentation.AccountProblem(watcher, accountState.GrantProblem);
@@ -853,6 +793,12 @@ public partial class MainWindow
         var report = watcher.FindingsRevision == source.Model.FindingsRevision
             && ReferenceEquals(watcher.FindingsFilter, _downloadsWatcherContent?.Snapshot.Filter)
             ? watcher.LastCheckReport : null;
+        if (report is not null && findings is not null)
+        {
+            var allowedPosts = findings.Rows.Select(finding => finding.Post.PostId).ToHashSet(StringComparer.Ordinal);
+            if (report.Rows.Any(finding => !allowedPosts.Contains(finding.PostId)))
+                report = report with { Rows = report.Rows.Where(finding => allowedPosts.Contains(finding.PostId)).ToArray() };
+        }
         if (watcher.BudgetLimited) reasons.Add(Texts.T("booru.ui.watcher.budget"));
         if (watcher.Status == BooruWatcherStatus.Paused) reasons.Add(Texts.T("downloads.watcher.pausedHelp"));
         if (_session.Projection.IsPaused) reasons.Add(BooruText.CodeText(BooruCodes.SessionPaused));
@@ -861,41 +807,17 @@ public partial class MainWindow
             reasons.Add(waitCode is BooruCodes.SourceUnavailable or BooruCodes.WorkerUnavailable
                 ? Texts.T("booru.failure.source_unavailable") : BooruText.CodeText(waitCode));
         var problems = HasDownloadsWatcherDetailsScope(selected)
-            ? _downloadsWatcherDetails?.Findings?.Problems.Select(finding => new InspectorProblem(
+            ? _downloadsWatcherDetails?.Findings?.Problems.Where(problem => WatcherFindingEvidenceAllows(problem.Finding.Post)).Select(finding => new InspectorProblem(
                 finding.Failure is { } failure ? DiagnosticFailurePresentation.Short(failure, DiagnosticOperation.Media) : Texts.T(finding.CauseKey),
                 finding.Name, finding.Detail, finding.Attempts, finding.FailedAt, finding.Source, Finding: finding)).ToArray() ?? []
             : [];
+        PresentWatcherHeader(selected, row, findings);
         ShowInspectorProblems(problems, watcherDetailsCurrent: HasDownloadsWatcherDetails(selected));
-        DownloadsWatcherInspector.IsVisible = !_downloadsDetailsBar && ActiveInspectorTab != InspectorDetailTab.Problems;
-        DownloadsWatcherInfoBody.IsVisible = ActiveInspectorTab == InspectorDetailTab.Info;
-        DownloadsWatcherResultsBody.IsVisible = ActiveInspectorTab is InspectorDetailTab.Posts or InspectorDetailTab.Media;
+        DownloadsWatcherInspector.IsVisible = !_downloadsDetailsBar && ActiveInspectorTab == InspectorDetailTab.Info;
+        DownloadsWatcherResultsBody.IsVisible = !_downloadsDetailsBar && ActiveInspectorTab == InspectorDetailTab.Media;
         SetInspectorText(DownloadsWatcherReason, string.Join(Environment.NewLine, reasons));
         DownloadsWatcherReasonBlock.IsVisible = reasons.Count != 0;
-        SetInspectorText(DownloadsWatcherMessage, row.Message is { } notice ? BooruText.Notice(notice)
-            : contentProblem is null ? DownloadsWatcherCheckResult(watcher, report, now) : string.Empty);
-
         string? unavailable = DownloadsWatcherUnavailable(selected, source.Model.View);
-        _downloadsWatcherPauseAction = DownloadsWatcherPauseAction(row);
-        string pauseActionName = _downloadsWatcherPauseAction == WatcherAction.Resume
-            ? "booru.ui.watcher.resumeFor" : "booru.ui.watcher.pauseFor";
-        string pauseIcon = CommandCatalog.Get(DownloadsWatcherIconCommand(_downloadsWatcherPauseAction)).Icon;
-        if (IconButtons.KeyOf(DownloadsWatcherPause) != pauseIcon)
-            CommandBindings.ShowIconBeforeText(DownloadsWatcherPause, pauseIcon, wrapLabel: true);
-        SetDownloadsWatcherButton(DownloadsWatcherPause, DownloadsWatcherActionLabelKey(_downloadsWatcherPauseAction),
-            Texts.T(pauseActionName, watcher.Query),
-            unavailable ?? DownloadsWatcherActionProblem(source, row, _downloadsWatcherPauseAction));
-        SetDownloadsWatcherButton(DownloadsWatcherCheck, "booru.ui.watcher.checkNow",
-            Texts.T(BooruText.WatcherCheckName(watcher), watcher.Query),
-            unavailable ?? DownloadsWatcherActionProblem(source, row, WatcherAction.Check));
-        SetDownloadsWatcherButton(DownloadsWatcherOpenBooru, DownloadsWatcherActionLabelKey(WatcherAction.OpenBooru), null,
-            unavailable ?? DownloadsWatcherActionProblem(source, row, WatcherAction.OpenBooru));
-        DownloadsWatcherMore.IsEnabled = unavailable is null && DownloadsWatcherDetailActions(source, row).Any();
-        string more = Texts.T("downloads.watcher.more");
-        if (AutomationProperties.GetName(DownloadsWatcherMore) != more) AutomationProperties.SetName(DownloadsWatcherMore, more);
-        if (AutomationProperties.GetHelpText(DownloadsWatcherMore) != (unavailable ?? more))
-            AutomationProperties.SetHelpText(DownloadsWatcherMore, unavailable ?? more);
-        ToolTip.SetShowOnDisabled(DownloadsWatcherMore, true);
-        SetInspectorTip(DownloadsWatcherMore, unavailable ?? more);
         DownloadsWatcherRemoval.IsVisible = row.ConfirmingRemoval && _downloadsWatcherRemovalTarget?.Key == selected.Key && unavailable is null;
         SetInspectorText(DownloadsWatcherRemovePrompt, Texts.T("booru.ui.watcher.removeAsk", watcher.Query));
         string removeHelp = DownloadsWatcherRemovePrompt.Text + " " + Texts.T("booru.ui.watchers.removeNote");
@@ -903,27 +825,10 @@ public partial class MainWindow
         AutomationProperties.SetName(DownloadsWatcherRemoveConfirm, Texts.T("booru.ui.watcher.removeFor", watcher.Query));
         AutomationProperties.SetHelpText(DownloadsWatcherRemoveConfirm, removeHelp);
         DownloadsWatcherRemoveConfirm.IsEnabled = unavailable is null && source.Model.RemoveBlock(row) == BooruWatcherBlock.None;
-        SetDownloadsWatcherButton(DownloadsWatcherOpenLatestLocal, DownloadsWatcherActionLabelKey(WatcherAction.OpenLatestLocal), null,
-            unavailable ?? DownloadsWatcherActionProblem(source, row, WatcherAction.OpenLatestLocal));
         DownloadsWatcherAccount.IsVisible = account is not null && accountState.Scope is not null;
         SetDownloadsWatcherButton(DownloadsWatcherAccount, DownloadsWatcherActionLabelKey(WatcherAction.Account), null, unavailable);
-        RenderDownloadsWatcherFindings(selected, watcher);
-        if (report is null) _downloadsWatcherReport.Clear();
-        else _downloadsWatcherReport.Update(watcher, source.Model, _downloadsWatcherContent);
-    }
-
-    private static string DownloadsWatcherCheckResult(BooruWatcherView watcher, BooruWatcherCheckReportView? report, DateTimeOffset now)
-    {
-        if (DownloadsWatcherProjection.CheckNotice(watcher, report, now) is { } key) return Texts.T(key);
-        var check = watcher.LastCheck;
-        return (check?.Kind ?? report?.Kind) switch
-        {
-            DanbooruWatcherCheckKind.Completed when check is not null =>
-                Texts.T("booru.ui.watcher.msg.checked", DownloadsWatcherProjection.VisibleNewPosts(check), check.Queued),
-            DanbooruWatcherCheckKind.BaselineEstablished => Texts.T("downloads.watcher.baselineSet"),
-            { } kind => Texts.T("booru.ui.watcher.checkReport.kind" + kind),
-            null => string.Empty
-        };
+        RenderDownloadsWatcherFindings(selected, watcher, findings);
+        RenderDownloadsWatcherInfo(selected, row, findings, report);
     }
 
     private static void SetDownloadsWatcherButton(Button button, string labelKey, string? accessibleName, string? problem)
@@ -965,7 +870,7 @@ public partial class MainWindow
                     RenderDownloadsWatchers();
                     if (result?.Status != BooruWatcherCommandStatus.Done)
                     {
-                        if (!fromDetails || !DownloadsWatcherMore.Focus()) FocusDownloadsWatcherList();
+                        if (!fromDetails || !InspectorMoreActions.Focus()) FocusDownloadsWatcherList();
                         return;
                     }
                     if (_workspaceNarrowLayout || _downloadsWatcherRows.Length == 0)
@@ -986,7 +891,7 @@ public partial class MainWindow
             bool fromDetails = _downloadsWatcherRemovalFromDetails;
             CancelDownloadsWatcherRemoval();
             RenderDownloadsWatcherInspector();
-            if (!fromDetails || !DownloadsWatcherMore.Focus()) FocusDownloadsWatcherList();
+            if (!fromDetails || !InspectorMoreActions.Focus()) FocusDownloadsWatcherList();
         }
     }
 
@@ -1005,187 +910,11 @@ public partial class MainWindow
     private bool HasDownloadsWatcherDetails(WatcherRow target) =>
         HasDownloadsWatcherDetailsScope(target) && _downloadsWatcherDetails?.FindingsRevision == target.Owner.Model.FindingsRevision;
 
-    private void RenderDownloadsWatcherFindings(WatcherRow target, BooruWatcherView watcher)
-    {
-        bool current = IsDownloadsWatcherCurrent(target);
-        bool loaded = current && HasDownloadsWatcherDetails(target);
-        bool refreshing = current && !loaded && HasDownloadsWatcherDetailsScope(target);
-        DownloadsWatcherFindings? findings = loaded ? _downloadsWatcherDetails?.Findings : null;
-        bool media = ActiveInspectorTab == InspectorDetailTab.Media;
-        if (!refreshing)
-        {
-            _downloadsWatcherMediaCount = findings?.Count(DownloadsWatcherFindingState.Local);
-            RefreshInspectorPreviewHeading();
-            SetInspectorText(DownloadsWatcherFindingsHeading, media ? Texts.T("detail.mediaTab")
-                : findings is null ? Texts.T("downloads.watcher.findings") : Texts.T("downloads.watcher.findingsCount", findings.Hits));
-            SetInspectorText(DownloadsWatcherCounts, findings switch
-            {
-                null => Texts.T(loaded || !current ? "downloads.watcher.detailsUnavailable" : "downloads.watcher.detailsLoading"),
-                _ when media => _downloadsWatcherMediaCount == 0 ? Texts.T("detail.previewEmpty")
-                    : Texts.T("downloads.watcher.count.Local", _downloadsWatcherMediaCount),
-                { Hits: 0 } => Texts.T("downloads.watcher.noFindings"),
-                _ => string.Join(" · ", DownloadsWatcherSummaryOrder.Where(state => findings.Count(state) > 0)
-                    .Select(state => Texts.T("downloads.watcher.count." + state, findings.Count(state))))
-            });
-        }
-        DownloadsWatcherFinding[] rows;
-        if (media)
-        {
-            HideDownloadsWatcherVisitSummary();
-            rows = findings?.Rows.Where(row => row.State == DownloadsWatcherFindingState.Local).ToArray() ?? [];
-        }
-        else if (DownloadsWatcherResultsBody.IsVisible) rows = RenderDownloadsWatcherVisit(target, findings, watcher);
-        else rows = [];
-        int total = rows.Length;
-        int lastPage = Math.Max(0, (total - 1) / DownloadsWatcherFindingsPageSize);
-        if (loaded) _downloadsWatcherFindingsPage = Math.Min(_downloadsWatcherFindingsPage, lastPage);
-        int start = _downloadsWatcherFindingsPage * DownloadsWatcherFindingsPageSize;
-        // A catalog revision retires the old findings immediately. Keep their viewport until the new read completes.
-        DownloadsWatcherFindingsPanel.MinHeight = refreshing
-            ? Math.Max(DownloadsWatcherFindingsPanel.MinHeight, DownloadsWatcherFindingsPanel.Bounds.Height) : 0;
-        SetDownloadsWatcherFindingRows(rows.Skip(start).Take(DownloadsWatcherFindingsPageSize).ToArray());
-        DownloadsWatcherFindingsPanel.IsVisible = total > 0 || DownloadsWatcherNoNewFindings.IsVisible
-            || DownloadsWatcherFindingsPanel.MinHeight > 0;
-        DownloadsWatcherFindingsList.IsVisible = total > 0;
-        DownloadsWatcherOpenPost.IsVisible = !media;
-        if (!refreshing)
-            SetInspectorText(DownloadsWatcherFindingsPage, total == 0 ? string.Empty : Texts.T("downloads.watcher.findingsPage",
-                start + 1, Math.Min(start + DownloadsWatcherFindingsPageSize, total), total));
-        DownloadsWatcherFindingsPrevious.IsEnabled = CanUseDownloadsWatchers && total > 0 && _downloadsWatcherFindingsPage > 0;
-        DownloadsWatcherFindingsNext.IsEnabled = CanUseDownloadsWatchers && _downloadsWatcherFindingsPage < lastPage;
-        UpdateDownloadsWatcherFindingActions();
-        QueueDownloadsWatcherArrivalFocus(target);
-    }
-
-    private string DownloadsWatcherFindingSummary(DownloadsWatcherFinding finding) =>
-        $"{Texts.T("downloads.watcher.finding." + finding.State)} · #{finding.Post.PostId}";
-
-    private string DownloadsWatcherFindingTime(DownloadsWatcherFinding finding, bool fullTime = false)
-    {
-        DateTimeOffset now = (_downloadsWatcherFindingsVisit?.Owner ?? SelectedDownloadsWatcher?.Owner)?.Services.Clock.GetUtcNow()
-            ?? DateTimeOffset.UtcNow;
-        return fullTime ? BooruText.Time(finding.FoundAtUtc) : BooruText.ShortFindingTime(finding.FoundAtUtc, now);
-    }
-
-    private string DownloadsWatcherFindingText(DownloadsWatcherFinding finding, bool fullTime = false)
-    {
-        string status = Texts.T("downloads.watcher.finding." + finding.State);
-        if (fullTime && _downloadsWatcherFindingsVisit?.IsNew(finding) == true)
-            status = Texts.T("downloads.watcher.visit.newRow", status);
-        return $"{status} · #{finding.Post.PostId} · {DownloadsWatcherFindingTime(finding, fullTime)}";
-    }
-
-    private Grid CreateDownloadsWatcherFindingRow(DownloadsWatcherFinding finding)
-    {
-        bool isNew = _downloadsWatcherFindingsVisit?.IsNew(finding) == true;
-        Avalonia.Controls.Shapes.Ellipse mark = new()
-        {
-            Width = 6,
-            Height = 6,
-            VerticalAlignment = VerticalAlignment.Center,
-            Opacity = isNew ? 1 : 0
-        };
-        mark[!Avalonia.Controls.Shapes.Shape.FillProperty] = new DynamicResourceExtension("Workspace.Accent");
-        AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
-        var icon = WorkspaceIcons.Create(finding.State switch
-        {
-            DownloadsWatcherFindingState.Local => WorkspaceIcons.Check,
-            DownloadsWatcherFindingState.LocalUnavailable => WorkspaceIcons.SeverityWarning,
-            DownloadsWatcherFindingState.Pending => WorkspaceIcons.Refresh,
-            DownloadsWatcherFindingState.Cancelled => WorkspaceIcons.Close,
-            _ => WorkspaceIcons.ArrowDown
-        });
-        StackPanel leading = new()
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = WorkspaceMetrics.Space4,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { mark, icon }
-        };
-        TextBlock line = new()
-        {
-            Text = DownloadsWatcherFindingSummary(finding),
-            TextWrapping = TextWrapping.NoWrap,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center,
-            Classes = { "tnum" }
-        };
-        TrimTipTextBlock time = new()
-        {
-            Text = DownloadsWatcherFindingTime(finding),
-            TextWrapping = TextWrapping.NoWrap,
-            Classes = { "workspace-meta", "tnum" },
-            VerticalAlignment = VerticalAlignment.Center,
-            TextAlignment = TextAlignment.Right
-        };
-        Grid.SetColumn(line, 1);
-        Grid.SetColumn(time, 2);
-        Grid row = new()
-        {
-            ColumnDefinitions = new("Auto,2*,*"),
-            ColumnSpacing = WorkspaceMetrics.Space8,
-            Margin = new Thickness(WorkspaceMetrics.Space4, 2),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Children = { leading, line, time }
-        };
-        ToolTip.SetTip(row, DownloadsWatcherFindingText(finding, fullTime: true));
-        return row;
-    }
-
-    private void SetDownloadsWatcherFindingRows(DownloadsWatcherFinding[] rows, bool force = false)
-    {
-        if (!force && DownloadsWatcherFindingsList.ItemsSource is DownloadsWatcherFinding[] previous && previous.SequenceEqual(rows)) return;
-        if (force && rows.Length > 0 && ReferenceEquals(DownloadsWatcherFindingsList.ItemsSource, rows))
-            rows = (DownloadsWatcherFinding[])rows.Clone();
-        BooruPostKey? selected = (DownloadsWatcherFindingsList.SelectedItem as DownloadsWatcherFinding)?.Post;
-        _rebindingDownloadsWatcherFindings = true;
-        try
-        {
-            DownloadsWatcherFindingsList.ItemsSource = rows;
-            DownloadsWatcherFindingsList.SelectedItem = rows.FirstOrDefault(row => row.Post == selected) ?? rows.FirstOrDefault();
-        }
-        finally { _rebindingDownloadsWatcherFindings = false; }
-    }
-
-    private void UpdateDownloadsWatcherFindingActions()
-    {
-        var finding = SelectedDownloadsWatcherFinding(SelectedDownloadsWatcher);
-        DownloadsWatcherOpenPost.IsEnabled = CanUseDownloadsWatchers && CanOpenBooru && finding is not null;
-        DownloadsWatcherOpenMedia.IsEnabled = CanUseDownloadsWatchers && finding?.State == DownloadsWatcherFindingState.Local;
-    }
-
     private bool CurrentDownloadsWatcherFinding(WatcherRow target, DownloadsWatcherFinding finding) =>
         HasDownloadsWatcherDetails(target) && IsDownloadsWatcherCurrent(target)
         && finding.Post.SourceId == target.Key.SourceId && finding.Post.InstanceId == target.Key.InstanceId
-        && _downloadsWatcherDetails?.Findings?.Rows.Contains(finding) == true;
-
-    private DownloadsWatcherFinding? SelectedDownloadsWatcherFinding(WatcherRow? target) =>
-        target is not null && DownloadsWatcherFindingsList.SelectedItem is DownloadsWatcherFinding finding
-            && CurrentDownloadsWatcherFinding(target, finding) ? finding : null;
-
-    private void RunSelectedDownloadsWatcherFindingAction(WatcherAction action)
-    {
-        WatcherRow? target = SelectedDownloadsWatcher;
-        RunDownloadsWatcherAction(target, action, SelectedDownloadsWatcherFinding(target));
-    }
-
-    private void OpenDownloadsWatcherFinding(DownloadsWatcherFinding finding)
-    {
-        WatcherRow? target = SelectedDownloadsWatcher;
-        if (target is null || !CurrentDownloadsWatcherFinding(target, finding)) return;
-        RunDownloadsWatcherAction(target, finding.State == DownloadsWatcherFindingState.Local
-            ? WatcherAction.OpenOriginal : WatcherAction.OpenPost, finding);
-    }
-
-    private void ChangeDownloadsWatcherFindingsPage(int step)
-    {
-        Button action = step < 0 ? DownloadsWatcherFindingsPrevious : DownloadsWatcherFindingsNext;
-        if (!CanUseDownloadsWatchers || !action.IsEffectivelyEnabled) return;
-        ++_downloadsWatcherNavigationRevision;
-        _downloadsWatcherFindingsPage += step;
-        RenderDownloadsWatcherInspector();
-        if (!action.IsEnabled) (DownloadsWatcherFindingsList.ContainerFromIndex(0) ?? DownloadsWatcherFindingsList).Focus();
-    }
+        && _downloadsWatcherDetails?.Findings?.Rows.Contains(finding) == true
+        && WatcherFindingEvidenceAllows(finding.Post);
 
     private static WatcherAction DownloadsWatcherPauseAction(BooruWatcherRowView row) =>
         row.Watcher.Status == BooruWatcherStatus.Paused ? WatcherAction.Resume : WatcherAction.Pause;
@@ -1206,6 +935,7 @@ public partial class MainWindow
 
     private static string DownloadsWatcherActionLabelKey(WatcherAction action) => action switch
     {
+        WatcherAction.Check => "booru.ui.watcher.checkNow",
         WatcherAction.Pause => "booru.ui.watcher.pause",
         WatcherAction.PauseForOneHour => "downloads.watcher.pauseForOneHour",
         WatcherAction.PauseUntilTomorrow => "downloads.watcher.pauseUntilTomorrow",
@@ -1303,19 +1033,20 @@ public partial class MainWindow
 
     private IEnumerable<WatcherAction> DownloadsWatcherDetailActions(WatcherSource source, BooruWatcherRowView row)
     {
-        if (DownloadsWatcherPauseAction(row) == WatcherAction.Pause)
+        WatcherAction pause = DownloadsWatcherPauseAction(row);
+        if (pause == WatcherAction.Pause)
         {
             if (DownloadsWatcherActionProblem(source, row, WatcherAction.PauseForOneHour) is null)
                 yield return WatcherAction.PauseForOneHour;
             if (DownloadsWatcherActionProblem(source, row, WatcherAction.PauseUntilTomorrow) is null)
                 yield return WatcherAction.PauseUntilTomorrow;
         }
-        if (ReferenceEquals(DownloadsWatcherPrimaryActions.Parent, DownloadsWatcherHeaderActions))
-        {
-            if (DownloadsWatcherActionProblem(source, row, WatcherAction.OpenBooru) is null) yield return WatcherAction.OpenBooru;
-            if (DownloadsWatcherActionProblem(source, row, WatcherAction.OpenLatestLocal) is null) yield return WatcherAction.OpenLatestLocal;
-        }
-        if (!_downloadsDetailsBar && ActiveInspectorTab != InspectorDetailTab.Problems && !row.ConfirmingRemoval
+        if (!ActionLabelRow.OnRow(DownloadsWatcherPause) && DownloadsWatcherActionProblem(source, row, pause) is null) yield return pause;
+        if (!ActionLabelRow.OnRow(DownloadsWatcherOpenBooru) && DownloadsWatcherActionProblem(source, row, WatcherAction.OpenBooru) is null)
+            yield return WatcherAction.OpenBooru;
+        if (!ActionLabelRow.OnRow(DownloadsWatcherOpenLatestLocal) && DownloadsWatcherActionProblem(source, row, WatcherAction.OpenLatestLocal) is null)
+            yield return WatcherAction.OpenLatestLocal;
+        if (!row.ConfirmingRemoval
             && DownloadsWatcherActionProblem(source, row, WatcherAction.Remove) is null)
             yield return WatcherAction.Remove;
     }
@@ -1323,28 +1054,41 @@ public partial class MainWindow
     private ContextMenuBuilder? ComposeDownloadsWatcherDetailsMenu(WatcherRow target)
     {
         BooruWatcherListView view = target.Owner.Model.View;
-        if (!DownloadsWatcherMore.IsEffectivelyVisible || DownloadsWatcherUnavailable(target, view) is not null
+        if (!InspectorMoreActions.IsEffectivelyVisible || DownloadsWatcherUnavailable(target, view) is not null
             || FindDownloadsWatcher(target, view) is not { } row) return null;
 
         long revision = _downloadsWatcherNavigationRevision;
         ContextMenuBuilder builder = new ContextMenuBuilder().Named(target.Source + " · " + row.Watcher.Query);
-        foreach (WatcherAction action in DownloadsWatcherDetailActions(target.Owner, row))
+        bool Current() => revision == _downloadsWatcherNavigationRevision && InspectorMoreActions.IsEffectivelyVisible
+            && SelectedDownloadsWatcher is { } selected && selected.Key == target.Key && ReferenceEquals(selected.Owner, target.Owner)
+            && DownloadsWatcherUnavailable(target, target.Owner.Model.View) is null;
+
+        var actions = DownloadsWatcherDetailActions(target.Owner, row).ToArray();
+        foreach (WatcherAction action in actions.Where(action => action != WatcherAction.Remove))
         {
-            void Run()
+            string key = DownloadsWatcherActionLabelKey(action);
+            builder.Item(key, Texts.T(key), () =>
             {
-                if (revision == _downloadsWatcherNavigationRevision && DownloadsWatcherMore.IsEffectivelyVisible
-                    && SelectedDownloadsWatcher is { } selected && selected.Key == target.Key && ReferenceEquals(selected.Owner, target.Owner)
-                    && FindDownloadsWatcher(target, target.Owner.Model.View) is { } current
-                    && DownloadsWatcherDetailActions(target.Owner, current).Contains(action))
-                    RunDownloadsWatcherAction(target, action, fromDetails: true);
-            }
-            if (action == WatcherAction.Remove) builder.Section().Command("watch.remove", Run);
-            else
-            {
-                string key = DownloadsWatcherActionLabelKey(action);
-                builder.Item(key, Texts.T(key), Run, icon: CommandCatalog.Get(DownloadsWatcherIconCommand(action)).Icon);
-            }
+                if (Current()) RunDownloadsWatcherAction(target, action, fromDetails: true);
+            }, icon: CommandCatalog.Get(DownloadsWatcherIconCommand(action)).Icon);
         }
+
+        builder.Section().Item("watcher.copy-query", Texts.T("downloads.watcher.details.copyQuery"),
+            () => { if (Current()) CopyWatcherText(row.Watcher.Query); }, icon: "copy");
+        if (WatcherSearchLink(target) is { } link)
+            builder.Item("watcher.copy-search-link", Texts.T("action.copyUrl"),
+                () => { if (Current()) CopyWatcherText(link); }, icon: "link");
+        if (_session.ConfirmedDownloadRoot?.Path is { } directory)
+            builder.Command("location.open-folder", () => { if (Current()) OpenDirectory(directory); });
+        builder.Section().Item("watcher.settings", Texts.T("detail.watchSettings"),
+            () => { if (Current()) ShowSettingsAt(nameof(Config.BooruWatcherIntervalMinutes)); }, icon: "settings");
+        builder.Item("watcher.rules", Texts.T("booru.content.title"),
+            () => { if (Current()) RequestBooruContentChoice(); }, icon: "shield");
+        if (actions.Contains(WatcherAction.Remove))
+            builder.Section().Command("watch.remove", () =>
+            {
+                if (Current()) RunDownloadsWatcherAction(target, WatcherAction.Remove, fromDetails: true);
+            });
         return builder;
     }
 
@@ -1380,7 +1124,7 @@ public partial class MainWindow
                 DownloadsWatcherList.SelectedItem = currentRow;
                 _downloadsWatcherRemovalTarget = currentRow;
                 _downloadsWatcherRemovalFromDetails = fromDetails;
-                if (ActiveInspectorTab == InspectorDetailTab.Problems) InspectorPreviewTabs.SelectedItem = InspectorInfoTab;
+                InspectorPreviewTabs.SelectedItem = InspectorInfoTab;
                 source.Model.RequestRemoval(id);
                 ShowDownloadsWatcherDetails();
                 DownloadsWatcherRemoveCancel.Focus();
@@ -1448,10 +1192,9 @@ public partial class MainWindow
         if (!_downloadsWatcherRows.Any(Match))
             DownloadsWatcherFilterPicker.SelectedIndex = (int)DownloadsWatcherFilter.All;
         if (_downloadsWatcherRows.FirstOrDefault(Match) is not { } target || !IsDownloadsWatcherCurrent(target)) return false;
-        _downloadsWatcherFindingsPage = 0;
         DownloadsWatcherList.SelectedItem = target;
         ShowDownloadsWatcherDetails();
-        InspectorPreviewTabs.SelectedItem = InspectorPostTab;
+        InspectorPreviewTabs.SelectedItem = InspectorMediaTab;
         FocusDownloadsWatcherArrival(target);
         return true;
     }
@@ -1514,6 +1257,7 @@ public partial class MainWindow
         DesktopSessionHost session = _session;
         BooruContentFilter? filter = session.BooruContent?.Snapshot.Filter;
         long findingsRevision = target.Owner.Model.FindingsRevision;
+        bool hideSensitive = session.BooruContent?.Snapshot.Settings.SensitivePreviewTreatment == BooruPreviewTreatment.Hide;
         long request = ++_downloadsWatcherNavigationRevision;
         bool ScopeCurrent() => ReferenceEquals(session, _session) && IsDownloadsWatcherCurrent(target)
             && ReferenceEquals(filter, session.BooruContent?.Snapshot.Filter)
@@ -1526,7 +1270,7 @@ public partial class MainWindow
         try
         {
             findings = await Task.Run(() => DownloadsWatcherProjection.Findings(session.ReadBooruCatalog(),
-                target.Key, filter, token, Storage.LegacyTrashStore.ReadReservations(session.ProfileDirectory)), token);
+                target.Key, filter, token, Storage.LegacyTrashStore.ReadReservations(session.ProfileDirectory), hideSensitive: hideSensitive), token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
         if (!RequestCurrent()) return;
