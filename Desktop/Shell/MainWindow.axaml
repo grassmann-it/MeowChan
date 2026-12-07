@@ -48,7 +48,7 @@
                                         ToolTip.ShowOnDisabled="True" Click="OnDownloadsNavigationClick">
                                     <StackPanel x:Name="TitleBarDownloadBadge" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}"
                                                 Opacity="0.55" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
-                                        <controls:IconGlyph Role="download" SlotSize="{StaticResource Workspace.Icon.Slot.Compact}" />
+                                        <ContentControl x:Name="TitleBarDownloadIcon" VerticalAlignment="Center" />
                                         <controls:TitleBarCount x:Name="TitleBarDownloadCount" FontFamily="{DynamicResource Workspace.Font.UI}"
                                                                 FontSize="{DynamicResource Workspace.Text.Caption}" VerticalAlignment="Center" />
                                     </StackPanel>
@@ -57,7 +57,7 @@
                                         ToolTip.ShowOnDisabled="True" Click="OnTitleBarProblemsClick">
                                     <StackPanel x:Name="TitleBarProblemBadge" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}"
                                                 Opacity="0.55" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
-                                        <controls:IconGlyph Role="x-circle" SlotSize="{StaticResource Workspace.Icon.Slot.Compact}" />
+                                        <ContentControl x:Name="TitleBarProblemIcon" VerticalAlignment="Center" />
                                         <controls:TitleBarCount x:Name="TitleBarProblemCount" FontFamily="{DynamicResource Workspace.Font.UI}"
                                                                 FontSize="{DynamicResource Workspace.Text.Caption}" VerticalAlignment="Center" />
                                     </StackPanel>

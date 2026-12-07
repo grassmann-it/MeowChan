@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.Theming;
@@ -31,6 +32,8 @@ public partial class MainWindow
 
     private void StartSpeedSampling()
     {
+        TitleBarDownloadIcon.Content = CommandBindings.NamedIcon("download", (int)WorkspaceMetrics.IconCompact);
+        TitleBarProblemIcon.Content = CommandBindings.NamedIcon("x-circle", (int)WorkspaceMetrics.IconCompact);
         _ioStats = _session.IoStats;
         _ioUpdate = new CoalescedUiUpdate(ApplyIoSnapshot);
         _ioClaim = _ioStats.Subscribe(IoStatsVisibility.None);

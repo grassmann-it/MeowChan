@@ -75,6 +75,8 @@ public sealed class FooterStatisticsTests : IDisposable
             await BooruTestSupport.WaitAsync(() => activeCount.Text == "0" && problemCount.Text == "0", "ready title bar counts");
             fixture.Layout();
             Assert.True(status.IsEffectivelyVisible && active.IsEffectivelyVisible && problems.IsEffectivelyVisible);
+            Assert.Equal("download", MenuIcons.KeyOf(Assert.IsAssignableFrom<Control>(fixture.Find<ContentControl>("TitleBarDownloadIcon").Content)));
+            Assert.Equal("x-circle", MenuIcons.KeyOf(Assert.IsAssignableFrom<Control>(fixture.Find<ContentControl>("TitleBarProblemIcon").Content)));
             Assert.False(footerStatus.IsVisible);
             Assert.Equal(0.55, ((Control)active.Content!).Opacity);
             Assert.Equal(0.55, ((Control)problems.Content!).Opacity);
