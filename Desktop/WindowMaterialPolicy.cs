@@ -16,7 +16,7 @@ internal enum WindowMaterialZones
     TitleBar = 1 << 0,
     Navigation = 1 << 1,
     Docks = 1 << 2,
-    Popups = 1 << 3,
+    // 1 << 3 was Popups. Popups, menus and tooltips are always opaque; a stored "Popups" token is ignored.
     SettingsAndAbout = 1 << 4,
 }
 
@@ -25,11 +25,10 @@ internal readonly record struct WindowMaterialPreferences(WindowMaterialMode Mod
 {
     internal const int OpacityMinimum = 50, OpacityDefault = 80, OpacityMaximum = 100;
     internal const bool GrainDefault = true, DisableOnBatteryOrRdpDefault = true;
-    internal const WindowMaterialZones DefaultZones = WindowMaterialZones.TitleBar | WindowMaterialZones.Navigation | WindowMaterialZones.Popups;
+    internal const WindowMaterialZones DefaultZones = WindowMaterialZones.TitleBar | WindowMaterialZones.Navigation;
     internal const WindowMaterialZones AllZones = DefaultZones | WindowMaterialZones.Docks | WindowMaterialZones.SettingsAndAbout;
 
     internal bool WantsBackdrop => Mode != WindowMaterialMode.Off && Opacity < OpacityMaximum && (Zones & AllZones) != WindowMaterialZones.None;
-    internal bool Includes(WindowMaterialZones zone) => (Zones & zone) != WindowMaterialZones.None;
 
     internal static WindowMaterialZones ParseZones(string? value)
     {
@@ -44,7 +43,8 @@ internal readonly record struct WindowMaterialPreferences(WindowMaterialMode Mod
                 "TITLEBAR" => WindowMaterialZones.TitleBar,
                 "NAVIGATION" => WindowMaterialZones.Navigation,
                 "DOCKS" => WindowMaterialZones.Docks,
-                "POPUPS" => WindowMaterialZones.Popups,
+                // Legacy zone from earlier builds: still accepted, no longer has an effect.
+                "POPUPS" => WindowMaterialZones.None,
                 "SETTINGSANDABOUT" => WindowMaterialZones.SettingsAndAbout,
                 _ => WindowMaterialZones.None,
             };

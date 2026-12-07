@@ -122,7 +122,6 @@
     "settings.windowMaterial.zone.TitleBar": "标题栏",
     "settings.windowMaterial.zone.Navigation": "侧边栏和导航",
     "settings.windowMaterial.zone.Docks": "停靠面板和工具栏",
-    "settings.windowMaterial.zone.Popups": "弹出窗口和浮出控件",
     "settings.windowMaterial.zone.SettingsAndAbout": "设置和关于",
     "settings.windowMaterial.contrast": "为提高可读性，不透明度可能会升高。设为 100% 时，材质和颗粒均关闭。",
     "settings.windowMaterial.grain": "颗粒",

@@ -95,7 +95,6 @@ public partial class App : Application
             MeowChan.Desktop.Theming.DesignEffectsPolicy.Install();
             // Esc closes every light-dismiss popup that has no Esc of its own (keyboard-only use, 16.11.2026).
             MeowChan.Desktop.Controls.PopupEscape.Install();
-            WindowMaterialPopups.Install();
             WindowChrome.LogStartup();
             // macOS Dock icon click while hidden in the tray (plattform-review-neon M4): restore the main window on Reopen.
             IDisposable? reopenSubscription = null;

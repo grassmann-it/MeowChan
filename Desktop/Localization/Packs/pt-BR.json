@@ -122,7 +122,6 @@
     "settings.windowMaterial.zone.TitleBar": "Barra de título",
     "settings.windowMaterial.zone.Navigation": "Barra lateral e navegação",
     "settings.windowMaterial.zone.Docks": "Painéis encaixados e barras de ferramentas",
-    "settings.windowMaterial.zone.Popups": "Janelas e menus pop-up",
     "settings.windowMaterial.zone.SettingsAndAbout": "Configurações e Sobre",
     "settings.windowMaterial.contrast": "A opacidade pode aumentar para melhorar a legibilidade. Em 100%, o material e o granulado ficam desativados.",
     "settings.windowMaterial.grain": "Granulado",

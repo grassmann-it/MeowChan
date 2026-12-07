@@ -122,7 +122,6 @@
     "settings.windowMaterial.zone.TitleBar": "タイトルバー",
     "settings.windowMaterial.zone.Navigation": "サイドバーとナビゲーション",
     "settings.windowMaterial.zone.Docks": "ドックとツールバー",
-    "settings.windowMaterial.zone.Popups": "ポップアップとフライアウト",
     "settings.windowMaterial.zone.SettingsAndAbout": "設定とバージョン情報",
     "settings.windowMaterial.contrast": "可読性のため不透明度が上がることがあります。100% では素材とグレインはオフになります。",
     "settings.windowMaterial.grain": "グレイン",

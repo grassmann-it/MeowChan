@@ -122,7 +122,6 @@
     "settings.windowMaterial.zone.TitleBar": "Barra de título",
     "settings.windowMaterial.zone.Navigation": "Barra lateral y navegación",
     "settings.windowMaterial.zone.Docks": "Paneles acoplados y barras de herramientas",
-    "settings.windowMaterial.zone.Popups": "Ventanas y menús emergentes",
     "settings.windowMaterial.zone.SettingsAndAbout": "Configuración y Acerca de",
     "settings.windowMaterial.contrast": "La opacidad puede aumentar para mejorar la legibilidad. Al 100 %, el material y el grano se desactivan.",
     "settings.windowMaterial.grain": "Grano",

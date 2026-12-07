@@ -122,7 +122,6 @@
     "settings.windowMaterial.zone.TitleBar": "Barre de titre",
     "settings.windowMaterial.zone.Navigation": "Barre latérale et navigation",
     "settings.windowMaterial.zone.Docks": "Panneaux ancrés et barres d’outils",
-    "settings.windowMaterial.zone.Popups": "Fenêtres et menus contextuels",
     "settings.windowMaterial.zone.SettingsAndAbout": "Paramètres et À propos",
     "settings.windowMaterial.contrast": "L’opacité peut augmenter pour la lisibilité. À 100 %, le matériau et le grain sont désactivés.",
     "settings.windowMaterial.grain": "Grain",

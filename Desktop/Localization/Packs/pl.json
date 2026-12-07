@@ -122,7 +122,6 @@
     "settings.windowMaterial.zone.TitleBar": "Pasek tytułu",
     "settings.windowMaterial.zone.Navigation": "Panel boczny i nawigacja",
     "settings.windowMaterial.zone.Docks": "Panele dokowane i paski narzędzi",
-    "settings.windowMaterial.zone.Popups": "Wyskakujące okna i menu",
     "settings.windowMaterial.zone.SettingsAndAbout": "Ustawienia i O programie",
     "settings.windowMaterial.contrast": "Dla czytelności krycie może wzrosnąć. Przy 100% materiał i ziarno są wyłączone.",
     "settings.windowMaterial.grain": "Ziarno",

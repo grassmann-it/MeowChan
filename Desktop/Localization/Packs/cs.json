@@ -122,7 +122,6 @@
     "settings.windowMaterial.zone.TitleBar": "Titulkový pruh",
     "settings.windowMaterial.zone.Navigation": "Postranní panel a navigace",
     "settings.windowMaterial.zone.Docks": "Doky a panely nástrojů",
-    "settings.windowMaterial.zone.Popups": "Vyskakovací okna a nabídky",
     "settings.windowMaterial.zone.SettingsAndAbout": "Nastavení a O aplikaci",
     "settings.windowMaterial.contrast": "Kvůli čitelnosti se krytí může zvýšit. Při 100 % je materiál i zrno vypnuté.",
     "settings.windowMaterial.grain": "Zrno",

@@ -36,7 +36,6 @@ internal static class BuiltInCatalog
         ("settings.windowMaterial.zone.TitleBar", "Title bar", "Titelleiste"),
         ("settings.windowMaterial.zone.Navigation", "Sidebar and navigation", "Seitenleiste und Navigation"),
         ("settings.windowMaterial.zone.Docks", "Docks and toolbars", "Docks und Werkzeugleisten"),
-        ("settings.windowMaterial.zone.Popups", "Popups and flyouts", "Popups und Flyouts"),
         ("settings.windowMaterial.zone.SettingsAndAbout", "Settings and About", "Einstellungen und Über"),
         ("settings.windowMaterial.contrast", "Opacity may increase for legibility. At 100%, material and grain are off.", "Für bessere Lesbarkeit kann die Deckkraft steigen. Bei 100 % sind Material und Körnung aus."),
         ("settings.windowMaterial.grain", "Grain", "Körnung"),

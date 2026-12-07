@@ -122,7 +122,6 @@
     "settings.windowMaterial.zone.TitleBar": "제목 표시줄",
     "settings.windowMaterial.zone.Navigation": "사이드바 및 탐색",
     "settings.windowMaterial.zone.Docks": "도크 및 도구 모음",
-    "settings.windowMaterial.zone.Popups": "팝업 및 플라이아웃",
     "settings.windowMaterial.zone.SettingsAndAbout": "설정 및 앱 정보",
     "settings.windowMaterial.contrast": "가독성을 위해 불투명도가 높아질 수 있습니다. 100%에서는 재질과 그레인이 꺼집니다.",
     "settings.windowMaterial.grain": "그레인",
