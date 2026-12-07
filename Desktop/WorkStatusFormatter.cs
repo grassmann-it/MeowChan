@@ -209,8 +209,9 @@ public static class WorkStatusFormatter
         _ => 5
     };
 
-    private static (string Value, bool IsKey) ClassifyCause(MediaWork item)
+    internal static (string Value, bool IsKey) ClassifyCause(MediaWork item)
     {
+        if (item.RequiresTargetConfirmation || item.FailureReason == MediaWorkFailureReason.Storage) return ("failure.short.storage", true);
         if (item.Status == MediaWorkStatus.Excluded) return ("work.excludedCause", true);
         if (item.FailureReason == MediaWorkFailureReason.ArchivedOriginalMissing) return ("work.archivedOriginalMissing", true);
         if (item.FailureReason == MediaWorkFailureReason.BrowserChallenge) return ("work.browserChallenge", true);
@@ -221,7 +222,7 @@ public static class WorkStatusFormatter
         return ("work.transferFailure", true);
     }
 
-    private static string FormatCause((string Value, bool IsKey) cause) =>
+    internal static string FormatCause((string Value, bool IsKey) cause) =>
         cause.IsKey ? Texts.T(cause.Value) : cause.Value;
 
     private static List<string> ComposeIssueDetails(List<string> actionIssues, List<string> waitingIssues, List<string> unavailableIssues)

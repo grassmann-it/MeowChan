@@ -69,6 +69,10 @@ internal sealed record BooruOriginalDownloadOutcome(
     long? Length = null,
     string? Failure = null)
 {
+    internal FailureInfo? TransferFailure { get; init; }
+    internal DateTimeOffset? FailedAtUtc { get; init; }
+    internal int FailedAttempts { get; init; }
+
     internal string PostId => Identity.Post.PostId;
 }
 
@@ -975,7 +979,8 @@ internal sealed class BooruOriginalQueue
                                 {
                                     _active.Add(identity, owner);
                                     if (owner.StagedPage is null)
-                                        _outcomes[identity] = new(BooruOriginalDownloadState.Queued, identity);
+                                        _outcomes[identity] = new(BooruOriginalDownloadState.Queued, identity)
+                                        { FailedAttempts = _outcomes.GetValueOrDefault(identity)?.FailedAttempts ?? 0 };
                                 }
                                 break;
                         }
@@ -1007,7 +1012,8 @@ internal sealed class BooruOriginalQueue
                     {
                         var queued = new BooruOriginalDownloadOutcome(BooruOriginalDownloadState.Queued, identity);
                         lock (_sync)
-                            if (IsActiveLocked(staged)) _outcomes[identity] = queued;
+                            if (IsActiveLocked(staged))
+                                _outcomes[identity] = queued with { FailedAttempts = _outcomes.GetValueOrDefault(identity)?.FailedAttempts ?? 0 };
                         RaiseOutcome(queued);
                         return EnqueueAsync(staged, token, replayOnCallerCancellation: true);
                     },
@@ -1098,7 +1104,8 @@ internal sealed class BooruOriginalQueue
                     if (item == null)
                         return await SettlePreAdmissionRejectionAsync(owner, BooruOriginalAdmissionStatus.TargetUnconfirmed,
                             new(BooruOriginalDownloadState.NotAdmitted, identity,
-                                Failure: "The download folder requires explicit volume confirmation in Settings."))
+                                Failure: "The download folder requires explicit volume confirmation in Settings.")
+                            { TransferFailure = new(FailureKind.Storage, string.Empty) })
                             .ConfigureAwait(false);
                     accepted = await _queue.EnqueueAsync(item, cancellationToken).ConfigureAwait(false);
                     break;
@@ -1415,6 +1422,9 @@ internal sealed class BooruOriginalQueue
                 OriginalWithdrawnException => new(BooruOriginalDownloadState.Unavailable, owner.Plan.Identity),
                 BooruOriginalContentBlockedException => new(BooruOriginalDownloadState.ContentBlocked, owner.Plan.Identity),
                 _ => new(BooruOriginalDownloadState.DownloadFailed, owner.Plan.Identity, Failure: exception.Message)
+                {
+                    TransferFailure = FailureInfo.FromException(exception, media: true)
+                }
             };
     }
 
@@ -1427,7 +1437,7 @@ internal sealed class BooruOriginalQueue
             if (owner.Result is not { } result) return;
             outcome = result;
             owner.Result = null;
-            completed = Complete(owner, outcome);
+            completed = Complete(owner, ref outcome);
         }
         if (completed) RaiseOutcome(outcome);
         else if (outcome.State == BooruOriginalDownloadState.Linked) Publish(outcome);
@@ -1488,7 +1498,7 @@ internal sealed class BooruOriginalQueue
                             ? outcome with { State = BooruOriginalDownloadState.Interrupted }
                             : outcome with { State = BooruOriginalDownloadState.RefusalPending, Failure = writeFailure };
                 }
-                completed = Complete(owner, outcome);
+                completed = Complete(owner, ref outcome);
             }
         }
         finally { entered?.Dispose(); }
@@ -1536,16 +1546,26 @@ internal sealed class BooruOriginalQueue
     }
 
     // Complete and publish to the snapshot under one lock so an awaiting retry observes the terminal state.
-    private bool Complete(PostOwner owner, BooruOriginalDownloadOutcome outcome)
+    private bool Complete(PostOwner owner, ref BooruOriginalDownloadOutcome outcome)
     {
         lock (_sync)
         {
+            BooruMediaKey identity = owner.Plan.Identity;
+            bool current = IsActiveLocked(owner);
+            if (current && outcome.State is (BooruOriginalDownloadState.DownloadFailed or BooruOriginalDownloadState.LinkFailed))
+            {
+                outcome = outcome with
+                {
+                    FailedAtUtc = _timeProvider.GetUtcNow(),
+                    FailedAttempts = 1 + (_outcomes.GetValueOrDefault(identity)?.FailedAttempts ?? 0)
+                };
+            }
             if (!owner.TryComplete(outcome)) return false;
             owner.ReleaseRequestClient();
-            if (_active.TryGetValue(owner.Plan.Identity, out PostOwner? current) && ReferenceEquals(current, owner))
+            if (current)
             {
-                _active.Remove(owner.Plan.Identity);
-                _outcomes[owner.Plan.Identity] = outcome;
+                _active.Remove(identity);
+                _outcomes[identity] = outcome;
             }
             return true;
         }

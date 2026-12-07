@@ -59,6 +59,7 @@ public partial class MainWindow
     private void InitializeInspectorMedia()
     {
         ThumbnailDecodeGate gate = _archivePage?.ListThumbnailGate ?? new ThumbnailDecodeGate(ThumbnailDecodeGate.ArchiveSlots);
+        InitializeInspectorProblems();
         InspectorPreviewTabs.SelectionChanged += OnInspectorPreviewTabChanged;
         InspectorPreviewTabs.AddHandler(KeyDownEvent, OnInspectorPreviewTabKey, RoutingStrategies.Tunnel);
         ThumbnailViewport.TrackWindow(WorkspaceBody, visible =>
@@ -146,7 +147,13 @@ public partial class MainWindow
     private InspectorDetailTab? _watcherInspectorSessionTab;
     private bool _restoringInspectorTab;
 
-    private InspectorDetailTab ActiveInspectorTab => (InspectorDetailTab)InspectorPreviewTabs.SelectedIndex;
+    private InspectorDetailTab ActiveInspectorTab => InspectorPreviewTabs.SelectedItem switch
+    {
+        TabItem tab when tab == InspectorProblemsTab => InspectorDetailTab.Problems,
+        TabItem tab when tab == InspectorPostTab => InspectorDetailTab.Posts,
+        TabItem tab when tab == InspectorMediaTab => InspectorDetailTab.Media,
+        _ => InspectorDetailTab.Info
+    };
 
     private void RestoreInspectorTab()
     {
@@ -154,14 +161,27 @@ public partial class MainWindow
         InspectorDetailTab tab = (watcher ? _watcherInspectorSessionTab : _inspectorSessionTab)
             ?? _config.GetInspectorStartupTab(watcher);
         _restoringInspectorTab = true;
-        try { InspectorPreviewTabs.SelectedIndex = (int)tab; }
+        try
+        {
+            InspectorPreviewTabs.SelectedItem = tab switch
+            {
+                InspectorDetailTab.Problems when InspectorProblemsTab.IsVisible => InspectorProblemsTab,
+                InspectorDetailTab.Posts => InspectorPostTab,
+                InspectorDetailTab.Media => InspectorMediaTab,
+                _ => InspectorInfoTab
+            };
+        }
         finally { _restoringInspectorTab = false; }
     }
 
+    private TabItem[] VisibleInspectorTabs() => InspectorPreviewTabs.Items.OfType<TabItem>()
+        .Where(tab => tab.IsVisible).ToArray();
+
     private void CycleInspectorTab(bool backward)
     {
-        int count = InspectorPreviewTabs.ItemCount;
-        InspectorPreviewTabs.SelectedIndex = (InspectorPreviewTabs.SelectedIndex + count + (backward ? -1 : 1)) % count;
+        TabItem[] tabs = VisibleInspectorTabs();
+        int index = Array.IndexOf(tabs, InspectorPreviewTabs.SelectedItem as TabItem);
+        InspectorPreviewTabs.SelectedItem = tabs[(index + tabs.Length + (backward ? -1 : 1)) % tabs.Length];
         FocusInspectorPreviewTabs();
     }
 
@@ -249,19 +269,20 @@ public partial class MainWindow
             e.Handled = true;
             return;
         }
-        int count = InspectorPreviewTabs.ItemCount;
+        TabItem[] tabs = VisibleInspectorTabs();
+        int selected = Array.IndexOf(tabs, item);
         int index = e.Key switch
         {
-            Key.Left => (InspectorPreviewTabs.SelectedIndex + count - 1) % count,
-            Key.Right => (InspectorPreviewTabs.SelectedIndex + 1) % count,
+            Key.Left => (selected + tabs.Length - 1) % tabs.Length,
+            Key.Right => (selected + 1) % tabs.Length,
             Key.Home => 0,
-            Key.End => count - 1,
+            Key.End => tabs.Length - 1,
             _ => -1
         };
         if (index < 0) return;
         e.Handled = true;
-        InspectorPreviewTabs.SelectedIndex = index;
-        ((TabItem)InspectorPreviewTabs.Items[index]!).Focus(NavigationMethod.Directional);
+        InspectorPreviewTabs.SelectedItem = tabs[index];
+        tabs[index].Focus(NavigationMethod.Directional);
     }
 
     private void OnInspectorPreviewTabChanged(object? sender, SelectionChangedEventArgs e)
@@ -278,6 +299,7 @@ public partial class MainWindow
         }
         else _inspectorSessionTab = tab;
         RefreshInspectorPreviewTab();
+        if (tab == InspectorDetailTab.Problems) return;
         OpenActions.Start(() => _session.SaveViewPreferencesAsync(config =>
         {
             if (watcher) config.LastWatcherInspectorTab = tab;
@@ -375,7 +397,7 @@ public partial class MainWindow
             {
                 PresentationProfile layout = config.GetLayoutProfile(profile);
                 layout.InspectorSplitModeOverride = splitMode;
-                if (oldStartup != startup && startup == InspectorDetailTab.Last)
+                if (oldStartup != startup && startup == InspectorDetailTab.Last && currentTab != InspectorDetailTab.Problems)
                 {
                     if (watcher) config.LastWatcherInspectorTab = currentTab;
                     else config.LastInspectorTab = currentTab;
@@ -458,7 +480,7 @@ public partial class MainWindow
             }
         }
         RefreshInspectorPreviewHeading();
-        if (!showPreview || tab == InspectorDetailTab.Info)
+        if (!showPreview || tab is InspectorDetailTab.Info or InspectorDetailTab.Problems)
         {
             PauseInspectorPreviews();
             return;

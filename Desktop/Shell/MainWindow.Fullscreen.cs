@@ -989,6 +989,14 @@ public partial class MainWindow
                 return;
             }
             if (RouteDownloadsWatcherKey(e)) return;
+            if (!IsDownloadsWatcherTab && InspectorLayout.IsKeyboardFocusWithin
+                && InspectorMediaRetryButton.IsEffectivelyVisible && InspectorMediaRetryButton.IsEffectivelyEnabled
+                && DownloadsMatches(e, "watch.retry-media"))
+            {
+                e.Handled = true;
+                OnRetryMissingMediaClick(InspectorMediaRetryButton, e);
+                return;
+            }
             if (InspectorPreviewHeader.IsEffectivelyVisible && InspectorLayout.IsKeyboardFocusWithin
                 && MeowChan.Desktop.Controls.Docking.BottomDockPlatform.IsTabCycleShortcut(e, out bool backward))
             {

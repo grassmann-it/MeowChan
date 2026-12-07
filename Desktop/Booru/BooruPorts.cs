@@ -169,6 +169,10 @@ internal interface IBooruQueuePort
     Task<BooruLoadResult> SaveOriginalRefusalAsync(string postId, CancellationToken cancellationToken) =>
         Task.FromResult(new BooruLoadResult(BooruLoadStatus.RefusalPending));
 
+    /// <summary>Runtime original outcomes for watcher findings already authorized by the catalog.</summary>
+    IReadOnlyDictionary<string, BooruOriginalDownloadOutcome> GetFindingOutcomes(IEnumerable<string> postIds) =>
+        new Dictionary<string, BooruOriginalDownloadOutcome>();
+
     /// <summary>Local queue/library state by provider post id; unknown ids may be omitted.</summary>
     Task<IReadOnlyDictionary<string, BooruLocalState>> GetLocalStatesAsync(
         IReadOnlyList<string> postIds, CancellationToken cancellationToken);

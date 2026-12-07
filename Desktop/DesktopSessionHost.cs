@@ -724,12 +724,12 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             (mediaIdentifier == null || media.MediaIdentifier == mediaIdentifier) && media.CanRequestRetry);
 
     internal Task<int> RetryMissingMediaAsync(long watchId, string? mediaIdentifier = null,
-        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null)
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null, MediaWork? selectedFile = null)
         => RunInteractiveWithAdmissionAsync(nameof(RetryMissingMediaAsync), watchId.ToString(),
-            admission => RetryMissingMediaAdmittedCoreAsync(watchId, mediaIdentifier, admission, confirmedTargets));
+            admission => RetryMissingMediaAdmittedCoreAsync(watchId, mediaIdentifier, admission, confirmedTargets, selectedFile));
 
     private async Task<int> RetryMissingMediaAdmittedCoreAsync(long watchId, string? mediaIdentifier, ProfileAdmissionToken admission,
-        IReadOnlyDictionary<MediaWork, string>? confirmedTargets)
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets, MediaWork? selectedFile)
     {
         await _commands.WaitAsync().ConfigureAwait(false);
         try
@@ -743,7 +743,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (!HasRetriableMedia(work, mediaIdentifier)) return 0;
             // Registry/queue retain lifetime, cooldown, cleanup fences and final manual-attempt authority.
             // A manual retry may record intent while globally paused; it never unpauses transfer.
-            return _registry.RetryMissingMediaAdmitted(thread, mediaIdentifier, admission, confirmedTargets);
+            return _registry.RetryMissingMediaAdmitted(thread, mediaIdentifier, admission, confirmedTargets, selectedFile);
         }
         finally { _commands.Release(); }
     }

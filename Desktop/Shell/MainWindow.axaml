@@ -595,7 +595,13 @@
                                 </Button>
                             </controls:ActionLabelRow>
                             <StackPanel x:Name="InspectorMediaSection" Spacing="{StaticResource Workspace.Space.4}">
-                                <SelectableTextBlock x:Name="InspectorProgress" Classes="workspace-meta tnum" TextWrapping="Wrap" />
+                                <controls:ShrinkRowPanel FillFirst="True" MinHeight="22" Spacing="{StaticResource Workspace.Space.4}">
+                                    <SelectableTextBlock x:Name="InspectorProgress" Classes="workspace-meta tnum" TextWrapping="NoWrap"
+                                                         TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    <Button x:Name="InspectorProblemsChip" Classes="subtle" Padding="6,1" MinHeight="0"
+                                            FontSize="{DynamicResource Workspace.Text.Meta}" Foreground="{DynamicResource Workspace.Warning}"
+                                            Click="OnInspectorProblemsClick" IsVisible="False" />
+                                </controls:ShrinkRowPanel>
                                 <ProgressBar x:Name="InspectorProgressBar" Minimum="0" Maximum="100" Height="2" MinHeight="0" MaxHeight="2" />
                             </StackPanel>
                         </StackPanel>
@@ -604,17 +610,27 @@
                                 CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" IsVisible="False">
                             <Grid ColumnDefinitions="*,Auto">
                                 <TabControl x:Name="InspectorPreviewTabs" Classes="workspace-tab-headers" Padding="0"
-                                            HorizontalAlignment="Left" SelectedIndex="0">
+                                            HorizontalAlignment="Stretch" SelectedIndex="0">
                                     <TabControl.ItemsPanel>
-                                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                        <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
                                     </TabControl.ItemsPanel>
-                                    <TabItem x:Name="InspectorInfoTab">
+                                    <TabItem x:Name="InspectorInfoTab" Padding="4,2">
                                         <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorInfoTabLabel" /></TabItem.Header>
                                     </TabItem>
-                                    <TabItem x:Name="InspectorPostTab">
+                                    <TabItem x:Name="InspectorProblemsTab" Padding="4,2" IsVisible="False">
+                                        <TabItem.Header>
+                                            <controls:ShrinkRowPanel Spacing="4">
+                                                <controls:TrimTipTextBlock x:Name="InspectorProblemsTabLabel" VerticalAlignment="Center" />
+                                                <Border Classes="workspace-status-chip workspace-status-warning" Padding="3,0">
+                                                    <TextBlock x:Name="InspectorProblemsTabCount" Classes="tnum" />
+                                                </Border>
+                                            </controls:ShrinkRowPanel>
+                                        </TabItem.Header>
+                                    </TabItem>
+                                    <TabItem x:Name="InspectorPostTab" Padding="4,2">
                                         <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorPostTabLabel" /></TabItem.Header>
                                     </TabItem>
-                                    <TabItem x:Name="InspectorMediaTab">
+                                    <TabItem x:Name="InspectorMediaTab" Padding="4,2">
                                         <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorMediaTabLabel" /></TabItem.Header>
                                     </TabItem>
                                 </TabControl>
@@ -735,18 +751,6 @@
                                         <TextBlock x:Name="InspectorInfoStatusHeading" Classes="localized card-title" Tag="detail.infoDownloadStatus" IsVisible="False" />
                                         <SelectableTextBlock x:Name="InspectorInfoStatus" TextWrapping="Wrap" IsVisible="False" />
                                         <SelectableTextBlock x:Name="InspectorContext" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
-                                        <Border x:Name="InspectorErrorSection" wv:WorkViewElement.Id="downloads.inspector.error"
-                                                Classes="workspace-status-warning" Padding="8" CornerRadius="{DynamicResource Workspace.Radius.Control}"
-                                                AutomationProperties.LiveSetting="Polite" IsVisible="False">
-                                            <StackPanel Spacing="{StaticResource Workspace.Space.4}">
-                                                <TextBlock x:Name="InspectorProblemsLabel" Classes="localized workspace-meta" Tag="detail.infoProblems" IsVisible="False" />
-                                                <SelectableTextBlock x:Name="InspectorError" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                                                <TextBlock x:Name="InspectorNextStep" wv:WorkViewElement.Id="downloads.inspector.next-step"
-                                                           Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
-                                                <Button x:Name="InspectorMediaRetryButton" wv:WorkViewElement.Id="downloads.inspector.retry-media"
-                                                        Classes="primary" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnRetryMissingMediaClick" />
-                                            </StackPanel>
-                                        </Border>
                                         <TextBlock x:Name="InspectorCopyUrlStatus" Classes="localized workspace-meta"
                                                    IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                         <TextBlock x:Name="InspectorCopyDirectoryStatus" Classes="localized workspace-meta"
@@ -802,9 +806,24 @@
                                 </Grid>
                             </Grid>
                         </Grid>
+                        <Grid x:Name="InspectorProblemsBody" Grid.Row="3" RowDefinitions="Auto,Auto,*"
+                              Margin="12,4,12,8" RowSpacing="{StaticResource Workspace.Space.8}" IsVisible="False"
+                              wv:WorkViewElement.Id="downloads.inspector.error">
+                            <Button x:Name="InspectorMediaRetryButton" wv:WorkViewElement.Id="downloads.inspector.retry-media"
+                                    Classes="primary" HorizontalAlignment="Left" IsEnabled="False" Click="OnRetryMissingMediaClick" />
+                            <TextBlock x:Name="InspectorNextStep" Grid.Row="1" Classes="workspace-meta" TextTrimming="CharacterEllipsis"
+                                       wv:WorkViewElement.Id="downloads.inspector.next-step" />
+                            <ListBox x:Name="InspectorProblemList" Grid.Row="2" Classes="inspector-recent-posts"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                        </Grid>
                         <StackPanel x:Name="DownloadsWatcherActions" Grid.Row="1" Margin="12,4,12,8"
                                     Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
-                            <controls:TrimTipTextBlock x:Name="DownloadsWatcherSource" Classes="workspace-meta" />
+                            <controls:ShrinkRowPanel FillFirst="True" MinHeight="22" Spacing="{StaticResource Workspace.Space.4}">
+                                <controls:TrimTipTextBlock x:Name="DownloadsWatcherSource" Classes="workspace-meta" VerticalAlignment="Center" />
+                                <Button x:Name="DownloadsWatcherProblemsChip" Classes="subtle" Padding="6,1" MinHeight="0"
+                                        FontSize="{DynamicResource Workspace.Text.Meta}" Foreground="{DynamicResource Workspace.Warning}"
+                                        Click="OnInspectorProblemsClick" IsVisible="False" />
+                            </controls:ShrinkRowPanel>
                             <controls:MinLineWrapPanel ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}">
                                 <Button x:Name="DownloadsWatcherCheck" Classes="primary" />
                                 <Button x:Name="DownloadsWatcherPause" />
