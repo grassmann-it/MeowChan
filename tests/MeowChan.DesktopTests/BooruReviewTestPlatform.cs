@@ -6,6 +6,8 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Platform;
+using Avalonia.Rendering;
+using Avalonia.Rendering.Composition;
 using Avalonia.Skia;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -20,24 +22,22 @@ internal static class BooruReviewTestPlatform
 {
     internal static IDisposable Enter(bool overlayPopups = true, bool? macOS = null)
     {
-        IDisposable scope = AvaloniaLocator.EnterScope();
+        PlatformScope scope = new();
         try
         {
             AvaloniaLocator.CurrentMutable.Bind<IAssetLoader>().ToConstant(new StandardAssetLoader());
             SkiaPlatform.Initialize();
             BindTextShaper();
-            typeof(AvaloniaHeadlessPlatform).GetMethod("Initialize", BindingFlags.Static | BindingFlags.NonPublic)!
-                .Invoke(null, [new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false, OverlayPopups = overlayPopups }]);
+            scope.Initialize(overlayPopups);
             TokenApplication app = TokenApplication.Bind();
             app.RegisterServices();
+            Type tooltipService = typeof(ToolTip).Assembly.GetType("Avalonia.Controls.IToolTipService", throwOnError: true)!;
+            scope.Tooltips = (IDisposable)AvaloniaLocator.Current.GetRequiredService(tooltipService);
             AvaloniaLocator.CurrentMutable.Bind<IThemeVariantHost>().ToConstant(app);
             AvaloniaLocator.CurrentMutable.Bind<IGlobalStyles>().ToConstant(app);
             app.Styles.Insert(0, new SemiTheme());
             app.Styles.Insert(1, new ColorPickerSemiTheme());
             app.Styles.Insert(2, new UrsaSemiTheme());
-            Type tooltipService = typeof(ToolTip).Assembly.GetType("Avalonia.Controls.IToolTipService", throwOnError: true)!;
-            IDisposable tooltips = (IDisposable)AvaloniaLocator.Current.GetRequiredService(tooltipService);
-            bool? previousMacOS = ContextClick.MacOSForTests;
             if (macOS is { } model)
             {
                 KeyModifiers primary = model ? KeyModifiers.Meta : KeyModifiers.Control;
@@ -45,7 +45,7 @@ internal static class BooruReviewTestPlatform
                     new PlatformHotkeyConfiguration(primary) { SelectionModifiers = primary });
                 ContextClick.MacOSForTests = model;
             }
-            return new PlatformScope(scope, tooltips, previousMacOS);
+            return scope;
         }
         catch
         {
@@ -81,14 +81,64 @@ internal static class BooruReviewTestPlatform
     internal static MenuItem ProfileChoice(MenuItem profiles, Guid id) =>
         Assert.Single(profiles.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == "BooruContentProfile:" + id);
 
-    private sealed class PlatformScope(IDisposable locator, IDisposable tooltips, bool? previousMacOS) : IDisposable
+    private sealed class PlatformScope : IDisposable
     {
+        private const BindingFlags StaticPrivate = BindingFlags.Static | BindingFlags.NonPublic;
+        private static readonly MethodInfo InitializeHeadless = typeof(AvaloniaHeadlessPlatform).GetMethod("Initialize", StaticPrivate)!;
+        private static readonly FieldInfo RenderTimer = typeof(AvaloniaHeadlessPlatform).GetField("s_renderTimer", StaticPrivate)!;
+        private static readonly PropertyInfo HeadlessCompositor = typeof(AvaloniaHeadlessPlatform).GetProperty("Compositor", StaticPrivate)!;
+        private static readonly PropertyInfo Server = typeof(Compositor).GetProperty("Server", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        private static readonly MethodInfo RemoveRenderTask =
+            typeof(IRenderLoop).GetMethod("Remove", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        private readonly object? _previousTimer = RenderTimer.GetValue(null);
+        private readonly object? _previousCompositor = HeadlessCompositor.GetValue(null);
+        private readonly bool? _previousMacOS = ContextClick.MacOSForTests;
+        private readonly IDisposable _locator = AvaloniaLocator.EnterScope();
+        private readonly TestWindows _windows = TestWindows.Enter();
+        private IRenderLoop? _loop;
+        private object? _server;
+
+        internal IDisposable? Tooltips { get; set; }
+
+        internal void Initialize(bool overlayPopups)
+        {
+            InitializeHeadless.Invoke(null, [new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false, OverlayPopups = overlayPopups }]);
+            _loop = AvaloniaLocator.Current.GetRequiredService<IRenderLoop>();
+            _server = Server.GetValue(HeadlessCompositor.GetValue(null));
+        }
+
         public void Dispose()
         {
-            ContextClick.MacOSForTests = previousMacOS;
-            // The service subscribes to static ToolTip properties as well as the local input manager.
-            try { tooltips.Dispose(); }
-            finally { locator.Dispose(); }
+            try { _windows.Dispose(); }
+            finally
+            {
+                try
+                {
+                    if (_loop != null)
+                    {
+                        // Finish queued render work before removing the server compositor, the
+                        // render-loop task that owns the headless dispatcher timer.
+                        try
+                        {
+                            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+                            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                            Dispatcher.UIThread.RunJobs(DispatcherPriority.Render);
+                        }
+                        finally { RemoveRenderTask.Invoke(_loop, [_server]); }
+                    }
+                }
+                finally
+                {
+                    ContextClick.MacOSForTests = _previousMacOS;
+                    HeadlessCompositor.SetValue(null, _previousCompositor);
+                    RenderTimer.SetValue(null, _previousTimer);
+                    // This service subscribes to static ToolTip properties.
+                    try { Tooltips?.Dispose(); }
+                    finally { _locator.Dispose(); }
+                }
+            }
         }
     }
 }

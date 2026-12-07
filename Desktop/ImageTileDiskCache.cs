@@ -28,6 +28,7 @@ internal static class ImageTileDiskCache
     /// <summary>Technical bounds of a stored tile (the decode boxes of tiles, lists and the reader strip are far smaller).</summary>
     internal const int MaximumTileWidth = 1024, MaximumTileHeight = 1024;
     internal const int MaximumPngBytes = 2 * 1024 * 1024;
+    private const int MaximumTrackedDirectories = 32;
     private const string Extension = ".png";
 
     private static long _budgetBytes = (long)Config.ImageTileDiskCacheMiBDefault * 1024 * 1024;
@@ -158,12 +159,17 @@ internal static class ImageTileDiskCache
     }
 
     /// <summary>
-    /// With the cache turned off, removes the tiles of <paramref name="directory"/> once per session (they would never be read).
+    /// With the cache turned off, removes the tiles of <paramref name="directory"/> (they would never be read).
     /// </summary>
     internal static void ClearIfDisabled(string directory)
     {
         if (BudgetBytes != 0) return;
-        lock (LedgerLock) if (!Cleared.Add(directory)) return;
+        lock (LedgerLock)
+        {
+            if (Cleared.Contains(directory)) return;
+            if (Cleared.Count >= MaximumTrackedDirectories) Cleared.Clear();
+            Cleared.Add(directory);
+        }
         Trim(directory, 0, protectedPath: null);
     }
 
@@ -181,7 +187,11 @@ internal static class ImageTileDiskCache
         }
         // Unknown or over budget: scan once and evict down to a low-water mark, so a full cache does not rescan on every save.
         long remaining = Trim(directory, budget - budget / 16, published);
-        lock (LedgerLock) EstimatedBytes[directory] = remaining;
+        lock (LedgerLock)
+        {
+            if (EstimatedBytes.Count >= MaximumTrackedDirectories && !EstimatedBytes.ContainsKey(directory)) EstimatedBytes.Clear();
+            EstimatedBytes[directory] = remaining;
+        }
     }
 
     /// <summary>
