@@ -9,6 +9,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
 
@@ -210,7 +211,7 @@ internal static class DownloadSearchStartupTruthChecks
         Require(ToolTip.GetTip(C<Button>(window, "WorkspaceStatisticsButton")) is string tip
             && tip.Split(Environment.NewLine)[0] == expected
             && !C<Control>(window, "WorkspaceCounts").IsVisible
-            && !C<Button>(window, "TitleBarActiveDownloads").IsEffectivelyVisible
+            && C<TitleBarCount>(window, "TitleBarDownloadCount").Text == "–"
             && !C<Button>(window, "TitleBarStorageProgress").IsEffectivelyVisible, "Pending session claims complete totals.");
         Require(Equals(C<TabItem>(window, "ThreadsTab").Header, Texts.T("downloads.threads"))
             && Equals(C<TabItem>(window, "BoardsTab").Header, Texts.T("downloads.boards")), "Pending tab claims a count.");

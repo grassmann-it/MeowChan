@@ -36,7 +36,7 @@ internal static class ContextMenusHeaderChecks
         ContextMenuHost host = window.HeaderIoMenuHost ?? throw new InvalidOperationException("The header display has no context menu host.");
         Require(window.SessionHost.Config.StatsHeaderGraph == "Auto", "The smoke profile does not start with the Auto arrangement.");
 
-        // The Menu key opens it under the display: seven choices (the stored one checked), a separator, statistics and settings.
+        // The Menu key opens the menu with the arrangements, visibility switches, statistics and settings.
         speed.Focus();
         await Program.WaitUntilAsync(() => speed.IsFocused);
         speed.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Apps, Source = speed });
@@ -155,12 +155,16 @@ internal static class ContextMenusHeaderChecks
     private static void RequireMenu(ContextMenuHost host, string selected)
     {
         MenuItem[] items = Items(host);
-        Require(host.OpenMenu!.Items.Count == 10 && host.OpenMenu.Items[7] is Separator, "The header menu is not seven choices, a separator and two entries: " + host.OpenMenu.Items.Count + " items.");
+        Require(host.OpenMenu!.Items.Count == 16 && host.OpenMenu.Items[7] is Separator && host.OpenMenu.Items[13] is Separator,
+            "The header menu does not have the arrangement, visibility and navigation sections.");
         Require(Values.Select(HeaderIoMenu.EntryId).SequenceEqual(items.Take(7).Select(item => (string)item.Tag!)), "The header menu does not offer the seven arrangements in the settings order.");
         Require(items.Take(7).All(item => item.ToggleType == MenuItemToggleType.Radio), "A header menu choice is not a radio entry.");
         MenuItem[] isChecked = items.Take(7).Where(item => item.IsChecked).ToArray();
         Require(isChecked.Length == 1 && (string)isChecked[0].Tag! == HeaderIoMenu.EntryId(selected), $"The header menu does not check {selected}.");
-        Require(items[7].Tag as string == "navigation.status" && items[8].Tag as string == "navigation.settings", "The header menu lacks the statistics and settings entries.");
+        Require(new[] { "graph", "network", "disk", "downloads", "problems" }.Select(key => "header.io.show." + key)
+            .SequenceEqual(items.Skip(7).Take(5).Select(item => item.Tag as string)), "The header menu lacks the five visibility entries.");
+        Require(items.Skip(7).Take(5).All(item => item.ToggleType == MenuItemToggleType.CheckBox), "A visibility entry is not a checkbox.");
+        Require(items[12].Tag as string == "navigation.status" && items[13].Tag as string == "navigation.settings", "The header menu lacks the statistics and settings entries.");
     }
 
     private static void Choose(ContextMenuHost host, string value) => Invoke(host, HeaderIoMenu.EntryId(value));

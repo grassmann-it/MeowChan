@@ -35,14 +35,14 @@ internal static class HeaderMonitorFit
     internal static double Width(IoStatsDisplay.HeaderLayout layout, double down, double up, double read, double write, double rate,
         double networkTitle = 0, double diskTitle = 0)
     {
-        if (layout.Hidden || !(layout.NetValue || layout.DiskValue)) return 0;
+        if (layout.Hidden) return 0;
         double column = Math.Max(RateMinimum, Finite(rate));
         if (layout.TwoLineLabels)
         {
             // Blocks side by side: each a graph (optional) and a two-line matrix of word and rate; 24 dip between two blocks.
             double Block(bool shown, bool graph, double first, double second, double title) =>
-                !shown ? 0 : (graph ? BlockGraphWidth + TextGap : 0)
-                    + Math.Max(Math.Max(Finite(first), Finite(second)) + ColumnSpacing + column, Finite(title));
+                (graph ? BlockGraphWidth : 0) + (graph && shown ? TextGap : 0)
+                    + (shown ? Math.Max(Math.Max(Finite(first), Finite(second)) + ColumnSpacing + column, Finite(title)) : 0);
             double net = Block(layout.NetValue, layout.NetGraph, down, up, networkTitle);
             double disk = Block(layout.DiskValue, layout.DiskGraph, read, write, diskTitle);
             return ButtonPadding + net + disk + (net > 0 && disk > 0 ? BlockGap : 0);
@@ -50,7 +50,9 @@ internal static class HeaderMonitorFit
         // One-line rows: the words and rates of both rows share their columns (SharedSizeGroup), the graphs share the first column.
         double firsts = Math.Max(layout.NetValue ? Finite(down) : 0, layout.DiskValue ? Finite(read) : 0);
         double seconds = Math.Max(layout.NetValue ? Finite(up) : 0, layout.DiskValue ? Finite(write) : 0);
-        double graphs = layout.NetGraph || layout.DiskGraph ? RowGraphWidth + TextGap : 0;
+        double graphs = layout.NetGraph || layout.DiskGraph ? RowGraphWidth : 0;
+        if (!(layout.NetValue || layout.DiskValue)) return graphs > 0 ? ButtonPadding + graphs : 0;
+        if ((layout.NetGraph && layout.NetValue) || (layout.DiskGraph && layout.DiskValue)) graphs += TextGap;
         return ButtonPadding + graphs + firsts + ColumnSpacing + column + ColumnSpacing + SecondPairGap + seconds + ColumnSpacing + column;
     }
 

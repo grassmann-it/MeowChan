@@ -48,6 +48,7 @@ public partial class MainWindow : IAsyncDisposable
         _footerNavigationMenu?.Dispose();
         _footerStatusMenu?.Dispose();
         _ioUpdate?.Dispose();
+        _titleBarStatusUpdate?.Dispose();
         _ioClaim?.Dispose();
         _perfUpdate?.Dispose();
         _perfClaim?.Dispose();

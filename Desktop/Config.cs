@@ -249,6 +249,16 @@ namespace MeowChan
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool ShowTitleBarStatus { get; set; } = true;
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool ShowTitleBarGraph { get; set; } = true;
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool ShowTitleBarNetwork { get; set; } = true;
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool ShowTitleBarDisk { get; set; } = true;
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool ShowTitleBarDownloads { get; set; } = true;
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool ShowTitleBarProblems { get; set; } = true;
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool ShowFooterStatus { get; set; } = true;
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool FooterStatisticsDetailed { get; set; }
@@ -2834,6 +2844,11 @@ namespace MeowChan
                 ShowFooterDisk = ShowFooterDisk,
                 FooterIoMode = FooterIoMode,
                 ShowTitleBarStatus = ShowTitleBarStatus,
+                ShowTitleBarGraph = ShowTitleBarGraph,
+                ShowTitleBarNetwork = ShowTitleBarNetwork,
+                ShowTitleBarDisk = ShowTitleBarDisk,
+                ShowTitleBarDownloads = ShowTitleBarDownloads,
+                ShowTitleBarProblems = ShowTitleBarProblems,
                 ShowFooterStatus = ShowFooterStatus,
                 FooterStatisticsDetailed = FooterStatisticsDetailed,
                 FooterIconsOnly = FooterIconsOnly,
@@ -3391,6 +3406,11 @@ namespace MeowChan
             ShowFooterDisk = source.ShowFooterDisk;
             FooterIoMode = source.FooterIoMode;
             ShowTitleBarStatus = source.ShowTitleBarStatus;
+            ShowTitleBarGraph = source.ShowTitleBarGraph;
+            ShowTitleBarNetwork = source.ShowTitleBarNetwork;
+            ShowTitleBarDisk = source.ShowTitleBarDisk;
+            ShowTitleBarDownloads = source.ShowTitleBarDownloads;
+            ShowTitleBarProblems = source.ShowTitleBarProblems;
             ShowFooterStatus = source.ShowFooterStatus;
             FooterStatisticsDetailed = source.FooterStatisticsDetailed;
             FooterIconsOnly = source.FooterIconsOnly;

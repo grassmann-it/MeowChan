@@ -32,6 +32,11 @@ public partial class SettingsEditor
     public string FooterIoHint => Texts.T("settings.footer.io.hint");
     public string TitleBarStatusLabel => Texts.T("settings.titleBar.status");
     public string TitleBarStatusHint => Texts.T("settings.titleBar.status.hint");
+    public string TitleBarGraphLabel => Texts.T("settings.titleBar.elements.graph");
+    public string TitleBarNetworkLabel => Texts.T("settings.titleBar.elements.network");
+    public string TitleBarDiskLabel => Texts.T("settings.titleBar.elements.disk");
+    public string TitleBarDownloadsLabel => Texts.T("footer.statistics.active");
+    public string TitleBarProblemsLabel => Texts.T("footer.statistics.problems");
     public string FooterStatusLabel => Texts.T("settings.footer.statistics");
     public string FooterNetworkHint => Texts.T("settings.footer.network.hint");
     public string FooterDiskHint => Texts.T("settings.footer.disk.hint");
@@ -45,6 +50,7 @@ public partial class SettingsEditor
     public decimal FooterStatusMinWidthMaximum => Config.FooterStatusMinWidthMaximum;
 
     private bool _showFooterNetwork, _showFooterDisk, _footerIconsOnly, _showTitleBarStatus;
+    private bool _showTitleBarGraph, _showTitleBarNetwork, _showTitleBarDisk, _showTitleBarDownloads, _showTitleBarProblems;
     private decimal? _footerStatusMinWidth = Config.FooterStatusMinWidthDefault;
     public bool FooterIconsOnly
     {
@@ -75,6 +81,36 @@ public partial class SettingsEditor
     {
         get => _showTitleBarStatus;
         set => SetField(ref _showTitleBarStatus, value, nameof(ShowTitleBarStatus));
+    }
+
+    public bool ShowTitleBarGraph
+    {
+        get => _showTitleBarGraph;
+        set => SetField(ref _showTitleBarGraph, value, nameof(ShowTitleBarGraph));
+    }
+
+    public bool ShowTitleBarNetwork
+    {
+        get => _showTitleBarNetwork;
+        set => SetField(ref _showTitleBarNetwork, value, nameof(ShowTitleBarNetwork));
+    }
+
+    public bool ShowTitleBarDisk
+    {
+        get => _showTitleBarDisk;
+        set => SetField(ref _showTitleBarDisk, value, nameof(ShowTitleBarDisk));
+    }
+
+    public bool ShowTitleBarDownloads
+    {
+        get => _showTitleBarDownloads;
+        set => SetField(ref _showTitleBarDownloads, value, nameof(ShowTitleBarDownloads));
+    }
+
+    public bool ShowTitleBarProblems
+    {
+        get => _showTitleBarProblems;
+        set => SetField(ref _showTitleBarProblems, value, nameof(ShowTitleBarProblems));
     }
 
     public IReadOnlyList<SettingsChoice> FooterStatisticsChoices { get; private set; } = [];
@@ -157,6 +193,11 @@ public partial class SettingsEditor
         ShowFooterNetwork = displays.Network;
         ShowFooterDisk = displays.Disk;
         ShowTitleBarStatus = displays.TitleBarStatus;
+        ShowTitleBarGraph = displays.TitleBarGraph;
+        ShowTitleBarNetwork = displays.TitleBarNetwork;
+        ShowTitleBarDisk = displays.TitleBarDisk;
+        ShowTitleBarDownloads = displays.TitleBarDownloads;
+        ShowTitleBarProblems = displays.TitleBarProblems;
         SelectFooterIo(displays.IoPlacement);
         SelectFooterStatistics(displays.StatisticsMode);
         FooterIconsOnly = displays.IconsOnly;
@@ -182,6 +223,11 @@ public partial class SettingsEditor
             if (ShowFooterNetwork == _footerDisplaysBaseline.Network) ShowFooterNetwork = displays.Network;
             if (ShowFooterDisk == _footerDisplaysBaseline.Disk) ShowFooterDisk = displays.Disk;
             if (ShowTitleBarStatus == _footerDisplaysBaseline.TitleBarStatus) ShowTitleBarStatus = displays.TitleBarStatus;
+            if (ShowTitleBarGraph == _footerDisplaysBaseline.TitleBarGraph) ShowTitleBarGraph = displays.TitleBarGraph;
+            if (ShowTitleBarNetwork == _footerDisplaysBaseline.TitleBarNetwork) ShowTitleBarNetwork = displays.TitleBarNetwork;
+            if (ShowTitleBarDisk == _footerDisplaysBaseline.TitleBarDisk) ShowTitleBarDisk = displays.TitleBarDisk;
+            if (ShowTitleBarDownloads == _footerDisplaysBaseline.TitleBarDownloads) ShowTitleBarDownloads = displays.TitleBarDownloads;
+            if (ShowTitleBarProblems == _footerDisplaysBaseline.TitleBarProblems) ShowTitleBarProblems = displays.TitleBarProblems;
             if (FooterIoSelection == _footerDisplaysBaseline.IoPlacement) SelectFooterIo(displays.IoPlacement);
             if (FooterStatisticsSelection == _footerDisplaysBaseline.StatisticsMode) SelectFooterStatistics(displays.StatisticsMode);
             if (FooterIconsOnly == _footerDisplaysBaseline.IconsOnly) FooterIconsOnly = displays.IconsOnly;
@@ -190,6 +236,11 @@ public partial class SettingsEditor
         RefreshToggleGroupBaseline(ShowFooterNetworkInput, displays.Network);
         RefreshToggleGroupBaseline(ShowFooterDiskInput, displays.Disk);
         RefreshToggleGroupBaseline(ShowTitleBarStatusInput, displays.TitleBarStatus);
+        RefreshToggleGroupBaseline(ShowTitleBarGraphInput, displays.TitleBarGraph);
+        RefreshToggleGroupBaseline(ShowTitleBarNetworkInput, displays.TitleBarNetwork);
+        RefreshToggleGroupBaseline(ShowTitleBarDiskInput, displays.TitleBarDisk);
+        RefreshToggleGroupBaseline(ShowTitleBarDownloadsInput, displays.TitleBarDownloads);
+        RefreshToggleGroupBaseline(ShowTitleBarProblemsInput, displays.TitleBarProblems);
         RefreshGroupBaseline(FooterIoInput, ((int)displays.IoPlacement).ToString(CultureInfo.InvariantCulture));
         RefreshGroupBaseline(FooterStatisticsInput, ((int)displays.StatisticsMode).ToString(CultureInfo.InvariantCulture));
         RefreshToggleGroupBaseline(FooterIconsOnlyInput, displays.IconsOnly);
@@ -215,6 +266,11 @@ public partial class SettingsEditor
         candidate.ShowFooterNetwork = ShowFooterNetwork;
         candidate.ShowFooterDisk = ShowFooterDisk;
         candidate.ShowTitleBarStatus = ShowTitleBarStatus;
+        candidate.ShowTitleBarGraph = ShowTitleBarGraph;
+        candidate.ShowTitleBarNetwork = ShowTitleBarNetwork;
+        candidate.ShowTitleBarDisk = ShowTitleBarDisk;
+        candidate.ShowTitleBarDownloads = ShowTitleBarDownloads;
+        candidate.ShowTitleBarProblems = ShowTitleBarProblems;
         candidate.FooterIoMode = FooterIoSelection.ToString();
         FooterStatisticsMode mode = FooterStatisticsSelection;
         candidate.ShowFooterStatus = mode != FooterStatisticsMode.Off;
@@ -258,6 +314,8 @@ public partial class SettingsEditor
             nameof(ShowBooruActionsLabel), nameof(ShowBooruActionsHint), nameof(FooterDisplaysLabel), nameof(FooterNetworkLabel), nameof(FooterDiskLabel), nameof(FooterStatusLabel),
             nameof(FooterNetworkHint), nameof(FooterDiskHint), nameof(FooterIoLabel), nameof(FooterIoHint), nameof(FooterStatusHint), nameof(FooterIconsOnlyLabel), nameof(FooterIconsOnlyHint),
             nameof(TitleBarStatusLabel), nameof(TitleBarStatusHint),
+            nameof(TitleBarGraphLabel), nameof(TitleBarNetworkLabel), nameof(TitleBarDiskLabel),
+            nameof(TitleBarDownloadsLabel), nameof(TitleBarProblemsLabel),
             nameof(FooterStatusMinWidthLabel), nameof(FooterStatusMinWidthHint), nameof(FooterStatusMinWidthHelp) })
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(property));
     }

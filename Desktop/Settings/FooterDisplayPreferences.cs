@@ -25,11 +25,13 @@ internal static class FooterIoPlacementCatalog
 }
 
 internal readonly record struct FooterDisplayPreferences(bool Network, bool Disk, bool Status, bool IconsOnly = false, bool Detailed = false,
-    FooterIoPlacement IoPlacement = FooterIoPlacement.Auto, bool TitleBarStatus = true)
+    FooterIoPlacement IoPlacement = FooterIoPlacement.Auto, bool TitleBarStatus = true,
+    bool TitleBarGraph = true, bool TitleBarNetwork = true, bool TitleBarDisk = true, bool TitleBarDownloads = true, bool TitleBarProblems = true)
 {
     internal static FooterDisplayPreferences FromConfig(Config config) =>
         new(config.ShowFooterNetwork, config.ShowFooterDisk, config.ShowFooterStatus, config.FooterIconsOnly, config.FooterStatisticsDetailed,
-            FooterIoPlacementCatalog.Parse(config.FooterIoMode), config.ShowTitleBarStatus);
+            FooterIoPlacementCatalog.Parse(config.FooterIoMode), config.ShowTitleBarStatus, config.ShowTitleBarGraph,
+            config.ShowTitleBarNetwork, config.ShowTitleBarDisk, config.ShowTitleBarDownloads, config.ShowTitleBarProblems);
 
     internal bool ShowRates(bool headerVisible) =>
         IoPlacement == FooterIoPlacement.Always || IoPlacement == FooterIoPlacement.Auto && !headerVisible;
@@ -45,6 +47,11 @@ internal readonly record struct FooterDisplayPreferences(bool Network, bool Disk
         if (Disk != baseline?.Disk) config.ShowFooterDisk = Disk;
         if (IoPlacement != baseline?.IoPlacement) config.FooterIoMode = IoPlacement.ToString();
         if (TitleBarStatus != baseline?.TitleBarStatus) config.ShowTitleBarStatus = TitleBarStatus;
+        if (TitleBarGraph != baseline?.TitleBarGraph) config.ShowTitleBarGraph = TitleBarGraph;
+        if (TitleBarNetwork != baseline?.TitleBarNetwork) config.ShowTitleBarNetwork = TitleBarNetwork;
+        if (TitleBarDisk != baseline?.TitleBarDisk) config.ShowTitleBarDisk = TitleBarDisk;
+        if (TitleBarDownloads != baseline?.TitleBarDownloads) config.ShowTitleBarDownloads = TitleBarDownloads;
+        if (TitleBarProblems != baseline?.TitleBarProblems) config.ShowTitleBarProblems = TitleBarProblems;
         if (StatisticsMode != baseline?.StatisticsMode)
         {
             config.ShowFooterStatus = Status;
