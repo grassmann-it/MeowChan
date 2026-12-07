@@ -28,6 +28,9 @@ internal sealed class ArchiveIndexCache(string profileDirectory)
     private sealed record Row(ArchiveThreadSummary Summary, MediaLibraryThreadState State, MediaLibraryEntry[] Entries);
     internal bool IsCurrent => _file is { } known && RegularProfileFile.TryGetIdentity(_path) == known;
 
+    internal MediaLibraryIndexCacheWrite? LoadedWrite(long limit) => _file is { } file
+        ? new(MediaLibraryIndexCacheWriteStatus.Unchanged, file.Size, limit, file) : null;
+
     internal MediaLibrarySnapshot? Load(ArchiveIndexScope scope, long limit, CancellationToken token)
     {
         lock (_gate) return LoadCore(scope, limit, token);

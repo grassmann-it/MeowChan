@@ -369,7 +369,7 @@ public sealed partial class MediaPage : UserControl
         else if (visible && !ReferenceEquals(snapshot, _archiveIndexShown))
         {
             if (_building != null) _archiveIndexPending = true;
-            else BuildTask = BuildAsync(force: false, refresh: true, usePublishedArchive: true);
+            else BuildTask = BuildAsync(force: false, refresh: true);
         }
         else if (visible) UpdateStatusText();
     }
@@ -381,7 +381,7 @@ public sealed partial class MediaPage : UserControl
         Present(keepView: true, background: true);
     }
 
-    private async Task BuildAsync(bool force, bool refresh = false, bool usePublishedArchive = false)
+    private async Task BuildAsync(bool force, bool refresh = false)
     {
         if (_lifetime.IsCancellationRequested) return;
         if (force) RefreshContentBoundary();
@@ -451,9 +451,12 @@ public sealed partial class MediaPage : UserControl
             {
                 var scan = Task.Run(async () =>
                 {
-                    MediaLibrarySnapshot? latest = archive == null ? null
-                        : (usePublishedArchive ? archive.Current : null)
-                            ?? await archive.RefreshAsync(force).WaitAsync(building.Token).ConfigureAwait(false);
+                    MediaLibrarySnapshot? latest = null;
+                    if (archive != null)
+                    {
+                        if (!force) latest = await archive.ReadAsync(building.Token).ConfigureAwait(false);
+                        latest ??= await archive.RefreshAsync(force).WaitAsync(building.Token).ConfigureAwait(false);
+                    }
                     MediaLibrarySnapshot index = await MediaLibraryIndexBuilder.BuildAsync(_openReader, manifests,
                         previous, progress, building.Token, readBooru, readImports, readFolders,
                         publishFirstTiles: publishFirstTiles, archiveIndex: latest == null ? null : manifests.ForCachedDisplay(latest)).ConfigureAwait(false);

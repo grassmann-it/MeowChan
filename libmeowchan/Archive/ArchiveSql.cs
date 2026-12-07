@@ -276,6 +276,25 @@ internal static partial class ArchiveSql
     /// <summary>The order of the thread list and the media index: newest capture first, then the thread identity as tie breaker.</summary>
     internal const string ThreadCaptureOrderKey = "COALESCE(t.last_captured_at,t.first_seen_at)";
 
+    // The primary key stays put when a capture changes the list's display order.
+    internal static IReadOnlyList<ArchiveThreadSummary> ReadMediaIndexPageById(SqliteConnection connection,
+        SqliteTransaction transaction, ResourceId? after, int limit, CancellationToken token)
+    {
+        string filter = after == null ? "" : "WHERE (t.source,t.board,t.thread)>($source,$board,$thread)";
+        using SqliteCommand command = Command(connection, transaction,
+            $"SELECT {SummaryColumns} FROM archive_threads t {filter} ORDER BY t.source,t.board,t.thread LIMIT $limit");
+        if (after != null) AddId(command, after);
+        command.Parameters.AddWithValue("$limit", limit);
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<ArchiveThreadSummary> items = new(limit);
+        while (reader.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            items.Add(ReadSummaryRow(reader));
+        }
+        return items;
+    }
+
     /// <summary>
     /// One keyset page of the thread list in <see cref="ThreadCaptureOrderKey"/> order: the threads after <paramref name="after"/>
     /// (null: from the start), or, with <paramref name="newerThan"/>, only threads whose order key is later than that cutoff. No

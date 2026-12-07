@@ -311,6 +311,7 @@ public partial class MainWindow : Window
     {
         DesktopSessionProjection current = _session.Projection;
         DesktopSessionProjection? previous = System.Threading.Interlocked.Exchange(ref _lastNotifiedProjection, current);
+        WakeArchiveIndex(previous, current);
         if (previous == null || DesktopSessionProjection.RequiresPrompt(previous, current)) _sessionRefresh.RequestImmediate();
         else _sessionRefresh.Request();
     }
@@ -539,7 +540,6 @@ public partial class MainWindow : Window
         if (!StepDownloadSearch(_applyingSessionProjection!)) { PostSessionRowSlice(); return; }
 
         DesktopSessionProjection complete = _applyingSessionProjection!;
-        WakeArchiveIndex(_appliedSessionProjection, complete);
         _appliedSessionProjection = complete;
         _appliedRowLanguages = _applyingRowLanguages;
         _applyingSessionProjection = null;

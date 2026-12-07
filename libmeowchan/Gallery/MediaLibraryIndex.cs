@@ -112,6 +112,8 @@ internal sealed class MediaLibrarySnapshot
     internal IReadOnlyList<ArchiveThreadSummary> ArchiveThreads { get; }
     /// <summary>Per-thread problems. A thread with a problem keeps whatever could be read and is marked incomplete.</summary>
     internal IReadOnlyList<string> Warnings { get; }
+    // Archive-only projections use this to replace the warnings of a single thread.
+    internal IReadOnlyDictionary<ResourceId, List<string>>? ArchiveWarnings { get; init; }
     /// <summary>False when the build was cancelled or a thread could not be read completely.</summary>
     internal bool Complete { get; }
     /// <summary>
@@ -136,7 +138,7 @@ internal sealed class MediaLibrarySnapshot
         return SameManifests(left.ProviderManifests, right.ProviderManifests);
     }
 
-    private static bool SameState(MediaLibraryThreadState left, MediaLibraryThreadState right) =>
+    internal static bool SameState(MediaLibraryThreadState left, MediaLibraryThreadState right) =>
         ReferenceEquals(left, right) || left.Thread == right.Thread && left.Revision == right.Revision && left.Complete == right.Complete
             && SameManifests(left.Manifests, right.Manifests);
 
@@ -192,6 +194,11 @@ internal static class MediaLibraryIndexBuilder
         => BuildCoreAsync(openReader, manifests, previous, progress, cancellationToken, readBooruCatalog, readImportCatalog, readFolderSources,
             mayRead, null, null, 0, null, publishFirstTiles, archiveIndex);
 
+    internal static Task<MediaLibrarySnapshot> BuildArchiveThreadsAsync(ArchiveReader reader, MediaManifestCache manifests,
+        IReadOnlyList<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)> threads, CancellationToken token) =>
+        BuildCoreAsync(null, manifests, null, null, token, null, null, null,
+            null, null, null, 0, null, null, archiveSelection: threads, archiveReader: reader);
+
     /// <summary>Feeds derived occurrences and manifest fences to a bounded consumer as each catalog page is read.</summary>
     internal static async Task<bool> ProjectAsync(Func<CancellationToken, Task<ArchiveReader>> openReader,
         MediaManifestCache manifests, CancellationToken token, Func<BooruCatalogSnapshot?> readBooruCatalog,
@@ -205,15 +212,17 @@ internal static class MediaLibraryIndexBuilder
     }
 
     private static async Task<MediaLibrarySnapshot> BuildCoreAsync(
-        Func<CancellationToken, Task<ArchiveReader>> openReader, MediaManifestCache manifests,
+        Func<CancellationToken, Task<ArchiveReader>>? openReader, MediaManifestCache manifests,
         MediaLibrarySnapshot? previous, IProgress<MediaLibraryProgress>? progress, CancellationToken cancellationToken,
         Func<BooruCatalogSnapshot?>? readBooruCatalog, Func<Import.ManualImportCatalogSnapshot?>? readImportCatalog,
         Func<FolderSources.FolderSourceCatalogSnapshot?>? readFolderSources, Func<ResourceId, bool>? mayRead,
         Action<MediaLibraryEntry>? emitEntry, Action<MediaLibraryManifestState>? emitManifest, int batchSize,
         Func<CancellationToken, Task>? beforePage, Func<MediaLibrarySnapshot, Task>? publishFirstTiles,
-        MediaLibrarySnapshot? archiveIndex = null)
+        MediaLibrarySnapshot? archiveIndex = null,
+        IReadOnlyList<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)>? archiveSelection = null,
+        ArchiveReader? archiveReader = null)
     {
-        ArgumentNullException.ThrowIfNull(openReader);
+        if (archiveReader == null) ArgumentNullException.ThrowIfNull(openReader);
         ArgumentNullException.ThrowIfNull(manifests);
         Dictionary<ResourceId, MediaLibraryThreadState> priorStates = (archiveIndex == null ? previous : null)?.Threads
             .Where(state => state.Complete).ToDictionary(state => state.Thread) ?? new();
@@ -225,6 +234,7 @@ internal static class MediaLibraryIndexBuilder
         List<MediaLibraryEntry> entries = archiveIndex?.Entries.ToList() ?? new();
         List<MediaLibraryThreadState> states = archiveIndex?.Threads.ToList() ?? new();
         List<string> warnings = archiveIndex?.Warnings.ToList() ?? new();
+        Dictionary<ResourceId, List<string>>? archiveWarnings = null;
         List<ArchiveThreadSummary> summaries = archiveIndex?.ArchiveThreads.ToList() ?? new();
         bool complete = archiveIndex?.Complete ?? true, foundMedia = false;
         void AddEntry(MediaLibraryEntry entry)
@@ -237,15 +247,24 @@ internal static class MediaLibraryIndexBuilder
         {
             if (emitEntry == null) warnings.Add(warning);
         }
+        void WarnThread(ResourceId id, string warning)
+        {
+            if (emitEntry != null) return;
+            Warn(Describe(id) + warning);
+            archiveWarnings ??= new();
+            if (!archiveWarnings.TryGetValue(id, out var messages)) archiveWarnings.Add(id, messages = new());
+            messages.Add(warnings[^1]);
+        }
         // A profile whose archive catalog does not exist yet can still hold downloaded provider media (Danbooru does not
         // create archived threads), so a missing catalog only counts when there is nothing else to show.
         ArchiveReader? reader = null;
         FileNotFoundException? noArchive = null;
-        try { if (archiveIndex == null) reader = await openReader(cancellationToken).ConfigureAwait(false); }
+        try { if (archiveIndex == null && archiveReader == null) reader = await openReader!(cancellationToken).ConfigureAwait(false); }
         catch (FileNotFoundException error) when (readBooruCatalog != null || readImportCatalog != null || readFolderSources != null) { noArchive = error; }
         await using ArchiveReader? readerGuard = reader;
-        List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)> threads =
-            reader == null || emitEntry != null ? new() : await ReadThreadListAsync(reader, cancellationToken).ConfigureAwait(false);
+        reader ??= archiveReader;
+        IReadOnlyList<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)> threads = archiveSelection
+            ?? (reader == null || emitEntry != null ? [] : await ReadThreadListAsync(reader, cancellationToken).ConfigureAwait(false));
         var threadPages = emitEntry != null && reader != null
             ? StreamThreadsAsync(reader, beforePage, cancellationToken)
             : EnumerateThreads(threads);
@@ -291,7 +310,7 @@ internal static class MediaLibraryIndexBuilder
                         if (manifest.Status == MediaManifestStatus.Missing && manifests.AreManifestsMissing(directory))
                             generation = MissingManifest;
                         manifestStates.Add(new(directory, generation) { Identity = read.Identity });
-                        if (manifest.Status == MediaManifestStatus.Corrupt) { threadComplete = false; Warn(Describe(summary.Id) + ": media manifest is damaged."); }
+                        if (manifest.Status == MediaManifestStatus.Corrupt) { threadComplete = false; WarnThread(summary.Id, ": media manifest is damaged."); }
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -299,7 +318,7 @@ internal static class MediaLibraryIndexBuilder
                         // Captured attachments of this directory then appear as missing; never invented as present.
                         manifestStates.Add(new(directory, null));
                         threadComplete = false;
-                        Warn(Describe(summary.Id) + ": media folder could not be read.");
+                        WarnThread(summary.Id, ": media folder could not be read.");
                     }
                 }
                 MediaLibraryThreadState state = new(summary.Id, summary.Revision, manifestStates.AsReadOnly(), threadComplete);
@@ -360,7 +379,7 @@ internal static class MediaLibraryIndexBuilder
                 || emitEntry == null && error is Microsoft.Data.Sqlite.SqliteException)
             {
                 complete = false;
-                Warn(Describe(summary.Id) + ": thread could not be read.");
+                WarnThread(summary.Id, ": thread could not be read.");
             }
             done++;
             progress?.Report(new(done, threads.Count, reused));
@@ -449,11 +468,14 @@ internal static class MediaLibraryIndexBuilder
             }
         }
         if (noArchive != null && entries.Count == 0 && !foundMedia) throw noArchive;
-        return new MediaLibrarySnapshot(entries, states, warnings, complete, providerManifests, summaries.AsReadOnly());
+        return new MediaLibrarySnapshot(entries, states, warnings, complete, providerManifests, summaries.AsReadOnly())
+        {
+            ArchiveWarnings = archiveWarnings
+        };
     }
 
     private static async IAsyncEnumerable<(ArchiveThreadSummary, IReadOnlyList<string>?)> EnumerateThreads(
-        List<(ArchiveThreadSummary, IReadOnlyList<string>?)> threads,
+        IReadOnlyList<(ArchiveThreadSummary, IReadOnlyList<string>?)> threads,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token = default)
     {
         await Task.CompletedTask.ConfigureAwait(false);
@@ -572,16 +594,15 @@ internal static class MediaLibraryIndexBuilder
         {
             cancellationToken.ThrowIfCancellationRequested();
             MediaLibraryManifestState state = prior.Manifests[index];
-            if (!string.Equals(state.Directory, directories[index], StringComparison.Ordinal) || state.Generation == null)
-                return false;
-            if (state.Generation == MissingManifest)
-            {
-                if (!manifests.AreManifestsMissing(state.Directory)) return false;
-            }
-            else if (state.Identity is not { } identity || manifests.Probe(state.Directory) != identity) return false;
+            if (!string.Equals(state.Directory, directories[index], StringComparison.Ordinal)
+                || !ManifestUnchanged(state, manifests)) return false;
         }
         return true;
     }
+
+    internal static bool ManifestUnchanged(MediaLibraryManifestState state, MediaManifestCache manifests) =>
+        state.Generation == MissingManifest ? manifests.AreManifestsMissing(state.Directory)
+        : state.Generation != null && state.Identity is { } identity && manifests.Probe(state.Directory) == identity;
 
     private static string Describe(ResourceId id) => id.Source + " /" + id.Board + "/ " + id.Thread;
 

@@ -531,7 +531,11 @@ public partial class MainWindow
             _settingsEditor?.FindControl<ComboBox>("WorkspaceModeInput")?.Focus();
         }
         if (page == WorkspacePage.Rules) { _rulesPage?.RefreshConfirmedRules(); _ = _rulesPage?.RefreshPluginFiltersAsync(); }
-        if (page == WorkspacePage.Archive && activateArchive) _ = _archivePage?.ActivateAsync();
+        if (page == WorkspacePage.Archive && activateArchive)
+        {
+            _ = _archivePage?.ActivateAsync();
+            _ = WarmArchiveIndexForListAsync();
+        }
         if (page == WorkspacePage.Media)
         {
             RememberMediaProjection();
