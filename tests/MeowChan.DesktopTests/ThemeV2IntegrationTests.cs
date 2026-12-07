@@ -12,6 +12,10 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class ThemeV2IntegrationTests
 {
+    // Both theme suites evaluate the same schema ID. Reuse its registration.
+    private static readonly Lazy<JsonSchema> Schema = new(() =>
+        JsonSchema.FromFile(ThemePaletteTests.Root("docs/theming/theme-v2.schema.json")));
+
     private const string Single = """
         {"format":"meowchan-theme","version":2,"tokens":1,
          "meta":{"id":"example.compact","name":"Compact","version":"1"},"base":"Dark"}
@@ -254,7 +258,7 @@ public sealed class ThemeV2IntegrationTests
     [Fact]
     public void PublishedSchemaAndParserAcceptTheSameFixturesAndCanonicalExports()
     {
-        JsonSchema schema = LoadSchema();
+        JsonSchema schema = ThemeSchema;
         string legacyTypography = Single.Replace("\"base\":\"Dark\"",
             """ "base":"Dark","typography":{"uiFamily":"Inter","scale":1.3},"shape":{"keepPill":true} """,
             StringComparison.Ordinal);
@@ -290,12 +294,11 @@ public sealed class ThemeV2IntegrationTests
     {
         string manifest = Single.Replace(original, replacement, StringComparison.Ordinal);
         using JsonDocument document = JsonDocument.Parse(manifest);
-        Assert.False(LoadSchema().Evaluate(document.RootElement).IsValid, manifest);
+        Assert.False(ThemeSchema.Evaluate(document.RootElement).IsValid, manifest);
         ThemeFileException rejected = Assert.Throws<ThemeFileException>(() => ThemeFile.Parse(Encoding.UTF8.GetBytes(manifest)));
         Assert.Equal(error, rejected.Diagnostic!.Code);
         Assert.Equal(path, rejected.Diagnostic.TokenPath);
     }
 
-    private static JsonSchema LoadSchema() =>
-        JsonSchema.FromFile(ThemePaletteTests.Root("docs/theming/theme-v2.schema.json"));
+    internal static JsonSchema ThemeSchema => Schema.Value;
 }

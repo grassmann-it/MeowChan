@@ -170,7 +170,7 @@ public sealed class PublishedThemeExamplesTests
 
     private static void CheckSchema(byte[] manifest)
     {
-        JsonSchema schema = JsonSchema.FromFile(ThemePath("theme-v2.schema.json"));
+        JsonSchema schema = ThemeV2IntegrationTests.ThemeSchema;
         using JsonDocument document = JsonDocument.Parse(manifest);
         Assert.True(schema.Evaluate(document.RootElement).IsValid, document.RootElement.GetRawText());
     }
