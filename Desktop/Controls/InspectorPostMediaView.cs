@@ -15,7 +15,6 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -25,8 +24,8 @@ namespace MeowChan.Desktop.Controls;
 /// MR-02: every image of one opened post in the full width of the details panel (see <see cref="InspectorPostMediaLayout"/>).
 /// Only an opened row owns one with entries; a collapsed or recycled row releases every bitmap, so the virtualized list keeps its cost.
 /// Still images can use an archive thumbnail while the large cell decodes. Video fields reserve their size before the poster arrives.
-/// MR-04: one image is the current one (the first, or wherever Left and Right moved it): Space and a click open it in the gallery, and from
-/// three images on it is the one shown large.
+/// MR-04: Left and Right select the current medium, shown large when there are at least three. Space activates the current medium.
+/// Images open in the gallery and saved videos play in their own frame.
 /// </summary>
 internal sealed class InspectorPostMediaView : Panel
 {
@@ -38,12 +37,14 @@ internal sealed class InspectorPostMediaView : Panel
     private Func<GalleryEntry, Size, double, InspectorPostMediaPreload?>? _takePreload;
     private int _current;
     private Size _measuredSize;
+    private double _stripOffset;
     private bool _paused = true;
     private bool _inViewport = true;
 
     private int _maximumPreviewPixels = Config.SidebarPreviewMaximumPixelsDefault;
     internal Func<GalleryEntry, bool>? PreviewAllowed { get; set; }
     internal InspectorVideoPosters? VideoPosters { get; set; }
+    internal ReaderInlineVideoController? VideoController { get; set; }
 
     internal void SetMaximumPreviewPixels(int maximumPixels)
     {
@@ -63,8 +64,20 @@ internal sealed class InspectorPostMediaView : Panel
     internal int CurrentPosition => _entries.Count == 0 ? 0 : _current + 1;
     internal bool FillPane { get; set; }
     internal IReadOnlyList<InspectorMediaCell> Cells => _cells;
-    /// <summary>The image Space opens in the gallery.</summary>
+    /// <summary>The medium selected for keyboard activation.</summary>
     internal GalleryEntry? Current => _entries.Count == 0 ? null : _entries[Math.Clamp(_current, 0, _entries.Count - 1)];
+
+    internal bool TryToggleCurrentVideo()
+    {
+        if (_slots.FirstOrDefault(slot => slot.Index == _current)?.Video is not { IsOffered: true } video) return false;
+        OpenActions.Start(video.ToggleAsync, "reader.video.toggle");
+        return true;
+    }
+
+    internal IEnumerable<Control> VideoTabStops() => _slots
+        .Where(slot => slot.Video is { IsLive: true }).SelectMany(slot =>
+            slot.Video!.Below.GetVisualDescendants().OfType<Control>().Where(control =>
+                (control is Button or Slider) && control.IsEffectivelyVisible && control.IsEffectivelyEnabled && control.Focusable));
 
     public InspectorPostMediaView() => AddHandler(TappedEvent, OnImageTapped, RoutingStrategies.Tunnel);
 
@@ -183,6 +196,7 @@ internal sealed class InspectorPostMediaView : Panel
     private void OnImageTapped(object? sender, TappedEventArgs e)
     {
         if (e.Source is not Visual source || source.FindAncestorOfType<Slot>(includeSelf: true) is not { } slot) return;
+        if (slot.Video?.IsOffered == true) return;
         e.Handled = true;
         GalleryEntry entry = slot.Entry;
         SetCurrent(slot.Index);
@@ -247,26 +261,39 @@ internal sealed class InspectorPostMediaView : Panel
         double height = double.IsFinite(availableSize.Height) ? availableSize.Height : 480;
         _measuredSize = new Size(width, height);
         MeasureSlots(_measuredSize);
-        return new Size(width, InspectorPostMediaLayout.Height(_cells));
+        double height = 0;
+        for (int i = 0; i < _cells.Count; i++)
+            height = Math.Max(height, SlotBounds(i).Bottom);
+        return new Size(width, height);
     }
 
     private void MeasureSlots(Size size)
     {
         _cells = _slots.Count == 0 ? Array.Empty<InspectorMediaCell>() : ComputeCells(size);
+        _stripOffset = 0;
         double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
         for (int i = 0; i < _slots.Count; i++)
         {
             if (i < _cells.Count) _slots[i].Relayout(_cells[i].Bounds.Size, scale);
             else _slots[i].Relayout(default, scale);
-            _slots[i].Measure(i < _cells.Count ? _cells[i].Bounds.Size : default);
+            Size field = i < _cells.Count ? _cells[i].Bounds.Size : default;
+            _slots[i].Measure(new Size(field.Width, double.PositiveInfinity));
+            if (i < _cells.Count && _cells[i].Bounds.Y == 0)
+                _stripOffset = Math.Max(_stripOffset, _slots[i].DesiredSize.Height - field.Height);
         }
+    }
+
+    private Rect SlotBounds(int index)
+    {
+        Rect field = _cells[index].Bounds;
+        return new Rect(field.X, field.Y + (field.Y > 0 ? _stripOffset : 0), field.Width, _slots[index].DesiredSize.Height);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
         if (FillPane && finalSize != _measuredSize) MeasureSlots(finalSize);
         for (int i = 0; i < _slots.Count; i++)
-            _slots[i].Arrange(i < _cells.Count ? _cells[i].Bounds : default);
+            _slots[i].Arrange(i < _cells.Count ? SlotBounds(i) : default);
         return finalSize;
     }
 
@@ -279,10 +306,11 @@ internal sealed class InspectorPostMediaView : Panel
         base.OnDetachedFromVisualTree(e);
     }
 
-    private sealed class Slot : Border, IDisposable
+    private sealed class Slot : StackPanel, IDisposable
     {
         private readonly InspectorPostMediaView _owner;
         private readonly bool _decodePreview;
+        private readonly Border _field;
         private readonly Image _image = new()
         {
             Stretch = Stretch.Uniform, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Center,
@@ -324,6 +352,7 @@ internal sealed class InspectorPostMediaView : Panel
         private bool _disposed;
 
         internal GalleryEntry Entry { get; }
+        internal ReaderInlineVideoSlot? Video { get; }
         /// <summary>The place of the image in its post (the large cell shows another one after Left and Right).</summary>
         internal int Index { get; }
 
@@ -333,20 +362,23 @@ internal sealed class InspectorPostMediaView : Panel
             Entry = entry;
             Index = index;
             _decodePreview = decodePreview && entry.Kind == SavedMediaKind.Image;
-            ClipToBounds = true;
-            Cursor = PointerCursors.Hand;
-            this[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Elevation.E0");
-            this[!CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Control");
+            _field = new Border
+            {
+                ClipToBounds = true, Cursor = PointerCursors.Hand,
+                [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0"),
+                [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control")
+            };
+            Children.Add(_field);
             // Flächen statt Linien: the accent bar marks the current image, nothing frames the cell.
-            _mark[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Accent");
-            _more[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.MediaScrim");
+            _mark[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Accent");
+            _more[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaScrim");
             ((TextBlock)_more.Child)[!TextBlock.ForegroundProperty] =
                 new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Media.PlaceholderText");
             Panel frame = new();
             if (entry.Kind == SavedMediaKind.Video)
             {
-                this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevated");
-                _posterBrush = new ImageBrush { Stretch = Stretch.Uniform };
+                _field[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevated");
+                _posterBrush = new ImageBrush { Stretch = Stretch.UniformToFill };
                 frame.Children.Add(new Border { Background = _posterBrush, IsHitTestVisible = false });
                 _videoFacts = new TextBlock
                 {
@@ -355,23 +387,20 @@ internal sealed class InspectorPostMediaView : Panel
                     Margin = new Thickness(WorkspaceMetrics.Space4), IsHitTestVisible = false
                 };
                 frame.Children.Add(_videoFacts);
-                Border badge = new()
+                if (!entry.Asset.PreviewOnly && owner.VideoController != null)
                 {
-                    Classes = { "inspector-video-badge" }, IsHitTestVisible = false,
-                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                    Padding = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space4),
-                    Child = CommandBindings.NamedIcon("play", 18)
-                };
-                badge[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.MediaScrim");
-                badge[!CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Control");
-                badge[!TextElement.ForegroundProperty] =
-                    new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Media.PlaceholderText");
-                frame.Children.Add(badge);
+                    Video = new ReaderInlineVideoSlot(frame, activatorWhenIdle: true, trackViewport: true, showPlayMark: true)
+                    {
+                        ShortcutContext = "downloads",
+                        PointerPlayFocus = () => this.FindAncestorOfType<ListBoxItem>()?.Focus(NavigationMethod.Pointer)
+                    };
+                    Children.Add(new Panel { MinHeight = ReaderInlineVideoSlot.ReservedTransportHeight, Children = { Video.Below } });
+                }
             }
             else frame.Children.Add(_image);
             frame.Children.Add(_more);
             frame.Children.Add(_mark);
-            Child = frame;
+            _field.Child = frame;
             AutomationProperties.SetName(this, entry.Kind == SavedMediaKind.Video ? Texts.T("reader.video")
                 : Texts.T("detail.postImage", index + 1, total));
             AutomationProperties.SetHelpText(this, InspectorPostKeys.ImageHelp(total));
@@ -385,6 +414,7 @@ internal sealed class InspectorPostMediaView : Panel
             if (_disposed) return;
             if (_posterBrush != null)
             {
+                Video?.OfferSavedPreview(_owner.VideoController, Entry, CanPlayVideo, () => _owner.OpenRequested?.Invoke(Entry));
                 RefreshPoster();
                 return;
             }
@@ -415,7 +445,7 @@ internal sealed class InspectorPostMediaView : Panel
             _cellSize = size;
             _scaling = scaling;
             Width = size.Width;
-            Height = size.Height;
+            _field.Height = size.Height;
             ApplyImageSize();
             if (_previewRefreshQueued || (!_decodePreview && _posterBrush == null)) return;
             _previewRefreshQueued = true;
@@ -429,6 +459,8 @@ internal sealed class InspectorPostMediaView : Panel
                 }
             }, DispatcherPriority.Loaded);
         }
+
+        private bool CanPlayVideo() => !_disposed && !_owner._paused && _owner._inViewport && _owner.PreviewAllowed?.Invoke(Entry) != false;
 
         private void RefreshPoster(bool resized = false)
         {
@@ -645,6 +677,7 @@ internal sealed class InspectorPostMediaView : Panel
         public void Dispose()
         {
             _disposed = true;
+            Video?.WithdrawPreview();
             ClearPoster();
             ReleasePicture();
         }

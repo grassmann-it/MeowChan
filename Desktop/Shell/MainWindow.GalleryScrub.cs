@@ -159,7 +159,7 @@ public partial class MainWindow
         if (_galleryScrubHost == null)
         {
             // The cache is the profile's one: the gallery and the videos of the reader, Media and Tagging sidebars share it and its budget.
-            if (_gallery == null && _archivePage == null && _mediaPage == null && _taggingPage == null) return;
+            if (_gallery == null && _archivePage == null && _mediaPage == null && _taggingPage == null && InspectorSplitMedia == null) return;
             _galleryScrubHost = new GalleryScrubPreviewHost(_session.ProfileDirectory);
         }
 
@@ -168,6 +168,7 @@ public partial class MainWindow
         if (_archivePage != null) _archivePage.ScrubPreviewCache = host.Cache;
         _mediaPage?.ConfigureScrubPreviewCache(host.Cache);
         _taggingPage?.ConfigureScrubPreviewCache(host.Cache);
+        _inspectorVideoController.ScrubCache = host.Cache;
         host.Configure(GalleryScrubPreviewHost.OptionsFor(_config));
     }
 

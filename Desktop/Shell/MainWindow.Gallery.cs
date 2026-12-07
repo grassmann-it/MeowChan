@@ -178,7 +178,7 @@ public partial class MainWindow
         try
         {
             await _playbackGate.EnterGalleryAsync(() => Task.WhenAll(
-                ReleaseInspectorSplitVideoAsync(),
+                ReleaseInspectorVideosAsync(),
                 _archivePage?.ReleaseInlineVideos() ?? Task.CompletedTask,
                 _mediaPage?.ReleasePanelVideos() ?? Task.CompletedTask,
                 _taggingPage?.ReleasePanelVideos() ?? Task.CompletedTask), out claim);

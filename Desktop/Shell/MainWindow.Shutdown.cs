@@ -347,7 +347,7 @@ public partial class MainWindow
         {
             return Task.WhenAll(
                 InspectorSplitVideo?.CloseForShutdownAsync() ?? Task.CompletedTask,
-                _inspectorSplitVideoController.CloseForShutdownAsync(),
+                _inspectorVideoController.CloseForShutdownAsync(),
                 _taggingPage?.ReleasePanelVideosForShutdown() ?? Task.CompletedTask,
                 _archivePage?.ReleaseInlineVideosForShutdown() ?? Task.CompletedTask,
                 _mediaPage?.ReleasePanelVideosForShutdown() ?? Task.CompletedTask);

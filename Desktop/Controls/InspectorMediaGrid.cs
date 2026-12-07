@@ -37,6 +37,8 @@ internal sealed class InspectorMediaGrid : ListBox
     protected override Type StyleKeyOverride => typeof(ListBox);
     internal event Action<GalleryEntry, ListBoxItem>? OpenRequested;
     internal Func<GalleryEntry, bool>? InspectPostRequested { get; set; }
+    internal ReaderInlineVideoController? VideoController { get; set; }
+    internal Panel? VideoTransportHost { get; set; }
 
     public InspectorMediaGrid()
     {
@@ -102,7 +104,9 @@ internal sealed class InspectorMediaGrid : ListBox
     {
         int prefix = 0;
         while (prefix < count && prefix < _entries.Count
-            && _entries[prefix].EntryKey == entries[prefix].EntryKey && _entries[prefix].Asset == entries[prefix].Asset) prefix++;
+            && _entries[prefix].EntryKey == entries[prefix].EntryKey && _entries[prefix].Asset == entries[prefix].Asset
+            && _entries[prefix].Attachment?.Width == entries[prefix].Attachment?.Width
+            && _entries[prefix].Attachment?.Height == entries[prefix].Attachment?.Height) prefix++;
         if (prefix < _entries.Count)
         {
             // Preserve the keyboard cursor when a changed capture actually replaces the preview sequence.
@@ -115,6 +119,9 @@ internal sealed class InspectorMediaGrid : ListBox
         }
         else if (prefix < count)
             _entries.AddRange(entries.Skip(prefix).Take(count - prefix));
+        if (VideoTransportHost is { } host)
+            host.MinHeight = VideoController != null && _entries.Any(entry => entry is { Kind: SavedMediaKind.Video, Asset.PreviewOnly: false })
+                ? ReaderInlineVideoSlot.ReservedTransportHeight : 0;
         RefreshTileNames();
     }
 
@@ -122,7 +129,13 @@ internal sealed class InspectorMediaGrid : ListBox
     {
         _largePreview.Clear();
         _pendingFocus = null;
+        foreach (Tile tile in _realized) tile.RetireVideo();
         _entries.Clear();
+        if (VideoTransportHost is { } host)
+        {
+            host.Children.Clear();
+            host.MinHeight = 0;
+        }
     }
 
     internal void SetDecodePaused(bool paused)
@@ -212,6 +225,8 @@ internal sealed class InspectorMediaGrid : ListBox
             && ContainerFromIndex(SelectedIndex) is ListBoxItem origin)
         {
             e.Handled = true;
+            if (e.Key == Key.Space && _realized.FirstOrDefault(tile => origin.IsVisualAncestorOf(tile))?.TryToggleVideo() == true)
+                return;
             if (e.Key != Key.Enter || InspectPostRequested?.Invoke(entry) != true) OpenRequested?.Invoke(entry, origin);
         }
     }
@@ -222,6 +237,11 @@ internal sealed class InspectorMediaGrid : ListBox
         int index = IndexFromContainer(origin);
         if (index < 0 || index >= _entries.Count) return;
         e.Handled = true;
+        if (_realized.FirstOrDefault(tile => origin.IsVisualAncestorOf(tile)) is { HasInlineVideo: true } tile)
+        {
+            if (!tile.IsVideoSource(visual)) tile.TryToggleVideo();
+            return;
+        }
         OpenRequested?.Invoke(_entries[index], origin);
     }
 
@@ -231,13 +251,9 @@ internal sealed class InspectorMediaGrid : ListBox
         private readonly TileLoadingSkeleton _loadingSkeleton = new();
         private readonly Image _image = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
         private readonly Control _placeholder = CommandBindings.NamedIcon("image", 20);
-        private readonly Border _video = new()
-        {
-            Classes = { "inspector-video-badge" },
-            Child = CommandBindings.NamedIcon("play", 12),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Bottom,
-        };
+        private readonly Grid _frame;
+        private readonly ReaderMediaSidebar.VideoFrame _fittedFrame;
+        private ReaderInlineVideoSlot? _inlineVideo;
         private CancellationTokenSource? _pending;
         private Bitmap? _lease;
         private Rect _viewport;
@@ -247,7 +263,9 @@ internal sealed class InspectorMediaGrid : ListBox
             _owner = owner;
             Classes.Add("inspector-preview-tile");
             ClipToBounds = true;
-            Child = new Grid { Children = { _loadingSkeleton, _placeholder, _image, _video } };
+            _frame = new Grid { ClipToBounds = true, Children = { _loadingSkeleton, _placeholder, _image } };
+            _fittedFrame = new ReaderMediaSidebar.VideoFrame { Child = _frame };
+            Child = _fittedFrame;
             _placeholder.HorizontalAlignment = HorizontalAlignment.Center;
             _placeholder.VerticalAlignment = VerticalAlignment.Center;
             AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
@@ -259,6 +277,47 @@ internal sealed class InspectorMediaGrid : ListBox
         }
 
         private bool InViewport => new Rect(Bounds.Size).Intersects(_viewport);
+
+        internal bool HasInlineVideo => _inlineVideo?.IsOffered == true;
+        internal bool IsVideoSource(Visual source) => ReferenceEquals(source, _frame) || _frame.IsVisualAncestorOf(source);
+        internal void RetireVideo() => _inlineVideo?.WithdrawPreview();
+
+        internal bool TryToggleVideo()
+        {
+            if (_inlineVideo is not { IsOffered: true } video) return false;
+            OpenActions.Start(video.ToggleAsync, "reader.video.toggle");
+            return true;
+        }
+
+        private void OfferVideo(GalleryEntry entry)
+        {
+            if (_owner.VideoController == null || entry is not { Kind: SavedMediaKind.Video, Asset.PreviewOnly: false }) return;
+            if (_inlineVideo == null)
+            {
+                _inlineVideo = new ReaderInlineVideoSlot(_frame, activatorWhenIdle: true, trackViewport: true, showPlayMark: true)
+                {
+                    ShortcutContext = "downloads",
+                    PresentationChanged = UpdateVideoTransport
+                };
+            }
+            bool Current() => !_owner._paused && ReferenceEquals(DataContext, entry) && _owner.PreviewAllowed?.Invoke(entry) != false;
+            _inlineVideo.OfferSavedPreview(_owner.VideoController, entry, Current, () =>
+            {
+                if (Current() && this.FindAncestorOfType<ListBoxItem>() is { } origin) _owner.OpenRequested?.Invoke(entry, origin);
+            });
+        }
+
+        private void UpdateVideoTransport()
+        {
+            if (_owner.VideoTransportHost is not { } host || _inlineVideo is not { } video) return;
+            if (video.IsLive || video.ErrorText.Length != 0)
+            {
+                if (ReferenceEquals(video.Below.Parent, host)) return;
+                host.Children.Clear();
+                host.Children.Add(video.Below);
+            }
+            else host.Children.Remove(video.Below);
+        }
 
         private bool CanPreview() => !_owner._paused && _lease != null && InViewport && IsEffectivelyVisible
             && DataContext is GalleryEntry { Kind: SavedMediaKind.Image }
@@ -308,7 +367,15 @@ internal sealed class InspectorMediaGrid : ListBox
         {
             Release();
             if (DataContext is not GalleryEntry entry) return;
-            _video.IsVisible = entry.Kind == SavedMediaKind.Video;
+            double? aspect = entry.Kind == SavedMediaKind.Video
+                ? InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height) ?? InspectorPostMediaLayout.DefaultVideoAspect
+                : null;
+            if (_fittedFrame.Aspect != aspect)
+            {
+                _fittedFrame.Aspect = aspect;
+                _fittedFrame.InvalidateMeasure();
+            }
+            OfferVideo(entry);
             if (_owner._paused || _owner._gate is not { } gate || _owner.PreviewAllowed?.Invoke(entry) == false) return;
             _pending = new CancellationTokenSource();
             CancellationToken token = _pending.Token;
@@ -351,6 +418,7 @@ internal sealed class InspectorMediaGrid : ListBox
 
         private void Release()
         {
+            RetireVideo();
             _owner._largePreview.Clear(this);
             _pending?.Cancel();
             _pending?.Dispose();

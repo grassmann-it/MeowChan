@@ -786,7 +786,7 @@
                                         <Grid x:Name="InspectorSplitPane" Grid.Column="2" IsVisible="False" ClipToBounds="True" />
                                     </Grid>
                                 </Grid>
-                                <Grid x:Name="InspectorMediaBody" RowDefinitions="Auto,*" Margin="12,4,12,8" IsVisible="False">
+                                <Grid x:Name="InspectorMediaBody" RowDefinitions="Auto,*,Auto" Margin="12,4,12,8" IsVisible="False">
                                     <Grid ColumnDefinitions="*,Auto" Margin="0,0,8,0" ColumnSpacing="{StaticResource Workspace.Space.4}">
                                         <TextBlock x:Name="InspectorMediaNotice" Classes="workspace-meta" Margin="0,4"
                                                    AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
@@ -796,6 +796,7 @@
                                     <controls:InspectorMediaGrid x:Name="InspectorMediaGrid" Grid.Row="1" Classes="inspector-media-grid" AutoScrollToSelectedItem="False"
                                              KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                              ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.AllowAutoHide="False" IsVisible="False" />
+                                    <Panel x:Name="InspectorMediaVideoTransport" Grid.Row="2" />
                                     <ItemsControl x:Name="InspectorMediaSkeleton" Grid.Row="1" IsVisible="False" IsHitTestVisible="False"
                                                   AutomationProperties.AccessibilityView="Raw" />
                                 </Grid>

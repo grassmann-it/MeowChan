@@ -170,12 +170,7 @@ internal sealed partial class GalleryVideoPlayer
             if (!_volumeHost.IsKeyboardFocusWithin) _volumeKeyboardFocus = false;
             UpdateVolumePopup();
         }), RoutingStrategies.Bubble, handledEventsToo: true);
-        _volumeHost.AddHandler(PointerWheelChangedEvent, (_, e) =>
-        {
-            if (!CanAdjustVolume || e.Delta.Y == 0) return;
-            AdjustVolumeBy(Math.Sign(e.Delta.Y) * _volumeWheelStep);
-            e.Handled = true;
-        }, RoutingStrategies.Bubble);
+        _volumeHost.AddHandler(PointerWheelChangedEvent, OnVolumeWheel, RoutingStrategies.Bubble);
         _volume.AddHandler(PointerPressedEvent, (_, _) => _volumeDragging = true, RoutingStrategies.Tunnel, handledEventsToo: true);
         _volume.AddHandler(PointerReleasedEvent, (_, _) => { _volumeDragging = false; UpdateVolumePopup(); }, RoutingStrategies.Bubble, handledEventsToo: true);
         _volume.PointerCaptureLost += (_, _) => { _volumeDragging = false; UpdateVolumePopup(); };
@@ -202,6 +197,13 @@ internal sealed partial class GalleryVideoPlayer
     }
 
     // ---- volume ----------------------------------------------------------------------------------------------------
+
+    private void OnVolumeWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (!CanAdjustVolume || e.Delta.Y == 0) return;
+        AdjustVolumeBy(Math.Sign(e.Delta.Y) * _volumeWheelStep);
+        e.Handled = true;
+    }
 
     // Below this width the row splits in two (timeline above, controls below); an inline volume slider needs 80 dip more.
     private double CompactTransportWidth => _volumeAsPopup ? 400 : 500;
