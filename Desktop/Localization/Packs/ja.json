@@ -4898,6 +4898,7 @@
     "booru.ui.status.httpUnexpected": "提供元が予期しないステータスを返しました：HTTP {0}。",
     "booru.ui.status.httpUnexpectedNamed": "{1} が予期しないステータスを返しました：HTTP {0}。",
     "booru.ui.status.retry": "再検索",
+    "booru.ui.search.refresh": "更新",
     "booru.ui.post.title": "投稿 #{0}",
     "booru.ui.post.providerRating": "{1}の評価: {0}",
     "booru.ui.post.score": "{1}のスコア: {0}",

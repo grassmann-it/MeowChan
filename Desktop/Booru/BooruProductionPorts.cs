@@ -954,13 +954,21 @@ internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
         return operation.IsCurrent && http.IsCurrentAccess(revision) && Allows(post) ? bytes : null;
     }
 
-    public async Task<byte[]?> LoadPreviewAsync(BooruPostView post, CancellationToken cancellationToken)
+    internal void ForgetPreview(BooruPostView post, byte[] bytes)
+    {
+        if (post.PreviewUrl is { IsAbsoluteUri: true } url) _http().ForgetPreview(url, bytes);
+    }
+
+    public async Task<byte[]?> LoadPreviewAsync(BooruPostView post, CancellationToken cancellationToken) =>
+        (await LoadPreviewResultAsync(post, refresh: false, cancellationToken).ConfigureAwait(false)).Bytes;
+
+    internal async Task<BooruPreviewResult> LoadPreviewResultAsync(BooruPostView post, bool refresh, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (post is null || post.PreviewUrl is null || !string.Equals(post.SourceId, _sourceId, StringComparison.Ordinal))
-            return null;
+            return default;
         using BooruPortAvailabilityGate.Lease? operation = _availability.TryEnter(cancellationToken);
-        if (operation == null) return null;
+        if (operation == null) return default;
         using MediaAuthorization authorization = new(this, post, operation.Token);
         try
         {
@@ -968,18 +976,18 @@ internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
             long revision = 0;
             if (!operation.TryStart(() =>
                 {
-                    if (!Allows(post)) return Task.FromResult<byte[]?>(null);
+                    if (!Allows(post)) return Task.FromResult(default(BooruPreviewResult));
                     http = _http();
                     revision = http.AccessRevision;
-                    return http.LoadAsync(post.PreviewUrl, authorization.Token);
-                }, out Task<byte[]?> pending)) return null;
-            byte[]? bytes = await pending.ConfigureAwait(false);
+                    return http.LoadPreviewResultAsync(post.PreviewUrl, refresh, authorization.Token);
+                }, out Task<BooruPreviewResult> pending)) return default;
+            BooruPreviewResult result = await pending.ConfigureAwait(false);
             return operation.IsCurrent && Allows(post) && !authorization.Token.IsCancellationRequested
-                && http?.IsCurrentAccess(revision) == true ? bytes : null;
+                && http?.IsCurrentAccess(revision) == true ? result : default;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested
             && (!operation.IsCurrent || authorization.Token.IsCancellationRequested))
-        { return null; }
+        { return default; }
     }
 
     /// <summary>The sample of <paramref name="post"/> through the same gate and host rules as the preview; null when it has none or it was refused.</summary>

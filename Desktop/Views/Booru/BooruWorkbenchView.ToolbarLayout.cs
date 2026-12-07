@@ -212,6 +212,7 @@ internal sealed partial class BooruWorkbenchView
                 Mode: tier >= ModeTier ? 0 : 136,
                 Submit: tier >= IconSearchTier ? h : submitText,
                 Filter: tier >= IconSearchTier ? compactFilter : filterText,
+                Refresh: h,
                 Navigation: tier >= CompactTier ? 196 : 256,
                 Chip: tier >= CompactTier ? 56 : 80,
                 View: tier >= IconViewTier ? 3 * h : viewText,
@@ -258,7 +259,7 @@ internal sealed partial class BooruWorkbenchView
             // The result slots keep their widths whatever they show, so a view switch or the first mark moves nothing.
             _view._compactResults = compact;
             _view._resultSlots.Spacing = slots.Gap;
-            _view._navigationSlot.Width = slots.Navigation;
+            _view._navigationSlot.Width = slots.Refresh + ToolbarGap + slots.Navigation;
             _view._selectionSlot.Width = slots.Chip;
             _view._viewSlot.Width = slots.View + WorkspaceTokens.Space(8) + slots.Details;
             _resultsWidth = slots.ResultWidth;
@@ -270,7 +271,7 @@ internal sealed partial class BooruWorkbenchView
             _view._detailsLabel.ShowLabel = _searchTier < IconDetailsTier;
             _view._mediaToggle.Width = _searchTier < IconDetailsTier ? detailsText : h;
 
-            _view._previous.Width = _view._next.Width = h;
+            _view._refresh.Width = _view._previous.Width = _view._next.Width = h;
             _view._pager.Spacing = ToolbarGap;
             BooruSearchView result = _view._model.Search.View;
             _view.RenderResultPosition(result, compact);
@@ -301,10 +302,10 @@ internal sealed partial class BooruWorkbenchView
                 chevron.SlotSize = h <= 28 ? WorkspaceMetrics.ChevronCompact : WorkspaceMetrics.ChevronNormal;
         }
 
-        private readonly record struct Slots(double Source, double Mode, double Submit, double Filter, double Navigation, double Chip,
+        private readonly record struct Slots(double Source, double Mode, double Submit, double Filter, double Refresh, double Navigation, double Chip,
             double View, double Details, double Gap)
         {
-            internal double ResultWidth => Navigation + Chip + View + WorkspaceTokens.Space(8) + Details + 2 * Gap;
+            internal double ResultWidth => Refresh + ToolbarGap + Navigation + Chip + View + WorkspaceTokens.Space(8) + Details + 2 * Gap;
 
             // Everything of row 2 but the field: the search group's 6 DIP gaps, three group gaps and 8 DIP from the view to Details.
             internal double Fixed => Source + (Source > 0 ? ToolbarGap : 0) + Mode + (Mode > 0 ? ToolbarGap : 0) + ToolbarGap + Submit

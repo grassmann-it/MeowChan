@@ -44,8 +44,7 @@ internal static class BooruGalleryStatus
         List<string> parts = new();
         if (picture == BooruGalleryPicture.Preview) parts.Add(Texts.T("booru.mediaRole.Preview"));
         else if (picture == BooruGalleryPicture.Sample) parts.Add(Texts.T("booru.mediaRole.Sample"));
-        else if (row.Preview == BooruPreviewState.Loading) parts.Add(Texts.T("booru.ui.post.previewLoading"));
-        else parts.Add(Texts.T(row.Preview == BooruPreviewState.None ? "booru.ui.post.noPreview" : "booru.ui.post.previewUnavailable"));
+        else parts.Add(BooruText.PreviewPlaceholder(row.Preview));
         int limitMiB = limits.Bytes > 0 ? limits.Bytes / (1024 * 1024) : Config.BooruGallerySampleMiBDefault;
         int maximumPixels = limits.MaximumPixels > 0 ? limits.MaximumPixels : Config.BooruGalleryMaximumPixelsDefault;
         int timeout = limits.TimeoutSeconds > 0 ? limits.TimeoutSeconds : Config.BooruGalleryTimeoutSecondsDefault;
@@ -73,8 +72,7 @@ internal static class BooruGalleryStatus
         };
         if (picture == BooruGalleryPicture.Preview) parts.Add(Texts.T("booru.gallery.shown.preview"));
         else if (picture == BooruGalleryPicture.Sample) parts.Add(Texts.T("booru.gallery.shown.sample"));
-        else if (row.Preview == BooruPreviewState.Loading) parts.Add(Texts.T("booru.ui.post.previewLoading"));
-        else parts.Add(Texts.T(row.Preview == BooruPreviewState.None ? "booru.ui.post.noPreview" : "booru.ui.post.previewUnavailable"));
+        else parts.Add(BooruText.PreviewPlaceholder(row.Preview));
         switch (sample)
         {
             case BooruGallerySampleState.Loading: parts.Add(Texts.T("booru.gallery.sample.loading")); break;
@@ -394,6 +392,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal Action? LeaveRequested { get; set; }
     /// <summary>The picture or the larger version of the post on the stage changed (the Details panel shows it under "Shown").</summary>
     internal Action? StageChanged { get; set; }
+    internal Action<BooruResultRevision, BooruPostKey, byte[]>? PreviewDecodeFailed { get; set; }
     internal BooruGallerySampleLimits SampleLimits => _sample.Limits;
 
     /// <summary>Asks for the larger version of the post on the stage again after it failed or timed out.</summary>
@@ -546,7 +545,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _previewBytes = _presentation.Treatment == BooruPreviewTreatment.Hide ? null : row.PreviewBytes;
         SetPreview(null);
         BooruGallerySampleLimits limits = _appliedLimits;
-        if (AllowsMedia?.Invoke(row.Post) == false || row.Preview != BooruPreviewState.Ready
+        if (_resultView is not { } view || AllowsMedia?.Invoke(row.Post) == false || row.Preview != BooruPreviewState.Ready
             || _previewBytes is not { Length: > 0 } bytes || bytes.Length > limits.Bytes) return;
         int width = Math.Min(512, limits.MaximumWidth);
         if (Decoder is { } fixture)
@@ -556,17 +555,20 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         }
 
         _previewDecode = new CancellationTokenSource();
+        BooruResultRevision revision = view.ResultRevision;
         OpenActions.Start(() => BooruPreviewWork.RunAsync(Dispatcher,
-            () => DecodeBitmap(bytes, width, limits.MaximumPixels).Bitmap, bitmap =>
+            () => DecodeBitmap(bytes, width, limits.MaximumPixels), decoded =>
             {
                 if (_disposed || _currentPost != row.Post.Identity || !ReferenceEquals(_previewBytes, bytes)
                     || _picture == BooruGalleryPicture.Sample) return false;
                 ApplyPreviewTreatment(row);
                 if (_presentation.Treatment == BooruPreviewTreatment.Hide) return false;
-                SetPreview(bitmap);
+                SetPreview(decoded.Bitmap);
+                if (decoded.State == BooruGallerySampleState.Failed)
+                    PreviewDecodeFailed?.Invoke(revision, row.Post.Identity, bytes);
                 if (_rows.FirstOrDefault(current => current.Post.Identity == row.Post.Identity) is { } current) Render(current);
                 return true;
-            }, Release, _previewDecode.Token), "booru.gallery.preview");
+            }, decoded => Release(decoded.Bitmap), _previewDecode.Token), "booru.gallery.preview");
     }
 
     private void SetPreview(IImage? bitmap)
@@ -647,8 +649,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _toolbar.Present(row, IndexOf(id), _rows.Length, IsSelected?.Invoke(id) == true);
 
         _placeholder.IsVisible = _picture == BooruGalleryPicture.None && _presentation.Treatment != BooruPreviewTreatment.Hide;
-        _placeholder.Text = Texts.T(row.Preview == BooruPreviewState.Loading ? "booru.ui.post.previewLoading"
-            : row.Preview == BooruPreviewState.None ? "booru.ui.post.noPreview" : "booru.ui.post.previewUnavailable");
+        _placeholder.Text = BooruText.PreviewPlaceholder(row.Preview);
         AutomationProperties.SetName(_stage, Texts.T("booru.ui.post.title", id));
         BooruGallerySampleLimits limits = _sample.Limits;
         string line = BooruGalleryStatus.Line(row, _picture, _sample.State,

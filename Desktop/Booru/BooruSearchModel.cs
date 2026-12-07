@@ -83,9 +83,8 @@ internal sealed record BooruSearchView(
 }
 
 /// <summary>
-/// Search and one-shot logic of the Danbooru window. A request happens only on an explicit
-/// <see cref="SubmitAsync"/>, <see cref="GoToPageAsync"/> or an explicit original action; editing the
-/// field, switching the mode, language changes and cooldown expiry never send anything.
+/// Search and one-shot logic of the Booru workbench. Search requests are explicit actions.
+/// Visible results may request their preview using the lifetime of the displayed page.
 /// </summary>
 internal sealed partial class BooruSearchModel : IDisposable
 {
@@ -289,20 +288,31 @@ internal sealed partial class BooruSearchModel : IDisposable
     }
 
     /// <summary>Explicit "Search again" after an offline, failed or cancelled request: repeats exactly what was shown.</summary>
-    internal Task RetryAsync(bool rememberSearch = true)
+    internal Task RetryAsync(bool rememberSearch = true) => RepeatAsync(refresh: false, rememberSearch: rememberSearch);
+
+    internal bool CanRefresh(BooruSearchView view) => !_disposed && IsBound(view) && _content?.HasChoice != false
+        && !view.IsBusy && !view.RequiresAccount && PauseEnd(view) is null
+        && (view.ExecutedQuery is not null || view.ExecutedPostId is not null);
+
+    internal Task RefreshAsync() => RepeatAsync(refresh: true, rememberSearch: false);
+
+    private Task RepeatAsync(bool refresh, bool rememberSearch)
     {
         string? query, postId;
         int page;
         BooruPagerLimits limits;
+        BooruResultRevision revision;
         lock (_gate)
         {
-            if (_disposed || _content?.HasChoice == false || _view.IsBusy || PauseEnd(_view) is not null || !_view.CanRetry)
+            if (!CanRefresh(_view) || !refresh && !_view.CanRetry)
                 return Task.CompletedTask;
             (query, postId, page) = (_view.ExecutedQuery, _view.ExecutedPostId, _view.Page);
             limits = _view.PagerLimits;
+            revision = _view.ResultRevision;
         }
-        if (postId is not null) return RunPostAsync(postId);
-        return query is null ? Task.CompletedTask : RunSearchAsync(query, page, limits, remember: rememberSearch && page == 1);
+        if (postId is not null) return RunPostAsync(postId, expected: revision, refreshPreviews: refresh);
+        return query is null ? Task.CompletedTask : RunSearchAsync(query, page, limits,
+            remember: rememberSearch && page == 1, expected: revision, refreshPreviews: refresh);
     }
 
     internal void Cancel()
@@ -317,10 +327,10 @@ internal sealed partial class BooruSearchModel : IDisposable
     }
 
     private async Task RunSearchAsync(string query, int page, BooruPagerLimits requestedLimits, bool newSearch = false,
-        bool remember = false)
+        bool remember = false, BooruResultRevision? expected = null, bool refreshPreviews = false)
     {
         (long id, RequestLifetime? lifetime, Binding? binding, BooruPagerLimits limits) =
-            Begin(BooruSearchStatus.Searching, query, null, page, requestedLimits, newSearch);
+            Begin(BooruSearchStatus.Searching, query, null, page, requestedLimits, newSearch, expected);
         using RequestLifetime? request = lifetime;
         if (request is null || binding is null) return;
         CancellationToken token = request.Token;
@@ -365,13 +375,14 @@ internal sealed partial class BooruSearchModel : IDisposable
         Task? saved = remember && completed && SearchMemoryIsPrivate?.Invoke() != true
             ? RememberSearch?.Invoke(new(binding.Search.ProviderId, binding.Search.InstanceId), query) : null;
         RaiseChanged();
-        if (follow) StartFollowUps(id, request);
+        if (follow) StartFollowUps(id, request, refreshPreviews);
         if (saved is not null) await saved.ConfigureAwait(false);
     }
 
-    private async Task RunPostAsync(string postId)
+    private async Task RunPostAsync(string postId, BooruResultRevision? expected = null, bool refreshPreviews = false)
     {
-        (long id, RequestLifetime? lifetime, Binding? binding, BooruPagerLimits _) = Begin(BooruSearchStatus.Searching, null, postId, 1);
+        (long id, RequestLifetime? lifetime, Binding? binding, BooruPagerLimits _) =
+            Begin(BooruSearchStatus.Searching, null, postId, 1, expected: expected);
         using RequestLifetime? request = lifetime;
         if (request is null || binding is null) return;
         CancellationToken token = request.Token;
@@ -409,15 +420,17 @@ internal sealed partial class BooruSearchModel : IDisposable
             else _view = ApplyFailure(_view, result);
         }
         RaiseChanged();
-        if (follow) StartFollowUps(id, request);
+        if (follow) StartFollowUps(id, request, refreshPreviews);
     }
 
     private (long Id, RequestLifetime? Lifetime, Binding? Ports, BooruPagerLimits Limits) Begin(
-        BooruSearchStatus status, string? query, string? postId, int page, BooruPagerLimits? limits = null, bool newSearch = false)
+        BooruSearchStatus status, string? query, string? postId, int page, BooruPagerLimits? limits = null, bool newSearch = false,
+        BooruResultRevision? expected = null)
     {
         lock (_gate)
         {
-            if (_disposed || _content?.HasChoice == false || BindingFor(_view) is not { } binding) return default;
+            if (_disposed || _content?.HasChoice == false || expected is { } revision && revision != _view.ResultRevision
+                || BindingFor(_view) is not { } binding) return default;
             RequestLifetime request = ReplaceRequest(needsRequest: true)!;
             BooruPagerLimits pagerLimits = limits ?? BooruPagerLimits.Default;
             if (newSearch) pagerLimits = pagerLimits.ForSource(binding.Source);
@@ -455,7 +468,49 @@ internal sealed partial class BooruSearchModel : IDisposable
 
     // ---- previews and local state (follow-ups of a displayed page only) ------------------------
 
-    private void StartFollowUps(long id, RequestLifetime request)
+    internal void RequestVisiblePreview(BooruResultRevision revision, BooruPostKey post)
+    {
+        RequestLifetime request;
+        IBooruPreviewPort previews;
+        BooruPostView current;
+        lock (_gate)
+        {
+            if (_disposed || _request is null || _view.ResultRevision != revision || BindingFor(_view) is not { } binding) return;
+            int index = _view.Rows.IndexWhere(row => row.Post.Identity == post);
+            if (index < 0) return;
+            BooruResultRowView row = _view.Rows[index];
+            if (row.Preview is not (BooruPreviewState.Pending or BooruPreviewState.Unavailable)
+                || !row.MatchesLoadFilter(_view.LoadFilter) || row.Post.PreviewUrl is null
+                || PreviewTreatment(row.Post) == BooruPreviewTreatment.Hide) return;
+            current = row.Post;
+            previews = binding.Previews;
+            request = _request.Acquire();
+            SetRow(index, row with { Preview = BooruPreviewState.Loading });
+        }
+        RaiseChanged();
+        OpenActions.Start(() => Task.Run(async () =>
+        {
+            using (request)
+                await LoadPreviewAsync(revision.Generation, previews, current, request.Token).ConfigureAwait(false);
+        }), "booru.preview.visible");
+    }
+
+    internal void ReportPreviewDecodeFailure(BooruResultRevision revision, BooruPostKey post, byte[] bytes)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _view.ResultRevision != revision) return;
+            int index = _view.Rows.IndexWhere(row => row.Post.Identity == post);
+            if (index < 0 || !ReferenceEquals(_view.Rows[index].PreviewBytes, bytes)) return;
+            BooruResultRowView row = _view.Rows[index];
+            if (BindingFor(_view)?.Previews is BooruHostPreviewPort host) host.ForgetPreview(row.Post, bytes);
+            row.StoredPreview.Forget();
+            SetRow(index, row with { Preview = BooruPreviewState.Unavailable, PreviewBytes = null, StoredPreview = default });
+        }
+        RaiseChanged();
+    }
+
+    private void StartFollowUps(long id, RequestLifetime request, bool refreshPreviews)
     {
         ImmutableArray<BooruResultRowView> rows;
         Binding binding;
@@ -473,32 +528,41 @@ internal sealed partial class BooruSearchModel : IDisposable
             {
                 CancellationToken token = request.Token;
                 await Task.WhenAll(rows.Where(row => row.Preview == BooruPreviewState.Loading)
-                    .Select(row => LoadPreviewAsync(id, binding.Previews, row.Post, token))).ConfigureAwait(false);
+                    .Select(row => LoadPreviewAsync(id, binding.Previews, row.Post, token, refreshPreviews))).ConfigureAwait(false);
             }
         });
     }
 
-    private async Task LoadPreviewAsync(long id, IBooruPreviewPort previews, BooruPostView post, CancellationToken token)
+    private async Task LoadPreviewAsync(long id, IBooruPreviewPort previews, BooruPostView post, CancellationToken token,
+        bool refresh = false)
     {
         bool entered = false;
-        byte[]? bytes = null;
+        BooruPreviewResult result;
         try
         {
             await _previewSlots.WaitAsync(token).ConfigureAwait(false);
             entered = true;
             token.ThrowIfCancellationRequested();
             if (!IsMediaAllowed(post)) return;
-            bytes = await previews.LoadPreviewAsync(post, token).ConfigureAwait(false);
+            if (previews is BooruHostPreviewPort host)
+                result = await host.LoadPreviewResultAsync(post, refresh, token).ConfigureAwait(false);
+            else
+            {
+                byte[]? body = await previews.LoadPreviewAsync(post, token).ConfigureAwait(false);
+                result = new(body, Failed: body is not { Length: > 0 and <= BooruPreviewHttp.MaximumPreviewBytes });
+            }
             if (!IsMediaAllowed(post)) return;
         }
-        catch (OperationCanceledException) { return; }
-        catch (Exception exception) when (exception is not OutOfMemoryException) { bytes = null; }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (OperationCanceledException) { result = default; }
+        catch (Exception exception) when (exception is not OutOfMemoryException) { result = new(null, Failed: true); }
         finally { if (entered) _previewSlots.Release(); }
-        if (bytes is { Length: > BooruPreviewHttp.MaximumPreviewBytes }) bytes = null;
+        byte[]? bytes = result.Bytes is { Length: > 0 and <= BooruPreviewHttp.MaximumPreviewBytes } ? result.Bytes : null;
         UpdateRow(id, post.PostId, row => row with
         {
-            Preview = bytes is { Length: > 0 } ? BooruPreviewState.Ready : BooruPreviewState.Unavailable,
-            PreviewBytes = bytes is { Length: > 0 } ? bytes : null,
+            Preview = bytes != null ? BooruPreviewState.Ready
+                : result.Failed ? BooruPreviewState.Unavailable : BooruPreviewState.Pending,
+            PreviewBytes = bytes,
             StoredPreview = default
         });
     }

@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
+using MeowChan.Booru;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -31,6 +32,8 @@ internal sealed partial class BooruWorkbenchView
     private BooruResultView _galleryReturn = BooruResultView.List;
     // A page change backwards from the gallery shows the new page's last post (forwards: its first).
     private bool _galleryEntryFromEnd;
+    private bool _galleryShown;
+    private (BooruResultRevision Revision, BooruPostKey Post)? _galleryPreviewTarget;
 
     /// <summary>The setting "largest gallery image" in MiB (read at each load); the default without a host.</summary>
     internal Func<int>? GallerySampleMiB { get; set; }
@@ -107,13 +110,35 @@ internal sealed partial class BooruWorkbenchView
             if (CurrentGalleryTarget(postId) is { } target) OpenResultViewer(target);
         };
         // The stage reports its picture and sample through the panel's refresh (the "Shown" fact of the Details panel).
-        _gallery.StageChanged = () => _mediaSidebar.FactsRefreshRequested?.Invoke();
+        _gallery.StageChanged = () =>
+        {
+            RequestGalleryPreview();
+            _mediaSidebar.FactsRefreshRequested?.Invoke();
+        };
+        _gallery.PreviewDecodeFailed = _model.Search.ReportPreviewDecodeFailure;
+        ThumbnailViewport.TrackWindow(_gallery, shown =>
+        {
+            _galleryShown = shown;
+            if (shown) RequestGalleryPreview();
+            else _galleryPreviewTarget = null;
+        }, resumeAfterInput: true);
         _gallery.LeaveRequested = LeaveGallery;
         _resultScroll.PropertyChanged += (_, e) =>
         {
             if (e.Property == ScrollViewer.ViewportProperty) UpdateGalleryStageHeight();
         };
         _gallery.SizeChanged += (_, _) => UpdateGalleryStageHeight();
+    }
+
+    private void RequestGalleryPreview()
+    {
+        if (!_galleryShown || _bitmapsHidden || !IsCurrentSearchSurface() || _resultView != BooruResultView.Gallery
+            || _gallery.CurrentPostId is not { } id || _gallery.TargetFor(id) is not { } result
+            || result.Revision != _model.Search.View.ResultRevision) return;
+        var target = (result.Revision, result.Post.Identity);
+        if (_galleryPreviewTarget == target) return;
+        _galleryPreviewTarget = target;
+        _model.Search.RequestVisiblePreview(result.Revision, result.Post.Identity);
     }
 
     private BooruGallerySampleLimits ReadGallerySampleSettings() => BooruGallerySampleLimits.FromSettings(

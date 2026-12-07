@@ -4735,6 +4735,7 @@
     "booru.ui.status.httpUnexpected": "Status inesperado retornado pelo provedor: HTTP {0}.",
     "booru.ui.status.httpUnexpectedNamed": "Status inesperado retornado por {1}: HTTP {0}.",
     "booru.ui.status.retry": "Pesquisar de novo",
+    "booru.ui.search.refresh": "Atualizar",
     "booru.ui.post.title": "Postagem #{0}",
     "booru.ui.post.providerRating": "Classificação no {1}: {0}",
     "booru.ui.post.score": "Pontuação no {1}: {0}",

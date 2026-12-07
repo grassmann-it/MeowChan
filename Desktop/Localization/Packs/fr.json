@@ -5109,6 +5109,7 @@
     "booru.ui.status.httpUnexpected": "Statut inattendu renvoyé par le fournisseur : HTTP {0}.",
     "booru.ui.status.httpUnexpectedNamed": "Statut inattendu renvoyé par {1} : HTTP {0}.",
     "booru.ui.status.retry": "Rechercher à nouveau",
+    "booru.ui.search.refresh": "Actualiser",
     "booru.ui.post.title": "Publication #{0}",
     "booru.ui.post.providerRating": "Classification {1} : {0}",
     "booru.ui.post.score": "Score {1} : {0}",
