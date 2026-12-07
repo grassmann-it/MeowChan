@@ -199,6 +199,7 @@ public sealed partial class TaggingPage
         bool right = layout.PanelSide == MediaPanelSide.Right;
         int pane = right ? 2 : 0, list = right ? 0 : 2;
         Grid.SetColumn(_panelBody.Children[0], list);
+        Grid.SetColumn(_emptyState, list);
         Grid.SetColumn(_panelHandle, 1);
         _panelHandle.IsVisible = visible;
         ColumnDefinitions columns = _panelBody.ColumnDefinitions;

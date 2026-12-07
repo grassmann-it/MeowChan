@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 
@@ -31,7 +32,7 @@ internal sealed class WorkspaceEmptyState : StackPanel
     /// <summary>The style class of the compact first-run form.</summary>
     internal const string CompactClass = "workspace-empty-compact";
 
-    /// <summary>The centred form with smaller artwork and type for narrow panels.</summary>
+    /// <summary>The centred form with smaller artwork and insets for narrow panels.</summary>
     internal const string NarrowClass = "workspace-empty-narrow";
 
     /// <summary>The style class of the copy column in the compact form.</summary>
@@ -49,6 +50,7 @@ internal sealed class WorkspaceEmptyState : StackPanel
     /// <summary>The name of the compact copy column.</summary>
     internal const string CompactContentName = "WorkspaceEmptyStateCompactContent";
 
+    private const double NarrowPanelWidth = 280;
     private Image? _mascot;
     private bool _mascotFollowing;
     private TextBlock? _titleText;
@@ -59,6 +61,16 @@ internal sealed class WorkspaceEmptyState : StackPanel
     private Control? _action;
 
     private Panel ContentOwner => _compactContent ?? this;
+
+    // A bordered host can include its horizontal chrome in the panel width.
+    internal double HostHorizontalInset { get; set; }
+
+    protected override Size MeasureCore(Size availableSize)
+    {
+        // Use the panel's width before the empty state's own margin and reading-width limit are applied.
+        Classes.Set(NarrowClass, availableSize.Width + HostHorizontalInset < NarrowPanelWidth);
+        return base.MeasureCore(availableSize);
+    }
 
     /// <summary>The sentence of the state (the first text with <see cref="TextClass"/>), or null before one is added.</summary>
     internal TextBlock? Sentence => ContentOwner.Children.OfType<TextBlock>().FirstOrDefault(text => text.Classes.Contains(TextClass));

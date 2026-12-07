@@ -458,13 +458,6 @@
                         <!-- ContextMenu for right-clicking on a row -->
                         <DataGrid.ContextMenu><ContextMenu /></DataGrid.ContextMenu>
                     </controls:RowFocusDataGrid>
-                                    <controls:WorkspaceEmptyState x:Name="ThreadsEmptyPanel">
-                                        <TextBlock x:Name="ThreadsEmptyState" Classes="workspace-empty-text" IsHitTestVisible="False" />
-                                        <Button x:Name="ThreadsEmptyImportButton" HorizontalAlignment="Center"
-                                                Click="OnEmptyStateImportClick" />
-                                        <Button x:Name="ThreadsEmptySearchButton" HorizontalAlignment="Center"
-                                                IsVisible="False" Click="OnDownloadSearchEmptyAction" />
-                                    </controls:WorkspaceEmptyState>
                                 </Grid>
                                 <Grid x:Name="BoardsResultPanel" Grid.Row="1" IsVisible="False">
                     <controls:RowFocusDataGrid x:Name="BoardsDataGrid" Classes="row-focus downloads-table"
@@ -503,13 +496,6 @@
                         <!-- ContextMenu for right-clicking on a row -->
                         <DataGrid.ContextMenu><ContextMenu /></DataGrid.ContextMenu>
                     </controls:RowFocusDataGrid>
-                                    <controls:WorkspaceEmptyState x:Name="BoardsEmptyPanel">
-                                        <TextBlock x:Name="BoardsEmptyState" Classes="workspace-empty-text" IsHitTestVisible="False" />
-                                        <Button x:Name="BoardsEmptyImportButton" HorizontalAlignment="Center"
-                                                Click="OnEmptyStateImportClick" />
-                                        <Button x:Name="BoardsEmptySearchButton" HorizontalAlignment="Center"
-                                                IsVisible="False" Click="OnDownloadSearchEmptyAction" />
-                                    </controls:WorkspaceEmptyState>
                                 </Grid>
                         <Grid x:Name="DownloadsWatcherPanel" Grid.Row="1" RowDefinitions="Auto,*" IsVisible="False">
                             <StackPanel Margin="12,4,12,8" Spacing="{StaticResource Workspace.Space.4}">
@@ -534,10 +520,27 @@
                             <ListBox x:Name="DownloadsWatcherList" Grid.Row="1" SelectionMode="Single"
                                      AutomationProperties.AutomationId="DownloadsWatcherList"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
-                            <controls:WorkspaceEmptyState x:Name="DownloadsWatchersEmptyState" Grid.Row="1" IsVisible="False" IsHitTestVisible="False">
+                        </Grid>
+                        <!-- Centre across the whole column, on the same line as the details pane. -->
+                        <Panel Grid.RowSpan="2" IsVisible="{Binding #ThreadsResultPanel.IsVisible}">
+                            <controls:WorkspaceEmptyState x:Name="ThreadsEmptyPanel">
+                                <TextBlock x:Name="ThreadsEmptyState" Classes="workspace-empty-text" IsHitTestVisible="False" />
+                                <Button x:Name="ThreadsEmptyImportButton" HorizontalAlignment="Center" Click="OnEmptyStateImportClick" />
+                                <Button x:Name="ThreadsEmptySearchButton" HorizontalAlignment="Center" IsVisible="False" Click="OnDownloadSearchEmptyAction" />
+                            </controls:WorkspaceEmptyState>
+                        </Panel>
+                        <Panel Grid.RowSpan="2" IsVisible="{Binding #BoardsResultPanel.IsVisible}">
+                            <controls:WorkspaceEmptyState x:Name="BoardsEmptyPanel">
+                                <TextBlock x:Name="BoardsEmptyState" Classes="workspace-empty-text" IsHitTestVisible="False" />
+                                <Button x:Name="BoardsEmptyImportButton" HorizontalAlignment="Center" Click="OnEmptyStateImportClick" />
+                                <Button x:Name="BoardsEmptySearchButton" HorizontalAlignment="Center" IsVisible="False" Click="OnDownloadSearchEmptyAction" />
+                            </controls:WorkspaceEmptyState>
+                        </Panel>
+                        <Panel Grid.RowSpan="2" IsVisible="{Binding #DownloadsWatcherPanel.IsVisible}">
+                            <controls:WorkspaceEmptyState x:Name="DownloadsWatchersEmptyState" IsVisible="False" IsHitTestVisible="False">
                                 <TextBlock x:Name="DownloadsWatchersEmptyText" Classes="workspace-empty-text" AutomationProperties.LiveSetting="Polite" />
                             </controls:WorkspaceEmptyState>
-                        </Grid>
+                        </Panel>
                     </Grid>
                 </Border>
                 <GridSplitter x:Name="WorkspaceInspectorSplitter" Grid.Column="1" Width="6" HorizontalAlignment="Stretch"
@@ -557,7 +560,7 @@
                             </controls:ShrinkRowPanel>
                             <Button x:Name="InspectorCloseButton" Classes="subtle icon-square" controls:HeaderBar.IsEnd="True" Click="OnDetailsToggleClick" />
                         </controls:HeaderBar>
-                        <controls:WorkspaceEmptyState x:Name="InspectorEmptyState" Grid.Row="1" Grid.RowSpan="3" Classes="workspace-empty-narrow">
+                        <controls:WorkspaceEmptyState x:Name="InspectorEmptyState" Grid.RowSpan="4">
                             <TextBlock x:Name="InspectorEmptyText" Classes="workspace-empty-text" />
                         </controls:WorkspaceEmptyState>
                         <StackPanel x:Name="InspectorSelection" Grid.Row="1" Margin="12,4,12,8"

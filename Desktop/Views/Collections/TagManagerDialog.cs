@@ -52,7 +52,7 @@ internal sealed class TagManagerDialog : Window
     private readonly WorkspaceEmptyState _filteredEmpty;
     private readonly WorkspaceEmptyState _selectionEmpty = new()
     {
-        Name = "TagManagerSelectionEmptyState", IsVisible = false, Classes = { WorkspaceEmptyState.NarrowClass }
+        Name = "TagManagerSelectionEmptyState", IsVisible = false
     };
     private readonly Control _selectedCard;
     private readonly ListBox _list = new() { Name = "TagManagerList", SelectionMode = SelectionMode.Multiple };

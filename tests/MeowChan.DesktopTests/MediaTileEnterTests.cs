@@ -168,7 +168,7 @@ public sealed class MediaTileEnterTests
         MediaPage page = fixture.Page;
         page.RestoreLayout(page.PageLayout with { Panel = true });
         ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
-        WorkspaceEmptyState empty = Assert.Single(panel.Frame.GetVisualDescendants().OfType<WorkspaceEmptyState>());
+        WorkspaceEmptyState empty = Assert.Single(panel.GetVisualDescendants().OfType<WorkspaceEmptyState>());
         Assert.True(empty.IsVisible);
         Assert.NotNull(empty.Mascot);
         Assert.Equal(Texts.T("emptyState.media.title"), empty.Title);

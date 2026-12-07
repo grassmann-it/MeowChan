@@ -359,7 +359,7 @@ public sealed class StatisticsReadabilityTests : IDisposable
         XElement state = Named(page, "DiagnosticsEmptyState");
         Assert.Same(state, empty.Parent);
         Assert.Equal("WorkspaceEmptyState", state.Name.LocalName);
-        Assert.Contains("workspace-empty-narrow", ClassesOf(state));
+        Assert.DoesNotContain("workspace-empty-narrow", ClassesOf(state));
         Assert.Equal("False", (string?)state.Attribute("IsHitTestVisible"));
 
         Assert.Equal("Top", (string?)Named(page, "DiagnosticListPane").Attribute("VerticalAlignment"));

@@ -384,6 +384,7 @@ public partial class ArchivePage
         foreach (ColumnDefinition column in columns) { column.MinWidth = 0; column.MaxWidth = double.PositiveInfinity; }
         pane.ColumnSpacing = 0;
         Grid.SetColumn(ArchiveReaderContent, 0);
+        Grid.SetColumn(ArchiveReaderEmptyStates, 0);
         if (ReaderHeaderRows is { } header) Grid.SetColumn(header, 0);
     }
 
@@ -433,7 +434,11 @@ public partial class ArchivePage
             Grid.SetColumn(sidebar, sidebarColumn);
             Grid.SetColumn(splitter, 1);
             Grid.SetColumn(posts, postsColumn);
-            if (!large && ReaderHeaderRows is { } headerRows) Grid.SetColumn(headerRows, postsColumn);
+            if (!large)
+            {
+                Grid.SetColumn(ArchiveReaderEmptyStates, postsColumn);
+                if (ReaderHeaderRows is { } headerRows) Grid.SetColumn(headerRows, postsColumn);
+            }
             ColumnDefinitions columns = host.ColumnDefinitions;
             ColumnDefinition side = columns[sidebarColumn], postsTrack = columns[postsColumn];
             side.Width = shown ? new GridLength(width) : new GridLength(0);

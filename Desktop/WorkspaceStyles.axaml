@@ -1240,6 +1240,7 @@
          size); LineSpacing only adds between lines, so a one-line hint keeps its height and its row does not move. -->
     <Style Selector="TextBlock.workspace-empty-text, SelectableTextBlock.workspace-empty-text">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /><Setter Property="LineSpacing" Value="{StaticResource Workspace.Space.2}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" />
         <Setter Property="HorizontalAlignment" Value="Center" /><Setter Property="TextAlignment" Value="Center" /><Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style Selector="controls|WorkspaceEmptyState.workspace-empty-narrow">
@@ -1249,10 +1250,6 @@
     <Style Selector="controls|WorkspaceEmptyState.workspace-empty-narrow > Image.workspace-empty-mascot">
         <Setter Property="Width" Value="{StaticResource Workspace.Size.EmptyStateNarrowMascot}" />
         <Setter Property="Height" Value="{StaticResource Workspace.Size.EmptyStateNarrowMascot}" />
-    </Style>
-    <Style Selector="controls|WorkspaceEmptyState.workspace-empty-narrow > TextBlock.workspace-empty-title">
-        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Section}" />
-        <Setter Property="LineHeight" Value="{DynamicResource Workspace.LineHeight.Body}" />
     </Style>
     <!-- First run uses the same state as a compact band under Details, so the source choices keep their initial viewport position. -->
     <Style Selector="controls|WorkspaceEmptyState.workspace-empty-compact">

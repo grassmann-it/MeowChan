@@ -313,13 +313,6 @@
                             </DataGrid.Columns>
                             <DataGrid.ContextMenu><ContextMenu Opening="OnArchiveSelectionMenuOpening" /></DataGrid.ContextMenu>
                         </controls:RowFocusDataGrid>
-                        <!-- Same pattern as the empty Downloads list: centred, one sentence, one primary next step. -->
-                        <controls:WorkspaceEmptyState x:Name="ArchiveEmptyState" IsVisible="False">
-                            <TextBlock x:Name="ArchiveEmpty" Classes="workspace-empty-text" />
-                            <Button x:Name="ArchiveGoDownloads" HorizontalAlignment="Center" Click="OnGoDownloadsClick" />
-                            <Button x:Name="ArchiveResetFilters" HorizontalAlignment="Center" Click="OnResetArchiveFiltersClick" />
-                            <Button x:Name="ArchiveEmptySearchInMedia" HorizontalAlignment="Center" IsVisible="False" Click="OnEmptySearchInMediaClick" />
-                        </controls:WorkspaceEmptyState>
                         <!-- ARCH-DENSE-01 slice 2: the pager is docked under the list inside the results
                              box; it is its own row, so it never covers a list row. -->
                         <Border x:Name="ArchiveResultsBar" wv:WorkViewElement.Id="archive.results.bar" Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Workspace.Border}" Padding="8,4">
@@ -340,6 +333,12 @@
                         </Border>
                     </Grid>
                 </Border>
+                <controls:WorkspaceEmptyState x:Name="ArchiveEmptyState" Grid.RowSpan="2" IsVisible="False">
+                    <TextBlock x:Name="ArchiveEmpty" Classes="workspace-empty-text" />
+                    <Button x:Name="ArchiveGoDownloads" HorizontalAlignment="Center" Click="OnGoDownloadsClick" />
+                    <Button x:Name="ArchiveResetFilters" HorizontalAlignment="Center" Click="OnResetArchiveFiltersClick" />
+                    <Button x:Name="ArchiveEmptySearchInMedia" HorizontalAlignment="Center" IsVisible="False" Click="OnEmptySearchInMediaClick" />
+                </controls:WorkspaceEmptyState>
             </Grid>
             <GridSplitter x:Name="ArchiveSplitter" Grid.Column="1" Width="6" ResizeDirection="Columns" PointerReleased="OnArchiveSplitReleased" KeyUp="OnArchiveSplitKeyUp" />
             <Grid x:Name="ArchiveReaderPane" Grid.Column="2" RowSpacing="{StaticResource Workspace.Space.8}">
@@ -813,10 +812,6 @@
                                                     <desktop:ArchiveMediaTileView />
                                                 </DataTemplate></ListBox.ItemTemplate>
                                             </ListBox>
-                                            <controls:WorkspaceEmptyState x:Name="ArchiveNoMediaState" IsVisible="False">
-                                                <TextBlock x:Name="ArchiveNoMedia" Classes="workspace-empty-text localized" />
-                                                <Button x:Name="ArchiveNoMediaAction" HorizontalAlignment="Center" Click="OnArchiveNoMediaActionClick" />
-                                            </controls:WorkspaceEmptyState>
                                         </Grid>
                                         <StackPanel x:Name="ArchiveMediaFooter" AutomationProperties.AutomationId="ArchiveMediaFooter" Grid.Row="2" Spacing="{StaticResource Workspace.Space.8}">
                                             <TextBlock x:Name="ArchiveRatingStatus" wv:WorkViewElement.Id="reader.media.rating-error" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" />
@@ -1071,12 +1066,6 @@
                 <Border x:Name="ArchiveReaderContent" Grid.Row="1" Classes="workspace-section-flush">
                     <Grid RowDefinitions="*,Auto">
                         <Grid x:Name="ReaderContentSurface">
-                            <!-- A1/UIX-15: the dependent reader area shows the themed empty state with one next step; while the archive has no
-                                 thread at all the list's own empty state is the only one, so this stays hidden. -->
-                            <controls:WorkspaceEmptyState x:Name="ArchiveSelectHintState">
-                                <TextBlock x:Name="ArchiveSelectHint" Classes="workspace-empty-text localized" />
-                                <Button x:Name="ArchiveSelectHintAction" HorizontalAlignment="Center" Click="OnArchiveSelectHintActionClick" />
-                            </controls:WorkspaceEmptyState>
                             <ContentPresenter x:Name="ReaderTabContent" Content="{Binding #ArchiveContentTabs.SelectedContent}"
                                               IsVisible="{Binding #ArchiveContentTabs.IsVisible}"
                                               HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
@@ -1140,6 +1129,25 @@
                         </WrapPanel>
                     </Grid>
                 </Border>
+                <!-- Use the full reader column as the centring area, like the neighbouring sidebar. -->
+                <Panel x:Name="ArchiveReaderEmptyStates" Grid.RowSpan="2">
+                    <controls:WorkspaceEmptyState x:Name="ArchiveSelectHintState">
+                        <TextBlock x:Name="ArchiveSelectHint" Classes="workspace-empty-text localized" />
+                        <Button x:Name="ArchiveSelectHintAction" HorizontalAlignment="Center" Click="OnArchiveSelectHintActionClick" />
+                    </controls:WorkspaceEmptyState>
+                    <Panel>
+                        <Panel.IsVisible>
+                            <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                <Binding Path="IsVisible" ElementName="ArchiveContentTabs" />
+                                <Binding Path="IsSelected" ElementName="ArchiveMediaTab" />
+                            </MultiBinding>
+                        </Panel.IsVisible>
+                        <controls:WorkspaceEmptyState x:Name="ArchiveNoMediaState" IsVisible="False">
+                            <TextBlock x:Name="ArchiveNoMedia" Classes="workspace-empty-text localized" />
+                            <Button x:Name="ArchiveNoMediaAction" HorizontalAlignment="Center" Click="OnArchiveNoMediaActionClick" />
+                        </controls:WorkspaceEmptyState>
+                    </Panel>
+                </Panel>
             </Grid>
             <!-- ARCH-DENSE-01 (user decision 11.11.2026): loading and status messages reserve
                  no layout height. They float at the bottom left of the reader column (or of the

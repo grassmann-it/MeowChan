@@ -102,7 +102,7 @@
                                     <DataGridTextColumn MinWidth="160" Width="2*" Binding="{Binding Summary, DataType=desktop:DiagnosticEntry}" />
                                 </DataGrid.Columns>
                             </controls:RowFocusDataGrid>
-                            <controls:WorkspaceEmptyState x:Name="DiagnosticsEmptyState" Classes="workspace-empty-narrow" IsHitTestVisible="False">
+                            <controls:WorkspaceEmptyState x:Name="DiagnosticsEmptyState" IsHitTestVisible="False">
                                 <TextBlock x:Name="DiagnosticsEmpty" Classes="workspace-empty-text" />
                             </controls:WorkspaceEmptyState>
                         </Grid>

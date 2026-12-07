@@ -66,7 +66,7 @@ public sealed class TagManagerDialogSearchAndActionsTests : IDisposable
         store.Define("bird");
         store.AddAlias(cat, "kitten");
 
-        TagManagerDialog dialog = new(Manager(store));
+        TagManagerDialog dialog = new(Manager(store)) { Width = 900 };
         try
         {
             dialog.Show();
@@ -80,8 +80,8 @@ public sealed class TagManagerDialogSearchAndActionsTests : IDisposable
             WorkspaceEmptyState empty = Assert.Single(dialog.GetVisualDescendants().OfType<WorkspaceEmptyState>(),
                 state => state.Name == "TagManagerSelectionEmptyState");
             Assert.True(empty.IsEffectivelyVisible);
-            Assert.Contains(WorkspaceEmptyState.NarrowClass, empty.Classes);
-            Assert.NotNull(empty.Mascot);
+            Assert.DoesNotContain(WorkspaceEmptyState.NarrowClass, empty.Classes);
+            Assert.Equal(64, Assert.IsType<Image>(empty.Mascot).Width);
             Assert.Equal(Texts.T("emptyState.tags.title"), empty.Title);
             Assert.Equal(Texts.T("emptyState.tags.description"), empty.Sentence!.Text);
 

@@ -321,7 +321,7 @@ public sealed class ReaderMediaSidebarLayoutTests
             Layout(root, geometries[0]);
             Assert.True(page.IsMediaSidebarShown);
             ReaderMediaSidebar sidebar = page.MediaSidebar!;
-            WorkspaceEmptyState empty = Assert.Single(sidebar.Frame.GetVisualDescendants().OfType<WorkspaceEmptyState>());
+            WorkspaceEmptyState empty = Assert.Single(sidebar.GetVisualDescendants().OfType<WorkspaceEmptyState>());
             Assert.True(empty.IsVisible);
             Assert.NotNull(empty.Mascot);
             Assert.Equal(Texts.T("emptyState.readerSidebar.title"), empty.Title);

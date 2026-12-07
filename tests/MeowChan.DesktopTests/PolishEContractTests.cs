@@ -155,7 +155,7 @@ public sealed class PolishEContractTests : IDisposable
                 snapshot: new DiagnosticsSnapshot(0, 0, 0, 0, []));
             WorkspaceEmptyState empty = page.FindControl<WorkspaceEmptyState>("DiagnosticsEmptyState")!;
             Assert.True(empty.IsVisible);
-            Assert.Contains(WorkspaceEmptyState.NarrowClass, empty.Classes);
+            Assert.DoesNotContain(WorkspaceEmptyState.NarrowClass, empty.Classes);
             Assert.NotNull(empty.Mascot);
             Assert.Equal(Texts.T("emptyState.diagnostics.title"), empty.Title);
             Assert.Equal(Texts.T("diagnostics.empty"), empty.Sentence!.Text);
