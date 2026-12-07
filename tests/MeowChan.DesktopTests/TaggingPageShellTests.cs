@@ -278,7 +278,7 @@ public sealed class TaggingPageShellTests
             await WaitAsync(window, () => window.ArchivePage.IsLargeReader, "T opening the post from the queue row");
         });
 
-    private static DelegateQuickTagSuggestions TestSuggestions() => new(_ =>
+    private static DelegateQuickTagSuggestions TestSuggestions() => new(request =>
         new[] { "alpha", "beta", "gamma", "music" }.Select((label, index) =>
         {
             Assert.True(PrivateTagName.TryCreate(label, out PrivateTagName? name, out _));
