@@ -552,7 +552,7 @@
                                 <SelectableTextBlock x:Name="DownloadsWatcherQuery" Classes="section-title" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                 <Border x:Name="DownloadsWatcherStatusChip" Classes="workspace-status-chip" VerticalAlignment="Center">
                                     <controls:TrimTipTextBlock x:Name="DownloadsWatcherStatus" FontSize="{DynamicResource Workspace.Text.Meta}"
-                                                               Height="{DynamicResource Workspace.LineHeight.Small}" TextAlignment="Center" />
+                                                               Height="{DynamicResource Workspace.LineHeight.Small}" />
                                 </Border>
                             </controls:ShrinkRowPanel>
                             <Button x:Name="InspectorCloseButton" Classes="subtle icon-square" controls:HeaderBar.IsEnd="True" Click="OnDetailsToggleClick" />
@@ -567,15 +567,17 @@
                                                          MaxLines="2" TextTrimming="CharacterEllipsis"
                                                          LineHeight="{DynamicResource Workspace.LineHeight.Body}"
                                                          Height="{DynamicResource Workspace.LineHeight.BodyTwoLines}" />
-                                <controls:ShrinkRowPanel FillFirst="True" Spacing="{StaticResource Workspace.Space.4}">
+                                <Grid x:Name="InspectorSourceStatusRow" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
                                     <TextBlock x:Name="InspectorSource" Classes="workspace-meta" TextWrapping="NoWrap"
                                                    TextTrimming="CharacterEllipsis" Height="{DynamicResource Workspace.LineHeight.Small}"
                                                    VerticalAlignment="Center" />
-                                    <Border x:Name="InspectorStatusChip" Classes="workspace-status-chip">
-                                        <SelectableTextBlock x:Name="InspectorStatus" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                                                 Height="{DynamicResource Workspace.LineHeight.Small}" />
-                                    </Border>
-                                </controls:ShrinkRowPanel>
+                                    <Panel x:Name="InspectorStatusSlot" Grid.Column="1">
+                                        <Border x:Name="InspectorStatusChip" Classes="workspace-status-chip" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <SelectableTextBlock x:Name="InspectorStatus" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                                     Height="{DynamicResource Workspace.LineHeight.Small}" />
+                                        </Border>
+                                    </Panel>
+                                </Grid>
                             </StackPanel>
                             <controls:ActionLabelRow x:Name="InspectorActionRow"
                                                      AutomationProperties.AutomationId="InspectorActionRow">
@@ -636,9 +638,9 @@
                                 CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" IsVisible="False">
                             <Grid ColumnDefinitions="*,Auto">
                                 <TabControl x:Name="InspectorPreviewTabs" Classes="workspace-tab-headers" Padding="0"
-                                            HorizontalAlignment="Stretch" SelectedIndex="0">
+                                            HorizontalAlignment="Left" SelectedIndex="0">
                                     <TabControl.ItemsPanel>
-                                        <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+                                        <ItemsPanelTemplate><controls:MinLineWrapPanel ItemSpacing="0" LineSpacing="0" /></ItemsPanelTemplate>
                                     </TabControl.ItemsPanel>
                                     <TabItem x:Name="InspectorInfoTab" Padding="4,2">
                                         <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorInfoTabLabel" /></TabItem.Header>

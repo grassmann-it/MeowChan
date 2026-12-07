@@ -61,7 +61,7 @@ public partial class MainWindow
         WorkspaceHeader.SizeChanged += OnWorkspaceHeaderSizeChanged;
         InitializeInspectorMedia();
         InitializeInspectorActions();
-        InspectorLayout.SizeChanged += OnInspectorSizeChanged;
+        InspectorSourceStatusRow.SizeChanged += OnInspectorStatusRowSizeChanged;
         ApplyWorkspacePreferences();
         InitializeWindowPreferences();
         InstallMacMenu();
@@ -90,7 +90,7 @@ public partial class MainWindow
         ClearInspectorThreadInfo();
         ClearInspectorPreviews();
         WorkspaceHeader.SizeChanged -= OnWorkspaceHeaderSizeChanged;
-        InspectorLayout.SizeChanged -= OnInspectorSizeChanged;
+        InspectorSourceStatusRow.SizeChanged -= OnInspectorStatusRowSizeChanged;
         DisposeFooterDisplays();
         StopSpeedSampling();
         DisposeWorkspacePages();
@@ -543,7 +543,7 @@ public partial class MainWindow
         WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (_inspectorSourceDetailsOpen || !isThread));
         InspectorMediaSection.IsVisible = isThread || problems.Length > 0;
         InspectorProgress.IsVisible = InspectorProgressBar.IsVisible = isThread;
-        InspectorStatusChip.IsVisible = single;
+        InspectorStatusSlot.IsVisible = single;
         InspectorBrowserAction.IsEnabled = InspectorOpenBrowserButton.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy;
 
         string title, source, status, error, context, url, directory;

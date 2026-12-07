@@ -236,8 +236,13 @@ public partial class MainWindow
         menu.Icon ??= CommandBindings.NamedIcon(icon);
     }
 
-    private void OnInspectorSizeChanged(object? sender, SizeChangedEventArgs e) =>
-        InspectorStatusChip.Width = Math.Max(80, e.NewSize.Width * .43);
+    private void OnInspectorStatusRowSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        double width = e.NewSize.Width;
+        double available = Math.Max(0, width - InspectorSourceStatusRow.ColumnSpacing - ShrinkRowPanel.MinimumShrunkWidth);
+        InspectorStatusSlot.MinWidth = Math.Min(available, Math.Max(80, (width + InspectorSelection.Margin.Left + InspectorSelection.Margin.Right) * .43));
+        InspectorStatusSlot.MaxWidth = available;
+    }
 
     private void PresentInspectorPause()
     {

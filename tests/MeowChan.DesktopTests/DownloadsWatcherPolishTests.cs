@@ -202,13 +202,17 @@ public sealed class DownloadsWatcherPolishTests
         fixture.Layout();
         string[] names =
         [
-            "InspectorTitle", "InspectorSource", "InspectorStatusChip", "InspectorStatus", "InspectorActionRow",
+            "InspectorTitle", "InspectorSource", "InspectorStatusSlot", "InspectorActionRow",
             "InspectorReadPosts", "InspectorPauseButton", "InspectorCheckButton", "InspectorFolderAction",
-            "InspectorBrowserAction", "InspectorMoreActions", "InspectorProgress", "InspectorProgressBar"
+            "InspectorBrowserAction", "InspectorMoreActions", "InspectorProgress", "InspectorProgressBar",
+            "InspectorPreviewHeader", "InspectorInfoTab", "InspectorPostTab", "InspectorMediaSettings"
         ];
         Control[] controls = names.Select(fixture.Find<Control>).ToArray();
         Rect[] Measure() => controls.Select(control => BoundsIn(control, fixture.Window)).ToArray();
         Rect[] initial = Measure();
+        Border pill = fixture.Find<Border>("InspectorStatusChip");
+        TextBlock label = fixture.Find<TextBlock>("InspectorStatus");
+        double initialWidth = AssertPill();
         string? initialStatus = fixture.Find<TextBlock>("InspectorStatus").Text;
         string? initialProgress = fixture.Find<TextBlock>("InspectorProgress").Text;
 
@@ -223,6 +227,7 @@ public sealed class DownloadsWatcherPolishTests
         Assert.False(fixture.Find<Button>("InspectorCheckButton").IsEnabled);
         Assert.NotEqual(initialStatus, fixture.Find<TextBlock>("InspectorStatus").Text);
         AssertBounds(initial, Measure(), names);
+        AssertPill();
 
         fixture.ShowThreads([entry with
         {
@@ -230,11 +235,28 @@ public sealed class DownloadsWatcherPolishTests
         }], 1);
         Assert.NotEqual(initialProgress, fixture.Find<TextBlock>("InspectorProgress").Text);
         AssertBounds(initial, Measure(), names);
+        Assert.NotEqual(initialWidth, AssertPill());
 
         fixture.ShowThreads([entry], 1);
         Assert.Equal(initialStatus, fixture.Find<TextBlock>("InspectorStatus").Text);
         AssertBounds(initial, Measure(), names);
+        Assert.Equal(initialWidth, AssertPill());
         return Task.CompletedTask;
+
+        double AssertPill()
+        {
+            double outerWidth = pill.Padding.Left + pill.Padding.Right + pill.BorderThickness.Left + pill.BorderThickness.Right;
+            Assert.InRange(pill.Bounds.Width - outerWidth - label.TextLayout.Width, -1, 1);
+            Assert.True(pill.Bounds.Width < fixture.Find<Panel>("InspectorStatusSlot").Bounds.Width);
+            Assert.Equal(pill.Padding.Left, pill.Padding.Right);
+            Assert.Equal(TextAlignment.Center, label.TextAlignment);
+            var typeface = new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch);
+            double capCenter = label.TranslatePoint(default, pill)!.Value.Y + label.TextLayout.Baseline
+                + Math.Min(0, label.Bounds.Height - label.TextLayout.Height) / 2
+                - TitleBarMonitorPanel.CapHeight(typeface, label.FontSize) / 2;
+            Assert.InRange(capCenter - pill.Bounds.Height / 2, -.5, .5);
+            return pill.Bounds.Width;
+        }
     });
 
     private static Rect BoundsIn(Control control, MainWindow window)
