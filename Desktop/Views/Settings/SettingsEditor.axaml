@@ -358,6 +358,34 @@
                                           AutomationProperties.Name="{Binding WindowMaterialGrainLabel}" AutomationProperties.HelpText="{Binding WindowMaterialGrainHint}" />
                         </Grid>
                     </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <TextBlock x:Name="WindowMaterialPauseDuringActivityFieldLabel" Text="{Binding WindowMaterialPauseDuringActivityLabel}"
+                                       Classes="workspace-field-label settings-label" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <ToggleSwitch x:Name="WindowMaterialPauseDuringActivityInput" Grid.Column="1" HorizontalAlignment="Right"
+                                          OnContent="{x:Null}" OffContent="{x:Null}" IsChecked="{Binding WindowMaterialPauseDuringActivity, Mode=TwoWay}"
+                                          AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialPauseDuringActivityFieldLabel}"
+                                          AutomationProperties.Name="{Binding WindowMaterialPauseDuringActivityLabel}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}"
+                              IsEnabled="{Binding WindowMaterialPauseDuringActivity}">
+                            <TextBlock x:Name="WindowMaterialRestoreDelayFieldLabel" Text="{Binding WindowMaterialRestoreDelayLabel}"
+                                       Classes="workspace-field-label settings-label" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <Grid Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" VerticalAlignment="Center">
+                                <Slider x:Name="WindowMaterialRestoreDelayInput" VerticalAlignment="Center"
+                                        Minimum="{x:Static local:SettingsEditor.WindowMaterialRestoreDelayMinimum}"
+                                        Maximum="{x:Static local:SettingsEditor.WindowMaterialRestoreDelayMaximum}"
+                                        Value="{Binding WindowMaterialRestoreDelayMs, Mode=TwoWay}" TickFrequency="1" IsSnapToTickEnabled="True"
+                                        SmallChange="50" LargeChange="150"
+                                        AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialRestoreDelayFieldLabel}"
+                                        AutomationProperties.Name="{Binding WindowMaterialRestoreDelayLabel}" />
+                                <TextBlock Grid.Column="1" Text="{Binding WindowMaterialRestoreDelayDisplayText}"
+                                           Classes="workspace-meta tnum" VerticalAlignment="Center" MinWidth="60" TextAlignment="Right" />
+                            </Grid>
+                        </Grid>
+                    </Border>
                     <TextBlock Text="{Binding MascotHeadingLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider" x:Name="Mascot">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">

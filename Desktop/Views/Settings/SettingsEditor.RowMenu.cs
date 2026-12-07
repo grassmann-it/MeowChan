@@ -262,6 +262,10 @@ public partial class SettingsEditor
                 config => (config.WindowMaterialZoneMask & WindowMaterialZones.SettingsAndAbout) != 0),
             new(WindowMaterialOpacityInput.Name!, config => WindowMaterialOpacity == config.WindowMaterialOpacity, config => WindowMaterialOpacity = config.WindowMaterialOpacity),
             Flag(WindowMaterialGrainInput, () => WindowMaterialGrain, value => WindowMaterialGrain = value, config => config.WindowMaterialGrain),
+            Flag(WindowMaterialPauseDuringActivityInput, () => WindowMaterialPauseDuringActivity,
+                value => WindowMaterialPauseDuringActivity = value, config => config.WindowMaterialPauseDuringActivity),
+            new(WindowMaterialRestoreDelayInput.Name!, config => WindowMaterialRestoreDelayMs == config.WindowMaterialRestoreDelayMs,
+                config => WindowMaterialRestoreDelayMs = config.WindowMaterialRestoreDelayMs),
             Choice(AnimationsInput, () => SelectedAnimations?.Value, value => SelectedAnimations = AnimationsChoices.FirstOrDefault(item => item.Value == value) ?? SelectedAnimations, config => config.Animations),
             new(DensityPercentInput.Name!, _ => PersonalAppearanceDraft.DensityPercent == null
                 && ReadAppearanceNumber(DensityPercentInput) == Desktop.Theming.PersonalAppearance.DensityPercentDefault, _ => ResetDensityPercentDraft()),

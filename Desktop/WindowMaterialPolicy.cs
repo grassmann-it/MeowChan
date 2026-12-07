@@ -21,9 +21,11 @@ internal enum WindowMaterialZones
 }
 
 internal readonly record struct WindowMaterialPreferences(WindowMaterialMode Mode, int Opacity, bool Grain, bool DisableOnBatteryOrRdp,
-    WindowMaterialZones Zones = WindowMaterialPreferences.DefaultZones)
+    WindowMaterialZones Zones = WindowMaterialPreferences.DefaultZones, bool PauseDuringActivity = true,
+    int RestoreDelayMs = WindowMaterialPreferences.RestoreDelayDefault)
 {
     internal const int OpacityMinimum = 50, OpacityDefault = 80, OpacityMaximum = 100;
+    internal const int RestoreDelayMinimum = 150, RestoreDelayDefault = 300, RestoreDelayMaximum = 1500;
     internal const bool GrainDefault = true, DisableOnBatteryOrRdpDefault = true;
     internal const WindowMaterialZones DefaultZones = WindowMaterialZones.TitleBar | WindowMaterialZones.Navigation | WindowMaterialZones.Popups;
     internal const WindowMaterialZones AllZones = DefaultZones | WindowMaterialZones.Docks | WindowMaterialZones.SettingsAndAbout;
@@ -63,7 +65,7 @@ internal readonly record struct WindowMaterialPreferences(WindowMaterialMode Mod
 
     internal static WindowMaterialPreferences FromConfig(Config config) =>
         new(Parse(config.WindowMaterial), config.WindowMaterialOpacity, config.WindowMaterialGrain, config.DisableEffectsOnBatteryOrRdp,
-            config.WindowMaterialZoneMask);
+            config.WindowMaterialZoneMask, config.WindowMaterialPauseDuringActivity, config.WindowMaterialRestoreDelayMs);
 
     internal void ApplyTo(Config config)
     {
@@ -72,11 +74,13 @@ internal readonly record struct WindowMaterialPreferences(WindowMaterialMode Mod
         config.WindowMaterialGrain = Grain;
         config.DisableEffectsOnBatteryOrRdp = DisableOnBatteryOrRdp;
         config.WindowMaterialZones = (Zones & AllZones).ToString();
+        config.WindowMaterialPauseDuringActivity = PauseDuringActivity;
+        config.WindowMaterialRestoreDelayMs = RestoreDelayMs;
     }
 }
 
 internal enum WindowMaterialUnavailable { None, Windows11Build22621, Windows11, WindowsComposition, MacVibrancyOnly, NeedsKWin, NeedsCompositor, Platform }
-internal enum WindowMaterialPause { None, Fullscreen, HighContrast, ReducedTransparency, PowerSaver, Battery, RemoteSession, Video }
+internal enum WindowMaterialPause { None, Fullscreen, HighContrast, ReducedTransparency, PowerSaver, Battery, RemoteSession, Video, Scrolling, Playback }
 
 internal readonly record struct WindowMaterialEnvironment(bool HighContrast, bool PowerSaver, bool Battery, bool RemoteSession,
     bool ReducedTransparency = false)

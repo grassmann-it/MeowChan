@@ -136,13 +136,15 @@ internal sealed class WindowMaterialPopups : IDisposable
 
             SetHints(hints);
             WindowTransparencyLevel level = WindowMaterialPolicy.EffectiveLevel(hints, _root.ActualTransparencyLevel);
-            if (level == None) RestoreBackground();
+            bool opaqueTint = ReferenceEquals(hints, WindowMaterialPolicy.Opaque);
+            if (level == None && !opaqueTint) RestoreBackground();
             else if (!ReferenceEquals(_brush, brush))
             {
                 RestoreBackground();
                 _brush = brush;
                 _background = _surface.Paint(brush);
-                _rootBackground = _root.SetValue(TemplatedControl.BackgroundProperty, Brushes.Transparent, BindingPriority.Animation);
+                if (!opaqueTint)
+                    _rootBackground = _root.SetValue(TemplatedControl.BackgroundProperty, Brushes.Transparent, BindingPriority.Animation);
             }
             return level;
         }

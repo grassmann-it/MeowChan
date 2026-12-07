@@ -454,6 +454,8 @@ public static class SettingsTransfer
             WindowMaterialZones = source.WindowMaterialZones,
             WindowMaterialOpacity = source.WindowMaterialOpacity,
             WindowMaterialGrain = source.WindowMaterialGrain,
+            WindowMaterialPauseDuringActivity = source.WindowMaterialPauseDuringActivity,
+            WindowMaterialRestoreDelayMs = source.WindowMaterialRestoreDelayMs,
             UseSystemAccent = source.UseSystemAccent,
             UseSystemFont = source.UseSystemFont,
             GalleryFitMode = source.GalleryFitMode,
@@ -951,6 +953,8 @@ public static class SettingsTransfer
         nameof(Config.PageHeaderTitleMinWidth) => rawValue is >= Config.PageHeaderTitleMinWidthMinimum and <= Config.PageHeaderTitleMinWidthMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.WindowMaterialOpacity) => rawValue is >= WindowMaterialPreferences.OpacityMinimum and <= WindowMaterialPreferences.OpacityMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.WindowMaterialRestoreDelayMs) => rawValue is >= WindowMaterialPreferences.RestoreDelayMinimum and <= WindowMaterialPreferences.RestoreDelayMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         // BooruSearchTabCapacityConverter persists the count of additional tabs (total - 1).
         nameof(Config.BooruSearchTabs) => rawValue is >= Config.BooruSearchTabsMinimum - 1 and <= Config.BooruSearchTabsMaximum - 1

@@ -6,6 +6,9 @@ namespace MeowChan.Desktop.Performance;
 /// <summary>Pairs existing process CPU samples with Avalonia's actual compositor render passes.</summary>
 internal sealed class WindowMaterialLoadMonitor : IDisposable
 {
+    internal static bool IsRenderTime(Instrument instrument) =>
+        instrument.Meter.Name == "Avalonia.Diagnostic.Meter" && instrument.Name == "avalonia.comp.render.time";
+
     private readonly MeterListener _listener = new();
     private readonly object _renderGate = new();
     private double _renderMilliseconds;
@@ -19,7 +22,7 @@ internal sealed class WindowMaterialLoadMonitor : IDisposable
     {
         _listener.InstrumentPublished = (instrument, listener) =>
         {
-            if (instrument.Meter.Name == "Avalonia.Diagnostic.Meter" && instrument.Name == "avalonia.comp.render.time")
+            if (IsRenderTime(instrument))
                 listener.EnableMeasurementEvents(instrument);
         };
         _listener.SetMeasurementEventCallback<double>((_, milliseconds, _, _) =>

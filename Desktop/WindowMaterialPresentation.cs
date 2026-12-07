@@ -39,6 +39,7 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
     private WindowMaterialZones _windowZones;
     private WindowMaterialZones _paintedZones;
     private bool _videoVisible;
+    private WindowMaterialPause _activityPause;
     private WindowMaterialCapabilities _capabilities;
     private WindowMaterialPopups? _popups;
     private IReadOnlyList<WindowTransparencyLevel> _windowHints = WindowMaterialPolicy.Opaque;
@@ -46,6 +47,7 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
     private bool _observing;
     private IPlatformSettings? _platformSettings;
     private SolidColorBrush? _tint;
+    private SolidColorBrush? _opaqueTint;
     private DrawingBrush? _grain;
     private IBrush? _brush;
     private byte _alpha;
@@ -65,9 +67,11 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
     internal IWindowMaterialBackdrop Backdrop { private get; init; } = DwmWindowMaterialBackdrop.Instance;
 
     internal void Update(WindowMaterialPreferences settings, WindowMaterialZones visibleZones = WindowMaterialPreferences.AllZones,
-        bool videoVisible = false)
+        bool videoVisible = false, WindowMaterialPause activityPause = WindowMaterialPause.None)
     {
-        if (window.PlatformImpl == null || (settings == _settings && visibleZones == _visibleZones && videoVisible == _videoVisible)) return;
+        activityPause = settings.PauseDuringActivity ? activityPause : WindowMaterialPause.None;
+        if (window.PlatformImpl == null || (settings == _settings && visibleZones == _visibleZones
+            && videoVisible == _videoVisible && activityPause == _activityPause)) return;
         bool settingsChanged = settings != _settings;
         if (settings.WantsBackdrop && (!_settings.WantsBackdrop || settings.Mode != _settings.Mode))
             _capabilities = settings.Mode == WindowMaterialMode.Automatic
@@ -77,6 +81,7 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         _settings = settings;
         _visibleZones = visibleZones;
         _videoVisible = videoVisible;
+        _activityPause = activityPause;
         if (settings.WantsBackdrop && videoVisible)
         {
             Stop();
@@ -145,6 +150,12 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
             Publish(new(None, Pause: pause));
             return;
         }
+        if (_activityPause != WindowMaterialPause.None)
+        {
+            RefreshSurfaces(WindowMaterialPolicy.Opaque, activityPaused: true);
+            Publish(new(None, Pause: _activityPause));
+            return;
+        }
 
         var hints = WindowMaterialPolicy.Hints(_settings.Mode, _capabilities);
         bool micaAlt = _settings.Mode == WindowMaterialMode.MicaAlt;
@@ -154,7 +165,8 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         Publish(new(active, Fallback: fallback, MicaAlt: _micaAltApplied));
     }
 
-    private WindowTransparencyLevel RefreshSurfaces(IReadOnlyList<WindowTransparencyLevel> hints, bool micaAlt = false)
+    private WindowTransparencyLevel RefreshSurfaces(IReadOnlyList<WindowTransparencyLevel> hints, bool micaAlt = false,
+        bool activityPaused = false)
     {
         // The tabbed system backdrop is for full windows. Native menus and flyouts use Avalonia Mica.
         var popupHints = micaAlt ? WindowMaterialPolicy.Hints(WindowMaterialMode.Mica, _capabilities) : hints;
@@ -162,7 +174,8 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         bool tryMicaAlt = useWindow && micaAlt && !_micaAltFailed;
         var windowHints = !useWindow ? WindowMaterialPolicy.Opaque : tryMicaAlt ? hints : popupHints;
         if (!tryMicaAlt) ClearMicaAlt();
-        if (ReferenceEquals(windowHints, WindowMaterialPolicy.Opaque)) RestoreOpaqueSurfaces();
+        if (ReferenceEquals(windowHints, WindowMaterialPolicy.Opaque) && !activityPaused) RestoreOpaqueSurfaces();
+        if (activityPaused && useWindow) PaintSurfaces(_windowZones, OpaqueTint(), exposeBackdrop: false);
         SetHints(windowHints);
         WindowLevel = WindowMaterialPolicy.EffectiveLevel(windowHints, window.ActualTransparencyLevel);
 
@@ -174,12 +187,13 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
             SetHints(popupHints);
             WindowLevel = WindowMaterialPolicy.EffectiveLevel(popupHints, window.ActualTransparencyLevel);
         }
-        if (WindowLevel == None) RestoreOpaqueSurfaces();
-        else PaintSurfaces(_windowZones, MaterialBrush());
+        if (WindowLevel != None) PaintSurfaces(_windowZones, MaterialBrush(), exposeBackdrop: true);
+        else if (!activityPaused || !useWindow) RestoreOpaqueSurfaces();
 
         WindowTransparencyLevel popupLevel = None;
         if (_popups?.HasOpenPopup == true)
-            popupLevel = _popups.Refresh(popupHints, ReferenceEquals(popupHints, WindowMaterialPolicy.Opaque) ? null : MaterialBrush());
+            popupLevel = _popups.Refresh(popupHints, activityPaused ? OpaqueTint()
+                : ReferenceEquals(popupHints, WindowMaterialPolicy.Opaque) ? null : MaterialBrush());
         return WindowLevel != None ? WindowLevel : popupLevel;
     }
 
@@ -344,21 +358,31 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
             ResolveColor("Workspace.Muted", text), ResolveColor("Workspace.Accent", text));
         _tint ??= new SolidColorBrush();
         _tint.Color = Color.FromArgb(_alpha, background.R, background.G, background.B);
+        if (_opaqueTint != null) _opaqueTint.Color = Color.FromRgb(background.R, background.G, background.B);
         WindowMaterialTint tint = WindowMaterialPolicy.DescribeTint(_settings, hint, _alpha);
         Tint = tint;
     }
 
     private IBrush MaterialBrush() => _settings.Grain ? _grain ??= CreateGrain(_tint!) : _tint!;
 
-    private void PaintSurfaces(WindowMaterialZones zones, IBrush brush)
+    private IBrush OpaqueTint()
+    {
+        Color tint = _tint!.Color;
+        return _opaqueTint ??= new SolidColorBrush(Color.FromRgb(tint.R, tint.G, tint.B));
+    }
+
+    private void PaintSurfaces(WindowMaterialZones zones, IBrush brush, bool exposeBackdrop)
     {
         if (_paintedZones == zones && ReferenceEquals(_brush, brush)) return;
         RestoreOpaqueSurfaces();
         _paintedZones = zones;
         _brush = brush;
         _surfaceOverrides = [];
-        Keep(window.SetValue(Window.BackgroundProperty, Brushes.Transparent, BindingPriority.Animation));
-        Keep(root.SetValue(Panel.BackgroundProperty, Brushes.Transparent, BindingPriority.Animation));
+        if (exposeBackdrop)
+        {
+            Keep(window.SetValue(Window.BackgroundProperty, Brushes.Transparent, BindingPriority.Animation));
+            Keep(root.SetValue(Panel.BackgroundProperty, Brushes.Transparent, BindingPriority.Animation));
+        }
         foreach (WindowMaterialSurface surface in surfaces)
             if ((zones & surface.Zone) != 0) Keep(surface.Paint(brush));
 

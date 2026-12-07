@@ -90,6 +90,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     private Window? _ownerWindow;
     private readonly List<Visual> _materialVisibilityAncestors = [];
     private bool _visibleForWindowMaterial;
+    private bool _playingForWindowMaterial;
     private IPointer? _seekPointer;
     private int _loopRestarts;
     internal static readonly float[] Rates = VideoRates.Cycle;
@@ -676,6 +677,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                 ancestor.PropertyChanged -= OnMaterialAncestorVisibilityChanged;
             _materialVisibilityAncestors.Clear();
             SetVisibleForWindowMaterial(false);
+            SetPlayingForWindowMaterial(false);
             if (_ownerWindow != null) _ownerWindow.Deactivated -= OnWindowDeactivated;
             DetachOwnerWindowExtras();
             _ownerWindow = null;
@@ -698,9 +700,11 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     private void RefreshVideoVisibility()
     {
         // Request an opaque window before showing the floating native overlay.
-        if (IsEffectivelyVisible) SetVisibleForWindowMaterial(true);
+        bool visible = IsEffectivelyVisible;
+        if (!UsesSoftwareVideo && visible) SetVisibleForWindowMaterial(true);
         SynchronizeNativeOverlaySurfaceVisibility();
-        if (!IsEffectivelyVisible) SetVisibleForWindowMaterial(false);
+        if (!UsesSoftwareVideo && !visible) SetVisibleForWindowMaterial(false);
+        if (UsesSoftwareVideo) SetPlayingForWindowMaterial(visible && _isPlaying);
     }
 
     private void SetVisibleForWindowMaterial(bool visible)
@@ -708,6 +712,13 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         if (_ownerWindow is not MainWindow owner || _visibleForWindowMaterial == visible) return;
         _visibleForWindowMaterial = visible;
         owner.ChangeWindowMaterialVideoCount(visible);
+    }
+
+    private void SetPlayingForWindowMaterial(bool playing)
+    {
+        if (_ownerWindow is not MainWindow owner || _playingForWindowMaterial == playing) return;
+        _playingForWindowMaterial = playing;
+        owner.ChangeWindowMaterialPlaybackCount(playing);
     }
 
     // Nothing awaits a detach handler, so a failed stop would escape as an unhandled UI-thread exception. A failed
@@ -750,6 +761,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     }
     private void RefreshTransportPresentation()
     {
+        if (UsesSoftwareVideo) SetPlayingForWindowMaterial(IsEffectivelyVisible && _isPlaying);
         void ActionName(Control control, string id, string label)
         {
             string tip = CommandCatalog.ShortcutTooltipDisplay(id, ShortcutContext) is string gesture ? label + " · " + gesture : label;
