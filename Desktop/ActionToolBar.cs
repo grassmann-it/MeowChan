@@ -755,12 +755,18 @@ public sealed class ActionToolBarPanel : StackPanel
             _moreSlot = more.Width;
             if (FitActions(owner, items, width, more.Width)) ApplyProjection(owner, items);
             double height = _overflow.Count > 0 ? more.Height : 0;
+            double inlineWidth = 0;
+            Control? previous = null;
             foreach (Control item in Children)
             {
                 if (!item.IsVisible) continue;
                 item.Measure(Size.Infinity);
                 height = Math.Max(height, item.DesiredSize.Height);
+                inlineWidth += LeadingGap(previous, item) + item.DesiredSize.Width;
+                previous = item;
             }
+            double measuredWidth = inlineWidth + ActionOverflowLayout.MenuSlot(_overflow.Count > 0, inlineWidth, more.Width);
+            if (measuredWidth > width + SlotTolerance && owner.RecordWiderInlineActions()) QueueFitCorrection();
             _separatorLayer.Measure(Size.Infinity);
             return new Size(_fittedWidth, height);
         }
@@ -869,13 +875,9 @@ public sealed class ActionToolBarPanel : StackPanel
         ActionToolBar? owner = Owner;
         if (owner?.OverflowHost == null) return base.ArrangeOverride(finalSize);
         _arrangedWidth = finalSize.Width;
-        // A parent can allocate less than its measure constraint. Remember that resolved slot
+        // A parent can allocate a different width than its measure constraint. Remember that resolved slot
         // for the next measure, coalescing any correction outside the current layout pass.
-        if (NeedsSlotCorrection() && !_slotCheckQueued)
-        {
-            _slotCheckQueued = true;
-            Dispatcher.UIThread.Post(CheckArrangedSlot, DispatcherPriority.Loaded);
-        }
+        if (NeedsSlotCorrection()) QueueFitCorrection();
         // One horizontal row with the bar's own gaps (the measure counted the same ones): the item gap between neighbours, the group gap
         // where a new group starts (the line stands in its middle), none between two joined segments and none at either end.
         // A trailing joined stretch group (ActionToolBar.Stretch) fills the free room at the end, before "More" when shown.
@@ -940,19 +942,24 @@ public sealed class ActionToolBarPanel : StackPanel
         return finalSize;
     }
 
-    private bool NeedsSlotCorrection()
+    private const double SlotTolerance = 0.5;
+
+    private bool NeedsSlotCorrection() =>
+        _lastFit is { } fit && Math.Abs(_arrangedWidth - fit.Width) > SlotTolerance;
+
+    private void QueueFitCorrection()
     {
-        const double roundingTolerance = 0.5;
-        if (_lastFit is not { } fit) return false;
-        return _arrangedWidth + roundingTolerance < Math.Min(fit.Width, _fittedWidth)
-            || _arrangedWidth > fit.Width + roundingTolerance;
+        if (_slotCheckQueued) return;
+        _slotCheckQueued = true;
+        Dispatcher.UIThread.Post(ApplyFitCorrection, DispatcherPriority.Loaded);
     }
 
-    private void CheckArrangedSlot()
+    private void ApplyFitCorrection()
     {
         _slotCheckQueued = false;
-        if (!this.IsAttachedToVisualTree() || !NeedsSlotCorrection()) return;
-        _slotCorrection = (_measureWidth, _arrangedWidth);
+        if (!this.IsAttachedToVisualTree() || Owner is not { } owner) return;
+        if (NeedsSlotCorrection()) _slotCorrection = (_measureWidth, _arrangedWidth);
+        else if (_lastFit?.Revision == owner.LayoutRevision) return;
         InvalidateMeasure();
     }
 

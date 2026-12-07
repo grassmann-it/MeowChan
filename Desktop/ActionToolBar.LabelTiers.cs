@@ -188,6 +188,35 @@ public sealed partial class ActionToolBar
         return widths;
     }
 
+    // A control's real inline width can grow after the fit was calculated.
+    // Keep the observed width for every tier that uses that same presentation.
+    internal bool RecordWiderInlineActions()
+    {
+        if (_tierWidths is not { } widths || _labelItems is not { } labels) return false;
+        int tierCount = widths.GetLength(0);
+        int tier = Math.Min(LabelTier, tierCount - 1);
+        bool changed = false;
+        for (int i = 0; i < GeneratedItems.Length; i++)
+        {
+            Control item = GeneratedItems[i];
+            if (!item.IsVisible || IsOmitted(item) || item.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass)) continue;
+            double actual = item.DesiredSize.Width;
+            if (actual <= widths[tier, i]) continue;
+            int label = Array.FindIndex(labels, entry => ReferenceEquals(entry.Item, item));
+            int compactFrom = label < 0 ? tierCount : labels[label].CompactFrom;
+            bool compact = tier >= compactFrom;
+            int firstTier = compact ? compactFrom : 0;
+            int lastTier = compact ? tierCount - 1 : compactFrom - 1;
+            for (int j = firstTier; j <= lastTier; j++)
+                widths[j, i] = actual;
+            changed = true;
+        }
+        if (!changed) return false;
+        UpdateLabelNeeds(widths, _labelMoreWidth);
+        LayoutRevision++;
+        return true;
+    }
+
     private (Control Item, int CompactFrom)[]? _labelItems;
     private (Control Item, int CompactFrom)[]? _appliedLabelItems;
 }

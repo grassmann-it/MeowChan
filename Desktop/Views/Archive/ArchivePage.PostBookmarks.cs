@@ -124,8 +124,7 @@ public partial class ArchivePage
             e.Handled = true;
             CloseReaderBookmarks(restoreFocus: true);
         };
-        if (ReaderToolbar.Parent is Panel tools)
-            tools.Children.Insert(tools.Children.IndexOf(ReaderToolbar) + 1, _readerBookmarkPanel);
+        ReaderHeaderRows.Children.Insert(ReaderHeaderRows.Children.IndexOf(ReaderToolbarRow) + 1, _readerBookmarkPanel);
         ReaderToolbar.SizeChanged += (_, _) =>
         {
             if (_readerBookmarkPanel.IsVisible && !CanShowReaderBookmarks) CloseReaderBookmarks(restoreFocus: true);

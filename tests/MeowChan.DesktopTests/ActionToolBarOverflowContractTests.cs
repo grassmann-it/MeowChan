@@ -174,6 +174,39 @@ public sealed class ActionToolBarOverflowContractTests
     });
 
     [Fact]
+    public void AChildThatGrowsBeyondItsCachedInlineWidthMovesIntoMore() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Border content = new() { Width = 60, Height = 20 };
+        Button leading = new() { Width = 140 };
+        Button action = new() { Content = content };
+        ToolBar.SetOverflowMode(leading, OverflowMode.Never);
+        ToolBar.SetOverflowMode(action, OverflowMode.AsNeeded);
+        ActionToolBar bar = new() { Items = { leading, action } };
+        Window window = new() { Width = 360, Height = 240, Content = bar };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            Assert.False(bar.More!.IsVisible);
+            Assert.Contains(action, bar.DirectHost!.Children);
+
+            content.Width = 320;
+            ContextGestures.Settle(window);
+            Assert.True(bar.More.IsEffectivelyVisible);
+            Assert.Same(action, Assert.Single(bar.OverflowHost!.Children));
+            Assert.Same(leading, Assert.Single(bar.DirectHost.Children));
+
+            BooruReviewTestPlatform.Resize(window, 640);
+            ContextGestures.Settle(window);
+            Assert.Empty(bar.OverflowHost.Children);
+            Assert.False(bar.More.IsVisible);
+            Assert.Equal(new[] { leading, action }, bar.DirectHost.Children.OfType<Button>());
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void HiddenPermissionFilteredAndViewOmittedActionsDoNotCount() => Run(fixture =>
     {
         fixture.AddAction().IsVisible = false; // context/permission filtering owns IsVisible, not IsEnabled
