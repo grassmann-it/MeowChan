@@ -1,3 +1,4 @@
+using MeowChan.Desktop.Feedback;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
@@ -408,17 +409,28 @@ internal static partial class BooruWorkbenchChecks
 
             // ---- notification after an automatic check that queued originals ----------------------------------------------------
             Require(Toasts(owner).Count == 0, "A notification was visible before any check.");
-            h.Watchers.RaiseCheckQueued(new BooruWatcherCheckNotice("w-active", "cat blue_eyes", 3));
-            await Program.WaitUntilAsync(() => Toasts(owner).Count == 1, () => "no notification for the queued originals");
-            FeedbackToastContent toast = Toasts(owner)[0];
-            Require(toast.Title == "Booru watcher" && toast.Message == "Watcher “cat blue_eyes” found new posts. Originals added to the download queue: 3.",
-                "Unexpected notification text: " + toast.Title + " / " + toast.Message);
-            Capture(owner, shots, "watcher-notification-light");
-            foreach (NotificationCard card in owner.GetVisualDescendants().OfType<NotificationCard>().ToArray()) card.Close();
-            await Program.WaitUntilAsync(() => Toasts(owner).Count == 0, () => "notification not closed");
-            h.Watchers.RaiseCheckQueued(new BooruWatcherCheckNotice("w-active", "cat blue_eyes", 0));
-            await Task.Delay(200);
-            Require(Toasts(owner).Count == 0, "A check that queued nothing was announced.");
+            Config toastConfig = owner.SessionHost.Config;
+            ToastLevel previousToastLevel = toastConfig.SourceToastLevel;
+            try
+            {
+                toastConfig.SourceToastLevel = ToastLevel.Important;
+                h.Watchers.RaiseCheckQueued(new BooruWatcherCheckNotice("w-active", "cat blue_eyes", 3));
+                await DialogFrameChecks.Settle();
+                Require(Toasts(owner).Count == 0, "A routine watcher result interrupted Important only mode.");
+                toastConfig.SourceToastLevel = ToastLevel.IncludeSuccesses;
+                h.Watchers.RaiseCheckQueued(new BooruWatcherCheckNotice("w-active", "cat blue_eyes", 3));
+                await Program.WaitUntilAsync(() => Toasts(owner).Count == 1, () => "no notification for the queued originals");
+                FeedbackToastContent toast = Toasts(owner)[0];
+                Require(toast.Title == "Booru watcher" && toast.Message == "Watcher “cat blue_eyes” found new posts. Originals added to the download queue: 3.",
+                    "Unexpected notification text: " + toast.Title + " / " + toast.Message);
+                Capture(owner, shots, "watcher-notification-light");
+                foreach (NotificationCard card in owner.GetVisualDescendants().OfType<NotificationCard>().ToArray()) card.Close();
+                await Program.WaitUntilAsync(() => Toasts(owner).Count == 0, () => "notification not closed");
+                h.Watchers.RaiseCheckQueued(new BooruWatcherCheckNotice("w-active", "cat blue_eyes", 0));
+                await Task.Delay(200);
+                Require(Toasts(owner).Count == 0, "A check that queued nothing was announced.");
+            }
+            finally { toastConfig.SourceToastLevel = previousToastLevel; }
 
             // a paused watcher: one explicit check, it stays paused
             int pausedChecks = h.Watchers.Checks;

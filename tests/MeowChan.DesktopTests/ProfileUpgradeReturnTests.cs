@@ -1,3 +1,4 @@
+using MeowChan.Desktop.Feedback;
 using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
@@ -1038,6 +1039,7 @@ public sealed class ProfileUpgradeReturnTests
         settings.FirstRunSetupPending = false;
         settings.Language = "en";
         settings.WindowWidth = width;
+        settings.ApplicationToastLevel = ToastLevel.IncludeSuccesses;
         settings.SaveConfig();
         await using DesktopSessionHost session = new(source, providers: [], admitProfileUpgrade: true);
         Assert.True(session.OfferProfileReturnAtStartup);

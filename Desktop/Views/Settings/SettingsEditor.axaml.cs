@@ -383,6 +383,7 @@ namespace MeowChan
             LoadDesignEffectsDraft(config);
             LoadLimitsDraft(config);
             LoadWorkViewSwitchNoticeDraft(config);
+            LoadToastDraft(config);
             LoadSystemNotificationsDraft(config);
             LoadReaderFindHistoryDraft(config);
             LoadReaderTagQuickSuggestionDraft(config);
@@ -1209,6 +1210,7 @@ namespace MeowChan
             AutomaticUpdateChecks = _config.AutomaticUpdateChecks;
             ShowInformationNotifications = _config.ShowInformationNotifications;
             LoadWorkViewSwitchNoticeDraft(_config);
+            LoadToastDraft(_config);
             LoadSystemNotificationsDraft(_config);
             LoadReaderFindHistoryDraft(_config);
             LoadReaderTagQuickSuggestionDraft(_config);
@@ -1234,6 +1236,7 @@ namespace MeowChan
             LoadDesignEffectsDraft(_config);
             LoadLimitsDraft(_config);
             LoadWorkViewSwitchNoticeDraft(_config);
+            LoadToastDraft(_config);
             LoadSystemNotificationsDraft(_config);
             LoadReaderFindHistoryDraft(_config);
             LoadReaderTagQuickSuggestionDraft(_config);
@@ -1419,6 +1422,7 @@ namespace MeowChan
                 RaiseQuickTagTextsChanged();
                 RaiseLimitsTextsChanged();
                 RaiseWorkViewNoticeTextsChanged();
+                RaiseToastTextsChanged();
                 RaiseSystemNotificationsTextsChanged();
                 RaiseReaderFindTextsChanged();
                 RaiseReaderTagTextsChanged();
@@ -1757,6 +1761,7 @@ namespace MeowChan
                 candidate.AutomaticUpdateChecks = AutomaticUpdateChecks;
                 candidate.ShowInformationNotifications = ShowInformationNotifications;
                 ApplyWorkViewSwitchNoticeDraft(candidate);
+                ApplyToastDraft(candidate);
                 ApplySystemNotificationsDraft(candidate);
                 ApplyReaderFindHistoryDraft(candidate);
                 ApplyReaderTagQuickSuggestionDraft(candidate);
@@ -1923,6 +1928,7 @@ namespace MeowChan
             AutomaticUpdateChecks = _config.AutomaticUpdateChecks;
             ShowInformationNotifications = _config.ShowInformationNotifications;
             LoadWorkViewSwitchNoticeDraft(_config);
+            LoadToastDraft(_config);
             LoadSystemNotificationsDraft(_config);
             LoadReaderFindHistoryDraft(_config);
             LoadReaderTagQuickSuggestionDraft(_config);
@@ -1948,6 +1954,7 @@ namespace MeowChan
             LoadDesignEffectsDraft(_config);
             LoadLimitsDraft(_config);
             LoadWorkViewSwitchNoticeDraft(_config);
+            LoadToastDraft(_config);
             LoadSystemNotificationsDraft(_config);
             LoadReaderFindHistoryDraft(_config);
             LoadReaderTagQuickSuggestionDraft(_config);

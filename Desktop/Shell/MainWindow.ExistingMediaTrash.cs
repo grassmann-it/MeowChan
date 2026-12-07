@@ -117,8 +117,7 @@ public partial class MainWindow
             if (Current())
             {
                 string key = error is MediaTrashCapacityException ? "mediaTrash.capacity" : "mediaTrash.moveFailed";
-                ShowNotification(title, Texts.T(key), _gallery?.IsEffectivelyVisible == true
-                    ? NotificationType.Information : NotificationType.Warning);
+                ShowNotification(title, Texts.T(key), NotificationType.Warning, operation: "media.trash.move");
             }
         }
         finally
@@ -146,7 +145,8 @@ public partial class MainWindow
         RefreshTrashMediaViews(moved);
         if (generation != GalleryContentGeneration()) return;
         ShowEssentialActionNotification(Texts.T("legacyTrash.title"), Texts.T("mediaTrash.moved", moved.Count),
-            NotificationType.Success, [new(Texts.T("mediaTrash.undo"), () => UndoMediaTrashAsync(moved), "rotate-ccw")]);
+            NotificationType.Success, [new(Texts.T("mediaTrash.undo"), () => UndoMediaTrashAsync(moved), "rotate-ccw")],
+            operation: "media.trash.undo");
         await WarnMediaTrashUsageAsync();
     }
 
@@ -161,7 +161,7 @@ public partial class MainWindow
         if (_isClosing) return;
         RefreshTrashMediaViews(moved);
         _legacyTrashDialog?.RefreshContentBoundary();
-        if (failed) ShowNotification(Texts.T("legacyTrash.title"), Texts.T("mediaTrash.restoreFailed"), NotificationType.Warning);
+        if (failed) ShowNotification(Texts.T("legacyTrash.title"), Texts.T("mediaTrash.restoreFailed"), NotificationType.Warning, operation: "media.trash.undo");
     }
 
     private async Task WarnMediaTrashUsageAsync()
@@ -174,7 +174,7 @@ public partial class MainWindow
             long bytes = MediaTrashPolicy.Size(visible);
             if (!_isClosing && generation == GalleryContentGeneration() && policy.WarnsAt(bytes))
                 ShowNotification(Texts.T("legacyTrash.title"),
-                    Texts.T("mediaTrash.warning", SizeText.Format(bytes), SizeText.Format(policy.Capacity)), NotificationType.Warning);
+                    Texts.T("mediaTrash.warning", SizeText.Format(bytes), SizeText.Format(policy.Capacity)), NotificationType.Warning, operation: "media.trash.capacity");
         }
         catch (Exception error) when (DesktopSessionHost.IsMediaTrashError(error)) { }
     }

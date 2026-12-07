@@ -30,7 +30,7 @@ public partial class MainWindow
             reason = plugins.BundledReviewBlockReasonKey();
         }
         ShowNotification(Texts.T("plugins.repair.review"), Texts.T(reason ?? "booru.ui.repair.notReady"),
-            NotificationType.Information);
+            NotificationType.Warning, operation: "plugins.repair.review");
     }
 
     private void InitializePluginPage()
@@ -157,7 +157,7 @@ public partial class MainWindow
         if (restarted.Count > 0) lines.Add(Texts.T("plugins.worker.restartedNotice", string.Join(", ", restarted.Distinct())));
         if (lines.Count > 0)
             ShowNotification(Texts.T("notification.session"), string.Join("\n", lines),
-                blocked.Count > 0 ? NotificationType.Warning : NotificationType.Information, operation: "plugins.worker.recovery");
+                blocked.Count > 0 ? NotificationType.Warning : NotificationType.Success, operation: "plugins.worker.recovery");
     }
 
     internal static (Dictionary<string, PluginWorkerRecoveryOutcome> Seen, List<string> Restarted, List<string> Blocked)

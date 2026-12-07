@@ -1,3 +1,4 @@
+using MeowChan.Desktop.Feedback;
 using System.Diagnostics;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -27,6 +28,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
         await window.StartupTimingRestoreTask.WaitAsync(token);
         Assert.True(window.ReadStartupTimingGates().RestoreCompleted, host.StartupError);
 
+        host.Config.SourceToastLevel = ToastLevel.IncludeSuccesses;
         PluginSession plugins = Assert.IsType<PluginSession>(host.Plugins);
         PluginWorkerClient worker = Assert.IsType<PluginWorkerClient>(await plugins.GetWorkerAsync(PluginId, token));
         string message = Texts.T("plugins.worker.restartedNotice", worker.Description.Name);

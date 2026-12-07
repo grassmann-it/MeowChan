@@ -92,7 +92,7 @@
         </Style>
     </UserControl.Styles>
     <Grid x:Name="SettingsRoot" RowDefinitions="Auto,*,Auto" AutomationProperties.Name="{Binding SettingsTitle}">
-        <StackPanel x:Name="SettingsHeader" Classes="workspace-page-header" Margin="{DynamicResource Workspace.Inset.SettingsHeading}" MaxWidth="1088" HorizontalAlignment="Center">
+        <StackPanel x:Name="SettingsHeader" Classes="workspace-page-header toast-top-bar" Margin="{DynamicResource Workspace.Inset.SettingsHeading}" MaxWidth="1088" HorizontalAlignment="Center">
             <Button x:Name="SettingsReaderReturn" Classes="subtle" IsVisible="False" IsEnabled="{Binding IsEditable}"
                     Content="{Binding SettingsReturnLabel}" HorizontalAlignment="Left" Click="OnSettingsReturnClick" />
             <StackPanel x:Name="SettingsTitleBlock" Classes="workspace-page-header">
@@ -112,7 +112,7 @@
             <!-- UX-LEDGER-09: search/actions and the form share the actual content column, not a second header grid.
                  The 10 dip inset matches SettingsContent; only the form scrolls. Hits overlay the page below the field. -->
             <Grid x:Name="SettingsContentColumn" Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,Auto,*">
-                <Grid x:Name="SettingsSearchActions" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" Margin="{x:Static local:SettingsHeaderLayout.SearchActionsMargin}">
+                <Grid x:Name="SettingsSearchActions" Classes="toast-top-bar" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" Margin="{x:Static local:SettingsHeaderLayout.SearchActionsMargin}">
                     <ContentControl x:Name="SettingsSearchHost" VerticalAlignment="Top" HorizontalContentAlignment="Stretch" />
                     <Button x:Name="SettingsMoreButton" Grid.Column="1" Classes="ghost" VerticalAlignment="Top" AutomationProperties.Name="{Binding SettingsMoreLabel}" Click="OnSettingsMoreClick" IsEnabled="{Binding IsEditable}" />
                 </Grid>
@@ -3681,6 +3681,83 @@
                 </StackPanel>
                 <StackPanel x:Name="SettingsNotificationsSection" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
                     <TextBlock Text="{Binding NotificationsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding ToastSettingsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ToastPositionFieldLabel" Text="{Binding ToastPositionLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="ToastPositionInput" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding ToastPositionChoices}" SelectedIndex="{Binding ToastPositionIndex, Mode=TwoWay}" AutomationProperties.Name="{Binding ToastPositionLabel}" AutomationProperties.HelpText="{Binding ToastPositionHint}" AutomationProperties.LabeledBy="{Binding ElementName=ToastPositionFieldLabel}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="DownloadToastLevelFieldLabel" Text="{Binding DownloadToastLevelLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="DownloadToastLevelInput" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding ToastLevelChoices}" SelectedIndex="{Binding DownloadToastLevelIndex, Mode=TwoWay}" AutomationProperties.Name="{Binding DownloadToastLevelLabel}" AutomationProperties.HelpText="{Binding ToastSettingsHint}" AutomationProperties.LabeledBy="{Binding ElementName=DownloadToastLevelFieldLabel}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="LibraryToastLevelFieldLabel" Text="{Binding LibraryToastLevelLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="LibraryToastLevelInput" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding ToastLevelChoices}" SelectedIndex="{Binding LibraryToastLevelIndex, Mode=TwoWay}" AutomationProperties.Name="{Binding LibraryToastLevelLabel}" AutomationProperties.HelpText="{Binding ToastSettingsHint}" AutomationProperties.LabeledBy="{Binding ElementName=LibraryToastLevelFieldLabel}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="SourceToastLevelFieldLabel" Text="{Binding SourceToastLevelLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="SourceToastLevelInput" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding ToastLevelChoices}" SelectedIndex="{Binding SourceToastLevelIndex, Mode=TwoWay}" AutomationProperties.Name="{Binding SourceToastLevelLabel}" AutomationProperties.HelpText="{Binding ToastSettingsHint}" AutomationProperties.LabeledBy="{Binding ElementName=SourceToastLevelFieldLabel}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ApplicationToastLevelFieldLabel" Text="{Binding ApplicationToastLevelLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="ApplicationToastLevelInput" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding ToastLevelChoices}" SelectedIndex="{Binding ApplicationToastLevelIndex, Mode=TwoWay}" AutomationProperties.Name="{Binding ApplicationToastLevelLabel}" AutomationProperties.HelpText="{Binding ToastSettingsHint}" AutomationProperties.LabeledBy="{Binding ElementName=ApplicationToastLevelFieldLabel}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ToastVisibleCountFieldLabel" Text="{Binding ToastVisibleCountLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ToastVisibleCountHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Classes="settings-control">
+                                <desktop:SettingsNumberInput x:Name="ToastVisibleCountInput" Value="{Binding ToastVisibleCount, Mode=TwoWay}" Minimum="{Binding ToastVisibleCountMinimum}" Maximum="{Binding ToastVisibleCountMaximum}" Increment="1" AutomationProperties.Name="{Binding ToastVisibleCountLabel}" AutomationProperties.HelpText="{Binding ToastVisibleCountHelp}" AutomationProperties.LabeledBy="{Binding ElementName=ToastVisibleCountFieldLabel}" />
+                                <TextBlock x:Name="ToastVisibleCountInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ToastMinimumWidthFieldLabel" Text="{Binding ToastMinimumWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ToastMinimumWidthHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Classes="settings-control">
+                                <desktop:SettingsNumberInput x:Name="ToastMinimumWidthInput" Value="{Binding ToastMinimumWidth, Mode=TwoWay}" Minimum="{Binding ToastMinimumWidthMinimum}" Maximum="{Binding ToastMinimumWidthMaximum}" Increment="1" AutomationProperties.Name="{Binding ToastMinimumWidthLabel}" AutomationProperties.HelpText="{Binding ToastMinimumWidthHelp}" AutomationProperties.LabeledBy="{Binding ElementName=ToastMinimumWidthFieldLabel}" />
+                                <TextBlock x:Name="ToastMinimumWidthInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ToastMaximumWidthFieldLabel" Text="{Binding ToastMaximumWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ToastMaximumWidthHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Classes="settings-control">
+                                <desktop:SettingsNumberInput x:Name="ToastMaximumWidthInput" Value="{Binding ToastMaximumWidth, Mode=TwoWay}" Minimum="{Binding ToastMaximumWidthMinimum}" Maximum="{Binding ToastMaximumWidthMaximum}" Increment="1" AutomationProperties.Name="{Binding ToastMaximumWidthLabel}" AutomationProperties.HelpText="{Binding ToastMaximumWidthHelp}" AutomationProperties.LabeledBy="{Binding ElementName=ToastMaximumWidthFieldLabel}" />
+                                <TextBlock x:Name="ToastMaximumWidthInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -4128,7 +4205,7 @@
             </Grid>
         </Grid>
         <Border Grid.Row="2" Classes="workspace-dialog-footer">
-            <Grid x:Name="SettingsFooter" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" RowSpacing="{StaticResource Workspace.Space.8}" HorizontalAlignment="Center" MaxWidth="1088">
+            <Grid x:Name="SettingsFooter" Classes="toast-bottom-bar" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" RowSpacing="{StaticResource Workspace.Space.8}" HorizontalAlignment="Center" MaxWidth="1088">
                 <!-- A DockPanel, not a horizontal StackPanel: the stack measured the busy line at infinite width, so a long status never wrapped
                      and ran under the footer's buttons or out of a narrow window. -->
                 <DockPanel x:Name="SettingsFooterStatus" VerticalAlignment="Center">

@@ -30,8 +30,6 @@ public partial class MainWindow : Window
     private readonly Config _config;
     private readonly DesktopSessionHost _session;
     private readonly CoalescedUiUpdate _sessionRefresh;
-    private readonly WindowNotificationManager _notificationManager;
-    private readonly WindowNotificationManager _essentialNotificationManager;
 
     private readonly Dictionary<long, ThreadRow> _threadRows = new Dictionary<long, ThreadRow>();
     private readonly Dictionary<long, BoardRow> _boardRows = new Dictionary<long, BoardRow>();
@@ -143,18 +141,10 @@ public partial class MainWindow : Window
                 OnBoardPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
             AddHandler(KeyDownEvent, OnKeyDown, handledEventsToo: true);
 
-            _notificationManager = new WindowNotificationManager(this)
+            WorkspaceToasts.Configure(_config);
+            WorkspaceRoot.LayoutUpdated += (_, _) =>
             {
-                Position = NotificationPosition.TopRight,
-                Margin = new Thickness(0, WorkspaceMetrics.NoticeTopOffset, 0, 0),
-                MaxItems = 3
-            };
-            // Watch-removal Undo is the only way back. Keep every live batch until its own
-            // expiry or explicit close, in a separate corner so ordinary toasts cannot cover it.
-            _essentialNotificationManager = new WindowNotificationManager(this)
-            {
-                Position = NotificationPosition.BottomRight,
-                MaxItems = int.MaxValue
+                if (WorkspaceToasts.HasNotices) RefreshToastPlacement();
             };
             InitializeSystemNotifications();
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.pages")) InitializeWorkspacePages();
@@ -279,14 +269,14 @@ public partial class MainWindow : Window
 
         if (SessionHost.OfferProfileReturnAtStartup && !SessionHost.LegacyProfileSourceChanged)
             ShowNotification(ProfileUpgradeCatalog.MigratedTitle, ProfileUpgradeCatalog.MigratedMessage,
-                NotificationType.Information, operation: "profile.upgrade.completed");
+                NotificationType.Success, operation: "profile.upgrade.completed");
 
         if (SessionHost.UpgradeMediaLinksSkipped > 0)
             ShowNotification(ProfileUpgradeCatalog.UpgradeTitle, ProfileUpgradeCatalog.MediaLinksSkipped(SessionHost.UpgradeMediaLinksSkipped),
                 NotificationType.Warning, operation: "profile.upgrade.mediaLinks");
 
         if (EffectiveShortcutBindings.Build(_config.ShortcutBindings).Issues.Any(EffectiveShortcutBindings.NeedsStartupWarning))
-            ShowNotification(Texts.T("shortcuts.title"), Texts.T("shortcuts.warning"), NotificationType.Warning);
+            ShowNotification(Texts.T("shortcuts.title"), Texts.T("shortcuts.warning"), NotificationType.Warning, operation: "shortcuts.load");
 
         foreach (string warning in Texts.Warnings)
         {
@@ -1405,6 +1395,7 @@ public partial class MainWindow : Window
             string readerColorSchemeBefore = _config.ReaderColorScheme;
             double readerFontDipBefore = _config.EffectiveReaderFontDip;
             bool readingFilesCleanedUp = await _session.ApplySettingsAsync(candidate);
+            WorkspaceToasts.Configure(_config);
             _session.SetDownloadCompletionTracking(!_isClosing && _config.SystemNotifyDownloads);
             if (_session.BackgroundWork.DeferBackgroundWork) _mediaPage?.DeferAudioProbe();
             _booruPage?.View.RefreshTabTitles();

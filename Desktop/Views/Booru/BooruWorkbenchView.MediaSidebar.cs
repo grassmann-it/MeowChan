@@ -14,6 +14,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.PluginSdk;
+using MeowChan.Desktop.Feedback;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -287,6 +288,7 @@ internal sealed partial class BooruWorkbenchView
             ? _sidebarContent?.Row.Post.PostId ?? _cursorPostId : null;
         bool wasVisible = _mediaSidebar.IsVisible;
         _mediaSidebar.IsVisible = visible;
+        _mediaSidebar.Classes.Set(ToastHost.RightPaneClass, true);
         if (visible && !wasVisible)
             MeowChan.Desktop.Motion.CompositionMotion.RevealDock(_mediaSidebar, MeowChan.Desktop.Motion.DockEdge.Right);
         else if (!visible && wasVisible)

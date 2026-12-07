@@ -29,7 +29,7 @@ public partial class MainWindow
                         owner.ChangeLayoutChoice(mode, previous);
                     return Task.CompletedTask;
                 })
-            ], () => { if (ReferenceEquals(_galleryLayoutToast, content)) _galleryLayoutToast = null; });
+            ], () => { if (ReferenceEquals(_galleryLayoutToast, content)) _galleryLayoutToast = null; }, operation: "gallery.layout.undo");
         _galleryLayoutToast = content;
     }
 
@@ -37,6 +37,6 @@ public partial class MainWindow
     {
         FeedbackToastContent? content = _galleryLayoutToast;
         _galleryLayoutToast = null;
-        if (content != null) _notificationManager.Close(content);
+        if (content != null) WorkspaceToasts.Close(content);
     }
 }

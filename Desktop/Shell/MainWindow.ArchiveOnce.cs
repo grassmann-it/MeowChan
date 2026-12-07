@@ -31,7 +31,7 @@ public partial class MainWindow
             switch (result.Status)
             {
                 case AdmissionStatus.Added:
-                    ReportArchiveOnce("queued", NotificationType.Information);
+                    ReportArchiveOnce("queued", NotificationType.Success);
                     break;
                 case AdmissionStatus.AlreadyPresent:
                     ReportArchiveOnce("duplicate", NotificationType.Information);

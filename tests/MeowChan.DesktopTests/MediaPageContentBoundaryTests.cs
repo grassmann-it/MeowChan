@@ -1,3 +1,4 @@
+using MeowChan.Desktop.Feedback;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -655,6 +656,7 @@ public sealed class MediaPageContentBoundaryTests
             await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Explicit, BooruPostClaimRating.Explicit);
         await using DesktopSessionHost session = CreateSession(temporary.Path);
         await using MainWindow window = await ShowWindowAsync(session);
+        session.Config.LibraryToastLevel = ToastLevel.IncludeSuccesses;
         MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
         Button media = ById<Button>(window, "MediaNavigationButton");
         media.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));

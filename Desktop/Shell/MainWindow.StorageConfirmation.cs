@@ -174,7 +174,7 @@ public partial class MainWindow
         FeedbackToastContent? toast = _storageProgressToast;
         _storageProgressToast = null;
         if (_isClosing) return;
-        if (toast != null) _notificationManager.Close(toast);
+        if (toast != null) WorkspaceToasts.Close(toast);
         RefreshWorkspaceStatusText();
     }
 
@@ -191,7 +191,7 @@ public partial class MainWindow
             ], () =>
             {
                 if (ReferenceEquals(_storageProgressToast, content)) _storageProgressToast = null;
-            });
+            }, operation: "downloads.confirmLocation.progress");
         _storageProgressToast = content;
     }
 
@@ -203,7 +203,7 @@ public partial class MainWindow
         {
             if (!DiagnosticsSegmentShown)
                 ShowNotification(title, StorageResultText(result),
-                    result.Unresolved == 0 ? NotificationType.Success : NotificationType.Information, operation: "downloads.confirmLocation");
+                    result.Unresolved == 0 ? NotificationType.Success : NotificationType.Warning, operation: "downloads.confirmLocation");
             return;
         }
         ShowNotification(title, Texts.T("archive.localCheck.canceled"), NotificationType.Information, operation: "downloads.confirmLocation");
@@ -274,7 +274,7 @@ public partial class MainWindow
         catch (Exception error)
         {
             Serilog.Log.Warning(error, "Storage confirmation failed");
-            if (!_isClosing) ShowNotification(Texts.T("work.confirmLocation"), Texts.T("work.storageFailed", path), NotificationType.Error);
+            if (!_isClosing) ShowNotification(Texts.T("work.confirmLocation"), Texts.T("work.storageFailed", path), NotificationType.Error, operation: "downloads.confirmLocation");
         }
         finally
         {

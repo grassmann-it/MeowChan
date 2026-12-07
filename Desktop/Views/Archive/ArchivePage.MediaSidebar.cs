@@ -24,6 +24,7 @@ using MeowChan.Favorites;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Storage;
 using MeowChan.Tags;
+using MeowChan.Desktop.Feedback;
 
 namespace MeowChan;
 
@@ -419,6 +420,7 @@ public partial class ArchivePage
         double width = ReaderMediaSidebarRules.EffectiveWidth(media.SidebarWidth, readerWidth, gaps);
         if (!force && shown == _mediaSidebarShown && media.SidebarRight == _mediaSidebarRight && (!shown || width == _mediaSidebarAppliedWidth)) return;
         _mediaSidebarRight = media.SidebarRight;
+        sidebar.Classes.Set(ToastHost.RightPaneClass, _mediaSidebarRight);
         _mediaSidebarAppliedWidth = width;
         if (!large && !shown) CollapseArchiveViewColumns();
         else

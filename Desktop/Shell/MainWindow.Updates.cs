@@ -62,7 +62,7 @@ public partial class MainWindow
         RefreshTray();
         // The footer notice and tray entry stay while an update is available; the toast is the one interruption.
         if (_updateNotifier.Evaluate(view, _config.AutomaticUpdateChecks,
-                SessionFeedbackStore.AllowsPopup(_config, FeedbackCategory.Information)) is { } announced)
+                ToastPolicy.Allows(_config, "update.available", FeedbackCategory.Information, hasAction: true)) is { } announced)
             ShowUpdateAvailableToast(announced);
         if (_updateNotice != null)
         {
@@ -128,10 +128,9 @@ public partial class MainWindow
         if (!ShouldOfferWhatsNewAfterUpgrade(_config.WhatsNewSeenVersion, currentVersion, hasBundledNotes)) return;
         _whatsNewUpgradeHandled = true;
         OpenActions.Start(() => _session.SaveViewPreferencesAsync(c => c.WhatsNewSeenVersion = currentVersion), "whatsNew.seen");
-        if (SessionFeedbackStore.AllowsPopup(_config, FeedbackCategory.Information))
-            ShowActionNotification(Texts.T("about.whatsNew.toastTitle", currentVersion), Texts.T("about.whatsNew.toastMessage"),
-                NotificationType.Information, [new FeedbackToastAction(Texts.T("about.whatsNew.open"), ShowWhatsNewAsync)],
-                operation: "about.whatsNew");
+        ShowActionNotification(Texts.T("about.whatsNew.toastTitle", currentVersion), Texts.T("about.whatsNew.toastMessage"),
+            NotificationType.Information, [new FeedbackToastAction(Texts.T("about.whatsNew.open"), ShowWhatsNewAsync)],
+            operation: "about.whatsNew");
     }
 
     internal async Task ShowWhatsNewAsync()

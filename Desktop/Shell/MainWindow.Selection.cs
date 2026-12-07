@@ -450,7 +450,7 @@ public partial class MainWindow
         if (_isClosing) return;
         if (removed.Count > 0) ShowWatchRemovedToast(new WatchRemovalUndo(removed, ReadmitRemovedWatchesAsync));
         if (archiveRequestsStopped > 0)
-            ReportArchiveOnce("stopped", NotificationType.Information, archiveRequestsStopped);
+            ReportArchiveOnce("stopped", NotificationType.Success, archiveRequestsStopped);
     }
 
     // The undo is an action, not information (DL-03): it is offered whatever the popup settings say. Several watches removed at once
@@ -466,7 +466,7 @@ public partial class MainWindow
         switch (outcome)
         {
             case WatchUndoOutcome.Restored:
-                ShowNotification(Texts.T("notification.session"), Texts.T("watch.undoDone", undo.Restored), NotificationType.Information, operation: "watch.undo");
+                ShowNotification(Texts.T("notification.session"), Texts.T("watch.undoDone", undo.Restored), NotificationType.Success, operation: "watch.undo");
                 break;
             case WatchUndoOutcome.Partial:
                 ShowNotification(Texts.T("notification.session"), Texts.T("watch.undoPartial", undo.Count - undo.Restored, undo.Count), NotificationType.Warning, operation: "watch.undo");
@@ -574,12 +574,13 @@ public partial class MainWindow
         {
             string text = CheckActionText.ForResult(responses[0].Status, responses[0].Target.Kind);
             if (frozen.Length > 1) text += " · " + responses.Count + "/" + frozen.Length;
-            ShowNotification(Texts.T("notification.session"), text, NotificationType.Information, context: string.Join(",", frozen.Select(target => target.WatchId)), operation: "selection.check");
+            ShowNotification(Texts.T("notification.session"), text, NotificationType.Success, context: string.Join(",", frozen.Select(target => target.WatchId)), operation: "selection.check");
         }
         if (retried) ShowNotification(Texts.T("notification.session"), acceptedMedia == 0
             ? Texts.T(RetryNoneKey(frozen.Where(target => target.Kind == DiagnosticTargetKind.Thread).Select(target => target.WatchId)))
             : Texts.Count(_session.Projection.IsPaused ? "work.retryPaused" : "work.retryAccepted", acceptedMedia) + (frozen.Length > 1 ? " " + scope.Describe() : string.Empty),
-            NotificationType.Information, context: string.Join(",", frozen.Select(target => target.WatchId)), operation: "selection.media-retry");
+            acceptedMedia == 0 ? NotificationType.Warning : NotificationType.Success,
+            context: string.Join(",", frozen.Select(target => target.WatchId)), operation: "selection.media-retry");
         return true;
     }
 

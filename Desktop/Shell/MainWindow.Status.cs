@@ -85,7 +85,7 @@ public partial class MainWindow
         _statusPage = new StatusPage();
         _statusPage.SegmentRequested += segment => SelectStatusSegment(segment, focusContent: false);
         _statusPage.CopySummaryRequested += summary => OpenActions.Start(() => CopyUrlsAsync([summary], message =>
-            ShowNotification(Texts.T("nav.status"), message, NotificationType.Warning)), "status.copySummary");
+            ShowNotification(Texts.T("nav.status"), message, NotificationType.Warning, operation: "status.copySummary")), "status.copySummary");
         _statusPage.ShowSegment(CurrentStatusSegment);
         StatusPageHost.Content = _statusPage;
     }
