@@ -482,15 +482,15 @@ public sealed class TaglineTests : IDisposable
         Assert.Equal("now with 100% more cats", pool.Single(entry => entry.Id == "cats").Text);
         Assert.Equal("now with booru support", pool.Single(entry => entry.Id == "booru").Text);
         Assert.Equal("light mode now less flashbang", pool.Single(entry => entry.Id == "flashbang").Text);
-        Assert.Equal("now with 600% more Booru", pool.Single(entry => entry.Id == "morebooru").Text);
-        Assert.Equal("Dark Mode is now 20% darker", pool.Single(entry => entry.Id == "darkerdarkmode").Text);
-        Assert.Equal("slightly less bloated than JDownloader", pool.Single(entry => entry.Id == "lessjdownloader").Text);
-        Assert.Equal("now with 30% less bloat", pool.Single(entry => entry.Id == "lessbloat").Text);
-        Assert.Equal("up to 90% less idle CPU", pool.Single(entry => entry.Id == "lessidlecpu").Text);
-        Assert.Equal("55% fewer disk reads in the tray. your SSD approves", pool.Single(entry => entry.Id == "fewerreads").Text);
+        Assert.Equal("a new row of Booru tabs", pool.Single(entry => entry.Id == "morebooru").Text);
+        Assert.Equal("dark mode for late-night scrolling", pool.Single(entry => entry.Id == "darkerdarkmode").Text);
+        Assert.Equal("the cat packed the download queue", pool.Single(entry => entry.Id == "lessjdownloader").Text);
+        Assert.Equal("the cat tidied up the workspace", pool.Single(entry => entry.Id == "lessbloat").Text);
+        Assert.Equal("the cat lets the CPU nap in the tray", pool.Single(entry => entry.Id == "lessidlecpu").Text);
+        Assert.Equal("even the disk gets a turn to nap", pool.Single(entry => entry.Id == "fewerreads").Text);
         Assert.Equal("naps in the tray, wakes up for new posts", pool.Single(entry => entry.Id == "traynap").Text);
-        Assert.Equal("trimmed 90% of the idle zoomies", pool.Single(entry => entry.Id == "idlezoomies").Text);
-        Assert.Equal("lighter than your browser tab of 4chan", pool.Single(entry => entry.Id == "lighter4chantab").Text);
+        Assert.Equal("the cat saves its zoomies for new posts", pool.Single(entry => entry.Id == "idlezoomies").Text);
+        Assert.Equal("close the tab, keep the thread", pool.Single(entry => entry.Id == "lighter4chantab").Text);
         Assert.Equal("checks your files without reading them all", pool.Single(entry => entry.Id == "checkwithoutreading").Text);
         Assert.Equal("knows a changed file when it sees one", pool.Single(entry => entry.Id == "knowschangedfile").Text);
         Assert.Equal("endchan, and now also its other half", pool.Single(entry => entry.Id == "endchanotherhalf").Text);
@@ -506,10 +506,10 @@ public sealed class TaglineTests : IDisposable
     {
         (string Id, string English)[] expected =
         [
-            ("lessjdownloader", "slightly less bloated than JDownloader"),
-            ("lessbloat", "now with 30% less bloat"),
-            ("lessidlecpu", "up to 90% less idle CPU"),
-            ("fewerreads", "55% fewer disk reads in the tray. your SSD approves")
+            ("lessjdownloader", "the cat packed the download queue"),
+            ("lessbloat", "the cat tidied up the workspace"),
+            ("lessidlecpu", "the cat lets the CPU nap in the tray"),
+            ("fewerreads", "even the disk gets a turn to nap")
         ];
         Version release120 = new(1, 2, 0);
         foreach (string language in AllLanguages)
@@ -535,8 +535,8 @@ public sealed class TaglineTests : IDisposable
         (string Id, string English)[] expected =
         [
             ("traynap", "naps in the tray, wakes up for new posts"),
-            ("idlezoomies", "trimmed 90% of the idle zoomies"),
-            ("lighter4chantab", "lighter than your browser tab of 4chan"),
+            ("idlezoomies", "the cat saves its zoomies for new posts"),
+            ("lighter4chantab", "close the tab, keep the thread"),
             ("checkwithoutreading", "checks your files without reading them all"),
             ("knowschangedfile", "knows a changed file when it sees one"),
             ("endchanotherhalf", "endchan, and now also its other half"),
