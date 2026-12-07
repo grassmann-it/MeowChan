@@ -1557,6 +1557,12 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _readPosts.IsVisible = false;
         if (entry.Kind == SavedMediaKind.Video)
         {
+            if (!this.IsAttachedToVisualTree())
+            {
+                // A newly opened ContentControl can attach its viewer on the next layout turn.
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+                if (request != _request || cancellationToken.IsCancellationRequested || AllowsMedia?.Invoke(entry) == false) return;
+            }
             if (!VideoPlaybackHost.CanPlay(this) || _videoSuspended)
             {
                 _videoSuspended = true;
