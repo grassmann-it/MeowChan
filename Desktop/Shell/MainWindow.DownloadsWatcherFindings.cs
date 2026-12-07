@@ -159,6 +159,18 @@ public partial class MainWindow
         }, change.ContentChanged ? DispatcherPriority.Send : DispatcherPriority.Background);
     }
 
+    private void OnDownloadsWatcherUnspecifiedInvalidation(WatcherSource source)
+    {
+        long revision = source.Model.FindingsRevision;
+        if (source.Invalidations.ContainsKey(revision)) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (DownloadsWatcherTabShowing && ReferenceEquals(SelectedDownloadsWatcher?.Owner, source)
+                && _downloadsWatcherDetails is { } details && details.FindingsRevision < revision)
+                RenderDownloadsWatcherInspector();
+        }, DispatcherPriority.Send);
+    }
+
     private void OnDownloadsWatcherRulesChanged()
     {
         void Invalidate()
@@ -525,7 +537,7 @@ public partial class MainWindow
             if (resolved.TryGetValue(finding.Post, out var start) && start.Entry is { } first)
             {
                 var entries = sequence.Select(row => resolved.GetValueOrDefault(row.Post).Entry).OfType<GalleryEntry>().ToArray();
-                await OpenMediaGalleryAsync(entries, first.EntryKey, origin, stillRequested: Current);
+                await OpenMediaGalleryAsync(entries, first.EntryKey, origin, stillRequested: Current, protectWatcherPreviews: true);
             }
             else ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"),
                 Avalonia.Controls.Notifications.NotificationType.Warning, operation: "inspector.gallery");

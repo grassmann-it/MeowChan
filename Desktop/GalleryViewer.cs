@@ -23,6 +23,7 @@ using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.MediaActions;
@@ -1574,6 +1575,13 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             || _gifPlayPause.IsKeyboardFocusWithin)
             FocusGallerySurface();
         CancelLoads(); int request = ++_request;
+        if (_entry?.EntryKey != entry.EntryKey) _watcherGalleryRevealed = null;
+        _watcherGalleryTreatment = WatcherGalleryTreatment(entry);
+        if (_watcherGalleryTreatment != BooruPreviewTreatment.Show && _video is not null)
+        {
+            _video.IsVisible = false;
+            UseNativeVideoOverlay(false);
+        }
         CloseFavoriteConfirm(); // A question never survives a medium or generation change.
         Task gifRetired = RetireGifAsync();
         BeginSlideshowMedia(entry);
@@ -1626,6 +1634,13 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             _video.IsVisible = false;
         }
         if (AllowsMedia?.Invoke(entry) == false) return;
+        if (_watcherGalleryTreatment != BooruPreviewTreatment.Show && _watcherGalleryRevealed != entry.EntryKey)
+        {
+            UseNativeVideoOverlay(false);
+            SetVideoFallbackLayout(false);
+            await ShowWatcherGalleryPreviewAsync(entry, request, cancellationToken);
+            return;
+        }
         if (entry.Kind != SavedMediaKind.Video)
         {
             UseNativeVideoOverlay(false);
@@ -2468,6 +2483,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     }
     private void ClearBitmaps()
     {
+        ClearWatcherGalleryPreview();
         ClearSpread();
         ClearBlurredBackdrop();
         Motion.CompositionMotion.ClearImageSwitch(_image, preserveOpacity: _spreadStage.IsVisible);

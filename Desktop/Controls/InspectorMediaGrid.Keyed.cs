@@ -77,7 +77,12 @@ internal sealed partial class InspectorMediaGrid
     {
         int index = IndexOf(key);
         if (index < 0) return;
-        if (focus) FocusItem(index);
+        if (focus)
+        {
+            UpdateLayout();
+            FocusItem(index);
+            if (!IsKeyboardFocusWithin) Focus(NavigationMethod.Directional);
+        }
         else
         {
             SelectedIndex = index;
@@ -95,6 +100,7 @@ internal sealed partial class InspectorMediaGrid
     internal int ApplyKeyed(IReadOnlyList<InspectorKeyedMediaItem> items, bool keepAnchor)
     {
         var old = _entries.Cast<InspectorKeyedMediaItem>().ToDictionary(item => item.Key);
+        var wanted = items.Select(item => item.Key).ToHashSet();
         var anchor = keepAnchor ? CaptureKeyedAnchor() : null;
         BooruPostKey? anchorKey = anchor is { } a ? (RowAt(a.Index) as InspectorKeyedMediaItem)?.Key : null;
         BooruPostKey? selection = SelectedPost;
@@ -105,6 +111,16 @@ internal sealed partial class InspectorMediaGrid
         _panel.BeginKeyedUpdate();
         try
         {
+            // Remove obsolete rows first when there is overlap, so a deletion does not move every survivor.
+            // A disjoint replacement inserts the new rows before removing the old ones.
+            if (wanted.Overlaps(old.Keys))
+                for (int remove = _entries.Count - 1; remove >= 0; remove--)
+                    if (_entries[remove] is InspectorKeyedMediaItem previous && !wanted.Contains(previous.Key))
+                    {
+                        _entries.RemoveAt(remove);
+                        changed = true;
+                    }
+
             int index = 0;
             foreach (var item in items)
             {

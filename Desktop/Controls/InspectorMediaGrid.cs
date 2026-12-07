@@ -418,7 +418,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             if (owner.UseKeyedItems)
             {
                 _protectedPreview = new(_image, hint: BooruPreviewHint.Badge) { IsHitTestVisible = false };
-                _findingBadge = new() { FixedSlot = true };
+                _findingBadge = new() { FixedSlot = true, Name = "InspectorMediaFindingBadge" };
             }
             AutomationProperties.SetAccessibilityView(_new, AccessibilityView.Raw);
             _new[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Accent");

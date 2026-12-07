@@ -106,7 +106,7 @@ public partial class MainWindow
 
     internal async Task<IReadOnlyList<GalleryEntry>?> OpenMediaGalleryAsync(IReadOnlyList<GalleryEntry> entries, GalleryEntryKey start, Control? origin = null,
         Func<bool>? stillRequested = null, ThreadMediaPositions? threadMedia = null, ThreadGalleryPositions? threadPositions = null,
-        bool startAtFirstAllowed = false, int? stampScopeTotal = null)
+        bool startAtFirstAllowed = false, int? stampScopeTotal = null, bool protectWatcherPreviews = false)
     {
         stillRequested ??= _archivePage?.GallerySelectionGuard ?? ArchiveGalleryHandoffGuard();
         if (stillRequested?.Invoke() == false) return null;
@@ -125,7 +125,8 @@ public partial class MainWindow
         GalleryViewer? opened = await StartGalleryAsync(Array.Empty<ResourceId>(), origin, visible, start, stillRequested: stillRequested,
             threadPositions: visible.Count != entries.Count ? null
                 : threadPositions ?? (threadMedia == null ? null : ThreadGalleryPositions.Create(threadMedia, visible, capturedOrder: false)),
-            content: content, stampOmittedEntries: entries.Count - visible.Count, stampScopeTotal: stampScopeTotal);
+            content: content, stampOmittedEntries: entries.Count - visible.Count, stampScopeTotal: stampScopeTotal,
+            protectWatcherPreviews: protectWatcherPreviews);
         if (opened == null || !ReferenceEquals(_gallery, opened)) return null;
         return _galleryEntries.Count == visible.Count ? visible : _galleryEntries.ToArray();
     }
@@ -172,7 +173,8 @@ public partial class MainWindow
     private async Task<GalleryViewer?> StartGalleryAsync(IReadOnlyList<ResourceId> ids, Control? origin,
         IReadOnlyList<GalleryEntry>? frozenEntries = null, GalleryEntryKey? entryStart = null,
         Func<CancellationToken, Task<IReadOnlyList<ResourceId>>>? selectThreads = null, Func<bool>? stillRequested = null,
-        ThreadGalleryPositions? threadPositions = null, GalleryContentSnapshot? content = null, int stampOmittedEntries = 0, int? stampScopeTotal = null)
+        ThreadGalleryPositions? threadPositions = null, GalleryContentSnapshot? content = null, int stampOmittedEntries = 0,
+        int? stampScopeTotal = null, bool protectWatcherPreviews = false)
     {
         if (stillRequested?.Invoke() == false || _archivePage?.IsArchiveCleanupOpen == true) return null;
         long claim = 0;
@@ -184,7 +186,7 @@ public partial class MainWindow
                 _mediaPage?.ReleasePanelVideos() ?? Task.CompletedTask,
                 _taggingPage?.ReleasePanelVideos() ?? Task.CompletedTask), out claim);
             return await StartClaimedGalleryAsync(claim, ids, origin, frozenEntries, entryStart, selectThreads,
-                stillRequested, threadPositions, content, stampOmittedEntries, stampScopeTotal);
+                stillRequested, threadPositions, content, stampOmittedEntries, stampScopeTotal, protectWatcherPreviews);
         }
         finally
         {
@@ -196,7 +198,8 @@ public partial class MainWindow
     private async Task<GalleryViewer?> StartClaimedGalleryAsync(long claim, IReadOnlyList<ResourceId> ids, Control? origin,
         IReadOnlyList<GalleryEntry>? frozenEntries, GalleryEntryKey? entryStart,
         Func<CancellationToken, Task<IReadOnlyList<ResourceId>>>? selectThreads, Func<bool>? stillRequested,
-        ThreadGalleryPositions? threadPositions, GalleryContentSnapshot? content, int stampOmittedEntries, int? stampScopeTotal)
+        ThreadGalleryPositions? threadPositions, GalleryContentSnapshot? content, int stampOmittedEntries, int? stampScopeTotal,
+        bool protectWatcherPreviews)
     {
         bool Current() => !_isClosing && _playbackGate.IsCurrentGalleryClaim(claim)
             && _archivePage?.IsArchiveCleanupOpen != true && stillRequested?.Invoke() != false;
@@ -263,7 +266,8 @@ public partial class MainWindow
             AllowsMedia = checkLocalContent ? AllowsLocalGalleryEntry : null,
             AllowsStampWrite = checkLocalContent ? AllowsLocalGalleryStampWrite : null,
             StampOmittedEntries = stampOmittedEntries,
-            StampScopeTotal = stampScopeTotal
+            StampScopeTotal = stampScopeTotal,
+            ProtectWatcherPreviews = protectWatcherPreviews
         };
         _gallery.Filmstrip.AllowsMedia = _gallery.AllowsMedia;
         if (_selectedPage != WorkspacePage.Booru)
@@ -850,7 +854,20 @@ public partial class MainWindow
         if (_galleryCoversWorkspace == covers) return;
         _galleryCoversWorkspace = covers;
         UpdateMediaPerformancePhase();
-        if (covers) PauseInspectorPreviews();
+        if (covers)
+        {
+            PauseInspectorPreviews();
+            if (IsDownloadsWatcherTab)
+            {
+                DownloadsWatcherFindingGrid.SetDecodePaused(true);
+                CancelWatcherPreviewRead();
+            }
+        }
+        else if (IsDownloadsWatcherTab && DownloadsWatcherTabShowing)
+        {
+            RenderDownloadsWatcherInspector();
+            OnDownloadsWatcherChanged();
+        }
         else if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
         SidebarGifPlayback.SetSuspended(this, covers);
         if (covers)

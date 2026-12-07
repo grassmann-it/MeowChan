@@ -76,9 +76,11 @@ public partial class MainWindow
     private void SetBooruFilmstripPreviewPolicy(LocalBooruPreviewPolicy policy)
     {
         if (_gallery is not { } gallery) return;
-        gallery.Filmstrip.PreviewTreatment = entry =>
+        BooruPreviewTreatment Treatment(GalleryEntry entry) =>
             BooruMediaIdentity.TryGetPostKey(entry.Key.Thread, out BooruPostKey post)
                 ? policy.For(post) : BooruPreviewTreatment.Show;
+        gallery.Filmstrip.PreviewTreatment = Treatment;
         gallery.Filmstrip.RefreshPreviewTreatment();
+        if (gallery.ProtectWatcherPreviews) gallery.SetWatcherPreviewPolicy(Treatment);
     }
 }

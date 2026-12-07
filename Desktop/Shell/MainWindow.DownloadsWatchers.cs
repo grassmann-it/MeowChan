@@ -36,6 +36,7 @@ public partial class MainWindow
         internal BooruWatcherListModel Model { get; } = model;
         internal ConcurrentDictionary<long, WatcherFindingInvalidation> Invalidations { get; } = new();
         internal Action<WatcherFindingInvalidation>? Invalidate { get; set; }
+        internal Action? UnspecifiedInvalidation { get; set; }
     }
     private sealed record WatcherRow(WatcherSource Owner, DownloadsWatcherKey Key, string Source, string Query, string Status,
         string? Next, DownloadsWatcherFilter State);
@@ -353,6 +354,7 @@ public partial class MainWindow
         if (!_config.ShowBooruTools && IsDownloadsWatcherTab) DownloadsTabs.SelectedItem = ThreadsTab;
         BooruWatchersTab.IsVisible = _config.ShowBooruTools;
         RefreshDownloadsWatcherSources();
+        if (_galleryCoversWorkspace && _selectedPage == WorkspacePage.Downloads && IsDownloadsWatcherTab && !_isClosing) return;
         if (!DownloadsWatcherTabShowing)
         {
             DownloadsWatcherBrowse.IsVisible = false;
@@ -404,6 +406,8 @@ public partial class MainWindow
             model.Changed += OnDownloadsWatcherChanged;
             source.Invalidate = change => OnDownloadsWatcherFindingInvalidated(source, change);
             model.FindingInvalidated += source.Invalidate;
+            source.UnspecifiedInvalidation = () => OnDownloadsWatcherUnspecifiedInvalidation(source);
+            model.FindingsInvalidated += source.UnspecifiedInvalidation;
             services.Queue.LocalStatesChanged += OnDownloadsWatcherChanged;
             OpenActions.Start(model.RefreshAsync, "downloads.watcher.list");
         }
@@ -416,6 +420,7 @@ public partial class MainWindow
         {
             source.Model.Changed -= OnDownloadsWatcherChanged;
             source.Model.FindingInvalidated -= source.Invalidate;
+            source.Model.FindingsInvalidated -= source.UnspecifiedInvalidation;
         }
         services.Queue.LocalStatesChanged -= OnDownloadsWatcherChanged;
     }
@@ -776,7 +781,6 @@ public partial class MainWindow
             foreach (var finding in allowed) counts[(int)finding.State]++;
             findings = findings with { Rows = allowed, StateCounts = counts };
         }
-        PresentWatcherHeader(selected, row, findings);
         string? contentProblem = DownloadsWatcherContentProblem();
         var accountState = GetWatcherAccountState(source.Services);
         string? account = BooruWatcherPresentation.AccountProblem(watcher, accountState.GrantProblem);
@@ -789,6 +793,12 @@ public partial class MainWindow
         var report = watcher.FindingsRevision == source.Model.FindingsRevision
             && ReferenceEquals(watcher.FindingsFilter, _downloadsWatcherContent?.Snapshot.Filter)
             ? watcher.LastCheckReport : null;
+        if (report is not null && findings is not null)
+        {
+            var allowedPosts = findings.Rows.Select(finding => finding.Post.PostId).ToHashSet(StringComparer.Ordinal);
+            if (report.Rows.Any(finding => !allowedPosts.Contains(finding.PostId)))
+                report = report with { Rows = report.Rows.Where(finding => allowedPosts.Contains(finding.PostId)).ToArray() };
+        }
         if (watcher.BudgetLimited) reasons.Add(Texts.T("booru.ui.watcher.budget"));
         if (watcher.Status == BooruWatcherStatus.Paused) reasons.Add(Texts.T("downloads.watcher.pausedHelp"));
         if (_session.Projection.IsPaused) reasons.Add(BooruText.CodeText(BooruCodes.SessionPaused));
@@ -801,6 +811,7 @@ public partial class MainWindow
                 finding.Failure is { } failure ? DiagnosticFailurePresentation.Short(failure, DiagnosticOperation.Media) : Texts.T(finding.CauseKey),
                 finding.Name, finding.Detail, finding.Attempts, finding.FailedAt, finding.Source, Finding: finding)).ToArray() ?? []
             : [];
+        PresentWatcherHeader(selected, row, findings);
         ShowInspectorProblems(problems, watcherDetailsCurrent: HasDownloadsWatcherDetails(selected));
         DownloadsWatcherInspector.IsVisible = !_downloadsDetailsBar && ActiveInspectorTab == InspectorDetailTab.Info;
         DownloadsWatcherResultsBody.IsVisible = !_downloadsDetailsBar && ActiveInspectorTab == InspectorDetailTab.Media;
