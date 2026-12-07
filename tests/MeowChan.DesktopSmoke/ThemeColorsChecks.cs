@@ -92,11 +92,18 @@ internal static class ThemeColorsChecks
             Require(accent.HexBox.Text == "#074E85" && !accent.HasPendingInvalidText, "The invalid entry was not taken back.");
 
             // Text as light as its panel is unreadable: Apply is refused with a reason in words; resetting the role lifts it.
+            Click(dialog.PresetButtons[3]);
+            await Program.WaitUntilAsync(() => dialog.ApplyButton.IsEnabled);
             ThemeColorRow text = dialog.Rows.Single(row => row.Role.Id == ThemeUserColors.Text);
             Color panel = dialog.Model.Preview(ThemeTokenTheme.Light).Palette.Colors["Workspace.Panel"];
             text.HexBox.Text = ThemeColorMath.Format(panel);
             await Program.WaitUntilAsync(() => !dialog.ApplyButton.IsEnabled && dialog.StatusText.IsVisible, () => "Apply was not refused for unreadable text");
-            Require(dialog.StatusText.Text!.Contains(Texts.T("theme.light")) && dialog.StatusText.Text.Contains(Texts.T("theme.color.text")), "The refusal does not name the variant and the role: " + dialog.StatusText.Text);
+            if (dialog.Model.Block is not { Theme: ThemeTokenTheme.Light, Issue: { Ratio: { } ratio } issue } || ratio >= issue.Required)
+                throw new InvalidOperationException("The edited Light palette did not report a concrete failing contrast pair.");
+            string expectedRefusal = Texts.T("theme.colors.blockedDetail", Texts.T("theme.light"),
+                ThemeColorsText.KeyName(ThemeTokenTheme.Light, issue.Foreground), ThemeColorsText.KeyName(ThemeTokenTheme.Light, issue.Background),
+                ThemeColorsText.Ratio(ratio), ThemeColorsText.Ratio(issue.Required));
+            Require(dialog.StatusText.Text == expectedRefusal, "The refusal does not name the exact failing pair and ratios: " + dialog.StatusText.Text);
             Require(text.ContrastText.Text!.Contains("too weak for text"), "The text row did not say that the contrast is too weak: " + text.ContrastText.Text);
             Click(text.ResetButton);
             await Program.WaitUntilAsync(() => dialog.ApplyButton.IsEnabled && !dialog.StatusText.IsVisible, () => "Apply stayed refused after the role was reset");
