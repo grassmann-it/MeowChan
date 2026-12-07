@@ -36,7 +36,8 @@ public partial class MainWindow
         Grid.SetRow(DownloadsDock, 2);
         WorkspaceBody.Children.Add(DownloadsDock);
 
-        DownloadsDock.SetTabs([new BottomDockTab(DockDetailsId, () => _downloadsDockBody, titleKey: "detail.title")], DockDetailsId);
+        DownloadsDock.SetTabs([new BottomDockTab(DockDetailsId, () => _downloadsDockBody, titleKey: "detail.title",
+            onActivated: _ => _workspaceRefresh?.Request(), onDeactivated: () => SetInspectorSplitPaused(true))], DockDetailsId);
         _appliedDownloadsDockHeight = _config.DownloadsPreviewDockHeight;
         DownloadsDock.ApplyState(new BottomDockViewState(DockMode.Hidden, _appliedDownloadsDockHeight, DockDetailsId));
         DownloadsDock.StateChanged += OnDownloadsDockStateChanged;
