@@ -529,7 +529,12 @@ internal static class WorkViewCaptures
         _ = window.RulesPage;
         _ = window.SettingsEditor;
         _ = MergedSourcesSmoke.EnsureSourcesHost(window);
-        Control[] mine = WorkViewElement.All().Where(control => BelongsToWindow(control, window)).ToArray();
+        _ = window.StatusPage;
+        var admission = (Panel)window.AdmissionFlyoutForTests.Content!;
+        var inspectorMenu = (MenuFlyout)window.FindControl<Button>("InspectorMoreActions")!.Flyout!;
+        IEnumerable<Control> popupControls = admission.Children.Concat(inspectorMenu.Items.OfType<Control>());
+        Control[] mine = WorkViewElement.All().Where(control => BelongsToWindow(control, window))
+            .Concat(popupControls.Where(control => WorkViewElement.GetId(control) != null)).ToArray();
         HashSet<string> registered = mine.Select(control => WorkViewElement.GetId(control)!).ToHashSet(StringComparer.Ordinal);
         string[] orphaned = WorkViewPolicy.Entries
             .Where(entry => entry.Kind is WorkViewKind.Action or WorkViewKind.Element or WorkViewKind.Section

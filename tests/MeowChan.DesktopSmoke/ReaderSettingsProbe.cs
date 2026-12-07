@@ -82,9 +82,17 @@ internal static class ReaderSettingsProbe
                     await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
                 if (responsive)
                 {
-                    bar.Width = bar.LabelNeeds[3] - 1;
-                    await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                    Require(bar.LabelTier == 4, "The constrained reader did not enter its overflow stage.");
+                    // Entering tier 4 can move a lower-ranked action first. Constrain the actual
+                    // allocation until this fixture exercises the responsive route of the gear.
+                    double firstWidth = Math.Min(bar.Bounds.Width, bar.LabelNeeds[3] - 1);
+                    for (double available = firstWidth; available > 0; available -= 8)
+                    {
+                        bar.Width = available;
+                        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                        if (bar.OverflowHost?.Children.Contains(gear) == true) break;
+                    }
+                    Require(bar.LabelTier == 4 && bar.More is { IsEffectivelyVisible: true, Bounds.Width: > 0 },
+                        "The constrained reader did not offer a measured overflow anchor.");
                 }
                 Require(page.ReaderWorkView.ToString() == view && (bar.OverflowHost?.Children.Contains(gear) == true) == overflow,
                     $"Unexpected gear route in {view} at {width}: {page.ReaderWorkView}, overflow={bar.OverflowHost?.Children.Contains(gear)}.");

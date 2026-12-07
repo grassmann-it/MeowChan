@@ -228,7 +228,7 @@ internal static class ReaderInlineVideoChecks
             Require(sidebar.Activator.IsEffectivelyVisible && sidebar.Activator.IsTabStop
                 && sidebar.Activator.Focus(NavigationMethod.Tab) && sidebar.Activator.IsFocused,
                 "The sidebar's video has no focusable play control.");
-            Click(sidebar.Activator);
+            RawKeyboardInput.Press(host, Key.Space);
             await sidebar.ActivationTask;
             await Program.WaitUntilAsync(() => sidebar.IsPlaying);
             Program.CaptureWindow(host, "smoke-reader-inline-video-sidebar.png");

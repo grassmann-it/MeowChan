@@ -594,7 +594,9 @@ internal static class ReaderViewChecks
                 "reader.quick-settings" }),
             "The View menu lists other options: " + string.Join(", ", page.ReaderViewOptionIds));
         Button open = page.FindControl<Button>("ReaderSettingsOpen")!;
-        Require(open.Content as string == Texts.T("reader.settings.button"), "The settings button has no label.");
+        string settingsLabel = Texts.T("settings.reader.display");
+        Require(open.Content as string == settingsLabel && AutomationProperties.GetName(open) == settingsLabel,
+            "The settings button has the wrong visible or accessible label.");
         // RL1: the former View menu is the settings popover. Its session rows are the three view switches (the post filters action and the
         // live switch follow when the page offers them); the display options are the popover's setting rows, "Larger images for posts
         // without text" on by default (Config.ReaderTextlessLargeImages, R6), every session switch off.
