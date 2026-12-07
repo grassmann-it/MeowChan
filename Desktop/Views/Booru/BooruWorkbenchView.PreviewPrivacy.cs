@@ -13,7 +13,7 @@ namespace MeowChan.Desktop.Booru;
 internal sealed partial class BooruWorkbenchView
 {
     private const string PreviewPrivacyCommand = "booru.preview-privacy";
-    private readonly ToggleButton _previewPrivacyButton = new() { Classes = { "bar-flat", "toolbar-toggle" } };
+    private readonly ToggleButton _previewPrivacyButton = new() { Classes = { "bar-flat", "toolbar-toggle", "booru-preview-privacy" } };
     private BooruWorkspaceContent? _previewContent;
 
     private void InitializePreviewPrivacy()

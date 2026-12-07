@@ -12,6 +12,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.LogicalTree;
+using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -87,6 +89,35 @@ public sealed class GalleryDockButtonUnificationTests
         ToggleButton gifPlayPause = FindLogical<ToggleButton>(viewer, "GalleryGifPlayPause");
         Assert.Contains("icon-only", gifPlayPause.Classes);
         Assert.DoesNotContain("media-control", gifPlayPause.Classes);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheGalleryToolsToggleUsesTheSameForegroundForBothEyeIcons(bool dark) => WithViewer(1380, 800, (viewer, host) =>
+    {
+        host.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        Layout(host);
+        ToggleButton toggle = FindVisual<ToggleButton>(viewer, "GalleryToolsToggle");
+        Assert.True(toggle.TryFindResource("Workspace.Text", out object? text));
+        Color foreground = Assert.IsAssignableFrom<ISolidColorBrush>(text).Color;
+        AssertEye("eye-off");
+
+        ContextGestures.Click(toggle);
+        host.MouseMove(new Point(host.ClientSize.Width / 2, host.ClientSize.Height / 2));
+        Layout(host);
+        Assert.True(toggle.IsChecked);
+        Assert.False(toggle.IsPointerOver);
+        AssertEye("eye");
+
+        void AssertEye(string key)
+        {
+            Border icon = Assert.IsType<Border>(toggle.Content);
+            Assert.True(icon.IsEffectivelyVisible);
+            Assert.NotNull(Assert.IsType<ImageBrush>(icon.OpacityMask).Source);
+            Assert.Equal(key, MenuIcons.KeyOf(icon));
+            Assert.Equal(foreground, Assert.IsAssignableFrom<ISolidColorBrush>(icon.Background).Color);
+        }
     });
 
     [Fact]
