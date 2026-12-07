@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -24,7 +23,7 @@ namespace MeowChan;
 public partial class ArchivePage
 {
     internal Control BookmarkCommandOwner => ArchiveReaderPane;
-    internal Func<PostBookmarkKey, Control?, Task>? EditPostBookmark { get; set; }
+    internal Func<PostBookmarkKey, Control?, Task<bool>>? EditPostBookmark { get; set; }
     private Action? _openPostBookmarks;
     internal Action? OpenPostBookmarks
     {
@@ -40,6 +39,8 @@ public partial class ArchivePage
     internal PostBookmarkKey? FocusedBookmarkPost => _thread != null && ReaderShowsPosts
         && ArchivePosts.SelectedItem is ArchivePostRow row
         && _thread.FindPostIndex(row.Id) >= 0 ? new(_thread.Summary.Id, row.Id) : null;
+    internal Control FocusedBookmarkAnchor => ArchivePosts.SelectedItem is { } item
+        ? ArchivePosts.ContainerFromItem(item) ?? ArchivePosts : ArchivePosts;
 
     private Button _postBookmarksButton = null!;
     private readonly Border _readerBookmarkPanel = new()
@@ -52,11 +53,9 @@ public partial class ArchivePage
     private int _readerBookmarkRequest;
     private CancellationTokenSource? _readerBookmarkNavigation;
 
-    // Keep room for the post list beside the open Reader tools.
     internal Button PostBookmarksButton => _postBookmarksButton;
 
-    internal bool CanShowReaderBookmarks => !_ended && ReaderShowsPosts && ArchiveReaderPane.IsEffectivelyVisible
-        && ArchiveReaderPane.Bounds.Width >= 680;
+    internal bool CanShowReaderBookmarks => !_ended && ReaderShowsPosts && ArchiveReaderPane.IsEffectivelyVisible;
 
     private void InitializePostBookmarks()
     {
@@ -95,12 +94,13 @@ public partial class ArchivePage
         Button open = CommandBindings.CreateButton("post-bookmarks.open-target",
             () => OpenActions.Start(JumpToReaderBookmarkAsync, "post-bookmarks.open-target"),
             () => _readerBookmarkList.SelectedItem is PostBookmark, iconWithLabel: true);
-        Button edit = CommandBindings.CreateButton("post-bookmarks.edit-post",
-            () =>
-            {
-                if (_readerBookmarkList.SelectedItem is PostBookmark entry)
-                    OpenActions.Start(() => EditReaderBookmarkAsync(entry, open), "post-bookmarks.edit-post");
-            }, () => _readerBookmarkList.SelectedItem is PostBookmark && EditPostBookmark != null, iconOnly: true);
+        Button edit = new() { Name = "ReaderPostBookmarkEdit" };
+        CommandBindings.Apply(edit, "post-bookmarks.edit-post", iconOnly: true);
+        edit.Command = new DelegateCommand(() =>
+        {
+            if (_readerBookmarkList.SelectedItem is PostBookmark entry)
+                OpenActions.Start(() => EditReaderBookmarkAsync(entry, edit), "post-bookmarks.edit-post");
+        }, () => _readerBookmarkList.SelectedItem is PostBookmark && EditPostBookmark != null);
         _readerBookmarkList.SelectionChanged += (_, _) =>
         {
             CommandBindings.Refresh(open);
@@ -114,7 +114,7 @@ public partial class ArchivePage
             {
                 new DockPanel { Children = { _readerBookmarkClose, _readerBookmarkStatus } },
                 _readerBookmarkList,
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8, Children = { open, edit } }
+                new WrapPanel { ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space4, Children = { open, edit } }
             }
         };
         DockPanel.SetDock(_readerBookmarkClose, Dock.Right);
@@ -125,10 +125,6 @@ public partial class ArchivePage
             CloseReaderBookmarks(restoreFocus: true);
         };
         ReaderHeaderRows.Children.Insert(ReaderHeaderRows.Children.IndexOf(ReaderToolbarRow) + 1, _readerBookmarkPanel);
-        ReaderToolbar.SizeChanged += (_, _) =>
-        {
-            if (_readerBookmarkPanel.IsVisible && !CanShowReaderBookmarks) CloseReaderBookmarks(restoreFocus: true);
-        };
         // Installed on the pane itself: the same handler survives reader detach/reattach.
         ArchiveReaderPane.AddHandler(ContextRequestedEvent, OnPostBookmarkContext,
             RoutingStrategies.Bubble);
@@ -150,27 +146,34 @@ public partial class ArchivePage
 
     private Func<CancellationToken, Task<PostBookmarkSnapshot>>? _readReaderBookmarks;
 
-    internal async Task ShowReaderBookmarksAsync(Func<CancellationToken, Task<PostBookmarkSnapshot>> read)
+    internal async Task ShowReaderBookmarksAsync(Func<CancellationToken, Task<PostBookmarkSnapshot>> read,
+        PostBookmarkKey? edited = null, Control? editTrigger = null)
     {
         if (!CanShowReaderBookmarks || IsFilenameSearchOpen) return;
         _readReaderBookmarks = read;
         int request = ++_readerBookmarkRequest;
         _readerBookmarkPanel.IsVisible = true;
         OverlayFrame.MakeClose(_readerBookmarkClose, Texts.T("action.close"));
-        _readerBookmarkClose.Focus();
+        if (edited == null) _readerBookmarkClose.Focus();
         _readerBookmarkStatus.Text = Texts.T("bookmarks.loading");
         _readerBookmarkStatus.IsVisible = true;
-        _readerBookmarkList.ItemsSource = null;
+        if (edited == null) _readerBookmarkList.ItemsSource = null;
         try
         {
             PostBookmarkSnapshot snapshot = await read(_lifetime.Token);
             if (_ended || request != _readerBookmarkRequest) return;
+            bool restoreEditFocus = editTrigger?.IsFocused == true;
+            int previousIndex = _readerBookmarkList.SelectedIndex;
             _readerBookmarkList.ItemsSource = snapshot.Bookmarks;
-            _readerBookmarkList.SelectedIndex = snapshot.Bookmarks.Count > 0 ? 0 : -1;
+            if (edited != null && snapshot.Bookmarks.FirstOrDefault(entry => entry.Key == edited) is { } saved)
+                _readerBookmarkList.SelectedItem = saved;
+            else _readerBookmarkList.SelectedIndex = Math.Min(Math.Max(previousIndex, 0), snapshot.Bookmarks.Count - 1);
             _readerBookmarkStatus.Text = Texts.T("bookmarks.empty");
             _readerBookmarkStatus.IsVisible = snapshot.Bookmarks.Count == 0;
             if (snapshot.Bookmarks.Count > 0 && _readerBookmarkClose.IsFocused)
                 _readerBookmarkList.Focus();
+            if (restoreEditFocus)
+                (snapshot.Bookmarks.Count == 0 ? _readerBookmarkClose : editTrigger!).Focus();
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "post-bookmarks.open-manager"))
@@ -183,9 +186,8 @@ public partial class ArchivePage
     {
         if (EditPostBookmark is not { } edit || IsFilenameSearchOpen) return;
         int request = _readerBookmarkRequest;
-        await edit(entry.Key, origin);
-        if (!_ended && request == _readerBookmarkRequest && _readReaderBookmarks is { } read)
-            await ShowReaderBookmarksAsync(read);
+        if (await edit(entry.Key, origin) && !_ended && request == _readerBookmarkRequest && _readReaderBookmarks is { } read)
+            await ShowReaderBookmarksAsync(read, entry.Key, origin);
     }
 
     private async Task JumpToReaderBookmarkAsync()
@@ -222,7 +224,8 @@ public partial class ArchivePage
     private void OnPostBookmarkContext(object? sender, ContextRequestedEventArgs e)
     {
         if (e.Handled || _ended || IsReaderDialogOpen || !_available || _thread == null
-            || e.Source is not Control source || IsReplyDraftSource(source) || IsReaderReferenceSource(source)) return;
+            || e.Source is not Control source || PostBookmarkPopover.OwnsKeySource(source)
+            || IsReplyDraftSource(source) || IsReaderReferenceSource(source)) return;
         Control[] ancestors = source.GetSelfAndVisualAncestors().OfType<Control>().ToArray();
         if (ancestors.OfType<ArchiveAttachmentView>().Any()) return; // Existing media menu carries the same action.
         ArchivePostRow? row = ancestors.Select(node => node.DataContext).OfType<ArchivePostRow>().FirstOrDefault();
@@ -325,7 +328,9 @@ public partial class ArchivePage
         {
             Func<bool> CanEdit = () => !_ended && !IsFilenameSearchOpen && EditPostBookmark != null;
             builder.Section().Command("post-bookmarks.edit-post",
-                () => _ = ExecutePostBookmarkAsync(new PostBookmarkKey(thread, row.Id), origin),
+                () => _ = ExecutePostBookmarkAsync(new PostBookmarkKey(thread, row.Id),
+                    origin.GetSelfAndVisualAncestors().OfType<ReaderPostItem>()
+                        .FirstOrDefault(card => ReferenceEquals(card.DataContext, row)) ?? origin),
                 available: CanEdit(), availableWhen: CanEdit);
         }
         if (SavePostBookmarkText != null && !string.IsNullOrEmpty(selectedText))

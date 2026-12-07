@@ -2392,7 +2392,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     private bool CanRouteGalleryShortcut(Control owner, KeyEventArgs e)
     {
-        if (e.Handled || ShortcutService.IsCapturing || !CommandRouter.IsRoutingContextActive(owner, e.Source)) return false;
+        if (e.Handled || ShortcutService.IsCapturing || PostBookmarkPopover.OwnsKeySource(e.Source)
+            || !CommandRouter.IsRoutingContextActive(owner, e.Source)) return false;
         // The native video overlay is an authorized gallery surface, not a dialog.
         // Other owned windows must not leave this viewer's tunnel handler active.
         return TopLevel.GetTopLevel(this) is not Window host

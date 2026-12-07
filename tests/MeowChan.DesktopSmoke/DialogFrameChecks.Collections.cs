@@ -2,8 +2,10 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -85,12 +87,35 @@ internal static partial class DialogFrameChecks
         dialog.RaiseEvent(close);
         await Program.WaitUntilAsync(() => !dialog.IsVisible);
 
-        // Single-post editor: no list, same frame.
-        using PostBookmarksDialog editor = new(host, (_, _) => Task.FromResult(false));
-        editor.Show(owner); await editor.InitializeAsync(key);
-        Require(!editor.FindControl<ListBox>("Bookmarks")!.IsVisible, "post-bookmarks editor: list visible.");
-        await VerifyFrameAsync(editor, "post-bookmarks editor", "collections-post-bookmark-editor");
-        await CollectionsAtMinimumAsync(editor, () => VerifyFrameAsync(editor, "post-bookmarks editor minimum"));
+        Button trigger = new() { Content = Texts.T("bookmarks.edit"), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+        Window postHost = new() { Width = 700, Height = 450, Content = trigger };
+        postHost.Show(owner);
+        try
+        {
+            using PostBookmarkPopover editor = new(host, key, trigger, trigger);
+            await editor.ShowAsync();
+            await Settle();
+            Require(editor.Flyout.IsOpen && ReferenceEquals(editor.Flyout.Target, trigger) && !postHost.OwnedWindows.Any(),
+                "post-bookmarks editor: the single-post editor is not anchored in the host.");
+            Require(editor.Bounds.Height > 0 && editor.Bounds.Height < postHost.Bounds.Height,
+                "post-bookmarks editor: did not fit inside the host.");
+            Require(editor.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "PostBookmarkSave").IsVisible,
+                "post-bookmarks editor: Save is unavailable.");
+            Capture(postHost, "collections-post-bookmark-editor");
+            editor.Dispose();
+
+            postHost.Width = 360;
+            await Settle();
+            using PostBookmarkPopover narrowEditor = new(host, key, trigger, trigger);
+            await narrowEditor.ShowAsync();
+            await Settle();
+            Require(narrowEditor.Flyout.IsOpen && narrowEditor.Bounds.Width + 16 <= postHost.ClientSize.Width
+                && narrowEditor.Bounds.Height < postHost.Bounds.Height,
+                "post-bookmarks editor: the flyout spills outside the narrow host.");
+        }
+        finally { postHost.Close(); }
+
     }
 
     private static async Task SavedSearchesFrameAsync(MainWindow owner, DesktopSessionHost host, string profile)

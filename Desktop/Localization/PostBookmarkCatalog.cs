@@ -31,5 +31,12 @@ internal static class PostBookmarkCatalog
         ("bookmarks.textMissing", "The saved text in post #{0} changed or could not be located uniquely.", "Die gespeicherte Textstelle in Post #{0} hat sich geändert oder ist nicht eindeutig auffindbar."),
         ("bookmarks.textAttached", "Text selection bookmarked on this device", "Textstelle auf diesem Gerät gespeichert"),
         ("bookmarks.saved", "Bookmark saved.", "Lesezeichen gespeichert."),
+        ("bookmarks.flyout.title", "Bookmark · {0}", "Lesezeichen · {0}"),
+        ("bookmarks.flyout.note", "Note", "Notiz"),
+        ("bookmarks.flyout.lineBreak", "Line break · {0}", "Zeilenumbruch · {0}"),
+        ("bookmarks.flyout.count", "{0:N0} / {1:N0}", "{0:N0} / {1:N0}"),
+        ("bookmarks.flyout.save", "Save", "Speichern"),
+        ("bookmarks.flyout.loading", "Loading bookmark…", "Lesezeichen wird geladen…"),
+        ("bookmarks.flyout.removeConfirm", "Remove this bookmark, including its note?", "Dieses Lesezeichen samt Notiz entfernen?"),
     };
 }
