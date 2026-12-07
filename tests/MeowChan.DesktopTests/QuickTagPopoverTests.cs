@@ -252,7 +252,7 @@ public sealed class QuickTagPopoverTests : IDisposable
     [Theory]
     [InlineData(320, 288)]
     [InlineData(720, 440)]
-    public void TheFlyoutArrangesTheFrameAtTheWidthOfItsHost(int hostWidth, double expectedWidth) => BooruComponentDispatcher.Run(() =>
+    public void TheFrameIsFittedToTheWindowWhenTheFlyoutOpensAndTheSurfaceHostsAreNotTouched(int hostWidth, double expectedWidth) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using Fixture fixture = new();
@@ -270,6 +270,8 @@ public sealed class QuickTagPopoverTests : IDisposable
                 Assert.True(popover.IsOpen);
                 Assert.Equal(expectedWidth, popover.Frame.Width);
                 Assert.Equal(expectedWidth, popover.Frame.Bounds.Width);
+                Assert.Same(anchor, window.Content);
+                Assert.Equal(hostWidth, window.ClientSize.Width);
             }
             finally { popover.Close(); }
         }

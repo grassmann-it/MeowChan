@@ -494,7 +494,7 @@ public sealed class WindowMaterialEditorTests
     }
 
     [Fact]
-    public void MainWindowRestoresMaterialOnlyAfterTheLastNativeVideoBecomesInvisible() => BooruComponentDispatcher.Run(async () =>
+    public void MainWindowRestoresMaterialOnlyAfterTheLastVideoBecomesInvisible() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using var temp = new TempDirectory();
