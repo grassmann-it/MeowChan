@@ -87,7 +87,7 @@ internal sealed partial class GalleryViewer
         AddHandler(KeyDownEvent, OnGalleryModeEscape, RoutingStrategies.Tunnel);
         _nativeVideoOverlay.AddHandler(KeyDownEvent, OnGalleryModeEscape, RoutingStrategies.Tunnel);
         _layoutButtonLabel = new GalleryToolbarActionContent(CommandBindings.Icon(GalleryLayoutMenu.OpenCommandId),
-            string.Empty, trailingIcon: WorkspaceIcons.CreateChevron());
+            string.Empty, trailingIcon: WorkspaceIcons.CreateChevron(compact: true));
         _layoutButton.Content = _layoutButtonLabel;
         _layoutPanel = new LayoutMenuPanel("GalleryLayoutMenu", LayoutMenuNow, ApplyLayoutRow);
         _layoutPanel.CloseRequested += () => _layoutFlyout.Hide();

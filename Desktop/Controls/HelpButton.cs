@@ -52,6 +52,12 @@ public sealed class HelpButton : Button
     /// <summary>The popover (test and capture seam).</summary>
     internal HelpPopover Popover => _popover;
 
+    internal void ShowMenuChevron()
+    {
+        Content = WorkspaceIcons.WithMenuChevron(WorkspaceIcons.Create(WorkspaceIcons.Help));
+        Width = double.NaN;
+    }
+
     /// <summary>The content in the active language, or null when neither <see cref="Source"/> nor <see cref="HelpKey"/> is set.</summary>
     internal HelpContent? Resolve() =>
         Source?.Invoke() is { } built ? built with { More = built.More ?? More }

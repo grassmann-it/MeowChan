@@ -162,8 +162,8 @@ public partial class ArchivePage
         _readerSettingsDot.Active = marked;
     }
 
-    // The gear's content: the catalog icon with the accent dot over its corner, then the text. The template keeps the label a plain
-    // string (what sets or reads Content is unchanged), as the other toolbar buttons do.
+    // The gear carries the accent dot over its corner, followed by the label and menu chevron.
+    // The template keeps the button's Content a plain string like the other toolbar buttons.
     private void InitializeReaderSettingsButton()
     {
         Button button = ReaderSettingsOpen;
@@ -187,8 +187,8 @@ public partial class ArchivePage
             mark.Children.Add(dot);
             return new StackPanel
             {
-                Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center,
-                Children = { mark, text }
+                Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.IconTextGap, VerticalAlignment = VerticalAlignment.Center,
+                Children = { mark, text, WorkspaceIcons.CreateMenuChevron(text) }
             };
         });
     }

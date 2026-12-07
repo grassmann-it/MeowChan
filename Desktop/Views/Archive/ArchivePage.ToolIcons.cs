@@ -45,7 +45,9 @@ public partial class ArchivePage
     private void InitializeToolButtonIcons()
     {
         foreach ((string name, string icon) in ToolButtonIcons)
-            CommandBindings.EnsureIconBeforeText(Control<Button>(name), icon);
+            CommandBindings.EnsureIconBeforeText(Control<Button>(name), icon, opensMenu: name is
+                "ReaderThreadInfoOpen" or "ReaderThreadDayOpen" or "ArchiveThreadMediaMenuButton"
+                or "ArchiveMediaSelectionTag" or "ArchiveEditRatingButton");
         InitializeReaderFindOptions();
         ReaderFindOpen.PropertyChanged += (_, e) =>
         {

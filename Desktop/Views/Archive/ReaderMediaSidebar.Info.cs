@@ -174,6 +174,8 @@ internal sealed partial class ReaderMediaSidebar
 
     private void InitializeSettingsMenu()
     {
+        SettingsButton.Content = WorkspaceIcons.WithMenuChevron(CommandBindings.IconFromKey("settings", 16));
+        SettingsButton.Width = WorkspaceMetrics.InputHeight + WorkspaceMetrics.ChevronCompact;
         // MenuFlyout's presenter takes the backing collection before Opening.
         MenuItem autoHide = AddCheck("autoHide", "ReaderMediaSidebarSettingsAutoHide", ToggleAutoHide);
         AddVideoCheck("videoAutoplay", SettingsFieldId.ReaderSidebarVideoAutoplay, "settings.reader.sidebarVideoAutoplay", "play",
@@ -553,7 +555,6 @@ internal sealed partial class ReaderMediaSidebar
     private void LocalizeInfo()
     {
         _header.Localize();
-        SettingsButton.Content = CommandBindings.IconFromKey("settings", 16);
         ToolTip.SetTip(SettingsButton, Texts.T("media.sidebar.settings"));
         AutomationProperties.SetName(SettingsButton, Texts.T("media.sidebar.settings"));
         CommandBindings.Apply(InfoToggle, "media.sidebar.info", iconOnly: true);

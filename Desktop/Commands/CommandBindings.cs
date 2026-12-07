@@ -99,7 +99,7 @@ public static class CommandBindings
     /// <summary>Number of presentations currently registered for a shortcut-snapshot refresh (tests: it must not grow on re-apply).</summary>
     internal static int ObserverCount => ShortcutService.ObserverCount;
 
-    private sealed record ButtonContent(string Id, int Size, bool WithLabel, bool WrapLabel, Control Root, TextBlock? Label);
+    private sealed record ButtonContent(string Id, int Size, bool WithLabel, bool WrapLabel, bool OpensMenu, Control Root, TextBlock? Label);
 
     public static MenuItem CreateMenuItem(string id, Action execute, Func<bool>? canExecute = null,
         Func<string?>? unavailableReason = null, Func<string>? label = null, bool showShortcut = true) =>
@@ -201,19 +201,19 @@ public static class CommandBindings
     }
 
     // The owning view routes this key from its working control. A visible sibling's button must never claim it.
-    internal static void ApplyLocallyRoutedButton(Button button, string id)
+    internal static void ApplyLocallyRoutedButton(Button button, string id, bool opensMenu = false)
     {
-        Observe(button, () => ApplyLocallyRoutedButton(button, id));
-        PresentButton(button, id, null, iconOnly: false, iconSize: 16, iconWithLabel: true);
+        Observe(button, () => ApplyLocallyRoutedButton(button, id, opensMenu));
+        PresentButton(button, id, null, iconOnly: false, iconSize: 16, iconWithLabel: true, opensMenu: opensMenu);
     }
 
     private static void PresentButton(Button button, string id, Func<string?>? unavailableReason,
-        bool iconOnly, int iconSize, bool iconWithLabel, string? keyContext = null)
+        bool iconOnly, int iconSize, bool iconWithLabel, string? keyContext = null, bool opensMenu = false)
     {
         string label = CommandCatalog.Label(id);
         button.Classes.Set("command-icon", iconOnly || iconWithLabel);
         if (iconOnly || iconWithLabel)
-            ApplyButtonContent(button, id, iconSize, iconWithLabel ? CompactLabel(id) : null);
+            ApplyButtonContent(button, id, iconSize, iconWithLabel ? CompactLabel(id) : null, opensMenu: opensMenu);
         else
         {
             ButtonContents.Remove(button);
@@ -244,11 +244,12 @@ public static class CommandBindings
         AutomationProperties.SetHelpText(button, tip);
     }
 
-    private static void ApplyButtonContent(Button button, string id, int iconSize, string? label, bool wrapLabel = false)
+    private static void ApplyButtonContent(Button button, string id, int iconSize, string? label, bool wrapLabel = false, bool opensMenu = false)
     {
         bool withLabel = label != null;
         if (ButtonContents.TryGetValue(button, out ButtonContent? current)
             && current.Id == id && current.Size == iconSize && current.WithLabel == withLabel && current.WrapLabel == wrapLabel
+            && current.OpensMenu == opensMenu
             && ReferenceEquals(button.Content, current.Root))
         {
             if (current.Label != null) current.Label.Text = label;
@@ -257,10 +258,11 @@ public static class CommandBindings
 
         TextBlock? text = withLabel ? new TextBlock { Text = label } : null;
         Control icon = ButtonIcon(id, iconSize, text);
-        Control content = text == null ? icon : new IconLabel(icon, text, wrap: wrapLabel);
+        Control content = text == null ? icon : new IconLabel(icon, text, wrap: wrapLabel,
+            trailingIcon: opensMenu ? WorkspaceIcons.CreateMenuChevron(text) : null);
         button.Content = content;
         ButtonContents.Remove(button);
-        ButtonContents.Add(button, new ButtonContent(id, iconSize, withLabel, wrapLabel, content, text));
+        ButtonContents.Add(button, new ButtonContent(id, iconSize, withLabel, wrapLabel, opensMenu, content, text));
     }
 
     private static string CompactLabel(string id)
@@ -400,8 +402,8 @@ public static class CommandBindings
             TextBlock text = new() { Text = content?.ToString() };
             if (showLabel != null) text.Bind(Visual.IsVisibleProperty, showLabel);
             Control visual = ButtonIcon(icon, size, text, byKey: true);
+            IconGlyph? trailing = opensMenu ? WorkspaceIcons.CreateMenuChevron(text) : null;
             // The close glyph is a second slot while the toggle's tool is open.
-            IconGlyph? trailing = opensMenu ? WorkspaceIcons.CreateChevron() : null;
             if (closeWhenChecked)
             {
                 IconGlyph close = WorkspaceIcons.Create(WorkspaceIcons.CloseSmall);
@@ -426,9 +428,9 @@ public static class CommandBindings
     /// <see cref="ShowIconBeforeText"/> once: for a button whose string label is set again with every language refresh, so the template
     /// is not rebuilt each time and a template that is already there (an icon chosen earlier) stays.
     /// </summary>
-    internal static void EnsureIconBeforeText(ContentControl control, string icon, int size = 16, bool wrapLabel = false)
+    internal static void EnsureIconBeforeText(ContentControl control, string icon, int size = 16, bool wrapLabel = false, bool opensMenu = false)
     {
-        if (control.ContentTemplate == null) ShowIconBeforeText(control, icon, size, wrapLabel: wrapLabel);
+        if (control.ContentTemplate == null) ShowIconBeforeText(control, icon, size, wrapLabel: wrapLabel, opensMenu: opensMenu);
     }
 
     internal static Control ButtonIcon(string id, int size, TextBlock? label = null, bool byKey = false)

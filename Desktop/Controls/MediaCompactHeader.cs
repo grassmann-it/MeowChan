@@ -20,7 +20,6 @@ internal sealed class MediaCompactHeader : Grid
         Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, VerticalAlignment = VerticalAlignment.Top
     };
     private readonly Button?[] _labeled;
-    private readonly Control _leading;
     private readonly string? _infoKeyContext;
     private readonly string[] _captions = ["", "", ""];
     private readonly bool?[] _visibleLabels = new bool?[3];
@@ -58,7 +57,6 @@ internal sealed class MediaCompactHeader : Grid
     {
         _title = title;
         _pill = pill;
-        _leading = leading;
         _labeled = [leading as ArchiveFavoriteButton, info, open];
         _infoKeyContext = infoKeyContext;
         RowDefinitions.Add(new RowDefinition(GridLength.Auto) { MinHeight = WorkspaceMetrics.InputHeight });
@@ -143,9 +141,9 @@ internal sealed class MediaCompactHeader : Grid
         foreach (Control action in _actions.Children)
         {
             if (!action.IsVisible) continue;
+            bool labelCanExpand = action is Button button && Array.IndexOf(_labeled, button) >= 0;
             actionsWidth += action is PanelCloseButton or Border ? PanelCloseButton.Size
-                : action == _leading && _leading is not ArchiveFavoriteButton && double.IsFinite(action.Width) ? action.Width
-                : WorkspaceMetrics.InputHeight;
+                : !labelCanExpand && double.IsFinite(action.Width) ? action.Width : WorkspaceMetrics.InputHeight;
             if (actionCount++ > 0) actionsWidth += _actions.Spacing;
         }
         string prefix = _pill.Bare ?? "";

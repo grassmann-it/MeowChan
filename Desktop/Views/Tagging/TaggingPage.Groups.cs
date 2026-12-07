@@ -115,7 +115,7 @@ public sealed partial class TaggingPage
     {
         string manage = Texts.T("tagging.page.group.manage");
         _groupManage.Content = manage;
-        CommandBindings.EnsureIconBeforeText(_groupManage, TaggingCommands.GroupMenuIcon);
+        CommandBindings.EnsureIconBeforeText(_groupManage, TaggingCommands.GroupMenuIcon, opensMenu: true);
         ToolTip.SetTip(_groupManage, manage);
         AutomationProperties.SetName(_groupManage, manage);
         AutomationProperties.SetName(_group, Texts.T("tagging.page.group"));

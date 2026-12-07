@@ -82,7 +82,7 @@ public sealed partial class MediaPage
     private void InitializeLayoutButton()
     {
         _layoutButton.Content = new IconLabel(CommandBindings.ButtonIcon(GalleryLayoutMenu.OpenCommandId, 16, _layoutLabel),
-            _layoutLabel, trailingIcon: WorkspaceIcons.CreateChevron());
+            _layoutLabel, trailingIcon: WorkspaceIcons.CreateMenuChevron(_layoutLabel));
         _layoutPanel = new LayoutMenuPanel("MediaLayoutMenu", () => MediaLayoutMenu.Rows(_layout, PanelHint()), ApplyLayoutRow);
         _layoutPanel.CloseRequested += () => _layoutFlyout.Hide();
         _layoutFlyout.FlyoutPresenterClasses.Add("gallery-overflow");

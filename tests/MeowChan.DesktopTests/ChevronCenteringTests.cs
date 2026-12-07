@@ -27,7 +27,7 @@ namespace MeowChan.DesktopTests;
 public sealed class ChevronCenteringTests
 {
     [Theory, InlineData(1), InlineData(1.5), InlineData(2)]
-    public void TheReaderThreadButtonCentersTheChevronInkInItsActualButton(double scaling) =>
+    public void ReaderThreadAndSettingsCenterTheirMenuChevrons(double scaling) =>
         SavedMediaReaderTests.Run((page, window) =>
         {
             FontManager.Current.AddFontCollection(new Avalonia.Fonts.Inter.InterFontCollection());
@@ -46,6 +46,23 @@ public sealed class ChevronCenteringTests
             Assert.True(text.IsEffectivelyVisible);
             double gap = Bounds(glyph, window).Left - Bounds(text, window).Right;
             Assert.InRange(gap, WorkspaceMetrics.IconTextGap - 1 / scaling, WorkspaceMetrics.IconTextGap + 1 / scaling);
+
+            Button gear = page.FindControl<Button>("ReaderSettingsOpen")!;
+            IconGlyph gearChevron = FindGlyph(gear);
+            Assert.Equal(WorkspaceIcons.ChevronDown, gearChevron.Role);
+            AssertCentered(window, gearChevron, WorkspaceMetrics.ChevronNormal);
+            StackPanel gearContent = Assert.IsType<StackPanel>(gearChevron.GetVisualParent());
+            Grid mark = Assert.IsType<Grid>(gearContent.Children[0]);
+            TextBlock label = Assert.IsType<TextBlock>(gearContent.Children[1]);
+            Assert.True(label.IsEffectivelyVisible);
+            Assert.Equal("ReaderSettingsDot", Assert.IsType<Avalonia.Controls.Shapes.Ellipse>(mark.Children[1]).Name);
+
+            ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderToolbar")!;
+            bar.SetLabelMinimum(ToolbarLabels.Icons);
+            ContextGestures.Settle(window);
+            Assert.False(label.IsEffectivelyVisible);
+            AssertCentered(window, FindGlyph(gear), WorkspaceMetrics.ChevronCompact);
+            Assert.True(Bounds(gearChevron, window).Left >= Bounds(mark, window).Right);
         });
 
     [Theory, InlineData(1), InlineData(1.5), InlineData(2)]

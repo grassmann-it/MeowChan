@@ -76,6 +76,7 @@ internal sealed partial class BooruWorkbenchView
         _searchOverflow.Content = new Panel { Children = { _filterLabel, _filterMark } };
         _searchOverflow.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         _searchOverflow.VerticalContentAlignment = VerticalAlignment.Stretch;
+        _searchHelp.ShowMenuChevron();
         foreach (TemplatedControl control in new TemplatedControl[]
                  { _sourcePicker, _mode, _input, _submit, _cancel, _searchOverflow,
                      _openWatchers, _previewPrivacyButton, _contentRules, _more, _searchHelp, _newTabButton,
@@ -160,7 +161,8 @@ internal sealed partial class BooruWorkbenchView
             double width = double.IsFinite(availableSize.Width) ? availableSize.Width : 1256;
             _height = ToolbarHeight(this);
             _view._newTabButton.Width = _height;
-            _view._contentRules.Width = _view._more.Width = _view._searchHelp.Width = _height;
+            _view._contentRules.Width = _view._more.Width = _height;
+            _view._searchHelp.Width = _height + WorkspaceMetrics.ChevronCompact;
             foreach (Button arrow in new[] { _view._scrollTabsLeft, _view._scrollTabsRight })
             {
                 arrow.Width = _height;
