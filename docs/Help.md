@@ -446,12 +446,9 @@ echten Bildern braucht es ein separat freigegebenes Modell und einen CPU-Inferen
    to open the Reader, or right-click for **Read posts**, **Open in gallery** and
    **Export as HTML**. Downloads thread rows also open the reader on double-click;
    use Shift+Enter or the context menu for the gallery. Board rows open their
-   details instead. Under **Recent posts** in the Downloads thread details, press
-   Space on a reply to open it in place with its images, and Space again to show
-   an image in the gallery (see [Replies in the details panel](#replies-in-the-details-panel)).
-   Double-click the row or press Enter to jump straight to that reply. Opening local
-   content never initiates a download. Saved media remain usable offline. Reading
-   requires captured posts.
+   details instead. Open **Posts** in Downloads Details to preview a captured
+   post and its media. Double-click a post or press Enter to open it in the
+   Reader. Saved media remain usable offline. [Downloads mini reader](#downloads-mini-reader)
 
 The header uses words beside the rates: **Down / Up** for network traffic and
 **Read / Write** for disk traffic (German: **Download / Upload**, **Lesen / Schreiben**),
@@ -987,7 +984,9 @@ profiles, you can switch between them in the Booru header.
 
 On the Booru toolbar, **Preview privacy** also blurs otherwise visible Booru
 previews for this session. Hidden previews stay hidden. Hover over a blurred
-preview or focus it and hold **Space** to reveal it temporarily. While the
+preview or focus it and hold **V** to reveal it temporarily. When content rules
+or preview permissions change, MeowChan withdraws loaded previews that are no
+longer allowed and discards results from superseded loads. While the
 switch is on, search history and pinned tags are hidden and new searches are
 omitted from the local history. Switch it off to see your existing entries.
 Searches you submit still contact the source.
@@ -1002,7 +1001,9 @@ Ab zwei Profilen kannst du oben in Booru zwischen ihnen wechseln.
 **Privatmodus für Vorschauen** in der Booru-Werkzeugleiste zeichnet für diese
 Sitzung auch sonst sichtbare Booru-Vorschauen weich. Ausgeblendete Vorschauen
 bleiben verborgen. Fahre zum vorübergehenden Anzeigen über eine weichgezeichnete
-Vorschau oder fokussiere sie und halte die **Leertaste**. Suchverlauf und Pins
+Vorschau oder fokussiere sie und halte **V**. Ändern sich Inhaltsregeln oder
+Vorschaufreigaben, zieht MeowChan bereits geladene, nicht mehr erlaubte Vorschauen
+zurück und verwirft veraltete Ladeergebnisse. Suchverlauf und Pins
 bleiben bei aktivem Schalter verborgen, neue Suchen werden nicht im lokalen
 Verlauf erfasst. Nach dem Ausschalten siehst du die bisherigen Einträge wieder.
 Abgeschickte Suchen erreichen weiterhin die Quelle.
@@ -1903,23 +1904,8 @@ arrow keys stay, and so do your own bindings.
 
 #### Replies in the details panel
 
-**Show details** opens the panel of the selected Downloads thread. Opened by
-keyboard, the focus moves into **Recent posts** as soon as the replies are loaded,
-so the next key works on the replies. Space never closes the panel. The keys are the
-same on every platform; macOS shows its glyphs for them (␣ ⎋ ↩ ← →).
-
-| Key | Action |
-| --- | --- |
-| Space | A closed reply opens in place with every image. Space again shows the current image in the gallery, limited to this thread. |
-| Left / Right | Switch between the images of an opened reply. With three or more, the current image is the large one. |
-| Up / Down | Select the previous or next reply. While a reply is open, the opening moves with the selection. |
-| Enter / double-click | Open the reply in the reader. |
-| Esc | One step back: the gallery, then the opened reply, then the details panel. |
-| Tab | From a closed reply to the **Posts** and **Media** tabs; from an opened reply through its own buttons (quoted post, **Replies**) first to **Open in reader**, then to the tabs. Never to **Stop watching**. |
-
-A click on the head of a reply opens or folds it. A click on one of its images
-opens the gallery at that image. Rows carry no tooltip; screen readers read the
-keys and the full date of a reply as its help text.
+Open **Posts** in Downloads Details. The separate **Replies** tab is gone.
+Use the [mini reader keys](#downloads-mini-reader) to navigate posts and their media.
 
 **Quotes inside an opened reply.** A click on a `>>N` in an opened reply opens the
 quoted post of the same thread compactly inside that reply, below its text, with
@@ -1935,20 +1921,9 @@ listed answers are settings of the details panel (**Lines of a quoted post** 2�
 default 6; **Replies listed per post** 4–48, default 12). The answers need the
 complete thread, which is read once and shared with the Media tab.
 
-**Deutsch:** **Details anzeigen** öffnet die Leiste des in Downloads ausgewählten
-Threads. Wird sie per Tastatur geöffnet, springt der Fokus in **Letzte Posts**,
-sobald die Posts geladen sind. Die Leertaste schließt die Leiste nie. **Leertaste**
-klappt einen Post mit allen Bildern auf; ein zweites Mal zeigt sie das aktuelle
-Bild in der Galerie, beschränkt auf diesen Thread. **Links** und **Rechts** wechseln
-zwischen den Bildern eines offenen Posts (ab drei Bildern ist das aktuelle das
-große). **Hoch** und **Runter** wählen den vorigen oder nächsten Post; ist einer
-offen, wandert das Offene mit. **Eingabetaste** oder Doppelklick öffnet den Post im
-Reader. **Esc** geht eine Stufe zurück: Galerie, offener Post, Details-Leiste.
-**Tab** führt von einem geschlossenen Post zu den Tabs **Post** und **Medien**, von
-einem offenen Post zuerst zu **Im Reader öffnen** und dann zu den Tabs, nie zu
-**Beobachtung beenden**. Ein Klick auf den Kopf eines Posts klappt ihn auf oder zu,
-ein Klick auf ein Bild öffnet die Galerie bei diesem Bild. Zeilen zeigen keinen
-Tooltip; Screenreader lesen die Tasten und das volle Datum als Hilfetext.
+**Deutsch:** Öffne **Posts** unter **Downloads → Details**. Der eigene Reiter
+**Antworten** entfällt. Die [Tasten für den Mini-Reader](#downloads-mini-reader)
+wechseln zwischen Posts und ihren Medien.
 
 **Zitate im offenen Post.** Ein Klick auf ein `>>N` in einem offenen Post klappt den
 zitierten Post desselben Threads kompakt darin auf, unter dem Text, mit eigener
@@ -2137,35 +2112,33 @@ while an export is running. A separate folder picker handles its own Escape.
 
 ### Downloads mini reader
 
-**English:** **Details** in **Downloads** shows the thread’s status, progress,
-issues and actions above the **Posts** and **Media** preview tabs. Open the
-preview with a tab or the chevron. **Alt+Shift+P** toggles the preview.
-Under **Preview settings**, **Thread preview by default** starts with **Last
-used** and remembers the preview state for each work view. The first opening
-starts collapsed. Choose **Collapsed** or **Expanded** to start each session
-in that state. Drag the grip above the tabs to resize the details summary
-(default 30%, range 20–50%). **↑/↓** change it by five percentage points,
-**Home/End** select the limits and **Enter** or double-click resets it.
-The settings also offer **Lines per post** (default 3, range 1–8) and **Reading layout**.
-The panel's edge cycles through 320, 560 and 880 px on double-click, within a
-range of 288–1200 px as space permits.
+**English:** **Details** in **Downloads** shows the thread’s status, progress
+and actions, with **Info**, **Problems**, **Posts** and **Media** tabs.
+**Problems** appears when there are issues. It lists affected files and offers
+retry where available. Downloads is the only workspace with a post dock.
+**Alt+Shift+P** toggles the preview. Under **Preview settings**, **Thread preview
+by default** starts with **Last used** and remembers the preview state for each
+work view. The first opening starts collapsed. Choose **Collapsed** or
+**Expanded** to start each session in that state. The settings also offer **Lines per post** (default 3, range 1–8) and **Reading layout**.
+The panel's edge cycles through 320, 560 and 880 DIP on double-click, within a
+range of 288–1200 DIP as space permits.
 
 In **Preview settings → Preview placement**, **Automatic** puts the preview
-below the Downloads list when the window is narrower than 1120 px. Choose
-**Right** for the side panel, which opens as a 320 px overlay in narrow windows,
+below the Downloads list when the window is narrower than 1120 DIP. Choose
+**Right** for the side panel, which opens as a 320 DIP overlay in narrow windows,
 or **Bottom** to keep the full details and preview below the list at every width.
 Drag the bottom dock’s top grip to resize
 it, or use **↑/↓**, **Home/End**, and **Enter** to reset. Double-click also resets
-the height. MeowChan remembers the height, starting at 300 px, with a minimum
-pinned height of 160 px and a maximum of 70% of the available content height.
-The dock leaves at least 240 px for the list when pinned and opens as an overlay
+the height. MeowChan remembers the height, starting at 300 DIP, with a minimum
+pinned height of 160 DIP and a maximum of 70% of the available content height.
+The dock leaves at least 240 DIP for the list when pinned and opens as an overlay
 when the window is too short. Watcher details use their own panel.
 
 With **Read + media**, the selected post opens in the list on the left and its
 current medium appears large on the right, with a thumbnail strip for additional
 media. Use the play button to watch a saved video here, and **Info** to see
-file details and tags. **Automatic** uses this layout from 600 px of preview width. Choose
-**Posts beside media** to use it from 546 px, or **Media inside the post** for the
+file details and tags. **Automatic** uses this layout from 600 DIP of preview width. Choose
+**Posts beside media** to use it from 546 DIP, or **Media inside the post** for the
 stacked layout. Drag the divider to set **Post list width (%)** (default 42%,
 range 30–70%). **←/→** on the divider change its share by two percentage points,
 **Home/End** select the limits and **Enter** or double-click resets it.
@@ -2180,36 +2153,35 @@ Details once no inner step remains. In the **Media** grid, **Enter** jumps to
 the selected file’s post when the split layout is available. Double-click
 opens the gallery.
 
-**Deutsch:** **Downloads → Details** zeigt Status, Fortschritt, Probleme und
-Aktionen über der Vorschau mit **Posts** und **Medien**. Ein Klick auf einen Tab
-oder den Pfeil klappt die Vorschau aus. **Alt+Umschalt+P** klappt sie ein oder
-aus. Unter **Vorschau-Einstellungen** steht **Thread-Vorschau standardmäßig**
-auf **Wie zuletzt** und merkt sich den Zustand je Arbeitsansicht. Beim ersten
-Öffnen ist die Vorschau eingeklappt. Mit **Eingeklappt** oder **Ausgeklappt**
-legst du den Zustand zu Beginn jeder Sitzung fest. Ziehe den Griff über den
-Tabs, um den Anteil der Details zu ändern (Standard 30 %, Bereich 20–50 %).
-**↑/↓** ändern ihn um fünf Prozentpunkte, **Pos1/Ende** wählen die Grenzen und
-**Enter** oder Doppelklick stellt den Standard wieder her. In den Einstellungen
+**Deutsch:** **Downloads → Details** zeigt Status, Fortschritt und Aktionen
+sowie die Reiter **Infos**, **Probleme**, **Posts** und **Medien**. **Probleme**
+erscheint bei Bedarf, listet betroffene Dateien auf und bietet, wo möglich,
+eine Wiederholung an. Das Post-Dock gibt es nur in Downloads.
+**Alt+Umschalt+P** klappt die Vorschau ein oder aus. Unter **Vorschau-Einstellungen**
+steht **Thread-Vorschau standardmäßig** auf **Wie zuletzt** und merkt sich den
+Zustand je Arbeitsansicht. Beim ersten Öffnen ist die Vorschau eingeklappt. Mit
+**Eingeklappt** oder **Ausgeklappt** legst du den Zustand zu Beginn jeder Sitzung
+fest. In den Einstellungen
 findest du auch **Zeilen je Post** (Standard 3, Bereich 1–8) und **Leseaufbau**. Ein Doppelklick auf den Rand wechselt durch 320, 560 und
-880 px im verfügbaren Bereich von 288–1200 px.
+880 DIP im verfügbaren Bereich von 288–1200 DIP.
 
 Unter **Vorschau-Einstellungen → Position der Vorschau** platziert
-**Automatisch** die Vorschau bei weniger als 1120 px Fensterbreite unter der
+**Automatisch** die Vorschau bei weniger als 1120 DIP Fensterbreite unter der
 Downloadliste. **Rechts** behält den seitlichen Bereich bei, bei schmalen
-Fenstern als 320 px breite Überlagerung. **Unten** platziert Details und Vorschau
+Fenstern als 320 DIP breite Überlagerung. **Unten** platziert Details und Vorschau
 bei jeder Breite unter der Liste. Ziehe für die Höhe des gesamten Docks am
 oberen Griff oder nutze **↑/↓** und **Pos1/Ende**.
 **Enter** oder Doppelklick stellt die Standardhöhe wieder her. MeowChan
-speichert die Höhe. Der Standard beträgt 300 px, angeheftet sind mindestens
-160 px und höchstens 70 % der verfügbaren Inhaltshöhe möglich. Die Liste
-behält dabei mindestens 240 px. Bei zu geringer Fensterhöhe öffnet das Dock
+speichert die Höhe. Der Standard beträgt 300 DIP, angeheftet sind mindestens
+160 DIP und höchstens 70 % der verfügbaren Inhaltshöhe möglich. Die Liste
+behält dabei mindestens 240 DIP. Bei zu geringer Fensterhöhe öffnet das Dock
 als Überlagerung. Details für Suchbeobachtungen haben ihren eigenen Bereich.
 
 In **Lesen + Medien** öffnet sich der gewählte Post links in der Liste. Das
 aktuelle Medium erscheint groß rechts, weitere Medien stehen im Vorschaustreifen.
 Über die Wiedergabetaste spielst du gespeicherte Videos direkt ab. **Info**
-zeigt Dateidaten und Tags. **Automatisch** verwendet diesen Aufbau ab 600 px Vorschaubreite. **Posts neben
-Medien** ist ab 546 px möglich. **Medien im Post** verwendet den gestapelten
+zeigt Dateidaten und Tags. **Automatisch** verwendet diesen Aufbau ab 600 DIP Vorschaubreite. **Posts neben
+Medien** ist ab 546 DIP möglich. **Medien im Post** verwendet den gestapelten
 Aufbau. Am senkrechten Griff stellst du die **Breite der Postliste (%)** ein
 (Standard 42 %, Bereich 30–70 %). **←/→** am Griff ändern den Anteil um zwei
 Prozentpunkte, **Pos1/Ende** wählen die Grenzen und **Enter** oder Doppelklick
@@ -2506,9 +2478,8 @@ CAPTCHA responses) are reported as browser checks, honor `Retry-After` and host
 cooldowns, and avoid blind immediate retries. Moving a download folder on the
 same volume also unbinds legacy journal entries whose stored SHA-256 cannot be
 verified against a matching copy so they properly offer **Confirm storage
-location**. Removing a watch shows a 10-second **Undo** card in its own stack
-so regular info notifications cannot displace it early, even when info popups
-are off.
+location**. Removing a watch shows **Undo** for 10 seconds, including at the
+**Important only** notification level.
 
 **HTTP-429-Backoff, Browser-Prüfungen und Rückgängig.** Antwortet ein Server
 wiederholt mit HTTP `429` ohne `Retry-After`, steigert MeowChan die Host-Pause
@@ -2524,9 +2495,8 @@ Browser-Prüfung gemeldet, beachten `Retry-After` sowie Host-Sperren und vermeid
 blinde Sofort-Wiederholungen. Beim Umzug eines Downloadordners innerhalb
 desselben Laufwerks werden nicht eindeutig bestätigte Altbestandszeilen sauber
 entbunden, sodass sie **Speicherort bestätigen** anbieten. Nach dem Entfernen
-einer Beobachtung erscheint **Rückgängig** für 10 Sekunden in einem eigenen
-Stapel und wird nicht durch normale Info-Meldungen verdrängt – auch bei
-ausgeschalteten Info-Popups.
+einer Beobachtung erscheint **Rückgängig** für 10 Sekunden, auch auf der
+Meldungsstufe **Nur Wichtiges**.
 
 ### Storage and limits
 
@@ -5253,16 +5223,13 @@ Importing by drop does not apply in the Booru workspace.
 components (hex, RGB, HSV) and a live contrast check against the background (text
 needs 4.5 : 1); a color that is too weak cannot be applied.
 
-**System notifications.** When background work finishes while MeowChan is not in
-the foreground, a system notification reports finished downloads, imports and
-exports; a click brings the window forward. Under **Settings → Notifications →
-System notifications (background)**, switch **Notify when background downloads
-finish**, **Notify when imports finish** and **Notify when exports finish** (all
-on), set **Maximum system notifications per minute** (default 5, range 1–60) and
-optional **quiet hours** (default 22:00–07:00, off). If the system cannot show
-notifications (for example, an unsigned macOS build or a Linux desktop without a
-notification portal), MeowChan shows them inside the window instead. Notifications
-never contain local paths.
+**Notifications.** In-app notifications default to **Important only** for each
+category. In **Settings → Notifications**, choose **Include successes** or **All**
+to see more. System notifications for finished downloads, imports and exports
+are opt-in. By default they appear only while MeowChan is in the background,
+with a minimum interval of 10 minutes (1–120) and quiet hours off
+(22:00–07:00 when enabled). Clicking brings the window forward. If the system
+cannot show the notification, MeowChan uses an in-app notification.
 
 **Deutsch:** **Drag & Drop.** Lege Dateien oder Ordner auf MeowChan, um den
 Importdialog zu starten (bis **Import: Dateien je Stapel**, Standard 2.000, Bereich
@@ -5280,17 +5247,14 @@ Palette, Komponenten (Hex, RGB, HSV) und einer Live-Kontrastprüfung gegen den
 Hintergrund (Text braucht 4,5 : 1); eine zu schwache Farbe lässt sich nicht
 übernehmen.
 
-**Systembenachrichtigungen.** Endet Hintergrundarbeit, während MeowChan nicht im
-Vordergrund ist, meldet eine Systembenachrichtigung fertige Downloads, Importe und
-Exporte; ein Klick holt das Fenster nach vorn. Unter **Einstellungen →
-Benachrichtigungen → Systembenachrichtigungen (Hintergrund)** schaltest du **Bei
-fertigen Hintergrund-Downloads benachrichtigen**, **Bei fertigen Importen
-benachrichtigen** und **Bei fertigen Exporten benachrichtigen** (alle an), legst
-**Max. Systembenachrichtigungen pro Minute** fest (Standard 5, Bereich 1–60) und
-optionale **Ruhezeiten** (Standard 22:00–07:00, aus). Kann das System keine
-Benachrichtigungen zeigen (zum Beispiel ein unsigniertes macOS-Build oder ein
-Linux-Desktop ohne Benachrichtigungsportal), zeigt MeowChan sie im Fenster. Die
-Benachrichtigungen enthalten nie lokale Pfade.
+**Benachrichtigungen.** Meldungen im Fenster stehen je Kategorie auf
+**Nur Wichtiges**. Unter **Einstellungen → Benachrichtigungen** kannst du
+**Auch Erfolge** oder **Alles** wählen. Systembenachrichtigungen für fertige
+Downloads, Importe und Exporte lassen sich einzeln einschalten. Standardmäßig
+erscheinen sie nur im Hintergrund, mit mindestens 10 Minuten Abstand (1–120)
+und ausgeschalteten Ruhezeiten (aktiviert von 22:00 bis 07:00). Ein Klick holt
+das Fenster nach vorn. Kann das System die Meldung nicht anzeigen, verwendet
+MeowChan eine Meldung im Fenster.
 
 ### Find similar photos
 

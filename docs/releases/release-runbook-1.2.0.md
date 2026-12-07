@@ -11,27 +11,13 @@ und das entpackte Quellarchiv.
 
 ## Vor dem Kandidatenlauf: Public API festschreiben
 
-Im Commit für den finalen Kandidaten die freigegebenen Signaturen aus den
-beiden `PublicAPI.Unshipped.txt` in die jeweilige `PublicAPI.Shipped.txt`
-übernehmen. Aktuell sind das:
-
-- `MeowChan.PluginSdk`: vier Signaturen für die Getter und Init-Accessoren von
-  `BooruPost.TagsIncomplete` (`bool`) sowie `SourceAttachment.ThumbnailUrl`
-  (`System.Uri?`).
-- `libmeowchan`: elf Signaturen für `ArchiveReader.ReadThreadRevisionAsync`,
-  `ThreadContentRuntime.DecisionBatchSize` (Getter und Setter) und dessen drei
-  Grenz-/Standardkonstanten, `DownloadQueue.DisposeAsync`, die dreiparametrige
-  Überladung von `DownloadQueue.UpdateConcurrencyLimits`,
-  `SessionOptions.ParallelDownloadsPerSource` (Getter und Init-Accessor) und
-  `ThreadWorkSnapshot.ErrorMedia` (Getter).
-
-Die Liste gegen den tatsächlichen Kandidatenstand abgleichen. Nur die
-freigegebenen Zeilen unverändert verschieben, keine bestehenden Signaturen
-ersetzen (insbesondere nicht die zweiparametrige
-`UpdateConcurrencyLimits`-Überladung). `#nullable enable` in beiden Dateien
-beibehalten. Die Public-API-Analyzer im Kandidatenlauf mitprüfen lassen;
-der Offline-Check ersetzt diese Prüfung nicht. Nach einer Änderung am
-freigegebenen Commit muss der Kandidatenlauf an den neuen SHA gebunden werden.
+Prüfe die API-Inventare am freigegebenen Kandidaten-Commit mit
+`python3 scripts/check-public-api.py --release --source-commit "$(git rev-parse HEAD)"`.
+Falls noch Einträge offen sind, übernimm ausschließlich freigegebene
+Signaturen unverändert aus den beiden `PublicAPI.Unshipped.txt` in die
+jeweilige `PublicAPI.Shipped.txt`. Behalte bestehende Signaturen und
+`#nullable enable` bei. Lass die Public-API-Analyzer im Kandidatenlauf
+mitprüfen. Binde den Kandidatenlauf nach Änderungen an den neuen SHA.
 
 ## 1. Freigegebenen SHA und Kandidatenlauf binden
 
@@ -111,16 +97,11 @@ Release-Body. Für den Draft die Fassung vom freigegebenen Commit unverändert
 übernehmen. Die Downloadlinks müssen auf die Namen aus der Tabelle zeigen.
 Validierungsstatus und manuelle Plattformnachweise am konkreten Run festmachen.
 
-Die stabilen Release Notes (`docs/releases/v1.2.0.md`) gelten direkt für
-1.2.0 und enthalten keine vorläufigen Messwerte. Vor dem Binden des freigegebenen SHA alle `TODO-PERF`-Platzhalter
-im Abschnitt *Performance* durch belegte Endmessungen ersetzen (mit Build-SHA,
-Plattform, Profilgröße und Szenario; Tray-Leerlauf, gemeinsame Plugin-Worker,
-erste Quittungsrunde und Foto-Ähnlichkeitsindex getrennt, alle Größen in
-`KiB`/`MiB`/`GiB`). Einen Vergleich mit 1.1.3 nur bei gleicher Messgrundlage
-angeben. Änderungen am kanonischen Release-Body vor der Bindung des
-freigegebenen SHA einarbeiten; keine Messwerte nachträglich nur in den Draft
-eintragen. Danach `scripts/release/check-1.2.0.sh` vollständig grün laufen
-lassen.
+Die Release Notes nennen belegte Integrationsmessungen mit ihrem jeweiligen
+Szenario. Kennzeichne zusätzliche Endmessungen mit Build-SHA, Plattform, Profil
+und Szenario. Vergleiche mit 1.1.3 nur bei gleicher Messgrundlage. Arbeite
+Änderungen an den Release Notes vor der Bindung des freigegebenen SHA ein.
+Führe anschließend `scripts/release/check-1.2.0.sh` vollständig aus.
 
 ```bash
 test "$(git ls-remote --exit-code origin "refs/heads/$BR" | cut -f1)" = "$SHA"
