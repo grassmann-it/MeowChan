@@ -312,26 +312,25 @@ public partial class MainWindow
         control is PageHeader or SectionNavigationControl || ReferenceEquals(control, DownloadsListHeader)
             || control.Classes.Contains(ToastHost.TopBarClass);
 
-    private bool FindToastObstructions(Visual visual)
+    private void FindToastObstructions(Visual visual)
     {
-        bool obstructs = false;
-        if (visual is Control control && (IsToastHeader(control)
-            || control.Classes.Contains(ToastHost.RightPaneClass) || control.Classes.Contains(ToastHost.BottomBarClass)))
+        if (visual is Control control)
         {
-            ObserveToastChrome(control, subtree: false);
-            _toastObstructions.Add(control);
-            _toastChromeGeometry.Add(control);
-            return true;
+            if (IsToastHeader(control) || control.Classes.Contains(ToastHost.RightPaneClass)
+                || control.Classes.Contains(ToastHost.BottomBarClass))
+            {
+                ObserveToastChrome(control, subtree: false);
+                _toastObstructions.Add(control);
+                for (Visual? ancestor = control; ancestor != null && _toastChromeGeometry.Add(ancestor); ancestor = ancestor.GetVisualParent())
+                    if (ReferenceEquals(ancestor, WorkspaceRoot)) break;
+                return;
+            }
+            // Skip realized rows and picker items when looking for page chrome.
+            if (control is DataGrid or ListBox or ComboBox or TreeView) return;
         }
-        // The R20 grid branch marks manually built result viewports with the same class.
-        if (visual is DataGrid or ListBox or ComboBox or TreeView
-            || visual is Control viewport && viewport.Classes.Contains("toast-content-viewport")) return false;
         ObserveToastChrome(visual, subtree: visual.IsEffectivelyVisible);
-        if (visual.IsEffectivelyVisible)
-            foreach (Visual child in visual.GetVisualChildren())
-                obstructs |= FindToastObstructions(child);
-        if (obstructs) _toastChromeGeometry.Add(visual);
-        return obstructs;
+        if (!visual.IsEffectivelyVisible) return;
+        foreach (Visual child in visual.GetVisualChildren()) FindToastObstructions(child);
     }
 
     private void ObserveToastChrome(Visual visual, bool subtree)

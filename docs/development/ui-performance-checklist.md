@@ -1,4 +1,4 @@
-## Perf-Checkliste für neue UI-Pakete
+# Perf-Checkliste für neue UI-Pakete
 
 1. Einen realen Einstieg, eine große Datenmenge und den Auslöser je Hotpath angeben.
 2. Fit in physischen Pixeln anfordern. Quelldimensionen, Eingabebytes und gleichzeitig belegte Decoder separat begrenzen.
@@ -15,4 +15,3 @@
 13. Sichtlimit, Überlaufbestand und Ablauf getrennt begrenzen. Fokus, Undo und Fristen beim Auslagern erhalten.
 14. Quittungs-I/O im bestehenden Budget validieren. Original-, Poster-, Metadaten- und Prozessreads getrennt erfassen.
 15. Für Vorher/Nachher dasselbe Profil, dieselbe Last und Konfiguration verwenden. UI-Latenz, Decode-Anzahl, belegte Bytes und Tray-CPU dokumentieren.
-
