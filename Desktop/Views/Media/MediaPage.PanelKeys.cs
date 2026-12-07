@@ -38,7 +38,7 @@ public sealed partial class MediaPage
         if (CommandBindings.Matches(e, "rules.edit-scope"))
         {
             e.Handled = true;
-            if (_building == null && HasThreadRules(entry)) EditThreadRules?.Invoke(entry);
+            if (!IndexActionsBlocked && HasThreadRules(entry)) EditThreadRules?.Invoke(entry);
             return true;
         }
         if (CommandBindings.Matches(e, PhotoSimilarityMenu.CommandId))
@@ -50,7 +50,7 @@ public sealed partial class MediaPage
         if (CommandBindings.Matches(e, "media.queue.add"))
         {
             e.Handled = true;
-            if (_building == null && TagQueueActions.BlockedReason(entry) == null)
+            if (!IndexActionsBlocked && TagQueueActions.BlockedReason(entry) == null)
                 OpenActions.Start(() => AddEntryToQueueAsync(entry), "media.panel.queue");
             return true;
         }
@@ -85,7 +85,7 @@ public sealed partial class MediaPage
     private Task OpenPanelTagsAsync(MediaLibraryTileRow row, Avalonia.Controls.Control anchor, CancellationToken token)
     {
         if (_lifetime.IsCancellationRequested || _selectionBusy || PanelShowsAlternateVersion(row)) return Task.CompletedTask;
-        if (_building != null) { ShowSelectionNote(Texts.T("media.selection.reason.building")); return Task.CompletedTask; }
+        if (IndexActionsBlocked) { ShowSelectionNote(Texts.T("media.selection.reason.building")); return Task.CompletedTask; }
         if (row.Entry.Presence != MediaLibraryPresence.Present) { ShowSelectionNote(MediaMenuReasons.NotSaved); return Task.CompletedTask; }
         // While a different filtered representative is loading, the preview is not a tag target of the new view.
         if (RowOfTile(MediaLibraryTileKey.Of(row.Tile), row.Index) is not { } shown || !SamePanelTagTarget(shown.Entry, row.Entry))
@@ -103,7 +103,7 @@ public sealed partial class MediaPage
     {
         if (id == "media.next-untagged") { SelectNextUntagged(); return Task.CompletedTask; }
         if (PanelShowsAlternateVersion(row)) return Task.CompletedTask;
-        if (_lifetime.IsCancellationRequested || _building != null || _selectionBusy || ExecuteMediaMenuActionAsync == null || row.Entry.Presence != MediaLibraryPresence.Present)
+        if (_lifetime.IsCancellationRequested || IndexActionsBlocked || _selectionBusy || ExecuteMediaMenuActionAsync == null || row.Entry.Presence != MediaLibraryPresence.Present)
             return Task.CompletedTask;
         // A rating key needs the saved ratings to be known, like the grid's.
         if (id.StartsWith("media.rating.", StringComparison.Ordinal)

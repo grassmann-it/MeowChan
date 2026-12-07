@@ -728,6 +728,9 @@ internal sealed class BooruCatalogStore
 
     internal bool HasSavedTab(BooruPostKey key) => _lease.RunExclusive(() => _changes.PendingContent.HasSavedTab(key));
 
+    internal bool IsContentKnownClear(BooruPostKey key) =>
+        _lease.IsHeld && !_changes.FailedContentWrites.ContainsKey(key) && _changes.PendingContent.IsKnownClear(key);
+
     internal bool NeedsContentConfirmation(BooruPostKey key)
     {
         if (!_lease.IsHeld || _changes.FailedContentWrites.ContainsKey(key)) return true;

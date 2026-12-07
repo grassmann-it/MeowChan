@@ -304,9 +304,9 @@ public sealed class TaggingPageTests : IDisposable
 
             // A change made elsewhere (the media page adds) reaches the page through the passive refresh.
             await host.EnqueueTagQueueAsync(new[] { Item(7) });
-            Assert.True(work.Refresh());
+            Assert.True(await work.RefreshAsync());
             Assert.Equal(2, work.Queue.Count);
-            Assert.False(work.Refresh());
+            Assert.False(await work.RefreshAsync());
         }
         // Everything above was written before it completed.
         await using DesktopSessionHost again = await StartAsync(temp.Path);
@@ -392,7 +392,7 @@ public sealed class TaggingPageTests : IDisposable
                 AskReset();
                 confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await BooruTestSupport.WaitAsync(() => !page.IsBusy && host.TagQueueError == null, "the confirmed queue reset");
-                Assert.True(damaged.Refresh());
+                Assert.True(await damaged.RefreshAsync());
                 Assert.Null(damaged.LoadError);
                 TagQueueSnapshot reset = await host.LoadTagQueueAsync();
                 Assert.Equal(0, reset.Count);

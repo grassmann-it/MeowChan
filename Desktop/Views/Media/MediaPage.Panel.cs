@@ -302,7 +302,9 @@ public sealed partial class MediaPage
     internal void ResumeVisiblePanel()
     {
         if (_lifetime.IsCancellationRequested) return;
+        bool returning = _panelHidden;
         _panelHidden = false;
+        if (returning) PrepareBooruPreviews();
         RefreshSuspendedPanel();
     }
 
@@ -569,7 +571,7 @@ public sealed partial class MediaPage
                 () => PendingFavorite?.Invoke(entry) ?? state?.Favorite == MediaLibraryFlag.Yes,
                 () => ExecuteMediaActionAsync("favorites.toggle", entry, Current));
             bool ratingKnown = state?.RatingKnown == true;
-            panel.ConfigureRating(() => Current() && _building == null && !_selectionBusy && ExecuteMediaMenuActionAsync != null && ratingKnown,
+            panel.ConfigureRating(() => Current() && !IndexActionsBlocked && !_selectionBusy && ExecuteMediaMenuActionAsync != null && ratingKnown,
                 () => state?.UserRating,
                 value => ExecuteMediaActionAsync(value is int rating ? "media.rating.set-" + rating : "media.rating.clear", entry, Current),
                 readFailed: !alternate && entry.Presence == MediaLibraryPresence.Present && !ratingKnown);

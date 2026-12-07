@@ -26,22 +26,26 @@ namespace MeowChan.Tests.Shared;
 /// (2k/10k/20k) exceed the store's definition limit (PrivateTagSet.MaximumCount, 1,024 today), so the generated
 /// vocabulary is capped there; <see cref="RequestedTags"/> keeps the audit's figure for the report.</summary>
 internal sealed record MediaScaleTier(string Name, int Threads, int MediaPerThread, int RequestedTags, int ThreadTagAssignments,
-    int MediaTagAssignments, int BooruPosts, int BooruTagsPerPost)
+    int MediaTagAssignments, int BooruPosts, int BooruTagsPerPost, int ExtraMediaThreads = 0, int MissingEvery = 50)
 {
     internal static readonly MediaScaleTier S = new("S", 200, 100, 2_000, 500, 1_000, 500, 52);
     internal static readonly MediaScaleTier M = new("M", 1_000, 100, 10_000, 2_500, 5_000, 2_500, 52);
     // 46 claim tags keep L at about 30 MiB, below the default 32 MiB catalog write limit (52 gave 33.3 MiB).
     internal static readonly MediaScaleTier L = new("L", 2_000, 100, 20_000, 5_000, 10_000, 5_000, 46);
 
+    internal static readonly MediaScaleTier R25 = new("R25", 800, 62, 1_024, 2_500, 5_000, 0, 0,
+        ExtraMediaThreads: 400, MissingEvery: 0);
+
     internal const string Variable = "MEOWCHAN_MEDIA_SCALE";
 
-    internal int Media => Threads * MediaPerThread;
+    internal int Media => Threads * MediaPerThread + ExtraMediaThreads;
+    internal int MediaInThread(int thread) => MediaPerThread + (thread < ExtraMediaThreads ? 1 : 0);
     internal int Tags => Math.Min(RequestedTags, PrivateTagStore.MaximumTags);
 
     internal static MediaScaleTier Parse(string? name) => (name ?? "S").Trim().ToUpperInvariant() switch
     {
-        "S" => S, "M" => M, "L" => L,
-        _ => throw new ArgumentException("MEOWCHAN_MEDIA_SCALE must be S, M or L.")
+        "S" => S, "M" => M, "L" => L, "R25" => R25,
+        _ => throw new ArgumentException("MEOWCHAN_MEDIA_SCALE must be S, M, L or R25.")
     };
 
     internal static MediaScaleTier FromEnvironment() => Parse(Environment.GetEnvironmentVariable(Variable));
@@ -83,11 +87,11 @@ internal static class MediaScaleFixture
     {
         ResourceId id = ThreadId(thread);
         long number = 100_000L + thread;
-        for (int index = 0; index < tier.MediaPerThread; index++)
+        for (int index = 0; index < tier.MediaInThread(thread); index++)
         {
             string post = (number * 1000 + index + 1).ToString(CultureInfo.InvariantCulture);
             string name = NamePrefix + thread.ToString("D4", CultureInfo.InvariantCulture) + "-" + index.ToString("D3", CultureInfo.InvariantCulture) + ".png";
-            yield return new MediaScaleFile(id, index, post, name, "m" + post, Missing: index % 50 == 49, Duplicate: index % 20 == 0);
+            yield return new MediaScaleFile(id, index, post, name, "m" + post, Missing: tier.MissingEvery > 0 && (index + 1) % tier.MissingEvery == 0, Duplicate: index % 20 == 0);
         }
     }
 

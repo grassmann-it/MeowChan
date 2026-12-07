@@ -182,8 +182,9 @@ internal static class MediaLibraryIndexBuilder
         MediaLibrarySnapshot? previous = null, IProgress<MediaLibraryProgress>? progress = null,
         CancellationToken cancellationToken = default, Func<BooruCatalogSnapshot?>? readBooruCatalog = null,
         Func<Import.ManualImportCatalogSnapshot?>? readImportCatalog = null, Func<FolderSources.FolderSourceCatalogSnapshot?>? readFolderSources = null,
-        Func<ResourceId, bool>? mayRead = null)
-        => BuildCoreAsync(openReader, manifests, previous, progress, cancellationToken, readBooruCatalog, readImportCatalog, readFolderSources, mayRead, null, null, 0, null);
+        Func<ResourceId, bool>? mayRead = null, Func<MediaLibrarySnapshot, Task>? publishFirstTiles = null)
+        => BuildCoreAsync(openReader, manifests, previous, progress, cancellationToken, readBooruCatalog, readImportCatalog, readFolderSources,
+            mayRead, null, null, 0, null, publishFirstTiles);
 
     /// <summary>Feeds derived occurrences and manifest fences to a bounded consumer as each catalog page is read.</summary>
     internal static async Task<bool> ProjectAsync(Func<CancellationToken, Task<ArchiveReader>> openReader,
@@ -193,7 +194,7 @@ internal static class MediaLibraryIndexBuilder
         int batchSize, Func<CancellationToken, Task>? beforePage)
     {
         var result = await BuildCoreAsync(openReader, manifests, null, null, token, readBooruCatalog, readImportCatalog,
-            readFolderSources, mayRead, emitEntry, emitManifest, batchSize, beforePage).ConfigureAwait(false);
+            readFolderSources, mayRead, emitEntry, emitManifest, batchSize, beforePage, null).ConfigureAwait(false);
         return result.Complete;
     }
 
@@ -203,7 +204,7 @@ internal static class MediaLibraryIndexBuilder
         Func<BooruCatalogSnapshot?>? readBooruCatalog, Func<Import.ManualImportCatalogSnapshot?>? readImportCatalog,
         Func<FolderSources.FolderSourceCatalogSnapshot?>? readFolderSources, Func<ResourceId, bool>? mayRead,
         Action<MediaLibraryEntry>? emitEntry, Action<MediaLibraryManifestState>? emitManifest, int batchSize,
-        Func<CancellationToken, Task>? beforePage)
+        Func<CancellationToken, Task>? beforePage, Func<MediaLibrarySnapshot, Task>? publishFirstTiles)
     {
         ArgumentNullException.ThrowIfNull(openReader);
         ArgumentNullException.ThrowIfNull(manifests);
@@ -239,6 +240,8 @@ internal static class MediaLibraryIndexBuilder
             ? StreamThreadsAsync(reader, beforePage, cancellationToken)
             : EnumerateThreads(threads);
 
+        const int firstTileBatch = 64;
+        int firstPresent = 0;
         int done = 0, reused = 0;
         progress?.Report(new(0, threads.Count, 0));
         await foreach (var (summary, pageDirectories) in threadPages.WithCancellation(cancellationToken).ConfigureAwait(false))
@@ -305,7 +308,23 @@ internal static class MediaLibraryIndexBuilder
                         // A concurrent capture or replacement invalidated the page. Retry this thread on the next build.
                         state = state with { Complete = false };
                     }
-                    else if (emitEntry == null) entries.AddRange(EntriesOf(view, threadManifests));
+                    else if (emitEntry == null)
+                    {
+                        foreach (MediaLibraryEntry entry in EntriesOf(view, threadManifests, cancellationToken))
+                        {
+                            entries.Add(entry);
+                            if (publishFirstTiles != null && entry.Presence == MediaLibraryPresence.Present
+                                && !BooruMediaIdentity.IsProviderNamespace(entry.Thread) && ++firstPresent == firstTileBatch)
+                            {
+                                // The initial viewport can render while the remaining threads are checked.
+                                // A partial snapshot is never a cache or an input to a subsequent refresh.
+                                MediaLibraryEntry[] first = entries.Where(item => !BooruMediaIdentity.IsProviderNamespace(item.Thread))
+                                    .TakeLast(firstTileBatch * 2).ToArray();
+                                await publishFirstTiles(new MediaLibrarySnapshot(first, states.Append(state), [], complete: false)).ConfigureAwait(false);
+                                publishFirstTiles = null;
+                            }
+                        }
+                    }
                     else
                     {
                         // Only present gallery occurrences are relevant. Use the same
@@ -569,14 +588,18 @@ internal static class MediaLibraryIndexBuilder
     /// The occurrences of one thread: every attachment the gallery would show (current versions, all
     /// media kinds), every saved file without a post, and every captured attachment without a saved file.
     /// </summary>
-    internal static IEnumerable<MediaLibraryEntry> EntriesOf(ArchivedThreadView view, IReadOnlyList<MediaAssetSnapshot> manifests)
+    internal static IEnumerable<MediaLibraryEntry> EntriesOf(ArchivedThreadView view, IReadOnlyList<MediaAssetSnapshot> manifests,
+        CancellationToken cancellationToken = default)
     {
         ArchiveThreadSummary summary = view.Summary;
         GalleryThreadResult selected = GallerySelection.BuildCancellable(view, manifests, allSavedVersions: false,
-            includeOtherMedia: true, CancellationToken.None, displaySavedVersions: true);
+            includeOtherMedia: true, cancellationToken, displaySavedVersions: true);
         Dictionary<string, CapturedPost> posts = new(StringComparer.Ordinal);
         for (int offset = 0; offset < view.PostCount; offset += 500)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             foreach (CapturedPost post in view.GetPosts(offset, 500)) posts[post.PostId] = post;
+        }
         HashSet<(string Post, int Position)> found = new();
         foreach (GalleryEntry entry in selected.Entries)
         {

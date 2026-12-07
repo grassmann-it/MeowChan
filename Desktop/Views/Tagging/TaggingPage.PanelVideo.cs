@@ -113,7 +113,9 @@ public sealed partial class TaggingPage
     private async Task<GalleryEntry?> ResolvePanelVideoAsync(MediaLibraryEntry entry, CancellationToken token)
     {
         if (entry.Directory == null || TaggingPreviewTreatment(entry) != BooruPreviewTreatment.Show) return null;
-        MediaAssetSnapshot manifest = await (OpenPanelVideoManifestAsync ?? OpenPanelManifestAsync)(entry.Directory, token);
+        var open = OpenPanelVideoManifestAsync ?? OpenPanelManifestAsync;
+        string directory = entry.Directory;
+        MediaAssetSnapshot manifest = await Task.Run(() => open(directory, token), token);
         MediaAssetReference? asset = MediaTileThumbnails.Matching(manifest, entry);
         return asset == null || TaggingPreviewTreatment(entry) != BooruPreviewTreatment.Show ? null : new GalleryEntry(new GalleryAssetKey(entry.Thread, manifest.Directory, asset.AssetId), manifest, asset, null, null,
             !asset.IsCurrent, entry.Unassigned);

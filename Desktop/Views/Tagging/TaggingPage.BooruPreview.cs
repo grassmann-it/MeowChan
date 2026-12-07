@@ -1,9 +1,13 @@
 using System.Threading;
+using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Threading;
 using MeowChan.Booru;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
+using MeowChan.Tags;
 
 namespace MeowChan;
 
@@ -33,7 +37,7 @@ public sealed partial class TaggingPage
                 ? BooruPreviewTreatment.Hide : BooruPreviewTreatment.Show;
         if (Volatile.Read(ref _booruPreviewRevision) != Volatile.Read(ref _booruPreviewAppliedRevision))
             return BooruPreviewTreatment.Hide;
-        return Volatile.Read(ref _booruPreviewPolicy)?.For(identity) ?? BooruPreviewTreatment.Hide;
+        return Volatile.Read(ref _booruPreviewPolicy)?.For(identity, publishedOnly: true) ?? BooruPreviewTreatment.Hide;
     }
 
     private void OnBooruPreviewChanged()
@@ -45,27 +49,60 @@ public sealed partial class TaggingPage
         void Apply()
         {
             if (_queueWork.Ended || revision != Volatile.Read(ref _booruPreviewRevision)) return;
-            Volatile.Write(ref _booruPreviewPolicy, _host.CreateLocalBooruPreviewPolicy());
+            LocalBooruPreviewPolicy policy = _host.CreateLocalBooruPreviewPolicy();
+            Volatile.Write(ref _booruPreviewPolicy, policy);
             Volatile.Write(ref _booruPreviewAppliedRevision, revision);
             // Popovers, dialogs, menus and the suggestion list were opened under the old boundary. They show names, tags
             // and model suggestions and can write; none of them may outlive a change that can block their medium.
             CloseBoundarySurfaces();
-            _queueWork.RefreshContent();
-            Render(keepScroll: true);
-            UpdateSuggestionButton();
-            _thumbnails.RefreshPreviewPresentation();
-            if (_panelRow is not { } row || !IsPanelShown) return;
-            MediaLibraryEntry entry = EntryOf(row.Item);
-            if (entry.BooruPostId == null && !BooruMediaIdentity.IsBooruThread(entry.Thread)) return;
-            // A busy tag editor suspends the panel's own follow. The sidebar must still drop facts of a removed or blocked row.
-            if (RowForPanel(row.Key) is not { } current || !RowsAllowed([current]))
-            {
-                SetPanelTarget(null);
-                return;
-            }
-            _panelMediaKey = null; // Retire the existing decode and any in-flight offer even if the post did not change.
-            SetPanelTarget(current);
+            OpenActions.Start(() => RefreshTaggingBoundaryAsync(policy), "tagging.queue.content");
         }
+    }
+
+    private async Task RefreshTaggingBoundaryAsync(LocalBooruPreviewPolicy policy)
+    {
+        Task<bool> projection = _queueWork.RefreshContentAsync();
+        Render(keepScroll: true);
+        RefreshTaggingPreviewPresentation();
+        if (!await projection || _queueWork.Ended || !ReferenceEquals(policy, _booruPreviewPolicy)) return;
+        Render(keepScroll: true);
+        UpdateSuggestionButton();
+        PrepareTaggingPreviews();
+    }
+
+    private LocalBooruPreviewPolicy? _preparingTaggingPolicy;
+
+    private void PrepareTaggingPreviews()
+    {
+        if (_booruPreviewPolicy is not { } policy || ReferenceEquals(policy, _preparingTaggingPolicy)
+            || !Queue.Items.Any(item => item.BooruPost != null || BooruMediaIdentity.IsBooruThread(item.Thread))) return;
+        _preparingTaggingPolicy = policy;
+        OpenActions.Start(async () =>
+        {
+            await policy.PrepareAsync();
+            if (_queueWork.Ended || !ReferenceEquals(policy, _booruPreviewPolicy)) return;
+            _preparingTaggingPolicy = null;
+            RefreshTaggingPreviewPresentation();
+            UpdateSelectionBar();
+        }, "tagging.preview.prepare");
+    }
+
+    private bool TaggingItemAllowedForDisplay(TagQueueItem item)
+    {
+        MediaLibraryEntry entry = item.ToLibraryEntry();
+        if (entry.BooruPostId == null && !BooruMediaIdentity.IsBooruThread(entry.Thread)) return true;
+        return Volatile.Read(ref _booruPreviewRevision) == Volatile.Read(ref _booruPreviewAppliedRevision)
+            && entry.BooruIdentity is { } identity && _booruPreviewPolicy?.PublishedPost(identity) != null;
+    }
+
+    private void RefreshTaggingPreviewPresentation()
+    {
+        _thumbnails.RefreshPreviewPresentation();
+        if (_panelRow is not { } row || !IsPanelShown) return;
+        MediaLibraryEntry entry = EntryOf(row.Item);
+        if (entry.BooruPostId == null && !BooruMediaIdentity.IsBooruThread(entry.Thread)) return;
+        _panelMediaKey = null; // Retire the existing decode and any in-flight offer even if the post did not change.
+        SetPanelTarget(RowForPanel(row.Key));
     }
 
     private void CloseBoundarySurfaces()

@@ -85,15 +85,18 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
                 await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 Task probe = page.AudioScanTask;
                 Task build = page.BuildTask;
-                var video = page.Snapshot!.Entries.Single(entry => entry.Name == "clip.mp4");
+                var snapshot = Assert.IsType<Gallery.MediaLibrarySnapshot>(page.Snapshot);
+                var video = snapshot.Entries.Single(entry => entry.Name == "clip.mp4");
                 main.Hide();
                 Assert.True(main.ShellHidden);
-                Assert.Null(page.Snapshot);
+                Assert.Same(snapshot, page.Snapshot);
                 File.WriteAllBytes(Path.Combine(folder, "new.png"), [0x89, 0x50, 0x4e, 0x47]);
                 await host.RescanFolderSourceAsync(root.Id);
                 await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
                 Assert.Same(build, page.BuildTask);
                 Assert.Same(probe, page.AudioScanTask);
+                Assert.Same(snapshot, page.Snapshot);
+                Assert.DoesNotContain(page.Snapshot!.Entries, entry => entry.Name == "new.png");
 
                 release.TrySetResult();
                 await probe.WaitAsync(TimeSpan.FromSeconds(10));
@@ -101,6 +104,7 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
                 Assert.Equal(!optIn, page.AudioResults.WasProbed(Gallery.MediaAudioMap.KeyOf(video)));
                 main.Show();
                 await page.BuildTask;
+                Assert.NotSame(snapshot, page.Snapshot);
                 Assert.Contains(page.Snapshot!.Entries, entry => entry.Name == "new.png");
                 await page.AudioScanTask.WaitAsync(TimeSpan.FromSeconds(10));
                 await BooruTestSupport.WaitAsync(() => page.AudioResults.WasProbed(Gallery.MediaAudioMap.KeyOf(video)), "audio after restore");

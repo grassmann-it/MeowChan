@@ -64,14 +64,19 @@ public sealed partial class MediaPage
         if (ReadManagedSource is not { } read || token.IsCancellationRequested) return false;
         int revision = ++_managedSourceRead;
         IReadOnlyList<MediaLibraryEntry>? entries;
+        IReadOnlyList<MediaLibraryEntry>? before = _managedSourceEntries;
         try
         {
-            IReadOnlyList<ManagedMediaEntry> images = await read(token);
-            entries = await Task.Run(() => images.Select(ManagedImageProjection.Of).ToArray(), token);
+            entries = await Task.Run(async () =>
+            {
+                IReadOnlyList<ManagedMediaEntry> images = await read(token).ConfigureAwait(false);
+                MediaLibraryEntry[] projected = images.Select(ManagedImageProjection.Of).ToArray();
+                return before != null && before.SequenceEqual(projected) ? before : projected;
+            }, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
         catch (Exception error) when (ManagedMediaDialog.IsOperationFailure(error)) { entries = null; }
-        if (token.IsCancellationRequested || revision != _managedSourceRead) return false;
+        if (token.IsCancellationRequested || revision != _managedSourceRead || ReferenceEquals(entries, before)) return false;
         _managedSourceEntries = entries;
         _optionsFor = null;
         return true;

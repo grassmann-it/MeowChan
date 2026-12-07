@@ -54,6 +54,7 @@ public sealed partial class MediaPage
 
     /// <summary>The last committed tagging queue (the host's passive view; null before it was loaded). Throws InvalidDataException while unreadable.</summary>
     internal Func<TagQueueSnapshot?>? ReadTagQueue { get; set; }
+    internal Func<TagQueueSnapshot, TagQueueSnapshot>? ProjectTagQueue { get; set; }
     /// <summary>Loads the queue file once when nothing was loaded yet (the host's command; the page asks when it is shown).</summary>
     internal Func<Task>? LoadTagQueue { get; set; }
     /// <summary>"Walk through tagging queue" under More (the shell's walk; null hides the entry).</summary>
@@ -72,6 +73,7 @@ public sealed partial class MediaPage
     // What the badges and the status line were last refreshed for: the snapshot, or this sentinel while the queue is unreadable.
     private static readonly object QueueUnreadable = new();
     private object? _queueSignature;
+    private long _queueReadRevision;
 
     /// <summary>How many queue entries are open (the status line counts them).</summary>
     internal int QueueOpenCount => _queueOpen;
@@ -88,7 +90,7 @@ public sealed partial class MediaPage
     /// the same snapshot. A change refreshes the badges of the tiles that are realized now (never the whole grid) and the status line;
     /// only a filter with the queue term presents again, since its results changed.
     /// </summary>
-    internal void RefreshTagQueue(bool load = false)
+    internal void RefreshTagQueue(bool load = false, bool contentChanged = false)
     {
         if (ReadTagQueue is not { } read || _lifetime.IsCancellationRequested) return;
         TagQueueSnapshot? snapshot;
@@ -103,11 +105,39 @@ public sealed partial class MediaPage
         // Compared by signature: the session ticks all the time (downloads), and an unreadable queue must not refresh the badges, the status line
         // and, with the queue term, the whole grid again for every tick; the next change of state (readable again) does.
         object? signature = unreadable ? QueueUnreadable : snapshot;
-        if (ReferenceEquals(signature, _queueSignature)) return;
+        if (!contentChanged && ReferenceEquals(signature, _queueSignature)) return;
         _queueSignature = signature;
+        long revision = ++_queueReadRevision;
+        if (snapshot != null && ProjectTagQueue is { } project)
+        {
+            if (contentChanged) ApplyQueue(null, null);
+            OpenActions.Start(() => ProjectQueueAsync(snapshot, project, revision), "media.queue.project");
+        }
+        else ApplyQueue(snapshot, unreadable ? null : snapshot == null ? new HashSet<TagQueueKey>() : TagQueueKeys.Set(snapshot));
+    }
+
+    private async Task ProjectQueueAsync(TagQueueSnapshot stored, Func<TagQueueSnapshot, TagQueueSnapshot> project, long revision)
+    {
+        TagQueueSnapshot? snapshot = null;
+        IReadOnlySet<TagQueueKey>? keys = null;
+        try
+        {
+            (snapshot, keys) = await Task.Run(() =>
+            {
+                TagQueueSnapshot visible = project(stored);
+                return (visible, (IReadOnlySet<TagQueueKey>)TagQueueKeys.Set(visible));
+            }, _lifetime);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or ObjectDisposedException) { }
+        if (!_lifetime.IsCancellationRequested && revision == _queueReadRevision) ApplyQueue(snapshot, keys);
+    }
+
+    private void ApplyQueue(TagQueueSnapshot? snapshot, IReadOnlySet<TagQueueKey>? keys)
+    {
         QueueChangesApplied++;
         _queueSnapshot = snapshot;
-        _queueKeys = unreadable ? null : snapshot == null ? new HashSet<TagQueueKey>() : TagQueueKeys.Set(snapshot);
+        _queueKeys = keys;
         _queueOpen = snapshot?.Open ?? 0;
         RefreshQueueBadges();
         if (HasField(MediaFilterField.Queue) && _snapshot != null) Present(keepView: true);
@@ -255,7 +285,7 @@ public sealed partial class MediaPage
     /// </summary>
     internal Task RemoveSelectionFromQueueAsync()
     {
-        if (RemoveFromTagQueue == null || _selectionBusy || _building != null || _lifetime.IsCancellationRequested || _queueKeys is not { Count: > 0 }
+        if (RemoveFromTagQueue == null || _selectionBusy || IndexActionsBlocked || _lifetime.IsCancellationRequested || _queueKeys is not { Count: > 0 }
             || _grid.Selection.Count == 0)
         {
             ExplainSelectionUnavailable();

@@ -16,13 +16,13 @@ public sealed partial class MediaPage
     // "+N" and the untagged mark / tag count of a tile: the tile's "Tag…" (the quick tag popover on the tile, or the reason when it cannot be tagged).
     private void EditTagsOfTile(MediaLibraryTileRow row, Control anchor)
     {
-        if (_lifetime.IsCancellationRequested || _building != null || _selectionBusy) return;
+        if (_lifetime.IsCancellationRequested || IndexActionsBlocked || _selectionBusy) return;
         _ = RunTileTagEditorAsync(row, anchor);
     }
 
     private async Task RunTileTagEditorAsync(MediaLibraryTileRow row, Control anchor)
     {
-        bool Current() => !_lifetime.IsCancellationRequested && _building == null && IsEffectivelyVisible;
+        bool Current() => !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible;
         try { await OpenRateAndTagAsync(row.Entry, row, anchor, Current, initialFocus: QuickTagInitialFocus.TagInput); }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "media.tile.tags")) { /* Logged and shown. */ }
     }

@@ -52,7 +52,6 @@ public sealed partial class MediaPage
             _audioScan = null;
         }
         _audioProgress = null;
-        _audio = MediaAudioMap.Empty;
         UpdateAudioNote();
     }
 
@@ -72,7 +71,7 @@ public sealed partial class MediaPage
     /// <summary>Starts (or restarts, for a newer index) the low-priority sound check of the videos in the index.</summary>
     private void StartAudioProbe(MediaLibrarySnapshot snapshot)
     {
-        // A save/build that finished after the page gave its index up for the tray must not start a new scan.
+        // A superseded save/build or a hidden page with background work deferred cannot start a scan.
         if (!ReferenceEquals(_snapshot, snapshot) || ShouldDeferAudioProbe?.Invoke() == true) return;
         CancellationTokenSource scan;
         lock (_audioScanLock)

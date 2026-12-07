@@ -396,10 +396,15 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     }
 
     /// <summary>Shows the host's last committed queue and, on return from the walk, any independently committed tags.</summary>
-    internal void Refresh(bool refreshTags = false)
+    internal void Refresh(bool refreshTags = false) =>
+        OpenActions.Start(() => RefreshQueueAsync(refreshTags), "tagging.queue.refresh");
+
+    private async Task RefreshQueueAsync(bool refreshTags)
     {
         int cursor = Queue.Cursor;
-        if (_queueWork.Refresh()) Show(keepScroll: Queue.Cursor != cursor);
+        bool changed = await _queueWork.RefreshAsync();
+        if (_queueWork.Ended) return;
+        if (changed) Show(keepScroll: Queue.Cursor != cursor);
         else
         {
             if (refreshTags)
@@ -423,7 +428,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         Dispatcher.UIThread.Post(() =>
         {
             _refreshPosted = false;
-            if (IsEffectivelyVisible) Refresh();
+            if (IsEffectivelyVisible && TopLevel.GetTopLevel(this) is not Window { WindowState: WindowState.Minimized }) Refresh();
         }, DispatcherPriority.Background);
     }
 
@@ -545,6 +550,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _userData = ReadUserData?.Invoke();
         ApplyTileAppearance();
         Render(keepScroll: keepScroll);
+        PrepareTaggingPreviews();
         RefreshWorkView();
         ApplyPendingSelect();
     }

@@ -54,9 +54,9 @@ public sealed partial class MediaPage
     /// </summary>
     internal async Task RunMediaCommandOnTileAsync(string id, MediaLibraryTileRow row)
     {
-        if (_lifetime.IsCancellationRequested || _building != null || _selectionBusy || ExecuteMediaMenuActionAsync == null
+        if (_lifetime.IsCancellationRequested || IndexActionsBlocked || _selectionBusy || ExecuteMediaMenuActionAsync == null
             || row.Entry.Presence != MediaLibraryPresence.Present) return;
-        bool Current() => !_lifetime.IsCancellationRequested && _building == null && IsEffectivelyVisible;
+        bool Current() => !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible;
         await ExecuteMediaActionAsync(id, row.Entry, Current);
     }
 

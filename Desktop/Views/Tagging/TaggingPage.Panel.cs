@@ -462,7 +462,10 @@ public sealed partial class TaggingPage
     /// <summary>Restores the panel's preview when returning from the tray or minimize if nothing is shown yet.</summary>
     internal void ResumeVisiblePanel()
     {
-        if (_queueWork.Ended || !IsPanelShown || _taggingPanel is { Load.HasPicture: true } or { Load.Awaiting: true }) return;
+        if (_queueWork.Ended) return;
+        Refresh();
+        PrepareTaggingPreviews();
+        if (!IsPanelShown || _taggingPanel is { Load.HasPicture: true } or { Load.Awaiting: true }) return;
         RebindPanel();
     }
 
@@ -579,8 +582,13 @@ public sealed partial class TaggingPage
             bool verified = false;
             try
             {
-                MediaAssetSnapshot manifest = await OpenPanelManifestAsync(entry.Directory!, token);
-                if (MediaTileThumbnails.Matching(manifest, entry) is not { } asset || !File.Exists(asset.Path))
+                var (manifest, asset) = await Task.Run(async () =>
+                {
+                    MediaAssetSnapshot snapshot = await OpenPanelManifestAsync(entry.Directory!, token).ConfigureAwait(false);
+                    MediaAssetReference? matching = MediaTileThumbnails.Matching(snapshot, entry);
+                    return (snapshot, matching != null && File.Exists(matching.Path) ? matching : null);
+                }, token);
+                if (asset == null)
                     return new ReaderMediaSidebarContent.Unavailable("archive.notSaved");
                 if (entry.Kind == SavedMediaKind.Image)
                 {
@@ -590,7 +598,10 @@ public sealed partial class TaggingPage
                         DecodePanelImageForTests);
                 }
                 // A saved video can be rated even if it has no previewable poster.
-                await using (Stream original = await manifest.OpenVerifiedReadAsync(asset.AssetId, token)) { }
+                await Task.Run(async () =>
+                {
+                    await using Stream original = await manifest.OpenVerifiedReadAsync(asset.AssetId, token).ConfigureAwait(false);
+                }, token);
                 verified = true;
                 Bitmap? poster = null;
                 if (entry.Kind == SavedMediaKind.Video)

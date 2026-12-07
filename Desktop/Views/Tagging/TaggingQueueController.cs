@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Tags;
 
@@ -24,13 +25,28 @@ internal sealed class TaggingQueueController
 
     private TagQueueSnapshot _stored = TagQueueSnapshot.Empty;
 
-    private void Present(TagQueueSnapshot stored)
+    private long _projectionRevision;
+
+    private static bool IsProviderItem(TagQueueItem item) =>
+        item.BooruPost != null || BooruMediaIdentity.IsBooruThread(item.Thread);
+
+    private async Task<bool> PresentAsync(TagQueueSnapshot stored)
     {
         _stored = stored;
-        Queue = _host.VisibleTagQueue(stored);
+        long revision = ++_projectionRevision;
+        TagQueueSnapshot visible = stored.Items.Any(IsProviderItem)
+            ? await Task.Run(() => _host.VisibleTagQueue(stored)) : stored;
+        if (Ended || revision != _projectionRevision) return false;
+        Queue = visible;
+        return true;
     }
 
-    internal void RefreshContent() => Present(_stored);
+    // Drop old provider decisions immediately when their access rules change.
+    internal Task<bool> RefreshContentAsync()
+    {
+        Queue = Queue.Project(item => !IsProviderItem(item));
+        return PresentAsync(_stored);
+    }
 
     internal TagQueueSnapshot Queue { get; private set; } = TagQueueSnapshot.Empty;
 
@@ -104,7 +120,7 @@ internal sealed class TaggingQueueController
         {
             TagQueueSnapshot loaded = await _host.LoadTagQueueAsync();
             if (Ended) return;
-            Present(loaded);
+            await PresentAsync(loaded);
             LoadError = null;
         }
         catch (Exception error) when (IsQueueError(error))
@@ -122,7 +138,7 @@ internal sealed class TaggingQueueController
     }
 
     /// <summary>Takes the host's last committed queue when it differs from the shown one; true when the page has to render again.</summary>
-    internal bool Refresh()
+    internal async Task<bool> RefreshAsync()
     {
         if (Ended || !Loaded || Busy || Loading) return false;
         TagQueueSnapshot? current;
@@ -130,12 +146,12 @@ internal sealed class TaggingQueueController
         catch (Exception error) when (IsQueueError(error))
         {
             if (LoadError != null) return false;
-            Present(TagQueueSnapshot.Empty);
+            await PresentAsync(TagQueueSnapshot.Empty);
             LoadError = error;
             return true;
         }
         if (current == null || ReferenceEquals(current, _stored)) return false;
-        Present(current);
+        if (!await PresentAsync(current)) return false;
         LoadError = null;
         return true;
     }
@@ -320,9 +336,10 @@ internal sealed class TaggingQueueController
         {
             TagQueueSnapshot result = await command();
             if (Ended) return false;
-            Present(result);
+            bool applied = await PresentAsync(result);
+            if (Ended) return false;
             LoadError = null;
-            if (sentence(Queue) is { } text) Status = text;
+            if (applied && sentence(Queue) is { } text) Status = text;
             return true;
         }
         catch (Exception error) when (IsQueueError(error))

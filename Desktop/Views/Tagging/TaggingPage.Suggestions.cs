@@ -54,7 +54,7 @@ public sealed partial class TaggingPage
     // Model suggestions (including a predicted rating) describe the medium: none for a row outside the content boundary.
     private bool HasSuggestions(TagQueueItem item) =>
         _suggestionAvailability?.Contains(item.Sha256, item.Length, _host.Config.TagSuggestionConfidencePercent) == true
-        && SuggestionRowAllowed(item);
+        && TaggingItemAllowedForDisplay(item);
 
     private bool SuggestionRowAllowed(TagQueueItem item) =>
         RowForPanel(item.Key) is { } row ? RowsAllowed([row]) : _host.ReadLocalMediaBoundary().Allows(item.ToLibraryEntry());

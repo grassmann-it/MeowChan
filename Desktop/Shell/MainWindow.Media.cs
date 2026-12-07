@@ -165,10 +165,9 @@ public partial class MainWindow
             ReadManagedSource = token => _session.ListManagedImagesAsync(trashed: false, token),
             OpenManagedMatches = ids => OpenManagedImagesAsync(matching: ids),
             ReadContentProfile = _session.ReadLocalMediaContentProfile,
-            TryReadThumbnailBoundary = _session.TryReadLocalThumbnailBoundary,
+            ReadPublishedContentProfile = () => _session.LocalMediaContent.Snapshot,
             OccurrenceProfileDirectory = _session.ProfileDirectory,
             CacheLimitBytes = () => (long)_session.Config.MediaIndexCacheLimitMiB * 1024 * 1024,
-            InactiveProjectionBudget = () => _config.ReaderProjectionMiB * 1048576L,
             CacheCountLimits = () => (_session.Config.MediaIndexMaxEntries, _session.Config.MediaIndexMaxThreads),
             AudioCacheLimits = () => new((long)_session.Config.AudioProbeCacheLimitMiB * 1024 * 1024, _session.Config.AudioProbeCacheEntries),
             ShouldDeferAudioProbe = () => _config.BackgroundProfileEnabled && ShellHiddenNow,
@@ -189,7 +188,8 @@ public partial class MainWindow
             MeasureBackgroundReads = _session.MeasureBackgroundMediaReads,
             HasFooterNavigation = true,
             // The queue feeds the tiles, the status line and the queue term.
-            ReadTagQueue = () => _session.GetTagQueue() is { } stored ? _session.VisibleTagQueue(stored) : null,
+            ReadTagQueue = _session.GetTagQueue,
+            ProjectTagQueue = _session.VisibleTagQueue,
             LoadTagQueue = () => _session.LoadTagQueueAsync(),
             OpenTagQueueWalk = () => OpenTagQueueGalleryAsync(),
             OpenTaggingPage = ShowTaggingPage,
@@ -257,10 +257,9 @@ public partial class MainWindow
             if (e.NewValue is false)
             {
                 _mediaPage?.CloseSizeOverview();
-                _mediaPage?.SuspendHiddenPanel();
-                _mediaPage?.ReleaseInactiveProjection();
+                _mediaPage?.ReleaseHiddenState(deferAudioProbe: false);
             }
-            else if (e.NewValue is true)
+            else if (e.NewValue is true && !ShellHiddenNow)
             {
                 _mediaPage?.ResumeVisiblePanel();
             }
@@ -286,7 +285,7 @@ public partial class MainWindow
         Dispatcher.UIThread.Post(() =>
         {
             Interlocked.Exchange(ref _mediaRefreshPending, 0);
-            if (_isClosing || !_mediaWorkspaceSelected || _mediaPage is not { } page) return;
+            if (_isClosing || ShellHiddenNow || !_mediaWorkspaceSelected || _mediaPage is not { } page) return;
             RememberMediaProjection();
             page.RefreshPeopleIfChanged(_mediaPeopleSeen);
             page.RefreshTagQueue();
@@ -318,7 +317,7 @@ public partial class MainWindow
             RefreshSimilarPhotosContentBoundary();
             RefreshInspectorContentBoundary();
             _mediaPage?.RefreshContentBoundary(ratingsChanged);
-            _mediaPage?.RefreshTagQueue();
+            _mediaPage?.RefreshTagQueue(contentChanged: true);
             _archivePage?.RefreshFavoriteContentBoundary();
             _trashMoveConfirmation?.Close();
             _legacyTrashDialog?.RefreshContentBoundary();

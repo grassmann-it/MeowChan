@@ -183,15 +183,15 @@ public sealed class BooruTrayMemoryReleaseTests
     }
 
     [Fact]
-    public void MediaPageReleaseHiddenStateResetsBooruCatalogWarmFlag() => MediaTileEnterTests.Run(fixture =>
+    public void MediaPageReleaseHiddenStateKeepsPublishedBooruCatalog() => MediaTileEnterTests.Run(fixture =>
     {
-        FieldInfo warmField = typeof(MediaPage).GetField("_booruCatalogWarm", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        warmField.SetValue(fixture.Page, true);
-        Assert.True(fixture.Page.IsBooruCatalogWarmForTests);
+        FieldInfo catalog = typeof(MediaPage).GetField("_booruMenuCatalog", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        BooruCatalogSnapshot published = BooruCatalogSnapshot.Empty;
+        catalog.SetValue(fixture.Page, published);
 
         fixture.Page.ReleaseHiddenState(deferAudioProbe: false);
 
-        Assert.False(fixture.Page.IsBooruCatalogWarmForTests);
+        Assert.Same(published, catalog.GetValue(fixture.Page));
     });
 
     private sealed class StubPreviewHandler(TaskCompletionSource inflightStarted, TaskCompletionSource allowInflightFinish)

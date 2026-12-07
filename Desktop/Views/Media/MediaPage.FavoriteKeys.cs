@@ -32,7 +32,7 @@ public partial class MediaPage
         if (action == FavoriteKeyAction.None) return false;
         e.Handled = true;
         if (FavoriteKeyIsRepeat(e)) return true;
-        if (_lifetime.IsCancellationRequested || _building != null || _selectionBusy || ExecuteMediaMenuActionAsync == null)
+        if (_lifetime.IsCancellationRequested || IndexActionsBlocked || _selectionBusy || ExecuteMediaMenuActionAsync == null)
         {
             ExplainSelectionUnavailable();
             return true;
