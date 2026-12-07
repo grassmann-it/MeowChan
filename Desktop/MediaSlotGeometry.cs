@@ -205,7 +205,7 @@ internal sealed class LetterboxPanel : Panel
             Size size = child is Image || ReferenceEquals(child, PictureHost) ? picture.Size : marks.Size;
             if (child is MeowChan.Desktop.Controls.MediaBadgeView badges)
             {
-                badges.Apply(badges.State, picture.Size, availableSize);
+                // The offered size can differ from the final slot. Only Arrange may publish a badge plan.
                 size = badges.Options.Anchor == MeowChan.Desktop.Controls.MediaBadgeAnchor.Slot ? availableSize : picture.Size;
             }
             child.Measure(size);

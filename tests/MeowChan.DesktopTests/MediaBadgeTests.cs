@@ -638,6 +638,24 @@ public sealed class MediaBadgeTests : IDisposable
     }
 
     [Fact]
+    public void TheLetterboxKeepsTheBadgePlanUntilItArrangesTheNewSlot()
+    {
+        MediaBadgeView view = new() { Options = MediaBadgeOptions.MediaPage };
+        LetterboxPanel panel = new() { Aspect = 1.5, Children = { view } };
+        Size first = new(174, 120), second = new(200, 120);
+        view.Apply(Full, first);
+        panel.Measure(first);
+        panel.Arrange(new Rect(first));
+        MediaBadgePlan initial = view.Plan;
+
+        panel.Measure(second);
+        Assert.Same(initial, view.Plan);
+        panel.Arrange(new Rect(second));
+        Assert.NotSame(initial, view.Plan);
+        Assert.Equal(second, view.Slot);
+    }
+
+    [Fact]
     public void TheViewTakesTheNewLimitsOnItsNextApply()
     {
         MediaBadgeView view = new();
