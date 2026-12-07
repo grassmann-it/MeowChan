@@ -67,7 +67,7 @@ internal static class DetailsActionRowChecks
         Button browserButton = window.FindControl<Button>("InspectorBrowserAction")!;
         Button retryOption = window.FindControl<Button>("InspectorRetryAction")!;
         Button moreButton = window.FindControl<Button>("InspectorMoreActions")!;
-        Button errorSectionRetry = window.FindControl<Button>("InspectorMediaRetryButton")!;
+        Button problemsRetry = window.FindControl<Button>("InspectorMediaRetryButton")!;
         MenuFlyout moreFlyout = moreButton.Flyout as MenuFlyout
             ?? throw new InvalidOperationException("InspectorMoreActions does not carry a MenuFlyout.");
 
@@ -125,15 +125,20 @@ internal static class DetailsActionRowChecks
                 if (language == "en")
                     Program.CaptureWindow(window, "smoke-details-action-row-narrow-en.png");
 
-                // 3. Single retryable thread: error section already owns the retry button, so the row does not duplicate it.
+                // 3. The Problems tab owns the retry button for a thread with media failures.
                 await SetInspectorWidthAsync(window, workspace, inspector, 520);
                 threads.SelectedItems.Clear();
                 threads.SelectedItem = synthetic.Threads[0];
                 await SmokeDispatcher.SettleAsync(2);
                 window.UpdateLayout();
                 Require(synthetic.Threads[0].CanRetryMedia, "Retryable fixture row did not project CanRetryMedia.");
-                Require(errorSectionRetry.IsEffectivelyVisible && !retryOption.IsEffectivelyVisible,
-                    "The single retryable thread did not offer just the error-section Retry action.");
+                Button problemsChip = window.FindControl<Button>("InspectorProblemsChip")!;
+                Require(problemsChip.IsEffectivelyVisible && !problemsRetry.IsEffectivelyVisible,
+                    "The retryable thread did not show a compact link to Problems.");
+                SmokeActionClick.Execute(problemsChip);
+                await SmokeDispatcher.SettleAsync(2);
+                Require(problemsRetry.IsEffectivelyVisible && !retryOption.IsEffectivelyVisible,
+                    "The single retryable thread did not offer the Retry action on the Problems tab.");
                 await CheckMenuAsync(exportExpected: true, retryExpected: false, context: $"wide retryable ({language})");
 
                 // 4. A thread batch offers Check on the row and Retry in More.
@@ -142,7 +147,7 @@ internal static class DetailsActionRowChecks
                 threads.SelectedItems.Add(synthetic.Threads[1]);
                 await SmokeDispatcher.SettleAsync(2);
                 window.UpdateLayout();
-                Require(checkButton.IsEffectivelyVisible && !retryOption.IsEffectivelyVisible && !errorSectionRetry.IsEffectivelyVisible,
+                Require(checkButton.IsEffectivelyVisible && !retryOption.IsEffectivelyVisible && !problemsRetry.IsEffectivelyVisible,
                     "The thread batch did not give Check the primary slot and Retry to More.");
                 Require(row.ShownLabels.SequenceEqual([true, true]), $"The Pause and Check labels did not fit at 520 dip ({language}).");
                 await CheckMenuAsync(exportExpected: false, retryExpected: true, context: $"wide multi ({language})");

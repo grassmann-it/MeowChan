@@ -8,7 +8,7 @@ namespace MeowChan;
 public enum InspectorSplitMode { Auto, On, Off }
 
 [JsonConverter(typeof(InspectorDetailTabConverter))]
-public enum InspectorDetailTab { Info, Posts, Media, Last }
+public enum InspectorDetailTab { Info, Posts, Media, Last, Problems }
 
 public partial class Config
 {

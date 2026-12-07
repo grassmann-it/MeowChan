@@ -104,11 +104,11 @@ internal static class DownloadsInspectorScaleChecks
         await NextFrameAsync(window);
         Require(reads.FullReads + reads.ExcerptReads + reads.ManifestReads == before, "Downloads read the archive with Details closed.");
 
-        (double postsOpen, double postsFrame) = await MeasureTabAsync(window, inspector, tabs, (int)InspectorDetailTab.Posts, posts);
+        (double postsOpen, double postsFrame) = await MeasureTabAsync(window, inspector, tabs, window.FindControl<TabItem>("InspectorPostTab")!, posts);
         SmokeActionClick.Execute(window.FindControl<Button>("InspectorCloseButton")!);
         threads.SelectedItem = rows.Threads[1];
         long excerpts = reads.ExcerptReads;
-        (double mediaOpen, double mediaFrame) = await MeasureTabAsync(window, inspector, tabs, (int)InspectorDetailTab.Media, media);
+        (double mediaOpen, double mediaFrame) = await MeasureTabAsync(window, inspector, tabs, window.FindControl<TabItem>("InspectorMediaTab")!, media);
         Require(reads.ExcerptReads == excerpts, "Opening Details on Media read a post excerpt.");
         Console.WriteLine(FormattableString.Invariant(
             $"Downloads Details 1000/3000: posts first={postsOpen:F1} ms, frames={postsFrame:F1} ms; media first={mediaOpen:F1} ms, frames={mediaFrame:F1} ms."));
@@ -134,7 +134,7 @@ internal static class DownloadsInspectorScaleChecks
                 foreach (int width in new[] { 288, 480 })
                 {
                     column.Width = new GridLength(width);
-                    tabs.SelectedIndex = (int)InspectorDetailTab.Posts;
+                    tabs.SelectedItem = window.FindControl<TabItem>("InspectorPostTab");
                     await Program.WaitUntilAsync(() => window.ActualThemeVariant == variant
                         && Math.Abs(inspector.Bounds.Width - width) < 1 && posts.IsEffectivelyVisible && posts.ItemCount > 4);
                     posts.ScrollIntoView(0);
@@ -210,9 +210,9 @@ internal static class DownloadsInspectorScaleChecks
     }
 
     private static async Task<(double Open, double Frame)> MeasureTabAsync(MainWindow window, Border inspector,
-        TabControl tabs, int tab, ListBox list)
+        TabControl tabs, TabItem tab, ListBox list)
     {
-        tabs.SelectedIndex = tab;
+        tabs.SelectedItem = tab;
         await NextFrameAsync(window);
         long opened = Stopwatch.GetTimestamp();
         SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);

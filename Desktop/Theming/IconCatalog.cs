@@ -2,6 +2,7 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
+using Serilog;
 using static MeowChan.Desktop.Controls.WorkspaceIcons;
 
 namespace MeowChan.Desktop.Theming;
@@ -82,8 +83,14 @@ internal static class IconCatalog
         ["filter-add"] = ("plus", "M 8,3 L 8,13 M 3,8 L 13,8")
     };
 
+    internal static (string Role, string Data)? FindInlineGlyph(string key)
+    {
+        if (Inline.TryGetValue(key, out var glyph)) return glyph;
+        return FindGlyph(key) is { } definition ? (key, definition.Data) : null;
+    }
+
     internal static (string Role, string Data) InlineGlyph(string key) =>
-        Inline.TryGetValue(key, out var glyph) ? glyph : (key, Glyph(key).Data);
+        FindInlineGlyph(key) ?? throw new ArgumentOutOfRangeException(nameof(key), key, "Unknown icon role.");
 
     internal static IReadOnlyCollection<string> GlyphRoles => Glyphs.Keys;
     internal static IEnumerable<string> Roles => FeatherRoles.Concat(Glyphs.Keys.Where(role => !FeatherRoles.Contains(role)))
@@ -91,8 +98,12 @@ internal static class IconCatalog
     internal static bool Contains(string role) => FeatherRoles.Contains(role) || Glyphs.ContainsKey(role)
         || role is ChevronsLeft or ChevronsRight;
     internal static bool HasFeatherMask(string role) => FeatherRoles.Contains(role);
-    internal static Definition Glyph(string role) => Glyphs.TryGetValue(role, out Definition? definition)
-        ? definition : throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown icon role.");
+    internal static Definition? FindGlyph(string role) => Glyphs.GetValueOrDefault(role);
+    internal static Definition Glyph(string role) => FindGlyph(role)
+        ?? throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown icon role.");
+
+    internal static void WarnUnknownRole(string role, string presentation) =>
+        Log.Warning("Unknown icon role {Role} for {Presentation}.", role, presentation);
 
     internal static string Role(string key) => key switch
     {

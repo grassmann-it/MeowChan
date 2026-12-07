@@ -105,6 +105,11 @@ public sealed class PageHeaderToolbarTests
         {
             window.Show();
             BooruReviewTestPlatform.Resize(window, width);
+            Button postLink = Find<Button>("ArchivePostLinkOpen");
+            Button refresh = Find<Button>("RefreshArchiveButton");
+            Assert.False(postLink.IsEnabled);
+            Assert.False(refresh.IsEnabled);
+            page.OpenPostLinkReader = (_, _) => true;
             page.IsReadable = true;
             page.ApplyReaderMediaPreferences(page.ReaderMedia with
             {
@@ -134,10 +139,10 @@ public sealed class PageHeaderToolbarTests
             Assert.Equal(0, heading.Bounds.Height);
 
             ActionToolBar bar = Find<ActionToolBar>("ReaderToolbar");
-            Button postLink = Find<Button>("ArchivePostLinkOpen");
-            Button refresh = Find<Button>("RefreshArchiveButton");
             Assert.Contains(postLink, bar.Items);
             Assert.Contains(refresh, bar.Items);
+            Assert.True(postLink.IsEnabled);
+            Assert.True(refresh.IsEnabled);
             Assert.False(ActionToolBar.GetOmitted(postLink));
             Assert.False(ActionToolBar.GetOmitted(refresh));
             foreach (Button action in new[] { postLink, refresh })
@@ -147,7 +152,7 @@ public sealed class PageHeaderToolbarTests
                 if (width == 1920) Assert.True(inline && bar.LabelTier == 0);
                 if (inline)
                 {
-                    Assert.True(action.IsEffectivelyVisible);
+                    Assert.True(action.IsEffectivelyVisible && action.IsEffectivelyEnabled);
                     Assert.Equal(bar.LabelTier == 0, Assert.IsType<IconLabel>(action.Content).Label.IsEffectivelyVisible);
                 }
             }

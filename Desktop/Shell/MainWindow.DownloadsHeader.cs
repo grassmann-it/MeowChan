@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Notifications;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -20,8 +19,11 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
+    private readonly DispatcherTimer _copyListUrlsStatusTimeout = new() { Interval = TimeSpan.FromSeconds(3) };
+
     private void InitializeDownloadsHeader()
     {
+        _copyListUrlsStatusTimeout.Tick += (_, _) => ClearCopyListUrlsStatus();
         DownloadsColumnsButton.Command = new DelegateCommand(ToggleDownloadColumnsFromShortcut, () => !_isClosing);
         CopyListUrlsButton.Command = new DelegateCommand(
             () => OpenActions.Start(CopyListUrlsAsync, "watch.copy-all-links"), () => CanCopyListUrls);
@@ -90,8 +92,6 @@ public partial class MainWindow
         }, DispatcherPriority.Input);
     }
 
-    private bool DownloadSearchFiltersList => HasActiveDownloadFilter;
-
     private bool CanCopyListUrls => CanCopyDownloadResults && ListUrlCandidates().Any(url => !string.IsNullOrWhiteSpace(url));
 
     private bool CanCopyDownloadResults => _selectedPage == WorkspacePage.Downloads && !_largeReaderOpen && !_galleryCoversWorkspace
@@ -110,9 +110,10 @@ public partial class MainWindow
 
     private void RefreshCopyListUrlsButton()
     {
-        bool filtered = DownloadSearchFiltersList;
+        bool filtered = HasActiveDownloadFilter;
         int count = GetListUrls().Length;
-        CopyListUrlsButton.IsEnabled = !_isClosing && count > 0;
+        // Avalonia caches command eligibility until CanExecuteChanged is raised.
+        CommandBindings.Refresh(CopyListUrlsButton);
         // A disabled action says why: the startup preview has no live rows yet, otherwise the list (or the search) shows no URL.
         string? reason = count > 0 ? null : CanCopyDownloadResults
             ? Texts.T("downloads.copyListUrlsNone") : DownloadResultsPendingText;
@@ -131,15 +132,25 @@ public partial class MainWindow
 
     private async Task CopyListUrlsAsync()
     {
-        bool filtered = DownloadSearchFiltersList;
-        string scope = DownloadsResultScope();
+        int tab = DownloadsTabs.SelectedIndex;
+        long queryRevision = _downloadSearchQueryRevision;
         string[] urls = GetListUrls();
         if (urls.Length == 0) return;
         int copied = await CopyUrlsAsync(urls, null);
-        if (copied > 0 && !_isClosing)
-            ShowNotification(scope,
-                Texts.T(filtered ? "downloads.resultUrlsCopied" : "downloads.listUrlsCopied", copied),
-                NotificationType.Success, operation: "watch.copy-all-links");
+        if (copied == 0 || _isClosing || !DownloadsPanel.IsEffectivelyVisible
+            || tab != DownloadsTabs.SelectedIndex || queryRevision != _downloadSearchQueryRevision) return;
+
+        _copyListUrlsStatusTimeout.Stop();
+        CopyListUrlsStatus.Text = Texts.T("downloads.listUrlsCopied", copied);
+        CopyListUrlsStatus.IsVisible = true;
+        _copyListUrlsStatusTimeout.Start();
+    }
+
+    private void ClearCopyListUrlsStatus()
+    {
+        _copyListUrlsStatusTimeout.Stop();
+        CopyListUrlsStatus.IsVisible = false;
+        CopyListUrlsStatus.Text = null;
     }
 
     internal static void RefreshWorkspaceModeSelectionPresentation(ComboBox modes) =>

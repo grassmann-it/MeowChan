@@ -233,15 +233,13 @@ internal static class ShowcaseCaptures
             {
                 window.UpdateLayout();
                 SelectableTextBlock progress = window.FindControl<SelectableTextBlock>("InspectorProgress")!;
-                SelectableTextBlock error = window.FindControl<SelectableTextBlock>("InspectorError")!;
+                Button problems = window.FindControl<Button>("InspectorProblemsChip")!;
                 SelectableTextBlock context = window.FindControl<SelectableTextBlock>("InspectorContext")!;
                 return window.FindControl<Border>("WorkspaceInspector")!.IsEffectivelyVisible
                     && progress.IsEffectivelyVisible && progress.Bounds.Width > 0
                     && progress.Text == Texts.T("detail.statistics", waiting.CompletedMedia, waiting.SelectedMedia,
                         Math.Max(0, waiting.SelectedMedia - waiting.CompletedMedia), waiting.Queued, waiting.Active)
-                    && error.IsEffectivelyVisible && error.Text == waiting.IssueDetails
-                    && error.Text!.Contains("404", StringComparison.Ordinal)
-                    && !error.Text.Contains(expectedRetry, StringComparison.Ordinal)
+                    && problems.IsEffectivelyVisible && Equals(problems.Content, Texts.Count("detail.problemCount", 1))
                     && context.IsEffectivelyVisible && context.Text == waiting.ContextDetails
                     && context.Text!.Contains(expectedRetry, StringComparison.Ordinal);
             });

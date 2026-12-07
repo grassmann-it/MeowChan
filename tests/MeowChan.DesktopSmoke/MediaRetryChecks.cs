@@ -49,11 +49,14 @@ internal static class MediaRetryChecks
                 Texts.SetLanguage(selectedLanguage);
                 // The fixture is intentionally not a provider watch: the host must return stale safely.
                 await synthetic.WaitForAppliedAsync();
+                Button chip = window.FindControl<Button>("InspectorProblemsChip")!;
+                await Program.WaitUntilAsync(() => chip.IsEffectivelyVisible);
+                SmokeActionClick.Execute(chip);
                 Button retry = window.FindControl<Button>("InspectorMediaRetryButton")!;
                 await Program.WaitUntilAsync(() => retry.IsEffectivelyVisible && retry.IsEnabled);
-                SelectableTextBlock error = window.FindControl<SelectableTextBlock>("InspectorError")!;
+                ListBox problems = window.FindControl<ListBox>("InspectorProblemList")!;
                 string cause = httpStatus.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                if (!error.IsEffectivelyVisible || error.Text?.Contains(cause, StringComparison.Ordinal) != true)
+                if (!problems.GetVisualDescendants().OfType<TextBlock>().Any(text => text.IsEffectivelyVisible && text.Text == cause))
                     throw new InvalidOperationException("The media failure's HTTP status was missing next to Retry missing media.");
                 if (window.FindControl<Button>("InspectorCheckButton")!.IsEnabled)
                     throw new InvalidOperationException("A passive fixture unexpectedly enabled source checking.");

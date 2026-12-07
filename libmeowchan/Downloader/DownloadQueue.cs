@@ -695,7 +695,7 @@ public partial class DownloadQueue : IAsyncDisposable
         => RequestMediaRetryAdmitted(thread, mediaIdentifier, null);
 
     internal int RequestMediaRetryAdmitted(IThread thread, string? mediaIdentifier, ProfileAdmissionToken? admission,
-        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null, bool liveOnly = false)
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null, bool liveOnly = false, MediaWork? selectedFile = null)
     {
         ArgumentNullException.ThrowIfNull(thread);
         IWorkStateStore? store = _workStore;
@@ -712,6 +712,7 @@ public partial class DownloadQueue : IAsyncDisposable
         List<(MediaWork Media, string? ConfirmedVolume)> candidates = new();
         foreach (MediaWork media in store.LoadMedia(owner.Url, owner.Generation))
         {
+            if (selectedFile != null && !WorkStateComparison.Equal(selectedFile, media)) continue;
             if (mediaIdentifier != null)
             {
                 if (media.MediaIdentifier != mediaIdentifier) continue;
@@ -2947,11 +2948,12 @@ public partial class DownloadQueue : IAsyncDisposable
                 if (intervention || expired) reusable = null;
                 MediaWorkFailureReason? reason = challenge != null ? MediaWorkFailureReason.BrowserChallenge
                     : failure is HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded }
-                    or HttpRequestException { HttpRequestError: HttpRequestError.ResponseEnded } ? MediaWorkFailureReason.ResponseEnded : null;
+                    or HttpRequestException { HttpRequestError: HttpRequestError.ResponseEnded } ? MediaWorkFailureReason.ResponseEnded
+                    : FailureInfo.FromException(failure, media: true).Kind == FailureKind.Storage ? MediaWorkFailureReason.Storage : null;
                 next = basis with { Status = intervention ? MediaWorkStatus.NeedsIntervention
                         : expired ? MediaWorkStatus.Expired : MediaWorkStatus.Waiting,
                     Attempts = attempt, ConsecutiveNotFound = missing, LastAttemptAt = now,
-                    DueAt = expired ? null : due, Failure = reason == null ? failure.Message : null,
+                    DueAt = expired ? null : due, Failure = reason is null or MediaWorkFailureReason.Storage ? failure.Message : null,
                     FailureReason = reason, ResumeReceipt = reusable?.ToReceipt(), HttpStatus = status,
                     ManualAttempt = progressed && previous.ManualAttempt, VerificationReceipt = null };
             }

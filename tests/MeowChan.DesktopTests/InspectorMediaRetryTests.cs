@@ -1,5 +1,9 @@
 using System.Reflection;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Localization;
 using Avalonia.Interactivity;
 using MeowChan.Desktop;
 using MeowChan.Persistence;
@@ -26,16 +30,21 @@ public sealed class InspectorMediaRetryTests
         fixture.CallWindow("OpenWorkspaceDetails");
         fixture.Layout();
 
-        SelectableTextBlock error = fixture.Find<SelectableTextBlock>("InspectorError");
+        TabItem problems = fixture.Find<TabItem>("InspectorProblemsTab");
+        Assert.True(problems.IsEffectivelyVisible);
+        Assert.Same(fixture.Find<TabItem>("InspectorInfoTab"), fixture.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
         Button retry = fixture.Find<Button>("InspectorMediaRetryButton");
-        Assert.True(error.IsEffectivelyVisible);
-        Assert.Contains(httpStatus.ToString(System.Globalization.CultureInfo.InvariantCulture), error.Text);
+        Assert.False(retry.IsEffectivelyVisible);
+        fixture.SelectInspectorTab("InspectorProblemsTab");
+        Assert.Contains(fixture.Find<ListBox>("InspectorProblemList").GetVisualDescendants().OfType<TextBlock>(),
+            block => block.IsEffectivelyVisible && block.Text == httpStatus.ToString(System.Globalization.CultureInfo.InvariantCulture));
         Assert.True(retry.IsEffectivelyVisible && retry.IsEnabled);
 
         fixture.ShowThreads([Thread(1, status: MediaWorkStatus.Ready, targetVolume: "fixture-volume")], 1);
         fixture.Layout();
-        Assert.False(error.IsEffectivelyVisible);
+        Assert.False(problems.IsEffectivelyVisible);
         Assert.False(retry.IsEffectivelyVisible);
+        Assert.Same(fixture.Find<TabItem>("InspectorInfoTab"), fixture.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
         return Task.CompletedTask;
     });
 
@@ -46,8 +55,11 @@ public sealed class InspectorMediaRetryTests
             Thread(2, status: MediaWorkStatus.NeedsIntervention, targetVolume: "fixture-volume")], 1, 2);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
-        fixture.Layout();
+        fixture.SelectInspectorTab("InspectorProblemsTab");
         Button retry = fixture.Find<Button>("InspectorMediaRetryButton");
+        Assert.True(retry.IsEffectivelyVisible && retry.IsEnabled);
+        Assert.Equal(Texts.T("detail.problemsRetry") + " (" + CommandCatalog.ShortcutDisplay("watch.retry-media") + ")",
+            AutomationProperties.GetName(retry));
 
         const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
         FieldInfo applying = typeof(MainWindow).GetField("_sessionRowsApplying", privateInstance)!;
@@ -81,7 +93,7 @@ public sealed class InspectorMediaRetryTests
         fixture.ShowThreads([blocked], 1);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
-        fixture.Layout();
+        fixture.SelectInspectorTab("InspectorProblemsTab");
         Button retry = fixture.Find<Button>("InspectorMediaRetryButton");
         Button check = fixture.Find<Button>("InspectorCheckButton");
         Assert.True(retry.IsEffectivelyVisible && retry.IsEnabled && check.IsEnabled);
@@ -102,6 +114,59 @@ public sealed class InspectorMediaRetryTests
         Assert.Equal(new[] { false }, changes);
         Assert.False(retry.IsEnabled);
         Assert.True(check.IsEnabled);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void NewProblemsKeepPostsSelectedAndChipOpensGroupedFileDetails() => Run(fixture =>
+    {
+        DesktopThreadEntry healthy = Thread(1, status: MediaWorkStatus.Succeeded, targetVolume: "fixture-volume");
+        fixture.ShowThreads([healthy], 1);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.SelectInspectorTab("InspectorPostTab");
+
+        TabControl tabs = fixture.Find<TabControl>("InspectorPreviewTabs");
+        TabItem problems = fixture.Find<TabItem>("InspectorProblemsTab");
+        Button chip = fixture.Find<Button>("InspectorProblemsChip");
+        Assert.False(problems.IsEffectivelyVisible);
+        Assert.False(chip.IsEffectivelyVisible);
+
+        ThreadWorkSnapshot work = healthy.Snapshot.Work!;
+        DateTimeOffset failedAt = DateTimeOffset.UnixEpoch.AddDays(1);
+        MediaWork Failed(string name) => work.Media[0] with
+        {
+            MediaIdentifier = name, OriginalFileName = name + ".png", Status = MediaWorkStatus.NeedsIntervention,
+            FailureReason = MediaWorkFailureReason.ResponseEnded, Attempts = 4, LastAttemptAt = failedAt
+        };
+        MediaWork[] issues = [Failed("first"), Failed("second"), Failed("third") with { FailureReason = null, HttpStatus = 404 }];
+        fixture.ShowThreads([healthy with { Snapshot = healthy.Snapshot with { Work = work with { Media = issues } } }], 1);
+
+        Assert.Same(fixture.Find<TabItem>("InspectorPostTab"), tabs.SelectedItem);
+        Assert.True(problems.IsEffectivelyVisible && chip.IsEffectivelyVisible);
+        Assert.Equal(Texts.T("detail.problemsTab", 3), AutomationProperties.GetName(problems));
+        Assert.Equal(Texts.Count("detail.problemCount", 3), chip.Content);
+        Assert.Equal(new[] { "InspectorInfoTab", "InspectorProblemsTab", "InspectorPostTab", "InspectorMediaTab" },
+            tabs.Items.OfType<TabItem>().Where(tab => tab.IsVisible).Select(tab => tab.Name));
+
+        chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        fixture.Layout();
+        Assert.Same(problems, tabs.SelectedItem);
+        Assert.False(fixture.Find<ScrollViewer>("InspectorInfoBody").IsEffectivelyVisible);
+        ListBox list = fixture.Find<ListBox>("InspectorProblemList");
+        Assert.Equal(5, list.ItemCount);
+        Assert.Single(list.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == Texts.T("work.responseEnded"));
+        Assert.Contains(list.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == "first.png");
+        Assert.Contains(list.GetVisualDescendants().OfType<TextBlock>(), block => block.Text ==
+            Texts.T("detail.problemAttempts", "4") + " · " + Texts.T("detail.problemTime", TimestampText.Detail(failedAt)));
+        Assert.Contains(list.GetVisualDescendants().OfType<Button>(), button =>
+            Equals(button.Content, Texts.T("detail.infoRetry")));
+        Assert.Equal(Texts.T("work.intervention"), fixture.Find<SelectableTextBlock>("InspectorStatus").Text);
+
+        fixture.ShowThreads([healthy], 1);
+        Assert.False(chip.IsEffectivelyVisible);
+        Assert.False(problems.IsEffectivelyVisible);
+        Assert.Same(fixture.Find<TabItem>("InspectorInfoTab"), tabs.SelectedItem);
         return Task.CompletedTask;
     });
 

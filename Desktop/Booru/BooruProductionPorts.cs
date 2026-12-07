@@ -294,6 +294,9 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         _ => new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.NotAdmitted)
     };
 
+    public IReadOnlyDictionary<string, BooruOriginalDownloadOutcome> GetFindingOutcomes(IEnumerable<string> postIds) =>
+        _originals.Snapshot(postIds);
+
     public async Task<IReadOnlyDictionary<string, BooruLocalState>> GetLocalStatesAsync(IReadOnlyList<string> postIds,
         CancellationToken cancellationToken)
     {

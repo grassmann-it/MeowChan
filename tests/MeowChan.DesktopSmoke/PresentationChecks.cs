@@ -434,7 +434,7 @@ internal static class PresentationChecks
             && window.FindControl<SelectableTextBlock>("InspectorTitle")!.Text == thread.Title);
         Require(window.FindControl<SelectableTextBlock>("InspectorUrl")!.Text == thread.Url
             && window.FindControl<SelectableTextBlock>("InspectorDirectory")!.Text == thread.DownloadDirectory
-            && window.FindControl<SelectableTextBlock>("InspectorError")!.Text == thread.IssueDetails
+            && window.FindControl<Button>("InspectorProblemsChip")!.IsEffectivelyVisible == (thread.IssueDetails.Length > 0)
             && window.FindControl<SelectableTextBlock>("InspectorContext")!.Text == thread.ContextDetails,
             "The inspector did not display the selected snapshot's exact URL, assigned directory and error.");
         Require(window.FindControl<SelectableTextBlock>("InspectorStatus")!.Text == thread.Status,
