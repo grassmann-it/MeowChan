@@ -158,6 +158,7 @@ internal sealed class BooruSearchTabs
     {
         if (!CanAdd || ClosedTab.Last is not { } closed) return null;
         (BooruSearchView view, bool refresh) = _search.RevalidateClosedTab(closed);
+        view = _search.ReadParkedPreviews(_search.RedactObservedRows(view));
         _ = ClosedTab.Pop();
         StoreBeforeAdd(_search.View);
         Slot slot = new(_nextId++)
@@ -225,7 +226,9 @@ internal sealed class BooruSearchTabs
     {
         if (id == _activeId) return true;
         if (Find(id) is not { } target) return false;
+        BooruSearchView? incoming = ViewOf(id);
         Store();
+        target.Snapshot = incoming;
         Activate(target);
         return true;
     }

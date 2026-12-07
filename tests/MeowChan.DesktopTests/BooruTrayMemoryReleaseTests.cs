@@ -3,6 +3,7 @@ using System.Reflection;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Http;
 using MeowChan.PluginSdk;
@@ -13,6 +14,44 @@ public sealed class BooruTrayMemoryReleaseTests
 {
     private static readonly DateTimeOffset Observed = new(2026, 4, 10, 12, 0, 0, TimeSpan.Zero);
     private static readonly byte[] MinimalJpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01];
+
+    [Fact]
+    public async Task OpenAndClosedTabsUseParkedBodiesWithinTheBudgetAndRestoreWithoutRequests()
+    {
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 1, perPage: 20);
+        harness.Previews.OnPreview = _ => new byte[BooruPreviewHttp.MaximumPreviewBytes];
+        using BooruWorkbenchModel model = new(harness.Services);
+        BooruSearchTabs tabs = new(model.Search);
+        await BooruTestSupport.SearchAsync(model.Search, "first");
+        await BooruTestSupport.SettleAsync(model.Search);
+        int first = Assert.IsType<int>(tabs.ActiveId);
+        int second = tabs.Add(copyCurrent: false);
+        await BooruTestSupport.SearchAsync(model.Search, "second");
+        await BooruTestSupport.SettleAsync(model.Search);
+        int third = tabs.Add(copyCurrent: false);
+        await BooruTestSupport.SearchAsync(model.Search, "third");
+        await BooruTestSupport.SettleAsync(model.Search);
+        Assert.True(tabs.Close(second));
+        var (cached, active) = model.Search.PreviewBodyUsage();
+        Assert.Equal(BooruPreviewHttp.DefaultPreviewCacheBytes, cached);
+        Assert.Equal(20L * BooruPreviewHttp.MaximumPreviewBytes, active);
+        Assert.All(tabs.ClosedTab.Last!.View.Rows, row => Assert.Null(row.PreviewBytes));
+        Assert.Contains(tabs.ViewOf(first)!.Rows, row => row.PreviewBytes == null);
+
+        int requests = harness.Previews.Requests;
+        Assert.NotNull(tabs.ReopenLast());
+        Assert.Equal("second", model.Search.View.ExecutedQuery);
+        Assert.Equal(20, model.Search.View.Rows.Length);
+        Assert.All(model.Search.View.Rows, row => Assert.Equal(BooruPreviewState.Ready, row.Preview));
+        Assert.Equal(requests, harness.Previews.Requests);
+        model.Search.ReleaseParkedPreviews();
+        Assert.Equal(0, model.Search.PreviewBodyUsage().Cached);
+        Assert.True(tabs.Select(third));
+        Assert.Equal("third", model.Search.View.ExecutedQuery);
+        Assert.All(model.Search.View.Rows, row => Assert.Null(row.PreviewBytes));
+        Assert.Equal(requests, harness.Previews.Requests);
+    }
 
     [Fact]
     public void HiddenBooruReleaseRunsOnlyWhenHiddenAfterReleasingPreviews()

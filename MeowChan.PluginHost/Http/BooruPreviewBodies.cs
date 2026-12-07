@@ -6,6 +6,7 @@ namespace MeowChan.PluginHost.Http;
 /// <summary>One strong reference per encoded preview. Transport and tab metadata hold only its handle.</summary>
 internal sealed class BooruPreviewBodies(Func<long> limit)
 {
+    private const int MaximumEntries = 2048;
     internal readonly record struct Handle(BooruPreviewBodies? Owner, long Id)
     {
         internal byte[]? Read() => Owner?.Read(Id);
@@ -32,6 +33,7 @@ internal sealed class BooruPreviewBodies(Func<long> limit)
             if (!_byBody.TryGetValue(body, out LinkedListNode<Entry>? node))
             {
                 Trim(budget - body.Length);
+                if (_byId.Count == MaximumEntries) Remove(_recent.Last!);
                 node = _recent.AddFirst(new Entry(++_nextId, body));
                 _byBody.Add(body, node);
                 _byId.Add(node.Value.Id, node);
