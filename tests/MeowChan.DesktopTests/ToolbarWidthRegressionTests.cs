@@ -125,7 +125,7 @@ public sealed class ToolbarWidthRegressionTests
         }
     }
 
-    private static void CheckFit(ActionToolBar bar)
+    internal static void CheckFit(ActionToolBar bar)
     {
         Assert.True(bar.IsEffectivelyVisible);
         var host = bar.DirectHost!;
@@ -142,23 +142,33 @@ public sealed class ToolbarWidthRegressionTests
             for (int step = bar.SpaceStep + 1; step <= bar.Steps.Count; step++)
                 Assert.True(bar.StepNeeds[step] + ToolbarLabelTiers.LabelReturnRoom > host.Bounds.Width - 0.5);
         }
-        else foreach (Control candidate in parked.Where(item => ToolBar.GetOverflowMode(item) == OverflowMode.AsNeeded
+
+        foreach (Control candidate in parked.Where(item => ToolBar.GetOverflowMode(item) == OverflowMode.AsNeeded
             || item.GetValue(ActionToolBar.PreferOverflowProperty)))
         {
+            double? iconWidth = bar.UsesLabelPlan
+                ? bar.GetActionWidths(TopLevel.GetTopLevel(bar)!.RenderScaling)[Array.IndexOf(bar.GeneratedItems, candidate)].Icon
+                : null;
             double width = 0;
             Control? previous = null;
             foreach (Control item in actions.Where(item => host.Children.Contains(item) || item == candidate))
             {
-                if (item == candidate) ActionToolBarPanel.MarkReduced(item, false);
-                try
+                double itemWidth;
+                if (iconWidth.HasValue) itemWidth = item == candidate ? iconWidth.Value : item.DesiredSize.Width;
+                else
                 {
-                    item.Measure(Size.Infinity);
-                    width += ActionToolBarPanel.LeadingGap(previous, item) + item.DesiredSize.Width;
+                    if (item == candidate) ActionToolBarPanel.MarkReduced(item, false);
+                    try
+                    {
+                        item.Measure(Size.Infinity);
+                        itemWidth = item.DesiredSize.Width;
+                    }
+                    finally
+                    {
+                        if (item == candidate) ActionToolBarPanel.MarkReduced(item, true);
+                    }
                 }
-                finally
-                {
-                    if (item == candidate) ActionToolBarPanel.MarkReduced(item, true);
-                }
+                width += ActionToolBarPanel.LeadingGap(previous, item) + itemWidth;
                 previous = item;
             }
             if (parked.Length > 1) width += bar.MoreWidth();

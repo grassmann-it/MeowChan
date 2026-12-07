@@ -206,7 +206,7 @@ public sealed class ReaderWorkViewTests
             ("reader.toolbar.read", Presence.Direct, Presence.Direct, Presence.Direct),
             ("reader.toolbar.media-sidebar", Presence.Required, Presence.Required, Presence.Required),
             ("reader.toolbar.thread-list", Presence.Required, Presence.Required, Presence.Required),
-            ("reader.toolbar.find", Presence.Required, Presence.Required, Presence.Required),
+            ("reader.toolbar.find", Presence.Direct, Presence.Direct, Presence.Direct),
             ("reader.toolbar.tags", Presence.Overflow, Presence.Overflow, Presence.Overflow),
             ("reader.toolbar.thread-favorite", Presence.Overflow, Presence.Overflow, Presence.Overflow),
             ("reader.toolbar.thread-info", Presence.Overflow, Presence.Overflow, Presence.Overflow),
@@ -214,7 +214,7 @@ public sealed class ReaderWorkViewTests
             ("reader.toolbar.settings", Presence.Direct, Presence.Direct, Presence.Direct),
             ("reader.toolbar.export", Presence.Overflow, Presence.Overflow, Presence.Overflow),
             ("reader.toolbar.fullscreen", Presence.Required, Presence.Required, Presence.Required),
-            ("reader.toolbar.thread", Presence.Required, Presence.Required, Presence.Required),
+            ("reader.toolbar.thread", Presence.Direct, Presence.Direct, Presence.Direct),
             ("reader.media.sort", Presence.Direct, Presence.Direct, Presence.Direct),
             ("reader.media.layout-tiles", Presence.Overflow, Presence.Direct, Presence.Direct),
             ("reader.media.layout-table", Presence.Overflow, Presence.Direct, Presence.Direct),
@@ -256,10 +256,9 @@ public sealed class ReaderWorkViewTests
         Assert.Equal(order.Order(StringComparer.Ordinal), tools.Select(entry => entry.Id).Order(StringComparer.Ordinal));
         Assert.Equal(order, tools.OrderBy(entry => entry.OverflowOrder).Select(entry => entry.Id));
         Assert.All(tools, entry => Assert.True(entry.OverflowOrder > 0, entry.Id));
-        Assert.Equal(["reader.toolbar.history-forward", "reader.toolbar.history-back", "reader.toolbar.settings", "reader.toolbar.read", "reader.toolbar.gallery"],
+        Assert.Equal(["reader.toolbar.history-forward", "reader.toolbar.history-back", "reader.toolbar.settings", "reader.toolbar.thread",
+                "reader.toolbar.find", "reader.toolbar.read", "reader.toolbar.gallery"],
             order.Where(id => WorkViewPolicy.Get(id).Advanced == Presence.Direct).Reverse());
-        Assert.DoesNotContain("reader.toolbar.find", order);
-        Assert.DoesNotContain("reader.toolbar.thread", order);
         Assert.DoesNotContain("reader.toolbar.fullscreen", order);
         Assert.DoesNotContain("reader.toolbar.view", order);
         Assert.DoesNotContain("reader.toolbar.capture", order);
@@ -295,9 +294,9 @@ public sealed class ReaderWorkViewTests
     public void RequiredControlsRemainInlineEvenWhenEveryWidthDependentActionOverflows()
     {
         Assert.DoesNotContain("ReaderFindOpen", MovedAt(900, WorkView.Barebones));
-        string[] moved = MovedAt(330, WorkView.Barebones);
-        Assert.DoesNotContain("ReaderFindOpen", moved);
-        Assert.DoesNotContain("ReaderThreadOpen", moved);
+        string[] moved = MovedAt(240, WorkView.Barebones);
+        Assert.Contains("ReaderFindOpen", moved);
+        Assert.Contains("ReaderThreadOpen", moved);
         Assert.DoesNotContain("ArchiveReaderFullscreen", moved);
         Assert.DoesNotContain("ArchiveThreadListToggle", moved);
         Assert.DoesNotContain("ReaderMediaSidebarToggle", moved);
@@ -313,11 +312,14 @@ public sealed class ReaderWorkViewTests
     [InlineData(760, 3)]
     [InlineData(630, 4)]
     [InlineData(480, 5)]
+    [InlineData(400, 6)]
+    [InlineData(240, 7)]
     public void WidthDependentActionsOverflowInTheDeclaredOrder(double available, int count)
     {
         string[] moved = MovedAt(available);
         Assert.Contains("ExportArchiveButton", moved);
-        string[] responsive = ["ArchiveHistoryForward", "ArchiveHistoryBack", "ReaderSettingsOpen", "ArchiveReadPosts", "ArchiveOpenGallery"];
+        string[] responsive = ["ArchiveHistoryForward", "ArchiveHistoryBack", "ReaderSettingsOpen", "ReaderThreadOpen",
+            "ReaderFindOpen", "ArchiveReadPosts", "ArchiveOpenGallery"];
         Assert.Equal(responsive.Take(count), responsive.Where(moved.Contains));
     }
 
@@ -347,7 +349,7 @@ public sealed class ReaderWorkViewTests
                 && entry.Id.StartsWith("reader.toolbar.", StringComparison.Ordinal) && CommandCatalog.Get(entry.CommandId).DefaultGestures.Count > 0)
                 .OrderBy(entry => entry.OverflowOrder).Select(entry => entry.CommandId!));
         Assert.Equal("reader.thread-menu", WorkViewPolicy.Get("reader.toolbar.thread").CommandId);
-        Assert.Equal(OverflowMode.Never, WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("reader.toolbar.thread", WorkView.Barebones)));
+        Assert.Equal(OverflowMode.AsNeeded, WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("reader.toolbar.thread", WorkView.Barebones)));
     }
 
     private static string Root(string path, [CallerFilePath] string source = "") =>

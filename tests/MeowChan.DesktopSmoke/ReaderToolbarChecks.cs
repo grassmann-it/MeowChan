@@ -591,19 +591,22 @@ internal static class ReaderToolbarChecks
             {
                 await SizeAsync(page, window, view, width);
                 string Describe() => $"{view} at {width} DIP, toolbar {bar.Bounds.Width:0.##} DIP";
-                Require(OnBar(bar, find) && OnBar(bar, thread) && (OnBar(bar, gallery) || UnderMore(bar, gallery)),
-                    "A core action is missing at " + Describe());
-                bool threadLabel = thread.GetVisualDescendants().OfType<IconLabel>().Any(content => content.Label.IsEffectivelyVisible);
-                double chevronSlot = threadLabel ? WorkspaceMetrics.ChevronNormal : WorkspaceMetrics.ChevronCompact;
-                Require(thread.GetVisualDescendants().OfType<IconGlyph>()
-                    .Any(chevron => chevron.IsEffectivelyVisible && chevron.Role == WorkspaceIcons.ChevronDown
-                        && chevron.Bounds.Size == new Size(chevronSlot, chevronSlot)),
-                    "The Thread menu lost its chevron at " + Describe());
+                Require(new[] { gallery, find, thread }.All(item => OnBar(bar, item) || UnderMore(bar, item)),
+                    "A Reader action is missing at " + Describe());
+                void CheckThreadChevron()
+                {
+                    bool threadLabel = thread.GetVisualDescendants().OfType<IconLabel>().Any(content => content.Label.IsEffectivelyVisible);
+                    double chevronSlot = threadLabel ? WorkspaceMetrics.ChevronNormal : WorkspaceMetrics.ChevronCompact;
+                    Require(thread.GetVisualDescendants().OfType<IconGlyph>()
+                        .Any(chevron => chevron.IsEffectivelyVisible && chevron.Role == WorkspaceIcons.ChevronDown
+                            && chevron.Bounds.Size == new Size(chevronSlot, chevronSlot)),
+                        "The Thread menu lost its chevron at " + Describe());
+                }
                 Require(moved.All(name => ActionToolBar.GetOmitted(Named(page, name)) && !UnderMore(bar, Named(page, name))),
                     "A grouped action still competes with the Thread menu at " + Describe());
                 Control[] offered = bar.Items.OfType<Control>().Where(item => item.IsVisible && !ActionToolBar.GetOmitted(item)).ToArray();
-                await CheckReachabilityAsync(bar, offered, Describe);
-                ActionToolBarPanel panel = PanelOf(bar, find);
+                await CheckReachabilityAsync(bar, offered, Describe, thread, CheckThreadChevron);
+                ActionToolBarPanel panel = PanelOf(bar, Named(page, "ArchiveReaderFullscreen"));
                 Control[] inline = panel.Children.Where(item => item.IsVisible).ToArray();
                 Require(inline.All(item => item.Bounds.Width > 0 && item.Bounds.Left >= -0.5 && item.Bounds.Right <= panel.Bounds.Width + 0.5),
                     "A visible control is clipped at " + Describe());
@@ -625,7 +628,8 @@ internal static class ReaderToolbarChecks
         await SizeAsync(page, window, "Advanced", 1380);
     }
 
-    private static async Task CheckReachabilityAsync(ActionToolBar bar, Control[] offered, Func<string> describe)
+    private static async Task CheckReachabilityAsync(ActionToolBar bar, Control[] offered, Func<string> describe,
+        Control thread, Action checkThreadChevron)
     {
         Control[] overflow = offered.Where(item => UnderMore(bar, item)).ToArray();
         Require(offered.All(item => OnBar(bar, item) != UnderMore(bar, item)),
@@ -633,12 +637,14 @@ internal static class ReaderToolbarChecks
         ToggleButton more = bar.More!;
         Require(more.IsEffectivelyVisible == (overflow.Length > 0),
             $"More visibility does not match the offered overflow actions in {describe()}.");
+        if (OnBar(bar, thread)) checkThreadChevron();
         if (overflow.Length == 0) return;
 
         Require(more.Focus(), $"Could not focus More in {describe()}.");
         more.IsChecked = true;
         await Program.WaitUntilAsync(() => overflow.All(item => item.IsEffectivelyVisible && item.Bounds.Width > 0),
             () => $"An action was not shown in the open More in {describe()}.");
+        if (overflow.Contains(thread)) checkThreadChevron();
         Control? focused = null;
         foreach (Control item in overflow.Where(item => item.IsEffectivelyEnabled))
         {

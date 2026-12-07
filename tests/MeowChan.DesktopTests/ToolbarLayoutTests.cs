@@ -197,8 +197,10 @@ public sealed class ToolbarLayoutTests : IDisposable
                 bool expected = entry.Kind == WorkViewKind.Action && entry.For(view) is not (Presence.Required or Presence.Hidden);
                 Assert.Equal(expected, ToolbarCustomization.IsCustomizable(entry, view));
             }
-        foreach (string id in new[] { "reader.toolbar.close", "reader.toolbar.fullscreen", "reader.toolbar.find", "reader.toolbar.thread" })
+        foreach (string id in new[] { "reader.toolbar.close", "reader.toolbar.fullscreen", "reader.toolbar.thread-list", "reader.toolbar.media-sidebar" })
             Assert.False(ToolbarCustomization.IsCustomizable(WorkViewPolicy.Get(id), WorkView.Advanced));
+        Assert.True(ToolbarCustomization.IsCustomizable(WorkViewPolicy.Get("reader.toolbar.find"), WorkView.Advanced));
+        Assert.True(ToolbarCustomization.IsCustomizable(WorkViewPolicy.Get("reader.toolbar.thread"), WorkView.Advanced));
         Assert.True(ToolbarCustomization.IsCustomizable(WorkViewPolicy.Get("reader.toolbar.gallery"), WorkView.Barebones));
         Assert.True(ToolbarCustomization.IsCustomizable(WorkViewPolicy.Get("reader.toolbar.thread-info"), WorkView.Simple));
     }
@@ -261,8 +263,9 @@ public sealed class ToolbarLayoutTests : IDisposable
         IEnumerable<(string, Avalonia.Controls.Control)> pairs = ids.Select(id => (id, (Avalonia.Controls.Control)null!));
         ToolbarLayoutSet set = ToolbarLayoutSet.Empty.With("ReaderToolbar", Layout(items:
         [new ToolbarItemChoice("reader.toolbar.thread-info", ToolbarPlacement.Bar, true)]));
-        Assert.Empty(ToolbarCustomizer.RowIds(WorkView.Simple, pairs.Take(2), ToolbarLayoutSet.Empty));
-        Assert.Equal(["reader.toolbar.thread-info"], ToolbarCustomizer.RowIds(WorkView.Simple, pairs.Where(p => p.Item1 != "reader.toolbar.fullscreen"), set));
+        Assert.Equal(["reader.toolbar.find"], ToolbarCustomizer.RowIds(WorkView.Simple, pairs.Take(2), ToolbarLayoutSet.Empty));
+        Assert.Equal(["reader.toolbar.find", "reader.toolbar.thread-info"],
+            ToolbarCustomizer.RowIds(WorkView.Simple, pairs.Where(p => p.Item1 != "reader.toolbar.fullscreen"), set));
     }
 
     [Fact]
