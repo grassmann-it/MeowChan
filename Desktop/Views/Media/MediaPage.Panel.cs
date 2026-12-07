@@ -475,7 +475,14 @@ public sealed partial class MediaPage
             return;
         }
         MediaLibraryEntry entry = row.Entry;
-        SetPanelBooruPictureTreatment(panel, row, resetReveal: !same);
+        if (SetPanelBooruPictureTreatment(panel, row, resetReveal: !same) == BooruPreviewTreatment.Hide)
+        {
+            panel.ReleasePicture();
+            panel.SetDetail(string.Empty);
+            DescribePanel(panel, row);
+            OfferPanelVideo(row);
+            return;
+        }
         // Tom (16.11.2026): the medium already shown (a larger frame, a changed fit limit, a rebuilt grid) keeps its picture: no load while it covers the
         // frame, otherwise a larger decode that swaps in place (ReaderMediaSidebarLoadState).
         string mediumKey = PanelVideoKey(entry);
@@ -576,9 +583,12 @@ public sealed partial class MediaPage
     private Task LoadPanelAsync(ReaderMediaSidebar panel, MediaLibraryTileRow row, string key, ReaderMediaLoadTicket ticket,
         (double Width, double Height) target, CancellationToken token)
     {
+        bool protectedPreview = row.Tile.Occurrences.Any(IsProviderThumbnail);
         ReaderMediaSidebarImageLoad load = new(panel, key, ticket, _panelFit, () => IsCurrentPanelRequest(ticket.Request), token);
         return load.RunAsync(async ct =>
         {
+            if (protectedPreview && !await AuthorizePictureAsync(ct))
+                return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
             GalleryEntry? entry = await ResolvePanelEntryAsync(row.Entry, ct);
             ct.ThrowIfCancellationRequested();
             if (entry == null)
@@ -590,10 +600,14 @@ public sealed partial class MediaPage
             if (entry.Kind == SavedMediaKind.Image)
             {
                 if (panel.BeforePreviewDecodeForTests is { } beforeDecode) await beforeDecode(entry.Asset.Path, ct);
+                if (protectedPreview && !await AuthorizePictureAsync(ct))
+                    return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
                 return await load.ReadImageAsync(entry, new(target.Width, target.Height), ct);
             }
             if (entry.Kind == SavedMediaKind.Video)
             {
+                if (protectedPreview && !await AuthorizePictureAsync(ct))
+                    return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
                 int width = (int)target.Width, height = (int)target.Height;
                 Bitmap? bitmap = await MediaTileThumbnails.LoadPosterAsync(entry.Manifest, entry.Asset, PosterCacheDirectory, width, height,
                     MediaTileThumbnails.PosterKey(entry.Asset, width, height), ct);
@@ -604,7 +618,7 @@ public sealed partial class MediaPage
         {
             _panelDimensions = picture.Source is { } source ? MediaFactGrid.FormatDimensions(source.Width, source.Height) : string.Empty;
             panel.SetDetail(_panelDimensions);
-        }, authorizePicture: row.Tile.Occurrences.Any(entry => entry.BooruPostId != null) ? AuthorizePictureAsync : null);
+        }, authorizePicture: protectedPreview ? AuthorizePictureAsync : null);
 
         async Task<bool> AuthorizePictureAsync(CancellationToken ct)
         {
@@ -671,17 +685,28 @@ public sealed partial class MediaPage
 
     private void RefreshPanelBooruTreatment()
     {
-        if (_panel is not { } panel || _panelRow is not { } row || row.Tile.Occurrences.All(entry => entry.BooruPostId is null))
+        if (_panel is not { } panel || _panelRow is not { } row || !row.Tile.Occurrences.Any(IsProviderThumbnail))
             return;
-        SetPanelBooruPictureTreatment(panel, row, resetReveal: true);
+        if (SetPanelBooruPictureTreatment(panel, row, resetReveal: true) == BooruPreviewTreatment.Hide)
+        {
+            CancelPanelLoad();
+            panel.ReleasePicture();
+            _panelDimensions = string.Empty;
+            panel.SetDetail(string.Empty);
+        }
+        else if (ReferenceEquals(_panelWanted, row) && panel.Shown is null) RequestPanel(row);
         OfferPanelVideo(row);
     }
 
-    private void SetPanelBooruPictureTreatment(ReaderMediaSidebar panel, MediaLibraryTileRow row, bool resetReveal) =>
-        panel.SetBooruPictureTreatment(BooruPreviewTreatmentForTile(row.Tile), resetReveal,
+    private BooruPreviewTreatment SetPanelBooruPictureTreatment(ReaderMediaSidebar panel, MediaLibraryTileRow row, bool resetReveal)
+    {
+        BooruPreviewTreatment treatment = BooruPreviewTreatmentForTile(row.Tile);
+        panel.SetBooruPictureTreatment(treatment, resetReveal,
             () => !_lifetime.IsCancellationRequested && ReferenceEquals(_panelRow, row)
                 && BooruPreviewTreatmentForTile(row.Tile) == BooruPreviewTreatment.Blur
                 && AllowsThumbnail(row.Tile, waitForProfile: false) == true);
+        return treatment;
+    }
 
     // The panel is a viewer like the reader's sidebar: its video starts by itself (the shared "Autoplay videos in the media sidebar", default on)
     // once the selection rested, and only for a medium that was not started this way before (a refresh of the same tile starts nothing).

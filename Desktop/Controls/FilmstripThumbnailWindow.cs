@@ -47,6 +47,29 @@ internal sealed class FilmstripThumbnailWindow<T> : IDisposable where T : class
     /// <summary>The preview of a tile, or null while it is not loaded (the caller does not release it; the window owns the lease).</summary>
     internal T? TryGet(int index) { lock (_gate) return _held.GetValueOrDefault(index); }
 
+    /// <summary>Retires revoked leases and lets previously restricted tiles retry after a policy change.</summary>
+    internal void DropRestricted(Func<int, bool> restricted)
+    {
+        List<T> dropped = new();
+        List<CancellationTokenSource> cancelled = new();
+        lock (_gate)
+        {
+            foreach (int index in _held.Keys.Where(restricted).ToArray())
+            {
+                dropped.Add(_held[index]);
+                _held.Remove(index);
+            }
+            foreach (int index in _pending.Keys.Where(restricted).ToArray())
+            {
+                cancelled.Add(_pending[index]);
+                _pending.Remove(index);
+            }
+            _failed.Clear();
+        }
+        foreach (CancellationTokenSource source in cancelled) { source.Cancel(); source.Dispose(); }
+        foreach (T item in dropped) _release(item);
+    }
+
     /// <summary>
     /// Moves the window. Tiles outside it lose their preview and any load in flight; tiles inside it that have neither start loading,
     /// nearest to <paramref name="centre"/> first. A tile whose load failed is tried again once it has been outside the window.

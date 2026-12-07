@@ -27,6 +27,25 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class MediaStampScopeTests
 {
+    [Fact]
+    public void LiveContentWithdrawalClearsTheOpenGalleryAndThreadDock() => WithProfile(async (window, session, fixture) =>
+    {
+        GalleryViewer viewer = await OpenGalleryWithTwoEntriesAsync(window, fixture.Entries[2], fixture.Entries[0]);
+        GalleryThreadTagSection section = Assert.Single(viewer.GetVisualDescendants().OfType<GalleryThreadTagSection>());
+        Assert.NotNull(section.Model);
+        Image picture = ById<Image>(viewer, "GalleryImage");
+        await BooruTestSupport.WaitAsync(() => picture.Source != null, "the admitted gallery image");
+
+        SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General);
+        session.LocalMediaContent.Publish(session.ReadLocalMediaContentProfile());
+        await viewer.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Assert.Null(picture.Source);
+        Assert.Null(section.Model);
+        await BooruTestSupport.WaitAsync(() => !ById<ContentControl>(window, "GalleryHost").IsVisible, "the revoked gallery to close");
+        await window.GalleryCleanupTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+        Assert.Null(picture.Source);
+    }, ceiling: BooruPostClaimRating.Explicit);
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, true)]
@@ -1264,18 +1283,19 @@ public sealed class MediaStampScopeTests
 
     private static async Task WithProfileLockAsync(ProfileLease lease, Func<Action, Task> onDispatcher, Action? beforeUnlock = null)
     {
+        CancellationToken deadline = BooruComponentDispatcher.Cancellation;
         TaskCompletionSource locked = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
         Task writer = Task.Run(() => lease.RunExclusive(() =>
         {
             locked.SetResult();
-            Assert.True(release.Wait(TimeSpan.FromSeconds(10)), "The stamp click held the dispatcher behind the profile lease.");
+            Assert.True(release.Wait(TimeSpan.FromSeconds(10), deadline), "The stamp click held the dispatcher behind the profile lease.");
             beforeUnlock?.Invoke();
             return true;
         }));
         try
         {
-            await locked.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            await locked.Task.WaitAsync(deadline);
             await onDispatcher(release.Set);
         }
         finally { release.Set(); await writer; }
@@ -1670,7 +1690,7 @@ public sealed class MediaStampScopeTests
             try
             {
                 window.Show();
-                await window.StartupTimingRestoreTask;
+                await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
                 window.PlatformImpl!.Activated?.Invoke();
                 await exercise(window, session, fixture);
             }

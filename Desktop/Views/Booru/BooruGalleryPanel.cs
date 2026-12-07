@@ -283,15 +283,17 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         if (postChanged) ResetPost(row.Post.Identity);
         _appliedLimits = limits;
         ApplyPreviewTreatment(row, resetReveal: postChanged || limitsChanged);
-        if (postChanged || limitsChanged)
+        if (postChanged || limitsChanged) _sample.Reset(Samples?.Invoke() != null && row.Post.SampleUrl is not null);
+        if (_presentation.Treatment == BooruPreviewTreatment.Hide)
+            ReleaseHiddenPictures();
+        else if (postChanged || limitsChanged)
         {
-            _sample.Reset(Samples?.Invoke() != null && row.Post.SampleUrl is not null);
             _image.Source = null;
             Release(_sampleBitmap);
             _sampleBitmap = null;
             ShowPreview(row);
         }
-        else if (_presentation.Treatment != BooruPreviewTreatment.Hide && _picture != BooruGalleryPicture.Sample
+        else if (_picture != BooruGalleryPicture.Sample
             && (!ReferenceEquals(_previewBytes, row.PreviewBytes) || wasHidden && _picture == BooruGalleryPicture.None))
             ShowPreview(row);
         _requestSample |= requestSample || !view.Restored;
@@ -332,6 +334,8 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal void RestoreHiddenPictures()
     {
         if (_disposed || CurrentRow is not { } row) return;
+        ApplyPreviewTreatment(row);
+        if (_presentation.Treatment == BooruPreviewTreatment.Hide) return;
         if (_picture == BooruGalleryPicture.None && _previewBytes == null) ShowPreview(row);
         StartSampleIfVisible(row);
         Render(row);
@@ -386,9 +390,9 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
             () => DecodeBitmap(bytes, width, limits.MaximumPixels).Bitmap, bitmap =>
             {
                 if (_disposed || _currentPost != row.Post.Identity || !ReferenceEquals(_previewBytes, bytes)
-                    || _picture == BooruGalleryPicture.Sample || AllowsMedia?.Invoke(row.Post) == false
-                    || Treatment?.Invoke(row.Post) == BooruPreviewTreatment.Hide) return false;
+                    || _picture == BooruGalleryPicture.Sample) return false;
                 ApplyPreviewTreatment(row);
+                if (_presentation.Treatment == BooruPreviewTreatment.Hide) return false;
                 SetPreview(bitmap);
                 if (_rows.FirstOrDefault(current => current.Post.Identity == row.Post.Identity) is { } current) Render(current);
                 return true;
@@ -415,7 +419,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         if (_disposed || CurrentRow is not { } row) return;
         bool wasHidden = _presentation.Treatment == BooruPreviewTreatment.Hide;
         ApplyPreviewTreatment(row, resetReveal: true);
-        if (_presentation.Treatment == BooruPreviewTreatment.Hide) _sample.Pause();
+        if (_presentation.Treatment == BooruPreviewTreatment.Hide) ReleaseHiddenPictures();
         else
         {
             if (wasHidden && _picture == BooruGalleryPicture.None) ShowPreview(row);
@@ -430,7 +434,8 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
 
     private void StartSampleIfVisible(BooruResultRowView row)
     {
-        if (!_requestSample || !CanShowSample || Treatment?.Invoke(row.Post) == BooruPreviewTreatment.Hide) return;
+        if (!_requestSample || !CanShowSample || AllowsMedia?.Invoke(row.Post) == false
+            || Treatment?.Invoke(row.Post) == BooruPreviewTreatment.Hide) return;
         BooruPostKey identity = row.Post.Identity;
         _sample.Start(Samples?.Invoke(), row.Post, SampleSettings, SampleDelay, Decode, bitmap => ApplySample(identity, bitmap),
             () =>
@@ -449,9 +454,9 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
 
     private bool ApplySample(BooruPostKey identity, IImage bitmap)
     {
-        if (_disposed || !CanShowSample || _currentPost != identity || CurrentRow is not { } row
-            || Treatment?.Invoke(row.Post) == BooruPreviewTreatment.Hide) return false;
+        if (_disposed || !CanShowSample || _currentPost != identity || CurrentRow is not { } row) return false;
         ApplyPreviewTreatment(row);
+        if (_presentation.Treatment == BooruPreviewTreatment.Hide) return false;
         BooruPreviewWork.Cancel(ref _previewDecode);
         _image.Source = bitmap;
         Release(_sampleBitmap);

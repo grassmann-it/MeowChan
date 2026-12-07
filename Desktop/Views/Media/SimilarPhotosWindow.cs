@@ -708,7 +708,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         {
             await _thumbnailGate.WaitAsync(token);
             acquired = true;
-            if (!Current()) return;
+            if (!CanPublish()) return;
 
             // The gallery's thumbnail path may generate a poster on a miss.
             if (decode != null && NeedsThumbnail(row))

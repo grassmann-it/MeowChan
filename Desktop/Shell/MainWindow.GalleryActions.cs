@@ -79,7 +79,16 @@ public partial class MainWindow
     {
         if (_gallery is not { AllowsMedia: not null } viewer) return false;
         if (_galleryContent?.Generation == GalleryContentGeneration()) return false;
-        viewer.UpdateSpreadStage();
+        GalleryEntry? parked = viewer.CurrentEntry is { } current && !AllowsLocalGalleryEntry(current) ? current : null;
+        bool reopenTagPanel = parked is not null && viewer.IsTagPanelOpen;
+        if (parked is not null)
+        {
+            viewer.CloseTagPanel();
+            CancelGalleryPreload();
+            OpenActions.Start(() => viewer.SetMediaUnavailable("content-boundary"), "gallery.withdraw-content");
+        }
+        else viewer.UpdateSpreadStage();
+        viewer.Filmstrip.RefreshPreviewTreatment();
         bool Current() => !_isClosing && ReferenceEquals(_gallery, viewer);
         GalleryContentSnapshot? snapshot = await LoadGalleryContentAsync(Current);
         if (!Current() || snapshot is null) return true;
@@ -90,14 +99,20 @@ public partial class MainWindow
         // Tag surfaces opened under the previous boundary are closed before the gallery filters its entries.
         CloseMediaTagSurfaces();
         viewer.Filmstrip.RefreshPreviewTreatment();
-        if (snapshot.Boundary is not { } boundary || _galleryEntries.All(entry => boundary.Allows(entry.Key.Thread)))
+        bool removed = snapshot.Boundary is { } boundary && _galleryEntries.Any(entry => !boundary.Allows(entry.Key.Thread));
+        if (removed)
         {
-            viewer.UpdateSpreadStage();
-            return false;
+            RefreshGalleryWithEntries(viewer, _galleryEntries.Where(snapshot.Allows).ToList());
+            if (!Current()) return true;
         }
-
-        RefreshGalleryWithEntries(viewer, _galleryEntries.Where(entry => boundary.Allows(entry.Key.Thread)).ToList());
-        return true;
+        if (parked is not null && viewer.CurrentEntry?.EntryKey == parked.EntryKey && _galleryCancellation is { } cancellation)
+        {
+            await viewer.ShowAsync(parked, cancellation.Token);
+            if (reopenTagPanel && Current() && viewer.CurrentEntry?.EntryKey == parked.EntryKey && AllowsLocalGalleryEntry(parked))
+                OpenGalleryTagPanel();
+        }
+        else viewer.UpdateSpreadStage();
+        return removed;
     }
 
     private void RefreshGalleryWithEntries(GalleryViewer viewer, List<GalleryEntry> entries)

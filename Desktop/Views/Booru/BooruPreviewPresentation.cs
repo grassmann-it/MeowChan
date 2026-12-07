@@ -152,6 +152,7 @@ internal sealed class BooruPreviewPresentation : Panel
         bool blurred = Treatment == BooruPreviewTreatment.Blur && !reveal;
         _picture.Effect = blurred ? (_blur ??= new BlurEffect { Radius = 22 }) : null;
         _picture.Opacity = hidden ? 0 : blurred ? .72 : 1;
+        _picture.IsVisible = !hidden;
         Focusable = Treatment == BooruPreviewTreatment.Blur;
         IsTabStop = Focusable;
         _language = Texts.Language;
