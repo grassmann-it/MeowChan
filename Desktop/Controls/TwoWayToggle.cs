@@ -50,7 +50,7 @@ internal sealed class TwoWayToggle() : WorkspaceSegments(2)
             content = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
-                [!SpacingProperty] = new DynamicResourceExtension("Workspace.Layout.Space.IconText"),
+                [!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Layout.Space.IconText"),
                 Children =
                 {
                     new ContentControl { VerticalAlignment = VerticalAlignment.Center, Focusable = false },

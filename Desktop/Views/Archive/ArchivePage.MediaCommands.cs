@@ -513,7 +513,7 @@ public partial class ArchivePage
         if (!PopoverCurrent()) return;
         if (selection is { Length: > 1 })
         {
-            await TagMediaSelectionAsync(thread, selection, subject.Entries, origin, initialFocus);
+            await TagMediaSelectionAsync(thread, selection, subject.Entries, origin, initialFocus, token: sidebarToken);
             return;
         }
         GalleryEntry? target = subject.Target;

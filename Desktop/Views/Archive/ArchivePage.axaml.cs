@@ -691,6 +691,7 @@ public partial class ArchivePage : UserControl
         CancelReaderMediaActivation();
         ClearOperationError("media");
         ++_mediaRequest;
+        CancelMediaSelectionProjection();
         _mediaReady.TrySetCanceled();
         _mediaRead = new();
         _mediaCancellation?.Cancel();
@@ -935,7 +936,6 @@ public partial class ArchivePage : UserControl
         MediaOrder shown = view.Order;
         if (rebind)
         {
-            if (!ReferenceEquals(_shownMedia, shown)) _threadMediaTarget = null;
             _rebindingMedia = true;
             try
             {

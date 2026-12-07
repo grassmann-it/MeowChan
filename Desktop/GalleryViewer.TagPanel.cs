@@ -518,7 +518,7 @@ internal sealed partial class GalleryViewer
         && TagKeyScope.FieldOwnsKey(e, string.IsNullOrEmpty(input.Text), input.IsComposing,
             input.HasSuggestionList, ShortcutService.Current.Platform);
 
-    private void OnTagLayerFocus(object? sender, GotFocusEventArgs e) =>
+    private void OnTagLayerFocus(object? sender, FocusChangedEventArgs e) =>
         _tagSurface?.PresentLayer(TagLayer, _tagging != null);
 
     private bool RouteTagScopeKey(KeyEventArgs e, TagKeyDecision decision)

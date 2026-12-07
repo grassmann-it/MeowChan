@@ -38,15 +38,36 @@ public partial class ArchivePage
 
     private sealed record ArchiveStampRun(ResourceId Thread, MediaStampRun Stamp);
 
-    private sealed record MediaSelectionProjection(ArchivedThreadView Thread, IReadOnlyList<ArchiveAssetRow> Assets,
-        int MediaRequest, CancellationTokenSource Cancellation, Task<IReadOnlyList<GalleryEntry>> Entries) : IDisposable
+    private sealed class MediaSelectionProjection : IDisposable
     {
+        internal MediaSelectionProjection(ArchivedThreadView thread, IReadOnlyList<ArchiveAssetRow> assets,
+            int mediaRequest, CancellationToken lifetime)
+        {
+            Thread = thread;
+            Assets = assets;
+            MediaRequest = mediaRequest;
+            Cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+            CancellationToken token = Cancellation.Token;
+            // The published row list is replaced wholesale. The worker reads only its manifest references.
+            Entries = Task.Run(() =>
+            {
+                using var measurement = PerformanceDiagnostics.Measure("archive.thread-media.projection");
+                return GallerySelection.BuildCancellable(thread, assets.Select(row => row.Manifest).DistinctBy(manifest => manifest.Directory),
+                    allSavedVersions: true, includeOtherMedia: true, token: token).Entries;
+            }, token);
+        }
+
+        internal ArchivedThreadView Thread { get; }
+        internal IReadOnlyList<ArchiveAssetRow> Assets { get; }
+        internal int MediaRequest { get; }
+        internal CancellationTokenSource Cancellation { get; }
+        internal Task<IReadOnlyList<GalleryEntry>> Entries { get; }
         internal (IReadOnlyList<ArchiveAssetRow> Rows, Task<ArchiveMediaSelection.MediaCount> Count)? ThreadCount { get; set; }
 
         public void Dispose()
         {
-            Cancellation.Cancel();
-            Cancellation.Dispose();
+            try { Cancellation.Cancel(); }
+            finally { Cancellation.Dispose(); }
         }
     }
 
@@ -386,17 +407,7 @@ public partial class ArchivePage
         if (_mediaSelectionProjection is { } cached && MediaSelectionProjectionIsCurrent(cached)
             && !(retryFailure && cached.Entries.IsFaulted)) return cached;
         CancelMediaSelectionProjection();
-        IReadOnlyList<ArchiveAssetRow> assets = _assets;
-        CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-        CancellationToken token = cancellation.Token;
-        // The published row list is replaced wholesale. The worker reads only its manifest references.
-        Task<IReadOnlyList<GalleryEntry>> entries = Task.Run(() =>
-        {
-            using var measurement = PerformanceDiagnostics.Measure("archive.thread-media.projection");
-            return GallerySelection.BuildCancellable(thread, assets.Select(row => row.Manifest).DistinctBy(manifest => manifest.Directory),
-                allSavedVersions: true, includeOtherMedia: true, token: token).Entries;
-        }, token);
-        return _mediaSelectionProjection = new(thread, assets, _mediaRequest, cancellation, entries);
+        return _mediaSelectionProjection = new(thread, _assets, _mediaRequest, _lifetime.Token);
     }
 
     private Task<ArchiveMediaSelection.MediaCount> GetThreadMediaCount(MediaSelectionProjection projection,

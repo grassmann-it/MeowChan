@@ -384,7 +384,6 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private Grid? _layerHint;
     private TagKeyLayer _layer = TagKeyLayer.Picture;
     private bool _canSkip;
-    internal string? ShortcutContext { get; set; }
     private readonly TextBlock _suggestionLegend = new() { Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center };
     private IReadOnlyList<ShortcutGesture>[] _suggestionGestures = Array.Empty<IReadOnlyList<ShortcutGesture>>();
     private (string? Legend, string?[] PerChip) _writingBadges = (null, []);
@@ -867,7 +866,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     }
     private bool _navigation;
 
-    // The popover supplies the key-context used by its tooltip/help contract.
+    // The host supplies the shortcut context for effective bindings and their hints.
     internal string ShortcutContext { get; set; } = "gallery";
 
     /// <summary>Extra content, hosted in the gallery's dock in sidebar mode.</summary>

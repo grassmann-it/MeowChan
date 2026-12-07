@@ -303,7 +303,7 @@ public partial class MainWindow
                 // A legacy match depends on comparing all roots. An explicit revision has its own receipt.
                 if (unreadableDirectory && attachment.AttachmentRevisionKey == null) continue;
                 ResolvedMediaAttachment? match = displaySavedVersions
-                    ? resolver.ResolveForDisplay(thread.Summary.Id, post.PostId, attachment)
+                    ? resolver.ResolveForDisplay(thread.Summary.Id, post.PostId, attachment, cancellationToken: token)
                     : resolver.Resolve(thread.Summary.Id, post.PostId, attachment)
                         ?? resolver.ResolvePreviewFallback(thread.Summary.Id, post.PostId, attachment);
                 if (match == null) continue;

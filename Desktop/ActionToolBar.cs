@@ -313,8 +313,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         if (More != null) More.IsCheckedChanged += OnMoreCheckedChanged;
         SetOverflow(_overflowCount);
         RefreshOverflowLabel();
-        _tierWidths = null;
-        LayoutRevision++;
+        InvalidateLabelWidths();
     }
 
     private void OnMoreCheckedChanged(object? sender, RoutedEventArgs e)

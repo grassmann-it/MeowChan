@@ -194,8 +194,8 @@ public partial class ReaderGroupsDialog
         if (row == null) return new Grid();
         Button add = new() { Name = "GroupCandidateAdd", Classes = { "row-action", "subtle", "ghost" }, VerticalAlignment = VerticalAlignment.Center };
         TextBlock label = RowLabel(row, nameof(MemberRow.AddLabel));
-        Control plus = CommandBindings.ButtonIcon("plus", WorkspaceMetrics.IconNormal, label, byKey: true);
-        Control check = CommandBindings.ButtonIcon("check", WorkspaceMetrics.IconNormal, label, byKey: true);
+        Control plus = CommandBindings.ButtonIcon("plus", (int)WorkspaceMetrics.IconNormal, label, byKey: true);
+        Control check = CommandBindings.ButtonIcon("check", (int)WorkspaceMetrics.IconNormal, label, byKey: true);
         plus.Name = "GroupCandidatePlus";
         check.Name = "GroupCandidateCheck";
         plus.Bind(IsVisibleProperty, new Binding(nameof(MemberRow.InGroup)) { Source = row, Converter = BoolConverters.Not });

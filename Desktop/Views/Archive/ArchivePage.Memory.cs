@@ -52,7 +52,6 @@ public partial class ArchivePage
         _displayedSidebarMedium = null;
         _savedMediaSidebarRow = null;
         _assets = _shownMedia = Array.Empty<ArchiveAssetRow>();
-        _threadMediaTarget = null;
         _pendingMediaSelection.Clear();
         _rebindingMedia = true;
         try

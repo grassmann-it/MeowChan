@@ -1114,8 +1114,17 @@ two-tag limit. MeowChan normalizes separators to spaces but adds no hidden terms
 or automatic `g,s` filter. A new search defaults to 5 pages of 20 posts. The Booru search page limit in Settings accepts 1 to 1000.
 In 1.2.0 the profile's content rules still govern which posts are shown and can
 be downloaded.
-Use the arrows or enter a page number below the results. A plus means the total is still unknown. In Gallery, the
-pager's tooltip and accessible status name the query for the current results.
+In the list or grid, use the arrows below the results or enter a page number and
+press **Enter**. **Escape** restores the current page number. While the last
+page is unknown, the next arrow loads another page. In Gallery, the arrows move
+between posts. Open the **Page** menu to change the result page. Its tooltip and
+accessible status name the query for the current results.
+
+Unter der Liste oder dem Raster wechselst du mit den Pfeilen die Ergebnisseite.
+Du kannst auch die Seitennummer eingeben und **Enter** drücken. **Esc** stellt
+die aktuelle Seitennummer wieder her. Solange die letzte Seite unbekannt ist,
+lädt der nächste Pfeil weitere Ergebnisse. In der Galerie blätterst du mit den
+Pfeilen durch die Posts. Die Ergebnisseite wechselst du im Menü **Seite**.
 The search field's tooltip explains the query syntax and how originals are queued.
 
 In the Booru search toolbar, open **Search history** to reuse a recent
@@ -2980,14 +2989,16 @@ reason (macOS offers a system blur only; on Linux blur needs KWin and a
 compositor; Mica needs Windows 11).
 
 Material is an **accent only**. Under **Material zones**, tick the areas that may
-use it: title bar, sidebar and navigation, docks and toolbars, popups, and
-settings and About (default: title bar, navigation and popups). Content, the
-viewer, gallery grids and video always stay opaque. **Material opacity (tint)**
+use it: title bar, sidebar and navigation, docks and toolbars, and settings and
+About (default: title bar and navigation). Content, the viewer, gallery grids,
+video, menus and popups always stay opaque. **Material opacity (tint)**
 defaults to 80% (range 50–100%; at 100% the material is off) and MeowChan raises
 it when needed to keep text readable. **Grain** (on) adds a faint texture, and
 **Material preview** shows a sample window before you save. Material pauses in
 full screen, in high contrast, with system power saving or reduced transparency
-and while a video is visible.
+and while a video is visible. **Pause material while scrolling or playing video**
+is on by default. After scrolling stops, material returns after 300 ms by default
+(range 150–1500 ms).
 
 More effects, all optional: **Window border color** (Windows 11: default, accent
 or none), **Viewer background** (**Solid**, **Blurred media** or **Ambient glow**,
@@ -3013,14 +3024,16 @@ Windows 11).
 
 Das Material ist **nur ein Akzent**. Unter **Material-Zonen** wählst du die Flächen,
 die es nutzen dürfen: Titelleiste, Seitenleiste und Navigation, Docks und
-Werkzeugleisten, Popups sowie Einstellungen und Über (Standard: Titelleiste,
-Navigation und Popups). Inhalte, Betrachter, Galerie-Raster und Videos bleiben
+Werkzeugleisten sowie Einstellungen und Über (Standard: Titelleiste und
+Navigation). Inhalte, Betrachter, Galerie-Raster, Videos, Menüs und Popups bleiben
 immer deckend. Die **Material-Deckkraft (Tint)** steht auf 80 % (Bereich 50–100 %;
 bei 100 % ist das Material aus); MeowChan erhöht sie bei Bedarf, damit Text lesbar
 bleibt. Die **Körnung** (an) fügt eine feine Textur hinzu, und die
 **Material-Vorschau** zeigt ein Beispielfenster vor dem Speichern. Das Material
 pausiert im Vollbild, bei hohem Kontrast, bei System-Energiesparen oder reduzierter
-Transparenz und solange ein Video sichtbar ist.
+Transparenz und solange ein Video sichtbar ist. **Material beim Scrollen und
+Abspielen pausieren** ist standardmäßig an. Nach dem Scrollen kehrt das Material
+standardmäßig nach 300 ms zurück (Bereich 150–1500 ms).
 
 Weitere Effekte, alle optional: **Fensterrahmenfarbe** (Windows 11: Standard,
 Akzent oder keine), **Betrachter-Hintergrund** (**Einfarbig**, **Unscharfes Medium**

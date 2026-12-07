@@ -168,7 +168,7 @@ public static class MediaAttachmentResolver
                 return exact ?? ResolvePreviewFallback(resource, postId, attachment);
 
             var candidates = indexVersions ? Versions[(attachment.MediaId, attachment.Variant)]
-                : EnumerateAssets().Where(pair => pair.Asset.MediaIdentifier == attachment.MediaId && pair.Asset.Variant == attachment.Variant);
+                : EnumerateAssets(cancellationToken).Where(pair => pair.Asset.MediaIdentifier == attachment.MediaId && pair.Asset.Variant == attachment.Variant);
             var alternatives = candidates.Where(pair => !pair.Asset.PreviewOnly && pair.Asset.Length > 0
                 && !(exact != null && ReferenceEquals(pair.Snapshot, exact.Snapshot) && pair.Asset == exact.Asset)).ToArray();
             if (alternatives.Length == 0) return exact ?? ResolvePreviewFallback(resource, postId, attachment);
