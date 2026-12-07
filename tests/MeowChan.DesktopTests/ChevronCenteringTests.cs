@@ -31,16 +31,20 @@ public sealed class ChevronCenteringTests
         SavedMediaReaderTests.Run((page, window) =>
         {
             FontManager.Current.AddFontCollection(new Avalonia.Fonts.Inter.InterFontCollection());
+            // The ink probe compares white ink with the unpainted button face.
+            window.RequestedThemeVariant = ThemeVariant.Dark;
+            window.Classes.Add(MotionPolicy.OffClass);
             page.FindControl<TabControl>("ArchiveContentTabs")!.SelectedIndex = 0;
             window.SetRenderScaling(scaling);
             BooruReviewTestPlatform.Resize(window, 1920);
             ContextGestures.Settle(window);
+            Assert.Equal(ThemeVariant.Dark, window.ActualThemeVariant);
+            Assert.Equal(scaling, window.RenderScaling);
 
             Button thread = page.FindControl<Button>("ReaderThreadOpen")!;
             IconGlyph glyph = FindGlyph(thread);
             Assert.Equal(WorkspaceIcons.ChevronDown, glyph.Role);
-            AssertCentered(window, glyph, WorkspaceMetrics.ChevronNormal);
-            var ink = CaptureInk(window, glyph, Bounds(glyph, window).Inflate(0.5));
+            var ink = AssertCentered(window, glyph, WorkspaceMetrics.ChevronNormal);
             Assert.InRange(Math.Abs(ink.Centroid.Y - Bounds(thread, window).Center.Y), 0, 0.75);
             var text = Assert.Single(thread.GetVisualDescendants().OfType<IconLabel>()).Label;
             Assert.True(text.IsEffectivelyVisible);
@@ -183,7 +187,8 @@ public sealed class ChevronCenteringTests
             ContextGestures.Settle(window);
 
             Button layout = viewer.LayoutButton;
-            CheckDropDown(window, layout, () => Assert.True(viewer.SetLayoutMenuOpen(true)), () => viewer.SetLayoutMenuOpen(false));
+            CheckDropDown(window, layout, WorkspaceMetrics.ChevronCompact,
+                () => Assert.True(viewer.SetLayoutMenuOpen(true)), () => viewer.SetLayoutMenuOpen(false));
 
             Button segment = viewer.SlideshowMenuButton;
             double width = viewer.SlideshowSplit.Bounds.Width;
@@ -223,7 +228,8 @@ public sealed class ChevronCenteringTests
         try
         {
             Show(window, 2);
-            CheckDropDown(window, page.LayoutButton, () => page.LayoutFlyout.ShowAt(page.LayoutButton), page.LayoutFlyout.Hide);
+            CheckDropDown(window, page.LayoutButton, WorkspaceMetrics.ChevronNormal,
+                () => page.LayoutFlyout.ShowAt(page.LayoutButton), page.LayoutFlyout.Hide);
             window.Content = info;
             info.SetTags(["clothed", "bikini"], null, canEdit: true);
             info.ShowExpansion(open: false, pinned: false);
@@ -260,19 +266,21 @@ public sealed class ChevronCenteringTests
         }
     });
 
-    private static void CheckDropDown(Window window, Button button, Action open, Action close)
+    private static void CheckDropDown(Window window, Button button, double chevronSize, Action open, Action close)
     {
         var glyph = FindGlyph(button);
         double width = button.Bounds.Width;
-        AssertCentered(window, glyph, WorkspaceMetrics.ChevronNormal);
+        AssertCentered(window, glyph, chevronSize);
         Hover(window, button);
         Assert.Equal(width, button.Bounds.Width);
+        AssertCentered(window, glyph, chevronSize);
         open();
         ContextGestures.Settle(window);
         Assert.Equal(width, button.Bounds.Width);
-        AssertCentered(window, glyph, WorkspaceMetrics.ChevronNormal);
+        AssertCentered(window, glyph, chevronSize);
         close();
         ContextGestures.Settle(window);
+        Assert.Equal(width, button.Bounds.Width);
     }
 
     private static void AssertCapitalAlignment(Window window, TextBlock label, IconGlyph glyph)
@@ -296,7 +304,7 @@ public sealed class ChevronCenteringTests
         AssertCentered(window, glyph, WorkspaceMetrics.ChevronNormal);
     }
 
-    internal static void AssertCentered(Window window, IconGlyph glyph, double size)
+    internal static IconInkProbe.Ink AssertCentered(Window window, IconGlyph glyph, double size)
     {
         Rect slot = Bounds(glyph, window);
         Assert.Equal(new Size(size, size), slot.Size);
@@ -307,6 +315,7 @@ public sealed class ChevronCenteringTests
             Assert.InRange(Math.Abs(center.X - slot.Center.X), 0, 0.5);
             Assert.InRange(Math.Abs(center.Y - slot.Center.Y), 0, 0.5);
         }
+        return ink;
     }
 
     private static IconInkProbe.Ink CaptureInk(Window window, Control subject, Rect region)
