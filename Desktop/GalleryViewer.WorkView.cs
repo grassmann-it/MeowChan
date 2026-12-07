@@ -163,6 +163,7 @@ internal sealed partial class GalleryViewer
         if (slot.OnBar) return;
         Control control = slot.Control;
         bool hadFocus = control.IsKeyboardFocusWithin;
+        if (control is CascadingMenu cascade) cascade.Row.Classes.Set("toolbar-choice", true);
         NavigationMethod method = WorkspaceFocusInput.ForTransfer(control);
         (control.Parent as Panel)?.Children.Remove(control);
         if (control is Button button)
@@ -181,7 +182,8 @@ internal sealed partial class GalleryViewer
         slot.OnBar = true;
         int index = _workViewTools.Children.Count(child => SlotOf(child) is { } other && other.Order < slot.Order);
         _workViewTools.Children.Insert(index, control);
-        if (hadFocus && control.IsEffectivelyVisible) control.Focus(method);
+        if (hadFocus && control.IsEffectivelyVisible)
+            (control is CascadingMenu menu ? menu.Row : control).Focus(method);
     }
 
     private void PlaceToolInMenu(ToolSlot slot)
@@ -189,6 +191,7 @@ internal sealed partial class GalleryViewer
         if (!slot.OnBar && slot.Control.Parent != null) return;
         Control control = slot.Control;
         bool hadFocus = control.IsKeyboardFocusWithin;
+        if (control is CascadingMenu cascade) cascade.Row.Classes.Set("toolbar-choice", false);
         (control.Parent as Panel)?.Children.Remove(control);
         slot.OnBar = false;
         if (control is Button button)

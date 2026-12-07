@@ -2259,6 +2259,7 @@
     "gallery.read": "阅读帖子",
     "gallery.list": "列表",
     "gallery.allVersions": "所有已保存的版本",
+    "gallery.versionScope": "版本",
     "gallery.earlierVersion": "较早的已保存版本",
     "gallery.latestVersions": "最后保存的版本",
     "gallery.context": "帖子",

@@ -655,11 +655,12 @@ internal static class TaggingPageChecks
         ToggleButton pageMore = tagging.Actions.More ?? throw new InvalidOperationException("The page has no More button.");
         pageMore.IsChecked = true;
         await SettleAsync(window);
-        Require(tagging.GroupManageButton.IsAttachedToVisualTree() && tagging.GroupManageButton.IsEffectivelyVisible,
+        var groupMenu = (MeowChan.Desktop.Controls.CascadingMenu)tagging.Actions.OverflowPresentation(tagging.GroupManageButton);
+        Require(groupMenu.Row.IsAttachedToVisualTree() && groupMenu.Row.IsEffectivelyVisible,
             "Group management is missing from page More.");
-        Press(tagging.GroupManageButton, Key.Enter);
-        await Program.WaitUntilAsync(() => tagging.GroupManageButton.ContextMenu is { IsOpen: true });
-        tagging.GroupManageButton.ContextMenu!.Close();
+        Press(groupMenu.Row, Key.Right);
+        await Program.WaitUntilAsync(() => groupMenu.Row.IsSubMenuOpen);
+        groupMenu.Row.Close();
         pageMore.IsChecked = false;
         CheckGroupMenu(namedGroup: false);
 

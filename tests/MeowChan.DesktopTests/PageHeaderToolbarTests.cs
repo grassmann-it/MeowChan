@@ -182,13 +182,17 @@ public sealed class PageHeaderToolbarTests
                 Settle();
             }
             Assert.True(bar.More.IsEffectivelyVisible);
-            Assert.Contains(readerMore, bar.OverflowHost!.Children);
+            Assert.True(bar.IsInOverflow(readerMore));
             Assert.DoesNotContain(readerMore, bar.DirectHost!.Children);
             Assert.Same(bar.More, page.ActionOriginFocusTarget(readerMore));
             bar.More.IsChecked = true;
             Settle();
-            Assert.True(readerMore.IsEffectivelyVisible);
-            AssertMenu(readerMore, listOnly: false);
+            CascadingMenu cascade = Assert.IsType<CascadingMenu>(bar.OverflowPresentation(readerMore));
+            Assert.True(cascade.Row.IsEffectivelyVisible);
+            ContextGestures.Click(cascade.Row);
+            Assert.True(cascade.Row.IsSubMenuOpen);
+            Assert.Equal(Texts.T("archive.header.actions"), AutomationProperties.GetName(cascade.Row));
+            AssertCommands(cascade.Row, listOnly: false);
             bar.More.IsChecked = false;
 
             page.ArchiveThreadListHiddenPreference = false;
@@ -211,6 +215,12 @@ public sealed class PageHeaderToolbarTests
                 opener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 ContextMenu menu = Assert.IsType<ContextMenu>(opener.ContextMenu);
                 Assert.Equal(Texts.T("archive.header.actions"), AutomationProperties.GetName(menu));
+                AssertCommands(menu, listOnly);
+                menu.Close();
+            }
+
+            static void AssertCommands(ItemsControl menu, bool listOnly)
+            {
                 var commands = menu.Items.OfType<MenuItem>().Select(item => item.Tag as string).ToArray();
                 Assert.Contains("archive.transfer-preview", commands);
                 Assert.Contains("archive.transfer-export", commands);
@@ -219,7 +229,6 @@ public sealed class PageHeaderToolbarTests
                 Assert.Contains("toolbar.customize", commands);
                 Assert.Equal(listOnly, commands.Contains("archive.post-link"));
                 Assert.Equal(listOnly, commands.Contains("archive.refresh"));
-                menu.Close();
             }
         }
         finally

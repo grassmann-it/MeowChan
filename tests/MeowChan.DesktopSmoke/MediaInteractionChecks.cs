@@ -818,19 +818,19 @@ internal static class MediaInteractionChecks
             }
             if (expected == "Playing") await SeekClickAsync(.05);
             await OpenOverflowForNativeTargetAsync("GalleryPlaybackModeSelector");
-            // On macOS Avalonia's PopupRoot can expose the current ComboBox with
+            // On macOS Avalonia's PopupRoot can expose the current submenu row with
             // valid native geometry one dispatcher turn before its hit-test cache
             // includes the freshly reparented row. Keep current-target resolution
             // and real CGEvent delivery, but do not reject that live target on the
             // stale framework hit-test probe. Other platforms retain the strict probe.
             bool requirePopupHitTest = !OperatingSystem.IsMacOS();
             await native.ClickAsync(
-                () => NativeOverflowTargetAsync<ComboBox>("GalleryPlaybackModeSelector", requirePopupHitTest),
+                () => NativeOverflowTargetAsync<MenuItem>("GalleryPlaybackModeSelector", requirePopupHitTest),
                 requireHitTest: requirePopupHitTest);
-            Require(Named<ComboBox>("GalleryPlaybackModeSelector").IsDropDownOpen, "Native mode click failed to open the menu.");
+            Require(Named<MenuItem>("GalleryPlaybackModeSelector").IsSubMenuOpen, "Native mode click failed to open the menu.");
             await MediaInteractionSmokeHelpers.HoldStateAsync(Player(), expected, "Playback menu open");
             await native.KeyAsync(MediaNativeInput.Escape);
-            Require(!Named<ComboBox>("GalleryPlaybackModeSelector").IsDropDownOpen && viewer!.CaptureState().PostId == "2000",
+            Require(!Named<MenuItem>("GalleryPlaybackModeSelector").IsSubMenuOpen && viewer!.CaptureState().PostId == "2000",
                 "Menu Escape escaped into gallery close/navigation.");
             await MediaInteractionSmokeHelpers.HoldStateAsync(Player(), expected, "Playback menu dismissed");
             // Keep real-input navigation coverage even when the disabled volume cannot take focus.

@@ -197,7 +197,7 @@ public partial class ArchivePage
         {
             Add("thread.tags", async () => await OpenThreadTagsAsync(lead.Summary.Id));
             builder.Section();
-            AddThreadMediaCommands(builder, lead.Summary.Id, origin, menu, refresh, disabledReasons);
+            AddThreadMediaCommands(builder, lead.Summary.Id, origin, () => IsArchiveMenuOpening(menu, refresh), disabledReasons);
             builder.Section();
         }
         if (ids.Length == 1) AddThreadTagFilterSubmenu(builder, lead.Summary.Id);
@@ -297,13 +297,15 @@ public partial class ArchivePage
     private bool ThreadMediaListIsCurrent(ResourceId? id, Control origin) => id != null
         && ReferenceEquals(origin, ArchiveSelectionList) && _archiveSelectionIds.Count == 1 && _archiveSelectionIds.Contains(id);
 
-    private void AddThreadMediaCommands(ContextMenuBuilder builder, ResourceId id, Control origin, ContextMenu menu, DispatcherTimer refresh,
+    private bool IsArchiveMenuOpening(ContextMenu menu, DispatcherTimer refresh) =>
+        _archiveMenuRefreshTimers.TryGetValue(menu, out DispatcherTimer? active) && ReferenceEquals(active, refresh);
+
+    private void AddThreadMediaCommands(ContextMenuBuilder builder, ResourceId id, Control origin, Func<bool> isOpen,
         List<Func<string?>>? disabledReasons = null)
     {
         int opening = _threadMediaMenuRevision;
         bool firstLabel = true;
-        bool IsCurrentOpening() => opening == _threadMediaMenuRevision
-            && _archiveMenuRefreshTimers.TryGetValue(menu, out DispatcherTimer? active) && ReferenceEquals(active, refresh);
+        bool IsCurrentOpening() => opening == _threadMediaMenuRevision && isOpen();
         bool IsCurrentSurface() => origin.IsEffectivelyVisible && (disabledReasons == null
             ? ArchiveMediaTab.IsSelected : ThreadMediaListIsCurrent(id, origin));
         string? TagReason() => IsCurrentOpening() && IsCurrentSurface()
@@ -345,6 +347,34 @@ public partial class ArchivePage
         Add("thread.stamp-media", StampReason, StampLabel);
     }
 
+    private void InitializeThreadMediaSubmenu()
+    {
+        DispatcherTimer refresh = new() { Interval = TimeSpan.FromMilliseconds(250) };
+        bool sideOpen = false;
+        CascadingMenu submenu = ReaderMediaTools.UseOverflowSubmenu(ArchiveThreadMediaMenuButton, () => Texts.T("tags.quick.archive.menu"), () =>
+        {
+            ++_threadMediaMenuRevision;
+            ContextMenuBuilder builder = new();
+            if (_selectedThread is { } id && ReaderMediaTools.More is { } more)
+                AddThreadMediaCommands(builder, id, more, () => sideOpen && more.IsChecked == true);
+            else
+                builder.Note(Texts.T("tags.quick.archive.threadNotLoaded"));
+            return builder.ComposeItems();
+        }, CommandCatalog.Get("thread.tag-media").Icon);
+        submenu.SubmenuStateChanged += open =>
+        {
+            sideOpen = open;
+            if (open) { Refresh(); refresh.Start(); }
+            else refresh.Stop();
+        };
+        refresh.Tick += (_, _) => Refresh();
+        void Refresh()
+        {
+            if (_ended) { refresh.Stop(); return; }
+            foreach (MenuItem item in submenu.Row.Items.OfType<MenuItem>()) CommandBindings.Refresh(item);
+        }
+    }
+
     private void OnThreadMediaMenuClick(object? sender, RoutedEventArgs e)
     {
         if (_ended || sender is not Button button || PopupToggle.ConsumeActivation(button) || _selectedThread is not { } id) return;
@@ -356,7 +386,7 @@ public partial class ArchivePage
         DispatcherTimer refresh = new() { Interval = TimeSpan.FromMilliseconds(250) };
         ++_threadMediaMenuRevision;
         StartArchiveMenuRefresh(menu, refresh);
-        AddThreadMediaCommands(builder, id, anchor, menu, refresh);
+        AddThreadMediaCommands(builder, id, anchor, () => IsArchiveMenuOpening(menu, refresh));
         builder.Populate(menu);
         refresh.Tick += (_, _) =>
         {

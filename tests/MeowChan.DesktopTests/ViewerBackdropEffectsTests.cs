@@ -339,8 +339,8 @@ public sealed class ViewerBackdropEffectsTests
             Assert.Equal(0, cache.Misses);
             Assert.Equal(ViewerBackdropSuppression.ModeSolid, viewer.CurrentBlurredBackdropDecision.Suppression);
 
-            ComboBox picker = ById<ComboBox>(viewer.OverflowMenuContent, "gallery.background");
-            Assert.Equal(new[] { "Black", "Theme", "White", "Checkerboard" }, picker.Items.Cast<string>());
+            CascadingMenu picker = ById<CascadingMenu>(viewer.OverflowMenuContent, "gallery.background");
+            Assert.Equal(new[] { "Black", "Theme", "White", "Checkerboard" }, picker.ChoiceLabels);
 
             GalleryEntry video = Entry(directory.Path, "solid-video.webm", []);
             BooruComponentDispatcher.Wait(viewer.ShowAsync(video, CancellationToken.None));

@@ -36,14 +36,12 @@ internal static class ArchiveDeletionChecks
             if (await reader.ReadThreadAsync(row.Summary.Id) == null)
                 throw new InvalidOperationException("The retired Shift+Delete shortcut removed an archive entry.");
 
-        Button menu = SmokeActionClick.ArchiveMenu(window.ArchivePage);
-        SmokeActionClick.Execute(menu);
-        await Program.WaitUntilAsync(() => menu.ContextMenu?.IsOpen == true);
-        ContextMenu actions = menu.ContextMenu!;
+        ItemsControl actions = SmokeActionClick.OpenArchiveMenu(window.ArchivePage);
+        await Program.WaitUntilAsync(() => SmokeActionClick.IsOpen(actions));
         if (!actions.Items.OfType<MenuItem>().Any(item => Equals(item.Tag, "archive.cleanup") && item.IsEnabled)
             || actions.Items.OfType<MenuItem>().Any(item => Equals(item.Tag, "archive.delete-permanently")))
             throw new InvalidOperationException("Archive must offer Clean up archive without exposing permanent deletion.");
-        actions.Close();
+        SmokeActionClick.Close(actions);
         Console.WriteLine("SMOKE archive selection: the retired Shift+Delete gesture preserved local files and catalog entries, and cleanup was reachable from the page menu.");
     }
 }

@@ -18,8 +18,7 @@ internal sealed partial class GalleryViewer
     private const string BackgroundCommandId = "gallery.background";
     private const string FlipCommandId = "gallery.flip-horizontal";
 
-    private readonly ComboBox _backgroundPicker = new();
-    private readonly TextBlock _backgroundLabel = new();
+    private readonly CascadingMenu _backgroundPicker = new();
     private readonly Border _themeBackdrop = new()
     {
         IsHitTestVisible = false,
@@ -34,7 +33,7 @@ internal sealed partial class GalleryViewer
     internal void ConfigureBackground(string? mode)
     {
         _galleryBackground = Config.NormalizeGalleryBackground(mode);
-        _backgroundPicker.SelectedIndex = BackgroundIndex();
+        RefreshBackgroundChoices();
         UpdatePictureBackground();
     }
 
@@ -44,29 +43,23 @@ internal sealed partial class GalleryViewer
             label: () => CommandCatalog.Label(FlipCommandId));
         _flipHorizontal.Click += (_, _) => FlipView();
 
-        string? icon = CommandCatalog.Get(BackgroundCommandId).Icon;
-        Grid row = MenuLayout.CreateFlyoutSetting(_backgroundPicker, _backgroundLabel, icon);
-        _overflowPanel.Children.Add(row);
+        _overflowPanel.Children.Add(_backgroundPicker);
         AutomationProperties.SetAutomationId(_backgroundPicker, BackgroundCommandId);
-        AutomationProperties.SetLabeledBy(_backgroundPicker, _backgroundLabel);
-        _backgroundPicker.SelectionChanged += (_, _) =>
-        {
-            if (_backgroundPicker.SelectedIndex >= 0) ChangeBackground(_backgroundPicker.SelectedIndex);
-        };
-        _backgroundPicker.DropDownClosed += (_, _) => RememberPlaybackMenuClose(_backgroundPicker);
+        _backgroundPicker.ChoiceSelected += ChangeBackground;
+        _backgroundPicker.SubmenuStateChanged += open => { if (!open) RememberPlaybackMenuClose(); };
         RefreshAppearanceMenuText();
     }
 
     private void RefreshAppearanceMenuText()
     {
-        _backgroundLabel.Text = CommandCatalog.Label(BackgroundCommandId);
-        AutomationProperties.SetName(_backgroundPicker, _backgroundLabel.Text);
+        _backgroundPicker.Present(CommandCatalog.Label(BackgroundCommandId), CommandCatalog.Get(BackgroundCommandId).Icon);
         SetHelp(_backgroundPicker, BackgroundCommandId, "gallery.background.help");
         SetHelp(_flipHorizontal, FlipCommandId, "gallery.flipHorizontal.help");
-        _backgroundPicker.ItemsSource = Config.GalleryBackgroundModes
-            .Select(value => Texts.T("gallery.background." + value.ToLowerInvariant())).ToArray();
-        _backgroundPicker.SelectedIndex = BackgroundIndex();
+        RefreshBackgroundChoices();
     }
+
+    private void RefreshBackgroundChoices() => _backgroundPicker.SetChoices(Config.GalleryBackgroundModes
+        .Select(value => Texts.T("gallery.background." + value.ToLowerInvariant())).ToArray(), BackgroundIndex());
 
     private static void SetHelp(Control control, string commandId, string helpKey)
     {

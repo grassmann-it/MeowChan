@@ -25,8 +25,7 @@ public enum ToolBarPanelSlot { Left = -1, None = 0, Right = 1 }
 
 /// <summary>
 /// Toolbar with measured overflow, fixed panel slots and keyboard focus repair.
-/// Reparents the original controls: commands, disabled reasons and live gestures have
-/// exactly one presentation. No command routing or shortcut resolution lives here.
+/// Reparents actions and presents registered choices and submenus as native menu rows under More.
 /// </summary>
 public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflowActions
 {
@@ -139,7 +138,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
 
     /// <summary>Items that are currently not in the bar itself: in the overflow popup (open or closed) or omitted.</summary>
     internal IEnumerable<Control> ReducedItems => Items.OfType<Control>()
-        .Where(item => OverflowHost?.Children.Contains(item) == true || OmittedHost.Children.Contains(item));
+        .Where(item => IsInOverflow(item) || OmittedHost.Children.Contains(item));
 
     internal event EventHandler<KeyEventArgs>? OverflowKeyDown;
 
@@ -192,7 +191,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     {
         Control? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         bool ownedFocus = focused != null && _generatedItems.Any(item =>
-            ReferenceEquals(item, focused) || item.IsKeyboardFocusWithin);
+            ReferenceEquals(item, focused) || item.IsKeyboardFocusWithin || OverflowPresentation(item).IsKeyboardFocusWithin);
         NavigationMethod method = WorkspaceFocusInput.ForTransfer(focused);
         if (DirectHost is { } direct && OverflowHost is { } popup)
         {
@@ -207,7 +206,11 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         {
             item.GotFocus -= OnActionGotFocus;
             item.PropertyChanged -= OnActionPropertyChanged;
-            if (!Items.Contains(item)) item.ClearValue(IsActionItemProperty);
+            if (!Items.Contains(item))
+            {
+                item.ClearValue(IsActionItemProperty);
+                _overflowMenus.Remove(item);
+            }
         }
         _generatedItems = Items.OfType<Control>().ToArray();
         UpdateLayoutOrder();
@@ -262,12 +265,13 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         {
             if (revision != _focusRepairRevision) return;
             object? current = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
-            if (current != null && !ReferenceEquals(current, previous) && !ReferenceEquals(current, More)) return;
+            if (current != null && !ReferenceEquals(current, previous) && !ReferenceEquals(current, More)
+                && (previous == null || !ReferenceEquals(current, OverflowFocusTarget(OverflowPresentation(previous))))) return;
             bool Usable(Control control) => control.IsEffectivelyVisible && control.IsEffectivelyEnabled
                 && control.Focusable && control.Bounds.Width > 0 && control.Bounds.Height > 0
                 && TopLevel.GetTopLevel(control) is { IsVisible: true };
             Control? target = previous != null && _generatedItems.Contains(previous) && Usable(previous) ? previous
-                : More?.IsChecked == true ? OverflowHost?.Children.FirstOrDefault(Usable) : null;
+                : More?.IsChecked == true ? OverflowFocusTargets().FirstOrDefault(Usable) : null;
             target ??= More is { } more && Usable(more) ? more : _generatedItems.FirstOrDefault(Usable);
             target?.Focus(method);
         }, DispatcherPriority.Loaded);
@@ -280,7 +284,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         _popup = null;
         if (OverflowHost != null)
         {
-            OverflowHost.KeyDown -= OnOverflowKeyDown;
+            OverflowHost.RemoveHandler(KeyDownEvent, OnOverflowKeyDown);
             OverflowHost.RemoveHandler(Button.ClickEvent, OnOverflowActionClick);
         }
         base.OnApplyTemplate(e);
@@ -307,7 +311,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         if (OverflowHost != null)
         {
             KeyboardNavigation.SetTabNavigation(OverflowHost, KeyboardNavigationMode.Cycle);
-            OverflowHost.KeyDown += OnOverflowKeyDown;
+            OverflowHost.AddHandler(KeyDownEvent, OnOverflowKeyDown, RoutingStrategies.Tunnel);
             OverflowHost.AddHandler(Button.ClickEvent, OnOverflowActionClick);
         }
         if (More != null) More.IsCheckedChanged += OnMoreCheckedChanged;
@@ -465,7 +469,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         bool leavingMore = !hasItems && more != null && (more.IsChecked == true || more.IsKeyboardFocusWithin);
         Control? focusTarget = null;
         if (leavingMore && OverflowHost is { } overflow)
-            focusTarget = _lastOverflowFocus != null && overflow.Children.Contains(_lastOverflowFocus) ? _lastOverflowFocus
+            focusTarget = _lastOverflowFocus != null && IsInOverflow(_lastOverflowFocus) ? _lastOverflowFocus
                 : overflow.Children.FirstOrDefault(item => item.IsVisible && item.IsEffectivelyEnabled && item.Focusable && !IsOmitted(item));
         // The custom panel owns overflow, not Ursa's built-in panel. Drive the toggle from that same count,
         // including when the last item becomes hidden while reparented into a closed popup.
@@ -490,15 +494,16 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
 
     internal void Moving(Control control, bool toOverflow)
     {
-        if (!control.IsKeyboardFocusWithin) return;
-        Control focused = TopLevel.GetTopLevel(control)?.FocusManager?.GetFocusedElement() as Control ?? control;
+        Control presentation = IsInOverflow(control) ? OverflowPresentation(control) : control;
+        if (!presentation.IsKeyboardFocusWithin) return;
+        Control focused = TopLevel.GetTopLevel(presentation)?.FocusManager?.GetFocusedElement() as Control ?? control;
         NavigationMethod method = WorkspaceFocusInput.ForTransfer(focused);
         _lastOverflowFocus = control;
         // Closing the old popup before reparenting prevents a still-open Always
         // overflow from retaining focus in a different popup root. Other actions
         // remain available behind the same More toggle.
         if (!toOverflow && More?.IsChecked == true) More.IsChecked = false;
-        Control? target = toOverflow ? More : focused;
+        Control? target = toOverflow ? More : ReferenceEquals(presentation, control) ? focused : control;
         if (target == null) return;
         int revision = ++_focusRepairRevision;
         Dispatcher.UIThread.Post(() =>
@@ -518,8 +523,8 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         NavigationMethod method = WorkspaceFocusInput.ForTransfer(More);
         Dispatcher.UIThread.Post(() =>
         {
-            if (More?.IsChecked == true && OverflowHost is { IsKeyboardFocusWithin: false } host)
-                host.Children.FirstOrDefault(c => c.IsVisible && c.IsEffectivelyEnabled && c.Focusable)?.Focus(method);
+            if (More?.IsChecked == true && OverflowHost is { IsKeyboardFocusWithin: false })
+                OverflowFocusTargets().FirstOrDefault(c => c.IsVisible && c.IsEffectivelyEnabled && c.Focusable)?.Focus(method);
         }, DispatcherPriority.Loaded);
     }
     private void OnOverflowActionClick(object? sender, RoutedEventArgs e)
@@ -534,16 +539,18 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
 
     private void OnOverflowKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || OverflowHost == null) return;
+        if (e.Handled || OverflowHost == null || CascadingMenu.OwnsKey(e)) return;
         OverflowKeyDown?.Invoke(this, e);
         if (e.Handled) return;
+        // The submenu owns its own navigation while open, and Alt+Down opens its options.
+        if (e.KeyModifiers != KeyModifiers.None) return;
         if (e.Key == Key.Escape)
         {
             if (More != null) { More.IsChecked = false; More.Focus(NavigationMethod.Tab); }
             e.Handled = true; return;
         }
         if (e.Key is not (Key.Up or Key.Down or Key.Home or Key.End)) return;
-        Control[] items = OverflowHost.Children.Where(c => c.IsVisible && c.IsEffectivelyEnabled && c.Focusable).ToArray();
+        Control[] items = OverflowFocusTargets().Where(c => c.IsVisible && c.IsEffectivelyEnabled && c.Focusable).ToArray();
         if (items.Length == 0) return;
         int current = Array.FindIndex(items, c => c.IsKeyboardFocusWithin);
         int next = e.Key switch { Key.Home => 0, Key.End => items.Length - 1,
@@ -876,6 +883,27 @@ public sealed class ActionToolBarPanel : StackPanel
         {
             bool omitted = ActionToolBar.IsOmitted(item);
             bool overflow = !omitted && _overflow.Contains(item);
+            Control presentation = owner.OverflowPresentation(item);
+            if (!ReferenceEquals(presentation, item))
+            {
+                if (overflow)
+                {
+                    if (!popup.Children.Contains(presentation))
+                    {
+                        owner.Moving(item, toOverflow: true);
+                        Children.Remove(item);
+                        if (!owner.OmittedHost.Children.Contains(item)) owner.OmittedHost.Children.Add(item);
+                    }
+                    Place(popup, presentation, popupIndex++);
+                    MarkReduced(item, true);
+                    continue;
+                }
+                if (popup.Children.Contains(presentation))
+                {
+                    owner.Moving(item, toOverflow: omitted);
+                    popup.Children.Remove(presentation);
+                }
+            }
             Panel destination = omitted ? owner.OmittedHost : overflow ? popup : this;
             int index = omitted ? omittedIndex++ : overflow ? popupIndex++ : directIndex++;
             int currentIndex = destination.Children.IndexOf(item);
@@ -886,11 +914,14 @@ public sealed class ActionToolBarPanel : StackPanel
                 destination.Children.Insert(Math.Min(index, destination.Children.Count), item);
                 MarkReduced(item, overflow || omitted);
             }
-            else if (currentIndex != index)
-            {
-                // Rehosting can restore controls out of item order. Put retained controls in their projected slots too.
-                destination.Children.Move(currentIndex, index);
-            }
+            else if (currentIndex != index) destination.Children.Move(currentIndex, index);
+        }
+
+        static void Place(Panel destination, Control control, int index)
+        {
+            int current = destination.Children.IndexOf(control);
+            if (current < 0) destination.Children.Insert(Math.Min(index, destination.Children.Count), control);
+            else if (current != index) destination.Children.Move(current, index);
         }
     }
 
@@ -1116,7 +1147,13 @@ public sealed class ActionToolBarPanel : StackPanel
         _arrangedWidth = double.PositiveInfinity;
         // Return popup children before a template or host is discarded.
         if (Owner?.OverflowHost is Panel popup)
-            foreach (Control item in popup.Children.ToArray()) { popup.Children.Remove(item); Children.Add(item); MarkReduced(item, false); }
+            foreach (Control item in popup.Children.ToArray())
+            {
+                popup.Children.Remove(item);
+                if (item is CascadingMenu) continue;
+                Children.Add(item);
+                MarkReduced(item, false);
+            }
         if (Owner is { } owner)
             foreach (Control item in owner.OmittedHost.Children.ToArray()) { owner.OmittedHost.Children.Remove(item); Children.Add(item); MarkReduced(item, false); }
         base.OnDetachedFromVisualTree(e);

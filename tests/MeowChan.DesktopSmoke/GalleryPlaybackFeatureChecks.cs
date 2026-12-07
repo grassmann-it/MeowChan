@@ -21,6 +21,8 @@ using MeowChan.Storage;
 using MeowChan.Testing;
 using SkiaSharp;
 
+using MeowChan.Desktop.Controls;
+
 namespace MeowChan.DesktopSmoke;
 
 // Invoke from the parent's isolated video-fixture scenario, not a personal desktop.
@@ -190,13 +192,13 @@ internal static partial class GalleryPlaybackFeatureChecks
                 fixture.Viewer.SetInteractionAvailable(true);
             }
             finally { ShortcutService.Publish(owner.SessionHost.Config.ShortcutBindings); }
-            ComboBox mode = Find<ComboBox>(fixture.Viewer, "GalleryPlaybackModeSelector");
-            Require(mode.ItemCount == 2, "Playback modes must be the exclusive Manual/Slideshow choices; Repeat video is its own row.");
+            CascadingMenu mode = Find<CascadingMenu>(fixture.Viewer, "GalleryPlaybackModeSelector");
+            Require(mode.Row.ItemCount == 2, "Playback modes must be the exclusive Manual/Slideshow choices; Repeat video is its own row.");
             await OpenOverflowAsync();
             Click(Find<ToggleButton>(fixture.Viewer, "GalleryVideoRepeatToggle"));
             Require(changed?.VideoRepeat == true && changed.Mode == GalleryPlaybackMode.Manual,
                 "The Repeat video row did not publish the matching preference without changing the mode.");
-            mode.SelectedIndex = (int)GalleryPlaybackMode.Slideshow;
+            SmokeActionClick.Execute((MenuItem)mode.Row.Items[(int)GalleryPlaybackMode.Slideshow]!);
             Require(changed?.Mode == GalleryPlaybackMode.Slideshow, "Selecting Slideshow did not publish the matching preference.");
             await OpenOverflowAsync();
             Click(Find<Button>(fixture.Viewer, "GalleryOverlayToggle"));
@@ -332,13 +334,13 @@ internal static partial class GalleryPlaybackFeatureChecks
             // exercising keyboard focus instead of treating the detached row as bar chrome.
             viewer.SetOverflowOpen(true);
             await UntilAsync(() => viewer.IsOverflowOpen, "Playback choices overflow menu did not open.");
-            ComboBox mode = Find<ComboBox>(viewer, "GalleryPlaybackModeSelector");
-            Require(mode.Focus(NavigationMethod.Tab), "Could not focus an overlay control.");
-            mode.IsDropDownOpen = true;
-            await HoldAsync(TimeSpan.FromSeconds(4), () => Require(Visible(chrome) && mode.IsDropDownOpen,
+            CascadingMenu mode = Find<CascadingMenu>(viewer, "GalleryPlaybackModeSelector");
+            Require(mode.Row.Focus(NavigationMethod.Tab), "Could not focus an overlay control.");
+            mode.Row.Open();
+            await HoldAsync(TimeSpan.FromSeconds(4), () => Require(Visible(chrome) && mode.Row.IsSubMenuOpen,
                 "Auto-hide removed a focused control or an open playback menu."));
             await native.KeyAsync(MediaNativeInput.Escape);
-            Require(!mode.IsDropDownOpen && closes == 0, "Escape in the playback popup closed the gallery or failed to close its popup.");
+            Require(!mode.Row.IsSubMenuOpen && closes == 0, "Escape in the playback popup closed the gallery or failed to close its popup.");
             Require(ReferenceEquals(pixels, Find<Image>(viewer, "GalleryImage").Source) && fixture.Decodes == decodes,
                 "Overlay idle/reveal, focus or locale changes restarted the real verified image decode.");
             Program.CaptureWindow(fixture.Window, $"smoke-gallery-feature-overlay-{presentation.Language}-{presentation.Theme}.png");
@@ -904,7 +906,7 @@ internal static partial class GalleryPlaybackFeatureChecks
 
     private static void AssertChoices(GalleryViewer viewer, GalleryPlaybackPreferences preferences)
     {
-        Require(Find<ComboBox>(viewer, "GalleryPlaybackModeSelector").SelectedIndex == (int)preferences.Mode,
+        Require(Find<CascadingMenu>(viewer, "GalleryPlaybackModeSelector").SelectedChoice == (int)preferences.Mode,
             "Recreated viewer lost its saved playback mode.");
         foreach ((string name, bool expected) in new[] {
             ("GalleryToolsToggle", preferences.MediaFocus), ("GalleryOverlayToggle", preferences.OverlayControls),

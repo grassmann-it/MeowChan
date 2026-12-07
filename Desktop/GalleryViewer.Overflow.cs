@@ -64,7 +64,6 @@ internal sealed partial class GalleryViewer
     private readonly List<(TextBlock Heading, string Key)> _menuHeadings = new();
     private bool _slideshowHomeLent;
     private bool _repeatRowWasVisible = true;
-    private readonly TextBlock _modeCaption = new();
     private readonly TextBlock _secondsCaption = new();
     private StackPanel _focusTools = null!;
     private StackPanel _slideshowHome = null!;
@@ -400,9 +399,7 @@ internal sealed partial class GalleryViewer
         PresentSlideshowHeadings();
         foreach (var (heading, key) in _menuHeadings) heading.Text = GalleryPlaybackCatalog.Get(key);
         _viewHeading.Text = GalleryPlaybackCatalog.Get("viewer.playback.group.view");
-        SetSettingLabel(_modeCaption, GalleryPlaybackCatalog.Get("viewer.playback.menu.mode"));
         SetSettingLabel(_secondsCaption, GalleryPlaybackCatalog.Get("viewer.playback.menu.seconds"));
-        SetSettingLabel(_videoRuleCaption, GalleryPlaybackCatalog.Get("viewer.playback.menu.videos"));
         MenuLayout.SetFlyoutLead(_overflowButtons.Where(button => button.IsVisible)
             .Select(button => button.Tag).OfType<OverflowItem>().Select(item => item.Root));
         RefreshWheelBrowseHelp();
@@ -470,14 +467,14 @@ internal sealed partial class GalleryViewer
     private IEnumerable<Control> OverflowFocusables() => MenuFocusables(_overflowPanel);
 
     private static IEnumerable<Control> MenuFocusables(Panel root) => root.GetVisualDescendants().OfType<Control>()
-        .Where(control => (control is Button || control is ComboBox || control is NumericUpDown) && control.Focusable && control.IsEffectivelyVisible
-            && control.IsEffectivelyEnabled && !control.GetVisualAncestors().Any(parent => parent is ComboBox or NumericUpDown));
+        .Where(control => (control is Button or NumericUpDown or MenuItem { Parent: CascadingMenu })
+            && control.Focusable && control.IsEffectivelyVisible && control.IsEffectivelyEnabled
+            && !control.GetVisualAncestors().Any(parent => parent is NumericUpDown));
 
-    // Arrow keys move through the rows (also past the choice boxes, which would otherwise keep Up/Down for their own
-    // selection and trap the keyboard); Enter, Space or F4 still open a choice box. Escape closes the menu.
+    // Arrow keys move through the outer rows. The native menu handles keys inside each submenu.
     private void OnOverflowKeyDown(object? sender, KeyEventArgs e)
     {
-        if (ConsumeRecentlyClosedPlaybackMenuEscape(e)) return;
+        if (CascadingMenu.OwnsKey(e) || ConsumeRecentlyClosedPlaybackMenuEscape(e)) return;
         if (!e.Handled && _layoutSection.IsVisible && TryToggleLayoutFromMenu(e, _overflowFlyout)) return;
         OnMenuKeyDown(e, _overflowPanel, _overflowFlyout);
     }
@@ -485,7 +482,7 @@ internal sealed partial class GalleryViewer
     // The same keys serve the slideshow flyout (G2), which borrows rows of this menu.
     private static void OnMenuKeyDown(KeyEventArgs e, Panel root, FlyoutBase flyout)
     {
-        if (e.Handled || e.Source is Visual open && open.GetSelfAndVisualAncestors().OfType<ComboBox>().Any(combo => combo.IsDropDownOpen)) return;
+        if (e.Handled || CascadingMenu.OwnsKey(e)) return;
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None) { flyout.Hide(); e.Handled = true; return; }
         // Home/End in a number field move the caret. PageUp/PageDown still step its value.
         if (e.Key is Key.Home or Key.End && e.Source is Visual number && number.GetSelfAndVisualAncestors().OfType<NumericUpDown>().Any()) return;

@@ -2259,6 +2259,7 @@
     "gallery.read": "投稿を読む",
     "gallery.list": "リスト",
     "gallery.allVersions": "保存済みの全バージョン",
+    "gallery.versionScope": "バージョン",
     "gallery.earlierVersion": "以前の保存バージョン",
     "gallery.latestVersions": "最後に保存したバージョン",
     "gallery.context": "投稿",

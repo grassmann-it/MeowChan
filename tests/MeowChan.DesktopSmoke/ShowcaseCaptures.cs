@@ -110,7 +110,7 @@ internal static class ShowcaseCaptures
                 MenuItem inactive = SmokeActionClick.ArchiveViewChoice(page, other);
                 if (!selected.IsChecked || inactive.IsChecked)
                     throw new InvalidOperationException("The archive view radio choices disagree with the visible result layout.");
-                SmokeActionClick.ArchiveMenu(page).ContextMenu!.Close();
+                SmokeActionClick.Close(SmokeActionClick.OpenArchiveMenu(page));
             }
             await CaptureAsync(window, tableMode ? "smoke-1.0-archive-table.png" : "smoke-1.0-archive-list.png");
         }

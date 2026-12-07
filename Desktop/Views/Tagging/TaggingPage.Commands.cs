@@ -79,6 +79,8 @@ public sealed partial class TaggingPage
         _addAndHelp.Items.Add(_help);
         foreach (Control item in new Control[] { _groupManage, _clearDone, _clear })
             _actions.Items.Add(item);
+        _actions.UseOverflowSubmenu(_groupManage, () => Texts.T("tagging.page.group.manage"),
+            () => ComposeGroupManageMenu().ComposeItems(), TaggingCommands.GroupMenuIcon);
         ToolBar.SetOverflowMode(_viewSwitch, OverflowMode.Never);
         _listPresentation.Items.Add(_viewSwitch);
         _listPresentation.Items.Add(_columnsButton);

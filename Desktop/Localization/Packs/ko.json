@@ -2259,6 +2259,7 @@
     "gallery.read": "게시물 읽기",
     "gallery.list": "목록",
     "gallery.allVersions": "저장된 모든 버전",
+    "gallery.versionScope": "버전",
     "gallery.earlierVersion": "이전에 저장된 버전",
     "gallery.latestVersions": "마지막으로 저장된 버전",
     "gallery.context": "게시물",

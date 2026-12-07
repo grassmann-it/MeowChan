@@ -1031,6 +1031,7 @@ public partial class ArchivePage
 
     private async void OnReaderKeyDown(object? sender, KeyEventArgs e)
     {
+        if (CascadingMenu.IsMenuSource(e.Source)) return;
         if (IsThreadFindSource(e.Source)) return;
         if (IsReplyDraftSource(e.Source) || IsReaderReferenceSource(e.Source)) return;
         if (e.Handled || ShortcutService.IsCapturing) return;
@@ -1120,7 +1121,8 @@ public partial class ArchivePage
     /// </summary>
     internal bool TryNavigateReaderByKey(KeyEventArgs e)
     {
-        if (e.Handled || ShortcutService.IsCapturing || !_largeReader || _busy || _ended || IsReaderDialogOpen) return false;
+        if (e.Handled || ShortcutService.IsCapturing || CascadingMenu.IsMenuSource(e.Source)
+            || !_largeReader || _busy || _ended || IsReaderDialogOpen) return false;
         if (SuppressReaderActionArrows(e)) return true;
         int post = ShortcutService.Current.Matches(e, "reader.previous-post") ? -1 : ShortcutService.Current.Matches(e, "reader.next-post") ? 1 : 0;
         int thread = ShortcutService.Current.Matches(e, "reader.previous-thread") ? -1 : ShortcutService.Current.Matches(e, "reader.next-thread") ? 1 : 0;

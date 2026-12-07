@@ -838,6 +838,7 @@ public partial class MainWindow
 
     private void OnShellKeyDown(object? sender, KeyEventArgs e)
     {
+        if (CascadingMenu.IsMenuSource(e.Source)) return;
         QuickTagPopover? popover = QuickTagPopover.Current;
         bool tagPopover = popover?.HasKeyScope(this) == true || popover?.OwnsKeySource(e.Source) == true;
         GalleryViewer? gallery = _gallerySuspended ? null : _gallery;
@@ -860,7 +861,7 @@ public partial class MainWindow
         {
             if (tagPopover) return;
             // Popups/editors own their first Escape; never cascade a handled key.
-            // A native ComboBox can report DropDownClosed before this shell handler
+            // A native submenu can close before this shell handler
             // sees Escape on macOS. The gallery retains that ownership for one
             // bounded grace so closing the popup cannot close the gallery too.
             if (_gallery != null && !_gallerySuspended && _gallery.ConsumeRecentlyClosedPlaybackMenuEscape(e)) return;

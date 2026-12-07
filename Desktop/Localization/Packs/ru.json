@@ -2356,6 +2356,7 @@
     "gallery.read": "Читать посты",
     "gallery.list": "Список",
     "gallery.allVersions": "Все сохранённые версии",
+    "gallery.versionScope": "Версии",
     "gallery.earlierVersion": "Более ранняя сохранённая версия",
     "gallery.latestVersions": "Последняя сохранённая версия",
     "gallery.context": "Пост",

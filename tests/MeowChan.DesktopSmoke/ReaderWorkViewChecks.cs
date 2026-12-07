@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
@@ -18,7 +19,7 @@ internal static class ReaderWorkViewChecks
             && (toolbar.OverflowHost?.Children.Contains(group) == true
                 || Ursa.Controls.ToolBar.GetOverflowMode(group) != Ursa.Controls.OverflowMode.Never))
             throw new InvalidOperationException("The sidebar group left the toolbar: " + describe());
-        Control[] overflowed = items.Where(item => toolbar.OverflowHost?.Children.Contains(item) == true && item.IsVisible).ToArray();
+        Control[] overflowed = items.Where(item => toolbar.IsInOverflow(item) && item.IsVisible).ToArray();
         string Id(Control item) => WorkViewElement.GetId(item)
             ?? throw new InvalidOperationException(toolbar.Name + "/" + item.Name + " has no work-view id: " + describe());
         Presence PresenceOf(Control item) => WorkViewPolicy.Resolve(Id(item), view);
@@ -52,8 +53,8 @@ internal static class ReaderWorkViewChecks
     internal static bool OnBarOrUnderMore(ArchivePage page, string name)
     {
         Control control = page.FindControl<Control>(name)!;
-        if (control.IsEffectivelyVisible && control.Bounds.Width > 0) return true;
-        return control.Parent is ActionToolBar toolbar && toolbar.OverflowHost?.Children.Contains(control) == true
+        if (control.IsAttachedToVisualTree() && control.IsEffectivelyVisible && control.Bounds.Width > 0) return true;
+        return control.Parent is ActionToolBar toolbar && toolbar.IsInOverflow(control)
             && toolbar.More?.IsEffectivelyVisible == true;
     }
 }

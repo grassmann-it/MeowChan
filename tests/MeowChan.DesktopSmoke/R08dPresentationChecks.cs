@@ -170,10 +170,9 @@ internal static class R08dPresentationChecks
                 await fixture.ActivateAsync();
                 ListBox threads = fixture.FindControl<ListBox>("ArchiveThreads")!;
                 await Program.WaitUntilAsync(() => !fixture.IsBusy && threads.ItemCount == 1);
-                Button pageMenu = SmokeActionClick.ArchiveMenu(fixture);
+                ItemsControl menu = SmokeActionClick.OpenArchiveMenu(fixture);
                 MenuItem list = SmokeActionClick.ArchiveViewChoice(fixture, "List");
                 MenuItem table = SmokeActionClick.ArchiveViewChoice(fixture, "Table");
-                ContextMenu menu = pageMenu.ContextMenu!;
                 MenuItem favorites = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "favorites.open"));
                 await Program.WaitUntilAsync(() => favorites.IsEffectivelyVisible && favorites.IsEffectivelyEnabled
                     && favorites.Bounds.Width > 0 && favorites.Bounds.Height > 0);
@@ -182,7 +181,7 @@ internal static class R08dPresentationChecks
                 Require(threads.IsEffectivelyVisible && list.IsChecked && !table.IsChecked,
                     "The initial list layout did not match the page menu.");
                 favorites.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
-                await Program.WaitUntilAsync(() => !menu.IsOpen);
+                await Program.WaitUntilAsync(() => !SmokeActionClick.IsOpen(menu));
                 Program.CaptureWindow(window, "smoke-r08d-archive-list.png");
                 SmokeActionClick.SetArchiveView(fixture, "Table");
                 await Program.WaitUntilAsync(() => fixture.FindControl<DataGrid>("ArchiveThreadTable")!.IsEffectivelyVisible);

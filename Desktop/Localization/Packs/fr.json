@@ -2335,6 +2335,7 @@
     "gallery.read": "Lire les messages",
     "gallery.list": "Liste",
     "gallery.allVersions": "Toutes les versions enregistrées",
+    "gallery.versionScope": "Versions",
     "gallery.earlierVersion": "Version enregistrée antérieure",
     "gallery.latestVersions": "Dernière version enregistrée",
     "gallery.context": "Message",
