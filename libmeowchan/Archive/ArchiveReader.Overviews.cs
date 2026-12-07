@@ -28,7 +28,7 @@ public sealed record ArchiveThreadPreview(ResourceId Id, string? FirstPostId,
 
 public sealed partial class ArchiveReader
 {
-    private const int MaximumPreviewCount = 100;
+    internal const int MaximumPreviewCount = 100;
     private const int MaximumPreviewTextLength = 400;
     // A documented read bound per thread, not a user limit: boards allow a handful of files per post; the cap only keeps one
     // preview read small for imported data with an extreme attachment count.

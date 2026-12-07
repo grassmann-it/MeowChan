@@ -84,6 +84,9 @@ internal static class MediaLibraryIndexCache
         Converters = { new ThreadConverter(reader), new EntryConverter(reader), new ManifestConverter(reader) }
     };
 
+    internal static JsonSerializerOptions CreateSnapshotReadOptions(CancellationToken token) => CreateOptions(new Reader(token));
+    internal static JsonSerializerOptions SnapshotWriteOptions => WriteOptions;
+
     private class Document
     {
         public int Version { get; set; }

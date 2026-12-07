@@ -19,7 +19,9 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Diagnostics;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
 using MeowChan.Tests.Shared;
+using Microsoft.Data.Sqlite;
 using Ursa.Controls;
 
 namespace MeowChan.DesktopSmoke;
@@ -95,12 +97,13 @@ internal static class MediaScaleBenchmark
         if (_tier == MediaScaleTier.R25)
         {
             await RunMediaReopenAsync(window, mediaNavigation, recorder);
+            await RunArchiveIndexAsync(window, recorder);
             recorder.Write(_tier, _fixture, _seedMilliseconds);
             return;
         }
 
         // 2. Media page, cold: no index cache yet, so the first build reads every thread.
-        string cachePath = Path.Combine(session.ProfileDirectory, "cache", MediaLibraryIndexCache.FileName);
+        string cachePath = Path.Combine(session.ProfileDirectory, "cache", ArchiveIndexCache.FileName);
         MediaPage page = null!;
         await recorder.StepAsync("2 media cold", "navigate + build + save", async () =>
         {
@@ -114,7 +117,13 @@ internal static class MediaScaleBenchmark
             .CreateDelegate<Func<MediaLibraryUserData>>(window);
         for (int round = 1; round <= 2; round++)
         {
-            MediaPage warm = new(session.OpenArchiveReaderAsync, cachePath: cachePath) { ReadUserData = userData, ReadBooruCatalog = session.ReadBooruCatalog };
+            using CancellationTokenSource warmLifetime = new();
+            MediaPage warm = new(session.OpenArchiveReaderAsync, profileDirectory: session.ProfileDirectory)
+            {
+                ArchiveIndex = BenchmarkIndex(session.ProfileDirectory, session.OpenArchiveReaderAsync, warmLifetime.Token,
+                    () => session.Config.CanonicalDownloadPath),
+                ReadUserData = userData, ReadBooruCatalog = session.ReadBooruCatalog
+            };
             Window host = new() { Width = 1280, Height = 900, Content = warm, Title = "Media scale warm page", ShowInTaskbar = false };
             try
             {
@@ -130,7 +139,7 @@ internal static class MediaScaleBenchmark
                     return (sync, new { cachedEntriesShownSynchronously = fromCache, build = details });
                 });
             }
-            finally { warm.EndLifetime(); host.Close(); }
+            finally { warm.EndLifetime(); host.Close(); warmLifetime.Cancel(); }
         }
         window.Activate();
         await SettleAsync();
@@ -388,7 +397,8 @@ internal static class MediaScaleBenchmark
         var snapshot = page.Snapshot!;
         object? rows = page.Grid.ItemsSource;
         int publishes = page.PresentCount;
-        int cachedBefore = page.CacheFile?.Writes ?? 0;
+        string cachePath = Path.Combine(window.SessionHost.ProfileDirectory, "cache", ArchiveIndexCache.FileName);
+        DateTime cachedBefore = File.GetLastWriteTimeUtc(cachePath);
         page.Grid.SelectedIndex = 0;
         MediaLibraryTileView[] visibleTiles = RealizedTiles(page).ToArray();
         WindowState shownState = window.WindowState;
@@ -422,7 +432,7 @@ internal static class MediaScaleBenchmark
             await page.BuildTask.WaitAsync(Long);
             await page.PresentTask.WaitAsync(Long);
             if (!ReferenceEquals(snapshot, page.Snapshot) || !ReferenceEquals(rows, page.Grid.ItemsSource)
-                || page.PresentCount != publishes || page.CacheFile?.Writes != cachedBefore)
+                || page.PresentCount != publishes || File.GetLastWriteTimeUtc(cachePath) != cachedBefore)
                 throw new InvalidOperationException("An unchanged restore replaced the media presentation or rewrote the cache.");
             return (null, new { retainedRows = page.Tiles.Count, selectedIndex = page.Grid.SelectedIndex });
         });
@@ -445,6 +455,113 @@ internal static class MediaScaleBenchmark
             media.Grid.GetRealizedContainers().OfType<ContentControl>()
                 .Select(container => container.Presenter?.Child).OfType<MediaLibraryTileView>()
                 .Where(tile => tile.IsEffectivelyVisible);
+    }
+
+    private static ArchiveIndexSession BenchmarkIndex(string profile, Func<CancellationToken, Task<ArchiveReader>> open,
+        CancellationToken token, Func<string>? mediaRoot = null) => new(profile, open, mediaRoot ?? (() => profile),
+            () => (MediaLibraryIndexCache.DefaultLimitBytes, MediaLibraryIndexCache.DefaultEntryLimit,
+                MediaLibraryIndexCache.DefaultThreadLimit), token);
+
+    private static async Task RunArchiveIndexAsync(MainWindow owner, Recorder recorder)
+    {
+        // A separate synthetic catalog keeps the shell's background refresh from winning the measured cold or delta run.
+        // The backup still refers to the same fixture manifests, which this scenario only reads.
+        string source = owner.SessionHost.ProfileDirectory;
+        string profile = Path.Combine(source, "archive-index-measurement");
+        await Task.Run(() =>
+        {
+            Directory.CreateDirectory(profile);
+            using var from = OpenDatabase(source, SqliteOpenMode.ReadOnly);
+            using var to = OpenDatabase(profile, SqliteOpenMode.ReadWriteCreate);
+            from.BackupDatabase(to);
+        });
+        using CancellationTokenSource lifetime = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease, lifetime.Token);
+        Task<ArchiveReader> Open(CancellationToken token) => ArchiveReader.OpenAsync(profile, token);
+        ArchiveIndexSession cold = BenchmarkIndex(profile, Open, lifetime.Token);
+        MediaLibrarySnapshot? baseline = null;
+        await recorder.StepAsync("5 archive index", "background build without snapshot", async () =>
+        {
+            if (await cold.Initial != null) throw new InvalidOperationException("The cold index fixture already has a snapshot.");
+            Stopwatch watch = Stopwatch.StartNew();
+            baseline = await cold.RefreshAsync().WaitAsync(Long);
+            if (baseline.ArchiveThreads.Count != 800 || baseline.Entries.Count != 50_000
+                || cold.CacheWrite?.Status != MediaLibraryIndexCacheWriteStatus.Written)
+                throw new InvalidOperationException("The cold index did not save the complete 800-thread fixture.");
+            return (null, new { buildMs = watch.Elapsed.TotalMilliseconds, rows = baseline.ArchiveThreads.Count, targetMaxUiGapMs = 50 });
+        });
+
+        await recorder.StepAsync("5 archive index", "restart to archive list and media raster from disk", async () =>
+        {
+            using CancellationTokenSource windowLifetime = new();
+            TaskCompletionSource releaseCatalog = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            async Task<ArchiveReader> GatedOpen(CancellationToken token)
+            {
+                await releaseCatalog.Task.WaitAsync(token);
+                return await Open(token);
+            }
+            Stopwatch watch = Stopwatch.StartNew();
+            ArchiveIndexSession restarted = BenchmarkIndex(profile, GatedOpen, windowLifetime.Token);
+            ArchivePage archive = new(GatedOpen, (_, _) => Task.CompletedTask, _ => { })
+            {
+                ArchiveIndex = restarted, IsReadable = true
+            };
+            MediaPage media = new(GatedOpen, profileDirectory: profile) { ArchiveIndex = restarted };
+            Grid panes = new() { ColumnDefinitions = new ColumnDefinitions("*,*") };
+            panes.Children.Add(archive);
+            Grid.SetColumn(media, 1);
+            panes.Children.Add(media);
+            Window host = new() { Width = 1280, Height = 820, Content = panes, ShowInTaskbar = false };
+            try
+            {
+                host.Show(owner);
+                Task list = archive.ActivateAsync();
+                Task raster = media.ActivateAsync();
+                await UntilAsync(() => archive.FindControl<ListBox>("ArchiveThreads") is { IsEffectivelyVisible: true, ItemCount: > 0 }
+                    || archive.FindControl<DataGrid>("ArchiveThreadTable") is { IsEffectivelyVisible: true } table
+                        && table.ItemsSource?.Cast<object>().Any() == true,
+                    Short, "archive rows from the snapshot");
+                double archiveMs = watch.Elapsed.TotalMilliseconds;
+                await UntilAsync(() => media.Grid.IsEffectivelyVisible && media.Grid.GetRealizedContainers().Any(),
+                    Short, "media tiles from the snapshot");
+                double mediaMs = watch.Elapsed.TotalMilliseconds;
+                releaseCatalog.TrySetResult();
+                await Task.WhenAll(list, raster).WaitAsync(Long);
+                return (null, new { archiveMs, mediaMs, archiveTargetMet = archiveMs < 500, mediaTargetMet = mediaMs < 500 });
+            }
+            finally
+            {
+                archive.EndLifetime(); media.EndLifetime(); host.Close();
+                windowLifetime.Cancel();
+                try { await restarted.DrainAsync(); }
+                catch (OperationCanceledException) { }
+            }
+        });
+
+        await recorder.StepAsync("5 archive index", "reconcile five changed thread revisions", async () =>
+        {
+            for (int i = 0; i < 5; i++)
+                await catalog.UpdateObservedTitleAsync(MediaScaleFixture.ThreadId(i), $"Archive delta {i}", lifetime.Token);
+            Stopwatch watch = Stopwatch.StartNew();
+            MediaLibrarySnapshot delta = await cold.RefreshAsync().WaitAsync(Long);
+            double elapsed = watch.Elapsed.TotalMilliseconds;
+            var old = baseline!.Threads.ToDictionary(row => row.Thread);
+            int changed = delta.Threads.Count(row => !ReferenceEquals(row, old[row.Thread]));
+            if (delta.Threads.Count != 800 || changed != 5 || cold.CacheWrite?.Status != MediaLibraryIndexCacheWriteStatus.Written)
+                throw new InvalidOperationException("The five-thread delta did not retain the 795 unchanged projections.");
+            return (null, new { deltaMs = elapsed, changed, reused = delta.Threads.Count - changed, targetMet = elapsed < 1000 });
+        });
+
+        static SqliteConnection OpenDatabase(string directory, SqliteOpenMode mode)
+        {
+            SqliteConnection connection = new(new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(directory, "archive.db"), Mode = mode, Pooling = false
+            }.ToString());
+            try { connection.Open(); return connection; }
+            catch { connection.Dispose(); throw; }
+        }
     }
 
     // Waits for the page's build (and its cache save) and reports what it did.
@@ -633,6 +750,8 @@ internal static class MediaScaleBenchmark
                 _notes["maxUiGapMs"] = measured.Max(step => step.UiMaxGapMs);
                 _notes["maxUiLagMs"] = measured.Max(step => step.UiMaxLagMs);
                 _notes["uiGapTargetMet"] = measured.All(step => step.UiMaxGapMs <= 50);
+                StepResult coldArchiveIndex = measured.Single(step => step.Step == "background build without snapshot");
+                _notes["archiveIndexColdUiGapTargetMet"] = coldArchiveIndex.UiMaxGapMs <= 50;
             }
             object report = new
             {

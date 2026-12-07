@@ -244,7 +244,8 @@ public partial class ArchivePage : UserControl
         await LoadListAsync();
     }
 
-    private async Task<bool> LoadListAsync(ListLoad? pending = null, CancellationToken applicationToken = default)
+    private async Task<bool> LoadListAsync(ListLoad? pending = null, CancellationToken applicationToken = default,
+        bool indexRefresh = false)
     {
         InvalidateFilenameSearch();
         if (_ended || !CanRead || _openReader == null || _busy || applicationToken.IsCancellationRequested) return false;
@@ -262,29 +263,37 @@ public partial class ArchivePage : UserControl
             SearchEditorError(Texts.T("archive.workStatusLoading"));
             return false;
         }
+        bool seedFromIndex = ArchiveIndex != null && !_listLoaded && pending.Offset == 0 && pending.AfterCommit == null
+            && pending.Request.Spec.Equals(DefaultIndexSearch);
+        bool passive = indexRefresh || seedFromIndex;
         // Everything needed for membership and SQL is captured before opening the reader.
         _runningList = pending;
         CancelArchiveMediaCounts();
         _retryList = null;
-        CancelReferences();
+        if (!indexRefresh) CancelReferences();
         int generation = ++_contentRequest;
         _contentCancellation?.Cancel();
         using CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, applicationToken);
         _contentCancellation = loading;
         CancellationToken token = loading.Token;
         // The shown thread still owns its media scan until a replacement thread is committed.
-        CancelReaderMediaActivation(); ClosePreview();
+        if (!indexRefresh) { CancelReaderMediaActivation(); ClosePreview(); }
         ResourceId? selected = _selectedThread;
         int pageSize = _archivePageSize;
         bool committed = false;
-        _busy = true;
+        _busy = !passive;
+        if (passive) SetArchiveIndexUpdating(true);
         // Everything after _busy is set runs inside the try: a failure here must reach the finally that clears it,
         // or every reader and list action would stay disabled.
         try
         {
-            BeginContentFeedback();
-            Message(string.Empty);
+            if (!indexRefresh)
+            {
+                BeginContentFeedback();
+                Message(string.Empty);
+            }
             UpdateActions();
+            if (seedFromIndex) _ = ShowInitialIndexAsync();
             await using ArchiveReader reader = await _openReader(token);
             int offset = pending.Offset <= 0 ? 0 : pending.Offset / pageSize * pageSize;
             int workFilter = WorkIndex(pending.Request.Spec.WorkFilter);
@@ -302,10 +311,19 @@ public partial class ArchivePage : UserControl
                 offset = 0; // Exactly one fallback, using the SAME request and work membership.
                 result = await ReadPage(offset);
             }
-            IReadOnlyDictionary<ResourceId, ArchiveThreadPreview> previews = await reader.ReadThreadPreviewsAsync(
-                result.Items.Select(summary => summary.Id).ToArray(), token);
+            Dictionary<ArchiveThreadSummary, ArchiveThreadRow>? retained = indexRefresh && !_archiveListProvisional
+                && ArchiveIndex?.Current != null ? ArchiveVisibleRows.ToDictionary(row => row.Summary) : null;
+            Dictionary<ResourceId, ArchiveThreadPreview> previews = new();
+            foreach (ResourceId[] ids in result.Items.Where(summary => retained?.ContainsKey(summary) != true)
+                .Select(summary => summary.Id).Chunk(ArchiveReader.MaximumPreviewCount))
+                foreach (var pair in await reader.ReadThreadPreviewsAsync(ids, token)) previews.Add(pair.Key, pair.Value);
             ArchiveThreadRow[] rows = result.Items.Select(summary =>
             {
+                if (retained?.TryGetValue(summary, out var old) == true)
+                    return new ArchiveThreadRow(summary, pending.Work.GetValueOrDefault(summary.Url))
+                    {
+                        PreviewText = old.PreviewText, OpeningText = old.OpeningText, PreviewAttachment = old.PreviewAttachment
+                    };
                 previews.TryGetValue(summary.Id, out ArchiveThreadPreview? preview);
                 return new ArchiveThreadRow(summary, pending.Work.GetValueOrDefault(summary.Url))
                 {
@@ -317,33 +335,9 @@ public partial class ArchivePage : UserControl
                 };
             }).ToArray();
             if (_ended || token.IsCancellationRequested || generation != _contentRequest) return false;
-            ApplyMatchGroups(rows, result.MatchTiers, result.MatchTierCounts);
-            ConfigureThreadFavoriteRows(rows);
-            UpdateArchiveReadingPlaceRows(rows);
-            ConfigurePrivateTagRows(rows);
-            _updatingList = true;
-            try
-            {
-                _appliedSearch = pending.Request; _query = pending.Request.Spec; _appliedWork = pending.Work;
-                _workFilter = workFilter; _listOffset = offset; _listTotal = result.TotalCount;
-                ListBox list = ArchiveThreads;
-                DataGrid table = ArchiveThreadTable;
-                list.ItemsSource = rows; table.ItemsSource = rows;
-                // Reconcile the replacement collection while selection events are suppressed,
-                // before restoring identity-owned selection (as on layout/language changes).
-                UpdateLayout();
-                list.SelectedItem = rows.FirstOrDefault(row => row.Summary.Id == selected);
-                table.SelectedItem = rows.FirstOrDefault(row => row.Summary.Id == selected);
-                RestoreArchiveSelection(rows, selected);
-                _listLoaded = true; _listReadWithoutRuntime = !_available;
-                _archiveMediaCountDatabasePath = reader.DatabasePath;
-                pending.AfterCommit?.Invoke();
-                ClearTagFilterError();
-                UpdateAppliedFilters(); UpdateArchiveEmptyState();
-                committed = true;
-            }
-            finally { _updatingList = false; }
-            Message(string.Empty);
+            if (passive) selected = _selectedThread;
+            ApplyRows(rows, result, reader.DatabasePath, provisional: false);
+            if (!indexRefresh) Message(string.Empty);
             AppliedSearchChanged?.Invoke();
             BeginArchiveMediaCounts(rows);
         }
@@ -357,6 +351,7 @@ public partial class ArchivePage : UserControl
         {
             if (ReferenceEquals(_contentCancellation, loading)) _contentCancellation = null;
             if (ReferenceEquals(_runningList, pending)) _runningList = null;
+            if (passive && _archiveIndexListRequest == generation) SetArchiveIndexUpdating(false);
             if (!_ended && generation == _contentRequest)
             { _busy = false; UpdateActions(); }
         }
@@ -365,6 +360,51 @@ public partial class ArchivePage : UserControl
         if (committed && !_ended && generation == _contentRequest && pageSize != _archivePageSize && CanRead && !_busy && !IsFilenameSearchOpen && _appliedSearch != null)
             return await LoadListAsync(new ListLoad(_appliedSearch, AlignListOffset(CurrentListAnchorOffset(), _listTotal, _archivePageSize), _appliedWork, ReloadShownThread: false), applicationToken);
         return committed;
+
+        async Task ShowInitialIndexAsync()
+        {
+            ArchiveIndexSession index = ArchiveIndex!;
+            MediaLibrarySnapshot? snapshot;
+            try { snapshot = await index.ReadAsync(token); }
+            catch (OperationCanceledException) { return; }
+            if (snapshot == null || snapshot.ArchiveThreads.Count == 0 || _ended || _listLoaded
+                || !ReferenceEquals(_runningList, pending) || generation != _contentRequest || token.IsCancellationRequested) return;
+            ArchiveThreadSummary[] summaries = snapshot.ArchiveThreads.Take(pageSize).ToArray();
+            ArchiveThreadRow[] rows = summaries.Select(summary => new ArchiveThreadRow(summary, pending.Work.GetValueOrDefault(summary.Url))).ToArray();
+            ApplyRows(rows, new ArchiveThreadPage(summaries, snapshot.ArchiveThreads.Count, 0), index.DatabasePath, provisional: true);
+            UpdateActions();
+        }
+
+        void ApplyRows(ArchiveThreadRow[] rows, ArchiveThreadPage result, string database, bool provisional)
+        {
+            ApplyMatchGroups(rows, result.MatchTiers, result.MatchTierCounts);
+            ConfigureThreadFavoriteRows(rows);
+            UpdateArchiveReadingPlaceRows(rows);
+            ConfigurePrivateTagRows(rows);
+            _updatingList = true;
+            try
+            {
+                _appliedSearch = pending.Request; _query = pending.Request.Spec; _appliedWork = pending.Work;
+                _workFilter = WorkIndex(pending.Request.Spec.WorkFilter); _listOffset = result.Offset; _listTotal = result.TotalCount;
+                ListBox list = ArchiveThreads;
+                DataGrid table = ArchiveThreadTable;
+                list.ItemsSource = rows; table.ItemsSource = rows;
+                // Reconcile the replacement collection while selection events are suppressed,
+                // before restoring identity-owned selection (as on layout/language changes).
+                UpdateLayout();
+                list.SelectedItem = rows.FirstOrDefault(row => row.Summary.Id == selected);
+                table.SelectedItem = rows.FirstOrDefault(row => row.Summary.Id == selected);
+                RestoreArchiveSelection(rows, selected);
+                _listLoaded = true; _listReadWithoutRuntime = !_available;
+                _archiveListProvisional = provisional;
+                _archiveMediaCountDatabasePath = database;
+                if (!provisional) pending.AfterCommit?.Invoke();
+                ClearTagFilterError();
+                UpdateAppliedFilters(); UpdateArchiveEmptyState();
+                committed = !provisional;
+            }
+            finally { _updatingList = false; }
+        }
     }
 
     internal static bool WorkMatches(ThreadWorkSnapshot? work, int choice) => work != null && (choice switch

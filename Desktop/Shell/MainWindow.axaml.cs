@@ -228,6 +228,7 @@ public partial class MainWindow : Window
         RecordStartupTiming(StartupTimingPoint.Opened);
         Opened -= OnMainWindowOpened;
         _hasOpened = true;
+        StartArchiveIndex();
         UpdateShellHidden();
         UpdateSpeedSamplingState();
         _mainWindowOpened.TrySetResult();
@@ -532,6 +533,7 @@ public partial class MainWindow : Window
         if (!StepDownloadSearch(_applyingSessionProjection!)) { PostSessionRowSlice(); return; }
 
         DesktopSessionProjection complete = _applyingSessionProjection!;
+        WakeArchiveIndex(_appliedSessionProjection, complete);
         _appliedSessionProjection = complete;
         _appliedRowLanguages = _applyingRowLanguages;
         _applyingSessionProjection = null;
