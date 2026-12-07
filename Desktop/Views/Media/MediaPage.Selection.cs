@@ -93,8 +93,8 @@ public sealed partial class MediaPage
         Avalonia.Controls.Grid.SetColumn(_selectionReason, 1);
         Avalonia.Controls.Grid.SetColumn(_selectionEnd, 2);
         _selectionRow.Children.AddRange([_selectionActions, _selectionReason, _selectionEnd]);
-        _selectionRow.SizeChanged += (_, e) => { if (e.WidthChanged) FitSelectionLine(); };
-        _selectionEnd.SizeChanged += (_, e) => { if (e.WidthChanged) FitSelectionLine(); };
+        _selectionRow.SizeChanged += (_, e) => { if (e.WidthChanged) QueueSelectionFit(); };
+        _selectionEnd.SizeChanged += (_, e) => { if (e.WidthChanged) QueueSelectionFit(); };
         // The displaced command owns a return path only while focus stays on More.
         _selMore.LostFocus += (_, _) => _selectionOverflowFocus = null;
         CommandBindings.ShowIconBeforeText(_selQueue, CommandCatalog.Get("media.queue.add").Icon);

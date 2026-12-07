@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -26,6 +27,11 @@ internal sealed partial class BooruWorkbenchView
     private ScrollViewer? _tabStrip;
     private TabItem? _clippedLeadingTab;
     private bool _tabRevealQueued;
+    private readonly record struct TabGeometry(TabItem Item, double Start, double End, double Center, double? TitleEnd);
+    private readonly List<TabGeometry> _tabGeometry = [];
+    private readonly List<Control> _tabGeometryControls = [];
+    private int _searchGeometryCount;
+    private bool _tabGeometryDirty = true;
 
     private sealed record TabDrag(TabItem Item, int Id, IPointer Pointer, Point Start);
     private TabDrag? _tabDrag;
@@ -45,7 +51,12 @@ internal sealed partial class BooruWorkbenchView
         {
             if (_tabDragging && _tabDrag?.Pointer == e.Pointer && e.Pointer.Captured != _tabs) CancelTabDrag();
         };
-        _tabs.DetachedFromVisualTree += (_, _) => CancelTabDrag();
+        _tabs.Items.CollectionChanged += (_, _) => _tabGeometryDirty = true;
+        _tabs.DetachedFromVisualTree += (_, _) =>
+        {
+            CancelTabDrag();
+            ClearTabGeometry();
+        };
         _tabs.TemplateApplied += (_, e) =>
         {
             if (_tabStrip is { } previous)
@@ -53,6 +64,7 @@ internal sealed partial class BooruWorkbenchView
                 previous.ScrollChanged -= OnTabStripScrollChanged;
                 previous.RemoveHandler(PointerWheelChangedEvent, OnTabStripWheel);
             }
+            ClearTabGeometry();
             _tabStrip = e.NameScope.Find<ScrollViewer>("BooruTabStrip");
             if (_tabStrip is not { } strip) return;
             strip.ScrollChanged += OnTabStripScrollChanged;
@@ -80,8 +92,58 @@ internal sealed partial class BooruWorkbenchView
 
     private void OnTabStripScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
+        if (e.ExtentDelta.X != 0 || e.ViewportDelta.X != 0) _tabGeometryDirty = true;
         UpdateTabScrollButtons();
         HideClippedLeadingTab();
+    }
+
+    private void ClearTabGeometry()
+    {
+        foreach (Control control in _tabGeometryControls) control.PropertyChanged -= OnTabGeometryChanged;
+        _tabGeometryControls.Clear();
+        _tabGeometry.Clear();
+        _searchGeometryCount = 0;
+        _tabGeometryDirty = true;
+    }
+
+    private void OnTabGeometryChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == BoundsProperty) _tabGeometryDirty = true;
+    }
+
+    private void EnsureTabGeometry(ScrollViewer strip)
+    {
+        if (!_tabGeometryDirty) return;
+        ClearTabGeometry();
+        _tabGeometryDirty = false;
+        double offset = strip.Offset.X;
+        foreach (object? entry in _tabs.Items)
+        {
+            if (entry is not TabItem item || item == _addTab) continue;
+            Track(item);
+            if (item.TranslatePoint(default, strip) is not { } point)
+            {
+                _tabGeometryDirty = true;
+                continue;
+            }
+            double start = point.X + offset;
+            TabHeader? header = item.Tag is int id && _searchItems.TryGetValue(id, out SearchTabControl? tab)
+                ? tab.Header : _watcherHeader;
+            double? titleEnd = null;
+            if (header?.Title is { } title)
+            {
+                Track(title);
+                titleEnd = title.TranslatePoint(new Point(title.Bounds.Width, 0), strip)?.X + offset;
+            }
+            _tabGeometry.Add(new(item, start, start + item.Bounds.Width, start + item.Bounds.Width / 2, titleEnd));
+            if (item.Tag is int) _searchGeometryCount++;
+        }
+
+        void Track(Control control)
+        {
+            _tabGeometryControls.Add(control);
+            control.PropertyChanged += OnTabGeometryChanged;
+        }
     }
 
     private void HideClippedLeadingTab()
@@ -89,18 +151,13 @@ internal sealed partial class BooruWorkbenchView
         TabItem? clipped = null;
         if (_tabStrip is { Offset.X: > 0 } strip)
         {
-            foreach (object? entry in _tabs.Items)
+            EnsureTabGeometry(strip);
+            double offset = strip.Offset.X;
+            foreach (TabGeometry tab in _tabGeometry)
             {
-                if (entry is not TabItem item || item.TranslatePoint(default, strip) is not { } start) continue;
-                if (start.X >= 0 || item == _addTab) break;
-                if (start.X + item.Bounds.Width <= 0) continue;
-                TabHeader? header = item.Tag is int id && _searchItems.TryGetValue(id, out SearchTabControl? tab)
-                    ? tab.Header : _watcherHeader;
-                // When only a trailing symbol would fit, leave the clipped part of the header blank.
-                if (header?.Title is { } title
-                    && title.TranslatePoint(new Point(title.Bounds.Width, 0), strip) is { } end
-                    && end.X < WorkspaceTokens.Space(8))
-                    clipped = item;
+                if (tab.Start >= offset) break;
+                if (tab.End <= offset) continue;
+                if (tab.TitleEnd - offset < WorkspaceTokens.Space(8)) clipped = tab.Item;
                 break;
             }
         }
@@ -236,22 +293,22 @@ internal sealed partial class BooruWorkbenchView
 
     private void UpdateTabDropTarget(TabDrag drag, ScrollViewer strip)
     {
-        var ids = SearchTabs.Ids;
-        if (ids.Count < 2 || !_searchItems.ContainsKey(drag.Id)
+        EnsureTabGeometry(strip);
+        if (_searchGeometryCount < 2 || !_searchItems.ContainsKey(drag.Id)
             || _tabDragPosition.Y < 0 || _tabDragPosition.Y > strip.Bounds.Height)
         {
             SetTabDropTarget(null);
             return;
         }
+        double cursor = _tabDragPosition.X + strip.Offset.X;
         int target = 0;
-        foreach (int id in ids)
+        for (int i = 0; i < _searchGeometryCount; i++)
         {
-            if (id == drag.Id) continue;
-            TabItem item = _searchItems[id].Item;
-            if (item.TranslatePoint(new Point(item.Bounds.Width / 2, 0), strip) is { } center && center.X < _tabDragPosition.X)
-                target++;
+            TabGeometry tab = _tabGeometry[i];
+            if (tab.Center >= cursor) break;
+            if (tab.Item != drag.Item) target++;
         }
-        TabItem destination = _searchItems[ids[target]].Item;
+        TabItem destination = _tabGeometry[target].Item;
         SetTabDropTarget(destination != drag.Item ? destination : null);
     }
 

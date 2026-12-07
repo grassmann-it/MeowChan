@@ -145,6 +145,12 @@ public sealed class MediaPageSelectionLayoutTests
             }
 
             Resize(1920);
+            int plans = page.SelectionFitPasses;
+            int probes = page.ToolbarWidthProbes;
+            page.ApplyToolbarLayouts();
+            Layout();
+            Assert.Equal(plans, page.SelectionFitPasses);
+            Assert.Equal(probes, page.ToolbarWidthProbes);
             string displacedId = fromWide[1920].Actions.First(id => !fromWide[450].Actions.Contains(id));
             Button displaced = Assert.Single(actions.Children.OfType<Button>(), button => WorkViewElement.GetId(button) == displacedId);
             Button more = Assert.Single(actions.Children.OfType<Button>(), button => button.Name == "MediaSelectionMore");

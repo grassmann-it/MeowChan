@@ -143,9 +143,11 @@ public sealed class ToolbarLabelTiersTests
                     Assert.InRange(bar.DirectHost.MeasurePassCount - passes, 0, 2);
                     var state = State();
                     passes = bar.DirectHost.MeasurePassCount;
+                    int fitPasses = bar.DirectHost.FitPassCount;
                     bar.DirectHost.InvalidateMeasure();
                     window.UpdateLayout();
                     Assert.Equal(state, State());
+                    Assert.Equal(fitPasses, bar.DirectHost.FitPassCount);
                     Assert.InRange(bar.DirectHost.MeasurePassCount - passes, 1, 2);
                     Assert.True(growing ? bar.LabelTier <= previous : bar.LabelTier >= previous);
                     Assert.Equal(bar.LabelTier < 2, sidebars.ShowLabels);

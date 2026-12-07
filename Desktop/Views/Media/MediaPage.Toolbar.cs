@@ -112,8 +112,13 @@ public sealed partial class MediaPage
         UpdateSidebarTogglePlacement();
         InstallToolbarAlignment(query, order, view);
         AttachToolbarCustomizer(tools);
-        tools.ActualThemeVariantChanged += (_, _) => InvalidateToolbarLabelNeeds();
-        MeowChan.Desktop.Theming.ThemeRuntime.FollowApplied(tools, InvalidateToolbarLabelNeeds);
+        void InvalidateWidths()
+        {
+            InvalidateToolbarLabelNeeds();
+            InvalidateFitWidths();
+        }
+        tools.ActualThemeVariantChanged += (_, _) => InvalidateWidths();
+        MeowChan.Desktop.Theming.ThemeRuntime.FollowApplied(tools, InvalidateWidths);
         return tools;
     }
 
@@ -212,41 +217,70 @@ public sealed partial class MediaPage
     private static double MenuButtonWidth(Button button) =>
         double.IsFinite(button.Width) ? button.Width : WorkspaceMetrics.InputHeight;
 
+    private (double Width, double Context, int Offered, bool NeedsMenu, int Customization, int Measurements)? _titleFitKey;
+    private int _titleInline, _titleLabels;
+
     private void FitTitleActions()
     {
         double width = _mediaTitleBar.Bounds.Width;
         if (!double.IsFinite(width) || width <= 0) return;
-        Button[] tools = PageHeaderTools().Where(tool => tool.IsVisible)
-            .OrderBy(tool => ToolbarCustomization.OrderOf(WorkViewElement.GetId(tool)!)).ToArray();
+        Button[] tools = PageHeaderTools();
+        int offered = 0;
+        for (int i = 0; i < tools.Length; i++)
+        {
+            if (!tools[i].IsVisible) continue;
+            ToolbarActionWidths(tools[i]);
+            offered |= 1 << i;
+        }
         bool needsMenu = HeaderOverflow().Count > 0;
         double context = NaturalWidth(_mediaHeaderContext);
-        double Room(bool menu) => _mediaTitleBar.ToolbarActionsRoom(width, menu ? MenuButtonWidth(_more) : 0,
-            hasMore: menu, contextWidth: context);
-        double occupiedGaps = Math.Max(0, tools.Length - 1) * ToolbarGap;
-        foreach (Button tool in tools) SetToolbarActionLabel(tool, show: true);
-        double[] labelled = tools.Select(NaturalWidth).ToArray();
-        if (labelled.Sum() + occupiedGaps <= Room(needsMenu)) return;
-
-        foreach (Button tool in tools) SetToolbarActionLabel(tool, show: false);
-        double[] compact = tools.Select(NaturalWidth).ToArray();
-        double available = Room(needsMenu || compact.Sum() + occupiedGaps > Room(false));
-        double gap = 0;
-        for (int i = 0; i < tools.Length; i++)
+        var key = (width, context, offered, needsMenu, ToolbarCustomization.Revision, _toolbarWidthRevision);
+        if (_titleFitKey != key)
         {
-            double cost = compact[i] + gap;
-            if (cost <= available)
+            _titleFitKey = key;
+            _titleInline = _titleLabels = offered;
+            double Room(bool menu) => _mediaTitleBar.ToolbarActionsRoom(width, menu ? MenuButtonWidth(_more) : 0,
+                hasMore: menu, contextWidth: context);
+            int[] order = Enumerable.Range(0, tools.Length).Where(i => (offered & (1 << i)) != 0)
+                .OrderBy(i => ToolbarCustomization.OrderOf(WorkViewElement.GetId(tools[i])!)).ToArray();
+            double labelledWidth = 0, compactWidth = 0;
+            foreach (int i in order)
             {
-                available -= cost;
-                gap = ToolbarGap;
+                var widths = ToolbarActionWidths(tools[i]);
+                labelledWidth += widths.Labelled;
+                compactWidth += widths.Compact;
             }
-            else tools[i].IsVisible = false;
+            double gaps = Math.Max(0, order.Length - 1) * ToolbarGap;
+            if (labelledWidth + gaps > Room(needsMenu))
+            {
+                double available = Room(needsMenu || compactWidth + gaps > Room(false));
+                double gap = 0;
+                foreach (int i in order)
+                {
+                    double cost = ToolbarActionWidths(tools[i]).Compact + gap;
+                    if (cost > available) _titleInline &= ~(1 << i);
+                    else
+                    {
+                        available -= cost;
+                        gap = ToolbarGap;
+                    }
+                }
+                foreach (int i in order)
+                {
+                    if ((_titleInline & (1 << i)) == 0) continue;
+                    var widths = ToolbarActionWidths(tools[i]);
+                    double extra = widths.Labelled - widths.Compact;
+                    if (extra > available) _titleLabels &= ~(1 << i);
+                    else available -= extra;
+                }
+            }
         }
+
         for (int i = 0; i < tools.Length; i++)
         {
-            double extra = labelled[i] - compact[i];
-            if (!tools[i].IsVisible || extra > available) continue;
-            SetToolbarActionLabel(tools[i], show: true);
-            available -= extra;
+            if ((offered & (1 << i)) == 0) continue;
+            SetToolbarActionLabel(tools[i], show: (_titleLabels & (1 << i)) != 0);
+            tools[i].IsVisible = (_titleInline & (1 << i)) != 0;
         }
     }
 
