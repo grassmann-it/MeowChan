@@ -119,8 +119,8 @@ internal sealed class TaggingControlRow : Panel
 }
 
 /// <summary>
-/// Measures the walk, tools and view controls in reading order. The walk takes
-/// the spare space on its line and the view controls dock to the right.
+/// Measures the walk, tools and view controls in reading order. The queue
+/// actions use the space left by the fixed groups and the right-docked view controls.
 /// </summary>
 internal sealed class TaggingHeader : Panel
 {
@@ -130,29 +130,30 @@ internal sealed class TaggingHeader : Panel
     [Flags]
     private enum Compact { None = 0, View = 1, Stamp = 2 }
 
-    private readonly Control _walk, _addAndHelp, _stamp, _filters, _more, _presentation;
+    private readonly Control _walk, _addAndHelp, _stamp, _filters, _actions, _presentation;
+    private readonly ActionToolBar? _overflowActions;
     private readonly Action<bool> _setStampCompact, _setViewCompact;
     private readonly Action<double> _trimStartLabel;
-    private readonly Action<bool>? _setWalkStacked;
     private readonly List<Line> _lines = new();
     private Compact _compact;
+    private double _actionsMinimum;
 
-    private sealed record Line(Control[] Groups, double Width, double Height, double WalkWidth);
+    private sealed record Line(Control[] Groups, double Width, double Height);
 
-    internal TaggingHeader(Control walk, Control addAndHelp, Control stamp, Control filters, Control more, Control presentation,
-        Action<bool> setStampCompact, Action<bool> setViewCompact, Action<double> trimStartLabel, Action<bool>? setWalkStacked = null)
+    internal TaggingHeader(Control walk, Control addAndHelp, Control stamp, Control filters, Control actions, Control presentation,
+        Action<bool> setStampCompact, Action<bool> setViewCompact, Action<double> trimStartLabel)
     {
         _walk = walk;
         _addAndHelp = addAndHelp;
         _stamp = stamp;
         _filters = filters;
-        _more = more;
+        _actions = actions;
+        _overflowActions = actions as ActionToolBar;
         _presentation = presentation;
         _setStampCompact = setStampCompact;
         _setViewCompact = setViewCompact;
         _trimStartLabel = trimStartLabel;
-        _setWalkStacked = setWalkStacked;
-        Children.AddRange([walk, addAndHelp, stamp, filters, more, presentation]);
+        Children.AddRange([walk, addAndHelp, stamp, filters, actions, presentation]);
     }
 
     // These content changes happen during the header's own measure. Refresh the path
@@ -168,9 +169,9 @@ internal sealed class TaggingHeader : Panel
         double width = availableSize.Width;
         _lines.Clear();
 
-        _setWalkStacked?.Invoke(false);
+        _actionsMinimum = _overflowActions?.MeasureMinimumInlineWidth() ?? 0;
         MeasureFullWalk();
-        Control[] tools = Visible(_stamp, _filters, _more, _presentation);
+        Control[] tools = Visible(_stamp, _filters, _actions, _presentation);
         Control[] all = [_walk, _addAndHelp, ..tools];
         bool wide = width >= TaggingHeaderSettings.SingleRowMinWidth;
         Compact previousCompact = _compact;
@@ -195,21 +196,13 @@ internal sealed class TaggingHeader : Panel
                 // Keep the full resume label when the actions need their own line anyway.
                 MeasureFullWalk();
                 TrimWalk(_walk.DesiredSize.Width - width);
-                if (_walk.DesiredSize.Width > width && _setWalkStacked != null)
-                {
-                    // The title, button chrome and progress can exceed the
-                    // line even after the resume text has yielded its space.
-                    _setWalkStacked(true);
-                    MeasureFullWalk();
-                    TrimWalk(_walk.DesiredSize.Width - width);
-                }
                 upper = [_walk];
                 lower = [_addAndHelp, ..tools];
             }
             Fit(lower, width);
 
             // At the fallback width, pack the final line from the right so the
-            // presentation and More stay together. Earlier tools keep their tab order.
+            // presentation and queue actions stay together when they fit.
             int split = lower.Length - 1;
             while (split > 0 && LineWidth(lower.AsSpan(split - 1)) <= width) split--;
             Wrap([..upper, ..lower.AsSpan(0, split)], width);
@@ -231,7 +224,8 @@ internal sealed class TaggingHeader : Panel
         _setStampCompact(false);
         Compact previous = _compact;
         _compact = Compact.None;
-        foreach (Control group in groups) group.Measure(Size.Infinity);
+        foreach (Control group in groups)
+            if (!ReferenceEquals(group, _overflowActions)) group.Measure(Size.Infinity);
         if (Fits()) return true;
 
         _compact |= Compact.View;
@@ -278,10 +272,11 @@ internal sealed class TaggingHeader : Panel
 
     private static Control[] Visible(params Control[] groups) => Array.FindAll(groups, group => group.IsVisible);
 
-    private static double LineWidth(ReadOnlySpan<Control> groups)
+    private double LineWidth(ReadOnlySpan<Control> groups)
     {
         double width = GroupSpacing * Math.Max(0, groups.Length - 1);
-        foreach (Control group in groups) width += group.DesiredSize.Width;
+        foreach (Control group in groups)
+            width += ReferenceEquals(group, _overflowActions) ? _actionsMinimum : group.DesiredSize.Width;
         return width;
     }
 
@@ -298,17 +293,21 @@ internal sealed class TaggingHeader : Panel
 
     private void AddLine(ReadOnlySpan<Control> groups, double width)
     {
-        double minimum = LineWidth(groups);
-        double walkWidth = 0;
-        if (ReferenceEquals(groups[0], _walk))
-        {
-            walkWidth = _walk.DesiredSize.Width;
-            double extra = double.IsFinite(width) ? Math.Max(0, width - minimum) : 0;
-            _walk.Measure(new Size(walkWidth + extra, double.PositiveInfinity));
-        }
+        double usedWidth = LineWidth(groups);
         double height = 0;
-        foreach (Control group in groups) height = Math.Max(height, group.DesiredSize.Height);
-        _lines.Add(new Line(groups.ToArray(), minimum, height, walkWidth));
+        // Measure the toolbar only with its final slot. Probing at infinite width
+        // would briefly move the open menu's actions back onto the bar.
+        foreach (Control group in groups)
+        {
+            if (ReferenceEquals(group, _overflowActions))
+            {
+                double slot = _actionsMinimum + Math.Max(0, width - usedWidth);
+                group.Measure(new Size(slot, double.PositiveInfinity));
+                usedWidth += group.DesiredSize.Width - _actionsMinimum;
+            }
+            height = Math.Max(height, group.DesiredSize.Height);
+        }
+        _lines.Add(new Line(groups.ToArray(), usedWidth, height));
     }
 
     protected override Size ArrangeOverride(Size finalSize)
@@ -317,17 +316,13 @@ internal sealed class TaggingHeader : Panel
         foreach (Line line in _lines)
         {
             double x = 0;
-            double extra = Math.Max(0, finalSize.Width - line.Width);
             foreach (Control group in line.Groups)
             {
                 Size size = group.DesiredSize;
-                double width = size.Width;
-                if (ReferenceEquals(group, _walk))
-                {
-                    width = line.WalkWidth + extra;
-                    extra = 0;
-                }
-                if (ReferenceEquals(group, _presentation)) x += extra;
+                double width = ReferenceEquals(group, _overflowActions)
+                    ? Math.Max(0, size.Width + finalSize.Width - line.Width)
+                    : size.Width;
+                if (ReferenceEquals(group, _presentation)) x = Math.Max(x, finalSize.Width - width);
                 group.Arrange(new Rect(x, y + (line.Height - size.Height) / 2, width, size.Height));
                 x += width + GroupSpacing;
             }

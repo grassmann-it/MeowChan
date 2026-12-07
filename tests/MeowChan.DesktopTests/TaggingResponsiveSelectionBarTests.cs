@@ -484,6 +484,16 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.True(Math.Abs(start1920.Center.Y - filter1920.Center.Y) <= 6, $"{language}/1920 start={start1920}, filter={filter1920}");
         Assert.True(progress1920.Right < group1920.Left, $"{language}/1920 progress={progress1920}, group={group1920}");
         Assert.True(actions.Bounds.Right <= selectionEnd.Bounds.Left);
+        Assert.True(page.Actions.UsesLabelPlan);
+        Assert.Equal(new[]
+        {
+            new ToolbarSpaceStep(0, ToolbarSpaceOperation.Show),
+            new ToolbarSpaceStep(0, ToolbarSpaceOperation.Label),
+            new ToolbarSpaceStep(1, ToolbarSpaceOperation.Show),
+            new ToolbarSpaceStep(2, ToolbarSpaceOperation.Show),
+            new ToolbarSpaceStep(1, ToolbarSpaceOperation.Label),
+            new ToolbarSpaceStep(2, ToolbarSpaceOperation.Label)
+        }, page.Actions.Steps);
 
         // Return 1920 -> 800: reproduces the exact initial 800 arrangement.
         BooruReviewTestPlatform.Resize(window, 800);

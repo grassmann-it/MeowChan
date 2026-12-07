@@ -281,14 +281,24 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
         await session.StartAsync();
         using TaggingPage page = new(session);
-        Window window = Show(page, 1440);
+        Window window = Show(page, 1920);
+        ToolbarLayoutSet originalLayouts = ToolbarCustomization.Current;
         try
         {
             await page.ActivateAsync();
             Layout(window);
-            ToggleButton more = Assert.IsAssignableFrom<ToggleButton>(page.Actions.More);
-            Click(window, more);
             Button groupOpener = page.GroupManageButton;
+            Assert.Contains(groupOpener, page.Actions.DirectHost!.Children);
+            VerifyPopup(window, groupOpener, () => groupOpener.ContextMenu?.IsOpen == true, logRoute: output.WriteLine);
+
+            ToolbarCustomization.Load(originalLayouts.With("TaggingActions", ToolbarLayout.Default with
+            {
+                Items = [new("tagging.toolbar.groups", ToolbarPlacement.Menu, false)]
+            }).Format());
+            Layout(window);
+            ToggleButton more = Assert.IsAssignableFrom<ToggleButton>(page.Actions.More);
+            Assert.Contains(groupOpener, page.Actions.OverflowHost!.Children);
+            Click(window, more);
             VerifyPopup(window, groupOpener, () => groupOpener.ContextMenu?.IsOpen == true,
                 logRoute: output.WriteLine, reopenParent: () => Click(window, more));
             more.IsChecked = false;
@@ -332,7 +342,11 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
                 VerifyPopup(window, opener, () => opener.Flyout is { IsOpen: true } flyout && ReferenceEquals(flyout.Target, opener));
             }
         }
-        finally { window.Close(); }
+        finally
+        {
+            window.Close();
+            ToolbarCustomization.Load(originalLayouts.Format());
+        }
     });
 
     [Theory]

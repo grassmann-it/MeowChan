@@ -288,12 +288,9 @@ public sealed class TaggingLayoutRhythmTests
         foreach (WorkView view in WorkViewSetting.All.Concat(WorkViewSetting.All.Reverse()))
         {
             page.ApplyWorkView(view);
-            // U06: "Remove finished" is always a labelled action (never the square icon-only geometry).
-            Assert.DoesNotContain(WorkspaceIcons.SquareClass, page.ClearDoneButton.Classes);
             foreach (Button button in new[] { page.ClearButton, page.ClearDoneButton })
             {
-                bool iconOnly = button == page.ClearButton && ToolBar.GetOverflowMode(button) != OverflowMode.Always;
-                Assert.Equal(iconOnly, button.Classes.Contains(WorkspaceIcons.SquareClass));
+                Assert.DoesNotContain(WorkspaceIcons.SquareClass, button.Classes);
                 Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)));
                 Assert.NotNull(ToolTip.GetTip(button));
             }

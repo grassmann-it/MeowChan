@@ -278,7 +278,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
             ToolbarLayout pinnedArchiveActions = new(ToolbarLabels.Text, [],
                 [new("archive.results.gallery", ToolbarPlacement.Bar, true), new("archive.results.export", ToolbarPlacement.Bar, true)]);
             string layouts = ToolbarLayoutSet.Empty.With("ArchiveResultActions", pinnedArchiveActions).Format();
-            await WithSeededShellAsync(width, "de", async (window, thread, _) =>
+            await WithSeededShellAsync(width, "de", async (window, thread, snapshot) =>
             {
                 Navigate(WorkspacePage.Archive);
                 ArchivePage archive = window.ArchivePage;
@@ -300,6 +300,14 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 await library.BuildTask.WaitAsync(Deadline);
                 await BooruTestSupport.WaitAsync(() => library.Grid.ItemCount > 0, "the archived image in the library");
                 RenderToolbar(library.ToolbarRow);
+
+                TagQueueItem queueItem = Assert.IsType<TagQueueItem>(
+                    TagQueueItem.From(Assert.Single(GallerySelection.Build(thread, [snapshot]).Entries), DateTimeOffset.UnixEpoch));
+                await window.SessionHost.EnqueueTagQueueAsync([queueItem]).WaitAsync(Deadline);
+                Assert.True(window.ShowTaggingPage());
+                TaggingPage tagging = Assert.IsType<TaggingPage>(window.TaggingPage);
+                await BooruTestSupport.WaitAsync(() => !tagging.IsBusy && tagging.Queue.Count == 1, "the populated tagging queue");
+                RenderToolbar(tagging.Header);
 
                 await window.OpenGalleryAsync(thread.Summary.Id).WaitAsync(Deadline);
                 ContentControl galleryHost = Find<ContentControl>(window, "GalleryHost");
@@ -707,10 +715,28 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         TaggingPage tagging = Assert.IsType<TaggingPage>(window.TaggingPage);
         await BooruTestSupport.WaitAsync(() => !tagging.IsBusy && tagging.Queue.Count == 1, "the archived image in the tag queue");
         audit(window, "Tagging", "Warteschlange");
+        Assert.DoesNotContain(tagging.Header.GetVisualDescendants().OfType<Control>(), child => child.Name == "TaggingTitle");
+        Assert.Equal(0, tagging.StartButton.TranslatePoint(default, tagging.Header)!.Value.X, precision: 1);
+        Assert.Equal("0/1", tagging.ProgressText.Text);
+        double panelRight = tagging.PanelToggle.TranslatePoint(new Point(tagging.PanelToggle.Bounds.Width, 0), tagging.Header)!.Value.X;
+        Assert.InRange(panelRight, tagging.Header.Bounds.Width - 1, tagging.Header.Bounds.Width + 1);
+        ActionToolBar queueActions = tagging.Actions;
+        Assert.Equal(3, queueActions.DirectHost!.Children.OfType<Button>().Count() + queueActions.OverflowCount);
+        if (width == 1920)
+        {
+            Assert.False(queueActions.More!.IsEffectivelyVisible);
+            Assert.All(queueActions.Items.OfType<Button>(), action =>
+            {
+                Assert.True(action.IsEffectivelyVisible);
+                Assert.DoesNotContain("bar-label-compact", action.Classes);
+            });
+        }
         Assert.True(tagging.SelectKey(queueItem.Key));
         Layout(window);
         Assert.True(tagging.SelectionBar.IsEffectivelyVisible);
         audit(window, "Tagging", "Auswahl");
+        tagging.RestoreViewMode(TaggingViewMode.Grid);
+        audit(window, "Tagging", "Raster");
         Navigate(WorkspacePage.Rules);
         audit(window, "Regeln", "Übersicht");
         Navigate(WorkspacePage.Sources);

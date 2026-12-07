@@ -1,4 +1,5 @@
 using Avalonia.Automation;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.WorkViews;
@@ -7,7 +8,7 @@ namespace MeowChan;
 
 // Work views (WorkViewPolicy.Tagging.cs): the page only applies the table. Progress, start, list and errors are the page in every
 // view; the stamp set and the filter stay as tools (a filter other than "All entries" is a state, R6); shortcuts live in Help;
-// the toolbar moves Remove finished / Clear queue under its More as the view says. Row commands stay in the context menu and keys.
+// queue management uses the toolbar's measured space. Row commands stay in the context menu and keys.
 public sealed partial class TaggingPage
 {
     private WorkView _workView = WorkView.Advanced;
@@ -36,21 +37,15 @@ public sealed partial class TaggingPage
         WorkViewElement.SetId(_groupManage, "tagging.toolbar.groups");
         WorkViewElement.SetId(_clearDone, "tagging.toolbar.clear-done");
         WorkViewElement.SetId(_clear, "tagging.toolbar.clear");
+        _actions.UseLabelPlan(WorkViewPolicy.TaggingToolbarLabels);
         ToolbarCustomization.Changed += OnToolbarCustomizationChanged;
     }
 
     private void OnToolbarCustomizationChanged()
     {
         if (_queueWork.Ended) return;
-        if (Dispatcher.UIThread.CheckAccess()) ApplyToolbarCustomization();
-        else Dispatcher.UIThread.Post(ApplyToolbarCustomization);
-    }
-
-    private void ApplyToolbarCustomization()
-    {
-        if (_queueWork.Ended) return;
-        UpdateStampPinState();
-        UpdateSelectionBar();
+        if (Dispatcher.UIThread.CheckAccess()) RefreshWorkView();
+        else Dispatcher.UIThread.Post(RefreshWorkView);
     }
 
     /// <summary>Applies <paramref name="view"/> (when the page is built and whenever the window changes its view).</summary>
@@ -65,9 +60,16 @@ public sealed partial class TaggingPage
     {
         if (_queueWork.Ended) return;
         WorkViewPresenter.ApplyToolBar(_addAndHelp, _workView);
-        WorkViewPresenter.ApplyToolBar(_actions, _workView, menuOnly: true); // Queue management and destructive cleanup share one menu.
+        if (WorkViewPresenter.ApplyToolBar(_actions, _workView))
+        {
+            int index = _filter.TabIndex;
+            foreach (Control action in _actions.Items)
+            {
+                index += 2;
+                action.TabIndex = index;
+            }
+        }
         WorkViewPresenter.ApplyToolBar(_listPresentation, _workView);
-        ApplyToolbarIcons();
         _actions.RefreshOverflowLabel();
         RefreshQueueOverflowName();
         WorkViewGate.Apply(_selectionBar, _workView, stateVisible: SelectedCount > 0);

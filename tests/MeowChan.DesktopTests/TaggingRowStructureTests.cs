@@ -68,7 +68,7 @@ public sealed class TaggingRowStructureTests
             header.Children.Select(c => c.Name));
         Assert.Same(page.Actions, header.Children[^2]);
         Grid walk = Assert.IsType<Grid>(header.Children[0]);
-        Assert.Equal(new[] { "TaggingTitle", "TaggingStart", "TaggingProgress" }, walk.Children.Select(c => c.Name));
+        Assert.Equal(new[] { "TaggingStart", "TaggingProgress" }, walk.Children.Select(c => c.Name));
         Assert.Equal(new[] { "TaggingProgressText", "TaggingProgressBar" }, Find<DockPanel>(page, "TaggingProgress").Children.Select(c => c.Name));
         Assert.Contains(page.ProgressText, ((ILogical)header).GetLogicalDescendants());
         ActionToolBar quickActions = Assert.IsType<ActionToolBar>(header.Children[1]);
@@ -83,9 +83,10 @@ public sealed class TaggingRowStructureTests
         Assert.Equal(new Control[] { page.GroupBox, page.FilterBox }, filters.Children);
         Assert.Equal(8, filters.ColumnSpacing);
         Assert.Equal(OverflowMode.Always, ToolBar.GetOverflowMode(page.GroupManageButton));
+        Assert.True(page.GroupManageButton.GetValue(ActionToolBar.PreferOverflowProperty));
         ActionToolBar presentation = Find<ActionToolBar>(page, "TaggingListPresentation");
         var slot = Assert.IsType<SidebarToggleGroup>(presentation.Items[^1]);
-        Assert.Equal(new Control[] { page.ColumnsButton, slot }, presentation.Items.Cast<Control>());
+        Assert.Equal(new Control[] { page.ViewSwitch, page.ColumnsButton, slot }, presentation.Items.Cast<Control>());
         Assert.Equal(ToolBarPanelSlot.Right, ActionToolBar.GetPanelSlot(slot));
         Assert.Same(page.PanelToggle, Assert.Single(slot.Children));
         page.ReadPanelLayout = () => MediaPageLayout.Standard with { PanelSide = MediaPanelSide.Left };
@@ -260,8 +261,8 @@ public sealed class TaggingRowStructureTests
         Assert.Equal(180, views.Bounds.Width);
         Assert.Equal(652, views.Bounds.Right);
         Assert.Equal(40, views.Bounds.Top);
-        Assert.Equal(516, walk.Bounds.Width);
-        Assert.Equal(532, actions.Bounds.Left);
+        Assert.Equal(330, walk.Bounds.Width);
+        Assert.Equal(346, actions.Bounds.Left);
 
         Layout(header, 629);
         Assert.Equal(80, views.Bounds.Width);
