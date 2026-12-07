@@ -218,6 +218,11 @@ public partial class MainWindow
     private void FollowInspectorSplitPost(InspectorRecentPost? post, IReadOnlyList<GalleryEntry> entries)
     {
         if (ReferenceEquals(entries, _inspectorSplitEntries) && post?.Id == _inspectorSplitPostId) return;
+        if (!_inspectorSplitPaused && (post?.Id != _inspectorSplitPostId || entries.Count == 0))
+        {
+            InspectorSplitVideo.Offer(null, null, null, string.Empty);
+            InspectorSplitMedia.SingleClickActs = false;
+        }
         bool cleared = entries.Count == 0 && post?.Id == _inspectorSplitPostId;
         _inspectorSplitPostId = post?.Id;
         _inspectorSplitEntries = entries;

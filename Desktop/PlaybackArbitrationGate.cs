@@ -18,6 +18,11 @@ internal sealed class PlaybackArbitrationGate
         get { lock (_sync) return _galleryOwnsPlayback; }
     }
 
+    internal long GalleryClaimVersion
+    {
+        get { lock (_sync) return _galleryClaim; }
+    }
+
     /// <summary>Claims playback for the gallery and releases the competing inline players once per handoff.</summary>
     internal Task EnterGalleryAsync(Func<Task> releaseInlinePlayers, out long claim)
     {

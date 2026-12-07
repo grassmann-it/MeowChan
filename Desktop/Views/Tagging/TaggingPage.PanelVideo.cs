@@ -27,6 +27,7 @@ public sealed partial class TaggingPage
     private Window? _panelWindow;
     private bool _panelVideoConfigured;
     private bool _panelVideoStopping;
+    private bool _panelVideoOfferWithdrawn;
 
     /// <summary>The sidebar's video slot (test seam); null until the sidebar was shown once.</summary>
     internal ReaderInlineVideoSlot? PanelVideo => _panelVideo;
@@ -54,7 +55,8 @@ public sealed partial class TaggingPage
         if (!_panelVideoConfigured) ConfigurePanelVideo(ReaderInlineVideoOptions.From(_host.Config));
         ReaderInlineVideoSlot slot = _panelVideo = new ReaderInlineVideoSlot(panel.FrameArea, activatorWhenIdle: true)
         {
-            ShortcutContext = "tagging", OwnerClaims = MediaPanelKeys.TaggingClaims, PointerPlayFocus = FocusListAfterPointerPlay
+            ShortcutContext = "tagging", OwnerClaims = MediaPanelKeys.TaggingClaims, PointerPlayFocus = FocusListAfterPointerPlay,
+            HostHidden = CancelPanelAutoplay
         };
         panel.VideoRow.Children.Add(slot.Below);
         AttachedToVisualTree += (_, _) => WatchPanelWindow(TopLevel.GetTopLevel(this) as Window);
@@ -136,10 +138,10 @@ public sealed partial class TaggingPage
         try
         {
             await Task.Delay(TimeSpan.FromMilliseconds(ReaderInlineVideoRules.AutoplayDelayMs), PanelClock, stopped);
-            if (!ReferenceEquals(_panelAutoplay, autoplay) || !IsPanelShown || _tagBusy || _panelVideo is not { IsOffered: true, IsLive: false } video
+            if (!ReferenceEquals(_panelAutoplay, autoplay) || !IsPanelShown || _tagBusy || _panelVideo is not { CanAutoplay: true, IsLive: false } video
                 || !ReaderInlineVideoRules.ShouldAutoplayViewer(_panelVideoController.Options, shown: true)) return;
             _panelAutoplayDone = key;
-            await video.PlayAsync();
+            await video.AutoplayAsync();
         }
         catch (OperationCanceledException) when (stopped.IsCancellationRequested) { }
         finally
@@ -173,7 +175,9 @@ public sealed partial class TaggingPage
     internal Task ReleasePanelVideos()
     {
         CancelPanelAutoplay();
-        return _panelVideoController.ReleaseAllAsync();
+        ReaderInlineVideoSlot? slot = _panelVideo;
+        slot?.SuppressAutoplay();
+        return Task.WhenAll(slot?.ReleaseAsync() ?? Task.CompletedTask, _panelVideoController.ReleaseAllAsync());
     }
 
     internal Task ReleasePanelVideosForShutdown()

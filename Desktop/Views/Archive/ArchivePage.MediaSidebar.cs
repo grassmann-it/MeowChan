@@ -709,6 +709,11 @@ public partial class ArchivePage
         if (!_mediaSidebarShown || _ended) return;
         if (selectionChanged)
         {
+            // Withdraw the stale target while the next selection is throttled. Keep any
+            // explicit tile activation for the new selection's offer.
+            _sidebarVideoAutoplay?.Stop();
+            _sidebarVideo?.Offer(null, null, null, string.Empty);
+            if (_mediaSidebar is { } sidebar) sidebar.SingleClickActs = false;
             if (ArchiveMediaTab.IsSelected && _displayedSidebarMedium != null) SetDisplayedSidebarMedium(null);
             else _mediaSidebar?.InvalidateDecisionTarget();
             // Throttle starting the next decode, not retiring the previous selection. Otherwise an old completion can still publish
@@ -775,7 +780,7 @@ public partial class ArchivePage
     }
 
     /// <summary>
-    /// Releases decoded sidebar and preview bitmaps and pauses inline videos while the Archive page
+    /// Releases decoded sidebar and preview bitmaps and inline players while the Archive page
     /// (or the entire window) is hidden, keeping the open thread, selection and sidebar choice intact.
     /// </summary>
     internal void ReleaseHiddenMedia()
@@ -792,7 +797,7 @@ public partial class ArchivePage
         _mediaSidebar?.ClearStrip();
         if (_mediaSidebarShown && hadSidebarMedia) _mediaSidebarDirty = true;
         ClosePreview();
-        _ = PauseInlineVideos();
+        _ = ReleaseInlineVideos();
     }
 
     /// <summary>

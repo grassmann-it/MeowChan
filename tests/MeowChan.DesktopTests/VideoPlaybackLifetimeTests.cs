@@ -11,6 +11,44 @@ public sealed class VideoPlaybackLifetimeTests
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     [Fact]
+    public async Task PlaybackHandoffAndNavigationKeepSuccessorsBehindTheActualNativeDrain()
+    {
+        VideoPlaybackCoordinator coordinator = new();
+        object reader = new(), downloads = new(), gallery = new(), media = new();
+        TaskCompletionSource readerReleased = Signal(), downloadsReleased = Signal(), galleryReleased = Signal();
+        int readerStops = 0, downloadsStops = 0;
+        await coordinator.Claim(reader, () => { readerStops++; return readerReleased.Task; });
+
+        Task downloadsAdmission = coordinator.Claim(downloads, () => { downloadsStops++; return downloadsReleased.Task; });
+        Assert.False(downloadsAdmission.IsCompleted);
+        Assert.Equal(1, readerStops);
+        Task galleryAdmission = coordinator.Claim(gallery, () => throw new InvalidOperationException("The gallery already released its claim."));
+        Assert.Equal(1, downloadsStops);
+        downloadsReleased.SetResult();
+        Assert.False(galleryAdmission.IsCompleted);
+        readerReleased.SetResult();
+        await galleryAdmission.WaitAsync(Deadline);
+
+        // Navigation clears the owner's callback immediately, but the next playback must still wait.
+        coordinator.Release(gallery, galleryReleased.Task);
+        Task mediaAdmission = coordinator.Claim(media, () => Task.CompletedTask);
+        Assert.False(mediaAdmission.IsCompleted);
+        galleryReleased.SetResult();
+        await mediaAdmission.WaitAsync(Deadline);
+    }
+
+    [Fact]
+    public async Task AFailedNativeStopKeepsTheNextHostFromStarting()
+    {
+        VideoPlaybackCoordinator coordinator = new();
+        var failure = new InvalidOperationException("Native stop failed");
+        object reader = new(), gallery = new();
+        await coordinator.Claim(reader, () => Task.FromException(failure));
+        Task admission = coordinator.Claim(gallery, () => Task.CompletedTask);
+        Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => admission.WaitAsync(Deadline)));
+    }
+
+    [Fact]
     public async Task IdleStopsStaySynchronousBeforeAndAfterARealDrain()
     {
         int cleanups = 0, engines = 0;

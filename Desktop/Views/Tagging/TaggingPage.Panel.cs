@@ -372,7 +372,12 @@ public sealed partial class TaggingPage
             ? RowForPanel(FocusedResultKey()) ?? (_panelThrottle.Pending ? pending : null) ?? PanelCursor()
             : pending ?? RowForPanel(_panelRow?.Key) ?? PanelCursor();
         if (!resizing && wanted?.Key == _panelWanted?.Key && wanted?.Key == _panelRow?.Key) return;
-        if (wanted?.Key != _panelWanted?.Key) CancelPanelLoad();
+        if (wanted?.Key != _panelWanted?.Key)
+        {
+            CancelPanelLoad();
+            OfferPanelVideo(null);
+            _panelVideoOfferWithdrawn = true;
+        }
         _panelWanted = wanted;
         long now = PanelMilliseconds();
         if (_panelThrottle.Request(now))
@@ -506,7 +511,8 @@ public sealed partial class TaggingPage
         }
 
         GalleryTagPanelPosition position = DescribePanel(panel, row, entry, key);
-        if (changed) OfferPanelVideo(row);
+        if (changed || _panelVideoOfferWithdrawn) OfferPanelVideo(row);
+        _panelVideoOfferWithdrawn = false;
         if (changed) AnnouncePanel(Texts.T("media.panel.region", position.Number, position.Count, row.Name));
         if (treatment == BooruPreviewTreatment.Hide || panel.Load.Awaiting || _panelFileAvailable == false) return;
         (double Width, double Height) target = PanelTarget(panel);
