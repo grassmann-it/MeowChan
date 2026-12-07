@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -42,6 +43,7 @@ internal sealed class TestWindows : IDisposable
         typeof(Window).GetMethod("CloseCore", BindingFlags.Instance | BindingFlags.NonPublic)!
             .CreateDelegate<Action<Window, WindowCloseReason, bool, bool>>();
 
+    [SuppressMessage("Usage", "CA2213", Justification = "The enclosing scope owns its lifetime. This scope only restores it.")]
     private readonly TestWindows? _previous = Active.Value;
     private readonly List<Window> _open = new();
     private bool _disposed;

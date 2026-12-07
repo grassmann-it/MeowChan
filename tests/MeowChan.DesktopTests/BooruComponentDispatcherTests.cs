@@ -25,7 +25,7 @@ public sealed class BooruComponentDispatcherTests
         Window hidden = null!, vetoed = null!;
         IRenderTimer timer = null!;
 
-        Assert.Throws<InvalidOperationException>(() =>
+        void FailDuringSetup()
         {
             using IDisposable inner = BooruReviewTestPlatform.Enter();
             timer = (IRenderTimer)timerField.GetValue(null)!;
@@ -36,8 +36,9 @@ public sealed class BooruComponentDispatcherTests
             vetoed.Closing += (_, e) => e.Cancel = true;
             vetoed.Show();
             throw new InvalidOperationException("synthetic setup failure");
-        });
+        }
 
+        Assert.Throws<InvalidOperationException>(FailDuringSetup);
         Assert.Null(hidden.PlatformImpl);
         Assert.Null(vetoed.PlatformImpl);
         Assert.Null(timer.Tick);
