@@ -196,34 +196,16 @@ public sealed partial class MediaPage
     private static int TagTermCount(IEnumerable<MediaFilterTerm> terms, bool exclude) =>
         terms.Count(item => item.Field == MediaFilterField.Tag && item.Exclude == exclude);
 
-    /// <summary>The names the query reads and writes, from the language pack, the own tags and the index (read once per call).</summary>
+    /// <summary>The names the query reads and writes, from the language pack, own tags and the admitted filter options.</summary>
     private MediaFilterQueryVocabulary QueryVocabulary() => QueryVocabulary(out _);
 
     private MediaFilterQueryVocabulary QueryVocabulary(out Func<ResourceId, string?> threadTitle, bool localized = true, bool useSourceKinds = true)
     {
         PrivateTagStoreSnapshot? tags = _userData.TagSnapshot;
         MediaPersonSnapshot? people = _userData.PersonSnapshot;
-        IReadOnlyList<MediaLibraryEntry> entries = BoundaryVisibleEntries(_snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>());
-        // Sources, boards and threads of the index, distinct, computed once for this call (the index may be large).
-        Lazy<string[]> sources = new(() =>
-        {
-            IEnumerable<string> ids = entries.Select(entry => entry.Thread.Source);
-            if (ReadManagedSource != null) ids = ids.Append(ManagedImageProjection.Source);
-            return ids.Distinct(StringComparer.Ordinal).ToArray();
-        });
-        Lazy<(string Source, string Board)[]> boards = new(() => entries.Select(entry => (entry.Thread.Source, entry.Thread.Board)).Distinct().ToArray());
-        Lazy<Dictionary<string, List<ResourceId>>> threads = new(() =>
-        {
-            Dictionary<string, List<ResourceId>> byNumber = new(StringComparer.Ordinal);
-            foreach (ResourceId thread in entries.Select(entry => entry.Thread).Distinct())
-                if (thread.Thread is { Length: > 0 } number)
-                {
-                    if (!byNumber.TryGetValue(number, out List<ResourceId>? list)) byNumber[number] = list = new List<ResourceId>();
-                    list.Add(thread);
-                }
-            return byNumber;
-        });
-        threadTitle = thread => entries.FirstOrDefault(entry => entry.Thread == thread)?.ThreadTitle;
+        FilterOptions? options = _filterOptions;
+        bool managed = ReadManagedSource != null;
+        threadTitle = thread => options?.ThreadTitles.GetValueOrDefault(thread);
         return new MediaFilterQueryVocabulary
         {
             Aliases = localized
@@ -241,10 +223,12 @@ public sealed partial class MediaPage
             // A held chip may still name a merged-away tag: show (and serialise) the tag it stands for.
             TagName = id => tags?.ResolveId(new TagId(id)) is { } current ? tags.Find(current)?.Name.Display : null,
             UseSourceKinds = useSourceKinds,
-            FindSource = text => sources.Value.FirstOrDefault(source => string.Equals(source, text, StringComparison.OrdinalIgnoreCase))
-                ?? (localized ? sources.Value.FirstOrDefault(source => string.Equals(SourceLabel(source), text, StringComparison.OrdinalIgnoreCase)) : null),
-            FindBoards = board => boards.Value.Where(pair => string.Equals(pair.Board, board, StringComparison.OrdinalIgnoreCase)).ToArray(),
-            FindThreads = number => threads.Value.TryGetValue(number, out List<ResourceId>? list) ? list : Array.Empty<ResourceId>(),
+            FindSource = text => options?.Sources.GetValueOrDefault(text)
+                ?? (managed && string.Equals(ManagedImageProjection.Source, text, StringComparison.OrdinalIgnoreCase)
+                    ? ManagedImageProjection.Source : null)
+                ?? (localized ? LocalizedQuerySource(text, options, managed) : null),
+            FindBoards = board => options?.BoardsByName.GetValueOrDefault(board) ?? [],
+            FindThreads = number => options?.ThreadsByNumber.GetValueOrDefault(number) ?? [],
             FindKind = key =>
             {
                 if (!PrivateTagKind.TryParse(key.ToLowerInvariant(), out PrivateTagKind kind)) return null;
@@ -252,6 +236,13 @@ public sealed partial class MediaPage
             }
         };
     }
+
+    private static readonly string[] LocalizedSourceIds =
+        [BooruMediaIdentity.Source, Import.ManualImportIdentity.Source, FolderSources.FolderSourceIdentity.Source, ManagedImageProjection.Source];
+
+    private static string? LocalizedQuerySource(string text, FilterOptions? options, bool managed) =>
+        LocalizedSourceIds.FirstOrDefault(source => ((managed && source == ManagedImageProjection.Source) || options?.Sources.ContainsKey(source) == true)
+            && string.Equals(SourceLabel(source), text, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The whole filter as a query (the file name last): what "Copy filters as text" puts on the clipboard.</summary>
     internal string FiltersAsText() => MediaFilterQuery.Serialize(MediaFilterTermSet.Ordered(AllTerms()), QueryVocabulary());

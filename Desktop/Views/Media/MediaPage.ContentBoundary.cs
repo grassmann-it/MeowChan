@@ -72,6 +72,19 @@ namespace MeowChan
             _contentProfile = profile;
             _booruMenuCatalog = null;
             _stampBoundaryVersion++;
+            if (_providerEntries > 0)
+            {
+                _presentIndex = null;
+                _filterAdd.Close();
+                _sourceFilter.IsDropDownOpen = _boardFilter.IsDropDownOpen = false;
+                InvalidateFilterOptions();
+                ClearQueryHint();
+                InvalidateSharedMediaMenu();
+                _tagCounting?.Cancel();
+                _tagCounting = null;
+                TagCounts = null;
+                _tagSidebar.SetCounts(null, counting: false);
+            }
             RevokeSelectionComparisonForContentBoundary();
             RevokeContactSheetForContentBoundary();
             if (_occurrences is { HasProviderEntries: true }) _occurrences.Close();
@@ -81,12 +94,8 @@ namespace MeowChan
             _selectionTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
             _selectionTag?.CloseForLifetime();
             _selectionTableDialog?.Close();
-            _presentIndex = null;
-            // Source and board choices carry provider identities; rebuild them for the new boundary before they are read.
-            _optionsFor = null;
             if (_providerEntries > 0)
             {
-                RenderSourceOptions();
                 _sourceTagCache.Clear();
                 _sourceArtistCache.Clear();
                 InvalidateSizeOverview();
@@ -99,16 +108,6 @@ namespace MeowChan
             _providerEntries > 0
                 ? new(_contentProfile?.Filter, ReadBooruCatalog)
                 : null;
-
-        /// <summary>The index rows whose provider sources, boards and post IDs may be offered by filters and search suggestions.</summary>
-        private IReadOnlyList<MediaLibraryEntry> BoundaryVisibleEntries(IReadOnlyList<MediaLibraryEntry> entries)
-        {
-            if (_providerEntries == 0) return entries;
-            if (_presentIndex is { NeedsBoundaryRead: false } index && ReferenceEquals(index.Snapshot.Entries, entries))
-                return index.Visible.Entries;
-            // Presentation has not admitted this revision yet. Provider identities stay hidden until it does.
-            return entries.Where(entry => !IsProviderThumbnail(entry)).ToArray();
-        }
 
         private static bool IsProviderThumbnail(MediaLibraryEntry entry) =>
             entry.BooruPostId != null || BooruMediaIdentity.IsProviderNamespace(entry.Thread);

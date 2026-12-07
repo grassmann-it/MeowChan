@@ -81,7 +81,10 @@ public sealed partial class MediaPage
     private readonly TextBlock _untaggedText = new() { TextWrapping = Avalonia.Media.TextWrapping.NoWrap };
     private readonly Button _untaggedLink = new() { Name = "MediaUntaggedCount", Padding = new Thickness(0), MinHeight = 0, BorderThickness = new Thickness(0),
         Classes = { "link" }, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
-    private MediaLibrarySnapshot? _optionsFor;
+    private FilterOptions? _filterOptions;
+    private Lazy<FilterOptions>? _filterOptionsWork;
+    private long _filterOptionsRevision;
+    private SourceOptionsView? _optionsFor;
     private bool _filterFailed;
     private bool _filterActive;
     private Window? _owner;
@@ -616,10 +619,8 @@ public sealed partial class MediaPage
         foreach (SourceChoice choice in SourceChoices(showCounts: false).DistinctBy(choice => choice.Term))
             Offer(choice.Term!, choice.Label);
         string? included = Included(MediaFilterField.Source)?.Value;
-        foreach ((string source, string board) in BoardFacets().Select(facet => (facet.Source, facet.Board)).Distinct()
-            .Where(pair => included == null || pair.Source == included)
-            .OrderBy(pair => pair.Board, StringComparer.Ordinal).ThenBy(pair => pair.Source, StringComparer.Ordinal))
-            Offer(MediaFilterTerm.Board(source, board), BoardLabel(source, board));
+        foreach ((string source, string board) in BoardOptions(IncludedSourceKind(), included))
+            Offer(MediaFilterTerm.Board(source, board), BoardLabel(source, board, included != source));
         foreach (MediaFilterTerm rating in RatingChoices) Offer(rating, RatingFilterText(rating));
         foreach (string color in MediaLabelColors.All) Offer(MediaFilterTerm.Label(color), MediaLabelText.Name(color));
         Offer(MediaFilterTerm.Flag(MediaFilterField.Favorite), Texts.T("media.filter.favorites"));
@@ -653,12 +654,21 @@ public sealed partial class MediaPage
 
     // Keep a selected identity even if a new index no longer contains it: dropping it would widen the results.
     private static string UnavailableOption(string label) => label + " (" + Texts.T("mediahash.unavailable") + ")";
+    private sealed record SourceOptionsView(FilterOptions? Options, MediaFilterTerm? Kind, MediaFilterTerm? Source,
+        MediaFilterTerm? Board, int ExcludedSources, int ExcludedBoards, bool HasManagedSource, int? ManagedCount);
+
     private void RenderSourceOptions()
     {
-        _optionsFor = _presentIndex is { HasSourceFacets: true } index ? index.Snapshot : null;
         MediaFilterTerm? kind = Included(MediaFilterField.SourceKind);
         MediaFilterTerm? selected = Included(MediaFilterField.Source) ?? kind;
-        List<SourceChoice> options = [new(null, Texts.T("media.filter.anySource")), .. SourceChoices(_snapshot != null)];
+        var view = new SourceOptionsView(_filterOptions, kind, selected, Included(MediaFilterField.Board),
+            _terms.Count(term => term.Exclude && term.Field is (MediaFilterField.Source or MediaFilterField.SourceKind)),
+            _terms.Count(term => term.Exclude && term.Field == MediaFilterField.Board),
+            ReadManagedSource != null, _managedSourceEntries?.Count);
+        if (_optionsFor == view) return;
+        _optionsFor = view;
+
+        List<SourceChoice> options = [new(null, Texts.T("media.filter.anySource")), .. SourceChoices(showCounts: true)];
         SourceChoice? selectedOption = options.FirstOrDefault(option => option.Term == selected
             && (kind == null || option.Group == MediaFilterTerm.SourceKindOf(kind.Value)));
         if (selected != null && selectedOption == null)
@@ -666,10 +676,9 @@ public sealed partial class MediaPage
             selectedOption = new SourceChoice(selected, UnavailableOption(SourceLabel(selected)));
             options.Add(selectedOption);
         }
-        int excluded = _terms.Count(term => term.Exclude && term.Field is (MediaFilterField.Source or MediaFilterField.SourceKind));
-        if (selected == null && excluded > 0)
+        if (selected == null && view.ExcludedSources > 0)
         {
-            selectedOption = new SourceChoice(null, Texts.T("media.filter.combo.excluded", excluded), Summary: true);
+            selectedOption = new SourceChoice(null, Texts.T("media.filter.combo.excluded", view.ExcludedSources), Summary: true);
             options.Add(selectedOption);
         }
         bool localizing = _localizing;
@@ -680,51 +689,109 @@ public sealed partial class MediaPage
             _sourceFilter.SelectedItem = selectedOption ?? options[0];
         }
         finally { _localizing = localizing; }
-        RenderBoardOptions();
+        RenderBoardOptions(view.Board, view.ExcludedBoards);
     }
 
-    private sealed record SourceFacet(MediaSourceKind Kind, string Source, string Board, string Title, int Count);
-
-    private static SourceFacet[] BuildSourceFacets(IReadOnlyList<MediaLibraryEntry> entries)
+    private sealed class FilterOptions
     {
-        Dictionary<(MediaSourceKind Kind, string Source, string Board), (string Title, int Count)> facets = new();
-        foreach (MediaLibraryEntry entry in entries)
+        internal readonly Dictionary<string, string> Sources = new(StringComparer.OrdinalIgnoreCase);
+        internal readonly Dictionary<string, string> FolderNames = new(StringComparer.Ordinal);
+        internal readonly Dictionary<ResourceId, string> ThreadTitles = new();
+        internal readonly Dictionary<MediaSourceKind, string[]> SourcesByKind;
+        internal readonly Dictionary<MediaSourceKind, int> Counts = new();
+        internal readonly HashSet<ResourceId> ThreadIds = new();
+        internal readonly Dictionary<string, (string Source, string Board)[]> BoardsByName;
+        internal readonly Dictionary<string, ResourceId[]> ThreadsByNumber;
+        internal readonly ILookup<(MediaSourceKind? Kind, string? Source), (string Source, string Board)> BoardsByScope;
+        internal readonly IReadOnlyList<MediaLibraryEntry> Md5Originals;
+
+        internal FilterOptions(IReadOnlyList<MediaLibraryEntry> entries)
         {
-            var key = (entry.SourceKind, entry.Thread.Source, entry.Thread.Board);
-            facets[key] = facets.TryGetValue(key, out var previous)
-                ? (previous.Title, previous.Count + 1) : (entry.ThreadTitle, 1);
+            HashSet<(MediaSourceKind Kind, string Source)> sources = new();
+            HashSet<(MediaSourceKind Kind, string Source, string Board)> boards = new();
+            List<MediaLibraryEntry> originals = new();
+            foreach (MediaLibraryEntry entry in entries)
+            {
+                ResourceId thread = entry.Thread;
+                MediaSourceKind kind = entry.SourceKind;
+                Counts[kind] = Counts.GetValueOrDefault(kind) + 1;
+                Sources.TryAdd(thread.Source, thread.Source);
+                sources.Add((kind, thread.Source));
+                bool newBoard = boards.Add((kind, thread.Source, thread.Board));
+                if (newBoard && thread.Source == FolderSources.FolderSourceIdentity.Source)
+                    FolderNames.TryAdd(thread.Board, entry.ThreadTitle);
+                ThreadIds.Add(thread);
+                if (!string.IsNullOrWhiteSpace(entry.ThreadTitle)) ThreadTitles.TryAdd(thread, entry.ThreadTitle);
+                if (IsMd5Original(entry)) originals.Add(entry);
+            }
+            SourcesByKind = sources.GroupBy(pair => pair.Kind).ToDictionary(group => group.Key,
+                group => group.Select(pair => pair.Source).Order(StringComparer.Ordinal).ToArray());
+            BoardsByName = boards.Select(board => (board.Source, board.Board)).Distinct()
+                .GroupBy(board => board.Board, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
+            ThreadsByNumber = ThreadIds.Where(thread => thread.Thread is { Length: > 0 })
+                .GroupBy(thread => thread.Thread!, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+
+            // The controls and picker use the same ordering for all boards and for each source and source kind.
+            List<((MediaSourceKind? Kind, string? Source) Scope, (string Source, string Board) Board)> scoped = new();
+            foreach (var board in boards.OrderBy(item => item.Board, StringComparer.Ordinal)
+                .ThenBy(item => item.Source, StringComparer.Ordinal))
+            {
+                var pair = (board.Source, board.Board);
+                scoped.Add(((null, null), pair));
+                scoped.Add(((null, board.Source), pair));
+                scoped.Add(((board.Kind, null), pair));
+                scoped.Add(((board.Kind, board.Source), pair));
+            }
+            BoardsByScope = scoped.Distinct().ToLookup(item => item.Scope, item => item.Board);
+            Md5Originals = originals.AsReadOnly();
         }
-        return facets.Select(pair => new SourceFacet(pair.Key.Kind, pair.Key.Source, pair.Key.Board, pair.Value.Title, pair.Value.Count)).ToArray();
     }
 
-    private IReadOnlyList<SourceFacet> SourceFacets => _presentIndex?.SourceFacets ?? [];
+    private Lazy<FilterOptions>? CaptureFilterOptions(PresentIndexHolder? holder)
+    {
+        if (_filterOptionsHidden || _filterOptions != null || holder == null || !ReferenceEquals(holder.Snapshot, _snapshot)) return null;
+        return _filterOptionsWork ??= new(() => new FilterOptions(holder.Visible.Entries));
+    }
+
+    private void PublishFilterOptions(Lazy<FilterOptions>? work, FilterOptions? options)
+    {
+        if (options == null || !ReferenceEquals(work, _filterOptionsWork)) return;
+        _filterOptionsWork = null;
+        _filterOptions = options;
+        RefreshFilterOptionsControls();
+    }
+
+    private void InvalidateFilterOptions()
+    {
+        _filterOptionsRevision++;
+        _filterOptionsWork = null;
+        if (_filterOptions == null) return;
+        _filterOptions = null;
+        RefreshFilterOptionsControls();
+    }
+
+    private void RefreshFilterOptionsControls()
+    {
+        RenderSourceOptions();
+        _filterAdd.Refresh();
+        if (HasField(MediaFilterField.Threads)) RenderFilterChips();
+    }
 
     private IEnumerable<SourceChoice> SourceChoices(bool showCounts)
     {
-        Dictionary<MediaSourceKind, HashSet<string>> sources = new();
-        Dictionary<MediaSourceKind, int> counts = new();
-        foreach (SourceFacet facet in SourceFacets)
-        {
-            if (!sources.TryGetValue(facet.Kind, out HashSet<string>? ids)) sources.Add(facet.Kind, ids = new(StringComparer.Ordinal));
-            ids.Add(facet.Source);
-            counts[facet.Kind] = counts.GetValueOrDefault(facet.Kind) + facet.Count;
-        }
-        if (ReadManagedSource != null)
-        {
-            if (!sources.TryGetValue(MediaSourceKind.Local, out HashSet<string>? ids))
-                sources.Add(MediaSourceKind.Local, ids = new(StringComparer.Ordinal));
-            ids.Add(ManagedImageProjection.Source);
-            counts[MediaSourceKind.Local] = counts.GetValueOrDefault(MediaSourceKind.Local) + (_managedSourceEntries?.Count ?? 0);
-        }
         foreach (MediaSourceKind kind in Enum.GetValues<MediaSourceKind>())
         {
             MediaFilterTerm term = MediaFilterTerm.SourceKind(kind);
-            string label = SourceLabel(term);
-            bool countKnown = showCounts && (kind != MediaSourceKind.Local || ReadManagedSource == null || _managedSourceEntries != null);
-            yield return new SourceChoice(term, label, kind, Count: countKnown ? counts.GetValueOrDefault(kind) : null);
-            if (sources.TryGetValue(kind, out HashSet<string>? ids))
-                foreach (string id in ids.Order(StringComparer.Ordinal))
-                    yield return new SourceChoice(MediaFilterTerm.Source(id), SourceLabel(id), kind);
+            bool managed = kind == MediaSourceKind.Local && ReadManagedSource != null;
+            bool countKnown = showCounts && _filterOptions != null && (!managed || _managedSourceEntries != null);
+            int count = (_filterOptions?.Counts.GetValueOrDefault(kind) ?? 0) + (managed ? _managedSourceEntries?.Count ?? 0 : 0);
+            yield return new SourceChoice(term, SourceLabel(term), kind, Count: countKnown ? count : null);
+            IEnumerable<string> ids = _filterOptions?.SourcesByKind.GetValueOrDefault(kind) ?? [];
+            if (managed) ids = ids.Append(ManagedImageProjection.Source).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+            foreach (string id in ids)
+                yield return new SourceChoice(MediaFilterTerm.Source(id), SourceLabel(id), kind);
         }
     }
 
@@ -742,11 +809,11 @@ public sealed partial class MediaPage
     private static string SourceLabel(MediaFilterTerm term) => term.Field == MediaFilterField.SourceKind
         ? Texts.T("media.filter.sourceKind." + term.Value) : SourceLabel(term.Value);
 
-    private IEnumerable<SourceFacet> BoardFacets()
-    {
-        MediaSourceKind? kind = Included(MediaFilterField.SourceKind) is { } term ? MediaFilterTerm.SourceKindOf(term.Value) : null;
-        return kind == null ? SourceFacets : SourceFacets.Where(facet => facet.Kind == kind);
-    }
+    private MediaSourceKind? IncludedSourceKind() => Included(MediaFilterField.SourceKind) is { } term
+        ? MediaFilterTerm.SourceKindOf(term.Value) : null;
+
+    private IEnumerable<(string Source, string Board)> BoardOptions(MediaSourceKind? kind, string? source) =>
+        _filterOptions?.BoardsByScope[(kind, source)] ?? [];
 
     // The provider source is shown by its name; chan sources keep their identifier.
     private static string SourceLabel(string source) => source == BooruMediaIdentity.Source ? Texts.T("booru.media.source")
@@ -759,22 +826,19 @@ public sealed partial class MediaPage
     {
         if (source == FolderSources.FolderSourceIdentity.Source)
         {
-            string? name = SourceFacets.FirstOrDefault(facet => facet.Source == source && facet.Board == board)?.Title;
+            string? name = _filterOptions?.FolderNames.GetValueOrDefault(board);
             return Texts.T("folderSource.media.board", string.IsNullOrWhiteSpace(name) ? Texts.T("folderSource.media.unknown") : name);
         }
         return withSource ? Texts.T("media.filter.boardOfSource", board, source) : "/" + board + "/";
     }
 
-    private void RenderBoardOptions()
+    private void RenderBoardOptions(MediaFilterTerm? board, int excluded)
     {
         string? source = Included(MediaFilterField.Source)?.Value;
-        BoardChoice? selected = Included(MediaFilterField.Board) is { Scope: { } boardSource } board ? new BoardChoice(boardSource, board.Value, board.Value) : null;
-        List<BoardChoice> options = new[] { new BoardChoice(null, null, Texts.T("media.filter.anyBoard")) }
-            .Concat(BoardFacets().Select(facet => (facet.Source, facet.Board)).Distinct()
-                .Where(pair => source == null || pair.Source == source)
-                .OrderBy(pair => pair.Board, StringComparer.Ordinal).ThenBy(pair => pair.Source, StringComparer.Ordinal)
-                .Select(pair => new BoardChoice(pair.Source, pair.Board, BoardLabel(pair.Source, pair.Board, source == null))))
-            .ToList();
+        BoardChoice? selected = board is { Scope: { } boardSource } ? new BoardChoice(boardSource, board.Value, board.Value) : null;
+        List<BoardChoice> options = [new(null, null, Texts.T("media.filter.anyBoard")),
+            .. BoardOptions(IncludedSourceKind(), source)
+                .Select(pair => new BoardChoice(pair.Source, pair.Board, BoardLabel(pair.Source, pair.Board, source == null)))];
         if (selected is { Source: not null, Board: not null }
             && (source == null || source == selected.Source)
             && !options.Any(option => option.Board == selected.Board && option.Source == selected.Source))
@@ -782,7 +846,6 @@ public sealed partial class MediaPage
             string label = BoardLabel(selected.Source, selected.Board, source == null);
             options.Add(new BoardChoice(selected.Source, selected.Board, UnavailableOption(label)));
         }
-        int excluded = _terms.Count(term => term.Field == MediaFilterField.Board && term.Exclude);
         BoardChoice? summary = selected == null && excluded > 0 ? new BoardChoice(null, null, Texts.T("media.filter.combo.excluded", excluded), Summary: true) : null;
         if (summary != null) options.Add(summary);
         bool localizing = _localizing;
@@ -815,6 +878,7 @@ public sealed partial class MediaPage
         _filterRetry.Content = Texts.T("media.filter.retry");
         CommandBindings.EnsureIconBeforeText(_filterRetry, "refresh-cw");
         AutomationProperties.SetName(_filterRetry, Texts.T("media.filter.retry"));
+        _optionsFor = null; // The source and board labels follow the language.
         _queryAliases = null; // the aliases follow the language
         _queryScopeAliases = null;
         UpdateScopeChip();
