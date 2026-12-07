@@ -588,6 +588,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     [Fact]
     public void TheInspectionPanelFollowsBothButtonAndEffectiveShortcutAtBothWidths() => RunWithGrid(fixture =>
     {
+        fixture.Window.SessionHost.Config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
         fixture.ShowThreads([Thread(1)]);
         fixture.Select(1);
         var button = ById<ToggleButton>(fixture.Window, "DetailsToggleButton");
