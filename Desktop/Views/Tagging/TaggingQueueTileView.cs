@@ -22,8 +22,9 @@ internal sealed class TaggingQueueTileView : Border
     private readonly MediaTileAppearance _appearance;
     private readonly Func<TagQueueItem, (bool Favorite, int? Rating, string? Description)>? _decisionOf;
     private readonly TaggingThumbnail _preview;
-    private readonly TaggingTileBadges _badges = new();
-    private readonly Border _selected = WorkspaceChips.CreateSelectionCheck("TaggingTileSelected");
+    private readonly TaggingTileBadges _badges = new(fixedSlot: true);
+    private readonly Border _selected = WorkspaceChips.CreateSelectionCheck("TaggingTileSelected", keepLayout: true);
+    private readonly TranslateTransform _checkOffset = new();
     private readonly TextBlock _name = new() { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
     // The number is a caption (MB1b): "#3", semibold and marked where "continue" starts.
     private readonly TextBlock _number = new() { MaxLines = 1, Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0), Classes = { "tnum" } };
@@ -39,7 +40,9 @@ internal sealed class TaggingQueueTileView : Border
         AutomationProperties.SetAutomationId(this, "TaggingQueueTile");
         AutomationProperties.SetAutomationId(_badges.View, "TaggingTileBadges");
         _decisionOf = decisionOf;
-        _name.LineHeight = _number.LineHeight = _group.LineHeight = captionLineHeight ?? MediaTileMetrics.DefaultTaggingCaptionLineHeight;
+        double lineHeight = captionLineHeight ?? MediaTileMetrics.DefaultTaggingCaptionLineHeight;
+        _name.LineHeight = _number.LineHeight = _group.LineHeight = lineHeight;
+        _name.Height = _number.Height = _group.Height = lineHeight;
         _tagCount = tagCount;
         _appearance = appearance.CellWidth > 0 ? appearance : MediaTileMetrics.StandardTagging;
         MaxWidth = _appearance.CellWidth;
@@ -50,13 +53,12 @@ internal sealed class TaggingQueueTileView : Border
         _selected.HorizontalAlignment = HorizontalAlignment.Right;
         _selected.VerticalAlignment = VerticalAlignment.Top;
         _selected.Margin = new Thickness(0, WorkspaceMetrics.Space4, CheckInset, 0);
+        _selected.RenderTransform = _checkOffset;
         AutomationProperties.SetAccessibilityView(_number, AccessibilityView.Raw);
         // The badge view lies over the whole slot (the picture is letterboxed inside it): its corners are the slot's, so every tile carries them at one height.
         Panel picture = new() { Children = { _preview, _badges.View, _selected } };
-        _badges.View.PlanRefreshed += PlaceCheck; // other badge limits can move the badges, and the check keeps clear of them
+        _badges.View.PlanChanged += PlaceCheck; // other badge limits can move the badges, and the check keeps clear of them
         _preview.PictureChanged += PlaceBadges;
-        // The slot's size is known only after the first layout and changes with the column width: the badges follow it (they hang on the slot, not on the picture).
-        _preview.SizeChanged += (_, _) => PlaceBadges();
         StackPanel ordinal = new() { Orientation = Orientation.Horizontal, Children = { _next, _number } };
         DockPanel.SetDock(ordinal, Dock.Left);
         DockPanel caption = new() { Children = { ordinal, _name } };
@@ -66,8 +68,13 @@ internal sealed class TaggingQueueTileView : Border
             Margin = new Thickness(WorkspaceMetrics.Space8), Spacing = WorkspaceMetrics.Space4,
             Children = { picture, caption, _group }
         };
-        AttachedToVisualTree += (_, _) => { _selection?.Dispose(); _selection = WorkspaceChips.ObserveSelection(this, _selected); };
-        DetachedFromVisualTree += (_, _) => { _selection?.Dispose(); _selection = null; };
+        AttachedToVisualTree += (_, _) => { _selection?.Dispose(); _selection = WorkspaceChips.ObserveSelection(this, _selected, keepLayout: true); };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _selection?.Dispose();
+            _selection = null;
+            WorkspaceChips.ShowSelection(_selected, false, keepLayout: true);
+        };
     }
 
     internal TaggingQueueRow? Row { get; private set; }
@@ -89,18 +96,24 @@ internal sealed class TaggingQueueTileView : Border
     internal void Show(TaggingQueueRow? row)
     {
         Row = row;
-        int? tags = row == null ? null : _tagCount?.Invoke(row.Item);
         _preview.Item = row?.Item;
-        (bool favorite, int? rating, _) = row == null ? default : _decisionOf?.Invoke(row.Item) ?? default;
-        _badges.Show(row, tags, _preview.PictureSize, _preview.Bounds.Size, favorite, rating);
-        PlaceCheck();
         _name.Text = row?.Name;
         _number.Text = row == null ? null : "#" + row.NumberText;
         _number.FontWeight = row?.Next == true ? FontWeight.SemiBold : FontWeight.Normal;
         _next.Show(row?.Next == true);
         _group.Text = row?.GroupText;
+        RefreshBadges();
+    }
+
+    internal void RefreshBadges()
+    {
+        TaggingQueueRow? row = Row;
+        int? tags = row == null ? null : _tagCount?.Invoke(row.Item);
+        (bool favorite, int? rating, _) = row == null ? default : _decisionOf?.Invoke(row.Item) ?? default;
+        _badges.Show(row, tags, _preview.PictureSize, _preview.Bounds.Size, favorite, rating);
         // The row's sentence plus the badges' sentence (kept by the badges until the state or the language changes).
-        string? name = row == null ? null : _badges.Description.Length == 0 ? row.AccessibleName : row.AccessibleName + ", " + _badges.Description;
+        string description = _badges.Description;
+        string? name = row == null ? null : description.Length == 0 ? row.AccessibleName : row.AccessibleName + ", " + description;
         ToolTip.SetTip(this, name);
         AutomationProperties.SetName(this, name);
     }
@@ -108,7 +121,6 @@ internal sealed class TaggingQueueTileView : Border
     private void PlaceBadges()
     {
         _badges.Place(_preview.PictureSize, _preview.Bounds.Size);
-        PlaceCheck();
     }
 
     /// <summary>
@@ -119,6 +131,6 @@ internal sealed class TaggingQueueTileView : Border
     {
         double reach = TaggingTileBadges.TopRightReach(_badges.View.Plan, _preview.Bounds.Width);
         double inset = reach > 0 ? reach + CheckGap : CheckInset;
-        if (_selected.Margin.Right != inset) _selected.Margin = new Thickness(0, WorkspaceMetrics.Space4, inset, 0);
+        _checkOffset.X = CheckInset - inset;
     }
 }

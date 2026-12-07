@@ -38,6 +38,28 @@ internal static class FavoriteStar
         };
     }
 
+    internal sealed class MountedMark
+    {
+        private readonly Border _outline = Create(false);
+        private readonly Border _filled = Create(true);
+
+        internal MountedMark() => View = new Border
+        {
+            Width = 16, Height = 16, IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Child = new Panel { Children = { _outline, _filled } }
+        };
+
+        internal Border View { get; }
+
+        internal void Show(bool marked, bool loading)
+        {
+            _outline.Opacity = marked ? 0 : loading ? 0.5 : 1;
+            _filled.Opacity = marked ? 1 : 0;
+            View.Tag = marked ? MarkedTag : UnmarkedTag;
+        }
+    }
+
     /// <summary>True or false for the content a favourite control shows, null when the content is no favourite heart.</summary>
     internal static bool? MarkOf(object? content) => content is Border { Tag: string tag } && (tag == MarkedTag || tag == UnmarkedTag)
         ? tag == MarkedTag : null;

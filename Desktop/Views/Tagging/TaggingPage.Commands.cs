@@ -658,7 +658,11 @@ public sealed partial class TaggingPage
         finally
         {
             _panelWriting = false;
-            if (!_queueWork.Ended) Show();
+            if (!_queueWork.Ended)
+            {
+                if (_viewMode == TaggingViewMode.Grid) RefreshGridDecisions();
+                else Show();
+            }
         }
     }
 

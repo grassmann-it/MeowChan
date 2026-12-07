@@ -68,7 +68,7 @@ public partial class ArchivePage
             return top < ReaderUnreadLineHost.Air || top + container.Bounds.Height <= 0;
         }
         // Not realized: the panel realizes one contiguous range, so the post is above it (past) or below it.
-        return list.ItemsPanelRoot is VirtualizingStackPanel { FirstRealizedIndex: >= 0 and var firstRealized } && index < firstRealized;
+        return list.ItemsPanelRoot is MountedStackPanel { FirstRealizedIndex: >= 0 and var firstRealized } && index < firstRealized;
     }
 
     private void UpdateUnreadReturn()

@@ -5,25 +5,36 @@ using Avalonia.Controls.Templates;
 
 namespace MeowChan.Desktop.Controls;
 
-/// <summary>Retains the view alongside the generated ListBoxItem when a virtualizing panel detaches it.</summary>
+/// <summary>Reuses the view of a generated ListBoxItem across row bindings.</summary>
 internal static class RecycledListContent
 {
+    private static readonly ConditionalWeakTable<ListBoxItem, View> Views = new();
+
+    internal static bool IsRetained(ListBoxItem item, Control content) =>
+        Views.TryGetValue(item, out View? view) && ReferenceEquals(view.Content, content);
+
+    internal static void Unbind(Control container)
+    {
+        if (container is not ListBoxItem item || !Views.TryGetValue(item, out View? view)) return;
+        view.Content.DataContext = null;
+        item.DataContext = null;
+    }
+
     internal static void Install(ListBox list, Action<Control>? prepare = null)
     {
-        ConditionalWeakTable<ListBoxItem, View> views = new();
         list.PreparingContainer += (_, e) =>
         {
             if (e.Container is not ListBoxItem item || (uint)e.Index >= (uint)list.ItemsView.Count) return;
             object? row = list.ItemsView[e.Index];
             if (row is Control || list.ItemTemplate is not { } template || !template.Match(row)) return;
 
-            if (!views.TryGetValue(item, out View? view) || !ReferenceEquals(template, view.Template))
+            if (!Views.TryGetValue(item, out View? view) || !ReferenceEquals(template, view.Template))
             {
                 using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Template);
                 if (template.Build(row) is not { } content) return;
-                views.Remove(item);
+                Views.Remove(item);
                 view = new(template, content);
-                views.Add(item, view);
+                Views.Add(item, view);
             }
             // A presenter resets its recycling template on logical reattach. Control
             // content bypasses that rebuild. Bind the row before reattaching so
@@ -36,9 +47,8 @@ internal static class RecycledListContent
         };
         list.ContainerClearing += (_, e) =>
         {
-            if (e.Container is not ListBoxItem item || !views.TryGetValue(item, out View? view)) return;
-            view.Content.DataContext = null;
-            item.DataContext = null;
+            if (list is MountedListBox mounted && ReferenceEquals(mounted.RebindingContainer, e.Container)) return;
+            Unbind(e.Container);
         };
     }
 

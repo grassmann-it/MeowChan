@@ -234,6 +234,7 @@ internal static class WorkspaceChips
         Border mark = new() { Name = name, Child = glyph, Classes = { Chip, Badge, Compact, Corner, "tile-mark" }, IsVisible = false,
             HorizontalAlignment = horizontal, VerticalAlignment = vertical };
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
+        if (keepLayout) ShowSelection(mark, false, keepLayout: true);
         return mark;
     }
 
@@ -283,37 +284,42 @@ internal static class WorkspaceChips
     /// alone. A drawn path (not a font glyph); hidden until <see cref="ShowSelection"/>; the tile's own name and the list item's
     /// selection state carry the meaning for assistive technology, so the mark is raw to automation.
     /// </summary>
-    internal static Border CreateSelectionCheck(string name)
+    internal static Border CreateSelectionCheck(string name, bool keepLayout = false)
     {
-        Border mark = new() { Name = name, Classes = { "tile-selection-check" }, IsVisible = false, VerticalAlignment = VerticalAlignment.Top };
+        Border mark = new() { Name = name, Classes = { "tile-selection-check" }, IsVisible = keepLayout, VerticalAlignment = VerticalAlignment.Top };
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
         return mark;
     }
 
     /// <summary>Shows or hides the selection check and the optional square selection ring with the check's tooltip ("Selected").</summary>
-    internal static void ShowSelection(Border check, bool selected, Border? ring = null)
+    internal static void ShowSelection(Border check, bool selected, Border? ring = null, bool keepLayout = false)
     {
-        if (selected && check.Child is null)
+        if ((selected || keepLayout) && check.Child is null)
         {
             Avalonia.Controls.Shapes.Path glyph = new() { Classes = { "tile-selection-glyph" }, Stretch = Stretch.Uniform, IsHitTestVisible = false };
             glyph.AttachedToVisualTree += (_, _) => glyph.Data ??= WorkspaceIcons.SharedGeometry(CheckGeometry);
             check.Child = glyph;
         }
-        check.IsVisible = selected;
+        if (keepLayout)
+        {
+            check.Opacity = selected ? 1 : 0;
+            check.IsHitTestVisible = selected;
+        }
+        else check.IsVisible = selected;
         if (ring != null) ring.IsVisible = selected;
         ToolTip.SetTip(check, selected ? Texts.T("media.tile.selected") : null);
     }
 
     /// <summary>Keeps <paramref name="check"/> and the optional <paramref name="ring"/> in step with the selection of the list item that hosts <paramref name="tile"/>; null when there is no list item.</summary>
-    internal static IDisposable? ObserveSelection(Control tile, Border check, Border? ring = null)
+    internal static IDisposable? ObserveSelection(Control tile, Border check, Border? ring = null, bool keepLayout = false)
     {
         ListBoxItem? item = tile.FindAncestorOfType<ListBoxItem>();
-        return item?.GetObservable(ListBoxItem.IsSelectedProperty).Subscribe(new SelectionObserver(check, ring));
+        return item?.GetObservable(ListBoxItem.IsSelectedProperty).Subscribe(new SelectionObserver(check, ring, keepLayout));
     }
 
-    private sealed class SelectionObserver(Border check, Border? ring) : IObserver<bool>
+    private sealed class SelectionObserver(Border check, Border? ring, bool keepLayout) : IObserver<bool>
     {
-        public void OnNext(bool value) => ShowSelection(check, value, ring);
+        public void OnNext(bool value) => ShowSelection(check, value, ring, keepLayout);
         public void OnError(Exception error) { }
         public void OnCompleted() { }
     }

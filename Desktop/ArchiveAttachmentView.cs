@@ -229,7 +229,8 @@ public sealed class ArchiveAttachmentView : UserControl
         double width = row?.ThumbnailWidth > 0 ? row.ThumbnailWidth : MediaFramePanel.MaximumWidth(large);
         _slot.MaximumWidthOverride = width * factor;
         double height = row?.ThumbnailMaxHeight > 0 ? row.ThumbnailMaxHeight : MediaFramePanel.MaximumHeight(large);
-        double cap = row?.ThumbnailMaxHeight > 0 || factor > 1 ? height * factor : double.NaN;
+        double cap = row?.Compact == true ? 56
+            : row?.ThumbnailMaxHeight > 0 || factor > 1 ? height * factor : double.NaN;
         // An enlarged picture is shown whole: its height is capped by what the visible reader leaves under the post header (ReaderMediaFit).
         if (factor > 1 && double.IsFinite(visible))
         {
@@ -508,8 +509,27 @@ public sealed class ArchiveAttachmentView : UserControl
         _column = new AttachmentColumn { Lead = fileLine, Frame = _slot, Trail = _provenance,
             Children = { fileLine, _slot, _provenance } };
         Content = _column;
-        DataContextChanged += (_, _) => { _missing = _inTrash = false; _expanded = false; WatchAspect(VisualRoot == null ? null : DataContext as ArchiveAttachmentRow); Reset(); UpdateLabel(); RefreshInlineVideo(); RestoreExpanded(); if (_visible) _ = LoadAsync(); };
         Rect? lastViewport = null;
+        EventHandler<EffectiveViewportChangedEventArgs> viewportChanged = (_, e) =>
+        {
+            lastViewport = e.EffectiveViewport;
+            ApplyViewport(e.EffectiveViewport);
+        };
+        DataContextChanged += (_, _) =>
+        {
+            _missing = _inTrash = false;
+            _expanded = false;
+            WatchAspect(VisualRoot == null ? null : DataContext as ArchiveAttachmentRow);
+            if (_visible) SetViewportVisible(false); else Reset();
+            // The recycled attachment still has the old row's viewport until
+            // its new position has been arranged, even if its size is unchanged.
+            lastViewport = null;
+            EffectiveViewportChanged -= viewportChanged;
+            EffectiveViewportChanged += viewportChanged;
+            UpdateLabel();
+            RefreshInlineVideo();
+            RestoreExpanded();
+        };
         void ApplyViewport(Rect viewport)
         {
             Rect bounds = new(Bounds.Size);
@@ -517,7 +537,7 @@ public sealed class ArchiveAttachmentView : UserControl
             SetViewportVisible(intersects);
             _inlineVideo?.ApplyViewport(intersects, intersects && viewport.Contains(bounds));
         }
-        EffectiveViewportChanged += (_, e) => { lastViewport = e.EffectiveViewport; ApplyViewport(e.EffectiveViewport); };
+        EffectiveViewportChanged += viewportChanged;
         DetachedFromVisualTree += (_, _) => lastViewport = null;
         ThumbnailViewport.TrackWindow(this, shown =>
         {
@@ -733,6 +753,9 @@ public sealed class ArchiveAttachmentView : UserControl
         Avalonia.Automation.AutomationProperties.SetName(_integrity, integrity);
         _provenance.Text = MediaProvenanceText.Summary(mismatch ? null : row?.Binding, row?.IsPreviewOnly == true);
         _provenance.IsVisible = !string.IsNullOrEmpty(_provenance.Text);
+        _provenance.TextWrapping = compact ? TextWrapping.NoWrap : TextWrapping.Wrap;
+        _provenance.TextTrimming = compact ? TextTrimming.CharacterEllipsis : TextTrimming.None;
+        ToolTip.SetTip(_provenance, compact ? _provenance.Text : null);
         UpdateBadges(row);
         _status.Text = Texts.T("archive.loadingThumbnail");
         ToolTip.SetTip(_button, row?.Label ?? string.Empty);

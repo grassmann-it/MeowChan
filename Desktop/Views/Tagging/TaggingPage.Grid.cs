@@ -81,9 +81,10 @@ public sealed partial class TaggingPage
         RecycledListContent.Install(_grid);
         _grid.ContainerPrepared += (_, e) =>
         {
-            TaggingQueueRow? row = e.Container.DataContext as TaggingQueueRow ?? (e.Index >= 0 && e.Index < _rows.Count ? _rows[e.Index] : null);
-            if (e.Container is ListBoxItem item && row != null) AutomationProperties.SetName(item, row.TileName(TagCountOf(row.Item)));
+            if (e.Container is ListBoxItem { Content: TaggingQueueTileView tile } item)
+                AutomationProperties.SetName(item, AutomationProperties.GetName(tile));
         };
+        _grid.ContainerClearing += (_, e) => e.Container.ClearValue(AutomationProperties.NameProperty);
         _gridMenuHost = new ContextMenuHost(_grid, ComposeFocusedRowMenu, fallbackFocus: () => FocusContent());
         InstallRowContext(_grid);
         _grid.AddHandler(KeyDownEvent, OnListKeyDown, RoutingStrategies.Tunnel);
@@ -132,6 +133,19 @@ public sealed partial class TaggingPage
                 _grid.GetVisualDescendants().OfType<MediaTilePanel>().FirstOrDefault()
                     ?.RestoreAnchor(kept.Index, -Math.Min(-kept.Offset, _tileAppearance.CellHeight - 1));
             }, DispatcherPriority.Background);
+    }
+
+    private void RefreshGridDecisions()
+    {
+        _userData = ReadUserData?.Invoke();
+        foreach (Control container in _grid.GetRealizedContainers())
+        {
+            if (container is not ListBoxItem { Content: TaggingQueueTileView tile }) continue;
+            tile.RefreshBadges();
+            AutomationProperties.SetName(container, AutomationProperties.GetName(tile));
+        }
+        UpdateActions();
+        RefreshPanelActions();
     }
 
     private void LocalizeView()
