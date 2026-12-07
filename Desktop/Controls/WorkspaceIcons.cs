@@ -66,13 +66,19 @@ internal static class WorkspaceIcons
     internal static IReadOnlyCollection<string> Keys => IconCatalog.GlyphRoles;
 
     internal static string DataOf(string key) => IconCatalog.Glyph(SingleChevron(key)).Data;
+    internal static bool HasGlyph(string key) => IconCatalog.FindGlyph(SingleChevron(key)) != null;
 
     internal static Geometry GeometryOf(string key)
     {
         Dictionary<string, Geometry> icons = Built.GetOrCreateValue(Dispatcher.CurrentDispatcher);
         if (icons.TryGetValue(key, out Geometry? geometry)) return geometry;
         string single = SingleChevron(key);
-        geometry = key == single ? Geometry.Parse(DataOf(key)) : RepeatChevron(GeometryOf(single), key);
+        if (IconCatalog.FindGlyph(single) is not { } definition)
+        {
+            IconCatalog.WarnUnknownRole(key, "workspace vector");
+            return new StreamGeometry();
+        }
+        geometry = key == single ? Geometry.Parse(definition.Data) : RepeatChevron(GeometryOf(single), key);
         icons.Add(key, geometry);
         return geometry;
     }
@@ -133,12 +139,16 @@ internal static class WorkspaceIcons
     /// <summary>Turns an existing <see cref="Path"/> (declared in XAML or built by the caller) into the icon <paramref name="key"/>.</summary>
     internal static void Attach(Path path, string key, bool inheritForeground = true)
     {
-        IconCatalog.Definition definition = IconCatalog.Glyph(SingleChevron(key));
         path.Tag = key;
         path.IsHitTestVisible = false; // The style says so too; a control that holds the icon owns the input.
         if (!path.Classes.Contains(StyleClass)) path.Classes.Add(StyleClass);
-        if (definition.ExtraClass is { } extra && !path.Classes.Contains(extra)) path.Classes.Add(extra);
         AutomationProperties.SetAccessibilityView(path, AccessibilityView.Raw);
+        if (IconCatalog.FindGlyph(SingleChevron(key)) is not { } definition)
+        {
+            IconCatalog.WarnUnknownRole(key, "workspace vector");
+            return;
+        }
+        if (definition.ExtraClass is { } extra && !path.Classes.Contains(extra)) path.Classes.Add(extra);
         if (inheritForeground)
         {
             path.Bind(Shape.StrokeProperty, path.GetObservable(TextElement.ForegroundProperty));

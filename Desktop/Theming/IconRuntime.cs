@@ -178,7 +178,11 @@ internal static class IconRuntime
     private static Bitmap LoadBitmap(string role, Color tint, int size)
     {
         if (s_pack?.Masks.TryGetValue(role, out byte[]? alpha) == true) return MakeBitmap(alpha, tint, size);
-        if (!IconCatalog.HasFeatherMask(role)) return Empty();
+        if (!IconCatalog.HasFeatherMask(role))
+        {
+            if (!IconCatalog.Contains(role)) IconCatalog.WarnUnknownRole(role, "bitmap");
+            return Empty();
+        }
         try
         {
             using Stream source = AssetLoader.Open(new Uri(IconCatalog.FeatherUri(role)));
