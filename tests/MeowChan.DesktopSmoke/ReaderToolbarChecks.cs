@@ -966,12 +966,14 @@ internal static class ReaderToolbarChecks
         Control header = page.FindControl<Control>("ReaderHeaderBar")!;
         Control tabs = page.FindControl<Control>("ArchiveContentTabs")!;
         Control title = page.FindControl<Control>("ArchiveReaderTitle")!;
-        Control tabRow = (PageHeader)tabs.Parent!;
+        PageHeader tabRow = (PageHeader)tabs.Parent!;
         Rect tabBox = new(tabs.TranslatePoint(default, header)!.Value, tabs.Bounds.Size);
+        Rect titleBox = new(title.TranslatePoint(default, header)!.Value, title.Bounds.Size);
         Require(tabs.IsEffectivelyVisible && tabBox.Width > 0 && tabBox.Height > 0 && tabBox.Top >= 0
-            && tabBox.Bottom <= header.Bounds.Height + 1 && Math.Abs(tabBox.Left - tabRow.TranslatePoint(default, header)!.Value.X) <= 1
-            && tabBox.Right <= title.TranslatePoint(default, header)!.Value.X + 1,
-            "The Reader tabs left the start of the title row.");
+            && tabBox.Bottom <= header.Bounds.Height + 1 && Math.Abs(tabBox.Left - tabRow.TranslatePoint(default, header)!.Value.X) <= 1,
+            "The Reader tabs left the start of the header.");
+        Require(tabRow.IsStacked ? tabBox.Bottom < titleBox.Top && Math.Abs(tabBox.Left - titleBox.Left) <= 1
+            : tabBox.Right <= titleBox.Left + 1, "The Reader title overlaps the tabs.");
         return (header.Bounds.Height, Bar(page).TranslatePoint(default, pane)!.Value.Y,
             page.FindControl<Control>("ReaderTabContent")!.TranslatePoint(default, pane)!.Value.Y);
     }

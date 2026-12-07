@@ -264,7 +264,7 @@
                                         <desktop:ArchiveThreadFavoriteButton Grid.Column="2" />
                                         <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.2}">
                                             <TextBlock Text="{Binding TitleOrId}" ToolTip.Tip="{Binding TitleOrId}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
-                                            <TextBlock Text="{Binding PreviewText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta" />
+                                            <TextBlock Text="{Binding PreviewText}" ToolTip.Tip="{Binding PreviewText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta" />
                                             <TextBlock Text="{Binding Identity}" ToolTip.Tip="{Binding Identity}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta" />
                                             <controls:TrimTipTextBlock Text="{Binding Status}" Classes="workspace-meta tnum" />
                                             <TextBlock Text="{Binding TagsText}" ToolTip.Tip="{Binding TagsText}" IsVisible="{Binding HasTags}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta" />
@@ -361,7 +361,7 @@
                         <Button x:Name="ArchiveMediaReturn" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.media-return" Content="Back to media" IsVisible="False" Click="OnMediaReturnClick" />
                         <Button x:Name="ArchiveBackButton" AutomationProperties.AutomationId="ArchiveBackButton" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.header.back" Tag="archive.back" Classes="localized" Click="OnBackClick" />
                         <Button x:Name="ArchiveCloseReader" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.close" Tag="reader.close" Classes="localized" IsVisible="False" Click="OnCloseReaderClick" />
-                        <controls:PageHeader>
+                        <controls:PageHeader ToolbarContextMinWidth="160">
                             <!-- Native tab selection, with the selected page presented below the toolbar. -->
                             <TabControl x:Name="ArchiveContentTabs" controls:PageHeader.Role="LeadingTabs" AutomationProperties.AutomationId="ArchiveContentTabs" IsVisible="False">
                                 <TabControl.ItemsPanel>
@@ -856,7 +856,7 @@
                                     </Grid>
                                 </TabItem>
                             </TabControl>
-                            <!-- Narrow-window sweep: the thread title trims beside the tabs; trimmed, its full text is the tooltip (TrimTipTextBlock). -->
+                            <!-- When the tabs leave too little room, title and metadata take their own row. -->
                             <controls:ReaderHeaderDetails controls:PageHeader.Role="Context" ClipToBounds="True">
                                 <controls:TrimTipTextBlock x:Name="ArchiveReaderTitle" Classes="section-title" VerticalAlignment="Center" />
                                 <DockPanel x:Name="ReaderHeaderMetadataLine" LastChildFill="False" VerticalAlignment="Center" ClipToBounds="True" Margin="8,0,0,0">
@@ -869,7 +869,8 @@
                                                    AutomationProperties.LiveSetting="Polite" />
                                         <Border x:Name="ReaderThumbnailsOnlyNotice" Classes="workspace-status-chip" IsVisible="False"
                                                 VerticalAlignment="Center" Margin="8,0,0,0" AutomationProperties.LiveSetting="Polite">
-                                            <TextBlock x:Name="ReaderThumbnailsOnlyText" Classes="workspace-meta" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock x:Name="ReaderThumbnailsOnlyText" Classes="workspace-meta" TextTrimming="CharacterEllipsis"
+                                                       ToolTip.Tip="{Binding #ReaderThumbnailsOnlyText.Text}" />
                                         </Border>
                                     </DockPanel>
                                 </DockPanel>

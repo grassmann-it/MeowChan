@@ -83,6 +83,7 @@ public sealed class ReaderHeaderLayoutTests
             TextBlock status = Find<TextBlock>("ArchiveReaderStatus");
             ActionToolBar toolbar = Find<ActionToolBar>("ReaderToolbar");
             TabControl tabs = Find<TabControl>("ArchiveContentTabs");
+            PageHeader tabHeader = Assert.IsType<PageHeader>(tabs.Parent);
             TabItem posts = Find<TabItem>("ArchivePostsTab"), media = Find<TabItem>("ArchiveMediaTab");
             ContentPresenter body = Find<ContentPresenter>("ReaderTabContent");
             SidebarToggleGroup panels = Find<SidebarToggleGroup>("ReaderSidebarToggles");
@@ -106,10 +107,20 @@ public sealed class ReaderHeaderLayoutTests
                 Layout();
                 Rect titleBox = Within(title, header), statusBox = Within(status, header);
                 Rect tabsBox = Within(tabs, header), backBox = Within(back, header);
-                Assert.InRange(header.Bounds.Height, 28, 40);
                 Assert.InRange(tabsBox.Left - backBox.Right, HeaderBar.BackGap - 1, HeaderBar.BackGap + 1);
-                Assert.True(tabsBox.Right <= titleBox.Left && titleBox.Right <= statusBox.Left + 1
-                    && statusBox.Width > 0 && statusBox.Right <= header.Bounds.Width + 1);
+                if (width == 400) Assert.True(tabHeader.IsStacked);
+                if (width >= 776) Assert.False(tabHeader.IsStacked);
+                if (tabHeader.IsStacked)
+                {
+                    Assert.True(tabsBox.Bottom < titleBox.Top);
+                    Assert.Equal(tabsBox.Left, titleBox.Left, precision: 1);
+                }
+                else
+                {
+                    Assert.InRange(header.Bounds.Height, 28, 40);
+                    Assert.True(tabsBox.Right <= titleBox.Left);
+                }
+                Assert.True(titleBox.Right <= statusBox.Left + 1 && statusBox.Width > 0 && statusBox.Right <= header.Bounds.Width + 1);
                 if (width >= 1280)
                 {
                     foreach (TabItem tab in new[] { posts, media })

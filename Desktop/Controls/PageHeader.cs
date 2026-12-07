@@ -118,6 +118,10 @@ public sealed class PageHeader : Grid
     public static readonly StyledProperty<bool> InlineOverflowProperty =
         AvaloniaProperty.Register<PageHeader, bool>(nameof(InlineOverflow));
 
+    /// <summary>Keeps this much room for context beside the tabs before putting it on a second row. Zero keeps one row.</summary>
+    public static readonly StyledProperty<double> ToolbarContextMinWidthProperty =
+        AvaloniaProperty.Register<PageHeader, double>(nameof(ToolbarContextMinWidth));
+
     /// <summary>The localized, semantic page name for a toolbar-only header.</summary>
     public static readonly StyledProperty<string?> PageNameProperty =
         AvaloniaProperty.Register<PageHeader, string?>(nameof(PageName));
@@ -128,7 +132,8 @@ public sealed class PageHeader : Grid
 
     static PageHeader()
     {
-        AffectsMeasure<PageHeader>(TitleMinWidthProperty, StackBelowWidthProperty, SpacingProperty, InlineOverflowProperty);
+        AffectsMeasure<PageHeader>(TitleMinWidthProperty, StackBelowWidthProperty, SpacingProperty, InlineOverflowProperty,
+            ToolbarContextMinWidthProperty);
         RoleProperty.Changed.AddClassHandler<Control>((control, _) => (control.Parent as PageHeader)?.InvalidateMeasure());
     }
 
@@ -146,6 +151,12 @@ public sealed class PageHeader : Grid
     public double Spacing { get => GetValue(SpacingProperty); set => SetValue(SpacingProperty, value); }
 
     public bool InlineOverflow { get => GetValue(InlineOverflowProperty); set => SetValue(InlineOverflowProperty, value); }
+
+    public double ToolbarContextMinWidth
+    {
+        get => GetValue(ToolbarContextMinWidthProperty);
+        set => SetValue(ToolbarContextMinWidthProperty, value);
+    }
 
     public string? PageName { get => GetValue(PageNameProperty); set => SetValue(PageNameProperty, value); }
 
@@ -175,7 +186,6 @@ public sealed class PageHeader : Grid
     {
         if (ToolbarOnly)
         {
-            SetStacked(false);
             return MeasureToolbarRow(constraint);
         }
 
@@ -238,6 +248,9 @@ public sealed class PageHeader : Grid
     private Size MeasureToolbarRow(Size constraint)
     {
         var (tabs, context, actions, more, tabGap, contextGap) = ToolbarSlots();
+        if (tabs != null && context != null && actions == null && more == null && ToolbarContextMinWidth > 0)
+            return MeasureTabsAndContext(tabs, context, constraint, tabGap);
+        SetStacked(false);
         more?.Measure(constraint);
         Size moreSize = more?.DesiredSize ?? default;
         double gaps = tabGap + contextGap + (actions != null && more != null ? ActionToolBarPanel.ItemGap : 0);
@@ -256,6 +269,23 @@ public sealed class PageHeader : Grid
             Math.Max(Math.Max(tabsSize.Height, contextSize.Height), Math.Max(actionsSize.Height, moreSize.Height)));
     }
 
+    private Size MeasureTabsAndContext(Control tabs, Control context, Size constraint, double gap)
+    {
+        tabs.Measure(constraint);
+        Size tabsSize = tabs.DesiredSize;
+        context.Measure(new Size(double.PositiveInfinity, constraint.Height));
+        SetStacked(ShouldStack(constraint.Width, tabsSize.Width, context.DesiredSize.Width, ToolbarContextMinWidth, gap));
+        if (IsStacked)
+        {
+            double topRow = tabsSize.Height + StackedActionsGap;
+            context.Measure(new Size(constraint.Width, Math.Max(0, constraint.Height - topRow)));
+            return new Size(Math.Max(tabsSize.Width, context.DesiredSize.Width), topRow + context.DesiredSize.Height);
+        }
+        double start = tabsSize.Width + gap;
+        context.Measure(new Size(Math.Max(0, constraint.Width - start), constraint.Height));
+        return new Size(start + context.DesiredSize.Width, Math.Max(tabsSize.Height, context.DesiredSize.Height));
+    }
+
     internal double ToolbarActionsRoom(double width, double moreWidth, bool hasContext = true, bool hasMore = true,
         double contextWidth = double.PositiveInfinity)
     {
@@ -271,6 +301,14 @@ public sealed class PageHeader : Grid
     {
         if (!ToolbarOnly) return base.ArrangeOverride(finalSize);
         var (tabs, context, actions, more, tabGap, contextGap) = ToolbarSlots();
+        if (IsStacked && tabs != null && context != null)
+        {
+            double tabsHeight = tabs.DesiredSize.Height;
+            tabs.Arrange(new Rect(0, 0, Math.Min(finalSize.Width, tabs.DesiredSize.Width), tabsHeight));
+            double y = tabsHeight + StackedActionsGap;
+            context.Arrange(new Rect(0, y, finalSize.Width, Math.Max(0, finalSize.Height - y)));
+            return finalSize;
+        }
         double edge = finalSize.Width;
         if (more != null)
         {

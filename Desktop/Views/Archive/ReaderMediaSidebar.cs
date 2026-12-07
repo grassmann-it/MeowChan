@@ -72,7 +72,9 @@ internal static partial class ReaderMediaSidebarRules
         IsOn(media, largeReader) && !collapsedByWidth;
 
     internal static bool IsShown(ReaderMediaPreferences media, bool largeReader, double readerWidth) =>
-        IsShown(media, largeReader, IsCollapsedByWidth(media, readerWidth));
+        IsShown(media, largeReader, IsCollapsedByWidth(media, readerWidth, gaps: Gaps(largeReader)));
+
+    internal static double Gaps(bool largeReader) => largeReader ? 0 : 2 * ArchiveViewGap;
 
     /// <summary>
     /// The sidebar switch (View option, Primary+Shift+M and × in the sidebar) acts on the view it is used in: in the large reader it
@@ -85,18 +87,26 @@ internal static partial class ReaderMediaSidebarRules
         return IsOn(media, largeReader: false) ? media with { SidebarAlways = false } : media with { Sidebar = true, SidebarAlways = true };
     }
 
-    /// <summary>The nominal width threshold, offset by 32 dip in the direction needed to leave the current state.</summary>
-    internal static double MinimumReaderWidth(ReaderMediaPreferences media, bool? currentlyCollapsed = null)
+    /// <summary>The threshold with hysteresis, bounded by the combined minimum width of posts, sidebar and splitter.</summary>
+    internal static double MinimumReaderWidth(ReaderMediaPreferences media, bool? currentlyCollapsed = null, double gaps = 0)
     {
-        double nominal = Math.Min(media.Clamped().SidebarMinimumReaderWidth, ClampWidth(media.SidebarWidth) / MaximumReaderWidthFraction);
-        return currentlyCollapsed switch { true => nominal + WidthHysteresis, false => nominal - WidthHysteresis, null => nominal };
+        double minimum = PostsMinimumWidth + SplitterWidth + gaps + ReaderDisplayPreferences.MediaSidebarWidthMinimum;
+        int configuredMinimum = Math.Clamp(media.SidebarMinimumReaderWidth, ReaderDisplayPreferences.MediaSidebarReaderWidthMinimum,
+            ReaderDisplayPreferences.MediaSidebarReaderWidthMaximum);
+        double nominal = Math.Max(minimum, Math.Min(configuredMinimum, ClampWidth(media.SidebarWidth) / MaximumReaderWidthFraction));
+        return currentlyCollapsed switch
+        {
+            true => nominal + WidthHysteresis,
+            false => Math.Max(minimum, nominal - WidthHysteresis),
+            null => nominal
+        };
     }
 
     /// <summary>Resolves automatic collapse from the full host width, retaining the current decision inside the band.</summary>
-    internal static bool IsCollapsedByWidth(ReaderMediaPreferences media, double readerWidth, bool? currentlyCollapsed = null)
+    internal static bool IsCollapsedByWidth(ReaderMediaPreferences media, double readerWidth, bool? currentlyCollapsed = null, double gaps = 0)
     {
         if (!double.IsFinite(readerWidth) || readerWidth <= 0) return currentlyCollapsed ?? false;
-        return readerWidth < MinimumReaderWidth(media, currentlyCollapsed);
+        return readerWidth < MinimumReaderWidth(media, currentlyCollapsed, gaps);
     }
 
     /// <summary>A dragged width as the setting stores it: whole pixels within the setting's bounds.</summary>
