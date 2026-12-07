@@ -179,15 +179,13 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             property.Changed.AddClassHandler<Control>((item, _) =>
             {
                 if (item.Parent is not ActionToolBar toolbar) return;
-                toolbar.InvalidateLabelWidths();
+                if (property == PanelSlotProperty || property == OverflowPriorityProperty) toolbar.InvalidateLabelItems();
+                else toolbar.InvalidateLabelWidths();
                 toolbar.DirectHost?.RefreshOverflow();
                 toolbar.DirectHost?.InvalidateMeasure();
                 toolbar.InvalidateMeasure();
             });
-        PrioritizedOverflowProperty.Changed.AddClassHandler<ActionToolBar>((toolbar, _) =>
-        {
-            toolbar.InvalidateLabelWidths();
-        });
+        PrioritizedOverflowProperty.Changed.AddClassHandler<ActionToolBar>((toolbar, _) => toolbar.InvalidateLabelItems());
     }
 
     private void OnActionItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -220,7 +218,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             ActionToolBarPanel.MarkReduced(item, false);
         }
         DirectHost?.RefreshOverflow();
-        InvalidateLabelWidths();
+        InvalidateLabelItems();
         if (ownedFocus) QueueAvailableActionFocus(focused, method);
     }
 
@@ -232,8 +230,12 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
 
     private void OnActionPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property == IsVisibleProperty || e.Property == ContentControl.ContentProperty
-            || e.Property == ContentControl.ContentTemplateProperty || e.Property == ToggleButton.IsCheckedProperty)
+        if (e.Property == ContentControl.ContentProperty || e.Property == ContentControl.ContentTemplateProperty)
+            InvalidateLabelItems();
+        else if (e.Property == IsVisibleProperty || e.Property == ToggleButton.IsCheckedProperty
+            || e.Property == TemplatedControl.FontFamilyProperty || e.Property == TemplatedControl.FontSizeProperty
+            || e.Property == TemplatedControl.FontWeightProperty || e.Property == TemplatedControl.FontStretchProperty
+            || e.Property == TemplatedControl.FontStyleProperty)
             InvalidateLabelWidths();
         if (sender is Control item && item.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass)
             && (e.Property == ContentControl.ContentProperty || e.Property == ContentControl.ContentTemplateProperty))
@@ -631,6 +633,10 @@ public sealed class ActionToolBarPanel : StackPanel
     private (int Tier, double Margin)? _naturalTierFit;
     private double _naturalTierWidth;
     internal int FitPassCount { get; private set; }
+    private (long Revision, double Scale, double Margin)? _plainInputs;
+    private double? _plainLastSlot;
+    private double _plainLastWidth;
+    private double? _plainNaturalWidth;
     private bool _needsArrangedProjection;
     private bool _hasLabelProjection;
     private double _labelDesiredWidth;
@@ -774,26 +780,46 @@ public sealed class ActionToolBarPanel : StackPanel
         Control[] items = owner.GeneratedItems;
         int count = items.Length;
         EnsureScratch(count);
-        Size unbounded = new(double.PositiveInfinity, double.PositiveInfinity);
+        Size unbounded = Size.Infinity;
         double height = 0;
+        var inputs = (owner.LayoutRevision, TopLevel.GetTopLevel(owner)?.RenderScaling ?? 1, owner.OverflowHysteresis);
+        bool changed = _plainInputs != inputs;
+        _plainInputs = inputs;
         for (int i = 0; i < count; i++)
         {
             Control item = items[i];
             bool visible = item.IsVisible && !ActionToolBar.IsOmitted(item);
-            _visible[i] = visible;
+            double width = 0;
             if (visible)
             {
                 item.Measure(unbounded);
                 height = Math.Max(height, item.DesiredSize.Height);
+                width = DecisionWidth(item);
             }
-            _itemWidths[i] = visible ? DecisionWidth(item) : 0;
+            changed |= visible != _visible[i] || width != _itemWidths[i];
+            _visible[i] = visible;
+            _itemWidths[i] = width;
         }
-        LoadPlacement(owner, items, owner.OverflowHysteresis);
-        // Auto columns and PageHeader can ask for natural size before assigning a real slot. Their probe must not close
-        // an open popup or move the keyboard. Arrange supplies the width if no finite measure follows.
-        _needsArrangedProjection = double.IsPositiveInfinity(availableSize.Width);
-        _projectedWidth = LayoutActions(owner, items, availableSize.Width, owner.OverflowHysteresis, commit: !_needsArrangedProjection);
+        if (changed) _plainLastSlot = _plainNaturalWidth = null;
+        _projectedWidth = PreparePlainActions(owner, items, availableSize.Width);
         return new Size(_projectedWidth, height);
+    }
+
+    private double PreparePlainActions(ActionToolBar owner, Control[] items, double width)
+    {
+        // Auto columns and PageHeader probe natural size without displacing popup items.
+        _needsArrangedProjection = !double.IsFinite(width);
+        if (_needsArrangedProjection && _plainNaturalWidth is { } natural) return natural;
+        if (!_needsArrangedProjection && _plainLastSlot == width) return _plainLastWidth;
+        LoadPlacement(owner, items, owner.OverflowHysteresis);
+        double fit = LayoutActions(owner, items, width, owner.OverflowHysteresis, commit: !_needsArrangedProjection);
+        if (_needsArrangedProjection) _plainNaturalWidth = fit;
+        else
+        {
+            _plainLastSlot = width;
+            _plainLastWidth = fit;
+        }
+        return fit;
     }
 
     internal void PrepareTieredActions(ActionToolBar owner, double[,] revision, double moreWidth)
@@ -926,8 +952,7 @@ public sealed class ActionToolBarPanel : StackPanel
             }
             else
             {
-                LoadPlacement(owner, items, owner.OverflowHysteresis);
-                _projectedWidth = LayoutActions(owner, items, finalSize.Width, owner.OverflowHysteresis, commit: true);
+                _projectedWidth = PreparePlainActions(owner, items, finalSize.Width);
             }
         }
         int directIndex = 0, popupIndex = 0, omittedIndex = 0;

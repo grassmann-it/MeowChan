@@ -31,7 +31,7 @@ public sealed partial class ActionToolBar
         foreach (var (item, _) in items)
             if (item is SidebarToggleGroup group)
                 foreach (Control segment in group.Children) segment.PropertyChanged += OnLabelSegmentChanged;
-        InvalidateLabelWidths();
+        InvalidateLabelItems();
     }
 
     private void OnLabelSegmentChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -50,10 +50,18 @@ public sealed partial class ActionToolBar
         return true;
     }
 
+    internal long LayoutRevision { get; private set; }
+
+    private void InvalidateLabelItems()
+    {
+        _labelItems = null;
+        InvalidateLabelWidths();
+    }
+
     internal void InvalidateLabelWidths()
     {
         _tierWidths = null;
-        _labelItems = null;
+        LayoutRevision++;
         DirectHost?.InvalidateMeasure();
         InvalidateMeasure();
     }

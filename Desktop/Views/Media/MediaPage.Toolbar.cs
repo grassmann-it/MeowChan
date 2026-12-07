@@ -24,6 +24,7 @@ public sealed partial class MediaPage
     private MediaToolbarLayout.Level _toolbarLevel = MediaToolbarLayout.Level.Wide;
     private double _toolbarWidth;
     private bool _headerFitPosted;
+    private TopLevel? _toolbarScaleOwner;
     private Grid? _toolbar;
     private Border _viewDivider = null!;
     private Control? _headerResizeFocus;
@@ -119,7 +120,20 @@ public sealed partial class MediaPage
         }
         tools.ActualThemeVariantChanged += (_, _) => InvalidateWidths();
         MeowChan.Desktop.Theming.ThemeRuntime.FollowApplied(tools, InvalidateWidths);
+        tools.AttachedToVisualTree += (_, _) =>
+        {
+            _toolbarScaleOwner = TopLevel.GetTopLevel(tools);
+            if (_toolbarScaleOwner != null) _toolbarScaleOwner.ScalingChanged += OnToolbarScaleChanged;
+            InvalidateWidths();
+        };
+        tools.DetachedFromVisualTree += (_, _) =>
+        {
+            if (_toolbarScaleOwner != null) _toolbarScaleOwner.ScalingChanged -= OnToolbarScaleChanged;
+            _toolbarScaleOwner = null;
+        };
         return tools;
+
+        void OnToolbarScaleChanged(object? sender, EventArgs e) => InvalidateWidths();
     }
 
     private void UpdateSidebarTogglePlacement()
