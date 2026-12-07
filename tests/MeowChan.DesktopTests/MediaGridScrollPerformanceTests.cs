@@ -88,6 +88,7 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
                 Assert.True(frame.PixelSize.Width > 0 && frame.PixelSize.Height > 0);
 
             ScrollSample[] samples = new ScrollSample[ScrollSteps];
+            ScrollWorkProbe.Sample[,] phases = new ScrollWorkProbe.Sample[ScrollSteps, (int)ScrollWorkProbe.Phase.Count];
             int layoutPasses = 0;
             window.LayoutUpdated += (_, _) => layoutPasses++;
             int peakRealized = 0;
@@ -95,16 +96,19 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             {
                 double target = (step + 1) * distance;
                 double previous = scroll.Offset.Y;
+                using ScrollWorkProbe probe = new();
                 long bytesBefore = GC.GetAllocatedBytesForCurrentThread();
                 long start = Stopwatch.GetTimestamp();
                 scroll.Offset = new Vector(0, target);
                 window.UpdateLayout();
                 long layoutEnd = Stopwatch.GetTimestamp();
-                Render(window);
+                (double dispatcherMs, double tickMs) = Render(window);
                 long renderEnd = Stopwatch.GetTimestamp();
                 long bytes = GC.GetAllocatedBytesForCurrentThread() - bytesBefore;
                 samples[step] = new(Stopwatch.GetElapsedTime(start, layoutEnd).TotalMilliseconds,
-                    Stopwatch.GetElapsedTime(layoutEnd, renderEnd).TotalMilliseconds, bytes);
+                    Stopwatch.GetElapsedTime(layoutEnd, renderEnd).TotalMilliseconds, dispatcherMs, tickMs, bytes);
+                for (int phase = 0; phase < phases.GetLength(1); phase++)
+                    phases[step, phase] = probe[(ScrollWorkProbe.Phase)phase];
 
                 Assert.True(scroll.Offset.Y > previous, $"Scroll offset did not advance at step {step + 1}.");
                 peakRealized = Math.Max(peakRealized, grid.GetRealizedContainers().Count());
@@ -119,6 +123,12 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             output.WriteLine(FormattableString.Invariant($"{TileCount} tiles / {ScrollSteps} steps"));
             output.WriteLine(FormattableString.Invariant($"Layout mean/p95 {meanLayoutMs:F2}/{layoutP95:F2} ms, notifications {layoutPasses}"));
             output.WriteLine(FormattableString.Invariant($"Render + dispatcher mean/p95 {meanRenderMs:F2}/{renderP95:F2} ms"));
+            output.WriteLine(FormattableString.Invariant($"Render timer p95 {P95(samples.Select(sample => sample.TickMs)):F2} ms, dispatcher + trailing layout p95 {P95(samples.Select(sample => sample.DispatcherMs)):F2} ms"));
+            for (int phase = 0; phase < phases.GetLength(1); phase++)
+            {
+                ScrollWorkProbe.Sample[] values = Enumerable.Range(0, ScrollSteps).Select(step => phases[step, phase]).ToArray();
+                output.WriteLine(FormattableString.Invariant($"{(ScrollWorkProbe.Phase)phase}: {values.Sum(value => value.Calls)} calls, inclusive p95 {P95(values.Select(value => value.Milliseconds)):F2} ms/step, mean {values.Average(value => value.Bytes):F0} UI bytes/step"));
+            }
             output.WriteLine(FormattableString.Invariant($"Total p95 {stepP95:F2} ms, mean UI bytes {meanBytes:F0}, peak realized {peakRealized}"));
             Assert.Null(grid.ContainerFromIndex(0));
             Assert.InRange(peakRealized, 1, MaxRealizedTiles);
@@ -141,12 +151,17 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
         Render(window);
     }
 
-    private static void Render(Window window)
+    private static (double DispatcherMs, double TickMs) Render(Window window)
     {
+        long start = Stopwatch.GetTimestamp();
         Dispatcher.UIThread.RunJobs();
+        long beforeTick = Stopwatch.GetTimestamp();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        long afterTick = Stopwatch.GetTimestamp();
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
+        return (Stopwatch.GetElapsedTime(start, beforeTick).TotalMilliseconds + Stopwatch.GetElapsedTime(afterTick).TotalMilliseconds,
+            Stopwatch.GetElapsedTime(beforeTick, afterTick).TotalMilliseconds);
     }
 
     private static double P95(IEnumerable<double> samples) =>
@@ -162,5 +177,5 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
         return new MediaLibraryTileRow(new MediaLibraryTile(entry, [entry]), index);
     }
 
-    private readonly record struct ScrollSample(double LayoutMs, double RenderMs, long Bytes);
+    private readonly record struct ScrollSample(double LayoutMs, double RenderMs, double DispatcherMs, double TickMs, long Bytes);
 }

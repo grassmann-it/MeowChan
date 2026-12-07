@@ -91,6 +91,7 @@ internal sealed class TaggingQueueTileView : Border
 
     internal void Show(TaggingQueueRow? row)
     {
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Bind);
         Row = row;
         int? tags = row == null ? null : _tagCount?.Invoke(row.Item);
         _preview.Item = row?.Item;

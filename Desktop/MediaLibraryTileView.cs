@@ -343,6 +343,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
 
     private void OnRowChanged()
     {
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Bind);
         MediaLibraryTileRow? before = _boundRow, next = DataContext as MediaLibraryTileRow;
         _boundRow = next;
         RebindCount++;
@@ -577,17 +578,14 @@ internal sealed partial class MediaLibraryTileView : UserControl
         int request = _request;
         if (allowed == true && (ThumbnailHandover?.Invoke(row.Tile) ?? ThumbnailCached?.Invoke(row.Tile)) is { } cached)
         {
+            ScrollWorkProbe.Count(ScrollWorkProbe.Phase.ThumbnailCacheHit);
             _bitmap = cached;
             _tile.Thumbnail = cached;
             _placeholder.Text = string.Empty;
             ThumbnailWasCached = true;
             return;
         }
-        using CancellationTokenSource loading = new();
-        _loading = loading;
-        _tile.SetLoading(true);
-        _placeholder.Text = Texts.T("archive.loadingThumbnail");
-        Interlocked.Increment(ref _pendingLoads);
+        using CancellationTokenSource loading = BeginThumbnailRequest();
         Bitmap? bitmap = null;
         try
         {
@@ -637,6 +635,17 @@ internal sealed partial class MediaLibraryTileView : UserControl
         bool IsCurrent() => request == _request && _visible && ReferenceEquals(DataContext, row);
         bool? Permission(bool waitForProfile) =>
             ThumbnailAllowed is { } check ? check(row.Tile, waitForProfile) : true;
+    }
+
+    private CancellationTokenSource BeginThumbnailRequest()
+    {
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailRequest);
+        CancellationTokenSource loading = new();
+        _loading = loading;
+        _tile.SetLoading(true);
+        _placeholder.Text = Texts.T("archive.loadingThumbnail");
+        Interlocked.Increment(ref _pendingLoads);
+        return loading;
     }
 
     private void Discard(Bitmap? bitmap)

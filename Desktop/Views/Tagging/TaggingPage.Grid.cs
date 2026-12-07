@@ -121,7 +121,11 @@ public sealed partial class TaggingPage
             ItemHeight = _tileAppearance.CellHeight,
             NavigateAcrossRowEdges = true
         });
-        _grid.ItemTemplate = new FuncDataTemplate<TaggingQueueRow>((_, _) => new TaggingQueueTileView(_thumbnails, TagCountOf, next, DecisionOf, captionLineHeight));
+        _grid.ItemTemplate = new FuncDataTemplate<TaggingQueueRow>((_, _) =>
+        {
+            using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Template);
+            return new TaggingQueueTileView(_thumbnails, TagCountOf, next, DecisionOf, captionLineHeight);
+        });
         _grid.InvalidateMeasure();
         if (anchor is { } kept)
             Dispatcher.UIThread.Post(() =>

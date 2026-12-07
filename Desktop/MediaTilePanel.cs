@@ -97,6 +97,7 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Measure);
         _inLayout = true;
         try
         {
@@ -125,6 +126,7 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Arrange);
         _inLayout = true;
         try
         {

@@ -100,6 +100,7 @@ internal sealed class BooruTilePanel : Panel
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Measure);
         Columns = BooruTileMetrics.Columns(availableSize.Width, ColumnWidth);
         double childWidth = ChildWidth(availableSize.Width, Columns);
         double total = 0, row = 0;
@@ -119,6 +120,7 @@ internal sealed class BooruTilePanel : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Arrange);
         Columns = BooruTileMetrics.Columns(finalSize.Width, ColumnWidth);
         double childWidth = ChildWidth(finalSize.Width, Columns);
         double top = 0;
@@ -333,6 +335,7 @@ internal sealed partial class BooruWorkbenchView
 
     private Control CreateResultTile(BooruResultRowView row, ResultActions result)
     {
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Template);
         BooruPostView post = row.Post;
         string postId = post.PostId;
         double picture = BooruTileMetrics.PictureSize(_tileSize);
