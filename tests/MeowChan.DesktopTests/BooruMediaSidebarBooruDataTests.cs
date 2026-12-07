@@ -557,10 +557,6 @@ public sealed class BooruMediaSidebarBooruDataTests
         view.SetResultView(BooruResultView.Gallery, save: false);
         BooruMediaSidebar sidebar = Sidebar(view);
         ActionLabelRow actions = sidebar.Actions;
-        Button load = ById<Button>(sidebar, "BooruPanelBooruLoad:101");
-        Button copy = ById<Button>(sidebar, "BooruPanelBooruCopyLink:101");
-        Button open = ById<Button>(sidebar, "BooruPanelBooruOpenPost:101");
-        Button more = ById<Button>(sidebar, "BooruPanelPostActions:101");
         string[] initial = Measure(560, capture: true);
         Measure(240);
         Measure(320, capture: true);
@@ -572,6 +568,10 @@ public sealed class BooruMediaSidebarBooruDataTests
             view.ApplyMediaSidebarWidthForTests(width);
             Settle(window);
             Assert.Equal(width, sidebar.Bounds.Width);
+            Button load = ById<Button>(sidebar, "BooruPanelBooruLoad:101");
+            Button copy = ById<Button>(sidebar, "BooruPanelBooruCopyLink:101");
+            Button open = ById<Button>(sidebar, "BooruPanelBooruOpenPost:101");
+            Button more = ById<Button>(sidebar, "BooruPanelPostActions:101");
             Button[] shown = actions.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
             Assert.Same(load, shown[0]);
             Assert.Same(more, shown[^1]);

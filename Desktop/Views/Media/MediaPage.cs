@@ -415,6 +415,9 @@ public sealed partial class MediaPage : UserControl
                 loaded = cached;
             }
             if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
+            if (archive?.FirstTiles is { } first) ShowEarlyArchiveTiles(first);
+            if (archive != null && _snapshot is { Complete: false })
+                await PresentTask.WaitAsync(building.Token);
             if (loaded != null && _snapshot == null)
             {
                 var (visible, providerEntries) = await Task.Run(() =>

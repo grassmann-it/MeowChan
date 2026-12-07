@@ -49,7 +49,8 @@ internal static class ShowcaseData
             for (int post = 0; post < count; post++)
             {
                 int art = (index + post) % artwork.Length;
-                string postId = (900000001L + index * 100L + post).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                string postId = post == 0 ? threadId
+                    : (900000001L + index * 100L + post).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 string mediaId = "art-" + art.ToString("00");
                 string name = Subjects[art].ToLowerInvariant().Replace(' ', '-') + ".png";
                 string path = Path.Combine(directory, name);
@@ -59,10 +60,9 @@ internal static class ShowcaseData
                     expectedSize: artwork[art].Length, expectedMd5: md5, originalFileName: name);
                 using MemoryStream bytes = new(artwork[art], writable: false);
                 await store.CommitAsync(item, bytes, CancellationToken.None);
-                string firstPostId = (900000001L + index * 100L).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 string body = post == 0
                     ? "A landscape study in light, shape and colour.<br>Warm evening light meets cool mountain silhouettes. Fine horizontal strokes suggest reflections on the lake.<br>Original artwork from the demo sketchbook, saved locally for offline reading."
-                    : $"<a href='#p{firstPostId}'>&gt;&gt;{firstPostId}</a><br>Another view from the landscape sketchbook. Layered ridgelines, soft reflections and a quiet evening sky."
+                    : $"<a href='#p{threadId}'>&gt;&gt;{threadId}</a><br>Another view from the landscape sketchbook. Layered ridgelines, soft reflections and a quiet evening sky."
                         // One greentext line, so reader and export captures show the imageboard formatting.
                         + (post == 2 ? "<br><span class='quote'>&gt;the same lake, one hour later</span>" : string.Empty);
                 posts.Add(new CapturedPost(postId, post, PostFieldPresence.All, Epoch.AddMinutes(index + post),

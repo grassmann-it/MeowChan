@@ -279,7 +279,7 @@ public sealed class PageHeaderContractTests
         XElement page = XDocument.Load(Root("Desktop/Views/Archive/ArchivePage.axaml")).Root!;
         XElement Named(string name) => Assert.Single(page.Descendants(), e => (string?)e.Attribute(X + "Name") == name);
         XElement root = Named("ArchiveRoot");
-        Assert.Equal("*,Auto", (string?)root.Attribute("RowDefinitions"));
+        Assert.Equal("*,0", (string?)root.Attribute("RowDefinitions"));
         XElement split = Named("ArchiveSplit");
         Assert.Same(root, split.Parent);
         Assert.Null(split.Attribute("Grid.Row"));

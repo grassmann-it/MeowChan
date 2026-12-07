@@ -182,7 +182,7 @@ public partial class ReaderAndRasterDeltaTests
     // A plain list reload under the same applied query, as a live/work refresh does (no explicit cache invalidation).
     private static Task<bool> ArchiveListReload(ArchivePage page) => (Task<bool>)typeof(ArchivePage)
         .GetMethod("LoadListAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
-        .Invoke(page, [null, CancellationToken.None])!;
+        .Invoke(page, [null, CancellationToken.None, false])!;
 
     private static void ArchiveListSettle(ArchivePage page, Window window)
     {

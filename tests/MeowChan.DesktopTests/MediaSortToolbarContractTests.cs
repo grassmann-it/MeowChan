@@ -259,11 +259,15 @@ public sealed class MediaSortToolbarContractTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         MediaPage page = new(_ => throw new InvalidOperationException("The sort options do not read the library."));
-        var sort = Assert.IsType<PrefixedComboBox>(page.FindControl<Avalonia.Controls.Control>("MediaSort"));
+        Window window = new() { Content = page, Width = 1280, Height = 720 };
         int writes = 0;
         page.SaveSortAsync = (_, _) => { writes++; return Task.CompletedTask; };
         try
         {
+            window.Show();
+            window.UpdateLayout();
+            PrefixedComboBox sort = Assert.Single(page.GetVisualDescendants().OfType<PrefixedComboBox>(),
+                control => control.Name == "MediaSort");
             Assert.Equal(Enum.GetValues<MediaLibrarySort>().Length - 1, sort.Items.Count);
             Assert.DoesNotContain(sort.Items.OfType<MediaPage.SortChoice>(), choice => choice.Value == MediaLibrarySort.ByThread);
             var capture = Assert.Single(sort.Items.OfType<MediaPage.SortChoice>(), choice => choice.Value == MediaLibrarySort.Captured);
@@ -279,7 +283,11 @@ public sealed class MediaSortToolbarContractTests
                 }
             Assert.Equal(0, writes);
         }
-        finally { page.EndLifetime(); }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+        }
     });
 
     [Fact]

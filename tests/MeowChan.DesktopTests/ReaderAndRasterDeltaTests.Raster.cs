@@ -44,7 +44,8 @@ public partial class ReaderAndRasterDeltaTests
         Assert.Equal(page.FilterRevision, page.PublishedFilterRevision);
         Assert.Equal(RasterLarge / 10, page.ShownEntries.Count);
         Assert.All(page.ShownEntries, entry => Assert.Equal("s9", entry.Thread.Source));
-        Assert.Equal(library.Entries.Where(entry => entry.Thread.Source == "s9"), page.ShownEntries);
+        Assert.Equal(MediaLibraryView.Select(library.Entries.Where(entry => entry.Thread.Source == "s9"),
+            MediaLibrarySort.ByThread, includeMissing: false), page.ShownEntries);
     }, TimeSpan.FromMinutes(3));
 
     [Fact]

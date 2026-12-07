@@ -212,6 +212,8 @@
   "booru.toolbar.original": {"text": "Original", "reason": "“Original” is also the local label for the original file."},
   "booru.toolbar.page": {"text": "Page {0}", "reason": "French also uses “Page” for a numbered results page."},
   "booru.facts.original": {"text": "Original", "reason": "Same-spelling French term “Original” for the original file in the Details panel."},
+  "booru.facts.score": {"text": "Score", "reason": "The French term for the numeric provider score has the same spelling."},
+  "booru.facts.source": {"text": "Source", "reason": "The French label for the originating source has the same spelling."},
   "booru.toolbar.postCounter": {"text": "{0}/{1}", "reason": "Numeric counter template made of placeholders and a slash."},
   "booru.toolbar.pageShort": {"text": "P. {0}", "reason": "The compact French page label uses the same abbreviation “P.” (page)."}
 }

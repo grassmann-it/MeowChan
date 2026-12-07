@@ -897,6 +897,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private readonly StackPanel _details;
         private readonly Grid _mediaAndBody;
         private readonly Action _resetThumbnailViewport;
+        private string? _actionsLanguage;
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "LoadThumbnailAsync disposes the request after the decode has left its gate.")]
         private CancellationTokenSource? _pending;
         private GalleryEntry? _entry;
@@ -1092,11 +1093,10 @@ internal sealed class InspectorRecentPostList : MountedListBox
 
         private void RefreshPost()
         {
-            LocalizeActions();
             InspectorRecentPost? post = DataContext as InspectorRecentPost;
             _metadata.Text = post == null ? null : post.Metadata + " · " + post.MediaCount;
             _excerpt.Text = post?.Excerpt;
-            RefreshExcerptLines();
+            _excerpt.MaxLines = _owner._excerptLines;
             _subject.Text = post?.Subject;
             RefreshExpansion(updateAutomation: false);
         }
@@ -1223,9 +1223,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
 
         internal void LocalizeActions()
         {
-            InspectorPreviewActions.Localize(_read, InspectorPreviewAction.Reader);
-            InspectorPreviewActions.Localize(_gallery, InspectorPreviewAction.Gallery);
-            IconButtons.Apply(_more, "more-horizontal", Texts.T("detail.moreActions"));
+            _actionsLanguage = null;
             RefreshActions();
         }
 
@@ -1239,6 +1237,13 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private void RefreshActions()
         {
             if (DataContext is not InspectorRecentPost post || !_owner.IsPostExpanded(post.Id)) return;
+            if (_actionsLanguage != Texts.Language)
+            {
+                _actionsLanguage = Texts.Language;
+                InspectorPreviewActions.Localize(_read, InspectorPreviewAction.Reader);
+                InspectorPreviewActions.Localize(_gallery, InspectorPreviewAction.Gallery);
+                IconButtons.Apply(_more, "more-horizontal", Texts.T("detail.moreActions"));
+            }
             // The split pane carries these same actions under the reply's preview.
             _actions.IsVisible = !_owner.SplitMode || _owner.IsOpeningPost(post.Id)
                 || _owner._thumbnails?.GetValueOrDefault(post.Id) is not { Count: > 0 };

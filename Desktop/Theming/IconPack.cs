@@ -122,7 +122,8 @@ internal sealed record IconPack(string Name, string Author, string License, IRea
         byte[] image = StripPngMetadata(bytes);
         using var stream = new SKManagedStream(new MemoryStream(image, writable: false), disposeManagedStream: true);
         using SKCodec codec = SKCodec.Create(stream) ?? throw ThemePackArchive.Invalid();
-        if (codec.EncodedFormat != SKEncodedImageFormat.Png || codec.FrameCount != 1
+        // Static PNG decoders may report zero animation frames. The chunk scan has already rejected APNG.
+        if (codec.EncodedFormat != SKEncodedImageFormat.Png || codec.FrameCount > 1
             || codec.Info.Width != width || codec.Info.Height != height) throw ThemePackArchive.Invalid();
         using var bitmap = new SKBitmap(new SKImageInfo((int)width, (int)height, SKColorType.Bgra8888, SKAlphaType.Unpremul));
         if (bitmap.GetPixels() == IntPtr.Zero || codec.GetPixels(bitmap.Info, bitmap.GetPixels()) != SKCodecResult.Success)

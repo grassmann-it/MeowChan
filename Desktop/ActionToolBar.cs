@@ -895,6 +895,7 @@ public sealed class ActionToolBarPanel : StackPanel
         foreach (Control child in _shown) { natural += LeadingGap(last, child) + child.DesiredSize.Width; last = child; }
         // Reserve the popup host inside the shared slot.
         bool showMore = owner.More?.IsVisible == true;
+        double previousMoreWidth = ArrangedMoreWidth, previousMoreOffset = MoreOffset;
         ArrangedMoreWidth = showMore ? _moreSlot : 0;
         double moreWidth = ActionOverflowLayout.MenuSlot(showMore, natural, ArrangedMoreWidth);
         double right = Math.Max(0, finalSize.Width - moreWidth);
@@ -939,6 +940,8 @@ public sealed class ActionToolBarPanel : StackPanel
             previous = child;
         }
         _shown.Clear();
+        if (previousMoreWidth != ArrangedMoreWidth || (showMore && Math.Abs(previousMoreOffset - MoreOffset) > SlotTolerance))
+            owner.InvalidateMorePlacement();
         UpdateGroupSeparators();
         _separatorLayer.Arrange(new Rect(finalSize));
         return finalSize;

@@ -399,33 +399,40 @@ public sealed class PageHeaderToolbarTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         MediaPage page = new(_ => throw new InvalidOperationException("The header does not need archive data."));
+        Window window = new() { Content = page, Width = 1280, Height = 720 };
         try
         {
             page.AttachManagedImages(() => Task.CompletedTask,
                 (_, _, _) => throw new InvalidOperationException("This test only inspects the header."));
             page.AttachMediaTrash(() => Task.CompletedTask, (_, _, _) => Task.CompletedTask);
             page.IsAvailable = true;
-            PageHeader header = Assert.IsType<PageHeader>(page.FindControl<Control>("MediaTitleBar"));
+            window.Show();
+            window.UpdateLayout();
+            PageHeader header = Assert.Single(page.GetVisualDescendants().OfType<PageHeader>(), control => control.Name == "MediaTitleBar");
             Assert.Contains(PageHeader.ToolbarHeaderClass, header.Classes);
             Assert.Equal(PageHeaderRole.Context, PageHeader.GetRole(Assert.Single(header.Children.OfType<TrimTipTextBlock>())));
             Assert.Equal("MediaMore", Assert.Single(header.Children.Where(control => PageHeader.GetRole(control) == PageHeaderRole.More)).Name);
 
-            StackPanel actions = Assert.IsType<StackPanel>(page.FindControl<Control>("MediaHeaderActions"));
+            StackPanel actions = Assert.Single(header.Children.OfType<StackPanel>(), control => control.Name == "MediaHeaderActions");
             Assert.Equal(PageHeaderRole.Actions, PageHeader.GetRole(actions));
             // Layout closes the action slot; library upkeep (managed images, recycle bin) is in the one page menu.
             Assert.Equal("MediaToolbarEnd", Assert.Single(actions.Children.Where(control => control.IsVisible)).Name);
             Assert.Same(page.ToolbarRow, header.Parent);
-            Button managed = page.FindControl<Button>("MediaManagedImages")!;
+            Button managed = Assert.Single(actions.Children.OfType<Button>(), control => control.Name == "MediaManagedImages");
             Assert.Contains(managed, actions.Children);
             Assert.False(managed.IsVisible);
             Assert.Contains("media.toolbar.managed-images", page.HeaderMoreIds);
-            Button trash = page.FindControl<Button>("OpenMediaTrash")!;
+            Button trash = Assert.Single(actions.Children.OfType<Button>(), control => control.Name == "OpenMediaTrash");
             Assert.Contains(trash, actions.Children);
             Assert.False(trash.IsVisible);
             Assert.Equal(Texts.T("legacyTrash.title"), trash.Content);
             Assert.Contains("media.toolbar.trash", page.HeaderMoreIds);
         }
-        finally { page.EndLifetime(); }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+        }
     });
 
     [Theory]

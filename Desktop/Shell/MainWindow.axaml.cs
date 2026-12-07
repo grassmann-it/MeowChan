@@ -961,9 +961,13 @@ public partial class MainWindow : Window
         {
             if (_mediaWorkspaceSelected && _mediaPage is { } page)
             {
-                page.ResumeVisiblePanel();
-                RememberMediaProjection();
-                OpenActions.Start(() => page.ActivateAsync(rebuild: TakePendingLegacyMediaRebuild()), "media.restore");
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_isClosing || ShellHiddenNow || !_mediaWorkspaceSelected) return;
+                    page.ResumeVisiblePanel();
+                    RememberMediaProjection();
+                    OpenActions.Start(() => page.ActivateAsync(rebuild: TakePendingLegacyMediaRebuild()), "media.restore");
+                }, DispatcherPriority.Background);
             }
             if (_selectedPage == WorkspacePage.Archive || _largeReaderOpen) _archivePage?.ResumeAfterHidden();
             if (_selectedPage == WorkspacePage.Tagging) _taggingPage?.ResumeVisiblePanel();

@@ -56,10 +56,16 @@ public sealed partial class ActionToolBar
         };
     });
 
+    internal void InvalidateMorePlacement()
+    {
+        if (More?.Parent?.Parent is Chrome chrome) chrome.InvalidateMorePlacement();
+    }
+
     private sealed class Chrome : Panel
     {
         private readonly ActionToolBar _toolbar;
         private readonly Control _header, _presenter, _popupHost;
+        private bool _arrangingPresenter;
 
         internal Chrome(ActionToolBar toolbar, Control header, Control presenter, Control popupHost)
         {
@@ -81,12 +87,20 @@ public sealed partial class ActionToolBar
                 Math.Max(_header.DesiredSize.Height, _presenter.DesiredSize.Height));
         }
 
+        internal void InvalidateMorePlacement()
+        {
+            // The presenter can arrange its actions without arranging this chrome again.
+            if (!_arrangingPresenter) InvalidateArrange();
+        }
+
         protected override Size ArrangeOverride(Size finalSize)
         {
             double header = _header.DesiredSize.Width;
             _header.Arrange(new Rect(0, 0, header, finalSize.Height));
             double width = Math.Max(0, finalSize.Width - header);
-            _presenter.Arrange(new Rect(header, 0, width, finalSize.Height));
+            _arrangingPresenter = true;
+            try { _presenter.Arrange(new Rect(header, 0, width, finalSize.Height)); }
+            finally { _arrangingPresenter = false; }
             double more = _toolbar.DirectHost?.ArrangedMoreWidth ?? 0;
             double offset = _toolbar.DirectHost?.MoreOffset ?? Math.Max(0, width - more);
             _popupHost.Arrange(new Rect(header + offset, 0, more, finalSize.Height));

@@ -24,6 +24,7 @@ internal sealed class ArchiveIndexSession
     private long _databaseEpoch;
     private ArchiveIndexScope? _scope;
     private volatile MediaLibrarySnapshot? _current;
+    private volatile MediaLibrarySnapshot? _firstTiles;
     private Task<MediaLibrarySnapshot>? _refresh;
     private bool _refreshForced;
     private volatile MediaLibraryIndexCacheWrite? _write;
@@ -49,6 +50,7 @@ internal sealed class ArchiveIndexSession
     internal string DatabasePath => _database;
     internal Task<MediaLibrarySnapshot?> Initial { get; }
     internal MediaLibrarySnapshot? Current => _current;
+    internal MediaLibrarySnapshot? FirstTiles => _firstTiles;
     internal MediaLibraryIndexCacheWrite? CacheWrite => _write;
     internal event Action? Changed;
     internal event Action<MediaLibrarySnapshot>? FirstTilesReady;
@@ -116,6 +118,7 @@ internal sealed class ArchiveIndexSession
             _cache.Discard();
             _scope = scope;
             _databaseEpoch = epoch;
+            _firstTiles = null;
             _refused = null;
             _saved = null;
             _write = null;
@@ -137,6 +140,7 @@ internal sealed class ArchiveIndexSession
         {
             _cache.Discard();
             _scope = null;
+            _firstTiles = null;
             _current = null;
             Changed?.Invoke();
             return MediaLibrarySnapshot.Empty;
@@ -146,6 +150,7 @@ internal sealed class ArchiveIndexSession
         bool changed = prior == null || prior.Complete != built.Complete || !MediaLibrarySnapshot.SameContent(prior, built)
             || !prior.ArchiveThreads.SequenceEqual(built.ArchiveThreads) || !prior.Warnings.SequenceEqual(built.Warnings);
         MediaLibrarySnapshot current = changed ? built : prior!;
+        if (changed && prior != null) _firstTiles = null;
         _current = current;
 
         MediaLibraryIndexCacheWrite? previousWrite = _write;
@@ -181,6 +186,8 @@ internal sealed class ArchiveIndexSession
 
     private Task PublishFirstTiles(MediaLibrarySnapshot first)
     {
+        // A window can finish warming the archive before Media is first selected.
+        _firstTiles = first;
         FirstTilesReady?.Invoke(first);
         return Task.CompletedTask;
     }

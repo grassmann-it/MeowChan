@@ -14,7 +14,7 @@ public sealed class MediaBooruOverflowRegistrationTests
         Assert.Contains("WorkViewElement.SetId(_booruOpen, \"media.toolbar.booru\")", view);
         Assert.Contains("WorkViewElement.SetId(_sizeOverviewTool, \"media.toolbar.size-overview\")", view);
         Assert.Contains("WorkViewElement.SetId(_panelToggle, \"media.toolbar.panel\")", view);
-        Match controls = Regex.Match(view, @"private Button\[\] PageHeaderTools\(\) =>\s*\[(?<controls>.*?)\];",
+        Match controls = Regex.Match(view, @"private Button\[\] PageHeaderTools\(\) =>\s*_pageHeaderTools \?\?=\s*\[(?<controls>.*?)\];",
             RegexOptions.Singleline);
         Assert.True(controls.Success);
         Assert.Contains("_booruOpen", controls.Groups["controls"].Value);

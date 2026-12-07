@@ -58,8 +58,10 @@ public sealed class IconRuntimeTests
         foreach (string file in new[] { "Desktop/Shell/MainWindow.axaml", "Desktop/Views/Archive/ArchivePage.axaml", "Desktop/MenuItemTemplate.axaml" })
         {
             string root = FindRoot();
-            var attributes = XDocument.Load(Path.Combine(root, file)).Descendants().Attributes().ToArray();
-            var iconAttributes = attributes.Where(a => a.Name.LocalName is "IconRole.Name" or "IconRole.Glyph").ToArray();
+            XElement[] elements = XDocument.Load(Path.Combine(root, file)).Descendants().ToArray();
+            XAttribute[] iconAttributes = elements.SelectMany(element => element.Attributes().Where(attribute =>
+                attribute.Name.LocalName is "IconRole.Name" or "IconRole.Glyph"
+                || (attribute.Name.LocalName == "Role" && element.Name.LocalName == "IconGlyph"))).ToArray();
             Assert.NotEmpty(iconAttributes);
             foreach (XAttribute attribute in iconAttributes)
             {
