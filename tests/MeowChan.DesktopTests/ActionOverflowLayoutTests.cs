@@ -315,18 +315,6 @@ public sealed class ActionOverflowLayoutTests
     }
 
     [Fact]
-    public void AnItemUnderMoreIsJudgedByTheWidthItHadOnTheBar()
-    {
-        // Under "More" the item is measured in the popup's plain style (narrower); the bar width it last had decides.
-        Assert.Equal(90, ActionToolBarPanel.DecisionWidth(true, 90, 70));
-        // On the bar the measured width is the bar width.
-        Assert.Equal(70, ActionToolBarPanel.DecisionWidth(false, 90, 70));
-        // Never seen on the bar: the width measured where it is.
-        Assert.Equal(70, ActionToolBarPanel.DecisionWidth(true, double.NaN, 70));
-        Assert.Equal(70, ActionToolBarPanel.DecisionWidth(true, double.PositiveInfinity, 70));
-    }
-
-    [Fact]
     public void AnAlwaysItemTakesNoGapOnTheBarAndMoreReservesTheItemGapInFrontOfIt()
     {
         // The Always item sits under More from the start: its neighbours of one group stand one item gap apart (50 + 8 + 50).

@@ -6,7 +6,9 @@ using Avalonia.Controls.Documents;
 using Avalonia.Controls.Presenters;
 using Avalonia.Data;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 
 namespace MeowChan.Desktop.Controls;
@@ -25,6 +27,9 @@ internal class IconLabel : Panel
     private IDisposable? _tip;
     private string? _tipText;
     private IDisposable? _hiddenLabel;
+    private Size? _naturalTextSize;
+    private double _textMeasureScale;
+    private bool _fitHostUpdateQueued;
 
     // The TabItem template supplies a Viewbox and a header presenter as its two children.
     public IconLabel() => UseLayoutRounding = false;
@@ -37,12 +42,7 @@ internal class IconLabel : Panel
         label.MaxLines = wrap ? 2 : 1;
         label.TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
         label.TextTrimming = TextTrimming.CharacterEllipsis;
-        label.PropertyChanged += (_, change) =>
-        {
-            if (change.Property == TextBlock.TextProperty
-                && this.GetVisualAncestors().OfType<Button>().FirstOrDefault()?.Parent is ActionToolBar toolbar)
-                toolbar.InvalidateLabelWidths();
-        };
+        label.PropertyChanged += OnLabelMetricsChanged;
         Children.Add(new Viewbox { Child = icon, UseLayoutRounding = false, IsHitTestVisible = false });
         Children.Add(label);
         if (trailingIcon != null) Children.Add(trailingIcon);
@@ -67,7 +67,7 @@ internal class IconLabel : Panel
     internal string Text { get => Label.Text ?? string.Empty; set => Label.Text = value; }
     internal double SlotWidth => IconSlot.Child is IconGlyph glyph && WorkspaceIcons.IsChevron(glyph.Role)
         ? glyph.SlotSize : SlotForFont(Children[1].GetValue(TextElement.FontSizeProperty));
-    internal double LabelWidth { get; private set; }
+    internal double LabelWidth => NaturalTextSize().Width + LeadingGap;
 
     internal bool ShowLabel
     {
@@ -80,10 +80,45 @@ internal class IconLabel : Panel
         }
     }
 
-    internal double MeasureLabelWidth()
+    internal static bool IsTextMetricProperty(AvaloniaProperty property) =>
+        property == TextBlock.TextProperty || property == TextBlock.FontFamilyProperty
+        || property == TextBlock.FontSizeProperty || property == TextBlock.FontStyleProperty
+        || property == TextBlock.FontWeightProperty || property == TextBlock.FontStretchProperty
+        || property == TextBlock.FontFeaturesProperty || property == TextBlock.LetterSpacingProperty
+        || property == FlowDirectionProperty || property == TextBlock.LineHeightProperty;
+
+    private void OnLabelMetricsChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
     {
-        Children[1].Measure(Size.Infinity);
-        return Children[1].DesiredSize.Width + LabelGap;
+        if (!IsTextMetricProperty(change.Property) && change.Property != TextBlock.PaddingProperty) return;
+        _naturalTextSize = null;
+        this.FindLogicalAncestorOfType<ActionToolBar>()?.InvalidateLabelWidths();
+        if (!_fitHostUpdateQueued
+            && this.GetVisualAncestors().FirstOrDefault(ancestor => ancestor is ILabelFitHost) is Layoutable host)
+        {
+            // A compact item can keep the same desired size when its text changes.
+            _fitHostUpdateQueued = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                _fitHostUpdateQueued = false;
+                if (host.IsVisualAncestorOf(this)) host.InvalidateMeasure();
+            }, DispatcherPriority.Loaded);
+        }
+    }
+
+    internal double MeasureLabelWidth() => NaturalTextSize().Width + LabelGap;
+
+    private Size NaturalTextSize()
+    {
+        Control label = Children[1];
+        if (!label.IsVisible) return default;
+        double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        if (_naturalTextSize is { } cached && _textMeasureScale == scale) return cached;
+        label.Measure(Size.Infinity);
+        if (!label.IsVisible) return default;
+        _textMeasureScale = scale;
+        Size size = label.DesiredSize;
+        _naturalTextSize = size;
+        return size;
     }
 
     private Viewbox IconSlot => (Viewbox)Children[0];
@@ -97,22 +132,30 @@ internal class IconLabel : Panel
         double trailingWidth = trailing is null ? 0 : trailing.DesiredSize.Width + LabelGap;
         double slot = IconSlot.IsVisible ? SlotWidth : 0;
         IconSlot.Measure(new Size(slot, slot));
-        double width = MeasureLabelWidth() - (slot > 0 ? 0 : LabelGap);
-        if (LabelWidth != width)
-        {
-            LabelWidth = width;
-            // A hidden label can change width without changing the content's desired size.
-            if (this.GetVisualAncestors().FirstOrDefault(ancestor => ancestor is ILabelFitHost) is Layoutable host)
-                host.InvalidateMeasure();
-        }
-
+        Size natural = label is TextBlock ? NaturalTextSize() : default;
+        double labelInset = LabelInset.Left + LabelInset.Right;
+        double labelNeed = slot + natural.Width + LeadingGap + trailingWidth + labelInset;
         _labelFits = ShowLabel && label.IsVisible && (IconOnlyBelowWidth == 0
-            || availableSize.Width >= Math.Max(IconOnlyBelowWidth, slot + width + trailingWidth + LabelInset.Left + LabelInset.Right));
-        double inset = _labelFits ? LabelInset.Left + LabelInset.Right : 0;
+            || availableSize.Width >= Math.Max(IconOnlyBelowWidth, labelNeed));
+        double inset = _labelFits ? labelInset : 0;
         double labelSpace = Math.Max(0, availableSize.Width - slot - trailingWidth - inset - LeadingGap);
-        if (_labelFits && (labelSpace < label.DesiredSize.Width || availableSize.Height < label.DesiredSize.Height))
-            label.Measure(new Size(labelSpace, availableSize.Height));
-        double height = Math.Max(slot, Math.Max(label.DesiredSize.Height, trailing?.DesiredSize.Height ?? 0));
+        if (_labelFits)
+        {
+            bool constrained = label is not TextBlock || labelSpace < natural.Width || availableSize.Height < natural.Height;
+            label.Measure(constrained ? new Size(labelSpace, availableSize.Height) : Size.Infinity);
+        }
+        else if (label.IsVisible && !label.IsMeasureValid)
+        {
+            label.Measure(Size.Infinity);
+        }
+        if (_labelFits)
+        {
+            _hiddenLabel?.Dispose();
+            _hiddenLabel = null;
+        }
+        else _hiddenLabel ??= label.SetValue(OpacityProperty, 0, BindingPriority.Animation);
+        double labelHeight = _labelFits ? label.DesiredSize.Height : natural.Height;
+        double height = Math.Max(slot, Math.Max(labelHeight, trailing?.DesiredSize.Height ?? 0));
         return new Size(slot + (_labelFits ? label.DesiredSize.Width + LeadingGap : 0) + trailingWidth + inset, height);
     }
 
@@ -136,12 +179,6 @@ internal class IconLabel : Panel
         double iconStart = TextFirst && _labelFits ? x + textWidth + LeadingGap : x;
         IconSlot.Arrange(new Rect(Round(iconStart), centerY - slot / 2, slot, slot));
         double textHeight = label.DesiredSize.Height;
-        if (_labelFits)
-        {
-            _hiddenLabel?.Dispose();
-            _hiddenLabel = null;
-        }
-        else _hiddenLabel ??= label.SetValue(OpacityProperty, 0, BindingPriority.Animation);
         label.Arrange(_labelFits ? new Rect(Round(labelStart), centerY - textHeight / 2, textWidth, textHeight) : default);
         if (trailing != null)
             trailing.Arrange(new Rect(Round(x + contentWidth - trailing.DesiredSize.Width), centerY - trailing.DesiredSize.Height / 2,
