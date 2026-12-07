@@ -137,6 +137,19 @@ internal static class WorkspaceIcons
         Children = { leading, CreateChevron(compact: true) }
     };
 
+    internal static Control WithFlyoutChevron(Control face, bool compact = false)
+    {
+        IconGlyph chevron = CreateChevron(compact: compact);
+        Grid.SetColumn(chevron, 1);
+        return new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = compact ? WorkspaceMetrics.IconTextGapCompact : WorkspaceMetrics.IconTextGap,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { face, chevron }
+        };
+    }
+
     internal static IconGlyph Create(string key) => IsChevron(key) ? CreateChevron(key) : new()
     {
         Role = key,

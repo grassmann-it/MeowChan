@@ -122,7 +122,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         // choices decide a thread is a help popover beside the introduction (it was a folded expander).
         var introRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         var introText = Localized(Help(string.Empty), c => c.Text = Texts.T("wizard.intro"));
-        var selectionHelp = new HelpButton { Name = "BoardAdmissionHelpButton", HelpKey = "help.admissionRules", VerticalAlignment = VerticalAlignment.Top };
+        var selectionHelp = new HelpButton { Name = "BoardAdmissionHelpButton", HelpKey = "help.admissionRules", ShowFlyoutChevron = true, VerticalAlignment = VerticalAlignment.Top };
         Grid.SetColumn(selectionHelp, 1);
         introRow.Children.Add(introText);
         introRow.Children.Add(selectionHelp);

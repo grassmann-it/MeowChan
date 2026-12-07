@@ -184,7 +184,7 @@ public partial class PerformancePage : UserControl, IDisposable
         ExportTsvButton.Content = Texts.T("perf.export");
         CommandBindings.EnsureIconBeforeText(ExportTsvButton, "save");
         ClearHistoryButton.Content = Texts.T("perf.clear") + "…";
-        CommandBindings.EnsureIconBeforeText(ClearHistoryButton, "rotate-ccw");
+        CommandBindings.EnsureIconBeforeText(ClearHistoryButton, "rotate-ccw", opensMenu: true);
         PerformanceHelpButton.Refresh();
         ApplyClearConfirmationTexts();
 

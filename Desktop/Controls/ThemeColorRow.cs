@@ -54,9 +54,13 @@ internal sealed class ThemeColorRow : Border
         Padding = new Thickness(0, WorkspaceMetrics.Space8);
         BorderThickness = new Thickness(0, 0, 0, 1);
         this[!BorderBrushProperty] = new DynamicResourceExtension("Workspace.Border");
-        _swatch = new Button { Name = "ThemeColorSwatch_" + role.Id, Padding = new Thickness(0), Width = ThemeColorsMetrics.Swatch, Height = ThemeColorsMetrics.Swatch,
+        var chevron = WorkspaceIcons.CreateChevron(compact: true);
+        Grid.SetColumn(chevron, 1);
+        var swatchContent = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _swatchFill, chevron } };
+        _swatch = new Button { Name = "ThemeColorSwatch_" + role.Id, Padding = new Thickness(0, 0, WorkspaceMetrics.Space4, 0),
+            Width = ThemeColorsMetrics.Swatch + WorkspaceMetrics.ChevronCompact + WorkspaceMetrics.Space4, Height = ThemeColorsMetrics.Swatch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Top, Content = _swatchFill };
+            VerticalAlignment = VerticalAlignment.Top, Content = swatchContent };
         _swatchFill.Margin = new Thickness(WorkspaceMetrics.Space4);
         _swatchFill.BorderThickness = new Thickness(1);
         _swatchFill[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Badge");

@@ -172,7 +172,7 @@ public sealed class ShortcutEditor : UserControl
         // HB2: what makes two shortcuts conflict is a help popover right after the card heading (SP1), not a line of its own.
         _heading.VerticalAlignment = VerticalAlignment.Center;
         _heading.TextWrapping = TextWrapping.Wrap;
-        var conflictHelp = new MeowChan.Desktop.Controls.HelpButton { Name = "SettingsShortcutsHelpButton", HelpKey = "help.shortcuts" };
+        var conflictHelp = new MeowChan.Desktop.Controls.HelpButton { Name = "SettingsShortcutsHelpButton", HelpKey = "help.shortcuts", ShowFlyoutChevron = true };
         var headingRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
         headingRow.Classes.Add("settings-section-header");
         headingRow.Children.Add(new MeowChan.Desktop.Controls.LabelHelpPanel { Spacing = 8, Children = { _heading, conflictHelp } });

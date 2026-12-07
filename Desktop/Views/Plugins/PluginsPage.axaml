@@ -29,7 +29,7 @@
           <WrapPanel x:Name="PluginsHeaderActions">
             <Button x:Name="PluginsAdd" wv:WorkViewElement.Id="plugins.header.add" MaxHeight="36" Click="OnAddClick" />
           </WrapPanel>
-          <controls:HelpButton x:Name="PluginsHelpButton" HelpKey="help.plugins" MaxHeight="36" IsEnabled="{Binding #PluginsHeaderActions.IsEnabled}" />
+          <controls:HelpButton x:Name="PluginsHelpButton" HelpKey="help.plugins" ShowFlyoutChevron="True" MaxHeight="36" IsEnabled="{Binding #PluginsHeaderActions.IsEnabled}" />
         </StackPanel>
         <Button x:Name="PluginsMoreButton" controls:PageHeader.Role="More" Classes="bar-flat icon-square"
                 MaxHeight="36" VerticalAlignment="Center" Click="OnPluginsMoreClick" />

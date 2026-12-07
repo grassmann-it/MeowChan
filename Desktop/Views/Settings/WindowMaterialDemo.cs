@@ -2,6 +2,7 @@ using System;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Desktop.Controls;
@@ -19,7 +20,8 @@ internal sealed class WindowMaterialDemo : Window
     private readonly Border _sidebar;
     private readonly Border _settingsHeader;
     private readonly Border _dock;
-    private readonly Button _popupButton = new() { HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right };
+    private readonly Button _popupButton = new() { HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly TextBlock _popupLabel = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly MenuItem _popupItem = new();
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _sidebarTitle = Heading();
@@ -63,6 +65,7 @@ internal sealed class WindowMaterialDemo : Window
         _settingsHeader.Classes.Add("shell-bar");
         var content = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { _settingsHeader, examples } };
         Grid.SetRow(examples, 1);
+        _popupButton.Content = WorkspaceIcons.WithFlyoutChevron(_popupLabel);
         _popupButton.Flyout = new MenuFlyout { Items = { _popupItem } };
         _dock = new Border { Padding = new Thickness(12, 4), BorderThickness = new Thickness(0, 1, 0, 0), Child = _popupButton };
         _dock.Classes.Add("shell-bar");
@@ -114,7 +117,8 @@ internal sealed class WindowMaterialDemo : Window
         _sidebarTitle.Text = Texts.T(WindowMaterialTexts.Prefix + "sidebar");
         _cardsTitle.Text = Texts.T(WindowMaterialTexts.Prefix + "cards");
         _listTitle.Text = Texts.T(WindowMaterialTexts.Prefix + "list");
-        _popupButton.Content = WindowMaterialTexts.Zone(WindowMaterialZones.Popups);
+        _popupLabel.Text = WindowMaterialTexts.Zone(WindowMaterialZones.Popups);
+        AutomationProperties.SetName(_popupButton, _popupLabel.Text);
         _popupItem.Header = Texts.T(WindowMaterialTexts.Prefix + "demo");
         _sidebarDownloads.Text = _downloadCard.Text = Texts.T("nav.downloads");
         _sidebarArchive.Text = _archiveCard.Text = Texts.T("nav.archive");

@@ -211,9 +211,11 @@ public partial class MainWindow
         AutomationProperties.SetHelpText(item, tip);
     }
 
-    private static void SetInspectorIcon(ContentControl control, string icon, string labelKey)
+    private static void SetInspectorIcon(ContentControl control, string icon, string labelKey, bool opensMenu = false)
     {
-        control.Content ??= CommandBindings.NamedIcon(icon);
+        control.Content ??= opensMenu
+            ? WorkspaceIcons.WithFlyoutChevron(CommandBindings.NamedIcon(icon), compact: true)
+            : CommandBindings.NamedIcon(icon);
         string label = Texts.T(labelKey);
         SetInspectorControlText(control, label, label);
     }

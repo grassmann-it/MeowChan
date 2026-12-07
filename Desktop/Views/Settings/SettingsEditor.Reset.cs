@@ -93,7 +93,7 @@ public partial class SettingsEditor
     private void InitializeResetIcons()
     {
         foreach (string name in SectionResetButtonNames.Concat(GroupResetButtonNames))
-            if (this.FindControl<Button>(name) is { } button) CommandBindings.EnsureIconBeforeText(button, "rotate-ccw");
+            if (this.FindControl<Button>(name) is { } button) CommandBindings.EnsureIconBeforeText(button, "rotate-ccw", opensMenu: true);
         foreach (string name in GroupResetButtonNames)
             if (this.FindControl<Button>(name) is { } button) button.IsVisible = false;
         ResetDownloadsButton.IsVisible = false;
@@ -125,7 +125,7 @@ public partial class SettingsEditor
         Grid.SetColumn(button, 1);
         WorkViewMoreSurface.PrepareKeyboardToggle(button);
         AutomationProperties.SetAutomationId(button, name);
-        CommandBindings.EnsureIconBeforeText(button, "rotate-ccw");
+        CommandBindings.EnsureIconBeforeText(button, "rotate-ccw", opensMenu: true);
         UpdateSectionResetMenuButtonPresentation(button, sectionScope);
         button.Click += (_, _) => ToggleSectionResetMenu(button, sectionScope);
         if (sectionResetButton.Parent is Grid header) header.Children.Add(button);

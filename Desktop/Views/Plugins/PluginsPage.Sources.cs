@@ -168,8 +168,9 @@ public partial class PluginsPage
             if (name is "PluginApproveSdkTransition" or "PluginReviewRepair")
             {
                 string label = Texts.T(name == "PluginReviewRepair" ? "plugins.repair.review" : "plugins.sdkTransition.action");
-                target.Content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
-                    Children = { CommandBindings.NamedIcon("check"), new TextBlock { Text = label } } };
+                var face = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
+                    Children = { CommandBindings.NamedIcon("check"), new TextBlock { Text = label, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center } } };
+                target.Content = name == "PluginApproveSdkTransition" ? WorkspaceIcons.WithFlyoutChevron(face) : face;
                 AutomationProperties.SetName(target, label);
             }
             else CommandBindings.ApplyLabeled(target, id, CommandCatalog.Label(id));

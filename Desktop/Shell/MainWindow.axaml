@@ -698,7 +698,8 @@
                                 <Panel x:Name="InspectorTabStatistics" Grid.Column="1" Margin="8,0" />
                                 <Button x:Name="InspectorMediaShowAll" Grid.Column="2" Classes="ghost" Click="OnInspectorShowAllMedia" IsVisible="False" />
                                 <Panel x:Name="InspectorTabProblemActions" Grid.Column="3" />
-                                <Button x:Name="InspectorMediaSettings" Grid.Column="4" Classes="ghost icon-square" VerticalAlignment="Top" Margin="0,0,4,0">
+                                <Button x:Name="InspectorMediaSettings" Grid.Column="4" Classes="ghost icon-square" VerticalAlignment="Top"
+                                        Width="{DynamicResource Workspace.Size.IconFlyout}" Margin="0,0,4,0">
                                     <Button.Flyout>
                                         <Flyout Placement="TopEdgeAlignedRight" FlyoutPresenterClasses="workspace-popover"
                                                 Opening="OnInspectorMediaSettingsOpening" Opened="OnInspectorMediaSettingsOpened" Closed="OnInspectorMediaSettingsClosed">

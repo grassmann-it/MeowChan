@@ -193,11 +193,11 @@ public static class CommandBindings
         IconRuntime.FollowNative(item, CommandCatalog.Get(id).Icon, IsDarkNativeMenu);
 
     public static void Apply(Button button, string id, Func<string?>? unavailableReason = null,
-        bool iconOnly = false, int iconSize = 16, bool iconWithLabel = false, string? keyContext = null)
+        bool iconOnly = false, int iconSize = 16, bool iconWithLabel = false, string? keyContext = null, bool opensMenu = false)
     {
         Track(button, id);
-        Observe(button, () => Apply(button, id, unavailableReason, iconOnly, iconSize, iconWithLabel, keyContext));
-        PresentButton(button, id, unavailableReason, iconOnly, iconSize, iconWithLabel, keyContext);
+        Observe(button, () => Apply(button, id, unavailableReason, iconOnly, iconSize, iconWithLabel, keyContext, opensMenu));
+        PresentButton(button, id, unavailableReason, iconOnly, iconSize, iconWithLabel, keyContext, opensMenu);
     }
 
     // The owning view routes this key from its working control. A visible sibling's button must never claim it.
@@ -230,12 +230,12 @@ public static class CommandBindings
         ApplyLabeled(button, id, visibleLabel, null, iconSize);
 
     internal static void ApplyLabeled(Button button, string id, string visibleLabel, Func<string, string>? describe,
-        int iconSize = 16, string? keyContext = null, bool wrapLabel = false)
+        int iconSize = 16, string? keyContext = null, bool wrapLabel = false, bool opensMenu = false)
     {
         Track(button, id);
-        Observe(button, () => ApplyLabeled(button, id, visibleLabel, describe, iconSize, keyContext, wrapLabel));
+        Observe(button, () => ApplyLabeled(button, id, visibleLabel, describe, iconSize, keyContext, wrapLabel, opensMenu));
         button.Classes.Set("command-icon", true);
-        ApplyButtonContent(button, id, iconSize, visibleLabel, wrapLabel);
+        ApplyButtonContent(button, id, iconSize, visibleLabel, wrapLabel, opensMenu);
         string tip = CommandCatalog.ShortcutTooltipDisplay(id, keyContext) is string shortcut
             ? visibleLabel + " · " + shortcut : visibleLabel;
         tip = describe?.Invoke(tip) ?? tip;
@@ -258,8 +258,9 @@ public static class CommandBindings
 
         TextBlock? text = withLabel ? new TextBlock { Text = label } : null;
         Control icon = ButtonIcon(id, iconSize, text);
-        Control content = text == null ? icon : new IconLabel(icon, text, wrap: wrapLabel,
-            trailingIcon: opensMenu ? WorkspaceIcons.CreateMenuChevron(text) : null);
+        Control content = text is { } labelText
+            ? new IconLabel(icon, labelText, wrap: wrapLabel, trailingIcon: opensMenu ? WorkspaceIcons.CreateMenuChevron(labelText) : null)
+            : opensMenu ? WorkspaceIcons.WithFlyoutChevron(icon, compact: true) : icon;
         button.Content = content;
         ButtonContents.Remove(button);
         ButtonContents.Add(button, new ButtonContent(id, iconSize, withLabel, wrapLabel, opensMenu, content, text));

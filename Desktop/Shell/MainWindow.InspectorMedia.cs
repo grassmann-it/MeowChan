@@ -124,7 +124,7 @@ public partial class MainWindow
 
     private void LocalizeInspectorMedia()
     {
-        SetInspectorIcon(InspectorMediaSettings, "sliders", "detail.previewSettings");
+        SetInspectorIcon(InspectorMediaSettings, "sliders", "detail.previewSettings", opensMenu: true);
         IconButtons.WithText(InspectorMediaShowAll, CommandCatalog.Get("thread.show-in-media").Icon);
         InspectorInfoTabLabel.Text = Texts.T("detail.infoTab");
         AutomationProperties.SetName(InspectorInfoTab, InspectorInfoTabLabel.Text);

@@ -1080,6 +1080,7 @@
         <CornerRadius x:Key="Workspace.Radius.TabTop">4,4,0,0</CornerRadius>
         <CornerRadius x:Key="Workspace.Radius.ControlBottom">0,0,4,4</CornerRadius>
         <x:Double x:Key="Workspace.Size.Control">32</x:Double>
+        <x:Double x:Key="Workspace.Size.IconFlyout">44</x:Double>
         <x:Double x:Key="Workspace.Size.HeaderIcon">30</x:Double>
         <x:Double x:Key="Workspace.Size.ChromeUtility">32</x:Double>
         <x:Double x:Key="Workspace.Size.Rating">32</x:Double>
@@ -2803,6 +2804,9 @@
              look. The help button keeps the standard button theme, restyled flat here. -->
         <Setter Property="Theme" Value="{DynamicResource {x:Type Button}}" />
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
+    </Style>
+    <Style Selector="Button.help-round.flyout-chevron">
+        <Setter Property="Width" Value="{DynamicResource Workspace.Size.IconFlyout}" />
     </Style>
     <Style Selector="Button.help-round /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />

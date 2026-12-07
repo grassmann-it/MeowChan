@@ -82,7 +82,7 @@
                             <TextBlock Tag="diagnostics.includeWaiting" Classes="localized" TextWrapping="NoWrap" />
                         </CheckBox>
                         <Button x:Name="DiagnosticClearFilters" IsEnabled="False" Click="OnClearDiagnosticFilters" />
-                        <controls:HelpButton x:Name="DiagnosticCountsHelpButton" HelpKey="help.diagnosticCounts" />
+                        <controls:HelpButton x:Name="DiagnosticCountsHelpButton" HelpKey="help.diagnosticCounts" ShowFlyoutChevron="True" />
                     </WrapPanel>
                 </Expander>
                 <!-- Row counts and actionable targets describe the same filtered scope. -->
