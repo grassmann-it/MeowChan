@@ -754,7 +754,8 @@ public sealed class DownloadsBooruWatcherTests
             Assert.False(check.IsEnabled);
             Assert.False(pause.IsEnabled);
             Assert.True(openBooru.IsEnabled);
-            Assert.False(openMedia.IsVisible);
+            Assert.True(openMedia.IsVisible);
+            Assert.False(openMedia.IsEnabled);
 
             // Shortcut check must stay blocked while content choice is unconfirmed.
             Control origin = list.ContainerFromIndex(0) ?? list;
@@ -777,7 +778,7 @@ public sealed class DownloadsBooruWatcherTests
                     && composition.WatcherHost.Scheduler.IsLoaded && composition.WatcherHost.Scheduler.GetSnapshot().Running,
                     "watcher scheduler start after content confirmation");
                 await BooruTestSupport.WaitAsync(() => !contentRules.IsVisible && check.IsEnabled && pause.IsEnabled
-                    && openMedia.IsVisible && counts.Text == Texts.T("downloads.watcher.count.Local", 1),
+                    && openMedia.IsVisible && openMedia.IsEnabled && counts.Text == Texts.T("downloads.watcher.count.Local", 1),
                     "live watcher actions and General-only findings after content confirmation");
                 Assert.Equal(3, list.ItemCount);
             }

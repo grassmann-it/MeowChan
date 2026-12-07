@@ -226,6 +226,7 @@ internal sealed class FakeBooruWatcherPort : IBooruWatcherPort
     private readonly BooruManualClock _clock;
     private readonly List<BooruWatcherView> _watchers = new();
     private int _next = 1;
+    private long _findingsRevision;
 
     internal BooruCatalogUsageView? CatalogUsage { get; set; }
     public Task<BooruCatalogUsageView?> GetCatalogUsageAsync(CancellationToken cancellationToken) =>
@@ -244,6 +245,8 @@ internal sealed class FakeBooruWatcherPort : IBooruWatcherPort
     internal Func<string, BooruPostKey, bool>? OnOpenFinding { get; set; }
 
     public event Action? Changed;
+    public event Action? FindingsChanged;
+    public long FindingsRevision => Interlocked.Read(ref _findingsRevision);
     public event Action<BooruWatcherCheckNotice>? CheckQueued;
 
     internal void RaiseCheckQueued(BooruWatcherCheckNotice notice) => CheckQueued?.Invoke(notice);
@@ -256,6 +259,12 @@ internal sealed class FakeBooruWatcherPort : IBooruWatcherPort
     }
 
     internal void RaiseChanged() => Changed?.Invoke();
+
+    internal void RaiseFindingsChanged()
+    {
+        Interlocked.Increment(ref _findingsRevision);
+        FindingsChanged?.Invoke();
+    }
 
     private void Record(string call) { lock (_gate) Calls.Add(call); }
 

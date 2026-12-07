@@ -20,6 +20,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Tests.Shared;
 
@@ -28,6 +29,216 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class DownloadsWatcherPolishTests
 {
+    [Theory]
+    [InlineData(288, "de")]
+    [InlineData(520, "en")]
+    public void DetailsBoundsStayFixedThroughCheckAndDownload(int dockWidth, string language) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        try { await CheckWatcherBoundsAsync(dockWidth, language); }
+        finally { Texts.SetLanguage(previousLanguage); }
+    });
+
+    private static async Task CheckWatcherBoundsAsync(int dockWidth, string language)
+    {
+        using TempDirectory profile = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced",
+            ShowBooruTools = true, AutomaticUpdateChecks = false, DownloadsInspectorDockWidth = dockWidth, Language = language
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost session = new(profile.Path, [],
+            updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
+        BooruUiHarness harness = new();
+        DateTimeOffset now = harness.Clock.GetUtcNow();
+        DanbooruWatcherCheckSummary noNew = new(DanbooruWatcherCheckKind.Completed, now, now, 1, 0, 0, 0, 0, 0, 0);
+        BooruWatcherView active = BooruUiFixtures.Watcher("w-layout", "cat", clock: harness.Clock) with { LastCheck = noNew };
+        harness.Watchers.Seed(active);
+        session.BooruServices = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock) { Content = ReadyContent() };
+        await using MainWindow window = new(session) { Width = 1440, Height = 850, Classes = { MotionPolicy.OffClass } };
+        await ShowAndRestoreAsync(window);
+        Texts.SetLanguage(language);
+
+        string source = harness.Search.ProviderId;
+        await session.RecordBooruWatcherVisitAsync(new(source, harness.Search.InstanceId, active.WatcherId), []);
+        BooruCatalogStore catalog = new(profile.Path, session.ProfileLeaseForTests);
+        for (int id = 1; id <= 9; id++) Observe(id, now.AddMinutes(id));
+        Save("8");
+
+        T Find<T>(string name) where T : Control => window.FindControl<T>(name)!;
+        ListBox watchers = Find<ListBox>("DownloadsWatcherList");
+        ListBox findings = Find<ListBox>("DownloadsWatcherFindingsList");
+        TextBlock status = Find<TextBlock>("DownloadsWatcherStatus");
+        TextBlock nextCheck = Find<TextBlock>("DownloadsWatcherTiming");
+        TextBlock message = Find<TextBlock>("DownloadsWatcherMessage");
+        TextBlock counts = Find<TextBlock>("DownloadsWatcherCounts");
+        TextBlock heading = Find<TextBlock>("DownloadsWatcherFindingsHeading");
+        TextBlock newCount = Find<TextBlock>("DownloadsWatcherNewFindingsText");
+        Button check = Find<Button>("DownloadsWatcherCheck");
+        Button openMedia = Find<Button>("DownloadsWatcherOpenMedia");
+        string[] names =
+        [
+            "DownloadsWatcherHeading", "DownloadsWatcherQuery", "DownloadsWatcherStatusChip", "DownloadsWatcherStatus",
+            "InspectorCloseButton", "DownloadsWatcherSource", "DownloadsWatcherLastCheck", "DownloadsWatcherTiming",
+            "DownloadsWatcherCheck", "DownloadsWatcherPause", "DownloadsWatcherMore", "DownloadsWatcherOpenBooru",
+            "DownloadsWatcherOpenLatestLocal", "DownloadsWatcherMessage", "DownloadsWatcherFindingsHeading",
+            "DownloadsWatcherNewFindings", "DownloadsWatcherNewFindingsIcon", "DownloadsWatcherNewFindingsText",
+            "DownloadsWatcherCounts", "DownloadsWatcherFindingsPage", "DownloadsWatcherFindingsPrevious",
+            "DownloadsWatcherFindingsNext", "DownloadsWatcherOpenPost", "DownloadsWatcherOpenMedia", "DownloadsWatcherFindingsList"
+        ];
+        Control[] controls = names.Select(Find<Control>).ToArray();
+
+        Find<TabControl>("DownloadsTabs").SelectedItem = Find<TabItem>("BooruWatchersTab");
+        await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 1, "the watcher row");
+        watchers.SelectedIndex = 0;
+        await BooruTestSupport.WaitAsync(() => check.IsEnabled && findings.ItemCount == 8
+            && newCount.Text == Texts.T("downloads.watcher.visit.onlyNew", 9), "the active watcher and its first page");
+        Assert.False(openMedia.IsEnabled);
+        Assert.Equal(Texts.T("downloads.watcher.check.noNewFindings"), message.Text);
+        Rect[] initial = Measure();
+        Rect row = BoundsIn(FirstFinding(), window);
+        Rect icon = BoundsIn(FindingIcon(), window);
+        string? activeTiming = nextCheck.Text;
+
+        // A provider can return long counts during a check while the next run is unscheduled.
+        const int largeCount = 123456789;
+        await PublishAsync(active with
+        {
+            Status = BooruWatcherStatus.Checking, NextCheckAt = null,
+            LastCheck = noNew with { NewPosts = largeCount, Queued = largeCount }
+        });
+        await BooruTestSupport.WaitAsync(() => status.Text == Texts.T("downloads.watcher.state.Checking")
+            && nextCheck.Text == Texts.T("booru.ui.watcher.nextCheck", Texts.T("booru.ui.watcher.notScheduled"))
+            && message.Text == Texts.T("booru.ui.watcher.msg.checked", largeCount, largeCount), "the checking presentation");
+        Assert.False(check.IsEnabled);
+        AssertBounds(initial, Measure(), names);
+        Assert.Equal(2, message.MaxLines);
+        Assert.Equal(TextTrimming.CharacterEllipsis, message.TextTrimming);
+        if (Assert.IsType<TrimTipTextBlock>(message).IsTrimmed) Assert.Equal(message.Text, ToolTip.GetTip(message));
+
+        // A watcher is scheduled again while its originals are in the queue.
+        Observe(10, now.AddDays(-1));
+        catalog.SetOriginalIntent(source, "9", BooruOriginalIntent.Requested);
+        harness.Watchers.RaiseFindingsChanged();
+        harness.Queue.RaiseLocalStatesChanged();
+        await PublishAsync(active with { LastCheck = null, NextCheckAt = now.AddHours(2) });
+        await BooruTestSupport.WaitAsync(() => status.Text == Texts.T("downloads.watcher.state.Waiting")
+            && message.Text == "" && heading.Text == Texts.T("downloads.watcher.findingsCount", 10)
+            && newCount.Text == Texts.T("downloads.watcher.visit.onlyNew", 10)
+            && counts.Text!.Contains(Texts.T("downloads.watcher.count.Pending", 1), StringComparison.Ordinal)
+            && findings.Items[0] is DownloadsWatcherFinding { Post.PostId: "9", State: DownloadsWatcherFindingState.Pending },
+            "the downloading presentation");
+        Assert.False(openMedia.IsEnabled);
+        AssertBounds(initial, Measure(), names);
+        AssertFindingBounds();
+        Assert.Equal(WorkspaceIcons.Refresh, FindingIcon().Role);
+
+        Save("9");
+        harness.Watchers.RaiseFindingsChanged();
+        harness.Queue.RaiseLocalStatesChanged();
+        await PublishAsync(active with { LastCheckedAt = now });
+        await BooruTestSupport.WaitAsync(() => check.IsEnabled && openMedia.IsEnabled && nextCheck.Text == activeTiming
+            && message.Text == Texts.T("downloads.watcher.check.noNewFindings")
+            && counts.Text!.Contains(Texts.T("downloads.watcher.count.Local", 2), StringComparison.Ordinal)
+            && findings.Items[0] is DownloadsWatcherFinding { Post.PostId: "9", State: DownloadsWatcherFindingState.Local },
+            "the saved original and active watcher");
+        AssertBounds(initial, Measure(), names);
+        AssertFindingBounds();
+        Assert.Equal(WorkspaceIcons.Check, FindingIcon().Role);
+
+        Rect[] Measure()
+        {
+            window.UpdateLayout();
+            return controls.Select(control => BoundsIn(control, window)).ToArray();
+        }
+
+        ListBoxItem FirstFinding() => Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(0));
+        IconGlyph FindingIcon() => Assert.Single(FirstFinding().GetVisualDescendants().OfType<IconGlyph>());
+        void AssertFindingBounds() => AssertBounds([row, icon],
+            [BoundsIn(FirstFinding(), window), BoundsIn(FindingIcon(), window)], ["finding row", "finding icon"]);
+
+        void Observe(int id, DateTimeOffset at) => catalog.RecordObservation(new(source,
+            id.ToString(System.Globalization.CultureInfo.InvariantCulture), BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General),
+            at, BooruFindingKind.Watcher, active.WatcherId, active.Query);
+
+        void Save(string id)
+        {
+            string path = Path.Combine(profile.Path, id + ".png");
+            File.WriteAllBytes(path, BooruUiFixtures.Png(1));
+            catalog.LinkLocalAsset(source, id, "asset-" + id, path);
+        }
+
+        Task PublishAsync(BooruWatcherView watcher)
+        {
+            harness.Watchers.OnList = () => [watcher with { FindingsRevision = harness.Watchers.FindingsRevision }];
+            return session.GetBooruWatcherList(session.BooruServices!).RefreshAsync();
+        }
+    }
+
+    [Fact]
+    public void ThreadHeaderBoundsStayFixedThroughCheckAndDownload() => DownloadWindowFixture.Run(fixture =>
+    {
+        DesktopThreadEntry entry = DownloadWindowFixture.Thread(1);
+        fixture.ShowThreads([entry], 1);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+        string[] names =
+        [
+            "InspectorTitle", "InspectorSource", "InspectorStatusChip", "InspectorStatus", "InspectorActionRow",
+            "InspectorReadPosts", "InspectorPauseButton", "InspectorCheckButton", "InspectorFolderAction",
+            "InspectorBrowserAction", "InspectorMoreActions", "InspectorProgress", "InspectorProgressBar"
+        ];
+        Control[] controls = names.Select(fixture.Find<Control>).ToArray();
+        Rect[] Measure() => controls.Select(control => BoundsIn(control, fixture.Window)).ToArray();
+        Rect[] initial = Measure();
+        string? initialStatus = fixture.Find<TextBlock>("InspectorStatus").Text;
+        string? initialProgress = fixture.Find<TextBlock>("InspectorProgress").Text;
+
+        fixture.ShowThreads([entry with
+        {
+            Snapshot = entry.Snapshot with
+            {
+                Activity = ThreadActivity.Checking,
+                Title = string.Join(" ", Enumerable.Repeat("Long thread title", 10))
+            }
+        }]);
+        Assert.False(fixture.Find<Button>("InspectorCheckButton").IsEnabled);
+        Assert.NotEqual(initialStatus, fixture.Find<TextBlock>("InspectorStatus").Text);
+        AssertBounds(initial, Measure(), names);
+
+        fixture.ShowThreads([entry with
+        {
+            Snapshot = entry.Snapshot with { Activity = ThreadActivity.Downloading, KnownMedia = 123456789, CompletedMedia = 12345678 }
+        }], 1);
+        Assert.NotEqual(initialProgress, fixture.Find<TextBlock>("InspectorProgress").Text);
+        AssertBounds(initial, Measure(), names);
+
+        fixture.ShowThreads([entry], 1);
+        Assert.Equal(initialStatus, fixture.Find<TextBlock>("InspectorStatus").Text);
+        AssertBounds(initial, Measure(), names);
+        return Task.CompletedTask;
+    });
+
+    private static Rect BoundsIn(Control control, MainWindow window)
+    {
+        Assert.True(control.IsEffectivelyVisible, control.Name);
+        Assert.True(control.Bounds.Width > 0 && control.Bounds.Height > 0, $"{control.Name}: {control.Bounds}");
+        return new Rect(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+    }
+
+    private static void AssertBounds(Rect[] expected, Rect[] actual, string[] names)
+    {
+        for (int i = 0; i < names.Length; i++)
+        {
+            (Rect before, Rect after) = (expected[i], actual[i]);
+            Assert.True(Math.Abs(before.X - after.X) <= .5 && Math.Abs(before.Y - after.Y) <= .5
+                && Math.Abs(before.Width - after.Width) <= .5 && Math.Abs(before.Height - after.Height) <= .5,
+                $"{names[i]} moved from {before} to {after}.");
+        }
+    }
+
     [Fact]
     public void FindingRowsKeepEightDipIconGapRightAlignedUntrimmedTimeAndRefreshPendingIconAcrossLanguages() =>
         BooruComponentDispatcher.Run(async () =>
@@ -115,9 +326,11 @@ public sealed class DownloadsWatcherPolishTests
                         TextBlock summary = texts[0];
                         TextBlock time = texts[1];
 
-                        Assert.False(mark.IsVisible);
+                        Assert.True(mark.IsVisible);
+                        Assert.Equal(0, mark.Opacity);
                         Point iconLeft = icon.TranslatePoint(default, row)!.Value;
-                        Assert.InRange(iconLeft.X, -0.5, 0.5);
+                        double reservedMark = mark.Bounds.Width + WorkspaceMetrics.Space4;
+                        Assert.InRange(iconLeft.X, reservedMark - 0.5, reservedMark + 0.5);
 
                         Assert.Equal(expected[index].Icon, WorkspaceIcons.KeyOf(icon));
                         Assert.NotEqual(WorkspaceIcons.More, WorkspaceIcons.KeyOf(icon));

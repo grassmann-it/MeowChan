@@ -437,7 +437,7 @@ public partial class MainWindow : Window
         if (_appliedSessionProjection?.Epoch == projection.Epoch && _appliedSessionProjection.Version == projection.Version
             && !DownloadSearchNeedsReconciliation && ReferenceEquals(_appliedRowLanguages, Texts.Languages))
         {
-            RefreshWorkspace(); RefreshDiagnosticPage(projection.View); RefreshSourcesPage(projection.View);
+            RefreshWorkspaceForSessionProgress(); RefreshDiagnosticPage(projection.View); RefreshSourcesPage(projection.View);
             return;
         }
         _pendingSessionProjection = null;
@@ -548,7 +548,7 @@ public partial class MainWindow : Window
         if (!SelectedBoards().Any(row => row.WatchId == _boardLeadId)) _boardLeadId = SelectedBoards().FirstOrDefault()?.WatchId;
         _sessionRowsApplied?.TrySetResult();
         _sessionRowsApplied = null;
-        RefreshWorkspace();
+        RefreshWorkspaceForSessionProgress();
         TryRevealAdmittedWatch(); // DL-02: a watch that was added a moment ago may only now have its row
         _archivePage?.NotifyArchiveMediaCountsChanged();
         RefreshDiagnosticPage(complete.View); RefreshSourcesPage(complete.View);

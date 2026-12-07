@@ -62,7 +62,8 @@ public partial class MainWindow
             QueueDownloadsWatcherVisitCheck();
             if (_downloadsWatcherArrival is { } arrival) QueueDownloadsWatcherArrivalFocus(arrival.Target);
         };
-        DownloadsWatcherVisitSummary.EffectiveViewportChanged += (_, _) => QueueDownloadsWatcherVisitCheck();
+        DownloadsWatcherNewFindings.EffectiveViewportChanged += (_, _) => QueueDownloadsWatcherVisitCheck();
+        DownloadsWatcherVisitNotice.EffectiveViewportChanged += (_, _) => QueueDownloadsWatcherVisitCheck();
         DownloadsWatcherQuery.EffectiveViewportChanged += (_, _) =>
         {
             if (_downloadsWatcherArrival is { } arrival) QueueDownloadsWatcherArrivalFocus(arrival.Target);
@@ -70,7 +71,7 @@ public partial class MainWindow
         Activated += (_, _) => QueueDownloadsWatcherVisitCheck();
         DownloadsWatcherNewFindings.Click += (_, _) =>
         {
-            if (!CanUseDownloadsWatchers || !DownloadsWatcherNewFindings.IsEffectivelyVisible
+            if (!CanUseDownloadsWatchers || !DownloadsWatcherNewFindings.IsEffectivelyVisible || !DownloadsWatcherNewFindings.IsEffectivelyEnabled
                 || _downloadsWatcherFindingsVisit is not { Baseline.HasVisited: true } visit)
                 return;
             ++_downloadsWatcherNavigationRevision;
@@ -92,7 +93,6 @@ public partial class MainWindow
         DownloadsWatcherVisitNotice.IsVisible = false;
         DownloadsWatcherNewFindings.IsVisible = false;
         DownloadsWatcherNoNewFindings.IsVisible = false;
-        DownloadsWatcherVisitSummary.IsVisible = false;
     }
 
     private DownloadsWatcherFinding[] RenderDownloadsWatcherVisit(WatcherRow target, DownloadsWatcherFindings? findings,
@@ -100,7 +100,13 @@ public partial class MainWindow
     {
         if (findings is null || _downloadsWatcherContent?.HasChoice != true || !_downloadsWatcherDetailsOpen)
         {
-            HideDownloadsWatcherVisitSummary();
+            if (findings is null && HasDownloadsWatcherDetailsScope(target)
+                && _downloadsWatcherFindingsVisit is { Baseline.HasVisited: true } existing && MatchesDownloadsWatcherVisit(existing, target))
+            {
+                DownloadsWatcherNewFindings.IsEnabled = false;
+                DownloadsWatcherNoNewFindings.IsVisible = false;
+            }
+            else HideDownloadsWatcherVisitSummary();
             return findings?.Rows ?? [];
         }
         DownloadsWatcherFindingsVisit? visit = _downloadsWatcherFindingsVisit;
@@ -122,8 +128,8 @@ public partial class MainWindow
         DownloadsWatcherNoNewFindings.IsVisible = false;
         DownloadsWatcherVisitNotice.IsVisible = visit.Unavailable || baseline?.HasVisited == false && !watcher.BaselineEstablished
             && watcher.LastCheckedAt is null && watcher.LastCheck is null && watcher.LastCheckReport is null;
-        DownloadsWatcherVisitNotice.Text = Texts.T(visit.Unavailable
-            ? "downloads.watcher.visit.unavailable" : "downloads.watcher.visit.first");
+        SetInspectorText(DownloadsWatcherVisitNotice, Texts.T(visit.Unavailable
+            ? "downloads.watcher.visit.unavailable" : "downloads.watcher.visit.first"));
         DownloadsWatcherNewFindings.IsVisible = baseline?.HasVisited == true;
         if (!ReferenceEquals(visit.Projected, findings))
         {
@@ -135,16 +141,19 @@ public partial class MainWindow
         if (baseline?.HasVisited == true)
         {
             string label = Texts.T("downloads.watcher.visit.onlyNew", visit.NewRows.Length);
-            DownloadsWatcherNewFindingsText.Text = label;
+            if (DownloadsWatcherNewFindingsText.Text != label)
+            {
+                DownloadsWatcherNewFindingsText.Text = label;
+                AutomationProperties.SetName(DownloadsWatcherNewFindings, label);
+            }
             string description = Texts.T("downloads.watcher.visit.onlyNewHint");
-            AutomationProperties.SetName(DownloadsWatcherNewFindings, label);
-            AutomationProperties.SetHelpText(DownloadsWatcherNewFindings, description);
-            ToolTip.SetTip(DownloadsWatcherNewFindings, description);
+            if (AutomationProperties.GetHelpText(DownloadsWatcherNewFindings) != description)
+                AutomationProperties.SetHelpText(DownloadsWatcherNewFindings, description);
+            SetInspectorTip(DownloadsWatcherNewFindings, description);
             DownloadsWatcherNewFindings.IsChecked = visit.OnlyNew;
             DownloadsWatcherNewFindings.IsEnabled = CanUseDownloadsWatchers;
             DownloadsWatcherNoNewFindings.IsVisible = visit.OnlyNew && visit.NewRows.Length == 0;
         }
-        DownloadsWatcherVisitSummary.IsVisible = DownloadsWatcherVisitNotice.IsVisible || DownloadsWatcherNewFindings.IsVisible;
         QueueDownloadsWatcherVisitCheck();
         return visit.OnlyNew ? visit.NewRows : visit.OrderedRows;
     }
@@ -263,8 +272,8 @@ public partial class MainWindow
             "booru watcher visit write");
     }
 
-    private Control DownloadsWatcherVisitAnchor => DownloadsWatcherVisitSummary.IsVisible
-        ? DownloadsWatcherVisitSummary : DownloadsWatcherCounts;
+    private Control DownloadsWatcherVisitAnchor => DownloadsWatcherNewFindings.IsVisible ? DownloadsWatcherNewFindings
+        : DownloadsWatcherVisitNotice.IsVisible ? DownloadsWatcherVisitNotice : DownloadsWatcherCounts;
 
     private bool IsDownloadsWatcherVisitAnchorOnScreen()
     {

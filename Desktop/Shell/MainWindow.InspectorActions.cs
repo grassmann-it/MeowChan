@@ -220,9 +220,9 @@ public partial class MainWindow
 
     private static void SetInspectorControlText(Control control, string label, string tip)
     {
-        AutomationProperties.SetName(control, label);
-        AutomationProperties.SetHelpText(control, tip);
-        ToolTip.SetTip(control, tip);
+        if (AutomationProperties.GetName(control) != label) AutomationProperties.SetName(control, label);
+        if (AutomationProperties.GetHelpText(control) != tip) AutomationProperties.SetHelpText(control, tip);
+        SetInspectorTip(control, tip);
     }
 
     private static void LocalizeInspectorCopyMenu(MenuItem menu, string key) =>
@@ -237,7 +237,7 @@ public partial class MainWindow
     }
 
     private void OnInspectorSizeChanged(object? sender, SizeChangedEventArgs e) =>
-        InspectorStatusChip.MaxWidth = Math.Max(80, e.NewSize.Width * .43);
+        InspectorStatusChip.Width = Math.Max(80, e.NewSize.Width * .43);
 
     private void PresentInspectorPause()
     {

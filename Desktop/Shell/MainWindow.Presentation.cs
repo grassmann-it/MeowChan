@@ -40,7 +40,7 @@ public partial class MainWindow
         if (_workspaceInitialized) return;
         _workspaceInspectorWidth = _config.DownloadsInspectorDockWidth;
         _workspaceInitialized = true;
-        _workspaceRefresh = new CoalescedUiUpdate(RefreshWorkspace);
+        _workspaceRefresh = new CoalescedUiUpdate(RefreshWorkspaceForSessionProgress);
         InitializeDownloadsDock();
         UrlList.CollectionChanged += OnWorkspaceCollectionChanged;
         BoardsList.CollectionChanged += OnWorkspaceCollectionChanged;
@@ -389,10 +389,14 @@ public partial class MainWindow
         }
     }
 
-    private void RefreshWorkspace()
+    private void RefreshWorkspace() => RefreshWorkspaceCore(coalesceWatcherProgress: false);
+
+    private void RefreshWorkspaceForSessionProgress() => RefreshWorkspaceCore(coalesceWatcherProgress: true);
+
+    private void RefreshWorkspaceCore(bool coalesceWatcherProgress)
     {
         if (!_workspaceInitialized) return;
-        RefreshWatcherVisits();
+        RefreshWatcherVisits(coalesceWatcherProgress);
         if (_galleryCoversWorkspace || _sessionRowsApplying)
         {
             // Covered by the gallery: only the small always-visible shell state stays current. Filtering,
@@ -418,7 +422,7 @@ public partial class MainWindow
         RefreshCopyListUrlsButton();
         RefreshDetailsToggleIcon();
         RefreshWorkspaceStatusText();
-        RefreshWorkspaceInspector();
+        if (!coalesceWatcherProgress || !IsDownloadsWatcherTab) RefreshWorkspaceInspector();
         UpdateDownloadsHeaderLayout();
     }
 
@@ -550,19 +554,20 @@ public partial class MainWindow
             source = status = error = context = string.Empty;
         }
         if (single && _session.Projection.IsPaused) status = Texts.T("work.paused");
-        InspectorTitle.Text = title;
-        ToolTip.SetTip(InspectorTitle, title);
-        InspectorSource.Text = source;
+        SetInspectorText(InspectorTitle, title);
+        SetInspectorTip(InspectorTitle, title);
+        SetInspectorText(InspectorSource, source);
         InspectorSource.IsVisible = single;
-        ToolTip.SetTip(InspectorSource, source);
-        InspectorStatus.Text = status;
-        ToolTip.SetTip(InspectorStatusChip, string.IsNullOrWhiteSpace(context) ? status : status + Environment.NewLine + context);
+        SetInspectorTip(InspectorSource, source);
+        SetInspectorText(InspectorStatus, status);
+        SetInspectorTip(InspectorStatusChip, string.IsNullOrWhiteSpace(context) ? status : status + Environment.NewLine + context);
         SetInspectorStatusTone(error.Length > 0, single ? selected as ThreadRow : null);
         BindInspectorCopyValues(single ? selected : null, single ? url : null, single ? directory : null);
 
-        InspectorContext.Text = context;
+        SetInspectorText(InspectorContext, context);
+        SetInspectorTip(InspectorContext, context.Length > 0 ? context : null);
         InspectorContext.IsVisible = !string.IsNullOrWhiteSpace(context);
-        InspectorError.Text = error;
+        SetInspectorText(InspectorError, error);
         InspectorError.IsVisible = !string.IsNullOrWhiteSpace(error);
         bool showRetry = single && selected is ThreadRow { CanRetryMedia: true } retryThread
             && (retryThread.NeedsIntervention || retryThread.HasExceptionHint);
@@ -579,10 +584,10 @@ public partial class MainWindow
         string retryLabel = Texts.T(confirmLocation ? "work.confirmLocation" : "work.retry");
         if (showRetry && AutomationProperties.GetName(InspectorMediaRetryButton) != retryLabel)
             CommandBindings.ApplyLabeled(InspectorMediaRetryButton, "watch.retry-media", retryLabel);
-        InspectorNextStep.Text = FormatInspectorNextStep(guidance, showRetry, confirmLocation, retryLabel);
+        SetInspectorText(InspectorNextStep, FormatInspectorNextStep(guidance, showRetry, confirmLocation, retryLabel));
 
-        InspectorRemoveHint.Text = Texts.T(isThread ? "detail.removeHint" : "detail.boardRemoveHint");
-        ToolTip.SetTip(InspectorRemoveHint, InspectorRemoveHint.Text);
+        SetInspectorText(InspectorRemoveHint, Texts.T(isThread ? "detail.removeHint" : "detail.boardRemoveHint"));
+        SetInspectorTip(InspectorRemoveHint, InspectorRemoveHint.Text);
         bool canCheck = isThread
             ? threads.Any(row => _session.CanRequestCheck(new(DiagnosticTargetKind.Thread, row.WatchId)))
             : boards.Any(row => _session.CanRequestCheck(new(DiagnosticTargetKind.Board, row.WatchId)));
@@ -601,11 +606,21 @@ public partial class MainWindow
         long known = threads.Sum(row => (long)row.KnownMedia);
         string stats = Texts.T("detail.statistics", saved, selected, Math.Max(0, selected - saved), queued, active);
         string availability = excluded > 0 ? Texts.T("detail.knownMedia", known, excluded) : Texts.T("detail.knownOnly", known);
-        InspectorProgress.Text = stats;
+        SetInspectorText(InspectorProgress, stats);
         InspectorProgressBar.Value = selected == 0 ? 0 : Math.Min(100, 100d * saved / selected);
-        AutomationProperties.SetName(InspectorProgressBar, stats);
-        ToolTip.SetTip(InspectorProgressBar, availability + Environment.NewLine + Texts.T("detail.knownHint"));
-        ToolTip.SetTip(InspectorProgress, stats + Environment.NewLine + availability);
+        if (AutomationProperties.GetName(InspectorProgressBar) != stats) AutomationProperties.SetName(InspectorProgressBar, stats);
+        SetInspectorTip(InspectorProgressBar, availability + Environment.NewLine + Texts.T("detail.knownHint"));
+        SetInspectorTip(InspectorProgress, stats + Environment.NewLine + availability);
+    }
+
+    private static void SetInspectorText(TextBlock control, string? text)
+    {
+        if (control.Text != text) control.Text = text;
+    }
+
+    private static void SetInspectorTip(Control control, string? tip)
+    {
+        if (!Equals(ToolTip.GetTip(control), tip)) ToolTip.SetTip(control, tip);
     }
 
     internal enum InspectorStatusTone { Neutral, Accent, Success, Warning, Error }
