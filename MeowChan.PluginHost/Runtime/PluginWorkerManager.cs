@@ -250,9 +250,23 @@ public sealed class PluginWorkerManager : IAsyncDisposable
                     using (PerformanceDiagnostics.Measure("plugin.worker.verify", asset: prepared.ExecutionRevision))
                         resources = await ArtifactVerifier.VerifyAsync(prepared, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
-                    onRecoveryStartAttempt?.Invoke();
                     PluginWorkerIdentity slotIdentity = new(Guid.NewGuid().ToString("N"), prepared.ExecutionRevision, configuration.Revision);
-                    PluginDescription description = await existing.AttachSlotAsync(slotIdentity, prepared, resources, configuration, services, token).ConfigureAwait(false);
+                    bool attemptedAttach = false;
+                    PluginDescription description;
+                    try
+                    {
+                        description = await existing.AttachSlotAsync(slotIdentity, prepared, resources, configuration, services, token, () =>
+                        {
+                            onRecoveryStartAttempt?.Invoke();
+                            attemptedAttach = true;
+                        }).ConfigureAwait(false);
+                    }
+                    catch (PluginWorkerException) when (!attemptedAttach && !existing.IsAlive && !token.IsCancellationRequested)
+                    {
+                        // The selected host stopped before this attach reached the wire.
+                        // Look for capacity again without replaying work or spending a restart.
+                        continue;
+                    }
                     lock (_sync) entry.ActiveSlots++;
                     attached = true;
                     return new WorkerSlotLease(existing, slotIdentity, description, (conn, id) => ReleaseSharedSlotAsync(entry, conn, id),

@@ -5,7 +5,7 @@ Provides:
 - Safety path fencing (refuses Tom's profile, dogfood, Desktop/oChan, repo root)
 - Built-stand resolution & SHA-256 fingerprinting
 - Exact Linux DownloadVolumeIdentity (statfs + /proc/self/mountinfo fallback)
-- Exact Linux ProfileDirectoryIdentity RelocationToken (statx AT_SYMLINK_NOFOLLOW + STATX_BTIME)
+- Exact Linux ProfileDirectoryIdentity RelocationToken (.NET PAL lstat semantics)
 - Exact MediaStore.GetAssetId + V4 manifest writer
 - SQLite seed/inspection helpers for archive.db and work-state.sqlite
 - PluginProfileStore V1/V2 envelope read/write helpers
@@ -28,6 +28,7 @@ from pathlib import Path
 import shutil
 import signal
 import sqlite3
+import stat
 import struct
 import subprocess
 import sys
@@ -66,6 +67,9 @@ SESSION_VARIABLES = (
 )
 SOCKET_PATH_LIMIT = 107
 LONGEST_SOCKET_SUFFIX = "/runtime/dbus-acceptance-sock"
+PLATFORM_READY_MARKER = "Platform MeowChan"
+# Config.ShutdownTimeLimitSecondsDefault + ShutdownExit.WatchdogGrace + KillBackstop + observation margin.
+DEFAULT_SHUTDOWN_WAIT = 47.0
 
 
 # ---------------------------------------------------------------------------
@@ -262,33 +266,14 @@ def read_linux_volume_identity(path: str | Path, require_existing_directory: boo
 
 
 def capture_relocation_token(path: str | Path) -> str:
-    """Exact Python mirror of MeowChan.Persistence.ProfileDirectoryIdentity.Capture(path).RelocationToken."""
-    p = str(path)
-    st = os.lstat(p)
-    if not os.path.isdir(p) or os.path.islink(p):
-        raise ValueError(f"Kein reguläres Verzeichnis für RelocationToken: {p}")
-    libc = ctypes.CDLL("libc.so.6", use_errno=True)
-    buf = ctypes.create_string_buffer(256)
-    AT_FDCWD = -100
-    AT_SYMLINK_NOFOLLOW = 0x100
-    STATX_BASIC_STATS = 0x7FF
-    STATX_BTIME = 0x800
-    rc = libc.statx(AT_FDCWD, os.fsencode(p), AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS | STATX_BTIME, buf)
-    if rc != 0:
-        err = ctypes.get_errno()
-        raise OSError(err, os.strerror(err), p)
-    mask, = struct.unpack_from("<I", buf.raw, 0)
-    ino, = struct.unpack_from("<Q", buf.raw, 64)
-    btime_sec, btime_nsec = struct.unpack_from("<qI", buf.raw, 80)
-    if not (mask & STATX_BTIME):
-        btime_sec, btime_nsec = 0, 0
-    dev = st.st_dev
-    return (
-        f"{dev & 0xffffffffffffffff:016x}-"
-        f"{ino & 0xffffffffffffffff:016x}-"
-        f"{btime_sec & 0xffffffffffffffff:016x}-"
-        f"{btime_nsec & 0xffffffffffffffff:016x}"
-    )
+    """Mirror ProfileDirectoryIdentity's Linux .NET 10 PAL token."""
+    status = os.lstat(path)
+    if not stat.S_ISDIR(status.st_mode) or not status.st_ino:
+        raise ValueError(f"Kein reguläres Verzeichnis für RelocationToken: {path}")
+    # SystemNative_LStat uses lstat and zeroes both birth-time fields on Linux.
+    # statx exposes an extra creation time that the product does not put in the token.
+    mask = (1 << 64) - 1
+    return f"{status.st_dev & mask:016x}-{status.st_ino & mask:016x}-{0:016x}-{0:016x}"
 
 
 # ---------------------------------------------------------------------------
@@ -406,6 +391,48 @@ def write_settings_json(profile: Path, download_path: Path, **overrides: object)
     out = profile / "settings.json"
     out.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return out
+
+
+def write_ready_profile_manifest(profile_dir: Path, download_root: Path) -> tuple[Path, Path]:
+    """Seed the identity and Ready manifest for an in-place 1.2 profile fixture."""
+    profile_id = str(uuid.uuid4())
+    generation_id = str(uuid.uuid4())
+    identity_path = profile_dir / "profile-identity.json"
+    identity_doc = {
+        "schemaVersion": 1,
+        "id": profile_id,
+        "createdUtc": "2026-01-10T08:00:00.0000000+00:00",
+    }
+    identity_path.write_text(json.dumps(identity_doc, indent=2) + "\n", encoding="utf-8")
+
+    archive_ver = 13
+    archive_path = profile_dir / "archive.db"
+    if archive_path.is_file():
+        conn = sqlite3.connect(str(archive_path))
+        try:
+            archive_ver = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        finally:
+            conn.close()
+
+    manifest_path = profile_dir / "profile.json"
+    manifest_doc = {
+        "version": 1,
+        "profileId": profile_id,
+        "generation": generation_id,
+        "state": "ready",
+        "parts": {
+            "settings.json": {"version": 1, "minimumReader": "1.1.3", "minimumWriter": "1.1.3"},
+            "profile-identity.json": {"version": 1, "minimumReader": "1.1.3", "minimumWriter": "1.1.3"},
+            "saved_urls.json": {"version": 1, "minimumReader": "1.1.3", "minimumWriter": "1.1.3"},
+            "archive.db": {"version": archive_ver, "minimumReader": "1.1.3", "minimumWriter": "1.1.3"},
+            "work-state.sqlite": {"version": 1, "minimumReader": "1.1.3", "minimumWriter": "1.1.3"},
+            "booru-catalog.json": {"version": 1, "minimumReader": "1.1.3", "minimumWriter": "1.1.3"},
+            "booru-content.json": {"version": 1, "minimumReader": "1.2.0", "minimumWriter": "1.2.0"},
+        },
+        "externalMediaRoots": [os.path.abspath(str(download_root))],
+    }
+    manifest_path.write_text(json.dumps(manifest_doc, indent=2) + "\n", encoding="utf-8")
+    return identity_path, manifest_path
 
 
 def seed_archive_thread_in_db(
@@ -691,6 +718,15 @@ def build_isolated_env(workdir: Path, profile: Path | None = None, extra: dict[s
     return env
 
 
+def configure_xvfb_app_environment(env: dict[str, str]) -> None:
+    env["LIBGL_ALWAYS_SOFTWARE"] = "1"
+    mesa = Path("/usr/share/glvnd/egl_vendor.d/50_mesa.json")
+    if mesa.is_file():
+        env["__EGL_VENDOR_LIBRARY_FILENAMES"] = str(mesa)
+    if env.get("MEOWCHAN_LOG_LEVEL", "").lower() not in ("verbose", "debug", "information"):
+        env["MEOWCHAN_LOG_LEVEL"] = "Information"
+
+
 def run_in_private_xvfb(
     command: list[str],
     *,
@@ -714,6 +750,7 @@ def run_in_private_xvfb(
         if len(os.fsencode(str(workdir))) + len(LONGEST_SOCKET_SUFFIX) > SOCKET_PATH_LIMIT:
             raise ValueError(f"Arbeitsverzeichnis zu lang für AF_UNIX-Sockets: {workdir}")
         env = build_isolated_env(workdir, profile=profile, extra=extra_env)
+        configure_xvfb_app_environment(env)
         exit_file = workdir / "harness.exit"
         env["MEOWCHAN_SMOKE_HARNESS_EXIT_FILE"] = str(exit_file)
 
@@ -803,6 +840,47 @@ def _window_title(win_id: str) -> str:
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
+def request_x11_window_close(windows: list[str]) -> None:
+    """Ask the private window manager to close each window through WM_DELETE_WINDOW."""
+    if os.environ.get("MEOWCHAN_DESKTOP_SMOKE_XVFB") != "1" or not os.environ.get("DISPLAY"):
+        raise RuntimeError("Die X11-Schließanforderung benötigt das private Xvfb.")
+
+    class ClientMessage(ctypes.Structure):
+        _fields_ = [
+            ("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", ctypes.c_int),
+            ("display", ctypes.c_void_p), ("window", ctypes.c_ulong), ("message_type", ctypes.c_ulong),
+            ("format", ctypes.c_int), ("data", ctypes.c_long * 5),
+        ]
+
+    class Event(ctypes.Union):
+        _fields_ = [("client", ClientMessage), ("padding", ctypes.c_long * 24)]
+
+    x11 = ctypes.CDLL("libX11.so.6")
+    x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+    x11.XDefaultRootWindow.restype = ctypes.c_ulong
+    x11.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+    x11.XInternAtom.restype = ctypes.c_ulong
+    x11.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.POINTER(Event)]
+    x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+
+    display = x11.XOpenDisplay(None)
+    if not display:
+        raise RuntimeError("Privates X11-Display konnte für die Schließanforderung nicht geöffnet werden.")
+    try:
+        root = x11.XDefaultRootWindow(display)
+        close = x11.XInternAtom(display, b"_NET_CLOSE_WINDOW", False)
+        for win_id in windows:
+            event = Event()
+            event.client = ClientMessage(type=33, display=display, window=int(win_id), message_type=close, format=32)
+            event.client.data[1] = 2  # EWMH source indication for a pager or window-management tool.
+            if not x11.XSendEvent(display, root, False, (1 << 19) | (1 << 20), ctypes.byref(event)):
+                raise RuntimeError(f"X11-Schließanforderung für Fenster {win_id} fehlgeschlagen.")
+    finally:
+        x11.XCloseDisplay(display)
+
+
 def _capture_root_screenshot(dest: Path) -> bool:
     if shutil.which("import") is None:
         return False
@@ -834,16 +912,28 @@ def drive_app_session(
 
     cmd = [app_bin, "--profile", profile, *extra_args]
     print(f"DRIVER START: {' '.join(cmd)}", flush=True)
-    proc = subprocess.Popen(cmd, start_new_session=True)
-    deadline = time.monotonic() + wait_ready_s
+    app_log = tempfile.TemporaryFile()
+    proc: subprocess.Popen | None = None
     main_win: str | None = None
     try:
-        # Wait until a visible top-level window belonging to MeowChan appears (and wait past the transient ProfileCopyWindow)
+        proc = subprocess.Popen(cmd, start_new_session=True, stdout=app_log, stderr=subprocess.STDOUT)
+        deadline = time.monotonic() + wait_ready_s
+        log_position = 0
+        log_tail = b""
+        marker = PLATFORM_READY_MARKER.encode("utf-8")
+        platform_ready = False
+        # A visible ProfileCopyWindow can precede the actual main window.
         while time.monotonic() < deadline:
             if proc.poll() is not None:
                 print(f"DRIVER EARLY EXIT: rc={proc.returncode}", flush=True)
-                return proc.returncode
-            wins = _find_app_windows(proc.pid)
+                return proc.returncode or 2
+            if not platform_ready:
+                data = os.pread(app_log.fileno(), 65536, log_position)
+                log_position += len(data)
+                text = log_tail + data
+                platform_ready = marker in text
+                log_tail = text[-(len(marker) - 1):]
+            wins = _find_app_windows(proc.pid) if platform_ready else []
             if wins:
                 main_win = wins[-1]
                 title = _window_title(main_win)
@@ -852,13 +942,14 @@ def drive_app_session(
             time.sleep(0.25)
 
         if main_win is None:
-            print("DRIVER WARN: Kein sichtbares X11-Fenster innerhalb der Startfrist gefunden.", flush=True)
+            print(f"DRIVER ERROR: App innerhalb der Startfrist nicht bereit (Platform-Meldung={platform_ready}).", flush=True)
+            return 124
 
         # Let session restore + startup hooks settle
         time.sleep(dwell_s)
         if proc.poll() is not None:
             print(f"DRIVER EXITED DURING DWELL: rc={proc.returncode}", flush=True)
-            return proc.returncode
+            return proc.returncode or 2
 
         # Refresh main window ID (ProfileCopyWindow may have closed and MainWindow opened)
         wins = _find_app_windows(proc.pid)
@@ -869,7 +960,7 @@ def drive_app_session(
         for action in actions:
             if proc.poll() is not None:
                 print(f"DRIVER EXITED BEFORE ACTION {action}: rc={proc.returncode}", flush=True)
-                break
+                return proc.returncode or 2
             kind, _, arg = action.partition(":")
             if kind == "sleep":
                 time.sleep(float(arg))
@@ -886,9 +977,12 @@ def drive_app_session(
                 # arg = path|timeout_s
                 fpath, _, t_str = arg.partition("|")
                 t_end = time.monotonic() + float(t_str or "10")
-                while time.monotonic() < t_end and not Path(fpath).exists():
+                while time.monotonic() < t_end and proc.poll() is None and not Path(fpath).is_file():
                     time.sleep(0.2)
-                print(f"DRIVER WAIT-FILE: {fpath} exists={Path(fpath).exists()}", flush=True)
+                ready = Path(fpath).is_file()
+                print(f"DRIVER WAIT-FILE: {fpath} exists={ready}", flush=True)
+                if not ready:
+                    return 124
 
         if crash_kill:
             print("DRIVER CRASH-KILL: Sending SIGKILL to simulate abrupt crash.", flush=True)
@@ -898,29 +992,34 @@ def drive_app_session(
         # Graceful X11 window close (WM_DELETE_WINDOW) when CloseToTray=false
         wins = _find_app_windows(proc.pid)
         if wins and shutil.which("xdotool"):
-            for wid in reversed(wins):
-                subprocess.run(["xdotool", "windowclose", wid], check=False, timeout=5)
-            close_deadline = time.monotonic() + 20.0
+            close_started = time.monotonic()
+            request_x11_window_close(list(reversed(wins)))
+            close_deadline = close_started + DEFAULT_SHUTDOWN_WAIT
             while time.monotonic() < close_deadline:
                 if proc.poll() is not None:
-                    print(f"DRIVER CLEAN EXIT: rc={proc.returncode}", flush=True)
+                    print(f"DRIVER WINDOW EXIT: rc={proc.returncode} after={time.monotonic() - close_started:.2f}s", flush=True)
                     return proc.returncode
                 time.sleep(0.2)
-            print("DRIVER WARN: Fenster schloss nicht fristgerecht nach windowclose; sende SIGTERM.", flush=True)
+            print("DRIVER WARN: Fenster schloss nicht fristgerecht nach WM-Schließanforderung; sende SIGTERM.", flush=True)
 
         if proc.poll() is None:
             proc.terminate()
             try:
                 rc = proc.wait(timeout=15)
                 print(f"DRIVER SIGTERM EXIT: rc={rc}", flush=True)
-                return rc
+                return 124
             except subprocess.TimeoutExpired:
                 stop_owned_process_group(proc)
                 print("DRIVER SIGKILL FALLBACK", flush=True)
                 return 124
         return proc.returncode
     finally:
-        stop_owned_process_group(proc)
+        if proc is not None:
+            stop_owned_process_group(proc)
+        app_log.seek(0)
+        shutil.copyfileobj(app_log, sys.stdout.buffer)
+        sys.stdout.buffer.flush()
+        app_log.close()
 
 
 # ---------------------------------------------------------------------------

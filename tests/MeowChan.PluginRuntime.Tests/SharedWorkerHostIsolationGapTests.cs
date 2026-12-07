@@ -170,6 +170,65 @@ public sealed class SharedWorkerHostIsolationGapTests
     }
 
     [Fact]
+    public async Task ReattachSelectsFreshHostWhenTheIdleSharedProcessExitsDuringVerification()
+    {
+        using TempWorkspace workspace = new();
+        TaskCompletionSource verifying = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        string fixtureDll = typeof(FixturePlugin).Assembly.Location;
+        PluginArtifact reattaching = ArtifactFromPath(fixtureDll, "reattach-exit");
+        int pause = 0;
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumProductionWorkers = 1,
+            MaximumSharedPluginsPerWorker = 2,
+            MaximumAutomaticRestarts = 1
+        })
+        {
+            PrepareArtifactForStartAsync = async (artifact, token) =>
+            {
+                if (artifact.ExecutionRevision == reattaching.ExecutionRevision && Interlocked.Exchange(ref pause, 0) == 1)
+                {
+                    verifying.TrySetResult();
+                    await resume.Task.WaitAsync(token);
+                }
+                return artifact;
+            }
+        };
+        PluginWorkerLaunch launch = Launch(workspace.Path);
+        RecordingServices services = new(_ => "ok");
+        PluginConfiguration configuration = ConfigFor("cfg-fixture", "fixture", "danbooru");
+        await using IPluginWorkerClient sibling = await manager.StartAsync(launch, ArtifactFromPath(fixtureDll, "reattach-sibling"),
+            configuration, services, sharingGroup: "bundled-sources");
+        await using IPluginWorkerClient client = await manager.StartAsync(launch, reattaching,
+            configuration, services, sharingGroup: "bundled-sources");
+        WorkerConnection old = Assert.IsType<WorkerConnection>(Assert.IsType<PluginWorkerClient>(sibling).CurrentConnection);
+        int oldPid = Assert.IsType<int>(sibling.Snapshot.ProcessId);
+        Assert.Equal(oldPid, client.Snapshot.ProcessId);
+        Assert.True(await Assert.IsType<PluginWorkerClient>(client).EvictIfIdleAsync(TimeSpan.Zero).WaitAsync(Deadline));
+
+        using CancellationTokenSource deadline = new(Deadline);
+        Volatile.Write(ref pause, 1);
+        Task<ThreadReadResult> call = client.ReadThreadAsync(new(new("fixture", "b", "1")), new("fixture/b/1", 1), deadline.Token);
+        try
+        {
+            await verifying.Task.WaitAsync(deadline.Token);
+            using Process process = Process.GetProcessById(oldPid);
+            process.Kill();
+            Assert.Null(await old.Terminated.WaitAsync(deadline.Token));
+        }
+        finally { resume.TrySetResult(); }
+
+        SdkThreadSnapshot reattached = Assert.IsType<SdkThreadSnapshot>(await call.WaitAsync(deadline.Token));
+        Assert.Equal("post bytes", Assert.Single(reattached.Snapshot.Posts).Text);
+        Assert.NotEqual(oldPid, client.Snapshot.ProcessId);
+        Assert.Equal(0L, client.Snapshot.RecoveryCount);
+        await WaitForRecoveryAsync(() => sibling.Snapshot is { State: "ready", RecoveryCount: 1 });
+        Assert.Equal(client.Snapshot.ProcessId, sibling.Snapshot.ProcessId);
+        Assert.False(sibling.Snapshot.IsCrashIsolated);
+    }
+
+    [Fact]
     public async Task SharedHostCrashRetiresDeadProcessAndSiblingRecoversOnFreshProcess()
     {
         using TempWorkspace workspace = new();

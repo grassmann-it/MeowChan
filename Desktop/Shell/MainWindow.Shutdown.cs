@@ -254,7 +254,7 @@ public partial class MainWindow
             budget.Run("owned-windows", CaptureOwnedWindowsForShutdown);
             // Nobody is left looking at a window whose every control has stopped answering. Hiding keeps the native video surfaces
             // (they are released below, before anything is detached).
-            HideForShutdown();
+            budget.Run("window-hide", HideForShutdown);
             // S4 F4: long operations whose owners end only in ui-teardown (after session-stop) are cancelled now, before the session
             // stops admitting and waits for every accepted command; otherwise the time limit would end the process in their middle.
             budget.Run("long-operations", CancelLongOperationsForShutdown);

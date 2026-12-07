@@ -331,8 +331,24 @@ internal static class PluginReselectionChecks
     {
         owner.Activate();
         await Program.WaitUntilAsync(() => owner.IsActive && !page.IsBusy);
-        Button review = page.FindControl<Button>("PluginsReviewRepairs")!;
-        using (MediaNativeInput input = new(owner)) await ClickAsync(owner, input, review);
+        Button more = page.FindControl<Button>("PluginsMoreButton")!;
+        using (MediaNativeInput input = new(owner))
+        {
+            bool directAction = AutomationProperties.GetName(more) == Texts.T("plugins.repair.review");
+            await ClickAsync(owner, input, more);
+            if (!directAction)
+            {
+                MenuItem? review = null;
+                await Program.WaitUntilAsync(() =>
+                {
+                    if (page.PluginSurfaceMenu is not { IsOpen: true } menu) return false;
+                    review = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "plugins.repair.review"));
+                    return review.IsAttachedToVisualTree() && review.IsEffectivelyVisible && review.IsEffectivelyEnabled
+                        && review.Bounds.Width > 0 && review.Bounds.Height > 0;
+                }, () => "Repair review is not reachable in the open Plugins menu.");
+                await input.ClickAsync(review!);
+            }
+        }
         Console.WriteLine("PLUGIN_RESELECTION owned " + JsonSerializer.Serialize(owner.OwnedWindows.Select(w => new { w.Title, w.IsVisible, w.IsActive })));
         await Program.WaitUntilAsync(() => owner.OwnedWindows.Any(w => w.IsVisible && w.Title == Texts.T("plugins.repair.review")));
         Window modal = owner.OwnedWindows.Single(w => w.IsVisible && w.Title == Texts.T("plugins.repair.review"));

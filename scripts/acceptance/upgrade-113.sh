@@ -20,7 +20,7 @@
 #   3. Endchan + magrathea (Split, Routentrennung, keine Rechte-Vererbung)
 #   4. Plugin-Kandidaten bereinigt (V1->V2, pre-inventory, lokale behalten)
 #   5. Booru-Katalog (Schema 1, Tabs, Inhaltsregeln, Bit 29)
-#   6. Einstellungen mit neuen 1.2.0-Defaults (+ settings.json.bak)
+#   6. Einstellungen mit neuen 1.2.0-Defaults (+ Original im Vorab-Snapshot)
 #   7. Keine Datenverluste (Dateizählung & Integrität vorher/nachher)
 #
 # Documentation: docs/development/acceptance-upgrade-113.md

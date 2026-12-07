@@ -45,6 +45,7 @@ public partial class PluginsPage
     }
 
     private ContextMenu? _pluginSurfaceMenu;
+    internal ContextMenu? PluginSurfaceMenu => _pluginSurfaceMenu;
 
     internal bool ClosePluginSurfaceMenu()
     {

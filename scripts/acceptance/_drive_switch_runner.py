@@ -85,7 +85,7 @@ def _run_app(
     if screenshot_dir is not None:
         cmd.extend(["--screenshot-dir", str(screenshot_dir)])
     for arg in extra_app_args or ["--accept-bundled-plugins"]:
-        cmd.extend(["--app-arg", arg])
+        cmd.append(f"--app-arg={arg}")
     for act in actions or []:
         cmd.extend(["--action", act])
     return h.run_in_private_xvfb(cmd, timeout_s=timeout_s, log_path=log_path, profile=profile)
@@ -100,6 +100,7 @@ def _bootstrap_ready_profile(app_bin: str, profile: Path, download_root: Path, l
     if bound_volume is not None:
         overrides["DownloadRootBinding"] = {"Path": str(download_root), "Volume": bound_volume}
     h.write_settings_json(profile, download_root, **overrides)
+    h.write_ready_profile_manifest(profile, download_root)
     return _run_app(app_bin, profile, log_path, timeout_s=timeout_s, dwell_s=3.5)
 
 

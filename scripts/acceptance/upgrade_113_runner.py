@@ -14,6 +14,7 @@ import copy
 import ctypes
 from dataclasses import dataclass, field
 import datetime
+import fcntl
 import glob
 import gzip
 import hashlib
@@ -33,6 +34,8 @@ import tempfile
 import threading
 import time
 from xml.sax.saxutils import escape
+
+import _helpers as h
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -92,7 +95,7 @@ SESSION_ENV_SCRUB = (
 
 # Exact 1.2.0 defaults verified against Desktop/Config.cs and libmeowchan constants.
 EXPECTED_NEW_120_DEFAULTS: dict[str, object] = {
-    "PreferenceDefaultsRevision": 3,
+    "PreferenceDefaultsRevision": 4,
     "CompletedMediaVerificationHours": 72,
     "CompletedMediaVerificationsPerMinute": 60,
     "CompletedMediaVerificationBacklog": 4096,
@@ -813,6 +816,7 @@ def build_isolated_environment(session_dir: Path) -> dict[str, str]:
     env["MEOWCHAN_MOTION"] = "off"
     env["MEOWCHAN_DESKTOP_SMOKE_XVFB"] = "1"
     env["XDG_SESSION_TYPE"] = "x11"
+    h.configure_xvfb_app_environment(env)
 
     bus_conf = session_dir / "bus.conf"
     bus_conf.write_text(
@@ -1103,7 +1107,7 @@ def run_internal_xvfb_session(spec_path: Path) -> int:
                 now = time.monotonic()
                 log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
                 for line in log_text.splitlines():
-                    if result["platformSummary"] is None and "Platform MeowChan" in line:
+                    if result["platformSummary"] is None and h.PLATFORM_READY_MARKER in line:
                         result["platformSummary"] = line.strip()
                     for pattern in FATAL_LOG_PATTERNS:
                         if pattern in line:
@@ -1169,25 +1173,18 @@ def run_internal_xvfb_session(spec_path: Path) -> int:
 
             if shutdown_triggered:
                 try:
-                    app.wait(timeout=25.0)
+                    app.wait(timeout=h.DEFAULT_SHUTDOWN_WAIT)
                 except subprocess.TimeoutExpired:
-                    shutdown_triggered = False
+                    result["error"] = "Application did not exit after tray quit within the shutdown watchdog window."
 
             if not shutdown_triggered and app.poll() is None:
                 wids = _visible_windows_for_pid(app.pid)
                 if wids and shutil.which("xdotool"):
-                    for wid in wids:
-                        subprocess.run(
-                            ["xdotool", "windowclose", wid],
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                            timeout=5,
-                            check=False,
-                        )
-                    result["shutdownMethod"] = "x11-windowclose"
-                    result["shutdownDetail"] = f"closed {len(wids)} window(s)"
+                    h.request_x11_window_close(wids)
+                    result["shutdownMethod"] = "x11-wm-close"
+                    result["shutdownDetail"] = f"requested closure of {len(wids)} window(s)"
                     try:
-                        app.wait(timeout=15.0)
+                        app.wait(timeout=h.DEFAULT_SHUTDOWN_WAIT)
                     except subprocess.TimeoutExpired:
                         pass
 
@@ -1309,7 +1306,7 @@ def launch_in_private_xvfb(
                 start_new_session=True,
             )
             try:
-                wrapper_rc = proc.wait(timeout=timeout_s + settle_s + 50.0)
+                wrapper_rc = proc.wait(timeout=timeout_s + settle_s + h.DEFAULT_SHUTDOWN_WAIT + 30.0)
             except subprocess.TimeoutExpired:
                 stop_process_group(proc, grace=5.0)
                 wrapper_rc = 124
@@ -1639,48 +1636,6 @@ def write_early12_relocation_journal_no_volume(
     dest = profile_dir / filename
     write_utf8_no_bom(dest, text)
     return dest
-
-
-def write_early12_ready_manifest(profile_dir: Path, download_root: Path) -> tuple[Path, Path]:
-    """Write profile-identity.json and profile.json (state=ready) for in-place early-1.2 upgrade."""
-    profile_id = "22222222-3333-4444-5555-666666666666"
-    generation_id = "77777777-8888-9999-aaaa-bbbbbbbbbbbb"
-    identity_path = profile_dir / "profile-identity.json"
-    identity_doc = {
-        "schemaVersion": 1,
-        "id": profile_id,
-        "createdUtc": "2026-01-10T08:00:00.0000000+00:00",
-    }
-    write_utf8_no_bom(identity_path, json.dumps(identity_doc, indent=2) + "\n")
-
-    archive_ver = 13
-    archive_path = profile_dir / "archive.db"
-    if archive_path.is_file():
-        conn = sqlite3.connect(str(archive_path))
-        try:
-            archive_ver = int(conn.execute("PRAGMA user_version").fetchone()[0])
-        finally:
-            conn.close()
-
-    manifest_path = profile_dir / "profile.json"
-    manifest_doc = {
-        "version": 1,
-        "profileId": profile_id,
-        "generation": generation_id,
-        "state": "ready",
-        "parts": {
-            "settings.json": {"version": 1, "minimumReader": "1.1.3", "minimumWriter": "1.1.3"},
-            "profile-identity.json": {"version": 1, "minimumReader": "1.1.3", "minimumWriter": "1.1.3"},
-            "saved_urls.json": {"version": 1, "minimumReader": "1.1.3", "minimumWriter": "1.1.3"},
-            "archive.db": {"version": archive_ver, "minimumReader": "1.1.3", "minimumWriter": "1.1.3"},
-            "work-state.sqlite": {"version": 1, "minimumReader": "1.1.3", "minimumWriter": "1.1.3"},
-            "booru-catalog.json": {"version": 1, "minimumReader": "1.1.3", "minimumWriter": "1.1.3"},
-            "booru-content.json": {"version": 1, "minimumReader": "1.2.0", "minimumWriter": "1.2.0"},
-        },
-        "externalMediaRoots": [os.path.abspath(str(download_root))],
-    }
-    write_utf8_no_bom(manifest_path, json.dumps(manifest_doc, indent=2) + "\n")
-    return identity_path, manifest_path
 
 
 def _synthetic_artifact(base_artifact: dict[str, object], salt: str, fake_assembly_path: str) -> dict[str, object]:
@@ -2356,7 +2311,7 @@ def materialize_early12_profile(
     # Write Ready profile.json BEFORE planting uncheckpointed crash WALs & legacy relocation journal.
     write_v113_archive_db(profile, thread_dir, reference_archive=reference_archive)
     write_v113_work_state(profile, downloads, media_path)
-    write_early12_ready_manifest(profile, downloads)
+    h.write_ready_profile_manifest(profile, downloads)
 
     # Plant uncheckpointed WAL files + pre-volume legacy storage-relocation.json.
     write_v113_archive_db(
@@ -2467,12 +2422,26 @@ def verify_gate_1_profile_migrated(
             else:
                 gate.ok("v113-full: before-upgrade-Snapshot vollständig und SHA-256-verifiziert")
 
-            # No stale locks or uncheckpointed WAL files after clean exit.
-            for leftover in (".meowchan-profile.lock", "archive.db-wal", "work-state.sqlite-wal"):
-                if (work / leftover).exists():
-                    gate.fail(f"v113-full: Verwaiste Datei nach sauberem Beenden: {leftover}")
-            if not any((work / name).exists() for name in (".meowchan-profile.lock", "archive.db-wal", "work-state.sqlite-wal")):
-                gate.ok("v113-full: Keine verwaisten Lock- oder WAL-Dateien nach sauberem Beenden")
+            # ProfileLease keeps the lock inode in place so every process locks the same file.
+            lock_path = work / ".meowchan-profile.lock"
+            try:
+                with os.fdopen(os.open(lock_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as lock:
+                    info = os.fstat(lock.fileno())
+                    if not stat.S_ISREG(info.st_mode) or info.st_size != 0:
+                        raise ValueError(f"Unerwartetes Lock-Dateiformat: {lock_path}")
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except FileNotFoundError:
+                if lock_path.is_symlink():
+                    gate.fail(f"v113-full: Ungültiger Lock-Pfad nach sauberem Beenden: {lock_path}")
+            except (OSError, ValueError) as error:
+                gate.fail(f"v113-full: Profilsperre nach sauberem Beenden nicht frei: {error}")
+            else:
+                gate.ok("v113-full: Persistente Lock-Datei ist leer und erneut exklusiv sperrbar")
+            remaining_wals = [name for name in ("archive.db-wal", "work-state.sqlite-wal") if (work / name).exists()]
+            if remaining_wals:
+                gate.fail(f"v113-full: Uncheckpointete WAL-Dateien nach sauberem Beenden: {remaining_wals}")
+            else:
+                gate.ok("v113-full: Keine WAL-Dateien nach sauberem Beenden")
 
     if early12 is not None:
         for idx, run in enumerate(early12_runs, 1):
@@ -2614,7 +2583,7 @@ def verify_gate_2_journal_manifests_receipts(
         else:
             gate.ok("early12-migration: Uncheckpointetes archive.db-wal vollständig wiederhergestellt ('Recovered WAL thread')")
 
-        # 3) Settings 24 h -> 72 h migration (Rev 2 -> Rev 3).
+        # 3) Settings 24 h -> 72 h, with the current defaults revision.
         settings_doc = read_json_strict(prof / "settings.json")
         bak_path = prof / "settings.json.bak"
         if not isinstance(settings_doc, dict):
@@ -2622,7 +2591,7 @@ def verify_gate_2_journal_manifests_receipts(
         else:
             hours = settings_doc.get("CompletedMediaVerificationHours")
             rev = settings_doc.get("PreferenceDefaultsRevision")
-            if hours != 72 or rev != 3:
+            if hours != 72 or rev != EXPECTED_NEW_120_DEFAULTS["PreferenceDefaultsRevision"]:
                 gate.fail(
                     f"early12-migration: 24→72 h Migration fehlgeschlagen "
                     f"(CompletedMediaVerificationHours={hours}, PreferenceDefaultsRevision={rev})"
@@ -2630,7 +2599,7 @@ def verify_gate_2_journal_manifests_receipts(
             elif not bak_path.is_file() or sha256_file(bak_path) != early12["originalSettingsSha256"]:
                 gate.fail("early12-migration: settings.json.bak fehlt oder entspricht nicht dem 24-h-Original")
             else:
-                gate.ok("early12-migration: CompletedMediaVerificationHours 24→72 h (PreferenceDefaultsRevision 2→3) + settings.json.bak bestätigt")
+                gate.ok(f"early12-migration: CompletedMediaVerificationHours 24→72 h (Revision 2→{rev}) + settings.json.bak bestätigt")
 
         # 4) work-state.sqlite receipt verification (and Linux provisional receipt 72-h window check!).
         conn = sqlite3.connect(str(prof / "work-state.sqlite"))
@@ -2884,10 +2853,21 @@ def verify_gate_5_booru_catalog(
             gate.fail("v113-full: booru-search-tabs.json fehlt")
         else:
             tabs_doc = read_json_strict(tabs_path)
-            if not isinstance(tabs_doc, dict) or not (tabs_doc.get("tabs") or tabs_doc.get("Tabs")):
-                gate.fail("v113-full: booru-search-tabs.json enthält keine Tabs mehr")
+            state = tabs_doc.get("state") if isinstance(tabs_doc, dict) and tabs_doc.get("version") == 3 else None
+            source = read_json_strict(v113["sourceProfile"] / "booru-search-tabs.json")
+
+            def tab_contents(tabs: list[dict[str, object] | None]) -> list[tuple | None]:
+                return [
+                    None if tab is None else (tab.get("query"), tab.get("postId"), tab.get("mode"), len(tab.get("rows") or []))
+                    for tab in tabs
+                ]
+
+            if (not isinstance(state, dict) or not isinstance(state.get("tabs"), list)
+                    or state.get("activeIndex") != source["activeIndex"]
+                    or tab_contents(state["tabs"]) != tab_contents(source["tabs"])):
+                gate.fail("v113-full: Booru-Tabs v3 weichen in Auswahl, Reihenfolge, Modus oder Zeilenanzahl von der Quelle ab")
             else:
-                gate.ok("v113-full: booru-search-tabs.json (1.1.2/1.1.3-Tabs) erhalten")
+                gate.ok(f"v113-full: {len(state['tabs'])} Booru-Tabs samt Auswahl, Reihenfolge, Modus und Zeilenanzahl erhalten")
 
     if early12 is not None:
         prof: Path = early12["profile"]  # type: ignore[assignment]
@@ -2934,7 +2914,7 @@ def verify_gate_6_settings_defaults(
     if v113 is not None:
         work: Path = v113["workingProfile"]  # type: ignore[assignment]
         settings_path = work / "settings.json"
-        bak_path = work / "settings.json.bak"
+        saved_original = v113["generationDir"] / "before-upgrade" / "data" / "settings.json"
         if not settings_path.is_file():
             gate.fail("v113-full: settings.json fehlt im Zielprofil")
         else:
@@ -2942,10 +2922,10 @@ def verify_gate_6_settings_defaults(
             assert isinstance(s_doc, dict)
             _check_settings_map("v113-full", s_doc, EXPECTED_V113_PRESERVED_SETTINGS, "1.1.3-Präferenzen erhalten")
             _check_settings_map("v113-full", s_doc, EXPECTED_NEW_120_DEFAULTS, "neue 1.2.0-Defaults")
-            if not bak_path.is_file() or sha256_file(bak_path) != v113["originalSettingsSha256"]:
-                gate.fail("v113-full: settings.json.bak fehlt oder weicht vom v1.1.3-Original ab")
+            if not saved_original.is_file() or sha256_file(saved_original) != v113["originalSettingsSha256"]:
+                gate.fail("v113-full: Einstellungen im Vorab-Snapshot fehlen oder weichen vom v1.1.3-Original ab")
             else:
-                gate.ok("v113-full: settings.json.bak sichert Original-v1.1.3-Einstellungen byte-identisch")
+                gate.ok("v113-full: Vorab-Snapshot sichert Original-v1.1.3-Einstellungen byte-identisch")
 
     if early12 is not None:
         prof: Path = early12["profile"]  # type: ignore[assignment]
@@ -3265,6 +3245,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
     ref_downloads = work_dir / "reference-probe" / "downloads"
     ref_downloads.mkdir(parents=True, exist_ok=True)
     write_settings_from_template(ref_profile, "early12-settings.json", ref_downloads)
+    h.write_ready_profile_manifest(ref_profile, ref_downloads)
     ref_run = launch_in_private_xvfb(
         work_dir / "runs" / "00-reference-probe",
         [str(app_exe), "--profile", str(ref_profile), "--accept-bundled-plugins"],

@@ -100,7 +100,7 @@ def _run_app(
     if screenshot_dir is not None:
         cmd.extend(["--screenshot-dir", str(screenshot_dir)])
     if accept_bundled:
-        cmd.extend(["--app-arg", "--accept-bundled-plugins"])
+        cmd.append("--app-arg=--accept-bundled-plugins")
     for act in actions or []:
         cmd.extend(["--action", act])
     return h.run_in_private_xvfb(cmd, timeout_s=timeout_s, log_path=log_path, profile=profile)
@@ -230,6 +230,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
         p1_downloads = work_dir / "p1-downloads"
         p1_downloads.mkdir(parents=True, exist_ok=True)
         h.write_settings_json(p1_profile, p1_downloads)
+        h.write_ready_profile_manifest(p1_profile, p1_downloads)
 
         # First start without extra profile plugins selects and activates the delivered 1.2.0 builds (present.Length == 1).
         r1_boot = _run_app(
@@ -309,6 +310,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
         p1b_downloads = work_dir / "p1b-downloads"
         p1b_downloads.mkdir(parents=True, exist_ok=True)
         h.write_settings_json(p1b_profile, p1b_downloads)
+        h.write_ready_profile_manifest(p1b_profile, p1b_downloads)
         r1b_boot = _run_app(
             app_bin,
             p1b_profile,
@@ -382,6 +384,11 @@ def run_acceptance(args: argparse.Namespace) -> int:
             v1_state_path = p2_source / "plugin-state" / "state.json"
             original_v1_bytes = h.write_plugin_state_envelope(v1_state_path, version=1, payload_obj=v1_snapshot)
             original_v1_sha = hashlib.sha256(original_v1_bytes).hexdigest()
+            working_profile = Path(str(p2_source) + ".1.2.0") / "profile"
+            ps_dir = working_profile / "plugin-state"
+            pre_v2 = ps_dir / "state.pre-v2.json"
+            pre_v2_sha = ps_dir / "state.pre-v2.json.sha256"
+            cur_state_path = ps_dir / "state.json"
 
             # Step 2a: Launch 1.2.0 WITHOUT --accept-bundled-plugins
             # Note: p2_source has NO profile.json -> ProfileUpgrade migrates into <p2_source>.1.2.0/profile!
@@ -392,18 +399,10 @@ def run_acceptance(args: argparse.Namespace) -> int:
                 timeout_s=args.timeout,
                 accept_bundled=False,
                 dwell_s=6.0,
-                actions=["shot:02-v11x-repair-banner.png"],
+                actions=[f"wait-file:{pre_v2_sha}|15", "shot:02-v11x-repair-banner.png"],
                 screenshot_dir=shots_dir,
             )
             artifacts.extend([str(logs_dir / "p2a-v11x-no-autoaccept.log"), str(shots_dir / "02-v11x-repair-banner.png")])
-
-            working_profile = Path(str(p2_source) + ".1.2.0") / "profile"
-            if not working_profile.is_dir():
-                working_profile = p2_source
-            ps_dir = working_profile / "plugin-state"
-            pre_v2 = ps_dir / "state.pre-v2.json"
-            pre_v2_sha = ps_dir / "state.pre-v2.json.sha256"
-            cur_state_path = ps_dir / "state.json"
 
             source_untouched = v1_state_path.is_file() and v1_state_path.read_bytes() == original_v1_bytes
             pre_v2_exact = pre_v2.is_file() and pre_v2.read_bytes() == original_v1_bytes and pre_v2_sha.is_file()
@@ -514,6 +513,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
         p3_downloads = work_dir / "p3-downloads"
         p3_downloads.mkdir(parents=True, exist_ok=True)
         h.write_settings_json(p3_profile, p3_downloads)
+        h.write_ready_profile_manifest(p3_profile, p3_downloads)
         r3_boot = _run_app(
             app_bin,
             p3_profile,

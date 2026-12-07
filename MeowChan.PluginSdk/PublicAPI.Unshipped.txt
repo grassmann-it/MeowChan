@@ -1,5 +1,1 @@
 #nullable enable
-MeowChan.PluginSdk.BooruPost.TagsIncomplete.get -> bool
-MeowChan.PluginSdk.BooruPost.TagsIncomplete.init -> void
-MeowChan.PluginSdk.SourceAttachment.ThumbnailUrl.get -> System.Uri?
-MeowChan.PluginSdk.SourceAttachment.ThumbnailUrl.init -> void
