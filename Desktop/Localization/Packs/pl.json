@@ -5347,6 +5347,8 @@
     "profile.state.never": "Jeszcze nie otwarto",
     "profile.state.lastOpened": "Ostatnio otwarto: {0}",
     "profile.state.checking": "Sprawdzanie…",
+    "profile.startup.building": "Przygotowywanie okna głównego…",
+    "profile.startup.rendering": "Wyświetlanie okna głównego…",
     "profile.state.unknown": "Stan nieznany: folder nie odpowiada",
     "profile.status.started": "Profil otwiera się w nowym oknie.",
     "profile.status.current": "Ten profil jest otwarty w tym oknie.",

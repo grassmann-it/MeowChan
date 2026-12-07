@@ -66,6 +66,8 @@ internal static class ProfileCatalog
         ("profile.state.never", "Not opened yet", "Noch nicht geöffnet"),
         ("profile.state.lastOpened", "Last opened {0}", "Zuletzt geöffnet {0}"),
         ("profile.state.checking", "Checking…", "Wird geprüft…"),
+        ("profile.startup.building", "Building the main window…", "Hauptfenster wird aufgebaut…"),
+        ("profile.startup.rendering", "Displaying the main window…", "Hauptfenster wird angezeigt…"),
         ("profile.state.unknown", "Status unknown: the folder does not answer", "Status unbekannt: Der Ordner antwortet nicht"),
 
         ("profile.status.started", "The profile opens in a new window.", "Das Profil öffnet sich in einem neuen Fenster."),

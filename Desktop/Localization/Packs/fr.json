@@ -5488,6 +5488,8 @@
     "profile.state.never": "Pas encore ouvert",
     "profile.state.lastOpened": "Dernière ouverture : {0}",
     "profile.state.checking": "Vérification…",
+    "profile.startup.building": "Préparation de la fenêtre principale…",
+    "profile.startup.rendering": "Affichage de la fenêtre principale…",
     "profile.state.unknown": "État inconnu : le dossier ne répond pas",
     "profile.status.started": "Le profil s’ouvre dans une nouvelle fenêtre.",
     "profile.status.current": "Ce profil est ouvert dans cette fenêtre.",

@@ -139,19 +139,19 @@ public partial class App : Application
     {
         Texts.Initialize();
         Texts.SetLanguage(Texts.ResolveCulture(CultureInfo.CurrentUICulture));
+        DesktopStartup startup = new();
         ProfileCopyWindow progress = new("MeowChan");
         desktop.MainWindow = progress;
         progress.Opened += async (_, _) =>
         {
+            startup.Mark("dialog-opened");
             bool activated = false;
+            bool shown = false;
             try
             {
-                DesktopSessionHost host = await OpenSessionAtStartupAsync(progress, Config.GetConfigDirectory);
-                MainWindow main = new(host);
-                SetMainWindow(desktop, main);
-                EnableProfileActivation(desktop, main);
-                main.PrepareStartInTray();
-                main.Show();
+                DesktopSessionHost host = await OpenSessionAtStartupAsync(progress, Config.GetConfigDirectory, startup: startup);
+                await ShowPreparedMainWindowAsync(desktop, progress, host, startup, allowStartInTray: true);
+                shown = true;
             }
             catch (OperationCanceledException) { }
             catch (Exception error)
@@ -166,15 +166,19 @@ public partial class App : Application
                 ShowInitializationFailure(desktop, error, Texts.Language);
                 desktop.MainWindow?.Show();
             }
-            finally { if (!activated) progress.Close(); }
+            finally
+            {
+                if (!activated) FinishStartup(progress, startup, shown);
+            }
         };
     }
 
     internal static async Task<DesktopSessionHost> OpenSessionAtStartupAsync(ProfileCopyWindow progress,
-        Func<string> resolveProfile, Action<string, long>? inspectProgress = null)
+        Func<string> resolveProfile, Action<string, long>? inspectProgress = null, DesktopStartup? startup = null)
     {
         var (profile, language) = await progress.RunAsync((_, token) =>
         {
+            using var elapsed = startup?.Measure("profile-resolve");
             token.ThrowIfCancellationRequested();
             string path = resolveProfile();
             return (path, ReadStartupProfileLanguage(path));
@@ -182,7 +186,7 @@ public partial class App : Application
         Texts.SetLanguage(SettingsRecoveryRequiredException.StartupLanguage(language, CultureInfo.CurrentUICulture));
         progress.SetCheckingTitle(Texts.T("profile.switch.openName", ProfileRegistry.NormalizeName(null, profile)));
 
-        bool needsCopy = await CheckProfileCopyAtStartupAsync(progress, profile);
+        bool needsCopy = await CheckProfileCopyAtStartupAsync(progress, profile, startup);
         return await progress.RunAsync((report, token) =>
         {
             Action<string, long>? onProgress = inspectProgress;
@@ -193,14 +197,15 @@ public partial class App : Application
                     inspectProgress?.Invoke(path, bytes);
                 };
             return new DesktopSessionHost(profile, admitProfileUpgrade: true, upgradeProgress: onProgress,
-                upgradeCancellation: token, acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins);
+                upgradeCancellation: token, acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins, startup: startup);
         }, static host => host.DisposeAsync());
     }
 
-    private static async Task<bool> CheckProfileCopyAtStartupAsync(ProfileCopyWindow progress, string profile)
+    private static async Task<bool> CheckProfileCopyAtStartupAsync(ProfileCopyWindow progress, string profile, DesktopStartup? startup)
     {
         ProfileUpgrade.StartupWork work = await progress.RunAsync((_, token) =>
         {
+            using var elapsed = startup?.Measure("profile-check-copy");
             token.ThrowIfCancellationRequested();
             return ProfileUpgrade.StartupWorkFor(profile);
         }, static _ => ValueTask.CompletedTask);
@@ -214,6 +219,40 @@ public partial class App : Application
                 break;
         }
         return work != ProfileUpgrade.StartupWork.Open;
+    }
+
+    private static async Task ShowPreparedMainWindowAsync(IClassicDesktopStyleApplicationLifetime desktop,
+        ProfileCopyWindow progress, DesktopSessionHost host, DesktopStartup startup, bool allowStartInTray)
+    {
+        try
+        {
+            progress.BeginShellHandoff();
+            // Let the progress window commit its new text and composited indicator before UI-bound construction.
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+        }
+        catch
+        {
+            await host.DisposeAsync();
+            throw;
+        }
+        MainWindow main;
+        using (startup.Measure("shell-build")) main = new MainWindow(host);
+        SetMainWindow(desktop, main);
+        EnableProfileActivation(desktop, main);
+        if (allowStartInTray) main.PrepareStartInTray();
+        progress.SetStartupPhase("profile.startup.rendering");
+        using (startup.Measure("shell-show")) main.Show();
+        await startup.ObserveFirstFrameAsync(main);
+    }
+
+    private static void FinishStartup(ProfileCopyWindow progress, DesktopStartup startup, bool shown)
+    {
+        try
+        {
+            progress.FinishStartup();
+            startup.Mark("dialog-closed");
+        }
+        finally { startup.ReleaseHandoff(shown); }
     }
 
     private static string? ReadStartupProfileLanguage(string profile)
@@ -272,25 +311,31 @@ public partial class App : Application
             DesktopSessionHost? adopted = null;
             try
             {
-                if (!temporary)
+                if (temporary)
                 {
-                    ProfileCopyWindow progress = new(Texts.T("profile.switch.openName", ProfileRegistry.NormalizeName(null, profile)), modal: true);
-                    _ = progress.ShowDialog(desktop.MainWindow!);
-                    try
-                    {
-                        await CheckProfileCopyAtStartupAsync(progress, profile);
-                        adopted = await progress.RunAsync((report, token) => new DesktopSessionHost(profile,
-                            readOnlyStartupSource: folderSession.Source, admitProfileUpgrade: true, upgradeProgress: report, upgradeCancellation: token,
-                            acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins),
-                            static host => host.DisposeAsync());
-                    }
-                    finally { progress.Close(); }
+                    MainWindow main = CreateMainWindow();
+                    main.TemporaryFolderSession = true;
+                    SetMainWindow(desktop, main);
+                    main.Show();
+                    return;
                 }
-                MainWindow main = adopted == null ? CreateMainWindow() : new MainWindow(adopted);
-                main.TemporaryFolderSession = temporary;
-                SetMainWindow(desktop, main);
-                if (!temporary) EnableProfileActivation(desktop, main);
-                main.Show();
+
+                DesktopStartup startup = new();
+                ProfileCopyWindow progress = new(Texts.T("profile.switch.openName", ProfileRegistry.NormalizeName(null, profile)), modal: true);
+                _ = progress.ShowDialog(desktop.MainWindow!);
+                startup.Mark("dialog-opened");
+                bool shown = false;
+                try
+                {
+                    await CheckProfileCopyAtStartupAsync(progress, profile, startup);
+                    adopted = await progress.RunAsync((report, token) => new DesktopSessionHost(profile,
+                        readOnlyStartupSource: folderSession.Source, admitProfileUpgrade: true, upgradeProgress: report, upgradeCancellation: token,
+                        acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins, startup: startup),
+                        static host => host.DisposeAsync());
+                    await ShowPreparedMainWindowAsync(desktop, progress, adopted, startup, allowStartInTray: false);
+                    shown = true;
+                }
+                finally { FinishStartup(progress, startup, shown); }
             }
             catch
             {

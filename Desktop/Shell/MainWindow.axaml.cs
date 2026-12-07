@@ -81,6 +81,7 @@ public partial class MainWindow : Window
         MeowChan.Desktop.Controls.QuickTagPopover.TrackHeldKeys();
         try
         {
+            using (session?.Startup?.Measure("shell-xaml"))
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.xaml")) InitializeComponent();
             InitializeGlyphIcons();
         }
@@ -163,7 +164,11 @@ public partial class MainWindow : Window
             InitializeHeaderStatistics();
             Texts.Changed += OnLanguageChanged;
             RecordStartupTiming(StartupTimingPoint.TrayBegin);
-            try { using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.tray")) SetupTrayIcon(); }
+            try
+            {
+                using var tray = _session.Startup?.Measure("shell-tray");
+                using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.tray")) SetupTrayIcon();
+            }
             finally { RecordStartupTiming(StartupTimingPoint.TrayEnd); }
             InitializeClipboardMonitor();
             InitializeUrlDrop();
@@ -583,6 +588,7 @@ public partial class MainWindow : Window
 
     private async Task RestoreSessionAsync()
     {
+        if (_session.Startup is { } startup && (!await startup.Handoff || _isClosing)) return;
         _session.InterruptedTransferDecision = (operations, token) => Dispatcher.UIThread.InvokeAsync(
             () => DecideInterruptedTransfersAsync(operations)).WaitAsync(token);
         await _session.StartAsync();
@@ -621,6 +627,7 @@ public partial class MainWindow : Window
         // The restore body has returned from its existing UI continuation, independently of any
         // render observer. On an exception this remains unobserved, rather than inventing success.
         RecordStartupTiming(StartupTimingPoint.ShellRestoreCompleted);
+        _session.Startup?.Mark(_restoreCompleted ? "shell-session-ready" : "shell-session-not-ready");
     }
 
     private bool _firstRunSetupScheduled;

@@ -5518,6 +5518,8 @@
     "profile.state.never": "Ещё не открывался",
     "profile.state.lastOpened": "Последнее открытие: {0}",
     "profile.state.checking": "Проверка…",
+    "profile.startup.building": "Подготовка главного окна…",
+    "profile.startup.rendering": "Отображение главного окна…",
     "profile.state.unknown": "Состояние неизвестно: папка не отвечает",
     "profile.status.started": "Профиль открывается в новом окне.",
     "profile.status.current": "Этот профиль открыт в этом окне.",

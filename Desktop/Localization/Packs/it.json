@@ -5303,6 +5303,8 @@
     "profile.state.never": "Non ancora aperto",
     "profile.state.lastOpened": "Ultima apertura: {0}",
     "profile.state.checking": "Verifica in corso…",
+    "profile.startup.building": "Preparazione della finestra principale…",
+    "profile.startup.rendering": "Visualizzazione della finestra principale…",
     "profile.state.unknown": "Stato sconosciuto: la cartella non risponde",
     "profile.status.started": "Il profilo si apre in una nuova finestra.",
     "profile.status.current": "Questo profilo è aperto in questa finestra.",

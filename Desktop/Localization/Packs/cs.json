@@ -5345,6 +5345,8 @@
     "profile.state.never": "Zatím neotevřeno",
     "profile.state.lastOpened": "Naposledy otevřeno: {0}",
     "profile.state.checking": "Kontroluje se…",
+    "profile.startup.building": "Připravuje se hlavní okno…",
+    "profile.startup.rendering": "Zobrazuje se hlavní okno…",
     "profile.state.unknown": "Stav neznámý: složka neodpovídá",
     "profile.status.started": "Profil se otevře v novém okně.",
     "profile.status.current": "Tento profil je otevřen v tomto okně.",

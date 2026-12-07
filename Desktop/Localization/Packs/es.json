@@ -5488,6 +5488,8 @@
     "profile.state.never": "Aún no se ha abierto",
     "profile.state.lastOpened": "Última apertura: {0}",
     "profile.state.checking": "Comprobando…",
+    "profile.startup.building": "Preparando la ventana principal…",
+    "profile.startup.rendering": "Mostrando la ventana principal…",
     "profile.state.unknown": "Estado desconocido: la carpeta no responde",
     "profile.status.started": "El perfil se abre en una ventana nueva.",
     "profile.status.current": "Este perfil está abierto en esta ventana.",
