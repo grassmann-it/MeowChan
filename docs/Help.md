@@ -709,6 +709,35 @@ zwischen 288 und 1200 px zu verbreitern oder zu verschmälern. Für die Download
 bleiben mindestens 480 px frei. Ein Doppelklick auf den Rand wechselt je nach Platz
 durch 320, 560 und 880 px. MeowChan merkt sich die Breite.
 
+With **Auto** placement, the details appear below the list in narrow windows.
+Drag the horizontal grip to resize them. Hold Shift to drag between the snap
+points. Double-click the grip, or press Enter while it has focus, to cycle
+through **Compact**, **Half**, and **Large** as room permits. Up and Down on the
+grip adjust the height in 16-DIP steps. Home selects Large and End selects Compact.
+
+The header buttons collapse the details to a bar or show them at **Full height**.
+Full height hides the list and keeps the URL field visible. The previous and
+next buttons follow the current list order and filters. Press Esc in the
+details to show the list again. Alt+Up and Alt+Down change the size,
+and Alt+Shift+Enter toggles Full height. In the details settings, choose the
+height below the list and how many list rows to keep. MeowChan remembers the
+height below the list across restarts. Full height lasts for the current visit.
+
+Bei Position **Automatisch** stehen die Details in schmalen Fenstern unter der
+Liste. Ziehe am waagerechten Griff und halte für freies Ziehen zwischen den
+Rastpunkten Umschalt gedrückt. Doppelklick oder Eingabe am Griff wechselt je nach
+Platz zwischen **Kompakt**, **Halb** und **Groß**. Pfeil auf und ab ändern die Höhe
+am Griff in 16-DIP-Schritten. Pos1 wählt Groß, Ende wählt Kompakt.
+
+Die Knöpfe im Kopf klappen die Details zur **Leiste** ein oder zeigen sie in
+**Voller Höhe**. Dann bleibt das URL-Feld sichtbar, und die Pfeile im Kopf
+blättern in der aktuellen Listenreihenfolge und Filterung. Esc in den Details
+stellt die Liste wieder her. Alt+Pfeil auf und ab wechselt die Größe,
+Alt+Umschalt+Eingabe schaltet Volle Höhe um. In den Detail-Einstellungen lässt
+sich einstellen, welche Höhe das Dock haben soll und wie viele Zeilen die
+Liste mindestens behält. MeowChan merkt sich die Höhe unter der Liste über
+Neustarts hinweg. Volle Höhe gilt bis zum Schließen oder Platzierungswechsel.
+
 To save a single thread as it stands, enter its address in **Downloads**, open
 **⋯** beside the URL field and choose **Archive thread once**. If the field is
 empty, MeowChan uses the address on the clipboard. Downloads shows the progress
