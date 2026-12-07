@@ -76,10 +76,12 @@ internal static class TaggingModeChecks
             Require(ReferenceEquals(window.FocusManager?.GetFocusedElement(), viewer), "The queue opened with focus outside the gallery surface.");
             await UntilAsync(() => viewer.DecisionRow?.View.Available == true && viewer.TaggingSkipButton.IsEffectivelyEnabled,
                 "The first queue entry was not ready for rating and skips.");
+            FavoriteAssetKey firstAsset = FavoriteAssetKey.From(bound.Key.Thread, bound.Asset);
             PressFocused(Key.D3);
-            await UntilAsync(() => viewer.DecisionRow?.View.Rating == 3
-                && viewer.TagSurface?.Status.Text == Texts.T("gallery.decision.status.ratingSaved", 3),
-                "3 did not rate the first queue entry.");
+            await UntilAsync(() => host.GetMediaRating(firstAsset) == 3, "3 did not save the first queue entry's rating.");
+            await UntilAsync(() => viewer.DecisionRow?.View.Rating == 3, "The decision row did not show the saved rating.");
+            await UntilAsync(() => viewer.TagSurface?.Status.Text == Texts.T("gallery.decision.status.ratingSaved", 3),
+                "The Tags panel did not announce the saved rating.");
             Require(Shown(viewer) == bound.EntryKey && State(host, 0) == TagQueueState.Open,
                 "Rating should leave the first entry open and selected.");
             PressFocused(Key.S);
@@ -89,7 +91,8 @@ internal static class TaggingModeChecks
             await UntilAsync(() => Shown(viewer) == bound.EntryKey && State(host, 0) == TagQueueState.Open
                 && !walk.Busy && viewer.TaggingBackButton.IsEffectivelyEnabled, "Undo did not restore the first queue entry.");
             PressFocused(Key.Back);
-            await UntilAsync(() => viewer.DecisionRow?.View.Rating == null && !walk.Busy, "Undo did not remove the test rating.");
+            await UntilAsync(() => host.GetMediaRating(firstAsset) == null && viewer.DecisionRow?.View is { Available: true, Rating: null }
+                && !walk.Busy, "Undo did not remove the test rating.");
 
             void PressFocused(Key key, KeyModifiers modifiers = KeyModifiers.None, string? symbol = null)
             {
@@ -101,7 +104,6 @@ internal static class TaggingModeChecks
                 Require(args.Handled, $"{key} did not reach the queue from {focused.GetType().Name}.");
             }
 
-            FavoriteAssetKey firstAsset = FavoriteAssetKey.From(bound.Key.Thread, bound.Asset);
             PressFocused(Key.T);
             PressFocused(Key.R);
             PressFocused(Key.I);

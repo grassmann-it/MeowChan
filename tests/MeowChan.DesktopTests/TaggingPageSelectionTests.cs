@@ -43,33 +43,39 @@ public sealed class TaggingPageSelectionTests
     });
 
     [Fact]
-    public void OnlyOneSelectedFileWithStoredProposalsOffersTheButtonAndMenuEntry() => WithPage((page, window, host) =>
+    public void OnlyOneSelectedFileWithStoredProposalsOffersTheRowAndSelectionMenuEntry() => WithPage((page, window, host) =>
     {
+        TransientPopupPolicy.Install();
         page.ShownList.Selection.Select(0);
-        Button button = Find<Button>(page, "tagging.selection.suggestions");
-        bool MenuOffersSuggestions() => page.ListMenuModel()?.Entries.Any(entry => entry.Id == "tagging.suggestions") == true;
+        const string suggestionsId = "tagging.suggestions";
+        static bool OffersSuggestions(ContextMenuModel? model) => model?.Entries.Any(entry => entry.Id == suggestionsId) == true;
         Window? SuggestionsDialog() => window.OwnedWindows.FirstOrDefault(child => child.Title == Texts.T("tagging.page.suggestions.title"));
-        Assert.False(button.IsVisible);
-        Assert.False(MenuOffersSuggestions());
+        Assert.False(OffersSuggestions(page.ListMenuModel()));
+        Assert.False(OffersSuggestions(page.SelectionMenuModel()));
 
         TagQueueItem item = page.Rows[0].Item;
         TagSuggestionStore store = new(host.ProfileLeaseForTests);
         store.CommitRuns([new(item.Sha256, item.Length, new("test-adapter", "test-tagger", "1.2", "test-model", "r1"),
             TagSuggestionStore.TaggedOutcome, [new("river", "General", 0.9)])]);
-        Dispatcher.UIThread.RunJobs();
-        Assert.True(button.IsEffectivelyVisible);
-        Assert.True(MenuOffersSuggestions());
-        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        BooruComponentDispatcher.WaitUntil(() => OffersSuggestions(page.SelectionMenuModel()), "the selection menu offers stored suggestions");
+        Action previousRowAction = Assert.Single(page.ListMenuModel()!.Entries, entry => entry.Id == suggestionsId).Invoke!;
+        Action previousSelectionAction = Assert.Single(page.SelectionMenuModel()!.Entries, entry => entry.Id == suggestionsId).Invoke!;
+        ContextGestures.Click(page.SelectionMoreButton);
+        ContextMenu menu = Assert.IsType<ContextMenu>(page.OpenSelectionMenu);
+        MenuItem suggestions = Find<MenuItem>(menu, suggestionsId);
+        Assert.True(suggestions.IsEffectivelyEnabled);
+        ContextGestures.Click(suggestions);
         BooruComponentDispatcher.WaitUntil(() => SuggestionsDialog() is { IsVisible: true }, "the stored model suggestion");
         Window dialog = Assert.IsType<Window>(SuggestionsDialog());
         dialog.Close();
         Dispatcher.UIThread.RunJobs();
-        Action previous = page.ListMenuModel()!.Entries.Single(entry => entry.Id == "tagging.suggestions").Invoke!;
 
         page.ShownList.Selection.Select(1);
-        Assert.False(button.IsVisible);
-        Assert.False(MenuOffersSuggestions());
-        previous();
+        Assert.Equal(2, page.SelectedCount);
+        Assert.False(OffersSuggestions(page.ListMenuModel()));
+        Assert.False(OffersSuggestions(page.SelectionMenuModel()));
+        previousRowAction();
+        previousSelectionAction();
         Dispatcher.UIThread.RunJobs();
         Assert.Null(SuggestionsDialog());
     });
