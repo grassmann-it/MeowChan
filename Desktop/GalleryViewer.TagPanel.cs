@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -150,6 +151,7 @@ internal sealed partial class GalleryViewer
         ShowUnavailableReason(controller.UnavailableReason);
         surface.LoadSourceTags();
         _tagPanelOpen = true;
+        if (DetailsLoading) BeginTagPanelDetailsLoad();
         InstallGalleryStampBar(extra);
         if (expandThreadSection) _threadDock.SetExpanded(true);
         else _threadDock.RestoreExpanded(ThreadDockExpanded);
@@ -189,11 +191,13 @@ internal sealed partial class GalleryViewer
         }
         bool keepUndo = _tagging != null && !_terminalRetirement;
         _tagPanelOpen = false;
+        _markedDecisionsRead.Cancel();
         ReleaseGalleryStampBar();
         _filmstrip.SetTaggingViewOpen(false);
         QuickTagSurface? surface = _tagSurface;
         GalleryTagPanelController? controller = _tagController;
         _tagSurface = null; _tagController = null;
+        _restoreTagFieldAfterRead = false;
         if (surface != null)
         {
             UncoupleTaggingPanel(surface, keepUndo);
@@ -256,6 +260,7 @@ internal sealed partial class GalleryViewer
 
         surface.ResetWriteContext(controller.WriteToken);
         _decisionRow?.SetError(null);
+        if (DetailsLoading) return;
         GalleryTagPanelFrame frame = controller.Frame(current);
         ApplyTagPanelFrame(frame, surface);
         _galleryBulkTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
@@ -274,19 +279,19 @@ internal sealed partial class GalleryViewer
     /// The owner calls this after every medium change (and association switch): the open panel moves to the shown medium with a fresh
     /// target frozen to exactly that entry, its file name and "Medium 4 of 27"; the undo stack and the field's text stay.
     /// </summary>
-    internal void RetargetTagPanel(GalleryEntry entry)
+    internal void RetargetTagPanel(GalleryEntry entry, bool refreshTarget = false)
     {
         TrackThreadDockEntry(entry);
         if (!_tagPanelOpen)
         {
-            if (_taggingUndoController is { } retained && retained.Entry.EntryKey != entry.EntryKey)
+            if (_taggingUndoController is { } retained && (refreshTarget || retained.Entry.EntryKey != entry.EntryKey))
                 retained.Session.Retarget(retained.Frame(entry).Target);
             return;
         }
         if (_tagController is not { } controller || _tagSurface is not { } surface) return;
         UpdateGalleryStampBar();
         bool sameMedium = controller.Entry.EntryKey == entry.EntryKey;
-        if (sameMedium)
+        if (sameMedium && !refreshTarget)
         {
             // Only the position may have changed (more threads resolved).
             RefreshPanelCounter();
@@ -304,7 +309,32 @@ internal sealed partial class GalleryViewer
         RefreshThreadDock();
         RefreshDecisionRow();
         // The field stays focused while paging: a focus lost with the replaced chips returns to it.
-        if (hadFocus && !surface.IsKeyboardFocusWithin) surface.FocusField();
+        bool restore = _restoreTagFieldAfterRead && IsKeyboardFocusWithin;
+        _restoreTagFieldAfterRead = false;
+        if ((hadFocus || restore) && !surface.IsKeyboardFocusWithin) surface.FocusField();
+    }
+
+    private bool _restoreTagFieldAfterRead;
+
+    private void BeginTagPanelDetailsLoad()
+    {
+        if (_tagSurface is not { } surface) return;
+        _refreshTagTargetAfterLoad = true;
+        _restoreTagFieldAfterRead |= surface.IsKeyboardFocusWithin;
+        if (surface.IsKeyboardFocusWithin) FocusGallerySurface();
+        if (surface.IsEnabled) surface.MinHeight = surface.Bounds.Height;
+        surface.IsEnabled = false;
+        surface.Opacity = 0;
+        ShowUnavailableReason(null);
+        RefreshDecisionRow();
+    }
+
+    private void EndTagPanelDetailsLoad()
+    {
+        if (_tagSurface is not { } surface) return;
+        surface.IsEnabled = true;
+        surface.MinHeight = 0;
+        surface.Opacity = 1;
     }
 
     /// <summary>Reloads the open panel from the store (after the full dialog changed tags of the same medium).</summary>
@@ -401,7 +431,21 @@ internal sealed partial class GalleryViewer
     /// <summary>Shows what the panel's targets (every marked medium, else the shown one) carry now; the gallery calls it when a favorite or rating changed elsewhere too.</summary>
     internal void RefreshDecisionRow()
     {
-        if (_decisionRow is { } row && _tagController?.DecisionView() is { } view) row.Show(view);
+        if (_decisionRow is not { } row || _tagController is not { } controller) return;
+        _markedDecisionsRead.Cancel();
+        if (DetailsLoading) row.Show(GalleryDecisionView.Loading);
+        else if (ReadMediaDetails == null)
+        {
+            if (controller.DecisionView() is { } view) row.Show(view);
+        }
+        else if (_marks?.Count is not > 0) row.Show(PostDecisionView());
+        else if (controller.Decisions is { } decisions)
+        {
+            GalleryEntry[] targets = controller.DecisionTargets().ToArray();
+            if (row.View.Count != targets.Length) row.Show(GalleryDecisionView.Loading);
+            _ = _markedDecisionsRead.RunAsync(token => Task.FromResult(decisions.View(targets, token)), view => view.Available,
+                result => row.Show(result ?? GalleryDecisionView.Unavailable), MediaUnavailableDelayMs, _sessionCancellation);
+        }
     }
 
     private void OnDecisionsUpdated() => RefreshDecisionRow();
@@ -418,7 +462,7 @@ internal sealed partial class GalleryViewer
     /// </summary>
     private void RequestRating(int? value)
     {
-        if (_entry == null) return;
+        if (_entry == null || DetailsLoading) return;
         RevealForRatingFeedback();
         FlashFavoriteBadge(); // 0 to 5 show the heart and its stars at once, also when the key changes nothing (like M and U)
         if (_tagPanelOpen && _tagController?.Decisions != null) { RequestDecisionRating(value); return; }
@@ -428,7 +472,7 @@ internal sealed partial class GalleryViewer
     // The targets are read when the request is made: paging or marking afterwards never redirects the write.
     private void RunDecision(Func<GalleryDecisionSession, IReadOnlyList<GalleryEntry>, CancellationToken, Task<GalleryDecisionStatus>> run)
     {
-        if (_tagController is not { Decisions: { } decisions } controller || _tagSurface is not { } surface) return;
+        if (DetailsLoading || _tagController is not { Decisions: { } decisions } controller || _tagSurface is not { } surface) return;
         _ = RunDecisionAsync(surface, run(decisions, controller.DecisionTargets(), controller.WriteToken));
     }
 
@@ -557,6 +601,13 @@ internal sealed partial class GalleryViewer
     private bool RouteTagPanelKey(KeyEventArgs e)
     {
         if (!_tagPanelOpen || _tagSurface is not { } surface || e.Handled) return false;
+        if (DetailsLoading)
+        {
+            if (CommandBindings.Matches(e, "media.tags.edit")) { CloseTagPanel(); e.Handled = true; }
+            else if (CommandBindings.Matches(e, QuickTagCommands.Next)) { Move(1); e.Handled = true; }
+            else if (CommandBindings.Matches(e, QuickTagCommands.Previous)) { Move(-1); e.Handled = true; }
+            return e.Handled;
+        }
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && TryDismissThreadTagSection())
         { e.Handled = true; return true; }
         if (_threadSection?.Input.IsComposing != true && ShortcutService.Current.Matches(e, QuickTagCommands.ThreadSection))

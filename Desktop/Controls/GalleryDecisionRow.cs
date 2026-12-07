@@ -222,6 +222,9 @@ internal sealed class GalleryDecisionRow : StackPanel
     {
         _favoriteAvailable = favoriteAvailable;
         _view = view ?? throw new ArgumentNullException(nameof(view));
+        _group.Opacity = view.IsLoading ? 0 : 1;
+        _group.IsHitTestVisible = !view.IsLoading;
+        if (!view.Available) _preview = null;
         bool all = view.Favorite == GalleryDecisionCoverage.All;
         _favorite.IsEnabled = favoriteAvailable ?? view.Available;
         _favorite.IsChecked = view.Favorite == GalleryDecisionCoverage.Some ? null : all;
@@ -248,12 +251,12 @@ internal sealed class GalleryDecisionRow : StackPanel
         AutomationProperties.SetHelpText(_bar, caption);
         AutomationProperties.SetAccessibilityView(_bar, AccessibilityView.Content);
         ToolTip.SetTip(_bar, caption);
-        _unavailable.IsVisible = !_sidebar && !view.Available;
+        _unavailable.IsVisible = !view.IsLoading && !view.Available && (!_sidebar || view.ShowUnavailableNotice);
         _unavailable.Text = Texts.T("gallery.decision.status.unavailable");
         if (_sidebar)
         {
             ToolTip.SetShowOnDisabled(_group, true);
-            ToolTip.SetTip(_group, view.Available ? caption : _unavailable.Text);
+            ToolTip.SetTip(_group, caption);
         }
         // Keep the current rating available to assistive technology and hover.
         AutomationProperties.SetHelpText(_group, ShortcutHelp.Append(GalleryDecisionText.Summary(view),

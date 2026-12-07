@@ -260,7 +260,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     }
     private void UpdateRatingStatusText()
     {
-        string text = MediaRatingText.Label + ": " + MediaRatingText.Value(_ratingValue);
+        string text = MediaRatingText.Label + ": " + (ReadMediaDetails != null && !DetailsLoading
+            && _mediaDetails?.RatingKnown != true ? MediaRatingText.LocalizedUnavailable : MediaRatingText.Value(_ratingValue));
         _ratingStatus.Text = _labelColor == null ? text : text + " · " + MediaLabelText.Name(_labelColor);
     }
     internal void SetRating(int? value, string? error, bool available = true, bool pending = false)
@@ -692,6 +693,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             _favoriteGestureKey = null;
             _scaleOwner = null;
             DetachBlurredBackdropEnvironment();
+            SuspendMediaDetails();
             StopViewerInteraction();
         };
         // The star keeps its place beside the way back, and the panels start below the top row, whatever width the label gives it.
@@ -720,6 +722,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
         { Avalonia.Threading.Dispatcher.UIThread.Post(() => OnLanguageChanged(sender, e)); return; }
         SetRating(_ratingValue, _ratingError, _ratingAvailable, _ratingPending);
+        if (!ReferenceEquals(sender, this)) RefreshMediaDetails();
         if (IsFavoriteConfirmOpen) UpdateFavoriteConfirmText();
         UpdateTagsButton();
         PresentToolbarControls();
@@ -1493,6 +1496,10 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (AllowsMedia?.Invoke(entry) == false) return;
+        _metadataSuspended = false;
+        if (_entry?.EntryKey != entry.EntryKey && QuickTagPopover.Current is { } popover
+            && ReferenceEquals(popover.Anchor, _filmstrip))
+            popover.Close(QuickTagPopoverCloseReason.Stale);
         if (_filmstripContextTarget is { } contextTarget && contextTarget.Key != entry.Key) CancelFilmstripContextRequest();
         int filmstripContextRequest = _filmstripContextRequest;
         _favoriteGestureKey = null; // a new medium starts with no held favourite key
@@ -1522,6 +1529,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         ReleaseTransientOverlays();
         TrackFocusTagTransfer(entry, _entry);
         _entry = entry; _manualZoom = _actualZoom = false; _panX = _panY = 0;
+        if (ReadMediaDetails != null) ResetMediaDetails();
         ApplyChrome();
         UpdateAlbumDragControls();
         RefreshSpread();
@@ -1539,6 +1547,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _ratingValue = null; _ratingError = null; _ratingAvailable = false; _ratingPending = false; _labelColor = null;
         _ratingStatus.Text = string.Empty; ClearRatingSaved();
         _status.Text = Texts.T("gallery.loading"); _quality.Text = string.Empty; UpdateContext();
+        StartMediaDetails(entry, replaced: true);
         await gifRetired;
         if (request != _request || cancellationToken.IsCancellationRequested) return;
         if (_video != null)
@@ -1789,13 +1798,14 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _provenance.Text = MediaProvenanceText.Summary(_entry?.AttachmentResolution?.Binding, _entry?.Asset);
         _provenance.IsVisible = !_mediaFocus && !string.IsNullOrEmpty(_provenance.Text);
         if (_entry == null) { ClearPostSections(); _contextDirty = false; return; }
+        if (DetailsLoading) { _contextDirty = true; return; }
         if (!PostContextVisible) { _contextDirty = true; RefreshTagPanelInfo(_entry); return; }
         BuildContext();
     }
 
     private void EnsureContextCurrent()
     {
-        if (_contextDirty && PostContextVisible) BuildContext();
+        if (_contextDirty && PostContextVisible && !DetailsLoading) BuildContext();
     }
 
     private void BuildContext()
@@ -1875,6 +1885,12 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             {
                 if (generation != _contextGeneration || !_contextOpen || selector.SelectedIndex < 0 || selector.SelectedIndex >= associations.Count) return;
                 InvalidateMediaMenu(); _entry = associations[selector.SelectedIndex];
+                if (ReadMediaDetails != null)
+                {
+                    ResetMediaDetails();
+                    ResetMediaTags();
+                    StartMediaDetails(_entry, replaced: true);
+                }
                 ApplyChrome();
                 UpdateAlbumDragControls(); UpdateContext(); AssociationRequested?.Invoke(_entry);
             };
@@ -1903,6 +1919,12 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 () => { PauseSlideshow(); ReadPostRequested?.Invoke(entry); });
             PanelActionStack.Present(show, CommandCatalog.Get("gallery.show-in-thread").Icon,
                 compactLabel: true, compactSpacing: true, fill: true);
+        }
+        else if (ReadMediaDetails != null)
+        {
+            foreach (string line in _mediaDetails?.Provider ?? [Texts.T(_mediaDetails?.ProviderKnown != true && BooruMediaIdentity.IsBooruThread(entry.Key.Thread)
+                ? "media.menu.reason.unavailable" : "gallery.noPost")])
+                AddContext(info, line, "workspace-post-body");
         }
         else if (_tagPanelOpen && _tagSurface is { } surface && ProviderContext is { } read
             && BooruMediaIdentity.IsBooruThread(entry.Key.Thread))
@@ -2361,6 +2383,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     internal async Task SuspendMediaAsync()
     {
+        SuspendMediaDetails();
         PauseSlideshow();
         CloseFavoriteConfirm();
         NotifyAccentCleared();
@@ -2380,8 +2403,13 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal Task ResumeMediaAsync()
     {
         UpdateGifPresentation();
-        if (!_videoSuspended || _entry == null || !VideoPlaybackHost.CanPlay(this)) return Task.CompletedTask;
+        if (!_videoSuspended || _entry == null || !VideoPlaybackHost.CanPlay(this))
+        {
+            ResumeMediaDetails();
+            return Task.CompletedTask;
+        }
         _videoSuspended = false;
+        _metadataSuspended = false;
         return ShowMediaAsync(_entry, _sessionCancellation, resumeAutoplay: false);
     }
     public ValueTask DisposeAsync() => new(StopAsync());
@@ -2389,6 +2417,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal async Task StopAsync()
     {
         Volatile.Write(ref _terminalRetirement, true);
+        CancelMediaDetails();
+        _neighbourDetails.Clear();
         ReleaseGalleryStampBar();
         _galleryStampRun?.Dispose();
         foreach (var reclaim in _pointerFocusReclaims) reclaim.Dispose();

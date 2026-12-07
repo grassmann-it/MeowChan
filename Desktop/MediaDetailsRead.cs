@@ -1,0 +1,64 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace MeowChan.Desktop;
+
+internal enum MediaDetailsState { Loading, Loaded, Unavailable }
+
+/// <summary>One UI surface's latest metadata read. Failure stays in Loading through the notice delay.</summary>
+internal sealed class MediaDetailsRead
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+    private CancellationTokenSource? _request;
+
+    internal void Cancel()
+    {
+        CancellationTokenSource? request = _request;
+        _request = null;
+        request?.Cancel();
+    }
+
+    internal async Task RunAsync<T>(Func<CancellationToken, Task<T>> read, Func<T, bool> available,
+        Action<T?> present, int failureDelayMs, CancellationToken lifetime = default) where T : class
+    {
+        Cancel();
+        using CancellationTokenSource request = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        _request = request;
+        CancellationToken token = request.Token;
+        try
+        {
+            T? result = await ReadAsync(read, token);
+            if (result == null || !available(result))
+                await Task.Delay(Math.Clamp(failureDelayMs, Config.MediaUnavailableDelayMsMinimum, Config.MediaUnavailableDelayMsMaximum), token);
+            token.ThrowIfCancellationRequested();
+            present(result);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            if (ReferenceEquals(_request, request)) _request = null;
+        }
+    }
+
+    private static async Task<T?> ReadAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken token) where T : class
+    {
+        using CancellationTokenSource work = CancellationTokenSource.CreateLinkedTokenSource(token);
+        work.CancelAfter(Timeout);
+        CancellationToken readToken = work.Token;
+        Task<T> reading = Task.Run(() => read(readToken), readToken);
+        try { return await reading.WaitAsync(readToken).ConfigureAwait(false); }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            token.ThrowIfCancellationRequested();
+            Serilog.Log.Debug(error, "Media information could not be read");
+            return null;
+        }
+        finally
+        {
+            // A synchronous provider may finish after timeout. Observe a late failure as well.
+            _ = reading.ContinueWith(task => { _ = task.Exception; }, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+    }
+}

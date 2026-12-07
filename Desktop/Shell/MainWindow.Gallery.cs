@@ -252,7 +252,8 @@ public partial class MainWindow
             PosterCacheDirectory = Path.Combine(_session.ProfileDirectory, "cache", "video-posters-v1"),
             FileMetadata = _session.GalleryFileMetadata,
             VideoDecoding = _session.VideoDecoding,
-            ProviderContext = BooruGalleryContext,
+            ReadMediaDetails = ReadGalleryMediaDetailsAsync,
+            RatingWriteState = GalleryRatingWriteState,
             ReadMediaMenuBooruCatalog = _session.ReadBooruCatalog,
             ReadMediaMenuOwnTags = entry => MediaSourceMenu.OwnTags(_session.GetPublishedPrivateTagSnapshot().Snapshot, MediaTagSubjects.Of(entry)),
             ThreadPositions = threadPositions,
@@ -325,7 +326,7 @@ public partial class MainWindow
         _gallery.AssociationRequested += entry =>
         {
             int position = _galleryEntries.FindIndex(item => item.EntryKey == entry.EntryKey);
-            if (position >= 0) { _galleryIndex = position; UpdateGalleryPosition(); RefreshGalleryMediaTags(); }
+            if (position >= 0) { _galleryIndex = position; UpdateGalleryPosition(); }
         };
         ContentControl host = GalleryHost;
         host.Content = _gallery;
@@ -606,8 +607,7 @@ public partial class MainWindow
         CancelGalleryPreload(); // the user moved on: whatever was decoding around the previous image stops
         GalleryEntry entry = _galleryEntries[_galleryIndex];
         Task showing = viewer.ShowAsync(entry, _galleryEntries, _galleryAssociationsRevision, _galleryCancellation.Token);
-        // Selection is admitted synchronously; read its saved favorite before slow decoding
-        // yields. Do not show the previous entry or an invented unmarked state while loading.
+        // The favorite index is already published; update its independent toolbar control as soon as the selection is admitted.
         if (ReferenceEquals(_gallery, viewer) && _galleryIndex < _galleryEntries.Count && _galleryEntries[_galleryIndex].EntryKey == entry.EntryKey)
             RefreshGalleryFavorite();
         await showing;

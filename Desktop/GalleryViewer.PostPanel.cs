@@ -49,7 +49,8 @@ internal sealed partial class GalleryViewer
 
     // What the Post row shows: the viewer's own state (this medium only; the marked media belong to the Tags segment's row). The row stays usable
     // while a write is under way so the focus is not lost under a keyboard user; its requests are ignored then (OnPostRatingRequested).
-    private GalleryDecisionView PostDecisionView() => new(1, _favoriteSelected ? GalleryDecisionCoverage.All : GalleryDecisionCoverage.None,
+    private GalleryDecisionView PostDecisionView() => DetailsLoading ? GalleryDecisionView.Loading
+        : new(1, _favoriteSelected ? GalleryDecisionCoverage.All : GalleryDecisionCoverage.None,
         _ratingValue, false, _entry != null && !_terminalRetirement && _favoriteKnown && (_ratingAvailable || _ratingPending));
 
     private Control PostDecisionSection()
@@ -74,7 +75,7 @@ internal sealed partial class GalleryViewer
     {
         if (_postDecision == null) return;
         _postDecision.Show(PostDecisionView());
-        string? error = _ratingError;
+        string? error = DetailsLoading ? null : _ratingError;
         string text = string.IsNullOrEmpty(error) ? string.Empty
             : MediaRatingText.FormatError(MediaRatingText.Catalog("media.rating.error.save"), error);
         if (_postRatingError.Text != text) _postRatingError.Text = text;
@@ -162,6 +163,7 @@ internal sealed partial class GalleryViewer
     internal void RequestRateAndTag()
     {
         if (_entry == null || _terminalRetirement) return;
+        if (DetailsLoading) { ExplainBlocked(Texts.T("reader.sidebar.loading")); return; }
         NavigationMethod method = WorkspaceFocusInput.Current;
         // Neither the stars nor the tags can open (ratings unreadable or a write pending, no tags): the reason the menu entry shows, never silence.
         if (!CanRateAndTag) { ExplainBlocked(_tagsUnavailableReason ?? MeowChan.Desktop.MediaActions.MediaMenuReasons.Unavailable); return; }

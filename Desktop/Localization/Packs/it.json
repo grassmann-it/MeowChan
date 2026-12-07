@@ -7017,6 +7017,8 @@
     "settings.mediaBadgeHideBelowHint": "Misurata sul lato più corto dell’immagine mostrata. Sotto questa dimensione una miniatura non mostra alcun badge, solo il nome e il suggerimento. Non supera mai il limite dei punti indicato sopra. Predefinito {0}, da {1} a {2}.",
     "settings.mediaBadgeMaxPerCorner": "Badge per angolo della miniatura",
     "settings.mediaBadgeMaxPerCornerHint": "Quanti piccoli badge può contenere un angolo di una miniatura; gli altri, di priorità minore, vengono omessi. Predefinito {0}, da {1} a {2}.",
+    "settings.mediaUnavailableDelay": "Ritardo degli avvisi di indisponibilità",
+    "settings.mediaUnavailableDelayHint": "Attesa dopo un errore o un timeout durante la lettura delle informazioni del contenuto. Valore predefinito {0} ms, da {1} a {2} ms.",
     "settings.galleryStatusDwell": "Mostra i messaggi di stato per",
     "settings.galleryStatusDwellHint": "Per quanto tempo resta sullo schermo uno stato breve della riga informativa della galleria, ad esempio «Pronto» della presentazione. Una presentazione in corso, i motivi di una pausa e gli errori restano. Predefinito {0} ms, da {1} a {2} ms.",
     "settings.galleryFilmstripTileGap": "Spazio tra le miniature della striscia",

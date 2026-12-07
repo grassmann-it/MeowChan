@@ -1897,6 +1897,10 @@ namespace MeowChan
         [JsonConverter(typeof(DesktopPreferenceGalleryStatusDwellMsConverter))]
         public int GalleryStatusDwellMs { get; set; } = GalleryStatusDwellMsDefault;
         internal const int GalleryStatusDwellMsDefault = 3000, GalleryStatusDwellMsMinimum = 1000, GalleryStatusDwellMsMaximum = 10_000;
+        /// <summary>Delay after a media information read fails or times out.</summary>
+        [JsonConverter(typeof(DesktopPreferenceMediaUnavailableDelayMsConverter))]
+        public int MediaUnavailableDelayMs { get; set; } = MediaUnavailableDelayMsDefault;
+        internal const int MediaUnavailableDelayMsDefault = 400, MediaUnavailableDelayMsMinimum = 0, MediaUnavailableDelayMsMaximum = 3000;
         /// <summary>How many tags the gallery's Post segment lists as chips; the rest is one "+N more" chip (the whole list is one click away in the Tags segment).</summary>
         [JsonConverter(typeof(DesktopPreferenceGalleryPostTagChipLimitConverter))]
         public int GalleryPostTagChipLimit { get; set; } = GalleryPostTagChipLimitDefault;
@@ -2589,6 +2593,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(ControlsIdleHideMs), "ControlsIdleHideMs is outside its supported range (" + ControlsIdleHideMsMinimum + " to " + ControlsIdleHideMsMaximum + ").");
             if (GalleryStatusDwellMs is < GalleryStatusDwellMsMinimum or > GalleryStatusDwellMsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(GalleryStatusDwellMs), "GalleryStatusDwellMs is outside its supported range (" + GalleryStatusDwellMsMinimum + " to " + GalleryStatusDwellMsMaximum + ").");
+            if (MediaUnavailableDelayMs is < MediaUnavailableDelayMsMinimum or > MediaUnavailableDelayMsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(MediaUnavailableDelayMs), "MediaUnavailableDelayMs is outside its supported range (" + MediaUnavailableDelayMsMinimum + " to " + MediaUnavailableDelayMsMaximum + ").");
             ValidateViewerBackdrop();
             ValidateMascot();
             if (HeaderTaglineIntervalMinutes is < HeaderTaglineIntervalMinutesMinimum or > HeaderTaglineIntervalMinutesMaximum)
@@ -3054,6 +3060,7 @@ namespace MeowChan
                 UseSystemAccent = UseSystemAccent,
                 UseSystemFont = UseSystemFont,
                 GalleryStatusDwellMs = GalleryStatusDwellMs,
+                MediaUnavailableDelayMs = MediaUnavailableDelayMs,
                 GalleryPostTagChipLimit = GalleryPostTagChipLimit,
                 GalleryThreadDockHeight = GalleryThreadDockHeight,
                 GalleryFilmstrip = GalleryFilmstrip,
@@ -3583,6 +3590,7 @@ namespace MeowChan
             UseSystemAccent = source.UseSystemAccent;
             UseSystemFont = source.UseSystemFont;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;
+            MediaUnavailableDelayMs = source.MediaUnavailableDelayMs;
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit;
             GalleryThreadDockHeight = source.GalleryThreadDockHeight;
             GalleryFilmstrip = source.GalleryFilmstrip;
@@ -3999,6 +4007,7 @@ namespace MeowChan
             UseSystemAccent = source.UseSystemAccent;
             UseSystemFont = source.UseSystemFont;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;
+            MediaUnavailableDelayMs = source.MediaUnavailableDelayMs;
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit;
             GalleryThreadDockHeight = source.GalleryThreadDockHeight;
             // GL4: the layout is a direct preference of the gallery and is not taken from a draft, except its reset. The filmstrip box of the

@@ -11,6 +11,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
 using MeowChan.Import;
@@ -77,7 +78,8 @@ internal sealed partial class GalleryViewer
             RatingWired = RatingSetRequested != null,
             RatingKnown = _ratingAvailable,
             TagsWired = TagsRequested != null,
-            TagsBlocked = _tagNames == null ? _tagsUnavailableReason ?? MediaMenuReasons.TagsUnknown
+            TagsBlocked = DetailsLoading ? Texts.T("reader.sidebar.loading")
+                : _tagNames == null ? _tagsUnavailableReason ?? MediaMenuReasons.TagsUnknown
                 : CanRequestFavorite ? null : MediaMenuReasons.Unavailable,
             ExportWired = ExportOriginalRequested != null,
             QueueWired = QueueRequested != null,

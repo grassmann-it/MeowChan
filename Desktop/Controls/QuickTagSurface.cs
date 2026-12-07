@@ -381,6 +381,17 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private bool _attached;
     private bool _disposed;
     private bool _refreshQueued;
+    private bool _targetLoading;
+    internal bool TargetLoading
+    {
+        get => _targetLoading;
+        set
+        {
+            if (_targetLoading == value) return;
+            _targetLoading = value;
+            if (value) Refresh();
+        }
+    }
 
     internal QuickTagSurface(QuickTagSession session, QuickTagOptions? options = null, string name = "QuickTag", ShortcutPlatform? platform = null)
     {
@@ -952,7 +963,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             BuildSuggestions();
         }
         finally { _refreshing = false; }
-        _input.IsEnabled = snapshot != null;
+        _input.IsEnabled = snapshot != null || TargetLoading;
         if (snapshot == null) _input.Dismiss();
         RefreshTexts();
         RestoreFocus(zone, tag, key, index);
@@ -1172,6 +1183,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _title.Text = _sidebarSections != null || label.Length == 0 ? Texts.T("tags.quick.heading") : Texts.T("tags.quick.title", label);
         ToolTip.SetTip(_title, _title.Text);
         _stripEmpty.IsVisible = _shown.Count == 0;
+        _stripEmpty.Opacity = _assigned.Opacity = TargetLoading ? 0 : 1;
         _strip.IsVisible = _shown.Count > 0;
         _more.IsVisible = _session.Snapshot is { Tags.Count: > 0 };
         int all = _assignedChips.Count(chip => chip.State == TagToggleState.All), some = _assignedChips.Count - all;
@@ -1187,7 +1199,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             _assignedEmpty.IsVisible &= _sidebarSuggestionArea.IsVisible;
         }
 
-        QuickTagStatus status = _session.Status;
+        QuickTagStatus status = TargetLoading ? QuickTagStatus.None : _session.Status;
         bool noticed = _notice != null && !status.IsError && ReferenceEquals(_noticeBase, status);
         if (!noticed) { _notice = null; _noticeBuilder = null; }
         else if (_noticeBuilder != null) _notice = _noticeBuilder() is { } rebuilt && !string.IsNullOrWhiteSpace(rebuilt) ? rebuilt : _notice;
@@ -1385,6 +1397,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     /// </summary>
     internal async Task<bool> AddTypedAsync(bool thenNext = false)
     {
+        if (TargetLoading || !IsEnabled) return false;
         string name = _input.Text ?? string.Empty;
         if (!string.IsNullOrWhiteSpace(name))
         {
@@ -1557,7 +1570,9 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     {
         try
         {
-            if (VerifyBeforeWriteAsync is { } verify && !await verify(WriteToken) || _disposed) return;
+            IQuickTagTarget target = _session.Target;
+            if (!IsEnabled || VerifyBeforeWriteAsync is { } verify && !await verify(WriteToken)
+                || _disposed || !IsEnabled || !ReferenceEquals(target, _session.Target)) return;
             await action();
         }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, context)) { /* Logged and shown. */ }

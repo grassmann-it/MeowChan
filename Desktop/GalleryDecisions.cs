@@ -27,6 +27,10 @@ internal enum GalleryDecisionCoverage { None, Some, All }
 internal sealed record GalleryDecisionView(int Count, GalleryDecisionCoverage Favorite, int? Rating, bool RatingMixed, bool Available)
 {
     internal static readonly GalleryDecisionView Unavailable = new(0, GalleryDecisionCoverage.None, null, false, false);
+    internal static readonly GalleryDecisionView Loading = Unavailable with { IsLoading = true };
+    internal bool IsLoading { get; init; }
+    internal bool ShowUnavailableNotice { get; init; }
+
 
     /// <summary>The state the favorite button shows and the next click sets: everything but "all" becomes a favorite.</summary>
     internal bool NextFavorite => Favorite != GalleryDecisionCoverage.All;
@@ -92,7 +96,8 @@ internal static class GalleryDecisionText
     /// The short caption beside the favourite button: the rating alone ("4 of 5" · "Unrated" · "Ratings differ"), because the favourite shows itself;
     /// the unavailable reason when neither can be changed. The full sentence stays <see cref="Summary"/> (the rating group's help text).
     /// </summary>
-    internal static string Caption(GalleryDecisionView view) => !view.Available ? Texts.T("gallery.decision.status.unavailable")
+    internal static string Caption(GalleryDecisionView view) => view.IsLoading ? Texts.T("reader.sidebar.loading")
+        : !view.Available ? Texts.T("gallery.decision.status.unavailable")
         : view.RatingMixed ? Texts.T("gallery.decision.rating.mixed") : MediaRatingText.Value(view.Rating);
 
     /// <summary>"Favorite" · "Not a favorite" · "Favorite on some".</summary>
@@ -104,8 +109,8 @@ internal static class GalleryDecisionText
     };
 
     /// <summary>The live line under the buttons: rating and favorite; the unavailable reason when neither can be changed.</summary>
-    internal static string Summary(GalleryDecisionView view) => view.Available
-        ? Rating(view) + " · " + Favorite(view)
+    internal static string Summary(GalleryDecisionView view) => view.IsLoading ? Texts.T("reader.sidebar.loading")
+        : view.Available ? Rating(view) + " · " + Favorite(view)
         : Texts.T("gallery.decision.status.unavailable");
 }
 
@@ -163,12 +168,15 @@ internal sealed class GalleryDecisionSession : IDisposable
         _undoEntries == null || step.Changes.All(change => _undoEntries.Contains(change.Entry.EntryKey));
 
     /// <summary>The aggregate of the targets the owner can read; Unavailable when it can read none.</summary>
-    internal GalleryDecisionView View(IReadOnlyList<GalleryEntry> targets)
+    internal GalleryDecisionView View(IReadOnlyList<GalleryEntry> targets, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(targets);
         List<GalleryDecisionState> states = new(targets.Count);
         foreach (GalleryEntry entry in targets)
+        {
+            token.ThrowIfCancellationRequested();
             if (Read(entry) is { } state) states.Add(state);
+        }
         if (states.Count == 0) return GalleryDecisionView.Unavailable;
         int favorites = states.Count(state => state.Favorite);
         GalleryDecisionCoverage coverage = favorites == 0 ? GalleryDecisionCoverage.None

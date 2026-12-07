@@ -42,6 +42,7 @@ public partial class MainWindow
     // window and released when it closes; a notification that changed none of the three sources draws nothing.
     private MediaLibraryUserData? _filmstripTagIndex;
     private FilmstripFlagSources _filmstripFlagSources;
+    private FilmstripFlagSources _galleryMetadataSources;
 
     private void InitializeGalleryFilmstripFlags()
     {
@@ -110,6 +111,11 @@ public partial class MainWindow
         bool flagsSame = now.SameFlags(_filmstripFlagSources);
         _filmstripFlagSources = now;
         if (!onlyIfSourcesChanged || !flagsSame) _gallery.RefreshFilmstripFlags();
+        if (onlyIfSourcesChanged && !now.SameFlags(_galleryMetadataSources))
+        {
+            _galleryMetadataSources = now;
+            if (!_gallerySuspended) _gallery.RefreshMediaDetails();
+        }
     }
 
     private void OnGalleryLayoutChoiceChanged(GalleryViewer owner, GalleryChromeMode mode, GalleryLayoutChoice choice)

@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
 namespace MeowChan.Desktop;
@@ -39,6 +40,7 @@ internal sealed partial class GalleryViewer
     // Ctrl+Shift+T: the tag panel, or why the shown medium has none (the reason the Tags row and segment show).
     private void RequestTagsByKey(bool expandThreadDock = false)
     {
+        if (DetailsLoading) { ExplainBlocked(Texts.T("reader.sidebar.loading")); return; }
         if (!_tagPanelOpen && !CanOpenTagInputNow && _entry != null && !(_tagNames != null && CanRequestFavorite))
         {
             ExplainBlocked(_tagsUnavailableReason ?? MediaMenuReasons.TagsUnknown);

@@ -199,6 +199,7 @@ public partial class MainWindow
         ReaderSettingsPreferences.Apply(_archivePage, _config);
         _archivePage.QuickSettingsHost = CreateQuickSettingsHost(reader: true);
         _archivePage.GetFavorites = ReadVisibleLocalFavorites;
+        _archivePage.SidebarMetadataDelaySource = () => _config.MediaUnavailableDelayMs;
         _archivePage.GetMediaRating = _session.GetMediaRating;
         _archivePage.ReadSidecarExportRatings = _session.ReadSidecarExportRatings;
         _archivePage.AllowsSidecarExport = asset => _session.AllowsMediaSidecar(asset.Key.Thread);

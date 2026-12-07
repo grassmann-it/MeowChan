@@ -6894,6 +6894,8 @@
     "settings.mediaBadgeHideBelowHint": "表示している画像の短い辺で測ります。これより小さいと、サムネイルはバッジを一切表示せず、名前とツールチップだけになります。上の点にする大きさを超えることはありません。既定 {0}、{1}～{2}。",
     "settings.mediaBadgeMaxPerCorner": "サムネイルの隅ごとのバッジ数",
     "settings.mediaBadgeMaxPerCornerHint": "サムネイルの 1 つの隅に入る小さなバッジの数です。優先度の低いものは表示されません。既定 {0}、{1}～{2}。",
+    "settings.mediaUnavailableDelay": "利用不可の通知を表示するまでの時間",
+    "settings.mediaUnavailableDelayHint": "メディア情報の読み込みに失敗した場合やタイムアウトした場合の待機時間です。既定値は {0} ms、範囲は {1}〜{2} ms です。",
     "settings.galleryStatusDwell": "ステータスメッセージの表示時間",
     "settings.galleryStatusDwellHint": "ギャラリーの情報行に出る短い状態表示（スライドショーの「準備完了」など）が画面に残る時間です。実行中のスライドショー、一時停止の理由、エラーは残り続けます。既定 {0} ミリ秒、{1}～{2} ミリ秒。",
     "settings.galleryFilmstripTileGap": "フィルムストリップのサムネイルの間隔",

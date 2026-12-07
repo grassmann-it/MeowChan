@@ -1,6 +1,7 @@
 using System;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Automation;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 
 namespace MeowChan.Desktop.Controls;
@@ -34,6 +35,15 @@ internal sealed class MediaPanelSections : StackPanel
     {
         owner.Margin = new Thickness(slotInset.Left, 0, slotInset.Right - WorkspaceMetrics.PanelScrollGutter, 0);
         Margin = new Thickness(0, 0, WorkspaceMetrics.PanelScrollGutter, slotInset.Bottom);
+    }
+
+    internal void SetLoading(bool loading)
+    {
+        if (loading && IsEnabled) MinHeight = Bounds.Height;
+        else if (!loading) MinHeight = 0;
+        Opacity = loading ? 0 : 1;
+        IsEnabled = !loading;
+        AutomationProperties.SetAccessibilityView(this, loading ? AccessibilityView.Raw : AccessibilityView.Content);
     }
 
     private void Set(int index, Control? content)

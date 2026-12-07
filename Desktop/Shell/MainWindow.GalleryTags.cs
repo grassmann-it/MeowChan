@@ -156,9 +156,11 @@ public partial class MainWindow
             // Non-Booru threads have no rating ceiling. The gallery identity still has to match at completion.
             Func<bool>? allows = BooruMediaIdentity.IsBooruThread(entry.Key.Thread)
                 ? () => window._session.AllowsLocalMediaSubjects([subject]) : null;
+            MediaTagSession.PreparedTags? prepared = window._gallery?.PreparedTagsFor(entry);
+            if (!ReferenceEquals(prepared?.Snapshot, loaded.Snapshot)) prepared = null;
             return QuickTagTarget.For(new MediaTagSession(subject, services.Load,
                 (name, target, token) => services.DefineAndSetMany(name, [target], null, token),
-                (tag, target, assigned, token) => services.SetMany(tag, [target], assigned, null, token)),
+                (tag, target, assigned, token) => services.SetMany(tag, [target], assigned, null, token), prepared),
                 () => CaptureCompletion(galleryRequest, entry.EntryKey, allows));
         }
 
@@ -254,23 +256,49 @@ public partial class MainWindow
 
     private void RefreshGalleryMediaTags()
     {
-        RefreshGalleryFilmstripFlags(); // the filmstrip's "no tags yet" mark follows a tag change made in the gallery
-        if (_gallery == null || _galleryIndex < 0 || _galleryIndex >= _galleryEntries.Count) return;
-        GalleryEntry current = _galleryEntries[_galleryIndex];
-        _gallery.RetargetTagPanel(current); // an open panel follows the shown medium
-        MediaTagSubject? target = MediaTagSubjects.Of(current, out GalleryMediaTagUnavailable reason);
-        if (target == null)
+        RefreshGalleryFilmstripFlags();
+        if (!_gallerySuspended) _gallery?.RefreshMediaDetails();
+    }
+
+    private async Task<GalleryMediaDetails> ReadGalleryMediaDetailsAsync(GalleryEntry entry, CancellationToken token)
+    {
+        await _session.WaitForPassiveMetadataAsync(token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
+        int? rating = null;
+        string? label = null;
+        bool ratingKnown = false;
+        try
         {
-            _gallery.SetMediaTags(null, MediaMenuReasons.Tags(reason, BooruMediaIdentity.IsBooruThread(current.Key.Thread)));
-            return;
+            rating = _session.GetMediaRating(key);
+            label = _session.GetMediaLabel(key);
+            ratingKnown = true;
         }
-        PrivateTagLoadSnapshot loaded = _session.GetPublishedPrivateTagSnapshot();
-        if (loaded.State != PrivateTagLoadState.Ready || loaded.Snapshot == null)
+        catch (Exception error) when (error is System.IO.InvalidDataException or ObjectDisposedException or ArgumentException)
         {
-            _gallery.SetMediaTags(null, Texts.T("tags.unavailable"));
-            return;
+            Serilog.Log.Debug(error, "Could not read gallery ratings");
         }
-        _gallery.SetMediaTags(loaded.Snapshot.TagsOf(target).Select(tag => tag.Name.Display).ToArray());
+
+        token.ThrowIfCancellationRequested();
+        MediaTagSubject? subject = MediaTagSubjects.Of(entry, out GalleryMediaTagUnavailable reason);
+        string? tagsBlocked = subject == null ? MediaMenuReasons.Tags(reason, BooruMediaIdentity.IsBooruThread(entry.Key.Thread)) : null;
+        MediaTagSession.PreparedTags? prepared = subject != null && _session.GetPublishedPrivateTagSnapshot().Snapshot is { } snapshot
+            ? MediaTagSession.Prepare(subject, snapshot) : null;
+        string[]? tags = prepared?.Assigned.Select(tag => tag.Name.Display).ToArray();
+
+        token.ThrowIfCancellationRequested();
+        IReadOnlyList<string>? provider = null;
+        bool providerKnown = true;
+        if (entry.Post == null && BooruMediaIdentity.IsBooruThread(entry.Key.Thread))
+        {
+            try { provider = BooruGalleryContext(entry); }
+            catch (Exception error) when (error is System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException)
+            {
+                providerKnown = false;
+                Serilog.Log.Debug(error, "Could not read gallery provider metadata");
+            }
+        }
+        return new(rating, label, ratingKnown, tags, tagsBlocked, provider, providerKnown, prepared);
     }
 
     private async Task EditGalleryMediaTagsAsync(GalleryEntry entry, Control? returnTo = null,

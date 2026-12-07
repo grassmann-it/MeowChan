@@ -38,6 +38,8 @@ public sealed partial class MediaPage
     private readonly ReaderInlineVideoController _panelVideoController = new();
     private bool _panelShown, _panelCollapsed;
     private MediaLibraryTileRow? _panelRow, _panelWanted;
+    private MediaLibraryEntryState? _panelMetadata;
+    internal Func<int>? PanelMetadataDelaySource { get; set; }
     private string _panelDimensions = string.Empty;
     private readonly ReaderMediaFollowThrottle _panelThrottle = new();
     private readonly Stopwatch _panelClock = Stopwatch.StartNew();
@@ -123,7 +125,8 @@ public sealed partial class MediaPage
             Name = "MediaPanel", IsVisible = false, UseGalleryCursor = true, TitleKey = "media.layout.panel", EmptyKey = "emptyState.media.description",
             EmptyActionKey = "emptyState.media.selectFirst", EmptyActionEnabled = true,
             CloseKey = "media.panel.close", ToggleCommandId = "media.panel.toggle",
-            ShowEmptyTitle = true, DecisionKeyContext = "media", BuildTagMenu = BuildPanelTagMenu
+            ShowEmptyTitle = true, DecisionKeyContext = "media", BuildTagMenu = BuildPanelTagMenu,
+            MetadataDelaySource = PanelMetadataDelaySource
         };
         // The sidebar's border faces the grid (set once; the side comes with the layout).
         panel[!Border.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.CardEdge");
@@ -384,6 +387,7 @@ public sealed partial class MediaPage
             SetPanelRow(pick);
             _panelWanted = pick;
             DescribePanel(_panel, pick!);
+            PanelTask = _panel.MetadataTask;
             return;
         }
         _panelThrottle.Reset();
@@ -407,6 +411,8 @@ public sealed partial class MediaPage
         if (!ReferenceEquals(_panelWanted, row)) CancelPanelLoad();
         if (!SamePanelTagTarget(_panelWanted?.Entry, row?.Entry))
         {
+            _panelMetadata = null;
+            _panel?.BeginMetadataLoad();
             _panel?.InvalidateDecisionTarget();
             OfferPanelVideo(null);
         }
@@ -445,6 +451,7 @@ public sealed partial class MediaPage
     private void CancelPanelLoad()
     {
         _panel?.Load.Cancel();
+        _panel?.CancelMetadataLoad();
         CancellationTokenSource? loading = _panelLoading;
         _panelLoading = null;
         try { loading?.Cancel(); } catch (ObjectDisposedException) { }
@@ -480,6 +487,7 @@ public sealed partial class MediaPage
             panel.ReleasePicture();
             panel.SetDetail(string.Empty);
             DescribePanel(panel, row);
+            PanelTask = panel.MetadataTask;
             OfferPanelVideo(row);
             return;
         }
@@ -501,6 +509,7 @@ public sealed partial class MediaPage
         }
         if (ticket.UpToDate)
         {
+            PanelTask = panel.MetadataTask;
             // Nothing to decode: only the gallery's fit limit may have changed (the picture's largest size); the pixel line comes from the shown picture.
             if (panel.Load.ShownSource is { } source)
             {
@@ -512,7 +521,7 @@ public sealed partial class MediaPage
         }
         CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         _panelLoading = loading;
-        PanelTask = LoadPanelAsync(panel, row, mediumKey, ticket, target, loading.Token);
+        PanelTask = Task.WhenAll(panel.MetadataTask, LoadPanelAsync(panel, row, mediumKey, ticket, target, loading.Token));
     }
 
     private void SetPanelRow(MediaLibraryTileRow? row)
@@ -521,6 +530,8 @@ public sealed partial class MediaPage
         _panelRow = row;
         if (changed)
         {
+            _panelMetadata = null;
+            if (row != null) _panel?.BeginMetadataLoad();
             if (_mediaMenuPresenter.Origin == _panel?.Frame) _mediaMenuPresenter.Invalidate();
             _panel?.InvalidateDecisionTarget();
         }
@@ -533,29 +544,41 @@ public sealed partial class MediaPage
             : row.IsProviderMedium ? Texts.T("reader.postNumber", entry.BooruPostId!) : string.Empty;
         panel.Describe(postLine, row.Name, _panelDimensions, OpenGallery != null && entry.Presence == MediaLibraryPresence.Present,
             threadPosition: PanelPositionOf(row), savedBytes: entry.Length, mediumKey: PanelVideoKey(entry));
-        bool labelKnown = row.State?.LabelKnown == true;
-        long query = _queryVersion, boundary = _stampBoundaryVersion;
-        bool LabelCurrent() => SingleTagScopeIsCurrent(query, boundary) && _panelShown && !_panelObscured
-            && !_selectionBusy && panel.CanUseMediaActions && labelKnown && ExecuteMediaMenuActionAsync != null
+        bool Current() => !_lifetime.IsCancellationRequested && _panelShown && !_panelObscured
             && ReferenceEquals(_panelRow, row) && ReferenceEquals(_panelWanted, row);
-        panel.ConfigureColorLabel(entry.Presence == MediaLibraryPresence.Present ? LabelCurrent : null, labelKnown,
-            row.State?.Label, color => ExecuteMediaActionAsync(color == null ? "media.label.clear" : MediaLabelText.CommandId(color), entry, LabelCurrent));
-        // Each write freezes the panel row even when the grid refreshes its selection.
-        panel.ConfigureFavorite(() => ReferenceEquals(_panelRow, row) && PanelFavoriteAvailable(),
-            () => PendingFavorite?.Invoke(entry) ?? row.State?.Favorite == MediaLibraryFlag.Yes,
-            () => ExecuteMediaActionAsync("favorites.toggle", entry, () => ReferenceEquals(_panelRow, row)));
-        bool Current() => !_lifetime.IsCancellationRequested && _building == null && _panelShown && ReferenceEquals(_panelRow, row);
-        panel.ConfigureRating(() => Current() && !_selectionBusy && ExecuteMediaMenuActionAsync != null && row.State?.RatingKnown == true,
-            () => _panelRow?.State?.UserRating, value => ExecuteMediaActionAsync(value is int rating ? "media.rating.set-" + rating : "media.rating.clear", entry, Current));
-        panel.SetTags(row.State?.CanEditMediaTags == true ? row.State.MediaTags : null, TagsBlockedReason(entry, row.State));
-        panel.SetSourceFacts(row.ThreadLabel, null, SourcePostedFact(entry.PostedAt), entry.Length, null, null,
-            provenance: MediaProvenanceText.Summary(null, entry.IsPreviewOnly), hash: entry.Sha256, previewOnly: entry.IsPreviewOnly);
+        long query = _queryVersion, boundary = _stampBoundaryVersion;
+        panel.LoadMetadata(token =>
+        {
+            token.ThrowIfCancellationRequested();
+            return Task.FromResult(new PanelMetadata(row.State));
+        }, result => result.State is { RatingKnown: true, CanEditMediaTags: true }, Current, result =>
+        {
+            MediaLibraryEntryState? state = _panelMetadata = result?.State;
+            bool labelKnown = state?.LabelKnown == true;
+            bool LabelCurrent() => Current() && SingleTagScopeIsCurrent(query, boundary)
+                && !_selectionBusy && panel.CanUseMediaActions && labelKnown && ExecuteMediaMenuActionAsync != null;
+            panel.ConfigureColorLabel(entry.Presence == MediaLibraryPresence.Present ? LabelCurrent : null, labelKnown,
+                state?.Label, color => ExecuteMediaActionAsync(color == null ? "media.label.clear" : MediaLabelText.CommandId(color), entry, LabelCurrent));
+            panel.ConfigureFavorite(() => Current() && PanelFavoriteAvailable(),
+                () => PendingFavorite?.Invoke(entry) ?? state?.Favorite == MediaLibraryFlag.Yes,
+                () => ExecuteMediaActionAsync("favorites.toggle", entry, Current));
+            bool ratingKnown = state?.RatingKnown == true;
+            panel.ConfigureRating(() => Current() && _building == null && !_selectionBusy && ExecuteMediaMenuActionAsync != null && ratingKnown,
+                () => state?.UserRating,
+                value => ExecuteMediaActionAsync(value is int rating ? "media.rating.set-" + rating : "media.rating.clear", entry, Current),
+                readFailed: entry.Presence == MediaLibraryPresence.Present && !ratingKnown);
+            panel.SetTags(state?.CanEditMediaTags == true ? state.MediaTags : null, TagsBlockedReason(entry, state));
+            panel.SetSourceFacts(row.ThreadLabel, null, SourcePostedFact(entry.PostedAt), entry.Length, null, null,
+                provenance: MediaProvenanceText.Summary(null, entry.IsPreviewOnly), hash: entry.Sha256, previewOnly: entry.IsPreviewOnly);
+        }, _lifetime);
     }
+
+    private sealed record PanelMetadata(MediaLibraryEntryState? State);
 
     internal static string? SourcePostedFact(DateTimeOffset? postedAt) => TimestampText.Detail(postedAt);
 
     private bool PanelFavoriteAvailable() => !_lifetime.IsCancellationRequested && ExecuteMediaMenuActionAsync != null
-        && _panelRow is { Entry.Presence: MediaLibraryPresence.Present, State.Favorite: not MediaLibraryFlag.Unknown };
+        && _panelRow is { Entry.Presence: MediaLibraryPresence.Present } && _panelMetadata is { Favorite: not MediaLibraryFlag.Unknown };
 
     // The frame's size in physical pixels; before the first layout an estimate from the configured width and the window height.
     private (double Width, double Height) PanelTarget(ReaderMediaSidebar panel)

@@ -808,6 +808,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         Open.IsEnabled = canOpen;
         if (fileLine.Length == 0)
         {
+            ClearMetadataLoad();
             ConfigureRating(null, null, null);
             ConfigureColorLabel(null, false, null, null);
         }
@@ -843,6 +844,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private async Task EditTagsAsync(Control? origin)
     {
+        if (_readingMetadata) return;
         if (!IsEffectivelyVisible || !CanUseMediaActions || _fileName.Length == 0 || OpenTagsAsync is not { } openTags || _cancelTagEditor != null) return;
         using CancellationTokenSource request = new();
         Action cancel = request.Cancel;
@@ -901,6 +903,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void InvalidateDecisionTarget()
     {
         _mediumRevision++;
+        CancelMetadataLoad();
         ColorLabelEditor?.InvalidateTarget();
         DecisionTargetChanged?.Invoke();
         _decisionFailure = null;
@@ -1045,9 +1048,10 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void ConfigureColorLabel(Func<bool>? available, bool known, string? color, Func<string?, Task>? write) =>
         ColorLabelEditor?.Configure(available == null ? null : () => CanUseMediaActions && available(), known, color, write);
 
-    internal void ConfigureRating(Func<bool>? available, Func<int?>? read, Func<int?, Task>? write)
+    internal void ConfigureRating(Func<bool>? available, Func<int?>? read, Func<int?, Task>? write, bool readFailed = false)
     {
-        _ratingAvailable = available == null ? null : () => CanUseMediaActions && available();
+        _ratingReadFailed = readFailed;
+        _ratingAvailable = available == null ? null : () => !_readingMetadata && CanUseMediaActions && available();
         _readRating = read;
         _writeRating = write;
         RefreshDecisions();
@@ -1072,13 +1076,13 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void RefreshTags()
     {
-        string? blocked = _imageVerified switch
+        string? blocked = _readingMetadata ? Texts.T("reader.sidebar.loading") : _imageVerified switch
         {
             null => Texts.T("reader.sidebar.loading"),
             false => Texts.T("reader.sidebar.unavailable"),
             true => _tagsBlocked
         };
-        _infoBar.SetTags(_tags, blocked, CanUseMediaActions && OpenTagsAsync != null);
+        _infoBar.SetTags(_tags, blocked, !_readingMetadata && CanUseMediaActions && OpenTagsAsync != null);
         if (_expandedRows.IsVisible) PopulateExpandedTags();
         UpdateExpansion();
     }
@@ -1141,8 +1145,10 @@ internal sealed partial class ReaderMediaSidebar : Border
         ColorLabelEditor?.Refresh();
         var favorite = ArchiveFavoriteButton.ReadState(_favoriteAvailable, _isFavorite, _favoriteError);
         bool canRate = !_pendingWrites.Contains(DecisionTarget) && _ratingAvailable?.Invoke() == true;
-        GalleryDecisionView updated = new(1, favorite.Marked ? GalleryDecisionCoverage.All : GalleryDecisionCoverage.None,
-            _readRating?.Invoke(), false, canRate);
+        GalleryDecisionView updated = _readingMetadata || _imageVerified == null
+            ? GalleryDecisionView.Loading
+            : new(1, favorite.Marked ? GalleryDecisionCoverage.All : GalleryDecisionCoverage.None,
+                _readRating?.Invoke(), false, canRate) { ShowUnavailableNotice = _ratingReadFailed };
         if (_decision.View.Available && updated.Available && _decision.View != updated)
             Announce(GalleryDecisionText.Summary(updated));
         _decision.Show(updated, favorite.Available);
@@ -1153,7 +1159,7 @@ internal sealed partial class ReaderMediaSidebar : Border
             ToolTip.SetTip(FavoriteButton, ArchiveFavoriteButton.HoldText(_favoriteHold()));
             ToolTip.SetShowOnDisabled(FavoriteButton, true);
         }
-        string? error = _decisionFailure ?? favorite.Error;
+        string? error = _readingMetadata ? null : _decisionFailure ?? favorite.Error;
         _decisionError.Text = error;
         _decisionError.IsVisible = !string.IsNullOrEmpty(error);
         if (_decisionError.IsVisible) RevealBars();
