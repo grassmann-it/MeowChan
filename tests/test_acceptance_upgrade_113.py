@@ -13,6 +13,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -24,9 +25,12 @@ RUNNER_PY = REPO_ROOT / "scripts" / "acceptance" / "upgrade_113_runner.py"
 SPEC = importlib.util.spec_from_file_location("upgrade_113_runner", RUNNER_PY)
 assert SPEC is not None and SPEC.loader is not None
 runner = importlib.util.module_from_spec(SPEC)
-import sys
 sys.modules[SPEC.name] = runner
-SPEC.loader.exec_module(runner)
+sys.path.insert(0, str(RUNNER_PY.parent))
+try:
+    SPEC.loader.exec_module(runner)
+finally:
+    sys.path.pop(0)
 
 
 def _make_healthy_run(run_dir: Path, label: str) -> dict[str, object]:
@@ -88,6 +92,7 @@ def _build_synthetic_shipped_reference_state(path: Path) -> None:
                 "baseUri": "https://boards.4chan.org/",
                 "capabilities": "ThreadRead, BoardCatalog, PostCapture, OriginalMedia",
                 "routes": [
+                        {"kind": "Board", "host": "boards.4chan.org", "pathTemplate": "/{board}/", "isCanonical": True},
                     {
                         "kind": "Thread",
                         "host": "boards.4chan.org",
@@ -100,20 +105,20 @@ def _build_synthetic_shipped_reference_state(path: Path) -> None:
                     }
                 ],
                 "httpHosts": [{"host": "a.4cdn.org", "purpose": "Metadata"}],
-                "settings": {"version": "1", "definitions": []},
+                    "settings": {"version": "1", "fields": []},
                 "postOrder": "DecimalPostId",
-                "maturity": "Stable",
+                    "maturity": "Unspecified",
             }
         ],
         "filters": [],
-        "settings": {"version": "1", "definitions": []},
+        "settings": {"version": "1", "fields": []},
         "information": [],
         "declarationStatus": "Available",
     }
     four_cfg = {
         "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "pluginSettings": {"schemaVersion": "1", "values": {}},
-        "sourceSettings": {"4chan": {"schemaVersion": "1", "values": {}}},
+        "pluginSettings": {"schemaVersion": "1", "values": []},
+        "sourceSettings": {"4chan": {"schemaVersion": "1", "values": []}},
     }
 
     end_path = "/opt/meowchan/plugins/" + runner.ENDCHAN_MANIFEST_NAME
@@ -137,7 +142,7 @@ def _build_synthetic_shipped_reference_state(path: Path) -> None:
                     {"kind": "Board", "host": "endchan.org", "pathTemplate": "/{board}/", "isCanonical": False},
                 ],
                 "httpHosts": [{"host": "endchan.net", "purpose": "Metadata, OriginalMedia"}],
-                "settings": {"version": "1", "definitions": []},
+                "settings": {"version": "1", "fields": []},
                 "postOrder": "DecimalPostId",
                 "maturity": "Experimental",
             },
@@ -151,22 +156,22 @@ def _build_synthetic_shipped_reference_state(path: Path) -> None:
                     {"kind": "Thread", "host": "magrathea.endchan.net", "pathTemplate": "/{board}/thread/{thread}.html", "isCanonical": True},
                 ],
                 "httpHosts": [{"host": "magrathea.endchan.net", "purpose": "Metadata, OriginalMedia"}],
-                "settings": {"version": "1", "definitions": []},
+                "settings": {"version": "1", "fields": []},
                 "postOrder": "DecimalPostId",
                 "maturity": "Experimental",
             },
         ],
         "filters": [],
-        "settings": {"version": "1", "definitions": []},
+        "settings": {"version": "1", "fields": []},
         "information": [],
         "declarationStatus": "Available",
     }
     end_cfg = {
         "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "pluginSettings": {"schemaVersion": "1", "values": {}},
+        "pluginSettings": {"schemaVersion": "1", "values": []},
         "sourceSettings": {
-            "endchan": {"schemaVersion": "1", "values": {}},
-            "magrathea": {"schemaVersion": "1", "values": {}},
+            "endchan": {"schemaVersion": "1", "values": []},
+            "magrathea": {"schemaVersion": "1", "values": []},
         },
     }
 
@@ -649,6 +654,38 @@ class ShellEntrypointCliTests(unittest.TestCase):
             self.assertTrue(payload["passed"])
             self.assertGreaterEqual(payload["v113SourceFiles"], 8)
             self.assertGreaterEqual(payload["early12ProfileFiles"], 10)
+
+            for case, expected_version in (
+                ("v113-full/v113-profile", 1),
+                ("early12-migration/early12-profile", 2),
+            ):
+                with self.subTest(case=case):
+                    version, document = runner.decode_plugin_envelope(out_dir / case / "plugin-state" / "state.json")
+                    self.assertEqual(version, expected_version)
+                    profile = document["profile"] if version == 2 else document
+                    for plugin in profile["plugins"]:
+                        for item in [*plugin["candidates"], plugin["active"], plugin["lastGood"]]:
+                            description = item["description"]
+                            sources = description["sources"]
+                            self.assertTrue(sources)
+                            for declaration in [description, *sources]:
+                                self.assertEqual(declaration["settings"], {"version": "1", "fields": []})
+                            if "configuration" in item:
+                                settings = {"schemaVersion": "1", "values": []}
+                                self.assertEqual(item["configuration"]["pluginSettings"], settings)
+                                self.assertEqual(
+                                    item["configuration"]["sourceSettings"],
+                                    {source["sourceId"]: settings for source in sources},
+                                )
+                    if version == 2:
+                        fourchan, = profile["plugins"]
+                        candidates = {c["candidateId"]: c for c in fourchan["candidates"]}
+                        self.assertEqual(len(document["provenance"]), 2)
+                        for proof in document["provenance"]:
+                            description = candidates[proof["candidateId"]]["description"]
+                            self.assertEqual(
+                                proof["descriptionSha256"], runner.compiler_wire_hash(runner.sdk_json_bytes(description))
+                            )
 
     def test_cli_refuses_personal_profile_path(self) -> None:
         res = subprocess.run(
