@@ -1779,10 +1779,6 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
         <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
     </Style>
-    <Style Selector="Border.inspector-video-badge">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" /><Setter Property="Padding" Value="4,2" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Badge}" />
-    </Style>
     <Style Selector="TabControl.workspace-tab-headers /template/ Border#PART_BorderSeparator">
         <Setter Property="IsVisible" Value="False" />
     </Style>

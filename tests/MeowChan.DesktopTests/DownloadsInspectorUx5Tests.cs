@@ -249,6 +249,25 @@ public sealed class DownloadsInspectorUx5Tests
             ListBox findings = window.FindControl<ListBox>("DownloadsWatcherFindingsList")!;
             await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 1, "the seeded watcher");
             watchers.SelectedIndex = 0;
+            TabControl tabs = window.FindControl<TabControl>("InspectorPreviewTabs")!;
+            TabItem info = window.FindControl<TabItem>("InspectorInfoTab")!;
+            TabItem results = window.FindControl<TabItem>("InspectorPostTab")!;
+            TabItem localMedia = window.FindControl<TabItem>("InspectorMediaTab")!;
+            Assert.Equal(new[] { info, results, localMedia }, tabs.Items.OfType<TabItem>());
+            Assert.Same(info, tabs.SelectedItem);
+            Assert.Equal(Texts.T("downloads.watcher.findings"), AutomationProperties.GetName(results));
+            Assert.True(window.FindControl<Control>("DownloadsWatcherInfoBody")!.IsEffectivelyVisible);
+            Assert.False(findings.IsEffectivelyVisible);
+
+            tabs.SelectedItem = localMedia;
+            await BooruTestSupport.WaitAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 1,
+                "only stored originals in the watcher Media tab");
+            Assert.Equal(localKey, Assert.IsType<DownloadsWatcherFinding>(Assert.Single(findings.Items)).Post);
+            Assert.Equal(Texts.T("detail.mediaCount", 1), AutomationProperties.GetName(localMedia));
+            Assert.True(window.FindControl<Button>("DownloadsWatcherOpenMedia")!.IsEffectivelyVisible);
+            Assert.False(window.FindControl<Button>("DownloadsWatcherOpenPost")!.IsEffectivelyVisible);
+
+            tabs.SelectedItem = results;
             await BooruTestSupport.WaitAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 2,
                 "both remote and local findings in the inspector");
             Assert.Equal("42", Assert.IsType<DownloadsWatcherFinding>(findings.Items[0]).Post.PostId);

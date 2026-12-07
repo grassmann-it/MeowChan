@@ -3,17 +3,16 @@ namespace MeowChan.DesktopTests;
 public sealed class ThreadPreviewRulesTests
 {
     [Theory]
-    [InlineData(ThreadPreviewPlacement.Auto, 0, true, false, "Right")]
-    [InlineData(ThreadPreviewPlacement.Auto, 800, true, false, "Bottom")]
-    [InlineData(ThreadPreviewPlacement.Auto, 1119, true, false, "Bottom")]
-    [InlineData(ThreadPreviewPlacement.Auto, 1120, true, false, "Right")]
-    [InlineData(ThreadPreviewPlacement.Right, 800, true, false, "Right")]
-    [InlineData(ThreadPreviewPlacement.Bottom, 1920, true, false, "Bottom")]
-    [InlineData(ThreadPreviewPlacement.Bottom, 1920, true, true, "None")]
-    [InlineData(ThreadPreviewPlacement.Bottom, 1920, false, false, "None")]
-    public void PlacementFollowsThePreferenceAndNeverUsesTheWatcherTab(ThreadPreviewPlacement placement,
-        double width, bool open, bool watcher, string slot) =>
-        Assert.Equal(slot, ThreadPreviewRules.Resolve(placement, width, open, watcher).ToString());
+    [InlineData(ThreadPreviewPlacement.Auto, 0, true, "Right")]
+    [InlineData(ThreadPreviewPlacement.Auto, 800, true, "Bottom")]
+    [InlineData(ThreadPreviewPlacement.Auto, 1119, true, "Bottom")]
+    [InlineData(ThreadPreviewPlacement.Auto, 1120, true, "Right")]
+    [InlineData(ThreadPreviewPlacement.Right, 800, true, "Right")]
+    [InlineData(ThreadPreviewPlacement.Bottom, 1920, true, "Bottom")]
+    [InlineData(ThreadPreviewPlacement.Bottom, 1920, false, "None")]
+    public void PlacementFollowsThePreferenceWhenDetailsAreOpen(ThreadPreviewPlacement placement,
+        double width, bool open, string slot) =>
+        Assert.Equal(slot, ThreadPreviewRules.Resolve(placement, width, open).ToString());
 
     [Theory]
     [InlineData(InspectorSplitMode.Auto, 599, false)]

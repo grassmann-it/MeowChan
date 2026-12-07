@@ -11,8 +11,8 @@ internal static class ThreadPreviewRules
     internal const double SplitPostsMinimum = 240, SplitMediaMinimum = 300, SplitGrip = 6;
     internal const double ListMinimumWidth = 480;
 
-    internal static ThreadPreviewSlot Resolve(ThreadPreviewPlacement placement, double windowWidth, bool detailsOpen, bool watcherTab) =>
-        !detailsOpen || watcherTab ? ThreadPreviewSlot.None : placement switch
+    internal static ThreadPreviewSlot Resolve(ThreadPreviewPlacement placement, double windowWidth, bool detailsOpen) =>
+        !detailsOpen ? ThreadPreviewSlot.None : placement switch
         {
             ThreadPreviewPlacement.Bottom => ThreadPreviewSlot.Bottom,
             ThreadPreviewPlacement.Right => ThreadPreviewSlot.Right,

@@ -154,8 +154,6 @@ public partial class MainWindow
             pair => new Dictionary<string, double>(pair.Value, StringComparer.Ordinal), StringComparer.Ordinal);
         var order = _pendingColumnOrder.ToDictionary(pair => pair.Key,
             pair => new Dictionary<string, int>(pair.Value, StringComparer.Ordinal), StringComparer.Ordinal);
-        double? downloadsPreviewDockHeight = _pendingDownloadsPreviewDockHeight;
-        _pendingDownloadsPreviewDockHeight = null;
         double? inspectorDockWidth = _pendingInspectorDockWidth;
         _pendingInspectorDockWidth = null;
         _pendingColumnWidths.Clear();
@@ -170,7 +168,6 @@ public partial class MainWindow
                 current.WindowWidth = client.Width; current.WindowHeight = client.Height;
                 current.WindowPositionX = position.X; current.WindowPositionY = position.Y;
                 current.WindowMaximized = maximized;
-                if (downloadsPreviewDockHeight is double dockHeight) current.DownloadsPreviewDockHeight = dockHeight;
                 if (inspectorDockWidth is double dockWidth) current.DownloadsInspectorDockWidth = dockWidth;
                 if (booruViewerBounds is { } bounds) current.WriteBooruViewerBounds(bounds);
                 foreach (var mode in columns)
@@ -183,7 +180,6 @@ public partial class MainWindow
         {
             // A synchronous rejection never entered the host's retained draft. Keep these deltas
             // locally as well, so a later corrected preference can retry every independent field.
-            _pendingDownloadsPreviewDockHeight ??= downloadsPreviewDockHeight;
             _pendingInspectorDockWidth ??= inspectorDockWidth;
             foreach (var mode in columns)
             {

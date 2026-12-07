@@ -61,6 +61,11 @@ public sealed class SettingsTransferTests
         SettingsImportResult imported = SettingsTransfer.TryImport("""
             {
                 "DownloadsInspectorDockWidth": 480,
+                "InspectorHeaderPercent": 45,
+                "DownloadsPreviewDockHeight": 424,
+                "ThreadPreviewPlacement": "Bottom",
+                "InspectorStartupTab": "Media",
+                "LastInspectorTab": "Posts",
                 "BottomDockDefaultHeight": 360,
                 "BottomDockMinHeight": 150,
                 "BottomDockMaxHeightPercent": 55,
@@ -72,8 +77,11 @@ public sealed class SettingsTransferTests
         Assert.True(imported.IsSuccess);
         JsonObject export = SettingsTransfer.Export(Assert.IsType<Config>(imported.Settings), "1.2.0");
         Assert.Equal(480, export[nameof(Config.DownloadsInspectorDockWidth)]!.GetValue<double>());
+        Assert.Equal("Bottom", export[nameof(Config.ThreadPreviewPlacement)]!.GetValue<string>());
+        Assert.Equal("Media", export[nameof(Config.InspectorStartupTab)]!.GetValue<string>());
+        Assert.False(export.ContainsKey(nameof(Config.LastInspectorTab)));
         foreach (string key in new[] { "BottomDockViews", "BottomDockDefaultHeight", "BottomDockMinHeight",
-            "BottomDockMaxHeightPercent", "GalleryMinPictureHeight" })
+            "BottomDockMaxHeightPercent", "GalleryMinPictureHeight", "InspectorHeaderPercent", "DownloadsPreviewDockHeight" })
             Assert.False(export.ContainsKey(key), key);
     }
 
@@ -596,7 +604,6 @@ public sealed class SettingsTransferTests
         source.LastExportDirectory = "sensitive-last-directory";
         source.GalleryFrameDirectory = "sensitive-frame-directory";
         source.GalleryThreadDockExpanded = true;
-        source.InspectorHeaderPercent = 40.125;
         source.InspectorMediaHeightPercent = 45;
         source.InspectorMediaStrip = 6;
         source.InspectorQuoteLines = 9;
@@ -616,7 +623,6 @@ public sealed class SettingsTransferTests
         Assert.Equal(source.InspectorTileCount, imported.InspectorTileCount);
         Assert.Equal(source.InspectorTileSize, imported.InspectorTileSize);
         Assert.Equal(source.InspectorPostLimit, imported.InspectorPostLimit);
-        Assert.Equal(source.InspectorHeaderPercent, imported.InspectorHeaderPercent);
         Assert.Equal(source.InspectorMediaHeightPercent, imported.InspectorMediaHeightPercent);
         Assert.Equal(source.InspectorMediaStrip, imported.InspectorMediaStrip);
         Assert.Equal(source.InspectorQuoteLines, imported.InspectorQuoteLines);

@@ -30,16 +30,17 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
         return menu;
     }
 
-    internal void ExpandInspectorPreview()
+    internal void SelectInspectorTab(string name)
     {
-        if (!Find<Control>("InspectorPreviewGrip").IsVisible)
-            Find<Button>("InspectorPreviewCollapse").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        TabControl tabs = Find<TabControl>("InspectorPreviewTabs");
+        tabs.SelectedItem = Find<TabItem>(name);
         Layout();
-        Assert.True(Find<Control>("InspectorPreviewGrip").IsEffectivelyVisible);
+        Assert.True(tabs.IsEffectivelyVisible);
+        Assert.Same(Find<TabItem>(name), tabs.SelectedItem);
     }
 
     internal static void Run(Func<DownloadWindowFixture, Task> exercise, Action? preparePlatform = null,
-        string workspaceMode = "Advanced", string language = "en", bool compactDensity = false) =>
+        string workspaceMode = "Advanced", string language = "en", bool compactDensity = false, Func<string, Task>? seed = null) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -54,6 +55,7 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
 
             async Task RunAsync()
             {
+                if (seed != null) await seed(profile.Path);
                 await using DesktopSessionHost host = new(profile.Path, [],
                     updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
                 await using MainWindow window = new(host) { Classes = { MotionPolicy.OffClass } };

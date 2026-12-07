@@ -5,7 +5,6 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using Avalonia.Rendering.Composition;
 using Avalonia.VisualTree;
@@ -86,36 +85,34 @@ internal static class DownloadsBottomDockScaleChecks
     internal static async Task RunAsync(MainWindow window)
     {
         await WorkViewCaptures.ResizeAsync(window, 800, 600);
-        BottomDockHost dock = window.DownloadsDock;
+        var body = window.FindControl<Grid>("WorkspaceBody")!;
         var inspector = window.FindControl<Border>("WorkspaceInspector")!;
         var toggle = window.FindControl<Button>("DetailsToggleButton")!;
         var entry = SnapshotFixtures.Thread(980000007, ThreadId.Thread!, ThreadTitle, MediaCount, MediaCount, board: ThreadId.Board);
         await using var rows = await SyntheticShellRows.CreateAsync(window, [entry]);
         var threads = window.FindControl<DataGrid>("ThreadsDataGrid")!;
         threads.SelectedItem = rows.Threads[0];
-        Require(!dock.Plan.IsVisible && !inspector.IsEffectivelyVisible, "Thread selection opened a preview surface before the cold open.");
+        Require(!inspector.IsEffectivelyVisible && body.RowDefinitions.Count == 2,
+            "Thread selection opened a detail surface before the cold open.");
 
         var grid = window.FindControl<InspectorMediaGrid>("InspectorMediaGrid")!;
         Require(grid.ItemCount == 0, "Media loaded before the cold open.");
         Compositor compositor = ElementComposition.GetElementVisual(window)?.Compositor
             ?? throw new InvalidOperationException("The native smoke window has no compositor.");
-        WorkViewCaptures.Click(toggle);
-        var collapse = window.FindControl<Button>("InspectorPreviewCollapse")!;
-        var previewTabs = window.FindControl<TabControl>("InspectorPreviewTabs")!;
-        await Program.WaitUntilAsync(() => collapse.IsEffectivelyVisible);
-        Require(!grid.IsEffectivelyVisible && grid.ItemCount == 0, "Opening Details started the collapsed preview.");
         long opened = Stopwatch.GetTimestamp();
-        WorkViewCaptures.Click(collapse);
+        WorkViewCaptures.Click(toggle);
+        var previewTabs = window.FindControl<TabControl>("InspectorPreviewTabs")!;
+        await Program.WaitUntilAsync(() => previewTabs.IsEffectivelyVisible);
         long firstFrame = await WaitForFirstImageAsync(compositor, grid, opened);
         double openMs = Stopwatch.GetElapsedTime(opened, firstFrame).TotalMilliseconds;
         Console.WriteLine($"BD-07 {PostCount} posts, {MediaCount} files: cold open to rendered image {openMs:F1} ms");
-        Require(dock.Plan.IsPinned && !inspector.IsEffectivelyVisible, "Auto at 800 DIP did not pin below the list.");
-        Require(dock.Plan.MainHeight >= BottomDockPlan.MinMainHeight, "The pinned dock did not reserve the table's minimum height.");
+        Require(ReferenceEquals(inspector.GetVisualParent(), body), "Auto at 800 DIP did not place details below the list.");
+        Require(threads.Bounds.Height > 0, "Opening details obscured the thread table.");
 
         await Program.WaitUntilAsync(() => grid.ItemCount == Config.InspectorTileCountMaximum);
         double mediaMs = await MeasureScrollFramesAsync(compositor, grid);
 
-        previewTabs.SelectedIndex = 0;
+        previewTabs.SelectedItem = window.FindControl<TabItem>("InspectorPostTab");
         var posts = window.FindControl<ListBox>("InspectorRecentList")!;
         await Program.WaitUntilAsync(() => posts.IsEffectivelyVisible && posts.ItemCount >= Config.InspectorPostLimitMaximum
             && window.InspectorSplitMedia.IsEffectivelyVisible);
@@ -126,63 +123,44 @@ internal static class DownloadsBottomDockScaleChecks
         Require(Math.Max(mediaMs, postsMs) <= 50, $"Scroll frames took up to {Math.Max(mediaMs, postsMs):F1} ms.");
 
         await WorkViewCaptures.ResizeAsync(window, 1280, 720);
-        await Program.WaitUntilAsync(() => !dock.Plan.IsVisible && inspector.IsEffectivelyVisible && posts.IsEffectivelyVisible);
+        await Program.WaitUntilAsync(() => ReferenceEquals(inspector.GetVisualParent(), window.FindControl<Grid>("WorkspaceContentGrid"))
+            && inspector.IsEffectivelyVisible && posts.IsEffectivelyVisible);
         window.SessionHost.Config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
         foreach ((int width, int height) in new[] { (1920, 1080), (1280, 720), (800, 600) })
         {
             await WorkViewCaptures.ResizeAsync(window, width, height);
-            await Program.WaitUntilAsync(() => dock.Plan.IsPinned && posts.IsEffectivelyVisible
+            await Program.WaitUntilAsync(() => ReferenceEquals(inspector.GetVisualParent(), body) && posts.IsEffectivelyVisible
                 && window.InspectorSplitMedia.IsEffectivelyVisible && window.InspectorSplitMedia.Frame.Bounds.Width > 0);
-            Rect list = BoundsIn(threads, dock);
-            Rect media = BoundsIn(window.InspectorSplitMedia, dock);
-            Require(list.Bottom <= media.Top + 1 && media.Right <= dock.Bounds.Width + 1
-                && media.Bottom <= dock.Bounds.Height + 1, $"The preview overlaps the list or overflows at {width} DIP.");
-            Require(!inspector.IsEffectivelyVisible, $"A second summary is visible at {width} DIP.");
+            Rect list = BoundsIn(threads, body);
+            Rect media = BoundsIn(window.InspectorSplitMedia, body);
+            Require(list.Bottom <= media.Top + 1 && media.Right <= body.Bounds.Width + 1
+                && media.Bottom <= body.Bounds.Height + 1, $"The preview overlaps the list or overflows at {width} DIP.");
+            var header = window.FindControl<Border>("InspectorPreviewHeader")!;
+            var progress = window.FindControl<Control>("InspectorProgressBar")!;
+            var slot = window.FindControl<Grid>("InspectorPreviewSlot")!;
+            Require(BoundsIn(header, inspector).Top - BoundsIn(progress, inspector).Bottom <= 9
+                && Math.Abs(BoundsIn(slot, inspector).Bottom - inspector.Bounds.Height) <= 1,
+                $"Details left extra space at {width} DIP.");
+            Require(!body.GetVisualDescendants().OfType<BottomDockHost>().Any(),
+                $"The Downloads detail panel still uses a bottom dock at {width} DIP.");
             Program.CaptureWindow(window, $"downloads-bottom-dock-{width}x{height}.png");
         }
 
-        WorkViewCaptures.Click(collapse);
-        await Program.WaitUntilAsync(() => !posts.IsEffectivelyVisible);
-        var summary = window.FindControl<ScrollViewer>("InspectorSummaryScroll")!;
-        Require(summary.IsEffectivelyVisible && dock.IsDockInput(summary) && !posts.IsEffectivelyVisible,
-            "Collapsing the preview hid the bottom Details summary.");
+        TabItem infoTab = window.FindControl<TabItem>("InspectorInfoTab")!;
+        previewTabs.SelectedItem = infoTab;
+        var info = window.FindControl<ScrollViewer>("InspectorInfoBody")!;
+        await Program.WaitUntilAsync(() => info.IsEffectivelyVisible && info.Bounds.Height > 0 && !posts.IsEffectivelyVisible);
         var tabs = window.FindControl<TabControl>("DownloadsTabs")!;
         tabs.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
-        await Program.WaitUntilAsync(() => dock.Suppressed && !dock.Plan.IsVisible);
+        await Program.WaitUntilAsync(() => !inspector.IsEffectivelyVisible);
         tabs.SelectedIndex = 0;
-        await Program.WaitUntilAsync(() => dock.Plan.IsPinned && !dock.Suppressed);
-        WorkViewCaptures.Click(collapse);
+        await Program.WaitUntilAsync(() => inspector.IsEffectivelyVisible && info.IsEffectivelyVisible);
+        Require(ReferenceEquals(previewTabs.SelectedItem, infoTab), "Changing the Downloads page lost the selected detail tab.");
 
-        // Constrain the available height independently of window-manager minimum sizes.
-        dock.MaxHeight = BottomDockPlan.MinMainHeight + Config.DownloadsPreviewDockLimits.MinHeight - 1;
-        await Program.WaitUntilAsync(() => dock.Plan.IsOverlay);
-        Require(!inspector.IsEffectivelyVisible, "The overlay and right inspector are visible together.");
-        Require(collapse.Focus(), "The preview chevron could not take focus in the overlay.");
-        var focused = (Control)window.FocusManager!.GetFocusedElement()!;
-        Press(focused, Key.Escape);
-        await Program.WaitUntilAsync(() => !dock.Plan.IsVisible && threads.IsKeyboardFocusWithin);
-        dock.ClearValue(Layoutable.MaxHeightProperty);
-
-        await WorkViewCaptures.ResizeAsync(window, 1920, 1080);
-        WorkViewCaptures.Click(toggle);
-        await Program.WaitUntilAsync(() => dock.Plan.IsPinned);
-        var grip = dock.GetVisualDescendants().OfType<PanelResizeGrip>().Single(control => control.Name == "BottomDockGrip");
-        Require(grip.Focus(), "The dock resize grip could not take focus.");
-        Press(grip, Key.End);
-        double heightWish = dock.Wish.Extent;
-        Require(heightWish > Config.DownloadsPreviewDockLimits.DefaultHeight && heightWish == dock.Plan.Placement.ResizeMaximum,
-            "End did not resize to the plan's maximum.");
-        string profile = window.SessionHost.ProfileDirectory;
-        await Program.WaitUntilAsync(() => Config.LoadConfig(profile).DownloadsPreviewDockHeight == heightWish);
-        await WorkViewCaptures.ResizeAsync(window, 800, 600);
-        Require(dock.Wish.Extent == heightWish && dock.Plan.Placement.Extent < heightWish,
-            "The narrow window overwrote the remembered height.");
-        await WorkViewCaptures.ResizeAsync(window, 1920, 1080);
-        await Program.WaitUntilAsync(() => dock.Plan.IsPinned && dock.Plan.Placement.Extent == heightWish);
-        Require(grip.Focus(), "The restored dock grip could not take focus.");
-        Press(grip, Key.Enter);
-        await Program.WaitUntilAsync(() => Config.LoadConfig(profile).DownloadsPreviewDockHeight == Config.DownloadsPreviewDockLimits.DefaultHeight);
-
+        Require(infoTab.Focus(), "The Info tab could not take focus.");
+        Press(infoTab, Key.Escape);
+        await Program.WaitUntilAsync(() => !inspector.IsEffectivelyVisible && threads.IsKeyboardFocusWithin);
+        Require(body.RowDefinitions.Count == 2, "Closing Details left a reserved row.");
     }
 
     private static Rect BoundsIn(Control control, Visual root) =>

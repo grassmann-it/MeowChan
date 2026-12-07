@@ -412,7 +412,7 @@ internal static partial class SmokeScenarios
             Seed = DownloadsInspectorScaleChecks.SeedAsync,
             Configure = config =>
             {
-                config.InspectorPreviewStartup = InspectorPreviewStartup.Expanded;
+                config.InspectorStartupTab = InspectorDetailTab.Posts;
                 config.InspectorPostLimit = Config.InspectorPostLimitMaximum;
                 config.InspectorTileCount = Config.InspectorTileCountMaximum;
             }
@@ -423,7 +423,7 @@ internal static partial class SmokeScenarios
             Seed = DownloadsBottomDockScaleChecks.SeedAsync,
             Configure = config =>
             {
-                config.GetLayoutProfile(config.WorkspaceMode).InspectorShowsMedia = true;
+                config.InspectorStartupTab = InspectorDetailTab.Media;
                 config.InspectorPostLimit = Config.InspectorPostLimitMaximum;
                 config.InspectorTileCount = Config.InspectorTileCountMaximum;
             }

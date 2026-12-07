@@ -1,7 +1,10 @@
 using System;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Media;
 
 namespace MeowChan.Desktop;
 
@@ -28,6 +31,12 @@ internal sealed partial class GalleryVideoPlayer
 
     private static void Detach(Control control) => (control.Parent as Panel)?.Children.Remove(control);
 
+    internal void FitInlineFrame()
+    {
+        _video.MinHeight = _softwareVideo.MinHeight = 0;
+        _softwareVideo.Stretch = Stretch.UniformToFill;
+    }
+
     /// <summary>
     /// Replaces the full transport (time row, buttons, volume, status line) by the minimal bar. Call once, before the transport is hosted.
     /// <paramref name="open"/> is the optional "Open in gallery" icon button of the owner.
@@ -41,6 +50,7 @@ internal sealed partial class GalleryVideoPlayer
         _time.MinWidth = 0;
         _time.TextAlignment = Avalonia.Media.TextAlignment.Right;
         _mute.Click += (_, _) => MuteChosen?.Invoke(_muteIntent.Muted);
+        _mute.AddHandler(PointerWheelChangedEvent, OnVolumeWheel, RoutingStrategies.Bubble);
         _minimalBar = new InlineVideoBarPanel(_playPause, _seek, _time, _mute, open) { Name = "ReaderInlineVideoBar" };
         _transportPanel.Child = _minimalBar;
         RefreshTransportPresentation();

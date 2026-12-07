@@ -43,10 +43,11 @@ internal sealed class GalleryInlineVideoPlayer : IReaderInlineVideoPlayer
 
     internal GalleryInlineVideoPlayer(Panel area, Control below, Panel transportHost, GalleryEntry entry, ReaderInlineVideoOptions options, bool startMuted,
         string name, Action? openGallery = null, bool viewer = false, VideoScrubPreviewCache? scrubCache = null, string shortcutContext = "reader",
-        VideoDecodingSession? videoDecoding = null)
+        VideoDecodingSession? videoDecoding = null, bool fixedFrame = false)
     {
         Player = new GalleryVideoPlayer { Name = "ReaderInlineVideoPlayer", VideoDecoding = videoDecoding ?? new() };
         Player.ShortcutContext = shortcutContext;
+        if (fixedFrame) Player.FitInlineFrame();
         _area = area;
         _entry = entry;
         AutomationProperties.SetName(Player, name);
@@ -154,8 +155,12 @@ internal static class InlineVideoDisposal
 /// </summary>
 internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
 {
+    // The compact bar plus the vertical padding of workspace-media-transport.in-dock.
+    internal const double ReservedTransportHeight = InlineVideoBarLayout.RowHeight + 2 * WorkspaceMetrics.Space4;
     private readonly Panel _area;
     private readonly bool _activatorWhenIdle;
+    private readonly bool _trackViewport;
+    private Rect? _viewport;
     // "in-dock": the bar's own strip style of the gallery's dock (no side inset, 4 dip above and below its 32 dip controls).
     private readonly Panel _transportHost = new() { Name = "ReaderInlineVideoTransport", Classes = { "in-dock" } };
     private readonly TextBlock _error = new() { Name = "ReaderInlineVideoError", TextWrapping = TextWrapping.Wrap, IsVisible = false };
@@ -171,6 +176,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     private string _name = string.Empty;
     private Action? _openGallery;
     private string? _playerKey;
+    private MenuItem? _previewGalleryItem;
     private (IPointer Pointer, string? Key)? _pointerPlay;
     private bool _current;
     private bool _startsBlocked;
@@ -189,10 +195,11 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         attachment.MediaId ?? string.Empty, attachment.Variant, attachment.OriginalFileName ?? string.Empty, attachment.AttachmentRevisionKey ?? string.Empty,
         attachment.ExpectedMd5 ?? string.Empty);
 
-    internal ReaderInlineVideoSlot(Panel area, bool activatorWhenIdle)
+    internal ReaderInlineVideoSlot(Panel area, bool activatorWhenIdle, bool trackViewport = false, bool showPlayMark = false)
     {
         _area = area;
         _activatorWhenIdle = activatorWhenIdle;
+        _trackViewport = trackViewport;
         // Over the poster, so it never paints a surface of its own: the class (WorkspaceStyles) keeps every state of the button transparent
         // (Semi's hover tint would otherwise turn the whole picture into a flat grey rectangle) and shows a thin ring on hover.
         Activator = new Button
@@ -201,6 +208,19 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, IsVisible = false,
             Cursor = new Cursor(StandardCursorType.Hand)
         };
+        if (showPlayMark)
+        {
+            VideoPlayMarkView mark = new() { Name = "ReaderInlineVideoPlayMark" };
+            Activator.HorizontalContentAlignment = HorizontalAlignment.Center;
+            Activator.VerticalContentAlignment = VerticalAlignment.Center;
+            Activator.Content = mark;
+            area.SizeChanged += (_, e) => mark.Diameter = VideoPlayMark.Diameter(e.NewSize);
+            mark.Diameter = VideoPlayMark.Diameter(area.Bounds.Size);
+            MenuItem open = _previewGalleryItem = new();
+            open.Click += (_, _) => _openGallery?.Invoke();
+            area.ContextMenu = new ContextMenu { Items = { open } };
+            area.ContextMenu.Opening += (_, e) => e.Cancel = _openGallery == null;
+        }
         // A pointer click on the activator is told apart from Space on it: pointer play gives the focus back, keyboard play moves it to the bar.
         // Enter opens the offered medium instead of invoking the button's native playback click.
         Activator.AddHandler(InputElement.KeyDownEvent, (_, e) =>
@@ -235,12 +255,27 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             OpenActions.Start(() => PlayAsync(muted: false, pointer: pointer.HasValue), "reader.video.play");
         };
         area.Children.Add(Activator);
-        Activator.AttachedToVisualTree += (_, _) => { ShortcutService.Changed += RefreshActivationHelp; RefreshActivationHelp(); };
-        Activator.DetachedFromVisualTree += (_, _) => ShortcutService.Changed -= RefreshActivationHelp;
+        Activator.AttachedToVisualTree += (_, _) =>
+        {
+            ShortcutService.Changed += RefreshActivationHelp;
+            if (showPlayMark) Texts.Changed += OnPreviewLanguageChanged;
+            RefreshActivationHelp();
+        };
+        Activator.DetachedFromVisualTree += (_, _) =>
+        {
+            ShortcutService.Changed -= RefreshActivationHelp;
+            if (showPlayMark) Texts.Changed -= OnPreviewLanguageChanged;
+        };
         _error.Classes.Add("workspace-error");
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Assertive);
         AutomationProperties.SetLiveSetting(_live, AutomationLiveSetting.Polite);
         Row = new ReaderInlineVideoRow(_transportHost, _error, _live) { IsVisible = false };
+        if (trackViewport)
+        {
+            area.EffectiveViewportChanged += (_, e) => { _viewport = e.EffectiveViewport; RetireOutsideViewport(); };
+            area.SizeChanged += (_, _) => RetireOutsideViewport();
+            area.DetachedFromVisualTree += (_, _) => _viewport = null;
+        }
         _ = new VideoPlaybackHost(area, visible =>
         {
             if (visible) return;
@@ -262,7 +297,22 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         string help = ReaderShortcutHelp.PlayHint(ShortcutContext);
         AutomationProperties.SetHelpText(Activator, help);
         ToolTip.SetTip(Activator, help);
+        if (_previewGalleryItem != null) _previewGalleryItem.Header = CommandCatalog.Label("gallery.open");
     }
+
+    private void OnPreviewLanguageChanged(object? sender, EventArgs e)
+    {
+        void Refresh()
+        {
+            RefreshActivationLabel();
+            RefreshActivationHelp();
+        }
+        if (Dispatcher.UIThread.CheckAccess()) Refresh();
+        else Dispatcher.UIThread.Post(Refresh);
+    }
+
+    private void RefreshActivationLabel() =>
+        AutomationProperties.SetName(Activator, Texts.T("reader.video.play", _name.Length > 0 ? _name : Texts.T("reader.video.unnamed")));
 
     /// <summary>The row under the frame as its type (the owner gives it the frame's width).</summary>
     internal ReaderInlineVideoRow Row { get; }
@@ -273,13 +323,51 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     internal Control Below => Row;
     internal bool IsLive => _player != null;
     internal bool IsOffered => !_startsBlocked && _key != null && _controller?.Options.Enabled == true;
-    internal bool CanAutoplay => IsOffered && VideoPlaybackHost.CanPlay(_area) && _key != _autoplaySuppressedKey;
+    internal bool CanAutoplay => IsOffered && CanPlayHere() && _key != _autoplaySuppressedKey;
     internal bool IsPlaying => _player?.IsPlaying == true;
     internal string LiveText => _live.Text ?? string.Empty;
     internal string ErrorText => _error.IsVisible ? _error.Text ?? string.Empty : string.Empty;
     internal GalleryVideoPlayer? Player => _player?.Player;
     internal Task ActivationTask { get; private set; } = Task.CompletedTask;
     internal Action? HostHidden { get; set; }
+    internal Action? PresentationChanged { get; set; }
+
+    private bool InViewport()
+    {
+        if (!_trackViewport) return true;
+        Rect bounds = new(_area.Bounds.Size);
+        return _viewport is { } viewport && viewport.Intersects(bounds)
+            && (!ReaderInlineVideoRules.NativeSurface || viewport.Contains(bounds));
+    }
+
+    private bool CanPlayHere() => VideoPlaybackHost.CanPlay(_area) && InViewport();
+
+    private void RetireOutsideViewport()
+    {
+        if ((_activation != null || _player != null) && !InViewport())
+            OpenActions.Start(RetireForHostAsync, "reader.video.out-of-viewport");
+    }
+
+    internal void OfferSavedPreview(ReaderInlineVideoController? controller, GalleryEntry? entry,
+        Func<bool> current, Action openGallery)
+    {
+        if (controller == null || entry is not { Kind: SavedMediaKind.Video, Asset.PreviewOnly: false } || !current())
+        {
+            WithdrawPreview();
+            return;
+        }
+        string key = string.Join("\n", entry.EntryKey, entry.Asset.Sha256);
+        Offer(controller, key, token => Task.FromResult<GalleryEntry?>(!token.IsCancellationRequested && current() ? entry : null),
+            entry.Asset.OriginalFileName ?? entry.Asset.RequestedFileName, openGallery);
+    }
+
+    internal void WithdrawPreview()
+    {
+        if (_key == null) return;
+        if (_previewGalleryItem != null) _area.ContextMenu?.Close();
+        OpenActions.Start(RetireForHostAsync, "reader.video.host-hidden");
+        Offer(null, null, null, string.Empty);
+    }
 
     internal bool IsPlayerFor(GalleryVideoPlayer player, string? key) => ReferenceEquals(Player, player) && _playerKey == key;
 
@@ -311,8 +399,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         _resolve = resolve;
         _name = name;
         _openGallery = usable ? openGallery : null;
-        string label = Texts.T("reader.video.play", name.Length > 0 ? name : Texts.T("reader.video.unnamed"));
-        AutomationProperties.SetName(Activator, label);
+        RefreshActivationLabel();
         RefreshActivationHelp();
         if (!usable) ShowError(null);
         UpdatePresentation();
@@ -327,7 +414,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     private Task PlayAsync(bool muted, bool pointer)
     {
         if (_controller is not { } controller || controller.PlaybackGate?.GalleryOwnsPlayback == true
-            || !IsOffered || !VideoPlaybackHost.CanPlay(_area)) return Task.CompletedTask;
+            || !IsOffered || !CanPlayHere()) return Task.CompletedTask;
         bool focus = Activator.IsKeyboardFocusWithin && !pointer;
         Task task;
         if (_player != null) task = ActivationTask = ResumeAsync(controller, focus);
@@ -373,7 +460,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         long? galleryClaim = controller.PlaybackGate?.GalleryClaimVersion;
         bool Current() => ReferenceEquals(_activation, activation) && !activation.IsCancellationRequested
             && controller.PlaybackGate?.GalleryClaimVersion == galleryClaim && controller.PlaybackGate?.GalleryOwnsPlayback != true
-            && ReferenceEquals(_controller, controller) && _key == key && IsOffered && VideoPlaybackHost.CanPlay(_area);
+            && ReferenceEquals(_controller, controller) && _key == key && IsOffered && CanPlayHere();
         try
         {
             ShowError(null);
@@ -391,7 +478,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
                     _activatorWhenIdle ? ReaderInlineVideoRules.StartMutedViewer(options, controller.SessionMuted)
                         : ReaderInlineVideoRules.StartMuted(options, controller.SessionMuted, autoplay: muted),
                     _name.Length > 0 ? _name : Texts.T("reader.video.unnamed"), _openGallery, viewer: _activatorWhenIdle, scrubCache: controller.ScrubCache,
-                    shortcutContext: ShortcutContext, videoDecoding: controller.PlaybackGate?.VideoDecoding);
+                    shortcutContext: ShortcutContext, videoDecoding: controller.PlaybackGate?.VideoDecoding, fixedFrame: _trackViewport);
                 player.Player.ReleaseInlineHost = () => ReferenceEquals(_player, player) ? RetireForHostAsync() : Task.CompletedTask;
                 player.MuteChosen += muted => controller.SessionMuted = muted;
                 player.Failed += message => Dispatcher.UIThread.Post(() => { if (ReferenceEquals(_player, player)) ShowError(message); });
@@ -566,6 +653,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         _transportHost.IsVisible = live && _current;
         Activator.IsVisible = IsOffered && (live ? !_current : _activatorWhenIdle || _showRetiredActivator);
         Row.IsVisible = _transportHost.IsVisible || _error.IsVisible || !string.IsNullOrEmpty(_live.Text);
+        PresentationChanged?.Invoke();
     }
 
     // The slots of the sidebar, the large reader and the Media page's panel are the viewer (they show the idle poster with the activator).

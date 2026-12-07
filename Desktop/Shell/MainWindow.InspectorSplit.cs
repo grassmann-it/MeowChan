@@ -31,7 +31,7 @@ public partial class MainWindow
     internal ReaderMediaSidebar InspectorSplitMedia { get; private set; } = null!;
     internal ReaderInlineVideoSlot InspectorSplitVideo { get; private set; } = null!;
     internal ThumbnailDecodeGate InspectorSplitPreviewGate => InspectorRecentList.PreviewGate;
-    private readonly ReaderInlineVideoController _inspectorSplitVideoController = new();
+    private readonly ReaderInlineVideoController _inspectorVideoController = new();
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The field tracks the active picture request; its async operation disposes the source in finally.")]
     private CancellationTokenSource? _inspectorSplitLoad;
     private IReadOnlyList<GalleryEntry> _shownInspectorSplitEntries = Array.Empty<GalleryEntry>();
@@ -71,8 +71,10 @@ public partial class MainWindow
         };
         InspectorSplitMedia.Close.IsVisible = false;
         InspectorSplitPane.Children.Add(InspectorSplitMedia);
-        _inspectorSplitVideoController.PlaybackGate = _playbackGate;
-        InspectorSplitVideo = new ReaderInlineVideoSlot(InspectorSplitMedia.FrameArea, activatorWhenIdle: true)
+        _inspectorVideoController.PlaybackGate = _playbackGate;
+        InspectorRecentList.VideoController = InspectorMediaGrid.VideoController = _inspectorVideoController;
+        InspectorMediaGrid.VideoTransportHost = InspectorMediaVideoTransport;
+        InspectorSplitVideo = new ReaderInlineVideoSlot(InspectorSplitMedia.FrameArea, activatorWhenIdle: true, trackViewport: true)
         {
             ShortcutContext = "downloads",
             PointerPlayFocus = () => InspectorRecentList.FocusPosts()
@@ -109,6 +111,12 @@ public partial class MainWindow
         ConfigureInspectorSplitMedia();
         InspectorRecentList.CurrentPostChanged += FollowInspectorSplitPost;
         InspectorRecentList.SplitMediaViewport = () => InspectorSplitMedia.Frame.Bounds.Size;
+        InspectorRecentList.SplitMediaToggleVideo = () =>
+        {
+            if (!InspectorSplitVideo.IsOffered) return false;
+            OpenActions.Start(InspectorSplitVideo.ToggleAsync, "reader.video.toggle");
+            return true;
+        };
         InspectorRecentList.SplitMediaStep = StepInspectorSplitMedia;
         InspectorRecentList.SplitMediaCurrent = () =>
         {
@@ -257,8 +265,10 @@ public partial class MainWindow
     private void ConfigureInspectorSplitMedia()
     {
         if (InspectorSplitMedia == null) return;
-        _inspectorSplitVideoController.ScrubCache = _galleryScrubHost?.Cache;
-        OpenActions.Start(() => _inspectorSplitVideoController.ConfigureAsync(ReaderInlineVideoOptions.From(_config) with { Enabled = true }),
+        OpenActions.Start(() => _inspectorVideoController.ConfigureAsync(ReaderInlineVideoOptions.From(_config) with
+        {
+            Enabled = true, InPost = false, AutoplayMuted = false, SidebarAutoplay = false, MaxPlayers = 1
+        }),
             "downloads.inspector.split.video.configure");
         InspectorSplitMedia.ConfigureInfo(ReaderMediaPreferences.From(_config));
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_config);
@@ -320,7 +330,7 @@ public partial class MainWindow
     {
         InspectorSplitMedia.SetVideoFrameAspect(entry.Kind == SavedMediaKind.Video
             ? InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height) ?? InspectorPostMediaLayout.DefaultVideoAspect
-            : null);
+            : null, reservedTransportHeight: entry.Asset.PreviewOnly ? 0 : ReaderInlineVideoSlot.ReservedTransportHeight);
         string key = InspectorSplitKey(entry);
         string file = InspectorSplitFileName(entry);
         string post = entry.Post == null ? string.Empty : Texts.T("reader.postNumber", entry.Post.PostId);
@@ -335,7 +345,7 @@ public partial class MainWindow
             historical: entry.Historical, hash: entry.Asset.Sha256, previewOnly: entry.Asset.PreviewOnly);
         RefreshInspectorSplitTags(entry);
         if (entry.Kind == SavedMediaKind.Video && !entry.Asset.PreviewOnly)
-            InspectorSplitVideo.Offer(_inspectorSplitVideoController, key,
+            InspectorSplitVideo.Offer(_inspectorVideoController, key,
                 token => Task.FromResult(!token.IsCancellationRequested && ReferenceEquals(InspectorSplitCurrent, entry)
                     && AllowsInspectorSplitMedia(entry) ? entry : null), file, OpenCurrentInspectorSplitGallery);
         else InspectorSplitVideo.Offer(null, null, null, string.Empty);
@@ -540,15 +550,15 @@ public partial class MainWindow
 
         _inspectorMediaJump = entry.EntryKey;
         _inspectorPinnedPostId = post.PostId;
-        InspectorPreviewTabs.SelectedIndex = 0;
+        InspectorPreviewTabs.SelectedItem = InspectorPostTab;
         InspectorRecentList.TryRevealPost(post.PostId);
         FocusInspectorPreviewTabs();
         RequestInspectorPostFocus();
         return true;
     }
 
-    private Task ReleaseInspectorSplitVideoAsync() => Task.WhenAll(
-        InspectorSplitVideo?.ReleaseAsync() ?? Task.CompletedTask, _inspectorSplitVideoController.ReleaseAllAsync());
+    private Task ReleaseInspectorVideosAsync() => Task.WhenAll(
+        InspectorSplitVideo?.RetireForHostAsync() ?? Task.CompletedTask, _inspectorVideoController.ReleaseAllAsync());
 
     private void OpenCurrentInspectorSplitGallery()
     {

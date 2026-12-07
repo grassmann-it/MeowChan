@@ -49,10 +49,11 @@ public abstract partial class BaseThread
                     OnPropertyChanged();
                 }
 
+                bool checksSource = _restoredFinalSnapshot == null && SourceState == ThreadSourceState.Active;
                 FailureInfo? failure = await CaptureArchiveOnceAttemptAsync(queue, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 await PublishArchiveOnceProgressAsync(null, failure, settled: failure == null, token).ConfigureAwait(false);
-                SetCheckFailure(failure);
+                SetCheckFailure(failure, checksSource ? queue.UtcNow : null);
                 if (failure == null)
                 {
                     _archiveOncePending = false;

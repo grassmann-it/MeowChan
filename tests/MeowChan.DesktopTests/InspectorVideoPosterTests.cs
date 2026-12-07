@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -11,6 +12,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Storage;
 using SkiaSharp;
@@ -34,7 +36,9 @@ public sealed class InspectorVideoPosterTests
         await File.WriteAllBytesAsync(Path.Combine(cache, video.Asset.Sha256.ToLowerInvariant() + ".png"), PosterPng(pngWidth, pngHeight));
 
         ThumbnailDecodeGate gate = new(ThumbnailDecodeGate.InspectorPostMediaSlots);
-        InspectorPostMediaView media = new() { VideoPosters = new(gate), Width = 480 };
+        ReaderInlineVideoController controller = new();
+        await controller.ConfigureAsync(ReaderInlineVideoOptions.Default with { Enabled = true });
+        InspectorPostMediaView media = new() { VideoPosters = new(gate), VideoController = controller, Width = 480 };
         media.Configure(gate, () => (320, 4), null);
         media.SetEntries([video]);
         media.SetInViewport(false);
@@ -50,7 +54,7 @@ public sealed class InspectorVideoPosterTests
             Border poster = Assert.Single(media.GetVisualDescendants().OfType<Border>().Where(border => border.Background is ImageBrush));
             ImageBrush brush = Assert.IsType<ImageBrush>(poster.Background);
             Assert.Null(brush.Source);
-            Assert.Equal(Stretch.Uniform, brush.Stretch);
+            Assert.Equal(Stretch.UniformToFill, brush.Stretch);
             TextBlock placeholder = Assert.Single(media.GetVisualDescendants().OfType<TextBlock>().Where(text => text.Text == "WEBM · –:–"));
             Assert.Equal(1d, placeholder.Opacity);
 
@@ -63,7 +67,8 @@ public sealed class InspectorVideoPosterTests
             Assert.Equal(InspectorVideoPosters.Target(reserved.Size, window.RenderScaling).Width, bitmap.PixelSize.Width);
             Assert.True(bitmap.PixelSize.Height > ArchiveListThumbnails.MaximumHeight);
 
-            Border play = Assert.Single(media.GetVisualDescendants().OfType<Border>().Where(border => border.Classes.Contains("inspector-video-badge")));
+            var play = Assert.Single(media.GetVisualDescendants().OfType<VideoPlayMarkView>());
+            Assert.Equal(VideoPlayMark.Diameter(reserved.Size), play.Diameter);
             Point centre = play.TranslatePoint(new Point(play.Bounds.Width / 2, play.Bounds.Height / 2), poster)!.Value;
             Assert.InRange(centre.X, poster.Bounds.Width / 2 - 1, poster.Bounds.Width / 2 + 1);
             Assert.InRange(centre.Y, poster.Bounds.Height / 2 - 1, poster.Bounds.Height / 2 + 1);
@@ -88,6 +93,112 @@ public sealed class InspectorVideoPosterTests
             }
         }
         finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClickingStartsTheInlinePlayerAndScrollingAwayPausesAndReleasesIt(bool mediaTab) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false, fileName: "clip.webm");
+        GalleryEntry video = EntryFor(fixture.Snapshot, fixture.Attachment with { Width = 540, Height = 960 }, "1");
+        ReaderInlineVideoController controller = new();
+        await controller.ConfigureAsync(ReaderInlineVideoOptions.Default with { Enabled = true, MaxPlayers = 1 });
+        Grid tab = new() { RowDefinitions = new RowDefinitions("*,Auto") };
+        ScrollViewer? scroll = null;
+        InspectorMediaGrid? tiles = null;
+        int galleryOpens = 0;
+        if (mediaTab)
+        {
+            Panel transport = new();
+            Grid.SetRow(transport, 1);
+            tiles = new InspectorMediaGrid
+            {
+                Classes = { "inspector-media-grid" }, VideoController = controller, VideoTransportHost = transport
+            };
+            ScrollViewer.SetVerticalScrollBarVisibility(tiles, Avalonia.Controls.Primitives.ScrollBarVisibility.Visible);
+            tiles.FitSquareCellsToViewport();
+            tiles.SetTileSize(132);
+            tiles.SetEntries(Enumerable.Range(1, 60).Select(index => EntryFor(fixture.Snapshot, video.Attachment!, index.ToString())).ToArray(), 60);
+            tiles.SetDecodePaused(false);
+            tiles.OpenRequested += (_, _) => galleryOpens++;
+            tab.Children.Add(tiles);
+            tab.Children.Add(transport);
+        }
+        else
+        {
+            InspectorPostMediaView post = new() { VideoController = controller };
+            post.Configure(null, () => (280, 4), null);
+            post.SetEntries([video]);
+            post.SetDecodePaused(false);
+            post.OpenRequested += _ => galleryOpens++;
+            scroll = new ScrollViewer
+            {
+                Content = new StackPanel { Children = { post, new Border { Height = 800 } } }
+            };
+            tab.Children.Add(scroll);
+        }
+        Window window = new() { Width = 460, Height = 430, Content = tab };
+        TaskCompletionSource releaseNativeAdmission = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        object outgoing = new();
+        try
+        {
+            window.Show();
+            Layout(window);
+            scroll ??= Assert.IsType<ScrollViewer>(tiles!.Scroll);
+            var play = window.GetVisualDescendants().OfType<Button>().First(button =>
+                button.Name == "ReaderInlineVideoPlay" && button.IsEffectivelyVisible && button.Bounds.Width > 0);
+            Panel field = Assert.IsAssignableFrom<Panel>(play.GetVisualParent());
+            Size posterSize = field.Bounds.Size;
+            Point? posterOrigin = field.TranslatePoint(default, window);
+            Point click = field.TranslatePoint(new Rect(posterSize).Center, window)!.Value;
+            Assert.Equal(0, controller.LiveCount);
+            Assert.Equal(0L, controller.Created);
+
+            // Hold the real application's admission barrier. The click builds the real slot and sets its playback intent
+            // while native decoding waits, so the viewport retirement can be tested without VLC or a working audio device.
+            await VideoPlaybackCoordinator.Shared.Claim(outgoing, () => releaseNativeAdmission.Task);
+            window.MouseDown(click, MouseButton.Left);
+            window.MouseUp(click, MouseButton.Left);
+            await BooruTestSupport.WaitAsync(() => controller.LiveCount == 1, "the inline player from a pointer click");
+            Layout(window);
+            GalleryVideoPlayer player = Assert.Single(field.Children.OfType<GalleryVideoPlayer>());
+            Assert.True(player.HasMinimalTransport);
+            Assert.Equal(VideoPlaybackMode.Playing, player.PlaybackMode);
+            Assert.Equal(posterOrigin, field.TranslatePoint(default, window));
+            Assert.Equal(posterSize, field.Bounds.Size);
+            Assert.Equal(posterSize, player.Bounds.Size);
+            Assert.Contains(window.GetVisualDescendants().OfType<InlineVideoBarPanel>(), bar => bar.IsEffectivelyVisible);
+            Assert.Equal(0, galleryOpens);
+            var live = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(), text =>
+                text.Name == "ReaderInlineVideoLive" && text.IsEffectivelyVisible);
+
+            scroll.Offset = new Vector(0, scroll.Extent.Height - scroll.Viewport.Height);
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                Layout(window);
+                return controller.LiveCount == 0;
+            }, "the scrolled-out video to leave its slot");
+            await controller.WhenReleasedAsync();
+            Assert.Equal(Texts.T("reader.video.paused", "clip.webm"), live.Text);
+            Assert.Equal(VideoPlaybackMode.Stopped, player.PlaybackMode);
+            Assert.True((await player.InspectPlaybackAsync()).Disposed);
+            Assert.DoesNotContain(player, field.Children);
+            Assert.Equal(1L, controller.Released);
+
+            scroll.Offset = default;
+            Layout(window);
+            Assert.Equal(0, controller.LiveCount);
+            Assert.Equal(1L, controller.Created);
+        }
+        finally
+        {
+            releaseNativeAdmission.TrySetResult();
+            VideoPlaybackCoordinator.Shared.Release(outgoing, Task.CompletedTask);
+            window.Close();
+            await controller.CloseForShutdownAsync();
+        }
     });
 
     [Fact]

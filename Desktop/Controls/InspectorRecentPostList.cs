@@ -65,6 +65,8 @@ internal sealed class InspectorRecentPostList : ListBox
     internal event Action<InspectorRecentPost?, IReadOnlyList<GalleryEntry>>? CurrentPostChanged;
     internal ThumbnailDecodeGate PreviewGate => _previewGate;
     internal InspectorVideoPosters VideoPosters { get; set; }
+    internal ReaderInlineVideoController? VideoController { get; set; }
+    internal Func<bool>? SplitMediaToggleVideo { get; set; }
     internal Func<int, bool>? SplitMediaStep { get; set; }
     internal Func<GalleryEntry?>? SplitMediaCurrent { get; set; }
     internal Func<Size>? SplitMediaViewport { get; set; }
@@ -608,10 +610,11 @@ internal sealed class InspectorRecentPostList : ListBox
         item.Focus();
     }
 
-    /// <summary>Space (MR-04: the ladder): a closed reply opens, an opened one shows its current image in the gallery.</summary>
+    /// <summary>Space opens a closed reply, toggles its current video or opens its current image in the gallery.</summary>
     private void Activate(InspectorRecentPost post, ListBoxItem item)
     {
         if (!SplitMode && _expandedPost != post.Id) TogglePost(post, item);
+        else if (SplitMode ? SplitMediaToggleVideo?.Invoke() == true : RowOf(item)?.Media.TryToggleCurrentVideo() == true) return;
         else if ((SplitMode ? SplitMediaCurrent?.Invoke() : RowOf(item)?.Media.Current) is { } entry)
             MediaOpenRequested?.Invoke(entry, item);
     }
@@ -1081,6 +1084,7 @@ internal sealed class InspectorRecentPostList : ListBox
         internal IReadOnlyList<Control> TabStops()
         {
             List<Control> stops = new(4);
+            stops.AddRange(_media.VideoTabStops());
             if (_nested.IsVisible) { stops.Add(NestedOpen); stops.Add(NestedClose); }
             if (_replies.IsVisible) stops.AddRange(_replies.Children.OfType<Button>());
             stops.Add(ReadButton);
@@ -1129,6 +1133,7 @@ internal sealed class InspectorRecentPostList : ListBox
             // An opened post shows its images in the media area; only a closed row keeps the 44 px thumbnail of its first image.
             _media.PreviewAllowed = _owner.PreviewAllowed;
             _media.VideoPosters = _owner.VideoPosters;
+            _media.VideoController = _owner.VideoController;
             _media.SetMaximumPreviewPixels(_owner._maximumPreviewPixels);
             _media.Configure(_owner._previewGate, _owner.MediaLimits, _owner.TakePreloaded);
             _media.SetDecodePaused(_owner._paused);

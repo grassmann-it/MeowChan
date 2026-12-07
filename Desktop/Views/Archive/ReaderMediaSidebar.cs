@@ -496,7 +496,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     // The video row shows while one of its parts does. The strip's top margin supplies the 8 dip gap when both rows are visible.
     private void UpdateCardRows()
     {
-        _videoRow.IsVisible = _videoRow.Children.Any(child => child.IsVisible);
+        _videoRow.IsVisible = _videoRow.MinHeight > 0 || _videoRow.Children.Any(child => child.IsVisible);
         UpdateCardInsets();
         UpdateInfoLayout();
     }
@@ -673,16 +673,23 @@ internal sealed partial class ReaderMediaSidebar : Border
         ShowEmpty();
     }
 
-    internal void SetVideoFrameAspect(double? aspect)
+    internal void SetVideoFrameAspect(double? aspect, double reservedTransportHeight = 0)
     {
-        if (_videoFrame == null || _videoFrame.Aspect == aspect) return;
+        if (_videoFrame == null) return;
+        double transportHeight = aspect.HasValue ? reservedTransportHeight : 0;
+        if (_videoRow.MinHeight != transportHeight)
+        {
+            _videoRow.MinHeight = transportHeight;
+            UpdateCardRows();
+        }
+        if (_videoFrame.Aspect == aspect) return;
         _videoFrame.Aspect = aspect;
         _image.HorizontalAlignment = aspect.HasValue ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
         _image.VerticalAlignment = aspect.HasValue ? VerticalAlignment.Stretch : VerticalAlignment.Center;
         _videoFrame.InvalidateMeasure();
     }
 
-    private sealed class VideoFrame : Decorator
+    internal sealed class VideoFrame : Decorator
     {
         internal double? Aspect { get; set; }
 

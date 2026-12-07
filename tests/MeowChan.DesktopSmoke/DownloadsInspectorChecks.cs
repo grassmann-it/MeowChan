@@ -32,11 +32,12 @@ internal static class DownloadsInspectorChecks
             var tiles = window.FindControl<InspectorMediaGrid>("InspectorMediaGrid")!;
             if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
             var previews = window.FindControl<TabControl>("InspectorPreviewTabs")!;
-            if (!window.FindControl<Control>("InspectorPreviewGrip")!.IsVisible)
-                SmokeActionClick.Execute(window.FindControl<Button>("InspectorPreviewCollapse")!);
+            Require(ReferenceEquals(previews.SelectedItem, window.FindControl<TabItem>("InspectorInfoTab")),
+                "Info was not the default detail tab.");
+            previews.SelectedItem = window.FindControl<TabItem>("InspectorPostTab");
             var recent = window.FindControl<InspectorRecentPostList>("InspectorRecentList")!;
-            Require(previews.SelectedIndex == 0 && window.DownloadsDock.Plan is { IsVisible: false, ReservedHeight: 0 }
-                && inspector.IsVisualAncestorOf(recent), "The right Details panel must show Posts while the bottom dock stays hidden.");
+            Require(ReferenceEquals(previews.SelectedItem, window.FindControl<TabItem>("InspectorPostTab"))
+                && inspector.IsVisualAncestorOf(recent), "The right Details panel must show the selected Posts tab.");
             await Program.WaitUntilAsync(() => recent.ItemCount == 10 && OpeningRow() is { } row && HasBitmap(row), Details);
             var openingMedia = Part<InspectorPostMediaView>(OpeningRow()!, "RecentPostMedia");
             Require(openingMedia.IsEffectivelyVisible && openingMedia.Bounds.Width >= OpeningRow()!.Bounds.Width * .8 - 1,
@@ -206,10 +207,9 @@ internal static class DownloadsInspectorChecks
 
             Require(((TabItem)previews.SelectedItem!).Focus(), "The Posts tab could not take focus.");
             Press((Control)window.FocusManager!.GetFocusedElement()!, Key.Right);
-            Require(previews.SelectedIndex == 1, "The Details tabs did not support arrow navigation.");
+            Require(previews.SelectedIndex == (int)InspectorDetailTab.Media, "The Details tabs did not support arrow navigation.");
             await Program.WaitUntilAsync(() => tiles.ItemCount == 8 && Loaded(tiles)
-                && window.SessionHost.Config.GetLayoutProfile(window.SessionHost.Config.WorkspaceMode).InspectorShowsMedia, Details);
-            Require(window.FindControl<Border>("InspectorFooter")!.IsEffectivelyVisible, "The fixed inspector footer was hidden.");
+                && window.SessionHost.Config.LastInspectorTab == InspectorDetailTab.Media, Details);
             ColumnDefinition detailsColumn = workspace.ColumnDefinitions[2];
             string profile = window.SessionHost.Config.ProfileDirectory!;
             double initialDockWidth = window.SessionHost.Config.DownloadsInspectorDockWidth;
@@ -311,13 +311,13 @@ internal static class DownloadsInspectorChecks
             TabControl downloadTabs = window.FindControl<TabControl>("DownloadsTabs")!;
             downloadTabs.SelectedIndex = 1;
             window.FindControl<DataGrid>("BoardsDataGrid")!.SelectedItem = synthetic.Boards[0];
-            previews.SelectedIndex = 0;
+            previews.SelectedIndex = (int)InspectorDetailTab.Posts;
             await Program.WaitUntilAsync(() => window.FindControl<TextBlock>("InspectorPostNotice")!.Text == Texts.T("detail.boardPreview")
                 && recent.ItemCount == 0 && tiles.ItemCount == 0, Details);
             downloadTabs.SelectedIndex = 0;
             threads.SelectedItem = synthetic.Threads[0];
             await Program.WaitUntilAsync(() => recent.ItemCount == Config.InspectorPostLimitMinimum + 1, Details);
-            previews.SelectedIndex = 1;
+            previews.SelectedIndex = (int)InspectorDetailTab.Media;
             await Program.WaitUntilAsync(() => tiles.ItemCount == Config.InspectorTileCountMinimum && Loaded(tiles), Details);
 
             splitter.Focus();

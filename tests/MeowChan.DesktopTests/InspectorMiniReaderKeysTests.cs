@@ -148,7 +148,6 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(panel.IsVisible);
         Assert.True(row.IsFocused);
         Press(window, Key.Escape);
-        Assert.False(window.DownloadsDock.Plan.IsVisible);
         Assert.False(panel.IsVisible);
         Assert.True(downloads.Threads.IsKeyboardFocusWithin);
     });
@@ -227,7 +226,6 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.False(Details(row).IsVisible);
         Assert.True(panel.IsVisible);
         Press(window, Key.Escape);
-        Assert.False(window.DownloadsDock.Plan.IsVisible);
         Assert.False(panel.IsVisible);
         Assert.True(downloads.Threads.IsKeyboardFocusWithin);
     });
@@ -301,7 +299,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Press(window, Key.Tab, KeyModifiers.Shift);
         Assert.True(answered.IsFocused);
 
-        Assert.Equal(2, downloads.Find<TabControl>("InspectorPreviewTabs").ItemCount);
+        Assert.Equal(3, downloads.Find<TabControl>("InspectorPreviewTabs").ItemCount);
     });
 
     [Fact]
@@ -444,14 +442,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     }
 
     [Fact]
-    public void MediaGridEnterJumpsToTheAttachmentInTheDownloadsDock() => RunAsync(async (window, downloads, recent) =>
+    public void MediaGridEnterJumpsToTheAttachmentInTheBottomDetailsPanel() => RunAsync(async (window, downloads, recent) =>
     {
         BooruReviewTestPlatform.Resize(window, 800);
-        downloads.Find<TabControl>("InspectorPreviewTabs").SelectedIndex = 1;
         downloads.CallWindow("OpenWorkspaceDetails");
+        downloads.SelectInspectorTab("InspectorMediaTab");
         InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
-        await UntilAsync(downloads, () => window.DownloadsDock.Plan.IsBodyOpen && media.IsEffectivelyVisible && media.ItemCount == 6,
-            "the six media tiles in the bottom dock");
+        await UntilAsync(downloads, () => downloads.Find<Grid>("WorkspaceBody").IsVisualAncestorOf(media) && media.IsEffectivelyVisible && media.ItemCount == 6,
+            "the six media tiles in the bottom details panel");
         int index = media.Items.OfType<GalleryEntry>().ToList().FindIndex(entry => entry.Post?.PostId == "104" && entry.Attachment?.Position == 2);
         Assert.True(index >= 0);
         GalleryEntry expected = Assert.IsType<GalleryEntry>(media.Items[index]);
@@ -464,7 +462,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
         await UntilAsync(downloads, () => recent.SplitMode && recent.OpenPostId == "104"
             && window.InspectorSplitCurrent?.EntryKey == expected.EntryKey, "the post and its second attachment");
-        Assert.Equal(0, downloads.Find<TabControl>("InspectorPreviewTabs").SelectedIndex);
+        Assert.Same(downloads.Find<TabItem>("InspectorPostTab"), downloads.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
         Assert.Equal(2, window.InspectorSplitPosition);
         Assert.False(downloads.Find<ContentControl>("GalleryHost").IsVisible);
     });
@@ -520,7 +518,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             {
                 DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1,
                 DownloadsPaused = true, WorkspaceMode = "Advanced", Language = "en", SaveUrlsOnExit = false,
-                WindowWidth = 1440, WindowHeight = 920, InspectorPreviewStartup = InspectorPreviewStartup.Expanded
+                WindowWidth = 1440, WindowHeight = 920, InspectorStartupTab = InspectorDetailTab.Posts
             }.SaveConfig(profile.Path);
 
             const string url = "https://boards.4chan.org/g/thread/43";

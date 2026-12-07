@@ -28,14 +28,6 @@ namespace MeowChan
         public bool DiagnosticsProblemsCollapsed { get; set; }
         public bool DiagnosticsActivityCollapsed { get; set; }
 
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
-        public bool InspectorShowsMedia { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
-        public bool InspectorPreviewExpanded { get; set; }
-
         // Unset profiles inherit the configured reading layout.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public InspectorSplitMode? InspectorSplitModeOverride { get; set; }
@@ -73,8 +65,6 @@ namespace MeowChan
             ArchiveSplitWidthIsExplicit = ArchiveSplitWidthIsExplicit,
             DiagnosticsProblemsCollapsed = DiagnosticsProblemsCollapsed,
             DiagnosticsActivityCollapsed = DiagnosticsActivityCollapsed,
-            InspectorShowsMedia = InspectorShowsMedia,
-            InspectorPreviewExpanded = InspectorPreviewExpanded,
             InspectorSplitModeOverride = InspectorSplitModeOverride,
             ColumnWidths = ColumnWidths == null ? new(StringComparer.Ordinal) : new(ColumnWidths, StringComparer.Ordinal),
             ColumnVisibility = ColumnVisibility == null ? new(StringComparer.Ordinal) : new(ColumnVisibility, StringComparer.Ordinal),
@@ -147,7 +137,7 @@ namespace MeowChan
         /// migrated exactly once and values the person chooses after the migration are kept.
         /// </summary>
         public int PreferenceDefaultsRevision { get; set; } = CurrentPreferenceDefaultsRevision;
-        internal const int CurrentPreferenceDefaultsRevision = 4;
+        internal const int CurrentPreferenceDefaultsRevision = 6;
         public bool FirstRunSetupPending { get; set; }
         public int FirstRunSetupVersion { get; set; }
         public Dictionary<string, SourceMediaIntegrityPermission> SourceMediaIntegrityPermissions { get; set; } = new(StringComparer.Ordinal);
@@ -1680,6 +1670,7 @@ namespace MeowChan
                 CompletedMediaVerificationHours = DownloadQueue.CompletedMediaVerificationDefaultHours;
             if (PreferenceDefaultsRevision < 4)
                 DownloadToastLevel = LibraryToastLevel = SourceToastLevel = ApplicationToastLevel = Desktop.Feedback.ToastLevel.Important;
+            // The old default was Last with every mode closed. Keep an existing opened history or explicit Collapsed policy.
             PreferenceDefaultsRevision = CurrentPreferenceDefaultsRevision;
         }
 
@@ -2864,8 +2855,9 @@ namespace MeowChan
                 InspectorTileCount = InspectorTileCount,
                 InspectorTileSize = InspectorTileSize,
                 InspectorPostLimit = InspectorPostLimit,
-                InspectorHeaderPercent = InspectorHeaderPercent,
-                InspectorPreviewStartup = InspectorPreviewStartup,
+                InspectorStartupTab = InspectorStartupTab,
+                LastInspectorTab = LastInspectorTab,
+                LastWatcherInspectorTab = LastWatcherInspectorTab,
                 InspectorSplitMode = InspectorSplitMode,
                 InspectorSplitPostsPercent = InspectorSplitPostsPercent,
                 InspectorExcerptLines = InspectorExcerptLines,
@@ -3335,7 +3327,6 @@ namespace MeowChan
                 ArchiveSplitWidth = ArchiveSplitWidth,
                 DownloadsInspectorDockWidth = DownloadsInspectorDockWidth,
                 ThreadPreviewPlacement = ThreadPreviewPlacement,
-                DownloadsPreviewDockHeight = DownloadsPreviewDockHeight,
                 WindowWidth = WindowWidth,
                 WindowHeight = WindowHeight,
                 WindowPositionX = WindowPositionX,
@@ -3422,8 +3413,9 @@ namespace MeowChan
             InspectorTileCount = source.InspectorTileCount;
             InspectorTileSize = source.InspectorTileSize;
             InspectorPostLimit = source.InspectorPostLimit;
-            InspectorHeaderPercent = source.InspectorHeaderPercent;
-            InspectorPreviewStartup = source.InspectorPreviewStartup;
+            InspectorStartupTab = source.InspectorStartupTab;
+            LastInspectorTab = source.LastInspectorTab;
+            LastWatcherInspectorTab = source.LastWatcherInspectorTab;
             InspectorSplitMode = source.InspectorSplitMode;
             InspectorSplitPostsPercent = source.InspectorSplitPostsPercent;
             InspectorExcerptLines = source.InspectorExcerptLines;
@@ -3785,7 +3777,6 @@ namespace MeowChan
             ArchiveSplitWidth = source.ArchiveSplitWidth;
             DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth;
             ThreadPreviewPlacement = source.ThreadPreviewPlacement;
-            DownloadsPreviewDockHeight = source.DownloadsPreviewDockHeight;
             WindowWidth = source.WindowWidth;
             WindowHeight = source.WindowHeight;
             WindowPositionX = source.WindowPositionX;
