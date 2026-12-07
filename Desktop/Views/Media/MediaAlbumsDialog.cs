@@ -597,7 +597,7 @@ internal sealed class MediaAlbumsDialog : Window
         {
             _albumsEmpty.Show(Texts.T("media.albums.empty"), empty ? _create : null);
             if (!empty) _albumActions.Children.Insert(0, _create);
-            _create.HorizontalAlignment = empty ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+            _create.HorizontalAlignment = empty ? Avalonia.Layout.HorizontalAlignment.Center : Avalonia.Layout.HorizontalAlignment.Stretch;
             _create.Classes.Set("primary", empty);
             _albumsEmpty.IsVisible = empty;
             _listPanes.IsVisible = !empty;

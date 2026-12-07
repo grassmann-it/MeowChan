@@ -1284,7 +1284,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 _media.VideoPosters = _owner.VideoPosters;
                 _media.VideoController = _owner.VideoController;
                 _media.SetMaximumPreviewPixels(_owner._maximumPreviewPixels);
-                _media.Configure(_owner._previewGate, _owner.MediaLimits, _owner.TakePreloaded);
+                _media.Configure(_owner._previewGate, MediaLimits, _owner.TakePreloaded);
                 _media.SetDecodePaused(_owner._paused);
                 _media.SetEntries(_owner._paused ? null : images);
             }

@@ -236,7 +236,9 @@ public partial class App : Application
             throw;
         }
         MainWindow main;
+#pragma warning disable CA2000 // SetMainWindow transfers ownership to the desktop lifetime.
         using (startup.Measure("shell-build")) main = new MainWindow(host);
+#pragma warning restore CA2000
         SetMainWindow(desktop, main);
         EnableProfileActivation(desktop, main);
         if (allowStartInTray) main.PrepareStartInTray();

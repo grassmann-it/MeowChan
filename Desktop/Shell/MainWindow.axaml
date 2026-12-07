@@ -964,10 +964,10 @@
                               Margin="12,4,12,8" RowSpacing="{StaticResource Workspace.Space.8}" IsVisible="False"
                               wv:WorkViewElement.Id="downloads.inspector.error">
                             <Grid.Styles>
-                                <Style Selector="Grid.inspector-problem-row > .inspector-problem-actions">
+                                <Style Selector="Grid.inspector-problem-row > :is(Panel).inspector-problem-actions">
                                     <Setter Property="Grid.Row" Value="1" />
                                 </Style>
-                                <Style Selector="Grid.compact-contents Grid.inspector-problem-row > .inspector-problem-actions">
+                                <Style Selector="Grid.compact-contents Grid.inspector-problem-row > :is(Panel).inspector-problem-actions">
                                     <Setter Property="Grid.Row" Value="0" />
                                     <Setter Property="Grid.Column" Value="1" />
                                 </Style>

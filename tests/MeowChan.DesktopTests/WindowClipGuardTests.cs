@@ -218,7 +218,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     Assert.True(toolbar.IsEffectivelyVisible, toolbar.Name);
                     Assert.True(toolbar.Bounds.Width > 0 && toolbar.Bounds.Height > 0, toolbar.Name);
                 }
-            }, layouts);
+            }, toolbarLayouts: layouts);
         }
         finally
         {
