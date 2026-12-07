@@ -78,24 +78,17 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
         return true;
     }
 
-    private WrapPanel CreateResultViewerActions(ResultActions result, bool compact = false)
+    private WrapPanel CreateResultViewerActions(ResultActions result)
     {
         string postId = result.PostId;
-        WrapPanel actions = new() { Name = "BooruViewerActions:" + postId, Classes = { "workspace-toolbar" } };
-        if (compact)
-        {
-            actions.Classes.Clear();
-            actions.ItemSpacing = 4;
-            actions.LineSpacing = 4;
-        }
+        WrapPanel actions = new() { Name = "BooruViewerActions:" + postId, ItemSpacing = 4, LineSpacing = 4 };
         Button open = new() { Name = "BooruView:" + postId, Content = CommandCatalog.Label("gallery.open"), HorizontalAlignment = HorizontalAlignment.Left,
             Focusable = false, IsTabStop = false };
         open.Classes.Add("ghost");
         string icon = CommandCatalog.Get("gallery.open").Icon;
-        if (compact) CompactAction(open, icon);
-        else CommandBindings.ShowIconBeforeText(open, icon);
+        CompactAction(open, icon);
         AutomationProperties.SetName(open, CommandCatalog.Label("gallery.open") + ": " + Texts.T("booru.ui.post.title", postId));
-        if (compact) ToolTip.SetTip(open, AutomationProperties.GetName(open));
+        ToolTip.SetTip(open, AutomationProperties.GetName(open));
         bool canPreview = result.CurrentRow() is { } row && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide;
         open.IsEnabled = canPreview;
         if (!canPreview)
@@ -110,17 +103,12 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
             if (result.IsCurrent() && result.CurrentRow() is { } current && PreviewTreatment(current.Post) != BooruPreviewTreatment.Hide)
                 OpenGallery(postId);
         };
-        CheckBox select = new() { Name = "BooruSelect:" + postId, Content = Texts.T("media.tile.selected"), IsChecked = _selectedResults.Contains(postId) };
+        CheckBox select = new() { Name = "BooruSelect:" + postId, IsChecked = _selectedResults.Contains(postId) };
         AutomationProperties.SetAutomationId(open, open.Name);
         AutomationProperties.SetAutomationId(select, select.Name);
         AutomationProperties.SetName(select, Texts.T("media.tile.selected") + ": " + Texts.T("booru.ui.post.title", postId));
-        if (compact)
-        {
-            select.Content = null;
-            SizeCompactAction(select);
-            ToolTip.SetTip(select, AutomationProperties.GetName(select));
-        }
-        else select.Focusable = select.IsTabStop = false;
+        SizeCompactAction(select);
+        ToolTip.SetTip(select, AutomationProperties.GetName(select));
         select.Click += (_, _) =>
         {
             if (!result.IsCurrent()) return;

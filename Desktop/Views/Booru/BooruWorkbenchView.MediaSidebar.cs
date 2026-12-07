@@ -215,11 +215,20 @@ internal sealed partial class BooruWorkbenchView
         if (_resultView == BooruResultView.Grid)
         {
             SearchMenuTarget target = CaptureSearchMenuTarget();
+            bool Current() => IsCurrentSearchMenuTarget(target) && _resultView == BooruResultView.Grid;
             menu.Section().GroupHeading("booru.tiles.heading", Texts.T("booru.ui.tile.sizeName"));
             foreach ((MediaTileSize size, string key) in new[]
                      { (MediaTileSize.Small, "small"), (MediaTileSize.Medium, "medium"), (MediaTileSize.Large, "large") })
                 menu.Radio("BooruTileSize", "booru.tiles." + key, Texts.T("media.layout.size." + key), size == _tileSize,
-                    () => { if (IsCurrentSearchMenuTarget(target) && _resultView == BooruResultView.Grid) ChooseTileSize(size); });
+                    () => { if (Current()) ChooseTileSize(size); });
+            menu.Section().GroupHeading("booru.tiles.fit.heading", Texts.T("booru.tiles.fit"));
+            foreach ((BooruTileFit fit, string key) in new[] { (BooruTileFit.Crop, "crop"), (BooruTileFit.Letterbox, "letterbox") })
+                menu.Radio("BooruTileFit", "booru.tiles.fit." + key, Texts.T("booru.tiles.fit." + key), fit == _tileFit,
+                    () => { if (Current()) ChooseTileFit(fit); });
+            menu.Section().GroupHeading("booru.tiles.info.heading", Texts.T("booru.tiles.info"));
+            foreach ((BooruTileInfo info, string key) in new[] { (BooruTileInfo.Always, "always"), (BooruTileInfo.Hover, "hover"), (BooruTileInfo.Off, "off") })
+                menu.Radio("BooruTileInfo", "booru.tiles.info." + key, Texts.T("booru.tiles.info." + key), info == _tileInfo,
+                    () => { if (Current()) ChooseTileInfo(info); });
         }
         return menu;
     }

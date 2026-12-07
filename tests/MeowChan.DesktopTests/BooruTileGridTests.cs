@@ -3,22 +3,27 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
+using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
 
 /// <summary>
-/// E1: the Booru result tiles. The measures, the column count, the arrow routing by rows, the saved view and size, the shortcut contexts of the
-/// three tile size commands and a real view in the tile mode. Fixtures only: fake ports, no provider request, no window.
+/// Booru tile layout, preview rendering, saved preferences and keyboard routing with fixture providers.
 /// </summary>
 [Collection("Localization")]
 public sealed class BooruTileGridTests
@@ -31,13 +36,11 @@ public sealed class BooruTileGridTests
     [InlineData(0, 150)]
     [InlineData(1, 190)]
     [InlineData(2, 250)]
-    public void TheCellWidthsAreTheMediaPagesAndThePictureIsSquareInsideThePadding(int index, double cell)
+    public void TheCellWidthsAreTheMediaPagesAndOnlyTheBorderReducesThePicture(int index, double cell)
     {
         MediaTileSize size = (MediaTileSize)index;
         Assert.Equal(cell, BooruTileMetrics.CellWidth(size));
-        Assert.Equal(cell - 18, BooruTileMetrics.PictureSize(size));
-        // A decoded preview is never narrower than the largest picture, so no tile shows an enlarged bitmap.
-        Assert.True(BooruTileMetrics.PictureSize(MediaTileSize.Large) <= 256);
+        Assert.Equal(cell - 2, BooruTileMetrics.PictureSize(size));
     }
 
     [Theory]
@@ -103,7 +106,7 @@ public sealed class BooruTileGridTests
     });
 
     [Fact]
-    public void TheLineUnderATileIsIdRatingCodeAndScoreAndLeavesOutAMissingScore()
+    public void TheCaptionIsIdRatingCodeAndScoreAndLeavesOutAMissingScore()
     {
         Assert.Equal("#12345 · Q · 87", BooruTileMetrics.Line("12345", BooruRating.Questionable, 87));
         Assert.Equal("#7 · G · -3", BooruTileMetrics.Line("7", BooruRating.General, -3));
@@ -112,27 +115,26 @@ public sealed class BooruTileGridTests
     }
 
     [Fact]
-    public void ThePanelLaysTilesOutInEqualColumnsAndRowsAsHighAsTheirTallestTile()
+    public void ThePanelReservesUniformSquareSlotsForEveryRow()
     {
         BooruTilePanel panel = new() { ColumnWidth = 150 };
         double[] heights = { 100, 140, 100, 120, 100 };
-        foreach (double height in heights) panel.Children.Add(new Border { Height = height });
+        foreach (double height in heights) panel.Children.Add(new Border { Child = new Border { Height = height } });
         panel.Measure(new Size(632, double.PositiveInfinity));
         panel.Arrange(new Rect(0, 0, 632, panel.DesiredSize.Height));
 
         Assert.Equal(4, panel.Columns);
-        double width = (632 - 3 * 8) / 4.0;
-        Assert.Equal(width, panel.Children[0].Bounds.Width, 6);
-        Assert.Equal(width + 8, panel.Children[1].Bounds.X - panel.Children[0].Bounds.X, 6);
+        Assert.Equal(new Size(150, 150), panel.Children[0].Bounds.Size);
+        Assert.Equal(158, panel.Children[1].Bounds.X - panel.Children[0].Bounds.X);
         Assert.Equal(0, panel.Children[4].Bounds.X);
-        // Row 1 is as high as its tallest tile (140), row 2 starts after it and the gap.
-        Assert.Equal(140 + 8, panel.Children[4].Bounds.Y);
-        Assert.Equal(140 + 8 + 100, panel.DesiredSize.Height);
+        Assert.Equal(158, panel.Children[4].Bounds.Y);
+        Assert.Equal(308, panel.DesiredSize.Height);
 
         panel.Measure(new Size(100, double.PositiveInfinity));
         panel.Arrange(new Rect(0, 0, 100, panel.DesiredSize.Height));
         Assert.Equal(1, panel.Columns);
-        Assert.Equal(heights.Sum() + 4 * 8, panel.DesiredSize.Height);
+        Assert.Equal(new Size(100, 100), panel.Children[0].Bounds.Size);
+        Assert.Equal(heights.Length * 100 + 4 * 8, panel.DesiredSize.Height);
     }
 
     // ---- the arrow keys ---------------------------------------------------------------------------------------------------
@@ -187,7 +189,7 @@ public sealed class BooruTileGridTests
     // ---- saved view and size ------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void TheSavedViewAndSizeReadDamagedTextAsListAndMediumAndRoundTripThroughTheConfig()
+    public void TheSavedTilePreferencesNormalizeDamagedTextAndRoundTripThroughTheConfig()
     {
         Assert.Equal(BooruResultView.Grid, BooruResultViews.Parse(" grid "));
         foreach (string? damaged in new[] { null, "", "  ", "tiles", "7" }) Assert.Equal(BooruResultView.List, BooruResultViews.Parse(damaged));
@@ -195,20 +197,32 @@ public sealed class BooruTileGridTests
         Config config = new();
         Assert.Equal("List", config.BooruPageView);
         Assert.Equal("Medium", config.BooruTileSize);
+        Assert.Equal("Crop", config.BooruTileFit);
+        Assert.Equal("Always", config.BooruTileInfo);
         config.BooruPageView = "grid";
         config.BooruTileSize = "large";
+        config.BooruTileFit = " letterbox ";
+        config.BooruTileInfo = "hover";
         Assert.Equal("Grid", config.BooruPageView);
         Assert.Equal("Large", config.BooruTileSize);
         Config copy = config.Clone();
         Assert.Equal("Grid", copy.BooruPageView);
         Assert.Equal("Large", copy.BooruTileSize);
+        Assert.Equal("Letterbox", copy.BooruTileFit);
+        Assert.Equal("Hover", copy.BooruTileInfo);
         Config target = new();
         target.CopyFrom(config);
         Assert.Equal("Large", target.BooruTileSize);
+        Assert.Equal("Letterbox", target.BooruTileFit);
+        Assert.Equal("Hover", target.BooruTileInfo);
         config.BooruPageView = "??";
         config.BooruTileSize = null!;
+        config.BooruTileFit = null!;
+        config.BooruTileInfo = "invalid";
         Assert.Equal("List", config.BooruPageView);
         Assert.Equal("Medium", config.BooruTileSize);
+        Assert.Equal("Crop", config.BooruTileFit);
+        Assert.Equal("Always", config.BooruTileInfo);
     }
 
     // ---- shortcuts ------------------------------------------------------------------------------------------------------------
@@ -288,7 +302,7 @@ public sealed class BooruTileGridTests
             Assert.True(tile.Focusable);
             Assert.True(tile.IsTabStop);
             string id = tile.Name![^3..];
-            // The selection check and "Open in gallery" are there once and visible; there is one set per tile.
+            // Both overlay controls stay mounted and retain their accessible identifiers.
             Assert.Single(tile.GetLogicalDescendants().OfType<CheckBox>(), box => box.Name == "BooruSelect:" + id);
             Button gallery = Assert.Single(tile.GetLogicalDescendants().OfType<Button>(), button => button.Name == "BooruView:" + id);
             Assert.True(gallery.IsEffectivelyVisible || !tile.IsEffectivelyVisible);
@@ -297,9 +311,8 @@ public sealed class BooruTileGridTests
             Assert.True(tile.Classes.Contains("booru-tile"));
             Assert.False(tile.Classes.Contains("workspace-card"));
             Assert.False(tile.Classes.Contains("booru-tile-selected"));
-            Assert.Equal(new Thickness(BooruTileMetrics.Padding), tile.Padding);
+            Assert.Equal(default(Thickness), tile.Padding);
             Assert.Single(tile.GetLogicalDescendants().OfType<Control>(), control => control.Name == "BooruViewerActions:" + id && control.Classes.Contains("booru-tile-actions"));
-            Assert.False(tile.GetLogicalDescendants().OfType<Border>().Single(border => border.Name == "BooruTileSelected:" + id).IsVisible);
             Assert.False(tile.GetLogicalDescendants().OfType<Border>().Single(border => border.Name == "BooruTileBar:" + id).IsVisible);
             Assert.Contains(tile.GetLogicalDescendants().OfType<TextBlock>(), text => text.Name == "BooruTileLine:" + id && text.Text!.StartsWith("#" + id, StringComparison.Ordinal));
         }
@@ -357,7 +370,6 @@ public sealed class BooruTileGridTests
         await BooruTestSupport.WaitAsync(() => view.TilePanel?.Children.OfType<Border>().FirstOrDefault(b => b.Name == "BooruResult:101")?.Classes.Contains("booru-tile-selected") == true, "the selected tile");
 
         Assert.Same(tile, view.TilePanel!.Children.OfType<Border>().First(border => border.Name == "BooruResult:101"));
-        Assert.True(tile.GetLogicalDescendants().OfType<Border>().Single(b => b.Name == "BooruTileSelected:101").IsVisible);
         Assert.True(tile.GetLogicalDescendants().OfType<Border>().Single(b => b.Name == "BooruTileBar:101").IsVisible);
         Assert.True(tile.GetLogicalDescendants().OfType<CheckBox>().Single(b => b.Name == "BooruSelect:101").IsChecked);
         Border other = view.TilePanel.Children.OfType<Border>().First(border => border.Name == "BooruResult:102");
@@ -369,32 +381,183 @@ public sealed class BooruTileGridTests
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
-    public void TheTilePaddingAndEdgeAreUnchangedBySizeSoThePictureStaysSquareAndInsideTheCell(int index)
+    public void TheTileEdgeAndSelectionBarAreConstantAcrossSizes(int index)
     {
         MediaTileSize size = (MediaTileSize)index;
         double cell = BooruTileMetrics.CellWidth(size);
-        Assert.Equal(cell, BooruTileMetrics.PictureSize(size) + 2 * (BooruTileMetrics.Padding + BooruTileMetrics.Border));
+        Assert.Equal(cell, BooruTileMetrics.PictureSize(size) + 2 * BooruTileMetrics.Border);
         Assert.Equal(3, BooruTileMetrics.SelectionBar);
     }
 
     [Fact]
-    public void TheTileStyleIsBorderlessAtRestAndTheActionsAreQuietNotHidden()
+    public void TheTileStyleReservesAnEdgeForHoverFocusAndSelection()
     {
         string styles = File.ReadAllText(Path.Combine(RepoRoot(), "Desktop", "WorkspaceStyles.axaml"));
         Assert.Contains("Selector=\"Border.booru-tile\"", styles);
         Assert.Contains("Selector=\"Border.booru-tile:pointerover, Border.booru-tile:focus-within\"", styles);
-        Assert.Contains("Selector=\"Border.booru-tile WrapPanel.booru-tile-actions\"", styles);
+        Assert.Contains("Selector=\"Border.booru-tile WrapPanel.booru-tile-actions > Button", styles);
         Assert.Contains("Border.booru-tile.booru-tile-selected", styles);
     }
 
     [Fact]
-    public void ThumbnailsAreNeverEnlargedBeyondTheirOwnPixelsInTheTilesOrTheList()
+    public void ListThumbnailsOnlyScaleDown()
     {
-        // The bitmap decode needs the platform (not available in this fixture), so the one place that builds the picture is checked as source.
         string view = File.ReadAllText(Path.Combine(RepoRoot(), "Desktop/Views/Booru/BooruWorkbenchView.cs"));
         Assert.Contains("Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly", view);
-        Assert.Contains("CreatePreview(row, picture)", File.ReadAllText(Path.Combine(RepoRoot(), "Desktop/Views/Booru/BooruWorkbenchView.Grid.cs")));
     }
+
+    [Theory]
+    [InlineData(480, 240, true, 376, 188)]
+    [InlineData(480, 240, false, 188, 94)]
+    [InlineData(240, 480, true, 188, 376)]
+    [InlineData(2400, 240, true, 376, 38)]
+    [InlineData(40, 20, true, 40, 20)]
+    public void TheDecodedPreviewTargetsTheSlotAndBoundsPanoramas(int width, int height, bool crop, int expectedWidth, int expectedHeight) =>
+        Assert.Equal(new PixelSize(expectedWidth, expectedHeight),
+            BooruWorkbenchView.ThumbnailDecodeSize(new PixelSize(width, height), 188, crop));
+
+    [Fact]
+    public void HoverRevealsOverlaysWithoutChangingAnyTileBounds() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 1, perPage: 6);
+        using BooruWorkbenchModel model = new(harness.Services);
+        using BooruWorkbenchView view = new(model, ownsModel: false);
+        view.RestoreResultView(BooruResultView.Grid, MediaTileSize.Medium, info: BooruTileInfo.Hover);
+        Window window = new() { Content = view, Width = 900, Height = 750 };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
+            BooruComponentDispatcher.WaitUntil(() => view.TilePanel?.Children.Count == 6, "the six Booru tiles");
+            window.UpdateLayout();
+            BooruTilePanel panel = view.TilePanel!;
+            Control[] tiles = panel.Children.ToArray();
+            Control first = tiles[0];
+            Rect[] bounds = tiles.Select(tile => tile.Bounds).ToArray();
+            Border slot = Find<Border>(first, "BooruPreviewFrame:101");
+            Border caption = Find<Border>(first, "BooruTileCaption:101");
+            Button open = Find<Button>(first, "BooruView:101");
+            CheckBox select = Find<CheckBox>(first, "BooruSelect:101");
+            Assert.Equal(0, caption.Opacity);
+            Assert.Equal(0, open.Opacity);
+            Assert.False(select.IsHitTestVisible);
+
+            Move(slot.TranslatePoint(new Point(slot.Bounds.Width / 2, slot.Bounds.Height / 2), window)!.Value);
+            Assert.True(first.IsPointerOver);
+            Assert.Equal(1, caption.Opacity);
+            Assert.Equal(1, open.Opacity);
+            Assert.True(select.IsHitTestVisible);
+            Rect slotBounds = InTile(slot);
+            Assert.True(slotBounds.Contains(InTile(caption)));
+            Assert.True(slotBounds.Contains(InTile(open)));
+            Assert.True(slotBounds.Contains(InTile(select)));
+            Assert.True(InTile(select).Left >= InTile(open).Right);
+            Assert.True(InTile(select).Center.X > slotBounds.Center.X && InTile(select).Center.Y < slotBounds.Center.Y);
+            Assert.Equal(bounds, panel.Children.Select(tile => tile.Bounds).ToArray());
+
+            Move(new Point(1, 1));
+            Assert.False(first.IsPointerOver);
+            Assert.Equal(0, caption.Opacity);
+            Assert.Equal(0, open.Opacity);
+            List<BooruTileInfo> saved = [];
+            view.SaveTileInfo = saved.Add;
+            view.ChooseTileInfo(BooruTileInfo.Always);
+            Assert.Equal(1, caption.Opacity);
+            view.ChooseTileInfo(BooruTileInfo.Off);
+            Assert.False(caption.IsVisible);
+            Assert.Null(ToolTip.GetTip(first));
+            Assert.Equal(new[] { BooruTileInfo.Always, BooruTileInfo.Off }, saved);
+            window.UpdateLayout();
+            Assert.Same(panel, view.TilePanel);
+            Assert.Equal(tiles, panel.Children.ToArray());
+            Assert.Equal(bounds, panel.Children.Select(tile => tile.Bounds).ToArray());
+
+            Rect InTile(Control control) => new(control.TranslatePoint(default, first)!.Value, control.Bounds.Size);
+            void Move(Point point)
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                window.MouseMove(point, RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void CropFillsTheSlotAndLetterboxKeepsTheWholePicture(bool crop, bool smallSource) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 1, perPage: 1);
+        byte[] imageBytes = StripedPreview(smallSource ? 120 : 480);
+        harness.Previews.OnPreview = _ => imageBytes;
+        using BooruWorkbenchModel model = new(harness.Services);
+        using BooruWorkbenchView view = new(model, ownsModel: false);
+        view.RestoreResultView(BooruResultView.Grid, MediaTileSize.Medium,
+            crop ? BooruTileFit.Crop : BooruTileFit.Letterbox, BooruTileInfo.Off);
+        Window window = new() { Content = view, Width = 900, Height = 750 };
+        try
+        {
+            window.Show();
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
+            Image? preview = null;
+            BooruComponentDispatcher.WaitUntil(() =>
+            {
+                window.UpdateLayout();
+                preview = view.TilePanel?.GetVisualDescendants().OfType<Image>().SingleOrDefault(image =>
+                    AutomationProperties.GetAutomationId(image) == "BooruPreview:101" && image.Source is Bitmap);
+                return preview is not null;
+            }, "the ready grid thumbnail");
+            Border tile = Assert.IsAssignableFrom<Border>(Assert.Single(view.TilePanel!.Children));
+            Border slot = Find<Border>(tile, "BooruPreviewFrame:101");
+            Assert.Equal(new Size(190, 190), tile.Bounds.Size);
+            Assert.Equal(new Size(188, 188), slot.Bounds.Size);
+            PixelSize decoded = smallSource ? new(120, 60) : new(crop ? 376 : 188, crop ? 188 : 94);
+            Assert.Equal(decoded, Assert.IsAssignableFrom<Bitmap>(preview!.Source).PixelSize);
+            using WriteableBitmap rendered = Assert.IsType<WriteableBitmap>(window.CaptureRenderedFrame());
+            using MemoryStream png = new();
+            rendered.Save(png, PngBitmapEncoderOptions.Default);
+            png.Position = 0;
+            using SKBitmap pixels = SKBitmap.Decode(png);
+            Assert.Equal(crop ? SKColors.Cyan : SKColors.Red, Pixel(12, 94));
+            Assert.Equal(crop ? SKColors.Green : SKColors.Red, Pixel(176, 94));
+            if (crop) Assert.Equal(SKColors.Cyan, Pixel(12, 12));
+            else Assert.NotEqual(SKColors.Red, Pixel(12, 12));
+
+            SKColor Pixel(double x, double y)
+            {
+                Point point = slot.TranslatePoint(new Point(x, y), window)!.Value;
+                return pixels.GetPixel((int)(point.X * window.RenderScaling), (int)(point.Y * window.RenderScaling));
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    private static byte[] StripedPreview(int width)
+    {
+        int height = width / 2;
+        using SKBitmap bitmap = new(width, height);
+        using SKCanvas canvas = new(bitmap);
+        using SKPaint paint = new();
+        canvas.Clear(SKColors.Red);
+        paint.Color = SKColors.Cyan;
+        canvas.DrawRect(width * 0.2f, 0, width * 0.3f, height, paint);
+        paint.Color = SKColors.Green;
+        canvas.DrawRect(width * 0.5f, 0, width * 0.3f, height, paint);
+        using SKImage image = SKImage.FromBitmap(bitmap);
+        using SKData png = image.Encode(SKEncodedImageFormat.Png, 100);
+        return png.ToArray();
+    }
+
+    private static T Find<T>(Control parent, string name) where T : Control =>
+        Assert.Single(parent.GetVisualDescendants().OfType<T>(), control => control.Name == name);
 
     private static string RepoRoot()
     {

@@ -6,6 +6,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -26,15 +28,25 @@ internal static class BooruResultViews
         Enum.TryParse(text?.Trim(), ignoreCase: true, out BooruResultView view) && Enum.IsDefined(view) ? view : BooruResultView.List;
 }
 
-/// <summary>
-/// The measures of the result tiles (pure). The cell widths are the media page's (<see cref="MediaTileMetrics"/>: 150, 190 and 250 dip), so a tile
-/// size means the same thing on both pages; they are layout measures of the tile, not limits of the user's data. The picture is the cell minus the
-/// tile's padding and border and is square.
-/// </summary>
+internal enum BooruTileFit { Crop, Letterbox }
+internal enum BooruTileInfo { Always, Hover, Off }
+
+internal static class BooruTilePreferences
+{
+    internal static BooruTileFit ParseFit(string? text) => text?.Trim().ToLowerInvariant() == "letterbox"
+        ? BooruTileFit.Letterbox : BooruTileFit.Crop;
+
+    internal static BooruTileInfo ParseInfo(string? text) => text?.Trim().ToLowerInvariant() switch
+    {
+        "hover" => BooruTileInfo.Hover,
+        "off" => BooruTileInfo.Off,
+        _ => BooruTileInfo.Always
+    };
+}
+
+/// <summary>Square Booru slots use the Media grid's small, default and large widths.</summary>
 internal static class BooruTileMetrics
 {
-    /// <summary>The padding inside a tile on each side, in dip.</summary>
-    internal const double Padding = WorkspaceMetrics.Space8;
     /// <summary>The border of the card style on each side, in dip.</summary>
     internal const double Border = 1;
     /// <summary>The accent bar at the start edge of a selected tile, in dip (the media page's selection bar).</summary>
@@ -52,7 +64,7 @@ internal static class BooruTileMetrics
     };
 
     /// <summary>The edge of the square picture of a tile at <paramref name="size"/>.</summary>
-    internal static double PictureSize(MediaTileSize size) => CellWidth(size) - 2 * (Padding + Border);
+    internal static double PictureSize(MediaTileSize size) => CellWidth(size) - 2 * Border;
 
     /// <summary>How many tiles of <paramref name="cellWidth"/> fit into <paramref name="available"/> (at least one; an unbounded width gives one column).</summary>
     internal static int Columns(double available, double cellWidth, double spacing = Spacing)
@@ -71,7 +83,7 @@ internal static class BooruTileMetrics
         _ => "?"
     };
 
-    /// <summary>The one line under a tile's picture: "#12345 · Q · 87" (the score is left out when the provider sent none).</summary>
+    /// <summary>The caption over the picture, with the score when supplied by the provider.</summary>
     internal static string Line(string postId, BooruRating rating, int? score) =>
         score is { } value
             ? string.Join(" · ", "#" + postId, RatingCode(rating), value.ToString(Texts.Culture))
@@ -79,15 +91,14 @@ internal static class BooruTileMetrics
 }
 
 /// <summary>
-/// The panel of the result tiles: as many equal columns as fit the width (one column at least), each tile as wide as its column and as high as the
-/// tallest tile of its row. <see cref="Columns"/> is what the last layout used, so the arrow keys can step by a row.
+/// The panel reserves square slots before measuring its children. <see cref="Columns"/> is the count used by the arrow keys.
 /// </summary>
 internal sealed class BooruTilePanel : Panel
 {
     internal static readonly StyledProperty<double> ColumnWidthProperty =
         AvaloniaProperty.Register<BooruTilePanel, double>(nameof(ColumnWidth), BooruTileMetrics.CellWidth(MediaTileSize.Medium));
 
-    /// <summary>The narrowest a column is made (the cell width of the tile size).</summary>
+    /// <summary>The selected column width. A single column can shrink to fit a narrower surface.</summary>
     internal double ColumnWidth { get => GetValue(ColumnWidthProperty); set => SetValue(ColumnWidthProperty, value); }
 
     /// <summary>The number of columns of the last layout (1 before the first).</summary>
@@ -95,60 +106,47 @@ internal sealed class BooruTilePanel : Panel
 
     static BooruTilePanel() => AffectsMeasure<BooruTilePanel>(ColumnWidthProperty);
 
-    private double ChildWidth(double width, int columns) =>
-        double.IsFinite(width) ? Math.Max(0, (width - BooruTileMetrics.Spacing * (columns - 1)) / columns) : ColumnWidth;
+    private double TileEdge(double width) => double.IsFinite(width) ? Math.Clamp(width, 0, ColumnWidth) : ColumnWidth;
 
     protected override Size MeasureOverride(Size availableSize)
     {
         using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Measure);
         Columns = BooruTileMetrics.Columns(availableSize.Width, ColumnWidth);
-        double childWidth = ChildWidth(availableSize.Width, Columns);
-        double total = 0, row = 0;
-        int placed = 0;
-        foreach (Control child in Children)
-        {
-            child.Measure(new Size(childWidth, double.PositiveInfinity));
-            row = Math.Max(row, child.DesiredSize.Height);
-            if (++placed % Columns != 0) continue;
-            total += row + BooruTileMetrics.Spacing;
-            row = 0;
-        }
-        if (placed % Columns != 0) total += row + BooruTileMetrics.Spacing;
-        double width = double.IsFinite(availableSize.Width) ? availableSize.Width : Columns * ColumnWidth + (Columns - 1) * BooruTileMetrics.Spacing;
-        return new Size(width, Math.Max(0, total - BooruTileMetrics.Spacing));
+        double edge = TileEdge(availableSize.Width);
+        Size slot = new(edge, edge);
+        foreach (Control child in Children) child.Measure(slot);
+        int rows = (Children.Count + Columns - 1) / Columns;
+        double height = rows * edge + Math.Max(0, rows - 1) * BooruTileMetrics.Spacing;
+        return new Size(double.IsFinite(availableSize.Width) ? availableSize.Width : edge, height);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
         using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Arrange);
         Columns = BooruTileMetrics.Columns(finalSize.Width, ColumnWidth);
-        double childWidth = ChildWidth(finalSize.Width, Columns);
-        double top = 0;
-        for (int start = 0; start < Children.Count; start += Columns)
-        {
-            int end = Math.Min(Children.Count, start + Columns);
-            double height = 0;
-            for (int index = start; index < end; index++) height = Math.Max(height, Children[index].DesiredSize.Height);
-            for (int index = start; index < end; index++)
-                Children[index].Arrange(new Rect((index - start) * (childWidth + BooruTileMetrics.Spacing), top, childWidth, height));
-            top += height + BooruTileMetrics.Spacing;
-        }
+        double edge = TileEdge(finalSize.Width);
+        double stride = edge + BooruTileMetrics.Spacing;
+        for (int index = 0; index < Children.Count; index++)
+            Children[index].Arrange(new Rect(index % Columns * stride, index / Columns * stride, edge, edge));
         return finalSize;
     }
 }
 
 /// <summary>
-/// The second view of the Booru results (E1): the same hits as tiles next to the list. A tile is the picture (square, never enlarged beyond its own
-/// pixels, with the corner marks of the card), one line "#id · rating · score", the selection check and "Open in gallery"; everything else of the
-/// hit (download, show in Media, post link) is in the tile's context menu. The switch "List | Tiles" and the tile size S/M/L sit above the results
-/// and are saved per profile by the shell (<see cref="SaveResultView"/>, <see cref="SaveTileSize"/>). Ctrl/Cmd+Plus, Minus, 0 and Ctrl+wheel over the
-/// tiles step the size through the media page's three commands (<see cref="TileSizeCommands.Media"/>, no new key). The arrow keys move between tiles
-/// (BooruWorkbenchView.Hits.cs: Left/Right by one, Up/Down by a row).
+/// Grid view preferences and the mounted result tiles. The Media grid's size commands also work over Booru tiles.
 /// </summary>
 internal sealed partial class BooruWorkbenchView
 {
-    /// <summary>The decoded width of a preview: the largest tile picture (Large) is smaller, so a tile never shows an enlarged bitmap.</summary>
-    private const int PreviewDecodeWidth = 256;
+    private static readonly IBrush TileCaptionShade = new LinearGradientBrush
+    {
+        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+        GradientStops =
+        {
+            new(Colors.Transparent, 0),
+            new(Color.FromArgb(180, 0, 0, 0), 0.4),
+            new(Color.FromArgb(220, 0, 0, 0), 1)
+        }
+    };
 
     private readonly ThreeWayToggle _viewToggle = new() { Name = "BooruViewToggle" };
     private readonly ToggleButton _sizeSmall = new() { Name = "BooruTileSmall", Classes = { "segment", "segment-first" } };
@@ -161,6 +159,8 @@ internal sealed partial class BooruWorkbenchView
     };
     private BooruResultView _resultView = BooruResultView.List;
     private MediaTileSize _tileSize = MediaTileSize.Medium;
+    private BooruTileFit _tileFit;
+    private BooruTileInfo _tileInfo;
     private BooruTilePanel? _tiles;
     private readonly TileHoverPreview _tileHoverPreview = new();
     private bool _syncingView;
@@ -174,6 +174,8 @@ internal sealed partial class BooruWorkbenchView
     internal Action<BooruResultView>? SaveResultView { get; set; }
     /// <summary>The shell saves the tile size the person chose (the profile's <c>BooruTileSize</c>).</summary>
     internal Action<MediaTileSize>? SaveTileSize { get; set; }
+    internal Action<BooruTileFit>? SaveTileFit { get; set; }
+    internal Action<BooruTileInfo>? SaveTileInfo { get; set; }
     internal BooruResultView ResultView => _resultView;
     internal MediaTileSize TileSize => _tileSize;
     /// <summary>The tile panel while the tiles are shown and there are hits (tests and smokes).</summary>
@@ -184,11 +186,14 @@ internal sealed partial class BooruWorkbenchView
     private IReadOnlyList<Control> ResultCards => _tiles is { } tiles && ReferenceEquals(tiles.Parent, _results) ? tiles.Children : _results.Children;
 
     /// <summary>Restores the saved view and tile size (the shell, when the page is built); nothing is saved back.</summary>
-    internal void RestoreResultView(BooruResultView view, MediaTileSize size)
+    internal void RestoreResultView(BooruResultView view, MediaTileSize size,
+        BooruTileFit fit = BooruTileFit.Crop, BooruTileInfo info = BooruTileInfo.Always)
     {
         if (_closed) return;
         _resultView = view;
         _tileSize = Enum.IsDefined(size) ? size : MediaTileSize.Medium;
+        _tileFit = fit;
+        _tileInfo = info;
         Render(force: true);
     }
 
@@ -229,6 +234,23 @@ internal sealed partial class BooruWorkbenchView
         Render(force: true);
         SaveTileSize?.Invoke(size);
         return true;
+    }
+
+    internal void ChooseTileFit(BooruTileFit fit)
+    {
+        if (_closed || fit == _tileFit) return;
+        _tileFit = fit;
+        Render(force: true);
+        SaveTileFit?.Invoke(fit);
+    }
+
+    internal void ChooseTileInfo(BooruTileInfo info)
+    {
+        if (_closed || info == _tileInfo) return;
+        _tileInfo = info;
+        foreach (Control child in ResultCards)
+            if (child is ResultTile tile) tile.SetInfo(info);
+        SaveTileInfo?.Invoke(info);
     }
 
     private void BuildResultViewBar()
@@ -326,24 +348,27 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetName(tiles, Texts.T("booru.ui.tile.listName"));
         AutomationProperties.SetControlTypeOverride(tiles, Avalonia.Automation.Peers.AutomationControlType.List);
         _tiles = tiles;
+        double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        // A crop retains up to two square slots' worth of pixels for the hover preview.
+        int bytesPerSlotPixel = _tileFit == BooruTileFit.Crop ? 8 : 4;
+        double budget = Config.MediaDecoderOptions.Current.ActivePreviewMiB * 1048576d;
+        double budgetEdge = Math.Floor(Math.Sqrt(budget / (view.Rows.Length * bytesPerSlotPixel)));
+        int decodeEdge = (int)Math.Min(Math.Ceiling(BooruTileMetrics.PictureSize(_tileSize) * scale), budgetEdge);
         RebuildPanel(_results, () =>
         {
-            foreach (Control tile in NumberHits(view.Rows.Select(row => CreateResultTile(row, BindResult(view, row))).ToList())) tiles.Children.Add(tile);
+            foreach (Control tile in NumberHits(view.Rows.Select(row => CreateResultTile(row, BindResult(view, row), decodeEdge)).ToList())) tiles.Children.Add(tile);
             return new List<Control> { tiles };
         }, preserveFocus: preserveFocus && !returningFromGallery, resultRevision: view.ResultRevision);
         ApplyCursor();
     }
 
-    private Control CreateResultTile(BooruResultRowView row, ResultActions result)
+    private Control CreateResultTile(BooruResultRowView row, ResultActions result, int decodeEdge)
     {
         using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Template);
         BooruPostView post = row.Post;
         string postId = post.PostId;
-        double picture = BooruTileMetrics.PictureSize(_tileSize);
-
-        Panel frame = new() { Width = picture, Height = picture, HorizontalAlignment = HorizontalAlignment.Center };
-        Border preview = CreatePreview(row, picture);
-        frame.Children.Add(WithPreviewCorners(preview, post, picture));
+        Stretch stretch = _tileFit == BooruTileFit.Crop ? Stretch.UniformToFill : Stretch.Uniform;
+        Border preview = CreatePreview(row, double.NaN, decodeEdge, stretch);
         ResultPreview picturePreview = _resultPreviews[post.Identity];
         Func<Bitmap?> readThumbnail = () => result.IsCurrent()
             && _resultPreviews.TryGetValue(post.Identity, out ResultPreview? current) && ReferenceEquals(picturePreview, current)
@@ -355,59 +380,89 @@ internal sealed partial class BooruWorkbenchView
                 && picturePreview.Image.Source is Bitmap)
                 _tileHoverPreview.Track(preview, pointer, readThumbnail);
         };
-        // Bottom right: the original is saved locally (the same fact as the card's "Show in Media" button).
+
+        Panel badges = new() { IsHitTestVisible = false };
+        WithPreviewCorners(preview, post, double.NaN, badges);
+        bool hasLocal = result.IsAvailable(ResultAction.ShowInMedia, row);
         Border local = WorkspaceChips.CreateCornerMark("BooruResultLocal:" + postId, HorizontalAlignment.Right, VerticalAlignment.Bottom);
         local.Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4);
-        WorkspaceChips.SetCornerMark(local, result.IsAvailable(ResultAction.ShowInMedia, row) ? BooruTileMetrics.LocalMark : null, Texts.T("booru.ui.tile.local"));
-        frame.Children.Add(local);
+        WorkspaceChips.SetCornerMark(local, hasLocal ? BooruTileMetrics.LocalMark : null, Texts.T("booru.ui.tile.local"));
+        badges.Children.Add(local);
 
-        TrimTipTextBlock line = new()
+        Border caption = CreateTileCaption(post, hasLocal);
+        Panel details = new() { Children = { caption, badges } };
+        if (CreateAttribution(post, result) is { IsVisible: true } attribution)
         {
-            Name = "BooruTileLine:" + postId, Text = BooruTileMetrics.Line(postId, post.Rating, post.Score),
-            Classes = { "workspace-meta", "tnum" }, HorizontalAlignment = HorizontalAlignment.Center
-        };
-        AutomationProperties.SetAccessibilityView(line, AccessibilityView.Raw);
-
-        // As on the media page: a selected tile shows the accent check on its picture and the 3-px accent bar at its start edge (never the tint
-        // alone). The CheckBox stays the one control that changes the selection; the marks only show it.
-        Border check = WorkspaceChips.CreateSelectionCheck("BooruTileSelected:" + postId);
-        check.HorizontalAlignment = HorizontalAlignment.Right;
-        check.Margin = new Thickness(0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0);
-        frame.Children.Add(check);
-
-        // The actions keep their space while their visibility follows hover, focus and selection.
+            // Keep the source link within the picture and above the caption.
+            attribution.VerticalAlignment = VerticalAlignment.Bottom;
+            attribution.Margin = new Thickness(4, 0, 4, 28);
+            attribution.MaxHeight = BooruListLayoutSettings.ActionHeight * 2;
+            attribution.ClipToBounds = true;
+            attribution[!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Raised");
+            details.Children.Add(attribution);
+        }
         WrapPanel actions = CreateResultViewerActions(result);
         actions.Classes.Add("booru-tile-actions");
-        actions.HorizontalAlignment = HorizontalAlignment.Center;
-
-        frame.Margin = new Thickness(0, 0, 0, WorkspaceMetrics.Space4);
-        StackPanel body = new() { Spacing = WorkspaceMetrics.Space4, Children = { frame, line } };
-        if (CreateAttribution(post, result) is { } attribution) body.Children.Add(attribution);
-        body.Children.Add(actions);
-
+        actions.HorizontalAlignment = HorizontalAlignment.Right;
+        actions.VerticalAlignment = VerticalAlignment.Top;
+        actions.Margin = new Thickness(0, 4, 4, 0);
+        Button open = (Button)actions.Children[0];
+        CheckBox select = (CheckBox)actions.Children[1];
+        select.Focusable = select.IsTabStop = false;
         Border bar = new()
         {
             Name = "BooruTileBar:" + postId, Classes = { "booru-tile-bar" }, Width = BooruTileMetrics.SelectionBar,
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Stretch, IsHitTestVisible = false,
-            Margin = new Thickness(-(BooruTileMetrics.Padding + BooruTileMetrics.Border), -(BooruTileMetrics.Padding + BooruTileMetrics.Border), 0, -(BooruTileMetrics.Padding + BooruTileMetrics.Border))
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Stretch, IsHitTestVisible = false
         };
         AutomationProperties.SetAccessibilityView(bar, AccessibilityView.Raw);
-        Panel content = new() { Children = { body, bar } };
-        ResultTile tile = new(postId, check, bar, actions.Children.OfType<CheckBox>().Single())
+        ResultTile tile = new(postId, details, caption, bar, open, select)
         {
-            Name = "BooruResult:" + postId, Child = content, Padding = new Thickness(BooruTileMetrics.Padding), ClipToBounds = true,
-            Classes = { "booru-tile" }
+            Name = "BooruResult:" + postId,
+            Child = new Panel { Children = { preview, details, bar, actions } },
+            ClipToBounds = true, Classes = { "booru-tile" }
         };
         tile.ShowSelection(_selectedResults.Contains(postId));
-        string providerFacts = BooruText.ProviderRatingAndScore(post);
-        ViewportToolTip.SetLazyText(tile, BooruText.LocalLoad(row) is { } load ? providerFacts + " · " + load : providerFacts);
         ConfigureHitCard(tile, row, result,
             menu => menu.Section().Command("gallery.open", () => { if (result.IsCurrent()) OpenGallery(postId); }, showShortcut: false));
+        string providerFacts = BooruText.ProviderRatingAndScore(post);
+        tile.SetDescription(BooruText.LocalLoad(row) is { } load ? providerFacts + " · " + load : providerFacts,
+            AutomationProperties.GetName(tile), AutomationProperties.GetHelpText(tile));
+        tile.SetInfo(_tileInfo);
+        picturePreview.TreatmentChanged = tile.SetTreatment;
+        tile.SetTreatment(picturePreview.Presentation.Treatment);
         return tile;
     }
 
-    private sealed class ResultTile(string postId, Border check, Border bar, CheckBox select) : Border
+    private static Border CreateTileCaption(BooruPostView post, bool hasLocal)
     {
+        TrimTipTextBlock line = new()
+        {
+            Name = "BooruTileLine:" + post.PostId, Text = BooruTileMetrics.Line(post.PostId, post.Rating, post.Score),
+            Classes = { "workspace-meta", "tnum" }, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center
+        };
+        Border dot = new()
+        {
+            Name = "BooruTileRatingDot:" + post.PostId, Width = 7, Height = 7, CornerRadius = new CornerRadius(3.5),
+            VerticalAlignment = VerticalAlignment.Center,
+            [!Border.BackgroundProperty] = new DynamicResourceExtension(BooruText.RatingBrush(post.Rating))
+        };
+        Border caption = new()
+        {
+            Name = "BooruTileCaption:" + post.PostId, Classes = { "booru-tile-caption" },
+            Background = TileCaptionShade, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Bottom,
+            Padding = new Thickness(6, 12, hasLocal ? 28 : 6, 5),
+            Child = new DockPanel { HorizontalSpacing = 5, Children = { dot, line } }
+        };
+        AutomationProperties.SetAccessibilityView(caption, AccessibilityView.Raw);
+        return caption;
+    }
+
+    private sealed class ResultTile(string postId, Panel details, Border caption, Border bar, Button open, CheckBox select) : Border
+    {
+        private string? _facts, _name, _help;
+        private BooruTileInfo _info;
+        private BooruPreviewTreatment? _treatment;
+
         protected override Type StyleKeyOverride => typeof(Border);
         internal string PostId { get; } = postId;
 
@@ -415,8 +470,48 @@ internal sealed partial class BooruWorkbenchView
         {
             select.IsChecked = selected;
             Classes.Set("booru-tile-selected", selected);
-            WorkspaceChips.ShowSelection(check, selected);
             bar.IsVisible = selected;
+        }
+
+        internal void SetDescription(string facts, string? name, string? help)
+        {
+            _facts = facts;
+            _name = name;
+            _help = help;
+            ViewportToolTip.SetLazyText(this, facts);
+        }
+
+        internal void SetInfo(BooruTileInfo info)
+        {
+            _info = info;
+            caption.IsVisible = info != BooruTileInfo.Off;
+            Classes.Set("booru-tile-info-hover", info == BooruTileInfo.Hover);
+            RefreshToolTip();
+        }
+
+        internal void SetTreatment(BooruPreviewTreatment treatment)
+        {
+            if (_treatment == treatment) return;
+            _treatment = treatment;
+            bool exposed = treatment == BooruPreviewTreatment.Show;
+            details.IsVisible = exposed;
+            open.IsVisible = treatment != BooruPreviewTreatment.Hide;
+            open.IsEnabled = open.IsVisible;
+            if (open.IsVisible)
+            {
+                ToolTip.SetTip(open, AutomationProperties.GetName(open));
+                ToolTip.SetShowOnDisabled(open, false);
+                AutomationProperties.SetHelpText(open, null);
+            }
+            AutomationProperties.SetName(this, exposed ? _name : Texts.T("booru.ui.post.title", PostId));
+            AutomationProperties.SetHelpText(this, exposed ? _help : null);
+            RefreshToolTip();
+        }
+
+        private void RefreshToolTip()
+        {
+            ToolTip.SetIsOpen(this, false);
+            ToolTip.SetTip(this, _info != BooruTileInfo.Off && _treatment == BooruPreviewTreatment.Show ? _facts : null);
         }
     }
 

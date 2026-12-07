@@ -105,15 +105,25 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
     }
 
-    private sealed record ResultPreview(Border Frame, Image Image, BooruPreviewPresentation Presentation, Panel PlaceholderHost, TileLoadingSkeleton Skeleton, TextBlock Placeholder, int DecodeWidth)
+    private readonly record struct ThumbnailTarget(int Edge, bool Crop);
+
+    private sealed record ResultPreview(Border Frame, Image Image, BooruPreviewPresentation Presentation, Panel PlaceholderHost,
+        TileLoadingSkeleton Skeleton, TextBlock Placeholder, ThumbnailTarget Target)
     {
         internal BooruResultRowView? Row { get; set; }
+        internal Action<BooruPreviewTreatment>? TreatmentChanged { get; set; }
+
+        internal void SetTreatment(BooruPreviewTreatment treatment, bool resetReveal = false)
+        {
+            Presentation.SetTreatment(treatment, resetReveal);
+            TreatmentChanged?.Invoke(treatment);
+        }
     }
 
     private readonly BooruWorkbenchModel _model;
     private readonly bool _ownsModel;
     private readonly bool _workspaceHeader;
-    private readonly Dictionary<(BooruPostKey Post, int DecodeWidth), CachedBitmap> _bitmaps = new();
+    private readonly Dictionary<(BooruPostKey Post, ThumbnailTarget Target), CachedBitmap> _bitmaps = new();
     private readonly Dictionary<BooruPostKey, ResultPreview> _resultPreviews = new();
     private bool _bitmapsHidden;
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -1509,17 +1519,20 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         finally { _applying = false; }
     }
 
-    private Border CreatePreview(BooruResultRowView row, double size, int decodeWidth = 0)
+    private Border CreatePreview(BooruResultRowView row, double size, int decodeEdge, Stretch? tileStretch = null)
     {
         Border frame = new()
         {
             Name = "BooruPreviewFrame:" + row.Post.PostId,
-            Width = size, Height = size, VerticalAlignment = VerticalAlignment.Top, ClipToBounds = true,
+            Width = size, Height = size, ClipToBounds = true,
+            VerticalAlignment = tileStretch.HasValue ? VerticalAlignment.Stretch : VerticalAlignment.Top,
             [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
         };
         AutomationProperties.SetAutomationId(frame, frame.Name);
-        Image image = new() { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
-        if (decodeWidth > 0)
+        Image image = tileStretch is { } stretch
+            ? new() { Stretch = stretch, StretchDirection = StretchDirection.Both }
+            : new() { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
+        if (!tileStretch.HasValue)
         {
             image.HorizontalAlignment = HorizontalAlignment.Center;
             image.VerticalAlignment = VerticalAlignment.Center;
@@ -1538,8 +1551,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             && PreviewTreatment(bound.Post) != BooruPreviewTreatment.Hide, hint: BooruPreviewHint.Badge);
         TileLoadingSkeleton skeleton = new();
         Panel placeholderHost = new() { Children = { skeleton, placeholder } };
-        ResultPreview preview = new(frame, image, presentation, placeholderHost, skeleton, placeholder, decodeWidth);
-        preview.Presentation.SetTreatment(PreviewTreatment(row.Post));
+        ResultPreview preview = new(frame, image, presentation, placeholderHost, skeleton, placeholder,
+            new ThumbnailTarget(decodeEdge, tileStretch == Stretch.UniformToFill));
+        preview.SetTreatment(PreviewTreatment(row.Post));
         _resultPreviews.Add(row.Post.Identity, preview);
         return frame;
     }
@@ -1552,14 +1566,14 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         BooruPreviewTreatment treatment = PreviewTreatment(row.Post);
         bool postChanged = !ReferenceEquals(previous?.Post, row.Post);
         if (postChanged || treatment != BooruPreviewTreatment.Show) _tileHoverPreview.Clear(preview.Frame);
-        preview.Presentation.SetTreatment(treatment, resetReveal: postChanged || resetReveal);
+        preview.SetTreatment(treatment, resetReveal: postChanged || resetReveal);
         if (treatment == BooruPreviewTreatment.Hide)
         {
             WithdrawResultPreview(preview);
             return;
         }
         if (previous is not null && previous.Preview == row.Preview && ReferenceEquals(previous.PreviewBytes, row.PreviewBytes)) return;
-        var key = (Post: row.Post.Identity, preview.DecodeWidth);
+        var key = (Post: row.Post.Identity, preview.Target);
         if (_bitmapsHidden)
         {
             preview.Row = null;
@@ -1588,15 +1602,15 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         cached?.Dispose();
         CachedBitmap pending = _bitmaps[key] = new(bytes, limits.MaximumPixels);
         OpenActions.Start(() => BooruPreviewWork.RunAsync(Dispatcher,
-            () => DecodeThumbnail(bytes, key.DecodeWidth, limits.MaximumPixels),
+            () => DecodeThumbnail(bytes, key.Target, limits.MaximumPixels),
             bitmap =>
             {
                 if (_closed || _bitmapsHidden || _model.Search.View.ResultRevision != _renderedResultRevision
                     || !_bitmaps.TryGetValue(key, out CachedBitmap? current) || current != pending
-                    || !_resultPreviews.TryGetValue(key.Post, out ResultPreview? live) || live.DecodeWidth != key.DecodeWidth
+                    || !_resultPreviews.TryGetValue(key.Post, out ResultPreview? live) || live.Target != key.Target
                     || live.Row is not { } latest || !ReferenceEquals(latest.PreviewBytes, bytes)) return false;
                 BooruPreviewTreatment currentTreatment = PreviewTreatment(latest.Post);
-                live.Presentation.SetTreatment(currentTreatment);
+                live.SetTreatment(currentTreatment);
                 if (currentTreatment == BooruPreviewTreatment.Hide)
                 {
                     WithdrawResultPreview(live);
@@ -1614,7 +1628,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         if (!ReferenceEquals(preview.Image.Source, bitmap)) _tileHoverPreview.Clear(preview.Frame);
         preview.Frame.Classes.Set("workspace-thumb-placeholder", bitmap is null);
-        if (preview.DecodeWidth > 0)
+        if (preview.Target.Edge > 0)
         {
             if (bitmap is null) preview.Frame.ClearValue(Border.BackgroundProperty);
             else preview.Frame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
@@ -1636,7 +1650,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         if (preview.Row is not { } row) return;
         preview.Row = null; // A later allowance must rebind the preview even when its encoded bytes are unchanged.
         ShowPreview(preview, null, BooruPreviewState.None);
-        if (_bitmaps.Remove((row.Post.Identity, preview.DecodeWidth), out CachedBitmap? cached)) cached.Dispose();
+        if (_bitmaps.Remove((row.Post.Identity, preview.Target), out CachedBitmap? cached)) cached.Dispose();
     }
 
     private void ClearResultPreviewSources()
@@ -1645,15 +1659,15 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         foreach (ResultPreview preview in _resultPreviews.Values)
         {
             preview.Image.Source = null;
-            preview.Presentation.SetTreatment(BooruPreviewTreatment.Hide, resetReveal: true);
+            preview.SetTreatment(BooruPreviewTreatment.Hide, resetReveal: true);
         }
     }
 
     /// <summary>
-    /// I7: fixed corners on the result preview, from the post data already shown (no request): the type (GIF, video) at the top
-    /// right and a "deleted"/"banned" mark at the bottom left. Static borders over the preview; the card keeps its size.
+    /// Marks media type and withdrawal status on the result preview. The grid supplies a separate layer so its marks
+    /// follow the same privacy treatment as its caption.
     /// </summary>
-    private static Control WithPreviewCorners(Control preview, BooruPostView post, double size)
+    private static Control WithPreviewCorners(Control preview, BooruPostView post, double size, Panel? overlay = null)
     {
         string? kind = post.Original?.Extension?.TrimStart('.').ToLowerInvariant() switch
         {
@@ -1663,14 +1677,16 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         };
         string? withdrawn = post.IsDeleted ? Texts.T("booru.post.deleted") : post.IsBanned ? Texts.T("booru.post.banned") : null;
         if (kind == null && withdrawn == null) return preview;
-        Panel corners = new() { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Top, Children = { preview } };
-        Border badge = WorkspaceChips.CreateCornerBadge("BooruResultKind:" + post.PostId, HorizontalAlignment.Right, VerticalAlignment.Top);
-        badge.Margin = new Thickness(0, 4, 4, 0);
+        Panel corners = overlay ?? new() { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Top, Children = { preview } };
+        Border badge = WorkspaceChips.CreateCornerBadge("BooruResultKind:" + post.PostId,
+            overlay is null ? HorizontalAlignment.Right : HorizontalAlignment.Left, VerticalAlignment.Top);
+        badge.Margin = overlay is null ? new Thickness(0, 4, 4, 0) : new Thickness(4, 4, 0, 0);
         badge.IsVisible = kind != null;
         ((TextBlock)badge.Child!).Text = kind;
         corners.Children.Add(badge);
-        Border mark = WorkspaceChips.CreateCornerMark("BooruResultWithdrawn:" + post.PostId, HorizontalAlignment.Left, VerticalAlignment.Bottom);
-        mark.Margin = new Thickness(4, 0, 0, 4);
+        Border mark = WorkspaceChips.CreateCornerMark("BooruResultWithdrawn:" + post.PostId, HorizontalAlignment.Left,
+            overlay is null ? VerticalAlignment.Bottom : VerticalAlignment.Top);
+        mark.Margin = overlay is null ? new Thickness(4, 0, 0, 4) : new Thickness(4, kind is null ? 4 : 28, 0, 0);
         WorkspaceChips.SetCornerMark(mark, withdrawn == null ? null : WorkspaceChips.MarkWithdrawn, withdrawn);
         corners.Children.Add(mark);
         return corners;
@@ -1678,7 +1694,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private static string Size(long bytes) => SizeText.Format(bytes);
 
-    private static Bitmap? DecodeThumbnail(byte[] bytes, int decodeWidth, int maximumPixels)
+    private static Bitmap? DecodeThumbnail(byte[] bytes, ThumbnailTarget target, int maximumPixels)
     {
         try
         {
@@ -1688,18 +1704,25 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             if (codec == null || codec.Info.Width <= 0 || codec.Info.Height <= 0
                 || (long)codec.Info.Width * codec.Info.Height > maximumPixels) return null;
             PixelSize display = ImageOrientation.DisplaySize(codec);
-            double scale = decodeWidth == 0 ? Math.Min(1d, (double)PreviewDecodeWidth / display.Width)
-                : Math.Min(1d, (double)decodeWidth / Math.Max(display.Width, display.Height));
-            return ImageOrientation.DecodeScaled(codec, new PixelSize(
-                Math.Max(1, (int)Math.Ceiling(display.Width * scale)), Math.Max(1, (int)Math.Ceiling(display.Height * scale))));
+            return ImageOrientation.DecodeScaled(codec, ThumbnailDecodeSize(display, target.Edge, target.Crop));
         }
         catch (Exception exception) when (exception is not OutOfMemoryException) { return null; }
+    }
+
+    internal static PixelSize ThumbnailDecodeSize(PixelSize image, int edge, bool crop)
+    {
+        int longest = Math.Max(image.Width, image.Height);
+        int shortest = Math.Min(image.Width, image.Height);
+        // Keep the entire bitmap for the hover preview. Give common crop ratios enough
+        // pixels to fill the slot while bounding the extra pixels for panoramas.
+        double scale = Math.Min(1d, crop ? Math.Min((double)edge / shortest, 2d * edge / longest) : (double)edge / longest);
+        return new PixelSize(Math.Max(1, (int)Math.Ceiling(image.Width * scale)), Math.Max(1, (int)Math.Ceiling(image.Height * scale)));
     }
 
     private void PruneBitmaps()
     {
         foreach (var key in _bitmaps.Keys.Where(key => !_resultPreviews.TryGetValue(key.Post, out ResultPreview? preview)
-            || preview.DecodeWidth != key.DecodeWidth).ToArray())
+            || preview.Target != key.Target).ToArray())
         {
             _bitmaps[key].Dispose();
             _bitmaps.Remove(key);

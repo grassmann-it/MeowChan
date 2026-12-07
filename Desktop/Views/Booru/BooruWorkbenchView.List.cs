@@ -61,7 +61,7 @@ internal sealed partial class BooruWorkbenchView
             kind.Margin = new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0, 0);
         }
 
-        WrapPanel viewerActions = CreateResultViewerActions(result, compact: true);
+        WrapPanel viewerActions = CreateResultViewerActions(result);
         Button gallery = (Button)viewerActions.Children[0];
         CheckBox select = (CheckBox)viewerActions.Children[1];
         viewerActions.Children.Clear();

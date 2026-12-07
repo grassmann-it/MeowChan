@@ -1271,6 +1271,20 @@ namespace MeowChan
             get => _booruTileSize;
             set => _booruTileSize = Desktop.Controls.MediaTileSizes.Parse(value).ToString();
         }
+        private string _booruTileFit = "Crop";
+        [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+        public string BooruTileFit
+        {
+            get => _booruTileFit;
+            set => _booruTileFit = Desktop.Booru.BooruTilePreferences.ParseFit(value).ToString();
+        }
+        private string _booruTileInfo = "Always";
+        [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+        public string BooruTileInfo
+        {
+            get => _booruTileInfo;
+            set => _booruTileInfo = Desktop.Booru.BooruTilePreferences.ParseInfo(value).ToString();
+        }
         // TG1: the tagging page shows its queue as a list or as a grid of thumbnails ("List" or "Grid"); a view preference of the profile.
         private string _taggingPageView = nameof(TaggingViewMode.List);
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
@@ -3236,6 +3250,8 @@ namespace MeowChan
                 BooruPageView = BooruPageView,
                 BooruMediaSidebar = BooruMediaSidebar,
                 BooruTileSize = BooruTileSize,
+                BooruTileFit = BooruTileFit,
+                BooruTileInfo = BooruTileInfo,
                 TaggingPreviewColumn = TaggingPreviewColumn,
                 TaggingPagePanel = TaggingPagePanel,
                 TaggingStampBlock = TaggingStampBlock,
@@ -3730,6 +3746,8 @@ namespace MeowChan
             BooruPageView = source.BooruPageView;
             BooruMediaSidebar = source.BooruMediaSidebar;
             BooruTileSize = source.BooruTileSize;
+            BooruTileFit = source.BooruTileFit;
+            BooruTileInfo = source.BooruTileInfo;
             TaggingPreviewColumn = source.TaggingPreviewColumn;
             TaggingPagePanel = source.TaggingPagePanel;
             TaggingStampBlock = source.TaggingStampBlock;
