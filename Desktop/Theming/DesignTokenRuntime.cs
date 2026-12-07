@@ -179,6 +179,8 @@ internal static class DesignTokenRuntime
         resources["Workspace.LineHeight.Caption"] = type.Caption.LineHeightDip;
         resources["Workspace.LineHeight.Small"] = type.Small.LineHeightDip;
         resources["Workspace.LineHeight.Body"] = type.Body.LineHeightDip;
+        resources["Workspace.LineHeight.SmallTwoLines"] = 2 * type.Small.LineHeightDip;
+        resources["Workspace.LineHeight.BodyTwoLines"] = 2 * type.Body.LineHeightDip;
         resources["Workspace.LineHeight.Subtitle"] = type.Subtitle.LineHeightDip;
         resources["Workspace.LineHeight.Title"] = type.Title.LineHeightDip;
         resources["Workspace.LineHeight.Display"] = type.Display.LineHeightDip;

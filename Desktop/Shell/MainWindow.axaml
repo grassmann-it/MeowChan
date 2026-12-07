@@ -532,7 +532,8 @@
                             <controls:ShrinkRowPanel x:Name="DownloadsWatcherHeading" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
                                 <SelectableTextBlock x:Name="DownloadsWatcherQuery" Classes="section-title" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                 <Border x:Name="DownloadsWatcherStatusChip" Classes="workspace-status-chip" VerticalAlignment="Center">
-                                    <controls:TrimTipTextBlock x:Name="DownloadsWatcherStatus" FontSize="{DynamicResource Workspace.Text.Meta}" />
+                                    <controls:TrimTipTextBlock x:Name="DownloadsWatcherStatus" FontSize="{DynamicResource Workspace.Text.Meta}"
+                                                               Height="{DynamicResource Workspace.LineHeight.Small}" TextAlignment="Center" />
                                 </Border>
                             </controls:ShrinkRowPanel>
                             <Button x:Name="InspectorCloseButton" Classes="subtle icon-square" controls:HeaderBar.IsEnd="True" Click="OnDetailsToggleClick" />
@@ -541,16 +542,20 @@
                                    Tag="detail.empty" Classes="localized muted" TextWrapping="Wrap"
                                    TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         <ScrollViewer x:Name="InspectorSummaryScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled"
-                                      VerticalScrollBarVisibility="Auto" Focusable="False" IsVisible="False">
+                                      VerticalScrollBarVisibility="Visible" AllowAutoHide="False" Focusable="False" IsVisible="False">
                             <StackPanel x:Name="InspectorSelection" Margin="12,4,12,8" Spacing="{StaticResource Workspace.Space.8}">
                                 <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                                     <SelectableTextBlock x:Name="InspectorTitle" Classes="card-title" TextWrapping="Wrap"
-                                                         MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                                         MaxLines="2" TextTrimming="CharacterEllipsis"
+                                                         LineHeight="{DynamicResource Workspace.LineHeight.Body}"
+                                                         Height="{DynamicResource Workspace.LineHeight.BodyTwoLines}" />
                                     <controls:ShrinkRowPanel FillFirst="True" Spacing="{StaticResource Workspace.Space.4}">
                                         <TextBlock x:Name="InspectorSource" Classes="workspace-meta" TextWrapping="NoWrap"
-                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                   TextTrimming="CharacterEllipsis" Height="{DynamicResource Workspace.LineHeight.Small}"
+                                                   VerticalAlignment="Center" />
                                         <Border x:Name="InspectorStatusChip" Classes="workspace-status-chip">
-                                            <SelectableTextBlock x:Name="InspectorStatus" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                            <SelectableTextBlock x:Name="InspectorStatus" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                                 Height="{DynamicResource Workspace.LineHeight.Small}" />
                                         </Border>
                                     </controls:ShrinkRowPanel>
                                 </StackPanel>
@@ -596,10 +601,14 @@
                                     </Button>
                                 </controls:ActionLabelRow>
                                 <StackPanel x:Name="InspectorMediaSection" Spacing="{StaticResource Workspace.Space.4}">
-                                    <SelectableTextBlock x:Name="InspectorProgress" Classes="workspace-meta tnum" TextWrapping="Wrap" />
+                                    <SelectableTextBlock x:Name="InspectorProgress" Classes="workspace-meta tnum" TextWrapping="Wrap"
+                                                         MaxLines="2" TextTrimming="CharacterEllipsis"
+                                                         LineHeight="{DynamicResource Workspace.LineHeight.Small}"
+                                                         Height="{DynamicResource Workspace.LineHeight.SmallTwoLines}" />
                                     <ProgressBar x:Name="InspectorProgressBar" Minimum="0" Maximum="100" Height="2" MinHeight="0" MaxHeight="2" />
                                 </StackPanel>
-                                <SelectableTextBlock x:Name="InspectorContext" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
+                                <SelectableTextBlock x:Name="InspectorContext" Classes="workspace-meta tnum" TextWrapping="Wrap"
+                                                     MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="False" />
                                 <Border x:Name="InspectorErrorSection" wv:WorkViewElement.Id="downloads.inspector.error"
                                         Classes="workspace-status-warning" Padding="8" CornerRadius="{DynamicResource Workspace.Radius.Control}"
                                         AutomationProperties.LiveSetting="Polite" IsVisible="False">
@@ -731,20 +740,24 @@
                             <TextBlock x:Name="InspectorRemoveHint" IsVisible="False" />
                         </Border>
                         <ScrollViewer x:Name="DownloadsWatcherInspector" Grid.Row="1" Grid.RowSpan="4" IsVisible="False"
-                                      HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Visible" AllowAutoHide="False"
+                                      Focusable="False">
                             <StackPanel Margin="12,4,12,12" Spacing="{StaticResource Workspace.Space.8}">
-                                <TextBlock x:Name="DownloadsWatcherTiming" Classes="workspace-meta" TextWrapping="Wrap" />
-                                <Border x:Name="DownloadsWatcherReasonBlock" Classes="workspace-info" IsVisible="False">
-                                    <StackPanel Spacing="{StaticResource Workspace.Space.4}">
-                                        <TextBlock x:Name="DownloadsWatcherReason" TextWrapping="Wrap" />
-                                        <Button x:Name="DownloadsWatcherAccount" Classes="subtle" IsVisible="False" />
-                                    </StackPanel>
-                                </Border>
-                                <controls:MinLineWrapPanel ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}">
+                                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                    <controls:TrimTipTextBlock x:Name="DownloadsWatcherSource" Grid.ColumnSpan="2" Classes="workspace-meta"
+                                                               TextWrapping="NoWrap" Height="{DynamicResource Workspace.LineHeight.Small}" />
+                                    <controls:TrimTipTextBlock x:Name="DownloadsWatcherLastCheck" Grid.Row="1" Classes="workspace-meta tnum"
+                                                               TextWrapping="Wrap" MaxLines="2" LineHeight="{DynamicResource Workspace.LineHeight.Small}"
+                                                               Height="{DynamicResource Workspace.LineHeight.SmallTwoLines}" />
+                                    <controls:TrimTipTextBlock x:Name="DownloadsWatcherTiming" Grid.Row="1" Grid.Column="1" Classes="workspace-meta tnum"
+                                                               TextWrapping="Wrap" MaxLines="2" LineHeight="{DynamicResource Workspace.LineHeight.Small}"
+                                                               Height="{DynamicResource Workspace.LineHeight.SmallTwoLines}" />
+                                </Grid>
+                                <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
                                     <Button x:Name="DownloadsWatcherCheck" Classes="primary" />
-                                    <Button x:Name="DownloadsWatcherPause" />
-                                    <Button x:Name="DownloadsWatcherMore" />
-                                </controls:MinLineWrapPanel>
+                                    <Button x:Name="DownloadsWatcherPause" Grid.Column="1" />
+                                    <Button x:Name="DownloadsWatcherMore" Grid.Column="2" />
+                                </Grid>
                                 <controls:MinLineWrapPanel ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}">
                                     <Button x:Name="DownloadsWatcherOpenBooru" Classes="subtle" />
                                     <Button x:Name="DownloadsWatcherOpenLatestLocal" Classes="subtle" />
@@ -759,36 +772,51 @@
                                         </controls:MinLineWrapPanel>
                                     </StackPanel>
                                 </Border>
-                                <TextBlock x:Name="DownloadsWatcherMessage" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                                <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
-                                    <TextBlock x:Name="DownloadsWatcherFindingsHeading" Classes="card-title" VerticalAlignment="Center" />
-                                    <StackPanel x:Name="DownloadsWatcherVisitSummary" IsVisible="False">
-                                        <ToggleButton x:Name="DownloadsWatcherNewFindings" Classes="filter-toggle" Padding="8,4" MinHeight="{DynamicResource Workspace.Size.Input}" IsVisible="False">
-                                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                                <ContentControl x:Name="DownloadsWatcherNewFindingsIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
-                                                <TextBlock x:Name="DownloadsWatcherNewFindingsText" Grid.Column="1" AutomationProperties.LiveSetting="Polite" />
-                                            </Grid>
-                                        </ToggleButton>
-                                        <TextBlock x:Name="DownloadsWatcherVisitNotice" IsVisible="False" Classes="workspace-meta" TextWrapping="Wrap"
-                                                   AutomationProperties.LiveSetting="Polite" />
+                                <controls:TrimTipTextBlock x:Name="DownloadsWatcherMessage" TextWrapping="Wrap" MaxLines="2"
+                                                           LineHeight="{DynamicResource Workspace.LineHeight.Body}"
+                                                           Height="{DynamicResource Workspace.LineHeight.BodyTwoLines}"
+                                                           AutomationProperties.LiveSetting="Polite" />
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Workspace.Space.8}"
+                                      MinHeight="{DynamicResource Workspace.Size.Input}">
+                                    <controls:TrimTipTextBlock x:Name="DownloadsWatcherFindingsHeading" Classes="card-title tnum"
+                                                               TextWrapping="NoWrap" VerticalAlignment="Center" />
+                                    <ToggleButton x:Name="DownloadsWatcherNewFindings" Grid.Column="1" Classes="filter-toggle" Padding="8,4"
+                                                  HorizontalAlignment="Stretch" Height="{DynamicResource Workspace.Size.Input}" IsVisible="False">
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                            <ContentControl x:Name="DownloadsWatcherNewFindingsIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+                                            <controls:TrimTipTextBlock x:Name="DownloadsWatcherNewFindingsText" Grid.Column="1" FontFeatures="tnum"
+                                                                       AutomationProperties.LiveSetting="Polite" />
+                                        </Grid>
+                                    </ToggleButton>
+                                </Grid>
+                                <controls:TrimTipTextBlock x:Name="DownloadsWatcherCounts" Classes="workspace-meta tnum" TextWrapping="NoWrap"
+                                                           Height="{DynamicResource Workspace.LineHeight.Small}" Focusable="True" />
+                                <StackPanel Spacing="{StaticResource Workspace.Space.4}">
+                                    <controls:TrimTipTextBlock x:Name="DownloadsWatcherFindingsPage" Classes="workspace-meta tnum" TextWrapping="NoWrap"
+                                                               Height="{DynamicResource Workspace.LineHeight.Small}" AutomationProperties.LiveSetting="Polite" />
+                                    <controls:MinLineWrapPanel ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}">
+                                        <Button x:Name="DownloadsWatcherFindingsPrevious" Classes="localized" Tag="booru.ui.page.previous" />
+                                        <Button x:Name="DownloadsWatcherFindingsNext" Classes="localized" Tag="booru.ui.page.next" />
+                                    </controls:MinLineWrapPanel>
+                                    <controls:MinLineWrapPanel ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}">
+                                        <Button x:Name="DownloadsWatcherOpenPost" Classes="localized" Tag="downloads.watcher.fetchPost" />
+                                        <Button x:Name="DownloadsWatcherOpenMedia" Classes="localized" Tag="booru.ui.result.showInMedia" />
+                                    </controls:MinLineWrapPanel>
+                                </StackPanel>
+                                <Border x:Name="DownloadsWatcherReasonBlock" Classes="workspace-info" IsVisible="False">
+                                    <StackPanel Spacing="{StaticResource Workspace.Space.4}">
+                                        <TextBlock x:Name="DownloadsWatcherReason" TextWrapping="Wrap" />
+                                        <Button x:Name="DownloadsWatcherAccount" Classes="subtle" IsVisible="False" />
                                     </StackPanel>
-                                </WrapPanel>
-                                <TextBlock x:Name="DownloadsWatcherCounts" Classes="workspace-meta" TextWrapping="Wrap" Focusable="True" />
+                                </Border>
+                                <TextBlock x:Name="DownloadsWatcherVisitNotice" IsVisible="False" Classes="workspace-meta" TextWrapping="Wrap"
+                                           AutomationProperties.LiveSetting="Polite" />
                                 <StackPanel x:Name="DownloadsWatcherFindingsPanel" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
                                     <TextBlock x:Name="DownloadsWatcherNoNewFindings" Classes="localized workspace-meta" IsVisible="False"
                                                Tag="downloads.watcher.visit.empty" TextWrapping="Wrap" />
                                     <ListBox x:Name="DownloadsWatcherFindingsList" AutomationProperties.LabeledBy="{Binding ElementName=DownloadsWatcherFindingsHeading}"
                                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                              AutomationProperties.AutomationId="DownloadsWatcherFindingsList" />
-                                    <TextBlock x:Name="DownloadsWatcherFindingsPage" Classes="workspace-meta" AutomationProperties.LiveSetting="Polite" />
-                                    <WrapPanel ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}">
-                                        <Button x:Name="DownloadsWatcherFindingsPrevious" Classes="localized" Tag="booru.ui.page.previous" />
-                                        <Button x:Name="DownloadsWatcherFindingsNext" Classes="localized" Tag="booru.ui.page.next" />
-                                    </WrapPanel>
-                                    <controls:MinLineWrapPanel ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}">
-                                        <Button x:Name="DownloadsWatcherOpenPost" Classes="localized" Tag="downloads.watcher.fetchPost" />
-                                        <Button x:Name="DownloadsWatcherOpenMedia" Classes="localized" Tag="booru.ui.result.showInMedia" IsVisible="False" />
-                                    </controls:MinLineWrapPanel>
                                 </StackPanel>
                                 <ContentControl x:Name="DownloadsWatcherCheckReportHost" />
                             </StackPanel>

@@ -34,10 +34,10 @@ public partial class MainWindow
         return (account.Scope, grantProblem, grantProblem);
     }
 
-    private void RefreshWatcherVisits()
+    private void RefreshWatcherVisits(bool coalesceDownloadsProgress = false)
     {
         RefreshWatcherAccountVisit();
-        RefreshDownloadsWatcherVisit();
+        RefreshDownloadsWatcherVisit(coalesceDownloadsProgress);
     }
 
     private void RefreshWatcherAccountVisit()

@@ -1048,6 +1048,8 @@
         <x:Double x:Key="Workspace.LineHeight.Caption">14</x:Double>
         <x:Double x:Key="Workspace.LineHeight.Small">16</x:Double>
         <x:Double x:Key="Workspace.LineHeight.Body">18</x:Double>
+        <x:Double x:Key="Workspace.LineHeight.SmallTwoLines">32</x:Double>
+        <x:Double x:Key="Workspace.LineHeight.BodyTwoLines">36</x:Double>
         <Thickness x:Key="Workspace.LineHeight.HelpBulletInset">0,7,0,0</Thickness>
         <x:Double x:Key="Workspace.LineHeight.Subtitle">20</x:Double>
         <x:Double x:Key="Workspace.LineHeight.Title">24</x:Double>

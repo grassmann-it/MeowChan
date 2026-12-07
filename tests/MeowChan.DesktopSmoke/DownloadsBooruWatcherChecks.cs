@@ -341,7 +341,7 @@ internal static class DownloadsBooruWatcherChecks
 
             page.View.ShowWatchers(search);
             await ClickAsync(await WatcherActionAsync(BooruWorkbenchView.WatcherFindingsPrefix));
-            await Program.WaitUntilAsync(() => Find<Button>("DownloadsWatcherOpenMedia").IsEffectivelyVisible);
+            await Program.WaitUntilAsync(() => Find<Button>("DownloadsWatcherOpenMedia") is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true });
             await ClickAsync(Find<Button>("DownloadsWatcherOpenMedia"));
             await Program.WaitUntilAsync(() => window.MediaPageForTests is { IsEffectivelyVisible: true } mediaPage
                 && mediaPage.CurrentFilter().Thread == MeowChan.Gallery.BooruMediaIdentity.Thread(first.Post));
