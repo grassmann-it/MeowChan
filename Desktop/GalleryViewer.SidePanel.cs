@@ -238,7 +238,7 @@ internal sealed partial class GalleryViewer
 
     private void RefreshPanelCounter()
     {
-        if (_sidePanel == null) return;
+        if (_sidePanel == null || _detailsPending) return;
         GalleryTagPanelPosition? position = _sidebarPosition;
         bool marked = _marks is { Count: > 0 } marks && _entry is { } entry && _tagOwner is { } owner
             && owner.SubjectOf(entry, out _) is { } subject && marks.IsMarked(subject);

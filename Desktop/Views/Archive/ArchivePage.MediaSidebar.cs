@@ -723,12 +723,12 @@ public partial class ArchivePage
             _sidebarVideoAutoplay?.Stop();
             _sidebarVideo?.Offer(null, null, null, string.Empty);
             if (_mediaSidebar is { } sidebar) sidebar.SingleClickActs = false;
+            _mediaSidebar?.BeginMetadataLoad();
             if (ArchiveMediaTab.IsSelected && _displayedSidebarMedium != null) SetDisplayedSidebarMedium(null);
             else _mediaSidebar?.InvalidateDecisionTarget();
             // Throttle starting the next decode, not retiring the previous selection. Otherwise an old completion can still publish
             // a picture/error (or a strip thumbnail) in the interval before the follow timer runs.
             CancelMediaSidebarLoad();
-            _mediaSidebar?.BeginMetadataLoad();
             CancelSidebarStripLoad();
             _sidebarAnnounceTimer?.Stop();
             if (!ArchiveMediaTab.IsSelected && ArchivePosts.SelectedItem is ArchivePostRow selected
@@ -894,6 +894,7 @@ public partial class ArchivePage
 
         void Present(PostSidebarMetadata? result)
         {
+            sidebar.ConfigureFavorite(row);
             ArchiveAssetRow? saved = result?.Saved;
             if (saved != null)
             {
@@ -988,16 +989,15 @@ public partial class ArchivePage
             : string.Join("\n", SidebarMediumKey(post, row), selected.Manifest.Directory, selected.Asset.AssetId, selected.Asset.Sha256);
         (double Width, double Height) target = MediaSidebarTarget(sidebar);
         ReaderMediaLoadTicket ticket = sidebar.Load.Begin(mediumKey, target);
+        sidebar.BeginMetadataLoad();
         if (!ticket.UpToDate && !ticket.SameMedium)
             sidebar.SetImageVerification(null);
         ThreadMediaPositions? media = _thread?.MediaPositions;
         int? number = media?.NumberOf(post.Id, row.Attachment.Position);
         GalleryTagPanelPosition? position = media != null && number is int at ? new(at, media.Count, false) : null;
         SetDisplayedSidebarMedium(_thread, post, row);
-        if (!ticket.SameMedium) sidebar.BeginMetadataLoad();
         sidebar.Describe(postLine, file.Name, string.Empty, row.OpenPreview != null, position, mediumKey: mediumKey);
         if (ticket.SameMedium && _sidebarShownDetail.Length > 0) sidebar.SetDetail(_sidebarShownDetail);
-        sidebar.ConfigureFavorite(row);
         RefreshMediaSidebarDecisions();
         UpdateSidebarStrip(sidebar, post, samePost);
         OfferSidebarVideo(post, row);

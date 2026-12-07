@@ -156,7 +156,7 @@ internal sealed partial class GalleryViewer
     // Keyboard entry for favorites.toggle. Toolbar and context-menu clicks keep ToggleFavorite.
     private void RequestFavoriteFromKeyboard()
     {
-        if (!CanRequestFavorite || _entry is not { } entry) return;
+        if (_detailsPending || !CanRequestFavorite || _entry is not { } entry) return;
         switch (GalleryFavoriteKeyPolicy.Decide(_favoriteKnown, _favoriteSelected, _favoritePending))
         {
             case GalleryFavoriteKeyAction.Add: RequestFavorite(true); break;

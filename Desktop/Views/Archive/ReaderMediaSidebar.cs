@@ -580,6 +580,8 @@ internal sealed partial class ReaderMediaSidebar : Border
             ColorLabelEditor = new MediaColorLabelEditor();
             TrackDecisionPress(ColorLabelEditor);
         }
+        _decision.CanChange = () => !_readingMetadata && CanUseMediaActions;
+        _headerFavorite.CanChange = () => !_readingMetadata;
         _infoBar = new MediaInfoBar(_decision, _editTags, OpenTagEditor, ShowAllTags, keyboardActions, ColorLabelEditor) { TagChipCreated = InstallTagMenu };
         AutomationProperties.SetLiveSetting(_decisionError, AutomationLiveSetting.Assertive);
         _headerFavorite.TargetSaving = () => _pendingWrites.Contains(DecisionTarget);
@@ -776,7 +778,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal bool FrameClickable => (SingleClickActs || UseGalleryCursor) && Open.IsEnabled && (_bitmap != null || _status.IsVisible);
 
     /// <summary>
-    /// The header line and the controls of the medium in its post; shown at once, before the picture is ready.
+    /// Updates the media header, staging it with the other facts when a metadata read is pending.
     /// </summary>
     internal void Describe(string postLine, string fileLine, string detailLine, bool canOpen,
         GalleryTagPanelPosition? threadPosition = null, long? savedBytes = null, string? mediumKey = null)
@@ -809,6 +811,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         if (fileLine.Length == 0)
         {
             ClearMetadataLoad();
+            RefreshFacts();
             ConfigureRating(null, null, null);
             ConfigureColorLabel(null, false, null, null);
         }
@@ -821,6 +824,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void SetThreadPosition(GalleryTagPanelPosition? position)
     {
         _threadPosition = position;
+        if (_readingMetadata) return;
         _positionPill.Show(position);
         _positionPill.IsVisible = false;
         _header.InvalidateMeasure();
@@ -904,7 +908,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         _mediumRevision++;
         CancelMetadataLoad();
-        ColorLabelEditor?.InvalidateTarget();
+        ColorLabelEditor?.InvalidateTarget(preserveAppearance: _readingMetadata);
         DecisionTargetChanged?.Invoke();
         _decisionFailure = null;
         InvalidateTagEditor();
@@ -935,6 +939,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void RefreshFacts()
     {
+        if (_readingMetadata || _presentingMetadata) return;
         _heading.Text = _postLine.Length > 0 ? _postLine : _fileName.Length > 0 ? _fileName : ShowEmptyTitle ? Texts.T(TitleKey) : string.Empty;
         ToolTip.SetTip(_heading, _heading.Text);
         string size = (_savedBytes ?? _sourceBytes) is long length ? SizeText.Format(length) : "";
@@ -1046,7 +1051,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     }
 
     internal void ConfigureColorLabel(Func<bool>? available, bool known, string? color, Func<string?, Task>? write) =>
-        ColorLabelEditor?.Configure(available == null ? null : () => CanUseMediaActions && available(), known, color, write);
+        ColorLabelEditor?.Configure(available == null ? null : () => !_readingMetadata && CanUseMediaActions && available(), known, color, write);
 
     internal void ConfigureRating(Func<bool>? available, Func<int?>? read, Func<int?, Task>? write, bool readFailed = false)
     {
@@ -1076,13 +1081,9 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void RefreshTags()
     {
-        string? blocked = _readingMetadata ? Texts.T("reader.sidebar.loading") : _imageVerified switch
-        {
-            null => Texts.T("reader.sidebar.loading"),
-            false => Texts.T("reader.sidebar.unavailable"),
-            true => _tagsBlocked
-        };
-        _infoBar.SetTags(_tags, blocked, !_readingMetadata && CanUseMediaActions && OpenTagsAsync != null);
+        if (_readingMetadata || _presentingMetadata) return;
+        string? blocked = _imageVerified == false ? Texts.T("reader.sidebar.unavailable") : _tagsBlocked;
+        _infoBar.SetTags(_tags, blocked, CanUseMediaActions && OpenTagsAsync != null);
         if (_expandedRows.IsVisible) PopulateExpandedTags();
         UpdateExpansion();
     }
@@ -1142,13 +1143,13 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void RefreshDecisions()
     {
+        if (_readingMetadata || _presentingMetadata) return;
         ColorLabelEditor?.Refresh();
         var favorite = ArchiveFavoriteButton.ReadState(_favoriteAvailable, _isFavorite, _favoriteError);
         bool canRate = !_pendingWrites.Contains(DecisionTarget) && _ratingAvailable?.Invoke() == true;
-        GalleryDecisionView updated = _readingMetadata || _imageVerified == null
-            ? GalleryDecisionView.Loading
-            : new(1, favorite.Marked ? GalleryDecisionCoverage.All : GalleryDecisionCoverage.None,
-                _readRating?.Invoke(), false, canRate) { ShowUnavailableNotice = _ratingReadFailed };
+        GalleryDecisionView updated = new(1, favorite.Marked ? GalleryDecisionCoverage.All : GalleryDecisionCoverage.None,
+            _readRating?.Invoke(), false, canRate || _imageVerified == null && _readRating != null && !_ratingReadFailed)
+            { ShowUnavailableNotice = _ratingReadFailed };
         if (_decision.View.Available && updated.Available && _decision.View != updated)
             Announce(GalleryDecisionText.Summary(updated));
         _decision.Show(updated, favorite.Available);
@@ -1159,7 +1160,7 @@ internal sealed partial class ReaderMediaSidebar : Border
             ToolTip.SetTip(FavoriteButton, ArchiveFavoriteButton.HoldText(_favoriteHold()));
             ToolTip.SetShowOnDisabled(FavoriteButton, true);
         }
-        string? error = _readingMetadata ? null : _decisionFailure ?? favorite.Error;
+        string? error = _decisionFailure ?? favorite.Error;
         _decisionError.Text = error;
         _decisionError.IsVisible = !string.IsNullOrEmpty(error);
         if (_decisionError.IsVisible) RevealBars();
@@ -1168,14 +1169,14 @@ internal sealed partial class ReaderMediaSidebar : Border
     private async Task WriteDecisionAsync(Func<Task>? write, Func<bool>? available, bool announceRating = false)
     {
         var target = DecisionTarget;
-        if (write == null || available?.Invoke() != true || !_pendingWrites.Add(target)) return;
+        if (_readingMetadata || write == null || available?.Invoke() != true || !_pendingWrites.Add(target)) return;
         int revision = _mediumRevision;
         int? previousRating = _decision.View.Rating;
         _decisionFailure = null;
         try
         {
             RefreshDecisions();
-            if (!await VerifyImageActionAsync() || revision != _mediumRevision || !available()) return;
+            if (!await VerifyImageActionAsync() || _readingMetadata || revision != _mediumRevision || !available()) return;
             await write();
         }
         catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)

@@ -585,9 +585,13 @@ public sealed class GalleryTagPanelTests : IDisposable
         Assert.Contains("window.EditGalleryMediaTagsAsync(entry)", tags);
         // The dialog is still the one the gallery always used, and the panel reloads after it.
         Assert.Contains("_gallery?.ReloadTagPanel();", tags);
-        // The media change reaches the open panel through the one refresh every medium change already runs.
-        Assert.Contains("_gallery.RetargetTagPanel(current);", tags);
-        Assert.Contains("RefreshGalleryMediaTags();", ReadSource("Desktop/Shell/MainWindow.GalleryActions.cs"));
+        // Both navigation and a tag refresh publish the current read before they retarget the panel.
+        Assert.Contains("_gallery?.RefreshMediaDetails();", tags);
+        Assert.Contains("StartMediaDetails(entry, replaced: true);", ReadSource("Desktop/GalleryViewer.cs"));
+        string metadata = ReadSource("Desktop/GalleryViewer.Metadata.cs");
+        Assert.Contains("StartMediaDetails(_entry, replaced: false);", metadata);
+        string publish = metadata[metadata.IndexOf("void Present(GalleryMediaDetails?", StringComparison.Ordinal)..];
+        Assert.Contains("RetargetTagPanel(entry, refreshTarget: tagsChanged", publish);
     }
 
     [Fact]

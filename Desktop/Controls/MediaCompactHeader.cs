@@ -26,6 +26,8 @@ internal sealed class MediaCompactHeader : Grid
     private static readonly int[] LabelPriority = [2, 0, 1];
     private string _fullTitle = "", _file = "", _detail = "";
     private bool _hasPostTitle;
+    private double _measuredWidth = double.NaN;
+    private bool _keepLayout;
 
     private readonly Grid _metadata = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), VerticalAlignment = VerticalAlignment.Center };
     internal bool UsesSingleRow => GetRow(_metadata) == 0;
@@ -81,8 +83,13 @@ internal sealed class MediaCompactHeader : Grid
         Children.Add(_metadata);
     }
 
+    internal void KeepLayout() => _keepLayout = double.IsFinite(_measuredWidth);
+
+    internal void ReleaseLayout() => _keepLayout = false;
+
     internal void Localize()
     {
+        ReleaseLayout();
         Array.Clear(_visibleLabels);
         _captions[0] = Texts.T("gallery.decision.favorite");
         _captions[1] = Texts.T("gallery.toolbar.label.info");
@@ -111,6 +118,8 @@ internal sealed class MediaCompactHeader : Grid
     protected override Size MeasureOverride(Size availableSize)
     {
         double width = availableSize.Width;
+        _keepLayout &= width == _measuredWidth;
+        _measuredWidth = width;
         int actionCount = 0;
         double actionsWidth = 0;
         foreach (Control action in _actions.Children)
@@ -130,14 +139,14 @@ internal sealed class MediaCompactHeader : Grid
         double fileMinimum = prefixWidth + MeasureText(Meta, separator + Line("")) + Math.Min(FileNameReserve, MeasureText(Meta, _file));
         if (_file.Length > 0 && _detail.Length > 0) fileMinimum += MeasureText(Meta, " · ");
         double free = width - actionsWidth - titleWidth - fileMinimum - WorkspaceMetrics.Space24;
-        bool single = free >= 0;
+        bool single = _keepLayout ? UsesSingleRow : free >= 0;
         // Add labels in reverse order of removal: gallery, favorite, then info.
         bool fits = single;
         foreach (int i in LabelPriority)
         {
             if (_labeled[i] is not { IsVisible: true } button) continue;
             double extra = Math.Ceiling(MeasureCaption(button, _captions[i])) + WorkspaceMetrics.Space8;
-            fits = fits && free >= extra;
+            fits = _keepLayout ? _visibleLabels[i] == true : fits && free >= extra;
             if (_visibleLabels[i] != fits)
             {
                 _visibleLabels[i] = fits;
@@ -161,7 +170,7 @@ internal sealed class MediaCompactHeader : Grid
             }
         }
         _title.MinWidth = 0;
-        _title.MaxWidth = Math.Max(0, width - actionsWidth - WorkspaceMetrics.Space4);
+        _title.MaxWidth = Math.Max(0, width - actionsWidth - (single ? WorkspaceMetrics.Space24 + fileMinimum : WorkspaceMetrics.Space4));
         // At 280 DIP keep the identifying digits when the translated post prefix no longer fits.
         int start = _fullTitle.Length;
         while (start > 0 && char.IsDigit(_fullTitle[start - 1])) start--;
@@ -172,7 +181,7 @@ internal sealed class MediaCompactHeader : Grid
         SetColumn(_metadata, single ? 1 : 0);
         SetColumnSpan(_metadata, single ? 1 : 3);
         _metadata.Margin = single ? new Thickness(WorkspaceMetrics.Space16, 0, WorkspaceMetrics.Space8, 0) : default;
-        double fileRoom = single ? width - titleWidth - actionsWidth - WorkspaceMetrics.Space24 : width;
+        double fileRoom = single ? width - Math.Min(titleWidth, _title.MaxWidth) - actionsWidth - WorkspaceMetrics.Space24 : width;
         string full = ReaderMediaSidebarRules.HeaderText(prefix, _file, _detail);
         string file = MediaFactGrid.FitFileName(_file, candidate => prefixWidth + MeasureText(Meta, separator + Line(candidate)) <= fileRoom);
         Meta.Text = separator + Line(file);

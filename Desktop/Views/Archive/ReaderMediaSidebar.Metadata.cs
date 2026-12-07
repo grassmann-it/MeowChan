@@ -1,16 +1,32 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.Desktop;
 
 internal sealed partial class ReaderMediaSidebar
 {
     private readonly MediaDetailsRead _metadataRead = new();
-    private MediaDetailsState _metadataState = MediaDetailsState.Loaded;
-    private bool _readingMetadata => _metadataState == MediaDetailsState.Loading;
+    private readonly ScrollViewer _metadataSlot = new()
+    {
+        Name = "ReaderMediaSidebarMetadataSlot",
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+    };
+    private readonly TextBlock _tagsReadNotice = new()
+    {
+        Classes = { "workspace-meta" },
+        Margin = new Avalonia.Thickness(WorkspaceMetrics.Space8, 0),
+        MaxLines = 1,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        IsVisible = false
+    };
+    private bool _readingMetadata;
+    private bool _presentingMetadata;
     private bool _ratingReadFailed;
     internal Func<int>? MetadataDelaySource { get; set; }
     internal Task MetadataTask { get; private set; } = Task.CompletedTask;
@@ -18,11 +34,15 @@ internal sealed partial class ReaderMediaSidebar
     internal void BeginMetadataLoad()
     {
         _metadataRead.Cancel();
-        if (_readingMetadata) return;
-        _metadataState = MediaDetailsState.Loading;
-        _details.MinHeight = _details.Bounds.Height;
-        ShowMetadataControls(false);
-        RefreshDecisions();
+        _readingMetadata = true;
+        if (_fileName.Length == 0) _decision.Show(GalleryDecisionView.Empty);
+        // The details area is also a row beside the picture when docked. Keep its
+        // measured size across a switch and let longer content scroll in the same slot.
+        if (_details.IsEffectivelyVisible && _metadataSlot.Bounds.Height > 0)
+        {
+            _header.KeepLayout();
+            if (double.IsNaN(_metadataSlot.Height)) _metadataSlot.Height = _metadataSlot.Bounds.Height;
+        }
     }
 
     internal void CancelMetadataLoad() => _metadataRead.Cancel();
@@ -30,35 +50,33 @@ internal sealed partial class ReaderMediaSidebar
     internal void LoadMetadata<T>(Func<CancellationToken, Task<T>> read, Func<T, bool> available,
         Func<bool> current, Action<T?> present, CancellationToken lifetime = default) where T : class
     {
-        if (_metadataState == MediaDetailsState.Unavailable) BeginMetadataLoad();
+        if (!_readingMetadata) BeginMetadataLoad();
         MetadataTask = _metadataRead.RunAsync(read, available, result =>
         {
             if (!current()) return;
-            _metadataState = result != null && available(result) ? MediaDetailsState.Loaded : MediaDetailsState.Unavailable;
-            _details.MinHeight = 0;
-            present(result);
-            ShowMetadataControls(true);
+            _readingMetadata = false;
+            _presentingMetadata = true;
+            try { present(result); }
+            finally { _presentingMetadata = false; }
+
+            _tagsReadNotice.Text = _tags == null ? _tagsBlocked : null;
+            _tagsReadNotice.IsVisible = !string.IsNullOrEmpty(_tagsReadNotice.Text);
+            ToolTip.SetTip(_tagsReadNotice, _tagsReadNotice.Text);
+            SetThreadPosition(_threadPosition);
+            RefreshFacts();
             RefreshTags();
             RefreshDecisions();
         }, MetadataDelaySource?.Invoke() ?? Config.MediaUnavailableDelayMsDefault, lifetime);
     }
 
-    private void ShowMetadataControls(bool show)
-    {
-        foreach (var control in new Control[] { _infoBar, _factArea, _expandedRows, _headerFavorite })
-        {
-            control.Opacity = show ? 1 : 0;
-            control.IsEnabled = show;
-            AutomationProperties.SetAccessibilityView(control, show ? AccessibilityView.Content : AccessibilityView.Raw);
-        }
-    }
-
     private void ClearMetadataLoad()
     {
         _metadataRead.Cancel();
-        _metadataState = MediaDetailsState.Loaded;
+        _readingMetadata = false;
         _ratingReadFailed = false;
-        _details.MinHeight = 0;
-        ShowMetadataControls(true);
+        _header.ReleaseLayout();
+        _metadataSlot.ClearValue(HeightProperty);
+        _tagsReadNotice.Text = null;
+        _tagsReadNotice.IsVisible = false;
     }
 }

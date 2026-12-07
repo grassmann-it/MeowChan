@@ -29,7 +29,7 @@ internal sealed partial class GalleryViewer
 
     private void RequestTags()
     {
-        if (DetailsLoading) return;
+        if (_detailsPending) return;
         if (_tagPanelOpen) { CloseTagPanel(); return; } // the same command that opened the panel closes it
         if (ReopenTagInput()) return; // Q1-L: in a collapsed Tag mode it opens the input at the medium shown now
         if (CanReopenTagInput) // collapsed, but not available now (change running, no tag data): read-only, and it says why

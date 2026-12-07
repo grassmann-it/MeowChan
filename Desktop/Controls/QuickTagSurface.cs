@@ -381,17 +381,9 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private bool _attached;
     private bool _disposed;
     private bool _refreshQueued;
-    private bool _targetLoading;
-    internal bool TargetLoading
-    {
-        get => _targetLoading;
-        set
-        {
-            if (_targetLoading == value) return;
-            _targetLoading = value;
-            if (value) Refresh();
-        }
-    }
+    internal bool AwaitingFirstTarget { get; set; }
+    internal Func<bool>? CanEditTarget { get; set; }
+    private bool MayEditTarget => !AwaitingFirstTarget && CanEditTarget?.Invoke() != false && IsEnabled;
 
     internal QuickTagSurface(QuickTagSession session, QuickTagOptions? options = null, string name = "QuickTag", ShortcutPlatform? platform = null)
     {
@@ -933,15 +925,21 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private void OnSessionUpdated()
     {
         // Session updates may come from a write's continuation: repaint once, on the UI thread.
-        if (_disposed || _refreshQueued) return;
+        if (_disposed || _refreshQueued || !MayEditTarget) return;
         _refreshQueued = true;
-        Dispatcher.UIThread.Post(() => { _refreshQueued = false; if (!_disposed) Refresh(); });
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_refreshQueued) return;
+            _refreshQueued = false;
+            if (!_disposed && MayEditTarget) Refresh();
+        });
     }
 
     /// <summary>Rebuilds chips and texts from the session; keeps the focus on the same tag (or its neighbour) where it was.</summary>
     internal void Refresh()
     {
         if (_disposed) return;
+        _refreshQueued = false;
         (QuickTagFocus zone, TagId? tag, string? key, int index) = CurrentFocus();
         PrivateTagStoreSnapshot? snapshot = _session.Snapshot;
         IReadOnlySet<TagId> carried = _session.Carried();
@@ -963,7 +961,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             BuildSuggestions();
         }
         finally { _refreshing = false; }
-        _input.IsEnabled = snapshot != null || TargetLoading;
+        _input.IsEnabled = snapshot != null || AwaitingFirstTarget;
         if (snapshot == null) _input.Dismiss();
         RefreshTexts();
         RestoreFocus(zone, tag, key, index);
@@ -1182,24 +1180,23 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         else if (_session.IsSelection && coverage.Total > 1 && label.Length == 0) label = Texts.Count("tags.quick.files", coverage.Total);
         _title.Text = _sidebarSections != null || label.Length == 0 ? Texts.T("tags.quick.heading") : Texts.T("tags.quick.title", label);
         ToolTip.SetTip(_title, _title.Text);
-        _stripEmpty.IsVisible = _shown.Count == 0;
-        _stripEmpty.Opacity = _assigned.Opacity = TargetLoading ? 0 : 1;
+        _stripEmpty.IsVisible = _shown.Count == 0 && !AwaitingFirstTarget;
         _strip.IsVisible = _shown.Count > 0;
         _more.IsVisible = _session.Snapshot is { Tags.Count: > 0 };
         int all = _assignedChips.Count(chip => chip.State == TagToggleState.All), some = _assignedChips.Count - all;
         _allHeading.Text = _session.IsSelection ? Texts.T("tags.quick.assignedAll", all) : Texts.T("tags.quick.assigned", all);
         _someHeading.Text = Texts.T("tags.quick.assignedSome", some);
-        _allHeading.IsVisible = _sidebarSections == null || all > 0;
+        _allHeading.IsVisible = !AwaitingFirstTarget && (_sidebarSections == null || all > 0);
         _allChips.IsVisible = all > 0;
         _someHeading.IsVisible = _someChips.IsVisible = some > 0;
-        _assignedEmpty.IsVisible = _assignedChips.Count == 0;
+        _assignedEmpty.IsVisible = _assignedChips.Count == 0 && !AwaitingFirstTarget;
         if (_sidebarSuggestionArea != null)
         {
             _sidebarSuggestionArea.IsVisible = _session.Snapshot != null;
             _assignedEmpty.IsVisible &= _sidebarSuggestionArea.IsVisible;
         }
 
-        QuickTagStatus status = TargetLoading ? QuickTagStatus.None : _session.Status;
+        QuickTagStatus status = AwaitingFirstTarget ? QuickTagStatus.None : _session.Status;
         bool noticed = _notice != null && !status.IsError && ReferenceEquals(_noticeBase, status);
         if (!noticed) { _notice = null; _noticeBuilder = null; }
         else if (_noticeBuilder != null) _notice = _noticeBuilder() is { } rebuilt && !string.IsNullOrWhiteSpace(rebuilt) ? rebuilt : _notice;
@@ -1397,7 +1394,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     /// </summary>
     internal async Task<bool> AddTypedAsync(bool thenNext = false)
     {
-        if (TargetLoading || !IsEnabled) return false;
+        if (!MayEditTarget) return false;
         string name = _input.Text ?? string.Empty;
         if (!string.IsNullOrWhiteSpace(name))
         {
@@ -1407,8 +1404,10 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
                 return false;
             }
             CancellationToken token = WriteToken;
-            await Guard(() => _session.AddAsync(name, token), "tags.quick.add");
-            if (_disposed || token.IsCancellationRequested || _session.Status.IsError) return false;
+            IQuickTagTarget target = _session.Target;
+            if (!await Guard(() => _session.AddAsync(name, token), "tags.quick.add")
+                || _disposed || token.IsCancellationRequested || _session.Status.IsError
+                || !ReferenceEquals(target, _session.Target)) return false;
             if (string.Equals(_input.Text, name, StringComparison.Ordinal)) _input.Text = string.Empty;
         }
         if (thenNext) NavigationRequested?.Invoke(QuickTagNavigation.Next);
@@ -1493,7 +1492,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     {
         if (ConfirmStamp is { } confirm)
         {
-            if (!_disposed && StampButton.IsEnabled && !WriteToken.IsCancellationRequested) confirm();
+            if (!_disposed && MayEditTarget && StampButton.IsEnabled && !WriteToken.IsCancellationRequested) confirm();
             return QuickTagStampResult.None;
         }
         QuickTagStampResult result = QuickTagStampResult.None;
@@ -1562,21 +1561,27 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         return new[] { item };
     }
 
-    private void OnAdvanced(object? sender, RoutedEventArgs e) => AdvancedRequested?.Invoke();
+    private void OnAdvanced(object? sender, RoutedEventArgs e)
+    {
+        if (MayEditTarget) AdvancedRequested?.Invoke();
+    }
     private void OnClose(object? sender, RoutedEventArgs e) => CloseRequested?.Invoke();
     private void OnMore(object? sender, RoutedEventArgs e) => _input.ToggleExplicitList();
 
-    private async Task Guard(Func<Task> action, string context)
+    private async Task<bool> Guard(Func<Task> action, string context)
     {
+        bool completed = false;
         try
         {
             IQuickTagTarget target = _session.Target;
-            if (!IsEnabled || VerifyBeforeWriteAsync is { } verify && !await verify(WriteToken)
-                || _disposed || !IsEnabled || !ReferenceEquals(target, _session.Target)) return;
+            if (!MayEditTarget || VerifyBeforeWriteAsync is { } verify && !await verify(WriteToken)
+                || _disposed || !MayEditTarget || !ReferenceEquals(target, _session.Target)) return false;
             await action();
+            completed = true;
         }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, context)) { /* Logged and shown. */ }
         await ReplayDeferredAddAsync();
+        return completed;
     }
 
     // ---- keys ---------------------------------------------------------------------------------------------------------

@@ -124,6 +124,7 @@ internal sealed partial class ReaderMediaSidebar
 
     internal void ConfigureInfo(ReaderMediaPreferences preferences)
     {
+        if (_infoPreferences != preferences) _metadataSlot.ClearValue(HeightProperty);
         _infoPreferences = preferences;
         PositionBars();
         RevealBars();
@@ -278,7 +279,8 @@ internal sealed partial class ReaderMediaSidebar
             Children = { _allTags, _extraFacts }
         };
         _dockedExpansion.Child = _expandedRows;
-        _details.Child = BarScope(new StackPanel { Children = { _dockedExpansion, _infoBar, _factArea, _decisionError } });
+        _metadataSlot.Content = new StackPanel { Children = { _dockedExpansion, _infoBar, _tagsReadNotice, _factArea, _decisionError } };
+        _details.Child = BarScope(_metadataSlot);
         _hoverPopup.PlacementTarget = _details;
         _hoverPopup.Child = _hoverSurface;
         _layout.Children.Add(_hoverPopup);
@@ -319,7 +321,11 @@ internal sealed partial class ReaderMediaSidebar
         DetachedFromVisualTree += (_, _) => CloseHover();
         _facts.SizeChanged += (_, _) => UpdateExpansion(refreshFacts: true);
         _details.SizeChanged += (_, _) => _hoverSurface.Width = _details.Bounds.Width;
-        SizeChanged += (_, _) => UpdateExpansion();
+        SizeChanged += (_, _) =>
+        {
+            _metadataSlot.ClearValue(HeightProperty);
+            UpdateExpansion();
+        };
         _closeFace.Child = BarScope(Close);
         _frame.Children.Add(_overlayLayer);
         _layout.Children.Add(_dockedHead);
@@ -377,6 +383,7 @@ internal sealed partial class ReaderMediaSidebar
 
     private void ShowAllTags()
     {
+        _metadataSlot.ClearValue(HeightProperty);
         if (_tags is not { Count: > 0 }) return;
         _expandedTagsRevision = _mediumRevision;
         _expansionTimer.Stop();
@@ -427,6 +434,7 @@ internal sealed partial class ReaderMediaSidebar
 
     private void UpdateExpansion(bool refreshFacts = false)
     {
+        if (_readingMetadata || _presentingMetadata) return;
         bool content = _fileName.Length > 0 && (_tags?.Count > 0 || !FactsVisible || !_facts.ShowsFileAndSize ||
             SizesDiffer || _sourceHint != null || !string.IsNullOrEmpty(_provenance) || _historical || !string.IsNullOrEmpty(_hash));
         bool docked = Pinned || TagsRequested;

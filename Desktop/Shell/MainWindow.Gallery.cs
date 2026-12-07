@@ -254,6 +254,8 @@ public partial class MainWindow
             VideoDecoding = _session.VideoDecoding,
             ReadMediaDetails = ReadGalleryMediaDetailsAsync,
             RatingWriteState = GalleryRatingWriteState,
+            FavoriteState = entry => (_session.IsFavorite(entry),
+                _favoriteChanges.IsPending(FavoriteAssetKey.From(entry.Key.Thread, entry.Asset))),
             ReadMediaMenuBooruCatalog = _session.ReadBooruCatalog,
             ReadMediaMenuOwnTags = entry => MediaSourceMenu.OwnTags(_session.GetPublishedPrivateTagSnapshot().Snapshot, MediaTagSubjects.Of(entry)),
             ThreadPositions = threadPositions,
@@ -607,7 +609,7 @@ public partial class MainWindow
         CancelGalleryPreload(); // the user moved on: whatever was decoding around the previous image stops
         GalleryEntry entry = _galleryEntries[_galleryIndex];
         Task showing = viewer.ShowAsync(entry, _galleryEntries, _galleryAssociationsRevision, _galleryCancellation.Token);
-        // The favorite index is already published; update its independent toolbar control as soon as the selection is admitted.
+        // Stage the published favorite state with the rest of the selected medium’s metadata.
         if (ReferenceEquals(_gallery, viewer) && _galleryIndex < _galleryEntries.Count && _galleryEntries[_galleryIndex].EntryKey == entry.EntryKey)
             RefreshGalleryFavorite();
         await showing;

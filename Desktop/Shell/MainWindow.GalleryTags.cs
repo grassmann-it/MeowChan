@@ -138,6 +138,7 @@ public partial class MainWindow
 
         public IQuickTagTarget? OpenTarget(GalleryEntry entry, out string? unavailableReason)
         {
+            if (window._gallery is { } viewer && viewer.TryGetTagReadBlock(entry, out unavailableReason)) return null;
             MediaTagSubject? subject = MediaTagSubjects.Of(entry, out GalleryMediaTagUnavailable reason);
             if (subject == null)
             {

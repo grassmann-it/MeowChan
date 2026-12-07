@@ -27,8 +27,8 @@ internal enum GalleryDecisionCoverage { None, Some, All }
 internal sealed record GalleryDecisionView(int Count, GalleryDecisionCoverage Favorite, int? Rating, bool RatingMixed, bool Available)
 {
     internal static readonly GalleryDecisionView Unavailable = new(0, GalleryDecisionCoverage.None, null, false, false);
-    internal static readonly GalleryDecisionView Loading = Unavailable with { IsLoading = true };
-    internal bool IsLoading { get; init; }
+    internal static readonly GalleryDecisionView Empty = Unavailable with { HasValue = false };
+    internal bool HasValue { get; init; } = true;
     internal bool ShowUnavailableNotice { get; init; }
 
 
@@ -96,7 +96,7 @@ internal static class GalleryDecisionText
     /// The short caption beside the favourite button: the rating alone ("4 of 5" · "Unrated" · "Ratings differ"), because the favourite shows itself;
     /// the unavailable reason when neither can be changed. The full sentence stays <see cref="Summary"/> (the rating group's help text).
     /// </summary>
-    internal static string Caption(GalleryDecisionView view) => view.IsLoading ? Texts.T("reader.sidebar.loading")
+    internal static string Caption(GalleryDecisionView view) => !view.HasValue ? string.Empty
         : !view.Available ? Texts.T("gallery.decision.status.unavailable")
         : view.RatingMixed ? Texts.T("gallery.decision.rating.mixed") : MediaRatingText.Value(view.Rating);
 
@@ -109,7 +109,7 @@ internal static class GalleryDecisionText
     };
 
     /// <summary>The live line under the buttons: rating and favorite; the unavailable reason when neither can be changed.</summary>
-    internal static string Summary(GalleryDecisionView view) => view.IsLoading ? Texts.T("reader.sidebar.loading")
+    internal static string Summary(GalleryDecisionView view) => !view.HasValue ? string.Empty
         : view.Available ? Rating(view) + " · " + Favorite(view)
         : Texts.T("gallery.decision.status.unavailable");
 }

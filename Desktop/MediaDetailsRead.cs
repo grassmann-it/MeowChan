@@ -4,9 +4,7 @@ using System.Threading.Tasks;
 
 namespace MeowChan.Desktop;
 
-internal enum MediaDetailsState { Loading, Loaded, Unavailable }
-
-/// <summary>One UI surface's latest metadata read. Failure stays in Loading through the notice delay.</summary>
+/// <summary>Publishes only the current read, after the notice delay if it failed.</summary>
 internal sealed class MediaDetailsRead
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
@@ -19,8 +17,13 @@ internal sealed class MediaDetailsRead
         request?.Cancel();
     }
 
-    internal async Task RunAsync<T>(Func<CancellationToken, Task<T>> read, Func<T, bool> available,
-        Action<T?> present, int failureDelayMs, CancellationToken lifetime = default) where T : class
+    internal Task RunAsync<T>(Func<CancellationToken, Task<T>> read, Func<T, bool> available,
+        Action<T?> present, int failureDelayMs, CancellationToken lifetime = default) where T : class =>
+        PublishAsync(token => ReadAsync(read, token), available, present, failureDelayMs, lifetime);
+
+    // Combined reads keep each result and timeout independently, but publish them together.
+    internal async Task PublishAsync<T>(Func<CancellationToken, Task<T?>> read, Func<T, bool> available,
+        Action<T?> present, int failureDelayMs, CancellationToken lifetime) where T : class
     {
         Cancel();
         using CancellationTokenSource request = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
@@ -28,7 +31,7 @@ internal sealed class MediaDetailsRead
         CancellationToken token = request.Token;
         try
         {
-            T? result = await ReadAsync(read, token);
+            T? result = await read(token);
             if (result == null || !available(result))
                 await Task.Delay(Math.Clamp(failureDelayMs, Config.MediaUnavailableDelayMsMinimum, Config.MediaUnavailableDelayMsMaximum), token);
             token.ThrowIfCancellationRequested();
@@ -41,7 +44,7 @@ internal sealed class MediaDetailsRead
         }
     }
 
-    private static async Task<T?> ReadAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken token) where T : class
+    internal static async Task<T?> ReadAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken token) where T : class
     {
         using CancellationTokenSource work = CancellationTokenSource.CreateLinkedTokenSource(token);
         work.CancelAfter(Timeout);

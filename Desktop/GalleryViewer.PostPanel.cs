@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
@@ -41,6 +42,7 @@ internal sealed partial class GalleryViewer
 
     private GalleryDecisionRow? _postDecision;
     private StackPanel? _postDecisionSection;
+    private ScrollViewer? _postTagsSlot;
     private readonly TextBlock _postRatingError = new() { Name = "GalleryPostRatingError", Classes = { "workspace-error" },
         TextWrapping = TextWrapping.Wrap, IsVisible = false };
 
@@ -49,7 +51,7 @@ internal sealed partial class GalleryViewer
 
     // What the Post row shows: the viewer's own state (this medium only; the marked media belong to the Tags segment's row). The row stays usable
     // while a write is under way so the focus is not lost under a keyboard user; its requests are ignored then (OnPostRatingRequested).
-    private GalleryDecisionView PostDecisionView() => DetailsLoading ? GalleryDecisionView.Loading
+    private GalleryDecisionView PostDecisionView() => ReadMediaDetails != null && !_hasPresentedDetails ? GalleryDecisionView.Empty
         : new(1, _favoriteSelected ? GalleryDecisionCoverage.All : GalleryDecisionCoverage.None,
         _ratingValue, false, _entry != null && !_terminalRetirement && _favoriteKnown && (_ratingAvailable || _ratingPending));
 
@@ -57,7 +59,8 @@ internal sealed partial class GalleryViewer
     {
         if (_postDecision == null)
         {
-            _postDecision = new GalleryDecisionRow(PostDecisionName, compact: true) { KeyContext = "gallery" };
+            _postDecision = new GalleryDecisionRow(PostDecisionName, compact: true)
+            { KeyContext = "gallery", ReserveNoticeSpace = ReadMediaDetails != null, CanChange = () => !_detailsPending };
             _postDecision.UseGallerySidebarChrome();
             _postDecision.FavoriteRequested += OnPostFavoriteRequested;
             _postDecision.RatingRequested += OnPostRatingRequested;
@@ -73,9 +76,9 @@ internal sealed partial class GalleryViewer
     /// <summary>Shows the viewer's favourite and rating (and the error of a failed write) in the Post row without rebuilding the segment.</summary>
     internal void RefreshPostDecision()
     {
-        if (_postDecision == null) return;
+        if (_postDecision == null || _detailsPending) return;
         _postDecision.Show(PostDecisionView());
-        string? error = DetailsLoading ? null : _ratingError;
+        string? error = _ratingError;
         string text = string.IsNullOrEmpty(error) ? string.Empty
             : MediaRatingText.FormatError(MediaRatingText.Catalog("media.rating.error.save"), error);
         if (_postRatingError.Text != text) _postRatingError.Text = text;
@@ -97,6 +100,32 @@ internal sealed partial class GalleryViewer
     // ---- the tags of the shown medium ------------------------------------------------------------------------------------------
 
     private Control BuildPostTagsSection()
+    {
+        Control tags = BuildPostTagContent();
+        if (ReadMediaDetails == null) return tags;
+        if (_postTagsSlot == null)
+        {
+            ScrollViewer slot = _postTagsSlot = new()
+            {
+                Name = "GalleryPostTagsSlot",
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Focusable = false
+            };
+            slot.SizeChanged += (_, e) =>
+            {
+                if (e.WidthChanged) slot.ClearValue(HeightProperty);
+            };
+        }
+        // Keep the laid-out chip area when the next medium brings more tags or a
+        // notice. Its scroll content can change without shifting the facts below.
+        if (double.IsNaN(_postTagsSlot.Height) && _postTagsSlot.Bounds.Height > 0)
+            _postTagsSlot.Height = _postTagsSlot.Bounds.Height;
+        _postTagsSlot.Content = tags;
+        return _postTagsSlot;
+    }
+
+    private Control BuildPostTagContent()
     {
         StackPanel section = new() { Name = "GalleryPostTags", Spacing = 4 };
         IReadOnlyList<string>? names = _tagNames;
@@ -163,7 +192,7 @@ internal sealed partial class GalleryViewer
     internal void RequestRateAndTag()
     {
         if (_entry == null || _terminalRetirement) return;
-        if (DetailsLoading) { ExplainBlocked(Texts.T("reader.sidebar.loading")); return; }
+        if (_detailsPending) return;
         NavigationMethod method = WorkspaceFocusInput.Current;
         // Neither the stars nor the tags can open (ratings unreadable or a write pending, no tags): the reason the menu entry shows, never silence.
         if (!CanRateAndTag) { ExplainBlocked(_tagsUnavailableReason ?? MeowChan.Desktop.MediaActions.MediaMenuReasons.Unavailable); return; }
@@ -175,7 +204,7 @@ internal sealed partial class GalleryViewer
         GalleryEntry? asked = _entry;
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            if (_terminalRetirement || _entry == null || !ReferenceEquals(_entry, asked)) return;
+            if (_terminalRetirement || _entry == null || _detailsPending || !ReferenceEquals(_entry, asked)) return;
             if (_tagPanelOpen && _tagSurface != null) { _tagSurface.FocusField(method); return; }
             if (FocusRatingStars(method)) return;
             ExplainBlocked(_tagsUnavailableReason ?? MeowChan.Desktop.MediaActions.MediaMenuReasons.Unavailable);
@@ -189,7 +218,7 @@ internal sealed partial class GalleryViewer
     /// </summary>
     internal bool FocusRatingStars(NavigationMethod method = NavigationMethod.Unspecified)
     {
-        if (_entry == null || _terminalRetirement || !_ratingAvailable) return false;
+        if (_entry == null || _terminalRetirement || _detailsPending || !_ratingAvailable) return false;
         if (_tagPanelOpen && _decisionRow is { } tagsRow) return _contextOpen && tagsRow.FocusRating(method);
         if (!_contextOpen) SetContextOpen(true); // notify: R is an explicit open, the saved panel-open preference follows like the Post toggle
         if (!_contextOpen || _tagPanelOpen) return false;

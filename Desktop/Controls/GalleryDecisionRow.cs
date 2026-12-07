@@ -29,6 +29,7 @@ internal sealed class GalleryDecisionRow : StackPanel
     private readonly bool _keyboardRating;
     private readonly StackPanel _bar = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _unavailable = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
+    private readonly ContentControl _noticeSlot = new();
     private readonly TextBlock _error = new() { Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly Grid _group = new()
     {
@@ -92,7 +93,7 @@ internal sealed class GalleryDecisionRow : StackPanel
         _group.Children.Add(_clear);
         _group.Children.Add(_favorite);
         Children.Add(_group);
-        Children.Add(_unavailable);
+        Children.Add(_noticeSlot);
         Children.Add(_error);
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Assertive);
         _favorite.Click += OnFavorite;
@@ -145,6 +146,19 @@ internal sealed class GalleryDecisionRow : StackPanel
     internal Control RatingBar => _bar;
     internal GalleryDecisionView View => _view;
     internal Control RatingGroup => _group;
+    internal Func<bool>? CanChange { get; set; }
+    internal bool ReserveNoticeSpace
+    {
+        set
+        {
+            _noticeSlot.MinHeight = value ? WorkspaceMetrics.Space16 : 0;
+            _unavailable.MaxLines = value ? 1 : 0;
+            _unavailable.TextTrimming = value ? TextTrimming.CharacterEllipsis : TextTrimming.None;
+            _unavailable.TextWrapping = value ? TextWrapping.NoWrap : TextWrapping.Wrap;
+        }
+    }
+
+    private bool ChangesAllowed => CanChange?.Invoke() != false;
 
     internal void SetError(string? message)
     {
@@ -186,7 +200,7 @@ internal sealed class GalleryDecisionRow : StackPanel
     /// </summary>
     internal bool RequestRating(int? value)
     {
-        if (!_view.Available || value is < 1 or > 5) return false;
+        if (!ChangesAllowed || !_view.Available || value is < 1 or > 5) return false;
         if (value == null && !_view.Rating.HasValue && !_view.RatingMixed) return true; // nothing to remove: the key is the row's, it changes nothing
         Show(_view, _favoriteAvailable);
         RatingRequested?.Invoke(value);
@@ -199,7 +213,7 @@ internal sealed class GalleryDecisionRow : StackPanel
     /// </summary>
     internal bool RequestFavorite(FavoriteKeyAction action)
     {
-        if (!_favorite.IsEnabled || !FavoriteVisible || action == FavoriteKeyAction.None) return false;
+        if (!ChangesAllowed || !_favorite.IsEnabled || !FavoriteVisible || action == FavoriteKeyAction.None) return false;
         bool wanted = action switch { FavoriteKeyAction.Add => true, FavoriteKeyAction.Remove => false, _ => _view.NextFavorite };
         bool all = _view.Favorite == GalleryDecisionCoverage.All, none = _view.Favorite == GalleryDecisionCoverage.None;
         if (action == FavoriteKeyAction.Add && all || action == FavoriteKeyAction.Remove && none) return true;
@@ -222,8 +236,6 @@ internal sealed class GalleryDecisionRow : StackPanel
     {
         _favoriteAvailable = favoriteAvailable;
         _view = view ?? throw new ArgumentNullException(nameof(view));
-        _group.Opacity = view.IsLoading ? 0 : 1;
-        _group.IsHitTestVisible = !view.IsLoading;
         if (!view.Available) _preview = null;
         bool all = view.Favorite == GalleryDecisionCoverage.All;
         _favorite.IsEnabled = favoriteAvailable ?? view.Available;
@@ -251,8 +263,11 @@ internal sealed class GalleryDecisionRow : StackPanel
         AutomationProperties.SetHelpText(_bar, caption);
         AutomationProperties.SetAccessibilityView(_bar, AccessibilityView.Content);
         ToolTip.SetTip(_bar, caption);
-        _unavailable.IsVisible = !view.IsLoading && !view.Available && (!_sidebar || view.ShowUnavailableNotice);
-        _unavailable.Text = Texts.T("gallery.decision.status.unavailable");
+        bool showNotice = view.HasValue && !view.Available && (!_sidebar || view.ShowUnavailableNotice);
+        _unavailable.Text = showNotice ? caption : null;
+        ToolTip.SetTip(_unavailable, _unavailable.Text);
+        _noticeSlot.Content = showNotice ? _unavailable : null;
+        _noticeSlot.IsVisible = showNotice || _noticeSlot.MinHeight > 0;
         if (_sidebar)
         {
             ToolTip.SetShowOnDisabled(_group, true);
@@ -271,7 +286,7 @@ internal sealed class GalleryDecisionRow : StackPanel
     /// </summary>
     internal void Preview(int? number)
     {
-        if (number is < 1 or > 5 || !_view.Available) number = null;
+        if (number is < 1 or > 5 || !_view.Available || !ChangesAllowed) number = null;
         if (_preview == number) return;
         _preview = number;
         Paint();
@@ -339,20 +354,20 @@ internal sealed class GalleryDecisionRow : StackPanel
     private void OnFavorite(object? sender, RoutedEventArgs e)
     {
         Show(_view, _favoriteAvailable);
-        FavoriteRequested?.Invoke(_view.NextFavorite);
+        if (ChangesAllowed) FavoriteRequested?.Invoke(_view.NextFavorite);
         GiveFocusBack();
     }
 
     private void OnStar(int number)
     {
         Show(_view, _favoriteAvailable);
-        RatingRequested?.Invoke(!_view.RatingMixed && _view.Rating == number ? null : number);
+        if (ChangesAllowed) RatingRequested?.Invoke(!_view.RatingMixed && _view.Rating == number ? null : number);
         GiveFocusBack();
     }
 
     private void OnClear(object? sender, RoutedEventArgs e)
     {
-        RatingRequested?.Invoke(null);
+        if (ChangesAllowed) RatingRequested?.Invoke(null);
         GiveFocusBack();
     }
 

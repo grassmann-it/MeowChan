@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -16,15 +17,19 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class GalleryMetadataLoadingTests
 {
-    [Fact]
-    public void SwitchingToASlowReadKeepsThePostPanelFreeOfUnavailableNotices()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SwitchingMediaKeepsThePreviousValuesVisibleInTheSameSlots(bool tagsPanel)
     {
-        WithViewer(async (window, viewer, entries, read) =>
+        WithViewer(async (window, viewer, owner, read) =>
         {
-            GalleryEntry first = entries[0], stale = entries[1], slow = entries[2];
-            TaskCompletionSource staleStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            TaskCompletionSource staleCancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            TaskCompletionSource slowStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            GalleryEntry first = owner.Entries[0], stale = owner.Entries[1], slow = owner.Entries[2];
+            TaskCompletionSource staleStarted = NewSignal();
+            TaskCompletionSource staleCancelled = NewSignal();
+            TaskCompletionSource slowStarted = NewSignal();
+            TaskCompletionSource finishSlow = NewSignal();
+            CancellationToken test = BooruComponentDispatcher.Cancellation;
             read.Handler = async (entry, token) =>
             {
                 Assert.False(Dispatcher.UIThread.CheckAccess());
@@ -42,80 +47,280 @@ public sealed class GalleryMetadataLoadingTests
                 {
                     slowStarted.TrySetResult();
                     await Task.Delay(300, token);
+                    await finishSlow.Task.WaitAsync(token);
                 }
                 return new(entry == first ? 2 : 4, null, true, [entry.Asset.AssetId], null, null, true);
             };
 
-            await Show(first);
+            await viewer.ShowAsync(first, test);
             await viewer.MediaDetailsTask;
+            if (tagsPanel) viewer.ShowTagPanel(owner, focusField: false);
             window.UpdateLayout();
-            Assert.Equal(2, viewer.PostDecisionRow?.View.Rating);
-            MediaPanelSections post = Assert.Single(viewer.SidePanel.GetVisualDescendants().OfType<MediaPanelSections>());
-            double priorHeight = post.Bounds.Height;
 
-            await Show(stale);
-            await staleStarted.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
-            AssertNoUnavailable(viewer);
-            await Show(slow);
-            await slowStarted.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
-            await staleCancelled.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            QuickTagSurface? surface = viewer.SidePanel.GetVisualDescendants().OfType<QuickTagSurface>().SingleOrDefault();
+            IQuickTagTarget? originalTarget = surface?.Session.Target;
+            if (surface != null) surface.Input.Text = "draft";
+            Control slot = tagsPanel
+                ? Assert.IsType<QuickTagSurface>(surface)
+                : Find<ScrollViewer>(viewer.SidePanel, "GalleryPanelPostScroll");
+            Control? postTags = tagsPanel ? null : Find<ScrollViewer>(slot, "GalleryPostTagsSlot");
+            GalleryDecisionRow row = tagsPanel
+                ? Assert.Single(slot.GetVisualDescendants().OfType<GalleryDecisionRow>())
+                : Assert.IsType<GalleryDecisionRow>(viewer.PostDecisionRow);
+            Rect priorBounds = slot.Bounds, priorRating = row.Bounds;
+            Rect? priorTags = postTags?.Bounds;
+            Assert.True(priorBounds.Height > 0);
+            Assert.Equal(2, row.View.Rating);
+            Assert.Equal(GalleryDecisionCoverage.All, row.View.Favorite);
+            Assert.True(IsPainted(row.RatingGroup));
+            if (postTags != null) Assert.Contains(first.Asset.AssetId, VisibleText(postTags));
+
+            await viewer.ShowAsync(stale, test);
+            await staleStarted.Task.WaitAsync(test);
+            CheckPrevious();
+            await viewer.ShowAsync(slow, test);
+            await slowStarted.Task.WaitAsync(test);
+            await staleCancelled.Task.WaitAsync(test);
+
+            Task pending = viewer.MediaDetailsTask;
+            await Task.Delay(300, test);
+            CheckPrevious();
+            Assert.False(pending.IsCompleted);
+            Assert.False(row.RequestRating(5));
+            finishSlow.SetResult();
+            await pending;
             window.UpdateLayout();
-            Assert.Equal(priorHeight, post.Bounds.Height, 0.5);
 
-            Task loading = viewer.MediaDetailsTask;
-            do
+            AssertNoLoading(slot);
+            AssertNoUnavailable(slot);
+            Assert.True(IsPainted(row.RatingGroup));
+            Assert.Equal(4, row.View.Rating);
+            Assert.Equal(GalleryDecisionCoverage.None, row.View.Favorite);
+            Assert.Equal(priorBounds, slot.Bounds);
+            Assert.Equal(priorRating, row.Bounds);
+            Assert.Equal(priorTags, postTags?.Bounds);
+            if (postTags != null) Assert.Contains(slow.Asset.AssetId, VisibleText(postTags));
+            if (surface != null)
             {
-                AssertNoUnavailable(viewer);
-                await Task.WhenAny(loading, Task.Delay(15, BooruComponentDispatcher.Cancellation));
-            } while (!loading.IsCompleted);
-            await loading;
-            AssertNoUnavailable(viewer);
-            Assert.Equal(4, viewer.PostDecisionRow?.View.Rating);
+                Assert.NotSame(originalTarget, surface.Session.Target);
+                Assert.Equal("draft", surface.Input.Text);
+            }
 
-            async Task Show(GalleryEntry entry)
+            void CheckPrevious()
             {
-                Task showing = viewer.ShowAsync(entry, BooruComponentDispatcher.Cancellation);
-                AssertNoUnavailable(viewer);
-                await showing;
-                viewer.SetFavorite(false);
+                window.UpdateLayout();
+                AssertNoLoading(slot);
+                AssertNoUnavailable(slot);
+                Assert.True(IsPainted(row.RatingGroup));
+                Assert.Equal(2, row.View.Rating);
+                Assert.Equal(GalleryDecisionCoverage.All, row.View.Favorite);
+                Assert.Equal(priorBounds, slot.Bounds);
+                Assert.Equal(priorRating, row.Bounds);
+                Assert.Equal(priorTags, postTags?.Bounds);
+                if (postTags != null) Assert.Contains(first.Asset.AssetId, VisibleText(postTags));
+                if (surface != null) Assert.Same(originalTarget, surface.Session.Target);
             }
         });
     }
 
     [Fact]
-    public void AReadErrorPublishesTheNoticeAfterTheConfiguredDelay()
+    public void FailedReadKeepsThePriorRatingAndTagsUntilTheNoticeDelayHasElapsed()
     {
-        WithViewer(async (window, viewer, entries, read) =>
+        WithViewer(async (window, viewer, owner, read) =>
         {
-            TaskCompletionSource<long> failing = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            read.Handler = (_, _) =>
+            GalleryEntry first = owner.Entries[0], failing = owner.Entries[2];
+            CancellationToken test = BooruComponentDispatcher.Cancellation;
+            TaskCompletionSource fail = NewSignal();
+            TaskCompletionSource<long> failed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            read.Handler = async (entry, token) =>
             {
-                failing.TrySetResult(Stopwatch.GetTimestamp());
+                if (entry == first) return new(2, null, true, ["old tag"], null, null, true);
+                await fail.Task.WaitAsync(token);
+                failed.TrySetResult(Stopwatch.GetTimestamp());
                 throw new IOException("test metadata read failure");
             };
 
-            await viewer.ShowAsync(entries[0], BooruComponentDispatcher.Cancellation);
-            long failedAt = await failing.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
-            AssertNoUnavailable(viewer);
+            await viewer.ShowAsync(first, test);
             await viewer.MediaDetailsTask;
             window.UpdateLayout();
+            ScrollViewer panel = Find<ScrollViewer>(viewer.SidePanel, "GalleryPanelPostScroll");
+            ScrollViewer tags = Find<ScrollViewer>(panel, "GalleryPostTagsSlot");
+            GalleryDecisionRow row = Assert.IsType<GalleryDecisionRow>(viewer.PostDecisionRow);
+            Rect panelBounds = panel.Bounds, tagBounds = tags.Bounds, ratingBounds = row.Bounds;
 
+            await viewer.ShowAsync(failing, test);
+            fail.SetResult();
+            long failedAt = await failed.Task.WaitAsync(test);
+            AssertNoLoading(panel);
+            AssertNoUnavailable(panel);
+            Assert.True(IsPainted(row.RatingGroup));
+            Assert.Equal(2, row.View.Rating);
+            Assert.Contains("old tag", VisibleText(tags));
+
+            await viewer.MediaDetailsTask;
+            window.UpdateLayout();
             Assert.True(Stopwatch.GetElapsedTime(failedAt).TotalMilliseconds >= viewer.MediaUnavailableDelayMs);
-            Assert.Contains(VisiblePanelText(viewer), text => text == Texts.T("gallery.decision.status.unavailable"));
-            Assert.Contains(VisiblePanelText(viewer), text => text == Texts.T("tags.unavailable"));
+            Assert.Contains(Texts.T("gallery.decision.status.unavailable"), VisibleText(panel));
+            Assert.Contains(Texts.T("tags.unavailable"), VisibleText(panel));
+            AssertNoLoading(panel);
+            Assert.Equal(panelBounds, panel.Bounds);
+            Assert.Equal(tagBounds, tags.Bounds);
+            Assert.Equal(ratingBounds, row.Bounds);
         });
     }
 
-    private static void AssertNoUnavailable(GalleryViewer viewer)
+    [Theory]
+    [InlineData("reader")]
+    [InlineData("media")]
+    public void SidebarKeepsItsDetailsAndPictureBoundsWhileMetadataChanges(string context) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ReaderMediaSidebar sidebar = new() { Width = 480, DecisionKeyContext = context };
+            sidebar.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarInfo = "Always", MediaSidebarAutoHide = false });
+            Window window = new() { Width = 520, Height = 800, Content = sidebar, Classes = { "motion-off" } };
+            CancellationToken test = BooruComponentDispatcher.Cancellation;
+            try
+            {
+                window.Show();
+                sidebar.Describe("First post", "first.png", "64×64", true, mediumKey: "first");
+                sidebar.ConfigureRating(() => true, () => 2, _ => Task.CompletedTask);
+                sidebar.SetTags(["old tag"], null);
+                window.UpdateLayout();
+                Rect priorDetails = sidebar.Details.Bounds, priorFrame = sidebar.Frame.Bounds, priorHeader = sidebar.HeaderRow.Bounds;
+                Assert.True(priorDetails.Height > 0);
+                Assert.Contains("old tag", VisibleText(sidebar.Details));
+
+                TaskCompletionSource<SidebarResult> finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                sidebar.BeginMetadataLoad();
+                sidebar.Describe("Second post", "a-much-longer-file-name-than-the-previous-one.png", "128×128", true, mediumKey: "second");
+                sidebar.LoadMetadata(token => finish.Task.WaitAsync(token), state => state.Tags != null, () => true, Present, test);
+                window.UpdateLayout();
+
+                AssertNoLoading(sidebar.Details);
+                AssertNoUnavailable(sidebar.Details);
+                Assert.Equal(2, sidebar.DecisionRow.View.Rating);
+                Assert.True(IsPainted(sidebar.DecisionRow.RatingGroup));
+                Assert.Contains("old tag", VisibleText(sidebar.Details));
+                Assert.Equal(priorDetails, sidebar.Details.Bounds);
+                Assert.Equal(priorFrame, sidebar.Frame.Bounds);
+                Assert.Equal(priorHeader, sidebar.HeaderRow.Bounds);
+                Assert.False(sidebar.DecisionRow.RequestRating(5));
+
+                finish.SetResult(new(4, ["new tag"]));
+                await sidebar.MetadataTask;
+                window.UpdateLayout();
+                Assert.Equal(4, sidebar.DecisionRow.View.Rating);
+                Assert.Contains("new tag", VisibleText(sidebar.Details));
+                Assert.Equal(priorDetails, sidebar.Details.Bounds);
+                Assert.Equal(priorFrame, sidebar.Frame.Bounds);
+                Assert.Equal(priorHeader, sidebar.HeaderRow.Bounds);
+
+                sidebar.LoadMetadata<SidebarResult>(_ => throw new IOException("sidebar metadata read failure"),
+                    state => state.Tags != null, () => true, Present, test);
+                Assert.Equal(4, sidebar.DecisionRow.View.Rating);
+                AssertNoUnavailable(sidebar.Details);
+                await sidebar.MetadataTask;
+                window.UpdateLayout();
+                Assert.Contains(Texts.T("tags.unavailable"), VisibleText(sidebar.Details));
+                AssertNoLoading(sidebar.Details);
+                Assert.Equal(priorDetails, sidebar.Details.Bounds);
+                Assert.Equal(priorFrame, sidebar.Frame.Bounds);
+                Assert.Equal(priorHeader, sidebar.HeaderRow.Bounds);
+            }
+            finally
+            {
+                sidebar.CancelMetadataLoad();
+                window.Close();
+            }
+
+            void Present(SidebarResult? result)
+            {
+                sidebar.ConfigureRating(() => result != null, () => result?.Rating, _ => Task.CompletedTask, readFailed: result == null);
+                sidebar.SetTags(result?.Tags, result == null ? Texts.T("tags.unavailable") : null);
+            }
+        });
+
+    [Fact]
+    public void QuickTagPublishesRatingAndTagsTogetherWithoutResizing()
     {
-        Assert.DoesNotContain(VisiblePanelText(viewer), text =>
-            text == Texts.T("gallery.decision.status.unavailable") || text == Texts.T("tags.unavailable"));
+        WithViewer(async (window, _, owner, _) =>
+        {
+            Button anchor = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+            window.Content = anchor;
+            CancellationToken test = BooruComponentDispatcher.Cancellation;
+            TaskCompletionSource decisionRead = NewSignal();
+            TaskCompletionSource<IQuickTagTarget> finishTags = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            using QuickTagSession session = new(new GalleryTagUnavailableTarget(null));
+            QuickTagPopover popover = QuickTagPopover.Open(anchor, session, "photo", new QuickTagPopoverOptions
+            {
+                RestoreFocus = false,
+                MetadataLifetime = test,
+                ReadTargetAsync = token => finishTags.Task.WaitAsync(token),
+                Decision = new QuickTagPopoverDecision
+                {
+                    View = () => throw new InvalidOperationException("The read is asynchronous."),
+                    SetRating = _ => Task.CompletedTask,
+                    ReadViewAsync = _ =>
+                    {
+                        decisionRead.SetResult();
+                        return Task.FromResult(new GalleryDecisionView(1, GalleryDecisionCoverage.None, 4, false, true));
+                    }
+                }
+            });
+            try
+            {
+                await decisionRead.Task.WaitAsync(test);
+                popover.Frame.UpdateLayout();
+                Rect priorFrame = popover.Frame.Bounds;
+                GalleryDecisionRow row = Assert.IsType<GalleryDecisionRow>(popover.DecisionRow);
+                Rect priorRating = row.Bounds;
+                Assert.True(priorFrame.Height > 0);
+                Assert.True(IsPainted(row.RatingGroup));
+                Assert.Null(row.View.Rating);
+                Assert.Null(session.Snapshot);
+                AssertNoLoading(popover.Frame);
+                AssertNoUnavailable(popover.Frame);
+
+                IQuickTagTarget target = Assert.IsAssignableFrom<IQuickTagTarget>(owner.OpenTarget(owner.Entries[0], out _));
+                finishTags.SetResult(target);
+                await popover.MetadataTask;
+                popover.Frame.UpdateLayout();
+
+                Assert.Same(target, session.Target);
+                Assert.Equal(4, row.View.Rating);
+                AssertNoLoading(popover.Frame);
+                AssertNoUnavailable(popover.Frame);
+                Assert.Equal(priorFrame, popover.Frame.Bounds);
+                Assert.Equal(priorRating, row.Bounds);
+            }
+            finally { popover.Close(); }
+        });
     }
 
-    private static IEnumerable<string?> VisiblePanelText(GalleryViewer viewer) =>
-        viewer.SidePanel.GetVisualDescendants().OfType<TextBlock>()
-            .Where(text => text.IsEffectivelyVisible && text.Opacity > 0 && text.GetVisualAncestors().All(parent => parent.Opacity > 0))
-            .Select(text => text.Text);
+    private sealed record SidebarResult(int Rating, string[]? Tags);
+
+    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private static T Find<T>(Control parent, string name) where T : Control =>
+        Assert.Single(parent.GetVisualDescendants().OfType<T>(), control => control.Name == name);
+
+    private static bool IsPainted(Visual visual) => visual.IsEffectivelyVisible && visual.Opacity > 0
+        && visual.GetVisualAncestors().All(parent => parent.Opacity > 0);
+
+    private static IEnumerable<string?> VisibleText(Control root) =>
+        root.GetVisualDescendants().OfType<TextBlock>().Where(IsPainted).Select(text => text.Text);
+
+    private static void AssertNoLoading(Control root)
+    {
+        Assert.DoesNotContain(VisibleText(root), text =>
+            text == Texts.T("reader.sidebar.loading") || text == Texts.T("gallery.loading"));
+        Assert.DoesNotContain(root.GetVisualDescendants().OfType<TileLoadingSkeleton>(), IsPainted);
+    }
+
+    private static void AssertNoUnavailable(Control root) =>
+        Assert.DoesNotContain(VisibleText(root), text =>
+            text == Texts.T("gallery.decision.status.unavailable") || text == Texts.T("tags.unavailable"));
 
     private sealed class MetadataReader
     {
@@ -123,7 +328,7 @@ public sealed class GalleryMetadataLoadingTests
             (_, _) => throw new InvalidOperationException("The test must supply a metadata reader.");
     }
 
-    private static void WithViewer(Func<Window, GalleryViewer, IReadOnlyList<GalleryEntry>, MetadataReader, Task> test) =>
+    private static void WithViewer(Func<Window, GalleryViewer, IGalleryTagPanelOwner, MetadataReader, Task> test) =>
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -136,7 +341,8 @@ public sealed class GalleryMetadataLoadingTests
             {
                 DecodeImageAsync = (_, _, _) => Task.FromResult<(Bitmap, GalleryImageInfo)>(
                     (new RenderTargetBitmap(new PixelSize(64, 64)), new(64, 64, "PNG", false))),
-                ReadMediaDetails = (entry, token) => reader.Handler(entry, token)
+                ReadMediaDetails = (entry, token) => reader.Handler(entry, token),
+                FavoriteState = entry => (entry == owner.Entries[0], false)
             };
             Window window = new() { Width = 1200, Height = 900, Content = viewer, Classes = { "motion-off" } };
             try
@@ -144,7 +350,7 @@ public sealed class GalleryMetadataLoadingTests
                 window.Show();
                 viewer.SetInteractionAvailable(true);
                 viewer.Configure(true, false, false, true, 0);
-                await test(window, viewer, owner.Entries, reader);
+                await test(window, viewer, owner, reader);
             }
             finally
             {

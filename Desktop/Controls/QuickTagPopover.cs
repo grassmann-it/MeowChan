@@ -178,6 +178,7 @@ internal sealed class QuickTagPopover
     private readonly MediaDetailsRead _decisionRead = new();
     private readonly MediaDetailsRead _tagsRead = new();
     private TextBlock? _blockedNote;
+    internal Task MetadataTask { get; private set; } = Task.CompletedTask;
     private Func<CancellationToken, Task<bool>>? _verifySidebarImage;
 
     internal void SetSidebarWriteGuard(Func<CancellationToken, Task<bool>> verify)
@@ -279,9 +280,10 @@ internal sealed class QuickTagPopover
                 ReadSourceTags = options.ReadSourceTags,
                 NavigationEnabled = false,
                 FocusOnAttach = false,
-                TargetLoading = options.ReadTargetAsync != null
+                AwaitingFirstTarget = options.ReadTargetAsync != null
             };
             surface = createdSurface;
+            if (createdSurface.AwaitingFirstTarget) createdSurface.Refresh();
             Button? performers = options.PerformersAvailable ? new Button { Name = options.Name + "Performers" } : null;
             surface.UseWrappingActions(performers);
             if (TopLevel.GetTopLevel(anchor) is MainWindow window) surface.FilterMediaByTag = window.FilterFromOwnedTag;
@@ -358,11 +360,13 @@ internal sealed class QuickTagPopover
         header.Children.Add(heading);
         header.Children.Add(close);
         Grid.SetColumn(close, 2);
-        TextBlock text = new() { Text = reason, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" }, Name = options.Name + "Reason" };
+        TextBlock text = new() { Text = options.DelayBlockedReason ? null : reason, TextWrapping = TextWrapping.Wrap,
+            Classes = { "workspace-help" }, Name = options.Name + "Reason" };
         if (options.DelayBlockedReason)
         {
-            text.Opacity = 0;
-            AutomationProperties.SetAccessibilityView(text, AccessibilityView.Raw);
+            text.Height = 40;
+            text.MaxLines = 2;
+            text.TextTrimming = TextTrimming.CharacterEllipsis;
         }
         AutomationProperties.SetLiveSetting(text, AutomationLiveSetting.Polite);
         StackPanel content = new() { Spacing = 12, Children = { header } };
@@ -383,8 +387,12 @@ internal sealed class QuickTagPopover
 
     private static GalleryDecisionRow NewDecisionRow(QuickTagPopoverOptions options, QuickTagPopoverDecision decision)
     {
-        GalleryDecisionRow row = new(options.Name + "Decision") { FavoriteVisible = decision.SetFavorite != null, KeyContext = options.TooltipKeyContext };
-        row.Show(decision.ReadViewAsync == null ? SafeView(decision) : GalleryDecisionView.Loading);
+        GalleryDecisionRow row = new(options.Name + "Decision")
+        {
+            FavoriteVisible = decision.SetFavorite != null, KeyContext = options.TooltipKeyContext,
+            ReserveNoticeSpace = decision.ReadViewAsync != null
+        };
+        row.Show(decision.ReadViewAsync == null ? SafeView(decision) : GalleryDecisionView.Empty);
         // The caption (the rating value) is said when it changes; the gallery panel announces through its status line instead.
         AutomationProperties.SetLiveSetting(row.RatingBar, AutomationLiveSetting.Polite);
         if (options.ColorLabelEditor is { } editor) AddColorLabel(row, editor);
@@ -460,10 +468,7 @@ internal sealed class QuickTagPopover
         {
             CheckCurrent();
             if (_closed) return;
-            bool waitingForInitialFocus = row.View.IsLoading && (Surface == null ? BlockedClose?.IsFocused == true
-                : decision.InitialFocus == QuickTagInitialFocus.Rating && (Surface.Input.IsKeyboardFocusWithin || Surface.CloseButton.IsFocused));
             row.Show(result ?? GalleryDecisionView.Unavailable);
-            if (waitingForInitialFocus) row.FocusRating(_openMethod);
         }, decision.UnavailableDelayMs, _options.MetadataLifetime);
     }
 
@@ -534,35 +539,66 @@ internal sealed class QuickTagPopover
         }
         CheckCurrent();
         if (_closed) return;
-        if (_decisionRow is { } row && _options.Decision is { ReadViewAsync: not null } decision)
-            _ = RefreshDecisionAsync(row, decision);
-        if (_blockedNote is { Text: { } blocked } note)
+        if (_options.Decision?.ReadViewAsync != null || _blockedNote != null || _options.ReadTargetAsync != null)
+            MetadataTask = ReadInitialMetadataAsync();
+    }
+
+    private sealed record InitialMetadata(GalleryDecisionView? Decision, IQuickTagTarget? Target);
+
+    private Task ReadInitialMetadataAsync()
+    {
+        var readDecision = _options.Decision?.ReadViewAsync;
+        var readTarget = _options.ReadTargetAsync;
+        return _tagsRead.PublishAsync<InitialMetadata>(Read, result =>
+            (readDecision == null || result.Decision?.Available == true)
+            && (readTarget == null || result.Target?.Snapshot != null)
+            && _blockedNote == null, Present,
+            Math.Max(readTarget != null || _blockedNote != null ? _options.UnavailableDelayMs : 0,
+                readDecision != null ? _options.Decision!.UnavailableDelayMs : 0), _options.MetadataLifetime);
+
+        async Task<InitialMetadata?> Read(CancellationToken token)
         {
-            _ = _tagsRead.RunAsync(_ => Task.FromResult(blocked), _ => false, reason =>
-            {
-                CheckCurrent();
-                if (_closed) return;
-                note.Opacity = 1;
-                AutomationProperties.SetAccessibilityView(note, AccessibilityView.Content);
-                AutomationProperties.SetHelpText(_frame.Child!, reason);
-            }, _options.UnavailableDelayMs, _options.MetadataLifetime);
+            Task<GalleryDecisionView?> decision = readDecision == null ? Task.FromResult<GalleryDecisionView?>(null)
+                : MediaDetailsRead.ReadAsync(readDecision, token);
+            Task<IQuickTagTarget?> target = readTarget == null ? Task.FromResult<IQuickTagTarget?>(null)
+                : MediaDetailsRead.ReadAsync(readTarget, token);
+            await Task.WhenAll(decision, target).ConfigureAwait(false);
+            return new(await decision.ConfigureAwait(false), await target.ConfigureAwait(false));
         }
-        else if (Surface is { } surface && _options.ReadTargetAsync is { } read)
+
+        void Present(InitialMetadata? result)
         {
-            _ = _tagsRead.RunAsync(read, target => target.Snapshot != null, result =>
+            CheckCurrent();
+            if (_closed) return;
+            bool focusRating = (Surface == null ? BlockedClose?.IsFocused == true
+                : _options.Decision?.InitialFocus == QuickTagInitialFocus.Rating
+                    && (Surface.Input.IsKeyboardFocusWithin || Surface.CloseButton.IsFocused));
+            if (readDecision != null) _decisionRow?.Show(result?.Decision ?? GalleryDecisionView.Unavailable);
+            if (_blockedNote is { } note)
             {
-                CheckCurrent();
-                if (_closed) return;
-                surface.TargetLoading = false;
-                surface.Retarget(result ?? new GalleryTagUnavailableTarget(null), surface.TargetLabel);
-                if (surface.Input.IsEnabled && _decisionRow?.IsRatingFocused != true
-                    && (surface.CloseButton.IsFocused || !surface.IsKeyboardFocusWithin))
-                    FocusInside(_openMethod);
-            }, _options.UnavailableDelayMs, _options.MetadataLifetime);
+                note.Text = BlockedReason;
+                ToolTip.SetTip(note, note.Text);
+                AutomationProperties.SetHelpText(_frame.Child!, note.Text);
+            }
+            if (Surface is { } surface && readTarget != null)
+            {
+                surface.AwaitingFirstTarget = false;
+                surface.Retarget(result?.Target ?? new GalleryTagUnavailableTarget(null), surface.TargetLabel);
+            }
+            if (focusRating) _decisionRow?.FocusRating(_openMethod);
+            if (Surface is { Input.IsEnabled: true } ready && _decisionRow?.IsRatingFocused != true
+                && (ready.CloseButton.IsFocused || !ready.IsKeyboardFocusWithin))
+                FocusInside(_openMethod);
         }
     }
 
-    private void OnFlyoutOpening(object? sender, EventArgs e) => _frame.Width = WidthFor(TopLevel.GetTopLevel(_anchor)?.ClientSize.Width ?? 0);
+    private void OnFlyoutOpening(object? sender, EventArgs e)
+    {
+        Size size = TopLevel.GetTopLevel(_anchor)?.ClientSize ?? default;
+        _frame.Width = WidthFor(size.Width);
+        if (_options.ReadTargetAsync != null)
+            _frame.Height = size.Height > 0 ? Math.Min(MaximumHeight, size.Height) : MaximumHeight;
+    }
 
     private void OnSessionUpdated() => CheckCurrent();
 

@@ -56,9 +56,6 @@ public partial class ArchivePage
         bool Current() => !_ended && _available && _mediaSidebarShown && !_obscuredByGallery && ReferenceEquals(_thread, thread)
             && ReferenceEquals(SavedMediaSidebarRow, row);
         FavoriteAssetKey key = FavoriteAssetKey.From(thread.Summary.Id, row.Asset);
-        sidebar.ConfigureFavorite(() => Current() && row.FavoriteAvailable?.Invoke() == true, row.IsFavorite,
-            () => Current() ? row.ToggleFavoriteAsync?.Invoke() ?? Task.CompletedTask : Task.CompletedTask,
-            row.FavoriteError, row.FavoriteHold);
         bool ratingKnown = !row.RatingUnavailable && _mediaRatingError == null && GetMediaRating != null;
         PrivateTagStoreSnapshot? tags = _privateTags;
         Task<ILookup<GalleryAssetKey, GalleryEntry>>? entries = tags == null ? null : SavedSidebarEntries(thread);
@@ -72,6 +69,12 @@ public partial class ArchivePage
             return new SavedSidebarMetadata(subject == null ? null : tags.TagsOf(subject).Select(tag => tag.Name.Display).ToArray(), blocked);
         }, result => ratingKnown && result.Tags != null, Current, result =>
         {
+            sidebar.ConfigureFavorite(() => Current() && row.FavoriteAvailable?.Invoke() == true, row.IsFavorite,
+                () => Current() ? row.ToggleFavoriteAsync?.Invoke() ?? Task.CompletedTask : Task.CompletedTask,
+                row.FavoriteError, row.FavoriteHold);
+            sidebar.SetSourceFacts($"{thread.Summary.Id.Source} /{thread.Summary.Id.Board}/ · {thread.Summary.Id.Thread}",
+                null, null, row.Asset.Length, null, null,
+                provenance: MediaProvenanceText.Summary(null, row.Asset), hash: row.Asset.Sha256, previewOnly: row.Asset.PreviewOnly);
             sidebar.ConfigureRating(() => Current() && ratingKnown && SetMediaRatingAsync != null && CanChangeMediaRating?.Invoke(key) == true,
                 () => ratingKnown ? row.Rating : null, value => Current() ? SetMediaRatingAsync?.Invoke(key, value) ?? Task.CompletedTask : Task.CompletedTask,
                 readFailed: !ratingKnown);
@@ -123,12 +126,9 @@ public partial class ArchivePage
         string key = SavedSidebarKey(thread, row);
         (double Width, double Height) target = MediaSidebarTarget(sidebar);
         ReaderMediaLoadTicket ticket = sidebar.Load.Begin(key, target);
+        sidebar.BeginMetadataLoad();
         if (!ticket.UpToDate && !ticket.SameMedium) sidebar.SetImageVerification(entry.Kind == SavedMediaKind.Image ? null : true);
-        if (!ticket.SameMedium) sidebar.BeginMetadataLoad();
         sidebar.Describe(row.Version, row.Name, ticket.SameMedium ? _sidebarShownDetail : string.Empty, OpenMediaGallery != null, mediumKey: key);
-        sidebar.SetSourceFacts($"{entry.Key.Thread.Source} /{entry.Key.Thread.Board}/ · {entry.Key.Thread.Thread}",
-            null, null, row.Asset.Length, null, null,
-            provenance: MediaProvenanceText.Summary(null, row.Asset), hash: row.Asset.Sha256, previewOnly: row.Asset.PreviewOnly);
         ConfigureSavedMediaSidebarDecisions(sidebar, thread, row);
         OfferSavedSidebarVideo(entry, key);
         ScheduleSidebarAnnouncement(row.Name + " · " + row.Version);

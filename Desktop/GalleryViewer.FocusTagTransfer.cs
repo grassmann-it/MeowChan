@@ -65,7 +65,7 @@ internal sealed partial class GalleryViewer
             ? transfer.Offer(_taggingOwner?.ReadOwnTags()) : [];
 
     private bool CanCopyFocusTags(GalleryTagPanelController controller) =>
-        TaggingActionsAvailable && controller.Session.Ready && !controller.Session.IsSelection
+        !_detailsPending && TaggingActionsAvailable && controller.Session.Ready && !controller.Session.IsSelection
         && _entry is { } entry && entry.EntryKey == controller.Entry.EntryKey && AllowsMedia?.Invoke(entry) != false;
 
     private void RefreshFocusTagTransfer()

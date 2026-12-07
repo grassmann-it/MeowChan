@@ -418,7 +418,6 @@ public sealed partial class MediaPage
         }
         _panelWanted = row;
         if (!CanRunPanel || _panelObscured) { _panelDirty = true; return; }
-        _panel?.ColorLabelEditor?.Refresh();
         long now = _panelClock.ElapsedMilliseconds;
         if (_panelThrottle.Request(now)) { RefreshPanel(); return; }
         DispatcherTimer timer = _panelFollowTimer ??= CreatePanelTimer(() =>
@@ -482,6 +481,7 @@ public sealed partial class MediaPage
             return;
         }
         MediaLibraryEntry entry = row.Entry;
+        panel.BeginMetadataLoad();
         if (SetPanelBooruPictureTreatment(panel, row, resetReveal: !same) == BooruPreviewTreatment.Hide)
         {
             panel.ReleasePicture();
