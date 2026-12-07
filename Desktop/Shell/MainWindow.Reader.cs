@@ -85,6 +85,7 @@ public partial class MainWindow
                 {
                     _largeReaderOpen = true;
                     PauseInspectorPreviews();
+                    UpdateMediaFocusChrome();
                     RefreshReadingResumePresentation();
                 },
                 scope: () =>
@@ -99,6 +100,7 @@ public partial class MainWindow
             if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
             Exception failure = ArchivePage.RollBackReaderHosting(error,
                 () => ArchivePage.SetReaderCloseTarget(null),
+                UpdateMediaFocusChrome,
                 RefreshReadingResumePresentation);
             _readerRestoreOrigin = null;
             _readerOriginFocus = null;
@@ -141,6 +143,7 @@ public partial class MainWindow
         ArchivePage.AttachReader(pane);
         _largeReaderOpen = false;
         ArchivePage.SetReaderCloseTarget(null);
+        if (!_isClosing) UpdateMediaFocusChrome();
         if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
         RefreshReadingResumePresentation();
         if (restoreOrigin)

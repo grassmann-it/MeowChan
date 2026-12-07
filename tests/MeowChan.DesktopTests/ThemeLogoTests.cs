@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Skia;
 using Avalonia.Styling;
@@ -117,7 +118,7 @@ public sealed class ThemeLogoTests : IDisposable
         Assert.Matches(@"<Image x:Name=""WorkspaceLogo"" Width=""(\d+)"" Height=""\1""", mainAxaml);
         Assert.DoesNotContain("WorkspaceLogoDark", mainAxaml);
         Assert.DoesNotContain("WorkspaceLogoPair", mainAxaml);
-        Assert.Contains("ThemeLogo.Follow(WorkspaceLogo, variant => WorkspaceLogo.Source = ThemeLogo.BitmapFor(variant), owner: this);", mainCode);
+        Assert.Contains("ThemeLogo.FollowHeader(WorkspaceLogo, this);", mainCode);
         Assert.DoesNotContain("ThemeLogo.ShowPair(WorkspaceLogo", mainCode);
 
         string aboutAxaml = Read("Desktop/Views/About/AboutWindow.axaml"), aboutCode = Read("Desktop/Views/About/AboutWindow.axaml.cs");
@@ -251,8 +252,8 @@ public sealed class ThemeLogoTests : IDisposable
     public void TheNoMascotModeHidesOnlyTheHeaderPicture() => OnOwnedDispatcher(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        var header = new Border();
-        ThemeLogo.FollowVisibility(header);
+        var header = new Image();
+        ThemeLogo.FollowHeader(header);
         Assert.True(header.IsVisible);
 
         MascotStore.SetMode(Config.MascotModeHidden);
@@ -261,6 +262,33 @@ public sealed class ThemeLogoTests : IDisposable
 
         MascotStore.SetMode(Config.MascotModeBuiltin);
         Assert.True(header.IsVisible);
+    });
+
+    [Fact]
+    public void ReattachingTheHeaderRestoresTheSameMascot() => OnOwnedDispatcher(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var header = new Image();
+        var window = new Window { Content = header };
+        try
+        {
+            ThemeLogo.FollowHeader(header, window);
+            window.Show();
+            window.UpdateLayout();
+            var picture = Assert.IsType<Bitmap>(header.Source);
+
+            window.Content = null;
+            window.UpdateLayout();
+            header.Source = null;
+            header.IsVisible = false;
+            window.Content = header;
+            window.UpdateLayout();
+
+            Assert.Same(picture, header.Source);
+            Assert.True(header.IsEffectivelyVisible);
+            Assert.Equal(1d, header.Opacity);
+        }
+        finally { window.Close(); }
     });
 
     // Header, every open window and the tray follow a mascot change at once, without a restart.
@@ -290,7 +318,7 @@ public sealed class ThemeLogoTests : IDisposable
     public void ClosedWindowAndItsHeaderStopFollowingWhileAnOpenWindowStillUpdates() => OnOwnedDispatcher(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        var header = new Border();
+        var header = new Image();
         var closed = new Window { Content = header };
         var open = new Window();
         try
@@ -299,7 +327,7 @@ public sealed class ThemeLogoTests : IDisposable
             int openUpdates = 0;
             ThemeLogo.Follow(closed, _ => closed.Tag = ++closedUpdates);
             ThemeLogo.Follow(open, _ => open.Tag = ++openUpdates);
-            ThemeLogo.FollowVisibility(header, owner: closed);
+            ThemeLogo.FollowHeader(header, owner: closed);
             Assert.Equal(1, closedUpdates);
             Assert.Equal(1, openUpdates);
 
