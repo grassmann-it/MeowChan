@@ -141,7 +141,9 @@ public partial class ArchivePage
 
     private async void ArchiveSelectionChanged(object? sender)
     {
-        if (_updatingList || IsFilenameSearchOpen || _ended || !CanRead) return;
+        // Only the active view owns the selection. A hidden table can finish reconciling its
+        // mirrored selection during layout, after the synchronous update guard has been released.
+        if (!ReferenceEquals(sender, ArchiveSelectionList) || _updatingList || IsFilenameSearchOpen || _ended || !CanRead) return;
         IEnumerable<ArchiveThreadRow> selected = sender is DataGrid table ? table.SelectedItems.Cast<ArchiveThreadRow>()
             : (sender as ListBox ?? ArchiveThreads).SelectedItems!.Cast<ArchiveThreadRow>();
         _archiveSelectionIds.Clear();

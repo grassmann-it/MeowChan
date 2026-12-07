@@ -38,13 +38,14 @@ internal sealed class ToolbarSpacePlan
     {
         int[] offered = Enumerable.Range(0, items.Count).Where(i => items[i].Mode != ToolbarSpaceMode.Unavailable).ToArray();
         int[] candidates = offered.Where(i => items[i].Mode != ToolbarSpaceMode.Menu)
-            .OrderBy(i => items[i].Mode == ToolbarSpaceMode.Preferred).ThenBy(i => items[i].Priority).ToArray();
+            .OrderBy(i => !items[i].Pinned).ThenBy(i => items[i].Mode == ToolbarSpaceMode.Preferred)
+            .ThenBy(i => items[i].Priority).ToArray();
         var baseShown = new bool[items.Count];
         var baseLabelled = new bool[items.Count];
         foreach (int i in candidates)
         {
             ToolbarSpaceItem item = items[i];
-            baseShown[i] = item.Mode == ToolbarSpaceMode.Required || item.Pinned;
+            baseShown[i] = item.Mode == ToolbarSpaceMode.Required;
             baseLabelled[i] = baseShown[i] && CanLabel(item) && item.Label == ToolbarItemLabel.Text;
         }
 
@@ -52,6 +53,8 @@ internal sealed class ToolbarSpacePlan
         var labelled = (bool[])baseLabelled.Clone();
         List<ToolbarSpaceStep> steps = [];
         List<double> needs = [Need()];
+        // Pins rank ahead of other optional actions, but still have to fit beside the required controls.
+        foreach (int i in candidates.Where(i => items[i].Pinned)) Show(i);
         foreach (int i in candidates.Where(i => items[i].LabelClass == ToolbarLabelClass.Core).OrderBy(i => items[i].LabelRank))
         {
             if (!CanLabel(items[i])) continue;

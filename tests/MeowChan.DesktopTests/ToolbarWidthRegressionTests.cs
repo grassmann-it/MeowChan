@@ -25,7 +25,7 @@ public sealed class ToolbarWidthRegressionTests
             var tabs = page.FindControl<TabControl>("ArchiveContentTabs")!;
             var reader = page.FindControl<ActionToolBar>("ReaderToolbar")!;
             var selection = page.FindControl<ActionToolBar>("ReaderMediaActions")!;
-            foreach (int width in new[] { 1920, 1280, 800 })
+            foreach (int width in new[] { 1920, 1280, 800, 1280, 1920 })
             {
                 BooruReviewTestPlatform.Resize(window, width);
                 tabs.SelectedIndex = 0;
@@ -129,6 +129,7 @@ public sealed class ToolbarWidthRegressionTests
     {
         Assert.True(bar.IsEffectivelyVisible);
         var host = bar.DirectHost!;
+        Assert.InRange(bar.LabelDecisionWidth, host.Bounds.Width - 0.5, host.Bounds.Width + 0.5);
         Control[] actions = bar.GeneratedItems.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item)).ToArray();
         Panel menu = bar.OverflowHost!;
         Control[] parked = menu.Children.Where(item => item.IsVisible).ToArray();

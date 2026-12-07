@@ -90,20 +90,26 @@ public sealed class ToolbarSpacePlanTests
     }
 
     [Fact]
-    public void PinsAndForcedTextRemainInTheBasisEvenWhenItDoesNotFit()
+    public void PinsTakePrecedenceWhenTheyFitAndOtherwiseRemainInTheMenu()
     {
         ToolbarSpacePlan plan = Build(
             new(32, 90, 0, false, ToolbarSpaceMode.Required, 0, ToolbarLabelClass.Core, Label: ToolbarItemLabel.Text),
             new(32, 100, 1, false, ToolbarSpaceMode.Optional, 50, Label: ToolbarItemLabel.Icon, Pinned: true),
             new(32, 90, 1, false, ToolbarSpaceMode.Optional, 10, Label: ToolbarItemLabel.Text),
             new(32, 100, 1, false, ToolbarSpaceMode.Menu, 0, ToolbarLabelClass.Core, Label: ToolbarItemLabel.Text, Pinned: true));
-        Assert.Equal(178, plan.Needs[0]);
-        Assert.Equal(0, plan.Resolve(100, plan.Steps.Count));
+        Assert.Equal(130, plan.Needs[0]);
+        Assert.Equal(178, plan.Needs[1]);
+        Assert.Equal(0, plan.Resolve(177, plan.Steps.Count));
         bool[] shown = new bool[4], labelled = new bool[4];
         plan.Project(0, shown, labelled);
-        Assert.Equal(new[] { true, true, false, false }, shown);
+        Assert.Equal(new[] { true, false, false, false }, shown);
         Assert.Equal(new[] { true, false, false, false }, labelled);
-        Assert.Equal(new ToolbarSpaceStep[] { new(2, ToolbarSpaceOperation.Show), new(2, ToolbarSpaceOperation.Label) }, plan.Steps);
+        Assert.Equal(1, plan.Resolve(178, plan.Steps.Count));
+        plan.Project(1, shown, labelled);
+        Assert.Equal(new[] { true, true, false, false }, shown);
+        Assert.Equal(1, plan.Resolve(186, 0));
+        Assert.Equal(new ToolbarSpaceStep[] { new(1, ToolbarSpaceOperation.Show), new(2, ToolbarSpaceOperation.Show),
+            new(2, ToolbarSpaceOperation.Label) }, plan.Steps);
     }
 
     private static ToolbarSpacePlan Build(params ToolbarSpaceItem[] items) =>

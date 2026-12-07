@@ -1102,6 +1102,9 @@ public sealed class ActionToolBarPanel : StackPanel
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        // The saved-media tab reuses the panel after the old popup and its children were detached.
+        // Measure the inline templates in the current host before placing actions again.
+        Owner?.InvalidateLabelWidths();
         ActualThemeVariantChanged += OnThemeChanged;
         RefreshSeparatorBrush();
     }

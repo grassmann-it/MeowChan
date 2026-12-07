@@ -77,10 +77,14 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = false });
                 await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline);
                 await archive.MediaLoadTask.WaitAsync(Deadline);
-                Find<TabControl>(archive, "ArchiveContentTabs").SelectedIndex = 0;
+                TabControl tabs = Find<TabControl>(archive, "ArchiveContentTabs");
+                TabItem postsTab = Find<TabItem>(archive, "ArchivePostsTab");
+                Layout(window);
+                tabs.SelectedItem = postsTab;
                 ListBox posts = Find<ListBox>(archive, "ArchivePosts");
                 await BooruTestSupport.WaitAsync(() => posts.Items.Count > 0, "the archived posts");
                 posts.SelectedIndex = 0;
+                Assert.NotNull(posts.SelectedItem);
 
                 ActionToolBar bar = Find<ActionToolBar>(archive, "ReaderToolbar");
                 StackPanel header = Find<StackPanel>(archive, "ReaderHeaderRows");
@@ -92,6 +96,8 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     BooruReviewTestPlatform.Resize(window, width);
                     Layout(window);
                     Assert.Equal(width, window.ClientSize.Width, precision: 1);
+                    Assert.Equal(thread.Summary.Id, archive.CurrentThread?.Summary.Id);
+                    Assert.Same(postsTab, tabs.SelectedItem);
                     Assert.True(archive.ReaderShowsPosts);
                     Assert.True(bar.IsEffectivelyVisible && bar.Bounds.Width > 0);
                     Assert.True(copy.IsVisible);
@@ -409,7 +415,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 await BooruTestSupport.WaitAsync(() => archivePosts.Items.Count > 0, "the archived posts");
                 archivePosts.SelectedIndex = 0;
 
-                // Include optional thread tools so the compact toolbar also runs out of room.
+                // Include pinned thread tools so the compact toolbar also runs out of room.
                 const string barName = "ReaderToolbar";
                 ToolbarLayout toolbarLayout = new(ToolbarLabels.Text, [],
                     [new("reader.toolbar.thread-day", ToolbarPlacement.Bar, true),
@@ -508,6 +514,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     Assert.Equal(posts.Bounds.Width, header.Bounds.Width, precision: 1);
                     Assert.Equal(posts.Bounds.Width, bar.Bounds.Width, precision: 1);
                     Assert.InRange(bar.LabelDecisionWidth, inline.Bounds.Width - 1, inline.Bounds.Width + 1);
+                    Assert.True(bar.StepNeeds[bar.SpaceStep] <= inline.Bounds.Width + 0.5);
                     Assert.Same(switches, inline.Children[^1]);
                     Assert.Same(fullscreen, inline.Children[^2]);
                     Assert.True(threadsToggle.IsEffectivelyVisible && mediaToggle.IsEffectivelyVisible);
