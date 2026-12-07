@@ -8,18 +8,37 @@ public partial class Config
     internal const int BooruClosedTabsDepthMinimum = 1;
     internal const int BooruClosedTabsDepthMaximum = 50;
 
+    internal const int BooruTabMinWidthDefault = 112;
+    internal const int BooruTabMaxWidthDefault = 240;
+    internal const int BooruTabWidthMinimum = 80;
+    internal const int BooruTabWidthMaximum = 480;
+
+    public int BooruTabMinWidth { get; set; } = BooruTabMinWidthDefault;
+    public int BooruTabMaxWidth { get; set; } = BooruTabMaxWidthDefault;
     public int BooruClosedTabsDepth { get; set; } = BooruClosedTabsDepthDefault;
 
-    private void NormalizeBooruTabs() =>
+    private void NormalizeBooruTabs()
+    {
         BooruClosedTabsDepth = Math.Clamp(BooruClosedTabsDepth, BooruClosedTabsDepthMinimum, BooruClosedTabsDepthMaximum);
+        BooruTabMaxWidth = Math.Clamp(BooruTabMaxWidth, BooruTabWidthMinimum, BooruTabWidthMaximum);
+        BooruTabMinWidth = Math.Clamp(BooruTabMinWidth, BooruTabWidthMinimum, BooruTabMaxWidth);
+    }
 
     private void ValidateBooruTabs()
     {
         if (BooruClosedTabsDepth is < BooruClosedTabsDepthMinimum or > BooruClosedTabsDepthMaximum)
             throw new ArgumentOutOfRangeException(nameof(BooruClosedTabsDepth),
                 $"Supported range is {BooruClosedTabsDepthMinimum} to {BooruClosedTabsDepthMaximum}.");
+        if (BooruTabMaxWidth is < BooruTabWidthMinimum or > BooruTabWidthMaximum)
+            throw new ArgumentOutOfRangeException(nameof(BooruTabMaxWidth));
+        if (BooruTabMinWidth < BooruTabWidthMinimum || BooruTabMinWidth > BooruTabMaxWidth)
+            throw new ArgumentOutOfRangeException(nameof(BooruTabMinWidth));
     }
 
-    private void CopyBooruTabsFrom(Config source) =>
+    private void CopyBooruTabsFrom(Config source)
+    {
         BooruClosedTabsDepth = source.BooruClosedTabsDepth;
+        BooruTabMinWidth = source.BooruTabMinWidth;
+        BooruTabMaxWidth = source.BooruTabMaxWidth;
+    }
 }

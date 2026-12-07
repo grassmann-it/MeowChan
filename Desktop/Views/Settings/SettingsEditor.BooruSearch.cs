@@ -53,6 +53,19 @@ public partial class SettingsEditor
         Config.BooruClosedTabsDepthDefault, BooruClosedTabsDepthMinimum, BooruClosedTabsDepthMaximum);
     public string BooruClosedTabsDepthHelp => FieldHelp(nameof(BooruClosedTabsDepthInput), BooruClosedTabsDepthHint);
 
+    private decimal? _booruTabMinWidth;
+    private decimal? _booruTabMaxWidth;
+    public decimal? BooruTabMinWidth { get => _booruTabMinWidth; set => SetField(ref _booruTabMinWidth, value, nameof(BooruTabMinWidth)); }
+    public decimal? BooruTabMaxWidth { get => _booruTabMaxWidth; set => SetField(ref _booruTabMaxWidth, value, nameof(BooruTabMaxWidth)); }
+    public int BooruTabWidthMinimum => Config.BooruTabWidthMinimum;
+    public int BooruTabWidthMaximum => Config.BooruTabWidthMaximum;
+    public string BooruTabMinWidthLabel => Texts.T("settings.booru.tabMinWidth");
+    public string BooruTabMaxWidthLabel => Texts.T("settings.booru.tabMaxWidth");
+    public string BooruTabMinWidthHint => Texts.T("settings.booru.tabWidth.hint", Config.BooruTabMinWidthDefault);
+    public string BooruTabMaxWidthHint => Texts.T("settings.booru.tabWidth.hint", Config.BooruTabMaxWidthDefault);
+    public string BooruTabMinWidthHelp => FieldHelp(nameof(BooruTabMinWidthInput), BooruTabMinWidthHint);
+    public string BooruTabMaxWidthHelp => FieldHelp(nameof(BooruTabMaxWidthInput), BooruTabMaxWidthHint);
+
     private void LoadBooruSearchDraft(Config config)
     {
         LoadBooruTabTitleDraft(config);
@@ -65,6 +78,10 @@ public partial class SettingsEditor
         ResetNumber(BooruLocalTagSuggestionCountInput, config.BooruLocalTagSuggestionCount);
         BooruClosedTabsDepth = config.BooruClosedTabsDepth;
         ResetNumber(BooruClosedTabsDepthInput, config.BooruClosedTabsDepth);
+        BooruTabMinWidth = config.BooruTabMinWidth;
+        ResetNumber(BooruTabMinWidthInput, config.BooruTabMinWidth);
+        BooruTabMaxWidth = config.BooruTabMaxWidth;
+        ResetNumber(BooruTabMaxWidthInput, config.BooruTabMaxWidth);
     }
 
     private void ApplyBooruSearchDraft(Config candidate)
@@ -76,6 +93,8 @@ public partial class SettingsEditor
         candidate.BooruSearchPages = GetInteger(BooruSearchPages, BooruSearchPagesLabel, BooruSearchPagesMinimum, BooruSearchPagesMaximum);
         candidate.BooruSearchPostsPerPage = GetInteger(BooruSearchPostsPerPage, BooruSearchPostsPerPageLabel, BooruSearchPostsPerPageMinimum, BooruSearchPostsPerPageMaximum);
         candidate.BooruClosedTabsDepth = GetInteger(BooruClosedTabsDepth, BooruClosedTabsDepthLabel, BooruClosedTabsDepthMinimum, BooruClosedTabsDepthMaximum);
+        candidate.BooruTabMinWidth = GetInteger(BooruTabMinWidth, BooruTabMinWidthLabel, BooruTabWidthMinimum, BooruTabWidthMaximum);
+        candidate.BooruTabMaxWidth = GetInteger(BooruTabMaxWidth, BooruTabMaxWidthLabel, candidate.BooruTabMinWidth, BooruTabWidthMaximum);
     }
 
     private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> BooruSearchNumericFields()
@@ -86,10 +105,15 @@ public partial class SettingsEditor
         yield return (BooruSearchPostsPerPageInput, BooruSearchPostsPerPage, BooruSearchPostsPerPageLabel, string.Empty, BooruSearchPostsPerPageMinimum, BooruSearchPostsPerPageMaximum, true);
         yield return (BooruClosedTabsDepthInput, BooruClosedTabsDepth, BooruClosedTabsDepthLabel, string.Empty,
             BooruClosedTabsDepthMinimum, BooruClosedTabsDepthMaximum, true);
+        yield return (BooruTabMinWidthInput, BooruTabMinWidth, BooruTabMinWidthLabel, string.Empty,
+            BooruTabWidthMinimum, BooruTabWidthMaximum, true);
+        yield return (BooruTabMaxWidthInput, BooruTabMaxWidth, BooruTabMaxWidthLabel, string.Empty,
+            BooruTabMinWidth is { } min && min >= BooruTabWidthMinimum && min <= BooruTabWidthMaximum
+                ? min : BooruTabWidthMinimum, BooruTabWidthMaximum, true);
     }
 
     private void NotifyBooruSearchHelpChanged() => Raise([nameof(BooruSearchPagesHelp), nameof(BooruSearchPostsPerPageHelp),
-        nameof(BooruLocalTagSuggestionCountHelp), nameof(BooruClosedTabsDepthHelp)]);
+        nameof(BooruLocalTagSuggestionCountHelp), nameof(BooruClosedTabsDepthHelp), nameof(BooruTabMinWidthHelp), nameof(BooruTabMaxWidthHelp)]);
 
     private void RefreshBooruSearchLabels()
     {
@@ -97,7 +121,8 @@ public partial class SettingsEditor
         Raise([nameof(RestoreBooruSearchTabsLabel), nameof(RestoreBooruSearchTabsHint), nameof(BooruSearchPagesLabel),
             nameof(BooruSearchPagesHint), nameof(BooruSearchPostsPerPageLabel), nameof(BooruSearchPostsPerPageHint),
             nameof(BooruLocalTagSuggestionCountLabel), nameof(BooruLocalTagSuggestionCountHint),
-            nameof(BooruClosedTabsDepthLabel), nameof(BooruClosedTabsDepthHint)]);
+            nameof(BooruClosedTabsDepthLabel), nameof(BooruClosedTabsDepthHint), nameof(BooruTabMinWidthLabel), nameof(BooruTabMaxWidthLabel),
+            nameof(BooruTabMinWidthHint), nameof(BooruTabMaxWidthHint)]);
         NotifyBooruSearchHelpChanged();
     }
 }

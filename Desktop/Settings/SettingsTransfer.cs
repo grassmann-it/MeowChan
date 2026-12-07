@@ -624,6 +624,8 @@ public static class SettingsTransfer
             BooruTabSourcePrefixes = new(source.BooruTabSourcePrefixes, StringComparer.Ordinal),
             BooruLocalTagSuggestionCount = source.BooruLocalTagSuggestionCount,
             BooruClosedTabsDepth = source.BooruClosedTabsDepth,
+            BooruTabMinWidth = source.BooruTabMinWidth,
+            BooruTabMaxWidth = source.BooruTabMaxWidth,
             BooruSavedTabs = source.BooruSavedTabs,
             BooruSavedResultsPerTab = source.BooruSavedResultsPerTab,
             BooruGallerySampleMiB = source.BooruGallerySampleMiB,

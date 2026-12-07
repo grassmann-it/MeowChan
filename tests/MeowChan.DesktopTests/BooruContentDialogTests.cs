@@ -60,15 +60,11 @@ public sealed class BooruContentDialogTests
     private static async Task<BooruContentDialog> EditContentAsync(MainWindow window, BooruPage page)
     {
         window.UpdateLayout();
-        Button more = ById<Button>(page.View.Header, "BooruMore");
-        Assert.Same(window, TopLevel.GetTopLevel(more));
-        Assert.True(more.IsEffectivelyVisible && more.IsEffectivelyEnabled);
-        Click(more);
-        ContextMenu menu = Assert.IsType<ContextMenu>(more.ContextMenu);
-        Assert.True(menu.IsOpen);
-        MenuItem edit = Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == "BooruContentSettings");
-        Assert.True(edit.IsEffectivelyEnabled && edit.Command!.CanExecute(edit.CommandParameter));
-        edit.Command!.Execute(edit.CommandParameter);
+        Button shield = ById<Button>(page.View.Header, "BooruContentSettings");
+        Assert.Same(window, TopLevel.GetTopLevel(shield));
+        Assert.True(shield.IsEffectivelyVisible && shield.IsEffectivelyEnabled);
+        Assert.Equal("shield", IconButtons.KeyOf(shield));
+        Click(shield);
         await BooruTestSupport.WaitAsync(() => window.OwnedWindows.OfType<BooruContentDialog>().Any(dialog => dialog.IsVisible),
             "the content rules dialog");
         return Assert.Single(window.OwnedWindows.OfType<BooruContentDialog>());

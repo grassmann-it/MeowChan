@@ -18,12 +18,15 @@ public sealed class BooruSearchTabsViewToggleTests
 {
     [Theory]
     [InlineData(800, false, "de", 1.0, 1)]
-    [InlineData(800, true, "ru", 1.5, 8)]
-    [InlineData(1280, false, "ru", 1.25, 8)]
+    [InlineData(800, true, "ru", 1.5, 10)]
+    [InlineData(800, false, "de", 1.25, 30)]
     [InlineData(1280, true, "de", 1.5, 1)]
-    [InlineData(1920, false, "de", 1.5, 8)]
+    [InlineData(1280, false, "ru", 1.25, 10)]
+    [InlineData(1280, true, "ru", 1.0, 30)]
     [InlineData(1920, true, "ru", 1.25, 1)]
-    public void TheTwoRowsAndGalleryUseTheRealPageWidth(int width, bool compactDensity, string language, double scaling, int tabs) =>
+    [InlineData(1920, false, "de", 1.5, 10)]
+    [InlineData(1920, false, "ru", 1.0, 30)]
+    public void BrowserRowsAndResultToolbarUseTheRealPageWidth(int width, bool compactDensity, string language, double scaling, int tabs) =>
         BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -39,7 +42,8 @@ public sealed class BooruSearchTabsViewToggleTests
         using BooruPage page = new(primary, [primary, alternate]);
         page.View.SearchTabsLimit = () => tabs + 2;
         Window window = new() { Content = page, Width = width, Height = 680 };
-        var settings = new Config { CompactDensity = compactDensity };
+        var settings = new Config { CompactDensity = compactDensity, BooruTabMinWidth = 144, BooruTabMaxWidth = 156 };
+        page.View.ApplyListProfile(settings);
         var tokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, settings.PersonalDesignTokens).Tokens!;
         DesignTokenRuntime.WriteResources(Assert.IsType<ResourceDictionary>(window.Resources), tokens);
         try
@@ -64,6 +68,46 @@ public sealed class BooruSearchTabsViewToggleTests
             var source = Find<ComboBox>("BooruSourcePicker");
             var resultTools = Find<Control>("BooruResultTools");
             var searchToolbar = Find<Control>("BooruSearchToolbar");
+            var tabRow = Find<Control>("BooruHeaderTabs");
+            var actions = Find<Control>("BooruPageActions");
+            var strip = Find<ScrollViewer>("BooruTabStrip");
+            var left = Find<Button>("BooruScrollTabsLeft");
+            var right = Find<Button>("BooruScrollTabsRight");
+            var plus = Find<Button>(BooruWorkbenchView.NewSearchTabName);
+            var mode = Find<ComboBox>(BooruWorkbenchView.ModeName);
+            var filter = Find<Button>(BooruWorkbenchView.SearchOverflowName);
+            var submit = Find<Button>(BooruWorkbenchView.SubmitName);
+            var items = view.Tabs.Items.OfType<TabItem>().Where(tab => tab.Tag is int).ToArray();
+            Assert.Equal(tabs, items.Length);
+            Assert.Equal(tabs, strip.GetVisualDescendants().OfType<Button>().Count(button => button.Name == BooruWorkbenchView.CloseSearchTabName));
+            Assert.All(items, tab => Assert.InRange(tab.Bounds.Width, settings.BooruTabMinWidth - tolerance, settings.BooruTabMaxWidth + tolerance));
+            Assert.Same(items[^1], view.Tabs.SelectedItem);
+            Near(4, Bounds(plus).Left - Bounds(items[^1]).Right);
+            Assert.True(Bounds(plus).Right <= Bounds(strip).Right + tolerance);
+
+            bool overflow = tabs == 30 || (tabs == 10 && width <= 1280);
+            Assert.Equal(overflow, left.IsEffectivelyVisible && right.IsEffectivelyVisible);
+            Assert.Equal(overflow, strip.Extent.Width > strip.Viewport.Width + tolerance);
+            if (overflow)
+            {
+                double end = strip.Offset.X;
+                Assert.True(end > 0 && left.IsEnabled && !right.IsEnabled);
+                left.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Settle();
+                Assert.True(strip.Offset.X < end && right.IsEnabled);
+                right.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Settle();
+                Near(end, strip.Offset.X);
+                Assert.Same(items[^1], view.Tabs.SelectedItem);
+
+                strip.Offset = new Vector(items[0].Bounds.Width - 10, 0);
+                Settle();
+                Assert.Equal(0d, items[0].Opacity);
+                Assert.False(items[0].IsHitTestVisible);
+                Assert.Equal(1d, items[1].Opacity);
+                strip.Offset = new Vector(end, 0);
+                Settle();
+            }
 
             CheckGeometry();
             Rect open = Bounds(view.Gallery.Stage);
@@ -99,11 +143,19 @@ public sealed class BooruSearchTabsViewToggleTests
                 Near(12, Bounds(Find<Control>("BooruPageToolbar")).Left);
                 Near(12, Bounds(resultTools).Left);
                 Near(12, Bounds(view.Gallery.Stage).Left);
-                Near(4 + height / 2, Bounds(input).Center.Y);
-                Near(4 + height + 8 + height / 2, Bounds(position).Center.Y);
-                Near(compactDensity ? 76 : 84, Bounds(view.Gallery.Stage).Top);
+                Near(4 + height / 2, Bounds(tabRow).Center.Y);
+                Near(Bounds(tabRow).Center.Y, Bounds(actions).Center.Y);
+                Assert.True(Bounds(tabRow).Right < Bounds(actions).Left);
+                Near(4 + height + 8 + height / 2, Bounds(input).Center.Y);
+                Near(4 + 2 * (height + 8) + height / 2, Bounds(position).Center.Y);
+                Near(4 + 3 * (height + 8), Bounds(view.Gallery.Stage).Top);
                 Near(page.Bounds.Width - 12, Bounds(toggle).Right);
-                Assert.InRange(input.Bounds.Width, 160, 512 + tolerance);
+                Assert.True(input.Bounds.Width >= 160);
+                Assert.True(mode.IsEffectivelyVisible);
+                Near(6, Bounds(input).Left - Bounds(mode).Right);
+                Near(6, Bounds(submit).Left - Bounds(input).Right);
+                Near(6, Bounds(filter).Left - Bounds(submit).Right);
+                Near(Bounds(searchToolbar).Right, Bounds(filter).Right);
                 TrimTipTextBlock sourceLabel = Assert.Single(source.GetVisualDescendants().OfType<TrimTipTextBlock>(),
                     label => label.Text == search.ProviderName);
                 if (width == 1920)
@@ -118,12 +170,11 @@ public sealed class BooruSearchTabsViewToggleTests
                 }
                 Assert.Equal(search.ProviderName, ToolTip.GetTip(source));
                 Assert.True(Bounds(source).Right < Bounds(input).Left);
-                Assert.True(Bounds(view.Tabs).Right <= Bounds(searchToolbar).Left + tolerance);
-                Assert.True(Bounds(Find<Button>(BooruWorkbenchView.NewSearchTabName)).Right <= Bounds(searchToolbar).Left + tolerance);
+                Assert.True(Bounds(view.Tabs).Bottom < Bounds(searchToolbar).Top);
+                Near(Bounds(view.Tabs).Left, Bounds(searchToolbar).Left);
                 Assert.True(Bounds(previous).Right < Bounds(position).Left && Bounds(position).Right < Bounds(next).Left);
                 Near(16, Bounds(split).Left - Bounds(next).Right);
                 Assert.True(Bounds(split).Right < Bounds(view.ViewToggle).Left);
-                Assert.True(view.Tabs.Bounds.Width < resultTools.Bounds.Width / 2);
                 AssertLabels(width >= 1280);
             }
 
@@ -132,7 +183,7 @@ public sealed class BooruSearchTabsViewToggleTests
                 foreach (ToggleButton segment in new[] { view.ViewToggle.First, view.ViewToggle.Second, view.ViewToggle.Third })
                 {
                     TextBlock label = Assert.Single(Assert.IsAssignableFrom<Panel>(segment.Content).Children.OfType<TextBlock>());
-                    Assert.Equal(visible, label.IsEffectivelyVisible);
+                    Assert.Equal(visible ? 1d : 0d, label.Opacity);
                     Assert.Equal(label.Text, AutomationProperties.GetName(segment));
                 }
             }
@@ -143,8 +194,11 @@ public sealed class BooruSearchTabsViewToggleTests
             void Near(double expected, double actual) => Assert.InRange(Math.Abs(expected - actual), 0, tolerance);
             void Settle()
             {
-                Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout();
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                }
             }
         }
         finally

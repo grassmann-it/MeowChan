@@ -1977,6 +1977,30 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruTabMinWidthFieldLabel" Text="{Binding BooruTabMinWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruTabMinWidthHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="BooruTabMinWidthInput" AutomationProperties.AutomationId="BooruTabMinWidthInput" Value="{Binding BooruTabMinWidth, Mode=TwoWay}" Minimum="{Binding BooruTabWidthMinimum, Mode=OneTime}" Maximum="{Binding BooruTabWidthMaximum, Mode=OneTime}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=BooruTabMinWidthFieldLabel}" AutomationProperties.Name="{Binding BooruTabMinWidthLabel}" AutomationProperties.HelpText="{Binding BooruTabMinWidthHelp}" />
+                                <TextBlock x:Name="BooruTabMinWidthInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruTabMaxWidthFieldLabel" Text="{Binding BooruTabMaxWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruTabMaxWidthHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="BooruTabMaxWidthInput" AutomationProperties.AutomationId="BooruTabMaxWidthInput" Value="{Binding BooruTabMaxWidth, Mode=TwoWay}" Minimum="{Binding BooruTabWidthMinimum, Mode=OneTime}" Maximum="{Binding BooruTabWidthMaximum, Mode=OneTime}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=BooruTabMaxWidthFieldLabel}" AutomationProperties.Name="{Binding BooruTabMaxWidthLabel}" AutomationProperties.HelpText="{Binding BooruTabMaxWidthHelp}" />
+                                <TextBlock x:Name="BooruTabMaxWidthInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                     <TextBlock x:Name="SettingsTaggingHeading" Text="{Binding TaggingGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">

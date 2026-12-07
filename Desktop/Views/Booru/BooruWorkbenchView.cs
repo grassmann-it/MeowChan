@@ -139,7 +139,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private int _localTagSelection = -1;
     private readonly Button _submit = new() { Name = SubmitName };
     private readonly Button _cancel = new() { Name = CancelName, IsVisible = false };
-    // Why the field is not accepted, shown under it: the red border alone is colour only.
+    // Keep the error visible in the status area and associated with the field through its help text.
     private readonly TextBlock _inputIssue = new() { Name = InputIssueName, Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly Border _statusHost = new() { Name = StatusName };
     private readonly TextBlock _statusText = new() { TextWrapping = TextWrapping.Wrap };
@@ -349,7 +349,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private BooruListLayoutSettings ListLayout => _listProfile?.BooruListLayout ?? BooruListLayoutSettings.Default;
     private int HiddenTagTooltipLimit => _listProfile?.BooruHiddenTagTooltipLimit ?? Config.BooruHiddenTagTooltipLimitDefault;
 
-    internal void ApplyListProfile(Config config) => _listProfile = config;
+    internal void ApplyListProfile(Config config)
+    {
+        _listProfile = config;
+        foreach (SearchTabControl tab in _searchItems.Values) ApplyTabWidth(tab.Item);
+        ApplyTabWidth(_watchersTab);
+    }
 
     private int TagsShown() => Math.Clamp(ResultTagsShown?.Invoke() ?? _listProfile?.BooruResultTagsShown ?? MeowChan.Config.BooruResultTagsShownDefault,
         MeowChan.Config.BooruResultTagsShownMinimum, MeowChan.Config.BooruResultTagsShownMaximum);
@@ -422,7 +427,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         AutomationProperties.SetAutomationId(_localTagStatus, LocalTagStatusName);
         AutomationProperties.SetLiveSetting(_localTagStatus, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_inputIssue, AutomationLiveSetting.Polite);
-        return new StackPanel { Spacing = WorkspaceTokens.Space(4), Children = { BuildToolbarHeader(), _inputIssue } };
+        return BuildToolbarHeader();
     }
 
     private Control BuildBody() => new Grid
@@ -503,7 +508,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         StackPanel statusLines = new()
         {
             Spacing = WorkspaceTokens.Space(4),
-            Children = { _noticeHost, BuildBulkStatus(), BuildDisabledSourcePanel(), _statusHost }
+            Children = { _inputIssue, _noticeHost, BuildBulkStatus(), BuildDisabledSourcePanel(), _statusHost }
         };
         Grid.SetIsSharedSizeScope(_results, true);
         AutomationProperties.SetAutomationId(_resultScroll, _resultScroll.Name);
@@ -2002,6 +2007,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _closed = true;
         DetachSuggestionEvents();
         DisposePreviewPrivacy();
+        CancelTabDrag();
         CloseSearchMemory();
         DismissSearchPopups();
         _pageMenu.Dispose();

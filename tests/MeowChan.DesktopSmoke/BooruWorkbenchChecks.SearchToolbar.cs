@@ -78,8 +78,8 @@ internal static partial class BooruWorkbenchChecks
                 picker.SelectedItem = e926;
                 input.Text = "landscape rating:s";
                 await SettleAsync(window);
-                CheckRow(picker, input, submit, overflow);
-                Require(input.Bounds.Width is >= 320 and <= 512 && overflow.IsEffectivelyVisible
+                CheckRow(picker, mode, input, submit, overflow);
+                Require(input.Bounds.Width >= 320 && overflow.IsEffectivelyVisible
                     && AutomationProperties.GetName(overflow) == Texts.T("booru.toolbar.filterActive"),
                     "The e926 filter lost its active rating.");
                 foreach (WorkView view in new[] { WorkView.Barebones, WorkView.Simple, WorkView.Advanced })
@@ -100,18 +100,20 @@ internal static partial class BooruWorkbenchChecks
                 picker.IsDropDownOpen = false;
                 await Program.WaitUntilAsync(() => !picker.IsDropDownOpen && page.Model.Search.View.Input == "landscape rating:s");
 
-                foreach (int width in new[] { 760, 640 })
+                foreach (int width in new[] { 760, 640, 420 })
                 {
                     input.Text = width == 760 ? string.Empty : "landscape rating:s";
                     await ResizeAsync(width);
-                    CheckRow(picker, input, submit, overflow);
-                    Require(input.Bounds.Width >= 160 && !mode.IsEffectivelyVisible,
-                        "The middle-width Booru toolbar did not preserve the input and move mode into the filter.");
+                    bool showMode = width >= 640;
+                    if (showMode) CheckRow(picker, mode, input, submit, overflow);
+                    else CheckRow(picker, input, submit, overflow);
+                    Require(input.Bounds.Width >= 160 && mode.IsEffectivelyVisible == showMode,
+                        "The Booru search row did not preserve the input and the expected search mode control.");
                     Require(overflow.Focus(NavigationMethod.Tab), "The overflow button could not take keyboard focus.");
                     menu.ShowAt(overflow);
                     await Program.WaitUntilAsync(() => menu.IsOpen);
-                    Require(menu.Items.OfType<MenuItem>().Any(item => Equals(item.Header, Texts.T("booru.ui.mode.tags"))),
-                        "The compact filter lost its mode choices.");
+                    Require(menu.Items.OfType<MenuItem>().Any(item => Equals(item.Header, Texts.T("booru.ui.mode.tags"))) == !showMode,
+                        "The filter must offer mode choices when the picker is hidden.");
                     if (width == 760)
                         Require(!menu.Items.OfType<MenuItem>().Any(item => ((string?)AutomationProperties.GetAutomationId(item)) == "booru.search.download-all"),
                             "The empty query offered a download of the entire search.");
@@ -126,7 +128,7 @@ internal static partial class BooruWorkbenchChecks
                 await SettleAsync(window);
                 CheckRow(picker, input, submit, overflow);
                 Require(SearchLayoutBounds(page.View.Tabs, window).Bottom < SearchLayoutBounds(input, window).Top && input.Bounds.Width >= 160,
-                    "At 340 DIP the search must wrap below the tab strip.");
+                    "At 340 DIP the search must stay below the tab strip and keep its editable width.");
                 Capture(window, shots, prefix + "-340-wrap");
                 Require(sources.Sum(source => ((FakeBooruSearchPort)source.Search).Requests) == searches && h.Watchers.Checks == 0,
                     "Resize, source selection or menu use called a provider before search.");
@@ -147,8 +149,8 @@ internal static partial class BooruWorkbenchChecks
                 Texts.SetLanguage("en");
                 picker.SelectedItem = e926;
                 await ResizeAsync(1380);
-                CheckRow(picker, input, submit, overflow);
-                Require(overflow.IsEffectivelyVisible && !cancel.IsEffectivelyVisible && input.Bounds.Width is >= 320 and <= 512,
+                CheckRow(picker, mode, input, submit, overflow);
+                Require(overflow.IsEffectivelyVisible && !cancel.IsEffectivelyVisible && input.Bounds.Width >= 320,
                     "The wide toolbar did not recover after resizing and canceling.");
             }
 
@@ -165,6 +167,8 @@ internal static partial class BooruWorkbenchChecks
                             $"{control.Name} {box} does not follow {left} in the search row.");
                     previous = box;
                 }
+                Require(previous is { } end && Math.Abs(end.Right - toolbar.Right) <= 1,
+                    "The search row does not use all available width.");
             }
 
             async Task ResizeAsync(int width)

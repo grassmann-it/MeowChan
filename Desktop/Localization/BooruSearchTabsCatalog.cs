@@ -60,6 +60,8 @@ internal static class BooruSearchTabsCatalog
         ("settings.booru.newSearchTarget.current", "Current tab", "Aktueller Tab"),
         ("booru.tabs.searchTabs", "Search tabs", "Such-Tabs"),
         ("booru.tabs.new", "New search tab", "Neuer Such-Tab"),
+        ("booru.tabs.scrollLeft", "Scroll tabs left", "Tabs nach links scrollen"),
+        ("booru.tabs.scrollRight", "Scroll tabs right", "Tabs nach rechts scrollen"),
         ("booru.tabs.menuHint", "Right-click or press Shift+F10 to open the tab menu.", "Rechtsklick oder Umschalt+F10 öffnet das Tab-Menü."),
         ("booru.tabs.rename", "Rename tab", "Tab umbenennen"),
         ("booru.tabs.rename.name", "Tab name", "Tab-Name"),
@@ -114,6 +116,9 @@ internal static class BooruSearchTabsCatalog
         ("booru.bulk.pageRunning", "Queueing page {0} of “{1}”: posts checked {2}, queued {3}.", "Seite {0} von „{1}“ wird eingereiht: geprüfte Posts {2}, eingereiht {3}."),
         ("booru.bulk.pageResult", "Download page {0} of “{1}”: posts {2}, queued {3}, already queued {4}, already saved {5}, no original offered {6}, failed {7}.", "Seite {0} von „{1}“: Posts {2}, eingereiht {3}, schon in der Warteschlange {4}, schon gespeichert {5}, ohne angebotenes Original {6}, fehlgeschlagen {7}."),
         ("settings.booru.localTagSuggestionCount", "Maximum local Booru tag suggestions", "Höchstzahl lokaler Booru-Tagvorschläge"),
+        ("settings.booru.tabMinWidth", "Minimum Booru tab width", "Mindestbreite für Booru-Tabs"),
+        ("settings.booru.tabMaxWidth", "Maximum Booru tab width", "Maximalbreite für Booru-Tabs"),
+        ("settings.booru.tabWidth.hint", "Width in device-independent pixels (DIP). Default: {0}.", "Breite in geräteunabhängigen Pixeln (DIP). Standard: {0}."),
         ("settings.booru.closedTabsDepth", "Closed Booru tabs kept for reopening", "Gemerkte geschlossene Booru-Tabs"),
         ("settings.booru.closedTabsDepth.hint", "Maximum closed Booru search tabs kept in this session. Default: {0} (range: {1}–{2}).", "Höchstzahl geschlossener Booru-Such-Tabs zum Wiederöffnen in dieser Sitzung. Standard: {0} (Bereich: {1}–{2})."),
     };
