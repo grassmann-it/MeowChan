@@ -49,6 +49,45 @@ public sealed class InspectorMediaRetryTests
     });
 
     [Fact]
+    public void ProblemRowsRecycleWhenSwitchingInspectorTabs() => Run(fixture =>
+    {
+        DesktopThreadEntry thread = Thread(1, status: MediaWorkStatus.Expired, targetVolume: "fixture-volume");
+        ThreadWorkSnapshot work = thread.Snapshot.Work!;
+        thread = thread with { Snapshot = thread.Snapshot with
+        {
+            Work = work with { Media = [work.Media[0] with { HttpStatus = 404 }] }
+        } };
+        fixture.ShowThreads([thread], 1);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.SelectInspectorTab("InspectorProblemsTab");
+
+        ListBox list = fixture.Find<ListBox>("InspectorProblemList");
+        var source = list.ItemsSource;
+        Assert.Equal(2, list.ItemCount);
+        Assert.Single(list.GetVisualDescendants().OfType<VirtualizingStackPanel>());
+        Assert.NotNull(list.ContainerFromIndex(0));
+
+        fixture.CallWindow("RefreshWorkspaceInspector");
+        Assert.Same(source, list.ItemsSource);
+
+        int cleared = 0;
+        list.ContainerClearing += (_, _) => cleared++;
+        fixture.SelectInspectorTab("InspectorInfoTab");
+        Assert.Null(list.ItemsSource);
+        Assert.True(cleared > 0);
+
+        fixture.SelectInspectorTab("InspectorProblemsTab");
+        Assert.NotSame(source, list.ItemsSource);
+        Assert.Equal(2, list.ItemCount);
+        Assert.Contains(list.GetVisualDescendants().OfType<TextBlock>(), block =>
+            block.Classes.Contains("card-title") && block.Text == "404");
+        Assert.Contains(list.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == "media.png");
+        Assert.IsType<Control>(list.ItemTemplate!.Build(null));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public void RetryKeepsTheDisplayedWatchWhileRowsAreUpdatingAndRechecksTheSelection() => Run(fixture =>
     {
         fixture.ShowThreads([Thread(1, status: MediaWorkStatus.NeedsIntervention, targetVolume: "fixture-volume"),

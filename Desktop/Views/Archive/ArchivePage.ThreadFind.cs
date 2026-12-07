@@ -49,7 +49,8 @@ public partial class ArchivePage
             if (e.Property == TextBox.TextProperty) ScheduleThreadFindSearch();
         };
         ReaderFindDetails.AddHandler(KeyDownEvent, OnThreadFindKeyDown, RoutingStrategies.Tunnel);
-        ReaderFindResults.ItemTemplate = new FuncDataTemplate<int>((index, _) => BuildThreadFindRow(index));
+        ReaderFindResults.ItemTemplate = new FuncDataTemplate<int?>((item, _) =>
+            item is int index ? BuildThreadFindRow(index) : new Control());
         ListRowActions.OnActivate(ReaderFindResults, ActivateSelectedThreadFindRow);
         // A click on a hit row jumps straight to it; programmatic selection (cursor sync) does not.
         ReaderFindResults.SelectionChanged += (_, _) =>
