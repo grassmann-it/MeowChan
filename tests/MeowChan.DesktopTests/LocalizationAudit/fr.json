@@ -212,5 +212,6 @@
   "booru.toolbar.original": {"text": "Original", "reason": "“Original” is also the local label for the original file."},
   "booru.toolbar.page": {"text": "Page {0}", "reason": "French also uses “Page” for a numbered results page."},
   "booru.toolbar.postPageShort": {"text": "{0}/{1} · P. {2}", "reason": "The compact French label uses the same numbers and page abbreviation."},
-  "booru.toolbar.tags": {"text": "Tags", "reason": "“Tags” is shared terminology in the local Booru interface."}
+  "booru.toolbar.tags": {"text": "Tags", "reason": "“Tags” is shared terminology in the local Booru interface."},
+  "booru.facts.original": {"text": "Original", "reason": "Same-spelling French term “Original” for the original file in the Details panel."}
 }

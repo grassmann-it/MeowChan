@@ -61,7 +61,7 @@ public sealed class BooruSearchTabsViewToggleTests
             double tolerance = 1 / scaling + 0.0001;
             var input = Find<TextBox>(BooruWorkbenchView.InputName);
             var position = Find<Button>("BooruResultPosition");
-            var toggle = Find<ToggleButton>("BooruGalleryTagsToggle");
+            var toggle = Find<ToggleButton>("BooruMediaToggle");
             var previous = Find<Button>(BooruWorkbenchView.PreviousName);
             var next = Find<Button>(BooruWorkbenchView.NextName);
             var split = Find<Control>("BooruGallerySplit");
@@ -110,23 +110,25 @@ public sealed class BooruSearchTabsViewToggleTests
             }
 
             CheckGeometry();
-            Rect open = Bounds(view.Gallery.Stage);
-            Assert.True(toggle.IsChecked);
-            var dock = Find<Control>("BooruGalleryDockRight");
-            Near(8, Bounds(dock).Left - open.Right);
-            Near(224, Bounds(dock).Width);
-            Near(page.Bounds.Width - 12, Bounds(dock).Right);
-            var tagList = Find<ScrollViewer>("BooruGalleryTags");
-            Assert.True(tagList.Focus());
+            // booru-design-final 3.3: the gallery shares the Details panel of the list and the grid (inline from 728 DIP).
+            Rect closed = Bounds(view.Gallery.Stage);
+            Assert.False(toggle.IsChecked);
+            Near(page.Bounds.Width - 12, closed.Right);
             toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Settle();
-            Assert.False(dock.IsEffectivelyVisible);
+            var panel = Find<Control>("BooruMediaSidebar");
+            Assert.True(toggle.IsChecked == true && panel.IsEffectivelyVisible);
+            Near(page.Bounds.Width - 12, Bounds(panel).Right);
+            Near(8, Bounds(panel).Left - Bounds(view.Gallery.Stage).Right);
+            Assert.True(Bounds(view.Gallery.Stage).Width >= 480 - tolerance);
+            Assert.True(Find<ToggleButton>("BooruMediaTagsHeader").Focus());
+            toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Settle();
+            Assert.False(panel.IsEffectivelyVisible);
             Assert.False(toggle.IsChecked);
             Assert.True(view.Gallery.Stage.IsFocused);
-            Near(232, Bounds(view.Gallery.Stage).Width - open.Width);
+            Near(closed.Width, Bounds(view.Gallery.Stage).Width);
             Near(page.Bounds.Width - 12, Bounds(view.Gallery.Stage).Right);
-            toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            Settle();
 
             Rect[] original = Snapshot();
             BooruReviewTestPlatform.Resize(window, width == 800 ? 1920 : 800);

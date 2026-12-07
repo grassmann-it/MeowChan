@@ -247,8 +247,7 @@ internal sealed partial class BooruWorkbenchView
             _height = ToolbarHeight(this);
             var segments = _view.ResultSegments();
             double[] labelWidths = Array.ConvertAll(segments, item => Math.Clamp(item.Label.NaturalWidth(_height), 92, 130));
-            double tagsWidth = _view._tagsToggle.IsVisible ? Math.Clamp(_view._tagsLabel.NaturalWidth(_height), 92, 134) : 0;
-            double panelWidth = (_view._mediaToggle.IsVisible ? _height : 0) + tagsWidth;
+            double panelWidth = _view._mediaToggle.IsVisible ? Math.Clamp(_view._detailsLabel.NaturalWidth(_height), 92, 134) : 0;
             double leadingWidth = (_view._pager.IsVisible ? 268 : 0) + (_view._gallerySplit.IsVisible ? 204 + ToolbarGroupGap : 0);
             double trailingWidth = 0;
             foreach (double labelWidth in labelWidths) trailingWidth += labelWidth;
@@ -258,8 +257,8 @@ internal sealed partial class BooruWorkbenchView
             _view._compactResults = compact;
             _view._compactTileSizes = width < 536;
             _view._sizeGroup.IsVisible = _view._resultView == BooruResultView.Grid && !_view._compactTileSizes;
-            _view._tagsLabel.ShowLabel = !compact;
-            _view._tagsToggle.Width = compact ? _height : Math.Max(_height, tagsWidth);
+            _view._detailsLabel.ShowLabel = !compact;
+            _view._mediaToggle.Width = compact ? _height : Math.Max(_height, panelWidth);
             _view._previous.Width = _view._next.Width = _height;
             _view._pager.ColumnSpacing = ToolbarGap;
             _view._position.Width = (compact ? 184 : 268) - 2 * (_height + ToolbarGap);

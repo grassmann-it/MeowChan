@@ -78,11 +78,8 @@ internal sealed partial class BooruWorkbenchView
         {
             if (CurrentGalleryTarget(postId) is { } target) OpenResultViewer(target);
         };
-        _gallery.OpenOriginalSource = url =>
-        {
-            if (_gallery.CurrentPostId is { } postId && CurrentGalleryTarget(postId) is { } target)
-                OpenActions.Start(() => OpenLinkAsync(url, target), "booru.attribution");
-        };
+        // The stage reports its picture and sample through the panel's refresh (the "Shown" fact of the Details panel).
+        _gallery.StageChanged = () => _mediaSidebar.FactsRefreshRequested?.Invoke();
         _gallery.LeaveRequested = LeaveGallery;
         _resultScroll.PropertyChanged += (_, e) =>
         {

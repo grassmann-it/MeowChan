@@ -19,9 +19,7 @@ internal sealed partial class BooruWorkbenchView
         Name = "BooruGallerySplit", Orientation = Orientation.Horizontal, IsVisible = false
     };
     private readonly Button _galleryMore = new() { Name = "BooruGalleryActions", Classes = { "split-menu" } };
-    private readonly ToggleButton _tagsToggle = new() { Name = "BooruGalleryTagsToggle", Classes = { "toolbar-toggle" } };
     private readonly ToolbarLabel _downloadLabel = new("download-cloud");
-    private readonly ToolbarLabel _tagsLabel = new("panel-right");
     private ContextMenuHost _galleryMenu = null!;
     private GalleryMenuTarget? _galleryMenuTarget;
     private string? _downloadIcon;
@@ -52,17 +50,6 @@ internal sealed partial class BooruWorkbenchView
         _galleryMore.Focusable = true;
         _galleryMenu = new ContextMenuHost(_galleryMore, ComposeGalleryMenu, FocusGalleryStage, toggle: true);
         _galleryMore.Click += (_, _) => _galleryMenu.Activate();
-        _tagsToggle[!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl);
-        _tagsToggle.MinHeight = _tagsToggle.MinWidth = 0;
-        _tagsToggle.Padding = default;
-        _tagsToggle.Content = _tagsLabel;
-        AutomationProperties.SetAutomationId(_tagsToggle, _tagsToggle.Name);
-        _tagsToggle.Click += (_, _) =>
-        {
-            if (CaptureGalleryMenuTarget() is null || !_gallery.HasSourceTags) return;
-            _gallery.ToggleSourceTags();
-            RenderGalleryActions(_model.Search.View);
-        };
     }
 
     private ContextMenuBuilder? ComposeGalleryMenu()
@@ -92,16 +79,11 @@ internal sealed partial class BooruWorkbenchView
             _galleryMenu.Close();
         }
         _gallerySplit.IsVisible = target is not null;
-        _tagsToggle.IsVisible = target is not null && _gallery.HasSourceTags;
-        _tagsToggle.IsChecked = _gallery.SourceTagsOpen;
         if (target is null) return;
 
         string title = Texts.T("booru.toolbar.postActions");
         AutomationProperties.SetName(_galleryMore, title);
         ToolTip.SetTip(_galleryMore, title);
-        string tags = Texts.T("booru.toolbar.tags");
-        _tagsLabel.Text = tags;
-        _panelSlot.Describe(_tagsToggle, tags, Texts.T(_gallery.SourceTagsOpen ? "booru.toolbar.hideTags" : "booru.toolbar.showTags"));
 
         string icon = target.Row.CanRetry ? "refresh-cw" : "download-cloud";
         if (_downloadIcon != icon)

@@ -79,6 +79,15 @@ internal sealed class MediaFactGrid : Grid
         InvalidateMeasure();
     }
 
+    /// <summary>A fact whose value is a control of its own (a link, a value with an action); it pairs with its label like a text value.</summary>
+    internal void AddControl(string label, Control value)
+    {
+        TextBlock key = new() { Text = label, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Left };
+        Children.Add(key);
+        Children.Add(value);
+        InvalidateMeasure();
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         bool stacked = availableSize.Width < WorkspaceMetrics.MediaFactStackWidth;

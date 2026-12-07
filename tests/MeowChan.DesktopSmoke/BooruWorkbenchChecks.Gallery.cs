@@ -41,6 +41,8 @@ internal static partial class BooruWorkbenchChecks
         { Source = source, Content = content, SupportsWatchers = false };
         using BooruWorkbenchModel model = new(services);
         await using BooruWorkbenchView view = new(model, ownsModel: false);
+        // booru-design-final 3.3: the inline gallery's credit is a fact of the Details panel beside the stage.
+        view.RestoreMediaSidebar(open: true);
         Window window = new() { Content = view, Width = 1120, Height = 792, ShowInTaskbar = false };
         BooruResultViewerWindow? popout = null;
         try
@@ -54,7 +56,7 @@ internal static partial class BooruWorkbenchChecks
             model.Search.SetLoadFilter(BooruLoadFilter.Saved);
             await Program.WaitUntilAsync(() => model.Search.View.VisibleRows.Length == 1 && view.Gallery.CurrentPostId == firstId);
             using (MediaNativeInput inlineInput = new(window))
-                await OpenSourceAsync(view.Gallery, inlineInput, firstLink, 1);
+                await OpenSourceAsync(view.MediaSidebarForTests, inlineInput, firstLink, 1);
             Capture(window, shots, "derpibooru-attribution-inline-saved");
 
             Require(view.OpenResultViewer(firstId), "The saved Derpibooru hit did not open in the popout.");
@@ -79,7 +81,7 @@ internal static partial class BooruWorkbenchChecks
             Require(!view.OpenResultViewer(firstId), "The blocked Derpibooru hit could still open in the popout.");
             // Closing the focused popout on Xvfb does not guarantee focus returns to its owner.
             using (MediaNativeInput inlineInput = new(window))
-                await OpenSourceAsync(view.Gallery, inlineInput, secondLink, 3);
+                await OpenSourceAsync(view.MediaSidebarForTests, inlineInput, secondLink, 3);
             Capture(window, shots, "derpibooru-attribution-inline-after-blacklist");
             Require(fixture.Links.Opened.SequenceEqual(new[] { firstLink, secondLink, secondLink })
                 && search.Requests == 1 && fixture.Queue.Loads.Count == 0,

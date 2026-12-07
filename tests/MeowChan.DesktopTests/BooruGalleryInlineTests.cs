@@ -239,6 +239,38 @@ public sealed class BooruGalleryInlineTests
         }
     });
 
+    // booru-design-final 3.3 and Perf 2/4/5: the Details panel stays beside the gallery, but only the stage decodes and asks for a sample.
+    [Fact]
+    public void TheDetailsPanelStaysBesideTheGalleryWithoutAPictureOrASampleOfItsOwn() => OnDispatcher(async () =>
+    {
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            BooruUiHarness harness = Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view);
+            harness.Previews.OnSample = (_, _) => Task.FromResult<byte[]?>(BooruUiFixtures.Png(7));
+            view.RestoreMediaSidebar(open: true);
+            using WindowScope window = new(view);
+            using (model) using (view)
+            {
+                await SearchAsync(harness, model, view);
+                BooruMediaSidebar sidebar = view.MediaSidebarForTests;
+                Assert.True(view.OpenGallery("101"));
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(sidebar.IsEffectivelyVisible);
+                Assert.False(sidebar.ShowPreview);
+                Assert.False(sidebar.HasDecodedPictureForTests);
+                await BooruTestSupport.WaitAsync(() => view.Gallery.Picture == BooruGalleryPicture.Sample, "the sample of 101 on the stage");
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(new[] { "101" }, harness.Previews.SampleRequests);
+                Assert.False(sidebar.HasDecodedPictureForTests);
+                Assert.Equal(Texts.T("booru.ui.post.title", "101"), sidebar.GetLogicalDescendants().OfType<TextBlock>()
+                    .Single(block => block.Name == "BooruMediaTitle").Text);
+                Assert.Contains(Texts.T("booru.mediaRole.Sample"), sidebar.GetLogicalDescendants().OfType<SelectableTextBlock>()
+                    .Single(block => block.Name == "BooruMediaShown").Text);
+                Assert.False(sidebar.GetLogicalDescendants().OfType<Button>().Single(button => button.Name == "BooruMediaOpenGallery").IsVisible);
+            }
+        }
+    });
+
     [Fact]
     public void ASampleThatCannotBeLoadedLeavesThePreviewAndSaysWhy() => OnDispatcher(async () =>
     {

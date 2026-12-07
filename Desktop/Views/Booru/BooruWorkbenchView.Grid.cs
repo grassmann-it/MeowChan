@@ -244,7 +244,7 @@ internal sealed partial class BooruWorkbenchView
             if (!_syncingView) SetResultView(_viewToggle.SelectedIndex switch { 1 => BooruResultView.Grid, 2 => BooruResultView.Gallery, _ => BooruResultView.List }, save: true);
         };
         _viewBar.Children.AddRange([_sizeGroup, _viewToggle, _panelSlot]);
-        _panelSlot.Children.AddRange([_tagsToggle, _mediaToggle]);
+        _panelSlot.Children.Add(_mediaToggle);
         foreach ((ToggleButton button, ToolbarLabel label, _) in ResultSegments())
         {
             button.Content = label;

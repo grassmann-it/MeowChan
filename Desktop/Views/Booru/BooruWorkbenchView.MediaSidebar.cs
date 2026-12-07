@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Threading;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -22,10 +23,15 @@ internal sealed partial class BooruWorkbenchView
 {
     private const double SidebarGap = 8;
     private const double SidebarHitsMinimum = 480;
-    private const double SidebarPageMinimum = SidebarHitsMinimum + SidebarGap + Config.MediaPanelWidthDefault;
+    // The panel stays beside the hits while both fit with the smallest panel width (480 + 8 + 240 = 728 DIP).
+    private const double SidebarPageMinimum = SidebarHitsMinimum + SidebarGap + Config.MediaPanelWidthMinimum;
 
     private readonly BooruMediaSidebar _mediaSidebar = new();
-    private readonly ToggleButton _mediaToggle = new() { Name = "BooruMediaToggle" };
+    // "Details", as the same area is called in Downloads and the reader (one switch for list, grid and gallery).
+    private readonly ToggleButton _mediaToggle = new() { Name = "BooruMediaToggle", Classes = { "toolbar-toggle" } };
+    private readonly ToolbarLabel _detailsLabel = new("panel-right");
+    private bool _sidebarRefreshQueued;
+    private bool _sidebarRefreshing;
     private readonly List<Button> _sidebarWorkViewButtons = new();
     private readonly List<ContextMenuHost> _sidebarTagMenus = new();
     private readonly List<(Button Button, ChipOutline Outline, BooruTag Tag, string Category)> _sidebarTags = new();
@@ -65,12 +71,34 @@ internal sealed partial class BooruWorkbenchView
         Grid.SetColumn(_mediaSidebar, 2);
         Grid.SetRow(_mediaSidebar, 1);
         AutomationProperties.SetAutomationId(_mediaToggle, _mediaToggle.Name);
+        _mediaToggle[!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl);
+        _mediaToggle.MinHeight = _mediaToggle.MinWidth = 0;
+        _mediaToggle.Padding = default;
+        _mediaToggle.Content = _detailsLabel;
+        IconButtons.Record(_mediaToggle, "panel-right");
         // The sidebar reports through this that the page is shown again: a width changed in Media, Tagging or the settings arrives here.
+        // The gallery's stage reports its picture and sample through the same call.
         _mediaSidebar.AllowsMedia = _model.Search.IsMediaAllowed;
         _mediaSidebar.FactsRefreshRequested = () =>
         {
             RefreshSidebarFacts();
+            RefreshSidebarStage();
             if (!_closed) ApplyMediaSidebarColumns(_mediaSidebar.IsVisible);
+        };
+        _mediaSidebar.TagsToggled = () =>
+        {
+            if (!_closed) RenderMediaSidebar(_model.Search.View);
+        };
+        _mediaSidebar.RetrySampleRequested = () =>
+        {
+            if (_closed) return;
+            if (_resultView == BooruResultView.Gallery) _gallery.RetrySample();
+            else RenderMediaSidebar(_model.Search.View, requestSample: true);
+        };
+        _mediaSidebar.OpenOriginalSource = url =>
+        {
+            if (CurrentSidebarResult() is { } result)
+                OpenActions.Start(() => OpenLinkAsync(url, result.Target), "booru.attribution");
         };
         _mediaSidebar.FactsToggled = () =>
         {
@@ -156,7 +184,7 @@ internal sealed partial class BooruWorkbenchView
         if (!IsCurrentSearchSurface()) return null;
         ContextMenuBuilder menu = new();
         if (_mediaToggle.IsVisible)
-            menu.Check("booru.sidebar.toggle", Texts.T("media.layout.panel"), _mediaSidebarOpen,
+            menu.Check("booru.sidebar.toggle", Texts.T("action.details"), _mediaSidebarOpen,
                 ToggleMediaSidebar, icon: "panel-right");
         if (_resultView == BooruResultView.Grid)
         {
@@ -186,14 +214,6 @@ internal sealed partial class BooruWorkbenchView
         {
             e.Handled = true;
             TryRunFindSimilar(similarTarget);
-            return;
-        }
-        if (_tagsToggle.IsEffectivelyVisible && bindings.Matches(e, "media.panel.toggle", "booru"))
-        {
-            if (CaptureGalleryMenuTarget() is null) return;
-            e.Handled = true;
-            _gallery.ToggleSourceTags();
-            RenderGalleryActions(_model.Search.View);
             return;
         }
         if (!_mediaToggle.IsEffectivelyVisible) return;
@@ -266,16 +286,18 @@ internal sealed partial class BooruWorkbenchView
     private void RenderMediaSidebar(BooruSearchView view, bool requestSample = false)
     {
         view = view with { Rows = view.VisibleRows };
-        bool supported = !_closed && _resultView != BooruResultView.Gallery && IsSearchItem(_tabs.SelectedItem) && !view.Rows.IsEmpty;
+        bool gallery = _resultView == BooruResultView.Gallery;
+        bool supported = !_closed && IsSearchItem(_tabs.SelectedItem) && !view.Rows.IsEmpty;
         _mediaToggle.IsVisible = supported;
         _mediaToggle.IsChecked = _mediaSidebarOpen;
         bool widthAllows = _mediaSidebarPageWidth >= SidebarPageMinimum;
         if (supported)
         {
-            string label = Texts.T("media.layout.panel");
-            IconButtons.Apply(_mediaToggle, "panel-right", label);
+            string label = Texts.T("action.details");
+            _detailsLabel.Text = label;
             string? reason = widthAllows ? null : Texts.T("media.layout.panel.collapsed", SidebarPageMinimum);
-            string tip = CommandBindings.Tooltip("media.panel.toggle", reason, label, keyContext: "booru");
+            string state = Texts.T(_mediaSidebarOpen ? "booru.toolbar.hideDetails" : "booru.toolbar.showDetails");
+            string tip = CommandBindings.Tooltip("media.panel.toggle", reason, state, keyContext: "booru");
             _panelSlot.Describe(_mediaToggle, label, tip);
         }
 
@@ -286,6 +308,10 @@ internal sealed partial class BooruWorkbenchView
         bool wasVisible = _mediaSidebar.IsVisible;
         _mediaSidebar.IsVisible = visible;
         _mediaSidebar.Classes.Set(ToastHost.RightPaneClass, true);
+        // In the gallery the stage shows the post: the panel holds no picture of its own and requests no sample. Back in the
+        // list or grid the panel presents its post again, so it decodes its preview anew.
+        if (_mediaSidebar.ShowPreview == gallery) _sidebarContent = null;
+        _mediaSidebar.ShowPreview = !gallery;
         if (visible && !wasVisible)
             MeowChan.Desktop.Motion.CompositionMotion.RevealDock(_mediaSidebar, MeowChan.Desktop.Motion.DockEdge.Right);
         else if (!visible && wasVisible)
@@ -300,9 +326,18 @@ internal sealed partial class BooruWorkbenchView
         if (_bitmapsHidden) return;
 
         RefreshSidebarFacts();
-        int cursor = view.Rows.IndexWhere(row => row.Post.PostId == _cursorPostId);
+        string? shownId = gallery ? _gallery.CurrentPostId ?? _cursorPostId : _cursorPostId;
+        int cursor = view.Rows.IndexWhere(row => row.Post.PostId == shownId);
         int index = Math.Max(cursor, 0);
         BooruResultRowView row = view.Rows[index];
+        // Paging through the gallery quickly: one pending update, the last post wins (no timer). A selection change on the same
+        // post only sets the check box and the pill below.
+        if (gallery && !_sidebarRefreshing && (_sidebarContent is not { } shownContent
+            || shownContent.Revision != view.ResultRevision || !ReferenceEquals(shownContent.Row.Post, row.Post)))
+        {
+            QueueSidebarRefresh();
+            return;
+        }
         BooruResultTarget target = BooruResultTarget.From(view, row);
         ResultActions result = new(this, target);
         _mediaSidebar.PresentPosition(index, view.Rows.Length, _selectedResults.Contains(result.PostId));
@@ -319,16 +354,25 @@ internal sealed partial class BooruWorkbenchView
             _mediaSidebar.Present(target, row, saved, maximumPixels, view.ProviderName);
             BuildSidebarActions(row, result);
         }
-        if (_sidebarTagContent != (target, Texts.Language))
+        if (gallery) RefreshSidebarStage();
+        // The tag tree is built only while its section is open and the panel is shown.
+        if (!_mediaSidebar.TagsOpen)
+        {
+            if (_sidebarTagContent is not null || _sidebarTagMenus.Count > 0)
+            {
+                ReleaseSidebarTags();
+                _mediaSidebar.Tags.Content = null;
+            }
+        }
+        else if (_sidebarTagContent != (target, Texts.Language))
         {
             ReleaseSidebarTags();
             _sidebarTagContent = (target, Texts.Language);
             bool hasTags = row.Post.Post.Fields.HasFlag(BooruFieldPresence.Tags);
             _mediaSidebar.Tags.Content = hasTags ? BuildSidebarTags(row, result) : null;
-            _mediaSidebar.Tags.IsVisible = hasTags;
         }
         RenderSidebarTagDraft(view);
-        if (requestSample && cursor >= 0)
+        if (requestSample && cursor >= 0 && !gallery)
             _mediaSidebar.RequestSample(_model.Search.Samples, target, ReadGallerySampleSettings,
                 () => SidebarResultIsCurrent(result), () =>
                 {
@@ -336,6 +380,28 @@ internal sealed partial class BooruWorkbenchView
                         _mediaSidebar.Present(target, current, result.IsAvailable(ResultAction.ShowInMedia, current),
                             ReadGallerySampleSettings().MaximumPixels, _model.Search.View.ProviderName);
                 });
+    }
+
+    private void QueueSidebarRefresh()
+    {
+        if (_sidebarRefreshQueued) return;
+        _sidebarRefreshQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _sidebarRefreshQueued = false;
+            if (_closed) return;
+            _sidebarRefreshing = true;
+            try { RenderMediaSidebar(_model.Search.View); }
+            finally { _sidebarRefreshing = false; }
+        }, DispatcherPriority.Background);
+    }
+
+    /// <summary>The picture and sample of the post on the gallery stage, for the panel's "Shown" fact (only while it shows that post).</summary>
+    private void RefreshSidebarStage()
+    {
+        if (_closed || _resultView != BooruResultView.Gallery || !_mediaSidebar.IsVisible
+            || _sidebarContent is not { } content || content.Row.Post.PostId != _gallery.CurrentPostId) return;
+        _mediaSidebar.PresentStage(_gallery.Picture, _gallery.SampleState, _gallery.SampleLimits);
     }
 
     private double MediaSidebarRoom => _mediaSidebarPageWidth - SidebarHitsMinimum - SidebarGap;
@@ -434,7 +500,8 @@ internal sealed partial class BooruWorkbenchView
             Button button = new()
             {
                 Name = "BooruPanel" + command.Prefix + result.PostId,
-                Focusable = false, IsTabStop = false, IsEnabled = result.IsAvailable(command.Action, row)
+                // Tab stops: without them the download in the panel would be reachable only by its shortcut.
+                Focusable = true, IsTabStop = true, IsEnabled = result.IsAvailable(command.Action, row)
             };
             button.Classes.Add(primary ? "primary" : "ghost");
             AutomationProperties.SetAutomationId(button, button.Name);
@@ -458,11 +525,8 @@ internal sealed partial class BooruWorkbenchView
 
     private Control BuildSidebarTags(BooruResultRowView row, ResultActions result)
     {
+        // The section heading (a fold button in the panel) names the tags; the groups start right under it.
         StackPanel groups = new() { Spacing = WorkspaceMetrics.Space12 };
-        groups.Children.Add(new TextBlock
-        {
-            Text = Texts.T("booru.tags.sourceLabel"), Classes = { "section-title" }, TextWrapping = TextWrapping.Wrap
-        });
         if (row.Post.Tags.IsEmpty)
             groups.Children.Add(new TextBlock
             {
