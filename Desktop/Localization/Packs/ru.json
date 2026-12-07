@@ -1731,7 +1731,6 @@
     "downloads.pasteSubmits": "Добавлять ссылки сразу при вставке",
     "downloads.pasteSubmits.placeholder": "Вставьте ссылки, чтобы сразу их добавить…",
     "downloads.pasteSubmits.hint": "Вставьте действительные ссылки в пустое поле загрузок, по одной на строку, чтобы сразу их добавить.",
-    "downloads.intakeMenu": "Параметры ввода ссылок",
     "downloads.addHint": "Добавить (Enter) · пустое поле: импорт из буфера обмена",
     "admission.status.added": "Добавлено: {0}",
     "admission.status.duplicate": "Уже отслеживается: {0}",

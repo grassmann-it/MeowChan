@@ -27,33 +27,38 @@ public sealed class DownloadsStorageConfirmationMenuTests
         Assert.Null(window.FindControl<Control>("StorageConfirmationBar"));
         Assert.Null(window.FindControl<Control>("ConfirmStorageButton"));
 
-        MenuFlyout menu = Assert.IsType<MenuFlyout>(fixture.Find<Button>("DownloadsIntakeMenuButton").Flyout);
+        Button anchor = fixture.Find<Button>("DownloadsIntakeMenuButton");
+        MenuFlyout menu = Assert.IsType<MenuFlyout>(anchor.Flyout);
         MenuItem entry = Assert.Single(menu.Items.OfType<MenuItem>(),
             item => AutomationProperties.GetAutomationId(item) == "DownloadsConfirmStorage");
         Assert.Same(window.ConfirmStorageMenuItem, entry);
         Assert.Same(entry, menu.Items.OfType<MenuItem>().Last());
 
-        fixture.CallWindow("RefreshIntakeMenu");
+        menu.ShowAt(anchor);
+        Assert.True(menu.IsOpen);
         Assert.Equal(Texts.T("work.confirmLocation"), entry.Header);
         Assert.False(entry.IsEnabled);
         Assert.Equal(Texts.T("work.storageNothing"), AutomationProperties.GetHelpText(entry));
         Assert.True(ToolTip.GetShowOnDisabled(entry));
         Assert.Equal("folder-check", MenuIcons.KeyOf(entry));
+        menu.Hide();
 
         Dictionary<string, long> waiting = new() { [Url(1)] = 1, [Url(2)] = 1 };
         window.StorageCandidatesForTests = () => waiting;
-        fixture.CallWindow("RefreshIntakeMenu");
+        menu.ShowAt(anchor);
         string label = Texts.T("work.confirmLocation") + " (2)";
         Assert.Equal(label, entry.Header);
         Assert.Equal(label, AutomationProperties.GetName(entry));
         Assert.True(entry.IsEnabled);
         Assert.Equal(Texts.T("work.adoptStorage"), AutomationProperties.GetHelpText(entry));
         Assert.Equal("folder-check", MenuIcons.KeyOf(entry));
+        menu.Hide();
 
         waiting.Clear();
-        fixture.CallWindow("RefreshIntakeMenu");
+        menu.ShowAt(anchor);
         Assert.Equal(Texts.T("work.confirmLocation"), entry.Header);
         Assert.False(entry.IsEnabled);
+        menu.Hide();
         return Task.CompletedTask;
     });
 

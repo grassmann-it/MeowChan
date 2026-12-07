@@ -1438,7 +1438,6 @@
     "downloads.pasteSubmits": "Adicionar URLs imediatamente ao colar",
     "downloads.pasteSubmits.placeholder": "Cole URLs para adicioná-las imediatamente…",
     "downloads.pasteSubmits.hint": "Cole URLs válidas no campo vazio de Downloads, uma por linha, para adicioná-las imediatamente.",
-    "downloads.intakeMenu": "Opções de entrada de URL",
     "downloads.addHint": "Adicionar (Enter) · campo vazio: importar da área de transferência",
     "admission.status.added": "{0} adicionadas",
     "admission.status.duplicate": "{0} já monitoradas",

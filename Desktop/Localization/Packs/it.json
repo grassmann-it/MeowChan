@@ -1438,7 +1438,6 @@
     "downloads.pasteSubmits": "Aggiungi subito gli URL incollati",
     "downloads.pasteSubmits.placeholder": "Incolla gli URL per aggiungerli subito…",
     "downloads.pasteSubmits.hint": "Incolla URL validi nel campo vuoto di Download per aggiungerli subito, uno per riga.",
-    "downloads.intakeMenu": "Opzioni di inserimento URL",
     "downloads.addHint": "Aggiungi (Invio) · campo vuoto: importa dagli appunti",
     "admission.status.added": "{0} aggiunti",
     "admission.status.duplicate": "{0} già seguiti",

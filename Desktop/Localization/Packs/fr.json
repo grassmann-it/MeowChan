@@ -1715,7 +1715,6 @@
     "downloads.pasteSubmits": "Ajouter les URL dès le collage",
     "downloads.pasteSubmits.placeholder": "Collez les URL pour les ajouter immédiatement…",
     "downloads.pasteSubmits.hint": "Collez des URL valides dans le champ vide des Téléchargements pour les ajouter immédiatement, une par ligne.",
-    "downloads.intakeMenu": "Options de saisie des URL",
     "downloads.addHint": "Ajouter (Entrée) · champ vide : importer du presse-papiers",
     "admission.status.added": "{0} ajoutées",
     "admission.status.duplicate": "{0} déjà suivies",

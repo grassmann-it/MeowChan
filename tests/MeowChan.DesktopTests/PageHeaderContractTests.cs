@@ -257,17 +257,16 @@ public sealed class PageHeaderContractTests
     }
 
     [Theory]
-    [InlineData("Desktop/Views/Plugins/PluginsPage.axaml", "PluginsPageHeader", true)]
-    [InlineData("Desktop/Views/Status/StatusPage.axaml", "StatusPageHeader", true)]
-    [InlineData("Desktop/Shell/MainWindow.axaml", "DownloadsPageHeader", false)]
-    public void WorkspaceToolbarHeadersOwnPlacementAndHaveOneMoreSlot(string file, string name, bool hasActions)
+    [InlineData("Desktop/Views/Plugins/PluginsPage.axaml", "PluginsPageHeader")]
+    [InlineData("Desktop/Views/Status/StatusPage.axaml", "StatusPageHeader")]
+    public void WorkspaceToolbarHeadersOwnPlacementAndHaveOneMoreSlot(string file, string name)
     {
         XElement header = Assert.Single(XDocument.Load(Root(file)).Descendants(), e => (string?)e.Attribute(X + "Name") == name);
         Assert.Equal(XName.Get("PageHeader", ControlsNs), header.Name);
         Assert.Equal("36", (string?)header.Attribute("MaxHeight"));
         Assert.Null(header.Attribute("StackBelowWidth"));
         Assert.Null(header.Attribute("ColumnDefinitions"));
-        Assert.Equal(hasActions ? new[] { "Actions", "More" } : new[] { "More" },
+        Assert.Equal(new[] { "Actions", "More" },
             header.Elements().Select(child => (string?)child.Attribute(XName.Get("PageHeader.Role", ControlsNs))).ToArray());
         foreach (XElement child in header.Elements())
             Assert.DoesNotContain(child.Attributes(), a => a.Name.LocalName is "Grid.Row" or "Grid.Column" or "Grid.RowSpan" or "Grid.ColumnSpan");

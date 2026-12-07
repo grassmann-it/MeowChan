@@ -1696,7 +1696,6 @@
     "downloads.pasteSubmits": "貼り付けた URL をすぐに追加",
     "downloads.pasteSubmits.placeholder": "URL を貼り付けてすぐに追加…",
     "downloads.pasteSubmits.hint": "ダウンロードの空欄に有効な URL を 1 行に 1 件ずつ貼り付けると、すぐに追加されます。",
-    "downloads.intakeMenu": "URL 入力のオプション",
     "downloads.addHint": "追加（Enter）· 空欄の場合はクリップボードから読み込み",
     "admission.status.added": "{0} 件追加",
     "admission.status.duplicate": "{0} 件は監視済み",

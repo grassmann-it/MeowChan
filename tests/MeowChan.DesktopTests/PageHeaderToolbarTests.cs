@@ -320,7 +320,6 @@ public sealed class PageHeaderToolbarTests
     [Theory]
     [InlineData("Desktop/Views/Plugins/PluginsPage.axaml", "PluginsPageHeader")]
     [InlineData("Desktop/Views/Status/StatusPage.axaml", "StatusPageHeader")]
-    [InlineData("Desktop/Shell/MainWindow.axaml", "DownloadsPageHeader")]
     public void WorkspacePagesUseTheToolbarHeaderPattern(string file, string name)
     {
         XElement header = Assert.Single(XDocument.Load(Root(file)).Descendants(), e => (string?)e.Attribute(X + "Name") == name);

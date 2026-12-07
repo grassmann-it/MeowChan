@@ -1715,7 +1715,6 @@
     "downloads.pasteSubmits": "Añadir URL inmediatamente al pegarlas",
     "downloads.pasteSubmits.placeholder": "Pega las URL para añadirlas de inmediato…",
     "downloads.pasteSubmits.hint": "Pega URL válidas en el campo vacío de Descargas para añadirlas de inmediato, una por línea.",
-    "downloads.intakeMenu": "Opciones de entrada de URL",
     "downloads.addHint": "Añadir (Intro) · campo vacío: importar del portapapeles",
     "admission.status.added": "{0} añadidas",
     "admission.status.duplicate": "{0} ya en seguimiento",

@@ -1455,7 +1455,6 @@
     "downloads.pasteSubmits": "Dodawaj adresy URL zaraz po wklejeniu",
     "downloads.pasteSubmits.placeholder": "Wklej adresy URL, aby od razu je dodać…",
     "downloads.pasteSubmits.hint": "Wklej poprawne adresy URL do pustego pola w Pobranych, po jednym w wierszu, aby od razu je dodać.",
-    "downloads.intakeMenu": "Opcje wprowadzania adresów URL",
     "downloads.addHint": "Dodaj (Enter) · puste pole: import ze schowka",
     "admission.status.added": "Dodano: {0}",
     "admission.status.duplicate": "Już obserwowane: {0}",

@@ -201,10 +201,9 @@
         </controls:WorkspaceBanner>
         </StackPanel>
         <Grid Grid.Row="2" x:Name="WorkspaceBody" RowDefinitions="Auto,*" Margin="{DynamicResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}"
-              AutomationProperties.Name="{Binding #DownloadsPageHeader.PageName}">
+              AutomationProperties.Name="{Binding #DownloadsAccessibleHeading.Text}">
             <TextBlock x:Name="DownloadsAccessibleHeading" Classes="page-title" Height="0" Opacity="0" IsHitTestVisible="False"
-                       AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1"
-                       AutomationProperties.Name="{Binding #DownloadsPageHeader.PageName}" Text="{Binding #DownloadsPageHeader.PageName}" />
+                       AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1" />
             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                 <Border x:Name="StartupPreviewPanel" Classes="workspace-section" Padding="12,8" IsVisible="False">
                     <StackPanel Spacing="{StaticResource Workspace.Space.2}">
@@ -212,7 +211,7 @@
                         <TextBlock x:Name="StartupPreviewDetails" Classes="workspace-meta" TextWrapping="Wrap" />
                     </StackPanel>
                 </Border>
-                <Grid x:Name="DownloadsIntake" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                <Grid x:Name="DownloadsIntake" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                     <TextBox x:Name="UrlInput" AutomationProperties.AutomationId="UrlInput" AcceptsReturn="True" TextWrapping="NoWrap"
                              Height="{DynamicResource Workspace.Size.Input}" VerticalContentAlignment="Center">
                         <TextBox.InnerRightContent>
@@ -231,11 +230,7 @@
                     <Button x:Name="AddUrlButton" AutomationProperties.AutomationId="AddUrlButton" Grid.Column="1"
                             Classes="primary" Height="{DynamicResource Workspace.Size.Input}" Click="OnAddUrl" />
                     <Button x:Name="DownloadsIntakeMenuButton" AutomationProperties.AutomationId="DownloadsIntakeMenuButton"
-                            Grid.Column="2" Classes="bar-flat icon-square" />
-                    <controls:PageHeader x:Name="DownloadsPageHeader" Grid.Column="3" Classes="page-header-toolbar" MaxHeight="36" VerticalAlignment="Center">
-                        <Button x:Name="DownloadsPageMenuButton" AutomationProperties.AutomationId="DownloadsPageMenuButton"
-                                controls:PageHeader.Role="More" Classes="bar-flat icon-square" MaxHeight="36" VerticalAlignment="Center" />
-                    </controls:PageHeader>
+                            Grid.Column="2" Classes="bar-flat icon-square" VerticalAlignment="Center" />
                     <TextBlock x:Name="AdmissionLiveStatus" Classes="visually-hidden" AutomationProperties.LiveSetting="Polite" />
                 </Grid>
                 <Border x:Name="DownloadsDisabledSourceBar" AutomationProperties.AutomationId="DownloadsDisabledSourceBar"

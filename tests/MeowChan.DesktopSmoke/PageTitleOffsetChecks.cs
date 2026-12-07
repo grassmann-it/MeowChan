@@ -17,7 +17,7 @@ internal static class PageTitleOffsetChecks
 
     private static readonly (MainWindow.WorkspacePage Page, string NavigationKey, string? Toolbar)[] Pages =
     [
-        (MainWindow.WorkspacePage.Downloads, "nav.downloads", "DownloadsPageHeader"),
+        (MainWindow.WorkspacePage.Downloads, "nav.downloads", "DownloadsIntake"),
         (MainWindow.WorkspacePage.Archive, "nav.archive", "ArchivePageHeader"),
         (MainWindow.WorkspacePage.Media, "nav.media", "MediaTitleBar"),
         (MainWindow.WorkspacePage.Tagging, "nav.tagging", null),
@@ -71,17 +71,18 @@ internal static class PageTitleOffsetChecks
                 Control head = heading;
                 if (toolbarName != null)
                 {
-                    PageHeader toolbar = visible.OfType<PageHeader>().Single(control => control.Name == toolbarName);
-                    Button more = toolbar.Children.OfType<Button>().Single(button => PageHeader.GetRole(button) == PageHeaderRole.More);
+                    Panel toolbar = visible.OfType<Panel>().Single(control => control.Name == toolbarName);
+                    Button more = toolbar.Children.OfType<Button>().Single(button => toolbar is PageHeader
+                        ? PageHeader.GetRole(button) == PageHeaderRole.More : button.Flyout is MenuFlyout);
                     if (heading.Bounds.Height != 0 || heading.Opacity != 0)
                         failures.Add(page + ": the semantic heading takes up visible space");
-                    if (toolbar.Bounds.Height is <= 0 or > 36 || toolbar.IsStacked || !more.IsEffectivelyVisible
+                    if (toolbar.Bounds.Height is <= 0 or > 36 || toolbar is PageHeader { IsStacked: true } || !more.IsEffectivelyVisible
                         || Math.Abs(toolbar.Bounds.Width - more.Bounds.Right) > Tolerance
                         || AutomationProperties.GetName(more)?.Contains(pageName, StringComparison.Ordinal) != true
                         || toolbar.GetVisualDescendants().OfType<TextBlock>().Any(text =>
                             text.IsEffectivelyVisible && (text.Text == pageName || text.Text == pageName + " …")))
                         failures.Add(page + ": the page actions do not form one named toolbar row");
-                    head = page == MainWindow.WorkspacePage.Downloads ? window.FindControl<Grid>("DownloadsIntake")! : toolbar;
+                    head = toolbar;
                 }
                 else if (heading.Bounds.Height <= 0 || heading.Opacity == 0)
                 {

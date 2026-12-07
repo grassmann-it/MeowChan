@@ -1456,7 +1456,6 @@
     "downloads.pasteSubmits": "Přidávat adresy ihned po vložení",
     "downloads.pasteSubmits.placeholder": "Vložte adresy URL pro okamžité přidání…",
     "downloads.pasteSubmits.hint": "Platné adresy URL vložené do prázdného pole Stažené se ihned přidají. Na každý řádek vložte jednu adresu.",
-    "downloads.intakeMenu": "Možnosti zadávání adres",
     "downloads.addHint": "Přidat (Enter) · prázdné pole: import ze schránky",
     "admission.status.added": "Přidáno: {0}",
     "admission.status.duplicate": "Již sledováno: {0}",

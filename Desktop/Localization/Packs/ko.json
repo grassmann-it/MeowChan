@@ -1696,7 +1696,6 @@
     "downloads.pasteSubmits": "붙여넣은 URL 즉시 추가",
     "downloads.pasteSubmits.placeholder": "URL을 붙여넣어 즉시 추가…",
     "downloads.pasteSubmits.hint": "다운로드의 빈 입력란에 유효한 URL을 한 줄에 하나씩 붙여넣으면 즉시 추가됩니다.",
-    "downloads.intakeMenu": "URL 입력 옵션",
     "downloads.addHint": "추가(Enter) · 빈 입력란은 클립보드에서 가져오기",
     "admission.status.added": "{0}개 추가됨",
     "admission.status.duplicate": "{0}개 이미 감시 중",
