@@ -1128,7 +1128,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             Classes.Add("workspace-card");
             AutomationProperties.SetAutomationId(this, "SimilarPhotoRow");
 
-            _preview = new BooruPreviewPresentation(_image, canRevealPreview, authorizeReveal);
+            _preview = new BooruPreviewPresentation(_image, canRevealPreview, authorizeReveal, shortcutContext: "dialog:similar-photos");
             Border thumbnailBox = new()
             {
                 IsVisible = match.Entry.Kind != SavedMediaKind.Video,

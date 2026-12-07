@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 
@@ -26,9 +27,10 @@ internal sealed partial class BooruWorkbenchView
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto, IsTabStop = false,
         Classes = { ToastHost.ContentViewportClass }
     };
-    private readonly StackPanel _bottomBar = new() { Spacing = 8 };
     private string? _cursorPostId;
     private BooruResultView _galleryReturn = BooruResultView.List;
+    // A page change backwards from the gallery shows the new page's last post (forwards: its first).
+    private bool _galleryEntryFromEnd;
 
     /// <summary>The setting "largest gallery image" in MiB (read at each load); the default without a host.</summary>
     internal Func<int>? GallerySampleMiB { get; set; }
@@ -47,6 +49,12 @@ internal sealed partial class BooruWorkbenchView
     {
         _gallery.AllowsMedia = _model.Search.IsMediaAllowed;
         _gallery.Treatment = PreviewTreatment;
+        _gallery.BlurReason = PreviewBlurReason;
+        _gallery.OpenContentRules = () =>
+        {
+            if (!_closed && _contentRules.IsEffectivelyVisible && _contentRules.IsEffectivelyEnabled
+                && _model.Services.Content is not null) EditContent?.Invoke();
+        };
         _gallery.Samples = () => _model.Search.Samples;
         _gallery.SampleSettings = ReadGallerySampleSettings;
         _gallery.IsSelected = postId => _selectedResults.Contains(postId);
@@ -77,11 +85,8 @@ internal sealed partial class BooruWorkbenchView
         {
             if (CurrentGalleryTarget(postId) is { } target) OpenResultViewer(target);
         };
-        _gallery.OpenOriginalSource = url =>
-        {
-            if (_gallery.CurrentPostId is { } postId && CurrentGalleryTarget(postId) is { } target)
-                OpenActions.Start(() => OpenLinkAsync(url, target), "booru.attribution");
-        };
+        // The stage reports its picture and sample through the panel's refresh (the "Shown" fact of the Details panel).
+        _gallery.StageChanged = () => _mediaSidebar.FactsRefreshRequested?.Invoke();
         _gallery.LeaveRequested = LeaveGallery;
         _resultScroll.PropertyChanged += (_, e) =>
         {
@@ -154,11 +159,12 @@ internal sealed partial class BooruWorkbenchView
         card.Classes.Set("booru-cursor", _cursorPostId == postId);
     }
 
-    /// <summary>Space on a focused hit marks or unmarks it like its check box (a button, a link or text inside the card keeps its own keys).</summary>
+    /// <summary>The hit and its preview share selection. Buttons, links and text inside the card keep their own keys.</summary>
     private bool TryToggleSelectionKey(KeyEventArgs e, Border card, string postId)
     {
-        if (e.Handled || e.Key != Key.Space || e.KeyModifiers != KeyModifiers.None || ShortcutServiceCapturing()
-            || !ReferenceEquals(e.Source, card)) return false;
+        if (e.Handled || ShortcutServiceCapturing()
+            || !ReferenceEquals(e.Source, card) && e.Source is not BooruPreviewPresentation
+            || !ShortcutService.Current.Matches(e, CommandCatalog.BooruSelectResult, "booru")) return false;
         ToggleHitSelection(postId);
         return true;
     }
@@ -190,7 +196,7 @@ internal sealed partial class BooruWorkbenchView
     private string? ResolveGalleryPost(BooruSearchView view)
     {
         if (_cursorPostId is { } id && view.Rows.Any(row => row.Post.PostId == id)) return id;
-        _cursorPostId = view.Rows.IsEmpty ? null : view.Rows[0].Post.PostId;
+        _cursorPostId = view.Rows.IsEmpty ? null : (_galleryEntryFromEnd ? view.Rows[^1] : view.Rows[0]).Post.PostId;
         return _cursorPostId;
     }
 
@@ -238,8 +244,13 @@ internal sealed partial class BooruWorkbenchView
         bool fromStage = ReferenceEquals(origin, _gallery.Stage);
         bool focusMoved = false;
         topLevel?.AddHandler(GotFocusEvent, TrackFocus, handledEventsToo: true);
+        _galleryEntryFromEnd = delta < 0 && _resultView == BooruResultView.Gallery;
         try { await search.GoToPageAsync(page); }
-        finally { topLevel?.RemoveHandler(GotFocusEvent, TrackFocus); }
+        finally
+        {
+            _galleryEntryFromEnd = false;
+            topLevel?.RemoveHandler(GotFocusEvent, TrackFocus);
+        }
         BooruSearchView after = search.View;
         if (_closed || focusMoved || SearchTabs.ActiveId != tab || after.Page != page
             || after.ProviderId != before.ProviderId || after.InstanceId != before.InstanceId || after.ExecutedQuery != before.ExecutedQuery

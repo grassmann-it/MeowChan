@@ -54,7 +54,8 @@ public sealed class BooruPaginationTests
             Button next = Find<Button>(BooruWorkbenchView.NextName);
             Button position = Find<Button>("BooruResultPosition");
             ScrollViewer hits = Find<ScrollViewer>("BooruResultScroll");
-            Control pager = page.GetVisualDescendants().OfType<Panel>().Single(control => control.Name == "BooruResultTools");
+            // booru-design-final 3.1: the navigation is a slot of toolbar row 2; the results start right under the toolbar.
+            Control pager = page.GetVisualDescendants().OfType<Panel>().Single(control => control.Name == "BooruResultSlots");
             Rect pagerBounds = Bounds(pager);
             Assert.True(new Rect(window.ClientSize).Contains(pagerBounds));
             Assert.InRange(Bounds(hits).Top - pagerBounds.Bottom, 7, 9);
@@ -500,10 +501,18 @@ public sealed class BooruPaginationTests
             Assert.True(next.IsEnabled);
             Click(next);
             Assert.Equal("102", page.View.Gallery.CurrentPostId);
-            Assert.Contains(Texts.T("booru.toolbar.postPage", 2, 3, 1), AutomationProperties.GetName(position));
+            // The counter between the post arrows names their range; the page menu stands apart and says only the page.
+            TextBlock counter = SidePanelDesignTests.ById<TextBlock>(page, "BooruGalleryPostCounter");
+            Assert.Equal(Texts.T("booru.toolbar.postCounter", 2, 3), counter.Text);
+            Assert.Equal(Texts.T("booru.gallery.position", 2, 3), AutomationProperties.GetName(counter));
+            Assert.StartsWith(Texts.T("booru.toolbar.page", 1), AutomationProperties.GetName(position));
+            Assert.Equal(AutomationLiveSetting.Off, AutomationProperties.GetLiveSetting(position));
             Click(next);
             Assert.False(next.IsEnabled);
             Assert.True(prev.IsEnabled);
+            string? key = CommandCatalog.ShortcutTooltipDisplay("pagination.next", "booru");
+            Assert.Equal(key is null ? Texts.T("booru.gallery.pageEnd.nextNoKey") : Texts.T("booru.gallery.pageEnd.next", key),
+                ToolTip.GetTip(next));
             Click(next);
             Assert.Equal("103", page.View.Gallery.CurrentPostId);
             Assert.Single(harness.Search.Searches);
@@ -525,6 +534,53 @@ public sealed class BooruPaginationTests
         }
     });
 
+    // booru-design-final 3.2: the post arrows never turn a page. A page change from the gallery goes through the page menu or the
+    // registry's page shortcut (Alt+Page Down by default): exactly one request, then the new page's first post (last when going back).
+    [Fact]
+    public void ThePageShortcutTurnsTheGalleryPageAndPostArrowsNeverRequestAPage() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 3, perPage: 3);
+        using BooruPage page = new(harness.Services);
+        Window window = new() { Content = page, Width = 1280, Height = 670 };
+        try
+        {
+            window.Show();
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            Assert.True(page.View.OpenGallery("101"));
+            ContextGestures.Settle(window);
+            Button next = SidePanelDesignTests.ById<Button>(page, BooruWorkbenchView.NextName);
+            for (int i = 0; i < 5; i++) next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ContextGestures.Settle(window);
+            Assert.Equal("103", page.View.Gallery.CurrentPostId);
+            Assert.False(next.IsEnabled);
+            Assert.Single(harness.Search.Searches);
+
+            Assert.True(page.View.Gallery.Stage.Focus());
+            KeyEventArgs forward = new() { Key = Key.PageDown, KeyModifiers = KeyModifiers.Alt, RoutedEvent = InputElement.KeyDownEvent };
+            page.View.Gallery.Stage.RaiseEvent(forward);
+            BooruComponentDispatcher.WaitUntil(() => page.Model.Search.View.Page == 2 && page.View.Gallery.CurrentPostId is not null,
+                "page 2 in the gallery");
+            ContextGestures.Settle(window);
+            Assert.True(forward.Handled);
+            Assert.Equal(new[] { ("cat", 1), ("cat", 2) }, harness.Search.Searches);
+            Assert.Equal("201", page.View.Gallery.CurrentPostId);
+            Assert.Equal(Texts.T("booru.toolbar.postCounter", 1, 3),
+                SidePanelDesignTests.ById<TextBlock>(page, "BooruGalleryPostCounter").Text);
+
+            KeyEventArgs back = new() { Key = Key.PageUp, KeyModifiers = KeyModifiers.Alt, RoutedEvent = InputElement.KeyDownEvent };
+            page.View.Gallery.Stage.RaiseEvent(back);
+            BooruComponentDispatcher.WaitUntil(() => page.Model.Search.View.Page == 1 && page.View.Gallery.CurrentPostId is not null,
+                "page 1 in the gallery");
+            ContextGestures.Settle(window);
+            Assert.Equal(3, harness.Search.Searches.Count);
+            Assert.Equal("103", page.View.Gallery.CurrentPostId);
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public void ADirectPostOnlyShowsItsPostPosition() => BooruComponentDispatcher.Run(() =>
     {
@@ -544,8 +600,10 @@ public sealed class BooruPaginationTests
             Assert.Equal("42", page.View.Gallery.CurrentPostId);
             Assert.False(SidePanelDesignTests.ById<Button>(page, "BooruResultPosition").IsEffectivelyVisible);
             Assert.False(SidePanelDesignTests.ById<Button>(page, BooruWorkbenchView.PreviousName).IsEffectivelyVisible);
-            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), text =>
-                text.IsEffectivelyVisible && text.Text == Texts.T("booru.gallery.position", 1, 1));
+            // A single post shows only "1/1": no arrows and no page menu.
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible
+                && text.Text == Texts.T("booru.toolbar.postCounter", 1, 1)
+                && AutomationProperties.GetName(text) == Texts.T("booru.gallery.position", 1, 1));
             Assert.Empty(harness.Search.Searches);
         }
         finally { window.Close(); }

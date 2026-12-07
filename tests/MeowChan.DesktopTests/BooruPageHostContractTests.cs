@@ -71,6 +71,9 @@ public sealed class BooruPageHostContractTests
         Assert.Equal(BooruWorkbenchView.WatchersTabName, watchersTab.Name);
         Assert.Equal(BooruWorkbenchView.WatchersTabName, AutomationProperties.GetAutomationId(watchersTab));
         Assert.False(search.IsVisible);
+        // The result slots of toolbar row 2 leave the focus and reading order with the search (booru-design-final 3.1).
+        Control slots = Assert.Single(page.View.Header.GetLogicalDescendants().OfType<Control>(), control => control.Name == "BooruResultSlots");
+        Assert.False(slots.IsVisible);
         string?[] names = page.View.Header.GetLogicalDescendants().Concat(page.View.Body.GetLogicalDescendants())
             .Concat(page.View.Footer.GetLogicalDescendants()).OfType<Control>().Select(control => control.Name).ToArray();
         // Actual content, not aliases to a replacement/placeholder. Dynamic result and watcher
@@ -103,6 +106,10 @@ public sealed class BooruPageHostContractTests
             control => control.Name == BooruWorkbenchView.InputName);
         Assert.Contains(view.Tabs, view.Header.GetLogicalDescendants());
         Assert.DoesNotContain(input, view.Body.GetLogicalDescendants());
+        // The dialog host gets the same two chrome rows: the navigation is part of the header, the body starts with the results.
+        Button previous = Assert.Single(view.Header.GetLogicalDescendants().OfType<Button>(),
+            control => control.Name == BooruWorkbenchView.PreviousName);
+        Assert.DoesNotContain(previous, view.Body.GetLogicalDescendants());
 
         view.SetSearchTabsRestoring(true);
         Assert.False(input.IsEffectivelyEnabled);

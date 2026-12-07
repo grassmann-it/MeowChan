@@ -30,10 +30,12 @@ internal sealed class BooruGalleryToolbar : Border
     private string _openWindowLabel = string.Empty;
     private WindowState _beforeFullscreen;
     private readonly bool _inline;
+    private readonly string _shortcutContext;
 
     internal BooruGalleryToolbar(string prefix, bool popout = false, bool inline = false, Control? panelToggle = null)
     {
         _inline = inline;
+        _shortcutContext = popout ? CommandCatalog.BooruViewer : CommandCatalog.BooruInlineGallery;
         Name = prefix + "Bar";
         Previous = new() { Name = prefix + "Previous" };
         Next = new() { Name = prefix + "Next" };
@@ -132,14 +134,16 @@ internal sealed class BooruGalleryToolbar : Border
 
         string title = Texts.T("booru.ui.post.title", row.Post.PostId);
         string selectionLabel = Texts.T("media.tile.selected");
-        string selectionKey = Texts.T("key.space");
-        string selectionKeys = selectionKey + " / " + Texts.T("key.enter");
+        string? selectionKey = CommandCatalog.ShortcutTooltipDisplay(CommandCatalog.BooruSelectResult, _shortcutContext)
+            ?.Replace("␣", Texts.T("key.space"), StringComparison.Ordinal);
+        string selectionKeys = selectionKey is null ? Texts.T("key.enter") : selectionKey + " / " + Texts.T("key.enter");
         _selectionLabel.Text = selectionLabel;
         _selectionKey.Text = selectionKey;
+        if (_selectionKey.Parent is Border keycap) keycap.IsVisible = selectionKey is not null;
         Select.IsChecked = selected;
         ToolTip.SetTip(Select, selectionLabel + " · " + selectionKeys);
         AutomationProperties.SetName(Select, selectionLabel + ": " + title);
-        AutomationProperties.SetAcceleratorKey(Select, selectionKey);
+        AutomationProperties.SetAcceleratorKey(Select, selectionKey ?? string.Empty);
         AutomationProperties.SetHelpText(Select, selectionKeys);
 
         _downloadLabel = row.CanRetry ? BooruText.RetryOriginal(row) : Texts.T("booru.ui.load");
@@ -155,7 +159,7 @@ internal sealed class BooruGalleryToolbar : Border
         Download.IsEnabled = row.CanLoad || row.CanRetry;
         string action = row.CanRetry ? _downloadLabel + ": " + title : Texts.T("booru.ui.loadFor", row.Post.PostId);
         string? reason = BooruText.LocalLoad(row) ?? BooruText.Original(row.Post.OriginalAccess, row.Post.IsDeleted || row.Post.IsBanned, row.Post.SourceId);
-        string? shortcut = CommandCatalog.ShortcutTooltipDisplay("media.export-original", "gallery");
+        string? shortcut = CommandCatalog.ShortcutTooltipDisplay("media.export-original", _shortcutContext);
         string tip = (shortcut is null ? action : action + " · " + shortcut) + Environment.NewLine + reason;
         ToolTip.SetTip(Download, tip);
         AutomationProperties.SetName(Download, action);
@@ -180,10 +184,10 @@ internal sealed class BooruGalleryToolbar : Border
         ToolTip.SetTip(_openWindow, _openWindowLabel);
     }
 
-    private static void PresentCommand(Button button, string id)
+    private void PresentCommand(Button button, string id)
     {
         IconButtons.Apply(button, CommandCatalog.Get(id).Icon, CommandCatalog.Label(id));
-        string? shortcut = CommandCatalog.ShortcutTooltipDisplay(id, "gallery");
+        string? shortcut = CommandCatalog.ShortcutTooltipDisplay(id, _shortcutContext);
         if (id == "gallery.close")
             shortcut = shortcut is null ? Texts.T("key.escape") : Texts.T("key.escape") + " / " + shortcut;
         string tip = shortcut is null ? CommandCatalog.Label(id) : CommandCatalog.Label(id) + " · " + shortcut;
@@ -216,20 +220,22 @@ internal sealed class BooruGalleryToolbar : Border
         && source.GetSelfAndVisualAncestors().Any(visual => visual is BooruGalleryTags or SelectableTextBlock
             || PointerFocusReclaim.IsTextInput(visual));
 
-    internal void RouteKey(KeyEventArgs e, Control stage)
+    internal void RouteKey(KeyEventArgs e, Control stage, BooruPreviewPresentation presentation)
     {
-        if (e.Handled || ShortcutService.IsCapturing
-            || e.Key == Key.Space && e.Source is BooruPreviewPresentation) return;
+        if (e.Handled || ShortcutService.IsCapturing) return;
 
-        using var context = EffectiveShortcutBindings.EnterKeyContext("gallery");
+        using var context = EffectiveShortcutBindings.EnterKeyContext(_shortcutContext);
         EffectiveShortcutBindings bindings = ShortcutService.Current;
         bool plain = e.KeyModifiers == KeyModifiers.None;
+        bool picture = ReferenceEquals(e.Source, presentation) || IsPictureActivation(e, stage);
         // Window actions also work from the tag list and selectable caption.
         if (plain && e.Key == Key.Escape && TopLevel.GetTopLevel(stage) is Window { WindowState: WindowState.FullScreen })
             ToggleFullscreen();
         else if (plain && e.Key == Key.Escape || bindings.Matches(e, "gallery.close")) Close?.Invoke();
         else if (CommandBindings.Matches(e, "window.fullscreen")) ToggleFullscreen();
         else if (ChildOwnsKeys(e)) return;
+        else if (picture && presentation.TryRevealKeyDown(e)) return;
+        else if (picture && bindings.Matches(e, CommandCatalog.BooruSelectResult)) ToggleSelection?.Invoke();
         else if (stage is GalleryViewer viewer && viewer.TryPanManually(e))
         {
             e.Handled = true;
@@ -246,8 +252,7 @@ internal sealed class BooruGalleryToolbar : Border
             MoveToBoundary?.Invoke(e.Key == Key.End);
             stage.Focus(NavigationMethod.Directional);
         }
-        else if (plain && e.Key is Key.Space or Key.Enter && IsPictureActivation(e, stage))
-            ToggleSelection?.Invoke();
+        else if (picture && plain && e.Key == Key.Enter) ToggleSelection?.Invoke();
         else return;
         e.Handled = true;
 

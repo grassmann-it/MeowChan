@@ -155,6 +155,31 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
     private readonly TextBlock _pageLimit = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" }, TextAlignment = TextAlignment.Center };
     private readonly Border _noticeHost = new();
+    internal const string NoticeBandName = "BooruNoticeBand";
+    internal const string PausedNoticeName = "BooruPausedNotice";
+    private readonly StackPanel _noticeBand = new() { Name = NoticeBandName, Spacing = 4, IsVisible = false };
+    internal const string StateHostName = "BooruStateHost";
+    private readonly StackPanel _stateHost = new()
+    {
+        Name = StateHostName, Spacing = 8, MaxWidth = 560, Margin = new Thickness(24),
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+    };
+    private readonly Border _pausedHost = new() { IsVisible = false };
+    private readonly TextBlock _pausedText = new() { TextWrapping = TextWrapping.Wrap };
+    private object? _toastedNotice;
+    private (string PostId, BooruRowLoad Load, string? Code, BooruResultRevision Revision)? _toastedLoad;
+
+    /// <summary>The host's information toast (title-less message); a confirmation of the page goes out through it, not into a line.</summary>
+    internal Action<string>? ShowInfoNotice { get; set; }
+
+    /// <summary>The band takes room only while one of its lines is shown, and then keeps 8 DIP from the results.</summary>
+    private void UpdateNoticeBand()
+    {
+        bool shown = false;
+        foreach (Control line in _noticeBand.Children) shown |= line.IsVisible;
+        _noticeBand.IsVisible = shown;
+        _noticeBand.Margin = new Thickness(0, shown ? 8 : 0, 0, 0);
+    }
     private readonly TextBlock _noticeText = new() { Name = NoticeName, TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel _results = new() { Name = ResultsName, Spacing = WorkspaceTokens.Space(8) };
     private readonly TextBlock _watchersIntro = new()
@@ -414,11 +439,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private Control BuildHeader(bool workspaceHeader)
     {
-        _searchHelp.Source = () => BuildSearchHelp(_model.Search.View);
+        _searchHelp.Source = () => IsWatchersTabSelected ? BuildWatcherHelp() : BuildSearchHelp(_model.Search.View);
+        // The button activates the watcher tab, also when it is already open; closing is the tab's ×.
         _openWatchers.Click += (_, _) =>
         {
-            if (ReferenceEquals(_tabs.SelectedItem, _watchersTab)) CloseWatchers();
-            else ShowWatchers();
+            if (!ReferenceEquals(_tabs.SelectedItem, _watchersTab)) ShowWatchers();
         };
         _tabLimitHost.Child = _tabLimitText;
         AutomationProperties.SetLiveSetting(_tabLimitText, AutomationLiveSetting.Polite);
@@ -509,27 +534,30 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _noticeHost.Child = _noticeText;
         AutomationProperties.SetLiveSetting(_noticeText, AutomationLiveSetting.Polite);
 
-        Control resultTools = BuildResultTools();
-        StackPanel statusLines = new()
-        {
-            Spacing = WorkspaceTokens.Space(4),
-            Children = { _inputIssue, _noticeHost, BuildBulkStatus(), BuildDisabledSourcePanel(), _statusHost }
-        };
+        BuildResultSlots();
+        // The notice band (booru-design-final 3, "Hinweisband"): one container at the bottom of the results, shown only while something in
+        // it needs a reaction (a running bulk download with Stop, a tab warning or error, a paused search). Confirmations go out as toasts;
+        // no footer line or summary takes room under the results any more.
+        _pausedHost.Child = _pausedText;
+        AutomationProperties.SetAutomationId(_pausedText, PausedNoticeName);
+        AutomationProperties.SetLiveSetting(_pausedText, AutomationLiveSetting.Polite);
+        _noticeBand.Children.AddRange([_inputIssue, _noticeHost, _pausedHost, BuildBulkStatus()]);
+        // The states of the search (a new tab, an error, a disabled source or a plugin repair) stand centred in the results area as one
+        // sentence with one action (booru-design-final 3.5); toolbar row 2 keeps its slots meanwhile.
+        _stateHost.Children.AddRange([BuildDisabledSourcePanel(), _statusHost, BuildNewTabState()]);
+        AutomationProperties.SetAutomationId(_stateHost, _stateHost.Name);
+        foreach (Control line in _noticeBand.Children)
+            line.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateNoticeBand(); };
+        AutomationProperties.SetAutomationId(_noticeBand, _noticeBand.Name);
         Grid.SetIsSharedSizeScope(_results, true);
         AutomationProperties.SetAutomationId(_resultScroll, _resultScroll.Name);
         _resultScroll.Content = _results;
-        Grid hits = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _resultScroll, BuildEmptySearchResults() } };
-        Control footer = BuildBottomBar();
-        statusLines.Children.Add(footer);
-        Grid.SetRow(statusLines, 1);
-        hits.Children.Add(statusLines);
-        Grid layout = new()
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,0,0"), RowDefinitions = new RowDefinitions("Auto,*"),
-            RowSpacing = WorkspaceTokens.Space(8), Children = { resultTools, hits }
-        };
-        Grid.SetColumnSpan(resultTools, 3);
-        Grid.SetRow(hits, 1);
+        Grid hits = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _resultScroll, BuildEmptySearchResults(), _stateHost } };
+        Grid.SetRow(_noticeBand, 1);
+        hits.Children.Add(_noticeBand);
+        UpdateNoticeBand();
+        // The result tools live in row 2 of the toolbar now: the hits and the Details panel start right under it.
+        Grid layout = new() { ColumnDefinitions = new ColumnDefinitions("*,0,0"), Children = { hits } };
         InstallMediaSidebar(layout);
         return layout;
     }
@@ -1077,27 +1105,38 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         RenderSearchNotice(view, shown);
     }
 
+    /// <summary>
+    /// The active post's load result is a confirmation: it goes out once as a toast, while its state stays in the Details panel's "Original"
+    /// fact, the hit's line and the stage download's tooltip. A tab notice of kind info is a toast too; a warning or an error stays in the
+    /// notice band until it is gone.
+    /// </summary>
     private void RenderSearchNotice(BooruSearchView view, ImmutableArray<BooruResultRowView> shown)
     {
         string? activePostId = _resultView == BooruResultView.Gallery ? _gallery.CurrentPostId : _cursorPostId;
         BooruResultRowView? loadRow = _renderedResultRevision == view.ResultRevision
             && _loadMirror.RowId is { } mirrored && mirrored == activePostId
             ? shown.FirstOrDefault(row => row.Post.PostId == mirrored) : null;
-        bool visible;
-        if (loadRow is not null && BooruText.Load(loadRow) is { } loadText)
+        if (loadRow is not null && BooruText.Load(loadRow) is { } loadText
+            && LoadTone(loadRow.Load) is BooruNoticeKind.Success or BooruNoticeKind.Info)
         {
-            _noticeText.Text = Texts.T("booru.ui.post.title", loadRow.Post.PostId) + ": " + loadText;
-            ApplyTone(_noticeHost, LoadTone(loadRow.Load));
-            visible = true;
+            var load = (loadRow.Post.PostId, loadRow.Load, loadRow.LoadCode, view.ResultRevision);
+            if (_toastedLoad != load)
+            {
+                _toastedLoad = load;
+                ShowInfoNotice?.Invoke(Texts.T("booru.ui.post.title", loadRow.Post.PostId) + ": " + loadText);
+            }
         }
-        else
+        BooruNotice? notice = view.Notice;
+        bool band = notice is { Kind: BooruNoticeKind.Warning or BooruNoticeKind.Error };
+        if (notice is { Kind: BooruNoticeKind.Info or BooruNoticeKind.Success } && !ReferenceEquals(notice, _toastedNotice))
         {
-            _noticeText.Text = view.Notice is { } notice ? BooruText.Notice(notice) : string.Empty;
-            if (view.Notice is { } tabNotice) ApplyTone(_noticeHost, tabNotice.Kind);
-            visible = view.Notice is not null;
+            _toastedNotice = notice;
+            ShowInfoNotice?.Invoke(BooruText.Notice(notice));
         }
-        WorkViewElement.SetStateVisible(_noticeHost, visible);
-        if (_workViewRegistered && !_applying) WorkViewGate.Apply(_noticeHost, _workView, visible);
+        _noticeText.Text = band ? BooruText.Notice(notice!) : string.Empty;
+        if (band) ApplyTone(_noticeHost, notice!.Kind);
+        WorkViewElement.SetStateVisible(_noticeHost, band);
+        if (_workViewRegistered && !_applying) WorkViewGate.Apply(_noticeHost, _workView, band);
     }
 
     private bool ResultActionsChanged(ImmutableArray<BooruResultRowView> rows)
@@ -1496,9 +1535,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8)
         };
         AutomationProperties.SetAccessibilityView(placeholder, AccessibilityView.Raw);
+        // booru-design-final 3.4: a masked tile or row shows only the eye badge; its sentence is the tooltip and the name.
         BooruPreviewPresentation presentation = new(image, () =>
             _resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? current) && current.Row is { } bound
-            && PreviewTreatment(bound.Post) != BooruPreviewTreatment.Hide);
+            && PreviewTreatment(bound.Post) != BooruPreviewTreatment.Hide, hint: BooruPreviewHint.Badge);
         TileLoadingSkeleton skeleton = new();
         Panel placeholderHost = new() { Children = { skeleton, placeholder } };
         ResultPreview preview = new(frame, image, presentation, placeholderHost, skeleton, placeholder, decodeWidth);
@@ -2054,6 +2094,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         DismissSearchPopups();
         _pageMenu.Dispose();
         _galleryMenu.Dispose();
+        _selectionMenu.Dispose();
         _inlineToolbarFocus?.Dispose();
         DismissResultViewer();
         _gallery.Dispose();

@@ -4,7 +4,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
-using Avalonia.Markup.Xaml.MarkupExtensions;
 using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -12,16 +11,16 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Booru;
 
+/// <summary>
+/// The post actions of the gallery (booru-design-final 3.3/3.4). With the Details panel shown they live in the panel (primary download in
+/// full width, the quiet actions and "More post actions" below); with the panel closed the download (primary fill, icon only) and the
+/// post menu sit at the top right of the stage. Row 2 of the toolbar carries no post action any more.
+/// </summary>
 internal sealed partial class BooruWorkbenchView
 {
-    private readonly StackPanel _gallerySplit = new()
-    {
-        Name = "BooruGallerySplit", Orientation = Orientation.Horizontal, IsVisible = false
-    };
-    private readonly Button _galleryMore = new() { Name = "BooruGalleryActions", Classes = { "split-menu" } };
-    private readonly ToggleButton _tagsToggle = new() { Name = "BooruGalleryTagsToggle", Classes = { "toolbar-toggle" } };
+    private const double StageActionSize = 32;
+    private readonly Button _galleryMore = new() { Name = "BooruGalleryActions" };
     private readonly ToolbarLabel _downloadLabel = new("download-cloud");
-    private readonly ToolbarLabel _tagsLabel = new("panel-right");
     private ContextMenuHost _galleryMenu = null!;
     private GalleryMenuTarget? _galleryMenuTarget;
     private string? _downloadIcon;
@@ -39,30 +38,24 @@ internal sealed partial class BooruWorkbenchView
     private void BuildGalleryActions()
     {
         Button download = _gallery.DownloadButton;
-        download.Classes.Add("split-main");
         download.Content = _downloadLabel;
-        _gallerySplit.Children.AddRange([download, _galleryMore]);
-        _galleryMore.Content = CommandBindings.IconFromKey("chevron-down", 14, deferMask: true);
-        _galleryMore.SizeChanged += (_, e) =>
+        _downloadLabel.ShowLabel = false;
+        foreach (Button button in new[] { download, _galleryMore })
         {
-            if (e.HeightChanged && _galleryMore.Content is Control chevron)
-                chevron.Width = chevron.Height = e.NewSize.Height <= 28 ? 12 : 14;
-        };
+            button.Width = button.Height = StageActionSize;
+            button.MinWidth = button.MinHeight = 0;
+            button.Padding = default;
+            button.HorizontalContentAlignment = HorizontalAlignment.Center;
+            button.VerticalContentAlignment = VerticalAlignment.Center;
+            button.Focusable = button.IsTabStop = true;
+        }
+        _galleryMore.Classes.Add(WorkspaceIcons.SquareClass);
+        IconButtons.Apply(_galleryMore, "more-horizontal", Texts.T("booru.toolbar.postActions"));
         PopupToggle.Prepare(_galleryMore);
-        _galleryMore.Focusable = true;
+        AutomationProperties.SetAutomationId(_galleryMore, _galleryMore.Name);
         _galleryMenu = new ContextMenuHost(_galleryMore, ComposeGalleryMenu, FocusGalleryStage, toggle: true);
         _galleryMore.Click += (_, _) => _galleryMenu.Activate();
-        _tagsToggle[!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl);
-        _tagsToggle.MinHeight = _tagsToggle.MinWidth = 0;
-        _tagsToggle.Padding = default;
-        _tagsToggle.Content = _tagsLabel;
-        AutomationProperties.SetAutomationId(_tagsToggle, _tagsToggle.Name);
-        _tagsToggle.Click += (_, _) =>
-        {
-            if (CaptureGalleryMenuTarget() is null || !_gallery.HasSourceTags) return;
-            _gallery.ToggleSourceTags();
-            RenderGalleryActions(_model.Search.View);
-        };
+        _gallery.StageActions.Children.AddRange([download, _galleryMore]);
     }
 
     private ContextMenuBuilder? ComposeGalleryMenu()
@@ -70,16 +63,22 @@ internal sealed partial class BooruWorkbenchView
         if (CaptureGalleryMenuTarget() is not { } target) return null;
         _galleryMenuTarget = target;
         bool Current() => _galleryMenuTarget == target && CaptureGalleryMenuTarget() == target;
+        return ComposeGalleryMenu(target, Current);
+    }
+
+    /// <summary>The post menu of the gallery (stage overlay and Details panel): open in the browser, in a new window, full screen.</summary>
+    private ContextMenuBuilder ComposeGalleryMenu(GalleryMenuTarget target, Func<bool> current)
+    {
         string title = Texts.T("booru.toolbar.postActions");
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(title);
         if (BooruPostLinks.TryCanonical(target.Row.Post, out string url))
             menu.Item("BooruGalleryOpenPost", Texts.T("booru.ui.post.open"),
                 () => OpenActions.Start(() => OpenLinkAsync(url, target.Result), "booru.gallery.openPost"),
-                availableWhen: Current, icon: "external-link",
+                availableWhen: current, icon: "external-link",
                 tooltip: Texts.T("booru.ui.post.openTip", url, BooruText.ProviderName(target.Row.Post.SourceId)));
         menu.Item("BooruGalleryOpenWindow", Texts.T("booru.gallery.openWindow"), () => OpenResultViewer(target.Result),
-            availableWhen: Current, icon: "monitor");
-        menu.Command("window.fullscreen", _gallery.ToggleFullscreen, availableWhen: Current, keyContext: "gallery");
+            availableWhen: current, icon: "monitor");
+        menu.Command("window.fullscreen", _gallery.ToggleFullscreen, availableWhen: current, keyContext: "gallery");
         return menu;
     }
 
@@ -91,17 +90,13 @@ internal sealed partial class BooruWorkbenchView
             _galleryMenuTarget = null;
             _galleryMenu.Close();
         }
-        _gallerySplit.IsVisible = target is not null;
-        _tagsToggle.IsVisible = target is not null && _gallery.HasSourceTags;
-        _tagsToggle.IsChecked = _gallery.SourceTagsOpen;
+        // The download is visible exactly once: in the panel while it is shown, else on the stage.
+        _gallery.ShowStageOverlays = target is not null && !_mediaSidebar.IsVisible;
         if (target is null) return;
 
         string title = Texts.T("booru.toolbar.postActions");
         AutomationProperties.SetName(_galleryMore, title);
         ToolTip.SetTip(_galleryMore, title);
-        string tags = Texts.T("booru.toolbar.tags");
-        _tagsLabel.Text = tags;
-        _panelSlot.Describe(_tagsToggle, tags, Texts.T(_gallery.SourceTagsOpen ? "booru.toolbar.hideTags" : "booru.toolbar.showTags"));
 
         string icon = target.Row.CanRetry ? "refresh-cw" : "download-cloud";
         if (_downloadIcon != icon)
@@ -109,13 +104,6 @@ internal sealed partial class BooruWorkbenchView
             _downloadIcon = icon;
             _downloadLabel.SetIcon(icon);
         }
-        RenderDownloadLabel(target.Row, _compactResults);
-    }
-
-    private void RenderDownloadLabel(BooruResultRowView row, bool compact)
-    {
-        _downloadLabel.Text = compact
-            ? Texts.T(row.CanRetry ? "action.retry" : "booru.toolbar.original")
-            : row.CanRetry ? BooruText.RetryOriginal(row) : Texts.T("booru.ui.load");
+        _downloadLabel.Text = target.Row.CanRetry ? BooruText.RetryOriginal(target.Row) : Texts.T("booru.ui.load");
     }
 }

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -124,7 +125,8 @@ public sealed class BooruGallerySettingsTests
 
             Control host = viewer is not null ? viewer : view.Gallery;
             Image image = Find<Image>(popout ? "GalleryImage" : BooruGalleryPanel.ImageName);
-            TextBlock status = Find<TextBlock>(popout ? "BooruViewerCaption" : "BooruGalleryStatus");
+            // The inline stage carries the full status sentence as its help text (booru-design-final 3.4); the popout keeps its caption.
+            TextBlock? caption = popout ? Find<TextBlock>("BooruViewerCaption") : null;
             BooruPreviewPresentation presentation = Assert.Single(image.GetVisualAncestors().OfType<BooruPreviewPresentation>());
             Border picture = presentation.Children.OfType<Border>().First();
             await BooruTestSupport.WaitAsync(() => image.Source != null && firstToken.CanBeCanceled, "the preview and first sample request");
@@ -189,7 +191,8 @@ public sealed class BooruGallerySettingsTests
 
             T Find<T>(string name) where T : Control =>
                 Assert.Single(host.GetVisualDescendants().OfType<T>(), control => control.Name == name);
-            bool Says(string key, params object[] args) => status.Text?.Contains(Texts.T(key, args).TrimEnd('.', '。')) == true;
+            bool Says(string key, params object[] args) => (caption is not null ? caption.Text
+                : AutomationProperties.GetHelpText(view.Gallery.Stage))?.Contains(Texts.T(key, args).TrimEnd('.', '。')) == true;
             void AssertMasked()
             {
                 Assert.Equal(BooruPreviewTreatment.Blur, presentation.Treatment);

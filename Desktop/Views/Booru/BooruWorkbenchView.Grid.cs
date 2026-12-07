@@ -244,7 +244,7 @@ internal sealed partial class BooruWorkbenchView
             if (!_syncingView) SetResultView(_viewToggle.SelectedIndex switch { 1 => BooruResultView.Grid, 2 => BooruResultView.Gallery, _ => BooruResultView.List }, save: true);
         };
         _viewBar.Children.AddRange([_sizeGroup, _viewToggle, _panelSlot]);
-        _panelSlot.Children.AddRange([_tagsToggle, _mediaToggle]);
+        _panelSlot.Children.Add(_mediaToggle);
         foreach ((ToggleButton button, ToolbarLabel label, _) in ResultSegments())
         {
             button.Content = label;
@@ -272,7 +272,8 @@ internal sealed partial class BooruWorkbenchView
         Describe(_sizeSmall, "S", "media.layout.size.small");
         Describe(_sizeMedium, "M", "media.layout.size.medium");
         Describe(_sizeLarge, "L", "media.layout.size.large");
-        _sizeGroup.IsVisible = _resultView == BooruResultView.Grid && !_compactTileSizes;
+        // Row 2 has no budget for the tile size: it is chosen in the view segments' context menu (booru-design-final 3.1).
+        _sizeGroup.IsVisible = false;
         _resultScroll.VerticalScrollBarVisibility = _resultView == BooruResultView.Gallery
             ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
         SyncViewBar();
@@ -428,6 +429,8 @@ internal sealed partial class BooruWorkbenchView
             foreach (Control child in tiles.Children)
                 if (child is ResultTile tile && tile.PostId == postId) { tile.ShowSelection(selected); break; }
             RenderResultSelection(_model.Search.View);
+            // Only the check box and the pill of the panel follow; no tag tree is rebuilt for a selection change.
+            RenderMediaSidebar(_model.Search.View);
         }
         else Render(force: true);
     }

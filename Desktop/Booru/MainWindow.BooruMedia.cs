@@ -56,6 +56,9 @@ public partial class MainWindow
         view.SaveResultView = mode => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruPageView = mode.ToString()), "booru.saveResultView");
         view.SaveMediaSidebar = open => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruMediaSidebar = open), "booru.saveMediaSidebar");
         view.MediaSidebarSettings = CreateQuickSettingsHost();
+        // booru-design-final 3: confirmations of the page (a load queued, a tab notice of kind info) are toasts, not lines under the results.
+        view.ShowInfoNotice = message => ShowNotification(Texts.T("nav.booru"), message,
+            Avalonia.Controls.Notifications.NotificationType.Information, operation: "booru.notice");
         view.ShowTabSettings = (fieldId, sourceKey) =>
         {
             if (NavigateWorkspace(WorkspacePage.Settings)) RevealSettingsField(fieldId, sourceKey);

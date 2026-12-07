@@ -123,7 +123,7 @@ internal sealed class MediaTileView : Grid
             {
                 int index = _preview.Children.IndexOf(_image);
                 _preview.Children.RemoveAt(index);
-                _booruPreview = new BooruPreviewPresentation(_image, canReveal);
+                _booruPreview = new BooruPreviewPresentation(_image, canReveal, shortcutContext: "media");
                 _booruPreview.SetTreatment(treatment, resetReveal);
                 _preview.PictureHost = _booruPreview;
                 _preview.Children.Insert(index, _booruPreview);

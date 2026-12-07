@@ -136,7 +136,8 @@ public sealed class ToolbarVisualIconAuditTests
         Assert.True(HasRenderedIcon(watchers));
         Assert.Equal("eye", IconButtons.KeyOf(watchers));
         Assert.Equal(Texts.Count("booru.ui.tab.watchers", 1), AutomationProperties.GetName(watchers));
-        Assert.Equal(Texts.Count("booru.tabs.watchersTip", 1), ToolTip.GetTip(watchers));
+        // booru-design-final 3.6: the tooltip names the source, all and active watchers.
+        Assert.Equal(Texts.T("booru.tabs.watchersSummary", page.Model.Search.View.ProviderName, 1, 1), ToolTip.GetTip(watchers));
         page.View.ShowWatchers();
         Settle(window);
         Control watcher = Bar(page, "BooruWatcher:w1");

@@ -25,6 +25,10 @@ internal sealed partial class BooruSearchModel
         ? _content?.PreviewTreatmentForAllowed(current.Rating != MeowChan.PluginSdk.BooruRating.General) ?? BooruPreviewTreatment.Show
         : BooruPreviewTreatment.Hide;
 
+    internal BooruPreviewReason PreviewReason(BooruPostView post) => AllowedPost(post) is { } current
+        ? _content?.PreviewReasonForAllowed(current.Rating != MeowChan.PluginSdk.BooruRating.General) ?? BooruPreviewReason.None
+        : BooruPreviewReason.None;
+
     private BooruSearchView FilterView(BooruSearchView view)
     {
         if (!view.AIBooruGeneralOnly && view.ExecutedQuery is not null && IsAIBooruGeneralOnly(view))

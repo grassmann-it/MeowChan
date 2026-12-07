@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -41,6 +42,8 @@ internal static partial class BooruWorkbenchChecks
         { Source = source, Content = content, SupportsWatchers = false };
         using BooruWorkbenchModel model = new(services);
         await using BooruWorkbenchView view = new(model, ownsModel: false);
+        // booru-design-final 3.3: the inline gallery's credit is a fact of the Details panel beside the stage.
+        view.RestoreMediaSidebar(open: true);
         Window window = new() { Content = view, Width = 1120, Height = 792, ShowInTaskbar = false };
         BooruResultViewerWindow? popout = null;
         try
@@ -54,7 +57,7 @@ internal static partial class BooruWorkbenchChecks
             model.Search.SetLoadFilter(BooruLoadFilter.Saved);
             await Program.WaitUntilAsync(() => model.Search.View.VisibleRows.Length == 1 && view.Gallery.CurrentPostId == firstId);
             using (MediaNativeInput inlineInput = new(window))
-                await OpenSourceAsync(view.Gallery, inlineInput, firstLink, 1);
+                await OpenSourceAsync(view.MediaSidebarForTests, inlineInput, firstLink, 1);
             Capture(window, shots, "derpibooru-attribution-inline-saved");
 
             Require(view.OpenResultViewer(firstId), "The saved Derpibooru hit did not open in the popout.");
@@ -79,7 +82,7 @@ internal static partial class BooruWorkbenchChecks
             Require(!view.OpenResultViewer(firstId), "The blocked Derpibooru hit could still open in the popout.");
             // Closing the focused popout on Xvfb does not guarantee focus returns to its owner.
             using (MediaNativeInput inlineInput = new(window))
-                await OpenSourceAsync(view.Gallery, inlineInput, secondLink, 3);
+                await OpenSourceAsync(view.MediaSidebarForTests, inlineInput, secondLink, 3);
             Capture(window, shots, "derpibooru-attribution-inline-after-blacklist");
             Require(fixture.Links.Opened.SequenceEqual(new[] { firstLink, secondLink, secondLink })
                 && search.Requests == 1 && fixture.Queue.Loads.Count == 0,
@@ -189,32 +192,36 @@ internal static partial class BooruWorkbenchChecks
     {
         Click(Find<Button>(page, "BooruView:101"));
         BooruGalleryPanel gallery = page.View.Gallery;
-        Border resultLine = Find<Border>(page, "BooruResultsLine");
+        Control band = FindById<Control>(page, BooruWorkbenchView.NoticeBandName);
         Button position = FindById<Button>(page, "BooruResultPosition");
         Button previous = FindById<Button>(page, BooruWorkbenchView.PreviousName);
         Button next = FindById<Button>(page, BooruWorkbenchView.NextName);
         Button more = FindById<Button>(page, "BooruGalleryActions");
         string result = BooruText.SearchStatus(page.Model.Search.View, false);
-        Require(!resultLine.IsVisible && position.IsEffectivelyVisible
-            && AutomationProperties.GetLiveSetting(position) == AutomationLiveSetting.Polite
+        // booru-design-final 3.2: in the gallery only the stage announces; the page menu keeps the status as help text.
+        Require(!band.IsVisible && position.IsEffectivelyVisible
+            && AutomationProperties.GetLiveSetting(position) == AutomationLiveSetting.Off
             && AutomationProperties.GetHelpText(position)?.Contains(result) == true,
-            "The gallery pager must keep the result status as accessible help and a polite announcement.");
-        bool At(int index) => AutomationProperties.GetName(position)?.Contains(Texts.T("booru.toolbar.postPage", index, 3, 1)) == true;
+            "The gallery page menu must keep the result status as accessible help without a second announcement.");
+        TextBlock counter = FindById<TextBlock>(page, "BooruGalleryPostCounter");
+        bool At(int index) => counter.Text == Texts.T("booru.toolbar.postCounter", index, 3);
         Require(At(1) && !previous.IsEnabled, "The gallery must start at the first result.");
         gallery.Stage.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
         await SettleAsync(owner);
         Require(At(2) && gallery.CurrentPostId == "102", "Right on the stage did not advance the gallery.");
 
-        Rect left = SearchLayoutBounds(previous, owner), count = SearchLayoutBounds(position, owner);
-        Rect right = SearchLayoutBounds(next, owner), selection = SearchLayoutBounds(gallery.SelectBox, owner);
+        // booru-design-final 3.4: with the Details panel closed, the download and the post menu sit at the top right of the stage.
+        if (page.View.MediaSidebarForTests.IsVisible) Click(FindById<ToggleButton>(page, "BooruMediaToggle"));
+        await SettleAsync(owner);
+        Rect left = SearchLayoutBounds(previous, owner), count = SearchLayoutBounds(counter, owner);
+        Rect right = SearchLayoutBounds(next, owner);
         Rect download = SearchLayoutBounds(gallery.DownloadButton, owner), split = SearchLayoutBounds(more, owner);
         Rect stage = SearchLayoutBounds(gallery.Stage, owner);
-        Require(left.Size == new Size(32, 32) && right.Size == left.Size && split.Size == left.Size
-            && Math.Abs(download.Height - left.Height) <= 1 && Math.Abs(split.Left - download.Right + 1) <= 1
+        Require(left.Size == new Size(32, 32) && right.Size == left.Size && split.Size == left.Size && download.Size == left.Size
+            && Math.Abs(split.Left - download.Right - 4) <= 1 && Math.Abs(download.Center.Y - split.Center.Y) <= 1
             && Math.Abs(count.Left - left.Right - 6) <= 1 && Math.Abs(right.Left - count.Right - 6) <= 1
-            && Math.Abs(download.Left - right.Right - 16) <= 1
-            && Math.Abs(download.Center.Y - left.Center.Y) <= 1 && selection.Top >= stage.Bottom,
-            $"Gallery toolbar groups are misaligned: previous={left}, count={count}, next={right}, selection={selection}, download={download}, split={split}");
+            && stage.Contains(download) && stage.Contains(split) && stage.Right - split.Right <= 16 && download.Top - stage.Top <= 16,
+            $"Gallery toolbar and stage actions are misaligned: previous={left}, count={count}, next={right}, download={download}, split={split}, stage={stage}");
         Require(gallery.DownloadButton.Classes.Contains("primary") && more.IsEffectivelyEnabled,
             "The original lacks a primary action and a usable menu.");
         Capture(owner, shots, "gallery-toolbar-light");

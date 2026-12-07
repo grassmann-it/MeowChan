@@ -70,6 +70,52 @@ public sealed class BooruHiddenBitmapReleaseTests
             }
         });
 
+    // booru-design-final, Perf 2/4/5: in the gallery only the stage holds a picture; the Details panel lets go of its own and
+    // decodes it again locally (no request) when the grid is back.
+    [Fact]
+    public void SwitchingFromTheGridToTheGalleryReleasesTheDetailsPanelPicture() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            BooruUiHarness harness = new();
+            harness.Serve(pages: 1, perPage: 3);
+            using BooruWorkbenchModel model = new(harness.Services);
+            using BooruWorkbenchView view = new(model, ownsModel: false);
+            Window window = new() { Content = view, Width = 1200, Height = 800 };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                view.RestoreMediaSidebar(open: true);
+                BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
+                view.SetResultView(BooruResultView.Grid, save: false);
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                BooruComponentDispatcher.WaitUntil(() => view.MediaSidebarForTests.HasDecodedPictureForTests,
+                    "the Details panel preview to decode in the grid");
+                int previewRequests = harness.Previews.Requests;
+
+                view.SetResultView(BooruResultView.Gallery, save: false);
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(view.MediaSidebarForTests.IsEffectivelyVisible);
+                Assert.False(view.MediaSidebarForTests.ShowPreview);
+                Assert.False(view.MediaSidebarForTests.HasDecodedPictureForTests);
+
+                view.SetResultView(BooruResultView.Grid, save: false);
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                BooruComponentDispatcher.WaitUntil(() => view.MediaSidebarForTests.HasDecodedPictureForTests,
+                    "the Details panel preview to decode again locally");
+                Assert.Equal(previewRequests, harness.Previews.Requests);
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
     [Fact]
     public void InlineGalleryReleasesDecodedPictureWhenHiddenAndRestoresLocally() =>
         BooruComponentDispatcher.Run(() =>

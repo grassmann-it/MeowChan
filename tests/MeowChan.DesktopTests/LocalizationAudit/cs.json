@@ -167,5 +167,6 @@
   "perf.settings.graphMinutes.preset": {
     "text": "{0} min",
     "reason": "The standard abbreviated minute unit is shared with English."
-  }
+  },
+  "booru.toolbar.postCounter": {"text": "{0}/{1}", "reason": "Numeric counter template made of placeholders and a slash."}
 }

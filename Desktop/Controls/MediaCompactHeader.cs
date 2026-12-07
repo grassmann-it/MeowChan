@@ -20,6 +20,7 @@ internal sealed class MediaCompactHeader : Grid
         Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, VerticalAlignment = VerticalAlignment.Top
     };
     private readonly Button?[] _labeled;
+    private readonly Control _leading;
     private readonly string? _infoKeyContext;
     private readonly string[] _captions = ["", "", ""];
     private readonly bool?[] _visibleLabels = new bool?[3];
@@ -48,21 +49,34 @@ internal sealed class MediaCompactHeader : Grid
         TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center
     };
 
-    internal MediaCompactHeader(TextBlock title, MediaPositionPill pill, ArchiveFavoriteButton favorite, ToggleButton info, Button? open, Button? settings,
+    /// <summary>
+    /// <paramref name="leading"/> is the first header action: the reader and Media pass their favorite button (it gets a caption when
+    /// there is room); another control (the Booru panel's selection check box) keeps its own size and stays icon-only.
+    /// </summary>
+    internal MediaCompactHeader(TextBlock title, MediaPositionPill pill, Control leading, ToggleButton info, Button? open, Button? settings,
         PanelCloseButton close, bool keyboardActions = false, string? infoKeyContext = null)
     {
         _title = title;
         _pill = pill;
-        _labeled = [favorite, info, open];
+        _leading = leading;
+        _labeled = [leading as ArchiveFavoriteButton, info, open];
         _infoKeyContext = infoKeyContext;
         RowDefinitions.Add(new RowDefinition(GridLength.Auto) { MinHeight = WorkspaceMetrics.InputHeight });
         RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto");
         Children.Add(title);
         Localize();
-        foreach (Button? button in new Button?[] { favorite, info, open, settings, close })
+        foreach (Control? action in new Control?[] { leading, info, open, settings, close })
         {
-            if (button == null) continue;
+            if (action == null) continue;
+            if (action is not Button button || action == leading && leading is not ArchiveFavoriteButton)
+            {
+                // A control of its own (a check box in a 24 DIP slot): its size, its focus rules, centred on the action row.
+                action.VerticalAlignment = VerticalAlignment.Center;
+                action.Focusable = keyboardActions || action.Focusable;
+                _actions.Children.Add(action);
+                continue;
+            }
             if (button != close)
             {
                 button.Width = button.Height = WorkspaceMetrics.InputHeight;
@@ -129,7 +143,9 @@ internal sealed class MediaCompactHeader : Grid
         foreach (Control action in _actions.Children)
         {
             if (!action.IsVisible) continue;
-            actionsWidth += action is PanelCloseButton or Border ? PanelCloseButton.Size : WorkspaceMetrics.InputHeight;
+            actionsWidth += action is PanelCloseButton or Border ? PanelCloseButton.Size
+                : action == _leading && _leading is not ArchiveFavoriteButton && double.IsFinite(action.Width) ? action.Width
+                : WorkspaceMetrics.InputHeight;
             if (actionCount++ > 0) actionsWidth += _actions.Spacing;
         }
         string prefix = _pill.Bare ?? "";

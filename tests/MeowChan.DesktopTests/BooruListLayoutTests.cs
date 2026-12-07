@@ -68,9 +68,13 @@ public sealed class BooruListLayoutTests
         Rect first = Bounds(fixture.Card("101"), fixture.Results);
         Rect fourth = Bounds(fixture.Card("104"), fixture.Results);
         Assert.InRange(fourth.Bottom - first.Top, 0, 700);
+        // booru-design-final 3: no footer under the results; without a notice the band takes no room.
         ScrollViewer scroll = FindById<ScrollViewer>(fixture.Window, "BooruResultScroll");
-        Control footer = FindById<Control>(fixture.Window, "BooruResultsFooter");
-        Near(8, Bounds(footer, fixture.Window).Top - Bounds(scroll, fixture.Window).Bottom);
+        Control band = FindById<Control>(fixture.Window, BooruWorkbenchView.NoticeBandName);
+        Assert.False(band.IsVisible);
+        Assert.DoesNotContain(fixture.Window.GetVisualDescendants().OfType<Control>(), control =>
+            AutomationProperties.GetAutomationId(control) is "BooruResultsFooter" or "BooruResultsLine");
+        Near(Bounds(scroll.Parent as Control ?? scroll, fixture.Window).Bottom, Bounds(scroll, fixture.Window).Bottom);
 
         fixture.ResizeViewport(1152);
         Border enlarged = fixture.Card("101");
@@ -485,19 +489,34 @@ public sealed class BooruListLayoutTests
         {
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(visibleIds, page.Model.Search.View.VisibleRows.Select(row => row.Post.PostId));
-            Border resultLine = Find<Border>(page, "BooruResultsLine");
+            // booru-design-final 3: no result line under the hits. The summary heads the page menu, is the page menu's help text and
+            // part of the filter's tooltip; empty results stay a state in the viewport.
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<Control>(), control => control.Name == "BooruResultsLine");
             WorkspaceEmptyState empty = Find<WorkspaceEmptyState>(page, "BooruEmptySearchResults");
-            Assert.Equal(visibleIds.Length != 0, resultLine.IsEffectivelyVisible);
             Assert.Equal(visibleIds.Length == 0, empty.IsEffectivelyVisible);
-            TextBlock status = visibleIds.Length == 0
-                ? Assert.IsType<TextBlock>(empty.Sentence)
-                : Assert.IsType<TextBlock>(resultLine.Child);
-            Assert.Equal(string.Format(Texts.Culture, countFormat, visibleIds.Length, total, Texts.T(filterKey), total - visibleIds.Length),
-                status.Text!.Split(Environment.NewLine)[^1]);
-            if (visibleIds.Length == 0 && language == "fr")
-                Assert.Contains($"Aucun résultat sur cette page ne correspond au filtre « {Texts.T(filterKey)} ».", status.Text);
-            if (visibleIds.Length != 0) Assert.Equal(status.Text, AutomationProperties.GetName(status));
-            else Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(status));
+            string expected = string.Format(Texts.Culture, countFormat, visibleIds.Length, total, Texts.T(filterKey), total - visibleIds.Length);
+            Button filter = Find<Button>(page, BooruWorkbenchView.SearchOverflowName);
+            Assert.Contains(expected, AutomationProperties.GetHelpText(filter));
+            if (visibleIds.Length == 0)
+            {
+                TextBlock status = Assert.IsType<TextBlock>(empty.Sentence);
+                Assert.Equal(expected, status.Text!.Split(Environment.NewLine)[^1]);
+                if (language == "fr")
+                    Assert.Contains($"Aucun résultat sur cette page ne correspond au filtre « {Texts.T(filterKey)} ».", status.Text);
+                Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(status));
+                return;
+            }
+            Button position = Find<Button>(page, "BooruResultPosition");
+            Assert.Contains(expected, AutomationProperties.GetHelpText(position));
+            Flyout pager = Assert.IsType<Flyout>(position.Flyout);
+            pager.ShowAt(position);
+            ContextGestures.Settle(window);
+            TextBlock summary = Assert.Single(Assert.IsAssignableFrom<Control>(pager.Content).GetLogicalDescendants().OfType<TextBlock>(),
+                block => block.Name == "BooruPageSummary");
+            Assert.True(summary.IsEffectivelyVisible);
+            Assert.Equal(expected, summary.Text!.Split(Environment.NewLine)[^1]);
+            pager.Hide();
+            ContextGestures.Settle(window);
         }
     });
 

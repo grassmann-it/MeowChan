@@ -61,6 +61,7 @@ public static class ShortcutGroups
             "gallery-tagging" => Gallery,
             "reader" or "large-reader" => Reader,
             "gallery" => Gallery,
+            CommandCatalog.BooruInlineGallery or CommandCatalog.BooruViewer => "booru",
             "settings" => Settings,
             // The merged pages (goal): plugin commands run on the Plugins page, diagnostics and statistics on the Status page.
             "plugins" when Pages.Contains("sources", StringComparer.Ordinal) => "sources",
@@ -81,9 +82,11 @@ public static class ShortcutGroups
     public static string Primary(CommandDefinition command)
     {
         if (command.Id.StartsWith("tags.quick.", StringComparison.Ordinal)) return TagPanel;
+        if (command.Id == CommandCatalog.BooruRevealPreview) return "booru";
         IReadOnlyList<string> contexts = command.ExecutionContexts;
         if (contexts.Contains("shell", StringComparer.Ordinal)) return Application;
         if (contexts.Count > 0 && contexts.All(c => c.StartsWith("dialog:", StringComparison.Ordinal))) return Dialogs;
+        if (command.Scope == CommandScope.Gallery && contexts.Contains(CommandCatalog.BooruViewer, StringComparer.Ordinal)) return Gallery;
         // The video keys belong to the gallery's table; they also list under the reader (and show first there) because they run on its video.
         if (command.Id.StartsWith("video.", StringComparison.Ordinal) && Areas(command).Contains(Gallery, StringComparer.Ordinal)) return Gallery;
         return Areas(command).FirstOrDefault(area => area != Dialogs) ?? Areas(command).FirstOrDefault() ?? Application;

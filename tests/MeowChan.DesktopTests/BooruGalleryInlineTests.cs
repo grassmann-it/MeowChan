@@ -192,7 +192,8 @@ public sealed class BooruGalleryInlineTests
                 Assert.Same(gallery, Results(view).Children.Single());
                 Assert.Equal(BooruGalleryPicture.Preview, gallery.Picture);
                 Button position = GalleryPosition(view);
-                Assert.Contains(Texts.T("booru.toolbar.postPage", 1, 3, 1), AutomationProperties.GetName(position));
+                Assert.Equal(Texts.T("booru.toolbar.postCounter", 1, 3), PostCounter(view).Text);
+                Assert.StartsWith(Texts.T("booru.toolbar.page", 1), AutomationProperties.GetName(position));
                 Assert.False(gallery.PreviousButton.IsEnabled);
                 Assert.True(gallery.NextButton.IsEnabled);
 
@@ -208,13 +209,13 @@ public sealed class BooruGalleryInlineTests
                 gallery.Stage.RaiseEvent(right);
                 Assert.True(right.Handled);
                 Assert.Equal("102", gallery.CurrentPostId);
-                Assert.Contains(Texts.T("booru.toolbar.postPage", 2, 3, 1), AutomationProperties.GetName(position));
+                Assert.Equal(Texts.T("booru.toolbar.postCounter", 2, 3), PostCounter(view).Text);
                 Assert.Equal(BooruGalleryPicture.Preview, gallery.Picture);
                 await BooruTestSupport.WaitAsync(() => harness.Previews.SampleRequests.Count == 2, "the request of 102");
                 Assert.Equal(BooruGallerySampleState.Loading, gallery.SampleState);
                 gallery.Stage.RaiseEvent(Press(Key.Right, gallery.Stage));
                 Assert.Equal("103", gallery.CurrentPostId);
-                Assert.Contains(Texts.T("booru.toolbar.postPage", 3, 3, 1), AutomationProperties.GetName(position));
+                Assert.Equal(Texts.T("booru.toolbar.postCounter", 3, 3), PostCounter(view).Text);
                 await BooruTestSupport.WaitAsync(() => secondCanceled, "the cancellation of the sample of 102");
                 Assert.Equal(BooruGallerySampleState.NotOffered, gallery.SampleState);
                 Assert.Contains("offers no reduced-size version", gallery.StatusText);
@@ -235,6 +236,38 @@ public sealed class BooruGalleryInlineTests
                 view.ViewToggle.SelectedIndex = 2;
                 Assert.Equal(new[] { BooruResultView.Gallery }, saved);
                 Assert.Equal("103", gallery.CurrentPostId);
+            }
+        }
+    });
+
+    // booru-design-final 3.3 and Perf 2/4/5: the Details panel stays beside the gallery, but only the stage decodes and asks for a sample.
+    [Fact]
+    public void TheDetailsPanelStaysBesideTheGalleryWithoutAPictureOrASampleOfItsOwn() => OnDispatcher(async () =>
+    {
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            BooruUiHarness harness = Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view);
+            harness.Previews.OnSample = (_, _) => Task.FromResult<byte[]?>(BooruUiFixtures.Png(7));
+            view.RestoreMediaSidebar(open: true);
+            using WindowScope window = new(view);
+            using (model) using (view)
+            {
+                await SearchAsync(harness, model, view);
+                BooruMediaSidebar sidebar = view.MediaSidebarForTests;
+                Assert.True(view.OpenGallery("101"));
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(sidebar.IsEffectivelyVisible);
+                Assert.False(sidebar.ShowPreview);
+                Assert.False(sidebar.HasDecodedPictureForTests);
+                await BooruTestSupport.WaitAsync(() => view.Gallery.Picture == BooruGalleryPicture.Sample, "the sample of 101 on the stage");
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(new[] { "101" }, harness.Previews.SampleRequests);
+                Assert.False(sidebar.HasDecodedPictureForTests);
+                Assert.Equal(Texts.T("booru.ui.post.title", "101"), sidebar.GetLogicalDescendants().OfType<TextBlock>()
+                    .Single(block => block.Name == "BooruMediaTitle").Text);
+                Assert.Contains(Texts.T("booru.mediaRole.Sample"), sidebar.GetLogicalDescendants().OfType<SelectableTextBlock>()
+                    .Single(block => block.Name == "BooruMediaShown").Text);
+                Assert.False(sidebar.GetLogicalDescendants().OfType<Button>().Single(button => button.Name == "BooruMediaOpenGallery").IsVisible);
             }
         }
     });
@@ -623,11 +656,15 @@ public sealed class BooruGalleryInlineTests
         }
     });
 
+    // booru-design-final 3/commit 5: the active post's load result is a confirmation toast, once; its state stays in the Details panel's
+    // "Original" fact and the stage download's tooltip. No notice line opens under the stage.
     [Fact]
-    public void TheDownloadNoticeFollowsItsPostInTheInlineGallery() => OnDispatcher(async () =>
+    public void TheDownloadConfirmationOfTheInlineGalleryIsAToastAndItsStateStaysWithThePost() => OnDispatcher(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view);
+        List<string> toasts = new();
+        view.ShowInfoNotice = toasts.Add;
         using (model)
         using (view)
         using (WindowScope window = new(view))
@@ -638,12 +675,21 @@ public sealed class BooruGalleryInlineTests
                 block => block.Name == BooruWorkbenchView.NoticeName);
             harness.Queue.States["101"] = BooruLocalState.Loaded;
             await model.Search.RefreshLocalStatesAsync();
-            await BooruTestSupport.WaitAsync(() => notice.IsEffectivelyVisible, "the notice for the newly saved post");
-            Assert.StartsWith(Texts.T("booru.ui.post.title", "101"), notice.Text);
+            await BooruTestSupport.WaitAsync(() => toasts.Count == 1, "the toast for the newly saved post");
+            Assert.StartsWith(Texts.T("booru.ui.post.title", "101"), toasts[0]);
+            Assert.False(notice.IsEffectivelyVisible);
+            Control band = view.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == BooruWorkbenchView.NoticeBandName);
+            Assert.False(band.IsVisible);
+            Assert.Contains(Texts.T("booru.ui.load.AlreadyLoaded"), AutomationProperties.GetHelpText(view.Gallery.DownloadButton));
 
+            // A render of the same state says nothing again; another post has no confirmation of its own.
+            await model.Search.RefreshLocalStatesAsync();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(toasts);
             BooruResultActionsTests.Click(Assert.Single(view.GetLogicalDescendants().OfType<Button>(),
                 button => button.Name == BooruWorkbenchView.NextName));
             Assert.Equal("102", view.Gallery.CurrentPostId);
+            Assert.Single(toasts);
             Assert.False(notice.IsEffectivelyVisible);
         }
     });
@@ -661,20 +707,25 @@ public sealed class BooruGalleryInlineTests
             CheckBox selection = view.Gallery.SelectBox;
             TextBlock label = Assert.IsType<TextBlock>(selection.Content);
             Button position = GalleryPosition(view);
-            Assert.Contains(Texts.T("booru.toolbar.postPage", 1, 3, 1), AutomationProperties.GetName(position));
+            Assert.Equal(Texts.T("booru.toolbar.postCounter", 1, 3), PostCounter(view).Text);
+            Assert.StartsWith(Texts.T("booru.toolbar.page", 1), AutomationProperties.GetName(position));
             Assert.Equal("Ausgewählt", label.Text);
             Assert.Equal("Leertaste", AutomationProperties.GetAcceleratorKey(selection));
 
             Texts.SetLanguage("ja");
             await BooruTestSupport.WaitAsync(() => AutomationProperties.GetAcceleratorKey(selection) == Texts.Own("key.space"),
                 "the localized gallery shortcut");
-            Assert.Contains(Texts.T("booru.toolbar.postPage", 1, 3, 1), AutomationProperties.GetName(position));
+            Assert.Equal(Texts.T("booru.toolbar.postCounter", 1, 3), PostCounter(view).Text);
             Assert.Equal(Texts.Own("media.tile.selected"), label.Text);
         }
     });
 
     private static Button GalleryPosition(BooruWorkbenchView view) => view.GetLogicalDescendants().OfType<Button>()
         .Single(button => button.Name == "BooruResultPosition");
+
+    /// <summary>The counter between the gallery's post arrows ("1/3"); the page menu beside it names only the page.</summary>
+    private static TextBlock PostCounter(BooruWorkbenchView view) => view.GetLogicalDescendants().OfType<TextBlock>()
+        .Single(block => block.Name == "BooruGalleryPostCounter");
 
     private sealed class WindowScope : IDisposable
     {

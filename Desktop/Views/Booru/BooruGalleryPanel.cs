@@ -15,6 +15,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using MeowChan.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using SkiaSharp;
@@ -30,9 +31,37 @@ internal enum BooruGallerySampleState { NotOffered, Deferred, Loading, Shown, Fa
 /// <summary>The docks around the stage: later panels (tags, details, comments) and a filmstrip are put here, nothing else changes.</summary>
 internal enum BooruGalleryDock { Left, Right, Bottom }
 
+/// <summary>The "Shown" fact of the Details panel: which picture is on view and where the larger version stands.</summary>
+internal readonly record struct BooruGalleryShown(string Text, bool Failed, bool CanRetry);
+
 /// <summary>The words of the gallery's status line (pure), composed from facts the row already has.</summary>
 internal static class BooruGalleryStatus
 {
+    /// <summary>"Reduced-size version (sample)", "Preview · Larger version loading…", a failure in warning tone with a retry where it can help.</summary>
+    internal static BooruGalleryShown Shown(BooruResultRowView row, BooruGalleryPicture picture, BooruGallerySampleState sample,
+        BooruGallerySampleLimits limits)
+    {
+        List<string> parts = new();
+        if (picture == BooruGalleryPicture.Preview) parts.Add(Texts.T("booru.mediaRole.Preview"));
+        else if (picture == BooruGalleryPicture.Sample) parts.Add(Texts.T("booru.mediaRole.Sample"));
+        else if (row.Preview == BooruPreviewState.Loading) parts.Add(Texts.T("booru.ui.post.previewLoading"));
+        else parts.Add(Texts.T(row.Preview == BooruPreviewState.None ? "booru.ui.post.noPreview" : "booru.ui.post.previewUnavailable"));
+        int limitMiB = limits.Bytes > 0 ? limits.Bytes / (1024 * 1024) : Config.BooruGallerySampleMiBDefault;
+        int maximumPixels = limits.MaximumPixels > 0 ? limits.MaximumPixels : Config.BooruGalleryMaximumPixelsDefault;
+        int timeout = limits.TimeoutSeconds > 0 ? limits.TimeoutSeconds : Config.BooruGalleryTimeoutSecondsDefault;
+        switch (sample)
+        {
+            case BooruGallerySampleState.Loading: parts.Add(Texts.T("booru.gallery.sample.loading")); break;
+            case BooruGallerySampleState.NotOffered when picture != BooruGalleryPicture.Sample: parts.Add(Texts.T("booru.gallery.sample.none")); break;
+            case BooruGallerySampleState.Failed: parts.Add(Texts.T("booru.gallery.sample.failed", limitMiB)); break;
+            case BooruGallerySampleState.PixelLimit: parts.Add(Texts.T("booru.gallery.sample.pixelLimit", maximumPixels)); break;
+            case BooruGallerySampleState.TimedOut: parts.Add(Texts.T("booru.gallery.sample.timeout", timeout)); break;
+        }
+        bool failed = sample is BooruGallerySampleState.Failed or BooruGallerySampleState.PixelLimit or BooruGallerySampleState.TimedOut;
+        return new(string.Join(" · ", parts.Select(part => part.TrimEnd('.', '。'))), failed,
+            sample is BooruGallerySampleState.Failed or BooruGallerySampleState.TimedOut);
+    }
+
     /// <summary>"Post #12 · Danbooru rating: General · Shown: preview · larger version loading… · Original available".</summary>
     internal static string Line(BooruResultRowView row, BooruGalleryPicture picture, BooruGallerySampleState sample, int limitMiB,
         int maximumPixels = Config.BooruGalleryMaximumPixelsDefault, int timeoutSeconds = Config.BooruGalleryTimeoutSecondsDefault)
@@ -77,21 +106,60 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     private BooruResultRowView? CurrentRow => _rows.FirstOrDefault(row => row.Post.Identity == _currentPost);
     internal Func<BooruPostView, bool>? AllowsMedia { get; set; }
     private readonly Image _image = new() { Name = ImageName, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both };
-    private readonly BooruAttribution _attribution = new();
     private readonly TextBlock _placeholder = new() { Name = "BooruGalleryPlaceholder", Classes = { "workspace-meta" }, TextAlignment = TextAlignment.Center,
         TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _stage = new() { Name = "BooruGalleryStage", Focusable = true, IsTabStop = true, ClipToBounds = true, MinHeight = 320 };
     internal const string StageBackground = "Workspace.Elevation.E0";
     private readonly BooruGalleryToolbar _toolbar;
     private readonly PointerFocusReclaim? _toolbarFocus;
-    private readonly StackPanel _selection = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8 };
-    private readonly Grid _statusRow = new() { ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
-    private bool _tagsOpen = true;
-    private readonly BooruGalleryTags _tags = new();
-    private readonly TextBlock _status = new() { Name = "BooruGalleryStatus", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta", "tnum" } };
+    // The screen reader's line (booru-design-final 3.4): in the tree at no size, polite, one sentence per post, selection or failure
+    // change ("Post #410802, 13 of 20, Questionable, selected"). The full status sentence is the stage's help text; nothing below the
+    // stage takes room any more.
+    private readonly TextBlock _status = new()
+    {
+        Name = "BooruGalleryStatus", Classes = { "workspace-meta", "tnum" }, Width = 0, Height = 0, ClipToBounds = true,
+        IsHitTestVisible = false, Focusable = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
+    };
+    private (string Post, int Index, int Count, bool Selected, BooruGallerySampleState Sample, string Language)? _announced;
     private readonly ContentControl _left = new() { Name = "BooruGalleryDockLeft", IsVisible = false };
     private readonly ContentControl _right = new() { Name = "BooruGalleryDockRight", IsVisible = false };
     private readonly ContentControl _bottom = new() { Name = "BooruGalleryDockBottom", IsVisible = false };
+    // Stage overlays while the Details panel is closed: the post's download and its menu at the top right (booru-design-final 3.4).
+    private readonly StackPanel _stageActions = new()
+    {
+        Name = "BooruGalleryStageActionRow", Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4,
+        Margin = new Thickness(WorkspaceMetrics.Space4)
+    };
+    private readonly Panel _stageActionsHost = new()
+    {
+        Name = "BooruGalleryStageActions", HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+        Margin = new Thickness(WorkspaceMetrics.Space8), IsVisible = false
+    };
+    // The selection check box of the post at the top left of the stage, in the tiles' style (only while the Details panel is closed).
+    private readonly Panel _stageSelectHost = new()
+    {
+        Name = "BooruGalleryStageSelect", HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+        Margin = new Thickness(WorkspaceMetrics.Space8), IsVisible = false
+    };
+    private bool _stageOverlays;
+    // Pointer zones at the stage's edges (56 DIP, full height): a click or tap moves to the neighbouring post of this page. They are not
+    // keyboard stops and not in the automation tree (Left/Right and the toolbar reach the same), and they turn no page.
+    internal const double EdgeZoneWidth = 56;
+    private readonly Border _previousZone = EdgeZone("BooruGalleryEdgePrevious", HorizontalAlignment.Left, WorkspaceIcons.ChevronLeft);
+    private readonly Border _nextZone = EdgeZone("BooruGalleryEdgeNext", HorizontalAlignment.Right, WorkspaceIcons.ChevronRight);
+    // The larger version loading: a 2 DIP line at the stage's bottom edge (still under reduced motion); a failure leaves the preview and
+    // shows a warning mark with the reason in its tooltip (the full text is the Details panel's "Shown" fact).
+    private readonly ProgressBar _sampleProgress = new()
+    {
+        Name = "BooruGallerySampleProgress", Height = 2, MinHeight = 0, MinWidth = 0, VerticalAlignment = VerticalAlignment.Bottom,
+        HorizontalAlignment = HorizontalAlignment.Stretch, IsHitTestVisible = false, IsVisible = false, Minimum = 0, Maximum = 1, Value = 1
+    };
+    private readonly Border _sampleWarning = new()
+    {
+        Name = "BooruGallerySampleWarning", HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+        Margin = new Thickness(WorkspaceMetrics.Space8), Padding = new Thickness(WorkspaceMetrics.Space4), IsVisible = false,
+        Background = Brushes.Transparent
+    };
     private BooruSearchView? _resultView;
     private ImmutableArray<BooruResultRowView> _rows = ImmutableArray<BooruResultRowView>.Empty;
     private BooruPostKey? _currentPost;
@@ -119,11 +187,43 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         AutomationProperties.SetAccessibilityView(focusRing, AccessibilityView.Raw);
         _sample.AllowsMedia = post => AllowsMedia?.Invoke(post) != false && Treatment?.Invoke(post) != BooruPreviewTreatment.Hide;
         _presentation = new(_image, () => CurrentRow is { } row && AllowsMedia?.Invoke(row.Post) != false
-            && Treatment?.Invoke(row.Post) != BooruPreviewTreatment.Hide);
-        _stage.Child = new Panel { Children = { _presentation, _placeholder, focusRing } };
+            && Treatment?.Invoke(row.Post) != BooruPreviewTreatment.Hide, shortcutContext: CommandCatalog.BooruInlineGallery,
+            hint: inline ? BooruPreviewHint.Full : BooruPreviewHint.Pill)
+        {
+            BlurReason = () => CurrentRow is { } row ? this.BlurReason?.Invoke(row.Post) : null,
+            OpenContentRules = () => this.OpenContentRules?.Invoke()
+        };
+        _stageActionsHost.Children.AddRange([StageOverlaySurface(), _stageActions]);
+        AutomationProperties.SetAutomationId(_stageActionsHost, _stageActionsHost.Name);
+        AutomationProperties.SetAutomationId(_stageSelectHost, _stageSelectHost.Name);
+        // Focus order on the stage: the stage itself, the selection, the download, the post menu.
+        Panel stageContent = new() { Children = { _presentation, _placeholder } };
+        if (inline)
+        {
+            // Siblings above the presentation: moving the pointer into a zone leaves the picture, so a revealed preview blurs again.
+            _previousZone.PointerPressed += (_, e) => MoveByZone(e, -1, _previousZone);
+            _nextZone.PointerPressed += (_, e) => MoveByZone(e, 1, _nextZone);
+            ApplyOverlaySurface(_sampleWarning);
+            _sampleWarning.Child = new TextBlock { Text = "!", FontWeight = FontWeight.Bold, Classes = { "workspace-warning" },
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Width = 16, TextAlignment = TextAlignment.Center };
+            AutomationProperties.SetAutomationId(_sampleWarning, _sampleWarning.Name);
+            AutomationProperties.SetAutomationId(_sampleProgress, _sampleProgress.Name);
+            AutomationProperties.SetAccessibilityView(_sampleProgress, AccessibilityView.Raw);
+            stageContent.Children.AddRange([_previousZone, _nextZone, _sampleProgress, _sampleWarning]);
+        }
+        if (inline)
+        {
+            _toolbar.Select.Margin = new Thickness(WorkspaceMetrics.Space8, 0);
+            _stageSelectHost.Children.AddRange([StageOverlaySurface(), _toolbar.Select]);
+            stageContent.Children.Add(_stageSelectHost);
+        }
+        stageContent.Children.AddRange([_stageActionsHost, focusRing]);
+        _stage.Child = stageContent;
         _stage[!BackgroundProperty] = new DynamicResourceExtension(StageBackground);
         _stage[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
         AddHandler(KeyDownEvent, (_, e) => RouteKey(e), RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, (_, e) => _presentation.RevealKeyUp(e), RoutingStrategies.Tunnel, handledEventsToo: true);
+        _stage.LostFocus += (_, _) => _presentation.EndKeyboardReveal();
         _stage.Classes.Add("booru-stage");
         AutomationProperties.SetControlTypeOverride(_stage, AutomationControlType.Image);
         AutomationProperties.SetAutomationId(_image, ImageName);
@@ -139,7 +239,6 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _toolbar.OpenWindow = () => { if (_currentId is { } id) OpenWindowRequested?.Invoke(id); };
         _toolbar.Close = () => LeaveRequested?.Invoke();
         if (!inline) _toolbarFocus = PointerFocusReclaim.Attach(_toolbar, () => FocusStage(NavigationMethod.Pointer));
-        SetDock(BooruGalleryDock.Right, _tags);
 
         Grid middle = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         _left.Margin = new Thickness(0, 0, WorkspaceTokens.Space(8), 0);
@@ -148,24 +247,14 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         middle.Children.Add(_stage);
         Grid.SetColumn(_right, 2);
         middle.Children.Add(_right);
+        Grid.SetColumn(_status, 1);
+        middle.Children.Add(_status);
         _right.VerticalContentAlignment = VerticalAlignment.Stretch;
-        _tags.StackWhenNarrow(middle, _right, 2, inline: true);
 
         StackPanel frame = new() { Spacing = WorkspaceTokens.Space(8) };
-        if (inline)
-        {
-            _selection.Children.Add(_toolbar.Select);
-            _status.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(_status, 1);
-            _statusRow.Children.AddRange([_selection, _status]);
-        }
-        else
-        {
-            frame.Children.Add(_toolbar);
-            Grid.SetColumnSpan(_status, 2);
-            _statusRow.Children.Add(_status);
-        }
-        frame.Children.AddRange([middle, _statusRow, _attribution, _bottom]);
+        if (!inline) frame.Children.Add(_toolbar);
+        // The source tags and the credit moved into the Details panel beside the results (one panel for list, grid and gallery).
+        frame.Children.AddRange([middle, _bottom]);
         Child = frame;
         AttachedToVisualTree += (_, _) => ObserveVisibility();
         DetachedFromVisualTree += (_, _) => StopObservingVisibility();
@@ -178,39 +267,97 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal bool HasDecodedPictureForTests => _previewBitmap != null || _sampleBitmap != null || _image.Source != null;
     internal BooruGallerySampleState SampleState => _sample.State;
     internal Control Stage => _stage;
-    internal string StatusText => _status.Text ?? string.Empty;
+    /// <summary>The full status sentence of the post on the stage (the stage's help text).</summary>
+    internal string StatusText => AutomationProperties.GetHelpText(_stage) ?? string.Empty;
+    /// <summary>The last sentence the screen reader was given for the stage.</summary>
+    internal string AnnouncementText => _status.Text ?? string.Empty;
     internal Button DownloadButton => _toolbar.Download;
     internal Button PreviousButton => _toolbar.Previous;
     internal Button NextButton => _toolbar.Next;
     internal CheckBox SelectBox => _toolbar.Select;
     internal int CurrentIndex => IndexOf(_currentId);
     internal int VisiblePostCount => _rows.Length;
-    internal bool HasSourceTags => _tags.IsVisible;
-    internal bool SourceTagsOpen => _tagsOpen;
     internal void ToggleFullscreen() => _toolbar.ToggleFullscreen();
 
-    internal void AddSelectionStatus(Control status) => _selection.Children.Add(status);
-    internal void RemoveSelectionStatus(Control status) => _selection.Children.Remove(status);
+    /// <summary>The overlay row at the top right of the stage; the page puts the download and the post menu here.</summary>
+    internal StackPanel StageActions => _stageActions;
 
-    internal double StageChromeHeight => Chrome(_statusRow) + Chrome(_attribution) + Chrome(_bottom);
+    /// <summary>True while the Details panel is not shown beside the results: the post's actions then sit on the stage.</summary>
+    internal bool ShowStageOverlays
+    {
+        get => _stageOverlays;
+        set
+        {
+            if (_stageOverlays == value) return;
+            _stageOverlays = value;
+            UpdateStageOverlays();
+        }
+    }
+
+    private void UpdateStageOverlays()
+    {
+        bool shown = _stageOverlays && _currentPost is not null;
+        bool returnFocus = !shown && (_stageActionsHost.IsKeyboardFocusWithin || _stageSelectHost.IsKeyboardFocusWithin);
+        _stageActionsHost.IsVisible = shown;
+        _stageSelectHost.IsVisible = shown;
+        if (returnFocus) FocusStage(WorkspaceFocusInput.Current);
+    }
+
+    private static Border EdgeZone(string name, HorizontalAlignment side, string chevron)
+    {
+        IconGlyph icon = new() { Role = chevron, SlotSize = WorkspaceMetrics.ChevronNormal, IsVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        Border zone = new()
+        {
+            Name = name, Width = EdgeZoneWidth, HorizontalAlignment = side, VerticalAlignment = VerticalAlignment.Stretch,
+            Background = Brushes.Transparent, Focusable = false, IsTabStop = false, Child = icon
+        };
+        AutomationProperties.SetAccessibilityView(zone, AccessibilityView.Raw);
+        AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+        // The chevron shows only while the pointer is in the zone (the cursor is made then: it needs the platform's cursor factory).
+        zone.PointerEntered += (_, _) =>
+        {
+            icon.IsVisible = true;
+            if (zone.Cursor is null) zone.Cursor = new Cursor(StandardCursorType.Hand);
+        };
+        zone.PointerExited += (_, _) => icon.IsVisible = false;
+        return zone;
+    }
+
+    private void MoveByZone(PointerPressedEventArgs e, int delta, Border zone)
+    {
+        PointerPointProperties point = e.GetCurrentPoint(zone).Properties;
+        if (e.Pointer.Type == PointerType.Mouse && !point.IsLeftButtonPressed) return;
+        e.Handled = true;
+        Move(delta);
+    }
+
+    internal Control PreviousEdgeZone => _previousZone;
+    internal Control NextEdgeZone => _nextZone;
+    internal Control SampleProgress => _sampleProgress;
+    internal Control SampleWarning => _sampleWarning;
+    internal BooruPreviewPresentation Presentation => _presentation;
+
+    /// <summary>An opaque E4 surface with the control radius, for a small overlay that carries its own icon (the tiles' eye badge).</summary>
+    internal static void ApplyOverlaySurface(Border border)
+    {
+        border[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E4");
+        border[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
+    }
+
+    /// <summary>E4 at 92 % behind the stage overlays, so their contrast holds on any picture.</summary>
+    internal static Border StageOverlaySurface() => new()
+    {
+        Classes = { "booru-stage-overlay" }, Opacity = 0.92, IsHitTestVisible = false,
+        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E4"),
+        [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control"),
+        [!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay")
+    };
+
+    internal double StageChromeHeight => Chrome(_bottom);
 
     private static double Chrome(Control control) =>
         control.IsVisible ? control.Bounds.Height + WorkspaceTokens.Space(8) : 0;
-
-    internal void ToggleSourceTags()
-    {
-        if (!_tags.IsVisible) return;
-        _tagsOpen = !_tagsOpen;
-        UpdateTagsDock();
-    }
-
-    private void UpdateTagsDock()
-    {
-        bool visible = _tagsOpen && _tags.IsVisible;
-        bool returnFocus = !visible && _right.IsKeyboardFocusWithin;
-        _right.IsVisible = visible;
-        if (returnFocus) FocusStage(WorkspaceFocusInput.Current);
-    }
 
     internal BooruResultTarget? TargetFor(string postId) =>
         _resultView is { } view && _rows.FirstOrDefault(row => row.Post.PostId == postId) is { } row
@@ -226,7 +373,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal double StageHeight
     {
         get => _stage.Height;
-        set => _stage.Height = _tags.MaxHeight = Math.Max(_stage.MinHeight, value);
+        set => _stage.Height = Math.Max(_stage.MinHeight, value);
     }
 
     internal Func<BooruGallerySampleLimits>? SampleSettings { get; set; }
@@ -235,13 +382,30 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal Func<string, bool>? IsSelected { get; set; }
     internal Action<string>? SelectionToggled { get; set; }
     internal Action<string>? DownloadRequested { get; set; }
+    /// <summary>Why the post on the stage is blurred (its rating in the warning tone, or preview privacy); named on the stage's chip.</summary>
+    internal Func<BooruPostView, (string Text, bool Warning)?>? BlurReason { get; set; }
+    /// <summary>The shield's command, offered on a hidden preview.</summary>
+    internal Action? OpenContentRules { get; set; }
     internal Action? OpenPostRequested { get; set; }
     internal Action<string>? OpenWindowRequested { get; set; }
     /// <summary>The person moved to another post (the cursor follows).</summary>
     internal Action<string>? Moved { get; set; }
     /// <summary>The person asked to leave the gallery (Escape).</summary>
     internal Action? LeaveRequested { get; set; }
-    internal Action<string>? OpenOriginalSource { get => _attribution.OpenSource; set => _attribution.OpenSource = value; }
+    /// <summary>The picture or the larger version of the post on the stage changed (the Details panel shows it under "Shown").</summary>
+    internal Action? StageChanged { get; set; }
+    internal BooruGallerySampleLimits SampleLimits => _sample.Limits;
+
+    /// <summary>Asks for the larger version of the post on the stage again after it failed or timed out.</summary>
+    internal void RetrySample()
+    {
+        if (_disposed || CurrentRow is not { } row
+            || _sample.State is not (BooruGallerySampleState.Failed or BooruGallerySampleState.TimedOut)) return;
+        _sample.Reset(Samples?.Invoke() != null && row.Post.SampleUrl is not null);
+        _requestSample = true;
+        StartSampleIfVisible(row);
+        Render(row);
+    }
 
     /// <summary>Puts <paramref name="content"/> (null: nothing) into a dock around the stage. An empty dock takes no room.</summary>
     internal void SetDock(BooruGalleryDock dock, Control? content)
@@ -258,7 +422,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
 
     private void RouteKey(KeyEventArgs e)
     {
-        if (_currentId is not null) _toolbar.RouteKey(e, _stage);
+        if (_currentId is not null) _toolbar.RouteKey(e, _stage, _presentation);
     }
 
     /// <summary>
@@ -350,10 +514,10 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _toolbar.IsVisible = post is not null;
         if (post is null)
         {
-            _attribution.Present(null);
-            _tags.Present(null);
-            UpdateTagsDock();
+            _announced = null;
+            _status.Text = null;
         }
+        UpdateStageOverlays();
         _previewBytes = null;
         _picture = BooruGalleryPicture.None;
         _image.Source = null;
@@ -481,21 +645,52 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         Button? focusedNavigation = PreviousButton.IsFocused ? PreviousButton : NextButton.IsFocused ? NextButton : null;
         NavigationMethod method = WorkspaceFocusInput.ForTransfer(focusedNavigation);
         _toolbar.Present(row, IndexOf(id), _rows.Length, IsSelected?.Invoke(id) == true);
-        _tags.Present(row.Post);
-        _attribution.Present(row.Post);
-        UpdateTagsDock();
 
         _placeholder.IsVisible = _picture == BooruGalleryPicture.None && _presentation.Treatment != BooruPreviewTreatment.Hide;
         _placeholder.Text = Texts.T(row.Preview == BooruPreviewState.Loading ? "booru.ui.post.previewLoading"
             : row.Preview == BooruPreviewState.None ? "booru.ui.post.noPreview" : "booru.ui.post.previewUnavailable");
         AutomationProperties.SetName(_stage, Texts.T("booru.ui.post.title", id));
         BooruGallerySampleLimits limits = _sample.Limits;
-        _status.Text = BooruGalleryStatus.Line(row, _picture, _sample.State,
+        string line = BooruGalleryStatus.Line(row, _picture, _sample.State,
             limits.Bytes / (1024 * 1024), limits.MaximumPixels, limits.TimeoutSeconds);
-        AutomationProperties.SetHelpText(_stage, _status.Text);
+        AutomationProperties.SetHelpText(_stage, line);
+        Announce(row, IndexOf(id), _rows.Length, IsSelected?.Invoke(id) == true, limits);
+        PresentStageHints(row, IndexOf(id), limits);
         AutomationProperties.SetName(this, Texts.T("booru.gallery.listName"));
         // A button that became disabled (the first or last post) must not take the keyboard focus with it.
         if (focusedNavigation is { IsEnabled: false }) FocusStage(method);
+        StageChanged?.Invoke();
+    }
+
+    /// <summary>The edge zones at the page's ends, the loading line and the failure mark of the larger version.</summary>
+    private void PresentStageHints(BooruResultRowView row, int index, BooruGallerySampleLimits limits)
+    {
+        // At the first or last post the zone is gone: no page change happens through the stage.
+        _previousZone.IsVisible = index > 0;
+        _nextZone.IsVisible = index >= 0 && index < _rows.Length - 1;
+        bool loading = _sample.State == BooruGallerySampleState.Loading;
+        _sampleProgress.IsVisible = loading;
+        _sampleProgress.IsIndeterminate = loading && MeowChan.Desktop.Motion.MotionPolicy.IsFull;
+        bool failed = _sample.State is BooruGallerySampleState.Failed or BooruGallerySampleState.PixelLimit or BooruGallerySampleState.TimedOut;
+        _sampleWarning.IsVisible = failed;
+        string? reason = failed ? BooruGalleryStatus.Shown(row, _picture, _sample.State, limits).Text : null;
+        ToolTip.SetTip(_sampleWarning, reason);
+        AutomationProperties.SetName(_sampleWarning, reason);
+    }
+
+    /// <summary>One polite sentence per post, selection or failure change; a new preview or sample alone says nothing.</summary>
+    private void Announce(BooruResultRowView row, int index, int count, bool selected, BooruGallerySampleLimits limits)
+    {
+        BooruGallerySampleState sample = _sample.State is BooruGallerySampleState.Failed or BooruGallerySampleState.PixelLimit
+            or BooruGallerySampleState.TimedOut ? _sample.State : BooruGallerySampleState.Shown;
+        var key = (row.Post.PostId, index, count, selected, sample, Texts.Language);
+        if (_announced == key) return;
+        _announced = key;
+        List<string> facts = [BooruText.Rating(row.Post.Rating)];
+        if (selected) facts.Add(Texts.T("media.tile.selected"));
+        if (sample != BooruGallerySampleState.Shown)
+            facts.Add(BooruGalleryStatus.Shown(row, _picture, _sample.State, limits).Text);
+        _status.Text = Texts.T("booru.gallery.announce", row.Post.PostId, index + 1, count, string.Join(", ", facts));
     }
 
     internal void Move(int delta)

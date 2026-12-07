@@ -85,8 +85,8 @@ public sealed class GalleryR15FeaturesTests : IDisposable
         Assert.Empty(EffectiveShortcutBindings.Build(platform: platform).Issues);
         Assert.Equal("Home", CommandCatalog.Get("gallery.first").Shortcut);
         Assert.Equal("End", CommandCatalog.Get("gallery.last").Shortcut);
-        Assert.Equal(new[] { "gallery" }, CommandCatalog.Get("gallery.first").ExecutionContexts);
-        Assert.Equal(new[] { "gallery" }, CommandCatalog.Get("gallery.last").ExecutionContexts);
+        Assert.Equal(new[] { "gallery", "booru-inline-gallery", "booru-viewer" }, CommandCatalog.Get("gallery.first").ExecutionContexts);
+        Assert.Equal(new[] { "gallery", "booru-inline-gallery", "booru-viewer" }, CommandCatalog.Get("gallery.last").ExecutionContexts);
     }
 
     [Fact]

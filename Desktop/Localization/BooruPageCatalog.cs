@@ -17,6 +17,8 @@ internal static class BooruPageCatalog
         ("booru.toolbar.ratingLimit", "Profile ceiling: {0} · Search rating: {1}", "Profilgrenze: {0} · Einstufung der Suche: {1}"),
         ("booru.toolbar.ratingSelection", "Search rating: {0}", "Einstufung der Suche: {0}"),
         ("booru.content.title", "Content rules", "Inhaltsregeln"),
+        ("booru.empty.newTab.title", "Search {0}", "{0} durchsuchen"),
+        ("booru.empty.newTab.example", "For example: {0}", "Zum Beispiel: {0}"),
         ("booru.content.prompt", "Choose the highest rating this profile can show and download.", "Wähle die höchste Einstufung, die dieses Profil anzeigen und herunterladen darf."),
         ("booru.content.general", "General only (g)", "Nur allgemein (g)"),
         ("booru.content.sensitive", "General and sensitive (g/s)", "Allgemein und sensibel (g/s)"),

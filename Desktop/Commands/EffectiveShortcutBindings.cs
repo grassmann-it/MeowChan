@@ -163,7 +163,7 @@ public sealed class EffectiveShortcutBindings
     private static long _nextVersion;
     /// <summary>Revision of the default table. Raise it, and list the command in
     /// <see cref="DefaultChangedInRevision"/>, whenever a default gesture is added to or changed on a command.</summary>
-    public const int DefaultsRevision = 42;
+    public const int DefaultsRevision = 43;
     /// <summary>Command ids that existed in an earlier build and were removed on purpose.
     /// A saved binding for one is dead data, not a typo: <see cref="Build"/> skips it without an issue and the next save drops it
     /// (<see cref="ShortcutBindingsSection.WithoutRetired"/>). A truly unknown id is still reported and kept. The defaults revision does not change.</summary>
@@ -178,6 +178,7 @@ public sealed class EffectiveShortcutBindings
     /// saved binding can date from any earlier revision (including frozen "add another shortcut" lists).</summary>
     private static readonly IReadOnlyDictionary<string, int> DefaultChangedInRevision = new Dictionary<string, int>(StringComparer.Ordinal)
     {
+        [CommandCatalog.BooruSelectResult] = 43, [CommandCatalog.BooruRevealPreview] = 43,
         ["post-bookmarks.open-manager"] = 42,
         ["archive.refresh"] = 41, ["archive.post-link"] = 41,
         // Revision 40: the Media default moves a file to trash. The tagging list keeps its queue default.
@@ -442,11 +443,14 @@ public sealed class EffectiveShortcutBindings
         if (!_contextYields.TryGetValue(CommandCatalog.CanonicalId(id), out var yields)) return Array.Empty<string>();
         return yields.Where(y => Equivalent(y.Gesture, gesture, Platform)).SelectMany(y => y.Contexts).Distinct(StringComparer.Ordinal).ToArray();
     }
-    private bool IsYielded(string id, ShortcutGesture gesture, string? context)
+    internal bool IsYielded(string id, ShortcutGesture gesture, string? context)
     {
         if (_contextYields.Count == 0 || !_contextYields.ContainsKey(id)) return false;
         IReadOnlyList<string> yielded = YieldedContexts(id, gesture);
-        return yielded.Count > 0 && (context == null || yielded.Contains(context, StringComparer.Ordinal));
+        // A saved Booru page shortcut owns its key in the inline gallery as well. Gallery-only bindings
+        // can take a default away from its picture without taking it away from list and grid previews.
+        return yielded.Count > 0 && (context == null || yielded.Contains(context, StringComparer.Ordinal)
+            || context == CommandCatalog.BooruInlineGallery && yielded.Contains("booru", StringComparer.Ordinal));
     }
     public static IReadOnlyList<ShortcutGesture> Defaults(CommandDefinition command) => Defaults(command, CurrentPlatform);
     public static IReadOnlyList<ShortcutGesture> Defaults(CommandDefinition command, ShortcutPlatform platform)
@@ -822,6 +826,13 @@ public sealed class EffectiveShortcutBindings
         if (id == "reader-groups.open-manager") return new[] { "shell" };
         if (id == "archive.saved-searches.save-current") return new[] { "archive", "dialog:saved-searches" };
         if (id.StartsWith("rules.template-", StringComparison.Ordinal)) return new[] { "rules" };
+        // The Booru toolbar shares navigation and export in both galleries. The separate viewer also exposes image transforms.
+        if (id is "gallery.close" or "gallery.previous" or "gallery.next" or "gallery.first" or "gallery.last")
+            return new[] { "gallery", CommandCatalog.BooruInlineGallery, CommandCatalog.BooruViewer };
+        if (id == "media.export-original") return new[] { "gallery", "media", CommandCatalog.BooruInlineGallery, CommandCatalog.BooruViewer };
+        if (id is "gallery.fit" or "gallery.fit-width" or "gallery.fit-height" or "gallery.actual-size"
+            or "gallery.zoom-in" or "gallery.zoom-out" or "gallery.rotate" or "gallery.flip-horizontal")
+            return new[] { "gallery", CommandCatalog.BooruViewer };
         if (id == "media.rating.remove-selected") return new[] { "dialog:media-ratings-manager" };
         if (id == "media.rating.cleanup-retry") return new[] { "dialog:archive-deletion" };
         // R also runs on the tagging page's list (audit 16.11.2026): "Rate and tag…" on the queue's entries.

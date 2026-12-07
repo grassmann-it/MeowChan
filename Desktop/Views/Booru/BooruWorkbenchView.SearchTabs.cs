@@ -187,29 +187,31 @@ internal sealed partial class BooruWorkbenchView
         return _searchNotices;
     }
 
-    // ---- result line and pager under the results, view switch with labels --------------------------------
+    // ---- empty results, result summary in the page menu and on the filter --------------------------------------
 
-    private readonly Border _bottomStatusHost = new() { Name = "BooruResultsLine", IsVisible = false };
-    private readonly TextBlock _bottomStatusText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button _resetLoadFilter = new()
     {
         Name = "BooruResetLoadFilter", Classes = { "primary" }, HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false
     };
     private WorkspaceEmptyState _emptySearchResults = null!;
 
-    /// <summary>The status of the visible results.</summary>
-    private Control BuildBottomBar()
+    // When the content rules hide every hit, the empty state's one action opens them (the shield's command).
+    private readonly Button _emptyOpenRules = new()
     {
-        _bottomStatusHost.Child = _bottomStatusText;
-        AutomationProperties.SetLiveSetting(_bottomStatusText, AutomationLiveSetting.Polite);
-        _bottomBar.Children.Add(_bottomStatusHost);
-        _bottomBar.Margin = new Thickness(0, WorkspaceTokens.Space(8), 0, 0);
-        return _bottomBar;
-    }
+        Name = "BooruEmptyOpenRules", Classes = { "primary" }, HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false
+    };
 
     private WorkspaceEmptyState BuildEmptySearchResults()
     {
-        _emptySearchResults = WorkspaceEmptyState.Create("BooruEmptySearchResults", string.Empty, _resetLoadFilter);
+        AutomationProperties.SetAutomationId(_emptyOpenRules, _emptyOpenRules.Name);
+        CommandBindings.EnsureIconBeforeText(_emptyOpenRules, "shield", wrapLabel: true);
+        _emptyOpenRules.Click += (_, _) =>
+        {
+            if (!_closed && _contentRules.IsEffectivelyVisible && _contentRules.IsEffectivelyEnabled
+                && _model.Services.Content is not null) EditContent?.Invoke();
+        };
+        StackPanel actions = new() { HorizontalAlignment = HorizontalAlignment.Center, Children = { _resetLoadFilter, _emptyOpenRules } };
+        _emptySearchResults = WorkspaceEmptyState.Create("BooruEmptySearchResults", string.Empty, actions);
         _emptySearchResults.IsVisible = false;
         AutomationProperties.SetLiveSetting(_emptySearchResults.Sentence!, AutomationLiveSetting.Polite);
         CommandBindings.EnsureIconBeforeText(_resetLoadFilter, "filter", wrapLabel: true);
@@ -221,41 +223,52 @@ internal sealed partial class BooruWorkbenchView
         return _emptySearchResults;
     }
 
-    /// <summary>Shows empty results in the viewport and reports populated results alongside the pager.</summary>
+    /// <summary>
+    /// Empty results are a state in the viewport. Populated results say nothing under themselves: the load-filter and content-rule summary
+    /// heads the page menu and is the page menu's help text, the paused search stands in the notice band.
+    /// </summary>
     private void RenderBottomStatus(BooruSearchView view)
     {
         bool below = view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty && !_retry.IsVisible;
-        bool noResults = below && view.VisibleRows.IsEmpty;
-        bool idle = view.Status == BooruSearchStatus.Idle && !view.NeedsLoad
-            && !_disabledSourceHost.IsVisible && !BooruText.SearchShowsRepair(view, _repair);
-        bool paged = below && !noResults && _position.IsVisible;
-        string? resultNotice = paged ? LoadFilterSummary(view, view.VisibleRows.Length) : null;
-        if (paged && view.HiddenCount > 0)
+        bool empty = below && view.VisibleRows.IsEmpty;
+        bool paged = below && !empty && _position.IsVisible;
+        _emptySearchResults.IsVisible = empty;
+        if (empty)
         {
-            string hidden = Texts.T("booru.content.hidden", view.HiddenCount);
-            resultNotice = resultNotice == null ? hidden : hidden + Environment.NewLine + resultNotice;
-        }
-        _emptySearchResults.IsVisible = idle || noResults;
-        if (_emptySearchResults.IsVisible)
-        {
-            bool filtered = noResults && LoadFilterSummary(view, 0) is not null;
-            string title = idle ? "emptyState.booru.searchTitle" : filtered ? "emptyState.filtered.title" : "emptyState.booru.emptyTitle";
-            _emptySearchResults.Show(_statusText.Text ?? string.Empty, filtered ? _resetLoadFilter : null, Texts.T(title));
+            bool filtered = LoadFilterSummary(view, 0) is not null;
+            _emptySearchResults.Title = Texts.T(filtered ? "emptyState.filtered.title" : "emptyState.booru.emptyTitle");
+            _emptySearchResults.Sentence!.Text = _statusText.Text;
             _resetLoadFilter.IsVisible = filtered;
             _resetLoadFilter.Content = Texts.T("booru.ui.loadFilter.all");
+            // One action: the load filter when it hides the hits, else the content rules when they hide them all.
+            _emptyOpenRules.IsVisible = !_resetLoadFilter.IsVisible && view.Rows.IsEmpty && view.HiddenCount > 0
+                && _model.Services.Content is not null && EditContent is not null;
+            _emptyOpenRules.Content = Texts.T("booru.preview.openRules");
         }
-        _bottomStatusHost.IsVisible = below && !noResults && (!paged || resultNotice is not null);
-        _bottomBar.IsVisible = _bottomStatusHost.IsVisible
-            || !SelectionInGallery(view) && _resultSelection.IsVisible;
-        WorkViewElement.SetStateVisible(_statusHost, !below && !idle && !_disabledSourceHost.IsVisible);
+        string? summary = below && !empty ? ResultSummary(view) : null;
+        _pageSummary.Text = summary;
+        _pageSummary.IsVisible = summary is not null;
+        bool paused = below && _model.Search.IsPaused;
+        _pausedText.Text = paused ? BooruText.SearchStatus(view, paused: true) : null;
+        AutomationProperties.SetName(_pausedText, _pausedText.Text);
+        _pausedHost.IsVisible = paused;
+        if (paused) ApplyTone(_pausedHost, BooruNoticeKind.Warning);
+        // A running search shows Cancel in the Search slot and no extra sentence; a new tab shows its own centred state.
+        bool searching = view.Status == BooruSearchStatus.Searching;
+        bool newTab = RenderNewTabState(view, below || searching || _disabledSourceHost.IsVisible);
+        WorkViewElement.SetStateVisible(_statusHost, !below && !searching && !newTab && !_disabledSourceHost.IsVisible);
         string? executed = ExecutedSearchText(view);
         _positionStatus = paged ? string.Join(Environment.NewLine, _statusText.Text, executed) : executed;
         AutomationProperties.SetLiveSetting(_position, paged ? AutomationLiveSetting.Polite : AutomationLiveSetting.Off);
         RenderResultPosition(view, _compactResults);
-        if (!below) return;
-        _bottomStatusText.Text = paged ? resultNotice : _statusText.Text;
-        AutomationProperties.SetName(_bottomStatusText, _bottomStatusText.Text);
-        ApplyTone(_bottomStatusHost, ToneOf(view.Status));
+    }
+
+    /// <summary>"12 hidden by the content rules" and "3 of 20 shown, filter: to download" for the visible results, or null.</summary>
+    private static string? ResultSummary(BooruSearchView view)
+    {
+        string? hidden = view.HiddenCount > 0 ? Texts.T("booru.content.hidden", view.HiddenCount) : null;
+        string? filter = LoadFilterSummary(view, view.VisibleRows.Length);
+        return hidden is null ? filter : filter is null ? hidden : hidden + Environment.NewLine + filter;
     }
 
     private static string? LoadFilterSummary(BooruSearchView view, int visibleCount)
@@ -668,7 +681,8 @@ internal sealed partial class BooruWorkbenchView
             DismissSearchPopups();
             _inputIssue.IsVisible = false;
         }
-        SearchContent.IsVisible = _searchHead.IsVisible = !showWatchers;
+        // The result slots of row 2 leave the focus and reading order with the search on the watcher tab.
+        SearchContent.IsVisible = _searchHead.IsVisible = _resultSlots.IsVisible = !showWatchers;
         _watchersContent.IsVisible = showWatchers;
         WatchersTabChanged?.Invoke();
     }
@@ -928,15 +942,18 @@ internal sealed partial class BooruWorkbenchView
                 : Texts.T("downloads.watcher.tab");
             RenderTabHeader(_watchersTab, header, title);
         }
-        // The header button opens the search's source unless it is closing the visible watcher tab.
+        // The header button counts what the tab counts (every watcher that is not removed) and names how many of them are active
+        // (booru-design-final 3.6); on the watcher tab it shows that tab's source.
         BooruWatcherListView buttonWatchers = IsWatchersTabSelected ? watchers : _model.WatchersFor(view).List.View;
+        int totalWatchers = buttonWatchers.Rows.Count(row => row.Watcher.Status != BooruWatcherStatus.Removed);
         int activeWatchers = buttonWatchers.Rows.Count(row => row.Watcher.Status is not (BooruWatcherStatus.Paused or BooruWatcherStatus.Removed));
-        string watchersLabel = Texts.Count("booru.ui.tab.watchers", activeWatchers);
-        string watchersTip = Texts.Count("booru.tabs.watchersTip", activeWatchers);
+        string watcherSource = IsWatchersTabSelected ? DisplayedWatcherBinding.Source.ProviderName : view.ProviderName;
+        string watchersLabel = Texts.Count("booru.ui.tab.watchers", totalWatchers);
+        string watchersTip = Texts.T("booru.tabs.watchersSummary", watcherSource, totalWatchers, activeWatchers);
         _openWatchers.IsVisible = IsWatchersTabSelected || _model.Search.SupportsWatchers(view);
         _watcherLabel.Text = watchersLabel;
         AutomationProperties.SetName(_openWatchers, watchersLabel);
-        AutomationProperties.SetHelpText(_openWatchers, watchersTip);
+        AutomationProperties.SetHelpText(_openWatchers, watchersTip + Environment.NewLine + Texts.Count("booru.tabs.watchersTip", activeWatchers));
         ToolTip.SetTip(_openWatchers, watchersTip);
         RenderTabLimitNotice();
         RenderTabScrollButtons();

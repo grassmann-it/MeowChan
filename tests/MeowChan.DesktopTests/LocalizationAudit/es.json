@@ -162,5 +162,7 @@
     "text": "{0} min",
     "reason": "The standard abbreviated minute unit is shared with English."
   },
-  "booru.toolbar.original": {"text": "Original", "reason": "“Original” is also the local label for the original file."}
+  "booru.toolbar.original": {"text": "Original", "reason": "“Original” is also the local label for the original file."},
+  "booru.facts.original": {"text": "Original", "reason": "Same-spelling Spanish term “Original” for the original file in the Details panel."},
+  "booru.toolbar.postCounter": {"text": "{0}/{1}", "reason": "Numeric counter template made of placeholders and a slash."}
 }

@@ -27,20 +27,22 @@ namespace MeowChan.DesktopTests;
 [Collection("Booru exact navigation")]
 public sealed class BooruMediaSidebarTests
 {
+    // booru-design-final 3.3: one Details panel for list, grid and gallery; the gallery's own "Tags" switch is gone.
     [Fact]
-    public void TheRightmostSlotSwitchesBetweenTheMediaPanelAndTheGalleryTags() => InWindow((harness, model, view, window) =>
+    public void TheDetailsSwitchKeepsItsSlotAndThePanelStaysOpenInTheGallery() => InWindow((harness, model, view, window) =>
     {
         harness.Serve(pages: 1, perPage: 2);
         Search(model, view);
         Resize(window, 1280);
         ToggleButton media = ById<ToggleButton>(view, "BooruMediaToggle");
-        ToggleButton tags = ById<ToggleButton>(view, "BooruGalleryTagsToggle");
         var slot = Assert.IsType<SidebarToggleGroup>(media.Parent);
-        Assert.Equal(new Control[] { tags, media }, slot.Children);
+        Assert.Equal(new Control[] { media }, slot.Children);
         Assert.Same(slot, Assert.IsType<StackPanel>(slot.Parent).Children[^1]);
+        Assert.DoesNotContain(view.GetVisualDescendants().OfType<Control>(), control => control.Name == "BooruGalleryTagsToggle");
         Assert.True(media.IsEffectivelyVisible && media.IsChecked == true);
+        Assert.StartsWith(Texts.T("action.details"), AutomationProperties.GetName(media));
+        Assert.Contains(Texts.T("booru.toolbar.hideDetails"), Assert.IsType<string>(ToolTip.GetTip(media)));
         Assert.True(Sidebar(view).IsEffectivelyVisible);
-        Assert.False(tags.IsEffectivelyVisible);
         ToolbarGapPatternTests.AssertJoinedToggleClasses(media.Classes, "segment-single");
         double right = In(media, view).Right;
 
@@ -49,18 +51,97 @@ public sealed class BooruMediaSidebarTests
         Assert.InRange(Math.Abs(In(media, view).Right - right), 0, 1);
         Assert.True(view.OpenGallery("102"));
         Settle(window);
-        Assert.False(media.IsEffectivelyVisible);
-        Assert.False(Sidebar(view).IsEffectivelyVisible);
-        Assert.True(tags.IsEffectivelyVisible && tags.IsChecked == true);
-        Assert.Same(slot, tags.Parent);
-        ToolbarGapPatternTests.AssertJoinedToggleClasses(tags.Classes, "segment-single");
-        Assert.InRange(Math.Abs(In(tags, view).Right - right), 0, 1);
-        ContextGestures.Click(tags);
-        Assert.False(tags.IsChecked);
+        Assert.True(media.IsEffectivelyVisible && media.IsChecked == true);
+        Assert.True(Sidebar(view).IsEffectivelyVisible);
+        Assert.Equal(Texts.T("booru.ui.post.title", "102"), ById<TextBlock>(Sidebar(view), "BooruMediaTitle").Text);
+        Assert.False(ById<Button>(Sidebar(view), "BooruMediaOpenGallery").IsVisible);
+        Assert.InRange(Math.Abs(In(media, view).Right - right), 0, 1);
+        ContextGestures.Click(media);
+        Settle(window);
+        Assert.False(media.IsChecked);
+        Assert.False(Sidebar(view).IsVisible);
+        Assert.Contains(Texts.T("booru.toolbar.showDetails"), Assert.IsType<string>(ToolTip.GetTip(media)));
         view.SetResultView(BooruResultView.Grid, save: false);
+        Settle(window);
+        Assert.False(Sidebar(view).IsVisible);
+        ContextGestures.Click(media);
         Settle(window);
         Assert.True(media.IsEffectivelyVisible && media.IsChecked == true);
         Assert.True(Sidebar(view).IsEffectivelyVisible);
+    });
+
+    // booru-design-final 3.3 "Fokus": the panel's download is a tab stop, so it needs no shortcut knowledge; Esc in the panel
+    // closes it and returns the focus to the hit or, in the gallery, to the stage.
+    [Fact]
+    public void TabReachesThePanelDownloadAndEscapeReturnsToTheHitOrTheStage() => InWindow((harness, model, view, window) =>
+    {
+        harness.Serve(pages: 1, perPage: 2);
+        Search(model, view);
+        BooruMediaSidebar sidebar = Sidebar(view);
+        Focus(Hit(view, "101"));
+        Settle(window);
+        Button download = ById<Button>(sidebar, "BooruPanelBooruLoad:101");
+        Assert.True(download.Focusable && download.IsTabStop);
+        Assert.True(ById<Button>(sidebar, "BooruMediaClose").IsTabStop);
+        Assert.True(ById<ToggleButton>(sidebar, "BooruMediaInfo").IsTabStop);
+        IFocusManager focus = window.FocusManager!;
+        bool reached = false;
+        for (int i = 0; i < 80 && !reached; i++)
+        {
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            reached = ReferenceEquals(focus.GetFocusedElement(), download);
+        }
+        Assert.True(reached, "Tab reaches the download in the Details panel.");
+        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Settle(window);
+        Assert.False(sidebar.IsVisible);
+        Assert.True(Hit(view, "101").IsFocused);
+
+        ContextGestures.Click(ById<ToggleButton>(view, "BooruMediaToggle"));
+        Assert.True(view.OpenGallery("102"));
+        Settle(window);
+        Assert.True(sidebar.IsEffectivelyVisible);
+        Button galleryDownload = ById<Button>(sidebar, "BooruPanelBooruLoad:102");
+        Assert.True(galleryDownload.Focus(NavigationMethod.Tab));
+        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Settle(window);
+        Assert.False(sidebar.IsVisible);
+        Assert.Equal(BooruResultView.Gallery, view.ResultView);
+        Assert.True(view.Gallery.Stage.IsFocused);
+    });
+
+    // booru-design-final 3.3: facts before the tags (fixed height first, only the tags scroll); the source tags fold on their own.
+    [Fact]
+    public void FactsComeBeforeTheFoldableSourceTags() => InWindow((harness, model, view, window) =>
+    {
+        harness.Serve(pages: 1, perPage: 2);
+        Search(model, view);
+        BooruMediaSidebar sidebar = Sidebar(view);
+        Settle(window);
+        Control facts = ById<Control>(sidebar, "BooruMediaFacts");
+        ToggleButton heading = ById<ToggleButton>(sidebar, "BooruMediaTagsHeader");
+        ScrollViewer tags = ById<ScrollViewer>(sidebar, "BooruMediaTags");
+        Assert.True(Grid.GetRow(facts) < Grid.GetRow(heading) && Grid.GetRow(heading) < Grid.GetRow(tags));
+        Assert.True(heading.IsTabStop && heading.IsChecked == true);
+        Assert.Equal(Texts.T("booru.tags.sourceLabel"), AutomationProperties.GetName(heading));
+        Assert.Equal(Texts.T("booru.toolbar.hideTags"), ToolTip.GetTip(heading));
+        Assert.Contains(sidebar.GetVisualDescendants().OfType<Button>(), button => button.Name?.StartsWith("BooruPanelTag:") == true);
+        Assert.NotNull(ById<Control>(sidebar, "BooruMediaShown"));
+
+        ContextGestures.Click(heading);
+        Settle(window);
+        Assert.False(heading.IsChecked);
+        Assert.False(tags.IsVisible);
+        Assert.Null(tags.Content);
+        Assert.Equal(Texts.T("booru.toolbar.showTags"), ToolTip.GetTip(heading));
+        // The fold is a session state: another post keeps it, and no tag tree is built while it is folded.
+        Focus(Hit(view, "102"));
+        Settle(window);
+        Assert.Null(tags.Content);
+        ContextGestures.Click(heading);
+        Settle(window);
+        Assert.True(tags.IsVisible);
+        Assert.Contains(sidebar.GetVisualDescendants().OfType<Button>(), button => button.Name?.StartsWith("BooruPanelTag:") == true);
     });
 
     [Fact]
@@ -518,7 +599,7 @@ public sealed class BooruMediaSidebarTests
         Assert.Equal("cat -blue_eyes", model.Search.View.Input);
         Assert.True(Hit(view, "101").IsFocused);
 
-        // Tom's 1.1.2 focus rule keeps action buttons out of the tab order while source chips remain tab stops.
+        // The source chips stay tab stops; the panel's actions are tab stops too now (booru-design-final 3.3, "Fokus").
         Assert.True(ById<Button>(sidebar, "BooruPanelTag:cat").Focus(NavigationMethod.Tab));
         window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
         blueEyes = ById<Button>(sidebar, "BooruPanelTag:blue_eyes");
@@ -585,10 +666,13 @@ public sealed class BooruMediaSidebarTests
                 Button[] buttons = new[] { "BooruLoad", "BooruOpenPost", "BooruCopyLink" }
                     .Select(action => ById<Button>(sidebar, $"BooruPanel{action}:101")).ToArray();
                 Rect[] bounds = buttons.Select(button => In(button, actions)).ToArray();
-                Assert.Single(bounds.Select(button => button.Y).Distinct());
+                // booru-design-final 3.3: the download takes its own line in full width; the quiet actions share the line below.
+                Assert.Equal(actions.Bounds.Width, bounds[0].Width, precision: 0);
+                Assert.Equal(bounds[1].Y, bounds[2].Y);
+                Assert.True(bounds[0].Bottom <= bounds[1].Top);
                 Assert.All(buttons, button =>
                 {
-                    Assert.False(button.Focusable);
+                    Assert.True(button.Focusable && button.IsTabStop);
                     Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)));
                     Assert.InRange(In(button, actions).Right, 0, actions.Bounds.Width);
                     AssertActionLabelFits(button, requireLabel: false);
@@ -608,13 +692,20 @@ public sealed class BooruMediaSidebarTests
                 }
             }
         }
+        // Inline down to 728 DIP of page width (480 hits + 8 + the smallest panel of 240).
         Resize(window, 800);
-        Assert.False(Sidebar(view).IsVisible);
+        Assert.True(Sidebar(view).IsVisible);
+        // Below 728 DIP the panel opens as an overlay over the results (booru-design-final 3.3, commit 7).
+        Resize(window, 700);
+        Assert.True(Sidebar(view).IsVisible);
+        Assert.True(view.MediaSidebarIsOverlayForTests);
         Resize(window, 1152);
+        Assert.False(view.MediaSidebarIsOverlayForTests);
         Assert.True(Sidebar(view).IsVisible);
         view.SetResultView(BooruResultView.Gallery, save: false);
-        Assert.False(Sidebar(view).IsVisible);
-        Assert.False(ById<Button>(view, "BooruMediaToggle").IsVisible);
+        Settle(window);
+        Assert.True(Sidebar(view).IsVisible);
+        Assert.True(ById<Button>(view, "BooruMediaToggle").IsVisible);
     });
 
     // Tom, 26.11.: “Booru-Sidebar ist nicht draggable, also immer gleiche Größe”; it now shares the media panel width with Media and Tagging.
@@ -687,10 +778,14 @@ public sealed class BooruMediaSidebarTests
         Settle(window);
         Assert.Empty(saved);
 
-        Resize(window, 800);
-        Assert.False(sidebar.IsVisible);
+        // Below 728 DIP: an overlay at the right over the full-width hits; the handle goes and gives the focus back to the hit.
+        Resize(window, 700);
+        Assert.True(sidebar.IsVisible);
+        Assert.True(view.MediaSidebarIsOverlayForTests);
         Assert.False(handle.IsVisible);
         Assert.True(Hit(view, "101").IsFocused);
+        Assert.InRange(sidebar.Bounds.Width, 0, layout.Bounds.Width - 48 + 0.5);
+        Assert.True(ById<Control>(view, "BooruResultScroll").Bounds.Width >= layout.Bounds.Width - 1);
         Assert.True(ById<ToggleButton>(view, "BooruMediaToggle").IsChecked);
 
         Resize(window, 1840);
@@ -897,7 +992,8 @@ public sealed class BooruMediaSidebarTests
         Assert.True(In(position, sidebar).Bottom <= In(media, sidebar).Top);
         Assert.True(In(media, sidebar).Height > 0);
         Assert.True(In(media, sidebar).Bottom <= In(actions, sidebar).Top);
-        Assert.True(In(tags, sidebar).Bottom <= In(facts, sidebar).Top);
+        // booru-design-final 3.3: the facts (fixed height) come before the source tags, which take the rest and scroll alone.
+        Assert.True(In(facts, sidebar).Bottom <= In(tags, sidebar).Top);
         Assert.True(info.IsChecked);
         Assert.True(facts.IsEffectivelyVisible);
         PressPointer(window, info);
