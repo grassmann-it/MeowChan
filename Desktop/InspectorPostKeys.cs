@@ -34,6 +34,12 @@ internal static class InspectorPostKeys
         return $"{Texts.T("detail.mediaPane")} ({media}) · {reader}";
     }
 
+    internal static string OpeningRowHelp(int images)
+    {
+        string reader = $"{Texts.T("detail.openRecentPost")} ({Keys()[1]})";
+        return images == 0 ? reader : $"{ImageHelp(images)} · {reader}";
+    }
+
     /// <summary>The help text of an image of an opened reply.</summary>
     internal static string ImageHelp(int images, ShortcutPlatform? platform = null) =>
         Texts.T(images > 1 ? "detail.postImageSwitch" : "detail.postImageOpen", Keys(platform));

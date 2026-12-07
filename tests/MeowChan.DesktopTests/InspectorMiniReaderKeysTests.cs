@@ -88,7 +88,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             foreach (string text in new[]
             {
                 InspectorPostKeys.RowHelp(false, 0), InspectorPostKeys.RowHelp(true, 0), InspectorPostKeys.RowHelp(true, 1),
-                InspectorPostKeys.RowHelp(true, 4), InspectorPostKeys.ImageHelp(1), InspectorPostKeys.ImageHelp(4)
+                InspectorPostKeys.RowHelp(true, 4), InspectorPostKeys.ImageHelp(1), InspectorPostKeys.ImageHelp(4),
+                InspectorPostKeys.OpeningRowHelp(0), InspectorPostKeys.OpeningRowHelp(3)
             })
             {
                 Assert.DoesNotContain("{", text, StringComparison.Ordinal);
@@ -113,13 +114,147 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Equal(expected, InspectorPostMediaView.DisplayOrder(count, current));
 
     [Fact]
+    public void ClickingRepliesKeepsTheOpeningImageLargeAndRemembersTheReplyPerThread() =>
+        RunAsync(async (window, downloads, recent) =>
+        {
+            downloads.CallWindow("OpenWorkspaceDetails");
+            await UntilAsync(downloads, () => recent.ItemCount == 6 && recent.ContainerFromIndex(0) is ListBoxItem opening
+                && Media(opening).ImageCount == 1, "the opening image");
+            long first = window.UrlList.Single(row => row.Snapshot.Id.Thread == "43").WatchId;
+            long second = window.UrlList.Single(row => row.Snapshot.Id.Thread == "44").WatchId;
+
+            TapPost("104");
+            Assert.True(recent.IsPostExpanded("104"));
+            await CheckOpeningAsync("43", 1);
+            TapPost("105");
+            Assert.False(recent.IsPostExpanded("104"));
+            Assert.True(recent.IsPostExpanded("105"));
+            await CheckOpeningAsync("43", 1);
+            TapPost("43");
+            Assert.True(recent.IsPostExpanded("105"));
+
+            downloads.Select(second);
+            await CheckOpeningAsync("44", 0);
+            Assert.False(recent.IsPostExpanded("105"));
+            Assert.False(recent.IsPostExpanded("201"));
+            TapPost("201");
+            Assert.True(recent.IsPostExpanded("201"));
+
+            downloads.Select(first);
+            await CheckOpeningAsync("43", 1);
+            Assert.True(recent.IsPostExpanded("105"));
+            Assert.False(recent.IsPostExpanded("104"));
+            downloads.Select(second);
+            await CheckOpeningAsync("44", 0);
+            Assert.True(recent.IsPostExpanded("201"));
+
+            async Task CheckOpeningAsync(string id, int images)
+            {
+                await UntilAsync(downloads, () => recent.Items.OfType<InspectorRecentPost>().FirstOrDefault()?.Id == id,
+                    $"post {id} at the top");
+                recent.ScrollIntoView(0);
+                await UntilAsync(downloads, () => recent.ContainerFromIndex(0) is ListBoxItem row
+                    && Details(row).IsEffectivelyVisible && Media(row).ImageCount == images
+                    && (images == 0 || Media(row).Bounds.Height > 44), $"post {id} still expanded");
+                Assert.False(Part<Panel>(Row(recent, id), "RecentPostDisclosure").IsVisible);
+                Assert.False(Part<Border>(Row(recent, id), "RecentPostThumbnail").IsVisible);
+            }
+
+            void TapPost(string id)
+            {
+                recent.ScrollIntoView(Index(recent, id));
+                downloads.Layout();
+                ContextGestures.Click(Part<Grid>(Row(recent, id), "RecentPostSummary"));
+            }
+        }, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off, openingHasMedia: true, twoThreads: true);
+
+    [Fact]
+    public void PostAndTileActionsUseTheSameLabelsAndTargetTheSelectedAttachment() =>
+        RunAsync(async (window, downloads, recent) =>
+        {
+            downloads.CallWindow("OpenWorkspaceDetails");
+            ColumnDefinition width = downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2];
+            width.Width = new GridLength(580);
+            await UntilAsync(downloads, () => recent.ItemCount == 6 && recent.ContainerFromIndex(0) is ListBoxItem post
+                && Part<Button>(post, "RecentPostMore").IsEffectivelyVisible, "the opening post actions");
+            ListBoxItem opening = Row(recent, "43");
+            Assert.True(Part<Button>(opening, "RecentPostRead").IsEffectivelyVisible);
+            Assert.False(Part<Button>(opening, "RecentPostGallery").IsVisible);
+            Assert.False(Part<Button>(opening, "RecentPostQueue").IsVisible);
+
+            Assert.True(recent.TryRevealPost("104"));
+            await UntilAsync(downloads, () => recent.ContainerFromIndex(2) is ListBoxItem post && Media(post).ImageCount == 3,
+                "the three images in the opened reply");
+            ListBoxItem reply = Row(recent, "104");
+            ActionLabelRow actions = Part<ActionLabelRow>(reply, "RecentPostActions");
+            Button read = Part<Button>(reply, "RecentPostRead");
+            Button galleryButton = Part<Button>(reply, "RecentPostGallery");
+            Button queue = Part<Button>(reply, "RecentPostQueue");
+            Button more = Part<Button>(reply, "RecentPostMore");
+            Assert.Equal(new[] { true, true, true }, actions.ShownLabels);
+            Assert.Equal(new[] { "Open in reader", "Open in gallery", "Add to tagging queue" },
+                new[] { read, galleryButton, queue }.Select(button => AutomationProperties.GetName(button)));
+
+            width.Width = new GridLength(320);
+            await UntilAsync(downloads, () => actions.ShownLabels.SequenceEqual(new[] { false, false, false }), "the compact action buttons");
+            Assert.All(new[] { read, galleryButton, queue, more }, button =>
+                Assert.Equal(AutomationProperties.GetName(button), ToolTip.GetTip(button)));
+
+            string? copied = null;
+            window.CopyTextForTests = value => { copied = value; return Task.CompletedTask; };
+            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            downloads.Layout();
+            ContextMenu overflow = Assert.IsType<ContextMenu>(more.ContextMenu);
+            Assert.True(overflow.IsOpen);
+            Assert.Equal(new[] { "post.copy-link", "media.show-in-folder" }, MenuProbe.Entries(overflow).Select(entry => entry.Id));
+            MenuProbe.Entries(overflow)[0].Activate();
+            Assert.Equal("https://boards.4chan.org/g/thread/43#p104", copied);
+
+            InspectorPostMediaView media = Media(reply);
+            Assert.True(media.Step(1));
+            GalleryEntry expected = media.Current!;
+            queue.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(downloads, () => window.SessionHost.GetTagQueue()?.Items.Count == 1, "one saved tagging queue item");
+            Assert.Equal(expected.Attachment!.Position, Assert.Single(window.SessionHost.GetTagQueue()!.Items).Position);
+
+            ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+            Assert.True(reply.Focus());
+            galleryButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer { CurrentEntry: { } entry }
+                && entry.EntryKey == expected.EntryKey, "the gallery at the current attachment");
+            Press(window, Key.Escape);
+            await UntilAsync(downloads, () => !gallery.IsVisible, "the closed gallery");
+
+            downloads.SelectInspectorTab("InspectorMediaTab");
+            InspectorMediaGrid tiles = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+            await UntilAsync(downloads, () => tiles.ItemCount == 6, "the media tiles");
+            int index = tiles.Items.OfType<GalleryEntry>().ToList().FindIndex(entry => entry.EntryKey == expected.EntryKey);
+            Assert.True(index >= 0);
+            tiles.ScrollIntoView(index);
+            downloads.Layout();
+            ListBoxItem tile = Assert.IsType<ListBoxItem>(tiles.ContainerFromIndex(index));
+            ContextGestures.RightClick(tile);
+            ContextMenu context = Assert.IsType<ContextMenu>(tile.ContextMenu);
+            Assert.True(context.IsOpen);
+            IReadOnlyList<MenuProbe.Entry> options = MenuProbe.Entries(context);
+            Assert.Equal(new[] { "thread.read", "gallery.open", "media.queue.add", "post.copy-link", "media.show-in-folder" },
+                options.Select(entry => entry.Id));
+            Assert.Equal(AutomationProperties.GetName(galleryButton), AutomationProperties.GetName(options[1].Item));
+            Assert.Equal(AutomationProperties.GetName(queue), AutomationProperties.GetName(options[2].Item));
+            options[0].Activate();
+            ContentControl reader = downloads.Find<ContentControl>("ReaderHost");
+            ListBox readerPosts = window.ArchivePage.FindControl<ListBox>("ArchivePosts")!;
+            await UntilAsync(downloads, () => reader.IsVisible && readerPosts.SelectedItem is ArchivePostRow { Id: "104" },
+                "the tile's post in the reader");
+        }, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
+
+    [Fact]
     public void SpaceOpensTheReplyThenTheGalleryAndEscapeWalksBackToTheClosedRow() => RunAsync(async (window, downloads, recent) =>
     {
         Border panel = downloads.Find<Border>("WorkspaceInspector");
         ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
         await OpenByKeyboardAsync(window, downloads, recent, panel);
         Assert.True(Row(recent, "43").IsFocused);
-        if (recent.HasOpenPost) Press(window, Key.Escape);
         Press(window, Key.Down);
         ListBoxItem row = Row(recent, "105");
         Assert.True(row.IsFocused);
@@ -164,14 +299,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
         await OpenByKeyboardAsync(window, downloads, recent, panel);
         // Tab leaves a closed row toward the tabs of the panel, not toward the button below the list.
+        Press(window, Key.Down);
         Press(window, Key.Tab);
         Assert.True(DetailsTabFocused(downloads));
         AssertInspectorMenuKeepsNoFocus(downloads);
         Assert.True(panel.IsVisible);
         Assert.True(recent.FocusPosts());
 
-        // No reply is open: pass the opening post and the latest reply on the way to 104.
-        Press(window, Key.Down);
+        // No reply is open: move from the latest reply to 104.
         Press(window, Key.Down);
         Assert.Equal(2, recent.SelectedIndex);
         ListBoxItem row = Row(recent, "104");
@@ -219,9 +354,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await UntilAsync(downloads, () => Details(row).IsEffectivelyVisible && media.ImageCount == 3, "the reply opened again");
         Assert.Equal(first, media.Current!.EntryKey);   // a reopened reply starts at its first image
 
-        // Tab steps into the opened reply's button and then leaves toward the tabs; the button below the list is never next.
-        Press(window, Key.Tab);
-        Assert.True(Part<Button>(row, "RecentPostRead").IsFocused);
+        // Tab follows the post actions before leaving for the tabs.
+        foreach (string name in new[] { "RecentPostRead", "RecentPostGallery", "RecentPostQueue", "RecentPostMore" })
+        {
+            Press(window, Key.Tab);
+            Assert.True(Part<Button>(row, name).IsFocused);
+        }
         Press(window, Key.Tab);
         Assert.True(DetailsTabFocused(downloads));
         AssertInspectorMenuKeepsNoFocus(downloads);
@@ -252,7 +390,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
         // The click on >>102 in the opened reply opens 102 compactly, right there, with the reader's body and its own header.
         ReaderBodyTextBlock body = Part<ReaderBodyTextBlock>(quoting, "RecentPostText");
-        ArchiveQuoteRow quote = ((InspectorRecentPost)quoting.DataContext!).Body!.Value.Segments.Select(segment => segment.Quote).Single(row => row != null)!;
+        ArchiveQuoteRow quote = body.Document!.Segments.Select(segment => segment.Quote).Single(row => row != null)!;
         body.RaiseEvent(new ReaderQuoteInvokedEventArgs(ReaderBodyTextBlock.QuoteInvokedEvent, quote));
         await UntilAsync(downloads, () => nested.IsVisible, "the quoted post inside the reply");
         Assert.Contains("Two images", Part<ReaderBodyTextBlock>(quoting, "RecentPostNestedText").Document!.Text);
@@ -327,7 +465,6 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(panel.IsVisible);
         await UntilAsync(downloads, () => recent.ItemCount == 6 && recent.IsKeyboardFocusWithin, "the focus in the post list");
         Assert.True(Row(recent, "43").IsFocused);
-        if (recent.HasOpenPost) Press(window, Key.Escape);
         Press(window, Key.Down);
         ListBoxItem row = Row(recent, "105");
         Assert.True(row.IsFocused);
@@ -361,6 +498,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Equal("105", recent.OpenPostId);
         Press(window, Key.Down);
         Assert.Equal("104", recent.OpenPostId);
+        Assert.True(recent.IsPostExpanded("43"));
         Assert.Contains("105", followed);
         Assert.Contains("104", followed);
         await UntilAsync(downloads, () => window.InspectorSplitMediaCount == 3 && window.InspectorSplitCurrent?.Post?.PostId == "104", "the media of the selected post");
@@ -368,6 +506,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(row.IsFocused && Details(row).IsEffectivelyVisible);
         Assert.False(Media(row).IsVisible);
         Assert.Same(recent.PreviewGate, Media(row).PreviewGate);
+        Assert.False(Part<ActionLabelRow>(row, "RecentPostActions").IsVisible);
+        Grid split = downloads.Find<Grid>("InspectorSplitPane");
+        ActionLabelRow splitActions = Assert.Single(split.Children.OfType<ActionLabelRow>());
+        Assert.True(splitActions.IsEffectivelyVisible);
+        Assert.True(Grid.GetRow(splitActions) > Grid.GetRow(media));
+        Assert.Equal(new[] { "Open in reader", "Open in gallery", "Add to tagging queue" },
+            splitActions.Children.OfType<Button>().Take(3).Select(button => AutomationProperties.GetName(button)));
 
         GalleryEntryKey first = window.InspectorSplitCurrent!.EntryKey;
         Press(window, Key.Right);
@@ -441,8 +586,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await UntilAsync(downloads, () => recent.IsKeyboardFocusWithin, "the keyboard focus in the post list");
         Assert.False(downloads.Threads.IsKeyboardFocusWithin);
         Assert.Equal("43", recent.OpenPostId);
-        Press(window, Key.Escape);
-        Assert.Null(recent.OpenPostId);
+        Assert.True(Details(Row(recent, "43")).IsVisible);
         Assert.True(panel.IsVisible);
     }
 
@@ -561,7 +705,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     // The real shell over a captured thread: the opening post (43), three text replies and three replies with one, two and three images.
     // The newest reply is first in the list: 105, 104, 103, 102, 101.
     private static Task RunAsync(Func<MainWindow, DownloadWindowFixture, InspectorRecentPostList, Task> exercise,
-        bool videoOnNewestPost = false, Action<Config>? configure = null, bool mixedPost = false)
+        bool videoOnNewestPost = false, Action<Config>? configure = null, bool mixedPost = false,
+        bool openingHasMedia = false, bool twoThreads = false)
     {
         BooruComponentDispatcher.Run(async () =>
         {
@@ -578,6 +723,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             config.SaveConfig(profile.Path);
 
             const string url = "https://boards.4chan.org/g/thread/43";
+            const string secondUrl = "https://boards.4chan.org/g/thread/44";
             ResourceId thread = new("4chan", "g", "43");
             string media = Path.Combine(Path.GetTempPath(), "meowchan-mini-reader-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(media);
@@ -589,20 +735,32 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 DateTimeOffset posted = new(2026, 12, 6, 7, 0, 0, TimeSpan.Zero);
                 CapturedPost[] posts =
                 [
-                    new("43", 43, PostFieldPresence.All, posted, Html: "Opening post"),
+                    new("43", 43, PostFieldPresence.All, posted, Html: "Opening post", Attachments: openingHasMedia ? [f] : null),
                     new("101", 101, PostFieldPresence.All, posted.AddMinutes(1), Html: "Second reply"),
                     new("102", 102, PostFieldPresence.All, posted.AddMinutes(2), Html: "Two images", Attachments: [a, b]),
                     // MR-05: the third reply quotes the second image post (102), so 102 has one answer.
                     new("103", 103, PostFieldPresence.All, posted.AddMinutes(3),
                         Html: "Third reply <a href=\"#p102\" class=\"quotelink\">&gt;&gt;102</a>"),
                     new("104", 104, PostFieldPresence.All, posted.AddMinutes(4), Html: "Three images", Attachments: [c, d, e]),
-                    new("105", 105, PostFieldPresence.All, posted.AddMinutes(5), Html: "One image", Attachments: [f])
+                    new("105", 105, PostFieldPresence.All, posted.AddMinutes(5), Html: "One image", Attachments: openingHasMedia ? null : [f])
                 ];
                 using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
                 {
                     await using ArchiveCatalog archive = await ArchiveCatalog.OpenAsync(profile.Path, lease);
                     await archive.CapturePreservingRevisionsAsync(new(thread, url, "Mini reader", ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, media, posts));
                     await archive.RegisterThreadAsync(new(thread, url, "Mini reader", media, true, ThreadSourceState.Archived));
+                    if (twoThreads)
+                    {
+                        ResourceId second = new("4chan", "g", "44");
+                        string secondMedia = Path.Combine(media, "second");
+                        Directory.CreateDirectory(secondMedia);
+                        await archive.CapturePreservingRevisionsAsync(new(second, secondUrl, "Second thread", ThreadSourceState.Archived,
+                            DateTimeOffset.UnixEpoch, secondMedia, [
+                                new("44", 44, PostFieldPresence.All, posted, Html: "Another opening post"),
+                                new("201", 201, PostFieldPresence.All, posted.AddMinutes(1), Html: "Another reply")
+                            ]));
+                        await archive.RegisterThreadAsync(new(second, secondUrl, "Second thread", secondMedia, true, ThreadSourceState.Archived));
+                    }
                 }
 
                 using OfflineTransport transport = new();
@@ -616,6 +774,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 await window.StartupTimingRestoreTask;
                 long watch = Assert.IsType<long>((await host.AddAsync(url)).WatchId);
                 await BooruTestSupport.WaitAsync(() => window.VisibleThreads.Any(row => row.WatchId == watch), "the watched thread");
+                if (twoThreads)
+                {
+                    long secondWatch = Assert.IsType<long>((await host.AddAsync(secondUrl)).WatchId);
+                    await BooruTestSupport.WaitAsync(() => window.VisibleThreads.Any(row => row.WatchId == secondWatch), "the second watched thread");
+                }
                 downloads.Select(watch);
                 InspectorRecentPostList recent = downloads.Find<InspectorRecentPostList>("InspectorRecentList");
                 await exercise(window, downloads, recent);

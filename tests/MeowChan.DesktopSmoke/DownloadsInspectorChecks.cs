@@ -85,9 +85,9 @@ internal static class DownloadsInspectorChecks
             Require(((GalleryViewer)gallery.Content!).Filmstrip.Count == 8, "The opening post did not open the full thread gallery.");
             CloseGallery((GalleryViewer)gallery.Content!);
             await Program.WaitUntilAsync(() => !gallery.IsVisible && openingRow.IsFocused && HasBitmap(openingRow), Details);
-            Press(openingRow, Key.Escape);
-            Require(!Part<StackPanel>(openingRow, "RecentPostDetails").IsVisible && inspector.IsVisible
-                && openingRow.IsFocused, "Escape did not fold the opening post and keep focus in Details.");
+            Tap(Part<Grid>(openingRow, "RecentPostSummary"));
+            Require(Part<StackPanel>(openingRow, "RecentPostDetails").IsVisible && inspector.IsVisible
+                && openingRow.IsFocused, "Clicking the opening post folded it or displaced focus.");
 
             ListBoxItem? OpeningRow() => recent.ContainerFromIndex(0) as ListBoxItem;
             ContentControl reader = window.FindControl<ContentControl>("ReaderHost")!;

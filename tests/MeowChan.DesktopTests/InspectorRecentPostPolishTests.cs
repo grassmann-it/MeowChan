@@ -316,9 +316,7 @@ public sealed class InspectorRecentPostPolishTests
             Assert.Equal(new CornerRadius(9), nested.CornerRadius);
 
             Button read = row.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "RecentPostRead");
-            Assert.IsType<string>(read.Content);
-            Assert.Equal(Texts.T("detail.openRecentPost"), read.Content);
-            Assert.NotNull(read.ContentTemplate);
+            Assert.Equal(Texts.T("detail.openRecentPost"), ToolTip.GetTip(read));
             Assert.Equal(CommandCatalog.Get("thread.read").Icon, IconButtons.KeyOf(read));
 
             ContentPresenter presenter = read.GetVisualDescendants().OfType<ContentPresenter>()

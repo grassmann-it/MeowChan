@@ -73,6 +73,7 @@ public partial class MainWindow
         };
         InspectorSplitMedia.Close.IsVisible = false;
         InspectorSplitPane.Children.Add(InspectorSplitMedia);
+        InitializeInspectorSplitActions();
         _inspectorVideoController.PlaybackGate = _playbackGate;
         InspectorRecentList.VideoController = InspectorMediaGrid.VideoController = _inspectorVideoController;
         InspectorMediaGrid.VideoTransportHost = InspectorMediaVideoTransport;
@@ -361,6 +362,7 @@ public partial class MainWindow
                     && AllowsInspectorSplitMedia(entry) ? entry : null), file, OpenCurrentInspectorSplitGallery);
         else InspectorSplitVideo.Offer(null, null, null, string.Empty);
         InspectorSplitMedia.SingleClickActs = InspectorSplitVideo.IsOffered;
+        DescribeInspectorSplitActions(entry);
     }
 
     private void RefreshInspectorSplitTags(GalleryEntry entry)
@@ -529,6 +531,7 @@ public partial class MainWindow
         InspectorSplitVideo.Offer(null, null, null, string.Empty);
         InspectorSplitMedia.SetVideoFrameAspect(null);
         InspectorSplitMedia.ShowEmpty();
+        DescribeInspectorSplitActions(null);
     }
 
     private void ClearInspectorSplitMedia()
@@ -607,6 +610,7 @@ public partial class MainWindow
                 e.Handled = InspectorSplitMedia.InfoToggle.IsEffectivelyVisible && InspectorSplitMedia.InfoToggle.Focus(NavigationMethod.Tab)
                     || InspectorSplitVideo.IsOffered && InspectorSplitVideo.Activator.Focus(NavigationMethod.Tab)
                     || InspectorSplitMedia.StripVisible && InspectorSplitMedia.Strip.Focus(NavigationMethod.Tab)
+                    || _inspectorSplitRead.IsEffectivelyVisible && _inspectorSplitRead.Focus(NavigationMethod.Tab)
                     || FocusInspectorPreviewTabs();
                 break;
         }

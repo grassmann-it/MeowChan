@@ -274,7 +274,7 @@ public sealed class InspectorVideoPosterTests
         InspectorRecentPostList list = new() { Classes = { "inspector-recent-posts" } };
         InspectorRecentPost[] posts = Enumerable.Range(1, 200).Select(index =>
             new InspectorRecentPost(index.ToString(), $"Post {index}", "", "Reply with a video", "", "1")).ToArray();
-        list.SetPosts(posts, openFirst: posts[0]);
+        list.SetPosts(posts, openingPostId: posts[0].Id);
         list.SetThumbnails(posts.ToDictionary(post => post.Id, post => (IReadOnlyList<GalleryEntry>)
             [EntryFor(fixture.Snapshot, fixture.Attachment, post.Id)]));
 

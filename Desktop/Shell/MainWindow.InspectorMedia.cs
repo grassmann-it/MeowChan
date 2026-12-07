@@ -76,6 +76,9 @@ public partial class MainWindow
         InspectorMediaGrid.PreviewAllowed = entry => InspectorPostFiltersReady && !InspectorHidesMedia && AllowsInspectorPixels(entry.Key.Thread);
         InspectorRecentList.PreviewAllowed = InspectorMediaGrid.PreviewAllowed;
         InspectorMediaGrid.OpenRequested += OpenInspectorMediaTile;
+        InspectorMediaGrid.ActionRequested += (action, entry, origin) =>
+            OpenActions.Start(() => RunInspectorTileActionAsync(action, entry, origin), "inspector.media-action");
+        InspectorMediaGrid.CanCopyPostLink = postId => InspectorPostLink(postId) != null;
         InspectorMediaGrid.InspectPostRequested = TryInspectMediaPost;
         InspectorMediaGrid.EnableLargePreview(
             () => !InspectorHidesMedia && InspectorMediaBody.IsVisible
@@ -461,9 +464,6 @@ public partial class MainWindow
         ThreadRow? row = single ? selection as ThreadRow : null;
         if (_inspectorSelectionWatch != row?.WatchId || _inspectorSelectionThread != row?.Snapshot.Id)
         {
-            if (_parkedInspectorPosts is { } parked
-                && (parked.Stamp.Watch != row?.WatchId || parked.Stamp.Thread != row?.Snapshot.Id))
-                _parkedInspectorPosts = null;
             _inspectorMediaJump = null;
             _inspectorPinnedPostId = null;
             ClearInspectorPreviews();
@@ -762,17 +762,8 @@ public partial class MainWindow
             OpenInspectorMediaTile(first, origin);
     }
 
-    private async void OpenInspectorMediaTile(GalleryEntry entry, Control origin)
-    {
-        if (_inspectorMediaStamp is not { } stamp) return;
-        GalleryEntry[] entries = _inspectorMediaEntries;
-        int visit = _inspectorMediaVisit;
-        bool Current() => visit == _inspectorMediaVisit && stamp == _inspectorMediaStamp
-            && !InspectorHidesMedia && AllowsInspectorPixels(stamp.Thread) && InspectorMediaBody.IsVisible && ReferenceEquals(entries, _inspectorMediaEntries) && CanActivateInspectorThread(stamp);
-        if (!Current()) return;
-        try { await OpenMediaGalleryAsync(entries, entry.EntryKey, origin, stillRequested: Current); }
-        catch (Exception error) when (UnhandledErrors.TryRecover(error, "inspector.preview-gallery")) { }
-    }
+    private void OpenInspectorMediaTile(GalleryEntry entry, Control origin) =>
+        OpenActions.Start(() => RunInspectorTileActionAsync(InspectorPreviewAction.Gallery, entry, origin), "inspector.preview-gallery");
 
     private bool CanActivateInspectorThread(InspectorThreadStamp stamp) => CanShowInspectorPreviews() && _restoreCompleted
         && !WorkspaceCommandBusy && !RowCommandBusy && !_selectionCommandRunning

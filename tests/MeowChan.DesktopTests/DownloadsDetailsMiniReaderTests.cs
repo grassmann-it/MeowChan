@@ -320,7 +320,9 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
                 "detail.infoProblems", "detail.infoRetry", "detail.infoOpeningPost", "detail.watchSettings", "downloads.watcher.findings",
                 "detail.split", "detail.splitMode", "detail.splitAuto", "detail.splitOn", "detail.splitOff", "detail.splitShare",
                 "detail.excerptLines", "detail.repliesLabel", "detail.splitResize", "detail.splitResizeHint", "detail.mediaPane",
-                "detail.mediaPaneEmpty" })
+                "detail.mediaPaneEmpty", "detail.openRecentPost", "detail.moreActions", "media.selection.openGallery",
+                "media.selection.queue", "reader.thread.copyLink", "command.media.show-in-folder", "post.copy.linkDone",
+                "post.copy.failed" })
                 Assert.False(string.IsNullOrWhiteSpace(Texts.Own(key)), $"{code}: {key}");
         }
     }
