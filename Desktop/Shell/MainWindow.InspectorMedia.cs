@@ -104,13 +104,16 @@ public partial class MainWindow
         InspectorReplyRefs.Minimum = Config.InspectorReplyRefsMinimum;
         InspectorReplyRefs.Maximum = Config.InspectorReplyRefsMaximum;
         InspectorMediaSkeleton.ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel());
-        InspectorMediaSkeleton.ItemTemplate = new FuncDataTemplate<int>((size, _) =>
-            new Border
+        InspectorMediaSkeleton.ItemTemplate = new FuncDataTemplate<int?>((item, _) =>
+        {
+            if (item is not int size) return new Control();
+            return new Border
             {
                 Classes = { "inspector-preview-tile" }, Width = size, Height = size,
                 Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4), ClipToBounds = true,
                 Child = new TileLoadingSkeleton { Delay = TimeSpan.Zero, IsLoading = true }
-            });
+            };
+        });
     }
 
     private void LocalizeInspectorMedia()

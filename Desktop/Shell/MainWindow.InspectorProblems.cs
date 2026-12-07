@@ -32,12 +32,16 @@ public partial class MainWindow
 
     private void InitializeInspectorProblems()
     {
-        InspectorProblemList.ItemTemplate = new FuncDataTemplate<InspectorProblemListItem>(
-            (item, _) => item.Problem is { } problem ? CreateInspectorProblemRow(problem) : new TextBlock
+        InspectorProblemList.ItemTemplate = new FuncDataTemplate<InspectorProblemListItem?>((item, _) =>
+        {
+            if (item is null) return new Control();
+            if (item.Problem is { } problem) return CreateInspectorProblemRow(problem);
+            return new TextBlock
             {
                 Text = item.Group, Classes = { "card-title" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap,
                 Margin = new Thickness(0, 4, 0, 0)
-            });
+            };
+        });
     }
 
     private void OnInspectorProblemsClick(object? sender, RoutedEventArgs e)
@@ -76,7 +80,8 @@ public partial class MainWindow
 
         if (!InspectorProblemsBody.IsVisible)
         {
-            InspectorProblemList.ItemsSource = null;
+            if (InspectorProblemList.ItemsSource is not null)
+                InspectorProblemList.ItemsSource = null;
             return;
         }
 
