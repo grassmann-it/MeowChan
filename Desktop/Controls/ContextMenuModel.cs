@@ -27,7 +27,7 @@ internal sealed record ContextMenuEntry(ContextMenuEntryKind Kind, string Id, st
     bool Checked, bool Available, string? Reason, Action? Invoke, bool ShowShortcut = true,
     Func<bool>? Availability = null, Func<string?>? ReasonFactory = null, Func<string>? LabelFactory = null,
     IReadOnlyList<IReadOnlyList<ContextMenuEntry>>? Children = null, string? Icon = null, bool Dangerous = false, string? KeyContext = null,
-    string? Tooltip = null, string? ShortcutCommandId = null);
+    string? Tooltip = null, string? ShortcutCommandId = null, bool ShowChoiceIcon = false);
 
 /// <summary>
 /// A composed context menu: sections of entries (a separator sits between two sections). Pure data, so what a menu offers can be

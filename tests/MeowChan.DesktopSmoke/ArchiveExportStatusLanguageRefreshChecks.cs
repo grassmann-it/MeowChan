@@ -270,7 +270,9 @@ internal static class ArchiveExportStatusLanguageRefreshChecks
         string history = Path.Combine(lease.ProfileDirectory, "export-history.json");
         byte[] original = await File.ReadAllBytesAsync(history);
         await OpenAsync(page, boundary, collection: false, Path.Combine(exports, "draft"));
-        Need<Expander>(page, "ArchiveExportMoreOptions").IsExpanded = true;
+        Expander legacy = Need<Expander>(page, "ArchiveExportLegacySection");
+        Require(!legacy.IsExpanded && !Need<ComboBox>(page, "ArchiveExportLegacy").IsVisible, "Legacy choices were shown before a search.");
+        legacy.IsExpanded = true;
         Click(page, "ArchiveExportLegacyFind");
         await WaitUntilAsync(() => Need<Button>(page, "ArchiveExportLegacyAssociate").IsEffectivelyEnabled, "legacy candidate discovery");
 
@@ -442,12 +444,14 @@ internal static class ArchiveExportStatusLanguageRefreshChecks
             Require(ReferenceEquals(status, Need<TextBlock>(page, "ArchiveExportStatus"))
                 && ReferenceEquals(error, Need<TextBlock>(page, "ArchiveExportError"))
                 && status.Text == expectedStatus() && error.Text == expectedError(), scenario + "/" + cell.Code + ": stale outcome text or replaced controls.");
-            Require(status.IsEffectivelyVisible && Need<Border>(page, "ArchiveExportDialog").IsEffectivelyVisible
+            bool hasStatus = expectedStatus().Length > 0 || Need<Control>(page, "ArchiveExportLoading").IsVisible;
+            Require(status.IsEffectivelyVisible == hasStatus && Need<Border>(page, "ArchiveExportDialog").IsEffectivelyVisible
                 && Need<MeowChan.Desktop.Controls.WorkspaceBanner>(page, "ArchiveExportErrorBanner").IsVisible == (expectedError().Length > 0)
                 && (expectedError().Length == 0 || error.IsEffectivelyVisible), scenario + ": outcome visibility mismatch.");
             Require(Equals(Need<Button>(page, "ArchiveExportClose").Content, Texts.T(running ? "archive.exportCancel" : "action.close"))
                 && Need<TextBlock>(page, "ArchiveExportTargetLabel").Text == Texts.T("export.target")
-                && Equals(Need<CheckBox>(page, "ArchiveExportMedia").Content, Texts.T("archive.exportMedia")), scenario + ": live labels stale.");
+                && Need<CheckBox>(page, "ArchiveExportMedia").Content is TextBlock mediaLabel
+                && mediaLabel.Text == Texts.T("archive.exportMedia"), scenario + ": live labels stale.");
             Require(page.IsExportRunning == running && Volatile.Read(ref boundary.Calls) == calls
                 && ReferenceEquals(single, page.LastExport) && ReferenceEquals(collection, page.LastCollectionExport)
                 && Need<TextBox>(page, "ArchiveExportDestination").Text == destination

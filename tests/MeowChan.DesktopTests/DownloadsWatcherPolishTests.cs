@@ -687,7 +687,9 @@ public sealed class DownloadsWatcherPolishTests
                 TextBlock listState = window.FindControl<TextBlock>("DownloadsWatcherListState")!;
                 WorkspaceEmptyState empty = window.FindControl<WorkspaceEmptyState>("DownloadsWatchersEmptyState")!;
                 Button browse = window.FindControl<Button>("DownloadsWatcherBrowse")!;
-                Grid listActions = window.FindControl<Grid>("DownloadsWatcherListActions")!;
+                Grid tabsHeader = window.FindControl<Grid>("DownloadsTabsHeaderGrid")!;
+                TabControl tabs = window.FindControl<TabControl>("DownloadsTabs")!;
+                StackPanel listHeader = window.FindControl<StackPanel>("DownloadsWatcherListHeader")!;
                 Grid filters = window.FindControl<Grid>("DownloadsWatcherFilterBar")!;
                 ComboBox filterPicker = window.FindControl<ComboBox>("DownloadsWatcherFilterPicker")!;
 
@@ -699,15 +701,17 @@ public sealed class DownloadsWatcherPolishTests
                 Assert.Contains(WorkspaceEmptyState.TextClass, empty.Sentence!.Classes);
                 Assert.Equal(HorizontalAlignment.Center, empty.Sentence.HorizontalAlignment);
                 Assert.Equal(TextAlignment.Center, empty.Sentence.TextAlignment);
-                Assert.Same(listActions, browse.Parent);
+                Assert.Same(tabsHeader, browse.Parent);
+                Assert.False(listHeader.IsVisible);
                 Assert.False(filters.IsVisible);
                 Assert.True(double.IsPositiveInfinity(browse.MaxWidth));
                 window.UpdateLayout();
-                Point setupAnchor = browse.TranslatePoint(default, listActions)!.Value;
+                Rect setupAnchor = BoundsIn(browse, tabsHeader);
+                CheckSetupLayout();
 
                 BooruReviewTestPlatform.Resize(window, 500);
-                Assert.Same(listActions, browse.Parent);
                 Assert.Equal(160, browse.MaxWidth);
+                CheckSetupLayout();
 
                 BooruReviewTestPlatform.Resize(window, 1340);
                 Assert.True(double.IsPositiveInfinity(browse.MaxWidth));
@@ -728,8 +732,9 @@ public sealed class DownloadsWatcherPolishTests
                 window.UpdateLayout();
                 Assert.True(filters.IsVisible);
                 Assert.True(browse.IsFocused);
-                Assert.Same(listActions, browse.Parent);
-                Assert.Equal(setupAnchor, browse.TranslatePoint(default, listActions)!.Value);
+                Assert.True(listHeader.IsVisible);
+                Assert.Equal(setupAnchor, BoundsIn(browse, tabsHeader));
+                CheckSetupLayout();
                 Assert.False(listState.IsVisible);
                 Assert.False(empty.IsVisible);
                 Assert.DoesNotContain(WorkspaceEmptyState.TextClass, listState.Classes);
@@ -737,15 +742,33 @@ public sealed class DownloadsWatcherPolishTests
                 BooruReviewTestPlatform.Resize(window, 500);
                 Assert.True(browse.IsFocused);
                 Assert.Equal(160, browse.MaxWidth);
-                Assert.InRange(BoundsIn(filterPicker, listActions).Right, 1, BoundsIn(browse, listActions).Left);
+                CheckSetupLayout();
                 ComboBox workViews = window.FindControl<ComboBox>("WorkspaceModeComboBox")!;
                 workViews.SelectedItem = workViews.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "Simple"));
                 await BooruTestSupport.WaitAsync(() => window.WorkViews.Current == WorkView.Simple, "Simple work view");
                 window.UpdateLayout();
-                Assert.Same(listActions, browse.Parent);
-                Assert.InRange(BoundsIn(filterPicker, listActions).Right, 1, BoundsIn(browse, listActions).Left);
+                CheckSetupLayout();
                 BooruReviewTestPlatform.Resize(window, 1340);
                 Assert.True(filterPicker.Focus(NavigationMethod.Tab));
+
+                void CheckSetupLayout()
+                {
+                    window.UpdateLayout();
+                    Rect setup = BoundsIn(browse, tabsHeader);
+                    Rect tabStrip = BoundsIn(tabs, tabsHeader);
+                    Assert.True(browse.IsEffectivelyVisible && setup.Width > 0);
+                    Assert.InRange(Math.Abs(setup.Center.Y - tabStrip.Center.Y), 0, 1);
+                    Assert.InRange(setup.Left, tabStrip.Right - 1, tabsHeader.Bounds.Width);
+                    Assert.InRange(setup.Right, tabsHeader.Bounds.Width - 1, tabsHeader.Bounds.Width + 1);
+                    if (filterPicker.IsEffectivelyVisible)
+                        Assert.True(BoundsIn(filterPicker, window).Top >= BoundsIn(browse, window).Bottom);
+                    List<VisualClipGuard.Finding> clips = [];
+                    VisualClipGuard.Inspect(window, clip =>
+                    {
+                        if (clip.Path.Contains("/DownloadsTabsHeaderGrid/", StringComparison.Ordinal)) clips.Add(clip);
+                    });
+                    Assert.Empty(clips);
+                }
 
                 SelectFilter(filterPicker, DownloadsWatcherFilter.Blocked, 0);
                 await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 0 && empty.Sentence!.Text == Texts.T("downloads.watcher.filteredEmpty"),

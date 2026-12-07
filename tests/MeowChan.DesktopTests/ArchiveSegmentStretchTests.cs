@@ -115,6 +115,7 @@ public sealed class ArchiveSegmentStretchTests
     public void TheArchivePageMenuOffersBothResultViewsAsOneRadioGroup()
     {
         string source = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.ActionToolBar.cs"));
+        Assert.Contains(".GroupHeading(\"archive.view.heading\", Texts.T(\"archive.view\"))", source);
         Assert.Contains(".Radio(\"archive.view\", \"archive.view.list\"", source);
         Assert.Contains(".Radio(\"archive.view\", \"archive.view.table\"", source);
     }

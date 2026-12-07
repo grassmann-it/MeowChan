@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -27,9 +27,7 @@ namespace MeowChan;
 public sealed partial class TaggingPage
 {
     private readonly ListBox _grid = new TaggingResultList() { Name = "TaggingGrid", SelectionMode = SelectionMode.Multiple, Classes = { "workspace-selection-bar" }, IsVisible = false };
-    private static long _nextViewGroup;
-    private readonly RadioButton _listViewAction = new() { Name = "TaggingListView" };
-    private readonly RadioButton _gridViewAction = new() { Name = "TaggingGridView" };
+    private readonly TwoWayToggle _viewSwitch = new() { Name = "TaggingViewSwitch" };
     private TaggingViewMode _viewMode = TaggingViewMode.List;
     private ContextMenuHost? _gridMenuHost;
     private bool _rendering;
@@ -49,8 +47,9 @@ public sealed partial class TaggingPage
     /// <summary>The view the person picked: the shell saves it for the profile.</summary>
     internal Action<TaggingViewMode>? SaveViewMode { get; set; }
     internal TaggingViewMode ViewMode => _viewMode;
-    internal RadioButton ListViewAction => _listViewAction;
-    internal RadioButton GridViewAction => _gridViewAction;
+    internal TwoWayToggle ViewSwitch => _viewSwitch;
+    internal ToggleButton ListViewAction => _viewSwitch.First;
+    internal ToggleButton GridViewAction => _viewSwitch.Second;
     internal ListBox TileGrid => _grid;
     /// <summary>The list that shows the entries now: the table in the list view, the tile grid in the grid view.</summary>
     internal ListBox ShownList => ActiveList;
@@ -60,9 +59,9 @@ public sealed partial class TaggingPage
 
     private void InitializeGrid()
     {
-        // Named Avalonia radio groups can share state while detached. Each page owns a separate pair.
-        string viewGroup = "TaggingView" + Interlocked.Increment(ref _nextViewGroup);
-        _listViewAction.GroupName = _gridViewAction.GroupName = viewGroup;
+        ListViewAction.Name = "TaggingListView";
+        GridViewAction.Name = "TaggingGridView";
+        AutomationProperties.SetAutomationId(_viewSwitch, "TaggingViewSwitch");
         ApplyTileAppearance(force: true);
         ThemeRuntime.FollowApplied(this, () => ApplyTileAppearance());
         ActualThemeVariantChanged += (_, _) => ApplyTileAppearance();
@@ -104,8 +103,8 @@ public sealed partial class TaggingPage
                 ApplyTileAppearance();
                 return true;
             });
-        _listViewAction.Click += (_, _) => SetViewMode(TaggingViewMode.List, save: true);
-        _gridViewAction.Click += (_, _) => SetViewMode(TaggingViewMode.Grid, save: true);
+        _viewSwitch.SelectionChanged += (_, _) =>
+            SetViewMode(_viewSwitch.SelectedIndex == 0 ? TaggingViewMode.List : TaggingViewMode.Grid, save: true);
         AutomationProperties.SetName(_grid, Texts.T("tagging.page.listName"));
     }
 
@@ -150,10 +149,10 @@ public sealed partial class TaggingPage
 
     private void LocalizeView()
     {
-        _listViewAction.Content = Texts.T("archive.viewChoice", Texts.T("tagging.page.view.list"));
-        _gridViewAction.Content = Texts.T("archive.viewChoice", Texts.T("tagging.page.view.grid"));
-        _listViewAction.IsChecked = _viewMode == TaggingViewMode.List;
-        _gridViewAction.IsChecked = _viewMode == TaggingViewMode.Grid;
+        AutomationProperties.SetName(_viewSwitch, Texts.T("tagging.page.view"));
+        _viewSwitch.SetLabeledIconItems("list", Texts.T("tagging.page.view.list"), Texts.T("tagging.page.view.list.hint"),
+            "grid", Texts.T("tagging.page.view.grid"), Texts.T("tagging.page.view.grid.hint"));
+        _listPresentation.InvalidateLabelWidths();
         AutomationProperties.SetName(_grid, Texts.T("tagging.page.listName"));
     }
 
@@ -166,15 +165,13 @@ public sealed partial class TaggingPage
     /// </summary>
     internal void SetViewMode(TaggingViewMode mode, bool save)
     {
-        bool changed = mode != _viewMode;
-        _listViewAction.IsChecked = mode == TaggingViewMode.List;
-        _gridViewAction.IsChecked = mode == TaggingViewMode.Grid;
-        if (!changed) return;
+        if (mode == _viewMode) return;
         TagQueueKey[] keys = SelectedKeys();
         TagQueueKey? lead = Lead?.Key;
         bool focus = ActiveList.IsKeyboardFocusWithin;
         TagQueueKey? focused = FocusedResultKey();
         _viewMode = mode;
+        _viewSwitch.SelectedIndex = mode == TaggingViewMode.Grid ? 1 : 0;
         Render(keys, lead);
         RefreshWorkView();
         if (save) SaveViewMode?.Invoke(mode);

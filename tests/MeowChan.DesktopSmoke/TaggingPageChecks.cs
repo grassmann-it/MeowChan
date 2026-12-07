@@ -613,7 +613,7 @@ internal static class TaggingPageChecks
         Require(Math.Abs(groups[^1].Bounds.Right - header.Bounds.Width) <= 1, $"{stage}: view controls are not docked at the right edge.");
         ToggleButton more = tagging.Actions.More ?? throw new InvalidOperationException("The page has no More button.");
         Control[] stops = [tagging.StartButton, tagging.AddButton, tagging.HelpButton, tagging.StampButton,
-            tagging.GroupBox, tagging.FilterBox, more, tagging.ColumnsButton, tagging.PanelToggle];
+            tagging.GroupBox, tagging.FilterBox, more, tagging.ViewSwitch, tagging.ColumnsButton, tagging.PanelToggle];
         for (int i = 0; i < stops.Length; i++)
         {
             Control stop = stops[i];
@@ -844,7 +844,7 @@ internal static class TaggingPageChecks
         ToggleButton more = tagging.Actions.More ?? throw new InvalidOperationException("The page has no More button.");
         Require(!tagging.HelpButton.Focusable && !tagging.StampButton.Focusable, "A popup opener is a tab stop.");
         Control[] stops = [tagging.AddButton, tagging.GroupBox, tagging.FilterBox,
-            more, tagging.ColumnsButton, tagging.PanelToggle, tagging.SelectionTagButton];
+            more, tagging.ListViewAction, tagging.ColumnsButton, tagging.PanelToggle, tagging.SelectionTagButton];
         foreach (Control stop in stops)
         {
             await native.KeyAsync(MediaNativeInput.Tab);
@@ -868,10 +868,11 @@ internal static class TaggingPageChecks
     private static void CheckViewActions(TaggingPage tagging)
     {
         Require(tagging.ListViewAction.IsChecked != tagging.GridViewAction.IsChecked
-            && tagging.Actions.Items.Contains(tagging.ListViewAction)
-            && tagging.Actions.Items.Contains(tagging.GridViewAction), "View radio choices are missing from the Tagging menu.");
-        Require(Equals(tagging.ListViewAction.Content, Texts.T("archive.viewChoice", Texts.T("tagging.page.view.list")))
-            && Equals(tagging.GridViewAction.Content, Texts.T("archive.viewChoice", Texts.T("tagging.page.view.grid"))),
+            && tagging.ViewSwitch.IsEffectivelyVisible
+            && !tagging.Actions.Items.Contains(tagging.ListViewAction)
+            && !tagging.Actions.Items.Contains(tagging.GridViewAction), "The Tagging toolbar lost the exclusive view switch.");
+        Require(AutomationProperties.GetName(tagging.ListViewAction) == Texts.T("tagging.page.view.list")
+            && AutomationProperties.GetName(tagging.GridViewAction) == Texts.T("tagging.page.view.grid"),
             "Tagging view choices lost their localized names.");
     }
 

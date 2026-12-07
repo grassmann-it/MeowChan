@@ -30,22 +30,23 @@ internal static class SegmentOperation
 }
 
 /// <summary>A joined group with one selected segment, one tab stop and directional keyboard navigation.</summary>
-internal abstract class WorkspaceSegments : StackPanel
+internal abstract class WorkspaceSegments : Grid
 {
     private readonly ToggleButton[] _buttons;
     private int _selected;
 
-    protected WorkspaceSegments(int count)
+    protected WorkspaceSegments(int count, bool equalWidth = false)
     {
-        Orientation = Orientation.Horizontal;
         SegmentOperation.Describe(this);
         _buttons = new ToggleButton[count];
         for (int index = 0; index < count; index++)
         {
-            ToggleButton button = new() { Classes = { "segment" } };
+            ToggleButton button = new() { Classes = { "segment" }, HorizontalAlignment = HorizontalAlignment.Stretch };
             if (index == 0) button.Classes.Add("segment-first");
             if (index == count - 1) button.Classes.Add("segment-last");
             _buttons[index] = button;
+            ColumnDefinitions.Add(new ColumnDefinition(equalWidth ? GridLength.Star : GridLength.Auto));
+            SetColumn(button, index);
             Children.Add(button);
 
             int target = index;

@@ -19,15 +19,19 @@ namespace MeowChan.DesktopTests;
 public sealed class TaggingPageSelectionTests
 {
     [Fact]
-    public void TheViewSwitchAndSelectionActionsStayOnTheSurface() => WithPage((page, _) =>
+    public void TheViewSwitchAndSelectionActionsStayOnTheSurface() => WithPage((page, window) =>
     {
         Control[] controls = [page.SelectionBar, page.SelectionText, page.SelectionTagButton, page.SelectionDoneButton,
             page.SelectionMoreButton, page.SelectionClearButton];
         foreach (WorkView view in WorkViewSetting.All)
         {
             page.ApplyWorkView(view);
-            Assert.Contains(page.ListViewAction, page.Actions.Items);
-            Assert.Contains(page.GridViewAction, page.Actions.Items);
+            window.UpdateLayout();
+            Assert.DoesNotContain(page.ListViewAction, page.Actions.Items);
+            Assert.DoesNotContain(page.GridViewAction, page.Actions.Items);
+            Assert.True(page.ListViewAction.IsEffectivelyVisible && page.GridViewAction.IsEffectivelyVisible);
+            Assert.True(KeyboardNavigation.GetIsTabStop(page.ListViewAction));
+            Assert.False(KeyboardNavigation.GetIsTabStop(page.GridViewAction));
             Assert.False(page.SelectionBar.IsEffectivelyVisible);
 
             page.ShownList.SelectedIndex = 0;
@@ -184,7 +188,7 @@ public sealed class TaggingPageSelectionTests
     });
 
     [Fact]
-    public void SwitchingViewsAndFilteringKeepsOnlyTheCurrentSelectedRows() => WithPage((page, _) =>
+    public void SwitchingViewsAndFilteringKeepsOnlyTheCurrentSelectedRows() => WithPage((page, window) =>
     {
         page.List.Selection.Select(0);
         page.List.Selection.Select(2);
@@ -196,6 +200,15 @@ public sealed class TaggingPageSelectionTests
         CheckSelection(first);
         page.Filter = TaggingQueueFilter.All;
         page.RestoreViewMode(TaggingViewMode.List);
+        CheckSelection(first);
+        window.UpdateLayout();
+        Assert.True(page.ListViewAction.Focus(NavigationMethod.Tab));
+        window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+        Assert.Equal(TaggingViewMode.Grid, page.ViewMode);
+        Assert.True(page.GridViewAction.IsFocused);
+        Assert.True(KeyboardNavigation.GetIsTabStop(page.GridViewAction));
+        Assert.False(KeyboardNavigation.GetIsTabStop(page.ListViewAction));
         CheckSelection(first);
 
         void CheckSelection(params TagQueueKey[] expected)

@@ -186,10 +186,11 @@ public partial class ArchivePage
             AddPageCommand(builder, "archive.cleanup", CanOpenArchiveCleanup,
                 () => OpenActions.Start(() => OpenArchiveCleanupAsync(), "archive.cleanup.open"));
         builder.Section()
-            .Radio("archive.view", "archive.view.list", Texts.T("archive.viewChoice", Texts.T("gallery.list")),
-                _archiveLayout == "List", () => ChangeArchiveView("List"))
-            .Radio("archive.view", "archive.view.table", Texts.T("archive.viewChoice", Texts.T("gallery.table")),
-                _archiveLayout == "Table", () => ChangeArchiveView("Table"));
+            .GroupHeading("archive.view.heading", Texts.T("archive.view"))
+            .Radio("archive.view", "archive.view.list", Texts.T("gallery.list"),
+                _archiveLayout == "List", () => ChangeArchiveView("List"), icon: "list", showChoiceIcon: true)
+            .Radio("archive.view", "archive.view.table", Texts.T("gallery.table"),
+                _archiveLayout == "Table", () => ChangeArchiveView("Table"), icon: "grid", showChoiceIcon: true);
         AddArchiveResultsActions(builder);
         builder.Section().Item("toolbar.customize", Texts.T("toolbar.customize.menu"),
             () => ClosePageMenuAnd(() => Dispatcher.UIThread.Post(() =>

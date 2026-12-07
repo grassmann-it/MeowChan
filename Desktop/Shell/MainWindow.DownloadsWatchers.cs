@@ -365,16 +365,19 @@ public partial class MainWindow
         bool stack = compact && !watchers;
         DownloadsTabsHeaderGrid.ColumnDefinitions[0].Width = watchers ? GridLength.Star : GridLength.Auto;
         DownloadsTabsHeaderGrid.ColumnDefinitions[1].Width = watchers ? GridLength.Auto : GridLength.Star;
-        // Reserve room for the labeled Details button when it shares the tabs' row.
-        double tabSpace = width - (stack ? 32 : 156);
+        double setupWidth = width < 460 ? 88 : 160;
+        // The watcher header fits both the setup action and the optional Details button beside the tabs.
+        double tabSpace = width - (stack ? 32 : watchers ? setupWidth + 132 : 156);
         double tabShare = _config.ShowBooruTools ? 0.29 : 0.5;
-        ThreadsTab.MaxWidth = BoardsTab.MaxWidth = compact ? Math.Max(48, tabSpace * tabShare) : double.PositiveInfinity;
-        BooruWatchersTab.MaxWidth = compact ? Math.Max(48, tabSpace * 0.42) : double.PositiveInfinity;
-        Grid.SetColumnSpan(DownloadsTabs, stack ? 2 : 1);
+        double minimumTabWidth = watchers ? 24 : 48;
+        ThreadsTab.MaxWidth = BoardsTab.MaxWidth = compact ? Math.Max(minimumTabWidth, tabSpace * tabShare) : double.PositiveInfinity;
+        BooruWatchersTab.MaxWidth = compact ? Math.Max(minimumTabWidth, tabSpace * 0.42) : double.PositiveInfinity;
+        Grid.SetColumnSpan(DownloadsTabs, stack ? 3 : 1);
         Grid.SetRow(WorkspaceListActions, stack ? 1 : 0);
         Grid.SetColumn(WorkspaceListActions, stack ? 0 : 1);
-        Grid.SetColumnSpan(WorkspaceListActions, stack ? 2 : 1);
-        DownloadsWatcherBrowse.MaxWidth = compact ? 160 : double.PositiveInfinity;
+        Grid.SetColumnSpan(WorkspaceListActions, stack ? 3 : 1);
+        WorkspaceListActions.Margin = stack ? default : new Thickness(WorkspaceMetrics.Space4, 0, 0, 0);
+        DownloadsWatcherBrowse.MaxWidth = compact ? setupWidth : double.PositiveInfinity;
     }
 
     private static TextBlock WatcherRowText(string text, string style)
@@ -425,6 +428,7 @@ public partial class MainWindow
         RefreshDownloadsWatcherSources();
         if (!DownloadsWatcherTabShowing)
         {
+            DownloadsWatcherBrowse.IsVisible = false;
             EndDownloadsWatcherVisit();
             return;
         }
@@ -585,10 +589,13 @@ public partial class MainWindow
         DownloadsWatcherReload.IsEnabled = CanUseDownloadsWatchers;
         DownloadsWatcherContentRules.IsVisible = showContentChoice && CanOpenBooru;
         DownloadsWatcherContentRules.IsEnabled = CanUseDownloadsWatchers;
+        DownloadsWatcherRecoveryActions.IsVisible = DownloadsWatcherReload.IsVisible || DownloadsWatcherContentRules.IsVisible;
         counts[(int)DownloadsWatcherFilter.All] = watcherCount;
         DownloadsWatcherBrowse.IsVisible = canCreateWatcher;
         DownloadsWatcherBrowse.IsEnabled = CanUseDownloadsWatchers;
         UpdateDownloadsWatcherFilters(counts, watcherCount > 1 || _downloadsWatcherFilter != DownloadsWatcherFilter.All);
+        DownloadsWatcherListHeader.IsVisible = DownloadsWatcherFilterBar.IsVisible || DownloadsWatcherListState.IsVisible
+            || DownloadsWatcherRecoveryActions.IsVisible;
         RenderDownloadsWatcherInspector();
     }
 
@@ -613,7 +620,6 @@ public partial class MainWindow
             _downloadsWatcherFilterOptions[(int)filter].Update(Texts.T("downloads.watcher.state." + filter), counts[(int)filter]);
         bool moveFocus = !showFilter && DownloadsWatcherFilterPicker.IsKeyboardFocusWithin;
         DownloadsWatcherFilterBar.IsVisible = showFilter;
-        DownloadsWatcherListActions.IsVisible = showFilter || DownloadsWatcherBrowse.IsVisible;
         if (moveFocus && !DownloadsWatcherBrowse.Focus()) FocusDownloadsWatcherList();
     }
 

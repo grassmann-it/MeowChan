@@ -55,6 +55,8 @@ internal static class HtmlExportActionLayoutChecks
             lease = ProfileLease.Acquire(profile);
             ResourceId first = new("html-action-layout", "local", "101");
             ResourceId second = new("html-action-layout", "local", "202");
+            string legacyDestination = Directory.CreateDirectory(Path.Combine(exports, "ochan-legacy")).FullName;
+            await File.WriteAllTextAsync(Path.Combine(legacyDestination, "index.html"), "<p>html-action-layout /local/ 101</p>");
             await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease))
                 foreach (ResourceId id in new[] { first, second })
                     await catalog.CaptureAsync(new CapturedThreadSnapshot(id,
@@ -112,8 +114,16 @@ internal static class HtmlExportActionLayoutChecks
                 var sceneActions = collection ? Actions.Where(action => action.Name is
                     "ArchiveExportPrevious" or "ArchiveExportAssociate").ToArray() : Actions;
                 string priorDestination = collection ? collectionDestination : singleDestination;
-                // The update options live in the dialog's folded extras section (work views, §1.14); measure them open.
                 Need<Expander>(page, "ArchiveExportMoreOptions").IsExpanded = true;
+                Expander legacy = Need<Expander>(page, "ArchiveExportLegacySection");
+                Require(!legacy.IsExpanded && !Need<ComboBox>(page, "ArchiveExportLegacy").IsVisible,
+                    "Legacy choices were visible before a candidate search.");
+                if (!collection)
+                {
+                    legacy.IsExpanded = true;
+                    SmokeActionClick.Execute(Need<Button>(page, "ArchiveExportLegacyFind"));
+                    await Program.WaitUntilAsync(() => Need<ComboBox>(page, "ArchiveExportLegacy").SelectedItem as string == legacyDestination);
+                }
                 await SettleAsync(host);
                 CheckVisibleHeader(page, collection, "de");
                 CheckScene(page, collection, priorDestination);
@@ -229,7 +239,8 @@ internal static class HtmlExportActionLayoutChecks
         host.Height = 480;
         await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(host, 640, 480));
         Need<Expander>(page, "ArchiveExportMoreOptions").IsExpanded = false;
-        TextBlock help = Need<TextBlock>(page, "ArchiveExportWebCopy");
+        Need<Expander>(page, "ArchiveExportLegacySection").IsExpanded = false;
+        Button help = Need<Button>(page, "ArchiveExportWebCopy");
         CheckBox media = Need<CheckBox>(page, "ArchiveExportMedia");
         Button close = Need<Button>(page, "ArchiveExportClose");
         Button start = Need<Button>(page, "ArchiveExportStart");
@@ -254,9 +265,14 @@ internal static class HtmlExportActionLayoutChecks
                         && ReferenceEquals(history.SelectedItem, previousExport),
                         "Language refresh changed the destination, media option or selected export history.");
                     Control viewport = help.GetVisualAncestors().OfType<ScrollContentPresenter>().First();
-                    Require(help.Text == Texts.T("export.webCopy") && help.TextLayout.TextLines.Count > 1
-                        && help.TextLayout.TextLines.All(line => !line.HasCollapsed) && Fits(help, viewport),
-                        "The complete wrapped copy instructions did not fit the 640 × 480 dialog.");
+                    Require(Fits(help, viewport) && help.Focus(NavigationMethod.Tab), "The web-copy help is outside the dialog body.");
+                    await native.KeyAsync(MediaNativeInput.Space);
+                    await SettleAsync(host);
+                    Require(ToolTip.GetIsOpen(help) && ToolTip.GetTip(help) is ToolTip tip
+                        && tip.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == Texts.T("export.webCopy")
+                            && label.TextLayout.TextLines.Count > 1 && label.TextLayout.TextLines.All(line => !line.HasCollapsed)
+                            && Fits(label, tip)), "The complete wrapped copy instructions did not fit the tooltip.");
+                    ToolTip.SetIsOpen(help, false);
                     Require(Fits(close, host) && Fits(start, host) && close.IsEffectivelyEnabled && start.IsEffectivelyEnabled,
                         "The fixed export actions are not accessible in the smaller window.");
                     Program.CaptureWindow(host, $"smoke-r1c-html-{(collection ? "collection" : "single")}-640-{language}-{theme.ToString().ToLowerInvariant()}.png");
@@ -309,7 +325,7 @@ internal static class HtmlExportActionLayoutChecks
             "Verified history must expose an enabled Previous action.");
         Require(Need<Button>(page, "ArchiveExportAssociate").IsEffectivelyVisible,
             "History association action unexpectedly hidden.");
-        StackPanel legacy = Need<StackPanel>(page, "ArchiveExportLegacySection");
+        Expander legacy = Need<Expander>(page, "ArchiveExportLegacySection");
         Require(legacy.IsVisible == !collection, "Legacy section visibility differs from production scene policy.");
         foreach (string name in new[] { "ArchiveExportLegacyFind", "ArchiveExportLegacyAssociate" })
             Require(Need<Button>(page, name).IsEffectivelyVisible == !collection,
