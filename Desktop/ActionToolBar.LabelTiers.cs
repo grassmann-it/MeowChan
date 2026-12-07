@@ -15,6 +15,7 @@ public sealed partial class ActionToolBar
     private const string CompactLabelClass = "bar-label-compact";
     private readonly double[] _legacyLabelNeeds = new double[CompactLabelTier + 1];
     private Dictionary<Control, int>? _legacyLabelItems;
+    private int _legacyLabelTier;
     private (long Revision, double MoreWidth)? _legacyNeedsKey;
     private ActionWidth[]? _actionWidths;
     private double _labelMeasureScale;
@@ -28,7 +29,6 @@ public sealed partial class ActionToolBar
 
     internal bool MeasuringActions { get; set; }
     internal bool UsesLabelPlan => _labelPlan != null;
-    internal int LabelTier { get; private set; }
     internal int SpaceStep { get; private set; }
     internal double LabelDecisionWidth { get; set; } = double.PositiveInfinity;
     internal IReadOnlyList<ToolbarSpaceStep> Steps => _spacePlan?.Steps ?? Array.Empty<ToolbarSpaceStep>();
@@ -170,7 +170,7 @@ public sealed partial class ActionToolBar
 
     internal void ApplyLegacyLabels(double width, double moreWidth, ActionWidth[] widths)
     {
-        if (!HasLegacyLabelItems) { LabelTier = 0; return; }
+        if (!HasLegacyLabelItems) { _legacyLabelTier = 0; return; }
         var key = (LayoutRevision, moreWidth);
         if (_legacyNeedsKey != key)
         {
@@ -201,9 +201,9 @@ public sealed partial class ActionToolBar
             }
             _legacyNeedsKey = key;
         }
-        if (double.IsFinite(width)) LabelTier = ToolbarLabelTiers.Resolve(width, LabelTier, _legacyLabelNeeds);
+        if (double.IsFinite(width)) _legacyLabelTier = ToolbarLabelTiers.Resolve(width, _legacyLabelTier, _legacyLabelNeeds);
         foreach (var (item, compactFrom) in _legacyLabelItems!)
-            item.Classes.Set(CompactLabelClass, LabelTier >= compactFrom);
+            item.Classes.Set(CompactLabelClass, _legacyLabelTier >= compactFrom);
     }
 
     internal static double FittedActionWidth(Control item, ActionWidth width) =>
