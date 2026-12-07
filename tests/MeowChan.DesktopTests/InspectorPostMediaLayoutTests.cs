@@ -10,6 +10,16 @@ public sealed class InspectorPostMediaLayoutTests
 {
     private static IReadOnlyList<double?> Aspects(int count, double? aspect = 1.5) => Enumerable.Repeat(aspect, count).ToArray();
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InlinePortraitUsesTheFullHeightWithNoEmptyColumn(bool video)
+    {
+        double maximum = InspectorPostMediaLayout.InlineHeight(230, 30, 100);
+        InspectorMediaCell item = Assert.Single(InspectorPostMediaLayout.ArrangeInline([0.5], 720, maximum, 4, _ => video));
+        Assert.Equal(new Rect(0, 0, 100, 200), item.Bounds);
+    }
+
     [Fact]
     public void OneImageTakesTheFullWidthInItsAspectRatio()
     {
@@ -99,8 +109,8 @@ public sealed class InspectorPostMediaLayoutTests
     [Fact]
     public void TheLimitsAreSettingsWithDefaultMinimumAndMaximum()
     {
-        Assert.True(Config.InspectorMediaHeightPercentMinimum < Config.InspectorMediaHeightPercentDefault
-            && Config.InspectorMediaHeightPercentDefault < Config.InspectorMediaHeightPercentMaximum);
+        Assert.Equal(100, Config.InspectorMediaHeightPercentDefault);
+        Assert.Equal(Config.InspectorMediaHeightPercentDefault, Config.InspectorMediaHeightPercentMaximum);
         Assert.True(Config.InspectorMediaStripMinimum < Config.InspectorMediaStripDefault
             && Config.InspectorMediaStripDefault < Config.InspectorMediaStripMaximum);
         Config config = new();

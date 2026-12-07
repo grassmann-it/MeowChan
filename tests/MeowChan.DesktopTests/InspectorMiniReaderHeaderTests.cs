@@ -20,6 +20,7 @@ public sealed class InspectorMiniReaderHeaderTests
 {
     [Theory]
     [InlineData(800, 600)]
+    [InlineData(1000, 730)]
     [InlineData(1280, 720)]
     [InlineData(1920, 1080)]
     public void TheTabsFollowTheHeaderAndEachBodyFillsTheAvailableHeight(int width, int height) => RunWithGrid(fixture =>

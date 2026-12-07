@@ -1056,6 +1056,41 @@ public sealed class ConfigTests
         Assert.Equal(320, new Config { DownloadsInspectorDockWidth = double.PositiveInfinity }.DownloadsInspectorDockWidth);
     }
 
+    [Fact]
+    public void DownloadsDetailsDockPreferencesClampAndSurviveCopyReloadAndExport()
+    {
+        using TempDirectory directory = new();
+        File.WriteAllText(SettingsPath(directory), """{"DownloadsDetailsDockSize":"Unknown","DownloadsDetailsDockHeight":null,"DownloadsDetailsListRows":999}""");
+        Config configured = Config.LoadConfig(directory.Path);
+        Assert.Equal(DetailsDockSize.Half, configured.DownloadsDetailsDockSize);
+        Assert.Equal(280, configured.DownloadsDetailsDockHeight);
+        Assert.Equal(8, configured.DownloadsDetailsListRows);
+        configured.DownloadsDetailsDockHeight = double.PositiveInfinity;
+        Assert.Equal(280, configured.DownloadsDetailsDockHeight);
+        configured.DownloadsDetailsDockHeight = 1;
+        Assert.Equal(160, configured.DownloadsDetailsDockHeight);
+        configured.DownloadsDetailsDockHeight = 5000;
+        Assert.Equal(4096, configured.DownloadsDetailsDockHeight);
+        configured.DownloadsDetailsListRows = 1;
+        Assert.Equal(2, configured.DownloadsDetailsListRows);
+        configured.DownloadsDetailsDockSize = DetailsDockSize.Custom;
+        configured.DownloadsDetailsDockHeight = 276;
+        configured.DownloadsDetailsListRows = 4;
+        configured.SaveConfig(directory.Path);
+
+        Config restored = Config.LoadConfig(directory.Path);
+        foreach (Config copy in new[] { configured.Clone(), restored })
+        {
+            Assert.Equal(DetailsDockSize.Custom, copy.DownloadsDetailsDockSize);
+            Assert.Equal(276, copy.DownloadsDetailsDockHeight);
+            Assert.Equal(4, copy.DownloadsDetailsListRows);
+        }
+        var portable = SettingsTransfer.Export(restored, "1.2.0");
+        Assert.Equal("Custom", portable[nameof(Config.DownloadsDetailsDockSize)]!.GetValue<string>());
+        Assert.Equal(276, portable[nameof(Config.DownloadsDetailsDockHeight)]!.GetValue<double>());
+        Assert.Equal(4, portable[nameof(Config.DownloadsDetailsListRows)]!.GetValue<int>());
+    }
+
     [Theory]
     [InlineData("""{"Downloads":{"Mode":"Pinned","Height":328,"TabId":"posts"},"Archive":{"Mode":"Full"},"Media":{"Mode":"Rail"},"Gallery":{"Mode":"Full","TabId":"posts"}}""")]
     [InlineData("""["damaged"]""")]
