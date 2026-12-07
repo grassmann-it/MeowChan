@@ -9,7 +9,7 @@ using MeowChan.Desktop.Plugins;
 namespace MeowChan;
 public partial class PluginsPage
 {
-    private DraftDiscardConfirmation? _discardConfirmation;
+    private readonly DraftDiscardConfirmation _discardConfirmation;
     private DraftDiscardConfirmation? _sdkTransitionConfirmation;
     internal bool IsDiscardConfirmationOpen => _discardConfirmation?.IsOpen == true || _sdkTransitionConfirmation?.IsOpen == true;
     internal void CancelDiscardConfirmation()
@@ -27,7 +27,6 @@ public partial class PluginsPage
         if (_ended || _busy || _selectedKey is not string key || !_drafts.TryGetValue(key, out PluginConfigurationDraft? draft)) return;
         ClosePluginActionMenu();
         if (!draft.HasDiscardableChanges) { _ = DiscardUnchangedDraftAsync(key, draft); return; }
-        _discardConfirmation ??= CreatePluginConfirmation(C<Button>("PluginDiscard"));
         long generation = draft.EditGeneration;
         long? completedOperation = null; bool confirmationStarted = false; long navigationGeneration = _operationGeneration;
         _discardConfirmation.OpenAsync(Selected?.Name ?? key, async () =>
