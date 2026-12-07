@@ -433,9 +433,10 @@ internal static class PresentationChecks
             "The inspector did not display the selected snapshot's exact URL, assigned directory and error.");
         Require(window.FindControl<SelectableTextBlock>("InspectorStatus")!.Text == thread.Status,
             "The inspector hid or changed the selected thread's retained status.");
-        Require(ToolTip.GetTip(window.FindControl<Button>("WorkspaceStatisticsButton")!) is string tip
-            && tip.Split(Environment.NewLine).Contains(Texts.T("downloads.statusSummary", 1, 1, 3, 2)),
-            "The summary confused tracked watch counts with queued or running downloads.");
+        await Program.WaitUntilAsync(() => ToolTip.GetTip(window.FindControl<Button>("TitleBarActiveDownloads")!) is string tip
+            && tip.Split(Environment.NewLine).SequenceEqual(new[]
+                { Texts.Count("footer.statistics.active.count", 2), Texts.Count("footer.statistics.queued.count", 3) }),
+            () => "The title bar confused tracked watch counts with queued or running downloads.");
         Require(window.FindControl<SelectableTextBlock>("InspectorProgress")!.Text == Texts.T("detail.statistics",
                 thread.CompletedMedia, thread.SelectedMedia, Math.Max(0, thread.SelectedMedia - thread.CompletedMedia), 3, 2),
             "The inspector omitted typed queued and active counts.");

@@ -294,7 +294,6 @@ internal static class BuiltInCatalog
         ("downloads.noSessionResults", "No results yet in this session.", "In dieser Sitzung gibt es noch keine Ergebnisse."),
         ("downloads.threadsCount", "Threads ({0})", "Threads ({0})"),
         ("downloads.boardsCount", "Boards ({0})", "Boards ({0})"),
-        ("downloads.statusSummary", "Threads: {0} · Boards: {1} · Queued: {2} · Downloading: {3}", "Threads: {0} · Boards: {1} · Wartend: {2} · Aktive Downloads: {3}"),
         ("downloads.boardsEmpty", "Add a board URL to discover its threads automatically.", "Eine Board-URL hinzufügen, um deren Threads automatisch aufzunehmen."),
         ("column.source", "Source", "Quelle"),
         ("column.sourceBoard", "Source / board", "Quelle / Board"),

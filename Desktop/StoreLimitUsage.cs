@@ -7,13 +7,13 @@ using MeowChan.Persistence;
 namespace MeowChan.Desktop;
 
 /// <summary>
-/// How full the favorite, thread favorite and rating lists are against their configured limits. From 75 percent on the status
-/// bar warns, naming the setting that raises the limit, so a full list is never a surprise (the stores refuse growth only at
+/// How full the favorite, thread favorite and rating lists are against their configured limits. From 75 percent on the title bar
+/// warns, naming the setting that raises the limit, so a full list is never a surprise (the stores refuse growth only at
 /// 100 percent, and lowering a limit never removes anything).
 /// </summary>
 internal static class StoreLimitUsage
 {
-    /// <summary>The share of a limit from which the status bar warns.</summary>
+    /// <summary>The share of a limit from which the title bar warns.</summary>
     internal const int WarningPercent = 75;
 
     /// <summary>Which of the three private lists a measurement belongs to.</summary>
@@ -69,9 +69,9 @@ internal static class StoreLimitUsage
             : Texts.Count("limit.warn.favoriteEntries", item.Limit, item.Percent, item.Used, item.Limit, Texts.T("budgets.favoriteEntries"), page, name);
     }
 
-    /// <summary>The status-bar text (the fullest warning) and the tooltip (all warnings), or null when nothing is near a limit.</summary>
-    internal static (string Text, string Tooltip)? Present(IReadOnlyList<Item> near) => near.Count == 0 ? null
-        : (Describe(near[0]), string.Join(Environment.NewLine, near.Select(Describe)));
+    /// <summary>The tooltip with all warnings, or null when nothing is near a limit.</summary>
+    internal static string? Present(IReadOnlyList<Item> near) => near.Count == 0
+        ? null : string.Join(Environment.NewLine, near.Select(Describe));
 
     private static string Size(long bytes) => SizeText.Format(bytes);
 }

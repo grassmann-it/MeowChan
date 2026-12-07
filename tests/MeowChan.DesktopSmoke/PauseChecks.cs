@@ -17,7 +17,8 @@ internal static class PauseChecks
             await Program.WaitUntilAsync(() => Avalonia.Automation.AutomationProperties.GetName(button) == Texts.T("action.pause") && button.IsEnabled);
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Program.WaitUntilAsync(() => window.SessionHost.IsPaused && button.IsEnabled);
-            if (window.FindControl<TextBlock>("WorkspaceStatus")!.Text != Texts.T("shell.paused"))
+            if (ToolTip.GetTip(window.FindControl<Button>("TitleBarActiveDownloads")!) is not string status
+                || status.Split(Environment.NewLine)[0] != Texts.T("shell.paused"))
                 throw new InvalidOperationException("The workspace does not show its paused state.");
             if (!Config.LoadConfig().DownloadsPaused || Avalonia.Automation.AutomationProperties.GetName(button) != Texts.T("action.resume")
                 || menu.Header?.ToString() != Texts.T("action.resume"))

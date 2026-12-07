@@ -12,8 +12,8 @@ namespace MeowChan.Desktop;
 /// <param name="Available">False for a page that does not exist now (Booru without its ports): it is neither in the footer nor in More.</param>
 internal sealed record FooterFitButton(string Id, double LabelledWidth, double IconWidth, bool Direct = true, bool Available = true);
 
-/// <summary>What the footer shows: which buttons are icon only, which pages moved to More, and the planned navigation width.</summary>
-internal sealed record FooterFitResult(bool PagesIconOnly, bool SettingsIconOnly, bool DownloadsIconOnly, bool ToolsIconOnly, IReadOnlySet<string> MovedToMore, double RequiredWidth = 0)
+/// <summary>What the footer shows: which buttons are icon only, which pages moved to More.</summary>
+internal sealed record FooterFitResult(bool PagesIconOnly, bool SettingsIconOnly, bool DownloadsIconOnly, bool ToolsIconOnly, IReadOnlySet<string> MovedToMore)
 {
     /// <summary>True when more than the fixed buttons left the footer or lost their text.</summary>
     internal bool Compact => PagesIconOnly || SettingsIconOnly || DownloadsIconOnly || ToolsIconOnly || MovedToMore.Count > 0;
@@ -33,7 +33,7 @@ internal static class FooterFitPlanner
     /// <summary>
     /// Plans the footer.
     /// </summary>
-    /// <param name="available">The width the buttons may take (the window's width less padding, view selector and reserved status space).</param>
+    /// <param name="available">The width the buttons may take (the window's width less padding, spacing and the view selector).</param>
     /// <param name="spacing">The spacing between two items of the footer row.</param>
     /// <param name="separatorWidth">The width of one separator with its margins.</param>
     /// <param name="pages">The pages in the person's footer order, Downloads included (it is the one that never moves).</param>
@@ -78,97 +78,7 @@ internal static class FooterFitPlanner
             direct[index] = true;
             if (Required() > available) direct[index] = false;
         }
-        double required = Required();
         HashSet<string> moved = pages.Where((page, index) => page.Available && !direct[index] && page.Direct).Select(page => page.Id).ToHashSet();
-        return new FooterFitResult(pagesIcons, settingsIcon, downloadsIcon, moreIcon, moved, required);
+        return new FooterFitResult(pagesIcons, settingsIcon, downloadsIcon, moreIcon, moved);
     }
-}
-
-/// <summary>
-/// Pure horizontal geometry for the UIX-12 Resolve-style single bottom band: left status strip, centered page navigation,
-/// right work-view selector. Reserves a configurable minimum status width without starving the essential icon-only navigation
-/// buttons on narrow windows, and centers navigation symmetrically whenever both wings have breathing room.
-/// </summary>
-internal static class FooterBandLayout
-{
-    /// <summary>
-    /// Minimum width navigation needs in the tightest fallback (Downloads, Settings, optional More as icons plus one separator).
-    /// Keeps essential navigation reachable even if the user raises <see cref="Config.FooterStatusMinWidth"/> to its maximum.
-    /// </summary>
-    internal static double MinimumNavigationWidth(double spacing, double separatorWidth, IReadOnlyList<FooterFitButton> pages,
-        string downloadsId, FooterFitButton settings, FooterFitButton more, Func<bool[], int> separators)
-    {
-        ArgumentNullException.ThrowIfNull(pages);
-        ArgumentNullException.ThrowIfNull(settings);
-        ArgumentNullException.ThrowIfNull(more);
-        ArgumentNullException.ThrowIfNull(separators);
-        double safeSpacing = double.IsFinite(spacing) && spacing > 0 ? spacing : 0;
-        double safeSeparator = double.IsFinite(separatorWidth) && separatorWidth > 0 ? separatorWidth : 0;
-        bool[] minimal = pages.Select(page => page.Available && page.Id == downloadsId).ToArray();
-        bool hasOverflow = pages.Any(page => page.Available && page.Id != downloadsId);
-        int separatorCount = separators(minimal);
-        int count = 1 + minimal.Count(shown => shown) + (hasOverflow ? 1 : 0) + separatorCount;
-        double downloadsWidth = pages.FirstOrDefault(page => page.Available && page.Id == downloadsId)?.IconWidth ?? 0;
-        return settings.IconWidth + downloadsWidth + (hasOverflow ? more.IconWidth : 0)
-            + separatorCount * safeSeparator + Math.Max(0, count - 1) * safeSpacing;
-    }
-
-    /// <summary>
-    /// Width reserved for the integrated status area inside the bottom band: zero when status is hidden, otherwise
-    /// the clamped setting capped so essential icon-only navigation still fits beside the work-view selector.
-    /// </summary>
-    internal static double EffectiveStatusReserve(double bandInnerWidth, double modeWidth, double columnSpacing,
-        bool statusVisible, double configuredStatusMinWidth, double minimumNavigationWidth)
-    {
-        if (!statusVisible) return 0;
-        double contentRoom = ContentRoom(bandInnerWidth, modeWidth, columnSpacing, statusVisible: true);
-        double clamped = ReservedStatusWidth(configuredStatusMinWidth);
-        double minNav = double.IsFinite(minimumNavigationWidth) && minimumNavigationWidth > 0 ? minimumNavigationWidth : 0;
-        return Math.Min(clamped, Math.Max(0, contentRoom - minNav));
-    }
-
-    /// <summary>Width available for <see cref="FooterFitPlanner.Plan"/> inside the single bottom band.</summary>
-    internal static double AvailableNavigationWidth(double bandInnerWidth, double modeWidth, double columnSpacing,
-        bool statusVisible, double configuredStatusMinWidth, double minimumNavigationWidth)
-    {
-        double contentRoom = ContentRoom(bandInnerWidth, modeWidth, columnSpacing, statusVisible);
-        double reserve = EffectiveStatusReserve(bandInnerWidth, modeWidth, columnSpacing, statusVisible, configuredStatusMinWidth, minimumNavigationWidth);
-        return Math.Max(0, contentRoom - reserve);
-    }
-
-    /// <summary>
-    /// True when the single bottom band should center navigation symmetrically (<c>*,Auto,*</c>) instead of letting the left
-    /// status column expand up to navigation (<c>*,Auto,Auto</c>). Centered, the two outer columns are equally wide, and each
-    /// wing is judged by its own content: the right wing has to take the work view selector, the left wing the width the
-    /// status strip needs for its compact items or the width setting (nothing while the strip is hidden). The two demands
-    /// stand side by side. Live I/O rate strings do not affect either demand.
-    /// </summary>
-    internal static bool ShouldCenter(double bandInnerWidth, double navigationWidth, double modeWidth, double columnSpacing,
-        bool statusVisible, double configuredStatusMinWidth)
-    {
-        double inner = FiniteNonNegative(bandInnerWidth);
-        double nav = FiniteNonNegative(navigationWidth);
-        double mode = FiniteNonNegative(modeWidth);
-        double gap = FiniteNonNegative(columnSpacing);
-        // Navigation and the two column gaps are taken out first; the two star columns share what is left equally.
-        double wing = (inner - nav - 2 * gap) / 2.0;
-        if (wing < mode) return false;
-        if (!statusVisible) return true;
-        return wing >= ReservedStatusWidth(configuredStatusMinWidth);
-    }
-
-    /// <summary>
-    /// The width the setting keeps for the status strip: the stored value within the limits of
-    /// <see cref="Config.FooterStatusMinWidth"/> (the default for a value that is not a number). The planner and the centering
-    /// decision reserve the same width.
-    /// </summary>
-    private static double ReservedStatusWidth(double configuredStatusMinWidth) =>
-        double.IsFinite(configuredStatusMinWidth)
-            ? Math.Clamp(configuredStatusMinWidth, Config.FooterStatusMinWidthMinimum, Config.FooterStatusMinWidthMaximum)
-            : Config.FooterStatusMinWidthDefault;
-
-    private static double ContentRoom(double bandInnerWidth, double modeWidth, double columnSpacing, bool statusVisible) =>
-        Math.Max(0, FiniteNonNegative(bandInnerWidth) - FiniteNonNegative(modeWidth) - (statusVisible ? 2 : 1) * FiniteNonNegative(columnSpacing));
-
-    private static double FiniteNonNegative(double value) => double.IsFinite(value) && value > 0 ? value : 0;
 }

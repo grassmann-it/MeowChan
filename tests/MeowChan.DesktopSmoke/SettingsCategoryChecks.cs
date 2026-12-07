@@ -132,10 +132,11 @@ internal static class SettingsCategoryChecks
                     Texts.SetLanguage(warnLanguage);
                     usage.SetValue(owner, new[] { new StoreLimitUsage.Item(PrivateStoreLimitKind.FavoriteEntries, 8_000, 10_000, StoreLimitUsage.StoreList.Ratings) });
                     show.Invoke(owner, null);
-                    await Program.WaitUntilAsync(() => owner.FindControl<TextBlock>("WorkspaceStoreWarning")!.IsEffectivelyVisible);
+                    await Program.WaitUntilAsync(() => owner.FindControl<Button>("WorkspaceStoreWarningButton")!.IsEffectivelyVisible);
                     owner.UpdateLayout();
-                    Require(owner.FindControl<TextBlock>("WorkspaceStoreWarning")!.Text!.Contains(Texts.T("limit.warn.list.ratings"), StringComparison.Ordinal),
-                        "The status-bar warning does not name the ratings list.");
+                    Require(ToolTip.GetTip(owner.FindControl<Button>("WorkspaceStoreWarningButton")!) is string warning
+                        && warning.Contains(Texts.T("limit.warn.list.ratings"), StringComparison.Ordinal),
+                        "The title bar warning does not name the ratings list.");
                     Program.CaptureWindow(owner, $"smoke-store-limit-warning-{warnLanguage}-{warnTheme}.png");
                 }
             }

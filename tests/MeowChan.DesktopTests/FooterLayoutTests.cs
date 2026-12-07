@@ -639,16 +639,13 @@ public sealed class FooterLayoutTests
     public void EveryFooterTextExistsInAllTwelveLanguagesWithTheSamePlaceholders()
     {
         const string prefix = "settings.footer.";
-        // 74b4de840 added accessible help for the network, disk and status-line display switches.
         string[] expectedSuffixes =
         [
-            "title", "displays", "statistics", "statistics.hint", "statistics.off", "statistics.compact", "statistics.detailed",
-            "network.hint", "disk.hint", "help", "booruHint",
-            "booruActions", "booruActions.hint", "show", "always", "moveUp", "moveDown", "reset", "reset.hint", "position", "shortcut",
-            "shortcutsHelp", "iconsOnly", "iconsOnly.hint", "statusMinWidth", "statusMinWidth.hint"
+            "title", "displays", "help", "booruHint", "booruActions", "booruActions.hint", "show", "always",
+            "moveUp", "moveDown", "reset", "reset.hint", "position", "shortcut", "shortcutsHelp", "iconsOnly", "iconsOnly.hint"
         ];
         string[] keys = FooterSettingsCatalog.Entries.Select(entry => entry.Key).ToArray();
-        // The footer activity texts (footer.statistics.*) live in the same catalog but outside the settings.footer namespace.
+        // The title bar activity texts (footer.statistics.*) live in the same catalog but outside the settings.footer namespace.
         Assert.Equal(expectedSuffixes.Select(suffix => prefix + suffix).Order(StringComparer.Ordinal),
             keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal));
         Assert.Contains(keys, key => key.StartsWith("footer.statistics.", StringComparison.Ordinal));
@@ -670,11 +667,18 @@ public sealed class FooterLayoutTests
             JsonElement strings = pack.RootElement.GetProperty("strings");
             foreach (var entry in FooterSettingsCatalog.Entries)
             {
+                if (entry.Key.EndsWith(".one", StringComparison.Ordinal) && PluralRules.Category(code, 1) != "one")
+                {
+                    Assert.False(strings.TryGetProperty(entry.Key, out _), code + " cannot select " + entry.Key);
+                    continue;
+                }
                 Assert.True(strings.TryGetProperty(entry.Key, out JsonElement value), code + " lacks " + entry.Key);
                 string text = value.GetString() ?? "";
                 Assert.False(string.IsNullOrWhiteSpace(text), code + " " + entry.Key);
-                if (entry.Key != "footer.statistics.progress")
-                    Assert.NotEqual(entry.English, text); // a real translation, not the English text
+                if (entry.Key == "footer.statistics.progress" || (code, entry.Key) == ("pl", "footer.statistics.problems.count.one"))
+                    Assert.Equal(entry.English, text); // Shared progress format or the audited Polish singular.
+                else
+                    Assert.NotEqual(entry.English, text);
                 foreach (string placeholder in new[] { "{0}", "{1}", "{2}" })
                     Assert.Equal(entry.English.Contains(placeholder, StringComparison.Ordinal), text.Contains(placeholder, StringComparison.Ordinal));
             }

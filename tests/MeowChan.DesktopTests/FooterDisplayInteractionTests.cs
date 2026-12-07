@@ -5,7 +5,6 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -22,96 +21,77 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class FooterDisplayInteractionTests
 {
-    [Fact]
-    public async Task OlderProfilesUseDefaultsAndRestartKeepsOnlyThatProfilesChoices()
+    [Theory]
+    [InlineData("Auto")]
+    [InlineData("Always")]
+    [InlineData("Off")]
+    public async Task LegacyFooterFieldsAreIgnoredOnLoadAndImportAndDroppedOnSave(string placement)
     {
         using TempDirectory profile = new();
-        using TempDirectory otherProfile = new();
-        File.WriteAllText(Path.Combine(profile.Path, "settings.json"), JsonSerializer.Serialize(new
-        {
-            RecheckTimer = 120, FirstRunSetupVersion = 1, DownloadPath = Path.Combine(profile.Path, "media"),
-        }));
-        FooterDisplayPreferences defaults = new(true, true, true);
-        Assert.Equal(defaults, FooterDisplayPreferences.FromConfig(Config.LoadConfig(profile.Path)));
-        Assert.Equal(defaults, FooterDisplayPreferences.FromConfig(Config.LoadConfig(otherProfile.Path)));
+        string file = Path.Combine(profile.Path, "settings.json");
+        string json = $$"""
+            {
+              "PreferenceDefaultsRevision": 4,
+              "RecheckTimer": 120,
+              "FirstRunSetupVersion": 1,
+              "DownloadPath": {{JsonSerializer.Serialize(Path.Combine(profile.Path, "media"))}},
+              "ShowFooterNetwork": true,
+              "ShowFooterDisk": false,
+              "FooterIoMode": "{{placement}}",
+              "ShowFooterStatus": true,
+              "FooterStatisticsDetailed": true,
+              "FooterStatusMinWidth": 480,
+              "FooterIconsOnly": true,
+              "ShowTitleBarDisk": false
+            }
+            """;
+        File.WriteAllText(file, json);
+        var expected = new FooterDisplayPreferences(IconsOnly: true, TitleBarDisk: false);
+        Config loaded = Config.LoadConfig(profile.Path);
+        Assert.Null(loaded.LoadWarning);
+        Assert.Equal(5, loaded.PreferenceDefaultsRevision);
+        Assert.Equal(120, loaded.RecheckTimer);
+        Assert.Equal(expected, FooterDisplayPreferences.FromConfig(loaded));
+        Assert.Equal(json, File.ReadAllText(file));
+
+        SettingsImportResult imported = SettingsTransfer.TryImport(System.Text.Encoding.UTF8.GetBytes(json));
+        Assert.Equal(SettingsImportError.None, imported.Error);
+        Assert.Equal(expected, FooterDisplayPreferences.FromConfig(imported.Settings!));
+        Assert.Equal(expected, FooterDisplayPreferences.FromConfig(SettingsTransfer.CreatePortableSnapshot(loaded)));
 
         await using (DesktopSessionHost host = new(profile.Path, [],
             updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1")))
         {
             await host.StartAsync();
             Config draft = host.Config.Clone();
-            draft.ShowFooterDisk = false;
-            draft.ShowTitleBarDisk = false;
+            draft.ShowTitleBarDisk = true;
             await host.SaveViewPreferencesAsync(config =>
             {
-                config.ShowFooterNetwork = false;
-                config.ShowFooterStatus = false;
-                config.FooterStatisticsDetailed = true;
-                config.FooterIoMode = nameof(FooterIoPlacement.Always);
-                config.ShowTitleBarStatus = false;
+                config.FooterIconsOnly = false;
                 config.ShowTitleBarDownloads = false;
             });
             await host.ApplySettingsAsync(draft);
-            var expected = new FooterDisplayPreferences(false, false, false, Detailed: true, IoPlacement: FooterIoPlacement.Always,
-                TitleBarStatus: false, TitleBarDisk: false, TitleBarDownloads: false);
-            Assert.Equal(expected,
-                FooterDisplayPreferences.FromConfig(host.Config));
-            Assert.Equal(expected,
-                FooterDisplayPreferences.FromConfig(SettingsTransfer.CreatePortableSnapshot(host.Config)));
+            expected = new FooterDisplayPreferences(TitleBarDownloads: false);
+            Assert.Equal(expected, FooterDisplayPreferences.FromConfig(host.Config));
         }
-
-        await using (DesktopSessionHost restarted = new(profile.Path, [],
-            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1")))
-        {
-            await restarted.StartAsync();
-            Assert.Equal(new FooterDisplayPreferences(false, false, false, Detailed: true, IoPlacement: FooterIoPlacement.Always,
-                    TitleBarStatus: false, TitleBarDisk: false, TitleBarDownloads: false),
-                FooterDisplayPreferences.FromConfig(restarted.Config));
-            await restarted.SaveViewPreferencesAsync(config => config.ShowFooterStatus = true);
-            Assert.Equal(FooterStatisticsMode.Detailed, FooterDisplayPreferences.FromConfig(restarted.Config).StatisticsMode);
-        }
-        Assert.Equal(defaults, FooterDisplayPreferences.FromConfig(Config.LoadConfig(otherProfile.Path)));
+        Assert.Equal(expected, FooterDisplayPreferences.FromConfig(Config.LoadConfig(profile.Path)));
+        using JsonDocument saved = JsonDocument.Parse(File.ReadAllText(file));
+        Assert.Equal(5, saved.RootElement.GetProperty("PreferenceDefaultsRevision").GetInt32());
+        foreach (string key in new[] { "ShowFooterNetwork", "ShowFooterDisk", "FooterIoMode", "ShowFooterStatus",
+            "FooterStatisticsDetailed", "FooterStatusMinWidth" })
+            Assert.False(saved.RootElement.TryGetProperty(key, out _), key);
     }
 
     [Fact]
-    public void FooterGesturesControlIndependentDisplaysAndPreserveChildActions() => WithWindow(async (window, session, source, clock) =>
+    public void FooterGesturesToggleNavigationIconsAndPreserveChildActions() => WithWindow(async (window, session, _, _) =>
     {
         Border navigation = Find<Border>(window, "WorkspaceNavigation");
-        Border strip = Find<Border>(window, "WorkspaceStatusBar");
-        TextBlock network = Find<TextBlock>(window, "FooterNetworkRate");
-        TextBlock disk = Find<TextBlock>(window, "FooterDiskRate");
-        Button statistics = Find<Button>(window, "WorkspaceStatisticsButton");
-        Grid statisticsGroup = Find<Grid>(window, "WorkspaceStatisticsGroup");
-        FooterStatisticsLine counts = Find<FooterStatisticsLine>(window, "WorkspaceCounts");
-        TextBlock warning = Find<TextBlock>(window, "WorkspaceStoreWarning");
-        ShrinkRowPanel row = Assert.IsType<ShrinkRowPanel>(strip.Child);
-        Assert.True(navigation.Focusable); // the band is the keyboard anchor of the footer displays menu (UIX-01..05 review)
-        Assert.Same(navigation, strip.GetVisualAncestors().OfType<Border>().First(border => border.Name == "WorkspaceNavigation"));
-        Assert.Collection(row.Children,
-            item => Assert.Same(statisticsGroup, item),
-            item => Assert.Equal("UpdateNoticeButton", Assert.IsType<Button>(item).Name),
-            item => Assert.Same(warning, Assert.IsType<Button>(item).Content),
-            item => Assert.Same(network, item),
-            item => Assert.Same(disk, item),
-            item => Assert.Same(Find<TextBlock>(window, "FooterCpuUsage"), item));
-        Assert.All(new[] { warning, network, disk },
-            item => Assert.Same(TextTrimming.CharacterEllipsis, item.TextTrimming));
-        Assert.True(statistics.IsVisible);
-        Assert.False(counts.IsVisible);
-        Assert.False(network.IsVisible || disk.IsVisible);
+        Assert.True(navigation.Focusable);
+        AssertNavigationOnly(window);
         Assert.Equal(IoStatsVisibility.None, window.IoStatsClaim);
-        Click(window, BoundsIn(statistics, window).Center, MouseButton.Right);
-        AssertChecks(strip, false, false, true);
-        Choose(strip, "footer.network");
-        await BooruTestSupport.WaitAsync(() => network.IsVisible, "network in footer");
-        Layout(window);
-        Assert.True(network.Bounds.Width > 0);
-        Assert.True(BoundsIn(statistics, window).Right < BoundsIn(network, window).Left);
-        Assert.False(disk.IsVisible);
-        Assert.Equal(IoStatsVisibility.Window, window.IoStatsClaim);
-        source.Add("fixture", net: 2 * 1024 * 1024);
-        clock.Advance(TimeSpan.FromSeconds(1));
-        await BooruTestSupport.WaitAsync(() => network.Text?.Contains("2 MiB/s", StringComparison.Ordinal) == true, "network sample in footer");
+        Click(window, FreeSpace(navigation, window), MouseButton.Right);
+        AssertIconChoice(navigation, false);
+        navigation.ContextMenu!.Close();
 
         Point freeNavigation = FreeSpace(navigation, window);
         Assert.Equal(OperatingSystem.IsMacOS(), window.UseMacFooterContextClick);
@@ -123,39 +103,25 @@ public sealed class FooterDisplayInteractionTests
             Assert.Null(navigation.ContextMenu);
             ContextClick.MacOSForTests = window.UseMacFooterContextClick = true;
             Click(window, freeNavigation, MouseButton.Left, RawInputModifiers.Control);
-            AssertChecks(navigation, true, false, true);
+            AssertIconChoice(navigation, false);
         }
         finally
         {
             ContextClick.MacOSForTests = previousMacOS;
             window.UseMacFooterContextClick = OperatingSystem.IsMacOS();
         }
-        Choose(navigation, "footer.disk");
-        await BooruTestSupport.WaitAsync(() => disk.IsVisible, "disk in footer");
-        Assert.True(network.IsVisible && statistics.IsVisible);
-        source.Add("fixture", diskRead: 4 * 1024 * 1024);
-        clock.Advance(TimeSpan.FromSeconds(1));
-        await BooruTestSupport.WaitAsync(() => disk.Text?.Contains("4 MiB/s", StringComparison.Ordinal) == true, "disk sample in footer");
-        Assert.Equal(IoStatsDisplay.HeaderGraphOff, session.Config.StatsHeaderGraph);
-
+        Choose(navigation, "footer.iconsOnly");
+        await BooruTestSupport.WaitAsync(() => session.Config.FooterIconsOnly, "icon-only navigation saved");
         foreach (double width in new[] { 760d, 1400d })
         {
             BooruReviewTestPlatform.Resize(window, width);
-            Rect available = BoundsIn(strip, window);
-            Rect[] visible = new Control[] { statistics, network, disk }.Select(item => BoundsIn(item, window)).ToArray();
-            Assert.All(visible, bounds => Assert.True(bounds.Width > 0 && available.Contains(bounds)));
-            for (int index = 1; index < visible.Length; index++)
-                Assert.True(visible[index - 1].Right <= visible[index].Left);
+            AssertNavigationOnly(window);
         }
 
         OpenWithKey(window, navigation, Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
-        AssertChecks(navigation, true, true, true);
-        Choose(navigation, "footer.status");
-        await BooruTestSupport.WaitAsync(() => !statistics.IsEffectivelyVisible && !counts.IsEffectivelyVisible, "statistics hidden");
-        Layout(window);
-        Assert.True(network.IsVisible && disk.IsVisible);
-        Assert.Equal(BoundsIn(strip, window).Left + strip.Padding.Left, BoundsIn(network, window).Left, precision: 1);
-        Assert.True(navigation.Bounds.Height > 0);
+        AssertIconChoice(navigation, true);
+        Choose(navigation, "footer.iconsOnly");
+        await BooruTestSupport.WaitAsync(() => !session.Config.FooterIconsOnly, "labelled navigation saved");
 
         Button media = Find<Button>(window, "MediaNavigationButton");
         Point mediaCenter = BoundsIn(media, window).Center;
@@ -178,12 +144,12 @@ public sealed class FooterDisplayInteractionTests
         Assert.Single(page.ShownEntries);
         page.SetFocusMode(true, announce: false);
         Layout(window);
-        Assert.False(strip.IsVisible || navigation.IsVisible);
+        Assert.False(navigation.IsVisible);
         Assert.Equal(IoStatsVisibility.None, window.IoStatsClaim);
         page.SetFocusMode(false, announce: false);
         Layout(window);
-        Assert.True(strip.IsVisible && navigation.IsVisible);
-        Assert.Equal(IoStatsVisibility.Window, window.IoStatsClaim);
+        Assert.True(navigation.IsVisible);
+        Assert.Equal(IoStatsVisibility.None, window.IoStatsClaim);
 
         var unavailable = new GalleryEntryKey(new(new ResourceId("offline", "gallery", "1"), session.ProfileDirectory, "missing"), null, null);
         await window.OpenMediaGalleryAsync(Array.Empty<GalleryEntry>(), unavailable);
@@ -195,39 +161,21 @@ public sealed class FooterDisplayInteractionTests
     }, seedMedia: true, titleBarStatus: false);
 
     [Fact]
-    public void EmptyFooterCanBeReopenedInEveryLanguageAndResetThroughSettings() => WithWindow(async (window, session, _, _) =>
+    public void FooterMenuContainsOnlyTheLocalizedIconChoiceAndReportsSaveFailures() => WithWindow(async (window, session, _, _) =>
     {
         Border navigation = Find<Border>(window, "WorkspaceNavigation");
-        Border strip = Find<Border>(window, "WorkspaceStatusBar");
-        Grid root = Find<Grid>(window, "WorkspaceRoot");
-        OpenWithKey(window, navigation, Key.Apps, PhysicalKey.ContextMenu);
-        Choose(navigation, "footer.status");
-        await BooruTestSupport.WaitAsync(() => !strip.IsVisible, "empty strip collapsed");
-        Layout(window);
-        // UIX-12: one band row; the collapsed status strip leaves no row behind.
-        Assert.Equal(3, root.RowDefinitions.Count);
-        Assert.Equal(WorkspaceMetrics.FooterBandHeight, root.RowDefinitions[2].ActualHeight);
-        Assert.True(navigation.Bounds.Height > 0);
-        Assert.Equal(new FooterDisplayPreferences(false, false, false, TitleBarStatus: false), FooterDisplayPreferences.FromConfig(Config.LoadConfig(session.ProfileDirectory)));
-
         foreach (string code in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
         {
             Texts.SetLanguage(code);
             Layout(window);
             Assert.Equal(code, Texts.Language);
-            OpenWithKey(window, navigation, Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
-            AssertChecks(navigation, false, false, false);
+            OpenWithKey(window, navigation, Key.Apps, PhysicalKey.ContextMenu);
+            MenuItem choice = AssertIconChoice(navigation, false);
+            Assert.Equal(Texts.T("settings.footer.iconsOnly"), choice.Header?.ToString());
             Assert.Equal(Texts.T("settings.footer.displays"), AutomationProperties.GetName(navigation.ContextMenu!));
-            Assert.Equal(new[] { IoStatsDisplay.NetworkTitle(), IoStatsDisplay.DiskTitle(), Texts.T("settings.footer.statistics"),
-                    Texts.T("settings.footer.iconsOnly"), Texts.T("settings.footer.io") },
-                navigation.ContextMenu!.Items.OfType<MenuItem>().Select(item => item.Header?.ToString()));
             navigation.ContextMenu!.Close();
-            Layout(window);
         }
         Texts.SetLanguage("en");
-
-        // With the status display disabled, a failed preference write still reaches
-        // the shell's regular error UI and leaves the confirmed choice in place.
         session.BeforeFinalWriteIoForTests = unit =>
         {
             if (unit == "view") throw new IOException("Footer preference fixture");
@@ -235,88 +183,67 @@ public sealed class FooterDisplayInteractionTests
         try
         {
             Click(window, FreeSpace(navigation, window), MouseButton.Right);
-            Choose(navigation, "footer.status");
+            Choose(navigation, "footer.iconsOnly");
             Control banner = Find<Control>(window, "ShellActionErrorBanner");
             await BooruTestSupport.WaitAsync(() => banner.IsVisible, "footer preference error banner");
-            Assert.False(strip.IsVisible);
+            Assert.False(session.Config.FooterIconsOnly);
         }
         finally { session.BeforeFinalWriteIoForTests = null; }
-
-        Find<Button>(window, "SettingsNavigationButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        SettingsEditor editor = window.SettingsEditor;
-        Assert.True(window.SettingsPageVisible);
-        Assert.Equal("Off", editor.SelectedFooterStatistics!.Value);
-        Assert.False(editor.ShowTitleBarStatus);
-        editor.ResetDraft(SettingsEditor.SettingsResetScope.Interface);
-        Assert.Equal("Compact", editor.SelectedFooterStatistics!.Value);
-        Assert.True(editor.ShowFooterNetwork && editor.ShowFooterDisk);
-        Assert.True(editor.ShowTitleBarStatus);
-        Assert.Equal("Auto", editor.SelectedFooterIo!.Value);
-        Find<Button>(editor, "SaveSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await BooruTestSupport.WaitAsync(() => session.Config.ShowFooterStatus && strip.IsVisible && !editor.IsBusy, "reset footer displays saved");
-        Assert.Equal(new FooterDisplayPreferences(true, true, true), FooterDisplayPreferences.FromConfig(Config.LoadConfig(session.ProfileDirectory)));
-    }, titleBarStatus: false);
+    });
 
     [Fact]
-    public void AutoFollowsTheVisibleHeaderAndExplicitPlacementSurvivesSaving() => WithWindow(async (window, session, _, _) =>
+    public void AtNarrowWidthsLiveRatesStayInTheTitleBarTooltipAndOpenStatistics() => WithWindow(async (window, session, source, clock) =>
     {
         Button header = Find<Button>(window, "TransferSpeed");
-        TextBlock network = Find<TextBlock>(window, "FooterNetworkRate");
-        TextBlock disk = Find<TextBlock>(window, "FooterDiskRate");
+        Grid rates = Find<Grid>(window, "TransferLayoutGrid");
+        Control icon = Find<Control>(window, "TransferCompactIcon");
 
         BooruReviewTestPlatform.Resize(window, 1920);
-        AssertRates(headerShown: true, footerShown: false);
+        Assert.True(rates.IsEffectivelyVisible);
+        Assert.False(icon.IsEffectivelyVisible);
+        AssertNavigationOnly(window);
+
         Find<StackPanel>(window, "ContinueReadingGroup").IsVisible = true;
         BooruReviewTestPlatform.Resize(window, 800);
-        AssertRates(headerShown: false, footerShown: true);
+        Assert.True(header.IsEffectivelyVisible && icon.IsEffectivelyVisible);
+        Assert.False(rates.IsEffectivelyVisible);
+        AssertNavigationOnly(window);
+        Assert.Equal(IoStatsVisibility.Window, window.IoStatsClaim);
+        source.Add("fixture", net: 2 * 1024 * 1024, diskRead: 4 * 1024 * 1024);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await BooruTestSupport.WaitAsync(() => ToolTip.GetTip(header) is string tooltip
+            && tooltip.Contains("2 MiB/s", StringComparison.Ordinal) && tooltip.Contains("4 MiB/s", StringComparison.Ordinal),
+            "both live rates in the compact title bar tooltip");
+        Assert.Equal(ToolTip.GetTip(header), AutomationProperties.GetName(header));
+
+        Click(window, BoundsIn(header, window).Center, MouseButton.Left);
+        Assert.Equal(MainWindow.WorkspacePage.Status, window.SelectedPage);
+        Assert.Equal(StatusSegment.Statistics, window.StatusSegmentSelected);
+        Assert.Equal(IoStatsVisibility.Window, window.IoStatsClaim);
         BooruReviewTestPlatform.Resize(window, 1920);
-        AssertRates(headerShown: true, footerShown: false);
+        Assert.True(rates.IsEffectivelyVisible);
+        Assert.False(icon.IsEffectivelyVisible);
 
         Find<Button>(window, "SettingsNavigationButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         SettingsEditor editor = window.SettingsEditor;
-        ComboBox placement = Find<ComboBox>(editor, "FooterIoInput");
-        Assert.Equal(0, placement.SelectedIndex);
+        Assert.All(new[] { "FooterIoInput", "ShowFooterNetworkInput", "ShowFooterDiskInput", "FooterStatisticsInput", "FooterStatusMinWidthInput" },
+            name => Assert.Null(editor.FindControl<Control>(name)));
         editor.StatsHeaderMonitorShown = false;
-        await SaveAsync("Auto");
-        AssertRates(headerShown: false, footerShown: true);
-
-        placement.SelectedIndex = 2;
-        await SaveAsync("Off");
-        AssertRates(headerShown: false, footerShown: false);
+        Find<Button>(editor, "SaveSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await BooruTestSupport.WaitAsync(() => !editor.IsBusy && session.Config.StatsHeaderGraph == IoStatsDisplay.HeaderGraphOff,
+            "title bar I/O turned off");
+        Assert.False(header.IsEffectivelyVisible);
         Assert.Equal(IoStatsVisibility.None, window.IoStatsClaim);
-
-        placement.SelectedIndex = 1;
-        editor.StatsHeaderMonitorShown = true;
-        await SaveAsync("Always");
-        AssertRates(headerShown: true, footerShown: true);
-        Assert.Equal("Always", Config.LoadConfig(session.ProfileDirectory).FooterIoMode);
-        editor.ResetDraft(SettingsEditor.SettingsResetScope.Interface);
-        Assert.Equal("Auto", editor.SelectedFooterIo!.Value);
-        editor.CancelChanges();
-        Assert.Equal("Always", editor.SelectedFooterIo!.Value);
-
-        async Task SaveAsync(string desired)
-        {
-            Find<Button>(editor, "SaveSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await BooruTestSupport.WaitAsync(() => !editor.IsBusy && session.Config.FooterIoMode == desired
-                && !editor.HasUnsavedChanges, "footer placement saved");
-            Layout(window);
-        }
-
-        void AssertRates(bool headerShown, bool footerShown)
-        {
-            Layout(window);
-            Assert.Equal(headerShown, header.IsEffectivelyVisible);
-            Assert.Equal(footerShown, network.IsEffectivelyVisible);
-            Assert.Equal(footerShown, disk.IsEffectivelyVisible);
-        }
-    }, footerRates: true, headerGraph: IoStatsDisplay.HeaderGraphText);
+        Assert.True(window.ShowStatus(StatusSegment.Statistics));
+        Assert.Equal(IoStatsVisibility.Window, window.IoStatsClaim);
+        AssertNavigationOnly(window);
+    }, headerGraph: IoStatsDisplay.HeaderGraphText);
 
     [Fact]
-    public void TheTitleBarSwitchUsesTheSettingsDraftAndUpdatesTheFooterOnSave() => WithWindow(async (window, session, _, _) =>
+    public void TheTitleBarSwitchUsesTheSettingsDraftWithoutAddingAFooterFallback() => WithWindow(async (window, session, _, _) =>
     {
-        Border strip = Find<Border>(window, "WorkspaceStatusBar");
-        Assert.False(strip.IsVisible);
+        StackPanel status = Find<StackPanel>(window, "TitleBarStatus");
+        Assert.True(status.IsEffectivelyVisible);
         Find<Button>(window, "SettingsNavigationButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         SettingsEditor editor = window.SettingsEditor;
         ToggleSwitch input = Find<ToggleSwitch>(editor, "ShowTitleBarStatusInput");
@@ -326,15 +253,16 @@ public sealed class FooterDisplayInteractionTests
         input.IsChecked = false;
         Assert.True(editor.HasUnsavedChanges);
         Assert.True(session.Config.ShowTitleBarStatus);
-        Assert.False(strip.IsVisible);
+        Assert.True(status.IsEffectivelyVisible);
         editor.CancelChanges();
         Assert.True(input.IsChecked == true);
 
         input.IsChecked = false;
         Find<Button>(editor, "SaveSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await BooruTestSupport.WaitAsync(() => !session.Config.ShowTitleBarStatus && strip.IsEffectivelyVisible
+        await BooruTestSupport.WaitAsync(() => !session.Config.ShowTitleBarStatus && !status.IsEffectivelyVisible
             && !editor.IsBusy, "title bar status setting saved");
         Assert.False(Config.LoadConfig(session.ProfileDirectory).ShowTitleBarStatus);
+        AssertNavigationOnly(window);
     });
 
     [Fact]
@@ -392,63 +320,23 @@ public sealed class FooterDisplayInteractionTests
     }, headerGraph: IoStatsDisplay.HeaderGraphNetworkAndDisk);
 
     [Fact]
-    public void DetailedStatisticsAreSavedThroughSettingsAndSurviveLanguageAndQuickMenuChanges() => WithWindow(async (window, session, _, _) =>
+    public void OnlyTheFooterIconPreferenceReplansNavigation() => WithWindow((window, session, _, _) =>
     {
-        Find<Button>(window, "SettingsNavigationButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        SettingsEditor editor = window.SettingsEditor;
-        ComboBox choice = Find<ComboBox>(editor, "FooterStatisticsInput");
-        Assert.Equal(1, choice.SelectedIndex);
-        choice.SelectedIndex = 2;
-        Texts.SetLanguage("de");
-        Layout(window);
-        Assert.Equal("Ausführlich", editor.SelectedFooterStatistics!.Label);
-        Assert.Equal(2, choice.SelectedIndex);
-        Assert.True(editor.HasUnsavedChanges);
-
-        Find<Button>(editor, "SaveSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await BooruTestSupport.WaitAsync(() => session.Config.FooterStatisticsDetailed && !editor.IsBusy, "detailed statistics saved");
-        Assert.Equal(FooterStatisticsMode.Detailed, FooterDisplayPreferences.FromConfig(Config.LoadConfig(session.ProfileDirectory)).StatisticsMode);
-
-        Border navigation = Find<Border>(window, "WorkspaceNavigation");
-        Button statistics = Find<Button>(window, "WorkspaceStatisticsButton");
-        OpenWithKey(window, navigation, Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
-        Choose(navigation, "footer.status");
-        await BooruTestSupport.WaitAsync(() => !statistics.IsEffectivelyVisible, "statistics turned off");
-
-        OpenWithKey(window, navigation, Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
-        Choose(navigation, "footer.status");
-        await BooruTestSupport.WaitAsync(() => statistics.IsEffectivelyVisible, "statistics restored");
-        Assert.Equal(FooterStatisticsMode.Detailed, FooterDisplayPreferences.FromConfig(session.Config).StatisticsMode);
-    }, titleBarStatus: false);
-
-    [Fact]
-    public void AChangedFooterDisplayPlansTheNavigationOnce() => WithWindow((window, session, _, _) =>
-    {
-        Border strip = Find<Border>(window, "WorkspaceStatusBar");
-        Assert.True(strip.IsVisible); // the status lines are on and nothing else fills the strip
-        // Review of 6.12.2026 (UIX-12): a change of the status strip's visibility planned the footer twice, each time
-        // measuring the localized buttons. ApplyFooterDisplayPreferences plans once for the whole change; the strip only
-        // updates its visibility for this caller (UpdateFooterStatusStrip replans by itself for every other caller).
-        foreach (bool status in new[] { false, true })
-        {
-            int plans = window.PageNavigationPlans;
-            session.Config.ShowFooterStatus = status;
-            window.ApplyFooterDisplayPreferences();
-            Assert.Equal(plans + 1, window.PageNavigationPlans);
-            Layout(window);
-            Assert.Equal(status, strip.IsVisible);
-        }
-        // A change that keeps the strip visible (a rate display beside the status lines) is planned once as well.
-        int before = window.PageNavigationPlans;
-        session.Config.ShowFooterNetwork = true;
+        int initial = window.PageNavigationPlans;
+        session.Config.ShowTitleBarProblems = false;
         window.ApplyFooterDisplayPreferences();
-        Assert.Equal(before + 1, window.PageNavigationPlans);
-        Assert.True(Find<TextBlock>(window, "FooterNetworkRate").IsVisible);
+        Assert.Equal(initial, window.PageNavigationPlans);
+        session.Config.FooterIconsOnly = true;
+        window.ApplyFooterDisplayPreferences();
+        Assert.Equal(initial + 1, window.PageNavigationPlans);
+        window.ApplyFooterDisplayPreferences();
+        Assert.Equal(initial + 1, window.PageNavigationPlans);
+        AssertNavigationOnly(window);
         return Task.CompletedTask;
-    }, titleBarStatus: false);
+    });
 
     private static void WithWindow(Func<MainWindow, DesktopSessionHost, IoFakeSource, IoManualClock, Task> test, bool seedMedia = false,
-        bool footerRates = false, string headerGraph = IoStatsDisplay.HeaderGraphOff, bool titleBarStatus = true) =>
+        string headerGraph = IoStatsDisplay.HeaderGraphOff, bool titleBarStatus = true) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -458,7 +346,6 @@ public sealed class FooterDisplayInteractionTests
                 DownloadPath = Path.Combine(profile.Path, "media"), Language = "en", WorkspaceMode = "Advanced",
                 FirstRunSetupVersion = 1, WindowWidth = 1400, WindowHeight = 740, Animations = "Off",
                 StatsHeaderGraph = headerGraph, StatsTrayTooltip = false, StatsTrayMenu = false,
-                ShowFooterNetwork = footerRates, ShowFooterDisk = footerRates,
                 ShowTitleBarStatus = titleBarStatus,
                 StatsSampleIntervalMs = 1000, ShowErrorNotifications = false,
                 ShortcutBindings = new ShortcutBindingsSection().Set("menu.context-open", [ShortcutGesture.Parse("Alt+F10")])
@@ -498,21 +385,29 @@ public sealed class FooterDisplayInteractionTests
         Assert.True(anchor.ContextMenu?.IsOpen);
     }
 
-    private static void AssertChecks(Control anchor, params bool[] states)
+    private static MenuItem AssertIconChoice(Control anchor, bool selected)
     {
         Assert.True(anchor.ContextMenu?.IsOpen);
-        MenuItem[] entries = anchor.ContextMenu!.Items.OfType<MenuItem>().ToArray();
-        MenuItem placement = Assert.Single(entries, item => Equals(item.Tag, "footer.io"));
-        MenuItem[] choices = placement.Items.OfType<MenuItem>().ToArray();
-        Assert.Equal(new[] { "footer.io.Auto", "footer.io.Always", "footer.io.Off" }, choices.Select(item => item.Tag as string));
-        Assert.All(choices, choice => Assert.Equal(MenuItemToggleType.Radio, choice.ToggleType));
-        MenuItem[] items = entries.Where(item => !ReferenceEquals(item, placement)).ToArray();
-        Assert.All(items, item => Assert.Equal(MenuItemToggleType.CheckBox, item.ToggleType));
-        Assert.Equal(new[] { "footer.network", "footer.disk", "footer.status", "footer.iconsOnly" }, items.Select(item => item.Tag as string));
-        // The fourth entry is the UIX-12 icons-only choice; these tests keep it off unless they pass it explicitly.
-        bool[] expected = states.Length == 4 ? states : states.Append(false).ToArray();
-        Assert.Equal(expected, items.Select(item => item.IsChecked));
-        MenuIconAudit.Verify("footer-displays", entries);
+        MenuItem item = Assert.Single(anchor.ContextMenu!.Items.OfType<MenuItem>());
+        Assert.Equal("footer.iconsOnly", item.Tag);
+        Assert.Equal(MenuItemToggleType.CheckBox, item.ToggleType);
+        Assert.Equal(selected, item.IsChecked);
+        MenuIconAudit.Verify("footer-displays", new[] { item });
+        return item;
+    }
+
+    private static void AssertNavigationOnly(MainWindow window)
+    {
+        Layout(window);
+        Grid band = Find<Grid>(window, "WorkspaceBandGrid");
+        Assert.Equal(2, band.ColumnDefinitions.Count);
+        Assert.Collection(band.Children,
+            child => Assert.Same(Find<WorkspaceNavigationTabs>(window, "WorkspaceNavigationButtons"), child),
+            child => Assert.Same(Find<ComboBox>(window, "WorkspaceModeComboBox"), child));
+        Control tabs = band.Children[0], mode = band.Children[1];
+        Assert.Equal(0, Grid.GetColumn(tabs));
+        Assert.Equal(1, Grid.GetColumn(mode));
+        Assert.True(BoundsIn(tabs, band).Right <= BoundsIn(mode, band).Left);
     }
 
     private static void Choose(Control anchor, string id)
@@ -522,9 +417,8 @@ public sealed class FooterDisplayInteractionTests
         Click(top, BoundsIn(item, top).Center, MouseButton.Left);
     }
 
-    // The status strip owns the left end of the band, so the navigation's free spot is the padding at its right end.
     private static Point FreeSpace(Control control, Window window) =>
-        control.TranslatePoint(new Point(control.Name == "WorkspaceNavigation" ? control.Bounds.Width - 6 : 6, control.Bounds.Height / 2), window)!.Value;
+        control.TranslatePoint(new Point(6, control.Bounds.Height / 2), window)!.Value;
 
     private static Rect BoundsIn(Control control, Visual root) =>
         new(control.TranslatePoint(default, root)!.Value, control.Bounds.Size);

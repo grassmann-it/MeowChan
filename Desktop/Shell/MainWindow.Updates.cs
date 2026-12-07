@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Threading.Tasks;
-using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -29,18 +28,13 @@ public partial class MainWindow
 
     private void InitializeUpdates()
     {
-        // A compact, keyboard-accessible status action is present in every workspace mode.
-        // The notice follows the statistics button and precedes the storage-limit warning.
-        if (this.FindControl<Panel>("WorkspaceStatusRow") is { } status)
+        _updateNotice = new Button
         {
-            _updateNotice = new Button
-            {
-                Name = "UpdateNoticeButton", Padding = new Thickness(4, 0), MinHeight = 0,
-                IsVisible = false, Classes = { "subtle" }, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
-            }.CaptionText();
-            _updateNotice.Click += OnUpdateNoticeClick;
-            status.Children.Insert(Math.Min(1, status.Children.Count), _updateNotice);
-        }
+            Name = "UpdateNoticeButton", IsVisible = false, Classes = { "subtle", "header-icon" },
+            Content = MeowChan.Desktop.Commands.CommandBindings.NamedIcon("download", (int)WorkspaceMetrics.IconCompact)
+        };
+        _updateNotice.Click += OnUpdateNoticeClick;
+        WorkspaceHeaderTools.Children.Insert(1, _updateNotice);
         if (this.FindControl<MenuItem>("WorkspaceMenuItem") is { } menu)
         {
             _checkUpdatesMenu = new MenuItem { Name = "CheckUpdatesMenuItem" };
@@ -60,18 +54,19 @@ public partial class MainWindow
     {
         UpdateView view = _session.Updates.View;
         RefreshTray();
-        // The footer notice and tray entry stay while an update is available; the toast is the one interruption.
+        // The title bar notice and tray entry stay while an update is available; the toast is the one interruption.
         if (_updateNotifier.Evaluate(view, _config.AutomaticUpdateChecks,
                 ToastPolicy.Allows(_config, "update.available", FeedbackCategory.Information, hasAction: true)) is { } announced)
             ShowUpdateAvailableToast(announced);
         if (_updateNotice != null)
         {
-            _updateNotice.IsVisible = view.Update != null && !view.EnvironmentDisabled;
-            UpdateFooterStatusStrip();
+            bool show = view.Update != null && !view.EnvironmentDisabled;
+            bool visibilityChanged = _updateNotice.IsVisible != show;
+            _updateNotice.IsVisible = show;
             string label = view.Update == null ? string.Empty : Texts.T("updates.available", view.Update.Version);
-            _updateNotice.Content = new TextBlock { Text = label, MaxWidth = 220, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
             AutomationProperties.SetName(_updateNotice, label);
             ToolTip.SetTip(_updateNotice, label);
+            if (visibilityChanged) ApplyHeaderMonitorVisibility();
         }
         if (_checkUpdatesMenu != null)
         {

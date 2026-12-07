@@ -5,7 +5,7 @@ namespace MeowChan.DesktopTests;
 
 /// <summary>
 /// XAML layout and token contracts for the Downloads table, filter/search bars, details inspector,
-/// watcher inspector, and bottom status strip (r16-qwd-downloads-01).
+/// watcher inspector, and footer mode picker (r16-qwd-downloads-01).
 /// </summary>
 public sealed class DownloadsLayoutPolishTests
 {
@@ -151,23 +151,9 @@ public sealed class DownloadsLayoutPolishTests
     }
 
     [Fact]
-    public void FooterStatusStripUsesDynamicTextTokensAndOpensTooltipsAbove()
+    public void TheFooterModePickerKeepsItsTooltipAboveTheBand()
     {
-        XDocument window = LoadMainWindow();
-
-        foreach (string name in new[] { "WorkspaceStatus", "WorkspaceStatusProgress" })
-            Assert.Equal("{DynamicResource Workspace.Type.Caption.Size}", (string?)Named(window, name).Attribute("FontSize"));
-
-        foreach (string name in new[] { "WorkspaceStoreWarning", "FooterNetworkRate", "FooterDiskRate" })
-        {
-            XElement element = Named(window, name);
-            Assert.Equal("{DynamicResource Workspace.Text.Meta}", (string?)element.Attribute("FontSize"));
-        }
-
-        foreach (string name in new[] { "WorkspaceStatisticsButton", "WorkspaceStoreWarningButton", "FooterNetworkRate", "FooterDiskRate", "WorkspaceModeComboBox" })
-        {
-            XElement element = Named(window, name);
-            Assert.Contains("tip-above", ClassesOf(element));
-        }
+        XElement mode = Named(LoadMainWindow(), "WorkspaceModeComboBox");
+        Assert.Contains("tip-above", ClassesOf(mode));
     }
 }
