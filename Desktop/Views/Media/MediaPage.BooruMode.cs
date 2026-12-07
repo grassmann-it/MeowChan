@@ -240,7 +240,7 @@ public sealed partial class MediaPage
 
         _sourceTagCache.Clear();
         _sourceArtistCache.Clear();
-        _booruCatalogWarm = false;
+        _booruMenuCatalog = null;
         Present();
     }
 

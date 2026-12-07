@@ -267,7 +267,7 @@ internal sealed class InspectorMediaGrid : ListBox
     {
         if (_menuTarget.Find<ListBoxItem>() is not { DataContext: GalleryEntry entry } origin) return null;
         bool Current() => !_paused && IsEffectivelyVisible && ReferenceEquals(origin.DataContext, entry)
-            && origin.IsAttachedToVisualTree() && IsVisualAncestorOf(origin) && PreviewAllowed?.Invoke(entry) != false;
+            && origin.IsAttachedToVisualTree() && this.IsVisualAncestorOf(origin) && PreviewAllowed?.Invoke(entry) != false;
         if (!Current()) return null;
         _largePreview.Clear();
         string? postId = entry.Post?.PostId;
