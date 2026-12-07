@@ -111,18 +111,13 @@ public partial class MainWindow
         if (!_hasOpened || _allowClose || _isClosing) return false;
         TrackFeedbackReturnFocus();
         RefreshToastPlacement();
-        FeedbackToastContent content = new(request.Title, request.Message, null, toast =>
-        {
-            if (_allowClose) return;
-            if (toast.IsKeyboardFocusWithin) RestoreFeedbackDismissFocus();
-            WorkspaceToasts.Close(toast);
-        }, actions: null, copyText: CopyNotificationTextAsync, dismissAll: CloseAllNotifications);
-        WorkspaceToasts.Show(content, request.FallbackType,
+        WorkspaceToasts.Show(request.Title, request.Message, null, request.FallbackType,
             ToastDuration.For(request.FallbackType, request.Title.Length + request.Message.Length, hasAction: false),
-            onClose: () =>
+            () => new FeedbackToastContent(request.Title, request.Message, null, toast =>
             {
-                if (!_isClosing && !ShellHidden && content.IsKeyboardFocusWithin) RestoreFeedbackDismissFocus();
-            });
+                if (!_allowClose) WorkspaceToasts.Close(toast);
+            }, actions: null, copyText: CopyNotificationTextAsync, dismissAll: CloseAllNotifications),
+            onClose: RestoreFocusAfterToast);
         return true;
     }
 
