@@ -20,6 +20,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using MeowChan.Tests.Shared;
 using Microsoft.Data.Sqlite;
 using Ursa.Controls;
@@ -97,6 +98,7 @@ internal static class MediaScaleBenchmark
         if (_tier == MediaScaleTier.R25)
         {
             await RunMediaReopenAsync(window, mediaNavigation, recorder);
+            await RunArchiveIdleAsync(window, recorder);
             await RunArchiveIndexAsync(window, recorder);
             recorder.Write(_tier, _fixture, _seedMilliseconds);
             return;
@@ -462,6 +464,67 @@ internal static class MediaScaleBenchmark
             () => (MediaLibraryIndexCache.DefaultLimitBytes, MediaLibraryIndexCache.DefaultEntryLimit,
                 MediaLibraryIndexCache.DefaultThreadLimit), token);
 
+    private static async Task RunArchiveIdleAsync(MainWindow window, Recorder recorder)
+    {
+        Button downloads = window.FindControl<Button>("DownloadsNavigationButton")!;
+        Button media = window.FindControl<Button>("MediaNavigationButton")!;
+        await recorder.StepAsync("5 archive idle", "repeat the warm Media revisit twice", async () =>
+        {
+            long builds = window.ArchiveIndexWork.FullBuilds;
+            for (int i = 0; i < 2; i++)
+            {
+                downloads.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await SettleAsync();
+                media.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                MediaPage page = window.MediaPageForTests!;
+                await page.BuildTask.WaitAsync(Long);
+                await page.PresentTask.WaitAsync(Long);
+            }
+            if (window.ArchiveIndexWork.FullBuilds != builds)
+                throw new InvalidOperationException("Revisiting Media rebuilt the warm archive.");
+            return (null, new { revisits = 2 });
+        });
+        downloads.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await SettleAsync();
+        await recorder.StepAsync("5 archive idle", "five minutes on Downloads with a warm index", async () =>
+        {
+            string path = Path.Combine(window.SessionHost.ProfileDirectory, "cache", ArchiveIndexCache.FileName);
+            if (!File.Exists(path)) throw new InvalidOperationException("The idle run requires a saved archive index.");
+            DateTime cacheWrite = File.GetLastWriteTimeUtc(path);
+            ArchiveIndexWork before = window.ArchiveIndexWork;
+            MediaReadTotals reads = MediaReadAttribution.Capture();
+            using Process process = Process.GetCurrentProcess();
+            TimeSpan cpu = process.TotalProcessorTime;
+            Stopwatch watch = Stopwatch.StartNew();
+            double[] rssMiB = new double[301];
+            rssMiB[0] = Proc("VmRSS") / 1024.0;
+            for (int i = 1; i < rssMiB.Length; i++)
+            {
+                TimeSpan wait = TimeSpan.FromSeconds(i) - watch.Elapsed;
+                if (wait > TimeSpan.Zero) await Task.Delay(wait);
+                rssMiB[i] = Proc("VmRSS") / 1024.0;
+            }
+            process.Refresh();
+            double cpuPercentOfOneCore = 100 * (process.TotalProcessorTime - cpu).TotalSeconds / watch.Elapsed.TotalSeconds;
+            ArchiveIndexWork after = window.ArchiveIndexWork;
+            MediaReadTotals readDelta = MediaReadAttribution.Capture().Since(reads);
+            if (after.FullBuilds != before.FullBuilds || after.ThreadReads != before.ThreadReads
+                || File.GetLastWriteTimeUtc(path) != cacheWrite)
+                throw new InvalidOperationException($"The warm idle archive was rebuilt or rewritten. Before {before}, after {after}.");
+
+            return (null, new
+            {
+                cpuPercentOfOneCore, cpuTargetMet = readDelta.Receipt == 0 ? (bool?)(cpuPercentOfOneCore < 10) : null,
+                warmRssMaxMiB = rssMiB.Max(), rssTargetMet = rssMiB.Max() <= 1.8 * 1024,
+                rssMiBAtOneSecondIntervals = rssMiB,
+                fullBuilds = after.FullBuilds - before.FullBuilds, catalogPages = after.CatalogPages - before.CatalogPages,
+                threadReads = after.ThreadReads - before.ThreadReads, manifestChecks = after.ManifestChecks - before.ManifestChecks,
+                archivePagerEstimateMiB = readDelta.ArchivePagerEstimate / 1048576.0,
+                receiptReadMiB = readDelta.Receipt / 1048576.0
+            });
+        });
+    }
+
     private static async Task RunArchiveIndexAsync(MainWindow owner, Recorder recorder)
     {
         // A separate synthetic catalog keeps the shell's background refresh from winning the measured cold or delta run.
@@ -483,7 +546,7 @@ internal static class MediaScaleBenchmark
         MediaLibrarySnapshot? baseline = null;
         await recorder.StepAsync("5 archive index", "background build without snapshot", async () =>
         {
-            if (await cold.Initial != null) throw new InvalidOperationException("The cold index fixture already has a snapshot.");
+            if (await cold.ReadAsync(lifetime.Token) != null) throw new InvalidOperationException("The cold index fixture already has a snapshot.");
             Stopwatch watch = Stopwatch.StartNew();
             baseline = await cold.RefreshAsync().WaitAsync(Long);
             if (baseline.ArchiveThreads.Count != 800 || baseline.Entries.Count != 50_000
@@ -541,16 +604,39 @@ internal static class MediaScaleBenchmark
 
         await recorder.StepAsync("5 archive index", "reconcile five changed thread revisions", async () =>
         {
+            ArchiveIndexWork before = cold.Work;
+            MediaReadTotals reads = MediaReadAttribution.Capture();
             for (int i = 0; i < 5; i++)
                 await catalog.UpdateObservedTitleAsync(MediaScaleFixture.ThreadId(i), $"Archive delta {i}", lifetime.Token);
             Stopwatch watch = Stopwatch.StartNew();
-            MediaLibrarySnapshot delta = await cold.RefreshAsync().WaitAsync(Long);
+            await cold.PollAsync().WaitAsync(Long);
+            MediaLibrarySnapshot delta = cold.Current!;
             double elapsed = watch.Elapsed.TotalMilliseconds;
             var old = baseline!.Threads.ToDictionary(row => row.Thread);
             int changed = delta.Threads.Count(row => !ReferenceEquals(row, old[row.Thread]));
-            if (delta.Threads.Count != 800 || changed != 5 || cold.CacheWrite?.Status != MediaLibraryIndexCacheWriteStatus.Written)
+            ArchiveIndexWork after = cold.Work;
+            if (delta.Threads.Count != 800 || changed != 5 || cold.CacheWrite?.Status != MediaLibraryIndexCacheWriteStatus.Written
+                || after.FullBuilds != before.FullBuilds || after.ThreadReads - before.ThreadReads != 5)
                 throw new InvalidOperationException("The five-thread delta did not retain the 795 unchanged projections.");
-            return (null, new { deltaMs = elapsed, changed, reused = delta.Threads.Count - changed, targetMet = elapsed < 1000 });
+            return (null, new
+            {
+                deltaMs = elapsed, changed, reused = delta.Threads.Count - changed, targetMet = elapsed < 1000,
+                catalogPages = after.CatalogPages - before.CatalogPages, threadReads = after.ThreadReads - before.ThreadReads,
+                archivePagerEstimateMiB = MediaReadAttribution.Capture().Since(reads).ArchivePagerEstimate / 1048576.0
+            });
+        });
+        baseline = null;
+
+        await recorder.StepAsync("5 archive index", "force rebuild of the warm archive", async () =>
+        {
+            MediaLibrarySnapshot previous = cold.Current!;
+            ArchiveIndexWork before = cold.Work;
+            var rebuilt = await cold.RefreshAsync(force: true).WaitAsync(Long);
+            ArchiveIndexWork after = cold.Work;
+            if (!ReferenceEquals(previous, rebuilt) || after.FullBuilds != before.FullBuilds + 1
+                || after.ThreadReads - before.ThreadReads != rebuilt.Threads.Count)
+                throw new InvalidOperationException("The forced rebuild did not read and retain the unchanged warm archive.");
+            return (null, new { threads = rebuilt.Threads.Count, reads = after.ThreadReads - before.ThreadReads });
         });
 
         static SqliteConnection OpenDatabase(string directory, SqliteOpenMode mode)

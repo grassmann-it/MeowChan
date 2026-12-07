@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
@@ -18,6 +19,7 @@ public partial class MainWindow
     private readonly SemaphoreSlim _archiveIndexWake = new(0, 1);
     private Task _archiveIndexWorker = Task.CompletedTask;
     private Task _archiveIndexDrain = Task.CompletedTask;
+    internal ArchiveIndexWork ArchiveIndexWork => _archiveIndex?.Work ?? default;
 
     private void InitializeArchiveIndex()
     {
@@ -40,15 +42,22 @@ public partial class MainWindow
         {
             try
             {
-                do
+                TimeSpan wait = TimeSpan.FromSeconds(15);
+                while (!token.IsCancellationRequested)
                 {
-                    try { await index.RefreshAsync().ConfigureAwait(false); }
-                    catch (Exception error) when (ArchiveIndexCache.IsCacheError(error)) { }
-                    // Downloads normally wake this loop. The periodic pass covers edits from outside the session.
-                    if (await _archiveIndexWake.WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false))
+                    bool signaled = await _archiveIndexWake.WaitAsync(wait, token).ConfigureAwait(false);
+                    if (signaled)
+                    {
                         await Task.Delay(TimeSpan.FromMilliseconds(150), token).ConfigureAwait(false);
+                        _archiveIndexWake.Wait(0, token);
+                    }
+                    ArchiveIndexWork before = index.Work;
+                    try { await index.PollAsync().ConfigureAwait(false); }
+                    catch (Exception error) when (ArchiveIndexCache.IsCacheError(error)) { }
+                    ArchiveIndexWork after = index.Work;
+                    wait = signaled || before.CatalogPages != after.CatalogPages || before.ThreadReads != after.ThreadReads
+                        ? TimeSpan.FromSeconds(15) : TimeSpan.FromSeconds(Math.Min(60, wait.TotalSeconds * 2));
                 }
-                while (!token.IsCancellationRequested);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         }, token);
@@ -56,26 +65,43 @@ public partial class MainWindow
 
     private void WakeArchiveIndex(DesktopSessionProjection? before, DesktopSessionProjection after)
     {
-        if (_archiveIndex == null || _archiveIndexWake.CurrentCount != 0) return;
-        if (before == null || before.View.State != after.View.State || before.CompletedThreadSequence != after.CompletedThreadSequence
-            || ArchiveIndexInputsChanged(before, after)) _archiveIndexWake.Release();
-    }
-
-    private static bool ArchiveIndexInputsChanged(DesktopSessionProjection before, DesktopSessionProjection after)
-    {
-        if (before.View.Threads.Count != after.View.Threads.Count) return true;
-        for (int i = 0; i < after.View.Threads.Count; i++)
+        if (_archiveIndex is not { } index) return;
+        bool wake = before == null || before.View.State != after.View.State;
+        if (before != null && before.CompletedThreadSequence != after.CompletedThreadSequence)
         {
-            var old = before.View.Threads[i];
-            var next = after.View.Threads[i];
-            if (ReferenceEquals(old.Snapshot, next.Snapshot)) continue;
-            if (old.WatchId != next.WatchId || old.Snapshot.CompletedMedia != next.Snapshot.CompletedMedia
-                || old.Snapshot.Content?.CaptureRevision != next.Snapshot.Content?.CaptureRevision
-                || old.Snapshot.DownloadDirectory != next.Snapshot.DownloadDirectory
-                || old.Snapshot.Title != next.Snapshot.Title || old.Snapshot.SourceState != next.Snapshot.SourceState
-                || old.Snapshot.Content?.CaptureEnabled != next.Snapshot.Content?.CaptureEnabled) return true;
+            foreach (var completed in after.RecentCompletedThreads)
+                if (completed.Sequence > before.CompletedThreadSequence) wake |= index.MarkDirty(completed.Id);
         }
-        return false;
+        if (before != null && !ReferenceEquals(before.View.Threads, after.View.Threads))
+        {
+            var oldRows = before.View.Threads;
+            var newRows = after.View.Threads;
+            int i = 0;
+            // Match by watch identity if an insertion or reorder interrupts the common prefix.
+            for (; i < Math.Min(oldRows.Count, newRows.Count) && oldRows[i].WatchId == newRows[i].WatchId; i++)
+            {
+                MarkChanged(oldRows[i], newRows[i]);
+            }
+            if (i < newRows.Count)
+            {
+                var previous = oldRows.Skip(i).ToDictionary(row => row.WatchId);
+                for (; i < newRows.Count; i++) MarkChanged(previous.GetValueOrDefault(newRows[i].WatchId), newRows[i]);
+            }
+            wake |= oldRows.Count != newRows.Count;
+        }
+        if (wake && _archiveIndexWake.CurrentCount == 0) _archiveIndexWake.Release();
+
+        void MarkChanged(DesktopThreadEntry? old, DesktopThreadEntry next)
+        {
+            var snapshot = next.Snapshot;
+            if (ReferenceEquals(old?.Snapshot, snapshot)) return;
+            if (old == null || old.Snapshot.Id != snapshot.Id || old.Snapshot.CompletedMedia != snapshot.CompletedMedia
+                || old.Snapshot.Content?.CaptureRevision != snapshot.Content?.CaptureRevision
+                || old.Snapshot.DownloadDirectory != snapshot.DownloadDirectory
+                || old.Snapshot.Title != snapshot.Title || old.Snapshot.SourceState != snapshot.SourceState
+                || old.Snapshot.Content?.CaptureEnabled != snapshot.Content?.CaptureEnabled)
+                wake |= index.MarkDirty(snapshot.Id);
+        }
     }
 
     private void OnArchiveIndexChanged() => Dispatcher.UIThread.Post(() =>
@@ -89,7 +115,8 @@ public partial class MainWindow
 
     private void OnArchiveIndexFirstTiles(MediaLibrarySnapshot first) => Dispatcher.UIThread.Post(() =>
     {
-        if (!_isClosing && _mediaWorkspaceSelected && !ShellHiddenNow) _mediaPage?.ShowEarlyArchiveTiles(first);
+        if (!_isClosing && _mediaWorkspaceSelected && !ShellHiddenNow && ReferenceEquals(_archiveIndex?.FirstTiles, first))
+            _mediaPage?.ShowEarlyArchiveTiles(first);
     }, DispatcherPriority.Background);
 
     private void StopArchiveIndex()

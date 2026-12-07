@@ -95,13 +95,27 @@ internal sealed class MediaLibrarySnapshot
     internal MediaLibrarySnapshot(IEnumerable<MediaLibraryEntry> entries, IEnumerable<MediaLibraryThreadState> threads,
         IEnumerable<string> warnings, bool complete, IEnumerable<MediaLibraryManifestState>? providerManifests = null,
         IReadOnlyList<ArchiveThreadSummary>? archiveThreads = null)
+        : this(Array.AsReadOnly(entries.ToArray()), Array.AsReadOnly(threads.ToArray()), Array.AsReadOnly(warnings.ToArray()),
+            complete, Array.AsReadOnly(providerManifests?.ToArray() ?? Array.Empty<MediaLibraryManifestState>()),
+            archiveThreads ?? Array.Empty<ArchiveThreadSummary>())
     {
-        Entries = Array.AsReadOnly(entries.ToArray());
-        Threads = Array.AsReadOnly(threads.ToArray());
-        Warnings = Array.AsReadOnly(warnings.ToArray());
+    }
+
+    internal static MediaLibrarySnapshot FromSharedEntries(IReadOnlyList<MediaLibraryEntry> entries,
+        IReadOnlyList<MediaLibraryThreadState> threads, IReadOnlyList<string> warnings, bool complete,
+        IReadOnlyList<MediaLibraryManifestState> providerManifests, IReadOnlyList<ArchiveThreadSummary> archiveThreads) =>
+        new(entries, threads, warnings, complete, providerManifests, archiveThreads);
+
+    private MediaLibrarySnapshot(IReadOnlyList<MediaLibraryEntry> entries, IReadOnlyList<MediaLibraryThreadState> threads,
+        IReadOnlyList<string> warnings, bool complete, IReadOnlyList<MediaLibraryManifestState> providerManifests,
+        IReadOnlyList<ArchiveThreadSummary> archiveThreads)
+    {
+        Entries = entries;
+        Threads = threads;
+        Warnings = warnings;
         Complete = complete;
-        ProviderManifests = Array.AsReadOnly(providerManifests?.ToArray() ?? Array.Empty<MediaLibraryManifestState>());
-        ArchiveThreads = archiveThreads ?? Array.Empty<ArchiveThreadSummary>();
+        ProviderManifests = providerManifests;
+        ArchiveThreads = archiveThreads;
     }
 
     internal static MediaLibrarySnapshot Empty { get; } = new(Array.Empty<MediaLibraryEntry>(),
@@ -129,8 +143,13 @@ internal sealed class MediaLibrarySnapshot
         if (ReferenceEquals(left, right)) return true;
         if (left == null || right == null || left.Entries.Count != right.Entries.Count || left.Threads.Count != right.Threads.Count
             || left.ProviderManifests.Count != right.ProviderManifests.Count) return false;
-        for (int index = 0; index < left.Entries.Count; index++)
-            if (!ReferenceEquals(left.Entries[index], right.Entries[index]) && left.Entries[index] != right.Entries[index]) return false;
+        if (!ReferenceEquals(left.Entries, right.Entries))
+        {
+            using var a = left.Entries.GetEnumerator();
+            using var b = right.Entries.GetEnumerator();
+            while (a.MoveNext() && b.MoveNext())
+                if (!ReferenceEquals(a.Current, b.Current) && a.Current != b.Current) return false;
+        }
         for (int index = 0; index < left.Threads.Count; index++)
             if (!SameState(left.Threads[index], right.Threads[index])) return false;
         return SameManifests(left.ProviderManifests, right.ProviderManifests);
@@ -222,10 +241,10 @@ internal static class MediaLibraryIndexBuilder
         ILookup<ResourceId, MediaLibraryEntry> priorEntries = ((archiveIndex == null ? previous : null)?.Entries ?? Array.Empty<MediaLibraryEntry>())
             .ToLookup(entry => entry.Thread);
 
-        List<MediaLibraryEntry> entries = archiveIndex?.Entries.ToList() ?? new();
-        List<MediaLibraryThreadState> states = archiveIndex?.Threads.ToList() ?? new();
+        List<MediaLibraryEntry> entries = new();
+        List<MediaLibraryThreadState> states = new();
         List<string> warnings = archiveIndex?.Warnings.ToList() ?? new();
-        List<ArchiveThreadSummary> summaries = archiveIndex?.ArchiveThreads.ToList() ?? new();
+        List<ArchiveThreadSummary> summaries = new();
         bool complete = archiveIndex?.Complete ?? true, foundMedia = false;
         void AddEntry(MediaLibraryEntry entry)
         {
@@ -276,34 +295,9 @@ internal static class MediaLibraryIndexBuilder
                     progress?.Report(new(done, threads.Count, reused));
                     continue;
                 }
-                List<MediaAssetSnapshot> threadManifests = new();
-                List<MediaLibraryManifestState> manifestStates = new();
-                bool threadComplete = true;
-                foreach (string directory in directories)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    try
-                    {
-                        MediaManifestRead read = await manifests.ReadAsync(directory, cancellationToken).ConfigureAwait(false);
-                        MediaAssetSnapshot manifest = read.Snapshot;
-                        threadManifests.Add(manifest);
-                        string? generation = manifest.HasReservedAssets ? null : manifest.Generation;
-                        if (manifest.Status == MediaManifestStatus.Missing && manifests.AreManifestsMissing(directory))
-                            generation = MissingManifest;
-                        manifestStates.Add(new(directory, generation) { Identity = read.Identity });
-                        if (manifest.Status == MediaManifestStatus.Corrupt) { threadComplete = false; Warn(Describe(summary.Id) + ": media manifest is damaged."); }
-                    }
-                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
-                    {
-                        // Captured attachments of this directory then appear as missing; never invented as present.
-                        manifestStates.Add(new(directory, null));
-                        threadComplete = false;
-                        Warn(Describe(summary.Id) + ": media folder could not be read.");
-                    }
-                }
-                MediaLibraryThreadState state = new(summary.Id, summary.Revision, manifestStates.AsReadOnly(), threadComplete);
-                if (threadComplete && prior != null && SameState(prior, state))
+                var (state, threadManifests) = await ReadThreadManifestsAsync(summary, directories, manifests, Warn, cancellationToken)
+                    .ConfigureAwait(false);
+                if (state.Complete && prior != null && SameState(prior, state))
                 {
                     entries.AddRange(priorEntries[summary.Id]);
                     reused++;
@@ -353,7 +347,7 @@ internal static class MediaLibraryIndexBuilder
                 }
                 if (!state.Complete) complete = false;
                 if (emitManifest == null) states.Add(state);
-                else foreach (var manifest in manifestStates) emitManifest(manifest);
+                else foreach (var manifest in state.Manifests) emitManifest(manifest);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
@@ -449,7 +443,49 @@ internal static class MediaLibraryIndexBuilder
             }
         }
         if (noArchive != null && entries.Count == 0 && !foundMedia) throw noArchive;
+        if (archiveIndex != null)
+        {
+            IReadOnlyList<MediaLibraryEntry> combined = entries.Count == 0 ? archiveIndex.Entries
+                : new SegmentedMediaEntries([archiveIndex.Entries, entries.AsReadOnly()]);
+            return MediaLibrarySnapshot.FromSharedEntries(combined, archiveIndex.Threads, warnings.AsReadOnly(),
+                complete, Array.AsReadOnly(providerManifests.ToArray()), archiveIndex.ArchiveThreads);
+        }
         return new MediaLibrarySnapshot(entries, states, warnings, complete, providerManifests, summaries.AsReadOnly());
+    }
+
+    internal static async Task<(MediaLibraryThreadState State, IReadOnlyList<MediaAssetSnapshot> Manifests)> ReadThreadManifestsAsync(
+        ArchiveThreadSummary summary, IReadOnlyList<string> directories, MediaManifestCache manifests,
+        Action<string> warn, CancellationToken token)
+    {
+        List<MediaAssetSnapshot> snapshots = new(directories.Count);
+        List<MediaLibraryManifestState> states = new(directories.Count);
+        bool complete = true;
+        foreach (string directory in directories)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                MediaManifestRead read = await manifests.ReadAsync(directory, token).ConfigureAwait(false);
+                MediaAssetSnapshot manifest = read.Snapshot;
+                snapshots.Add(manifest);
+                string? generation = manifest.HasReservedAssets ? null : manifest.Generation;
+                if (manifest.Status == MediaManifestStatus.Missing && manifests.AreManifestsMissing(directory))
+                    generation = MissingManifest;
+                states.Add(new(directory, generation) { Identity = read.Identity });
+                if (manifest.Status == MediaManifestStatus.Corrupt)
+                {
+                    complete = false;
+                    warn(Describe(summary.Id) + ": media manifest is damaged.");
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                states.Add(new(directory, null));
+                complete = false;
+                warn(Describe(summary.Id) + ": media folder could not be read.");
+            }
+        }
+        return (new(summary.Id, summary.Revision, states.AsReadOnly(), complete), snapshots);
     }
 
     private static async IAsyncEnumerable<(ArchiveThreadSummary, IReadOnlyList<string>?)> EnumerateThreads(
@@ -557,22 +593,22 @@ internal static class MediaLibraryIndexBuilder
     }
 
     // Reuse by generation: the identity is bookkeeping about how the generation was learned, not part of what was read.
-    private static bool SameState(MediaLibraryThreadState prior, MediaLibraryThreadState current) =>
+    internal static bool SameState(MediaLibraryThreadState prior, MediaLibraryThreadState current) =>
         prior.Revision == current.Revision && prior.Manifests.Count == current.Manifests.Count
         && prior.Manifests.Zip(current.Manifests).All(pair => pair.First.Directory == pair.Second.Directory
             && pair.First.Generation == pair.Second.Generation && pair.First.Generation != null);
 
     // True only when every folder is the same as before, in the same order, and each manifest file still has the identity
     // it had while the recorded generation was read. Anything unknown (no identity, a custom opener) means "read it".
-    private static bool Unchanged(MediaLibraryThreadState prior, IReadOnlyList<string> directories, MediaManifestCache manifests,
+    private static bool Unchanged(MediaLibraryThreadState prior, IReadOnlyList<string>? directories, MediaManifestCache manifests,
         CancellationToken cancellationToken)
     {
-        if (!manifests.UsesIdentity || prior.Manifests.Count != directories.Count) return false;
-        for (int index = 0; index < directories.Count; index++)
+        if (!manifests.UsesIdentity || directories != null && prior.Manifests.Count != directories.Count) return false;
+        for (int index = 0; index < prior.Manifests.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             MediaLibraryManifestState state = prior.Manifests[index];
-            if (!string.Equals(state.Directory, directories[index], StringComparison.Ordinal) || state.Generation == null)
+            if (state.Generation == null || directories != null && !string.Equals(state.Directory, directories[index], StringComparison.Ordinal))
                 return false;
             if (state.Generation == MissingManifest)
             {
@@ -583,7 +619,10 @@ internal static class MediaLibraryIndexBuilder
         return true;
     }
 
-    private static string Describe(ResourceId id) => id.Source + " /" + id.Board + "/ " + id.Thread;
+    internal static bool ManifestsUnchanged(MediaLibraryThreadState prior, MediaManifestCache manifests, CancellationToken token) =>
+        prior.Complete && Unchanged(prior, null, manifests, token);
+
+    internal static string Describe(ResourceId id) => id.Source + " /" + id.Board + "/ " + id.Thread;
 
     /// <summary>
     /// The index entry of one gallery occurrence of a saved file. The thread's own media tab uses it to hand its selection to the

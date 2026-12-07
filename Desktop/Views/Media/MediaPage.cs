@@ -151,7 +151,7 @@ public sealed partial class MediaPage : UserControl
     internal MediaMenuSession? MediaMenuSession => _mediaMenuPresenter.Session;
     internal Task BuildTask { get; private set; } = Task.CompletedTask;
     internal ArchiveIndexSession? ArchiveIndex { get; init; }
-    private MediaLibrarySnapshot? _archiveIndexShown;
+    private WeakReference<MediaLibrarySnapshot>? _archiveIndexShown;
     private bool _archiveIndexPending;
     /// <summary>At most this often (5 times a second) does a running build update the status line (the build reports once per thread).</summary>
     internal static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(200);
@@ -338,7 +338,8 @@ public sealed partial class MediaPage : UserControl
         UpdateSearchTip();
         RefreshTagQueue(load: true);
         // A known change may have happened after the in-flight build read its inputs.
-        Task build = _building != null && !rebuild ? BuildTask : (BuildTask = BuildAsync(force: false, refresh: !rebuild));
+        Task build = _building != null && !rebuild ? BuildTask
+            : (BuildTask = BuildAsync(force: false, refresh: !rebuild, usePublishedArchive: !rebuild));
         return restoreFilterOptions ? Task.WhenAll(build, RestoreFilterOptionsAsync()) : build;
     }
 
@@ -366,7 +367,7 @@ public sealed partial class MediaPage : UserControl
             SetSnapshot(MediaLibrarySnapshot.Empty, providerEntries: 0);
             Present(keepView: true, boundaryChanged: true);
         }
-        else if (visible && !ReferenceEquals(snapshot, _archiveIndexShown))
+        else if (visible && (_archiveIndexShown?.TryGetTarget(out var shown) != true || !ReferenceEquals(snapshot, shown)))
         {
             if (_building != null) _archiveIndexPending = true;
             else BuildTask = BuildAsync(force: false, refresh: true, usePublishedArchive: true);
@@ -452,7 +453,7 @@ public sealed partial class MediaPage : UserControl
                 var scan = Task.Run(async () =>
                 {
                     MediaLibrarySnapshot? latest = archive == null ? null
-                        : (usePublishedArchive ? archive.Current : null)
+                        : (usePublishedArchive ? archive.ReadValidated() : null)
                             ?? await archive.RefreshAsync(force).WaitAsync(building.Token).ConfigureAwait(false);
                     MediaLibrarySnapshot index = await MediaLibraryIndexBuilder.BuildAsync(_openReader, manifests,
                         previous, progress, building.Token, readBooru, readImports, readFolders,
@@ -476,7 +477,7 @@ public sealed partial class MediaPage : UserControl
             _progress = null;
             if (archive != null)
             {
-                _archiveIndexShown = usedArchive;
+                _archiveIndexShown = usedArchive == null ? null : new(usedArchive);
                 _cacheWrite = archive.CacheWrite;
             }
             if (changed) SetSnapshot(built, providers);
