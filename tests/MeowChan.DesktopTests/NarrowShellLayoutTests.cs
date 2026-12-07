@@ -253,9 +253,13 @@ public sealed class NarrowShellLayoutTests : IDisposable
     [Fact]
     public void TheReservedRateIsTheWidestRateText()
     {
-        Assert.Equal("9.99 MiB/s", HeaderMonitorFit.WidestRateText());
-        Assert.True(DialogFooterBudgetTests.Em(HeaderMonitorFit.WidestRateText()) >= DialogFooterBudgetTests.Em(ByteUnits.Rate(512 * 1024)));
+        Assert.Contains("999.99 MiB/s", ByteUnits.RateWidthSamples(fixedDecimals: true, "."));
+        Assert.Contains("999,99 MiB/s", ByteUnits.RateWidthSamples(fixedDecimals: true, ","));
+        Assert.True(RateWidthEm() >= DialogFooterBudgetTests.Em(ByteUnits.LiveRate(512 * 1024)));
     }
+
+    private static double RateWidthEm() =>
+        ByteUnits.RateWidthSamples(fixedDecimals: true, Texts.Culture.NumberFormat.NumberDecimalSeparator).Max(DialogFooterBudgetTests.Em);
 
     // The header XAML (WorkspaceHeader, Workspace.Size.HeaderIcon, Workspace.Size.Caption) with the per-glyph model: brand, three header icons, the
     // menu and the three caption buttons; the words in the caption step (11 dip), the brand in 19 dip semibold, the version in 12 dip.
@@ -266,7 +270,7 @@ public sealed class NarrowShellLayoutTests : IDisposable
     private static double Display(IoStatsDisplay.HeaderLayout layout) => HeaderMonitorFit.Width(layout,
         DialogFooterBudgetTests.Em(Texts.T("stats.header.down")) * 11, DialogFooterBudgetTests.Em(Texts.T("stats.header.up")) * 11,
         DialogFooterBudgetTests.Em(Texts.T("stats.header.read")) * 11, DialogFooterBudgetTests.Em(Texts.T("stats.header.write")) * 11,
-        DialogFooterBudgetTests.Em(HeaderMonitorFit.WidestRateText()) * 11);
+        RateWidthEm() * 11);
 
     [Fact]
     public void EnglishKeepsTheDisplayAtTheSimpleMinimumWidth()
@@ -306,7 +310,7 @@ public sealed class NarrowShellLayoutTests : IDisposable
     {
         string transfer = Source("Desktop/Shell/MainWindow.Transfer.cs");
         Assert.Contains("&& HeaderMonitorFitsMeasured(room, fixedParts, gap);", transfer);
-        Assert.Contains("fixedParts += statusWidth + gap", transfer);
+        Assert.Contains("fixedParts += statusWidth + TitleBarMonitor.Spacing", transfer);
         Assert.Contains("ApplyHeaderMonitorVisibility(); // the words of another language", transfer);
         XDocument main = XDocument.Parse(Source("Desktop/Shell/MainWindow.axaml"));
         XElement header = Named(main, "WorkspaceHeader");

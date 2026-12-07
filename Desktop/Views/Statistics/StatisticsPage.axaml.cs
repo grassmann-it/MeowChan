@@ -143,6 +143,8 @@ public partial class StatisticsPage : UserControl, IDisposable
         DiskRatesTitle.Text = IoStatsDisplay.DiskTitle();
         DiskReadCaption.Text = Texts.T("stats.header.read");
         DiskWriteCaption.Text = Texts.T("stats.header.write");
+        string[] rateSamples = ByteUnits.RateWidthSamples(fixedDecimals: false, Texts.Culture.NumberFormat.NumberDecimalSeparator).ToArray();
+        NetValue.ReserveTexts = NetUpValue.ReserveTexts = DiskReadValue.ReserveTexts = DiskWriteValue.ReserveTexts = rateSamples;
         RequestsCaption.Text = Texts.T("stats.metric.requests");
         NetTitle.Text = Texts.T("stats.metric.net");
         DiskWriteTitle.Text = Texts.T("stats.metric.diskWrite");

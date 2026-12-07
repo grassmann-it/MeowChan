@@ -141,12 +141,12 @@ public partial class MainWindow
         grid.RowSpacing = 0;
         grid.ColumnDefinitions[0].SharedSizeGroup = "HeaderIoLabel";
         grid.ColumnDefinitions[1].SharedSizeGroup = "HeaderIoRate";
-        grid.ColumnDefinitions[1].MinWidth = 56;
+        grid.ColumnDefinitions[1].MinWidth = HeaderMonitorFit.RateMinimum;
         if (!stacked)
         {
             grid.ColumnDefinitions[2].SharedSizeGroup = "HeaderIoLabel2";
             grid.ColumnDefinitions[3].SharedSizeGroup = "HeaderIoRate";
-            grid.ColumnDefinitions[3].MinWidth = 56;
+            grid.ColumnDefinitions[3].MinWidth = HeaderMonitorFit.RateMinimum;
         }
         Grid.SetRow(firstWord, 0); Grid.SetColumn(firstWord, 0);
         Grid.SetRow(firstValue, 0); Grid.SetColumn(firstValue, 1);
@@ -266,7 +266,17 @@ public partial class MainWindow
         }
     }
 
-    private readonly System.Collections.Generic.Dictionary<(string Text, double Size, string Family, FontWeight Weight), double> _headerTextWidths = new();
+    private readonly record struct HeaderTextStyle(Typeface Typeface, double Size, FontFeatureCollection? Features,
+        double LetterSpacing, FlowDirection FlowDirection)
+    {
+        internal static HeaderTextStyle For(TextBlock text) =>
+            new(new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch), text.FontSize,
+                text.FontFeatures, text.LetterSpacing, text.FlowDirection);
+    }
+
+    private readonly System.Collections.Generic.Dictionary<(string Text, HeaderTextStyle Style), double> _headerTextWidths = new();
+    private (HeaderTextStyle Style, string DecimalSeparator)? _headerRateWidthKey;
+    private double _headerRateWidth;
 
     private readonly System.Collections.Generic.Dictionary<Control, double> _titleBarBadgeWidths = new();
     private double _titleBarBadgeScale;
@@ -325,7 +335,7 @@ public partial class MainWindow
         double monitor = HeaderMonitorFit.Width(_headerLayout,
             HeaderWordWidth(TransferDownMark, TransferDownMarker), HeaderWordWidth(TransferUpMark, TransferUpMarker),
             HeaderWordWidth(TransferReadMark, TransferReadMarker), HeaderWordWidth(TransferWriteMark, TransferWriteMarker),
-            HeaderTextWidth(HeaderMonitorFit.WidestRateText(), TransferSpeedLabel),
+            ReserveHeaderRateWidth(),
             _headerRateType.ShowTitle ? HeaderTextWidth(TransferNetworkTitle.Text ?? string.Empty, TransferNetworkTitle) : 0,
             _headerRateType.ShowTitle ? HeaderTextWidth(TransferDiskTitle.Text ?? string.Empty, TransferDiskTitle) : 0);
         return HeaderMonitorFit.Fits(room, fixedParts, monitor, gap);
@@ -334,23 +344,44 @@ public partial class MainWindow
     private double HeaderWordWidth(TextBlock word, Control marker) =>
         _headerIcons ? (double.IsNaN(marker.Width) ? marker.DesiredSize.Width : marker.Width) : HeaderTextWidth(word.Text ?? string.Empty, word);
 
+    private double ReserveHeaderRateWidth()
+    {
+        var key = (Style: HeaderTextStyle.For(TransferSpeedLabel), DecimalSeparator: Texts.Culture.NumberFormat.NumberDecimalSeparator);
+        if (_headerRateWidthKey == key) return _headerRateWidth;
+
+        double width = HeaderMonitorFit.RateMinimum;
+        // The labels share their typography. Check every digit for custom fonts without tabular figures.
+        for (char digit = '0'; digit <= '9'; digit++)
+            foreach (string sample in ByteUnits.RateWidthSamples(fixedDecimals: true, key.DecimalSeparator, digit))
+                width = Math.Max(width, MeasureHeaderText(sample, key.Style));
+
+        TransferSpeedLabel.Width = TransferUploadLabel.Width = TransferDiskReadLabel.Width = TransferDiskLabel.Width = width;
+        _headerRateWidthKey = key;
+        return _headerRateWidth = width;
+    }
+
     /// <summary>The natural width of <paramref name="text"/> in the font of <paramref name="reference"/> (tabular figures included), cached.</summary>
     private double HeaderTextWidth(string text, TextBlock reference)
     {
         if (text.Length == 0) return 0;
-        var key = (text, reference.FontSize, reference.FontFamily.ToString(), reference.FontWeight);
+        var key = (Text: text, Style: HeaderTextStyle.For(reference));
         if (_headerTextWidths.TryGetValue(key, out double known)) return known;
-        TextBlock probe = new()
-        {
-            Text = text, FontFamily = reference.FontFamily, FontSize = reference.FontSize, FontWeight = reference.FontWeight,
-            FontStyle = reference.FontStyle, FontStretch = reference.FontStretch, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.None
-        };
-        if (reference.FontFeatures != null) probe.FontFeatures = reference.FontFeatures;
-        probe.Measure(Size.Infinity);
-        double width = Math.Ceiling(probe.DesiredSize.Width);
+        double width = MeasureHeaderText(text, key.Style);
         if (_headerTextWidths.Count >= 128) _headerTextWidths.Clear();
         _headerTextWidths[key] = width;
         return width;
+    }
+
+    private static double MeasureHeaderText(string text, HeaderTextStyle style)
+    {
+        TextBlock probe = new()
+        {
+            Text = text, FontFamily = style.Typeface.FontFamily, FontSize = style.Size, FontWeight = style.Typeface.Weight,
+            FontStyle = style.Typeface.Style, FontStretch = style.Typeface.Stretch, FontFeatures = style.Features,
+            FlowDirection = style.FlowDirection, LetterSpacing = style.LetterSpacing
+        };
+        probe.Measure(Size.Infinity);
+        return Math.Ceiling(probe.DesiredSize.Width);
     }
 
     private void StopSpeedSampling()
@@ -371,7 +402,10 @@ public partial class MainWindow
 
     private void OnHeaderTypeChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (_headerTypeRefreshPending || (e.Property != TextBlock.FontFamilyProperty && e.Property != TextBlock.FontSizeProperty)) return;
+        if (_headerTypeRefreshPending || (e.Property != TextBlock.FontFamilyProperty && e.Property != TextBlock.FontSizeProperty
+            && e.Property != TextBlock.FontWeightProperty && e.Property != TextBlock.FontStyleProperty
+            && e.Property != TextBlock.FontStretchProperty && e.Property != TextBlock.FontFeaturesProperty
+            && e.Property != TextBlock.LetterSpacingProperty && e.Property != FlowDirectionProperty)) return;
         _headerTypeRefreshPending = true;
         Dispatcher.UIThread.Post(() =>
         {
@@ -466,7 +500,7 @@ public partial class MainWindow
 
     private static void SetHeaderRate(TextBlock label, double bytesPerSecond)
     {
-        string text = ByteUnits.Rate(bytesPerSecond);
+        string text = ByteUnits.LiveRate(bytesPerSecond);
         if (label.Text != text) label.Text = text;
     }
 

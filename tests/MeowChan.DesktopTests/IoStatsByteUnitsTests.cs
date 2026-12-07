@@ -56,6 +56,17 @@ public sealed class IoStatsByteUnitsTests
         Assert.Equal(expected, ByteUnits.Rate(rate, En));
 
     [Theory]
+    [InlineData(0, "0 B/s")]
+    [InlineData(999, "999 B/s")]
+    [InlineData(999.5, "0,98 KiB/s")]
+    [InlineData(4 * 1048576d, "4,00 MiB/s")]
+    [InlineData(999.99 * 1048576d, "999,99 MiB/s")]
+    [InlineData(999.995 * 1048576d, "0,98 GiB/s")]
+    [InlineData(double.MaxValue, ">999 YiB/s")]
+    public void LiveRateUsesTwoLocalizedDecimalsForScaledUnits(double rate, string expected) =>
+        Assert.Equal(expected, ByteUnits.LiveRate(rate, De));
+
+    [Theory]
     [InlineData(9.9949d, "9.99 KiB/s")]
     [InlineData(9.995d, "10 KiB/s")]
     [InlineData(10d, "10 KiB/s")]

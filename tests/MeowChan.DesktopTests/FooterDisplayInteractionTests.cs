@@ -5,6 +5,8 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -14,6 +16,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.Updates;
+using MeowChan.DesktopTests.Support;
 using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
@@ -238,6 +241,55 @@ public sealed class FooterDisplayInteractionTests
         Assert.Equal(IoStatsVisibility.Window, window.IoStatsClaim);
         AssertNavigationOnly(window);
     }, headerGraph: IoStatsDisplay.HeaderGraphText);
+
+    [Theory]
+    [InlineData(IoStatsDisplay.HeaderGraphNetworkAndDisk)]
+    [InlineData(IoStatsDisplay.HeaderGraphSideBySide)]
+    public void LiveRatesKeepBothGraphsAndCountersAtTheSamePixels(string headerGraph) => WithWindow((window, _, source, clock) =>
+    {
+        window.SetRenderScaling(2);
+        BooruReviewTestPlatform.Resize(window, 1920);
+        StackPanel monitor = Find<StackPanel>(window, "TitleBarMonitor");
+        StackPanel status = Find<StackPanel>(window, "TitleBarStatus");
+        IoGraph[] graphs = [Find<IoGraph>(window, "TransferSpeedGraph"), Find<IoGraph>(window, "TransferDiskGraph")];
+        TextBlock[] labels = [Find<TextBlock>(window, "TransferSpeedLabel"), Find<TextBlock>(window, "TransferUploadLabel"),
+            Find<TextBlock>(window, "TransferDiskReadLabel"), Find<TextBlock>(window, "TransferDiskLabel")];
+        Control[] parts = [monitor, status, .. graphs, .. labels];
+        Assert.All(parts, part => Assert.True(part.IsEffectivelyVisible, part.Name));
+        monitor.Background = Brushes.Black;
+        foreach (IoGraph graph in graphs)
+        {
+            // Compare the rendered grid lines while the sampled curves change shape underneath.
+            graph.GuideStroke = Brushes.White;
+            graph.Stroke = graph.SecondaryStroke = graph.Fill = Brushes.Transparent;
+        }
+
+        const long MiB = 1024 * 1024;
+        (long Bytes, string Text)[] samples =
+        [
+            (0, "0 B/s"), ((long)(3.93 * 1024), "3.93 KiB/s"), ((long)(3.93 * MiB), "3.93 MiB/s"),
+            (4 * MiB, "4.00 MiB/s"), (999 * MiB, "999.00 MiB/s"), ((long)(999.99 * MiB), "999.99 MiB/s"), (0, "0 B/s")
+        ];
+        PixelRect[]? referenceBounds = null;
+        Rect[]? referenceInk = null;
+        foreach (var sample in samples)
+        {
+            source.Add("fixture", net: sample.Bytes, netUp: sample.Bytes, diskRead: sample.Bytes, diskWritten: sample.Bytes);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            ContextGestures.Settle(window);
+            Assert.All(labels, label => Assert.Equal(sample.Text, label.Text));
+
+            double scale = window.RenderScaling;
+            PixelRect[] bounds = parts.Select(part => PixelRect.FromRect(BoundsIn(part, window), scale)).ToArray();
+            using WriteableBitmap frame = Assert.IsType<WriteableBitmap>(window.CaptureRenderedFrame());
+            Rect[] ink = graphs.Select(graph => IconInkProbe.Measure(frame, BoundsIn(graph, window), scale).Bounds).ToArray();
+            referenceBounds ??= bounds;
+            referenceInk ??= ink;
+            Assert.Equal(referenceBounds, bounds);
+            Assert.Equal(referenceInk, ink);
+        }
+        return Task.CompletedTask;
+    }, headerGraph: headerGraph);
 
     [Fact]
     public void TheTitleBarSwitchUsesTheSettingsDraftWithoutAddingAFooterFallback() => WithWindow(async (window, session, _, _) =>

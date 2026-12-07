@@ -14,19 +14,12 @@ namespace MeowChan.Desktop;
 /// <remarks>
 /// The numbers mirror the header XAML and <c>MainWindow.ApplyHeaderGraphMode</c>: the button's 6 dip side padding, 4 dip between the
 /// columns of a value matrix, 8 dip before the second direction of a one-line row, the 56 dip floor of a rate column, the graphs and their
-/// gaps. The rate column is reserved for its widest text ("9.99 MiB/s"), not for the current value, so a rising rate never tips a fitting
-/// display over the edge and the decision does not flicker with the traffic.
+/// gaps. The window uses the same measured rate width for the visible columns and for the fit decision.
 /// </remarks>
 internal static class HeaderMonitorFit
 {
     internal const double ButtonPadding = 12, ColumnSpacing = 4, SecondPairGap = 8, RateMinimum = 56;
     internal const double RowGraphWidth = 128, BlockGraphWidth = 120, TextGap = 8, BlockGap = 24;
-
-    /// <summary>A rate whose text is among the widest the value columns show: three significant digits, a separator and a binary unit.</summary>
-    internal const double WidestRateBytesPerSecond = 9.99 * 1024 * 1024;
-
-    /// <summary>The widest rate text in the current language's number format ("9.99 MiB/s", "9,99 MiB/s").</summary>
-    internal static string WidestRateText() => ByteUnits.Rate(WidestRateBytesPerSecond);
 
     /// <summary>
     /// The width in dip of the display for <paramref name="layout"/>: the words (or icons) of each direction and the reserved rate column.
