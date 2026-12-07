@@ -23,12 +23,12 @@ public sealed partial class MediaPage
     private readonly Button _more = new()
     {
         Name = "MediaMore",
-        VerticalAlignment = VerticalAlignment.Center, IsVisible = false, Flyout = new OverflowMenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight }
+        VerticalAlignment = VerticalAlignment.Center, IsVisible = false, Flyout = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight }
     };
     private readonly Button _selMore = new()
     {
         Name = "MediaSelectionMore",
-        VerticalAlignment = VerticalAlignment.Center, IsVisible = false, Flyout = new OverflowMenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight }
+        VerticalAlignment = VerticalAlignment.Center, IsVisible = false, Flyout = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight }
     };
     // The fields of the filter surface that a view may hold back, opened by this toggle until the view changes (R13: nothing is saved).
     private readonly ToggleButton _moreFilters = new() { Name = "MediaMoreFilters", IsVisible = false, Classes = { "bar-flat", "toolbar-toggle" } };
@@ -118,22 +118,21 @@ public sealed partial class MediaPage
         foreach (Control tool in CustomizableHeaderTools())
             ActionToolBar.SetGroup(tool, HeaderMoreGroup(tool));
 
-        ((MenuFlyout)_more.Flyout!).Opening += (_, _) =>
+        var headerMenu = (MenuFlyout)_more.Flyout!;
+        MenuFlyoutContent.PopulateOnOpening(headerMenu, () =>
         {
             _openingHeaderMenu = true;
             try
             {
                 UpdateMediaStampBar();
                 RefreshWorkView();
-                FillMore((MenuFlyout)_more.Flyout!, HeaderOverflow());
+                FillMore(headerMenu, HeaderOverflow());
             }
             finally { _openingHeaderMenu = false; }
-        };
+        });
         _more.GotFocus += (_, e) => { if (ReferenceEquals(e.Source, _more)) _headerResizeFocus = null; };
-        ((MenuFlyout)_selMore.Flyout!).Opening += (_, _) =>
-        {
-            FillMore((MenuFlyout)_selMore.Flyout!, _selectionOverflow);
-        };
+        var selectionMenu = (MenuFlyout)_selMore.Flyout!;
+        MenuFlyoutContent.PopulateOnOpening(selectionMenu, () => FillMore(selectionMenu, _selectionOverflow));
         _moreFilters.IsCheckedChanged += (_, _) => { if (!_localizing) RefreshWorkView(); };
         // The drawn "more" icon in the one icon-only square button (P6); the count in the name is set by UpdateMore.
         WorkViewMoreSurface.Apply(_more, Texts.T("workview.more"));

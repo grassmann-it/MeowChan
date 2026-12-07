@@ -101,7 +101,7 @@ public sealed class ComboBoxThemeQuickWinTests
 
             var popup = Part<Popup>(combo, "PART_Popup");
             Assert.True(popup.IsUsingOverlayLayer);
-            var frame = Assert.IsType<Border>(popup.Child);
+            var frame = Assert.IsType<Border>(PopupContentAssertions.Rendered(popup, "ComboBox template"));
             var scroll = Assert.IsType<ScrollViewer>(frame.Child);
             var comboOrigin = combo.TranslatePoint(default, window)!.Value;
             var frameOrigin = frame.TranslatePoint(default, window)!.Value;

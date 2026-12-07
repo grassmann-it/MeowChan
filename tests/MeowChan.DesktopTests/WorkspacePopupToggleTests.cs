@@ -379,6 +379,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
 
             PressAtFocus(window, Key.F10, RawInputModifiers.Shift);
             ContextMenu media = Assert.IsType<ContextMenu>(viewer.MediaMenu);
+            PopupContentAssertions.Rendered(media, "Gallery media context menu");
             Assert.True(media.IsOpen);
             MenuItem openMore = Find<MenuItem>(media, "gallery.overflow.label");
             Assert.Equal(Texts.T("gallery.overflow.label"), AutomationProperties.GetName(openMore));
@@ -1566,6 +1567,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         Assert.False(isOpen());
         Click(TopLevel.GetTopLevel(opener) ?? window, opener);
         Assert.True(isOpen());
+        PopupContentAssertions.Opened<Control>(window, opener);
         Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(opener));
         string route = TracePopupClick(window, opener);
         logRoute?.Invoke(route);

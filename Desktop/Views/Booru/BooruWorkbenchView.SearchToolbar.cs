@@ -196,7 +196,7 @@ internal sealed partial class BooruWorkbenchView
             new(_openSearch, _openSearchItem),
             new(_ratingButtons, _ratings.Select(rating => rating.Item).ToArray())
         ];
-        menu.Opening += (_, _) =>
+        MenuFlyoutContent.PopulateOnOpening(menu, () =>
         {
             overflowTab = _tabs.SelectedItem;
             SearchMenuTarget target = CaptureSearchMenuTarget();
@@ -207,7 +207,7 @@ internal sealed partial class BooruWorkbenchView
             EffectiveShortcutBindings bindings = ShortcutService.Current;
             foreach (SearchAction action in _searchOptions) action.RefreshGesture(bindings);
             PopulateSearchOptions(menu, target);
-        };
+        });
         menu.Closed += (_, _) =>
         {
             object? closedTab = overflowTab;

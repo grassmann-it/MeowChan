@@ -145,6 +145,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Button menuButton = fixture.Find<Button>("DownloadsIntakeMenuButton");
         var menu = Assert.IsType<MenuFlyout>(menuButton.Flyout);
         menu.ShowAt(menuButton);
+        PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, menuButton);
         MenuItem lastResults = Assert.Single(menu.Items.OfType<MenuItem>(), item =>
             AutomationProperties.GetAutomationId(item) == "DownloadsLastAdmissionResults");
         Assert.False(lastResults.IsVisible);
@@ -195,6 +196,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Press(fixture, window, new KeyGesture(Key.F6));
         Assert.True(flyout.IsOpen);
         Control content = Assert.IsAssignableFrom<Control>(flyout.Content);
+        PopupContentAssertions.Rendered(flyout.Popup, "Downloads admission");
         TextBox report = ById<TextBox>(content, "admission.results");
         Assert.Contains(draft, report.Text);
         Assert.True(report.Focus());
@@ -352,6 +354,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Press(fixture, fixture.Window, new KeyGesture(Key.Enter));
         Flyout flyout = Assert.IsType<Flyout>(filter.Flyout);
         Assert.True(flyout.IsOpen);
+        PopupContentAssertions.Rendered(flyout.Popup, "Downloads status filter");
         Assert.True(all.IsFocused);
         TopLevel popupRoot = TopLevel.GetTopLevel(all)!;
         Press(fixture, popupRoot, new KeyGesture(Key.Down));

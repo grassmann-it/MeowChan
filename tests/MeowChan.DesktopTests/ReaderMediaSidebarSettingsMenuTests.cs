@@ -72,7 +72,7 @@ public sealed class ReaderMediaSidebarSettingsMenuTests
                 Assert.True(menu.IsOpen);
                 Assert.True(gear.IsChecked);
                 Popup popup = Assert.Single(window.OpenedPopups, popup => popup.PlacementTarget == gear);
-                Control presenter = Assert.IsAssignableFrom<Control>(popup.Child);
+                Control presenter = PopupContentAssertions.Rendered(popup, "Reader and Media sidebar settings");
                 TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(presenter));
                 Settle(root);
                 MenuItem[] rows = presenter.GetVisualDescendants().OfType<MenuItem>()

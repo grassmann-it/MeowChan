@@ -62,6 +62,7 @@ public sealed class GalleryLayoutMenuTests : IDisposable
             host.KeyPress(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
             ContextGestures.Settle(host);
             ContextMenu layout = Assert.IsType<ContextMenu>(viewer.LayoutContextMenu);
+            PopupContentAssertions.Rendered(layout, "Gallery layout context menu");
             TopLevel popup = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(layout));
             Assert.True(layout.Items.OfType<MenuItem>().First(item => item.IsEnabled).Focus());
             popup.KeyRelease(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);

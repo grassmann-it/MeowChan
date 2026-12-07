@@ -172,6 +172,7 @@ public sealed class TaggingPageSelectionTests
             ContextGestures.Click(more);
             ContextMenu? current = OpenMenu();
             Assert.True(current?.IsOpen == true, $"More received {clicks} click(s). Item status: {string.Join(" → ", states)}.");
+            PopupContentAssertions.Rendered(current!, "Tagging selection menu");
             return current!;
         }
 

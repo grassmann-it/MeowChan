@@ -59,6 +59,27 @@ public sealed class MediaPageToolbarOverflowTests
     });
 
     [Fact]
+    public void LayoutFlyoutRendersItsSettings() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaPage page = new(_ => throw new InvalidOperationException("The layout menu does not load the library.")) { IsAvailable = true };
+        Window window = new() { Content = page, Width = 1440, Height = 750 };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            Button layout = SidePanelDesignTests.ById<Button>(page, "MediaLayout");
+            ContextGestures.Click(layout);
+            PopupContentAssertions.Rendered(Assert.IsType<Flyout>(layout.Flyout).Popup, "Media layout");
+        }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+        }
+    });
+
+    [Fact]
     public void TheMenuSeparatesNavigationBulkActionsAndManagement() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -89,6 +110,7 @@ public sealed class MediaPageToolbarOverflowTests
             MenuFlyout flyout = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
             flyout.ShowAt(more);
             Assert.True(flyout.IsOpen);
+            PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, more);
             List<List<MenuItem>> groups = [new()];
             foreach (object? item in flyout.Items)
             {

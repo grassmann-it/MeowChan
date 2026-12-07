@@ -116,8 +116,9 @@ public sealed class DialogPlacementRuleTests
                 ContextGestures.Settle(window);
                 Assert.True(ToolTip.GetIsOpen(entry));
                 Popup submenu = Assert.Single(window.OpenedPopups);
+                PopupContentAssertions.Rendered(submenu, "Menu bar submenu");
                 Popup popup = Assert.Single(submenu.OpenedPopups, item => item.PlacementTarget == entry);
-                ToolTip tip = Assert.IsType<ToolTip>(popup.Child);
+                var tip = Assert.IsType<ToolTip>(PopupContentAssertions.Rendered(popup, "Menu item tooltip"));
                 Rect bounds = WorkspaceToolTipTests.Bounds(tip, window);
                 Assert.True(bounds.Left >= row.Right + 6);
             }

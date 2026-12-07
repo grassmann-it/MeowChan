@@ -352,6 +352,7 @@ public sealed class GalleryFooterInteractionTests
         Tick(viewer, age: true);
         Assert.True(footer.IsVisible);
         Assert.True(viewer.IsSlideshowMenuOpen);
+        PopupContentAssertions.Rendered(viewer.SlideshowFlyout.Popup, "Slideshow settings");
 
         Assert.True(viewer.SetSlideshowMenuOpen(false));
         Assert.True(viewer.Focus(NavigationMethod.Tab));

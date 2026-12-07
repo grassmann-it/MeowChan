@@ -181,6 +181,7 @@ public sealed class QuickTagPopoverTests : IDisposable
             try
             {
                 Pump();
+                PopupContentAssertions.Rendered(popover.Flyout.Popup, "Quick tag editor");
                 IdentitySuggestionBox input = Find<IdentitySuggestionBox>("TestQuickTagInput");
                 TextBox editor = Find<TextBox>("TestQuickTagInputEditor");
                 ListBox matches = Find<ListBox>("TestQuickTagInputSuggestions");

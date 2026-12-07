@@ -737,7 +737,7 @@ public sealed class BooruPaginationTests
             ContextGestures.Settle(window);
             Assert.True(flyout.IsOpen);
 
-            FlyoutPresenter presenter = Assert.Single(((Control)flyout.Content!).GetVisualAncestors().OfType<FlyoutPresenter>());
+            var presenter = Assert.IsType<FlyoutPresenter>(PopupContentAssertions.Opened<FlyoutPresenter>(window, anchor));
             TopLevel popup = TopLevel.GetTopLevel(presenter)!;
             // The pointer leaves the button downwards, crosses the gap and enters the menu.
             for (int step = 1; step <= 4; step++)

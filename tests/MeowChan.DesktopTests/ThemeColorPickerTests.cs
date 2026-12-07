@@ -262,6 +262,7 @@ public sealed class ThemeColorPickerUiTests
                 accent.SetPickerOpen(true);
                 Dispatcher.UIThread.RunJobs();
                 Assert.True(accent.IsPickerOpen);
+                PopupContentAssertions.Rendered(accent.PickerFlyout.Popup, "Theme color row picker");
                 Assert.Same(ThemeColorPalette.Light, accent.Picker.ColorView.Palette);
                 Assert.False(accent.Picker.CanReset);
                 Assert.True(accent.Picker.ContrastCard.IsVisible);
@@ -426,7 +427,7 @@ public sealed class ThemeColorPickerUiTests
 
                 Assert.True(flyout.IsOpen);
                 Assert.True(flyout.Popup.IsUsingOverlayLayer);
-                Control presenter = flyout.Popup.Child!;
+                Control presenter = PopupContentAssertions.Rendered(flyout.Popup, "Accent color picker");
                 ThemeColorPicker picker = editor.AccentColorPicker!;
                 TextBlock status = editor.AccentColorStatusText!;
                 Control statusSlot = status.GetVisualParent<Control>()!;
