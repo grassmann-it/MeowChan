@@ -289,6 +289,11 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.True(fixture.Find<TextBlock>("InspectorInfoLastCheck").IsEffectivelyVisible);
             AssertMissing("InspectorInfoNextCheck");
 
+            var nextCheckOnly = bothChecks with { Snapshot = bothChecks.Snapshot with { LastCheckAtUtc = null } };
+            fixture.ShowThreads([nextCheckOnly, failed]);
+            AssertMissing("InspectorInfoLastCheck");
+            Assert.True(fixture.Find<TextBlock>("InspectorInfoNextCheck").IsEffectivelyVisible);
+
             PostFilterRule rule = new(Guid.NewGuid(), true, PostFilterField.Text, PostFilterMatch.Contains,
                 "Opening", PostFilterAction.Stub, false, null, null);
             fixture.Window.ArchivePage.PostFilter.Update(new(1, HiddenPostsAction.Stub, [rule], [], PostFilterStoreState.Ready));
@@ -304,8 +309,12 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.False(fixture.Find<Control>("InspectorProblemsBody").IsEffectivelyVisible);
             AssertMissing("InspectorInfoCreated");
             AssertMissing("InspectorInfoLastCheck");
+            AssertMissing("InspectorInfoNextCheck");
             Assert.NotEqual("2 MiB", size.Text);
             Assert.False(fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
+            Assert.False(fixture.Find<Border>("InspectorInfoSourceCard").IsEffectivelyVisible);
+            Assert.Equal(fixture.Find<Grid>("InspectorInfoSections").Bounds.Width,
+                fixture.Find<Border>("InspectorInfoWatchCard").Bounds.Width, 0);
             AssertWrappingTabs(fixture);
             fixture.Select(1, 2);
             Assert.False(fixture.Find<Control>("InspectorThreadInfo").IsEffectivelyVisible);
@@ -391,6 +400,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Grid metrics = fixture.Find<Grid>("InspectorThreadInfo");
         Border watch = fixture.Find<Border>("InspectorInfoWatchCard");
         Border source = fixture.Find<Border>("InspectorInfoSourceCard");
+        Border quote = fixture.Find<Border>("InspectorInfoExcerptSection");
         Control tabs = fixture.Find<Control>("InspectorPreviewHeader");
         Control settings = fixture.Find<Control>("InspectorMediaSettings");
         TabItem infoTab = fixture.Find<TabItem>("InspectorInfoTab");
@@ -414,6 +424,8 @@ public sealed class InspectorMiniReaderHeaderTests
 
                 Assert.Equal(At(tabs).X, At(metrics).X, 0);
                 Assert.Equal(At(tabs).X, At(infoTab).X, 0);
+                Assert.Equal(At(tabs).X, At(quote).X, 0);
+                Assert.Equal(metrics.Bounds.Width, quote.Bounds.Width, 0);
                 Assert.Equal(At(infoTab).X + infoTab.Bounds.Width, At(postsTab).X, 0);
                 Assert.True(At(mediaTab).X + mediaTab.Bounds.Width <= At(settings).X);
                 if (width < 880)
@@ -436,7 +448,13 @@ public sealed class InspectorMiniReaderHeaderTests
                 Assert.Equal(width == 320 ? 88 : 120, label.Bounds.Width, 0);
                 Assert.Equal(width == 320 ? 8 : 12, At(value).X - At(label).X - label.Bounds.Width, 0);
                 Assert.Same(label, AutomationProperties.GetLabeledBy(value));
-                Assert.True(At(fixture.Find<Button>("InspectorInfoWatchSettings")).Y < At(value).Y);
+                Button settingsAction = fixture.Find<Button>("InspectorInfoWatchSettings");
+                Assert.True(At(settingsAction).Y < At(value).Y);
+                if (width == 560)
+                {
+                    TextBlock heading = fixture.Find<TextBlock>("InspectorInfoWatchHeading");
+                    Assert.InRange(At(heading).Y + heading.Bounds.Height / 2 - At(settingsAction).Y - settingsAction.Bounds.Height / 2, -1, 1);
+                }
             }
         }
     }

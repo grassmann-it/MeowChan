@@ -368,7 +368,7 @@ internal static class BuiltInCatalog
         ("detail.previewPlacementBottom", "Bottom", "Unten"),
         ("detail.infoBoardSource", "Board / source", "Board / Quelle"),
         ("detail.infoCreated", "Created", "Erstellt"),
-        ("detail.infoLastPost", "Last post", "Letzter Post"),
+        ("detail.infoLastPost", "Last post", "Letzter Beitrag"),
         ("detail.infoCounts", "Posts / media / replies", "Posts / Medien / Antworten"),
         ("detail.infoStorage", "Storage used", "Belegter Speicher"),
         ("detail.infoLastCheck", "Last check", "Letzter Check"),
