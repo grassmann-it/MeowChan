@@ -374,12 +374,18 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Equal(first, window.InspectorSplitCurrent!.EntryKey);
         Press(window, Key.Right);
         GalleryEntryKey second = window.InspectorSplitCurrent!.EntryKey;
+        await UntilAsync(downloads, () => media.Picture.Source != null
+            && media.StripIndexes.Any(media.HasStripPicture), "the split picture and a leased strip thumbnail");
         Press(window, Key.Space);
         await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer { CurrentEntry: { } entry }
             && entry.EntryKey == second, "the gallery at the second image");
+        Assert.Null(media.Picture.Source);
+        Assert.Empty(media.StripIndexes);
         Press(window, Key.Escape);
         await UntilAsync(downloads, () => !gallery.IsVisible && window.InspectorSplitCurrent?.EntryKey == second && row.IsFocused,
             "the same image after closing the gallery");
+        await UntilAsync(downloads, () => media.Picture.Source != null
+            && media.StripIndexes.Any(media.HasStripPicture), "the restored split picture and strip");
 
         width.Width = new GridLength(320);
         downloads.Layout();

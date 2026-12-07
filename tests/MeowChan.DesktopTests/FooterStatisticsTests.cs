@@ -23,6 +23,28 @@ public sealed class FooterStatisticsTests : IDisposable
         Texts.SetLanguage("en");
     }
 
+    [Fact]
+    public void RepeatedProjectionWithTheSameFooterActivityReusesThePresentation() =>
+        DownloadWindowFixture.Run(fixture =>
+        {
+            MainWindow window = fixture.Window;
+            window.SessionHost.Config.ShowTitleBarStatus = false;
+            window.SessionHost.Config.ShowFooterStatus = true;
+            window.ApplyFooterDisplayPreferences();
+            DesktopThreadEntry[] entries = Enumerable.Range(1, 200).Select(id =>
+            {
+                DesktopThreadEntry entry = DownloadWindowFixture.Thread(id);
+                return entry with { Snapshot = entry.Snapshot with { Downloads = new(3, 2) } };
+            }).ToArray();
+            fixture.ShowThreads(entries);
+            Assert.Equal(400, window.SessionHost.Projection.StatusActivity.Active);
+            Assert.Equal(600, window.SessionHost.Projection.StatusActivity.Queued);
+            int renders = window.FooterStatisticsRenders;
+            fixture.ShowThreads(entries.Select(entry => entry with
+                { Snapshot = entry.Snapshot with { CompletedMedia = 1 } }).ToArray());
+            Assert.Equal(renders, window.FooterStatisticsRenders);
+        });
+
     [Theory]
     [InlineData("en")]
     [InlineData("de")]

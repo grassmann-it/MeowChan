@@ -78,8 +78,55 @@ public sealed class ToastHostTests
             }
         }
 
+        int discoveries = window.ToastChromeDiscoveries;
+        window.InvalidateArrange();
+        Settle(window);
+        Assert.Equal(discoveries, window.ToastChromeDiscoveries);
+
         Rect InWindow(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
         static void Near(double expected, double actual) => Assert.InRange(actual, expected - 1, expected + 1);
+    });
+
+    [Fact]
+    public void AFailureBurstKeepsOnlyVisibleControlsAndOneOverflowPage() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ToastHost host = new();
+        host.Configure(new Config { ToastVisibleCount = 1 });
+        Window window = new() { Content = host, Width = 700, Height = 750, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            window.Show();
+            FeedbackToastContent undo = new("Undo", "Restore the removed target", null, host.Close,
+                [new FeedbackToastAction("Restore", () => Task.CompletedTask)]);
+            host.Show(undo, NotificationType.Information, null, essential: true);
+            int created = 0;
+            SessionFeedbackStore history = new();
+            for (int i = 0; i < 200; i++)
+            {
+                string message = $"Failure {i}";
+                SessionFeedback? entry = history.Record(FeedbackCategory.Error, "fixture", null, message);
+                host.Show("Error", message, entry, NotificationType.Error, null, () =>
+                {
+                    created++;
+                    return new FeedbackToastContent("Error", message, entry, host.Close);
+                });
+            }
+
+            Settle(window);
+            Assert.Equal(0, created);
+            Assert.Same(undo, Assert.Single(host.GetVisualDescendants().OfType<FeedbackToastContent>()));
+            Assert.Equal(200, history.Entries.Count);
+            Assert.All(history.Entries, entry => Assert.False(history.IsDismissed(entry)));
+
+            Button overflow = Assert.Single(host.GetVisualDescendants().OfType<Button>(), button => button.Name == "ToastOverflow");
+            Assert.Equal(Texts.T("toast.overflow", ToastHost.OrdinaryNoticeLimit), overflow.Content);
+            MenuFlyout menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
+            menu.ShowAt(overflow);
+            Assert.Equal(ToastHost.OverflowPageSize + 1, menu.Items.Count);
+            Assert.Equal(0, created);
+        }
+        finally { window.Close(); }
     });
 
     [Theory]

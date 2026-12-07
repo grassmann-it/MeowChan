@@ -139,9 +139,7 @@ public sealed class PerformanceMonitorHubTests
             activateGlobalCounters: false);
 
         int sampledEvents = 0;
-        int readingUpdates = 0;
         hub.Sampled += () => sampledEvents++;
-        hub.ReadingUpdated += () => readingUpdates++;
 
         using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
         clock.Advance(TimeSpan.Zero);
@@ -167,9 +165,9 @@ public sealed class PerformanceMonitorHubTests
             clock.Advance(TimeSpan.FromSeconds(2));
         }
 
-        // The tray tooltip receives updates while the page's rendering notification stays quiet.
+        // Tray refresh can read the current CPU without a performance-driven notification.
         Assert.Equal(visibleBeforeTray, sampledEvents);
-        Assert.Equal(visibleBeforeTray + 5, readingUpdates);
+        Assert.True(hub.CurrentCpu is { OneCorePercent: > 20 });
         Assert.Equal(5, hub.HiddenSampleCount);
 
         // Restore window from tray

@@ -142,10 +142,7 @@ public partial class MainWindow : Window
             AddHandler(KeyDownEvent, OnKeyDown, handledEventsToo: true);
 
             WorkspaceToasts.Configure(_config);
-            WorkspaceRoot.LayoutUpdated += (_, _) =>
-            {
-                if (WorkspaceToasts.HasNotices) RefreshToastPlacement();
-            };
+            InitializeToastPlacement();
             InitializeSystemNotifications();
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.pages")) InitializeWorkspacePages();
             InitializeReaderGroups(); // URSA-12 shared initialization hunk.

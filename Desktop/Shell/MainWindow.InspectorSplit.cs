@@ -94,7 +94,7 @@ public partial class MainWindow
         };
         InspectorSplitMedia.OpenTagsAsync = EditInspectorSplitTagsAsync;
         InspectorSplitMedia.AddHandler(KeyDownEvent, OnInspectorSplitMediaKey, RoutingStrategies.Tunnel);
-        _inspectorSplitResizeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+        _inspectorSplitResizeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(InspectorVideoPosters.ResizeDelayMilliseconds) };
         _inspectorSplitResizeTimer.Tick += (_, _) =>
         {
             _inspectorSplitResizeTimer.Stop();
@@ -488,12 +488,10 @@ public partial class MainWindow
         _inspectorSplitFollow.Reset();
         if (paused)
         {
-            CancelInspectorSplitLoad();
-            _inspectorSplitStripLoad?.Cancel();
-            _inspectorSplitStripLoad = null;
             _inspectorSplitAnnouncementTimer.Stop();
             InspectorSplitMedia.InvalidateTagEditor();
-            InspectorSplitVideo.Offer(null, null, null, string.Empty);
+            // The entries and selected key remain available for RenderInspectorSplitMedia on return.
+            ClearInspectorSplitPresentation();
         }
         else RenderInspectorSplitMedia();
     }

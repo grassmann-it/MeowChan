@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
@@ -8,6 +9,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -237,38 +239,142 @@ public partial class MainWindow
         _feedbackReturnTarget = new WeakReference<Control>(control);
     }
 
+    private CoalescedUiUpdate _toastPlacementUpdate = null!;
+    private readonly List<Visual> _toastChromeTree = new();
+    private readonly List<Control> _toastObstructions = new();
+    private readonly HashSet<Visual> _toastChromeGeometry = new();
+    private bool _toastChromeDirty;
+    internal int ToastChromeDiscoveries { get; private set; }
+
+    private void InitializeToastPlacement()
+    {
+        _toastPlacementUpdate = new(ApplyToastPlacement, TimeSpan.Zero,
+            post: (apply, _) => Dispatcher.UIThread.Post(apply, DispatcherPriority.Loaded));
+        WorkspaceToasts.StackVisibilityChanged += () =>
+        {
+            if (WorkspaceToasts.HasNotices) InvalidateToastChrome();
+            else StopObservingToastChrome();
+        };
+        Closed += (_, _) =>
+        {
+            _toastPlacementUpdate.Dispose();
+            StopObservingToastChrome();
+        };
+    }
+
     private void RefreshToastPlacement()
     {
         WorkspaceToasts.Configure(_config);
+        if (WorkspaceToasts.HasNotices) _toastPlacementUpdate.Request();
+    }
+
+    private void InvalidateToastChrome()
+    {
+        _toastChromeDirty = true;
+        _toastPlacementUpdate.Request();
+    }
+
+    private void ApplyToastPlacement()
+    {
+        if (!WorkspaceToasts.HasNotices) return;
+        if (_toastChromeDirty)
+        {
+            StopObservingToastChrome();
+            _toastChromeDirty = false;
+            ToastChromeDiscoveries++;
+            FindToastObstructions(WorkspacePages);
+            FindToastObstructions(ReaderHost);
+            FindToastObstructions(GalleryHost);
+            foreach (Visual boundary in new Visual[] { WorkspaceRoot, WorkspaceTitleBarFrame, WorkspaceNavigation })
+            {
+                ObserveToastChrome(boundary, subtree: false);
+                _toastChromeGeometry.Add(boundary);
+            }
+        }
+
         double right = WorkspaceRoot.Bounds.Width;
         double top = 0;
         double bottomInset = 0;
-        FindToastObstructions(WorkspacePages, ref right, ref top, ref bottomInset);
-        FindToastObstructions(ReaderHost, ref right, ref top, ref bottomInset);
-        FindToastObstructions(GalleryHost, ref right, ref top, ref bottomInset);
+        foreach (Control control in _toastObstructions)
+        {
+            if (!control.IsEffectivelyVisible || control.Bounds.Width <= 0
+                || control.TranslatePoint(default, WorkspaceRoot) is not { } origin) continue;
+            if (control.Classes.Contains(ToastHost.RightPaneClass) && origin.X >= 0) right = Math.Min(right, origin.X);
+            if (IsToastHeader(control))
+                top = Math.Max(top, origin.Y + control.Bounds.Height - WorkspaceTitleBarFrame.Bounds.Bottom);
+            if (control.Classes.Contains(ToastHost.BottomBarClass))
+                bottomInset = Math.Max(bottomInset, WorkspaceNavigation.Bounds.Top - origin.Y);
+        }
         WorkspaceToasts.SetObstructions(Math.Max(0, WorkspaceRoot.Bounds.Width - right), top, bottomInset);
     }
 
-    private void FindToastObstructions(Visual visual, ref double right, ref double top, ref double bottomInset)
+    private bool IsToastHeader(Control control) =>
+        control is PageHeader or SectionNavigationControl || ReferenceEquals(control, DownloadsListHeader)
+            || control.Classes.Contains(ToastHost.TopBarClass);
+
+    private void FindToastObstructions(Visual visual)
     {
-        if (!visual.IsEffectivelyVisible) return;
         if (visual is Control control)
         {
-            bool pane = control.Classes.Contains(ToastHost.RightPaneClass);
-            bool header = control is PageHeader or SectionNavigationControl || ReferenceEquals(control, DownloadsListHeader)
-                || control.Classes.Contains(ToastHost.TopBarClass);
-            bool bottomBar = control.Classes.Contains(ToastHost.BottomBarClass);
-            if ((pane || header || bottomBar) && control.Bounds.Width > 0 && control.TranslatePoint(default, WorkspaceRoot) is { } origin)
+            if (IsToastHeader(control) || control.Classes.Contains(ToastHost.RightPaneClass)
+                || control.Classes.Contains(ToastHost.BottomBarClass))
             {
-                if (pane && origin.X >= 0) right = Math.Min(right, origin.X);
-                if (header) top = Math.Max(top, origin.Y + control.Bounds.Height - WorkspaceTitleBarFrame.Bounds.Bottom);
-                if (bottomBar) bottomInset = Math.Max(bottomInset, WorkspaceNavigation.Bounds.Top - origin.Y);
+                ObserveToastChrome(control, subtree: false);
+                _toastObstructions.Add(control);
+                for (Visual? ancestor = control; ancestor != null && _toastChromeGeometry.Add(ancestor); ancestor = ancestor.GetVisualParent())
+                    if (ReferenceEquals(ancestor, WorkspaceRoot)) break;
                 return;
             }
             // Stop at content viewports, including manually built result grids.
             if (control is DataGrid or ListBox or ComboBox or TreeView || control.Classes.Contains(ToastHost.ContentViewportClass)) return;
         }
-        foreach (Visual child in visual.GetVisualChildren()) FindToastObstructions(child, ref right, ref top, ref bottomInset);
+        ObserveToastChrome(visual, subtree: visual.IsEffectivelyVisible);
+        if (!visual.IsEffectivelyVisible) return;
+        foreach (Visual child in visual.GetVisualChildren()) FindToastObstructions(child);
+    }
+
+    private void ObserveToastChrome(Visual visual, bool subtree)
+    {
+        _toastChromeTree.Add(visual);
+        visual.PropertyChanged += OnToastChromePropertyChanged;
+        if (visual is Control control) control.Classes.CollectionChanged += OnToastChromeClassesChanged;
+        if (!subtree) return;
+        if (visual is Panel panel) panel.Children.CollectionChanged += OnToastChromeChildrenChanged;
+        if (visual is TemplatedControl templated) templated.TemplateApplied += OnToastChromeTemplateApplied;
+    }
+
+    private void StopObservingToastChrome()
+    {
+        foreach (Visual visual in _toastChromeTree)
+        {
+            visual.PropertyChanged -= OnToastChromePropertyChanged;
+            if (visual is Control control) control.Classes.CollectionChanged -= OnToastChromeClassesChanged;
+            if (visual is Panel panel) panel.Children.CollectionChanged -= OnToastChromeChildrenChanged;
+            if (visual is TemplatedControl templated) templated.TemplateApplied -= OnToastChromeTemplateApplied;
+        }
+        _toastChromeTree.Clear();
+        _toastChromeGeometry.Clear();
+        _toastObstructions.Clear();
+    }
+
+    private void OnToastChromePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Visual.IsVisibleProperty || e.Property == ContentControl.ContentProperty
+            || e.Property == Decorator.ChildProperty) InvalidateToastChrome();
+        else if (e.Property == Visual.BoundsProperty && sender is Visual visual && _toastChromeGeometry.Contains(visual))
+            _toastPlacementUpdate.Request();
+    }
+
+    private void OnToastChromeTemplateApplied(object? sender, TemplateAppliedEventArgs e) => InvalidateToastChrome();
+    private void OnToastChromeChildrenChanged(object? sender, NotifyCollectionChangedEventArgs e) => InvalidateToastChrome();
+
+    private void OnToastChromeClassesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.Action == NotifyCollectionChangedAction.Reset || HasToastChromeClass(e.NewItems) || HasToastChromeClass(e.OldItems))
+            InvalidateToastChrome();
+
+        static bool HasToastChromeClass(System.Collections.IList? classes) => classes?.OfType<string>()
+            .Any(name => name is ToastHost.RightPaneClass or ToastHost.TopBarClass or ToastHost.BottomBarClass) == true;
     }
 
     // Failures from commands in the viewer need feedback there. Background faults still go to diagnostics.
@@ -298,20 +404,22 @@ public partial class MainWindow
             feedback.Actions is { Count: > 0 }, feedback.Essential)) return;
         TrackFeedbackReturnFocus();
         RefreshToastPlacement();
-        FeedbackToastContent content = new(feedback.Title, feedback.Message, feedback.Entry, toast =>
-        {
-            if (_allowClose) return;
-            if (feedback.Entry != null) DismissShellFeedback(feedback.Entry);
-            WorkspaceToasts.Close(toast);
-        }, feedback.Actions, CopyNotificationTextAsync, CloseAllNotifications);
-        WorkspaceToasts.Show(content, feedback.Type,
+        WorkspaceToasts.Show(feedback.Title, feedback.Message, feedback.Entry, feedback.Type,
             ToastDuration.For(feedback.Type, feedback.Title.Length + feedback.Message.Length, feedback.Actions is { Count: > 0 },
                 _config.GetFeedbackLimitOptions().Clamped()),
-            onClose: () =>
+            () => new FeedbackToastContent(feedback.Title, feedback.Message, feedback.Entry, toast =>
             {
-                if (!_isClosing && !ShellHidden && content.IsKeyboardFocusWithin) RestoreFeedbackDismissFocus();
-            }, essential: feedback.Essential);
+                if (_allowClose) return;
+                if (feedback.Entry != null) DismissShellFeedback(feedback.Entry);
+                WorkspaceToasts.Close(toast);
+            }, feedback.Actions, CopyNotificationTextAsync, CloseAllNotifications),
+            onClose: RestoreFocusAfterToast, essential: feedback.Essential);
     }
+    private void RestoreFocusAfterToast(FeedbackToastContent? content)
+    {
+        if (!_isClosing && !ShellHidden && content?.IsKeyboardFocusWithin == true) RestoreFeedbackDismissFocus();
+    }
+
 }
 
 /// <summary>One toast action with a localized label and an optional catalog icon.</summary>
@@ -331,6 +439,7 @@ internal sealed class FeedbackToastContent : Grid
     private bool _attached;
     private bool _retired;
     private Task? _actionRun;
+    internal bool ActionInProgress => _actionRun is { IsCompleted: false };
     private readonly IReadOnlyList<FeedbackToastAction> _actions;
     private readonly Action<FeedbackToastContent> _dismiss;
 

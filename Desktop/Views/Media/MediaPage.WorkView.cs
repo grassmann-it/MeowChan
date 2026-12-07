@@ -250,10 +250,11 @@ public sealed partial class MediaPage
         _selAddToAlbum.IsEnabled = CanCaptureAlbumSelection;
         SetSelectionAvailability(_checkCollection, _collectionStore != null);
         _checkCollection.IsEnabled = CanCaptureAlbumSelection;
-        FitSelectionLine();
+        QueueSelectionFit();
     }
 
-    private Button[] PageHeaderTools() =>
+    private Button[]? _pageHeaderTools;
+    private Button[] PageHeaderTools() => _pageHeaderTools ??=
     [
         _collections, _albums, _queueWalk, _taggingPageOpen, _booruOpen,
         _tagAllMatches, _stampAllMatches, _queueAll, _exportAll,

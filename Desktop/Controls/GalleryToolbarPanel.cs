@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
@@ -20,6 +22,73 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
     private Func<bool>? _keepOptionalAction;
     private bool _optionalActionOffered;
     private double _optionalActionWidth;
+    private double _optionalActionScale;
+    private Control? _labelRegion;
+    private GalleryToolbarActionContent[] _labels = [];
+    private readonly List<Panel> _labelPanels = [];
+    private readonly List<ContentControl> _labelOwners = [];
+    private bool _labelsDirty = true;
+
+    private void AttachLabels(Control right)
+    {
+        if (!_labelsDirty && ReferenceEquals(right, _labelRegion)) return;
+        DetachLabels();
+        _labelRegion = right;
+        _labelsDirty = false;
+        ILogical[] descendants = right.GetSelfAndLogicalDescendants().ToArray();
+        _labels = descendants.OfType<GalleryToolbarActionContent>().ToArray();
+        foreach (ILogical node in descendants)
+        {
+            if (node is Panel panel)
+            {
+                _labelPanels.Add(panel);
+                panel.Children.CollectionChanged += OnLabelChildrenChanged;
+            }
+            if (node is ContentControl owner)
+            {
+                _labelOwners.Add(owner);
+                owner.PropertyChanged += OnLabelOwnerChanged;
+            }
+        }
+        _optionalActionWidth = 0;
+    }
+
+    private void DetachLabels()
+    {
+        foreach (Panel panel in _labelPanels) panel.Children.CollectionChanged -= OnLabelChildrenChanged;
+        foreach (ContentControl owner in _labelOwners) owner.PropertyChanged -= OnLabelOwnerChanged;
+        _labelPanels.Clear();
+        _labelOwners.Clear();
+        _labels = [];
+        _labelRegion = null;
+        _labelsDirty = true;
+    }
+
+    private void OnLabelChildrenChanged(object? sender, NotifyCollectionChangedEventArgs e) => DirtyLabels();
+    private void OnLabelOwnerChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == ContentControl.ContentProperty) DirtyLabels();
+    }
+
+    private void DirtyLabels()
+    {
+        _labelsDirty = true;
+        InvalidateMeasure();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        DetachLabels();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private double ShownLabelWidth()
+    {
+        double width = 0;
+        foreach (GalleryToolbarActionContent label in _labels)
+            if (label.ShowLabel && label.IsEffectivelyVisible) width += label.LabelWidth;
+        return width;
+    }
 
     internal void ConfigureOptionalAction(Button action, Action<bool> show, Func<bool> keep)
     {
@@ -60,10 +129,13 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
         if (Children.Count < 3) return size;
 
         Control right = Children[2];
-        // Every fitted label of the right region: the action buttons' contents and the labelled Layout and slideshow buttons (Tom, 06.12.2026:
-        // the pager stays on the toolbar's centre in every mode, so whatever carries a label gives it up before the pager moves).
-        GalleryToolbarActionContent[] Labels() => right.GetLogicalDescendants().OfType<GalleryToolbarActionContent>()
-            .Where(label => label.IsEffectivelyVisible).ToArray();
+        AttachLabels(right);
+        double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        if (_optionalActionScale != scale)
+        {
+            _optionalActionScale = scale;
+            _optionalActionWidth = 0;
+        }
         // Recover the icon-only width from either presentation. Keep pagination centred with an 8 DIP gap on each
         // side, then use the same budget on every measure so the result is independent of previous window sizes.
         double sideRoom = (availableSize.Width - Children[1].DesiredSize.Width) / 2 - RegionGap;
@@ -79,7 +151,7 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
                 double labelWidth = action.Content is GalleryToolbarActionContent { ShowLabel: true } content ? content.LabelWidth : 0;
                 _optionalActionWidth = action.DesiredSize.Width - labelWidth + RegionGap;
             }
-            double minimalWidth = right.DesiredSize.Width - Labels().Where(label => label.ShowLabel).Sum(label => label.LabelWidth);
+            double minimalWidth = right.DesiredSize.Width - ShownLabelWidth();
             if (!action.IsVisible) minimalWidth += _optionalActionWidth;
             bool fits = minimalWidth <= sideRoom;
             if (action.IsVisible != fits)
@@ -88,13 +160,13 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
                 size = base.MeasureOverride(availableSize);
             }
         }
-        var labels = Labels();
-        double iconWidth = right.DesiredSize.Width - labels.Where(label => label.ShowLabel).Sum(label => label.LabelWidth);
+        double iconWidth = right.DesiredSize.Width - ShownLabelWidth();
         double labelRoom = sideRoom >= Children[0].DesiredSize.Width ? sideRoom - iconWidth : 0;
 
         bool changed = false;
-        foreach (var label in labels)
+        foreach (GalleryToolbarActionContent label in _labels)
         {
+            if (!label.IsEffectivelyVisible) continue;
             bool show = label.AllowLabel && labelRoom >= label.LabelWidth;
             if (show) labelRoom -= label.LabelWidth;
             if (label.ShowLabel == show) continue;

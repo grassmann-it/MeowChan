@@ -20,15 +20,17 @@ internal readonly record struct InspectorVideoPoster(Bitmap? Bitmap, TimeSpan? D
 /// <summary>Verified video stills for the Downloads post list and its split preview.</summary>
 internal sealed class InspectorVideoPosters
 {
-    private static readonly MediaThumbnailCache<Bitmap> Cache = new(MediaTileThumbnails.BitmapBytes,
+    internal static readonly MediaThumbnailCache<Bitmap> Cache = new(MediaTileThumbnails.BitmapBytes,
         budgetBytes: Config.InspectorPosterCacheMiBDefault * 1048576L);
-    private readonly ThumbnailDecodeGate _gate;
+    internal const int ResizeDelayMilliseconds = 120;
+    private readonly ThumbnailDecodeGate _posterReads = new(ThumbnailDecodeGate.InspectorPostMediaSlots);
+    private readonly ThumbnailDecodeGate _bitmapDecodes;
     private readonly Func<GalleryEntry, PixelSize, CancellationToken, Task<InspectorVideoPoster>> _read;
 
     internal InspectorVideoPosters(ThumbnailDecodeGate gate,
         Func<GalleryEntry, PixelSize, CancellationToken, Task<InspectorVideoPoster>>? read = null)
     {
-        _gate = gate;
+        _bitmapDecodes = gate;
         _read = read ?? ReadAsync;
     }
 
@@ -45,9 +47,9 @@ internal sealed class InspectorVideoPosters
     }
 
     internal Task<InspectorVideoPoster> LoadAsync(GalleryEntry entry, PixelSize size, ThumbnailDecodePriority priority, CancellationToken token) =>
-        _gate.RunAsync(priority, () => Task.Run(() => _read(entry, size, token), token), token);
+        _posterReads.RunAsync(priority, () => Task.Run(() => _read(entry, size, token), token), token);
 
-    private static async Task<InspectorVideoPoster> ReadAsync(GalleryEntry entry, PixelSize size, CancellationToken token)
+    private async Task<InspectorVideoPoster> ReadAsync(GalleryEntry entry, PixelSize size, CancellationToken token)
     {
         long durationMs = 0;
         string? key = MediaTileThumbnails.PosterKey(entry.Asset, size.Width, size.Height);
@@ -55,7 +57,7 @@ internal sealed class InspectorVideoPosters
             cancellation => VideoPosterCache.GetPngAsync(entry.Manifest, entry.Asset, null, cancellation, MediaTileThumbnails.Verified,
                 durationObserved: length => Interlocked.Exchange(ref durationMs, length), joinWorker: true),
             (png, cancellation) => VideoPosterCache.DecodeBitmapAsync(png, entry.Asset.AssetId, size.Width, size.Height, cancellation),
-            token, verifiedOriginal: cancellation => VideoPosterCache.VerifyOriginalForWarmHitAsync(
+            token, _bitmapDecodes, verifiedOriginal: cancellation => VideoPosterCache.VerifyOriginalForWarmHitAsync(
                 entry.Manifest, entry.Asset, MediaTileThumbnails.Verified, cancellation)).ConfigureAwait(false);
         long length = Interlocked.Read(ref durationMs);
         return new(bitmap, length > 0 && length <= TimeSpan.MaxValue.Ticks / TimeSpan.TicksPerMillisecond

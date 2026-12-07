@@ -15,7 +15,6 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
-using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -43,7 +42,7 @@ public partial class MainWindow
     private bool _inspectorMediaNeedsRead;
     private int _inspectorMediaVisit;
     private string? _inspectorMediaNoticeKey;
-    private LocalBooruPreviewPolicy? _inspectorBooruPreviewPolicy;
+
     private InspectorThreadReads? _inspectorThreadReads;
     private bool _inspectorPreviewVisible;
     private double _inspectorPreviewDragHeight;
@@ -68,10 +67,9 @@ public partial class MainWindow
         InspectorPreviewTabs.SelectedIndex = _config.GetLayoutProfile(_config.WorkspaceMode).InspectorShowsMedia ? 1 : 0;
         InspectorPreviewTabs.SelectionChanged += OnInspectorPreviewTabChanged;
         InspectorPreviewTabs.AddHandler(KeyDownEvent, OnInspectorPreviewTabKey, RoutingStrategies.Tunnel);
-        InspectorLayout.LayoutUpdated += (_, _) =>
-        {
-            if (InspectorPreviewGrip.IsVisible) FitInspectorPreviewRowMinimums();
-        };
+        InspectorLayout.SizeChanged += (_, _) => FitInspectorPreviewRowMinimums();
+        foreach (Control child in InspectorLayout.Children)
+            if (Grid.GetRow(child) is 0 or 2 or 4) child.SizeChanged += (_, _) => FitInspectorPreviewRowMinimums();
         ThumbnailViewport.TrackWindow(DownloadsDock, visible =>
         {
             if (_inspectorPreviewVisible == visible) return;
@@ -184,10 +182,12 @@ public partial class MainWindow
         if (!showReader) summary.MinHeight = preview.MinHeight = 0;
         summary.Height = showReader ? new GridLength(percent, GridUnitType.Star) : GridLength.Star;
         preview.Height = showReader ? new GridLength(100 - percent, GridUnitType.Star) : new GridLength(0);
+        if (showReader) FitInspectorPreviewRowMinimums();
     }
 
     private void FitInspectorPreviewRowMinimums()
     {
+        if (!InspectorPreviewGrip.IsVisible) return;
         RowDefinitions rows = InspectorLayout.RowDefinitions;
         double availableHeight = InspectorLayout.Bounds.Height - rows[0].ActualHeight - rows[2].ActualHeight - rows[4].ActualHeight;
         // Workspace banners can leave the inspector too short for both minimums.
@@ -558,6 +558,8 @@ public partial class MainWindow
             return;
         }
 
+        if (!PrepareInspectorBooruDecision(row.Snapshot.Id)) return;
+
         if (_inspectorPostsWanted) RefreshInspectorPosts(stamp, filters);
         else PauseInspectorPosts();
 
@@ -577,15 +579,6 @@ public partial class MainWindow
     private ResourceId? _inspectorSelectionThread;
     private InspectorThreadStamp? _inspectorCountStamp;
     private CompiledPostFilters InspectorPostFilters => _archivePage?.PostFilter.Filters ?? CompiledPostFilters.Empty;
-
-    private BooruPreviewTreatment InspectorBooruTreatment(ResourceId thread)
-    {
-        if (!BooruMediaIdentity.IsProviderNamespace(thread)) return BooruPreviewTreatment.Show;
-        if (!BooruMediaIdentity.TryGetPostKey(thread, out BooruPostKey post)
-            || _session.TryReadLocalThumbnailBoundary(() => ReadLocalGalleryBoundary().Allows(thread)) != true)
-            return BooruPreviewTreatment.Hide;
-        return _inspectorBooruPreviewPolicy?.For(post) ?? BooruPreviewTreatment.Hide;
-    }
 
     private bool AllowsInspectorThread(ResourceId thread) => InspectorBooruTreatment(thread) != BooruPreviewTreatment.Hide;
     private bool AllowsInspectorPixels(ResourceId thread) => InspectorBooruTreatment(thread) == BooruPreviewTreatment.Show;
@@ -741,6 +734,7 @@ public partial class MainWindow
     private void PauseInspectorPreviews()
     {
         ++_inspectorMediaVisit;
+        CancelInspectorBooruDecision();
         PauseInspectorMedia();
         PauseInspectorPosts();
         _inspectorThreadReads?.Reset();
@@ -748,6 +742,7 @@ public partial class MainWindow
 
     private void ClearInspectorPreviews()
     {
+        CancelInspectorBooruDecision();
         ClearInspectorMedia();
         ClearInspectorPosts();
         _inspectorFocusPosts = false;
@@ -765,6 +760,7 @@ public partial class MainWindow
     private void RefreshInspectorContentBoundary()
     {
         if (_inspectorSelectionThread is not { } thread || !BooruMediaIdentity.IsProviderNamespace(thread)) return;
+        if (_inspectorBooruDecision is { } decision && decision.Stamp == CaptureInspectorBooruStamp()) return;
         InvalidateInspectorPreviews();
     }
 

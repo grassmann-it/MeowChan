@@ -9,6 +9,21 @@ using MeowChan.Desktop.Feedback;
 
 namespace MeowChan.Desktop;
 
+internal readonly record struct DesktopWatchActivity(long Active, long Queued, long Problems)
+{
+    internal DesktopWatchActivity Add(ThreadSnapshot snapshot)
+    {
+        bool problem = snapshot.LastCheckFailure != null || snapshot.MediaFailures.Count > 0
+            || snapshot.Content?.CaptureFailure != null || snapshot.Content?.SelectionFailure != null
+            || snapshot.Work is { } work && work.Intent != MeowChan.Persistence.WorkIntent.Suppressed
+                && (work.ErrorMedia > 0 || work.CapturePending);
+        return new(Active + snapshot.Downloads.Active, Queued + snapshot.Downloads.Queued, Problems + (problem ? 1 : 0));
+    }
+
+    internal DesktopWatchActivity Add(BoardSnapshot snapshot) =>
+        snapshot.LastCheckFailure == null ? this : this with { Problems = Problems + 1 };
+}
+
 /// <summary>
 /// One immutable, fully captured session state. The presentation layer reads only this reference;
 /// it never waits for queue, store or registry locks. Epoch identifies the owning host and Version is
@@ -20,6 +35,8 @@ internal sealed record DesktopSessionProjection(long Epoch, long Version, Deskto
     /// <summary>True when the last capture failed and View still holds the last complete data.</summary>
     public bool IsStale => CaptureError != null;
     public (int Configured, int Effective, int Active, int DeferredSlots) MediaConcurrency { get; init; }
+    internal DesktopWatchActivity WatchActivity { get; init; }
+    internal DesktopWatchActivity StatusActivity => WatchActivity with { Problems = WatchActivity.Problems + TargetWaitStates.Count };
     public IReadOnlyList<long> HighPriorityWatches { get; init; } = System.Array.Empty<long>();
     public IReadOnlyList<string> AdmissionExamples { get; init; } = Array.AsReadOnly(Array.Empty<string>());
     public IReadOnlyList<DiagnosticTarget> CheckableTargets { get; init; } = Array.AsReadOnly(Array.Empty<DiagnosticTarget>());
@@ -299,7 +316,7 @@ internal sealed partial class DesktopSessionHost
             DesktopSessionProjection previous = Projection;
             try
             {
-                DesktopSessionView view = WithBoardWatcherNames(GetViewCore(downloadTracking));
+                DesktopSessionView view = WithBoardWatcherNames(GetViewCore(downloadTracking, out DesktopWatchActivity activity));
                 if (previous.View.State == DesktopSessionState.Ready && _state == DesktopSessionState.Ready)
                     _completedThreads.Observe(view.Threads, () => _registry.GetWorkSnapshots());
                 else if (_state == DesktopSessionState.Ready && previous.View.State != DesktopSessionState.Ready)
@@ -322,6 +339,7 @@ internal sealed partial class DesktopSessionHost
                     IsPauseTransitioning, Stopwatch.GetTimestamp(), null)
                 {
                     MediaConcurrency = mediaConcurrency,
+                    WatchActivity = activity,
                     HighPriorityWatches = Array.AsReadOnly(highPriority),
                     CheckableTargets = Array.AsReadOnly(checkable),
                     Providers = Array.AsReadOnly(providers),

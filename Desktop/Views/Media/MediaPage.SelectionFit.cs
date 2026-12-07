@@ -1,9 +1,12 @@
 using System;
-using System;
 using System.Collections.Generic;
 using System.Linq;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
@@ -18,13 +21,90 @@ public sealed partial class MediaPage
 
     internal IReadOnlyList<Control> SelectionActionsMovedByWidth => _selectionOverflow;
 
-    private Button[] SecondarySelectionTools() =>
+    private Button[]? _selectionTools;
+    private Button[] SelectionTools() => _selectionTools ??=
     [
-        _selAddToAlbum, _selExport, _selCopyTable, _selSimilar, _selCompare, _selStamp,
-        _selContactSheet, _checkCollection, _selInvert
+        _selGallery, _selTrash, _selTag, _selQueue, _selAddToAlbum, _selExport, _selCopyTable,
+        _selSimilar, _selCompare, _selStamp, _selContactSheet, _checkCollection, _selInvert
     ];
 
-    private Button[] SelectionTools() => [_selGallery, _selTrash, _selTag, _selQueue, .. SecondarySelectionTools()];
+    private sealed class SelectionFitScratch(int count)
+    {
+        internal readonly double[] Labelled = new double[count], Compact = new double[count];
+        internal readonly bool[] Parked = new bool[count], Shown = new bool[count], Labels = new bool[count], Flags = new bool[count];
+        internal readonly int[] Groups = new int[count], Order = new int[count];
+        internal readonly OverflowMode[] Modes = new OverflowMode[count];
+        internal readonly ActionOverflowLayout.FitScratch Fit = new();
+    }
+
+    private SelectionFitScratch? _selectionFitScratch;
+    private (double RowWidth, int Offered, bool Single, WorkView View, int Customization,
+        int Measurements, double CounterWidth, double ClearWidth)? _selectionFitKey;
+    private bool _selectionFitPosted;
+    internal int SelectionFitPasses { get; private set; }
+    internal int ToolbarWidthProbes { get; private set; }
+
+    private readonly record struct ToolWidthKey(object? Content, string? Text, object? Template, string? Icon, double Scale,
+        FontFamily Font, double Size, FontWeight Weight, FontStyle Style, FontStretch Stretch);
+    private readonly Dictionary<(Button Button, bool Primary), (ToolWidthKey Key, double Labelled, double Compact)> _toolbarActionWidths = new();
+    private int _toolbarWidthRevision;
+
+    private (double Labelled, double Compact) ToolbarActionWidths(Button button, bool? primary = null)
+    {
+        bool usePrimary = primary ?? button.Classes.Contains("primary");
+        string? text = button.Content is IconLabel label ? label.Text : button == _selClear ? _clearLabel.Text : button.Content as string;
+        ToolWidthKey key = new(button.Content, text, button.ContentTemplate, IconButtons.KeyOf(button),
+            TopLevel.GetTopLevel(this)?.RenderScaling ?? 1, button.FontFamily, button.FontSize, button.FontWeight, button.FontStyle,
+            button.GetValue(TextElement.FontStretchProperty));
+        if (_toolbarActionWidths.TryGetValue((button, usePrimary), out var previous) && previous.Key == key)
+            return (previous.Labelled, previous.Compact);
+
+        bool visible = button.IsVisible, wasPrimary = button.Classes.Contains("primary");
+        bool wasLabelled = button == _selClear ? _clearLabel.IsVisible : !button.Classes.Contains(ToolbarBarPresenter.IconsOnlyClass);
+        button.IsVisible = true;
+        button.Classes.Set("primary", usePrimary);
+        ApplyLabel(true);
+        double labelled = NaturalWidth(button);
+        ApplyLabel(false);
+        double compact = NaturalWidth(button);
+        ApplyLabel(wasLabelled);
+        button.Classes.Set("primary", wasPrimary);
+        button.IsVisible = visible;
+        ToolbarWidthProbes += 2;
+        _toolbarWidthRevision++;
+        _toolbarActionWidths[(button, usePrimary)] = (key, labelled, compact);
+        return (labelled, compact);
+
+        void ApplyLabel(bool show)
+        {
+            if (button == _selClear)
+            {
+                _clearLabel.IsVisible = show;
+                button.Classes.Set(WorkspaceIcons.SquareClass, !show);
+            }
+            else SetToolbarActionLabel(button, show);
+        }
+    }
+
+    private void InvalidateFitWidths()
+    {
+        _toolbarActionWidths.Clear();
+        _selectionCounterKey = null;
+        _toolbarWidthRevision++;
+        QueueSelectionFit();
+        ScheduleHeaderFit();
+    }
+
+    private void QueueSelectionFit()
+    {
+        if (_selectionFitPosted || _lifetime.IsCancellationRequested) return;
+        _selectionFitPosted = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _selectionFitPosted = false;
+            FitSelectionLine();
+        }, DispatcherPriority.Loaded);
+    }
 
     private static void SetSelectionAvailability(Button button, bool available)
     {
@@ -39,15 +119,39 @@ public sealed partial class MediaPage
     private void FitSelectionLine()
     {
         if (!_workViewRegistered || _lifetime.IsCancellationRequested) return;
-        Control? previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
-        NavigationMethod method = WorkspaceFocusInput.ForTransfer(previousFocus);
-        Button[] preferred = _grid.Selection.Count == 1
-            ? [_selGallery, _selTrash, _selTag, _selQueue]
-            : [_selQueue, _selTrash, _selGallery, _selTag];
-        Button[] available = preferred.Concat(SecondarySelectionTools()).Where(OffersSelectionAction).ToArray();
-        Button? primary = preferred.FirstOrDefault(button => button != _selTrash && available.Contains(button));
+        Button[] tools = SelectionTools();
+        bool single = _grid.Selection.Count == 1;
+        Button first = single ? _selGallery : _selQueue;
+        Button second = single ? _selTag : _selGallery;
+        Button third = single ? _selQueue : _selTag;
+        Button? primary = OffersSelectionAction(first) ? first : OffersSelectionAction(second) ? second
+            : OffersSelectionAction(third) ? third : null;
         bool Required(Button button) => button == primary || button == _selTrash;
         string Id(Button button) => WorkViewElement.GetId(button)!;
+        int offered = 0;
+        for (int i = 0; i < tools.Length; i++)
+        {
+            Button button = tools[i];
+            if (!OffersSelectionAction(button)) continue;
+            offered |= 1 << i;
+            if (Required(button) || !ToolbarCustomization.IsForcedMenu(ToolbarCustomization.Current, Id(button)))
+                ToolbarActionWidths(button, primary: button == primary);
+        }
+        double width = _selectionRow.Bounds.Width;
+        bool compact = width > 0 && width < MediaToolbarLayout.CompactWidth;
+        var clear = width > 0 && _selectionRow.IsVisible ? ToolbarActionWidths(_selClear) : default;
+        double clearWidth = compact ? clear.Compact : clear.Labelled;
+        double counter = width > 0 && _selectionRow.IsVisible ? SelectionCounterWidth() : 0;
+        var key = (width, offered, single, _workView, ToolbarCustomization.Revision, _toolbarWidthRevision, counter, clearWidth);
+        if (_selectionFitKey == key) return;
+        _selectionFitKey = key;
+        SelectionFitPasses++;
+        Control? previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        NavigationMethod method = WorkspaceFocusInput.ForTransfer(previousFocus);
+
+        Button[] available = (single ? tools.AsEnumerable()
+                : new[] { _selQueue, _selTrash, _selGallery, _selTag }.Concat(tools.Skip(4)))
+            .Where(OffersSelectionAction).ToArray();
         Button[] candidates = available.Where(button => Required(button)
                 || !ToolbarCustomization.IsForcedMenu(ToolbarCustomization.Current, Id(button)))
             .OrderBy(button => Required(button) ? 0 : WorkViewGate.Visible(button, _workView) ? 1 : 2)
@@ -55,43 +159,52 @@ public sealed partial class MediaPage
             .ToArray();
         Button[] ranked = [.. candidates, .. available.Except(candidates)];
         int required = candidates.Count(Required);
-        double width = _selectionRow.Bounds.Width;
-        foreach (Button button in available)
-        {
-            button.IsVisible = true;
-            button.Classes.Set("primary", button == primary);
-            SetToolbarActionLabel(button, show: true);
-        }
-        bool compact = width > 0 && width < MediaToolbarLayout.CompactWidth;
-        double space = width > 0 ? FitSelectionEnd(width, compact) : double.PositiveInfinity;
+        double endWidth = clearWidth + _selectionEnd.ColumnDefinitions[1].Width.Value;
+        double capacity = width - endWidth - 2 * _selectionRow.ColumnSpacing;
+        double maxCounter = Math.Max(0, capacity);
+        double space = width > 0 ? capacity - Math.Min(maxCounter, counter) : double.PositiveInfinity;
         double menuWidth = MenuButtonWidth(_selMore);
         int count = ranked.Length;
-        double[] labelled = ranked.Select(NaturalWidth).ToArray();
-        bool[] parked = new bool[count];
-        double occupied = SelectionOccupied(labelled.Take(candidates.Length).Sum(), candidates.Length, count, menuWidth);
+        SelectionFitScratch scratch = _selectionFitScratch ??= new(tools.Length);
+        Array.Clear(scratch.Parked, 0, count);
+        Array.Fill(scratch.Labels, true, 0, candidates.Length);
+        double labelledTotal = 0, compactRequired = 0;
+        for (int i = 0; i < count; i++)
+        {
+            scratch.Shown[i] = true;
+            scratch.Modes[i] = i < required ? OverflowMode.Never : i < candidates.Length ? OverflowMode.AsNeeded : OverflowMode.Always;
+            if (i >= candidates.Length) continue;
+            (scratch.Labelled[i], scratch.Compact[i]) = ToolbarActionWidths(ranked[i], primary: ranked[i] == primary);
+            labelledTotal += scratch.Labelled[i];
+            if (i < required) compactRequired += scratch.Compact[i];
+        }
+        double occupied = SelectionOccupied(labelledTotal, candidates.Length, count, menuWidth);
         if (occupied > space)
         {
-            foreach (Button button in candidates) SetToolbarActionLabel(button, show: false);
-            double[] compactWidths = ranked.Select(NaturalWidth).ToArray();
-            double minimum = SelectionOccupied(compactWidths.Take(required).Sum(), required, count, menuWidth);
-            if (minimum > space) space = FitSelectionEnd(width, compact, minimum);
-            OverflowMode[] modes = ranked.Select((_, i) => i < required ? OverflowMode.Never
-                : i < candidates.Length ? OverflowMode.AsNeeded : OverflowMode.Always).ToArray();
-            double toolsWidth = ActionOverflowLayout.Fit(count, compactWidths, new int[count], new bool[count], modes,
-                Enumerable.Repeat(true, count).ToArray(), space, menuWidth + ToolbarGap, null, parked,
-                new int[count], new bool[count], new bool[count], 0);
-            double labelRoom = space - toolsWidth - ActionOverflowLayout.MenuSlot(parked.Contains(true), toolsWidth, menuWidth + ToolbarGap);
+            double minimum = SelectionOccupied(compactRequired, required, count, menuWidth);
+            if (minimum > space)
+            {
+                maxCounter = Math.Max(0, capacity - minimum);
+                space = capacity - Math.Min(maxCounter, counter);
+            }
+            double toolsWidth = ActionOverflowLayout.Fit(count, scratch.Compact, scratch.Groups, scratch.Flags, scratch.Modes,
+                scratch.Shown, space, menuWidth + ToolbarGap, null, scratch.Parked, scratch.Order, scratch.Flags, scratch.Flags, 0, scratch.Fit);
+            double labelRoom = space - toolsWidth
+                - ActionOverflowLayout.MenuSlot(Array.IndexOf(scratch.Parked, true, 0, count) >= 0, toolsWidth, menuWidth + ToolbarGap);
             for (int i = 0; i < candidates.Length; i++)
             {
-                double extra = labelled[i] - compactWidths[i];
-                if (parked[i] || extra > labelRoom) continue;
-                SetToolbarActionLabel(candidates[i], show: true);
-                labelRoom -= extra;
+                double extra = scratch.Labelled[i] - scratch.Compact[i];
+                bool show = !scratch.Parked[i] && extra <= labelRoom;
+                scratch.Labels[i] = show;
+                if (show) labelRoom -= extra;
             }
         }
-        else Array.Fill(parked, true, candidates.Length, count - candidates.Length);
-        List<Button> direct = [.. ranked.Where((_, i) => !parked[i])];
+        else Array.Fill(scratch.Parked, true, candidates.Length, count - candidates.Length);
+        List<Button> direct = [.. ranked.Where((_, i) => !scratch.Parked[i])];
         List<Control> overflow = [.. available.Except(direct)];
+        _clearLabel.IsVisible = !compact;
+        _selClear.Classes.Set(WorkspaceIcons.SquareClass, compact);
+        _selectionText.MaxWidth = width > 0 ? maxCounter : double.PositiveInfinity;
         bool menuChanged = !_selectionOverflow.SequenceEqual(overflow) && _selMore.Flyout?.IsOpen == true;
         Control? openedAction = menuChanged
             ? _selectionMenuSources.FirstOrDefault(pair => pair.Key.IsKeyboardFocusWithin).Value
@@ -103,6 +216,8 @@ public sealed partial class MediaPage
         {
             button.IsVisible = direct.Contains(button);
             button.Classes.Set("primary", button == primary);
+            int index = Array.IndexOf(candidates, button);
+            if (index >= 0) SetToolbarActionLabel(button, show: scratch.Labels[index]);
         }
 
         // The same button instances keep their handlers and follow visual order in keyboard navigation.
@@ -142,14 +257,22 @@ public sealed partial class MediaPage
         button.Classes.Set(WorkspaceIcons.SquareClass, !show);
     }
 
-    private double FitSelectionEnd(double width, bool compact, double actionWidth = 0)
+    private (string? Value, string? Reserve, IReadOnlyList<string>? Alternatives, FontFamily Font,
+        double Size, FontWeight Weight, double Scale)? _selectionCounterKey;
+    private double _selectionCounterWidth;
+
+    private double SelectionCounterWidth()
     {
-        _clearLabel.IsVisible = !compact;
-        _selClear.Classes.Set(WorkspaceIcons.SquareClass, compact);
-        double frameDivider = _selectionEnd.ColumnDefinitions[1].Width.Value;
-        double gaps = 2 * _selectionRow.ColumnSpacing;
-        _selectionText.MaxWidth = Math.Max(0, width - NaturalWidth(_selClear) - frameDivider - gaps - actionWidth);
-        return width - NaturalWidth(_selectionEnd) - gaps;
+        var key = (_selectionText.Text, _selectionText.ReserveText, _selectionText.ReserveTexts,
+            _selectionText.FontFamily, _selectionText.FontSize, _selectionText.FontWeight,
+            TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
+        if (_selectionCounterKey == key) return _selectionCounterWidth;
+        double previous = _selectionText.MaxWidth;
+        _selectionText.MaxWidth = double.PositiveInfinity;
+        _selectionCounterWidth = NaturalWidth(_selectionText);
+        _selectionText.MaxWidth = previous;
+        _selectionCounterKey = key;
+        return _selectionCounterWidth;
     }
 
     private void CloseSelectionMenu()

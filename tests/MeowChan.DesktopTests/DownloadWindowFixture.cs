@@ -78,9 +78,13 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
     internal void ShowRows(DesktopThreadEntry[] entries, IReadOnlyList<DesktopBoardEntry> boards, params long[] checkable)
     {
         DesktopSessionProjection current = host.Projection;
+        DesktopWatchActivity activity = default;
+        foreach (DesktopThreadEntry entry in entries) activity = activity.Add(entry.Snapshot);
+        foreach (DesktopBoardEntry entry in boards) activity = activity.Add(entry.Snapshot);
         Publish(host, current with
         {
             Version = current.Version + 1,
+            WatchActivity = activity,
             View = current.View with { Threads = entries, Boards = boards },
             CheckableTargets = checkable.Select(id => new DiagnosticTarget(DiagnosticTargetKind.Thread, id)).ToArray()
         });

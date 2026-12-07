@@ -5,6 +5,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
@@ -179,15 +180,13 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             property.Changed.AddClassHandler<Control>((item, _) =>
             {
                 if (item.Parent is not ActionToolBar toolbar) return;
-                toolbar.InvalidateLabelWidths();
+                if (property == PanelSlotProperty || property == OverflowPriorityProperty) toolbar.InvalidateLabelItems();
+                else toolbar.InvalidateLabelWidths();
                 toolbar.DirectHost?.RefreshOverflow();
                 toolbar.DirectHost?.InvalidateMeasure();
                 toolbar.InvalidateMeasure();
             });
-        PrioritizedOverflowProperty.Changed.AddClassHandler<ActionToolBar>((toolbar, _) =>
-        {
-            toolbar.InvalidateLabelWidths();
-        });
+        PrioritizedOverflowProperty.Changed.AddClassHandler<ActionToolBar>((toolbar, _) => toolbar.InvalidateLabelItems());
     }
 
     private void OnActionItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -220,7 +219,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             ActionToolBarPanel.MarkReduced(item, false);
         }
         DirectHost?.RefreshOverflow();
-        InvalidateLabelWidths();
+        InvalidateLabelItems();
         if (ownedFocus) QueueAvailableActionFocus(focused, method);
     }
 
@@ -232,8 +231,12 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
 
     private void OnActionPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property == IsVisibleProperty || e.Property == ContentControl.ContentProperty
-            || e.Property == ContentControl.ContentTemplateProperty || e.Property == ToggleButton.IsCheckedProperty)
+        if (e.Property == ContentControl.ContentProperty || e.Property == ContentControl.ContentTemplateProperty)
+            InvalidateLabelItems();
+        else if (e.Property == IsVisibleProperty || e.Property == ToggleButton.IsCheckedProperty
+            || e.Property == TextElement.FontFamilyProperty || e.Property == TextElement.FontSizeProperty
+            || e.Property == TextElement.FontWeightProperty || e.Property == TextElement.FontStretchProperty
+            || e.Property == TextElement.FontStyleProperty)
             InvalidateLabelWidths();
         if (sender is Control item && item.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass)
             && (e.Property == ContentControl.ContentProperty || e.Property == ContentControl.ContentTemplateProperty))
@@ -624,6 +627,17 @@ public sealed class ActionToolBarPanel : StackPanel
     private bool[] _preferred = Array.Empty<bool>();
     private bool[] _returning = Array.Empty<bool>();
     private bool[] _ends = Array.Empty<bool>();
+    private readonly ActionOverflowLayout.FitScratch _fitScratch = new();
+    private double[,]? _tierWidthRevision;
+    private (double Width, int Tier, double Margin)? _lastTierFit;
+    private double _lastTierWidth;
+    private (int Tier, double Margin)? _naturalTierFit;
+    private double _naturalTierWidth;
+    internal int FitPassCount { get; private set; }
+    private (long Revision, double Scale, double Margin)? _plainInputs;
+    private double? _plainLastSlot;
+    private double _plainLastWidth;
+    private double? _plainNaturalWidth;
     private bool _needsArrangedProjection;
     private bool _hasLabelProjection;
     private double _labelDesiredWidth;
@@ -767,32 +781,74 @@ public sealed class ActionToolBarPanel : StackPanel
         Control[] items = owner.GeneratedItems;
         int count = items.Length;
         EnsureScratch(count);
-        Size unbounded = new(double.PositiveInfinity, double.PositiveInfinity);
+        Size unbounded = Size.Infinity;
         double height = 0;
+        var inputs = (owner.LayoutRevision, TopLevel.GetTopLevel(owner)?.RenderScaling ?? 1, owner.OverflowHysteresis);
+        bool changed = _plainInputs != inputs;
+        _plainInputs = inputs;
         for (int i = 0; i < count; i++)
         {
             Control item = items[i];
-            item.Measure(unbounded);
-            // An omitted item takes part like an invisible one: no width, never in the overflow.
             bool visible = item.IsVisible && !ActionToolBar.IsOmitted(item);
+            double width = 0;
+            if (visible)
+            {
+                item.Measure(unbounded);
+                height = Math.Max(height, item.DesiredSize.Height);
+                width = DecisionWidth(item);
+            }
+            changed |= visible != _visible[i] || width != _itemWidths[i];
             _visible[i] = visible;
-            if (visible) height = Math.Max(height, item.DesiredSize.Height);
-            _itemWidths[i] = visible ? DecisionWidth(item) : 0;
+            _itemWidths[i] = width;
         }
-        LoadPlacement(owner, items, owner.OverflowHysteresis);
-        // Auto columns and PageHeader can ask for natural size before assigning a real slot. Their probe must not close
-        // an open popup or move the keyboard. Arrange supplies the width if no finite measure follows.
-        _needsArrangedProjection = double.IsPositiveInfinity(availableSize.Width);
-        _projectedWidth = LayoutActions(owner, items, availableSize.Width, owner.OverflowHysteresis, commit: !_needsArrangedProjection);
+        if (changed) _plainLastSlot = _plainNaturalWidth = null;
+        _projectedWidth = PreparePlainActions(owner, items, availableSize.Width);
         return new Size(_projectedWidth, height);
     }
 
-    internal void PrepareTieredActions(ActionToolBar owner)
+    private double PreparePlainActions(ActionToolBar owner, Control[] items, double width)
     {
+        // Auto columns and PageHeader probe natural size without displacing popup items.
+        _needsArrangedProjection = !double.IsFinite(width);
+        if (_needsArrangedProjection && _plainNaturalWidth is { } natural) return natural;
+        if (!_needsArrangedProjection && _plainLastSlot == width) return _plainLastWidth;
+        LoadPlacement(owner, items, owner.OverflowHysteresis);
+        double fit = LayoutActions(owner, items, width, owner.OverflowHysteresis, commit: !_needsArrangedProjection);
+        if (_needsArrangedProjection) _plainNaturalWidth = fit;
+        else
+        {
+            _plainLastSlot = width;
+            _plainLastWidth = fit;
+        }
+        return fit;
+    }
+
+    internal void PrepareTieredActions(ActionToolBar owner, double[,] revision, double moreWidth)
+    {
+        if (!ReferenceEquals(_tierWidthRevision, revision))
+        {
+            _tierWidthRevision = revision;
+            _lastTierFit = null;
+            _naturalTierFit = null;
+        }
+        double width = owner.LabelDecisionWidth;
+        double margin = Math.Max(owner.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom);
+        _needsArrangedProjection = !double.IsFinite(width);
+        var fit = (width, owner.LabelTier, margin);
+        if (_needsArrangedProjection && _naturalTierFit == (owner.LabelTier, margin))
+        {
+            _labelDesiredWidth = _naturalTierWidth;
+            return;
+        }
+        if (!_needsArrangedProjection && _lastTierFit == fit)
+        {
+            _labelDesiredWidth = _lastTierWidth;
+            return;
+        }
+
         Control[] items = owner.GeneratedItems;
-        int count = items.Length;
-        EnsureScratch(count);
-        for (int i = 0; i < count; i++)
+        EnsureScratch(items.Length);
+        for (int i = 0; i < items.Length; i++)
         {
             Control item = items[i];
             _visible[i] = item.IsVisible && !ActionToolBar.IsOmitted(item);
@@ -805,10 +861,18 @@ public sealed class ActionToolBarPanel : StackPanel
                 _itemWidths[i] = item.DesiredSize.Width;
             }
         }
-        double margin = Math.Max(owner.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom);
         LoadPlacement(owner, items, margin);
-        _needsArrangedProjection = !double.IsFinite(owner.LabelDecisionWidth);
-        _labelDesiredWidth = LayoutActions(owner, items, owner.LabelDecisionWidth, margin, commit: !_needsArrangedProjection);
+        _labelDesiredWidth = LayoutActions(owner, items, width, margin, commit: !_needsArrangedProjection, moreWidth);
+        if (_needsArrangedProjection)
+        {
+            _naturalTierFit = (owner.LabelTier, margin);
+            _naturalTierWidth = _labelDesiredWidth;
+        }
+        else
+        {
+            _lastTierFit = fit;
+            _lastTierWidth = _labelDesiredWidth;
+        }
     }
 
     private void LoadPlacement(ActionToolBar owner, Control[] items, double reentryMargin)
@@ -827,14 +891,15 @@ public sealed class ActionToolBarPanel : StackPanel
         }
     }
 
-    private double LayoutActions(ActionToolBar owner, Control[] items, double available, double reentryMargin, bool commit)
+    private double LayoutActions(ActionToolBar owner, Control[] items, double available, double reentryMargin, bool commit, double? more = null)
     {
         int count = items.Length;
         // One measure of the More content per pass: it lives in another subtree and is measured mid-pass. It holds the gap before "More".
-        double moreWidth = owner.MoreWidth();
+        double moreWidth = more ?? owner.MoreWidth();
+        FitPassCount++;
         double width = ActionOverflowLayout.Fit(count, _itemWidths, _groups, _segments, _modes, _visible,
             available, moreWidth, owner.PrioritizedOverflow ? _priorities : null,
-            _overflowed, _order, _preferred, _returning, reentryMargin);
+            _overflowed, _order, _preferred, _returning, reentryMargin, _fitScratch);
         width = ResolveMenuSlot(items, width, available, moreWidth);
         if (!commit) return width;
         CommitProjection(owner, items);
@@ -895,8 +960,7 @@ public sealed class ActionToolBarPanel : StackPanel
             }
             else
             {
-                LoadPlacement(owner, items, owner.OverflowHysteresis);
-                _projectedWidth = LayoutActions(owner, items, finalSize.Width, owner.OverflowHysteresis, commit: true);
+                _projectedWidth = PreparePlainActions(owner, items, finalSize.Width);
             }
         }
         int directIndex = 0, popupIndex = 0, omittedIndex = 0;
@@ -1128,11 +1192,56 @@ public static class ActionOverflowLayout
         ? directWidth > 0 ? moreWidth : Math.Max(0, moreWidth - ActionToolBarPanel.ItemGap)
         : 0;
 
-    // Fit only against the resulting inline row, including its actual gaps. Rank determines who tries first,
-    // and a wide action that cannot use the remaining room leaves it available to later actions.
+    // Prefix counts of items already on the bar support predecessor/successor queries when a group is tried.
+    internal sealed class FitScratch
+    {
+        private int[] _tree = [];
+        internal readonly record struct Unit(int Start, int End, double Width, int Count, bool Returning);
+        internal Unit[] Units { get; private set; } = [];
+        private int _length;
+
+        internal void Reset(int count)
+        {
+            if (_tree.Length <= count)
+            {
+                _tree = new int[count + 1];
+                Units = new Unit[count];
+            }
+            else Array.Clear(_tree, 0, count + 1);
+            _length = count;
+        }
+
+        internal void Add(int index)
+        {
+            for (int i = index + 1; i <= _length; i += i & -i) _tree[i]++;
+        }
+
+        internal int Before(int index)
+        {
+            int sum = 0;
+            for (int i = index; i > 0; i -= i & -i) sum += _tree[i];
+            return sum;
+        }
+
+        internal int Find(int rank)
+        {
+            int index = 0;
+            int bit = (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)_length);
+            for (; bit > 0; bit >>= 1)
+            {
+                int next = index + bit;
+                if (next > _length || _tree[next] >= rank) continue;
+                rank -= _tree[next];
+                index = next;
+            }
+            return index;
+        }
+    }
+
+    // Rank determines who tries first. A group adds only its own widths and the gaps at its neighbours.
     internal static double Fit(int count, double[] widths, int[] groups, bool[] segments, OverflowMode[] modes,
         bool[] visible, double available, double moreWidth, int[]? priorities, bool[] overflow, int[] order,
-        bool[] preferred, bool[] returning, double reentryMargin)
+        bool[] preferred, bool[] returning, double reentryMargin, FitScratch? scratch = null)
     {
         bool needsMenu = false, hasReturning = false;
         for (int i = 0; i < count; i++)
@@ -1142,14 +1251,45 @@ public static class ActionOverflowLayout
             needsMenu |= overflow[i];
             hasReturning |= returning[i];
         }
-        if (priorities != null) SortByPriority(count, priorities, order);
         double direct = BarWidth(count, widths, groups, segments, visible, overflow);
         if (direct + MenuSlot(needsMenu, direct, moreWidth) + (hasReturning ? reentryMargin : 0) <= available) return direct;
+        if (priorities != null) SortByPriority(count, priorities, order);
 
-        for (int i = 0; i < count; i++) overflow[i] = visible[i] && modes[i] != OverflowMode.Never;
+        FitScratch shown = scratch ?? new();
+        shown.Reset(count);
+        int hidden = 0, inline = 0;
+        for (int i = 0; i < count; i++)
+        {
+            overflow[i] = visible[i] && modes[i] != OverflowMode.Never;
+            if (overflow[i]) hidden++;
+            else if (visible[i]) { inline++; shown.Add(i); }
+        }
+        for (int start = 0; start < count; start++)
+        {
+            if (!overflow[start]) continue;
+            int end = UnitEnd(start, count, groups, segments, modes, visible, preferred);
+            double width = 0;
+            int previous = -1, members = 0;
+            bool restores = false;
+            for (int j = start; j <= end; j++)
+            {
+                if (!visible[j]) continue;
+                width += Gap(previous, j) + widths[j];
+                previous = j;
+                members++;
+                restores |= returning[j];
+            }
+            var unit = new FitScratch.Unit(start, end, width, members, restores);
+            for (int j = start; j <= end; j++) if (visible[j]) shown.Units[j] = unit;
+            start = end;
+        }
+        direct = BarWidth(count, widths, groups, segments, visible, overflow);
         Place(false);
         Place(true);
-        return BarWidth(count, widths, groups, segments, visible, overflow);
+        return direct;
+
+        double Gap(int before, int after) => before < 0 || after < 0 ? 0
+            : ActionToolBarPanel.LeadingGap(segments[before], groups[before], segments[after], groups[after]);
 
         void Place(bool soft)
         {
@@ -1157,18 +1297,22 @@ public static class ActionOverflowLayout
             {
                 int i = order[k];
                 if (!overflow[i] || (soft ? !preferred[i] : modes[i] != OverflowMode.AsNeeded)) continue;
-                int start = UnitStart(i, groups, segments, modes, visible, preferred);
-                int end = UnitEnd(i, count, groups, segments, modes, visible, preferred);
-                SetUnit(start, end, visible, overflow, false);
-                double occupied = BarWidth(count, widths, groups, segments, visible, overflow);
-                bool remaining = false, restores = false;
-                for (int j = 0; j < count; j++)
+                var (start, end, width, added, restores) = shown.Units[i];
+                int before = shown.Before(start);
+                int preceding = before > 0 ? shown.Find(before) : -1;
+                int following = before < inline ? shown.Find(before + 1) : -1;
+                double occupied = direct - Gap(preceding, following) + Gap(preceding, start) + width + Gap(end, following);
+                if (occupied + MenuSlot(hidden > added, occupied, moreWidth) + (restores ? reentryMargin : 0) > available)
+                    continue;
+                direct = occupied;
+                hidden -= added;
+                inline += added;
+                for (int j = start; j <= end; j++)
                 {
-                    remaining |= overflow[j];
-                    restores |= j >= start && j <= end && returning[j];
+                    if (!visible[j]) continue;
+                    overflow[j] = false;
+                    shown.Add(j);
                 }
-                if (occupied + MenuSlot(remaining, occupied, moreWidth) + (restores ? reentryMargin : 0) > available)
-                    SetUnit(start, end, visible, overflow, true);
             }
         }
     }

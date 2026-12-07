@@ -466,6 +466,7 @@ internal sealed class PixelBufferRelease
             ThreadPool.UnsafeQueueUserWorkItem(static callback => callback(), work, preferLocal: false));
         release._targets.Add(new Target(() => MediaTileThumbnails.Cache.OpenLeases, MediaTileThumbnails.Cache.ReleaseUnused));
         release._targets.Add(new Target(() => GalleryImageCache.Shared.OpenLeases, GalleryImageCache.Shared.ReleaseUnused));
+        release._targets.Add(new Target(() => Controls.InspectorVideoPosters.Cache.OpenLeases, Controls.InspectorVideoPosters.Cache.ReleaseUnused));
         return release;
     }
 

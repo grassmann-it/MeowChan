@@ -18,6 +18,7 @@ public sealed partial class ActionToolBar
     private double[,]? _tierWidths;
     private int _minimumLabelTier;
     private double _labelMeasureScale;
+    private double _tierMoreWidth;
 
     internal bool UsesLabelTiers => _tierItems != null;
     internal int LabelTier { get; private set; }
@@ -30,7 +31,7 @@ public sealed partial class ActionToolBar
         foreach (var (item, _) in items)
             if (item is SidebarToggleGroup group)
                 foreach (Control segment in group.Children) segment.PropertyChanged += OnLabelSegmentChanged;
-        InvalidateLabelWidths();
+        InvalidateLabelItems();
     }
 
     private void OnLabelSegmentChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -49,9 +50,18 @@ public sealed partial class ActionToolBar
         return true;
     }
 
+    internal long LayoutRevision { get; private set; }
+
+    private void InvalidateLabelItems()
+    {
+        _labelItems = null;
+        InvalidateLabelWidths();
+    }
+
     internal void InvalidateLabelWidths()
     {
         _tierWidths = null;
+        LayoutRevision++;
         DirectHost?.InvalidateMeasure();
         InvalidateMeasure();
     }
@@ -77,7 +87,7 @@ public sealed partial class ActionToolBar
     private void MeasureLabelWidths((Control Item, int CompactFrom)[] items)
     {
         var widths = new double[_labelNeeds.Length, GeneratedItems.Length];
-        double moreWidth = MoreWidth();
+        double moreWidth = _tierMoreWidth = MoreWidth();
         for (int tier = 0; tier < _labelNeeds.Length; tier++)
         {
             ApplyLabelTier(tier, items);
@@ -120,11 +130,11 @@ public sealed partial class ActionToolBar
     internal bool PrepareLabelProjection(ActionToolBarPanel panel, double width)
     {
         double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        _labelItems ??= GetLabelItems();
+        if (_labelItems.Length == 0) return false;
         bool remeasure = _tierWidths == null || _labelMeasureScale != scale;
         if (remeasure)
         {
-            _labelItems = GetLabelItems();
-            if (_labelItems.Length == 0) return false;
             _labelMeasureScale = scale;
             MeasureLabelWidths(_labelItems);
         }
@@ -134,7 +144,7 @@ public sealed partial class ActionToolBar
         if (remeasure || tier != LabelTier) ApplyLabelTier(tier, _labelItems!);
         LabelTier = tier;
         LabelDecisionWidth = width;
-        panel.PrepareTieredActions(this);
+        panel.PrepareTieredActions(this, _tierWidths!, _tierMoreWidth);
         return true;
     }
 

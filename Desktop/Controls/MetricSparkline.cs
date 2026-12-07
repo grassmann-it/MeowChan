@@ -67,14 +67,17 @@ public sealed class MetricSparkline : Control
 
     internal void SetSeries(float[] primary, float[]? secondary, PerformanceSeries timeline, double multiplier = 1, bool binaryUnits = false)
     {
+        if (ReferenceEquals(_timeline, timeline) && ReferenceEquals(_primary, primary)
+            && (ReferenceEquals(_secondary, secondary) || secondary == null && _secondary.Length == 0)
+            && _multiplier == multiplier && _binaryUnits == binaryUnits) return;
         bool reset = _multiplier != multiplier || primary.Length == 0;
         _primary = primary;
         _secondary = secondary ?? [];
         _timeline = timeline;
         _multiplier = multiplier;
         _binaryUnits = binaryUnits;
-        PrimaryPeak = IoGraphGeometry.Largest(_primary) * multiplier;
-        SecondaryPeak = IoGraphGeometry.Largest(_secondary) * multiplier;
+        PrimaryPeak = timeline.PeakOf(_primary) * multiplier;
+        SecondaryPeak = timeline.PeakOf(_secondary) * multiplier;
         ValuePeak = Math.Max(PrimaryPeak, SecondaryPeak);
         Peak = ScalePeak(reset ? 0 : Peak);
         _idle = ValuePeak <= 0;
@@ -141,40 +144,49 @@ public sealed class MetricSparkline : Control
     {
         _geometryDirty = false;
         _geometrySize = Bounds.Size;
-        (Point[] primary, Point[] secondary) = Layout(Bounds.Size);
-        _line = Line(primary, _primaryDots);
-        _secondaryLine = Line(secondary, _secondaryDots);
+        _line = Line(_primary, PrimaryPeak, _primaryDots);
+        _secondaryLine = Line(_secondary, SecondaryPeak, _secondaryDots);
     }
 
-    private StreamGeometry? Line(Point[] points, List<Point> dots)
+    private StreamGeometry? Line(float[] values, double valuePeak, List<Point> dots)
     {
         dots.Clear();
-        if (points.Length == 0) return null;
+        if (values.Length == 0) return null;
         StreamGeometry line = new();
         using StreamGeometryContext path = line.Open();
         int start = 0;
-        while (start < points.Length)
+        while (start < values.Length)
         {
             int end = start + 1;
-            while (end < points.Length && !_timeline.SegmentStarts[end]) end++;
+            while (end < values.Length && !_timeline.SegmentStarts[end]) end++;
+            Point first = PointAt(start);
             if (end - start == 1)
-                dots.Add(points[start]);
+                dots.Add(first);
             else
             {
-                path.BeginFigure(points[start], false);
-                for (int i = start + 1; i < end; i++)
+                path.BeginFigure(first, false);
+                if (valuePeak <= 0) path.LineTo(PointAt(end - 1));
+                else
                 {
-                    Point from = points[i - 1], to = points[i];
-                    double inset = (to.X - from.X) * 0.25;
-                    if (inset < 1 || from.Y == to.Y)
-                        path.LineTo(to);
-                    else
-                        path.CubicBezierTo(new Point(from.X + inset, from.Y), new Point(to.X - inset, to.Y), to, true);
+                    Point from = first;
+                    for (int i = start + 1; i < end; i++)
+                    {
+                        Point to = PointAt(i);
+                        double inset = (to.X - from.X) * 0.25;
+                        if (inset < 1 || from.Y == to.Y)
+                            path.LineTo(to);
+                        else
+                            path.CubicBezierTo(new Point(from.X + inset, from.Y), new Point(to.X - inset, to.Y), to, true);
+                        from = to;
+                    }
                 }
                 path.EndFigure(false);
             }
             start = end;
         }
         return line;
+
+        Point PointAt(int index) => new(2 + _timeline.Positions[index] * (Bounds.Width - 4),
+            Bounds.Height - 2 - Math.Clamp(values[index] * _multiplier / Peak, 0, 1) * (Bounds.Height - 4));
     }
 }

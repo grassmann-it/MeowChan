@@ -37,6 +37,7 @@ public sealed class InspectorVideoPosterTests
         InspectorPostMediaView media = new() { VideoPosters = new(gate), Width = 480 };
         media.Configure(gate, () => (320, 4), null);
         media.SetEntries([video]);
+        media.SetInViewport(false);
         media.SetDecodePaused(false);
         Window window = new() { Width = 500, Height = 410, Content = media };
         try
@@ -53,7 +54,7 @@ public sealed class InspectorVideoPosterTests
             TextBlock placeholder = Assert.Single(media.GetVisualDescendants().OfType<TextBlock>().Where(text => text.Text == "WEBM · –:–"));
             Assert.Equal(1d, placeholder.Opacity);
 
-            media.SetVideoInViewport(true);
+            media.SetInViewport(true);
             await BooruTestSupport.WaitAsync(() => brush.Source is Bitmap, "the verified panel-sized video poster");
             Layout(window);
             Assert.Equal(reserved, Assert.Single(media.Cells).Bounds);
@@ -74,9 +75,9 @@ public sealed class InspectorVideoPosterTests
             using SKBitmap rendered = SKBitmap.Decode(png);
             AssertPosterPixel(new(12, 12));
             AssertPosterPixel(new(poster.Bounds.Width - 12, poster.Bounds.Height - 12));
-            media.SetVideoInViewport(false);
+            media.SetInViewport(false);
             Assert.Null(brush.Source);
-            media.SetVideoInViewport(true);
+            media.SetInViewport(true);
             await BooruTestSupport.WaitAsync(() => ReferenceEquals(brush.Source, bitmap), "the retained decoded poster");
 
             void AssertPosterPixel(Point inset)
@@ -102,6 +103,7 @@ public sealed class InspectorVideoPosterTests
         };
         media.Configure(gate, () => (300, 4), null);
         media.SetEntries([EntryFor(fixture.Snapshot, fixture.Attachment, "1")]);
+        media.SetInViewport(false);
         media.SetDecodePaused(false);
         Window window = new() { Width = 460, Height = 360, Content = media };
         try
@@ -109,7 +111,7 @@ public sealed class InspectorVideoPosterTests
             window.Show();
             Layout(window);
             Rect field = Assert.Single(media.Cells).Bounds;
-            media.SetVideoInViewport(true);
+            media.SetInViewport(true);
             await BooruTestSupport.WaitAsync(() => media.GetVisualDescendants().OfType<TextBlock>()
                 .Any(text => text.Text == "WEBM · 1:23" && text.IsEffectivelyVisible), "format and duration on the missing-poster field");
             Layout(window);
@@ -118,6 +120,40 @@ public sealed class InspectorVideoPosterTests
         }
         finally { window.Close(); }
     });
+
+    [Fact]
+    public async Task PosterReadsKeepTheirOwnSlotsUntilTheyExit()
+    {
+        ThumbnailDecodeGate images = new(2);
+        TaskCompletionSource allRunning = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource exit = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reads = 0;
+        InspectorVideoPosters posters = new(images, async (_, _, _) =>
+        {
+            if (Interlocked.Increment(ref reads) == 2) allRunning.TrySetResult();
+            await exit.Task;
+            return default;
+        });
+        using CancellationTokenSource cancel = new();
+        Task<InspectorVideoPoster> first = posters.LoadAsync(null!, default, ThumbnailDecodePriority.Poster, cancel.Token);
+        Task<InspectorVideoPoster> second = posters.LoadAsync(null!, default, ThumbnailDecodePriority.Poster, CancellationToken.None);
+        try
+        {
+            await allRunning.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            cancel.Cancel();
+            Task<InspectorVideoPoster> queued = posters.LoadAsync(null!, default, ThumbnailDecodePriority.Poster, CancellationToken.None);
+            Assert.Equal(2, Volatile.Read(ref reads));
+            Assert.Equal(2, images.Free);
+            Assert.Equal(7, await images.RunAsync(ThumbnailDecodePriority.Image, () => Task.FromResult(7), CancellationToken.None));
+            exit.TrySetResult();
+            await queued.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            exit.TrySetResult();
+            await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
+        }
+    }
 
     [Fact]
     public void ScrollingTwoHundredVideoPostsKeepsFramesUnderFiftyMsAndTheTopRowStable() => BooruComponentDispatcher.Run(async () =>

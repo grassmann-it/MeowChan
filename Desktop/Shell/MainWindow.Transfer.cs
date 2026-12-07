@@ -248,14 +248,28 @@ public partial class MainWindow
 
     private readonly System.Collections.Generic.Dictionary<(string Text, double Size, string Family, FontWeight Weight), double> _headerTextWidths = new();
 
+    private readonly System.Collections.Generic.Dictionary<Control, double> _titleBarBadgeWidths = new();
+    private double _titleBarBadgeScale;
+    internal int TitleBarBadgeMeasures { get; private set; }
+
     private double TitleBarStatusWidth()
     {
+        if (_titleBarBadgeScale != RenderScaling)
+        {
+            _titleBarBadgeScale = RenderScaling;
+            _titleBarBadgeWidths.Clear();
+        }
         double width = 0;
         foreach (Control badge in TitleBarStatus.Children)
         {
             if (!badge.IsVisible) continue;
-            badge.Measure(Size.Infinity);
-            width += badge.DesiredSize.Width + (width > 0 ? TitleBarStatus.Spacing : 0);
+            if (!_titleBarBadgeWidths.TryGetValue(badge, out double badgeWidth) || !badge.IsMeasureValid)
+            {
+                badge.Measure(Size.Infinity);
+                _titleBarBadgeWidths[badge] = badgeWidth = badge.DesiredSize.Width;
+                TitleBarBadgeMeasures++;
+            }
+            width += badgeWidth + (width > 0 ? TitleBarStatus.Spacing : 0);
         }
         return width;
     }

@@ -117,6 +117,31 @@ namespace MeowChan.Desktop
         internal bool? TryReadLocalThumbnailBoundary(Func<bool> read) =>
             _profileLease.TryRunExclusive(read, out bool allowed) ? allowed : null;
 
+        internal bool InspectorProfileHeld => _profileLease.IsHeld;
+        internal long InspectorProfileGeneration => BooruContentProfileStore.WriteGeneration(_profileLease);
+
+        internal BooruPreviewTreatment ReadInspectorBooruTreatment(ResourceId thread,
+            BooruContentProfileSnapshot published, bool privacy, CancellationToken token) =>
+            _profileLease.RunExclusive(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                if (!BooruMediaIdentity.TryGetPostKey(thread, out BooruPostKey post)
+                    || LocalMediaCatalog is not { } store)
+                    return BooruPreviewTreatment.Hide;
+
+                BooruContentProfileSnapshot profile = ReadLocalMediaContentProfile();
+                Interlocked.Increment(ref _booruCatalogReads);
+                BooruCatalogSnapshot catalog = store.Read();
+                if (catalog.TryGetPost(post)?.Post is not { } claim
+                    || !catalog.CheckContent(claim, profile.Filter).IsAllowed
+                    || (!ReferenceEquals(profile, published) && !catalog.CheckContent(claim, published.Filter).IsAllowed))
+                    return BooruPreviewTreatment.Hide;
+
+                BooruPreviewTreatment treatment = claim.Rating == BooruPostClaimRating.General
+                    ? BooruPreviewTreatment.Show : published.Settings.SensitivePreviewTreatment;
+                return privacy && treatment == BooruPreviewTreatment.Show ? BooruPreviewTreatment.Blur : treatment;
+            });
+
         internal bool AllowsLocalMediaThread(ResourceId thread) =>
             !BooruMediaIdentity.IsBooruThread(thread) || ReadLocalMediaBoundary().Allows(thread);
 
