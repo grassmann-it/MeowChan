@@ -9,6 +9,7 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal static class SettingsFieldId
 {
+    internal const string DownloadPath = nameof(DownloadPath);
     internal const string SubmitUrlsOnPaste = nameof(SubmitUrlsOnPaste);
     internal const string MonitorClipboardUrls = nameof(MonitorClipboardUrls);
     internal const string RecheckTimer = nameof(RecheckTimer);

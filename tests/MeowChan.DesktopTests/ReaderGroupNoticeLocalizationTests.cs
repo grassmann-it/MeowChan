@@ -34,7 +34,7 @@ public sealed class ReaderGroupNoticeLocalizationTests : IDisposable
     public void TypedNoticeRerendersTheSamePresentationAcrossAllBundledLanguagesAndReload()
     {
         var origin = Origin() with { NoticeReason = ReaderGroupsNoticeReason.FirstMemberUnavailable };
-        var message = ReaderGroupsDialog.OriginNoticePresentation(origin);
+        var message = Assert.IsType<ReaderGroupsDialog.PresentationText>(ReaderGroupsDialog.OriginNoticePresentation(origin));
         foreach ((string language, string expected) in new[]
         {
             ("de", German),
@@ -80,7 +80,7 @@ public sealed class ReaderGroupNoticeLocalizationTests : IDisposable
     {
         var origin = Origin() with { Notice = raw };
         Assert.Null(origin.NoticeReason); // existing constructors need no new argument
-        var message = ReaderGroupsDialog.OriginNoticePresentation(origin);
+        var message = Assert.IsType<ReaderGroupsDialog.PresentationText>(ReaderGroupsDialog.OriginNoticePresentation(origin));
         foreach (string language in new[] { "de", "en", "es", "fr", "ru" })
         {
             Texts.SetLanguage(language);
@@ -94,7 +94,7 @@ public sealed class ReaderGroupNoticeLocalizationTests : IDisposable
     {
         var origin = Origin() with { Notice = "raw compatibility {0}", NoticeReason = ReaderGroupsNoticeReason.FirstMemberUnavailable };
         var before = origin with { };
-        var message = ReaderGroupsDialog.OriginNoticePresentation(origin);
+        var message = Assert.IsType<ReaderGroupsDialog.PresentationText>(ReaderGroupsDialog.OriginNoticePresentation(origin));
         foreach (string language in new[] { "en", "de", "es", "fr", "ru" })
         {
             Texts.SetLanguage(language);
@@ -109,15 +109,15 @@ public sealed class ReaderGroupNoticeLocalizationTests : IDisposable
     }
 
     [Fact]
-    public void NoNoticeKeepsLocalizedHintAndUnknownReasonDoesNotInventProvenance()
+    public void NoNoticeLeavesTheFooterClearAndUnknownReasonDoesNotInventProvenance()
     {
-        var hint = ReaderGroupsDialog.OriginNoticePresentation(null);
+        Assert.Null(ReaderGroupsDialog.OriginNoticePresentation(null));
         var unknown = Origin() with { NoticeReason = (ReaderGroupsNoticeReason)999, Notice = "raw {0}" };
-        var raw = ReaderGroupsDialog.OriginNoticePresentation(unknown);
+        var raw = Assert.IsType<ReaderGroupsDialog.PresentationText>(ReaderGroupsDialog.OriginNoticePresentation(unknown));
         foreach (string language in new[] { "en", "de", "es", "fr", "ru" })
         {
             Texts.SetLanguage(language);
-            Assert.Equal(Texts.T("readerGroups.hint"), hint.Render());
+            Assert.Null(ReaderGroupsDialog.OriginNoticePresentation(new(null, null, default, null)));
             Assert.Equal("raw {0}", raw.Render());
         }
     }
@@ -136,7 +136,9 @@ public sealed class ReaderGroupNoticeLocalizationTests : IDisposable
         Assert.Contains("ReaderGroupsNoticeReason? NoticeReason = null", dialog);
         Assert.Contains("ShowMessage(loaded.CanWrite ? OriginNoticePresentation(_origin) : LoadError(loaded));", dialog);
         Assert.Contains("_message = text; RenderPresentation();", dialog);
-        Assert.Contains("C<TextBlock>(\"GroupMessage\").Text = _message?.Render();", dialog);
+        Assert.Contains("string? message = _message?.Render();", dialog);
+        Assert.Contains("status.Text = error ? null : message ??", dialog);
+        Assert.Contains("[Texts.T(\"readerGroups.hint\")]", dialog);
         int start = dialog.IndexOf("private void LanguageChanged(", StringComparison.Ordinal);
         Assert.True(start >= 0);
         int end = dialog.IndexOf("internal bool CanExecute(", start, StringComparison.Ordinal);

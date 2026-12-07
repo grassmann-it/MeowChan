@@ -193,7 +193,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
     });
 
     [Fact]
-    public void ReaderGroupsDialogPreselectsFirstGroupStretchesActionsAndExplainsDisabledCommands() => BooruComponentDispatcher.Run(async () =>
+    public void ReaderGroupsDialogPreselectsFirstGroupPlacesActionsAndExplainsDisabledCommands() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previousLanguage = Texts.Language;
@@ -224,22 +224,30 @@ public sealed class CollectionsAndRatingsDialogUxTests
 
                 TextBox name = dialog.FindControl<TextBox>("GroupName")!;
                 Grid workspace = dialog.FindControl<Grid>("GroupWorkspace")!;
-                StackPanel groupActions = Assert.IsType<StackPanel>(dialog.FindControl<Control>("GroupActions"));
-                Button rename = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GroupCommand_rename");
+                Grid groupPane = dialog.FindControl<Grid>("GroupListPane")!;
+                Button create = Assert.Single(groupPane.Children.OfType<Button>());
+                WrapPanel detailActions = dialog.FindControl<WrapPanel>("GroupDetailActions")!;
                 Button delete = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GroupCommand_delete");
                 Button save = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GroupCommand_save");
                 Button read = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GroupCommand_read");
-                Button removeMember = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GroupCommand_remove_member");
+
 
                 // First existing group is preselected immediately so the right-hand editor is live.
                 Assert.Equal(0, groups.SelectedIndex);
                 Assert.Equal("First group", name.Text);
                 Assert.True(name.IsEnabled);
-                Assert.True(rename.IsEnabled);
+                Assert.True(dialog.CanExecute("reader-groups.rename"));
                 Assert.True(delete.IsEnabled);
 
-                // Group actions stretch inside a StackPanel and the wide list column expands beyond 220 dip when labels need room.
-                Assert.Equal(3, groupActions.Children.Count);
+                Assert.Equal("GroupCommand_create", create.Name);
+                Assert.Equal(Avalonia.Layout.HorizontalAlignment.Stretch, create.HorizontalAlignment);
+                Assert.Equal(0, Grid.GetRow(create));
+                Assert.Equal(1, Grid.GetRow(groups));
+                Assert.Contains(delete, detailActions.Children);
+                Assert.Contains(read, detailActions.Children);
+                Assert.Contains("danger", delete.Classes);
+                Assert.Contains("subtle", delete.Classes);
+                Assert.Null(dialog.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.Name == "GroupCommand_rename"));
                 Assert.Equal(GridLength.Auto, workspace.ColumnDefinitions[0].Width);
                 Assert.Equal(220, workspace.ColumnDefinitions[0].MinWidth);
                 Assert.Equal(280, workspace.ColumnDefinitions[0].MaxWidth);
@@ -253,9 +261,9 @@ public sealed class CollectionsAndRatingsDialogUxTests
                 Assert.True(ToolTip.GetShowOnDisabled(read));
                 Assert.Contains(Texts.T("menu.unavailable.target"), ToolTip.GetTip(read) as string ?? string.Empty, StringComparison.Ordinal);
 
-                Assert.False(removeMember.IsEnabled);
-                Assert.True(ToolTip.GetShowOnDisabled(removeMember));
-                Assert.Contains(Texts.T("menu.unavailable.selection"), ToolTip.GetTip(removeMember) as string ?? string.Empty, StringComparison.Ordinal);
+                Assert.False(dialog.CanExecute("reader-groups.remove-member"));
+                Assert.True(dialog.FindControl<WorkspaceEmptyState>("GroupMembersEmpty")!.IsEffectivelyVisible);
+                Assert.False(dialog.FindControl<ListBox>("GroupMembers")!.IsVisible);
             }
             finally
             {

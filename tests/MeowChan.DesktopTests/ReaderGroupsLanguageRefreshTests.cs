@@ -59,7 +59,7 @@ public sealed class ReaderGroupsLanguageRefreshTests : IDisposable
         // Bound TextBlock assertions run on the real UI thread in
         // ReaderGroupsBindingLanguageChecks, not xUnit's arbitrary worker thread.
         int notifications = 0;
-        row.PropertyChanged += (_, e) => { Assert.Equal("Display", e.PropertyName); notifications++; };
+        row.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ReaderGroupsDialog.DisplayRow.Display)) notifications++; };
         string english = row.Display;
         foreach (string language in Languages)
         {
@@ -68,6 +68,8 @@ public sealed class ReaderGroupsLanguageRefreshTests : IDisposable
             Assert.Same(item, row.Item);
             Assert.Equal($"raw-source/b/123 · {item.Title} · {Texts.T(key)}", row.Display);
             Assert.Equal(row.Display, row.ToString());
+            Assert.Equal(Texts.T(key), row.Status);
+            Assert.Equal(Texts.T("readerGroups.candidate.add"), row.AddLabel);
             if (language != "en") Assert.NotEqual(english, row.Display);
         }
         Assert.Equal(Languages.Length, notifications);
@@ -287,7 +289,10 @@ public sealed class ReaderGroupsLanguageRefreshTests : IDisposable
             Assert.DoesNotContain(forbidden, refresh);
         Assert.DoesNotContain("private static string L(", source);
         Assert.Contains("Texts.Changed -= LanguageChanged;", source);
-        Assert.Contains("new Binding(nameof(DisplayRow.Display)) { Source = row }", source);
+        string rows = File.ReadAllText(SourcePath("Desktop/Views/Collections/ReaderGroupsDialog.Rows.cs"));
+        Assert.Contains("BindDescription(thread, row, nameof(DisplayRow.Display))", rows);
+        Assert.Contains("RowLabel(row, nameof(MemberRow.Status)", rows);
+        Assert.Contains("control.Bind(AutomationProperties.NameProperty, name)", rows);
     }
 
     [Fact]
@@ -317,6 +322,8 @@ public sealed class ReaderGroupsLanguageRefreshTests : IDisposable
         return source[first..last];
     }
 
-    private static string ReadSource([CallerFilePath] string path = "") => File.ReadAllText(Path.GetFullPath(
-        Path.Combine(Path.GetDirectoryName(path)!, "../../Desktop/Views/Collections/ReaderGroupsDialog.axaml.cs")));
+    private static string ReadSource() => File.ReadAllText(SourcePath("Desktop/Views/Collections/ReaderGroupsDialog.axaml.cs"));
+
+    private static string SourcePath(string relative, [CallerFilePath] string path = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "../..", relative));
 }

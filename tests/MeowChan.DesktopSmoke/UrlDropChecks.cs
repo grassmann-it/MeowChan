@@ -74,6 +74,16 @@ internal static class UrlDropChecks
         ManualImportDialog import = window.ManualImportWindow!;
         if (!import.Session.Roots.SequenceEqual(new[] { folder }) || import.Session.UnreadableCount != 1 || import.Session.CanImport)
             throw new InvalidOperationException("The folder drop did not open the import dialog with that folder only.");
+        Border zone = import.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "ManualImportDropZone");
+        await WaitUntilAsync(() => zone.Bounds.Width > 0 && zone.Bounds.Height > 0);
+        if (!zone.Classes.Contains("has-roots"))
+            throw new InvalidOperationException("The selected folder did not switch the import drop zone to its selection card.");
+        Raise(import, RawDragEventType.DragEnter, zone, files);
+        if (Raise(import, RawDragEventType.DragOver, zone, files) != DragDropEffects.Copy || !zone.Classes.Contains("dragover"))
+            throw new InvalidOperationException("A drag over the open import dialog did not highlight its selection card.");
+        Raise(import, RawDragEventType.DragLeave, null, files);
+        if (zone.Classes.Contains("dragover"))
+            throw new InvalidOperationException("The import selection card stayed highlighted after drag leave.");
         import.Close();
         await WaitUntilAsync(() => window.ManualImportWindow == null);
         if (!(await ReportLinesAsync(window)).SequenceEqual(report, StringComparer.Ordinal))

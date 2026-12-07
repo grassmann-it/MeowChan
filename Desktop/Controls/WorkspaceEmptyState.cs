@@ -50,7 +50,6 @@ internal sealed class WorkspaceEmptyState : StackPanel
     /// <summary>The name of the compact copy column.</summary>
     internal const string CompactContentName = "WorkspaceEmptyStateCompactContent";
 
-    private const double NarrowPanelWidth = 280;
     private Image? _mascot;
     private bool _mascotFollowing;
     private TextBlock? _titleText;
@@ -64,11 +63,12 @@ internal sealed class WorkspaceEmptyState : StackPanel
 
     // A bordered host can include its horizontal chrome in the panel width.
     internal double HostHorizontalInset { get; set; }
+    internal double NarrowWidth { get; set; } = 280;
 
     protected override Size MeasureCore(Size availableSize)
     {
         // Use the panel's width before the empty state's own margin and reading-width limit are applied.
-        Classes.Set(NarrowClass, availableSize.Width + HostHorizontalInset < NarrowPanelWidth);
+        Classes.Set(NarrowClass, availableSize.Width + HostHorizontalInset < NarrowWidth);
         return base.MeasureCore(availableSize);
     }
 

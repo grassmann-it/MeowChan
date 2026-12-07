@@ -183,19 +183,24 @@ public sealed class ModalsGroupCTagsCollectionsTests
         Assert.Contains("DialogPrompt.ConfirmAsync(", bookmarksCode);
 
         XDocument groups = XDocument.Load(Source("Desktop/Views/Collections/ReaderGroupsDialog.axaml"));
-        Assert.NotNull(Named(groups, "DialogFrameHeader"));
+        Assert.DoesNotContain(groups.Descendants(), element => (string?)element.Attribute(X + "Name") == "DialogFrameHeader");
         Assert.NotNull(Named(groups, "DialogFrameErrorStrip"));
         Assert.NotNull(Named(groups, "DialogFrameBody"));
-        Assert.NotNull(Named(groups, "DialogFrameFooter"));
-        Assert.Equal("dialog-subtitle", (string?)Named(groups, "GroupMessage").Attribute("Classes"));
-        foreach (string label in new[] { "GroupNameLabel", "GroupMembersLabel", "GroupSearchLabel" })
+        Assert.Equal("DialogFrameFooter", (string?)Named(groups, "GroupMessage").Parent!.Attribute(X + "Name"));
+        Assert.Equal("workspace-meta", (string?)Named(groups, "GroupMessage").Attribute("Classes"));
+        Assert.Equal("inline-title-edit", (string?)Named(groups, "GroupName").Attribute("Classes"));
+        foreach (string label in new[] { "GroupMembersLabel", "GroupSearchLabel" })
             Assert.Equal("workspace-field-label", (string?)Named(groups, label).Attribute("Classes"));
-        foreach (string list in new[] { "GroupMembers", "GroupCandidates" })
-        {
-            XElement element = Named(groups, list);
-            Assert.Null(element.Attribute("Height"));
-            Assert.Equal("100", (string?)element.Attribute("MinHeight"));
-        }
+        XElement memberList = Named(groups, "GroupMembers"), candidates = Named(groups, "GroupCandidates");
+        Assert.Null(memberList.Attribute("Height"));
+        Assert.Null(candidates.Attribute("Height"));
+        Assert.Equal("GroupMembersHost", (string?)memberList.Parent!.Attribute(X + "Name"));
+        Assert.Equal("Auto,Auto,3*,Auto,2*", (string?)candidates.Parent!.Attribute("RowDefinitions"));
+        XDocument styles = XDocument.Load(Source("Desktop/WorkspaceStyles.axaml"));
+        XElement listMinimum = styles.Descendants().Single(element =>
+            (string?)element.Attribute("Selector") == "Grid#GroupMembersHost, ListBox#GroupCandidates");
+        Assert.Contains(listMinimum.Elements(), setter =>
+            (string?)setter.Attribute("Property") == "MinHeight" && (string?)setter.Attribute("Value") == "96");
 
         XDocument searches = XDocument.Load(Source("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml"));
         Assert.Equal("dialog-subtitle", (string?)Named(searches, "SavedSearchHint").Attribute("Classes"));

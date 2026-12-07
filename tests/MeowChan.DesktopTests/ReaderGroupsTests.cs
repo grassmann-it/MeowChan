@@ -29,6 +29,29 @@ public sealed class ReaderGroupsTests
     }
 
     [Fact]
+    public void MoveToInsertsAtTheFinalIndexAndIgnoresInvalidMoves()
+    {
+        ResourceId c = new("a", "b", "3"), d = new("a", "b", "4");
+        Guid id = Guid.NewGuid();
+        ReaderGroupsDraft draft = new(new(1, 0, [new(id, "Group", [A, B, c, d])]));
+
+        draft.MoveTo(id, 1, 1);
+        draft.MoveTo(id, -1, 2);
+        draft.MoveTo(id, 0, 4);
+        draft.MoveTo(id, 4, 0);
+        draft.MoveTo(id, 1, -1);
+        draft.MoveTo(Guid.Empty, 0, 2);
+        Assert.False(draft.IsDirty);
+
+        draft.MoveTo(id, 0, 3);
+        Assert.Equal(new[] { B, c, d, A }, draft.Groups[0].Members);
+        Assert.True(draft.IsDirty);
+        draft.MoveTo(id, 3, 0);
+        Assert.Equal(new[] { A, B, c, d }, draft.Groups[0].Members);
+        Assert.False(draft.IsDirty);
+    }
+
+    [Fact]
     public async Task HostUsesExistingOwnerAndDoesNotMutateDownloadsAndProfilesRemainSeparate()
     {
         using TempDirectory directory = new(); using TempDirectory other = new();

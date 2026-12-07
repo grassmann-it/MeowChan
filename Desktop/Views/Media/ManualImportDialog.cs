@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Shapes;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -37,8 +39,37 @@ internal sealed class ManualImportDialog : Window, IDisposable
 {
     private readonly ManualImportSession _session;
     private readonly Func<PrivateTagStoreSnapshot?> _tagSnapshot;
-    private readonly TextBlock _intro = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _target = new() { Name = "ManualImportTarget", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
+    private readonly Func<string> _targetFolder;
+    private readonly TextBlock _targetLabel = new() { Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center };
+    private readonly SelectableTextBlock _target = new()
+    {
+        Name = "ManualImportTarget", TextTrimming = TextTrimming.LeadingCharacterEllipsis,
+        MaxLines = 1, VerticalAlignment = VerticalAlignment.Center, Focusable = true
+    };
+    private readonly Button _changeTarget = new() { Name = "ManualImportChangeTarget", Classes = { "subtle", "ghost" } };
+    private readonly HelpButton _help = new();
+    private readonly Border _dropZone = new() { Name = "ManualImportDropZone", Classes = { "dialog-drop-zone" } };
+    private readonly WorkspaceEmptyState _dropEmpty = WorkspaceEmptyState.Create("ManualImportDropEmpty", "");
+    private readonly Expander _batchSection = new() { Name = "ManualImportBatchSection" };
+    private readonly TextBlock _batchHeading = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _batchSummary = new()
+    {
+        Name = "ManualImportBatchSummary", Classes = { "workspace-meta" }, TextTrimming = TextTrimming.CharacterEllipsis
+    };
+    private readonly Grid _dropContent = new();
+    private readonly StackPanel _emptyDropBody = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel _selectedDropBody = new() { Spacing = WorkspaceMetrics.Space8 };
+    private readonly Grid _selectionHeader = new()
+    {
+        ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8,
+        RowDefinitions = new RowDefinitions("Auto,Auto")
+    };
+    private readonly WrapPanel _pick = new() { Classes = { "workspace-tool-group" } };
+    private readonly WrapPanel _switches = new() { ItemSpacing = WorkspaceMetrics.Space12, LineSpacing = WorkspaceMetrics.Space4 };
+    private readonly ImportBody _body = new()
+    {
+        RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = WorkspaceMetrics.Space8
+    };
     private readonly TextBlock _rootsLabel = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } };
     private readonly StackPanel _roots = new() { Name = "ManualImportRoots", Spacing = WorkspaceMetrics.Space4 };
     private readonly Button _addFiles = new() { Name = "ManualImportAddFiles" };
@@ -49,13 +80,13 @@ internal sealed class ManualImportDialog : Window, IDisposable
     private readonly TextBlock _progressText = new() { Name = "ManualImportProgressText", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _counts = new() { Name = "ManualImportCounts", TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold, Classes = { "tnum" } };
     private readonly TextBlock _duplicateHint = new() { Name = "ManualImportDuplicateHint", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
-    private readonly ListBox _list = new() { Name = "ManualImportList", MaxHeight = 320, MinHeight = 120 };
-    private readonly TextBlock _nameLabel = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly ListBox _list = new() { Name = "ManualImportList", MinHeight = 120 };
+    private readonly TextBlock _nameLabel;
     private readonly TextBox _name = new() { Name = "ManualImportBatchName", MaxLength = ManualImportCatalogStore.MaximumBatchNameLength };
-    private readonly TextBlock _tagsLabel = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _tagsLabel;
     private readonly WrapPanel _tagChips = new() { Name = "ManualImportTagChips", ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8 };
     private readonly IdentitySuggestionBox _tagInput = new() { Name = "ManualImportTagInput", ReleaseEscape = true };
-    private readonly Button _tagAdd = new() { Name = "ManualImportTagAdd" };
+    private readonly Button _tagAdd = new() { Name = "ManualImportTagAdd", Classes = { "subtle", "ghost" } };
     private readonly TextBlock _error = new() { Name = "ManualImportError" };
     private readonly TextBlock _status = new() { Name = "ManualImportStatus", TextWrapping = TextWrapping.Wrap };
     private readonly Button _import = new() { Name = "ManualImportStart", Classes = { "primary" } };
@@ -63,12 +94,14 @@ internal sealed class ManualImportDialog : Window, IDisposable
     private readonly Button _showBatch = new() { Name = "ManualImportShowBatch", IsVisible = false };
     private readonly Button _close = new() { Name = "ManualImportClose" };
     private readonly SourceTagSuggestions _sources = new();
-    private readonly Grid _tagRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
     private readonly TaskCompletionSource _lifetimeEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _closed;
     private bool _syncing;
     private bool _picking;
+    private bool _hasRoots;
+    private bool _hadTags;
     private string? _pickerErrorKey;
+    private string? _selectionTarget;
 
     internal ManualImportSession Session => _session;
     internal Task LifetimeEnded => _lifetimeEnded.Task;
@@ -84,18 +117,20 @@ internal sealed class ManualImportDialog : Window, IDisposable
     internal Button TagAddButton => _tagAdd;
     /// <summary>Set by the owner: "show this batch" on the Media page after a finished import.</summary>
     internal Action<ManualImportBatch>? ShowBatch { get; set; }
+    internal Action? ChangeTarget { get; }
     internal int MaximumDropRoots { get; set; } = ManualImportLimits.DefaultMaximumFiles;
     /// <summary>Test seams for the pickers; the defaults use this window's storage provider.</summary>
     internal Func<Task<IReadOnlyList<string>>>? ChooseFiles { get; set; }
     internal Func<Task<string?>>? ChooseFolder { get; set; }
 
-    internal ManualImportDialog(ManualImportSession session, string targetFolder, Func<PrivateTagStoreSnapshot?> tagSnapshot,
-        Func<MeowChan.Archive.BooruCatalogSnapshot?>? readSourceTags = null)
+    internal ManualImportDialog(ManualImportSession session, Func<string> targetFolder, Func<PrivateTagStoreSnapshot?> tagSnapshot,
+        Func<MeowChan.Archive.BooruCatalogSnapshot?>? readSourceTags = null, Action? changeTarget = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _tagSnapshot = tagSnapshot ?? throw new ArgumentNullException(nameof(tagSnapshot));
         _sources.Read = readSourceTags;
-        _target.Tag = targetFolder;
+        ChangeTarget = changeTarget;
+        _targetFolder = targetFolder ?? throw new ArgumentNullException(nameof(targetFolder));
         Name = "ManualImportDialog";
         // Modals plan MD2: a modeless assistant on the list step (it keeps minimize and its taskbar entry), fitted to the
         // screen; the title stands in the title bar only.
@@ -105,10 +140,8 @@ internal sealed class ManualImportDialog : Window, IDisposable
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_progressText, AutomationLiveSetting.Polite);
         _status.Classes.Add("workspace-meta");
-        _nameLabel.Classes.Add("workspace-field-label");
-        _tagsLabel.Classes.Add("workspace-field-label");
-        AutomationProperties.SetLabeledBy(_name, _nameLabel);
-        AutomationProperties.SetLabeledBy(_tagInput, _tagsLabel);
+        AutomationProperties.SetLabeledBy(_target, _targetLabel);
+        ToolTip.SetShowOnDisabled(_import, true);
         _list.ItemTemplate = new FuncDataTemplate<ManualImportRow>((row, _) =>
         {
             TextBlock text = new() { TextWrapping = TextWrapping.Wrap, Text = row?.Text };
@@ -118,32 +151,99 @@ internal sealed class ManualImportDialog : Window, IDisposable
         // A long selection is a virtualized list, never one control per file.
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
 
-        WrapPanel pick = new() { Classes = { "workspace-tool-group" }, Children = { _addFiles, _addFolder } };
-        WrapPanel switches = new() { ItemSpacing = WorkspaceMetrics.Space12, LineSpacing = WorkspaceMetrics.Space4, Children = { _subfolders, _otherFiles } };
-        Grid tagRow = _tagRow;
-        tagRow.Children.Add(_tagInput); tagRow.Children.Add(_tagAdd); Grid.SetColumn(_tagAdd, 1);
-        // Three quiet cards instead of sixteen loose controls: files and options; the preview of what will happen; batch name and tags.
-        // The intro is the dialog header. The body scrolls as a whole; the preview list keeps a bounded height of its own (120 to 320).
-        StackPanel filesBody = new() { Spacing = WorkspaceMetrics.Space8 };
-        foreach (Control control in new Control[] { _target, _rootsLabel, _roots, pick, switches }) filesBody.Children.Add(control);
-        StackPanel previewBody = new() { Spacing = WorkspaceMetrics.Space8 };
-        foreach (Control control in new Control[] { _progress, _progressText, _counts, _duplicateHint, _list }) previewBody.Children.Add(control);
-        Control previewCard = DialogSections.Section(null, previewBody);
-        // The card stands only while one of its parts shows (nothing is chosen yet: no empty frame).
-        void RefreshPreviewCard() => previewCard.IsVisible = previewBody.Children.Any(child => child.IsVisible);
-        foreach (Control part in previewBody.Children)
+        Grid header = (Grid)DialogSections.Header(null, _help, _changeTarget);
+        Grid facts = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8,
+            Children = { _targetLabel, _target } };
+        Grid.SetColumn(_target, 1);
+        header.Children.Insert(0, facts);
+        _help.Source = () => new HelpContent(Texts.T("import.title"), [Texts.T("import.intro")], []);
+        _changeTarget.Click += (_, _) =>
+        {
+            if (_session.Stage != ManualImportStage.Importing) ChangeTarget?.Invoke();
+        };
+
+        _pick.Children.Add(_addFiles);
+        _pick.Children.Add(_addFolder);
+        _switches.Children.Add(_subfolders);
+        _switches.Children.Add(_otherFiles);
+        _dropEmpty.NarrowWidth = 560;
+        _dropEmpty.HostHorizontalInset = 2 * (WorkspaceMetrics.Space16 + WorkspaceMetrics.Space12);
+        _emptyDropBody.Children.Add(_dropEmpty);
+        _emptyDropBody.Children.Add(_pick);
+        _pick.HorizontalAlignment = HorizontalAlignment.Center;
+        _rootsLabel.VerticalAlignment = VerticalAlignment.Center;
+        _selectionHeader.Children.Add(_rootsLabel);
+        _selectedDropBody.Children.Add(_selectionHeader);
+        _dropZone.SizeChanged += (_, e) => ArrangeSelectionHeader(e.NewSize.Width);
+        _selectedDropBody.Children.Add(new ScrollViewer
+        {
+            Content = _roots, MaxHeight = 5 * WorkspaceMetrics.InputHeight + 4 * WorkspaceMetrics.Space4,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        });
+        Rectangle outline = new() { Classes = { "dialog-drop-outline" }, IsHitTestVisible = false };
+        Thickness inset = new(WorkspaceMetrics.Space12);
+        _emptyDropBody.Margin = _selectedDropBody.Margin = inset;
+        _dropContent.Children.Add(new Rectangle { Classes = { "dialog-drop-tint" }, IsHitTestVisible = false });
+        _dropContent.Children.Add(outline);
+        _dropContent.Children.Add(_emptyDropBody);
+        _dropZone.Child = _dropContent;
+
+        Grid previewBody = new() { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*"), RowSpacing = WorkspaceMetrics.Space4 };
+        Control[] previewParts = [_progress, _progressText, _counts, _duplicateHint, _list];
+        for (int i = 0; i < previewParts.Length; i++)
+        {
+            Grid.SetRow(previewParts[i], i);
+            previewBody.Children.Add(previewParts[i]);
+        }
+        Border previewCard = new() { Child = previewBody, Classes = { "dialog-section-card" } };
+        void RefreshPreviewCard() => previewCard.IsVisible = previewParts.Any(part => part.IsVisible);
+        foreach (Control part in previewParts)
             part.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) RefreshPreviewCard(); };
-        RefreshPreviewCard();
-        StackPanel batchBody = new() { Spacing = WorkspaceMetrics.Space8 };
-        foreach (Control control in new Control[] { _nameLabel, _name, _tagsLabel, _tagChips, tagRow }) batchBody.Children.Add(control);
-        Control batchCard = DialogSections.Section(null, batchBody);
-        // After the import the batch and its tags are final: the card goes with the name field.
-        _name.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) batchCard.IsVisible = _name.IsVisible; };
-        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12 };
-        body.Children.Add(DialogSections.Section(null, filesBody)); body.Children.Add(previewCard); body.Children.Add(batchCard);
-        // One loud action: Import (primary) while nothing is imported; afterwards Close takes the primary look and Show batch moves to the left edge.
+
+        Grid tagRow = new()
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8,
+            Children = { _tagInput, _tagAdd }
+        };
+        Grid.SetColumn(_tagAdd, 1);
+        StackPanel nameField = DialogSections.Field("", _name);
+        _nameLabel = (TextBlock)nameField.Children[0];
+        StackPanel tagField = DialogSections.Field("", tagRow);
+        _tagsLabel = (TextBlock)tagField.Children[0];
+        AutomationProperties.SetLabeledBy(_tagInput, _tagsLabel);
+        _nameLabel.TextWrapping = _tagsLabel.TextWrapping = TextWrapping.Wrap;
+        tagField.Children.Insert(1, new ScrollViewer
+        {
+            Content = _tagChips, MaxHeight = 96, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        });
+        Grid batchHeader = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8,
+            Children = { _batchHeading, _batchSummary } };
+        Grid.SetColumn(_batchSummary, 1);
+        _batchSummary.VerticalAlignment = VerticalAlignment.Center;
+        _batchSection.Header = batchHeader;
+        _batchSection.Content = new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { nameField, tagField } };
+
+        Grid.SetRow(_dropZone, 1);
+        Grid.SetRow(previewCard, 1);
+        Grid.SetRow(_switches, 2);
+        Grid.SetRow(_batchSection, 3);
+        _body.Children.Add(_dropZone);
+        _body.Children.Add(previewCard);
+        _body.Children.Add(_switches);
+        _body.Children.Add(_batchSection);
         Border footer = DialogFooter.Build(_import, [_cancel, _close], _status, statusAbove: true, leading: [_showBatch]);
-        DialogWindow.Frame(this, DialogFrame.Build(DialogSections.Subtitle(_intro), DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error)), modal: false, captionName: "ManualImportChrome");
+        Border bodyInset = DialogFrame.Body(_body);
+        Grid frame = DialogFrame.Build(header, bodyInset, footer, DialogFrame.ErrorStrip(_error), fillBody: true);
+        // Keep the preview bounded when the outer scroll is needed at small heights or for a long batch section.
+        ScrollViewer bodyScroll = frame.Children.OfType<ScrollViewer>().Single();
+        bodyScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        bodyScroll.SizeChanged += (_, e) => _body.FitHeight(e.NewSize.Height - bodyInset.Padding.Top - bodyInset.Padding.Bottom);
+        bodyInset.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Border.PaddingProperty)
+                _body.FitHeight(bodyScroll.Bounds.Height - bodyInset.Padding.Top - bodyInset.Padding.Bottom);
+        };
+        DialogWindow.Frame(this, frame, modal: false, captionName: "ManualImportChrome");
 
         _subfolders.IsCheckedChanged += (_, _) =>
         {
@@ -168,6 +268,7 @@ internal sealed class ManualImportDialog : Window, IDisposable
             if (next != _session.BatchName) _pickerErrorKey = null;
             _session.BatchName = next;
             _import.IsEnabled = _session.CanImport;
+            RefreshBatchSection();
             RefreshStatus();
         };
         _addFiles.Click += OnAddFiles; _addFolder.Click += OnAddFolder;
@@ -191,8 +292,9 @@ internal sealed class ManualImportDialog : Window, IDisposable
         // The open dialog is itself a drop target: more dropped files join the selection.
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
         AddHandler(DragDrop.DropEvent, OnDrop);
-        Opened += OnOpened; Closed += OnClosed;
+        Opened += OnOpened; Activated += OnActivated; Closed += OnClosed;
         _session.Updated += OnSessionUpdated;
         _session.ProgressUpdated += OnSessionProgressUpdated;
         Texts.Changed += OnLanguageChanged;
@@ -202,8 +304,10 @@ internal sealed class ManualImportDialog : Window, IDisposable
     private void OnOpened(object? sender, EventArgs e)
     {
         _sources.Load();
-        (_session.Roots.Count == 0 ? _addFiles : (Control)_name).Focus();
+        _addFiles.Focus();
     }
+
+    private void OnActivated(object? sender, EventArgs e) => RefreshTarget();
 
     private void OnSessionUpdated() => Dispatcher.UIThread.Post(() =>
     {
@@ -356,11 +460,15 @@ internal sealed class ManualImportDialog : Window, IDisposable
         else if (_pickerErrorKey is "drop.files.limit" or "drop.files.unreadable") SetPickerError(null);
         e.DragEffects = content.HasCompleteFilePaths && ready
             ? DroppedLinks.AcceptedEffect(e.DragEffects) : DragDropEffects.None;
+        SetDragOver(e.DragEffects != DragDropEffects.None);
         e.Handled = true;
     }
 
+    private void OnDragLeave(object? sender, DragEventArgs e) => SetDragOver(false);
+
     private void OnDrop(object? sender, DragEventArgs e)
     {
+        SetDragOver(false);
         DroppedContent content = SafeRead(e.DataTransfer);
         e.Handled = true;
         if (!content.HasCompleteFilePaths || _session.Busy || _session.Stage == ManualImportStage.Done)
@@ -383,9 +491,17 @@ internal sealed class ManualImportDialog : Window, IDisposable
     {
         if (_closed) return;
         Title = Texts.T("import.title");
-        _intro.Text = Texts.T("import.intro");
-        _target.Text = Texts.T("import.target", _target.Tag as string ?? string.Empty);
-        _rootsLabel.Text = _session.Roots.Count == 0 ? Texts.T("import.roots.empty") : Texts.T("import.roots", _session.Roots.Count);
+        _targetLabel.Text = Texts.T("import.target.label");
+        _changeTarget.Content = Texts.T("import.target.change");
+        string changeTip = Texts.T("import.target.change.tip");
+        ToolTip.SetTip(_changeTarget, changeTip);
+        AutomationProperties.SetHelpText(_changeTarget, changeTip);
+        _changeTarget.IsVisible = ChangeTarget != null;
+        _changeTarget.IsEnabled = _session.Stage != ManualImportStage.Importing;
+        RefreshTarget();
+        _help.Refresh();
+        RefreshDropZone();
+        _rootsLabel.Text = Texts.T("import.roots", _session.Roots.Count);
         _addFiles.Content = Texts.T("import.addFiles"); AutomationProperties.SetName(_addFiles, Texts.T("import.addFiles"));
         _addFolder.Content = Texts.T("import.addFolder"); AutomationProperties.SetName(_addFolder, Texts.T("import.addFolder"));
         _subfolders.Content = Texts.T("import.subfolders");
@@ -416,18 +532,23 @@ internal sealed class ManualImportDialog : Window, IDisposable
             int at = index;
             string root = _session.Roots[index];
             Grid row = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-            TextBlock text = new() { Text = root, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-            Button remove = new() { IsEnabled = editable };
-            MeowChan.Desktop.Controls.WorkspaceIcons.MakeSquare(remove, MeowChan.Desktop.Controls.WorkspaceIcons.Close, Texts.T("import.roots.remove", System.IO.Path.GetFileName(root)), subtle: false);
-            remove.Click += (_, _) => { SetPickerError(null); _session.RemoveRoot(at); };
+            TextBlock text = new() { Text = root, TextTrimming = TextTrimming.LeadingCharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center };
+            ToolTip.SetTip(text, root);
+            Button remove = new() { IsEnabled = editable, Classes = { "ghost" } };
+            WorkspaceIcons.MakeSquare(remove, WorkspaceIcons.Close, Texts.T("import.roots.remove", System.IO.Path.GetFileName(root)));
+            remove.Click += (_, _) =>
+            {
+                SetPickerError(null);
+                _session.RemoveRoot(at);
+                if (_session.Roots.Count == 0) _addFiles.Focus();
+            };
             row.Children.Add(text); row.Children.Add(remove); Grid.SetColumn(remove, 1);
             _roots.Children.Add(row);
         }
         _addFiles.IsEnabled = _addFolder.IsEnabled = _subfolders.IsEnabled = _otherFiles.IsEnabled = editable;
         _name.IsEnabled = _tagInput.IsEnabled = _tagAdd.IsEnabled = editable;
-        // A finished batch has nothing left to edit: the name and tag fields give way so the summary stays in view.
-        bool finished = _session.Stage == ManualImportStage.Done;
-        _nameLabel.IsVisible = _name.IsVisible = _tagRow.IsVisible = !finished;
+        RefreshBatchSection();
         if (!_tagInput.IsEnabled) _tagInput.Dismiss();
 
         _tagChips.Children.Clear();
@@ -440,8 +561,7 @@ internal sealed class ManualImportDialog : Window, IDisposable
             chip.Click += (_, _) => { SetPickerError(null); _session.RemoveTag(name); };
             _tagChips.Children.Add(chip);
         }
-        if (_tagChips.Children.Count == 0)
-            _tagChips.Children.Add(new TextBlock { Text = Texts.T("import.tags.none"), Classes = { "muted" } });
+        _tagChips.IsVisible = _tagChips.Children.Count > 0;
 
         RefreshProgress();
         ManualImportPlan? plan = _session.Plan;
@@ -460,13 +580,116 @@ internal sealed class ManualImportDialog : Window, IDisposable
         bool done = _session.Stage == ManualImportStage.Done;
         _import.IsVisible = !done;
         _import.IsEnabled = _session.CanImport;
-        _import.Content = _session.NewCount > 0 ? Texts.Count("import.start", _session.NewCount) : Texts.T("import.start.linkOnly");
+        _import.Content = plan == null ? Texts.T("import.start.idle")
+            : _session.NewCount > 0 ? Texts.Count("import.start", _session.NewCount) : Texts.T("import.start.linkOnly");
+        string? importTip = plan == null ? Texts.T("import.start.idle.tip") : null;
+        ToolTip.SetTip(_import, importTip);
+        AutomationProperties.SetHelpText(_import, importTip);
         AutomationProperties.SetName(_import, _import.Content as string ?? string.Empty);
         _cancel.IsVisible = _session.Busy;
         _close.Classes.Set("primary", done);
         _showBatch.IsVisible = done && _session.Outcome is { Batch: var batch } && batch.Count(ManualImportItemState.Committed) > 0 && ShowBatch != null;
 
         RefreshStatus();
+    }
+
+    private void RefreshTarget()
+    {
+        if (_closed) return;
+        string folder = _targetFolder();
+        _target.Text = folder;
+        ToolTip.SetTip(_target, folder);
+        if (_session.Stage is ManualImportStage.Importing or ManualImportStage.Done) return;
+        bool changed = _selectionTarget != null && !string.Equals(_selectionTarget, folder, StringComparison.Ordinal);
+        _selectionTarget = folder;
+        // The planner checks selected paths against the download folder, so an old preview cannot be reused for a new target.
+        if (changed && _session.Roots.Count > 0)
+        {
+            _session.Recheck();
+            _import.IsEnabled = _session.CanImport;
+        }
+    }
+
+    private void RefreshDropZone()
+    {
+        bool selected = _session.Roots.Count > 0;
+        if (_hasRoots != selected)
+        {
+            bool filesFocused = _addFiles.IsFocused, folderFocused = _addFolder.IsFocused;
+            _hasRoots = selected;
+            ((Panel)_pick.Parent!).Children.Remove(_pick);
+            ((Panel)_switches.Parent!).Children.Remove(_switches);
+            _dropContent.Children.Remove(selected ? _emptyDropBody : _selectedDropBody);
+            if (selected)
+            {
+                _selectionHeader.Children.Add(_pick);
+                _selectedDropBody.Children.Add(_switches);
+                _dropContent.Children.Add(_selectedDropBody);
+            }
+            else
+            {
+                _emptyDropBody.Children.Add(_pick);
+                _body.Children.Add(_switches);
+                _dropContent.Children.Add(_emptyDropBody);
+            }
+            ArrangeSelectionHeader(_dropZone.Bounds.Width);
+            Grid.SetRow(_dropZone, selected ? 0 : 1);
+            _dropZone.Classes.Set("has-roots", selected);
+            if (filesFocused) _addFiles.Focus();
+            if (folderFocused) _addFolder.Focus();
+        }
+        if (_session.Busy || _session.Stage == ManualImportStage.Done) SetDragOver(false);
+        _dropEmpty.Show(Texts.T("import.drop.text"), title: Texts.T(_dropZone.Classes.Contains("dragover") ? "import.drop.active" : "import.drop.title"));
+        ToolTip.SetTip(_dropZone, selected ? Texts.T("import.drop.more") : null);
+    }
+
+    private void ArrangeSelectionHeader(double width)
+    {
+        bool narrow = width < 560 - 2 * WorkspaceMetrics.Space16;
+        Grid.SetRow(_pick, _hasRoots && narrow ? 1 : 0);
+        Grid.SetColumn(_pick, _hasRoots && !narrow ? 1 : 0);
+        Grid.SetColumnSpan(_pick, _hasRoots && narrow ? 2 : 1);
+        _pick.HorizontalAlignment = !_hasRoots ? HorizontalAlignment.Center
+            : narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+    }
+
+    private void SetDragOver(bool accepted)
+    {
+        _dropZone.Classes.Set("dragover", accepted);
+        _dropEmpty.Title = Texts.T(accepted ? "import.drop.active" : "import.drop.title");
+    }
+
+    private void RefreshBatchSection()
+    {
+        _batchSection.IsVisible = _session.Stage != ManualImportStage.Done;
+        _batchHeading.Text = Texts.T("import.batch.section");
+        bool hasTags = _session.Tags.Count > 0;
+        _batchSummary.Text = _session.BatchName + " · " + (hasTags ? string.Join(", ", _session.Tags) : Texts.T("import.tags.none"));
+        ToolTip.SetTip(_batchSummary, _batchSummary.Text);
+        if (!_session.BatchNameValid || hasTags && !_hadTags) _batchSection.IsExpanded = true;
+        _hadTags = hasTags;
+    }
+
+    // The scroll presenter measures vertically without a limit. Give the grid the viewport so the list can
+    // virtualize, and let its desired height exceed that viewport when the other rows need more space.
+    private sealed class ImportBody : Grid
+    {
+        private double _viewport;
+
+        internal void FitHeight(double viewport)
+        {
+            viewport = Math.Max(0, viewport);
+            if (_viewport == viewport) return;
+            _viewport = viewport;
+            InvalidateMeasure();
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            double height = double.IsFinite(availableSize.Height) ? availableSize.Height : _viewport;
+            Size desired = base.MeasureOverride(new Size(availableSize.Width, height));
+            return new Size(desired.Width, Math.Max(desired.Height, height));
+        }
     }
 
     private void RefreshStatus()
@@ -564,6 +787,7 @@ internal sealed class ManualImportDialog : Window, IDisposable
     {
         if (_closed) return;
         _closed = true;
+        SetDragOver(false);
         try
         {
             // A running check stops; a running copy stops at once (finished files stay, the file in progress is not kept).
@@ -575,8 +799,9 @@ internal sealed class ManualImportDialog : Window, IDisposable
             _addFiles.Click -= OnAddFiles; _addFolder.Click -= OnAddFolder;
             _import.Click -= OnImport; _cancel.Click -= OnCancel; _close.Click -= OnClose; _showBatch.Click -= OnShowBatch; _tagAdd.Click -= OnTagAdd;
             _tagInput.RemoveHandler(KeyDownEvent, OnTagKey); RemoveHandler(KeyDownEvent, OnKey);
-            RemoveHandler(DragDrop.DragOverEvent, OnDragOver); RemoveHandler(DragDrop.DropEvent, OnDrop);
-            Opened -= OnOpened; Closed -= OnClosed;
+            RemoveHandler(DragDrop.DragOverEvent, OnDragOver); RemoveHandler(DragDrop.DragLeaveEvent, OnDragLeave);
+            RemoveHandler(DragDrop.DropEvent, OnDrop);
+            Opened -= OnOpened; Activated -= OnActivated; Closed -= OnClosed;
         }
         finally { _lifetimeEnded.TrySetResult(); }
     }

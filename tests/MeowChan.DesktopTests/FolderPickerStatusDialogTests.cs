@@ -51,7 +51,7 @@ public sealed class FolderPickerStatusDialogTests : IDisposable
                 (_, _, _, _) => throw new InvalidOperationException(),
                 DateTimeOffset.UnixEpoch);
 
-            using ManualImportDialog dialog = new(session, temp.Path, () => null);
+            using ManualImportDialog dialog = new(session, () => temp.Path, () => null);
             dialog.Show();
             try
             {
