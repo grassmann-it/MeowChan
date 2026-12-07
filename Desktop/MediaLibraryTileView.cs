@@ -128,6 +128,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
     private CancellationTokenSource? _loading;
     private int _request;
     private bool _visible;
+    private bool _thumbnailSuppressed;
     private readonly Action _resetThumbnailViewport;
 
     private Func<Bitmap?>? _readHoverThumbnail;
@@ -326,6 +327,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         DataContextChanged += (_, _) => OnRowChanged();
         _resetThumbnailViewport = ThumbnailViewport.Track(this, visible =>
         {
+            visible &= !_thumbnailSuppressed;
             if (visible == _visible) return;
             _visible = visible;
             if (visible) _ = LoadAsync(); else Reset();
@@ -333,6 +335,13 @@ internal sealed partial class MediaLibraryTileView : UserControl
     }
 
     internal void ResetThumbnailViewport() => _resetThumbnailViewport();
+
+    internal void SetThumbnailSuppressed(bool suppressed)
+    {
+        if (_thumbnailSuppressed == suppressed) return;
+        _thumbnailSuppressed = suppressed;
+        ResetThumbnailViewport();
+    }
 
     // P-058: the row the tile was last bound to. A container that is bound straight from one row to another of the same occurrence (a kept
     // row after a re-present, or a recycled container that lands on the same medium) keeps its preview and its lease instead of giving the
