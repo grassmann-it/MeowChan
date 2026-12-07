@@ -81,7 +81,7 @@ internal static class GalleryImageDecoder
     internal static GalleryImageInfo Inspect(Stream stream, long maximumPixels = ImageOrientation.MaximumPixels, bool preview = false,
         bool inspectApng = false, CancellationToken token = default, int? configuredMegapixels = null)
     {
-        using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(stream);
+        using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(stream, lane: MediaReadLane.Image);
         Stream input = metered ?? stream;
         bool apng = inspectApng && ApngAnimation.HasAnimationControl(input, token);
         using SKManagedStream managed = new(input, disposeManagedStream: false);
@@ -157,7 +157,7 @@ internal static class GalleryImageDecoder
         await using Stream raw = await (previewMaximumPixels.HasValue
             ? GallerySidebarOriginal.OpenAsync(entry, cancellationToken)
             : entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, cancellationToken)).ConfigureAwait(false);
-        using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
+        using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw, lane: MediaReadLane.Image);
         verified?.Invoke();
         if (previewMaximumPixels.HasValue && entry.Asset.Length > MaximumBytes) throw new GalleryPreviewTooLargeException();
         return await DecodeVerifiedAsync(metered ?? raw, entry, request, limits, previewMaximumPixels, background, cancellationToken)

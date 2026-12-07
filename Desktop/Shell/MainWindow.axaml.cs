@@ -279,9 +279,10 @@ public partial class MainWindow : Window
             ShowNotification(Texts.T("notification.settings"), warning, NotificationType.Warning, operation: "localization.load");
         }
 
-        while (_startupNotifications.TryDequeue(out PendingFeedback? notification))
+        while (_startupNotifications.First is { } pending)
         {
-            RenderNotification(notification);
+            _startupNotifications.RemoveFirst();
+            RenderNotification(pending.Value);
         }
     }
 
@@ -936,10 +937,12 @@ public partial class MainWindow : Window
         if (e.Property != IsVisibleProperty && e.Property != WindowStateProperty) return;
         bool hidden = !IsVisible || WindowState == WindowState.Minimized;
         PixelBufferRelease.Shared.SetWindowHidden(hidden, hidden ? _session.GetDownloadMemoryTrimProgress : null);
+        WorkspaceToasts.SetPresentationHidden(hidden);
         // P53-RAM: the media index is derived data. In the tray it is the largest page-owned graph; show it again
         // from the cache file instead of keeping it resident while nobody looks at it.
         if (hidden)
         {
+            if (_workspaceInitialized) ReleaseLargeInspectorProjection();
             _mediaPage?.ReleaseHiddenState(deferAudioProbe: _config.BackgroundProfileEnabled);
             _archivePage?.ReleaseHiddenState();
             _taggingPage?.ReleaseHiddenState();

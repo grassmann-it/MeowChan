@@ -231,6 +231,7 @@ public partial class MainWindow
         };
         _archivePage.OpenFavoritesGallery = OpenFavoritesGalleryAsync;
         _archivePage.ArchiveLayoutPreference = _config.ArchiveThreadLayout;
+        _archivePage.ReaderProjectionBudget = () => _config.ReaderProjectionMiB * 1048576L;
         _archivePage.ArchiveSplitPreference = _config.GetLayoutProfile(_config.WorkspaceMode).ArchiveSplitWidthOverride;
         _archivePage.ArchiveThreadListHiddenPreference = _config.ArchiveThreadListHidden;
         _archivePage.SaveThreadListHiddenAsync = hidden => _session.SaveViewPreferencesAsync(current => current.ArchiveThreadListHidden = hidden);
@@ -276,9 +277,9 @@ public partial class MainWindow
                 }
                 else _archivePage?.ReleaseHiddenMedia();
             }
-            else if (e.NewValue is true && !_largeReaderOpen)
+            else if (e.NewValue is true && !_largeReaderOpen && IsVisible && WindowState != WindowState.Minimized)
             {
-                _archivePage?.ResumeMediaSidebar();
+                _archivePage?.ResumeAfterHidden();
             }
         };
         ArchivePageHost.Content = _archivePage;
@@ -446,6 +447,7 @@ public partial class MainWindow
         if (page != WorkspacePage.Archive && !preserveReader && _readerSettingsVisit == null) ForgetMediaReturn();
         if (page != _selectedPage)
         {
+            if (_selectedPage == WorkspacePage.Downloads && _workspaceInitialized) SaveInspectorPostPlacement();
             if (_selectedPage == WorkspacePage.Media)
             {
                 _mediaPage?.RememberWorkspaceTileFocus();
@@ -473,6 +475,7 @@ public partial class MainWindow
         }
         if (_selectedPage == WorkspacePage.Rules && page != WorkspacePage.Rules) _rulesPage?.DeactivateRuleDecisions();
         _selectedPage = page;
+        UpdateMediaPerformancePhase();
         _mediaWorkspaceSelected = page == WorkspacePage.Media;
         UpdateNextCheckTimer();
         RefreshWatcherVisits();

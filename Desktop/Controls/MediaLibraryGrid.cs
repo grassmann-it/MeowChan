@@ -5,6 +5,11 @@ namespace MeowChan.Desktop;
 
 internal sealed class MediaLibraryGrid : ListBox
 {
+    internal MediaLibraryGrid() => ThumbnailViewport.TrackWindow(this, visible =>
+    {
+        if (ItemsPanelRoot is MediaTilePanel panel) panel.SetMediaPoolVisible(visible);
+    });
+
     protected override Type StyleKeyOverride => typeof(ListBox);
 
     protected override void ClearContainerForItemOverride(Control container)

@@ -12,10 +12,17 @@ internal sealed record PerformanceMonitorOptions
 
     internal int SampleIntervalMs { get; init; } = Config.PerfSampleIntervalMsDefault;
     internal int HistorySamples { get; init; } = Config.PerfHistorySamplesDefault;
+    internal int HistoryMiB { get; init; } = Config.PerfHistoryMiBDefault;
     internal int GraphMinutes { get; init; } = Config.PerfGraphMinutesDefault;
     internal bool CpuSingleCore { get; init; }
-    internal int HistoryCapacity => Math.Max(HistorySamples, (int)Math.Ceiling(GraphMinutes * 60_000.0 / SampleIntervalMs) + 1);
+    // Estimated managed storage for a sample including its phase text and chart projection.
+    // Half the budget serves the live history; each export queue has its own quarter.
+    private const int EstimatedLiveSampleBytes = 2048;
+    private const int EstimatedExportRowBytes = 2048;
+    internal int HistoryCapacity => Math.Min(HistoryMiB * 1048576 / (2 * EstimatedLiveSampleBytes),
+        Math.Max(HistorySamples, (int)Math.Ceiling(GraphMinutes * 60_000.0 / SampleIntervalMs) + 1));
     internal int ExportMinutes { get; init; } = Config.PerfExportMinutesDefault;
+    internal int ExportCapacity => Math.Min(ExportMinutes, HistoryMiB * 1048576 / (4 * EstimatedExportRowBytes));
     internal int UnattributedReadThresholdMiB { get; init; } = Config.PerfUnattributedReadThresholdMiBDefault;
     internal int UnattributedReadMinutes { get; init; } = Config.PerfUnattributedReadMinutesDefault;
 
@@ -26,6 +33,7 @@ internal sealed record PerformanceMonitorOptions
         {
             SampleIntervalMs = config.PerfSampleIntervalMs,
             HistorySamples = config.PerfHistorySamples,
+            HistoryMiB = config.PerfHistoryMiB,
             GraphMinutes = config.PerfGraphMinutes,
             CpuSingleCore = config.PerfCpuSingleCore,
             ExportMinutes = config.PerfExportMinutes,
@@ -38,6 +46,7 @@ internal sealed record PerformanceMonitorOptions
     {
         SampleIntervalMs = Math.Clamp(SampleIntervalMs, Config.PerfSampleIntervalMsMinimum, Config.PerfSampleIntervalMsMaximum),
         HistorySamples = Math.Clamp(HistorySamples, Config.PerfHistorySamplesMinimum, Config.PerfHistorySamplesMaximum),
+        HistoryMiB = Math.Clamp(HistoryMiB, Config.PerfHistoryMiBMinimum, Config.PerfHistoryMiBMaximum),
         GraphMinutes = Math.Clamp(GraphMinutes, Config.PerfGraphMinutesMinimum, Config.PerfGraphMinutesMaximum),
         ExportMinutes = Math.Clamp(ExportMinutes, Config.PerfExportMinutesMinimum, Config.PerfExportMinutesMaximum),
         UnattributedReadThresholdMiB = Math.Clamp(UnattributedReadThresholdMiB, Config.PerfUnattributedReadThresholdMiBMinimum, Config.PerfUnattributedReadThresholdMiBMaximum),

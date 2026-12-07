@@ -3530,10 +3530,10 @@ diagnostics area (no toast and no change to playback or throttling). Under
 | Performance TSV export history (minutes) | 180 | 10 to 1440 |
 | Unattributed read warning threshold (MiB/min) | 64 | 1 to 16384 |
 
-**Export TSV** (and the opt-in `MEOWCHAN_PERF_MINUTES_FILE` minute log) writes
-66 columns including `proc_disk_read_mib`, `disk_read_unattributed_mib` and
-`proc_disk_read_source`. Existing 63-column log files remain byte-identical and
-automatically continue in a `.schema-66` sibling file. Leaving and reopening
+**Export TSV** and the opt-in `MEOWCHAN_PERF_MINUTES_FILE` minute log include
+read sources, Linux logical read bytes and the latest UI phase. The minute log
+has 78 columns. Existing 63- and 66-column log files remain byte-identical and
+automatically continue in a `.schema-78` sibling file. Leaving and reopening
 the Performance tab keeps sub-minute partial rows (`final`) separately without
 displacing completed full minutes. **Clear history** clears both histories. See
 the [per-minute performance format](development/performance-minutes.md).
@@ -3561,11 +3561,11 @@ mindestens bei der **Hinweisschwelle für nicht zugeordnete Lesezugriffe
 (MiB/min)** (unter **Einstellungen → Sitzung und Fenster → Statistik**, Standard
 **64 MiB/min**, Bereich **1–16 384 MiB/min**), zeigt der Reiter im
 Diagnosebereich einen ruhigen Hinweis – ohne Popup und ohne Änderung an
-Wiedergabe oder Drosselung. **TSV exportieren** (und das optionale
-Minutenprotokoll `MEOWCHAN_PERF_MINUTES_FILE`) schreiben 66 Spalten samt
-`proc_disk_read_mib`, `disk_read_unattributed_mib` und `proc_disk_read_source`;
-vorhandene 63-Spalten-Dateien bleiben unverändert und laufen automatisch in
-einer `.schema-66`-Nachbardatei weiter. Beim Verlassen und Wiederöffnen des
+Wiedergabe oder Drosselung. **TSV exportieren** und das optionale
+Minutenprotokoll `MEOWCHAN_PERF_MINUTES_FILE` enthalten Lesequellen, logische
+Lese-Bytes unter Linux und die letzte UI-Phase. Das Minutenprotokoll hat 78
+Spalten. Vorhandene Dateien mit 63 oder 66 Spalten laufen automatisch in einer
+`.schema-78`-Nachbardatei weiter. Beim Verlassen und Wiederöffnen des
 Reiters bleiben Teilzeilen unter einer Minute (`final`) getrennt erhalten, ohne
 volle Minutenzeilen zu verdrängen.
 

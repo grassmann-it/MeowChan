@@ -1,10 +1,33 @@
 using System;
+using System.Linq;
 using MeowChan.Gallery;
 
 namespace MeowChan;
 
 public sealed partial class MediaPage
 {
+    private sealed record InactiveMediaPlace(MediaLibraryTileKey[] Selected, bool AllSelected,
+        MediaLibraryTileKey? Anchor, int Index, double Offset, MediaLibraryTileKey? Focus, long QueryVersion);
+    private InactiveMediaPlace? _inactiveMediaPlace;
+    internal Func<long>? InactiveProjectionBudget { get; set; }
+
+    internal void ReleaseInactiveProjection()
+    {
+        long budget = InactiveProjectionBudget?.Invoke() ?? Config.ReaderProjectionMiBDefault * 1048576L;
+        long bytes = (_snapshot?.Entries.Count ?? 0) * 768L + (_snapshot?.Threads.Count ?? 0) * 384L + _tiles.Count * 256L;
+        if (bytes > budget) ReleaseHiddenState(deferAudioProbe: false);
+    }
+
+    private void SaveInactiveMediaPlace()
+    {
+        if (_tiles.Count == 0) return;
+        ViewKeep? anchor = CaptureView();
+        bool allSelected = _grid.Selection.SelectedIndexes.Count == _tiles.Count;
+        _inactiveMediaPlace = new(allSelected ? [] : SelectedTiles.Select(MediaLibraryTileKey.Of).ToArray(), allSelected,
+            anchor != null ? MediaLibraryTileKey.Of(_tiles[anchor.Pivot]) : null,
+            anchor?.Pivot ?? 0, anchor?.Offset ?? 0, CaptureTileFocus() ?? _workspaceTileFocus, _queryVersion);
+    }
+
     /// <summary>
     /// Drops the derived media index and presentation caches while the window is hidden in the tray or minimized.
     /// The entries are derived data: the cache file and the archive remain authoritative, so the page reads the cache
@@ -14,6 +37,7 @@ public sealed partial class MediaPage
     internal void ReleaseHiddenState(bool deferAudioProbe)
     {
         if (_lifetime.IsCancellationRequested) return;
+        SaveInactiveMediaPlace();
         SuspendHiddenPanel();
         // Stop index and presentation work before dropping their references. Audio results do not retain the
         // presentation graph; without the opt-in, let the already-started file check finish and save its results.
@@ -44,6 +68,7 @@ public sealed partial class MediaPage
         _sourceTagCache.Clear();
         _sourceArtistCache.Clear();
         _booruCatalogWarm = false;
+        _managedSourceEntries = null;
         ReleaseHandover();
         _shown = Array.Empty<MediaLibraryEntry>();
         UpdatePanelEmptyAction();

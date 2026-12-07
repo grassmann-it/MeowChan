@@ -640,19 +640,29 @@ internal sealed class GalleryFilmstrip : Border
 
     private FilmstripThumbnailWindow<Bitmap> CreateWindow()
     {
-        var window = new FilmstripThumbnailWindow<Bitmap>(LoadAsync, MediaTileThumbnails.Release);
+        var window = new FilmstripThumbnailWindow<Bitmap>(LoadAsync, bitmap =>
+        {
+            PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.GalleryStrip);
+            MediaTileThumbnails.Release(bitmap);
+        });
         window.Loaded += OnThumbnailLoaded;
         window.Finished += OnThumbnailFinished;
         return window;
     }
 
-    private Task<Bitmap?> LoadAsync(int index, CancellationToken token)
+    private async Task<Bitmap?> LoadAsync(int index, CancellationToken token)
     {
         GalleryEntry? entry = _entries != null && index >= 0 && index < _count ? _entries[index] : null;
-        if (entry == null || !AllowsPreview(entry)) return Task.FromResult<Bitmap?>(null);
-        return ThumbnailLoader != null ? ThumbnailLoader(entry, token, _gate)
+        if (entry == null || !AllowsPreview(entry)) return null;
+        Bitmap? bitmap = await (ThumbnailLoader != null ? ThumbnailLoader(entry, token, _gate)
             : ArchiveListThumbnails.LoadAsync(new ArchiveAssetRow(entry.Manifest, entry.Asset), PosterCacheDirectory, token, _gate,
-                AllowsMedia != null || PreviewTreatment != null ? () => AllowsPreview(entry) : null, lowPriority: !_live.ContainsKey(index));
+                AllowsMedia != null || PreviewTreatment != null ? () => AllowsPreview(entry) : null, lowPriority: !_live.ContainsKey(index)))
+            .ConfigureAwait(false);
+        if (bitmap == null) return null;
+        if (!token.IsCancellationRequested && PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.GalleryStrip,
+            direct: MediaTileThumbnails.Cache.LeasesOf(bitmap) == 0)) return bitmap;
+        MediaTileThumbnails.Release(bitmap);
+        return null;
     }
 
     private void OnThumbnailLoaded(int index)

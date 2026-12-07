@@ -933,6 +933,19 @@ internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
             or ObjectDisposedException or InvalidOperationException) { return false; }
     }
 
+    internal BooruPreviewBodies PreviewBodies => _http().PreviewBodies;
+
+    internal byte[]? ReadCachedPreview(BooruPostView post)
+    {
+        if (post.PreviewUrl is null || !string.Equals(post.SourceId, _sourceId, StringComparison.Ordinal)) return null;
+        using BooruPortAvailabilityGate.Lease? operation = _availability.TryEnter(CancellationToken.None);
+        if (operation == null || !Allows(post)) return null;
+        BooruPreviewHttp http = _http();
+        long revision = http.AccessRevision;
+        byte[]? bytes = http.ReadCachedPreview(post.PreviewUrl);
+        return operation.IsCurrent && http.IsCurrentAccess(revision) && Allows(post) ? bytes : null;
+    }
+
     public async Task<byte[]?> LoadPreviewAsync(BooruPostView post, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

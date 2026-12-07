@@ -34,6 +34,7 @@ public partial class MainWindow
     private readonly ReaderInlineVideoController _inspectorVideoController = new();
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The field tracks the active picture request; its async operation disposes the source in finally.")]
     private CancellationTokenSource? _inspectorSplitLoad;
+    private (string Key, double Width, double Height)? _inspectorSplitAttempt;
     private IReadOnlyList<GalleryEntry> _shownInspectorSplitEntries = Array.Empty<GalleryEntry>();
     private GalleryFitPreferences _inspectorSplitFit;
     private DispatcherTimer _inspectorSplitResizeTimer = null!;
@@ -67,7 +68,7 @@ public partial class MainWindow
         InspectorSplitMedia = new ReaderMediaSidebar(keyboardActions: true, fitVideoFrame: true)
         {
             Name = "InspectorSplitMedia", TitleKey = "detail.mediaPane", EmptyKey = "detail.mediaPaneEmpty",
-            Focusable = true, UseGalleryCursor = true, DecisionKeyContext = "downloads"
+            Focusable = true, UseGalleryCursor = true, DecisionKeyContext = "downloads", PixelOwner = PreviewOwner.DownloadsSplit
         };
         InspectorSplitMedia.Close.IsVisible = false;
         InspectorSplitPane.Children.Add(InspectorSplitMedia);
@@ -378,6 +379,9 @@ public partial class MainWindow
         double scale = RenderScaling;
         var target = ReaderMediaSidebarRules.PhysicalTarget(box, scale);
         string key = InspectorSplitKey(entry);
+        var attempt = (key, target.Width, target.Height);
+        if (_inspectorSplitAttempt == attempt) return;
+        _inspectorSplitAttempt = attempt;
         ReaderMediaLoadTicket ticket = InspectorSplitMedia.Load.Begin(key, target);
         if (ticket.UpToDate)
         {
@@ -447,7 +451,7 @@ public partial class MainWindow
         bool rebuilt = InspectorSplitMedia.ShowStrip(entries.Count, _inspectorSplitIndex, _config.InspectorMediaStrip,
             index => InspectorSplitFileName(entries[index]), samePost,
             index => new(entries[index].Key.Thread, entries[index].Post?.PostId ?? string.Empty, index, InspectorSplitKey(entries[index])));
-        if (!rebuilt && _inspectorSplitStripLoad != null) return;
+        if (!rebuilt) return;
         _inspectorSplitStripLoad?.Cancel();
         _inspectorSplitStripLoad = null;
         int[] missing = InspectorSplitMedia.StripIndexes.Where(index => !InspectorSplitMedia.HasStripPicture(index)).ToArray();
@@ -488,6 +492,7 @@ public partial class MainWindow
         InspectorSplitMedia.Load.Cancel();
         _inspectorSplitLoad?.Cancel();
         _inspectorSplitLoad = null;
+        _inspectorSplitAttempt = null;
     }
 
     private void SetInspectorSplitPaused(bool paused)

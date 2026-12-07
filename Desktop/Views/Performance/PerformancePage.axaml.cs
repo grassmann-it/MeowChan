@@ -134,6 +134,14 @@ public partial class PerformancePage : UserControl, IDisposable
         _formatStatus = null;
         _statusHide?.Dispose();
         _statusHide = null;
+        ReleaseChartProjection();
+    }
+
+    internal void ReleaseChartProjection()
+    {
+        if (_last is not { } last || ReferenceEquals(last.Series, PerformanceSeries.Empty)) return;
+        _last = null;
+        ApplyGraphs(PerformanceSeries.Empty, last.CpuSingleCore, last.LogicalCores);
     }
 
     internal void FocusContent(NavigationMethod method = NavigationMethod.Unspecified)

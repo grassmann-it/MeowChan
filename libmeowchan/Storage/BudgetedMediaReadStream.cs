@@ -9,7 +9,8 @@ namespace MeowChan.Storage;
 
 /// <summary>Non-owning, seekable view; sync codec callbacks share a budgeted read-ahead block.</summary>
 internal sealed class BudgetedMediaReadStream(Stream source, Func<int, CancellationToken, Task> reserve,
-    CancellationToken lifetime, bool nativeCallbacks = false, bool chargeAfterRead = false) : Stream
+    CancellationToken lifetime, bool nativeCallbacks = false, bool chargeAfterRead = false,
+    MediaReadLane lane = MediaReadLane.Unclassified) : Stream
 {
     private const int ReadAheadBytes = 64 * 1024;
     // LibVLC invokes reads on native threads, without the caller's ExecutionContext.
@@ -141,6 +142,7 @@ internal sealed class BudgetedMediaReadStream(Stream source, Func<int, Cancellat
     private void CountDiskRead(int read)
     {
         if (_counters != null) Interlocked.Add(ref _counters.DiskRead, read);
+        MediaReadAttribution.Record(lane, read);
     }
 
     private int Count(int requested) => (int)Math.Min(Math.Max(0, Length - Position),

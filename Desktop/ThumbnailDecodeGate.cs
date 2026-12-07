@@ -224,6 +224,13 @@ internal sealed class PixelDecodeAdmission
     }
 
     internal long BytesInUse { get { lock (_lock) return _inUse; } }
+
+    internal IDisposable? TryAcquireWithinBudget(long bytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(bytes);
+        lock (_lock)
+            return _waiting.Count == 0 && bytes <= _budget && Fits(bytes) ? Take(bytes) : null;
+    }
     internal int Waiting { get { lock (_lock) return _waiting.Count; } }
 
     /// <summary>Foreground work above the budget runs alone and is charged its actual estimated bytes.</summary>

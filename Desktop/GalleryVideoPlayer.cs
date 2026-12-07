@@ -23,6 +23,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
 using MeowChan.Diagnostics;
+using MeowChan.Storage;
 using Texts = MeowChan.Desktop.Localization.Texts;
 
 namespace MeowChan.Desktop;
@@ -906,7 +907,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             using (PerformanceDiagnostics.Measure("video.verify", request, asset: entry.Asset.AssetId, revision: generation))
                 stream = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token).ConfigureAwait(false);
 #pragma warning disable CA2000 // The finally block releases this stream or transfers it to Playback; failed native release retains it.
-            if (stream is FileStream verifiedFile) stream = new GalleryDiskReadStream(verifiedFile);
+            if (stream is FileStream verifiedFile) stream = new GalleryDiskReadStream(verifiedFile, lane: MediaReadLane.NativeInput);
 #pragma warning restore CA2000
             _lifetime.Cleanup.Owns("native operation, verified stream, engine");
             token.ThrowIfCancellationRequested();

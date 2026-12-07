@@ -406,13 +406,39 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         Preview? shown = await MediaTileThumbnails.KeepVerifiedPosterAsync(cache, "poster",
             _ => { pngReads++; return Task.FromResult<byte[]?>(new byte[] { 1 }); },
             (_, _) => { decodes++; return Task.FromResult<Preview?>(new()); }, CancellationToken.None,
-            verifiedOriginal: _ => { originalChecks++; return Task.FromResult(true); });
+            verifiedOriginal: _ => { originalChecks++; return Task.FromResult(true); }, boundInput: true);
 
         Assert.Same(kept, shown);
         Assert.Equal(1, originalChecks);
         Assert.Equal(0, pngReads);
         Assert.Equal(0, decodes);
         cache.Release(kept);
+    }
+
+    [Fact]
+    public async Task CancelledPosterKeepsItsInputReservationUntilTheWorkerReturns()
+    {
+        MediaThumbnailCache<Preview> cache = Cache();
+        long baseline = VideoPosterCache.PreviewInputs.BytesInUse;
+        TaskCompletionSource readStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<byte[]?> late = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenSource gone = new();
+        int decoded = 0;
+        Task<Preview?> pending = MediaTileThumbnails.KeepVerifiedPosterAsync(cache, "poster",
+            _ => { readStarted.TrySetResult(); return late.Task; },
+            (_, _) => { decoded++; return Task.FromResult<Preview?>(new()); }, gone.Token, boundInput: true, prioritizeInput: true);
+        try
+        {
+            await readStarted.Task.WaitAsync(Wait);
+            gone.Cancel();
+            Assert.Equal(baseline + VideoPosterCache.MaximumPngBytes, VideoPosterCache.PreviewInputs.BytesInUse);
+            late.SetResult([1, 2]);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(Wait));
+            Assert.Equal(baseline, VideoPosterCache.PreviewInputs.BytesInUse);
+            Assert.Equal(0, cache.Count);
+            Assert.Equal(0, decoded);
+        }
+        finally { late.TrySetResult(null); }
     }
 
     [Fact]

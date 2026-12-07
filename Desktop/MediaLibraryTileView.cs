@@ -137,6 +137,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
     private CancellationTokenSource? _loading;
     private int _request;
     private bool _visible;
+    private bool _thumbnailSuppressed;
     private readonly Action _resetThumbnailViewport;
 
     private Func<Bitmap?>? _readHoverThumbnail;
@@ -335,6 +336,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         DataContextChanged += (_, _) => OnRowChanged();
         _resetThumbnailViewport = ThumbnailViewport.Track(this, visible =>
         {
+            visible &= !_thumbnailSuppressed;
             if (visible == _visible) return;
             _visible = visible;
             if (visible) _ = LoadAsync(); else Reset();
@@ -342,6 +344,13 @@ internal sealed partial class MediaLibraryTileView : UserControl
     }
 
     internal void ResetThumbnailViewport() => _resetThumbnailViewport();
+
+    internal void SetThumbnailSuppressed(bool suppressed)
+    {
+        if (_thumbnailSuppressed == suppressed) return;
+        _thumbnailSuppressed = suppressed;
+        ResetThumbnailViewport();
+    }
 
     // P-058: the row the tile was last bound to. A container that is bound straight from one row to another of the same occurrence (a kept
     // row after a re-present, or a recycled container that lands on the same medium) keeps its preview and its lease instead of giving the
@@ -603,6 +612,12 @@ internal sealed partial class MediaLibraryTileView : UserControl
         int request = _request;
         if (allowed == true && (ThumbnailHandover?.Invoke(row.Tile) ?? ThumbnailCached?.Invoke(row.Tile)) is { } cached)
         {
+            if (!TryShowThumbnail(cached))
+            {
+                Discard(cached);
+                _placeholder.Text = Texts.T("archive.previewUnavailable");
+                return;
+            }
             ScrollWorkProbe.Count(ScrollWorkProbe.Phase.ThumbnailCacheHit);
             _bitmap = cached;
             _tile.Thumbnail = cached;
@@ -635,8 +650,11 @@ internal sealed partial class MediaLibraryTileView : UserControl
             }
             RefreshThumbnailTreatment(resetReveal: false);
             if (CurrentThumbnailTreatment == BooruPreviewTreatment.Hide) return;
-            _bitmap = bitmap;
-            bitmap = null;
+            if (bitmap != null && TryShowThumbnail(bitmap))
+            {
+                _bitmap = bitmap;
+                bitmap = null;
+            }
             ThumbnailWasCached = false;
             _tile.ShowThumbnail(_bitmap, arrivedAsync: true);
             _placeholder.Text = _bitmap == null ? Texts.T("archive.previewUnavailable") : string.Empty;
@@ -680,6 +698,9 @@ internal sealed partial class MediaLibraryTileView : UserControl
         if (ThumbnailRelease is { } release) release(bitmap); else bitmap.Dispose();
     }
 
+    private static bool TryShowThumbnail(Bitmap bitmap) => PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.MediaGrid,
+        direct: MediaTileThumbnails.Cache.LeasesOf(bitmap) == 0);
+
     internal void RefreshThumbnailTreatment(bool resetReveal = true)
     {
         bool wasHidden = _tile.PresentedThumbnailTreatment == BooruPreviewTreatment.Hide;
@@ -701,6 +722,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
     internal (MediaLibraryTile Tile, Bitmap Bitmap)? TakeShownThumbnail()
     {
         if (_bitmap is not { } bitmap || DataContext is not MediaLibraryTileRow row) return null;
+        PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.MediaGrid);
         _bitmap = null; // not discarded: the lease moves to the caller after Reset closes the hover
         Reset();
         return (row.Tile, bitmap);
@@ -712,7 +734,14 @@ internal sealed partial class MediaLibraryTileView : UserControl
         ++_request;
         _loading?.Cancel(); _loading = null;
         _tile.SetLoading(false);
-        _tile.Thumbnail = null; Discard(_bitmap); _bitmap = null; ThumbnailWasCached = false;
+        _tile.Thumbnail = null;
+        if (_bitmap is { } bitmap)
+        {
+            PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.MediaGrid);
+            Discard(bitmap);
+        }
+        _bitmap = null;
+        ThumbnailWasCached = false;
         MediaLibraryTileRow? row = DataContext as MediaLibraryTileRow;
         _placeholder.Text = row?.Entry.Presence == MediaLibraryPresence.Missing ? Texts.T("media.tile.missing") : string.Empty;
     }

@@ -1,4 +1,6 @@
 using System.Reflection;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using MeowChan.Archive;
@@ -110,6 +112,61 @@ public sealed class HiddenPageVisualMemoryTests
             page.EndLifetime();
         }
     });
+
+    [Fact]
+    public async Task ArchiveParksLargeThreadAndDropsFindAndCalendarBeforeRestoringThePost()
+    {
+        using ReaderArchiveTestFixture archive = new();
+        ResourceId thread = new("synthetic", "memory", "500");
+        string padding = new(' ', 8192);
+        CapturedPost[] captured = Enumerable.Range(1, 100).Select(index => new CapturedPost(
+            index.ToString(), index, PostFieldPresence.All, DateTimeOffset.UnixEpoch.AddDays(index),
+            Html: $"Post {index} <a href=\"#p1\" class=\"quotelink\">&gt;&gt;1</a>{padding}")).ToArray();
+        ArchivedThreadView view = await archive.CaptureAsync(thread, "Memory fixture", captured);
+        archive.Run(page =>
+        {
+            page.ReaderProjectionBudget = () => 1048576L;
+            Window window = new() { Content = page, Width = 1440, Height = 880 };
+            window.Show();
+            try
+            {
+                ReaderArchiveTestFixture.Load(page, view);
+                ListBox list = page.FindControl<ListBox>("ArchivePosts")!;
+                list.SelectedIndex = 42;
+                list.ScrollIntoView(42);
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("43", page.CurrentReaderPostId);
+
+                typeof(ArchivePage).GetMethod("OnOpenThreadFind", InstanceNonPublic)!.Invoke(page, [null, new RoutedEventArgs()]);
+                page.FindControl<MeowChan.Desktop.Controls.SearchBox>("ReaderFindQuery")!.Text = "Post 43";
+                FieldInfo findResult = typeof(ArchivePage).GetField("_threadFindResult", InstanceNonPublic)!;
+                BooruComponentDispatcher.WaitUntil(() => findResult.GetValue(page) != null, "the archived thread text search");
+                page.OpenReaderThreadInfo(page.FindControl<Button>("ReaderThreadDayOpen")!, ArchivePage.ThreadInfoPage.Days);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(page.IsReaderThreadInfoOpen);
+                var anchor = Assert.IsType<(string PostId, double Top)>(page.CurrentReaderAnchor);
+
+                page.ReleaseHiddenState();
+
+                Assert.Null(page.CurrentThread);
+                Assert.Null(page.Projection);
+                Assert.Null(list.ItemsSource);
+                Assert.Null(findResult.GetValue(page));
+                Assert.False(page.IsReaderThreadInfoOpen);
+
+                page.ResumeAfterHidden();
+                BooruComponentDispatcher.WaitUntil(() =>
+                {
+                    window.UpdateLayout();
+                    return page.CurrentThread?.Summary.Id == thread && page.CurrentReaderPostId == "43"
+                        && page.CurrentReaderAnchor?.PostId == anchor.PostId;
+                }, "the archived thread to reload at the retained post");
+                Assert.NotSame(view, page.CurrentThread);
+            }
+            finally { window.Close(); }
+        }, hosted: true);
+    }
 
     [Fact]
     public void TaggingPageReleaseHiddenStateReleasesPanelPictureLease() => TaggingPageSelectionTests.WithPage((page, window, _) =>

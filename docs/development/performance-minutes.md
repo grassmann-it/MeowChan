@@ -10,20 +10,21 @@ MeowChan provides one opt-in, culture-independent, machine-parseable per-minute 
 6. **Plugin workers** (`workers`, `worker_slots`, `worker_rss`, `worker_cpu_ms`, `worker_temp`, `worker_calls`, `worker_err`, `worker_starts`)
 7. **`PerformanceDiagnostics` phase summary** (`diag_events`, `diag_proj`, `diag_work_cache`, `diag_work_sql`, `diag_queue`, `diag_hashes`, `diag_manifests`, `diag_top`)
 
-## Zero-Cost Guarantee in Normal Operation
+## Sampling Overhead in Normal Operation
 
 When neither `MEOWCHAN_PERF_MINUTES` nor `MEOWCHAN_PERF_MINUTES_FILE` is enabled:
 
 - `DesktopSessionHost.StartPerformanceMinutes()` returns immediately without starting a timer or task.
 - `PerformanceWorkCounters.IsSharedActive` stays `false`; hot-path hooks (`DownloadQueue`, `DownloadQueue.LegacyTargets`, `BaseThread`, `ArchiveCatalog`, `WorkerConnection`, `MediaStore`) execute only a single predicted-not-taken volatile read and perform zero allocations, zero `AsyncLocal` access, and zero post-summing loops.
 - `PerformanceDiagnostics.HasPhaseObserver` stays `false`; `PerformanceDiagnostics.Measure` returns `default` without calling `Stopwatch.GetTimestamp()` or allocating, and hot call sites guard string concatenations (`watch`, `asset`, dynamic phase suffixes).
+- Media read sites increment monotonic byte counters for the live Performance view. The archive pager estimate is sampled only while performance counters are active.
 
 ## Environment Variables
 
 | Variable | Default | Range / Values | Purpose |
 | --- | --- | --- | --- |
-| `MEOWCHAN_PERF_MINUTES` | unset (off) | `1` / `true` to enable, `0` / `false` to force off | Enables one `PERF_MINUTE v=1` log line per interval and one `PERF_SESSION v=1` summary on graceful shutdown. |
-| `MEOWCHAN_PERF_MINUTES_FILE` | unset | Fully qualified path (no symlinks) | Appends one tab-separated row per interval (writing the 66-column header once on a new/empty file). Automatically uses a sibling file if the configured file has the previous 63-column schema. Also activates reporting unless `MEOWCHAN_PERF_MINUTES` is explicitly `0`/`false`. |
+| `MEOWCHAN_PERF_MINUTES` | unset (off) | `1` / `true` to enable, `0` / `false` to force off | Enables `PERF_MINUTE v=1` and `PERF_PREVIEW v=1` log lines per interval and one `PERF_SESSION v=1` summary on graceful shutdown. |
+| `MEOWCHAN_PERF_MINUTES_FILE` | unset | Fully qualified path (no symlinks) | Appends one tab-separated row per interval (writing the 78-column header once on a new/empty file). Automatically uses a sibling file for the previous 63- and 66-column schemas. Also activates reporting unless `MEOWCHAN_PERF_MINUTES` is explicitly `0`/`false`. |
 | `MEOWCHAN_PERF_MINUTES_INTERVAL_S` | `60` | `5` .. `3600` seconds (clamped) | Sampling cadence; default `60` aligns directly with 1-minute `/proc` samplers. |
 
 ## Log Line Format (`PERF_MINUTE v=1` / `PERF_SESSION v=1`)
@@ -42,15 +43,19 @@ PERF_MINUTE v=1 kind=minute ts=2026-12-05T12:04:00Z uptime_s=240 elapsed_s=60.0 
 
 On graceful shutdown, if at least 1 second elapsed since the last tick, a final partial row with `kind=final` is emitted, followed by one `PERF_SESSION v=1 ...` line containing cumulative session totals.
 
-## Direct TSV Schema (`MEOWCHAN_PERF_MINUTES_FILE`, 66 Columns)
+A companion `PERF_PREVIEW v=1` line uses the same `uptime_s` and reports byte counts as integers. Each `owner_*` value gives bitmap count, preview bytes, primary bytes, direct bytes and leases. Each cache value gives entry count, uniquely active bytes, warm bytes, active bytes evicted from the cache and leases. The line also records image and poster inputs, decode and native buffers, Booru's encoded cache and Booru decode queue occupancy.
+
+## Direct TSV Schema (`MEOWCHAN_PERF_MINUTES_FILE`, 78 Columns)
 
 All size columns are binary MiB (`bytes / 1048576`, invariant `.`, up to 2 decimals); `zeit` is UTC `HH:mm:ss`; `uptime_s` is integer seconds since process start (matching external dogfood TSVs).
 
 `zeit`, `uptime_s`, `kind`, `elapsed_s`, `recheck_files`, `recheck_mib`, `legacy_files`, `legacy_mib`, `first_checks`, `captures`, `capture_read_mib`, `capture_write_mib`, `dl_done`, `dl_ok`, `dl_fail`, `dl_reused`, `dl_mib`, `dl_active`, `dl_pending`, `dl_wait`, `net_down_mib`, `net_up_mib`, `disk_write_mib`, `disk_read_mib`, `http_req`, `http_err`, `gc_heap_mib`, `gc_committed_mib`, `gc_live_mib`, `gc_alloc_mib`, `gc_frag_mib`, `gc_loh_mib`, `gc_g0`, `gc_g1`, `gc_g2`, `gc_pause_ms`, `trim_runs`, `trim_post`, `proc_rss_mib`, `proc_cpu_pct`, `proc_threads`, `tp_threads`, `tp_queue`, `workers`, `worker_slots`, `worker_rss_mib`, `worker_cpu_ms`, `worker_temp_mib`, `worker_calls`, `worker_err`, `worker_starts`, `diag_events`, `diag_proj_count`, `diag_proj_ms`, `diag_work_cache_count`, `diag_work_cache_ms`, `diag_work_sql_count`, `diag_work_sql_ms`, `diag_queue_count`, `diag_queue_ms`, `diag_hashes`, `diag_manifests`, `diag_top`.
 
-The final three columns are `proc_disk_read_mib`, `disk_read_unattributed_mib`, `proc_disk_read_source`. The corresponding log tokens are `proc_disk_read`, `disk_read_unattributed`, `proc_disk_read_source`. These values are per interval, not normalized to 60 seconds (use `elapsed_s`). An unavailable reading leaves all three fields blank in TSV and omits the log tokens.
+The next columns are `phase`, `receipt_read_mib`, `legacy_block_read_mib`, `folder_phash_read_mib`, `original_sha_read_mib`, `image_read_mib`, `poster_read_mib`, `native_input_read_mib`, `native_staged_mib`, `catalog_read_mib`, `archive_pager_est_mib`, and `proc_rchar_mib`. The phase identifies the UI state at sampling time. Receipt and legacy counts come from read blocks. Archive pager bytes are estimated from SQLite cache misses and page size. Native staging records the copy size. Linux supplies logical reads in `proc_rchar_mib` alongside physical device reads when both counters are available.
 
-On upgrade, an exact 63-column header leaves the old file untouched and directs new rows to a sibling with `.schema-66` before the extension (e.g. `app-minutes.schema-66.tsv` for `app-minutes.tsv`). Subsequent writes reuse that file. Unrecognized headers are rejected at either path. Both schemas remain readable by the parser.
+The final three columns are `proc_disk_read_mib`, `disk_read_unattributed_mib`, `proc_disk_read_source`. The corresponding log tokens are `proc_disk_read`, `disk_read_unattributed`, `proc_disk_read_source`. These values cover the interval given by `elapsed_s`. An unavailable reading leaves all three fields blank in TSV and omits the log tokens. The Performance tab export also appends three CPU display fields.
+
+On upgrade, an exact 63- or 66-column header leaves the old file untouched and directs new rows to a sibling with `.schema-78` before the extension (e.g. `app-minutes.schema-78.tsv` for `app-minutes.tsv`). Subsequent writes reuse that file. Unrecognized headers are rejected at either path. The parser reads all three schemas.
 
 The existing `disk_read_mib` remains app-counted. The OS counter covers native libraries in the process. It does not sample separately running workers; Linux can fold in accounting for children that have been waited for. Linux `read_bytes` and macOS `ri_diskio_bytesread` can miss cache hits; Linux fallback `rchar` and Windows `ReadTransferCount` can include non-disk I/O. `disk_read_unattributed_mib` is the positive part of the difference, not a component attribution. In the Performance tab, both rates use the same rolling window, and the diagnostic note appears after two consecutive completed minute buckets at or above the configured threshold (64 MiB/min by default; range 1–16384).
 

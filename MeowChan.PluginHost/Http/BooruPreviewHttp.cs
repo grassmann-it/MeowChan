@@ -46,14 +46,16 @@ public sealed partial class BooruPreviewHttp : IDisposable
     private readonly bool _providerFreshness;
     private readonly RequestGate _gate = new(MaximumConcurrentRequests);
     private readonly object _cacheSync = new();
-    private sealed record CachedMedia(string Url, byte[] Bytes, DateTimeOffset FreshUntil);
+    private sealed record CachedMedia(string Url, BooruPreviewBodies.Handle Body, DateTimeOffset FreshUntil);
+    private readonly BooruPreviewBodies _localBodies;
+    internal BooruPreviewBodies? SharedPreviewBodies { get; init; }
+    internal BooruPreviewBodies PreviewBodies => SharedPreviewBodies ?? _localBodies;
     private readonly Dictionary<string, LinkedListNode<CachedMedia>> _cache = new(StringComparer.Ordinal);
     private readonly LinkedList<CachedMedia> _order = new();
     private readonly Dictionary<string, Inflight> _inflight = new(StringComparer.Ordinal);
     // Retired transfers can outlive every waiter and their entry in _inflight.
     private int _runningTransfers;
     private TaskCompletionSource? _drained;
-    private long _cachedBytes;
     private long _previewBudget = DefaultPreviewCacheBytes;
     private long _accessRevision;
     private int _requests;
@@ -80,13 +82,21 @@ public sealed partial class BooruPreviewHttp : IDisposable
             .Select(host => host.Host).ToHashSet(StringComparer.OrdinalIgnoreCase);
         _userAgent = BooruUserAgent.Build(productVersion ?? BooruUserAgent.ProductVersion());
         _clock = timeProvider ?? provider?.TimeProvider ?? TimeProvider.System;
+        _localBodies = new(() => Volatile.Read(ref _previewBudget));
     }
 
     /// <summary>Number of preview requests that reached the transport (diagnostics and tests).</summary>
     public int RequestCount => Volatile.Read(ref _requests);
 
     /// <summary>Bytes of the thumbnails kept in memory right now (diagnostics and tests).</summary>
-    public long CachedPreviewBytes { get { lock (_cacheSync) return _cachedBytes; } }
+    public long CachedPreviewBytes
+    {
+        get
+        {
+            lock (_cacheSync)
+                return _order.Sum(item => (long)item.Body.Length);
+        }
+    }
 
     /// <summary>
     /// Byte budget of kept thumbnails, clamped to 0..<see cref="MaximumPreviewCacheBytes"/>. Zero keeps none.
@@ -101,6 +111,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
             {
                 _previewBudget = Math.Clamp(value, 0, MaximumPreviewCacheBytes);
                 TrimPreviews();
+                _ = PreviewBodies.Bytes;
             }
         }
     }
@@ -122,10 +133,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
     {
         lock (_cacheSync)
         {
-            long released = _cachedBytes + _sampleBytes;
-            _cache.Clear();
-            _order.Clear();
-            _cachedBytes = 0;
+            long released = ClearPreviews() + _sampleBytes;
             ClearSamples();
             return released;
         }
@@ -141,9 +149,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
         lock (_cacheSync)
         {
             Interlocked.Increment(ref _accessRevision);
-            _cache.Clear();
-            _order.Clear();
-            _cachedBytes = 0;
+            ClearPreviews();
             ClearSamples();
             retired = [.. _inflight.Values];
             _inflight.Clear();
@@ -155,6 +161,9 @@ public sealed partial class BooruPreviewHttp : IDisposable
     public bool IsAllowed(Uri? url) =>
         url is { IsAbsoluteUri: true } && url.Scheme == Uri.UriSchemeHttps && url.UserInfo.Length == 0
         && url.Fragment.Length == 0 && url.IsDefaultPort && _hosts.Contains(url.IdnHost);
+
+    internal byte[]? ReadCachedPreview(Uri? url) =>
+        IsAllowed(url) && TryGetCached(url!.AbsoluteUri, AccessRevision, out byte[]? bytes) ? bytes : null;
 
     /// <summary>
     /// The preview bytes, or null when the URL is not allowed or the provider did not deliver a small image.
@@ -460,14 +469,14 @@ public sealed partial class BooruPreviewHttp : IDisposable
             if (IsCurrentAccess(revision) && _cache.TryGetValue(key, out LinkedListNode<CachedMedia>? node))
             {
                 _order.Remove(node);
-                if (node.Value.FreshUntil > _clock.GetUtcNow())
+                if (node.Value.FreshUntil > _clock.GetUtcNow() && node.Value.Body.Read() is { } cached)
                 {
                     _order.AddFirst(node);
-                    bytes = node.Value.Bytes;
+                    bytes = cached;
                     return true;
                 }
                 _cache.Remove(key);
-                _cachedBytes -= node.Value.Bytes.Length;
+                node.Value.Body.Forget();
             }
         }
         bytes = null;
@@ -482,20 +491,30 @@ public sealed partial class BooruPreviewHttp : IDisposable
             // A request that was in flight at disposal or across an access change must not repopulate the cleared cache.
             if (_disposed || revision != AccessRevision || _cache.ContainsKey(key) || bytes.Length > _previewBudget
                 || freshUntil <= _clock.GetUtcNow()) return;
-            _cache[key] = _order.AddFirst(new CachedMedia(key, bytes, freshUntil));
-            _cachedBytes += bytes.Length;
+            BooruPreviewBodies.Handle body = PreviewBodies.Keep(bytes);
+            if (body.Owner == null) return;
+            _cache[key] = _order.AddFirst(new CachedMedia(key, body, freshUntil));
             TrimPreviews();
         }
     }
 
     private void TrimPreviews()
     {
-        while ((_cache.Count > MaximumCachedPreviews || _cachedBytes > _previewBudget) && _order.Last is { } last)
+        while (_cache.Count > MaximumCachedPreviews && _order.Last is { } last)
         {
             _order.RemoveLast();
             _cache.Remove(last.Value.Url);
-            _cachedBytes -= last.Value.Bytes.Length;
+            last.Value.Body.Forget();
         }
+    }
+
+    private long ClearPreviews()
+    {
+        long released = 0;
+        foreach (CachedMedia entry in _order) released += entry.Body.Forget();
+        _cache.Clear();
+        _order.Clear();
+        return released;
     }
 
     /// <summary>
@@ -509,9 +528,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
             if (_disposed) return;
             _disposed = true;
             _gate.Close();
-            _cache.Clear();
-            _order.Clear();
-            _cachedBytes = 0;
+            ClearPreviews();
             ClearSamples();
         }
     }

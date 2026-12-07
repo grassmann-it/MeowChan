@@ -484,7 +484,7 @@ internal sealed class VideoScrubPreviewCache
                 && observedLength is > 0 and <= VideoScrubPreviewOptions.MaximumThumbnailBytes)
             {
                 bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
-                GalleryDiskReadStream.Count(bytes.Length);
+                GalleryDiskReadStream.Count(bytes.Length, lane: MediaReadLane.Poster);
                 if (_testSeam?.AfterFileRead is { } afterRead) await afterRead(path, token).ConfigureAwait(false);
                 if (!ValidStored(bytes)) bytes = null;
             }

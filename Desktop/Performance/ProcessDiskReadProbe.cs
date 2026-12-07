@@ -36,28 +36,32 @@ internal static class ProcessDiskReadProbe
 {
     private const int RusageInfoV2 = 2;
 
-    internal static ProcessDiskReadCounter? Capture()
+    internal static ProcessDiskReadCounter? Capture() => CaptureWithLogical().Primary;
+
+    internal static (ProcessDiskReadCounter? Primary, ProcessDiskReadCounter? Logical) CaptureWithLogical()
     {
         try
         {
             if (OperatingSystem.IsLinux())
-                return ParseLinuxProcIo(File.ReadAllText("/proc/self/io"));
+                return ParseLinuxProcIoWithLogical(File.ReadAllText("/proc/self/io"));
             if (OperatingSystem.IsWindows() && GetProcessIoCounters(GetCurrentProcess(), out IoCounters io))
-                return new ProcessDiskReadCounter(ProcessDiskReadSource.WindowsReadTransferCount, io.ReadTransferCount);
+                return (new ProcessDiskReadCounter(ProcessDiskReadSource.WindowsReadTransferCount, io.ReadTransferCount), null);
             if (OperatingSystem.IsMacOS() && proc_pid_rusage(Environment.ProcessId, RusageInfoV2, out RusageV2 usage) == 0)
-                return new ProcessDiskReadCounter(ProcessDiskReadSource.MacDiskIoBytesRead, usage.DiskIoBytesRead);
+                return (new ProcessDiskReadCounter(ProcessDiskReadSource.MacDiskIoBytesRead, usage.DiskIoBytesRead), null);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException
             or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or PlatformNotSupportedException)
         {
             // Restricted procfs / unavailable native API must not stop other performance sampling.
         }
-        return null;
+        return default;
     }
 
-    internal static ProcessDiskReadCounter? ParseLinuxProcIo(ReadOnlySpan<char> content)
+    internal static ProcessDiskReadCounter? ParseLinuxProcIo(ReadOnlySpan<char> content) => ParseLinuxProcIoWithLogical(content).Primary;
+
+    internal static (ProcessDiskReadCounter? Primary, ProcessDiskReadCounter? Logical) ParseLinuxProcIoWithLogical(ReadOnlySpan<char> content)
     {
-        ulong? rchar = null;
+        ProcessDiskReadCounter? physical = null, logical = null;
         foreach (Range range in content.Split('\n'))
         {
             ReadOnlySpan<char> line = content[range];
@@ -66,10 +70,10 @@ internal static class ProcessDiskReadProbe
                 continue;
             ReadOnlySpan<char> field = line[..colon];
             // A present zero is a valid physical count (e.g. data served entirely from cache).
-            if (field.SequenceEqual("read_bytes")) return new ProcessDiskReadCounter(ProcessDiskReadSource.LinuxReadBytes, value);
-            if (field.SequenceEqual("rchar")) rchar = value;
+            if (field.SequenceEqual("read_bytes")) physical = new(ProcessDiskReadSource.LinuxReadBytes, value);
+            if (field.SequenceEqual("rchar")) logical = new(ProcessDiskReadSource.LinuxRchar, value);
         }
-        return rchar is { } fallback ? new ProcessDiskReadCounter(ProcessDiskReadSource.LinuxRchar, fallback) : null;
+        return (physical ?? logical, logical);
     }
 
     [StructLayout(LayoutKind.Sequential)]

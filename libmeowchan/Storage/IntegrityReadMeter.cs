@@ -16,28 +16,37 @@ internal static class IntegrityReadMeter
     private static readonly AsyncLocal<Scope?> Current = new();
 
     /// <summary>Starts counting for the current asynchronous flow. Dispose ends it.</summary>
-    internal static Scope Measure(BandwidthLimiter? limiter = null) => new(limiter);
+    internal static Scope Measure(BandwidthLimiter? limiter = null, MediaReadLane lane = MediaReadLane.Unclassified) => new(limiter, lane);
 
     internal static Scope? ActiveScope => Current.Value;
     internal static BandwidthLimiter? ReadLimit => ActiveScope?.Limiter;
 
-    internal static void Add(long bytes)
+    internal static void Add(long bytes, MediaReadLane fallback = MediaReadLane.Unclassified)
     {
-        if (bytes > 0) ActiveScope?.Record(bytes);
+        if (bytes <= 0) return;
+        Scope? scope = ActiveScope;
+        scope?.Record(bytes);
+        if (scope?.Lane is null or MediaReadLane.Unclassified) MediaReadAttribution.Record(fallback, bytes);
     }
 
     internal sealed class Scope : IDisposable
     {
         private long _total;
-        internal void Record(long bytes) => Interlocked.Add(ref _total, bytes);
+        internal void Record(long bytes)
+        {
+            Interlocked.Add(ref _total, bytes);
+            MediaReadAttribution.Record(Lane, bytes);
+        }
+        internal MediaReadLane Lane { get; }
         internal BandwidthLimiter? Limiter { get; }
         private readonly Scope? _outer;
         private bool _disposed;
 
-        internal Scope(BandwidthLimiter? limiter)
+        internal Scope(BandwidthLimiter? limiter, MediaReadLane lane)
         {
             _outer = Current.Value;
             Limiter = limiter;
+            Lane = lane;
             Current.Value = this;
         }
 

@@ -426,6 +426,9 @@ public partial class MainWindow
         ThreadRow? row = single ? selection as ThreadRow : null;
         if (_inspectorSelectionWatch != row?.WatchId || _inspectorSelectionThread != row?.Snapshot.Id)
         {
+            if (_parkedInspectorPosts is { } parked
+                && (parked.Stamp.Watch != row?.WatchId || parked.Stamp.Thread != row?.Snapshot.Id))
+                _parkedInspectorPosts = null;
             _inspectorMediaJump = null;
             _inspectorPinnedPostId = null;
             ClearInspectorPreviews();

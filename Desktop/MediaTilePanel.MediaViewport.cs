@@ -16,7 +16,16 @@ public sealed partial class MediaTilePanel
     private readonly Stack<Control> _mediaPool = new();
     private int _mediaFirst = -1, _mediaLast = -1;
     private int? _focusedOutsideViewport;
+    private bool _mediaPoolVisible = true;
     private Size _mediaMeasureCell;
+
+    internal (int Bound, int Spare) MediaContainerCounts => (_mediaContainers.Count, _mediaPool.Count);
+
+    internal void SetMediaPoolVisible(bool visible)
+    {
+        _mediaPoolVisible = visible;
+        if (!visible) TrimMediaPool(0);
+    }
 
     public new int FirstRealizedIndex => ItemsControl is MediaLibraryGrid ? _mediaFirst : base.FirstRealizedIndex;
     public new int LastRealizedIndex => ItemsControl is MediaLibraryGrid ? _mediaLast : base.LastRealizedIndex;
@@ -38,6 +47,7 @@ public sealed partial class MediaTilePanel
 
         _mediaFirst = first;
         _mediaLast = last;
+        int? previousFocused = _focusedOutsideViewport;
         _focusedOutsideViewport = null;
         foreach (var (index, tile) in _mediaContainers)
         {
@@ -45,11 +55,16 @@ public sealed partial class MediaTilePanel
             if (tile.Container.IsKeyboardFocusWithin)
             {
                 _focusedOutsideViewport = index;
+                if (previousFocused != index && tile.Container is ListBoxItem { Content: MediaLibraryTileView focusedView })
+                    focusedView.SetThumbnailSuppressed(true);
                 continue;
             }
             _mediaContainers.Remove(index);
             RecycleMediaContainer(tile);
         }
+        if (previousFocused is int returned && returned >= first && returned <= last
+            && _mediaContainers[returned].Container is ListBoxItem { Content: MediaLibraryTileView returnedView })
+            returnedView.SetThumbnailSuppressed(false);
 
         bool cellChanged = _mediaMeasureCell != cell;
         _mediaMeasureCell = cell;
@@ -65,7 +80,7 @@ public sealed partial class MediaTilePanel
         }
 
         // A spare row absorbs the change in range length from fractional offsets.
-        TrimMediaPool(Columns);
+        TrimMediaPool(_mediaPoolVisible ? Columns : 0);
         return extent;
     }
 
@@ -81,6 +96,7 @@ public sealed partial class MediaTilePanel
         if (retained is null) AddInternalChild(container);
         container.SetCurrentValue(IsVisibleProperty, true);
         generator.ItemContainerPrepared(container, row, index);
+        if (container is ListBoxItem { Content: MediaLibraryTileView view }) view.SetThumbnailSuppressed(false);
         return container;
     }
 
@@ -120,7 +136,7 @@ public sealed partial class MediaTilePanel
         }
         _mediaFirst = _mediaLast = -1;
         _focusedOutsideViewport = null;
-        TrimMediaPool(Items.Count);
+        TrimMediaPool(_mediaPoolVisible && Items.Count > 0 ? Columns : 0);
     }
 
     protected override void OnItemsControlChanged(ItemsControl? oldValue)

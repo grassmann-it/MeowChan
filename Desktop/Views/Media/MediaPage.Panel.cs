@@ -126,7 +126,7 @@ public sealed partial class MediaPage
             EmptyActionKey = "emptyState.media.selectFirst", EmptyActionEnabled = true,
             CloseKey = "media.panel.close", ToggleCommandId = "media.panel.toggle",
             ShowEmptyTitle = true, DecisionKeyContext = "media", BuildTagMenu = BuildPanelTagMenu,
-            MetadataDelaySource = PanelMetadataDelaySource
+            MetadataDelaySource = PanelMetadataDelaySource, PixelOwner = PreviewOwner.MediaSidebar
         };
         // The sidebar's border faces the grid (set once; the side comes with the layout).
         panel[!Border.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.CardEdge");
@@ -277,6 +277,7 @@ public sealed partial class MediaPage
     {
         if (_lifetime.IsCancellationRequested) return;
         _panelHidden = true;
+        ReleaseHandover();
         StopHiddenPanel();
     }
 
@@ -633,7 +634,7 @@ public sealed partial class MediaPage
                     return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
                 int width = (int)target.Width, height = (int)target.Height;
                 Bitmap? bitmap = await MediaTileThumbnails.LoadPosterAsync(entry.Manifest, entry.Asset, PosterCacheDirectory, width, height,
-                    MediaTileThumbnails.PosterKey(entry.Asset, width, height), ct);
+                    MediaTileThumbnails.PosterKey(entry.Asset, width, height), ct, prioritizeInput: true);
                 if (bitmap != null) return new ReaderMediaSidebarContent.Picture(bitmap, MediaTileThumbnails.Release, Playable: true);
             }
             return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");

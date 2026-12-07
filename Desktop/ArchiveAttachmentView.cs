@@ -399,10 +399,15 @@ public sealed class ArchiveAttachmentView : UserControl
             if (request != _enlargeRequest || enlarging.IsCancellationRequested || !_visible || !WantsEnlarged)
             { if (bitmap != null) MediaTileThumbnails.Release(bitmap); return; }
             if (bitmap == null) return;
+            if (!TryShow(bitmap))
+            {
+                MediaTileThumbnails.Release(bitmap);
+                return;
+            }
             Bitmap? previous = _enlarged;
             _enlarged = bitmap; _enlargedWidth = bounds.MaximumWidth;
             _image.Source = bitmap;
-            if (previous != null) MediaTileThumbnails.Release(previous);
+            if (previous != null) ReleaseShown(previous);
         }
         catch (Exception)
         {
@@ -430,7 +435,7 @@ public sealed class ArchiveAttachmentView : UserControl
         ++_enlargeRequest;
         if (_enlarged == null) return;
         _image.Source = _bitmap;
-        MediaTileThumbnails.Release(_enlarged);
+        ReleaseShown(_enlarged);
         _enlarged = null; _enlargedWidth = 0;
     }
 
@@ -819,6 +824,11 @@ public sealed class ArchiveAttachmentView : UserControl
             Bitmap? bitmap = await pending.WaitAsync(LoadTimeout, loading.Token);
             if (request != _request || loading.IsCancellationRequested || !_visible)
             { if (bitmap != null) MediaTileThumbnails.Release(bitmap); return; }
+            if (bitmap != null && !TryShow(bitmap))
+            {
+                MediaTileThumbnails.Release(bitmap);
+                bitmap = null;
+            }
             _missing = _inTrash = false;
             UpdateLabel();
             // A reserved size this picture agrees with stays exact (no fractional move); only a different picture changes the frame.
@@ -889,10 +899,19 @@ public sealed class ArchiveAttachmentView : UserControl
         CancelPendingLoad();
         _image.Source = null; _image.IsVisible = false;
         CancelEnlarging(); ++_enlargeRequest;
-        if (_enlarged != null) MediaTileThumbnails.Release(_enlarged); _enlarged = null; _enlargedWidth = 0;
-        if (_bitmap != null) MediaTileThumbnails.Release(_bitmap); _bitmap = null;
+        if (_enlarged != null) ReleaseShown(_enlarged); _enlarged = null; _enlargedWidth = 0;
+        if (_bitmap != null) ReleaseShown(_bitmap); _bitmap = null;
         GetValue(HoverEnlargeProperty)?.Leave(this);
         ClearPreviewStatus();
+    }
+
+    private static bool TryShow(Bitmap bitmap) => PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.ReaderInline,
+        direct: PreviewPixelBudget.IsDirect(bitmap));
+
+    private static void ReleaseShown(Bitmap bitmap)
+    {
+        PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.ReaderInline);
+        MediaTileThumbnails.Release(bitmap);
     }
 
     private void ClearPreviewStatus()

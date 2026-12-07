@@ -392,7 +392,9 @@ internal sealed class InspectorMediaGrid : ListBox
                     posterCacheDirectory: null, token, gate, lowPriority: false), token);
                 if (bitmap == null) return;
                 if (token.IsCancellationRequested || _owner._paused || !ReferenceEquals(DataContext, entry)
-                    || _owner.PreviewAllowed?.Invoke(entry) == false)
+                    || _owner.PreviewAllowed?.Invoke(entry) == false
+                    || !PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.InspectorGrid,
+                        direct: MediaTileThumbnails.Cache.LeasesOf(bitmap) == 0))
                 {
                     MediaTileThumbnails.Release(bitmap);
                     return;
@@ -426,7 +428,11 @@ internal sealed class InspectorMediaGrid : ListBox
             _loadingSkeleton.IsLoading = false;
             _image.Source = null;
             _placeholder.IsVisible = true;
-            if (_lease != null) MediaTileThumbnails.Release(_lease);
+            if (_lease != null)
+            {
+                PreviewPixelBudget.Shared.Withdraw(_lease, PreviewOwner.InspectorGrid);
+                MediaTileThumbnails.Release(_lease);
+            }
             _lease = null;
         }
     }

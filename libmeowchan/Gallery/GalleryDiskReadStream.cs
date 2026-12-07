@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Http;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 
 namespace MeowChan.Gallery;
 
@@ -19,28 +20,33 @@ internal sealed class GalleryDiskReadStream : Stream
     private readonly Stream _inner;
     private readonly SourceCounters _counters;
     private readonly bool _leaveOpen;
+    private readonly MediaReadLane _lane;
     private long _bytesRead;
 
-    internal GalleryDiskReadStream(Stream inner, SourceCounters? counters = null, bool leaveOpen = false)
+    internal GalleryDiskReadStream(Stream inner, SourceCounters? counters = null, bool leaveOpen = false,
+        MediaReadLane lane = MediaReadLane.Unclassified)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _counters = counters ?? LocalCounters;
         _leaveOpen = leaveOpen;
+        _lane = lane;
     }
 
     internal long BytesRead => Interlocked.Read(ref _bytesRead);
 
-    internal static void Count(long bytes, SourceCounters? counters = null)
+    internal static void Count(long bytes, SourceCounters? counters = null, MediaReadLane lane = MediaReadLane.Unclassified)
     {
         if (bytes > 0) Interlocked.Add(ref (counters ?? LocalCounters).DiskRead, bytes);
+        MediaReadAttribution.Record(lane, bytes);
     }
 
     /// <summary>
     /// Wraps <paramref name="stream"/> with <c>leaveOpen: true</c> only when it is a <see cref="FileStream"/>;
     /// returns null for already-metered or in-memory streams so callers never double-count or dispose a borrowed stream.
     /// </summary>
-    internal static GalleryDiskReadStream? TryWrapFile(Stream stream, SourceCounters? counters = null) =>
-        stream is FileStream ? new GalleryDiskReadStream(stream, counters, leaveOpen: true) : null;
+    internal static GalleryDiskReadStream? TryWrapFile(Stream stream, SourceCounters? counters = null,
+        MediaReadLane lane = MediaReadLane.Unclassified) =>
+        stream is FileStream ? new GalleryDiskReadStream(stream, counters, leaveOpen: true, lane) : null;
 
     internal static byte[]? ReadBoundedBytes(string path, int maximumBytes, SourceCounters? counters = null)
     {
@@ -104,6 +110,7 @@ internal sealed class GalleryDiskReadStream : Stream
         {
             Interlocked.Add(ref _bytesRead, read);
             Interlocked.Add(ref _counters.DiskRead, read);
+            MediaReadAttribution.Record(_lane, read);
         }
         return read;
     }

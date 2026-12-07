@@ -392,6 +392,7 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
                     int read = await stream.ReadAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
                     if (read == 0) break;
                     Interlocked.Add(ref counters.DiskRead, read);
+                    MediaReadAttribution.Record(MediaReadLane.FolderAndPhotoHash, read);
                     hash.AppendData(buffer, 0, read);
                     total += read;
                     token.ThrowIfCancellationRequested();

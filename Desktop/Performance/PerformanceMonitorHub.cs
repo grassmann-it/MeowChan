@@ -253,6 +253,8 @@ internal sealed class PerformanceMonitorHub : IDisposable
             _ring?.Resize(options.HistoryCapacity);
             TrimExportHistoryLocked(_minuteHistory);
             TrimExportHistoryLocked(_partialHistory);
+            _minuteHistory?.TrimExcess();
+            _partialHistory?.TrimExcess();
             if (_mode != PerformanceMonitorMode.None && _sampleTimer != null && _sampleIntervalMs != options.SampleIntervalMs)
                 RestartTimerLocked(options.SampleIntervalMs);
         }
@@ -318,7 +320,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
 
     private PerformanceSeries ChartSeriesLocked(int columns)
     {
-        if (_ring is not { } ring) return PerformanceSeries.Empty;
+        if (_mode != PerformanceMonitorMode.Visible || _ring is not { } ring) return PerformanceSeries.Empty;
         if (columns == int.MaxValue) return ring.ToSeries(_options.GraphMinutes * 60.0);
         var key = (ring, ring.Version, _options.GraphMinutes, columns);
         if (_chartKey != key)
@@ -380,7 +382,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
     private void TrimExportHistoryLocked(Queue<PerformanceMinuteDelta>? history)
     {
         if (history == null) return;
-        while (history.Count > _options.ExportMinutes)
+        while (history.Count > _options.ExportCapacity)
             history.Dequeue();
     }
 
@@ -400,6 +402,11 @@ internal sealed class PerformanceMonitorHub : IDisposable
     private void ApplyStateLocked()
     {
         PerformanceMonitorMode wanted = WantedModeLocked();
+        if (wanted != PerformanceMonitorMode.Visible)
+        {
+            _chartKey = null;
+            _chartSeries = PerformanceSeries.Empty;
+        }
         if (wanted == PerformanceMonitorMode.None)
         {
             StopActiveLocked();
@@ -413,7 +420,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
         if (wasInactive)
         {
             _ring ??= new PerformanceRing(_options.HistoryCapacity);
-            _minuteHistory ??= new Queue<PerformanceMinuteDelta>(Math.Min(_options.ExportMinutes, 64));
+            _minuteHistory ??= new Queue<PerformanceMinuteDelta>(Math.Min(_options.ExportCapacity, 64));
             if (_activateGlobalCounters)
             {
                 _workCountersActivation ??= PerformanceWorkCounters.ActivateShared();
@@ -518,7 +525,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
             if (_disposed || generation != _sampleGeneration || recordingGeneration != _recordingGeneration
                 || _mode == PerformanceMonitorMode.None) return;
             _ring ??= new PerformanceRing(_options.HistoryCapacity);
-            _minuteHistory ??= new Queue<PerformanceMinuteDelta>(Math.Min(_options.ExportMinutes, 64));
+            _minuteHistory ??= new Queue<PerformanceMinuteDelta>(Math.Min(_options.ExportCapacity, 64));
 
             if (_previousReading is not { } previous)
             {
@@ -542,11 +549,19 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 long procCpuDeltaMs = Math.Max(0L, current.Minute.Runtime.CpuMs - previous.Minute.Runtime.CpuMs);
                 double procCpuPct = PerformanceCpu.OneCorePercent(procCpuDeltaMs, elapsedMs);
 
-                // Use the larger of PerformanceWorkCounters (Recheck+Legacy) and DownloadQueue's own completed verification counter
-                // so recheck bytes/min stays accurate even when another component toggles counters or during legacy migrations.
-                long workRecheckBytes = workDelta.RecheckBytes + workDelta.LegacyTargetBytes;
-                long queueRecheckBytes = Math.Max(0L, current.Verification.CompletedSessionBytes - previous.Verification.CompletedSessionBytes);
-                long rawRecheckBytes = Math.Max(workRecheckBytes, queueRecheckBytes);
+                long rawRecheckBytes;
+                if (current.Minute.MediaReads is { } actual && previous.Minute.MediaReads is { } baseline)
+                {
+                    var reads = actual.Since(baseline);
+                    rawRecheckBytes = reads.Receipt + reads.Legacy;
+                }
+                else
+                {
+                    // Probes without block attribution report counts from completed work.
+                    long workRecheckBytes = workDelta.RecheckBytes + workDelta.LegacyTargetBytes;
+                    long queueRecheckBytes = Math.Max(0L, current.Verification.CompletedSessionBytes - previous.Verification.CompletedSessionBytes);
+                    rawRecheckBytes = Math.Max(workRecheckBytes, queueRecheckBytes);
+                }
 
                 ProcessDiskReadDelta? processRead = elapsedSeconds > 0
                     ? current.Minute.ProcessDiskRead?.Since(previous.Minute.ProcessDiskRead) : null;

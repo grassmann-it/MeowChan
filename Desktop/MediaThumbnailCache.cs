@@ -33,6 +33,8 @@ internal sealed class MediaThumbnailCache<T> where T : class, IDisposable
     private int _capacity;
     private long _budgetBytes;
     private long _bytes;
+    private long _liveBytes;
+    private readonly bool _boundLiveBytes;
 
     // This overload preserves the count-only cache used by the non-bitmap contract tests. The production cache supplies a
     // decoded-size function and a byte budget, while these callers continue to exercise the lease/LRU contract itself.
@@ -40,11 +42,12 @@ internal sealed class MediaThumbnailCache<T> where T : class, IDisposable
         : this(static _ => 1, capacity, long.MaxValue) { }
 
     internal MediaThumbnailCache(Func<T, long> bytesOf, int capacity = MediaThumbnailCache.DefaultCapacity,
-        long budgetBytes = long.MaxValue)
+        long budgetBytes = long.MaxValue, bool boundLiveBytes = false)
     {
         _bytesOf = bytesOf ?? throw new ArgumentNullException(nameof(bytesOf));
         _capacity = Math.Max(1, capacity);
         _budgetBytes = Math.Max(0, budgetBytes);
+        _boundLiveBytes = boundLiveBytes;
     }
 
     /// <summary>How many previews are kept; lowering it drops the least recently used ones at once.</summary>
@@ -80,17 +83,25 @@ internal sealed class MediaThumbnailCache<T> where T : class, IDisposable
     /// <summary>Unique leased and unleased pixels, including active previews evicted from the LRU.</summary>
     internal (long Active, long Warm) PixelBytes
     {
+        get { var usage = Usage; return (usage.Active, usage.Warm); }
+    }
+
+    internal (int Entries, long Active, long Warm, long EvictedActive, int Leases) Usage
+    {
         get
         {
             lock (_gate)
             {
-                long active = 0, warm = 0;
+                long active = 0, warm = 0, evicted = 0;
+                int leases = 0;
                 foreach (Slot slot in _byBitmap.Values)
                 {
+                    leases += slot.Leases;
                     if (slot.Leases > 0) active = SaturatingAdd(active, slot.Bytes);
                     else warm = SaturatingAdd(warm, slot.Bytes);
+                    if (slot.Evicted) evicted = SaturatingAdd(evicted, slot.Bytes);
                 }
-                return (active, warm);
+                return (_byKey.Count, active, warm, evicted, leases);
             }
         }
     }
@@ -124,11 +135,15 @@ internal sealed class MediaThumbnailCache<T> where T : class, IDisposable
     /// preview is leased instead and <paramref name="bitmap"/> is disposed, so the result is the bitmap to show. A preview larger
     /// than the whole byte budget is returned to the caller without retaining it; <see cref="Release"/> still disposes it.
     /// </summary>
-    internal T Add(string key, T bitmap)
+    internal T Add(string key, T bitmap) => Store(key, bitmap, bounded: false)!;
+
+    internal T? Keep(string key, T bitmap) => Store(key, bitmap, _boundLiveBytes);
+
+    private T? Store(string key, T bitmap, bool bounded)
     {
         long bytes = CostOf(bitmap);
         List<T> dropped = new();
-        T shown = bitmap;
+        T? shown = bitmap;
         lock (_gate)
         {
             if (_byKey.TryGetValue(key, out Slot? existing))
@@ -137,6 +152,8 @@ internal sealed class MediaThumbnailCache<T> where T : class, IDisposable
                 Touch(existing);
                 shown = existing.Bitmap;
             }
+            else if (bounded && !MakeRoom(bytes, dropped))
+                shown = null;
             else if (bytes <= _budgetBytes)
             {
                 Slot slot = new(key, bitmap, bytes) { Leases = 1 };
@@ -144,13 +161,15 @@ internal sealed class MediaThumbnailCache<T> where T : class, IDisposable
                 _byKey[key] = slot;
                 _byBitmap[bitmap] = slot;
                 _bytes = SaturatingAdd(_bytes, bytes);
-                dropped = Trim();
+                _liveBytes = SaturatingAdd(_liveBytes, bytes);
+                TrimInto(dropped);
             }
             else
             {
                 // Not retained, but its leases are counted like those of a pushed-out preview, so a shared decode can hand
                 // the same bitmap to several views (TryLease) and the last Release disposes it.
                 _byBitmap[bitmap] = new Slot(key, bitmap, bytes) { Leases = 1, Evicted = true };
+                _liveBytes = SaturatingAdd(_liveBytes, bytes);
             }
         }
         if (!ReferenceEquals(shown, bitmap)) bitmap.Dispose();
@@ -188,8 +207,12 @@ internal sealed class MediaThumbnailCache<T> where T : class, IDisposable
             else
             {
                 if (slot.Leases > 0) slot.Leases--;
-                dispose = slot.Evicted && slot.Leases == 0;
-                if (dispose) _byBitmap.Remove(bitmap);
+                dispose = slot.Leases == 0 && (slot.Evicted || _boundLiveBytes && _liveBytes > _budgetBytes);
+                if (dispose)
+                {
+                    if (slot.Evicted) RemoveLive(slot);
+                    else Evict(slot);
+                }
             }
         }
         if (dispose) bitmap.Dispose();
@@ -250,17 +273,41 @@ internal sealed class MediaThumbnailCache<T> where T : class, IDisposable
         _bytes = Math.Max(0, _bytes - slot.Bytes);
         slot.Evicted = true;
         if (slot.Leases > 0) return null;
-        _byBitmap.Remove(slot.Bitmap);
+        RemoveLive(slot);
         return slot.Bitmap;
+    }
+
+    private void RemoveLive(Slot slot)
+    {
+        _byBitmap.Remove(slot.Bitmap);
+        _liveBytes -= slot.Bytes;
+    }
+
+    private bool MakeRoom(long bytes, List<T> dropped)
+    {
+        if (bytes > _budgetBytes) return false;
+        for (LinkedListNode<Slot>? node = _recent.Last; _liveBytes > _budgetBytes - bytes && node != null;)
+        {
+            LinkedListNode<Slot>? previous = node.Previous;
+            if (node.Value.Leases == 0 && Evict(node.Value) is { } bitmap) dropped.Add(bitmap);
+            node = previous;
+        }
+        return _liveBytes <= _budgetBytes - bytes;
     }
 
     // Under the lock. Returns the previews to dispose now; one that is still shown is disposed by its last Release.
     private List<T> Trim()
     {
         List<T> dropped = new();
+        TrimInto(dropped);
+        return dropped;
+    }
+
+    private void TrimInto(List<T> dropped)
+    {
+        if (_boundLiveBytes) MakeRoom(0, dropped);
         while ((_byKey.Count > _capacity || _bytes > _budgetBytes) && _recent.Last is { } oldest)
             if (Evict(oldest.Value) is { } bitmap) dropped.Add(bitmap);
-        return dropped;
     }
 }
 

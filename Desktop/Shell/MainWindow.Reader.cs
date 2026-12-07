@@ -31,6 +31,7 @@ public partial class MainWindow
         // Keep the frame and its return routes alive while Settings is shown.
         _readerSettingsVisit = new(origin, restorePlace);
         _largeReaderOpen = false;
+        UpdateMediaPerformancePhase();
         ReaderHost.IsVisible = false;
         if (origin != WorkspacePage.Archive) _ = ArchivePage.PauseInlineVideos(); // leaving the archive already pauses them
         _settingsEditor?.SetReaderReturn(ReturnFromReaderSettings);
@@ -48,6 +49,7 @@ public partial class MainWindow
 
         EndReaderSettingsVisit();
         _largeReaderOpen = true;
+        UpdateMediaPerformancePhase();
         ReaderHost.IsVisible = true;
         PauseInspectorPreviews();
         UpdateMediaFocusChrome();
@@ -84,6 +86,7 @@ public partial class MainWindow
                 present: () =>
                 {
                     _largeReaderOpen = true;
+                    UpdateMediaPerformancePhase();
                     PauseInspectorPreviews();
                     UpdateMediaFocusChrome();
                     RefreshReadingResumePresentation();
@@ -97,6 +100,7 @@ public partial class MainWindow
         catch (Exception error)
         {
             _largeReaderOpen = false;
+            UpdateMediaPerformancePhase();
             if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
             Exception failure = ArchivePage.RollBackReaderHosting(error,
                 () => ArchivePage.SetReaderCloseTarget(null),
@@ -142,6 +146,7 @@ public partial class MainWindow
         host.IsVisible = false;
         ArchivePage.AttachReader(pane);
         _largeReaderOpen = false;
+        UpdateMediaPerformancePhase();
         ArchivePage.SetReaderCloseTarget(null);
         if (!_isClosing) UpdateMediaFocusChrome();
         if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();

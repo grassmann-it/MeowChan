@@ -92,7 +92,7 @@ internal sealed class BooruSearchTabs
     {
         bool Matches(Slot slot)
         {
-            if (slot.IsDeferred || slot.IsSafebooru || ViewOf(slot.Id) is not { } view
+            if (slot.IsDeferred || slot.IsSafebooru || TabView(slot.Id) is not { } view
                 || view.Status == BooruSearchStatus.Unavailable || view.Mode != mode
                 || view.ProviderId != source.ProviderId || view.InstanceId != source.InstanceId) return false;
             if (mode == BooruInputMode.Tags ? view.ExecutedPostId is not null : view.ExecutedQuery is not null) return false;
@@ -105,7 +105,10 @@ internal sealed class BooruSearchTabs
         return Find(_activeId) is { } active && Matches(active) ? active.Id : _slots.Find(Matches)?.Id;
     }
 
-    internal BooruSearchView? ViewOf(int id) => id == _activeId ? _search.View
+    internal BooruSearchView? ViewOf(int id) =>
+        TabView(id) is { } view ? _search.ReadParkedPreviews(view) : null;
+
+    private BooruSearchView? TabView(int id) => id == _activeId ? _search.View
         : Find(id)?.Snapshot is { } snapshot ? _search.RedactObservedRows(snapshot) : null;
 
     internal string? CustomTitleOf(int id) => Find(id)?.CustomTitle;
@@ -141,7 +144,7 @@ internal sealed class BooruSearchTabs
         Slot? original = Find(copyFrom);
         Slot slot = new(_nextId++)
         {
-            Snapshot = copyFrom is { } id ? ViewOf(id) : _search.NewSourceView(current.ProviderId, current.InstanceId),
+            Snapshot = copyFrom is { } id ? TabView(id) : _search.NewSourceView(current.ProviderId, current.InstanceId),
             SavedTarget = original?.SavedTarget,
             CustomTitle = original?.CustomTitle,
             IsSafebooru = original?.IsSafebooru ?? false
@@ -155,6 +158,7 @@ internal sealed class BooruSearchTabs
     {
         if (!CanAdd || ClosedTab.Last is not { } closed) return null;
         (BooruSearchView view, bool refresh) = _search.RevalidateClosedTab(closed);
+        view = _search.ReadParkedPreviews(_search.RedactObservedRows(view));
         _ = ClosedTab.Pop();
         StoreBeforeAdd(_search.View);
         Slot slot = new(_nextId++)
@@ -169,7 +173,7 @@ internal sealed class BooruSearchTabs
     private void StoreBeforeAdd(BooruSearchView current)
     {
         if (_activeId is null && HasStartDraft(current))
-            _slots.Add(new Slot(_nextId++) { Snapshot = current });
+            _slots.Add(new Slot(_nextId++) { Snapshot = _search.ParkPreviewBodies(current) });
         else
             Store();
         // The first implicit or restored search can use ID zero. Explicit opens return a positive ID.
@@ -222,7 +226,9 @@ internal sealed class BooruSearchTabs
     {
         if (id == _activeId) return true;
         if (Find(id) is not { } target) return false;
+        BooruSearchView? incoming = ViewOf(id);
         Store();
+        target.Snapshot = incoming;
         Activate(target);
         return true;
     }
@@ -232,7 +238,7 @@ internal sealed class BooruSearchTabs
         int index = _slots.FindIndex(slot => slot.Id == id && !slot.IsDeferred);
         if (index < 0) return false;
         Slot slot = _slots[index];
-        BooruSearchView view = ViewOf(id) ?? _search.NewDefaultSourceView();
+        BooruSearchView view = TabView(id) ?? _search.NewDefaultSourceView();
         ClosedTab.Push(_search.CaptureClosedTab(view, slot.CustomTitle, slot.IsSafebooru, position), ClosedDepth);
         _search.CancelBulk(id);
         _slots.RemoveAt(index);
@@ -301,7 +307,7 @@ internal sealed class BooruSearchTabs
             if (index == _slots.Count) return CaptureView(current, 0);
             Slot slot = _slots[index];
             return slot.IsDeferred && slot.SavedTarget is { } saved
-                ? _search.RevalidateSavedTarget(saved) : CaptureTarget(slot, resultLimit);
+                ? ForPersistence(_search.RevalidateSavedTarget(saved), int.MaxValue) : CaptureTarget(slot, resultLimit);
         }));
         return _search.RedactCachedRows(state);
     }
@@ -316,8 +322,15 @@ internal sealed class BooruSearchTabs
                 AIBooruGeneralOnly = view.AIBooruGeneralOnly
             }
             : CaptureView(_search.RedactObservedRows(view), resultLimit);
-        return target with { Rows = target.Rows?.Take(resultLimit).ToArray(), CustomTitle = slot.CustomTitle, IsSafebooru = slot.IsSafebooru };
+        return ForPersistence(target, resultLimit) with { CustomTitle = slot.CustomTitle, IsSafebooru = slot.IsSafebooru };
     }
+
+    private static BooruSearchTabTarget ForPersistence(BooruSearchTabTarget target, int resultLimit) => target with
+    {
+        Rows = target.Rows?.Take(resultLimit)
+            .Select(row => row.StoredPreview.Owner == null ? row : row with { Preview = row.StoredPreview.Read(), StoredPreview = default })
+            .ToArray()
+    };
 
     internal void RedactCachedRows(BooruContentFilter filter)
     {
@@ -380,9 +393,14 @@ internal sealed class BooruSearchTabs
                 CustomTitle = state.Tabs[index]?.CustomTitle,
                 IsSafebooru = state.Tabs[index]?.IsSafebooru ?? false
             };
-            if (!slot.IsDeferred) Materialize(slot);
-            else if (slot.SavedTarget is { } target) slot.SavedTarget = _search.RemoveInvalidCachedRows(target, source);
             _slots.Add(slot);
+        }
+        // Import inactive rows first so the open page has first claim on the remaining byte budget.
+        foreach (Slot slot in _slots.Where((_, index) => index != state.ActiveIndex).Append(_slots[state.ActiveIndex]))
+        {
+            if (slot.SavedTarget is { } target)
+                slot.SavedTarget = _search.ParkSavedPreviewBodies(_search.RemoveInvalidCachedRows(target, source));
+            if (!slot.IsDeferred) Materialize(slot);
         }
         Activate(_slots[state.ActiveIndex]);
     }
@@ -397,7 +415,9 @@ internal sealed class BooruSearchTabs
     private void Activate(Slot? slot)
     {
         _activeId = slot?.Id;
-        _search.Restore(slot?.Snapshot, _activeId);
+        BooruSearchView? snapshot = slot?.Snapshot;
+        if (slot != null) slot.Snapshot = null;
+        _search.Restore(snapshot, _activeId);
         Changed?.Invoke();
     }
 
@@ -407,7 +427,7 @@ internal sealed class BooruSearchTabs
 
     internal string TitleSourceKey(int id)
     {
-        BooruSearchView view = ViewOf(id) ?? _search.NewDefaultSourceView();
+        BooruSearchView view = TabView(id) ?? _search.NewDefaultSourceView();
         return BooruTabTitles.SourceKey(TitleSourceId(Find(id), view), view.InstanceId);
     }
 
@@ -418,7 +438,7 @@ internal sealed class BooruSearchTabs
     {
         Slot? slot = Find(id);
         if (slot?.CustomTitle is { } title) return title;
-        BooruSearchView view = ViewOf(id) ?? _search.NewDefaultSourceView();
+        BooruSearchView view = TabView(id) ?? _search.NewDefaultSourceView();
         string query = view.ExecutedQuery is { Length: > 0 } executed ? executed
             : view.ExecutedPostId is { } postId ? post(postId) : blank;
         string sourceId = TitleSourceId(slot, view);
@@ -432,6 +452,6 @@ internal sealed class BooruSearchTabs
 
     private void Store()
     {
-        if (Find(_activeId) is { } active) active.Snapshot = _search.View;
+        if (Find(_activeId) is { } active) active.Snapshot = _search.ParkPreviewBodies(_search.View);
     }
 }

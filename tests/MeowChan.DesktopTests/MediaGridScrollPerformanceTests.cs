@@ -85,6 +85,125 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
     });
 
     [Fact]
+    public void MediaGridReleasesRetainedAndLatePreviewsAcrossVisibilityAndReset() => Run(() =>
+    {
+        int pendingBefore = MediaLibraryTileView.PendingThumbnailLoads;
+        int started = 0, cancelled = 0;
+        TaskCompletionSource<Bitmap?> late = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        MediaLibraryTileRow[] rows = Enumerable.Range(0, TileCount).Select(index => CreateRow(index, null)).ToArray();
+        MediaPage page = new(_ => throw new InvalidOperationException("The scroll fixture uses synthetic rows."))
+        {
+            IsAvailable = true,
+            TileThumbnailDecoder = async (_, token) =>
+            {
+                if (Interlocked.Increment(ref started) != 1) return MakeBitmap();
+                using CancellationTokenRegistration registration = token.Register(() => Interlocked.Increment(ref cancelled));
+                return await late.Task;
+            }
+        };
+        ContentControl host = new() { Content = page };
+        Window window = new() { Width = 1280, Height = 800, Content = host, ShowInTaskbar = false };
+        ListBox grid = page.Grid;
+        grid.ItemsSource = rows;
+        try
+        {
+            window.Show();
+            BooruComponentDispatcher.WaitUntil(() =>
+            {
+                window.UpdateLayout();
+                return Volatile.Read(ref started) > 1 && ShownContainers().Any();
+            }, "some synthetic thumbnails to be visible while the first decode is pending");
+            MediaTilePanel panel = Assert.IsType<MediaTilePanel>(grid.ItemsPanelRoot);
+            ScrollViewer scroll = ScrollOf(grid);
+            ListBoxItem focused = ShownContainers().First();
+            MediaLibraryTileView tile = Assert.IsType<MediaLibraryTileView>(focused.Presenter?.Child);
+            object? boundRow = tile.DataContext;
+            Assert.True(focused.Focus());
+            int selected = grid.SelectedIndex;
+            ScrollAndLayout(window, scroll, panel.ItemHeight * 150);
+            Assert.True(focused.IsKeyboardFocusWithin);
+            Assert.Same(boundRow, tile.DataContext);
+            Assert.False(tile.HasThumbnail);
+            Assert.Equal(selected, grid.SelectedIndex);
+            Assert.InRange(panel.MediaContainerCounts.Spare, 0, panel.Columns);
+            Log("jump", panel);
+
+            BooruReviewTestPlatform.Resize(window, 960);
+            window.SetRenderScaling(1.5);
+            Render(window);
+            Assert.InRange(panel.MediaContainerCounts.Spare, 0, panel.Columns);
+            Log("resize", panel);
+
+            host.IsVisible = false;
+            Assert.Equal(0, panel.MediaContainerCounts.Spare);
+            Assert.Equal(0, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.MediaGrid).Leases);
+            Assert.True(Volatile.Read(ref cancelled) > 0);
+            Log("page hidden", panel);
+
+            grid.ItemsSource = Enumerable.Range(0, TileCount).Select(index => CreateRow(index, null)).ToArray();
+            Assert.Equal(0, panel.MediaContainerCounts.Bound);
+            Assert.InRange(panel.MediaContainerCounts.Spare, 0, panel.Columns);
+            late.SetResult(MakeBitmap());
+            BooruComponentDispatcher.WaitUntil(() => MediaLibraryTileView.PendingThumbnailLoads <= pendingBefore,
+                "recycled thumbnail jobs to retire");
+            Assert.Equal(0, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.MediaGrid).Leases);
+            Log("reset, late decode drained", panel);
+
+            host.IsVisible = true;
+            WaitForPictures(window, "restored page after reset");
+            grid.AutoScrollToSelectedItem = false;
+            grid.SelectedIndex = 0;
+            double offset = ScrollOf(grid).Offset.Y;
+            window.Hide();
+            Assert.Equal(0, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.MediaGrid).Leases);
+            Assert.Equal(0, panel.MediaContainerCounts.Spare);
+            Log("tray", panel);
+            window.Show();
+            WaitForPictures(window, "restored page after tray");
+            Assert.Equal(0, grid.SelectedIndex);
+            Assert.InRange(Math.Abs(ScrollOf(grid).Offset.Y - offset), 0, panel.ItemHeight);
+
+            window.WindowState = WindowState.Minimized;
+            Assert.Equal(0, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.MediaGrid).Leases);
+            Log("minimized", panel);
+            window.WindowState = WindowState.Normal;
+            WaitForPictures(window, "restored page after minimize");
+        }
+        finally
+        {
+            late.TrySetResult(null);
+            try { page.EndLifetime(); }
+            finally { window.Close(); }
+            BooruComponentDispatcher.WaitUntil(() => MediaLibraryTileView.PendingThumbnailLoads <= pendingBefore,
+                "all thumbnail jobs to retire");
+        }
+
+        IEnumerable<ListBoxItem> ShownContainers() => grid.GetRealizedContainers().OfType<ListBoxItem>()
+            .Where(item => item.Presenter?.Child is MediaLibraryTileView { HasThumbnail: true });
+
+        void WaitForPictures(Window target, string phase)
+        {
+            BooruComponentDispatcher.WaitUntil(() =>
+            {
+                target.UpdateLayout();
+                return ShownContainers().Any();
+            }, phase);
+        }
+
+        void Log(string phase, MediaTilePanel panel)
+        {
+            var (bound, spare) = panel.MediaContainerCounts;
+            PreviewMemorySnapshot usage = PreviewMemorySnapshot.Capture();
+            var owner = usage.Owners.Single(item => item.Owner == PreviewOwner.MediaGrid);
+            output.WriteLine($"{phase}: bound={bound} spare={spare} requests={started} cancelled={cancelled} active={owner.PreviewBytes} "
+                + $"warm={usage.Thumbnails.Warm} evictedActive={usage.Thumbnails.EvictedActive} leases={owner.Leases} "
+                + $"decode={usage.DecodeBytes} imageInput={usage.OriginalInputBytes} posterInput={usage.PosterInputBytes}");
+        }
+
+        static Bitmap MakeBitmap() => new WriteableBitmap(new PixelSize(128, 96), new Vector(96, 96));
+    });
+
+    [Fact]
     public void ArchiveListKeepsScrollWorkWithinViewportBudget() => Run(() =>
     {
         ArchivePage page = new() { ArchiveLayoutPreference = "List" };
@@ -224,8 +343,24 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             }, "the first visible tiles to enter the thumbnail load path");
             Assert.Equal(TileCount, grid.ItemCount);
             MediaTilePanel panel = Assert.IsType<MediaTilePanel>(grid.ItemsPanelRoot);
+            int peakBound = 0, peakSpare = 0;
+            long peakActive = 0, peakWarm = 0, peakEvicted = 0, peakDecode = 0, peakInput = 0;
             ScrollResult result = MeasureList(warmCache ? "Media grid (warm)" : "Media grid (loading)",
-                window, grid, ScrollOf(grid), panel.ItemHeight / 2);
+                window, grid, ScrollOf(grid), panel.ItemHeight / 2, afterStep: () =>
+                {
+                    var (bound, spare) = panel.MediaContainerCounts;
+                    peakBound = Math.Max(peakBound, bound);
+                    peakSpare = Math.Max(peakSpare, spare);
+                    var usage = MediaTileThumbnails.Cache.Usage;
+                    peakActive = Math.Max(peakActive, usage.Active);
+                    peakWarm = Math.Max(peakWarm, usage.Warm);
+                    peakEvicted = Math.Max(peakEvicted, usage.EvictedActive);
+                    peakDecode = Math.Max(peakDecode, PixelDecodeAdmission.Shared.BytesInUse);
+                    peakInput = Math.Max(peakInput, GalleryImageDecoder.BackgroundOriginals.BytesInUse);
+                });
+            output.WriteLine($"Media peak bound={peakBound} spare={peakSpare} uniqueActive={peakActive} "
+                + $"warm={peakWarm} evictedActive={peakEvicted} decode={peakDecode} input={peakInput}");
+            Assert.InRange(peakSpare, 0, panel.Columns);
             Assert.InRange(result.MeasureP95, 0, MediaMeasureP95Milliseconds);
             if (warmCache)
             {
@@ -256,10 +391,10 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
     private static ScrollViewer ScrollOf(ListBox list) =>
         Assert.IsAssignableFrom<ScrollViewer>(list.ItemsPanelRoot?.FindAncestorOfType<ScrollViewer>());
 
-    private ScrollResult MeasureList(string surface, Window window, ListBox list, ScrollViewer scroll, double distance)
+    private ScrollResult MeasureList(string surface, Window window, ListBox list, ScrollViewer scroll, double distance, Action? afterStep = null)
     {
         ScrollResult result = MeasureScroll(surface, window, scroll, list.ItemCount, distance,
-            () => list.GetRealizedContainers().Count());
+            () => list.GetRealizedContainers().Count(), afterStep: afterStep);
         Assert.Null(list.ContainerFromIndex(0));
         Assert.InRange(result.PeakRealized, 1, MaxRealizedTiles);
         // A warm pool may grow by a row or two when interior overscan reaches full size.
@@ -268,7 +403,7 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
     }
 
     private ScrollResult MeasureScroll(string surface, Window window, ScrollViewer scroll, int itemCount,
-        double distance, Func<int> realizedCount, bool bounce = false)
+        double distance, Func<int> realizedCount, bool bounce = false, Action? afterStep = null)
     {
         double max = scroll.Extent.Height - scroll.Viewport.Height;
         Assert.True(max > (bounce ? 0 : ScrollSteps * distance));
@@ -314,6 +449,7 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
                 Assert.True(forward ? scroll.Offset.Y > previous : scroll.Offset.Y < previous,
                     $"{surface} did not scroll toward {target:F1} at step {step + 1} (actual {scroll.Offset.Y:F1}).");
                 peakRealized = Math.Max(peakRealized, realizedCount());
+                afterStep?.Invoke();
             }
         }
         finally { window.LayoutUpdated -= CountLayout; }

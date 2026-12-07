@@ -21,6 +21,9 @@ namespace MeowChan.Desktop.Booru;
 
 internal sealed record BooruSearchTabRow(BooruPost Post, byte[]? Preview)
 {
+    [JsonIgnore]
+    internal BooruPreviewBodies.Handle StoredPreview { get; init; }
+
     // The target supplies the instance. Use the existing row shape with no provider claims.
     private static BooruPost KeyOnlyPost(BooruPostId id) => new(id, BooruFieldPresence.None);
 

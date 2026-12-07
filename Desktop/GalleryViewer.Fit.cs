@@ -179,6 +179,6 @@ internal sealed partial class GalleryViewer
         // ApplyTransform may already have shown the spread using the detail bitmap. Switch both consumers before release.
         _image.Source = fit;
         PresentSpreadStage();
-        DisposeBitmap(high, _entry?.Key, _navigationId, AssociationRevision);
+        DisposeBitmap(high, _entry?.Key, _navigationId, AssociationRevision, published: true);
     }
 }

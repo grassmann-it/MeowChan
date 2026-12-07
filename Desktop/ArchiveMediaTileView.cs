@@ -266,6 +266,12 @@ public sealed class ArchiveMediaTileView : UserControl
         string? key = ReferenceEquals(decode, DefaultThumbnailDecoder) && !UsesVideoPoster(row) ? MediaTileThumbnails.ByteKey(row.Asset) : null;
         if (key != null && MediaTileThumbnails.Cache.TryAcquire(key) is { } kept)
         {
+            if (!PreviewPixelBudget.Shared.TryShow(kept, PreviewOwner.ArchiveGrid))
+            {
+                MediaTileThumbnails.Release(kept);
+                _message.Text = Texts.T("archive.previewUnavailable");
+                return;
+            }
             _bitmap = kept; _missing = false;
             _tile.Thumbnail = kept;
             _message.Text = string.Empty;
@@ -284,9 +290,15 @@ public sealed class ArchiveMediaTileView : UserControl
             Bitmap? bitmap;
             try { bitmap = await Task.Run(() => decode(row, loading.Token), loading.Token); }
             finally { ThumbnailGate.Release(); }
-            if (key != null && bitmap != null) bitmap = MediaTileThumbnails.Cache.Add(key, bitmap);
             if (request != _request || !_visible || !IsEffectivelyVisible || !ReferenceEquals(DataContext, row) || loading.IsCancellationRequested)
             { if (bitmap != null) MediaTileThumbnails.Release(bitmap); return; }
+            if (key != null && bitmap != null) bitmap = MediaTileThumbnails.Cache.Keep(key, bitmap);
+            if (bitmap != null && !PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.ArchiveGrid,
+                direct: MediaTileThumbnails.Cache.LeasesOf(bitmap) == 0))
+            {
+                MediaTileThumbnails.Release(bitmap);
+                bitmap = null;
+            }
             _bitmap = bitmap; _missing = false;
             _tile.ShowThumbnail(bitmap, arrivedAsync: true);
             // The tile has no path line below it, unlike the preview pane, so name only what is missing.
@@ -335,7 +347,13 @@ public sealed class ArchiveMediaTileView : UserControl
         ++_request;
         _loading?.Cancel(); _loading = null;
         _tile.SetLoading(false);
-        _tile.Thumbnail = null; if (_bitmap != null) MediaTileThumbnails.Release(_bitmap); _bitmap = null;
+        _tile.Thumbnail = null;
+        if (_bitmap is { } bitmap)
+        {
+            PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.ArchiveGrid);
+            MediaTileThumbnails.Release(bitmap);
+        }
+        _bitmap = null;
         _message.Text = string.Empty;
         UpdateDescription();
     }

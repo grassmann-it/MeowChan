@@ -63,6 +63,9 @@ public partial class DownloadQueue
 
     internal IntegrityReadMeter.Scope MeasureVerificationReads() => IntegrityReadMeter.Measure(_verificationReadLimit);
 
+    internal IntegrityReadMeter.Scope MeasureCompletedMediaReads(bool migration) =>
+        IntegrityReadMeter.Measure(_verificationReadLimit, migration ? MediaReadLane.Legacy : MediaReadLane.Receipt);
+
     internal const int CompletedMediaVerificationStartDelayMinSeconds = 0;
     internal const int CompletedMediaVerificationStartDelayDefaultSeconds = 180;
     internal const int CompletedMediaVerificationStartDelayMaxSeconds = 3_600;

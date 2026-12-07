@@ -18,6 +18,10 @@ namespace MeowChan.Desktop;
 internal static class VideoPosterDecoder
 {
     private static int _nativeReleaseFailed;
+    private static long _nativeBufferBytes;
+    private static long _decodeBytes;
+    internal static long NativeBufferBytes => Interlocked.Read(ref _nativeBufferBytes);
+    internal static long DecodeBytes => Interlocked.Read(ref _decodeBytes);
     /// <summary>Largest poster frame (the first-frame poster contract; <see cref="VideoPosterCache.Valid"/> checks the same bounds).</summary>
     internal const int PosterMaximumWidth = 960, PosterMaximumHeight = 640;
     internal sealed record Frame(byte[] Pixels, int Width, int Height, int Pitch, int CodedWidth = 0, int CodedHeight = 0);
@@ -127,6 +131,9 @@ internal static class VideoPosterDecoder
         private sealed record CaptureBuffer(IntPtr Allocation, IntPtr Pixels, int Width, int Height, int Pitch, int CodedWidth, int CodedHeight);
         private readonly object _bufferLock = new();
         private int _count;
+        private int _allocatedBytes;
+        private long _reservedBytes;
+        private IDisposable? _decodeLease;
         private Frame? _last;
 
         internal DecodeSession(Stream stream, string? sourceName, TimeSpan start, int maximumWidth, int maximumHeight,
@@ -148,6 +155,13 @@ internal static class VideoPosterDecoder
             MarkPhase("initialize native runtime");
             if (Volatile.Read(ref _nativeReleaseFailed) != 0)
                 throw new InvalidOperationException("Video poster decoding is unavailable after a native cleanup failure.");
+            // Four callback surfaces, a captured frame, the encoder's working pixels and its encoded output.
+            int pitch = (_maximumWidth * 4 + 31) & ~31;
+            int lines = (_maximumHeight + 31) & ~31;
+            long reservation = 4L * (pitch * lines + 31) + 3L * pitch * _maximumHeight;
+            _decodeLease = await PixelDecodeAdmission.Shared.AcquireAsync(reservation, token).ConfigureAwait(false);
+            _reservedBytes = reservation;
+            Interlocked.Add(ref _decodeBytes, reservation);
             NativeVideoRuntime.EnsureInitialized();
             MarkPhase("create LibVLC engine");
             // One small still is copied back for PNG encoding. Keep cold preview requests
@@ -176,7 +190,7 @@ internal static class VideoPosterDecoder
                 PerformanceDiagnostics.Record("video.native.open", "stream", Id, value: MediaLength(_verifiedVideo));
                 _meteredVideo = _verifiedVideo is FileStream
                     ? (Stream?)BudgetedMediaReadStream.ForVerification(_verifiedVideo, token, nativeCallbacks: true)
-                        ?? GalleryDiskReadStream.TryWrapFile(_verifiedVideo)
+                        ?? GalleryDiskReadStream.TryWrapFile(_verifiedVideo, lane: MediaReadLane.NativeInput)
                     : null;
                 _input = new StreamMediaInput(_meteredVideo ?? _verifiedVideo);
                 _media = new Media(_engine, _input);
@@ -244,6 +258,8 @@ internal static class VideoPosterDecoder
                     pixels = new((allocation.ToInt64() + 31) & ~31L);
                     _buffers.Add(pixels, new CaptureBuffer(allocation, pixels, (int)scaledWidth, (int)scaledHeight,
                         (int)alignedPitch, codedWidth, codedHeight));
+                    _allocatedBytes += allocationBytes;
+                    Interlocked.Add(ref _nativeBufferBytes, allocationBytes);
                     allocation = IntPtr.Zero;
                 }
                 width = scaledWidth;
@@ -369,8 +385,11 @@ internal static class VideoPosterDecoder
                 {
                     foreach (CaptureBuffer buffer in _buffers.Values) Marshal.FreeHGlobal(buffer.Allocation);
                     _buffers.Clear();
+                    Interlocked.Add(ref _nativeBufferBytes, -_allocatedBytes);
                 }
                 if (_root.IsAllocated) _root.Free();
+                _decodeLease?.Dispose();
+                Interlocked.Add(ref _decodeBytes, -_reservedBytes);
                 GC.KeepAlive(_format); GC.KeepAlive(_cleanup); GC.KeepAlive(_lock); GC.KeepAlive(_unlock); GC.KeepAlive(_display);
                 _cleanupWatch.Complete();
             }

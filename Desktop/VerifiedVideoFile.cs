@@ -59,11 +59,12 @@ internal sealed class VerifiedVideoFile : IDisposable
             if (verified.CanSeek) verified.Position = 0;
             using BudgetedMediaReadStream? budgeted = verified is FileStream
                 ? BudgetedMediaReadStream.ForVerification(verified, cancellationToken) : null;
-            using (GalleryDiskReadStream? metered = budgeted == null ? GalleryDiskReadStream.TryWrapFile(verified) : null)
+            using (GalleryDiskReadStream? metered = budgeted == null ? GalleryDiskReadStream.TryWrapFile(verified, lane: MediaReadLane.NativeInput) : null)
             await using (FileStream destination = new(path, FileMode.CreateNew, FileAccess.Write,
                 FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
-                await ((Stream?)budgeted ?? metered ?? verified).CopyToAsync(destination, 81920, cancellationToken).ConfigureAwait(false);
+                try { await ((Stream?)budgeted ?? metered ?? verified).CopyToAsync(destination, 81920, cancellationToken).ConfigureAwait(false); }
+                finally { MediaReadAttribution.Record(MediaReadLane.NativeStaging, destination.Position); }
                 await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
             if (verified.CanSeek) verified.Position = 0;

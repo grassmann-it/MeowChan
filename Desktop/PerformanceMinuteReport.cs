@@ -11,6 +11,7 @@ using MeowChan.Desktop.Stats;
 using MeowChan.Diagnostics;
 using MeowChan.Http;
 using MeowChan.PluginHost.Runtime;
+using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
 
@@ -172,7 +173,12 @@ internal readonly record struct PerformanceMinuteReading(
     QueueOccupancyReading Queue,
     GcAndProcessReading Runtime,
     PluginWorkerResourceSample Workers,
-    ProcessDiskReadCounter? ProcessDiskRead = null);
+    ProcessDiskReadCounter? ProcessDiskRead = null)
+{
+    internal MediaReadTotals? MediaReads { get; init; }
+    internal ProcessDiskReadCounter? ProcessLogicalRead { get; init; }
+    internal string? Phase { get; init; }
+}
 
 /// <summary>Aggregated summary of <see cref="PerformanceDiagnostics"/> phases recorded during one window.</summary>
 internal readonly record struct PerformancePhaseSummary(
@@ -348,6 +354,9 @@ internal readonly record struct PerformanceMinuteDelta(
     ProcessDiskReadDelta? ProcessDiskRead)
 {
     internal long? UnattributedDiskReadBytes => ProcessDiskRead?.UnattributedBytes(Transfer.DiskRead);
+    internal MediaReadTotals MediaReads { get; init; }
+    internal long? ProcessLogicalReadBytes { get; init; }
+    internal string? Phase { get; init; }
 
     internal static PerformanceMinuteDelta Between(PerformanceMinuteReading previous, PerformanceMinuteReading current,
         PerformancePhaseSnapshot phaseDelta, bool isFinal)
@@ -397,7 +406,12 @@ internal readonly record struct PerformanceMinuteDelta(
             WorkerCpuMs: Math.Max(0L, current.Workers.CpuMs - previous.Workers.CpuMs),
             WorkerTempBytes: current.Workers.TemporaryBytes,
             Phases: PerformancePhaseSummary.FromSnapshot(phaseDelta),
-            ProcessDiskRead: elapsedSeconds > 0 ? current.ProcessDiskRead?.Since(previous.ProcessDiskRead) : null);
+            ProcessDiskRead: elapsedSeconds > 0 ? current.ProcessDiskRead?.Since(previous.ProcessDiskRead) : null)
+        {
+            MediaReads = current.MediaReads.GetValueOrDefault().Since(previous.MediaReads.GetValueOrDefault()),
+            ProcessLogicalReadBytes = elapsedSeconds > 0 ? current.ProcessLogicalRead?.Since(previous.ProcessLogicalRead)?.Bytes : null,
+            Phase = current.Phase
+        };
     }
 }
 
@@ -424,7 +438,13 @@ internal static class PerformanceMinuteFormatter
         + "\tdiag_events\tdiag_proj_count\tdiag_proj_ms\tdiag_work_cache_count\tdiag_work_cache_ms"
         + "\tdiag_work_sql_count\tdiag_work_sql_ms\tdiag_queue_count\tdiag_queue_ms\tdiag_hashes\tdiag_manifests\tdiag_top";
 
-    internal const string TsvHeader = LegacyTsvHeader + "\tproc_disk_read_mib\tdisk_read_unattributed_mib\tproc_disk_read_source";
+    private const string ProcessReadTsvFields = "\tproc_disk_read_mib\tdisk_read_unattributed_mib\tproc_disk_read_source";
+    internal const string PreviousTsvHeader = LegacyTsvHeader + ProcessReadTsvFields;
+    internal const string TsvHeader = LegacyTsvHeader
+        + "\tphase\treceipt_read_mib\tlegacy_block_read_mib\tfolder_phash_read_mib\toriginal_sha_read_mib"
+        + "\timage_read_mib\tposter_read_mib\tnative_input_read_mib\tnative_staged_mib\tcatalog_read_mib\tarchive_pager_est_mib\tproc_rchar_mib"
+        + ProcessReadTsvFields;
+    internal const int TsvColumns = 78;
 
     internal const string ExportTsvHeader = TsvHeader + "\tproc_cpu_display_pct\tproc_cpu_display_basis\tlogical_cores";
 
@@ -446,6 +466,16 @@ internal static class PerformanceMinuteFormatter
     private static string ProcessDiskReadTokens(in PerformanceMinuteDelta d) => d.ProcessDiskRead is { } read
         ? $" proc_disk_read={FormatSize(read.Bytes)} disk_read_unattributed={FormatSize(read.UnattributedBytes(d.Transfer.DiskRead))} proc_disk_read_source={read.SourceId}"
         : "";
+
+    private static string MediaReadTokens(in PerformanceMinuteDelta d)
+    {
+        MediaReadTotals r = d.MediaReads;
+        return $" phase={d.Phase ?? "unknown"} receipt_read={FormatSize(r.Receipt)} legacy_block_read={FormatSize(r.Legacy)}"
+            + $" folder_phash_read={FormatSize(r.FolderAndPhotoHash)} original_sha_read={FormatSize(r.OriginalSha)}"
+            + $" image_read={FormatSize(r.Image)} poster_read={FormatSize(r.Poster)} native_input_read={FormatSize(r.NativeInput)}"
+            + $" native_staged={FormatSize(r.NativeStaging)} catalog_read={FormatSize(r.Catalog)} archive_pager_est={FormatSize(r.ArchivePagerEstimate)}"
+            + (d.ProcessLogicalReadBytes is long logical ? $" proc_rchar={FormatSize(logical)}" : "");
+    }
 
     internal static string FormatMinuteLine(in PerformanceMinuteDelta d)
     {
@@ -477,7 +507,7 @@ internal static class PerformanceMinuteFormatter
             + $"diag_work_sql={d.Phases.WorkSqlCount}/{d.Phases.WorkSqlMs:0.0}ms "
             + $"diag_queue={d.Phases.QueueWorkerCount}/{d.Phases.QueueWorkerMs:0.0}ms "
             + $"diag_hashes={d.Phases.FileHashes} diag_manifests={d.Phases.ManifestOps} diag_top={d.Phases.TopPhases}")
-            + ProcessDiskReadTokens(in d);
+            + ProcessDiskReadTokens(in d) + MediaReadTokens(in d);
     }
 
     internal static string FormatSessionLine(PerformanceMinuteReading start, PerformanceMinuteReading end,
@@ -500,7 +530,7 @@ internal static class PerformanceMinuteFormatter
             + $"trim_runs={session.TrimRuns} trim_post={session.TrimPostBurstRuns} "
             + $"worker_calls={session.Work.PluginCalls} worker_err={session.Work.PluginCallErrors} worker_starts={session.Work.PluginWorkerStarts} "
             + $"diag_events={session.Phases.TotalEvents} diag_top={session.Phases.TopPhases}")
-            + ProcessDiskReadTokens(in session);
+            + ProcessDiskReadTokens(in session) + MediaReadTokens(in session);
     }
 
     internal static string FormatTsvRow(in PerformanceMinuteDelta d)
@@ -508,6 +538,7 @@ internal static class PerformanceMinuteFormatter
         CultureInfo inv = CultureInfo.InvariantCulture;
         string zeit = d.TimestampUtc.ToString("HH:mm:ss", inv);
         string kind = d.IsFinal ? "final" : "minute";
+        MediaReadTotals r = d.MediaReads;
         return string.Create(inv,
             $"{zeit}\t{d.UptimeSeconds}\t{kind}\t{d.ElapsedSeconds:0.0}"
             + $"\t{d.Work.RecheckFiles}\t{FormatMiB(d.Work.RecheckBytes)}\t{d.Work.LegacyTargetFiles}\t{FormatMiB(d.Work.LegacyTargetBytes)}\t{d.Work.FirstChecks}"
@@ -520,6 +551,9 @@ internal static class PerformanceMinuteFormatter
             + $"\t{d.Workers}\t{d.WorkerSlots}\t{FormatMiB(d.WorkerRssBytes)}\t{d.WorkerCpuMs}\t{FormatMiB(d.WorkerTempBytes)}\t{d.Work.PluginCalls}\t{d.Work.PluginCallErrors}\t{d.Work.PluginWorkerStarts}"
             + $"\t{d.Phases.TotalEvents}\t{d.Phases.ProjectionCount}\t{d.Phases.ProjectionMs:0.0}\t{d.Phases.WorkCacheCount}\t{d.Phases.WorkCacheMs:0.0}"
             + $"\t{d.Phases.WorkSqlCount}\t{d.Phases.WorkSqlMs:0.0}\t{d.Phases.QueueWorkerCount}\t{d.Phases.QueueWorkerMs:0.0}\t{d.Phases.FileHashes}\t{d.Phases.ManifestOps}\t{d.Phases.TopPhases}"
+            + $"\t{d.Phase}\t{FormatMiB(r.Receipt)}\t{FormatMiB(r.Legacy)}\t{FormatMiB(r.FolderAndPhotoHash)}\t{FormatMiB(r.OriginalSha)}"
+            + $"\t{FormatMiB(r.Image)}\t{FormatMiB(r.Poster)}\t{FormatMiB(r.NativeInput)}\t{FormatMiB(r.NativeStaging)}"
+            + $"\t{FormatMiB(r.Catalog)}\t{FormatMiB(r.ArchivePagerEstimate)}\t{(d.ProcessLogicalReadBytes is long logical ? FormatMiB(logical) : "")}"
             + $"\t{(d.ProcessDiskRead is { } read ? FormatMiB(read.Bytes) : "")}"
             + $"\t{(d.UnattributedDiskReadBytes is long bytes ? FormatMiB(bytes) : "")}\t{d.ProcessDiskRead?.SourceId}");
     }
@@ -527,7 +561,7 @@ internal static class PerformanceMinuteFormatter
 
 /// <summary>
 /// Appends unified TSV rows to <c>MEOWCHAN_PERF_MINUTES_FILE</c> on demand without holding an open file handle.
-/// Continues legacy 63-column logs in a sibling file with the current schema.
+/// Continues earlier schemas in a sibling file with the current header.
 /// Refuses relative paths and symlinks/reparse points; I/O failures never throw into the host session.
 /// </summary>
 internal static class PerformanceMinuteFileWriter
@@ -547,7 +581,7 @@ internal static class PerformanceMinuteFileWriter
             if (!TryAppendToFile(path, row, allowLegacy: true))
             {
                 string extension = Path.GetExtension(path);
-                string schemaPath = path[..(path.Length - extension.Length)] + ".schema-66" + extension;
+                string schemaPath = path[..(path.Length - extension.Length)] + $".schema-{PerformanceMinuteFormatter.TsvColumns}" + extension;
                 TryAppendToFile(schemaPath, row, allowLegacy: false);
             }
             return true;
@@ -576,9 +610,8 @@ internal static class PerformanceMinuteFileWriter
             using StreamReader reader = new(stream, Utf8NoBom, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
             Span<char> header = stackalloc char[PerformanceMinuteFormatter.TsvHeader.Length];
             int count = reader.ReadBlock(header);
-            ReadOnlySpan<char> legacy = PerformanceMinuteFormatter.LegacyTsvHeader.AsSpan();
-            if (allowLegacy && count > legacy.Length && header[..legacy.Length].SequenceEqual(legacy)
-                && header[legacy.Length] is '\n' or '\r')
+            if (allowLegacy && (HasHeader(header[..count], PerformanceMinuteFormatter.LegacyTsvHeader)
+                || HasHeader(header[..count], PerformanceMinuteFormatter.PreviousTsvHeader)))
                 return false;
             if (count != header.Length || !header.SequenceEqual(PerformanceMinuteFormatter.TsvHeader.AsSpan())
                 || reader.Read() is not ('\n' or '\r'))
@@ -592,4 +625,8 @@ internal static class PerformanceMinuteFileWriter
         writer.Flush();
         return true;
     }
+
+    private static bool HasHeader(ReadOnlySpan<char> contents, string header) =>
+        contents.Length > header.Length && contents[..header.Length].SequenceEqual(header.AsSpan())
+        && contents[header.Length] is '\n' or '\r';
 }

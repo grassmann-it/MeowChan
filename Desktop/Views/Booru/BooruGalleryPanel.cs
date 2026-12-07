@@ -289,7 +289,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         else if (postChanged || limitsChanged)
         {
             _image.Source = null;
-            Release(_sampleBitmap);
+            ReleaseShown(_sampleBitmap);
             _sampleBitmap = null;
             ShowPreview(row);
         }
@@ -324,9 +324,9 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _previewBytes = null;
         _picture = BooruGalleryPicture.None;
         _image.Source = null;
-        Release(_previewBitmap);
+        ReleaseShown(_previewBitmap);
         _previewBitmap = null;
-        Release(_sampleBitmap);
+        ReleaseShown(_sampleBitmap);
         _sampleBitmap = null;
     }
 
@@ -358,13 +358,19 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _picture = BooruGalleryPicture.None;
         _image.Source = null;
         _presentation.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
-        Release(_previewBitmap);
+        ReleaseShown(_previewBitmap);
         _previewBitmap = null;
-        Release(_sampleBitmap);
+        ReleaseShown(_sampleBitmap);
         _sampleBitmap = null;
     }
 
     private static void Release(IImage? image) => (image as IDisposable)?.Dispose();
+
+    private static void ReleaseShown(IImage? image)
+    {
+        if (image is Bitmap bitmap) PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.BooruGallery, primary: true);
+        Release(image);
+    }
 
     private CancellationTokenSource? _previewDecode;
 
@@ -401,8 +407,9 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
 
     private void SetPreview(IImage? bitmap)
     {
+        if (bitmap is Bitmap shown) PreviewPixelBudget.Shared.TryShow(shown, PreviewOwner.BooruGallery, primary: true, direct: true);
         _image.Source = _sampleBitmap ?? bitmap;
-        Release(_previewBitmap);
+        ReleaseShown(_previewBitmap);
         _previewBitmap = bitmap;
         if (_sampleBitmap is null) _picture = bitmap is null ? BooruGalleryPicture.None : BooruGalleryPicture.Preview;
     }
@@ -458,11 +465,12 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         ApplyPreviewTreatment(row);
         if (_presentation.Treatment == BooruPreviewTreatment.Hide) return false;
         BooruPreviewWork.Cancel(ref _previewDecode);
+        if (bitmap is Bitmap shown) PreviewPixelBudget.Shared.TryShow(shown, PreviewOwner.BooruGallery, primary: true, direct: true);
         _image.Source = bitmap;
-        Release(_sampleBitmap);
+        ReleaseShown(_sampleBitmap);
         _sampleBitmap = bitmap;
         _picture = BooruGalleryPicture.Sample;
-        Release(_previewBitmap);
+        ReleaseShown(_previewBitmap);
         _previewBitmap = null;
         return true;
     }
@@ -542,8 +550,8 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _toolbarFocus?.Dispose();
         _sample.Pause();
         // May run on any thread (the page is disposed by its host): only what is not a control is touched here.
-        Release(_previewBitmap);
-        Release(_sampleBitmap);
+        ReleaseShown(_previewBitmap);
+        ReleaseShown(_sampleBitmap);
         _previewBitmap = _sampleBitmap = null;
     }
 }

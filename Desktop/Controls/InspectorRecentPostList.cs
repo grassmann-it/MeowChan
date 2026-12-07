@@ -94,7 +94,8 @@ internal sealed class InspectorRecentPostList : ListBox
     internal event Action<string, string, ListBoxItem>? NestedRequested;
     /// <summary>MR-05: the pointer rests on (quote set) or left (null) a quote in an opened reply; the area is the reference in its text.</summary>
     internal event Action<ArchiveQuoteRow?, Rect, ListBoxItem>? QuoteHovered;
-    private readonly record struct ViewportAnchor(string Id, double Top, string? Focused);
+    internal readonly record struct ViewportAnchor(string Id, double Top, string? Focused);
+    internal readonly record struct PostPlacement(string? Selected, string? Open, ViewportAnchor? Anchor, double Offset);
     private ViewportAnchor? _pendingAnchor;
     internal int AnchorCorrections { get; private set; }
 
@@ -260,17 +261,34 @@ internal sealed class InspectorRecentPostList : ListBox
             ? entries : Array.Empty<GalleryEntry>());
     }
 
-    internal void SetPosts(IReadOnlyList<InspectorRecentPost>? posts, InspectorRecentPost? openFirst = null)
+    internal PostPlacement SavePostPlacement()
+    {
+        string? selected = (SelectedItem as InspectorRecentPost)?.Id;
+        string? focused = (GetContainerFromEventSource(TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement())
+            ?.DataContext as InspectorRecentPost)?.Id;
+        ViewportAnchor? anchor = ScrollPresenter() is { } viewport
+            ? FindViewportAnchor(viewport, _items.Select(post => post.Id).ToHashSet(StringComparer.Ordinal), focused) : null;
+        return new(selected, _expandedPost, _pendingAnchor ?? anchor, ScrollOffset);
+    }
+
+    internal void SetPosts(IReadOnlyList<InspectorRecentPost>? posts, InspectorRecentPost? openFirst = null,
+        PostPlacement? restore = null)
     {
         if (ReferenceEquals(_posts, posts)) return;
         _posts = posts;
         posts ??= Array.Empty<InspectorRecentPost>();
         HashSet<string> ids = posts.Select(post => post.Id).ToHashSet(StringComparer.Ordinal);
         ScrollContentPresenter? viewport = ScrollPresenter();
-        string? selected = (SelectedItem as InspectorRecentPost)?.Id;
+        string? selected = restore?.Selected ?? (SelectedItem as InspectorRecentPost)?.Id;
         string? focused = (GetContainerFromEventSource(TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement())
             ?.DataContext as InspectorRecentPost)?.Id;
-        if (_pendingAnchor is not { } pending || !ids.Contains(pending.Id))
+        if (restore is { } placement)
+        {
+            CancelViewportRestore();
+            if (placement.Anchor is { } anchor && ids.Contains(anchor.Id)) QueueViewportAnchor(anchor);
+            _expandedPost = placement.Open;
+        }
+        else if (_pendingAnchor is not { } pending || !ids.Contains(pending.Id))
         {
             CancelViewportRestore();
             if (viewport is { IsEffectivelyVisible: true } && ScrollOffset > 0)
@@ -314,6 +332,14 @@ internal sealed class InspectorRecentPostList : ListBox
             UpdatePreload();
         }
         if (hadOpen && _expandedPost == null) StateChanged?.Invoke();
+        if (restore is { Offset: > 0 } saved && _pendingAnchor == null && _outerScroll is { } scroll)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(posts, _posts) && scroll.IsEffectivelyVisible)
+                    scroll.Offset = new Vector(scroll.Offset.X, saved.Offset);
+            }, DispatcherPriority.Loaded);
+        }
         if (_pendingAnchor == null && focused != null && viewport != null && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() == null)
         {
             Control? row = ContainerFromIndex(FindIndex(focused));
@@ -329,6 +355,11 @@ internal sealed class InspectorRecentPostList : ListBox
 
     private void CaptureViewportAnchor(Control viewport, HashSet<string> ids, string? focused)
     {
+        if (FindViewportAnchor(viewport, ids, focused) is { } anchor) QueueViewportAnchor(anchor);
+    }
+
+    private ViewportAnchor? FindViewportAnchor(Control viewport, HashSet<string> ids, string? focused)
+    {
         double top = double.PositiveInfinity;
         string? anchor = null;
         foreach (Control row in GetRealizedContainers())
@@ -339,8 +370,12 @@ internal sealed class InspectorRecentPostList : ListBox
             anchor = post.Id;
             top = point.Y;
         }
-        if (anchor == null) return;
-        _pendingAnchor = new(anchor, top, focused);
+        return anchor == null ? null : new ViewportAnchor(anchor, top, focused);
+    }
+
+    private void QueueViewportAnchor(ViewportAnchor anchor)
+    {
+        _pendingAnchor = anchor;
         LayoutUpdated += RestoreViewport;
     }
 
@@ -468,12 +503,13 @@ internal sealed class InspectorRecentPostList : ListBox
             int maximumPixels = _maximumPreviewPixels;
             (Bitmap bitmap, GalleryImageInfo info) = await _previewGate.RunAsync(ThumbnailDecodePriority.Prefetch,
                 () => Task.Run(() => GalleryImageDecoder.DecodeBackgroundPreviewAsync(entry, fit, maximumPixels, token), token), token);
-            if (token.IsCancellationRequested || !ReferenceEquals(_preload, request) || PreviewAllowed?.Invoke(entry) == false)
+            if (token.IsCancellationRequested || !ReferenceEquals(_preload, request) || PreviewAllowed?.Invoke(entry) == false
+                || !PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.InspectorInline, direct: PreviewPixelBudget.IsDirect(bitmap)))
             {
                 GalleryImageCache.Shared.Release(bitmap);
                 return;
             }
-            if (_preloaded is { } previous) GalleryImageCache.Shared.Release(previous.Bitmap);
+            if (_preloaded is { } previous) ReleasePreloaded(previous);
             _preloaded = new(entry.EntryKey, bitmap, info);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -497,10 +533,11 @@ internal sealed class InspectorRecentPostList : ListBox
         if (_preloaded is not { } preloaded || preloaded.Entry != entry.EntryKey) return null;
         if (!preloaded.Covers(box, scaling))
         {
-            GalleryImageCache.Shared.Release(preloaded.Bitmap);
+            ReleasePreloaded(preloaded);
             _preloaded = null;
             return null;
         }
+        PreviewPixelBudget.Shared.Withdraw(preloaded.Bitmap, PreviewOwner.InspectorInline);
         _preloaded = null;
         return preloaded;
     }
@@ -511,8 +548,14 @@ internal sealed class InspectorRecentPostList : ListBox
         _preload?.Dispose();
         _preload = null;
         if (keepReady || _preloaded == null) return;
-        GalleryImageCache.Shared.Release(_preloaded.Bitmap);
+        ReleasePreloaded(_preloaded);
         _preloaded = null;
+    }
+
+    private static void ReleasePreloaded(InspectorPostMediaPreload preload)
+    {
+        PreviewPixelBudget.Shared.Withdraw(preload.Bitmap, PreviewOwner.InspectorInline);
+        GalleryImageCache.Shared.Release(preload.Bitmap);
     }
 
     private int ImageCount(InspectorRecentPost post) => _thumbnails?.GetValueOrDefault(post.Id)?.Count ?? 0;
@@ -1177,7 +1220,8 @@ internal sealed class InspectorRecentPostList : ListBox
                     : await Task.Run(() => ArchiveListThumbnails.LoadAsync(new(entry.Manifest, entry.Asset),
                         posterCacheDirectory: null, token, _owner._previewGate), token);
                 if (bitmap == null) return;
-                if (token.IsCancellationRequested || _owner.PreviewAllowed?.Invoke(entry) == false)
+                if (token.IsCancellationRequested || _owner.PreviewAllowed?.Invoke(entry) == false
+                    || !PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.InspectorInline, direct: PreviewPixelBudget.IsDirect(bitmap)))
                 {
                     ReturnThumbnail(entry, bitmap);
                     return;
@@ -1211,6 +1255,7 @@ internal sealed class InspectorRecentPostList : ListBox
             if (_thumbnail.Source is Bitmap bitmap && _entry is { } entry)
             {
                 _thumbnail.Source = null;
+                PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.InspectorInline);
                 ReturnThumbnail(entry, bitmap);
             }
         }

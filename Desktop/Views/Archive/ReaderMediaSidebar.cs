@@ -461,6 +461,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     internal Func<string, CancellationToken, Task>? BeforePreviewDecodeForTests { get; set; }
     internal Bitmap? Shown => _bitmap;
+    internal PreviewOwner PixelOwner { get; init; } = PreviewOwner.ReaderSidebar;
     /// <summary>
     /// The load state of the picture (which load is the latest, which medium is shown and how large): the host asks it before it decodes, the view
     /// tells it what it shows, so the picture never flashes back to "Loading…" (<see cref="ReaderMediaSidebarLoadState"/>).
@@ -1225,6 +1226,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         string? mediumKey = null, PixelSize? source = null, GalleryEntry? gif = null)
     {
         ReleasePicture();
+        PreviewPixelBudget.Shared.TryShow(bitmap, PixelOwner, primary: true, direct: PreviewPixelBudget.IsDirect(bitmap));
         _bitmap = bitmap;
         _release = release;
         _image.Source = bitmap;
@@ -1404,6 +1406,7 @@ internal sealed partial class ReaderMediaSidebar : Border
             if (index >= start && index < start + length && Equals(thumbnail.Item.Tag, targetOf?.Invoke(index))) continue;
             if (!_stripBitmaps.Remove(index, out var lease)) continue;
             thumbnail.Picture.Source = null;
+            PreviewPixelBudget.Shared.Withdraw(lease.Bitmap, PixelOwner);
             lease.Release(lease.Bitmap);
         }
         _strip.Items.Clear();
@@ -1457,7 +1460,12 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void SetStripPicture(int index, Bitmap bitmap, Action<Bitmap> release)
     {
         StripThumbnail? thumbnail = _thumbnails.Find(candidate => candidate.Index == index);
-        if (thumbnail == null || !_stripRow.IsVisible || _stripBitmaps.ContainsKey(index)) { release(bitmap); return; }
+        if (thumbnail == null || !_stripRow.IsVisible || _stripBitmaps.ContainsKey(index)
+            || !PreviewPixelBudget.Shared.TryShow(bitmap, PixelOwner, direct: PreviewPixelBudget.IsDirect(bitmap)))
+        {
+            release(bitmap);
+            return;
+        }
         _stripBitmaps[index] = (bitmap, release);
         thumbnail.Picture.Source = bitmap;
         thumbnail.Picture.IsVisible = true;
@@ -1483,7 +1491,11 @@ internal sealed partial class ReaderMediaSidebar : Border
     private void ReleaseStripPictures()
     {
         foreach (StripThumbnail thumbnail in _thumbnails) thumbnail.Picture.Source = null;
-        foreach ((Bitmap bitmap, Action<Bitmap> release) in _stripBitmaps.Values) release(bitmap);
+        foreach ((Bitmap bitmap, Action<Bitmap> release) in _stripBitmaps.Values)
+        {
+            PreviewPixelBudget.Shared.Withdraw(bitmap, PixelOwner);
+            release(bitmap);
+        }
         _stripBitmaps.Clear();
     }
 
@@ -1532,6 +1544,10 @@ internal sealed partial class ReaderMediaSidebar : Border
         _release = null;
         _image.Source = null;
         Load.Cleared(answered);
-        if (bitmap != null) release?.Invoke(bitmap);
+        if (bitmap != null)
+        {
+            PreviewPixelBudget.Shared.Withdraw(bitmap, PixelOwner, primary: true);
+            release?.Invoke(bitmap);
+        }
     }
 }

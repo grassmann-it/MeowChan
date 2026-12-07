@@ -104,10 +104,14 @@ internal sealed class BooruProviderBinding
                 () => transport.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token), waitForCooldown: true, token));
 
     internal BooruPreviewHttp CreatePreviewHttp(TimeProvider? clock) =>
-        new(Transport, Source, Services.Http, timeProvider: clock) { PreviewCacheBudget = PreviewCacheBytes };
+        new(Transport, Source, Services.Http, timeProvider: clock)
+        {
+            PreviewCacheBudget = PreviewCacheBytes, SharedPreviewBodies = SharedPreviewBodies
+        };
 
     /// <summary>P-081: the configured byte budget of kept search thumbnails; null keeps the built-in default.</summary>
     internal Func<long>? PreviewCacheBytes { get; init; }
+    internal BooruPreviewBodies? SharedPreviewBodies { get; init; }
 
     /// <summary>Raised (on any thread) when an account selection changed or was revoked; kept previews of the old access expire.</summary>
     internal event Action? AccessChanged;
@@ -329,7 +333,12 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
     }
 
     // P-081/P-082: logout, revocation or a new account must not serve previews fetched under the old access.
-    private void OnAccessChanged() => Volatile.Read(ref _previewHttp).InvalidateAccess();
+    private void OnAccessChanged()
+    {
+        BooruPreviewHttp previews = Volatile.Read(ref _previewHttp);
+        previews.InvalidateAccess();
+        previews.PreviewBodies.Clear();
+    }
 
     private void OnContentChanged()
     {

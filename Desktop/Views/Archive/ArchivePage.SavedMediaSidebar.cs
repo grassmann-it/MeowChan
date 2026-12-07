@@ -162,7 +162,8 @@ public partial class ArchivePage
                     int width = (int)target.Width, height = (int)target.Height;
                     Bitmap? poster = await MediaTileThumbnails.LoadPosterAsync(row.Manifest, row.Asset,
                         posterCacheDirectory: null,
-                        width, height, MediaTileThumbnails.PosterKey(row.Asset, width, height), ct, useFailureBackoff: false);
+                        width, height, MediaTileThumbnails.PosterKey(row.Asset, width, height), ct,
+                        useFailureBackoff: false, prioritizeInput: true);
                     if (IsCurrentSidebarRequest(ticket.Request) && !ct.IsCancellationRequested) ScheduleSidebarVideoAutoplay();
                     if (poster != null) return new ReaderMediaSidebarContent.Picture(poster, MediaTileThumbnails.Release, Playable: true);
                 }

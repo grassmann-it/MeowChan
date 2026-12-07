@@ -1004,7 +1004,7 @@ public sealed partial class MediaStore
                 if (countSourceDiskRead)
                 {
                     Interlocked.Add(ref counters.DiskRead, bytesRead);
-                    IntegrityReadMeter.Add(bytesRead);
+                    IntegrityReadMeter.Add(bytesRead, MediaReadLane.OriginalSha);
                 }
                 if (throttleAsync != null)
                     await throttleAsync(bytesRead, cancellationToken).ConfigureAwait(false);
@@ -1067,7 +1067,6 @@ public sealed partial class MediaStore
         using MediaFileHasher hasher = new(additional);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(MediaBufferSize);
         var readLimit = releaseCache || budgeted ? IntegrityReadMeter.ReadLimit : null;
-        long total = 0;
         try
         {
             while (true)
@@ -1076,7 +1075,7 @@ public sealed partial class MediaStore
                 int read = stream.Read(buffer.AsSpan(0, MediaBufferSize));
                 if (read == 0) break;
                 Interlocked.Add(ref counters.DiskRead, read);
-                total += read;
+                IntegrityReadMeter.Add(read, MediaReadLane.OriginalSha);
                 readLimit?.ThrottleAsync(read, token).GetAwaiter().GetResult();
                 if (maximumBytes is long maximum && checked(hasher.Length + read) > maximum)
                     throw new InvalidDataException("Actual media bytes exceed the effective rule limit.");
@@ -1090,7 +1089,6 @@ public sealed partial class MediaStore
         {
             ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
             if (releaseCache) PageCacheAdvice.ReleaseRead(stream);
-            IntegrityReadMeter.Add(total);
         }
     }
 

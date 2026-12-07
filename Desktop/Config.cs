@@ -1564,6 +1564,9 @@ namespace MeowChan
             SetPhotoHashOptions(GetPhotoHashOptions().Clamped());
             SetUpdateSchedule(GetUpdateSchedule().Clamped());
             SetMediaDecoderOptions(GetMediaDecoderOptions().Clamped());
+            ReaderProjectionMiB = Math.Clamp(ReaderProjectionMiB, ReaderProjectionMiBMinimum, ReaderProjectionMiBMaximum);
+            PerfHistoryMiB = Math.Clamp(PerfHistoryMiB, PerfHistoryMiBMinimum, PerfHistoryMiBMaximum);
+            ToastPopupMiB = Math.Clamp(ToastPopupMiB, ToastPopupMiBMinimum, ToastPopupMiBMaximum);
             SetBooruSearchMemoryLimits(ClampBooruSearchMemoryLimits(GetBooruSearchMemoryLimits()));
             NormalizeMediaContactSheetLimits();
             NormalizeMediaTrashSettings();
@@ -2723,6 +2726,12 @@ namespace MeowChan
             MediaDecoderOptions decoderLimits = GetMediaDecoderOptions();
             if (decoderLimits != decoderLimits.Clamped())
                 throw new ArgumentOutOfRangeException(nameof(decoderLimits));
+            if (ReaderProjectionMiB is < ReaderProjectionMiBMinimum or > ReaderProjectionMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ReaderProjectionMiB));
+            if (PerfHistoryMiB is < PerfHistoryMiBMinimum or > PerfHistoryMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PerfHistoryMiB));
+            if (ToastPopupMiB is < ToastPopupMiBMinimum or > ToastPopupMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ToastPopupMiB));
             var booruSearchMemoryLimits = GetBooruSearchMemoryLimits();
             if (booruSearchMemoryLimits != ClampBooruSearchMemoryLimits(booruSearchMemoryLimits))
                 throw new ArgumentOutOfRangeException(nameof(booruSearchMemoryLimits));
@@ -3048,6 +3057,9 @@ namespace MeowChan
                 StatsMaxSources = StatsMaxSources,
                 PerfSampleIntervalMs = PerfSampleIntervalMs,
                 PerfHistorySamples = PerfHistorySamples,
+                ReaderProjectionMiB = ReaderProjectionMiB,
+                PerfHistoryMiB = PerfHistoryMiB,
+                ToastPopupMiB = ToastPopupMiB,
                 PerfGraphMinutes = PerfGraphMinutes,
                 PerfCpuSingleCore = PerfCpuSingleCore,
                 PerfExportMinutes = PerfExportMinutes,
@@ -3088,6 +3100,8 @@ namespace MeowChan
                 BackgroundDecodeMiB = BackgroundDecodeMiB,
                 ThumbnailCacheMiB = ThumbnailCacheMiB,
                 InspectorPosterCacheMiB = InspectorPosterCacheMiB,
+                ActivePreviewMiB = ActivePreviewMiB,
+                PosterPreviewInputMiB = PosterPreviewInputMiB,
                 GalleryImageMegapixels = GalleryImageMegapixels,
                 GalleryAnimationFileMiB = GalleryAnimationFileMiB,
                 GalleryAnimationMegapixels = GalleryAnimationMegapixels,
@@ -3570,6 +3584,9 @@ namespace MeowChan
             StatsMaxSources = source.StatsMaxSources;
             PerfSampleIntervalMs = source.PerfSampleIntervalMs;
             PerfHistorySamples = source.PerfHistorySamples;
+            ReaderProjectionMiB = source.ReaderProjectionMiB;
+            PerfHistoryMiB = source.PerfHistoryMiB;
+            ToastPopupMiB = source.ToastPopupMiB;
             PerfGraphMinutes = source.PerfGraphMinutes;
             PerfCpuSingleCore = source.PerfCpuSingleCore;
             PerfExportMinutes = source.PerfExportMinutes;
@@ -4009,6 +4026,9 @@ namespace MeowChan
             StatsMaxSources = source.StatsMaxSources;
             PerfSampleIntervalMs = source.PerfSampleIntervalMs;
             PerfHistorySamples = source.PerfHistorySamples;
+            ReaderProjectionMiB = source.ReaderProjectionMiB;
+            PerfHistoryMiB = source.PerfHistoryMiB;
+            ToastPopupMiB = source.ToastPopupMiB;
             PerfGraphMinutes = source.PerfGraphMinutes;
             PerfCpuSingleCore = source.PerfCpuSingleCore;
             PerfExportMinutes = source.PerfExportMinutes;

@@ -66,6 +66,15 @@ internal static class VideoPosterCache
 {
     internal const string DirectoryName = "video-posters-v1";
     internal const int MaximumPngBytes = 4 * 1024 * 1024;
+    internal static PixelDecodeAdmission PreviewInputs { get; } = new(Config.PosterPreviewInputMiBDefault * 1048576L);
+
+    internal static async Task<IDisposable?> ReservePreviewInputAsync(bool prioritized, bool speculative, CancellationToken token)
+    {
+        if (speculative) return PreviewInputs.TryAcquireWithinBudget(MaximumPngBytes);
+        if (prioritized) return await PreviewInputs.AcquireAsync(MaximumPngBytes, token, foreground: true).ConfigureAwait(false);
+        return await PreviewInputs.AcquireWithinBudgetAsync(MaximumPngBytes, token).ConfigureAwait(false);
+    }
+
     /// <summary>Default size of the cache (the limit is a setting, Settings, Storage and limits).</summary>
     internal const long DefaultCacheBytes = 512L * 1024 * 1024;
     /// <summary>Default number of files in the cache (the limit is a setting).</summary>
@@ -146,27 +155,34 @@ internal static class VideoPosterCache
     internal static async Task<Bitmap?> LoadAsync(MediaAssetSnapshot manifest, MediaAssetReference asset,
         string cacheDirectory, int maximumWidth, int maximumHeight, CancellationToken token)
     {
+        using IDisposable input = await PreviewInputs.AcquireAsync(MaximumPngBytes, token, foreground: true).ConfigureAwait(false);
         byte[]? png = await GetPngAsync(manifest, asset, cacheDirectory, token).ConfigureAwait(false);
         if (png == null) return null;
         return await DecodeBitmapAsync(png, asset.AssetId, maximumWidth, maximumHeight, token).ConfigureAwait(false);
     }
 
-    internal static Task<Bitmap?> DecodeBitmapAsync(byte[] png, string assetId, int maximumWidth, int maximumHeight, CancellationToken token) =>
-        Task.Run(() =>
+    internal static async Task<Bitmap?> DecodeBitmapAsync(byte[] png, string assetId, int maximumWidth, int maximumHeight, CancellationToken token)
+    {
+        long reservation = 2 * MediaTileThumbnails.BitmapBytes(
+            VideoPosterDecoder.PosterMaximumWidth, VideoPosterDecoder.PosterMaximumHeight);
+        using IDisposable lease = await PixelDecodeAdmission.Shared.AcquireAsync(reservation, token).ConfigureAwait(false);
+        return await Task.Run(() =>
         {
             using var measurement = PerformanceDiagnostics.Measure("gallery.poster.bitmap-decode", asset: assetId);
             token.ThrowIfCancellationRequested();
             using MemoryStream stream = new(png, writable: false);
             using SKManagedStream managed = new(stream, disposeManagedStream: false);
             using SKCodec? codec = SKCodec.Create(managed);
-            if (codec == null || codec.Info.Width <= 0 || codec.Info.Height <= 0) return null;
+            if (codec == null || codec.Info.Width is <= 0 or > VideoPosterDecoder.PosterMaximumWidth
+                || codec.Info.Height is <= 0 or > VideoPosterDecoder.PosterMaximumHeight) return null;
             double ratio = Math.Min(1, Math.Min((double)Math.Max(1, maximumWidth) / codec.Info.Width,
                 (double)Math.Max(1, maximumHeight) / codec.Info.Height));
             // P-064: the codec that read the header also decodes the pixels (one PNG parse instead of two).
             Bitmap bitmap = ImageOrientation.DecodeToWidth(codec, Math.Max(1, (int)(codec.Info.Width * ratio)));
             if (token.IsCancellationRequested) { bitmap.Dispose(); token.ThrowIfCancellationRequested(); }
             return bitmap;
-        }, token);
+        }, token).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Returns a verified cached video poster PNG if already present on disk, without ever launching a native LibVLC decode.
@@ -480,7 +496,7 @@ internal static class VideoPosterCache
             if ((file.Attributes & FileAttributes.ReparsePoint) == 0 && observedLength is > 0 and <= MaximumPngBytes)
             {
                 byte[] bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
-                GalleryDiskReadStream.Count(bytes.Length);
+                GalleryDiskReadStream.Count(bytes.Length, lane: MediaReadLane.Poster);
                 if (IntegrityReadMeter.ReadLimit is { } limit)
                 {
                     IntegrityReadMeter.Add(bytes.Length);

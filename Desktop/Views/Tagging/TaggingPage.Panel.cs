@@ -246,7 +246,7 @@ public sealed partial class TaggingPage
         {
             Name = "TaggingPanel", IsVisible = false, TitleKey = "media.layout.panel", EmptyKey = "tagging.page.panel.empty",
             CloseKey = "media.panel.close", ToggleCommandId = PanelCommand, DecisionKeyContext = "tagging",
-            ShowEmptyTitle = true, SingleClickActs = true,
+            ShowEmptyTitle = true, SingleClickActs = true, PixelOwner = PreviewOwner.TaggingSidebar,
             Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8)
         };
         panel[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge");
@@ -597,7 +597,7 @@ public sealed partial class TaggingPage
                 {
                     int width = (int)target.Width, height = (int)target.Height;
                     poster = await MediaTileThumbnails.LoadPosterAsync(manifest, asset, _thumbnails.PosterCacheDirectory, width, height,
-                        MediaTileThumbnails.PosterKey(asset, width, height), token);
+                        MediaTileThumbnails.PosterKey(asset, width, height), token, prioritizeInput: true);
                 }
                 return poster == null ? new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable")
                     : new ReaderMediaSidebarContent.Picture(poster, MediaTileThumbnails.Release, Playable: treatment == BooruPreviewTreatment.Show);

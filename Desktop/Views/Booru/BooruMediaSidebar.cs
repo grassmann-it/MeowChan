@@ -385,8 +385,10 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private void ReplacePicture(IImage? image, BooruGalleryPicture picture, byte[]? gif = null, int maximumPixels = 0)
     {
         _gif.Clear();
+        if (image is Bitmap shown) PreviewPixelBudget.Shared.TryShow(shown, PreviewOwner.BooruSidebar, primary: true, direct: true);
         _image.Source = image;
         _placeholder.IsVisible = image is null && _presentation.Treatment != BooruPreviewTreatment.Hide;
+        if (_bitmap is Bitmap previous) PreviewPixelBudget.Shared.Withdraw(previous, PreviewOwner.BooruSidebar, primary: true);
         _bitmap?.Dispose();
         _bitmap = image as IDisposable;
         _picture = picture;
