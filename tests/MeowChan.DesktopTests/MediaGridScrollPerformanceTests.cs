@@ -70,14 +70,16 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
         try
         {
             window.Show();
-            Dispatcher.UIThread.RunJobs();
-            window.UpdateLayout();
+            BooruComponentDispatcher.WaitUntil(() =>
+            {
+                window.UpdateLayout();
+                return MediaLibraryTileView.PendingThumbnailLoads > pendingBefore;
+            }, "the first visible tiles to enter the thumbnail load path");
             Assert.Equal(TileCount, grid.ItemCount);
             MediaTilePanel panel = Assert.IsType<MediaTilePanel>(grid.ItemsPanelRoot);
             ScrollViewer scroll = Assert.IsAssignableFrom<ScrollViewer>(panel.FindAncestorOfType<ScrollViewer>());
             double distance = panel.ItemHeight / 2;
             Assert.True(scroll.Extent.Height - scroll.Viewport.Height > ScrollSteps * distance);
-            Assert.True(MediaLibraryTileView.PendingThumbnailLoads > pendingBefore);
 
             for (int step = 1; step <= WarmupSteps; step++) ScrollAndLayout(window, scroll, step * distance);
             ScrollAndLayout(window, scroll, 0);
@@ -104,13 +106,19 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
                     Stopwatch.GetElapsedTime(layoutEnd, renderEnd).TotalMilliseconds, bytes);
 
                 Assert.True(scroll.Offset.Y > previous, $"Scroll offset did not advance at step {step + 1}.");
-                peakRealized = Math.Max(peakRealized, panel.GetRealizedContainers().Count());
+                peakRealized = Math.Max(peakRealized, grid.GetRealizedContainers().Count());
             }
 
             double stepP95 = P95(samples.Select(sample => sample.LayoutMs + sample.RenderMs));
             double meanBytes = samples.Average(sample => sample.Bytes);
-            output.WriteLine(FormattableString.Invariant(
-                $"{TileCount} tiles / {ScrollSteps} steps | mean/p95 layout ms {samples.Average(s => s.LayoutMs):F2}/{P95(samples.Select(s => s.LayoutMs)):F2} | mean/p95 render + dispatcher ms {samples.Average(s => s.RenderMs):F2}/{P95(samples.Select(s => s.RenderMs)):F2} | p95 total ms {stepP95:F2} | mean UI bytes {meanBytes:F0} | layout notifications {layoutPasses} | peak realized {peakRealized}"));
+            double meanLayoutMs = samples.Average(sample => sample.LayoutMs);
+            double layoutP95 = P95(samples.Select(sample => sample.LayoutMs));
+            double meanRenderMs = samples.Average(sample => sample.RenderMs);
+            double renderP95 = P95(samples.Select(sample => sample.RenderMs));
+            output.WriteLine(FormattableString.Invariant($"{TileCount} tiles / {ScrollSteps} steps"));
+            output.WriteLine(FormattableString.Invariant($"Layout mean/p95 {meanLayoutMs:F2}/{layoutP95:F2} ms, notifications {layoutPasses}"));
+            output.WriteLine(FormattableString.Invariant($"Render + dispatcher mean/p95 {meanRenderMs:F2}/{renderP95:F2} ms"));
+            output.WriteLine(FormattableString.Invariant($"Total p95 {stepP95:F2} ms, mean UI bytes {meanBytes:F0}, peak realized {peakRealized}"));
             Assert.Null(grid.ContainerFromIndex(0));
             Assert.InRange(peakRealized, 1, MaxRealizedTiles);
             Assert.InRange(stepP95, 0, MaxStepP95Milliseconds);
