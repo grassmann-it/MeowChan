@@ -40,6 +40,7 @@ public sealed class ReservedTextBlock : TextBlock
 
     // A detached text in the same font measures each sample (the block's own text layout always lays out its own text).
     private readonly TextBlock _sample = new();
+    private readonly Dictionary<string, double> _sampleWidths = new(StringComparer.Ordinal);
 
     protected override Size MeasureOverride(Size availableSize)
     {
@@ -51,6 +52,9 @@ public sealed class ReservedTextBlock : TextBlock
 
         _sample.FontFamily = FontFamily; _sample.FontSize = FontSize; _sample.FontWeight = FontWeight; _sample.FontStyle = FontStyle;
         _sample.FontStretch = FontStretch; _sample.FontFeatures = FontFeatures; _sample.LetterSpacing = LetterSpacing;
+        _sample.FlowDirection = FlowDirection;
+        if (!_sample.IsMeasureValid) _sampleWidths.Clear();
+
         double width = size.Width;
         if (hasPrimary) width = Math.Max(width, MeasureSampleWidth(ReserveText!));
         if (hasExtras)
@@ -66,8 +70,14 @@ public sealed class ReservedTextBlock : TextBlock
 
     private double MeasureSampleWidth(string text)
     {
-        _sample.Text = text;
-        _sample.Measure(Size.Infinity);
-        return Math.Ceiling(_sample.DesiredSize.Width) + Padding.Left + Padding.Right;
+        if (!_sampleWidths.TryGetValue(text, out double width))
+        {
+            _sample.Text = text;
+            _sample.Measure(Size.Infinity);
+            width = Math.Ceiling(_sample.DesiredSize.Width);
+            if (_sampleWidths.Count >= 64) _sampleWidths.Clear();
+            _sampleWidths[text] = width;
+        }
+        return width + Padding.Left + Padding.Right;
     }
 }

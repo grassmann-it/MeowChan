@@ -66,6 +66,25 @@ public sealed class StatisticsCurrentRatesLayoutTests
                 CheckValues("5 B/s", 1.5.ToString(Texts.Culture) + " KiB/s", "7 B/s", ">999 YiB/s", RequestText(8.5));
             }
 
+            if (!wraps)
+            {
+                TextBlock[] rateValues = values[..4];
+                foreach (TextBlock value in rateValues) value.FontSize = 28;
+                page.Apply(new IoStatsSnapshot { RetentionDays = 30, Series = sampled, HasFreshSample = true });
+                window.UpdateLayout();
+                Rect[] slots = rateValues.Select(BoundsInRow).ToArray();
+
+                page.Apply(new IoStatsSnapshot
+                {
+                    RetentionDays = 30, Series = sampled, HasFreshSample = true,
+                    Rate = new(NetDown: 9.99 * 1048576, NetUp: double.MaxValue,
+                        DiskRead: 99.9 * 1048576, DiskWrite: 999 * 1048576, Requests: 0)
+                });
+                window.UpdateLayout();
+                Assert.Equal(slots, rateValues.Select(BoundsInRow));
+                Assert.All(rateValues, value => Assert.True(value.TextLayout.Width <= value.Bounds.Width + 1));
+            }
+
             TextBlock FindText(string name) => page.FindControl<TextBlock>(name)!;
 
             static string RequestText(double rate) => Texts.T("stats.requestsRate", IoStatsDisplay.RequestRate(rate));
