@@ -98,6 +98,19 @@
         <Setter Property="Template" Value="{StaticResource Workspace.ChoicePopupRowTemplate}" />
     </ControlTheme>
 
+    <ControlTheme x:Key="Workspace.ChoiceAction" TargetType="Button" BasedOn="{StaticResource Workspace.ChoicePopupRow}">
+        <Setter Property="Template" Value="{StaticResource Workspace.ChoicePopupRowTemplate}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Style Selector="^.current">
+            <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+            <Style Selector="^ /template/ Path#SelectionCheck">
+                <Setter Property="IsVisible" Value="True" />
+            </Style>
+        </Style>
+    </ControlTheme>
+
     <ControlTheme x:Key="Workspace.FilterChoice" TargetType="RadioButton" BasedOn="{StaticResource Workspace.ChoicePopupRow}">
         <Setter Property="Template" Value="{StaticResource Workspace.ChoicePopupRowTemplate}" />
         <Setter Property="ContentTemplate" Value="{DynamicResource Workspace.CountedPopupOption}" />

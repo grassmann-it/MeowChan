@@ -151,9 +151,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private readonly Grid _pager = new() { Name = "BooruResultNavigation", ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = WorkspaceTokens.Space(8), HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Button _previous = new() { Name = PreviousName, Classes = { "icon-square" } };
     private readonly Button _next = new() { Name = NextName, Classes = { "icon-square" } };
-    private readonly TextBlock _pageInfo = new() { Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center,
-        TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
-    private readonly TextBlock _pageLimit = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" }, TextAlignment = TextAlignment.Center };
     private readonly Border _noticeHost = new();
     internal const string NoticeBandName = "BooruNoticeBand";
     internal const string PausedNoticeName = "BooruPausedNotice";

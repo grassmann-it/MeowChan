@@ -137,6 +137,10 @@ internal sealed partial class BooruSearchModel : IDisposable
     internal BooruSearchView View { get { lock (_gate) return _view; } }
     internal Func<BooruPagerLimits> ReadPagerLimits { get; set; } = () => BooruPagerLimits.Default;
 
+    internal int MaximumPostsPerPage(BooruSearchView view) =>
+        new BooruPagerLimits(Config.BooruSearchPagesDefault, Config.BooruSearchPostsPerPageMaximum)
+            .ForSource(BindingFor(view)?.Source).PostsPerPage;
+
     /// <summary>True while a provider pause is in force; the search is then refused locally, without a request.</summary>
     internal bool IsPaused => PauseEnd(View) is not null;
 
@@ -288,6 +292,23 @@ internal sealed partial class BooruSearchModel : IDisposable
         return RunSearchAsync(query, page, limits);
     }
 
+    /// <summary>Restarts the displayed search at page 1 using the newly chosen page size.</summary>
+    internal Task ChangePageSizeAsync(BooruResultRevision revision, int size)
+    {
+        string query;
+        BooruPagerLimits limits;
+        lock (_gate)
+        {
+            if (_disposed || _view.ResultRevision != revision || _view.ExecutedQuery is not { } executed
+                || _view.IsPostResult || _view.IsBusy || PauseEnd(_view) is not null
+                || size < Config.BooruSearchPostsPerPageMinimum || size > MaximumPostsPerPage(_view)
+                || size == _view.PagerLimits.PostsPerPage) return Task.CompletedTask;
+            query = executed;
+            limits = _view.PagerLimits with { PostsPerPage = size };
+        }
+        return RunSearchAsync(query, 1, limits, newSearch: true, expected: revision);
+    }
+
     /// <summary>Explicit "Search again" after an offline, failed or cancelled request: repeats exactly what was shown.</summary>
     internal Task RetryAsync(bool rememberSearch = true)
     {
@@ -316,10 +337,11 @@ internal sealed partial class BooruSearchModel : IDisposable
         RaiseChanged();
     }
 
-    private async Task RunSearchAsync(string query, int page, BooruPagerLimits requestedLimits, bool newSearch = false, bool remember = false)
+    private async Task RunSearchAsync(string query, int page, BooruPagerLimits requestedLimits, bool newSearch = false,
+        bool remember = false, BooruResultRevision? expected = null)
     {
         (long id, RequestLifetime? lifetime, Binding? binding, BooruPagerLimits limits) =
-            Begin(BooruSearchStatus.Searching, query, null, page, requestedLimits, newSearch);
+            Begin(BooruSearchStatus.Searching, query, null, page, requestedLimits, newSearch, expected);
         using RequestLifetime? request = lifetime;
         if (request is null || binding is null) return;
         CancellationToken token = request.Token;
@@ -412,11 +434,13 @@ internal sealed partial class BooruSearchModel : IDisposable
     }
 
     private (long Id, RequestLifetime? Lifetime, Binding? Ports, BooruPagerLimits Limits) Begin(
-        BooruSearchStatus status, string? query, string? postId, int page, BooruPagerLimits? limits = null, bool newSearch = false)
+        BooruSearchStatus status, string? query, string? postId, int page, BooruPagerLimits? limits = null, bool newSearch = false,
+        BooruResultRevision? expected = null)
     {
         lock (_gate)
         {
-            if (_disposed || _content?.HasChoice == false || BindingFor(_view) is not { } binding) return default;
+            if (_disposed || _content?.HasChoice == false || expected is { } revision && revision != _view.ResultRevision
+                || BindingFor(_view) is not { } binding) return default;
             RequestLifetime request = ReplaceRequest(needsRequest: true)!;
             BooruPagerLimits pagerLimits = limits ?? BooruPagerLimits.Default;
             if (newSearch) pagerLimits = pagerLimits.ForSource(binding.Source);

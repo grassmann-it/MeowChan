@@ -159,9 +159,11 @@ internal static partial class BooruWorkbenchChecks
             await SettleAsync(owner);
             Require(text.Contains("Post #101", StringComparison.Ordinal), "Result card lacks the post number.");
             Flyout firstPager = OpenPageFlyout(page);
-            TextBlock pager = FindById<TextBlock>((Control)firstPager.Content!, "BooruPageInfo");
-            Require(pager.Text == Texts.T("booru.ui.page.current", 1, searchView.PagerLimits.PostsPerPage),
-                "The pager should show the current page with no suffix when the last page is unknown: " + pager.Text);
+            Control pager = (Control)firstPager.Content!;
+            Require(Equals(FindById<Button>(pager, "BooruLoadMorePages").Content, Texts.T("booru.ui.page.loadMore")),
+                "The pager did not offer to load more when the last page was unknown.");
+            Require(Equals(FindById<ComboBox>(pager, "BooruResultsPerPage").SelectedItem, searchView.PagerLimits.PostsPerPage),
+                "The page-size picker did not show the effective page size.");
             firstPager.Hide();
             // Astra W112-69 B, high finding 2: compact visible facts, full accessible facts, and source provenance on the tag group.
             TextBlock details = FindById<TextBlock>(page, BooruWorkbenchView.DetailsPrefix + "101");
