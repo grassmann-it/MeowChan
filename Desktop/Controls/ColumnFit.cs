@@ -140,7 +140,7 @@ internal sealed class TrimTipTextBlock : TextBlock
     private bool _alwaysTip;
 
     /// <summary>
-    /// Keeps the full text as the tooltip while it fits too (a compact list row's file line, whose tooltip is always its name). Off by default:
+    /// Keeps the full text as the tooltip while it fits too. Off by default:
     /// the tip exists only while the text is shortened. The text may also wrap (set TextWrapping and MaxLines after construction): a text cut
     /// after its last allowed line counts as shortened.
     /// </summary>

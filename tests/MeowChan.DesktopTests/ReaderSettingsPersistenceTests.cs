@@ -14,6 +14,7 @@ public sealed class ReaderSettingsPersistenceTests
     public static IEnumerable<object[]> Numbers()
     {
         yield return new object[] { nameof(Config.ReaderThumbnailWidth), 240, 120, 480 };
+        yield return new object[] { nameof(Config.ArchiveThreadPreviewSize), 88, 64, 128 };
         yield return new object[] { nameof(Config.ReaderFoldLines), 24, 8, 400 };
         yield return new object[] { nameof(Config.ReaderPreviewLines), 8, 3, 40 };
         yield return new object[] { nameof(Config.ReaderPreviewDelayMs), 300, 0, 2000 };

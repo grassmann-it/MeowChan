@@ -4,12 +4,14 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Tests.Shared;
@@ -236,6 +238,81 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             try { page.EndLifetime(); }
             finally { window.Close(); }
         }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ArchiveListFitsPortraitAndLandscapePreviewsInsideDensityAwareRows(bool portrait) => Run(() =>
+    {
+        ArchivePage page = new() { ArchiveLayoutPreference = "List" };
+        ListBox list = page.FindControl<ListBox>("ArchiveThreads")!;
+        List<PixelSize> requests = new();
+        ArchiveAttachmentRow attachment = new(new CapturedAttachment(1, "file", OriginalFileName: "opening.png"))
+        {
+            Compact = true,
+            LoadSized = (width, height, _) =>
+            {
+                requests.Add(new PixelSize(width, height));
+                PixelSize decoded = portrait ? new(width / 2, height) : new(width, height / 2);
+                return Task.FromResult<Bitmap?>(new WriteableBitmap(decoded, new Vector(96, 96)));
+            }
+        };
+        ArchiveThreadRow picture = Row("1") with { PreviewAttachment = attachment, PreviewText = "Opening post excerpt" };
+        list.ItemsSource = new[] { picture, Row("2") };
+        Window window = new() { Width = 900, Height = 640, Content = page, ShowInTaskbar = false };
+        window.SetRenderScaling(1.5);
+        var resources = Assert.IsType<ResourceDictionary>(window.Resources);
+        ResolvedDesignTokens normal = DesignTokenCatalog.BuiltIn(ThemeTokenTheme.Dark);
+        DesignTokenRuntime.WriteResources(resources, normal);
+        try
+        {
+            window.Show();
+            BooruComponentDispatcher.WaitUntil(() => { window.UpdateLayout(); return requests.Count > 0; }, "the thread-list preview");
+            Grid card = Card(0);
+            ArchiveAttachmentView preview = Assert.Single(card.GetVisualDescendants().OfType<ArchiveAttachmentView>());
+            MediaFramePanel frame = Assert.Single(preview.GetVisualDescendants().OfType<MediaFramePanel>());
+            StackPanel details = Assert.Single(card.Children.OfType<StackPanel>());
+            Assert.Equal(new PixelSize(132, 132), Assert.Single(requests));
+            Assert.Equal(new Size(88, 88), preview.Bounds.Size);
+            Assert.Equal(portrait ? new Size(44, 88) : new Size(88, 44), frame.PictureSize);
+            Assert.Equal(88, card.Bounds.Height);
+            Assert.InRange(Math.Abs(details.Bounds.Center.Y - card.Bounds.Height / 2), 0, 1);
+            Assert.Equal(attachment.FileLine, ToolTip.GetTip(preview.PreviewButton));
+            Assert.DoesNotContain(preview.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == attachment.FileLine);
+            Assert.True(Card(1).Bounds.Height < card.Bounds.Height);
+
+            double normalHeight = list.ContainerFromIndex(0)!.Bounds.Height;
+            DesignTokenRuntime.WriteResources(resources, normal with { Layout = normal.Layout with { Preset = DensityPreset.Compact } });
+            window.UpdateLayout();
+            Assert.True(list.ContainerFromIndex(0)!.Bounds.Height < normalHeight);
+            Assert.Equal(new Size(88, 88), preview.Bounds.Size);
+            Assert.Single(requests);
+
+            page.ArchiveThreadPreviewSizePreference = Config.ArchiveThreadPreviewSizeMinimum;
+            BooruComponentDispatcher.WaitUntil(() => { window.UpdateLayout(); return requests.Count == 2; }, "the resized thread-list preview");
+            Assert.Equal(new PixelSize(96, 96), requests[1]);
+            Assert.Equal(new Size(64, 64), preview.Bounds.Size);
+            Assert.True(card.Bounds.Height > preview.Bounds.Height);
+            Assert.Equal(details.Bounds.Height, card.Bounds.Height);
+
+            window.SetRenderScaling(2);
+            BooruComponentDispatcher.WaitUntil(() => { window.UpdateLayout(); return requests.Count == 3; }, "the thread-list preview at 2x scaling");
+            Assert.Equal(new PixelSize(128, 128), requests[2]);
+            Assert.Equal(new Size(64, 64), preview.Bounds.Size);
+        }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
+        }
+
+        Grid Card(int index) => Assert.Single(list.ContainerFromIndex(index)!.GetVisualDescendants().OfType<Grid>(),
+            grid => grid.Name == "ArchiveThreadCard");
+
+        static ArchiveThreadRow Row(string id) => new(new ArchiveThreadSummary(new ResourceId("offline", "archive", id),
+            "https://offline.invalid/" + id, "Thread " + id, string.Empty,
+            ThreadSourceState.Archived, false, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, 1, 1));
     });
 
     [Fact]

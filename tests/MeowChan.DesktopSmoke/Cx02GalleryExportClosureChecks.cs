@@ -133,7 +133,7 @@ internal static class Cx02GalleryExportClosureChecks
         var summary = new ArchiveThreadSummary(First, "https://offline.invalid/1", "closure", "/not-read",
             ThreadSourceState.Archived, false, DateTimeOffset.UnixEpoch, null, 1, 1);
         var attachment = new CapturedAttachment(0, "asset", OriginalFileName: "fixture.png");
-        var row = (ArchiveAttachmentRow)Call(page, "CreateListAttachmentRow", summary, "1", attachment)!;
+        var row = (ArchiveAttachmentRow)Call(page, "CreateListPreviewRow", summary, "1", new[] { attachment })!;
         foreach (string state in new[] { "unavailable", "busy", "ended", "lifetime" })
         {
             Set(page, "_available", state != "unavailable"); Set(page, "_busy", state == "busy");

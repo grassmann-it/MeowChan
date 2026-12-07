@@ -238,7 +238,7 @@
                     <Grid RowDefinitions="*,Auto">
                         <controls:MountedListBox x:Name="ArchiveThreads" AutomationProperties.AutomationId="ArchiveThreads" Classes="workspace-selection-bar" Focusable="True" IsTabStop="False"
                                  SelectionMode="Multiple" SelectionChanged="OnThreadSelected" DoubleTapped="OnThreadDoubleTapped" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                            <ListBox.Styles><Style Selector="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch" /></Style></ListBox.Styles>
+                            <ListBox.Styles><Style Selector="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="Padding" Value="0" /></Style></ListBox.Styles>
                             <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="desktop:ArchiveThreadRow">
                                     <!-- Relevance: the first row of each tier carries the group header ("In title · 3"). It is part of the row, not
@@ -249,21 +249,21 @@
                                             Tapped="OnArchiveMatchGroupHeaderTapped" DoubleTapped="OnArchiveMatchGroupHeaderTapped">
                                         <controls:TrimTipTextBlock Text="{Binding MatchGroupHeader}" Classes="workspace-meta" FontWeight="SemiBold" />
                                     </Border>
-                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" Margin="{DynamicResource Workspace.Inset.MediaCard}"
-                                          Height="{DynamicResource Workspace.Size.ArchiveThreadCard}" ClipToBounds="True">
-                                        <Panel x:DataType="desktop:ArchiveThreadRow" IsVisible="{Binding HasPreviewAttachment}">
-                                            <desktop:ArchiveAttachmentView DataContext="{Binding PreviewAttachment}" Width="76" />
+                                    <Grid Name="ArchiveThreadCard" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{DynamicResource Workspace.Layout.Space.ControlGap}"
+                                          Margin="{DynamicResource Workspace.Inset.ListItem}" ClipToBounds="True">
+                                        <Panel IsVisible="{Binding HasPreviewAttachment}" VerticalAlignment="Center">
+                                            <desktop:ArchiveAttachmentView DataContext="{Binding PreviewAttachment}" />
                                         </Panel>
                                         <desktop:ArchiveThreadFavoriteButton Grid.Column="2" />
-                                        <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.2}">
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.2}">
                                             <TextBlock Text="{Binding TitleOrId}" ToolTip.Tip="{Binding TitleOrId}" TextTrimming="CharacterEllipsis" MaxLines="1"
                                                        Height="{DynamicResource Workspace.LineHeight.Body}" FontWeight="SemiBold" />
-                                            <TextBlock Text="{Binding PreviewText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta"
+                                            <TextBlock Text="{Binding PreviewText}" IsVisible="{Binding HasPreviewText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta"
                                                        Height="{DynamicResource Workspace.LineHeight.Small}" />
                                             <TextBlock Text="{Binding Identity}" ToolTip.Tip="{Binding Identity}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta"
                                                        Height="{DynamicResource Workspace.LineHeight.Small}" />
                                             <controls:TrimTipTextBlock Text="{Binding Status}" Classes="workspace-meta tnum" Height="{DynamicResource Workspace.LineHeight.Small}" />
-                                            <TextBlock Text="{Binding TagsText}" ToolTip.Tip="{Binding TagsText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta"
+                                            <TextBlock Text="{Binding TagsText}" IsVisible="{Binding HasTags}" ToolTip.Tip="{Binding TagsText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta"
                                                        Height="{DynamicResource Workspace.LineHeight.Small}" />
                                         </StackPanel>
                                     </Grid>
@@ -333,7 +333,7 @@
                                         </ControlTemplate>
                                     </ursa:Pagination.Template>
                                 </ursa:Pagination>
-                                <controls:TrimTipTextBlock x:Name="ArchiveSelectionSummary" Classes="workspace-meta tnum" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+                                <TextBlock x:Name="ArchiveSelectionSummary" Classes="workspace-meta tnum" TextTrimming="CharacterEllipsis" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
                                 <Button x:Name="PreviousThreadsButton" IsVisible="False" Click="OnPreviousThreads" />
                                 <Button x:Name="NextThreadsButton" IsVisible="False" Click="OnNextThreads" />
                             </StackPanel>

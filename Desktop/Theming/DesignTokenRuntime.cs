@@ -154,8 +154,6 @@ internal static class DesignTokenRuntime
         resources[WorkspaceTokens.InsetPageHeading] = layout.PageHeadingInset;
         resources["Workspace.Inset.SettingsHeading"] = new Thickness(layout.SpaceGroupGap, layout.SpacePageInset);
         resources["Workspace.Inset.MediaCard"] = new Thickness(layout.SpaceControlGap);
-        resources["Workspace.Size.ArchiveThreadCard"] =
-            Math.Max(96, type.Body.LineHeightDip + 4 * (type.Small.LineHeightDip + WorkspaceMetrics.Space2));
         resources["Workspace.Inset.Section"] = layout.SectionInset;
         resources["Workspace.Inset.DialogBody"] = layout.DialogBodyInset;
         resources["Workspace.Inset.DialogHeader"] = layout.DialogHeaderInset;

@@ -348,6 +348,7 @@ public partial class SettingsEditor
     private IEnumerable<DefaultSetting> ReaderDefaults()
     {
         yield return Number(ReaderThumbnailWidthInput, () => ReaderThumbnailWidth, value => ReaderThumbnailWidth = value, config => config.ReaderThumbnailWidth);
+        yield return Number(ArchiveThreadPreviewSizeInput, () => ArchiveThreadPreviewSize, value => ArchiveThreadPreviewSize = value, config => config.ArchiveThreadPreviewSize);
         yield return Choice(ReaderDateStyleInput, () => SelectedReaderDateStyle?.Value,
             value => SelectedReaderDateStyle = Choice(ReaderDateStyleChoices, value) ?? SelectedReaderDateStyle, config => config.ReaderDateStyle);
         yield return Choice(ReaderSpoilersInput, () => SelectedReaderSpoilers?.Value,

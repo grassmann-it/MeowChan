@@ -17,7 +17,7 @@ namespace MeowChan.Desktop;
 internal sealed class MountedStackPanel : VirtualizingPanel
 {
     private readonly MountedContainers _mounted;
-    private readonly double _estimate;
+    private double _estimate;
     private double[] _heightDeltas = [];
     private double _measureWidth = double.NaN;
     private Rect _viewport;
@@ -41,6 +41,12 @@ internal sealed class MountedStackPanel : VirtualizingPanel
     private double Buffer => Math.Min(_viewport.Height / 4, _estimate * 2);
 
     internal void TrimMountedReserve() => _mounted.Trim(0);
+
+    internal void SetEstimatedHeight(double height)
+    {
+        _estimate = height;
+        ResetLayout();
+    }
 
     private void OnViewportChanged(object? sender, EffectiveViewportChangedEventArgs e)
     {

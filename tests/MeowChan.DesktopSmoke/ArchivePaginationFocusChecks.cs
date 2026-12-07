@@ -163,12 +163,19 @@ internal static class ArchivePaginationFocusChecks
             page.ArchiveSplitPreference = 560;
             ArchiveThreadRow anchor = (ArchiveThreadRow)rows.Items[0]!;
             rows.SelectedItem = anchor;
-            await Program.WaitUntilAsync(() => !page.IsBusy && markerLabel.IsVisible && navigation.Bounds.Width >= 392
+            await Program.WaitUntilAsync(() => !page.IsBusy && navigation.Bounds.Width >= 392
                 && page.CurrentThread is { PostCount: 1 } thread && thread.Summary.Id == anchorId,
                 () => $"Selected anchor {anchor.Summary.Id.Thread}, reader {page.CurrentThread?.Summary.Id.Thread}, posts {page.CurrentThread?.PostCount}.");
+            check(!markerLabel.IsVisible && markerLabel.Text == string.Empty,
+                "archive-pager-single-selection-has-no-footer-label", State("wide-single", 1));
+            rows.SelectedItems!.Add(rows.Items[1]!);
+            await Program.WaitUntilAsync(() => !page.IsBusy && markerLabel.IsVisible);
             var shownThread = page.CurrentThread;
-            string markedAnchor = Texts.T("archive.selectionPage", 1, anchor.Summary.Id.Thread);
-            check(markerLabel.Text == markedAnchor && VisibleButtons().Count(button => button.Page > 0) == 12
+            string markedCount = Texts.T("archive.selectionCount", 2);
+            string markedAnchor = Texts.T("archive.selectionPage", 2, anchor.Summary.Id.Thread) + " · " + anchor.TitleOrId;
+            check(markerLabel.Text == markedCount && Equals(ToolTip.GetTip(markerLabel), markedAnchor)
+                && AutomationProperties.GetHelpText(markerLabel) == markedAnchor
+                && VisibleButtons().Count(button => button.Page > 0) == 12
                 && !Button(ArchivePagerPanel.ButtonKind.Previous).IsEffectivelyEnabled,
                 "archive-pager-wide-first-all-pages-with-marker", State("wide", 1));
             CheckGeometry("wide");
@@ -180,7 +187,8 @@ internal static class ArchivePaginationFocusChecks
             await Program.WaitUntilAsync(() => navigation.IsEffectivelyVisible && navigation.Bounds.Width < 392
                 && VisibleButtons().Count(button => button.Page > 0) < 12);
             await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
-            check(markerLabel.IsVisible && markerLabel.Text == markedAnchor && ReferenceEquals(rows.SelectedItem, anchor)
+            check(markerLabel.IsVisible && markerLabel.Text == markedCount && Equals(ToolTip.GetTip(markerLabel), markedAnchor)
+                && ReferenceEquals(rows.SelectedItem, anchor) && rows.SelectedItems!.Count == 2
                 && Button(ArchivePagerPanel.ButtonKind.Page, 1).IsFocused,
                 "archive-pager-narrow-first-preserves-anchor-and-focus", State("narrow", 1));
             CheckGeometry("narrow");

@@ -34,6 +34,7 @@ public partial class ArchivePage : UserControl
 {
     internal const int DefaultPageSize = Config.ArchivePageSizeDefault;
     private const int BacklinksPageSize = 50;
+    private const double ThreadRowInsetEstimate = WorkspaceMetrics.Space12;
     private readonly Func<CancellationToken, Task<ArchiveReader>>? _openReader;
     private readonly Func<ResourceId, bool, Task>? _setCapture;
     private readonly Action<string>? _openFolder;
@@ -85,6 +86,17 @@ public partial class ArchivePage : UserControl
     private string _archiveLayout = "List";
     private double? _archiveSplitWidth;
     internal Func<string, double?, Task>? SaveViewPreferencesAsync { get; set; }
+    internal int ArchiveThreadPreviewSizePreference
+    {
+        get => ArchiveThreads.GetValue(ArchiveAttachmentView.ThreadListPreviewSizeProperty);
+        set
+        {
+            int size = Math.Clamp(value, Config.ArchiveThreadPreviewSizeMinimum, Config.ArchiveThreadPreviewSizeMaximum);
+            if (size == ArchiveThreadPreviewSizePreference) return;
+            ArchiveThreads.SetValue(ArchiveAttachmentView.ThreadListPreviewSizeProperty, size);
+            if (ArchiveThreads.ItemsPanelRoot is MountedStackPanel panel) panel.SetEstimatedHeight(size + ThreadRowInsetEstimate);
+        }
+    }
     internal string ArchiveLayoutPreference
     {
         get => _archiveLayout;
@@ -153,7 +165,7 @@ public partial class ArchivePage : UserControl
     public ArchivePage()
     {
         InitializeComponent(); InitializeThreadFind(); InitializeReaderThreadInfo(); InitializeUnifiedSearch(); InitializeReferencePageKeys(); InitializeArchiveHeaderCommands(); InitializeArchiveResultActions(); InitializeSuggestions(); InitializeSearchEditors(); InitializeArchiveSelection(); InitializeArchiveMediaCommands(); InitializeRatingCommands(); InitializeMediaPositionInput(); InitializeMediaSelection(); InitializeThreadFavoriteCommands(); InitializePrivateTags(); InitializeArchiveColumnMenus(); InitializeStatusOverlay(); InitializeReaderToolbarIcons(); InitializeThreadListToggle(); InitializeToolbarCustomization();
-        ArchiveThreads.ItemsPanel = new FuncTemplate<Panel?>(static () => new MountedStackPanel(112));
+        ArchiveThreads.ItemsPanel = new FuncTemplate<Panel?>(() => new MountedStackPanel(ArchiveThreadPreviewSizePreference + ThreadRowInsetEstimate));
         MeowChan.Desktop.Controls.RecycledListContent.Install(ArchiveThreads);
         MeowChan.Desktop.Controls.RecycledListContent.Install(ArchiveMediaTiles);
         // GridSplitter handles the pointer release internally and raises DragCompleted at the end of a drag.
@@ -992,19 +1004,15 @@ public partial class ArchivePage : UserControl
         return row;
     }
 
-    // Only visible rows resolve their exact local binding. PlannedPath is never evidence of a saved revision.
-    private ArchiveAttachmentRow CreateListAttachmentRow(ArchiveThreadSummary summary, string? postId, CapturedAttachment attachment) =>
-        CreateListPreviewRow(summary, postId, new[] { attachment });
-
     // The row stands for the opening post's first medium; when that one is not saved locally, the load shows the first saved one
-    // instead (and the file line, note and badges follow the shown medium).
+    // instead (and the tooltip and badges follow the shown medium).
     private ArchiveAttachmentRow CreateListPreviewRow(ArchiveThreadSummary summary, string? postId, IReadOnlyList<CapturedAttachment> candidates)
     {
         ArchiveAttachmentRow row = new(candidates[0]);
         row = row with
         {
             Compact = true,
-            LoadThumbnail = token => LoadListThumbnailAsync(summary, postId, candidates, (shown, binding, previewOnly) =>
+            LoadSized = (width, height, token) => LoadListThumbnailAsync(summary, postId, candidates, new PixelSize(width, height), (shown, binding, previewOnly) =>
             {
                 row.ShownAttachment = shown; row.Binding = binding; row.IsPreviewOnly = previewOnly;
             }, token),
@@ -1014,7 +1022,7 @@ public partial class ArchivePage : UserControl
     }
 
     private Task<Bitmap?> LoadListThumbnailAsync(ArchiveThreadSummary summary, string? postId,
-        IReadOnlyList<CapturedAttachment> candidates, Action<CapturedAttachment, MediaAttachmentBinding?, bool> setShown,
+        IReadOnlyList<CapturedAttachment> candidates, PixelSize size, Action<CapturedAttachment, MediaAttachmentBinding?, bool> setShown,
         CancellationToken cancellationToken) => Task.Run(async () =>
     {
         var openReader = _openReader;
@@ -1024,12 +1032,12 @@ public partial class ArchivePage : UserControl
         ArchivedThreadView? thread = await reader.ReadThreadAsync(summary.Id, loading.Token);
         if (thread == null) return null;
         var chosen = await ReadListPreviewAsync(thread, postId, candidates, loading.Token);
+        loading.Token.ThrowIfCancellationRequested();
         setShown(chosen?.Attachment ?? candidates[0], chosen?.Resolved.Binding, chosen?.Resolved.Asset.PreviewOnly == true);
         if (chosen is not { } selected) return null;
         ResolvedMediaAttachment resolved = selected.Resolved;
-        loading.Token.ThrowIfCancellationRequested();
         return await ArchiveListThumbnails.LoadAsync(new(resolved.Snapshot, resolved.Asset),
-            posterCacheDirectory: null, loading.Token, _thumbnailGate);
+            posterCacheDirectory: null, loading.Token, _thumbnailGate, target: size);
     }, cancellationToken);
 
     internal static async Task<(CapturedAttachment Attachment, ResolvedMediaAttachment Resolved)?> ReadListPreviewAsync(

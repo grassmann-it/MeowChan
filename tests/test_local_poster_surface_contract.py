@@ -45,16 +45,17 @@ class LocalPosterSurfaceContractTests(unittest.TestCase):
         self.assertIn("internal const int MaximumWidth = 160, MaximumHeight = 120;", self.archive_list)
         self.assert_ordered(load,
             "token.ThrowIfCancellationRequested();",
+            "PixelSize size = target ?? DefaultTarget;",
+            "string? key = CacheKey(row, size);",
             "if (Kind(row) == SavedMediaKind.Video)",
             "MediaTileThumbnails.LoadPosterAsync(row.Manifest, row.Asset, posterCacheDirectory, "
-            "MaximumWidth, MaximumHeight, CacheKey(row), token, decodeGate, allowsMedia: allowsMedia)",
+            "size.Width, size.Height, key, token, decodeGate, allowsMedia: allowsMedia, speculativeInput: lowPriority)",
             "gate.RunAsync(ThumbnailDecodePriority.Prefetch, () => Poster(null), token)",
             ": Poster(gate)",
             "if (Kind(row) != SavedMediaKind.Image) return null;",
             "allowsMedia?.Invoke() == false ? Task.FromResult<Bitmap?>(null)",
-            "ArchivePage.DecodeThumbnailAsync(row, decodeToken, MaximumWidth, MaximumHeight, MediaTileThumbnails.Verified, "
+            "ArchivePage.DecodeThumbnailAsync(row, decodeToken, size.Width, size.Height, MediaTileThumbnails.Verified, "
             "persistTile: true, allowsMedia: allowsMedia, hardDecodeBudget: lowPriority)",
-            "string? key = CacheKey(row);",
             "return await (lowPriority ? MediaTileThumbnails.KeepGatedAsync(MediaTileThumbnails.Cache, PrefetchInflight, gate, "
             "ThumbnailDecodePriority.Prefetch, key, Decode, token)",
             ": MediaTileThumbnails.KeepGatedAsync(gate, ThumbnailDecodePriority.Image, key, Decode, token)")
@@ -135,7 +136,8 @@ class LocalPosterSurfaceContractTests(unittest.TestCase):
     def test_byte_identity_and_preview_size_remain_part_of_keys(self):
         self.assertIn('asset.Sha256.ToLowerInvariant() + ":" + asset.Length + size', self.media)
         self.assertIn('ByteKey(asset, $"@poster{width}x{height}")', self.media)
-        self.assertIn('SavedMediaKind.Video => MediaTileThumbnails.ByteKey(row.Asset, "@poster160x120")', self.archive_list)
+        self.assertIn('SavedMediaKind.Image => MediaTileThumbnails.ByteKey(row.Asset, $"@{size.Width}x{size.Height}")', self.archive_list)
+        self.assertIn('SavedMediaKind.Video => MediaTileThumbnails.PosterKey(row.Asset, size.Width, size.Height)', self.archive_list)
         self.assertIn('bytes + $"@poster{PosterWidth * 2}x{PosterHeight * 2}"', self.media)
 
     def test_grouped_occurrences_must_match_the_index_before_verification(self):

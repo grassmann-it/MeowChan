@@ -135,9 +135,11 @@ public sealed class NarrowContentLayoutTests
             var compact = new ArchiveAttachmentRow(new MeowChan.Archive.CapturedAttachment(0, "file", OriginalFileName: "file.png")) { Compact = true };
             attachment.DataContext = compact;
             var fileLine = attachment.GetLogicalDescendants().OfType<TextBlock>().Single(text => text.Text == compact.FileLine);
-            Layout(fileLine, 300);
-            Assert.Equal(compact.FileLine, ToolTip.GetTip(fileLine));
+            var fileLineHost = Assert.IsType<Grid>(fileLine.GetLogicalParent());
+            Assert.False(fileLineHost.IsVisible);
+            Assert.Equal(compact.FileLine, ToolTip.GetTip(attachment.PreviewButton));
             attachment.DataContext = compact with { Compact = false };
+            Assert.True(fileLineHost.IsVisible);
             Layout(fileLine, 300);
             Assert.Null(ToolTip.GetTip(fileLine));
             Assert.Equal(2, fileLine.MaxLines);
