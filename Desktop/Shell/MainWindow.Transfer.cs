@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.Theming;
@@ -34,6 +35,11 @@ public partial class MainWindow
     {
         TitleBarDownloadIcon.Content = CommandBindings.NamedIcon("download", (int)WorkspaceMetrics.IconCompact);
         TitleBarProblemIcon.Content = CommandBindings.NamedIcon("x-circle", (int)WorkspaceMetrics.IconCompact);
+        TitleBarMonitor.Status = TitleBarStatus;
+        TitleBarMonitor.Network = new TitleBarMonitorPanel.RateBlock(TransferSpeedGraph, TransferDownMark,
+            TransferSpeedLabel, TransferUpMark, TransferUploadLabel);
+        TitleBarMonitor.Disk = new TitleBarMonitorPanel.RateBlock(TransferDiskGraph, TransferReadMark,
+            TransferDiskReadLabel, TransferWriteMark, TransferDiskLabel);
         TransferCompactIcon.Content = CommandBindings.NamedIcon("activity", (int)WorkspaceMetrics.IconCompact);
         WorkspaceStoreWarningIcon.Content = CommandBindings.NamedIcon("hard-drive", (int)WorkspaceMetrics.IconCompact);
         _ioStats = _session.IoStats;
@@ -51,7 +57,7 @@ public partial class MainWindow
 
     // Keep space between graphs and text even on the very first layout. Shared grid columns align
     // the direction words and right-aligned rates across both blocks, independently of their values.
-    private const double RowGraphWidth = 128, RowGraphHeight = 14;
+    private const double RowGraphWidth = 128;
     private const double BlockGraphWidth = 120, BlockGraphHeight = 30, BlockGap = 24, TextGap = 8;
 
     /// <summary>
@@ -77,12 +83,14 @@ public partial class MainWindow
         SetHeaderMarkerMode(TransferWriteMark, TransferWriteMarker, _headerIcons);
         bool blocks = layout.Arrangement == IoStatsDisplay.HeaderArrangement.GraphBlocks;
         bool twoLine = layout.TwoLineLabels;
+        TitleBarMonitor.StackedRates = twoLine;
+        TitleBarMonitor.InvalidateArrange();
         bool diskGraphShown = layout.DiskGraph;
         TransferSpeedGraph.IsVisible = layout.NetGraph;
         TransferDiskGraph.IsVisible = diskGraphShown;
         TransferSpeedText.IsVisible = layout.NetValue;
         TransferDiskText.IsVisible = layout.DiskValue;
-        double graphHeight = blocks ? BlockGraphHeight : RowGraphHeight;
+        double graphHeight = blocks ? BlockGraphHeight : type.RateLineHeight;
         TransferSpeedGraph.Width = TransferDiskGraph.Width = blocks ? BlockGraphWidth : RowGraphWidth;
         TransferSpeedGraph.Height = TransferDiskGraph.Height = graphHeight;
         TransferNetworkTitle.IsVisible = type.ShowTitle && layout.NetValue;
@@ -251,7 +259,11 @@ public partial class MainWindow
         TransferSpeed.IsVisible = show;
         TitleBarMonitor.IsVisible = statusFits || show;
         UpdateSpeedSamplingState();
-        if (layoutChanged && HeaderIoShown && SpeedSamplingWanted) _ioUpdate?.RequestImmediate();
+        if (layoutChanged)
+        {
+            TitleBarMonitor.InvalidateArrange();
+            if (HeaderIoShown && SpeedSamplingWanted) _ioUpdate?.RequestImmediate();
+        }
     }
 
     private readonly System.Collections.Generic.Dictionary<(string Text, double Size, string Family, FontWeight Weight), double> _headerTextWidths = new();
@@ -367,6 +379,7 @@ public partial class MainWindow
             if (_isClosing) return;
             UpdatePageNavigation();
             ApplyHeaderGraphMode();
+            TitleBarMonitor.InvalidateArrange();
             ApplyHeaderMonitorVisibility();
         }, DispatcherPriority.Loaded);
     }
@@ -467,6 +480,7 @@ public partial class MainWindow
         TransferReadMark.Text = Texts.T("stats.header.read");
         TransferNetworkTitle.Text = IoStatsDisplay.NetworkTitle();
         TransferDiskTitle.Text = IoStatsDisplay.DiskTitle();
+        TitleBarMonitor.InvalidateArrange();
         AutomationProperties.SetName(WorkspaceNavigation, Texts.T(FooterDisplaysKey));
         ApplyIoSnapshot(force: true);
         ApplyHeaderMonitorVisibility(); // the words of another language may no longer fit beside the header icons

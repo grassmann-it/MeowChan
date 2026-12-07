@@ -48,9 +48,12 @@ internal sealed class TitleBarCount : TemplatedControl
     {
         base.Render(context);
         using TextLayout layout = Shape(Text);
-        layout.Draw(context, new Point(Bounds.Width - layout.Width, (Bounds.Height - layout.Height) / 2));
+        double capHeight = TitleBarMonitorPanel.CapHeight(Typeface, FontSize);
+        double top = (Bounds.Height + capHeight) / 2 - layout.Baseline;
+        layout.Draw(context, new Point(Bounds.Width - layout.Width, top));
     }
 
-    private TextLayout Shape(string text) => new(text, new Typeface(FontFamily, FontStyle, FontWeight, FontStretch),
-        FontSize, Foreground, fontFeatures: TabularFigures);
+    private Typeface Typeface => new(FontFamily, FontStyle, FontWeight, FontStretch);
+
+    private TextLayout Shape(string text) => new(text, Typeface, FontSize, Foreground, fontFeatures: TabularFigures);
 }
