@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Avalonia;
 using MeowChan.Desktop;
 using MeowChan.Gallery;
 using MeowChan.Storage;
@@ -55,17 +56,23 @@ public sealed class ArchiveListThumbnailsTests
     }
 
     [Theory]
-    [InlineData("png", "@160x120")]
-    [InlineData("jpg", "@160x120")]
-    [InlineData("webm", "@poster160x120")]
-    [InlineData("mp4", "@poster160x120")]
-    [InlineData("txt", null)]
-    public async Task ImageAndVideoKeysKeepTheirSeparateSmallPreviewRepresentations(string extension, string? suffix)
+    [InlineData("png", "@160x120", "@132x132")]
+    [InlineData("jpg", "@160x120", "@132x132")]
+    [InlineData("webm", "@poster160x120", "@poster132x132")]
+    [InlineData("mp4", "@poster160x120", "@poster132x132")]
+    [InlineData("txt", null, null)]
+    public async Task ImageAndVideoKeysKeepTheirSeparateSmallPreviewRepresentations(string extension, string? suffix, string? sizedSuffix)
     {
         using TempDirectory temp = new();
         var (row, _, _) = await FixtureAsync(temp.Path, extension);
-        if (suffix == null) Assert.Null(ArchiveListThumbnails.CacheKey(row));
-        else Assert.EndsWith(suffix, ArchiveListThumbnails.CacheKey(row));
+        CheckKey(suffix, ArchiveListThumbnails.CacheKey(row));
+        CheckKey(sizedSuffix, ArchiveListThumbnails.CacheKey(row, new PixelSize(132, 132)));
+
+        static void CheckKey(string? expected, string? key)
+        {
+            if (expected == null) Assert.Null(key);
+            else Assert.EndsWith(expected, key);
+        }
     }
 
     [Fact]
@@ -83,6 +90,8 @@ public sealed class ArchiveListThumbnailsTests
         var loadList = Assert.Single(list.Calls(nameof(ArchiveListThumbnails.LoadAsync), nameof(ArchiveListThumbnails)));
         Assert.True(resolveList.Span.End < loadList.SpanStart);
         Assert.Contains(loadList.ArgumentList.Arguments, argument => argument.Expression is IdentifierNameSyntax { Identifier.ValueText: "_thumbnailGate" });
+        Assert.Contains(loadList.ArgumentList.Arguments, argument => argument.NameColon?.Name.Identifier.ValueText == "target"
+            && argument.Expression is IdentifierNameSyntax { Identifier.ValueText: "size" });
         Assert.Empty(list.Calls("WaitAsync", "_thumbnailGate"));
         Assert.Single(Source("ArchiveListThumbnails.cs").Method(nameof(ArchiveListThumbnails.LoadAsync))
             .Calls(nameof(MediaTileThumbnails.LoadPosterAsync), nameof(MediaTileThumbnails)));

@@ -40,7 +40,7 @@ internal static class MediaSlotGeometry
             if (double.IsPositiveInfinity(absoluteHeightLimit)) return new Size(width, width / ReservedAspect);
             aspect = ReservedAspect;
         }
-        // A narrow owner (the thread list gives 76 dip) scales the height cap with its width: a tall picture stays a thumbnail there.
+        // A narrow column scales the height cap with its width.
         maxHeight = Math.Min(maxHeight * Math.Min(1, width / maxWidth), absoluteHeightLimit);
         double height = width / aspect.Value;
         if (height > maxHeight) { height = maxHeight; width = height * aspect.Value; }
@@ -100,10 +100,22 @@ internal sealed class MediaFramePanel : Panel
         {
             if (Nullable.Equals(_aspect, value)) return;
             _aspect = value;
-            InvalidateMeasure();
+            if (SquareSize > 0) InvalidateArrange();
+            else InvalidateMeasure();
         }
     }
     private double? _aspect;
+    /// <summary>A fixed slot for thread-list previews, measured independently of the picture's aspect.</summary>
+    internal double SquareSize
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            InvalidateMeasure();
+        }
+    }
     /// <summary>Optional reader preference override; tiles keep the standard large/normal limits.</summary>
     internal double MaximumWidthOverride { get; set; } = double.NaN;
     /// <summary>Optional override of the height cap, for previews drawn wider than the reader default (textless or enlarged ones keep the cap's proportion).</summary>
@@ -122,17 +134,7 @@ internal sealed class MediaFramePanel : Panel
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        double maximumWidth = double.IsFinite(MaximumWidthOverride) && MaximumWidthOverride > 0
-            ? MaximumWidthOverride
-            : MaximumWidth(Large);
-        double maximumHeight = double.IsFinite(MaximumHeightOverride) && MaximumHeightOverride > 0 ? MaximumHeightOverride : MaximumHeight(Large);
-        Size frame = !double.IsNaN(HeightLimitAtMaximumWidth)
-            ? MediaSlotGeometry.Fit(Aspect, availableSize.Width, maximumWidth, HeightLimitAtMaximumWidth, maximumHeight)
-            : MediaSlotGeometry.Fit(Aspect, availableSize.Width, maximumWidth, maximumHeight);
-        // Keep at least the height of the unexpanded frame in this same column.
-        if (double.IsFinite(ExpandedHeightLimit))
-            frame = MediaSlotGeometry.Fit(Aspect, availableSize.Width, ExpandedMaximumWidth, double.PositiveInfinity,
-                Math.Max(frame.Height, ExpandedHeightLimit));
+        Size frame = SquareSize > 0 ? new Size(SquareSize, SquareSize) : ReaderFrame(availableSize.Width);
         Size picture = MediaSlotGeometry.Letterbox(frame, Aspect).Size;
         foreach (Control child in Children)
         {
@@ -141,6 +143,22 @@ internal sealed class MediaFramePanel : Panel
             else if (child is MeowChan.Desktop.Controls.MediaBadgeView badges) { badges.Apply(badges.State, picture); badges.Measure(picture); }
             else child.Measure(frame);
         }
+        return frame;
+    }
+
+    private Size ReaderFrame(double availableWidth)
+    {
+        double maximumWidth = double.IsFinite(MaximumWidthOverride) && MaximumWidthOverride > 0
+            ? MaximumWidthOverride
+            : MaximumWidth(Large);
+        double maximumHeight = double.IsFinite(MaximumHeightOverride) && MaximumHeightOverride > 0 ? MaximumHeightOverride : MaximumHeight(Large);
+        Size frame = !double.IsNaN(HeightLimitAtMaximumWidth)
+            ? MediaSlotGeometry.Fit(Aspect, availableWidth, maximumWidth, HeightLimitAtMaximumWidth, maximumHeight)
+            : MediaSlotGeometry.Fit(Aspect, availableWidth, maximumWidth, maximumHeight);
+        // Keep at least the height of the unexpanded frame in this same column.
+        if (double.IsFinite(ExpandedHeightLimit))
+            frame = MediaSlotGeometry.Fit(Aspect, availableWidth, ExpandedMaximumWidth, double.PositiveInfinity,
+                Math.Max(frame.Height, ExpandedHeightLimit));
         return frame;
     }
 

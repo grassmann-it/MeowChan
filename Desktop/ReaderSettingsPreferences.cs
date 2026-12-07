@@ -40,6 +40,7 @@ internal static class ReaderSettingsPreferences
         ReaderPreviewAspectMemo.Shared.Capacity = config.ReaderPreviewSizeMemory;
         reader.ReaderPreviewPrefetchPosts = config.ReaderPreviewPrefetchPosts;
         reader.ArchivePageSizePreference = config.ArchivePageSize;
+        reader.ArchiveThreadPreviewSizePreference = config.ArchiveThreadPreviewSize;
         reader.ReaderFindLimitsPreference = config.GetArchiveLimitsOptions().Clamped().ToReaderFindLimits();
     }
 }

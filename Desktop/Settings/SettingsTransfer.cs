@@ -496,6 +496,7 @@ public static class SettingsTransfer
             YtDlpSocketTimeoutSeconds = source.YtDlpSocketTimeoutSeconds,
             GtkCssImportLimitKiB = source.GtkCssImportLimitKiB,
             ReaderThumbnailWidth = source.ReaderThumbnailWidth,
+            ArchiveThreadPreviewSize = source.ArchiveThreadPreviewSize,
             ReaderFoldLines = source.ReaderFoldLines,
             ReaderPreviewLines = source.ReaderPreviewLines,
             ReaderPreviewDelayMs = source.ReaderPreviewDelayMs,

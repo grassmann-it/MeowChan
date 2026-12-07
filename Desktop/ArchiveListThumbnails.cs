@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Media.Imaging;
 using MeowChan.Gallery;
 
@@ -18,21 +19,29 @@ internal static class ArchiveListThumbnails
     internal static SavedMediaKind Kind(ArchiveAssetRow row) =>
         SavedMediaTypes.Classify(row.Asset.PreviewFileName);
 
-    internal static string? CacheKey(ArchiveAssetRow row) => Kind(row) switch
+    private static readonly PixelSize DefaultTarget = new(MaximumWidth, MaximumHeight);
+
+    internal static string? CacheKey(ArchiveAssetRow row, PixelSize? target = null)
     {
-        SavedMediaKind.Image => MediaTileThumbnails.ByteKey(row.Asset, "@160x120"),
-        SavedMediaKind.Video => MediaTileThumbnails.ByteKey(row.Asset, "@poster160x120"),
-        _ => null
-    };
+        PixelSize size = target ?? DefaultTarget;
+        return Kind(row) switch
+        {
+            SavedMediaKind.Image => MediaTileThumbnails.ByteKey(row.Asset, $"@{size.Width}x{size.Height}"),
+            SavedMediaKind.Video => MediaTileThumbnails.PosterKey(row.Asset, size.Width, size.Height),
+            _ => null
+        };
+    }
 
     internal static async Task<Bitmap?> LoadAsync(ArchiveAssetRow row, string? posterCacheDirectory, CancellationToken token,
-        ThumbnailDecodeGate? gate = null, Func<bool>? allowsMedia = null, bool lowPriority = false)
+        ThumbnailDecodeGate? gate = null, Func<bool>? allowsMedia = null, bool lowPriority = false, PixelSize? target = null)
     {
         token.ThrowIfCancellationRequested();
+        PixelSize size = target ?? DefaultTarget;
+        string? key = CacheKey(row, size);
         if (Kind(row) == SavedMediaKind.Video)
         {
             Task<Bitmap?> Poster(ThumbnailDecodeGate? decodeGate) => MediaTileThumbnails.LoadPosterAsync(row.Manifest, row.Asset, posterCacheDirectory,
-                MaximumWidth, MaximumHeight, CacheKey(row), token, decodeGate, allowsMedia: allowsMedia, speculativeInput: lowPriority);
+                size.Width, size.Height, key, token, decodeGate, allowsMedia: allowsMedia, speculativeInput: lowPriority);
             return await (lowPriority && gate != null
                 ? gate.RunAsync(ThumbnailDecodePriority.Prefetch, () => Poster(null), token)
                 : Poster(gate)).ConfigureAwait(false);
@@ -40,10 +49,9 @@ internal static class ArchiveListThumbnails
         if (Kind(row) != SavedMediaKind.Image) return null;
         // P-063: rows missing the same key share one decode (each with its own lease); it uses the shared decode's token.
         Task<Bitmap?> Decode(CancellationToken decodeToken) => allowsMedia?.Invoke() == false ? Task.FromResult<Bitmap?>(null)
-            : ArchivePage.DecodeThumbnailAsync(row, decodeToken, MaximumWidth, MaximumHeight, MediaTileThumbnails.Verified,
+            : ArchivePage.DecodeThumbnailAsync(row, decodeToken, size.Width, size.Height, MediaTileThumbnails.Verified,
                 persistTile: true, allowsMedia: allowsMedia, hardDecodeBudget: lowPriority);
         // A visible view cannot inherit a prefetch's hard limit through a shared flight.
-        string? key = CacheKey(row);
         return await (lowPriority
             ? MediaTileThumbnails.KeepGatedAsync(MediaTileThumbnails.Cache, PrefetchInflight, gate, ThumbnailDecodePriority.Prefetch, key, Decode, token)
             : MediaTileThumbnails.KeepGatedAsync(gate, ThumbnailDecodePriority.Image, key, Decode, token)).ConfigureAwait(false);

@@ -16,6 +16,7 @@ namespace MeowChan.Desktop;
 internal sealed partial record ArchiveThreadRow(ArchiveThreadSummary Summary, ThreadWorkSnapshot? Work = null)
 {
     public string PreviewText { get; init; } = string.Empty;
+    public bool HasPreviewText => !string.IsNullOrWhiteSpace(PreviewText);
     /// <summary>Opening-post text for the title only; empty when the stored thread has no OP (the preview may be a reply).</summary>
     public string OpeningText { get; init; } = string.Empty;
     public ArchiveAttachmentRow? PreviewAttachment { get; init; }
@@ -99,13 +100,13 @@ internal sealed record ArchiveAttachmentRow(CapturedAttachment Attachment)
     /// <summary>Why the star is off while <see cref="FavoriteAvailable"/> says no (still scanning, favorites unreadable); null: no specific reason.</summary>
     public Func<FavoriteStarHold>? FavoriteHold { get; set; }
     public bool LargePreview { get; init; }
-    /// <summary>A row of the thread list (a small thumbnail in a fixed slot): one trimmed file line, the picture centred in its slot. Reader posts wrap the line.</summary>
+    /// <summary>A thread-list preview uses a square slot and shows file details in its tooltip.</summary>
     public bool Compact { get; init; }
     /// <summary>Reader image width; zero keeps the legacy list-preview default.</summary>
     public int ThumbnailWidth { get; init; }
     /// <summary>Height cap of the preview frame for a width that differs from the reader default (textless posts); zero keeps the default cap.</summary>
     public int ThumbnailMaxHeight { get; init; }
-    /// <summary>Decodes the preview at explicit bounds (the enlarged focused card, the hover preview); null in the lists. The caller releases the result.</summary>
+    /// <summary>Decodes at explicit pixel bounds for the thread list, an enlarged reader card or a hover preview. The caller releases the result.</summary>
     public Func<int, int, CancellationToken, Task<Bitmap?>>? LoadSized { get; init; }
     /// <summary>
     /// The saved file of this attachment as a gallery entry, for surfaces that decode through the gallery cache (the reader's media

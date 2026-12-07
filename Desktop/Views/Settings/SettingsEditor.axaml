@@ -890,6 +890,18 @@
                     </Border>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ArchiveThreadPreviewSizeFieldLabel" Text="{Binding ArchiveThreadPreviewSizeLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ArchiveThreadPreviewSizeHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="ArchiveThreadPreviewSizeInput" Value="{Binding ArchiveThreadPreviewSize, Mode=TwoWay}" Minimum="{Binding ArchiveThreadPreviewSizeMinimum}" Maximum="{Binding ArchiveThreadPreviewSizeMaximum}" Increment="8" AutomationProperties.LabeledBy="{Binding ElementName=ArchiveThreadPreviewSizeFieldLabel}" AutomationProperties.Name="{Binding ArchiveThreadPreviewSizeLabel}" AutomationProperties.HelpText="{Binding ArchiveThreadPreviewSizeHelp}" />
+                                <TextBlock x:Name="ArchiveThreadPreviewSizeInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
                                 <TextBlock x:Name="ReaderDateStyleFieldLabel" Text="{Binding ReaderDateStyleLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding ReaderDateStyleHint}" Classes="workspace-help" TextWrapping="Wrap" />

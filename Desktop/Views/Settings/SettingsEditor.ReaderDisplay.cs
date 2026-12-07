@@ -76,6 +76,15 @@ public partial class SettingsEditor
     public string ReaderThumbnailWidthLabel => Texts.T("settings.reader.thumbnailWidth");
     public string ReaderThumbnailWidthHint => Texts.T("settings.reader.thumbnailWidth.hint") + " " + Texts.T("settings.reader.range", Config.ReaderThumbnailWidthMinimum, Config.ReaderThumbnailWidthMaximum);
     public string ReaderThumbnailWidthHelp => FieldHelp(nameof(ReaderThumbnailWidthInput), ReaderThumbnailWidthHint);
+
+    private decimal? _archiveThreadPreviewSize;
+    public decimal? ArchiveThreadPreviewSize { get => _archiveThreadPreviewSize; set => SetField(ref _archiveThreadPreviewSize, value, nameof(ArchiveThreadPreviewSize)); }
+    public int ArchiveThreadPreviewSizeMinimum => Config.ArchiveThreadPreviewSizeMinimum;
+    public int ArchiveThreadPreviewSizeMaximum => Config.ArchiveThreadPreviewSizeMaximum;
+    public string ArchiveThreadPreviewSizeLabel => Texts.T("settings.archive.threadPreviewSize");
+    public string ArchiveThreadPreviewSizeHint => Texts.T("settings.archive.threadPreviewSize.hint", Config.ArchiveThreadPreviewSizeDefault)
+        + " " + Texts.T("settings.reader.range", Config.ArchiveThreadPreviewSizeMinimum, Config.ArchiveThreadPreviewSizeMaximum);
+    public string ArchiveThreadPreviewSizeHelp => FieldHelp(nameof(ArchiveThreadPreviewSizeInput), ArchiveThreadPreviewSizeHint);
     private decimal? _readerFoldLines;
     public decimal? ReaderFoldLines { get => _readerFoldLines; set => SetField(ref _readerFoldLines, value, nameof(ReaderFoldLines)); }
     public string ReaderFoldLinesLabel => Texts.T("settings.reader.foldLines");
@@ -463,6 +472,8 @@ public partial class SettingsEditor
     {
         ReaderThumbnailWidth = config.ReaderThumbnailWidth;
         ResetNumber(ReaderThumbnailWidthInput, ReaderThumbnailWidth.Value);
+        ArchiveThreadPreviewSize = config.ArchiveThreadPreviewSize;
+        ResetNumber(ArchiveThreadPreviewSizeInput, ArchiveThreadPreviewSize.Value);
         ReaderFoldLines = config.ReaderFoldLines;
         ResetNumber(ReaderFoldLinesInput, ReaderFoldLines.Value);
         ReaderPreviewLines = config.ReaderPreviewLines;
@@ -542,6 +553,7 @@ public partial class SettingsEditor
     private void ApplyReaderDraft(Config candidate)
     {
         candidate.ReaderThumbnailWidth = GetInteger(ReaderThumbnailWidth, ReaderThumbnailWidthLabel, Config.ReaderThumbnailWidthMinimum, Config.ReaderThumbnailWidthMaximum);
+        candidate.ArchiveThreadPreviewSize = GetInteger(ArchiveThreadPreviewSize, ArchiveThreadPreviewSizeLabel, Config.ArchiveThreadPreviewSizeMinimum, Config.ArchiveThreadPreviewSizeMaximum);
         candidate.ReaderFoldLines = GetInteger(ReaderFoldLines, ReaderFoldLinesLabel, Config.ReaderFoldLinesMinimum, Config.ReaderFoldLinesMaximum);
         candidate.ReaderPreviewLines = GetInteger(ReaderPreviewLines, ReaderPreviewLinesLabel, Config.ReaderPreviewLinesMinimum, Config.ReaderPreviewLinesMaximum);
         candidate.ReaderPreviewDelayMs = GetInteger(ReaderPreviewDelayMs, ReaderPreviewDelayMsLabel, Config.ReaderPreviewDelayMsMinimum, Config.ReaderPreviewDelayMsMaximum);
@@ -628,6 +640,7 @@ public partial class SettingsEditor
         yield return (ReaderFontDipInput, ReaderFontDip, ReaderFontDipLabel, "DIP", ReaderFontDipMin, ReaderFontDipMax, true);
         yield return (ReaderLineHeightPercentInput, ReaderLineHeightPercent, ReaderLineHeightPercentLabel, "%", ReaderLineHeightPercentMin, ReaderLineHeightPercentMax, true);
         yield return (ReaderThumbnailWidthInput, ReaderThumbnailWidth, ReaderThumbnailWidthLabel, string.Empty, Config.ReaderThumbnailWidthMinimum, Config.ReaderThumbnailWidthMaximum, true);
+        yield return (ArchiveThreadPreviewSizeInput, ArchiveThreadPreviewSize, ArchiveThreadPreviewSizeLabel, string.Empty, Config.ArchiveThreadPreviewSizeMinimum, Config.ArchiveThreadPreviewSizeMaximum, true);
         yield return (ReaderFoldLinesInput, ReaderFoldLines, ReaderFoldLinesLabel, string.Empty, Config.ReaderFoldLinesMinimum, Config.ReaderFoldLinesMaximum, true);
         yield return (ReaderPreviewLinesInput, ReaderPreviewLines, ReaderPreviewLinesLabel, string.Empty, Config.ReaderPreviewLinesMinimum, Config.ReaderPreviewLinesMaximum, true);
         yield return (ReaderPreviewDelayMsInput, ReaderPreviewDelayMs, ReaderPreviewDelayMsLabel, string.Empty, Config.ReaderPreviewDelayMsMinimum, Config.ReaderPreviewDelayMsMaximum, true);
@@ -839,6 +852,7 @@ public partial class SettingsEditor
         nameof(ReaderFontDipLabel), nameof(ReaderFontDipHint), nameof(ReaderFontDipHelp),
         nameof(ReaderLineHeightPercentLabel), nameof(ReaderLineHeightPercentHint), nameof(ReaderLineHeightPercentHelp),
         nameof(ReaderThumbnailWidthLabel), nameof(ReaderThumbnailWidthHint), nameof(ReaderThumbnailWidthHelp),
+        nameof(ArchiveThreadPreviewSizeLabel), nameof(ArchiveThreadPreviewSizeHint), nameof(ArchiveThreadPreviewSizeHelp),
         nameof(ReaderFoldLinesLabel), nameof(ReaderFoldLinesHint), nameof(ReaderFoldLinesHelp),
         nameof(ReaderPreviewLinesLabel), nameof(ReaderPreviewLinesHint), nameof(ReaderPreviewLinesHelp),
         nameof(ReaderPreviewDelayMsLabel), nameof(ReaderPreviewDelayMsHint), nameof(ReaderPreviewDelayMsHelp),
@@ -891,6 +905,7 @@ public partial class SettingsEditor
     {
         nameof(ReaderFontDipHelp), nameof(ReaderLineHeightPercentHelp),
         nameof(ReaderThumbnailWidthHelp),
+        nameof(ArchiveThreadPreviewSizeHelp),
         nameof(ReaderFoldLinesHelp),
         nameof(ReaderPreviewLinesHelp),
         nameof(ReaderPreviewDelayMsHelp),

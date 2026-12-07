@@ -49,9 +49,10 @@ public partial class ArchivePage
         TextBlock summary = ArchiveSelectionSummary;
         int count = FrozenArchiveSelection().Length;
         ArchiveThreadRow? lead = ArchiveLead;
-        summary.IsVisible = count > 0;
-        summary.Text = count > 0 ? Texts.T("archive.selectionPage", count, lead?.Summary.Id.Thread ?? "—") : string.Empty;
-        string? detail = lead == null ? null : summary.Text + " · " + lead.TitleOrId + " · " + lead.Identity;
+        summary.IsVisible = count > 1;
+        summary.Text = count > 1 ? Texts.T("archive.selectionCount", count) : string.Empty;
+        string? detail = count > 1 && lead != null ? Texts.T("archive.selectionPage", count, lead.Summary.Id.Thread)
+            + " · " + lead.TitleOrId : null;
         ToolTip.SetTip(summary, detail);
         AutomationProperties.SetHelpText(summary, detail ?? string.Empty);
         UpdateArchiveResultsBar();
