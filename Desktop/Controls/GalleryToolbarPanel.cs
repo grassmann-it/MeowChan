@@ -223,6 +223,8 @@ internal sealed class GalleryToolbarActionContent : IconLabel
 
     internal string? FullText { get; init; }
     internal string? ShortText { get; init; }
+    // A later state may offer this action. Use its place when fitting labels so preceding buttons stay put.
+    internal bool ReserveSlot { get; init; }
     internal IReadOnlyList<string> ReserveFull { get; init; } = [];
     internal IReadOnlyList<string> ReserveShort { get; init; } = [];
 

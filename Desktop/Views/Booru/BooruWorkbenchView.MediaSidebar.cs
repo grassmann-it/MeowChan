@@ -563,7 +563,10 @@ internal sealed partial class BooruWorkbenchView
             (ResultAction.Copy, MenuCopyLink), (ResultAction.Open, MenuOpenPost), (ResultAction.FindSimilar, MenuFindSimilar)
         })
         {
-            if (commands.FirstOrDefault(command => command.Action == action) is not { } command) continue;
+            ResultCommand? command = commands.FirstOrDefault(command => command.Action == action);
+            if (command is null && action == ResultAction.FindSimilar && result.MayOfferFindSimilar(row))
+                command = result.FindSimilarCommand();
+            if (command is null) continue;
             if (action == ResultAction.Copy) command = command with { Icon = "copy" };
             if (action == ResultAction.Open) command = command with { Label = Texts.T("booru.ui.post.open") };
             secondary.Add((Add(command, optional: true), command, menuId));
@@ -611,7 +614,7 @@ internal sealed partial class BooruWorkbenchView
 
         void UpdateOverflow()
         {
-            int projection = 0;
+            int projection = CanOpenContentRules() ? 1 << secondary.Count : 0;
             for (int i = 0; i < secondary.Count; i++)
             {
                 Button button = secondary[i].Button;
@@ -648,20 +651,26 @@ internal sealed partial class BooruWorkbenchView
                     AddResultItem(menu, result, command, menuId, Parked);
             }
             if (_resultView == BooruResultView.Gallery)
-                AddGalleryWindowActions(menu.Section(), result.Target, Current);
+            {
+                GalleryMenuTarget? galleryTarget = CaptureGalleryMenuTarget();
+                AddGalleryWindowActions(menu.Section(), result.Target, () => Current() && galleryTarget != null
+                    && ReferenceEquals(galleryTarget.Row.Post, result.Target.Post) && CaptureGalleryMenuTarget() == galleryTarget);
+            }
             menu.Section();
             if (result.AttributionText(row) is not null)
                 menu.Item(MenuCopyAttribution, Texts.T("booru.ui.attribution.copy"),
                     () => { if (Current()) result.CopyAttribution(); }, availableWhen: Current, icon: "copy");
             MediaSourceMenu.AddTo(menu, result.SourceMenuData(row.Post), Current,
                 result.CopyTagTextAsync, result.OpenImageSearchAsync, includeTagCopy: false);
-            if (EditContent != null && _model.Services.Content != null)
+            if (CanOpenContentRules())
                 menu.Section().Item("booru.content.title", Texts.T("booru.content.title"), () =>
                 {
                     if (Current()) OpenContentRules();
-                }, availableWhen: () => Current() && EditContent != null && _model.Services.Content != null, icon: "shield");
+                }, availableWhen: () => Current() && CanOpenContentRules(), icon: "shield");
             return menu;
         }
+
+        bool CanOpenContentRules() => EditContent != null && _model.Services.Content != null;
 
         Button Add(ResultCommand command, bool optional)
         {
@@ -675,7 +684,10 @@ internal sealed partial class BooruWorkbenchView
             AutomationProperties.SetHelpText(button, command.Reason);
             ToolTip.SetTip(button, command.Tip);
             ToolTip.SetShowOnDisabled(button, true);
-            button.Click += (_, _) => { if (Current()) result.Run(command.Action); };
+            button.Click += (_, _) =>
+            {
+                if (Current() && button.IsEffectivelyVisible && button.IsEffectivelyEnabled) result.Run(command.Action);
+            };
             string label = command.Action == ResultAction.Retry && row.Load != BooruRowLoad.RefusalPending
                 ? Texts.T("booru.ui.result.short.again") : command.Label;
             string? shortLabel = command.Action switch
@@ -686,9 +698,10 @@ internal sealed partial class BooruWorkbenchView
                 ResultAction.ShowInMedia => Texts.T("booru.ui.result.short.media"),
                 _ => null
             };
-            var content = new GalleryToolbarActionContent(CommandBindings.NamedIcon(command.Icon), label)
+            bool similar = command.Action == ResultAction.FindSimilar;
+            var content = new GalleryToolbarActionContent(CommandBindings.IconFromKey(command.Icon, deferMask: true), label)
             {
-                FullText = label, ShortText = shortLabel, FixedSlotWidth = WorkspaceMetrics.IconNormal,
+                FullText = label, ShortText = shortLabel, FixedSlotWidth = WorkspaceMetrics.IconNormal, ReserveSlot = similar,
                 ReserveFull = optional ? [] :
                     [Texts.T("booru.ui.load"), Texts.T("booru.ui.cancel"), Texts.T("booru.ui.result.short.again"),
                         Texts.T("booru.ui.result.showInMedia")],
@@ -699,6 +712,7 @@ internal sealed partial class BooruWorkbenchView
             AutomationProperties.SetAutomationId(content.Label, button.Name + ":Label");
             button.Content = content;
             ActionLabelRow.SetOptional(button, optional);
+            if (similar) ActionLabelRow.SetOffered(button, button.IsEnabled);
             if (command.WorkViewId is { } id)
             {
                 WorkViewElement.SetId(button, optional ? "booru.panel." + id["booru.result.".Length..] : id);

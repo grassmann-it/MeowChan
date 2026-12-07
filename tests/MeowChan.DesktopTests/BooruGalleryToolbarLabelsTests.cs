@@ -100,9 +100,13 @@ public sealed class BooruGalleryToolbarLabelsTests
             ContextGestures.Click(again);
             ContextMenu againPopup = Assert.IsType<ContextMenu>(again.ContextMenu);
             MenuItem[] againItems = againPopup.Items.OfType<MenuItem>().ToArray();
+            MenuItem reverseSearch = Assert.Single(againItems, item => AutomationProperties.GetAutomationId(item) == "media.menu.reverseSearch");
+            MenuItem[] searchServices = reverseSearch.Items.OfType<MenuItem>().ToArray();
+            Assert.NotEmpty(searchServices);
             page.View.ShowWatchers();
             ContextGestures.Settle(host);
-            Assert.All(againItems.Where(item => item.Command != null), item => Assert.False(item.Command!.CanExecute(null)));
+            Assert.All(againItems.Where(item => item != reverseSearch).Concat(searchServices),
+                item => Assert.False(item.Command!.CanExecute(null)));
             Assert.Empty(harness.Links.Opened);
 
             int VisibleDownloads() => page.GetVisualDescendants().OfType<Button>().Count(button => button.IsEffectivelyVisible

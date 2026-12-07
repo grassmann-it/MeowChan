@@ -199,17 +199,18 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
     /// <summary>For a row of individual buttons, keep secondary icons before spending room on labels.</summary>
     internal bool FitLabelsBeforeOverflow { get; init; }
 
-    private readonly List<(Button Button, GalleryToolbarActionContent? Content, double Full)> _fitted = new();
+    private readonly List<(Button Button, GalleryToolbarActionContent? Content, double Full, bool Offered)> _fitted = new();
 
     private Size MeasureCompactLabels(Size availableSize)
     {
         _fitted.Clear();
         foreach (Control child in Children)
         {
-            if (child is not Button button || (GetOptional(button) ? !GetOffered(button) : !button.IsVisible)) continue;
+            if (child is not Button button) continue;
+            bool offered = GetOptional(button) ? GetOffered(button) : button.IsVisible;
             GalleryToolbarActionContent? content = button.Content as GalleryToolbarActionContent;
-            double full = content?.FullLabelWidth ?? 0;
-            _fitted.Add((button, content, full));
+            if (offered || content?.ReserveSlot == true)
+                _fitted.Add((button, content, content?.FullLabelWidth ?? 0, offered));
         }
         if (_fitted.Count == 0) return default;
 
@@ -247,17 +248,19 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
 
         for (int i = 0; i < _fitted.Count; i++)
         {
-            var (button, content, _) = _fitted[i];
-            if (widths[i] == 0)
+            var (button, content, _, offered) = _fitted[i];
+            if (widths[i] == 0 || !offered)
             {
                 if (button.IsVisible) Park(button);
+                if (widths[i] > 0) used -= widths[i] + ItemGap;
                 continue;
             }
             button.IsVisible = true;
             if (content != null)
             {
                 content.UseShortLabel(i == 0 && shortPrimary);
-                content.ShowLabel = widths[i] > iconWidth;
+                bool show = widths[i] > iconWidth;
+                if (content.ShowLabel != show) SetLabel(content, show);
             }
             button.Width = widths[i];
             button.Measure(Size.Infinity);

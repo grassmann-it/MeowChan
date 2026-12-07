@@ -43,7 +43,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private readonly TextBlock _position = new()
     {
         Name = "BooruMediaPosition", Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(WorkspaceMetrics.Space8, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1
+        Margin = new Thickness(WorkspaceMetrics.Space8, 0, 0, 0), TextWrapping = TextWrapping.NoWrap,
+        TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1
     };
     private string _postTitle = "", _postId = "", _provider = "";
     // A local favorite has no meaning for a provider hit (Tom, 25.11. 14:48); the header's first slot selects the post instead
