@@ -1,3 +1,4 @@
+using MeowChan.Desktop.Controls;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -231,64 +232,67 @@ public sealed class BooruMediaSidebarBooruDataTests
     }
 
     [Theory]
-    [InlineData("en", 280)]
-    [InlineData("en", 320)]
-    [InlineData("en", 360)]
-    [InlineData("en", 480)]
-    [InlineData("de", 280)]
-    [InlineData("de", 320)]
-    [InlineData("de", 360)]
-    [InlineData("de", 480)]
-    [InlineData("ru", 280)]
-    [InlineData("ru", 320)]
-    [InlineData("ru", 360)]
-    [InlineData("ru", 480)]
-    public void ActionsReadDownloadCopyThenOpenAndFillTheRow(string language, int width) => InWindow((harness, model, view, window) =>
+    [InlineData("en", false)]
+    [InlineData("en", true)]
+    [InlineData("de", false)]
+    [InlineData("de", true)]
+    [InlineData("ru", false)]
+    [InlineData("ru", true)]
+    public void ActionsFitOneLineAndReturnToTheSamePresentation(string language, bool dark) => InWindow((harness, model, view, window) =>
     {
         Texts.SetLanguage(language);
+        window.RequestedThemeVariant = dark ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
         harness.Serve(pages: 1, perPage: 1);
         Search(model, view);
+        view.SetResultView(BooruResultView.Gallery, save: false);
         BooruMediaSidebar sidebar = Sidebar(view);
-        sidebar.Width = width;
-        Settle(window);
-
-        Control actions = ById<Control>(sidebar, "BooruMediaActions");
+        ActionLabelRow actions = sidebar.Actions;
         Button load = ById<Button>(sidebar, "BooruPanelBooruLoad:101");
         Button copy = ById<Button>(sidebar, "BooruPanelBooruCopyLink:101");
         Button open = ById<Button>(sidebar, "BooruPanelBooruOpenPost:101");
-        Rect[] bounds = new[] { load, copy, open }.Select(button => In(button, actions)).ToArray();
-        Assert.All(new[] { load, copy, open }, button =>
-        {
-            Assert.True(button.IsEffectivelyVisible);
-            Assert.False(button.Focusable);
-            Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)));
-        });
-        Assert.Single(bounds.Select(rect => Math.Round(rect.Y)).Distinct());
-        Assert.True(bounds[0].Right <= bounds[1].Left && bounds[1].Right <= bounds[2].Left, "Download, copy and open are out of order.");
-        // The row is filled: download starts at its left edge, the open icon ends at its right edge.
-        Assert.Equal(0, bounds[0].Left, precision: 0);
-        Assert.InRange(bounds[2].Right, actions.Bounds.Width - 1, actions.Bounds.Width + 0.5);
-        Assert.InRange(In(actions, sidebar).Right, 1, width);
-        Assert.Equal(bounds[0].Width, bounds[1].Width, precision: 0);
-        Assert.Equal(open.Bounds.Height, open.Bounds.Width);
-        Assert.False(ById<TextBlock>(open, "BooruPanelBooruOpenPost:101:Label").IsEffectivelyVisible);
-        AssertActionLabelFits(load, requireLabel: width >= 480);
-        AssertActionLabelFits(copy, requireLabel: width >= 480);
-        VerifyBestFittingLabel(load, Texts.T("booru.ui.load"), Texts.T("booru.ui.result.short.load"));
-        VerifyBestFittingLabel(copy, Texts.T("booru.media.copyPost"), Texts.T("booru.ui.result.short.copy"));
+        Button more = ById<Button>(sidebar, "BooruPanelPostActions:101");
+        string[] initial = Measure(560);
+        foreach (int width in new[] { 240, 320, 400 }) Measure(width);
+        Assert.Equal(initial, Measure(560));
 
-        static void VerifyBestFittingLabel(Button button, string full, string brief)
+        string[] Measure(int width)
         {
-            TextBlock label = ById<TextBlock>(button, AutomationProperties.GetAutomationId(button) + ":Label");
-            // Allow for the 16 DIP icon, its 4 DIP gap and 8 DIP of padding on either side.
-            double room = button.Bounds.Width - button.BorderThickness.Left - button.BorderThickness.Right - 36;
-            string? expected = new[] { full, brief }.FirstOrDefault(candidate =>
+            view.ApplyMediaSidebarWidthForTests(width);
+            Settle(window);
+            Assert.Equal(width, sidebar.Bounds.Width);
+            Button[] shown = actions.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
+            Assert.Same(load, shown[0]);
+            Assert.Same(more, shown[^1]);
+            Assert.Single(shown.Select(button => In(button, actions).Y).Distinct());
+            Assert.All(shown, button =>
             {
-                FormattedText measured = new(candidate, Texts.Culture, label.FlowDirection,
-                    new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch), label.FontSize, label.Foreground);
-                return Math.Ceiling(measured.WidthIncludingTrailingWhitespace) <= room;
+                Assert.True(button.Focusable && button.IsTabStop);
+                Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)));
+                Assert.InRange(In(button, actions).Right, 0, actions.Bounds.Width + 0.5);
             });
-            Assert.Equal(expected, label.IsEffectivelyVisible ? label.Text : null);
+            Assert.Equal(0, In(load, actions).Left, precision: 0);
+            Assert.True(In(load, actions).Right < actions.Bounds.Width - more.Bounds.Width);
+            foreach (var (left, right) in shown.Zip(shown.Skip(1)))
+                Assert.Equal(ActionLabelRow.ItemGap, In(right, actions).Left - In(left, actions).Right, precision: 0);
+            AssertActionLabelFits(load, requireLabel: width >= 400);
+            if (ActionLabelRow.OnRow(copy)) AssertActionLabelFits(copy, requireLabel: width >= 560);
+            if (ActionLabelRow.OnRow(open)) AssertActionLabelFits(open, requireLabel: false);
+
+            List<VisualClipGuard.Finding> findings = [];
+            VisualClipGuard.Inspect(window, finding =>
+            {
+                if (finding.Path.Contains("/BooruMediaActions/", StringComparison.Ordinal)) findings.Add(finding);
+            });
+            Assert.Empty(findings);
+            ContextGestures.Click(more);
+            ContextMenu popup = Assert.IsType<ContextMenu>(more.ContextMenu);
+            string?[] ids = popup.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId).ToArray();
+            Assert.True(ids.Length >= 2);
+            Assert.Equal(!ActionLabelRow.OnRow(copy), ids.Contains(BooruWorkbenchView.MenuCopyLink));
+            Assert.Equal(!ActionLabelRow.OnRow(open), ids.Contains(BooruWorkbenchView.MenuOpenPost));
+            popup.Close();
+            return shown.Select(button => button.Content is GalleryToolbarActionContent content && content.ShowLabel
+                ? content.Text : button.Name!).ToArray();
         }
     });
 }

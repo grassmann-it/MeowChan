@@ -13,7 +13,7 @@ namespace MeowChan.Desktop.Booru;
 
 /// <summary>
 /// The post actions of the gallery (booru-design-final 3.3/3.4). With the Details panel shown they live in the panel (primary download in
-/// full width, the quiet actions and "More post actions" below); with the panel closed the download (primary fill, icon only) and the
+/// one row alongside the quiet actions and "More post actions"); with the panel closed the download (primary fill, icon only) and the
 /// post menu sit at the top right of the stage. Row 2 of the toolbar carries no post action any more.
 /// </summary>
 internal sealed partial class BooruWorkbenchView
@@ -76,10 +76,16 @@ internal sealed partial class BooruWorkbenchView
                 () => OpenActions.Start(() => OpenLinkAsync(url, target.Result), "booru.gallery.openPost"),
                 availableWhen: current, icon: "external-link",
                 tooltip: Texts.T("booru.ui.post.openTip", url, BooruText.ProviderName(target.Row.Post.SourceId)));
-        menu.Item("BooruGalleryOpenWindow", Texts.T("booru.gallery.openWindow"), () => OpenResultViewer(target.Result),
-            availableWhen: current, icon: "monitor");
-        menu.Command("window.fullscreen", _gallery.ToggleFullscreen, availableWhen: current, keyContext: "gallery");
+        AddGalleryWindowActions(menu, target.Result, current);
         return menu;
+    }
+
+    private void AddGalleryWindowActions(ContextMenuBuilder menu, BooruResultTarget target, Func<bool> current)
+    {
+        menu.Item("BooruGalleryOpenWindow", Texts.T("booru.gallery.openWindow"),
+            () => { if (current()) OpenResultViewer(target); }, availableWhen: current, icon: "monitor");
+        menu.Command("window.fullscreen", () => { if (current()) _gallery.ToggleFullscreen(); },
+            availableWhen: current, keyContext: "gallery");
     }
 
     private void RenderGalleryActions(BooruSearchView view)

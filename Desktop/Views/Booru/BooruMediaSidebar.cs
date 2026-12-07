@@ -107,7 +107,10 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
         VerticalAlignment = VerticalAlignment.Center
     };
-    internal BooruActionRow Actions { get; } = new() { Name = "BooruMediaActions", Margin = new Thickness(Inset, 0) };
+    internal ActionLabelRow Actions { get; } = new()
+    {
+        Name = "BooruMediaActions", Margin = new Thickness(Inset, 0), FitLabelsBeforeOverflow = true
+    };
     internal ScrollViewer Tags { get; } = new()
     {
         Name = "BooruMediaTags", Margin = new Thickness(Inset, 0), Focusable = false, IsTabStop = false,
@@ -598,15 +601,6 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         PresentFacts();
     }
 
-    internal void ClearActions() => Actions.Clear();
-
-    /// <summary>
-    /// The primary action takes a line of its own in full width; the quiet actions share the line below, where a labeled one shares the
-    /// width with the others and a compact one stays a 32 DIP icon at its place.
-    /// </summary>
-    internal void AddAction(Button button, string icon, string label, string? shortLabel = null, bool compact = false, bool primary = false) =>
-        Actions.Add(button, icon, label, shortLabel, compact, primary);
-
     protected override Size MeasureOverride(Size availableSize)
     {
         // The column gives the width now (the handle drags it), so an unset Width must not fall back to the default size.
@@ -692,129 +686,5 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _disposed = true;
         StopObservingVisibility();
         Release();
-    }
-}
-
-/// <summary>
-/// The Booru sidebar's actions (Tom, 25.11. 14:55; booru-design-final 3.3): the primary action (download, show in Media, retry or cancel)
-/// takes the first line in full width, directly under the header. The quiet actions share the line below in equal parts, a compact
-/// action stays a square icon in its place, and a hidden action takes no room. A label that does not fit its share falls back to the
-/// short label, then to the icon alone; it is never clipped.
-/// </summary>
-internal sealed class BooruActionRow : Panel
-{
-    internal const double Gap = WorkspaceMetrics.Space8;
-    private const double LabelPadding = WorkspaceMetrics.Space8;
-    private const double IconGap = WorkspaceMetrics.Space4;
-    private readonly List<Entry> _actions = new();
-
-    private sealed record Entry(Button Button, TextBlock Label, string Full, string? Short, bool Compact, bool Primary);
-
-    private Entry? PrimaryEntry => _actions.Find(action => action.Primary && action.Button.IsVisible);
-
-    internal void Clear()
-    {
-        Children.Clear();
-        _actions.Clear();
-    }
-
-    internal void Add(Button button, string icon, string label, string? shortLabel, bool compact, bool primary = false)
-    {
-        TextBlock text = new()
-        {
-            Text = label, Classes = { "panel-action-label" }, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center,
-            IsVisible = !compact
-        };
-        AutomationProperties.SetAutomationId(text, button.Name + ":Label");
-        StackPanel line = new()
-        {
-            Orientation = Orientation.Horizontal, Spacing = IconGap, HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        line.Children.Add(text);
-        button.AttachedToVisualTree += (_, _) =>
-        {
-            if (line.Children.Count == 1) line.Children.Insert(0, CommandBindings.NamedIcon(icon));
-        };
-        button.Classes.Set("panel-action", true);
-        if (compact) button.Classes.Set(WorkspaceIcons.SquareClass, true);
-        button.Height = WorkspaceMetrics.InputHeight;
-        button.MinWidth = 0;
-        button.HorizontalAlignment = HorizontalAlignment.Stretch;
-        button.HorizontalContentAlignment = HorizontalAlignment.Center;
-        button.Content = line;
-        _actions.Add(new Entry(button, text, label, shortLabel, compact && !primary, primary));
-        Children.Add(button);
-    }
-
-    /// <summary>The share of each labeled quiet action on the second line, and how many quiet actions are visible.</summary>
-    private (double Labeled, int Visible) Shares(double width)
-    {
-        int visible = 0, compact = 0;
-        foreach (Entry action in _actions)
-        {
-            if (!action.Button.IsVisible || action.Primary) continue;
-            visible++;
-            if (action.Compact) compact++;
-        }
-        int labeled = visible - compact;
-        double room = width - Math.Max(0, visible - 1) * Gap - compact * WorkspaceMetrics.InputHeight;
-        return (labeled == 0 ? 0 : Math.Max(WorkspaceMetrics.InputHeight, room / labeled), visible);
-    }
-
-    protected override Size MeasureOverride(Size availableSize)
-    {
-        double width = double.IsFinite(availableSize.Width) ? availableSize.Width : 0;
-        (double share, int visible) = Shares(width);
-        Entry? primary = PrimaryEntry;
-        foreach (Entry action in _actions)
-        {
-            if (!action.Button.IsVisible) continue;
-            double room = action.Primary ? width : share;
-            if (action.Compact)
-            {
-                action.Button.Padding = default;
-                action.Button.Measure(new Size(WorkspaceMetrics.InputHeight, WorkspaceMetrics.InputHeight));
-                continue;
-            }
-            Button button = action.Button;
-            double chrome = 2 * LabelPadding + 16 + IconGap + button.BorderThickness.Left + button.BorderThickness.Right;
-            string? text = Fits(action.Full) ? action.Full : action.Short is { } brief && Fits(brief) ? brief : null;
-            action.Label.Text = text ?? action.Full;
-            action.Label.IsVisible = text is not null;
-            button.Padding = text is null ? default : new Thickness(LabelPadding, 0);
-            button.Measure(new Size(room, WorkspaceMetrics.InputHeight));
-
-            bool Fits(string candidate)
-            {
-                TextBlock label = action.Label;
-                FormattedText measured = new(candidate, Texts.Culture, label.FlowDirection,
-                    new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch), label.FontSize, label.Foreground);
-                return Math.Ceiling(measured.WidthIncludingTrailingWhitespace) + chrome <= room;
-            }
-        }
-        int lines = (primary is null ? 0 : 1) + (visible == 0 ? 0 : 1);
-        return new Size(width, lines == 0 ? 0 : lines * WorkspaceMetrics.InputHeight + (lines - 1) * Gap);
-    }
-
-    protected override Size ArrangeOverride(Size finalSize)
-    {
-        (double share, _) = Shares(finalSize.Width);
-        Entry? primary = PrimaryEntry;
-        double y = 0;
-        if (primary is not null)
-        {
-            primary.Button.Arrange(new Rect(0, 0, finalSize.Width, WorkspaceMetrics.InputHeight));
-            y = WorkspaceMetrics.InputHeight + Gap;
-        }
-        double x = 0;
-        foreach (Entry action in _actions)
-        {
-            if (!action.Button.IsVisible || action.Primary) continue;
-            double width = action.Compact ? WorkspaceMetrics.InputHeight : share;
-            action.Button.Arrange(new Rect(x, y, width, WorkspaceMetrics.InputHeight));
-            x += width + Gap;
-        }
-        return finalSize;
     }
 }

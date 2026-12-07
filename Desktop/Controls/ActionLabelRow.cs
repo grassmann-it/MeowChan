@@ -196,8 +196,79 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
             if (current is Layoutable element) element.InvalidateMeasure();
     }
 
+    /// <summary>For a row of individual buttons, keep secondary icons before spending room on labels.</summary>
+    internal bool FitLabelsBeforeOverflow { get; init; }
+
+    private readonly List<(Button Button, GalleryToolbarActionContent? Content, double Full)> _fitted = new();
+
+    private Size MeasureCompactLabels(Size availableSize)
+    {
+        _fitted.Clear();
+        foreach (Control child in Children)
+        {
+            if (child is not Button button || (GetOptional(button) ? !GetOffered(button) : !button.IsVisible)) continue;
+            GalleryToolbarActionContent? content = button.Content as GalleryToolbarActionContent;
+            double full = content?.FullLabelWidth ?? 0;
+            _fitted.Add((button, content, full));
+        }
+        if (_fitted.Count == 0) return default;
+
+        const double iconWidth = WorkspaceMetrics.InputHeight;
+        double used = _fitted.Count * (iconWidth + ItemGap) - ItemGap + _fitted.Sum(item => item.Full);
+        double room = availableSize.Width;
+        var primary = _fitted[0];
+        if (_compact.Length < _fitted.Count) _compact = new double[_fitted.Count];
+        double[] widths = _compact;
+        for (int i = 0; i < _fitted.Count; i++) widths[i] = iconWidth + _fitted[i].Full;
+        for (int i = _fitted.Count - 1; i > 0 && used > room; i--)
+        {
+            used -= _fitted[i].Full;
+            widths[i] = iconWidth;
+        }
+
+        bool shortPrimary = used > room && primary.Content?.ShortText != null;
+        if (shortPrimary)
+        {
+            double shortWidth = primary.Content!.ShortLabelWidth;
+            used += shortWidth - primary.Full;
+            widths[0] = iconWidth + shortWidth;
+        }
+        for (int i = _fitted.Count - 1; i > 0 && used > room; i--)
+        {
+            if (!GetOptional(_fitted[i].Button)) continue;
+            used -= widths[i] + ItemGap;
+            widths[i] = 0;
+        }
+        if (used > room)
+        {
+            used -= widths[0] - iconWidth;
+            widths[0] = iconWidth;
+        }
+
+        for (int i = 0; i < _fitted.Count; i++)
+        {
+            var (button, content, _) = _fitted[i];
+            if (widths[i] == 0)
+            {
+                if (button.IsVisible) Park(button);
+                continue;
+            }
+            button.IsVisible = true;
+            if (content != null)
+            {
+                content.UseShortLabel(i == 0 && shortPrimary);
+                content.ShowLabel = widths[i] > iconWidth;
+            }
+            button.Width = widths[i];
+            button.Measure(Size.Infinity);
+        }
+        ProjectionChanged?.Invoke(this, EventArgs.Empty);
+        return new Size(used, iconWidth);
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
+        if (FitLabelsBeforeOverflow) return MeasureCompactLabels(availableSize);
         int count = Children.Count;
         if (_compact.Length < count)
         {

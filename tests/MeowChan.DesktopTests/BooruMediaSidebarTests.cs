@@ -663,30 +663,24 @@ public sealed class BooruMediaSidebarTests
                 Assert.True(results.Viewport.Width >= 480);
                 Assert.True(results.Extent.Width <= results.Viewport.Width + 1);
                 Control actions = ById<Control>(sidebar, "BooruMediaActions");
-                Button[] buttons = new[] { "BooruLoad", "BooruOpenPost", "BooruCopyLink" }
+                Button[] buttons = new[] { "BooruLoad", "BooruCopyLink", "BooruOpenPost" }
                     .Select(action => ById<Button>(sidebar, $"BooruPanel{action}:101")).ToArray();
-                Rect[] bounds = buttons.Select(button => In(button, actions)).ToArray();
-                // booru-design-final 3.3: the download takes its own line in full width; the quiet actions share the line below.
-                Assert.Equal(actions.Bounds.Width, bounds[0].Width, precision: 0);
-                Assert.Equal(bounds[1].Y, bounds[2].Y);
-                Assert.True(bounds[0].Bottom <= bounds[1].Top);
+                Button last = actions.GetVisualChildren().OfType<Button>().Last();
                 Assert.All(buttons, button =>
                 {
-                    Assert.True(button.Focusable && button.IsTabStop);
+                    Assert.True(button.Focusable && button.IsTabStop && button.IsEffectivelyVisible);
                     Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)));
+                    Assert.Equal(In(buttons[0], actions).Y, In(button, actions).Y);
                     Assert.InRange(In(button, actions).Right, 0, actions.Bounds.Width);
                     AssertActionLabelFits(button, requireLabel: false);
                 });
-
-                // Variante A, §2: “Icon zuerst, Label nur bei Platz”. Give the labels room to check the secondary buttons too;
-                // Tom, 25.11. 14:55: “das kleine Icon ‚Im Browser öffnen‘” stays an icon at any width.
+                Assert.Equal(ActionLabelRow.ItemGap, In(last, actions).Left - In(buttons[^1], actions).Right, precision: 0);
+                Assert.True(buttons[0].Bounds.Width < actions.Bounds.Width - WorkspaceMetrics.InputHeight);
                 if (width == 1840)
                 {
                     view.ApplyMediaSidebarWidthForTests(800);
                     Settle(window);
-                    Assert.All(new[] { buttons[0], buttons[2] }, button => AssertActionLabelFits(button, requireLabel: true));
-                    Assert.False(ById<TextBlock>(buttons[1], "BooruPanelBooruOpenPost:101:Label").IsEffectivelyVisible);
-                    Assert.Equal(buttons[1].Bounds.Height, buttons[1].Bounds.Width);
+                    Assert.All(buttons, button => AssertActionLabelFits(button, requireLabel: true));
                     view.ApplyMediaSidebarWidthForTests(360);
                     Settle(window);
                 }
@@ -869,12 +863,13 @@ public sealed class BooruMediaSidebarTests
         Button load = ById<Button>(sidebar, "BooruPanelBooruLoad:101");
         Button open = ById<Button>(sidebar, "BooruPanelBooruOpenPost:101");
         Button copy = ById<Button>(sidebar, "BooruPanelBooruCopyLink:101");
-        // WorkViewPolicy.Booru assigns load to Direct and both link actions to Overflow in Barebones.
+        // Barebones keeps the links in the result menu and omits them from the details panel.
         Assert.True(load.IsEffectivelyVisible);
         Assert.False(open.IsEffectivelyVisible);
         Assert.False(copy.IsEffectivelyVisible);
 
         view.ApplyWorkView(WorkView.Advanced, viewChanged: true);
+        Settle(window);
         Assert.True(open.IsEffectivelyVisible);
         Assert.True(copy.IsEffectivelyVisible);
 
@@ -1117,7 +1112,7 @@ public sealed class BooruMediaSidebarTests
     internal static void AssertActionLabelFits(Button button, bool requireLabel)
     {
         TextBlock label = ById<TextBlock>(button, AutomationProperties.GetAutomationId(button) + ":Label");
-        if (!label.IsEffectivelyVisible)
+        if (label.Opacity == 0)
         {
             Assert.False(requireLabel, $"The action label '{label.Text}' should be visible when there is room.");
             // Tom, 25.11. 14:55: the labeled actions share the row's width, so an icon-only one keeps at least a square.

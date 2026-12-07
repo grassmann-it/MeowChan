@@ -15,6 +15,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.PluginSdk;
 using MeowChan.Desktop.Feedback;
 
@@ -50,8 +51,10 @@ internal sealed partial class BooruWorkbenchView
     private readonly PressOpenedContextGate _sidebarContextPress = new();
     private ContextMenuHost? _sidebarViewMenu;
     private ContextMenuHost? _sidebarPictureMenu;
-    // "More post actions" in the panel while the gallery shows the post (rebuilt with the actions).
+    // The overflow menu belongs to the post currently shown in the details panel.
     private ContextMenuHost? _sidebarPostMenu;
+    private Action? _refreshSidebarActions;
+    private Action? _detachSidebarActionProjection;
     private (BooruResultRevision Revision, BooruResultRowView Row, string Language, bool Saved, bool CanFindSimilar, long ShortcutsVersion, int MaximumPixels)? _sidebarContent;
     private (BooruResultTarget Target, string Language)? _sidebarTagContent;
     private (string Source, string Instance, BooruInputMode Mode, string Input)? _sidebarTagDraft;
@@ -552,69 +555,178 @@ internal sealed partial class BooruWorkbenchView
         ResultCommand[] commands = result.Commands(row).ToArray();
         ResultCommand? primary = commands.FirstOrDefault(command => command.Action == ResultAction.ShowInMedia)
             ?? commands.FirstOrDefault(command => command.Action is ResultAction.Load or ResultAction.Cancel or ResultAction.Retry);
-        // Tom, 25.11. 14:55: download first, then copy post link, then the small open-in-browser icon at the end. booru-design-final
-        // 3.3: the primary action takes its own line in full width, the quiet ones follow; in the gallery "More post actions" ends the line.
-        if (primary != null) Add(primary, primary: true);
-        if (commands.FirstOrDefault(command => command.Action == ResultAction.FindSimilar) is { } similar) Add(similar, primary: false);
-        foreach (ResultAction action in new[] { ResultAction.Copy, ResultAction.Open })
-            if (commands.FirstOrDefault(command => command.Action == action) is { } link) Add(link, primary: false);
-        if (_resultView == BooruResultView.Gallery) AddPostMenu();
+        if (primary != null) Add(primary, optional: false);
 
-        void AddPostMenu()
+        List<(Button Button, ResultCommand Command, string MenuId)> secondary = new();
+        foreach (var (action, menuId) in new[]
         {
-            string title = Texts.T("booru.toolbar.postActions");
-            Button more = new() { Name = "BooruPanelPostActions:" + result.PostId, Focusable = true, IsTabStop = true };
-            more.Classes.Add("ghost");
-            AutomationProperties.SetAutomationId(more, more.Name);
-            AutomationProperties.SetName(more, title);
-            ToolTip.SetTip(more, title);
-            PopupToggle.Prepare(more);
-            _sidebarPostMenu = new ContextMenuHost(more, () =>
-            {
-                // The menu acts on the post it was opened for only: another post, tab or content profile disables it.
-                if (!SidebarResultIsCurrent(result) || CaptureGalleryMenuTarget() is not { } target
-                    || !ReferenceEquals(target.Row.Post, result.Target.Post)) return null;
-                return ComposeGalleryMenu(target, () => SidebarResultIsCurrent(result) && CaptureGalleryMenuTarget() == target);
-            }, () => { if (SidebarResultIsCurrent(result)) more.Focus(); }, toggle: true);
-            ContextMenuHost menu = _sidebarPostMenu;
-            more.Click += (_, _) => menu.Activate();
-            _mediaSidebar.AddAction(more, "more-horizontal", title, compact: true);
+            (ResultAction.Copy, MenuCopyLink), (ResultAction.Open, MenuOpenPost), (ResultAction.FindSimilar, MenuFindSimilar)
+        })
+        {
+            if (commands.FirstOrDefault(command => command.Action == action) is not { } command) continue;
+            if (action == ResultAction.Copy) command = command with { Icon = "copy" };
+            if (action == ResultAction.Open) command = command with { Label = Texts.T("booru.ui.post.open") };
+            secondary.Add((Add(command, optional: true), command, menuId));
         }
 
-        void Add(ResultCommand command, bool primary)
+        string title = Texts.T("booru.toolbar.postActions");
+        Button more = CreateButton("BooruPanelPostActions:" + result.PostId);
+        more.Classes.Add("ghost");
+        PopupToggle.Prepare(more);
+        more.Focusable = true;
+        _mediaSidebar.Actions.Children.Add(more);
+
+        bool Current() => SidebarResultIsCurrent(result);
+        ContextMenuEntry? single = null;
+        int previous = -1;
+        var menuHost = _sidebarPostMenu = new ContextMenuHost(more, () =>
         {
-            Button button = new()
+            if (!Current()) return null;
+            ContextMenuBuilder builder = ComposeMenu();
+            if (single is not { } entry) return builder;
+            return entry.Children is { Count: > 0 } children
+                ? new ContextMenuBuilder().Named(entry.Label).Append(ContextMenuBuilder.BuildItems(new(children)).ToArray())
+                : null;
+        }, () => { if (Current()) more.Focus(); }, toggle: true);
+        more.Click += (_, _) =>
+        {
+            if (!Current()) return;
+            if (single is { Invoke: { } invoke } entry)
             {
-                Name = "BooruPanel" + command.Prefix + result.PostId,
-                // Tab stops: without them the download in the panel would be reachable only by its shortcut.
-                Focusable = true, IsTabStop = true, IsEnabled = result.IsAvailable(command.Action, row)
-            };
-            button.Classes.Add(primary ? "primary" : "ghost");
+                if (entry.Available && entry.Availability?.Invoke() != false) invoke();
+            }
+            else menuHost.Activate();
+        };
+
+        UpdateOverflow();
+        _mediaSidebar.Actions.ProjectionChanged += OnProjectionChanged;
+        _refreshSidebarActions = () =>
+        {
+            foreach (Button button in _sidebarWorkViewButtons) ApplySidebarWorkView(button);
+            UpdateOverflow();
+        };
+        _detachSidebarActionProjection = () => _mediaSidebar.Actions.ProjectionChanged -= OnProjectionChanged;
+
+        void OnProjectionChanged(object? sender, EventArgs args) => UpdateOverflow();
+
+        void UpdateOverflow()
+        {
+            int projection = 0;
+            for (int i = 0; i < secondary.Count; i++)
+            {
+                Button button = secondary[i].Button;
+                if (ActionLabelRow.GetOffered(button) && !ActionLabelRow.OnRow(button)) projection |= 1 << i;
+            }
+            if (projection == previous) return;
+            previous = projection;
+            menuHost.Close();
+            ContextMenuEntry[] entries = ComposeMenu().ToModel().Entries.ToArray();
+            single = entries.Length == 1 ? entries[0] : null;
+            string label = single?.Label ?? title;
+            IconButtons.Apply(more, single?.Icon ?? "more-horizontal", label);
+            ToolTip.SetTip(more, single?.Reason ?? single?.Tooltip ?? label);
+            ToolTip.SetShowOnDisabled(more, true);
+            more.IsEnabled = single?.Available != false;
+            if (single is { Invoke: not null } or { Children.Count: 0 })
+                AutomationProperties.SetItemStatus(more, string.Empty);
+            else PopupToggle.Present(more, false);
+        }
+
+        ContextMenuBuilder ComposeMenu()
+        {
+            ContextMenuBuilder menu = new ContextMenuBuilder().Named(title);
+            foreach (var (button, command, menuId) in secondary)
+            {
+                bool Parked() => Current() && ActionLabelRow.GetOffered(button) && !ActionLabelRow.OnRow(button);
+                if (ActionLabelRow.GetOffered(button) && !ActionLabelRow.OnRow(button))
+                    AddResultItem(menu, result, command, menuId, Parked);
+            }
+            if (_resultView == BooruResultView.Gallery)
+                AddGalleryWindowActions(menu.Section(), result.Target, Current);
+            menu.Section();
+            if (result.AttributionText(row) is not null)
+                menu.Item(MenuCopyAttribution, Texts.T("booru.ui.attribution.copy"),
+                    () => { if (Current()) result.CopyAttribution(); }, availableWhen: Current, icon: "copy");
+            MediaSourceMenu.AddTo(menu, result.SourceMenuData(row.Post), Current,
+                result.CopyTagTextAsync, result.OpenImageSearchAsync, includeTagCopy: false);
+            if (EditContent != null && _model.Services.Content != null)
+                menu.Section().Item("booru.content.title", Texts.T("booru.content.title"), () =>
+                {
+                    if (Current()) OpenContentRules();
+                }, availableWhen: () => Current() && EditContent != null && _model.Services.Content != null, icon: "shield");
+            return menu;
+        }
+
+        Button Add(ResultCommand command, bool optional)
+        {
+            Button button = CreateButton("BooruPanel" + command.Prefix + result.PostId);
+            button.IsEnabled = result.IsAvailable(command.Action, row);
+            if (optional) button.Classes.Add("ghost");
+            else if (button.IsEnabled && command.Action is (ResultAction.Load or ResultAction.Retry)) button.Classes.Add("primary");
+            else button.Classes.Add("panel-action");
             AutomationProperties.SetAutomationId(button, button.Name);
             AutomationProperties.SetName(button, command.Name);
             AutomationProperties.SetHelpText(button, command.Reason);
             ToolTip.SetTip(button, command.Tip);
             ToolTip.SetShowOnDisabled(button, true);
-            button.Click += (_, _) => { if (SidebarResultIsCurrent(result)) result.Run(command.Action); };
-            if (command.WorkViewId is { } id) RegisterWorkViewAction(button, id, _sidebarWorkViewButtons);
+            button.Click += (_, _) => { if (Current()) result.Run(command.Action); };
+            string label = command.Action == ResultAction.Retry && row.Load != BooruRowLoad.RefusalPending
+                ? Texts.T("booru.ui.result.short.again") : command.Label;
             string? shortLabel = command.Action switch
             {
                 ResultAction.Load => Texts.T("booru.ui.result.short.load"),
+                ResultAction.Cancel => label,
                 ResultAction.Retry => Texts.T("booru.ui.result.short.again"),
-                ResultAction.Copy => Texts.T("booru.ui.result.short.copy"),
                 ResultAction.ShowInMedia => Texts.T("booru.ui.result.short.media"),
                 _ => null
             };
-            _mediaSidebar.AddAction(button, command.Icon, command.Label, shortLabel,
-                compact: command.Action is ResultAction.Open or ResultAction.FindSimilar, primary: primary);
+            var content = new GalleryToolbarActionContent(CommandBindings.NamedIcon(command.Icon), label)
+            {
+                FullText = label, ShortText = shortLabel, FixedSlotWidth = WorkspaceMetrics.IconNormal,
+                ReserveFull = optional ? [] :
+                    [Texts.T("booru.ui.load"), Texts.T("booru.ui.cancel"), Texts.T("booru.ui.result.short.again"),
+                        Texts.T("booru.ui.result.showInMedia")],
+                ReserveShort = optional ? [] :
+                    [Texts.T("booru.ui.result.short.load"), Texts.T("booru.ui.cancel"), Texts.T("booru.ui.result.short.again"),
+                        Texts.T("booru.ui.result.short.media")]
+            };
+            AutomationProperties.SetAutomationId(content.Label, button.Name + ":Label");
+            button.Content = content;
+            ActionLabelRow.SetOptional(button, optional);
+            if (command.WorkViewId is { } id)
+            {
+                WorkViewElement.SetId(button, optional ? "booru.panel." + id["booru.result.".Length..] : id);
+                _sidebarWorkViewButtons.Add(button);
+                ApplySidebarWorkView(button);
+            }
+            _mediaSidebar.Actions.Children.Add(button);
+            return button;
         }
+
+        static Button CreateButton(string name) => new()
+        {
+            Name = name, Focusable = true, IsTabStop = true, Height = WorkspaceMetrics.InputHeight,
+            MinHeight = 0, MinWidth = 0, BorderThickness = new Thickness(1),
+            Padding = new Thickness((WorkspaceMetrics.InputHeight - WorkspaceMetrics.IconNormal) / 2 - 1, 0),
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center
+        };
+    }
+
+    private void ApplySidebarWorkView(Button button)
+    {
+        bool visible = WorkViewGate.Visible(button, _workView);
+        if (ActionLabelRow.GetOptional(button)) ActionLabelRow.SetOffered(button, visible);
+        else button.IsVisible = visible;
     }
 
     private void ClearSidebarActions()
     {
+        _detachSidebarActionProjection?.Invoke();
+        _detachSidebarActionProjection = _refreshSidebarActions = null;
         _sidebarPostMenu?.Dispose();
         _sidebarPostMenu = null;
-        _mediaSidebar.ClearActions();
+        _mediaSidebar.Actions.Children.Clear();
         _sidebarWorkViewButtons.Clear();
     }
 
