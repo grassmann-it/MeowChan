@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
@@ -39,9 +40,11 @@ internal readonly record struct BooruPageJumpEvaluation(
 internal sealed partial class BooruWorkbenchView
 {
     private readonly StackPanel _pagerRow = new() { Name = "BooruPagerRow", MinWidth = 216, Spacing = WorkspaceMetrics.Space4 };
+    // The page menu button. List and grid: "⋯" after the inline page controls (results per page, the summary, compact: the first page).
+    // Gallery: "Page 3/20 ⌄" apart from the post arrows; its menu holds the page controls.
     private readonly Button _position = new() { Name = "BooruResultPosition" };
-    // Gallery: the arrows page through the posts and the counter between them names their range ("13/20"); the page menu stands
-    // apart without arrows. List and grid: the arrows turn pages around the page menu (booru-design-final 3.2).
+    // Gallery: the arrows page through the posts and the counter between them names their range ("13/20"). List and grid: the arrows
+    // turn pages, inline as "⏮ ‹ [3] of 20 › ⋯" (booru-design-final 3.2, r27 page controls).
     private readonly TextBlock _postCounter = new()
     {
         Name = "BooruGalleryPostCounter", Classes = { "workspace-meta", "tnum" }, TextAlignment = TextAlignment.Center,
@@ -54,7 +57,13 @@ internal sealed partial class BooruWorkbenchView
     private readonly StackPanel _resultSlots = new() { Name = "BooruResultSlots", Orientation = Orientation.Horizontal };
     private readonly TextBlock _singlePostPosition = new() { Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly ToolbarLabel _positionLabel = new(WorkspaceIcons.ChevronDown, iconAfterLabel: true);
-    private readonly StackPanel _pageChoices = new();
+    private readonly Control _positionMore = CommandBindings.IconFromKey("more-horizontal", 16, deferMask: true);
+    // The inline page controls of list and grid. The number field shows the current page and jumps on Enter.
+    private PageSteps _inlineSteps = null!;
+    // The same controls in the gallery's page menu (the gallery's row-2 arrows belong to the posts).
+    private PageSteps _menuSteps = null!;
+    // Compact list and grid drop the inline ⏮; the page menu offers the first page instead.
+    private readonly Button _firstPageChoice = new() { Name = "BooruFirstPageChoice" };
     // The first line of the page menu: the load-filter and content-rule summary that used to stand under the results.
     private readonly TextBlock _pageSummary = new()
     {
@@ -65,7 +74,6 @@ internal sealed partial class BooruWorkbenchView
     private string? _positionStatus;
     private SearchMenuTarget? _pageMenuTarget;
     private bool _canPage;
-    private readonly TextBox _jumpPage = new() { Name = "BooruPageNumber" };
     private readonly TextBlock _pageSizeLabel = new()
     {
         Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
@@ -76,9 +84,40 @@ internal sealed partial class BooruWorkbenchView
         [!MinHeightProperty] = new DynamicResourceExtension("Workspace.Layout.ControlHeight.Compact")
     };
     private bool _presentingPageSize;
+    private bool _presentingPageField;
+    // Page fields with text the user typed and has not sent: a render does not overwrite it while the field has the focus.
+    private readonly HashSet<TextBox> _editedPageFields = new();
     private bool _savingPageSize;
 
     internal Func<int, Task>? SavePageSizeAsync { get; set; }
+
+    /// <summary>⏮ First · ‹ Previous · [n] (Enter jumps) · of N (when known) · Next ›, as one set of controls.</summary>
+    private sealed class PageSteps
+    {
+        internal readonly Button First;
+        internal readonly Button Previous;
+        internal readonly Button Next;
+        internal readonly TextBox Number;
+        internal readonly TextBlock Total = new()
+        {
+            Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
+        };
+
+        internal PageSteps(string prefix, Button previous, Button next)
+        {
+            First = new Button { Name = prefix + "FirstPage", Classes = { "icon-square" } };
+            Previous = previous;
+            Next = next;
+            Number = new TextBox
+            {
+                Name = prefix + "PageNumber", Classes = { "tnum" }, TextAlignment = TextAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center, MaxLength = 6, MinWidth = 0, Padding = new Thickness(4, 0)
+            };
+            Total.Name = prefix + "PageTotal";
+            foreach (Control control in new Control[] { First, Number, Total })
+                AutomationProperties.SetAutomationId(control, control.Name);
+        }
+    }
 
     private sealed record SearchMenuTarget(object? Tab, BooruSearchView View, BooruContentProfileSnapshot? Content);
     private SearchMenuTarget CaptureSearchMenuTarget() =>
@@ -90,8 +129,20 @@ internal sealed partial class BooruWorkbenchView
         && (selected.Tag is int id ? SearchTabs.ActiveId == id : SearchTabs.ActiveId is null);
 
     private bool IsCurrentSearchMenuTarget(SearchMenuTarget target) => IsCurrentSearchSurface()
-        && ReferenceEquals(target.Tab, _tabs.SelectedItem) && ReferenceEquals(target.View, _model.Search.View)
+        && ReferenceEquals(target.Tab, _tabs.SelectedItem) && SameSearchResult(target.View, _model.Search.View)
         && ReferenceEquals(target.Content, _model.Search.PreviewContent?.Snapshot);
+
+    /// <summary>
+    /// Whether two snapshots show the same result to a menu. A row update (a preview or an original arrives, a download moves on, the
+    /// gallery asks for a sample while the pointer travels into the menu) publishes a new snapshot of the same page; an open menu must stay
+    /// open then. A new request, another page, source, mode, status or load filter retires the menu as before.
+    /// </summary>
+    internal static bool SameSearchResult(BooruSearchView menu, BooruSearchView current) => ReferenceEquals(menu, current)
+        || (menu.ResultRevision == current.ResultRevision && menu.ResultId == current.ResultId && menu.Page == current.Page
+            && menu.ProviderId == current.ProviderId && menu.InstanceId == current.InstanceId && menu.Status == current.Status
+            && menu.Mode == current.Mode && menu.LoadFilter == current.LoadFilter && menu.IsEnd == current.IsEnd
+            && menu.LastResultPage == current.LastResultPage && menu.ExecutedQuery == current.ExecutedQuery
+            && menu.ExecutedPostId == current.ExecutedPostId && menu.PagerLimits == current.PagerLimits);
 
     // The selection chip of row 2 ([✓ n ⌄], booru-design-final 3.1): its slot is kept as soon as there are hits, so the search field,
     // Search and Filter do not move with the first mark; the chip itself shows while something is marked. Its menu gives the marks a
@@ -325,11 +376,17 @@ internal sealed partial class BooruWorkbenchView
 
     private void InitializePager()
     {
+        _inlineSteps = new PageSteps("Booru", _previous, _next);
+        _menuSteps = new PageSteps("BooruMenu",
+            new Button { Name = "BooruMenuPreviousPage", Classes = { "icon-square" } },
+            new Button { Name = "BooruMenuNextPage", Classes = { "icon-square" } });
         AutomationProperties.SetAutomationId(_pagerRow, _pagerRow.Name);
         AutomationProperties.SetAutomationId(_previous, PreviousName);
         AutomationProperties.SetAutomationId(_next, NextName);
+        AutomationProperties.SetAutomationId(_menuSteps.Previous, _menuSteps.Previous.Name);
+        AutomationProperties.SetAutomationId(_menuSteps.Next, _menuSteps.Next.Name);
+        AutomationProperties.SetAutomationId(_firstPageChoice, _firstPageChoice.Name);
         AutomationProperties.SetAutomationId(_pageSummary, _pageSummary.Name);
-        AutomationProperties.SetAutomationId(_jumpPage, _jumpPage.Name);
         AutomationProperties.SetAutomationId(_pageSize, "BooruResultsPerPage");
         Grid pageSizeRow = new()
         {
@@ -337,11 +394,23 @@ internal sealed partial class BooruWorkbenchView
             Margin = new Thickness(WorkspaceMetrics.Space4, 0), Children = { _pageSizeLabel, _pageSize }
         };
         Grid.SetColumn(_pageSize, 1);
-        _jumpPage.Margin = new Thickness(WorkspaceMetrics.Space4, 0);
-        _pagerRow.Children.AddRange([_pageSummary, _pageChoices, _jumpPage, pageSizeRow]);
+        StackPanel menuSteps = new()
+        {
+            Name = "BooruMenuPageSteps", Orientation = Orientation.Horizontal, Spacing = ToolbarGap,
+            Margin = new Thickness(WorkspaceMetrics.Space4, 0),
+            Children = { _menuSteps.First, _menuSteps.Previous, _menuSteps.Number, _menuSteps.Total, _menuSteps.Next }
+        };
+        AutomationProperties.SetAutomationId(menuSteps, menuSteps.Name);
+        _menuSteps.Number.Width = 56;
+        _firstPageChoice[!ThemeProperty] = new DynamicResourceExtension("Workspace.ChoiceAction");
+        _firstPageChoice.Click += (_, _) => OpenActions.Start(() => GoToPageAsync(1, fromMenu: true), "booru.page.first");
+        _pagerRow.Children.AddRange([_pageSummary, menuSteps, _firstPageChoice, pageSizeRow]);
+        // A click menu, never a hover one: it stays open while the pointer moves into it (row updates of the same result no longer retire
+        // it, see SameSearchResult) and closes on a click outside, Escape or a choice. It opens towards the start of the row, away from
+        // the Details panel's head on the right; the presenter is the opaque choice plate (popups carry no window material).
         _pageFlyout = new Flyout
         {
-            Placement = PlacementMode.BottomEdgeAlignedLeft, Content = _pagerRow,
+            Placement = PlacementMode.BottomEdgeAlignedRight, ShowMode = FlyoutShowMode.Standard, Content = _pagerRow,
             OverlayInputPassThroughElement = _position
         };
         _pageFlyout.Bind(Flyout.FlyoutPresenterThemeProperty, _position.GetResourceObservable("Workspace.ChoiceFlyout"));
@@ -352,18 +421,20 @@ internal sealed partial class BooruWorkbenchView
         {
             SearchMenuTarget target = CaptureSearchMenuTarget();
             _pageMenuTarget = target;
-            PresentPageChoices(target);
+            PresentPageMenu(target);
         };
         _pageFlyout.Opened += (_, _) => Dispatcher.UIThread.Post(() =>
         {
-            if (_pageFlyout.IsOpen) _jumpPage.Focus(NavigationMethod.Tab);
+            if (!_pageFlyout.IsOpen) return;
+            if (_menuSteps.Number.IsEffectivelyVisible) _menuSteps.Number.Focus(NavigationMethod.Tab);
+            else if (_firstPageChoice.IsEffectivelyVisible && _firstPageChoice.IsEnabled) _firstPageChoice.Focus(NavigationMethod.Tab);
+            else if (_pageSize.IsEffectivelyEnabled) _pageSize.Focus(NavigationMethod.Tab);
         }, DispatcherPriority.Loaded);
         _pageFlyout.Closed += (_, _) =>
         {
             var target = _pageMenuTarget;
             _pageMenuTarget = null;
-            _jumpPage.Text = string.Empty;
-            SetJumpError(null);
+            ResetPageField(_menuSteps.Number);
             Dispatcher.UIThread.Post(() =>
             {
                 if (target is not null && IsCurrentSearchSurface() && ReferenceEquals(target.Tab, _tabs.SelectedItem)
@@ -375,29 +446,75 @@ internal sealed partial class BooruWorkbenchView
         };
         _previous.Click += async (_, _) => await MoveResultAsync(-1);
         _next.Click += async (_, _) => await MoveResultAsync(1);
-        foreach (Button button in new[] { _previous, _next, _position })
+        _inlineSteps.First.Click += (_, _) => OpenActions.Start(() => GoToPageAsync(1, fromMenu: false), "booru.page.first");
+        _menuSteps.First.Click += (_, _) => OpenActions.Start(() => GoToPageAsync(1, fromMenu: true), "booru.page.first");
+        _menuSteps.Previous.Click += (_, _) => OpenActions.Start(() => StepPageAsync(-1), "pagination.previous");
+        _menuSteps.Next.Click += (_, _) => OpenActions.Start(() => StepPageAsync(1), "pagination.next");
+        foreach (Button button in new[] { _previous, _next, _position, _inlineSteps.First, _menuSteps.First, _menuSteps.Previous, _menuSteps.Next })
         {
             button[!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl);
             button.MinHeight = button.MinWidth = 0;
             button.Padding = default;
         }
-        _pager.ColumnDefinitions = new("Auto,Auto,Auto,Auto");
-        Grid.SetColumn(_position, 1);
-        Grid.SetColumn(_postCounter, 1);
-        Grid.SetColumn(_singlePostPosition, 1);
-        Grid.SetColumn(_next, 2);
-        _pager.Children.AddRange([_previous, _position, _postCounter, _singlePostPosition, _next]);
-
-        _jumpPage.TextChanging += (_, _) => SetJumpError(null);
-        _jumpPage.AddHandler(KeyDownEvent, (_, e) =>
+        foreach (Control control in new Control[] { _inlineSteps.Number, _menuSteps.Number })
         {
-            if (e.Handled || ShortcutServiceCapturing() || e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None) return;
-            e.Handled = true;
-            OpenActions.Start(JumpAsync, "booru.page.jump");
-        }, RoutingStrategies.Tunnel);
+            control[!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl);
+            control.MinHeight = 0;
+        }
+        _inlineSteps.First.IsVisible = _inlineSteps.Number.IsVisible = _inlineSteps.Total.IsVisible = false;
+        // One row in tab order: ⏮ ‹ [n] of N › ⋯ in list and grid, ‹ 13/20 › Page 3/20 ⌄ in the gallery (hidden parts take no gap).
+        _pager.Children.AddRange([_inlineSteps.First, _previous, _inlineSteps.Number, _postCounter, _singlePostPosition, _inlineSteps.Total,
+            _next, _position]);
+
+        WirePageField(_inlineSteps.Number, fromMenu: false);
+        WirePageField(_menuSteps.Number, fromMenu: true);
         _pageSize.SelectionChanged += OnPageSizeChanged;
         AddHandler(KeyDownEvent, OnPageKeyDown, RoutingStrategies.Tunnel);
         KeyDown += OnResultToolsKeyDown;
+    }
+
+    /// <summary>
+    /// The page number field: it shows the current page, selects it on focus and jumps on Enter. A wrong number says why (outline, tooltip,
+    /// help text) and requests nothing; Escape or leaving the field restores the current page. Typing stays in the field: it is native text
+    /// input for the command router, so bare-key shortcuts do not fire while it has the focus.
+    /// </summary>
+    private void WirePageField(TextBox field, bool fromMenu)
+    {
+        field.TextChanging += (_, _) =>
+        {
+            if (!_presentingPageField) _editedPageFields.Add(field);
+            SetJumpError(field, null);
+        };
+        field.GotFocus += (_, _) => Dispatcher.UIThread.Post(() => { if (field.IsFocused) field.SelectAll(); }, DispatcherPriority.Input);
+        field.LostFocus += (_, _) => ResetPageField(field);
+        field.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Handled || ShortcutServiceCapturing() || e.KeyModifiers != KeyModifiers.None) return;
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                OpenActions.Start(() => JumpAsync(field, fromMenu), "booru.page.jump");
+            }
+            else if (e.Key == Key.Escape && !fromMenu && (field.Text != CurrentPageText() || field.Classes.Contains("workspace-invalid")))
+            {
+                // The first Escape restores the page; a second one is the surface's again.
+                e.Handled = true;
+                ResetPageField(field);
+                field.SelectAll();
+            }
+        }, RoutingStrategies.Tunnel);
+    }
+
+    // Without group separators: the field is parsed back as a plain whole number (EvaluateJump).
+    private string CurrentPageText() => _model.Search.View.Page.ToString(CultureInfo.CurrentCulture);
+
+    private void ResetPageField(TextBox field)
+    {
+        _editedPageFields.Remove(field);
+        _presentingPageField = true;
+        try { field.Text = CurrentPageText(); }
+        finally { _presentingPageField = false; }
+        SetJumpError(field, null);
     }
 
     internal static BooruPageJumpEvaluation EvaluateJump(string? text, BooruSearchView view)
@@ -437,52 +554,64 @@ internal sealed partial class BooruWorkbenchView
         _ => null
     };
 
-    private void SetJumpError(string? error)
+    private static void SetJumpError(TextBox field, string? error)
     {
-        _jumpPage.Classes.Set("workspace-invalid", error is not null);
-        AutomationProperties.SetHelpText(_jumpPage, error);
-        ToolTip.SetTip(_jumpPage, error);
+        field.Classes.Set("workspace-invalid", error is not null);
+        AutomationProperties.SetHelpText(field, error);
+        ToolTip.SetTip(field, error ?? Texts.T("booru.toolbar.pageNumberHint"));
     }
 
-    private Task JumpAsync()
+    private Task JumpAsync(TextBox field, bool fromMenu)
     {
-        if (_pageMenuTarget is not { } target || !IsCurrentSearchMenuTarget(target)) return Task.CompletedTask;
-        BooruPageJumpEvaluation eval = EvaluateJump(_jumpPage.Text, target.View);
-        if (eval.TargetPage is { } page) return ChangePageFromFlyoutAsync(target, page);
-        SetJumpError(JumpFeedbackText(eval));
+        if (!IsCurrentSearchSurface() || (fromMenu && (_pageMenuTarget is not { } target || !IsCurrentSearchMenuTarget(target))))
+            return Task.CompletedTask;
+        BooruPageJumpEvaluation eval = EvaluateJump(field.Text, _model.Search.View);
+        if (eval.TargetPage is { } page)
+        {
+            // The jump is under way: the next render shows the new page in the field.
+            _editedPageFields.Remove(field);
+            return GoToPageAsync(page, fromMenu);
+        }
+        // The field shows the current page: Enter on it, or on an emptied field, is no mistake.
+        if (eval.Kind is BooruPageJumpKind.Empty or BooruPageJumpKind.CurrentPage)
+        {
+            ResetPageField(field);
+            field.SelectAll();
+        }
+        else SetJumpError(field, JumpFeedbackText(eval));
         return Task.CompletedTask;
     }
 
-    private Task ChangePageFromFlyoutAsync(SearchMenuTarget target, int page)
+    /// <summary>The gallery menu's ‹ and ›: they turn pages (the row-2 arrows of the gallery turn posts).</summary>
+    private Task StepPageAsync(int delta) => IsCurrentSearchSurface() ? GoToPageAsync(_model.Search.View.Page + delta, fromMenu: true)
+        : Task.CompletedTask;
+
+    /// <summary>Every page control ends here: first, previous, next, the number field and the menu. The page is checked again now.</summary>
+    private Task GoToPageAsync(int page, bool fromMenu)
     {
-        int delta = page - target.View.Page;
-        if (!ReferenceEquals(target, _pageMenuTarget) || !IsCurrentSearchMenuTarget(target)
-            || delta == 0 || !CanGoToPage(target.View, delta)) return Task.CompletedTask;
-        _pageFlyout.Hide();
-        if (GalleryResult(target.View)) FocusGalleryStage();
+        if (!IsCurrentSearchSurface()) return Task.CompletedTask;
+        if (fromMenu && (_pageMenuTarget is not { } target || !IsCurrentSearchMenuTarget(target))) return Task.CompletedTask;
+        BooruSearchView view = _model.Search.View;
+        int delta = page - view.Page;
+        if (page < 1 || delta == 0 || !CanGoToPage(view, delta)) return Task.CompletedTask;
+        if (fromMenu) _pageFlyout.Hide();
+        if (GalleryResult(view)) FocusGalleryStage();
         return ChangePageAsync(delta, fromPagerButton: true);
     }
 
-    private void PresentPageChoices(SearchMenuTarget target)
+    private void PresentPageMenu(SearchMenuTarget target)
     {
         BooruSearchView view = target.View;
-        _pageChoices.Children.Clear();
-        int? lastPage = view.LastResultPage ?? (view.IsEnd && !view.Rows.IsEmpty ? view.Page : null);
-        if (lastPage is { } last)
-        {
-            foreach (int page in new[] { 1, view.Page - 1, view.Page, view.Page + 1, last }
-                         .Where(page => page >= 1 && page <= last).Distinct().Order())
-            {
-                AddChoice(page, Texts.T("booru.toolbar.page", page), "BooruPageChoice:" + page.ToString(CultureInfo.InvariantCulture));
-            }
-        }
-        else if (CanGoToPage(view, 1))
-            AddChoice(view.Page + 1, Texts.T("booru.ui.page.loadMore"), "BooruLoadMorePages");
-        _pageChoices.IsVisible = _pageChoices.Children.Count > 0;
+        bool gallery = GalleryResult(view);
+        // The gallery's page controls live here; list and grid have them inline, and compact rows keep only ⏮ for the menu.
+        if (_menuSteps.Number.Parent is Control steps) steps.IsVisible = gallery;
+        PresentPageSteps(_menuSteps, view, compact: false, menu: true);
+        _firstPageChoice.IsVisible = !gallery && !_inlineSteps.First.IsVisible;
+        string first = Texts.T("booru.toolbar.firstPage");
+        _firstPageChoice.Content = first;
+        AutomationProperties.SetName(_firstPageChoice, first);
+        _firstPageChoice.IsEnabled = view.Page > 1 && CanGoToPage(view, -1);
 
-        string jump = Texts.T("booru.ui.page.jump");
-        _jumpPage.PlaceholderText = jump;
-        AutomationProperties.SetName(_jumpPage, jump);
         _pageSizeLabel.Text = Texts.T("booru.ui.page.resultsPerPage");
         AutomationProperties.SetName(_pageSize, _pageSizeLabel.Text);
         int minimum = Config.BooruSearchPostsPerPageMinimum;
@@ -495,23 +624,54 @@ internal sealed partial class BooruWorkbenchView
             _pageSize.IsEnabled = CanChangePageSize(view);
         }
         finally { _presentingPageSize = false; }
+    }
 
-        void AddChoice(int page, string label, string id)
+    /// <summary>The last page when the source has told it (a short or empty page, a known end); null while more may follow.</summary>
+    private static int? KnownLastPage(BooruSearchView view) =>
+        view.LastResultPage ?? (view.IsEnd && !view.Rows.IsEmpty ? view.Page : null);
+
+    /// <summary>
+    /// Fills one set of page controls. "of N" only when N is known; while it is not, › reads "Load more" instead. A focused number field
+    /// keeps what the user is typing.
+    /// </summary>
+    private void PresentPageSteps(PageSteps steps, BooruSearchView view, bool compact, bool menu)
+    {
+        int? last = KnownLastPage(view);
+        bool previous = CanGoToPage(view, -1), next = CanGoToPage(view, 1);
+        steps.First.IsEnabled = view.Page > 1 && previous;
+        string firstLabel = Texts.T("booru.toolbar.firstPage");
+        IconButtons.Apply(steps.First, WorkspaceIcons.ChevronsLeft, firstLabel);
+        PresentPageTotal(steps, view, compact, menu);
+        string page = last is { } of ? Texts.T("booru.toolbar.pageOf", view.Page.ToString("N0", Texts.Culture), of.ToString("N0", Texts.Culture))
+            : Texts.T("booru.toolbar.page", view.Page.ToString("N0", Texts.Culture));
+        AutomationProperties.SetName(steps.Number, page);
+        steps.Number.PlaceholderText = Texts.T("booru.ui.page.jump");
+        // A page change from elsewhere (an arrow, the shortcut) shows in a focused field too, unless the user is typing in it.
+        if (!_editedPageFields.Contains(steps.Number) || !steps.Number.IsKeyboardFocusWithin)
         {
-            bool current = page == view.Page;
-            Button choice = new()
-            {
-                Content = label,
-                IsEnabled = !current && CanGoToPage(view, page - view.Page),
-                [!ThemeProperty] = new DynamicResourceExtension("Workspace.ChoiceAction")
-            };
-            choice.Classes.Set("current", current);
-            AutomationProperties.SetAutomationId(choice, id);
-            AutomationProperties.SetName(choice, label);
-            if (current) AutomationProperties.SetItemStatus(choice, Texts.T("archive.currentPage"));
-            choice.Click += (_, _) => OpenActions.Start(() => ChangePageFromFlyoutAsync(target, page), "booru.page.choose");
-            _pageChoices.Children.Add(choice);
+            bool selected = steps.Number.IsFocused && steps.Number.SelectedText == steps.Number.Text;
+            ResetPageField(steps.Number);
+            if (selected) steps.Number.SelectAll();
         }
+        if (!menu) return;
+        steps.Previous.IsEnabled = previous;
+        steps.Next.IsEnabled = next;
+        string previousLabel = Texts.T("booru.ui.page.previous");
+        string nextLabel = Texts.T(last is null && next ? "booru.toolbar.loadMorePage" : "booru.ui.page.next");
+        IconButtons.Apply(steps.Previous, "chevron-left", previousLabel);
+        IconButtons.Apply(steps.Next, "chevron-right", nextLabel);
+        foreach (Button button in new[] { steps.First, steps.Previous, steps.Next }) ToolTip.SetShowOnDisabled(button, true);
+    }
+
+    /// <summary>"of N" (compact "/N") beside the number field, only when N is known. The layout calls this too: the tier decides the form.</summary>
+    private static void PresentPageTotal(PageSteps steps, BooruSearchView view, bool compact, bool menu)
+    {
+        int? last = KnownLastPage(view);
+        steps.Total.IsVisible = (menu || steps.Number.IsVisible) && last is not null;
+        steps.Total.Text = last is { } total
+            ? compact ? "/" + total.ToString("N0", Texts.Culture) : Texts.T("booru.toolbar.pageTotal", total.ToString("N0", Texts.Culture))
+            : null;
+        AutomationProperties.SetName(steps.Total, steps.Total.Text);
     }
 
     private bool CanChangePageSize(BooruSearchView view) => SavePageSizeAsync is not null && !_savingPageSize && CanPage(view)
@@ -580,23 +740,30 @@ internal sealed partial class BooruWorkbenchView
 
     private void RenderPager(BooruSearchView view)
     {
-        if (_pageMenuTarget is { } target && !IsCurrentSearchMenuTarget(target)) _pageFlyout.Hide();
         _canPage = CanPage(view);
+        if (_pageMenuTarget is { } target && (!_canPage || !IsCurrentSearchMenuTarget(target))) _pageFlyout.Hide();
         bool gallery = GalleryResult(view);
+        bool inline = _canPage && !gallery;
         // The slot stays reserved on a search tab without hits (the row lays it out); only its content comes and goes.
         _pager.IsVisible = _canPage || gallery;
         _position.IsVisible = _canPage;
         _postCounter.IsVisible = _canPage && gallery;
         _singlePostPosition.IsVisible = !_canPage && gallery;
         _previous.IsVisible = _next.IsVisible = _canPage;
-        PlacePageMenu(gallery && _canPage);
+        // Compact rows keep ‹ [n]/N › ⋯; the first page moves into the menu.
+        _inlineSteps.First.IsVisible = inline && !_compactResults;
+        _inlineSteps.Number.IsVisible = inline;
+        if (!inline && _inlineSteps.Number.IsKeyboardFocusWithin) FocusSearchInput();
+        _position.Content = gallery ? _positionLabel : _positionMore;
         bool previousPage = CanGoToPage(view, -1), nextPage = CanGoToPage(view, 1);
         bool focusedPrevious = _previous.IsFocused, focusedNext = _next.IsFocused;
         _previous.IsEnabled = gallery ? _gallery.PreviousButton.IsEnabled : previousPage;
         _next.IsEnabled = gallery ? _gallery.NextButton.IsEnabled : nextPage;
         if (gallery && (focusedPrevious && !_previous.IsEnabled || focusedNext && !_next.IsEnabled)) FocusGalleryStage();
-        PresentNavigation(_previous, _next, gallery);
+        PresentNavigation(_previous, _next, gallery, loadMore: !gallery && nextPage && KnownLastPage(view) is null);
         if (gallery) PresentPageEnds();
+        PresentPageSteps(_inlineSteps, view, _compactResults, menu: false);
+        if (_pageFlyout.IsOpen && _pageMenuTarget is not null) PresentPageSteps(_menuSteps, view, compact: false, menu: true);
         RenderResultPosition(view, _compactResults);
     }
 
@@ -604,15 +771,20 @@ internal sealed partial class BooruWorkbenchView
     {
         bool gallery = GalleryResult(view);
         int index = _gallery.CurrentIndex + 1, count = _gallery.VisiblePostCount;
-        string page = Texts.T("booru.toolbar.page", view.Page);
-        _positionLabel.Text = compact ? Texts.T("booru.toolbar.pageShort", view.Page) : page;
+        string pageNumber = view.Page.ToString("N0", Texts.Culture);
+        int? last = KnownLastPage(view);
+        string page = last is { } of ? Texts.T("booru.toolbar.pageOf", pageNumber, of.ToString("N0", Texts.Culture))
+            : Texts.T("booru.toolbar.page", pageNumber);
+        // Gallery: "Page 3/20 ⌄" ("P. 3/20 ⌄" compact); without a known end only the page.
+        string shown = last is { } end ? Texts.T("booru.toolbar.postCounter", pageNumber, end.ToString("N0", Texts.Culture)) : pageNumber;
+        _positionLabel.Text = Texts.T(compact ? "booru.toolbar.pageShort" : "booru.toolbar.page", shown);
         _postCounter.Text = Texts.T("booru.toolbar.postCounter", index, count);
         string postName = Texts.T("booru.gallery.position", index, count);
         AutomationProperties.SetName(_postCounter, postName);
         ToolTip.SetTip(_postCounter, postName);
         _singlePostPosition.Text = Texts.T("booru.toolbar.postCounter", index, count);
         AutomationProperties.SetName(_singlePostPosition, postName);
-        string label = page + " · " + Texts.T("booru.toolbar.changePage");
+        string label = page + " · " + Texts.T(gallery ? "booru.toolbar.changePage" : "booru.toolbar.pageOptions");
         string tip = _positionStatus is null ? label : label + Environment.NewLine + _positionStatus;
         if (view.PageLimitReached)
         {
@@ -626,15 +798,6 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetHelpText(_position, tip);
         // In the gallery only the stage announces (one announcement per post); the page menu stays quiet there.
         if (gallery) AutomationProperties.SetLiveSetting(_position, AutomationLiveSetting.Off);
-    }
-
-    /// <summary>Gallery: the page menu stands after the post arrows (tab order ‹, counter, ›, page); else it sits between the page arrows.</summary>
-    private void PlacePageMenu(bool apart)
-    {
-        Grid.SetColumn(_position, apart ? 3 : 1);
-        int wanted = apart ? _pager.Children.Count - 1 : 1;
-        int current = _pager.Children.IndexOf(_position);
-        if (current >= 0 && current != wanted) _pager.Children.Move(current, wanted);
     }
 
     /// <summary>At the first or last post the disabled arrow says how to reach the other page (no arrow turns into a page change).</summary>
@@ -651,15 +814,16 @@ internal sealed partial class BooruWorkbenchView
         }
     }
 
-    private static void PresentNavigation(Button previous, Button next, bool gallery)
+    private static void PresentNavigation(Button previous, Button next, bool gallery, bool loadMore = false)
     {
         string context = gallery ? CommandCatalog.BooruInlineGallery : "booru";
         Present(previous, "chevron-left", gallery ? "gallery.previous" : "pagination.previous");
-        Present(next, "chevron-right", gallery ? "gallery.next" : "pagination.next");
+        // While the last page is unknown, › says "Load more" instead of naming a count.
+        Present(next, "chevron-right", gallery ? "gallery.next" : "pagination.next", loadMore ? Texts.T("booru.toolbar.loadMorePage") : null);
 
-        void Present(Button button, string icon, string command)
+        void Present(Button button, string icon, string command, string? name = null)
         {
-            string label = CommandCatalog.Label(command);
+            string label = name ?? CommandCatalog.Label(command);
             IconButtons.Apply(button, icon, label);
             string tip = CommandBindings.Tooltip(command, visibleLabel: label, keyContext: context);
             ToolTip.SetTip(button, tip);

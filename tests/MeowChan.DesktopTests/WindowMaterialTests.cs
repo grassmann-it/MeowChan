@@ -158,8 +158,7 @@ public sealed class WindowMaterialTests
         Assert.Equal(WindowMaterialPreferences.RestoreDelayDefault, config.WindowMaterialRestoreDelayMs);
         Assert.True(config.WindowMaterialGrain);
         Assert.True(config.DisableEffectsOnBatteryOrRdp);
-        Assert.Equal(WindowMaterialZones.TitleBar | WindowMaterialZones.Navigation | WindowMaterialZones.Popups,
-            WindowMaterialPreferences.FromConfig(config).Zones);
+        Assert.Equal(WindowMaterialZones.TitleBar | WindowMaterialZones.Navigation, WindowMaterialPreferences.FromConfig(config).Zones);
     }
 
     [Theory]
@@ -212,12 +211,16 @@ public sealed class WindowMaterialTests
     }
 
     [Theory]
-    [InlineData("{}", "TitleBar, Navigation, Popups")]
+    [InlineData("{}", "TitleBar, Navigation")]
     [InlineData("""{"WindowMaterialZones":" Docks, titleBAR, future, Docks "}""", "TitleBar, Docks")]
     [InlineData("""{"WindowMaterialZones":"None"}""", "None")]
-    [InlineData("""{"WindowMaterialZones":"31"}""", "TitleBar, Navigation, Popups")]
-    [InlineData("""{"WindowMaterialZones":null}""", "TitleBar, Navigation, Popups")]
-    [InlineData("""{"WindowMaterialZones":{}}""", "TitleBar, Navigation, Popups")]
+    [InlineData("""{"WindowMaterialZones":"31"}""", "TitleBar, Navigation")]
+    [InlineData("""{"WindowMaterialZones":null}""", "TitleBar, Navigation")]
+    [InlineData("""{"WindowMaterialZones":{}}""", "TitleBar, Navigation")]
+    // Popups was a zone in earlier builds; the stored token still loads and has no effect.
+    [InlineData("""{"WindowMaterialZones":"TitleBar, Navigation, Popups"}""", "TitleBar, Navigation")]
+    [InlineData("""{"WindowMaterialZones":"Docks, Popups"}""", "Docks")]
+    [InlineData("""{"WindowMaterialZones":"Popups"}""", "TitleBar, Navigation")]
     public void ZoneSelectionNormalizesAndRoundTrips(string json, string expected)
     {
         Config config = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!;
@@ -412,7 +415,7 @@ public sealed class WindowMaterialTests
     public void MaterialZonesStayChromeOnlyAndNeverCoverTheViewerOrVideoSurface()
     {
         // The theme tint hint reaches only these chrome zones; the viewer and video surfaces are not a material zone.
-        Assert.Equal(new[] { "None", "TitleBar", "Navigation", "Docks", "Popups", "SettingsAndAbout" },
+        Assert.Equal(new[] { "None", "TitleBar", "Navigation", "Docks", "SettingsAndAbout" },
             Enum.GetNames<WindowMaterialZones>());
     }
 
@@ -753,7 +756,7 @@ public sealed class WindowMaterialEditorTests
             Assert.Same(chromeBrush, settings.Background);
             Assert.Same(bodyBrush, content.Background);
 
-            material.Update(preferences with { Zones = WindowMaterialZones.Popups });
+            material.Update(preferences with { Zones = WindowMaterialZones.None });
             Assert.Equal(WindowTransparencyLevel.None, material.WindowLevel);
             Assert.Equal([WindowTransparencyLevel.None], window.TransparencyLevelHint);
             Assert.Same(chromeBrush, dock.Background);
@@ -777,65 +780,62 @@ public sealed class WindowMaterialEditorTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void PopupOnlyMaterialKeepsTheOwnerOpaqueAndRestoresAnOpenFlyoutWhenToggledOff(bool micaAlt) => BooruComponentDispatcher.Run(() =>
+    public void FlyoutsStayOpaqueWhileChromeMaterialIsActive(bool openBeforeMaterial) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter(overlayPopups: false);
-        WindowMaterialPopups.Install();
         var opaque = new SolidColorBrush(Colors.Black);
+        var chrome = new SolidColorBrush(Color.FromRgb(25, 28, 32));
+        var title = new Border { Background = chrome };
+        var navigation = new Border { Background = chrome };
         var anchor = new Button { Content = "Open", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left };
-        var root = new Grid { Background = opaque, Children = { anchor } };
+        var root = new Grid { Background = opaque, Children = { title, navigation, anchor } };
         var window = new Window { Content = root, Background = opaque };
         window.Resources["Workspace.Background"] = opaque;
         window.Resources["Workspace.Text"] = Brushes.White;
         window.Resources["Workspace.Muted"] = Brushes.White;
         window.Resources["Workspace.Accent"] = Brushes.White;
         var flyout = new Flyout { Content = new TextBlock { Text = "Popup" } };
-        var backdrop = new RecordingBackdrop();
         try
         {
-            using var material = new WindowMaterialPresentation(window, root, () => { })
-            {
-                Backdrop = backdrop, ReadCapabilities = static () => MicaAltCapabilities, ReadEnvironment = static _ => default,
-            };
+            using var material = new WindowMaterialPresentation(window, root, () => { },
+                new(WindowMaterialZones.TitleBar, title), new(WindowMaterialZones.Navigation, navigation))
+                { ReadEnvironment = static _ => default };
             window.Show();
             flyout.ShowAt(anchor);
             Dispatcher.UIThread.RunJobs();
+            IBrush? themed = Assert.IsType<FlyoutPresenter>(Assert.Single(window.OpenedPopups).Child).Background;
+            Assert.NotNull(themed);
+            if (!openBeforeMaterial)
+            {
+                flyout.Hide();
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            // The legacy Popups bit in a stored list is ignored; only chrome zones receive material.
+            var preferences = new WindowMaterialPreferences(WindowMaterialMode.Automatic, 80, true, false,
+                WindowMaterialPreferences.ParseZones("TitleBar, Navigation, Popups"));
+            Assert.Equal(WindowMaterialPreferences.DefaultZones, preferences.Zones);
+            material.Update(preferences);
+            window.PlatformImpl!.TransparencyLevelChanged!(WindowTransparencyLevel.AcrylicBlur);
+            Dispatcher.UIThread.RunJobs();
+            if (!openBeforeMaterial)
+            {
+                flyout.ShowAt(anchor);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Assert.Equal(WindowTransparencyLevel.AcrylicBlur, material.WindowLevel);
+            Assert.IsType<DrawingBrush>(title.Background);
+
             var plate = Assert.IsType<FlyoutPresenter>(Assert.Single(window.OpenedPopups).Child);
             var native = Assert.IsType<PopupRoot>(TopLevel.GetTopLevel(plate));
-            IBrush? original = plate.Background;
-
-            var mode = micaAlt ? WindowMaterialMode.MicaAlt : WindowMaterialMode.Automatic;
-            var preferences = new WindowMaterialPreferences(mode, 80, false, false, WindowMaterialZones.Popups);
-            material.Update(preferences);
-            var actual = micaAlt ? WindowTransparencyLevel.Mica : WindowTransparencyLevel.AcrylicBlur;
-            native.PlatformImpl!.TransparencyLevelChanged!(actual);
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(actual, material.State.Level);
-            Assert.True(material.State.Fallback);
-            Assert.Empty(backdrop.DarkMode);
-            Assert.Equal(WindowTransparencyLevel.None, material.WindowLevel);
-            Assert.Same(opaque, root.Background);
-            Assert.InRange(Assert.IsType<SolidColorBrush>(plate.Background).Color.A, (byte)204, (byte)254);
-
-            material.Update(preferences with { Zones = WindowMaterialZones.None });
-            Assert.Same(original, plate.Background);
-            Assert.Equal(WindowMaterialState.Opaque, material.State);
+            Assert.Same(themed, plate.Background);
+            Assert.DoesNotContain(native.TransparencyLevelHint, level => level != WindowTransparencyLevel.None);
         }
         finally
         {
             flyout.Hide();
             window.Close();
         }
-    });
-
-    [Fact]
-    public void PopupPlatesAreRecognizedWithoutTreatingMediaPreviewBordersAsChrome() => BooruComponentDispatcher.Run(() =>
-    {
-        Assert.True(WindowMaterialPopups.IsMaterialSurface(new FlyoutPresenter(), null));
-        Assert.True(WindowMaterialPopups.IsMaterialSurface(new MenuFlyoutPresenter(), null));
-        Assert.True(WindowMaterialPopups.IsMaterialSurface(new Border(), new ComboBox()));
-        Assert.True(WindowMaterialPopups.IsMaterialSurface(new Border(), new MenuItem()));
-        Assert.False(WindowMaterialPopups.IsMaterialSurface(new Border { Child = new Image() }, null));
     });
 
     [Fact]
@@ -918,12 +918,11 @@ public sealed class WindowMaterialEditorTests
             Assert.Equal(new WindowMaterialPreferences(WindowMaterialMode.Blur, 95, false, false), editor.WindowMaterialDraft);
             Assert.True(editor.WindowMaterialTitleBar);
             Assert.True(editor.WindowMaterialNavigation);
-            Assert.True(editor.WindowMaterialPopups);
             Assert.False(editor.WindowMaterialDocks);
             Assert.False(editor.WindowMaterialSettingsAndAbout);
             editor.WindowMaterialTitleBar = false;
             editor.WindowMaterialDocks = true;
-            Assert.Equal(WindowMaterialZones.Navigation | WindowMaterialZones.Docks | WindowMaterialZones.Popups, editor.WindowMaterialDraft.Zones);
+            Assert.Equal(WindowMaterialZones.Navigation | WindowMaterialZones.Docks, editor.WindowMaterialDraft.Zones);
             Assert.Equal(5, changes);
             Assert.Equal("Blur", config.WindowMaterial);
             Assert.Equal(87, config.WindowMaterialOpacity);
@@ -945,7 +944,7 @@ public sealed class WindowMaterialEditorTests
             Assert.Contains("Akkubetrieb", editor.WindowMaterialStatus);
             Assert.Equal("Material-Zonen", editor.WindowMaterialZonesLabel);
             Assert.Equal(new WindowMaterialPreferences(WindowMaterialMode.Blur, 95, false, false,
-                WindowMaterialZones.Navigation | WindowMaterialZones.Docks | WindowMaterialZones.Popups), editor.WindowMaterialDraft);
+                WindowMaterialZones.Navigation | WindowMaterialZones.Docks), editor.WindowMaterialDraft);
 
             editor.CancelChanges();
             Assert.Equal(WindowMaterialPreferences.FromConfig(config), editor.WindowMaterialDraft);

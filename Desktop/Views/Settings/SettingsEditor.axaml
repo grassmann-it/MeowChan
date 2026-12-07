@@ -314,13 +314,6 @@
                                                   AutomationProperties.Name="{Binding WindowMaterialDocksLabel}" AutomationProperties.HelpText="{Binding WindowMaterialZonesHint}" />
                                 </Grid>
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                    <TextBlock x:Name="WindowMaterialPopupsFieldLabel" Text="{Binding WindowMaterialPopupsLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                    <ToggleSwitch x:Name="WindowMaterialPopupsInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                  IsChecked="{Binding WindowMaterialPopups, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"
-                                                  AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialPopupsFieldLabel}"
-                                                  AutomationProperties.Name="{Binding WindowMaterialPopupsLabel}" AutomationProperties.HelpText="{Binding WindowMaterialZonesHint}" />
-                                </Grid>
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                     <TextBlock x:Name="WindowMaterialSettingsAndAboutFieldLabel" Text="{Binding WindowMaterialSettingsAndAboutLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
                                     <ToggleSwitch x:Name="WindowMaterialSettingsAndAboutInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
                                                   IsChecked="{Binding WindowMaterialSettingsAndAbout, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"

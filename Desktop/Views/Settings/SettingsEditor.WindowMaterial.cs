@@ -121,12 +121,6 @@ public partial class SettingsEditor
         set => SetWindowMaterialZone(WindowMaterialZones.Docks, value);
     }
 
-    public bool WindowMaterialPopups
-    {
-        get => HasWindowMaterialZone(WindowMaterialZones.Popups);
-        set => SetWindowMaterialZone(WindowMaterialZones.Popups, value);
-    }
-
     public bool WindowMaterialSettingsAndAbout
     {
         get => HasWindowMaterialZone(WindowMaterialZones.SettingsAndAbout);
@@ -143,7 +137,7 @@ public partial class SettingsEditor
         if (_windowMaterialZones == zones) return;
         _windowMaterialZones = zones;
         Raise([nameof(WindowMaterialTitleBar), nameof(WindowMaterialNavigation), nameof(WindowMaterialDocks),
-            nameof(WindowMaterialPopups), nameof(WindowMaterialSettingsAndAbout)]);
+            nameof(WindowMaterialSettingsAndAbout)]);
         UpdateWindowMaterialPreview();
     }
 
@@ -171,7 +165,6 @@ public partial class SettingsEditor
     public string WindowMaterialTitleBarLabel => WindowMaterialTexts.Zone(WindowMaterialZones.TitleBar);
     public string WindowMaterialNavigationLabel => WindowMaterialTexts.Zone(WindowMaterialZones.Navigation);
     public string WindowMaterialDocksLabel => WindowMaterialTexts.Zone(WindowMaterialZones.Docks);
-    public string WindowMaterialPopupsLabel => WindowMaterialTexts.Zone(WindowMaterialZones.Popups);
     public string WindowMaterialSettingsAndAboutLabel => WindowMaterialTexts.Zone(WindowMaterialZones.SettingsAndAbout);
     public string WindowMaterialPlatformHint => WindowMaterialTexts.PlatformHint;
     public string WindowMaterialOpacityLabel => Texts.T(MaterialText + "tint");
@@ -225,7 +218,7 @@ public partial class SettingsEditor
         RefreshWindowMaterialChoices(SelectedWindowMaterial?.Value ?? _config.WindowMaterial);
         Raise([nameof(WindowMaterialEffectsLabel), nameof(WindowMaterialLabel), nameof(WindowMaterialHint), nameof(WindowMaterialPlatformHint),
             nameof(WindowMaterialZonesLabel), nameof(WindowMaterialZonesHint), nameof(WindowMaterialTitleBarLabel), nameof(WindowMaterialNavigationLabel),
-            nameof(WindowMaterialDocksLabel), nameof(WindowMaterialPopupsLabel), nameof(WindowMaterialSettingsAndAboutLabel),
+            nameof(WindowMaterialDocksLabel), nameof(WindowMaterialSettingsAndAboutLabel),
             nameof(WindowMaterialOpacityLabel), nameof(WindowMaterialOpacityHint), nameof(WindowMaterialOpacityDisplayText), nameof(WindowMaterialGrainLabel),
             nameof(WindowMaterialGrainHint), nameof(WindowMaterialPauseDuringActivityLabel), nameof(WindowMaterialRestoreDelayLabel),
             nameof(WindowMaterialRestoreDelayDisplayText),

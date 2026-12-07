@@ -256,8 +256,6 @@ public partial class SettingsEditor
                 config => (config.WindowMaterialZoneMask & WindowMaterialZones.Navigation) != 0),
             Flag(WindowMaterialDocksInput, () => WindowMaterialDocks, value => WindowMaterialDocks = value,
                 config => (config.WindowMaterialZoneMask & WindowMaterialZones.Docks) != 0),
-            Flag(WindowMaterialPopupsInput, () => WindowMaterialPopups, value => WindowMaterialPopups = value,
-                config => (config.WindowMaterialZoneMask & WindowMaterialZones.Popups) != 0),
             Flag(WindowMaterialSettingsAndAboutInput, () => WindowMaterialSettingsAndAbout, value => WindowMaterialSettingsAndAbout = value,
                 config => (config.WindowMaterialZoneMask & WindowMaterialZones.SettingsAndAbout) != 0),
             new(WindowMaterialOpacityInput.Name!, config => WindowMaterialOpacity == config.WindowMaterialOpacity, config => WindowMaterialOpacity = config.WindowMaterialOpacity),

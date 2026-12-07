@@ -271,16 +271,32 @@ internal sealed partial class BooruWorkbenchView
             _view._mediaToggle.Width = _searchTier < IconDetailsTier ? detailsText : h;
 
             _view._previous.Width = _view._next.Width = h;
-            _view._pager.ColumnSpacing = ToolbarGap;
+            _view._pager.Spacing = ToolbarGap;
             double counter = NaturalCounterWidth();
             _view._postCounter.Width = counter;
-            bool apart = Grid.GetColumn(_view._position) == 3;
+            bool gallery = _view._postCounter.IsVisible;
             double pageGap = compact ? ToolbarGap : GalleryPageMenuGap;
-            _view._position.Margin = apart ? new Thickness(pageGap - ToolbarGap, 0, 0, 0) : default;
-            _view._position.Width = apart
-                ? Math.Max(h, slots.Navigation - 2 * h - 2 * ToolbarGap - counter - pageGap)
-                : Math.Max(h, slots.Navigation - 2 * (h + ToolbarGap));
-            ((IconGlyph)_view._positionLabel.Icon).SlotSize = h <= 28 ? WorkspaceMetrics.ChevronCompact : WorkspaceMetrics.ChevronNormal;
+            _view._position.Margin = gallery ? new Thickness(pageGap - ToolbarGap, 0, 0, 0) : default;
+            if (gallery)
+                _view._position.Width = Math.Max(h, slots.Navigation - 2 * h - 2 * ToolbarGap - counter - pageGap);
+            else
+            {
+                // ⏮ ‹ [n] of N › ⋯ (compact ‹ [n]/N › ⋯): the buttons are squares, "of N" is as wide as the highest page in this
+                // language, the field takes the rest, so the slot keeps its width whatever the page.
+                bool first = !compact;
+                PageSteps steps = _view._inlineSteps;
+                steps.First.Width = _view._position.Width = h;
+                double total = NaturalTotalWidth(compact);
+                steps.Total.Width = total;
+                int buttons = first ? 4 : 3;
+                double gaps = (buttons + 1) * ToolbarGap;
+                steps.Number.Width = Math.Max(36, slots.Navigation - buttons * h - total - gaps);
+                // The tier is decided here, not when the result renders: a resize alone turns ⏮ and "of N" on or off.
+                steps.First.IsVisible = first && steps.Number.IsVisible;
+                PresentPageTotal(steps, _view._model.Search.View, compact, menu: false);
+            }
+            if (_view._positionLabel.Icon is IconGlyph chevron)
+                chevron.SlotSize = h <= 28 ? WorkspaceMetrics.ChevronCompact : WorkspaceMetrics.ChevronNormal;
             _view.RenderResultPosition(_view._model.Search.View, compact);
         }
 
@@ -303,6 +319,19 @@ internal sealed partial class BooruWorkbenchView
             _counterMeasure.FontWeight = _view._postCounter.FontWeight;
             _counterMeasure.Measure(Avalonia.Size.Infinity);
             return Math.Ceiling(_counterMeasure.DesiredSize.Width) + WorkspaceTokens.Space(4);
+        }
+
+        /// <summary>"of 1,000" (compact "/1,000") for the highest page a search can reach, in the current language.</summary>
+        private double NaturalTotalWidth(bool compact)
+        {
+            string highest = Config.BooruSearchPagesMaximum.ToString("N0", Texts.Culture);
+            _counterMeasure.Text = compact ? "/" + highest : Texts.T("booru.toolbar.pageTotal", highest);
+            TextBlock total = _view._inlineSteps.Total;
+            _counterMeasure.FontFamily = total.FontFamily;
+            _counterMeasure.FontSize = total.FontSize;
+            _counterMeasure.FontWeight = total.FontWeight;
+            _counterMeasure.Measure(Avalonia.Size.Infinity);
+            return Math.Ceiling(_counterMeasure.DesiredSize.Width) + WorkspaceTokens.Space(2);
         }
 
         private double NaturalSourceWidth()

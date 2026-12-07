@@ -117,7 +117,8 @@ internal sealed class WindowMaterialDemo : Window
         _sidebarTitle.Text = Texts.T(WindowMaterialTexts.Prefix + "sidebar");
         _cardsTitle.Text = Texts.T(WindowMaterialTexts.Prefix + "cards");
         _listTitle.Text = Texts.T(WindowMaterialTexts.Prefix + "list");
-        _popupLabel.Text = WindowMaterialTexts.Zone(WindowMaterialZones.Popups);
+        // The dock button opens an ordinary opaque menu over the material dock; popups never use material.
+        _popupLabel.Text = WindowMaterialTexts.Zone(WindowMaterialZones.Docks);
         AutomationProperties.SetName(_popupButton, _popupLabel.Text);
         _popupItem.Header = Texts.T(WindowMaterialTexts.Prefix + "demo");
         _sidebarDownloads.Text = _downloadCard.Text = Texts.T("nav.downloads");

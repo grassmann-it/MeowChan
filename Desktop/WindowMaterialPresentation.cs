@@ -41,7 +41,6 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
     private bool _videoVisible;
     private WindowMaterialPause _activityPause;
     private WindowMaterialCapabilities _capabilities;
-    private WindowMaterialPopups? _popups;
     private IReadOnlyList<WindowTransparencyLevel> _windowHints = WindowMaterialPolicy.Opaque;
     private DispatcherTimer? _timer;
     private bool _observing;
@@ -91,10 +90,8 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         _windowZones = WindowMaterialZones.None;
         foreach (WindowMaterialSurface surface in surfaces)
             _windowZones |= surface.Zone & visibleZones & settings.Zones;
-        bool wantsPopups = settings.Includes(WindowMaterialZones.Popups);
         WindowMaterialUnavailable unavailable = settings.WantsBackdrop ? _capabilities.Unavailable(settings.Mode) : default;
-        if (!settings.WantsBackdrop || unavailable != WindowMaterialUnavailable.None
-            || (_windowZones == WindowMaterialZones.None && !wantsPopups))
+        if (!settings.WantsBackdrop || unavailable != WindowMaterialUnavailable.None || _windowZones == WindowMaterialZones.None)
         {
             Stop();
             Publish(new(None, unavailable));
@@ -121,22 +118,13 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
             UpdateTint();
         }
         else if (settingsChanged) UpdateTint();
-        if (wantsPopups)
-        {
-            if (_popups == null)
-            {
-                _popups = new(window, RefreshEnvironment);
-                _popups.AttachOpenPopups();
-            }
-        }
-        else ReleasePopups();
         RefreshEnvironment();
     }
 
     private void RefreshEnvironment()
     {
         if (!_observing || window.PlatformImpl == null) return;
-        if (_alpha == byte.MaxValue || (_windowZones == WindowMaterialZones.None && _popups?.HasOpenPopup != true))
+        if (_alpha == byte.MaxValue || _windowZones == WindowMaterialZones.None)
         {
             RefreshSurfaces(WindowMaterialPolicy.Opaque);
             Publish(new(None));
@@ -168,11 +156,11 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
     private WindowTransparencyLevel RefreshSurfaces(IReadOnlyList<WindowTransparencyLevel> hints, bool micaAlt = false,
         bool activityPaused = false)
     {
-        // The tabbed system backdrop is for full windows. Native menus and flyouts use Avalonia Mica.
-        var popupHints = micaAlt ? WindowMaterialPolicy.Hints(WindowMaterialMode.Mica, _capabilities) : hints;
+        // Mica Alt falls back to Avalonia Mica when the tabbed system backdrop cannot be applied. Popups always stay opaque.
+        var fallbackHints = micaAlt ? WindowMaterialPolicy.Hints(WindowMaterialMode.Mica, _capabilities) : hints;
         bool useWindow = _windowZones != WindowMaterialZones.None && (!micaAlt || window.IsVisible);
         bool tryMicaAlt = useWindow && micaAlt && !_micaAltFailed;
-        var windowHints = !useWindow ? WindowMaterialPolicy.Opaque : tryMicaAlt ? hints : popupHints;
+        var windowHints = !useWindow ? WindowMaterialPolicy.Opaque : tryMicaAlt ? hints : fallbackHints;
         if (!tryMicaAlt) ClearMicaAlt();
         if (ReferenceEquals(windowHints, WindowMaterialPolicy.Opaque) && !activityPaused) RestoreOpaqueSurfaces();
         if (activityPaused && useWindow) PaintSurfaces(_windowZones, OpaqueTint(), exposeBackdrop: false);
@@ -184,17 +172,12 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
             // Keep the fallback for this selection so later refreshes do not alternate the effects.
             _micaAltFailed = true;
             ClearMicaAlt();
-            SetHints(popupHints);
-            WindowLevel = WindowMaterialPolicy.EffectiveLevel(popupHints, window.ActualTransparencyLevel);
+            SetHints(fallbackHints);
+            WindowLevel = WindowMaterialPolicy.EffectiveLevel(fallbackHints, window.ActualTransparencyLevel);
         }
         if (WindowLevel != None) PaintSurfaces(_windowZones, MaterialBrush(), exposeBackdrop: true);
         else if (!activityPaused || !useWindow) RestoreOpaqueSurfaces();
-
-        WindowTransparencyLevel popupLevel = None;
-        if (_popups?.HasOpenPopup == true)
-            popupLevel = _popups.Refresh(popupHints, activityPaused ? OpaqueTint()
-                : ReferenceEquals(popupHints, WindowMaterialPolicy.Opaque) ? null : MaterialBrush());
-        return WindowLevel != None ? WindowLevel : popupLevel;
+        return WindowLevel;
     }
 
     private bool TryApplyMicaAlt()
@@ -234,7 +217,7 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
     {
         if (window.IsVisible && (state.Level != None || state.Pause != WindowMaterialPause.None)) _timer?.Start();
         else _timer?.Stop();
-        // WindowLevel can change while a popup achieves the same state as the window.
+        // Report a WindowLevel change even when the published state is equal.
         if (State == state && _reportedWindowLevel == WindowLevel) return;
         _reportedWindowLevel = WindowLevel;
         State = state;
@@ -259,18 +242,11 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         window.Activated -= OnNativeWindowChanged;
         window.Deactivated -= OnNativeWindowChanged;
         window.ScalingChanged -= OnNativeWindowChanged;
-        ReleasePopups();
         RestoreOpaqueSurfaces();
         ClearMicaAlt();
         SetHints(WindowMaterialPolicy.Opaque);
         WindowLevel = None;
         Tint = default;
-    }
-
-    private void ReleasePopups()
-    {
-        _popups?.Dispose();
-        _popups = null;
     }
 
     public void Dispose() => Stop();

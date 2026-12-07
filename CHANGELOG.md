@@ -22,8 +22,8 @@
   Acrylic, then Blur, then opaque), **Mica (Windows 11)**, **Mica Alt
   (experimental, Windows 11 build 22621 or later)**, **Acrylic**, **Blur** or
   **Transparent**. Material is an accent only: choose which chrome areas use it
-  (title bar, sidebar and navigation, docks and toolbars, popups, settings and
-  About); content, the viewer, gallery grids and video stay opaque. Set the
+  (title bar, sidebar and navigation, docks and toolbars, settings and About);
+  content, the viewer, gallery grids, video, menus and popups stay opaque. Set the
   opacity (default 80%, range 50–100%) and a subtle grain. Effects pause in
   full screen, high contrast, system power saving, reduced transparency and
   while a video is visible, and optionally on battery or in remote sessions.

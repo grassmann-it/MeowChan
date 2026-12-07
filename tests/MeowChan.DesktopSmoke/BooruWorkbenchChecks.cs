@@ -164,7 +164,8 @@ internal static partial class BooruWorkbenchChecks
             Require(text.Contains("Post #101", StringComparison.Ordinal), "Result card lacks the post number.");
             Flyout firstPager = OpenPageFlyout(page);
             Control pager = (Control)firstPager.Content!;
-            Require(Equals(FindById<Button>(pager, "BooruLoadMorePages").Content, Texts.T("booru.ui.page.loadMore")),
+            Require(AutomationProperties.GetName(FindById<Button>(page, BooruWorkbenchView.NextName)) == Texts.T("booru.toolbar.loadMorePage")
+                    && !FindById<TextBlock>(page, "BooruPageTotal").IsVisible,
                 "The pager did not offer to load more when the last page was unknown.");
             Require(Equals(FindById<ComboBox>(pager, "BooruResultsPerPage").SelectedItem, searchView.PagerLimits.PostsPerPage),
                 "The page-size picker did not show the effective page size.");
@@ -939,17 +940,24 @@ internal static partial class BooruWorkbenchChecks
         Button previous = FindById<Button>(page, BooruWorkbenchView.PreviousName);
         Button next = FindById<Button>(page, BooruWorkbenchView.NextName);
         Button info = FindById<Button>(page, "BooruResultPosition");
+        Button first = FindById<Button>(page, "BooruFirstPage");
+        TextBox number = FindById<TextBox>(page, "BooruPageNumber");
         Rect left = SearchLayoutBounds(previous, owner), right = SearchLayoutBounds(next, owner), label = SearchLayoutBounds(info, owner);
+        Rect field = SearchLayoutBounds(number, owner);
+        bool hasFirst = first.IsEffectivelyVisible;
+        Rect start = hasFirst ? SearchLayoutBounds(first, owner) : left;
         // booru-design-final 3.1: the navigation is a slot of toolbar row 2, beside the search; the results start right under it.
         Rect search = SearchLayoutBounds(Find<Control>(page, "BooruSearchToolbar"), owner);
         Rect tools = SearchLayoutBounds(Find<Control>(page, "BooruResultSlots"), owner);
         Rect viewport = SearchLayoutBounds(Find<ScrollViewer>(page, "BooruResultScroll"), owner);
+        // r27, list: ⏮ ‹ [n] (of N) › ⋯ in one row with 6 DIP gaps.
         Require(left.Size == new Size(WorkspaceMetrics.InputHeight, WorkspaceMetrics.InputHeight) && right.Size == left.Size
             && Math.Abs(left.Center.Y - right.Center.Y) <= 1 && Math.Abs(label.Center.Y - left.Center.Y) <= 1
-            && Math.Abs(label.Left - left.Right - 6) <= 1 && Math.Abs(right.Left - label.Right - 6) <= 1
-            && Math.Abs(tools.Center.Y - search.Center.Y) <= 1 && tools.Left >= search.Right && Math.Abs(left.Left - tools.Left) <= 1
+            && Math.Abs(field.Center.Y - left.Center.Y) <= 1 && Math.Abs(field.Left - left.Right - 6) <= 1 && right.Left >= field.Right + 5
+            && Math.Abs(label.Left - right.Right - 6) <= 1 && (!hasFirst || Math.Abs(left.Left - start.Right - 6) <= 1)
+            && Math.Abs(tools.Center.Y - search.Center.Y) <= 1 && tools.Left >= search.Right && Math.Abs(start.Left - tools.Left) <= 1
             && Math.Abs(viewport.Top - search.Bottom - 8) <= 2 && !FindById<Control>(page, BooruWorkbenchView.NoticeBandName).IsVisible,
-            $"The pager is misaligned or a line stands under the results: previous={left}, label={label}, next={right}, search={search}, tools={tools}, viewport={viewport}");
+            $"The pager is misaligned or a line stands under the results: first={start}, previous={left}, field={field}, options={label}, next={right}, search={search}, tools={tools}, viewport={viewport}");
     }
 
     private static Rect SearchLayoutBounds(Control control, Window owner)
@@ -1239,9 +1247,9 @@ internal static partial class BooruWorkbenchChecks
             Require(Selected("101") && Selected("102"), "A queue event cleared a mark hidden by the active filter.");
             ChooseFilter(BooruLoadFilter.ToLoad);
             await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 0);
-            Flyout pager = OpenPageFlyout(page);
             await SettleAsync(window);
-            TextBox jump = FindById<TextBox>((Control)pager.Content!, "BooruPageNumber");
+            // List and grid carry the page number inline (r27), also while the local filter hides every hit.
+            TextBox jump = FindById<TextBox>(page, "BooruPageNumber");
             Require(jump.Focus(), "The empty local filter lost keyboard access to the page number.");
             jump.Text = "2";
             Press(jump, Key.Enter);
