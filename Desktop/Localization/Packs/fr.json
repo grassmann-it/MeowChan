@@ -1848,6 +1848,8 @@
     "detail.infoAdaptiveInterval": "Adaptatif · {0:N0}–{1}",
     "detail.infoDownloadStatus": "État du téléchargement",
     "detail.infoOpeningPost": "Message initial",
+    "detail.infoShowPosts": "Afficher les messages",
+    "detail.infoShowMedia": "Afficher les médias",
     "detail.infoRetry": "Réessayer",
     "detail.infoProblems": "Problèmes",
     "detail.problemsTab": "Problèmes ({0})",

@@ -64,6 +64,7 @@ public partial class MainWindow
             if (!watcher && _inspectorSessionTab == InspectorDetailTab.Problems) _inspectorSessionTab = InspectorDetailTab.Info;
         }
         InspectorProblemsTab.IsVisible = hasProblems;
+        ArrangeInspectorTabs();
         RestoreInspectorTab();
         if (focusTab) FocusInspectorPreviewTabs();
 

@@ -1820,6 +1820,8 @@
     "detail.infoAdaptiveInterval": "可変 · {0:N0}～{1}",
     "detail.infoDownloadStatus": "ダウンロード状況",
     "detail.infoOpeningPost": "最初の投稿",
+    "detail.infoShowPosts": "投稿を表示",
+    "detail.infoShowMedia": "メディアを表示",
     "detail.infoRetry": "再試行",
     "detail.infoProblems": "問題",
     "detail.problemsTab": "問題（{0} 件）",

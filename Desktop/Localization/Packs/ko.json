@@ -1820,6 +1820,8 @@
     "detail.infoAdaptiveInterval": "가변 · {0:N0}–{1}",
     "detail.infoDownloadStatus": "다운로드 상태",
     "detail.infoOpeningPost": "첫 게시물",
+    "detail.infoShowPosts": "게시물 보기",
+    "detail.infoShowMedia": "미디어 보기",
     "detail.infoRetry": "다시 시도",
     "detail.infoProblems": "문제",
     "detail.problemsTab": "문제({0}개)",

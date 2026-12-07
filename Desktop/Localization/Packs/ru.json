@@ -1868,6 +1868,8 @@
     "detail.infoAdaptiveInterval": "Адаптивный · {0:N0}–{1}",
     "detail.infoDownloadStatus": "Состояние загрузки",
     "detail.infoOpeningPost": "Первый пост",
+    "detail.infoShowPosts": "Показать посты",
+    "detail.infoShowMedia": "Показать медиа",
     "detail.infoRetry": "Повторить попытку",
     "detail.infoProblems": "Проблемы",
     "detail.problemsTab": "Проблемы ({0})",

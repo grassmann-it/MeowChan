@@ -208,7 +208,7 @@ public sealed class DownloadsWatcherPolishTests
         [
             "InspectorTitle", "InspectorActionRow",
             "InspectorReadPosts", "InspectorPauseButton", "InspectorCheckButton", "InspectorFolderAction",
-            "InspectorBrowserAction", "InspectorMoreActions", "InspectorProgress", "InspectorProgressBar",
+            "InspectorBrowserAction", "InspectorMoreActions", "InspectorProgressBar",
             "InspectorPreviewHeader", "InspectorInfoTab", "InspectorPostTab", "InspectorMediaSettings"
         ];
         Control[] controls = names.Select(fixture.Find<Control>).ToArray();

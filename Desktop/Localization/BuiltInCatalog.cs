@@ -388,6 +388,8 @@ internal static class BuiltInCatalog
         ("detail.infoAdaptiveInterval", "Adaptive · {0:N0}–{1}", "Adaptiv · {0:N0}–{1}"),
         ("detail.infoDownloadStatus", "Download status", "Download-Status"),
         ("detail.infoOpeningPost", "Opening post", "Originalpost"),
+        ("detail.infoShowPosts", "Show posts", "Posts anzeigen"),
+        ("detail.infoShowMedia", "Show media", "Medien anzeigen"),
         ("detail.infoRetry", "Retry", "Erneut versuchen"),
         ("detail.infoProblems", "Problems", "Probleme"),
         ("detail.problemsTab", "Problems ({0})", "Probleme ({0})"),

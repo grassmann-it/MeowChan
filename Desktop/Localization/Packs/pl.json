@@ -1592,6 +1592,8 @@
     "detail.infoAdaptiveInterval": "Adaptacyjny · {0:N0}–{1}",
     "detail.infoDownloadStatus": "Stan pobierania",
     "detail.infoOpeningPost": "Pierwszy post",
+    "detail.infoShowPosts": "Pokaż posty",
+    "detail.infoShowMedia": "Pokaż multimedia",
     "detail.infoRetry": "Spróbuj ponownie",
     "detail.infoProblems": "Problemy",
     "detail.problemsTab": "Problemy ({0})",

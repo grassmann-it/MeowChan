@@ -135,9 +135,24 @@ public partial class MainWindow
         InspectorInfoWatchSettings.Content = watchSettings;
         ToolTip.SetTip(InspectorInfoWatchSettings, watchSettings);
         AutomationProperties.SetName(InspectorInfoWatchSettings, watchSettings);
+        // The same icon and words as "Open in reader" under a post, drawn like the other card actions of this tab.
+        CommandBindings.EnsureIconBeforeText(InspectorInfoOpenPost, CommandCatalog.Get("thread.read").Icon, wrapLabel: true);
         string openPost = Texts.T("detail.openRecentPost");
-        InspectorInfoOpenPost.Content = new TextBlock { Text = openPost, TextWrapping = TextWrapping.Wrap, TextDecorations = TextDecorations.Underline };
+        InspectorInfoOpenPost.Content = openPost;
+        ToolTip.SetTip(InspectorInfoOpenPost, openPost);
+        ToolTip.SetShowOnDisabled(InspectorInfoOpenPost, true);
         AutomationProperties.SetName(InspectorInfoOpenPost, openPost);
+        foreach ((Button tile, TextBlock label, string tip) in new[]
+                 {
+                     (InspectorInfoPostsTile, InspectorInfoPostsLabel, "detail.infoShowPosts"),
+                     (InspectorInfoMediaTile, InspectorInfoMediaLabel, "detail.infoShowMedia")
+                 })
+        {
+            // The tile announces what it does; its number and label stay readable through the value's own name.
+            ToolTip.SetTip(tile, Texts.T(tip));
+            AutomationProperties.SetName(tile, Texts.T(tip));
+            AutomationProperties.SetHelpText(tile, Texts.T(label.Tag as string ?? string.Empty));
+        }
         AutomationProperties.SetName(InspectorPreviewTabs, Texts.T("detail.previewTabs"));
         InspectorMediaShowAll.Content = Texts.T("detail.showAll");
         ToolTip.SetTip(InspectorMediaShowAll, Texts.T("detail.showAll"));

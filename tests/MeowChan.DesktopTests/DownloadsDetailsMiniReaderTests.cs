@@ -78,7 +78,7 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
             tabs.Items.OfType<TabItem>().Where(tab => tab.IsVisible).Select(tab => tab.Name));
         Assert.Same(fixture.Find<TabItem>("InspectorInfoTab"), tabs.SelectedItem);
         Assert.True(fixture.Find<Control>("InspectorInfoBody").IsEffectivelyVisible);
-        Assert.True(fixture.Find<Control>("InspectorProgress").IsEffectivelyVisible);
+        Assert.True(fixture.Find<Control>("InspectorCondensedStatistics").IsEffectivelyVisible);
         Assert.Null(fixture.Window.FindControl<Control>("InspectorPreviewGrip"));
         Assert.Null(fixture.Window.FindControl<Control>("InspectorPreviewCollapse"));
 

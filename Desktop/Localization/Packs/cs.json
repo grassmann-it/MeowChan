@@ -1593,6 +1593,8 @@
     "detail.infoAdaptiveInterval": "Adaptivní · {0:N0}–{1}",
     "detail.infoDownloadStatus": "Stav stahování",
     "detail.infoOpeningPost": "Úvodní příspěvek",
+    "detail.infoShowPosts": "Zobrazit příspěvky",
+    "detail.infoShowMedia": "Zobrazit média",
     "detail.infoRetry": "Zkusit znovu",
     "detail.infoProblems": "Problémy",
     "detail.problemsTab": "Problémy ({0})",

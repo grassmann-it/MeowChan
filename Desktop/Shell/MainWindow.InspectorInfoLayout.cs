@@ -19,15 +19,15 @@ public partial class MainWindow
     {
         double width = InspectorLayout.Bounds.Width;
         bool wide = width >= InspectorInfoWideWidth || _downloadsDetailsAtBottom && InspectorCompactContent;
-        bool medium = width >= InspectorInfoMediumWidth && !wide;
+        // Below the wide tier the counts share one row and the two check times the next, at every width.
+        bool medium = !wide;
         InspectorInfoBody.Classes.Set("inspector-info-wide", width >= InspectorInfoMediumWidth);
 
         Control[] tiles = InspectorThreadInfo.Children.Where(child => child.IsVisible).ToArray();
         int checks = tiles.Count(tile => tile.Classes.Contains("inspector-info-check"));
         int measures = tiles.Length - checks;
-        // The middle tier shares columns so both rows can fill the width with equal tiles.
-        int columns = wide ? tiles.Length : 2;
-        int rows = wide ? 1 : (tiles.Length + 1) / 2;
+        // The two rows share columns so both can fill the width with equal tiles.
+        int columns = tiles.Length, rows = 1;
         if (medium)
         {
             columns = checks == 2 && measures % 2 == 1 ? measures * checks : System.Math.Max(measures, checks);

@@ -233,10 +233,11 @@ internal static class ShowcaseCaptures
             {
                 window.UpdateLayout();
                 SelectableTextBlock progress = window.FindControl<SelectableTextBlock>("InspectorProgress")!;
+                TextBlock shown = window.FindControl<TextBlock>("InspectorCondensedStatistics")!;
                 Button problems = window.FindControl<Button>("InspectorProblemsChip")!;
                 SelectableTextBlock context = window.FindControl<SelectableTextBlock>("InspectorContext")!;
                 return window.FindControl<Border>("WorkspaceInspector")!.IsEffectivelyVisible
-                    && progress.IsEffectivelyVisible && progress.Bounds.Width > 0
+                    && shown.IsEffectivelyVisible && shown.Bounds.Width > 0
                     && progress.Text == Texts.T("detail.statistics", waiting.CompletedMedia, waiting.SelectedMedia,
                         Math.Max(0, waiting.SelectedMedia - waiting.CompletedMedia), waiting.Queued, waiting.Active)
                     && problems.IsEffectivelyVisible && Equals(problems.Content, Texts.Count("detail.problemCount", 1))

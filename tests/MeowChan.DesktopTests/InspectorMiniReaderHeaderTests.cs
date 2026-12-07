@@ -87,6 +87,114 @@ public sealed class InspectorMiniReaderHeaderTests
     });
 
     [Fact]
+    public void CompactHeadKeepsTitleStatusProgressAndActionsAboveEqualTabs() => RunWithGrid(fixture =>
+    {
+        MainWindow window = fixture.Window;
+        window.PlatformImpl!.Resize(new Size(1280, 720), WindowResizeReason.User);
+        DesktopThreadEntry thread = Thread(1);
+        fixture.ShowThreads([thread with { Snapshot = thread.Snapshot with
+        {
+            KnownMedia = 96, CompletedMedia = 96, Title = string.Join(" ", Enumerable.Repeat("Long thread title", 12))
+        } }]);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+
+        Grid layout = fixture.Find<Grid>("InspectorLayout");
+        Assert.True(layout.Bounds.Width < 640, layout.Bounds.ToString());
+        Rect In(Control control) => new(control.TranslatePoint(default, layout)!.Value, control.Bounds.Size);
+
+        // Line 1: the title alone beside the close button, cut with an ellipsis; no "Details" heading takes a line of its own.
+        SelectableTextBlock title = fixture.Find<SelectableTextBlock>("InspectorTitle");
+        Button close = fixture.Find<Button>("InspectorCloseButton");
+        Assert.False(fixture.Find<TextBlock>("InspectorHeading").IsHitTestVisible);
+        Assert.Equal(1, title.MaxLines);
+        Assert.Equal(Avalonia.Media.TextWrapping.NoWrap, title.TextWrapping);
+        Assert.InRange(Math.Abs(In(title).Center.Y - In(close).Center.Y), 0, 3);
+        Assert.True(In(title).Right <= In(close).Left, $"{In(title)} / {In(close)}");
+        Assert.Contains("Long thread title", ToolTip.GetTip(title) as string);
+
+        // Line 2: source, the status at its natural width, the compact progress.
+        Control source = fixture.Find<Control>("InspectorSource");
+        Border pill = fixture.Find<Border>("InspectorStatusChip");
+        TextBlock status = fixture.Find<TextBlock>("InspectorStatus");
+        TextBlock progress = fixture.Find<TextBlock>("InspectorCondensedStatistics");
+        Assert.True(progress.IsEffectivelyVisible);
+        Assert.False(fixture.Find<Control>("InspectorProgress").IsEffectivelyVisible);
+        string statistics = fixture.Find<TextBlock>("InspectorProgress").Text!;
+        Assert.StartsWith("96/", statistics);
+        Assert.StartsWith("96/", progress.Text);
+        Assert.Contains(statistics, ToolTip.GetTip(progress) as string);
+        Assert.True(In(source).Top >= In(title).Bottom - 1);
+        Assert.InRange(Math.Abs(In(source).Center.Y - In(pill).Center.Y), 0, 1);
+        Assert.InRange(Math.Abs(In(progress).Center.Y - In(pill).Center.Y), 0, 2);
+        Assert.True(In(source).Right <= In(pill).Left && In(pill).Right <= In(progress).Left);
+        Assert.Equal(Avalonia.Media.TextAlignment.Center, status.TextAlignment);
+        Assert.InRange(pill.Bounds.Width - status.DesiredSize.Width, 0, 20);
+        // The lines below the title use the width under the close button too.
+        Assert.True(In(progress).Right > In(close).Left);
+
+        // Line 3: the actions; then the thin bar and the tabs follow at once.
+        ActionLabelRow actions = fixture.Find<ActionLabelRow>("InspectorActionRow");
+        Control bar = fixture.Find<Control>("InspectorProgressBar");
+        Control tabsRow = fixture.Find<Control>("InspectorPreviewHeader");
+        Assert.True(In(actions).Top >= In(pill).Bottom);
+        Assert.Equal(In(fixture.Find<Button>("InspectorReadPosts")).Center.Y, In(fixture.Find<Button>("InspectorMoreActions")).Center.Y, 1);
+        Assert.InRange(In(bar).Top - In(actions).Bottom, 0, 8);
+        Assert.InRange(In(tabsRow).Top - In(bar).Bottom, 0, 8);
+        Assert.True(In(tabsRow).Top <= 120, In(tabsRow).ToString());
+
+        // Equal segments that fill the row up to the settings button, with or without the Problems tab.
+        TabItem info = fixture.Find<TabItem>("InspectorInfoTab");
+        TabItem posts = fixture.Find<TabItem>("InspectorPostTab");
+        TabItem media = fixture.Find<TabItem>("InspectorMediaTab");
+        TabItem problems = fixture.Find<TabItem>("InspectorProblemsTab");
+        Control settings = fixture.Find<Control>("InspectorMediaSettings");
+        void AssertSegments(params TabItem[] tabs)
+        {
+            fixture.Layout();
+            Assert.Equal(In(tabsRow).Left, In(tabs[0]).Left, 1);
+            for (int index = 1; index < tabs.Length; index++)
+            {
+                Assert.Equal(tabs[0].Bounds.Width, tabs[index].Bounds.Width, 1);
+                Assert.Equal(In(tabs[index - 1]).Right, In(tabs[index]).Left, 1);
+            }
+            Assert.InRange(In(settings).Left - In(tabs[^1]).Right, 0, 4);
+        }
+        AssertSegments(info, posts, media);
+        Assert.True(info.IsSelected);
+        problems.IsVisible = true;
+        AssertSegments(info, problems, posts, media);
+        problems.IsVisible = false;
+        AssertSegments(info, posts, media);
+
+        // Replies is gone; the Media count is a button that opens its tab, the plain tiles are not.
+        Assert.Null(window.FindControl<Control>("InspectorInfoReplies"));
+        Button mediaTile = fixture.Find<Button>("InspectorInfoMediaTile");
+        Assert.Equal("96", fixture.Find<TextBlock>("InspectorInfoMedia").Text);
+        Assert.True(mediaTile.IsEffectivelyVisible);
+        Assert.True(mediaTile.Focusable);
+        Assert.Equal(Texts.T("detail.infoShowMedia"), ToolTip.GetTip(mediaTile));
+        Assert.Equal(Texts.T("detail.infoShowMedia"), AutomationProperties.GetName(mediaTile));
+        Assert.NotNull(mediaTile.Cursor);
+        mediaTile.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        fixture.Layout();
+        Assert.Same(media, fixture.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
+        Assert.True(fixture.Find<Control>("InspectorMediaBody").IsEffectivelyVisible);
+        Assert.False(fixture.Find<Control>("InspectorInfoBody").IsEffectivelyVisible);
+
+        // "Open in reader" is a bordered button with the reader icon, named like the post action.
+        Button open = fixture.Find<Button>("InspectorInfoOpenPost");
+        Assert.DoesNotContain("link", open.Classes);
+        Assert.Contains("subtle", open.Classes);
+        Assert.NotNull(open.ContentTemplate);
+        Assert.Equal(MeowChan.Desktop.Commands.CommandCatalog.Get("thread.read").Icon, IconButtons.KeyOf(open));
+        Assert.Equal(Texts.T("detail.openRecentPost"), open.Content);
+        Assert.Equal(Texts.T("detail.openRecentPost"), AutomationProperties.GetName(open));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public void LongInfoScrollsBelowTheTabs() => RunWithGrid(fixture =>
     {
         fixture.Window.PlatformImpl!.Resize(new Size(1240, 840), WindowResizeReason.User);
@@ -102,7 +210,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Equal(slot.Bounds.Height, info.Bounds.Height, 1);
         info.Offset = new Vector(0, 100);
         Assert.Equal(100, info.Offset.Y);
-        Assert.Equal(2, fixture.Find<SelectableTextBlock>("InspectorTitle").MaxLines);
+        Assert.Equal(1, fixture.Find<SelectableTextBlock>("InspectorTitle").MaxLines);
         return Task.CompletedTask;
     });
 
@@ -127,13 +235,25 @@ public sealed class InspectorMiniReaderHeaderTests
                 fixture.Layout();
                 return posts.Text == "0";
             }, "the archive facts and manifest result");
-            Assert.Equal("0", fixture.Find<TextBlock>("InspectorInfoReplies").Text);
             Assert.Equal("0", fixture.Find<TextBlock>("InspectorInfoMedia").Text);
             TextBlock storage = fixture.Find<TextBlock>("InspectorInfoStorage");
             Assert.Equal(expected, storage.Text);
             Assert.Equal(expected != null, storage.IsEffectivelyVisible);
             Assert.Equal(expected != null, fixture.Find<TextBlock>("InspectorInfoStorageLabel").IsEffectivelyVisible);
             Assert.False(fixture.Find<Border>("InspectorInfoSourceCard").IsEffectivelyVisible);
+
+            // The Posts count opens the mini reader from the keyboard.
+            Button postsTile = fixture.Find<Button>("InspectorInfoPostsTile");
+            Assert.True(postsTile.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("detail.infoShowPosts"), ToolTip.GetTip(postsTile));
+            Assert.True(postsTile.Focus());
+            Press(fixture.Window, Key.Enter, PhysicalKey.Enter);
+            fixture.Layout();
+            TabItem postsTab = fixture.Find<TabItem>("InspectorPostTab");
+            Assert.Same(postsTab, fixture.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
+            Assert.True(postsTab.IsFocused);
+            Assert.True(fixture.Find<Control>("InspectorPostBody").IsEffectivelyVisible);
+            Assert.False(fixture.Find<Control>("InspectorInfoBody").IsEffectivelyVisible);
         });
 
     [Fact]
@@ -265,8 +385,8 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.Equal(TimestampText.Detail(latest), fixture.Find<TextBlock>("InspectorInfoLastPost").Text);
             Assert.Equal("2", fixture.Find<TextBlock>("InspectorInfoPosts").Text);
             Assert.Equal("1", fixture.Find<TextBlock>("InspectorInfoMedia").Text);
-            Assert.Equal("1", fixture.Find<TextBlock>("InspectorInfoReplies").Text);
-            Assert.Equal(4, fixture.Find<Grid>("InspectorThreadInfo").Children.Count(tile => tile.IsEffectivelyVisible));
+            Assert.Null(fixture.Window.FindControl<Control>("InspectorInfoReplies"));
+            Assert.Equal(3, fixture.Find<Grid>("InspectorThreadInfo").Children.Count(tile => tile.IsEffectivelyVisible));
             AssertMissing("InspectorInfoLastCheck");
             AssertMissing("InspectorInfoNextCheck");
             Assert.Equal("Opening post …", fixture.Find<SelectableTextBlock>("InspectorInfoExcerpt").Text);
@@ -309,7 +429,6 @@ public sealed class InspectorMiniReaderHeaderTests
             fixture.Window.ArchivePage.PostFilter.Update(new(1, HiddenPostsAction.Stub, [rule], [], PostFilterStoreState.Ready));
             fixture.Layout();
             AssertMissing("InspectorInfoPosts");
-            AssertMissing("InspectorInfoReplies");
             Assert.False(fixture.Find<Button>("InspectorInfoOpenPost").IsEffectivelyVisible);
             Assert.False(fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
 
@@ -450,9 +569,17 @@ public sealed class InspectorMiniReaderHeaderTests
                 }
 
                 Control[] tiles = metrics.Children.Where(tile => tile.IsEffectivelyVisible).ToArray();
-                Assert.Equal(6, tiles.Length);
-                Assert.Equal(width switch { 320 => 3, 560 => 2, _ => 1 }, tiles.Select(tile => At(tile).Y).Distinct().Count());
-                if (width >= 560) Assert.True(tiles[^1].Bounds.Width > tiles[0].Bounds.Width);
+                // Posts, Media and Storage share one row and the two check times the next; the widest tier puts all five in one row.
+                Assert.Equal(5, tiles.Length);
+                Assert.Equal(width < 880 ? 2 : 1, tiles.Select(tile => At(tile).Y).Distinct().Count());
+                Assert.True(tiles[^1].Bounds.Width > tiles[0].Bounds.Width);
+                Assert.Equal(tiles[0].Bounds.Width, tiles[1].Bounds.Width, 1);
+                Assert.Equal(tiles[1].Bounds.Width, tiles[2].Bounds.Width, 1);
+                // Equal segments: under the stacked head the tabs fill the row up to the settings button.
+                Assert.Equal(infoTab.Bounds.Width, postsTab.Bounds.Width, 1);
+                Assert.Equal(postsTab.Bounds.Width, mediaTab.Bounds.Width, 1);
+                if (width < 640) Assert.InRange(At(settings).X - At(mediaTab).X - mediaTab.Bounds.Width, 0, 4);
+                else Assert.Equal(112, infoTab.Bounds.Width, 1);
                 TextBlock label = fixture.Find<TextBlock>("InspectorInfoIntervalLabel");
                 TextBlock value = fixture.Find<TextBlock>("InspectorInfoInterval");
                 Assert.Equal(width == 320 ? 88 : 120, label.Bounds.Width, 0);

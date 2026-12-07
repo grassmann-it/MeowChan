@@ -64,6 +64,7 @@ public partial class MainWindow
         InitializeDownloadsDetailsDock();
         InspectorLayout.SizeChanged += OnInspectorSizeChanged;
         InspectorTabStatistics.SizeChanged += (_, e) => { if (e.WidthChanged) RefreshInspectorCondensedStatistics(); };
+        InspectorHeaderButtons.SizeChanged += (_, _) => { if (!_inspectorSingleLineHead) ArrangeInspectorHeader(); };
         InspectorProblemsChip.SizeChanged += (_, e) => { if (e.WidthChanged) RefreshInspectorCondensedStatistics(); };
         InspectorInfoStorage.PropertyChanged += (_, e) =>
         {
@@ -567,7 +568,7 @@ public partial class MainWindow
         RefreshInspectorLocalActions(single ? selected as ThreadRow : null);
         InspectorMediaSection.IsVisible = isThread || problems.Length > 0;
         InspectorProgressBar.IsVisible = isThread;
-        if (!isThread) _inspectorStatsParts = [];
+        if (!isThread) (_inspectorStatsParts, _inspectorStatsShort) = ([], null);
         InspectorStatusChip.IsVisible = single;
         InspectorBrowserAction.IsEnabled = InspectorOpenBrowserButton.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy;
 
@@ -633,6 +634,7 @@ public partial class MainWindow
         string availability = excluded > 0 ? Texts.T("detail.knownMedia", known, excluded) : Texts.T("detail.knownOnly", known);
         SetInspectorText(InspectorProgress, stats);
         _inspectorStatsParts = stats.Split(" · ", StringSplitOptions.RemoveEmptyEntries);
+        _inspectorStatsShort = saved.ToString("N0", Texts.Culture) + "/" + selected.ToString("N0", Texts.Culture);
         InspectorProgressBar.Value = selected == 0 ? 0 : Math.Min(100, 100d * saved / selected);
         if (AutomationProperties.GetName(InspectorProgressBar) != stats) AutomationProperties.SetName(InspectorProgressBar, stats);
         SetInspectorTip(InspectorProgressBar, availability + Environment.NewLine + Texts.T("detail.knownHint"));

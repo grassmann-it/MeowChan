@@ -1820,6 +1820,8 @@
     "detail.infoAdaptiveInterval": "自适应 · {0:N0}–{1}",
     "detail.infoDownloadStatus": "下载状态",
     "detail.infoOpeningPost": "主题首帖",
+    "detail.infoShowPosts": "显示帖子",
+    "detail.infoShowMedia": "显示媒体",
     "detail.infoRetry": "重试",
     "detail.infoProblems": "问题",
     "detail.problemsTab": "问题（{0}）",
