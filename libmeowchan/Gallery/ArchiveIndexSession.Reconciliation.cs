@@ -1,0 +1,225 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using MeowChan.Archive;
+
+namespace MeowChan.Gallery;
+
+internal readonly record struct ArchiveIndexWork(long FullBuilds, long CatalogPages, long CatalogThreads,
+    long ManifestThreads, long PointThreads, long DeltaThreads)
+{
+    internal ArchiveIndexWork Since(ArchiveIndexWork before) => new(FullBuilds - before.FullBuilds,
+        CatalogPages - before.CatalogPages, CatalogThreads - before.CatalogThreads,
+        ManifestThreads - before.ManifestThreads, PointThreads - before.PointThreads, DeltaThreads - before.DeltaThreads);
+}
+
+internal sealed partial class ArchiveIndexSession
+{
+    private const int BatchSize = ArchiveReader.MediaIndexPageSize;
+    private const int MinProbeSeconds = 2;
+    private const int MaxProbeSeconds = 30;
+
+    private readonly HashSet<ResourceId> _pendingThreads = new();
+    private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private Task _worker = Task.CompletedTask;
+    private CatalogVersion? _checkedVersion;
+    private long _lastCatalogCheck;
+    private CatalogSweep? _catalogSweep;
+    private int _manifestOffset;
+    private int _probeSeconds = MinProbeSeconds;
+    private long _fullBuilds, _catalogPages, _catalogThreads, _manifestThreads, _pointThreads, _deltaThreads;
+
+    private sealed class CatalogSweep(CatalogVersion version, IReadOnlyList<ArchiveThreadSummary> known)
+    {
+        internal CatalogVersion Version { get; } = version;
+        internal IReadOnlyList<ArchiveThreadSummary> Known { get; } = known;
+        internal HashSet<ResourceId> Seen { get; } = new();
+        internal ResourceId? After { get; set; }
+        internal bool ReadingCatalog { get; set; } = true;
+        internal int KnownOffset { get; set; }
+    }
+
+    internal ArchiveIndexWork Work => new(Interlocked.Read(ref _fullBuilds), Interlocked.Read(ref _catalogPages),
+        Interlocked.Read(ref _catalogThreads), Interlocked.Read(ref _manifestThreads), Interlocked.Read(ref _pointThreads),
+        Interlocked.Read(ref _deltaThreads));
+
+    internal void StartReconciliation()
+    {
+        lock (_gate) _worker = Task.Run(RunReconciliationAsync, _lifetime);
+    }
+
+    internal void MarkDirty(IEnumerable<ResourceId> ids)
+    {
+        lock (_gate)
+        {
+            if (_lifetime.IsCancellationRequested) return;
+            foreach (ResourceId id in ids) _pendingThreads.Add(id);
+            if (_pendingThreads.Count != 0) _wake.TrySetResult();
+        }
+    }
+
+    internal Task<MediaLibrarySnapshot> ReconcileAsync(bool checkExternal = true) =>
+        Schedule(checkExternal ? Request.External : Request.Dirty);
+
+    private async Task RunReconciliationAsync()
+    {
+        try
+        {
+            long lastProbe = Stopwatch.GetTimestamp();
+            while (!_lifetime.IsCancellationRequested)
+            {
+                Task wake;
+                lock (_gate)
+                {
+                    if (_wake.Task.IsCompleted && _pendingThreads.Count == 0)
+                        _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    wake = _wake.Task;
+                }
+                TimeSpan wait = TimeSpan.FromSeconds(_probeSeconds) - Stopwatch.GetElapsedTime(lastProbe);
+                if (wait > TimeSpan.Zero)
+                {
+                    try
+                    {
+                        await wake.WaitAsync(wait, _lifetime).ConfigureAwait(false);
+                        await Task.Delay(TimeSpan.FromMilliseconds(150), _lifetime).ConfigureAwait(false);
+                    }
+                    catch (TimeoutException) { }
+                }
+
+                bool external = Stopwatch.GetElapsedTime(lastProbe) >= TimeSpan.FromSeconds(_probeSeconds);
+                if (external) lastProbe = Stopwatch.GetTimestamp();
+                try { await ReconcileAsync(external).ConfigureAwait(false); }
+                catch (Exception error) when (ArchiveIndexCache.IsCacheError(error))
+                {
+                    BackOffProbe();
+                    await Task.Delay(TimeSpan.FromSeconds(_probeSeconds), _lifetime).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+    }
+
+    private async Task ReconcileCoreAsync(bool external, IndexContext context, CatalogVersion version)
+    {
+        HashSet<ResourceId> affected;
+        lock (_gate)
+        {
+            affected = _pendingThreads.Take(BatchSize).ToHashSet();
+            _pendingThreads.ExceptWith(affected);
+        }
+
+        // A window that has never needed the index does not build it on a timer or on a download event.
+        if (_current is not { } current || _projection is not { } projection || !context.DatabaseExists)
+        {
+            if (external) BackOffProbe();
+            return;
+        }
+
+        try
+        {
+            if (external || affected.Count != 0) _manifests.Invalidate();
+            if (external)
+            {
+                AddManifestChanges(current, projection, affected);
+                // File timestamps can lag on some filesystems. Recheck a bounded page even
+                // when the database and WAL have reported the same identity for a long time.
+                if (_catalogSweep != null || !version.CanVerify || version != _checkedVersion
+                    || Stopwatch.GetElapsedTime(_lastCatalogCheck) >= TimeSpan.FromMinutes(10))
+                    await ReadCatalogChangesAsync(current, projection, version, affected).ConfigureAwait(false);
+            }
+
+            MediaLibrarySnapshot next = current;
+            if (affected.Count != 0)
+            {
+                await using ArchiveReader reader = await _openReader(_lifetime).ConfigureAwait(false);
+                List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)> rebuild = new();
+                HashSet<ResourceId> deleting = new(affected);
+                foreach (ResourceId[] ids in affected.Chunk(BatchSize))
+                {
+                    var inputs = await reader.ReadMediaIndexThreadsAsync(ids, _lifetime).ConfigureAwait(false);
+                    Interlocked.Add(ref _pointThreads, ids.Length);
+                    foreach (var (summary, directories) in inputs)
+                    {
+                        deleting.Remove(summary.Id);
+                        if (projection.NeedsUpdate(summary, directories) || projection.NeedsManifestCheck(summary.Id, _manifests))
+                            rebuild.Add((summary, directories));
+                    }
+                }
+                deleting.RemoveWhere(id => !projection.Contains(id));
+                if (rebuild.Count != 0 || deleting.Count != 0)
+                {
+                    Interlocked.Add(ref _deltaThreads, rebuild.Count);
+                    var delta = rebuild.Count == 0 ? MediaLibrarySnapshot.Empty
+                        : await MediaLibraryIndexBuilder.BuildArchiveThreadsAsync(reader, _manifests, rebuild, _lifetime).ConfigureAwait(false);
+                    next = projection.Apply(delta, rebuild.Select(item => item.Summary.Id).Concat(deleting), _lifetime);
+                }
+            }
+
+            _lifetime.ThrowIfCancellationRequested();
+            IndexContext after = ReadContext(out _);
+            if (after != context) { Reset(after); return; }
+            Publish(next, context);
+            if (_catalogSweep != null || !ReferenceEquals(next, current)) _probeSeconds = MinProbeSeconds;
+            else if (external) BackOffProbe();
+        }
+        catch (Exception error) when (ArchiveIndexCache.IsCacheError(error))
+        {
+            // A failed read can be retried even if the corresponding catalog page has advanced.
+            MarkDirty(affected);
+            throw;
+        }
+    }
+
+    private void AddManifestChanges(MediaLibrarySnapshot current, ArchiveIndexDelta projection, HashSet<ResourceId> affected)
+    {
+        var threads = current.ArchiveThreads;
+        if (_manifestOffset >= threads.Count) _manifestOffset = 0;
+        int end = Math.Min(threads.Count, _manifestOffset + BatchSize);
+        Interlocked.Add(ref _manifestThreads, end - _manifestOffset);
+        for (; _manifestOffset < end; _manifestOffset++)
+        {
+            _lifetime.ThrowIfCancellationRequested();
+            ResourceId id = threads[_manifestOffset].Id;
+            if (projection.NeedsManifestCheck(id, _manifests)) affected.Add(id);
+        }
+    }
+
+    private async Task ReadCatalogChangesAsync(MediaLibrarySnapshot current, ArchiveIndexDelta projection,
+        CatalogVersion version, HashSet<ResourceId> affected)
+    {
+        CatalogSweep sweep = _catalogSweep ??= new(version, current.ArchiveThreads);
+        if (sweep.ReadingCatalog)
+        {
+            await using ArchiveReader reader = await _openReader(_lifetime).ConfigureAwait(false);
+            var page = await reader.ReadMediaIndexPageByIdAsync(sweep.After, _lifetime).ConfigureAwait(false);
+            Interlocked.Increment(ref _catalogPages);
+            Interlocked.Add(ref _catalogThreads, page.Count);
+            foreach (var (summary, directories) in page)
+            {
+                sweep.Seen.Add(summary.Id);
+                if (projection.NeedsUpdate(summary, directories)) affected.Add(summary.Id);
+            }
+            if (page.Count != 0) sweep.After = page[^1].Summary.Id;
+            if (page.Count == BatchSize) return;
+            sweep.ReadingCatalog = false;
+        }
+
+        // Verify possible deletions by ID, including a thread inserted behind the cursor during this pass.
+        int end = Math.Min(sweep.Known.Count, sweep.KnownOffset + BatchSize);
+        for (; sweep.KnownOffset < end; sweep.KnownOffset++)
+        {
+            ResourceId id = sweep.Known[sweep.KnownOffset].Id;
+            if (!sweep.Seen.Contains(id) && projection.Contains(id)) affected.Add(id);
+        }
+        if (sweep.KnownOffset < sweep.Known.Count) return;
+        _checkedVersion = sweep.Version;
+        _lastCatalogCheck = Stopwatch.GetTimestamp();
+        _catalogSweep = null;
+    }
+
+    private void BackOffProbe() => _probeSeconds = Math.Min(MaxProbeSeconds, _probeSeconds * 2);
+}

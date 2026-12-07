@@ -20,6 +20,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using MeowChan.Tests.Shared;
 using Microsoft.Data.Sqlite;
 using Ursa.Controls;
@@ -27,7 +28,8 @@ using Ursa.Controls;
 namespace MeowChan.DesktopSmoke;
 
 // Branch dispatch: MEOWCHAN_MEDIA_SCALE_BENCHMARK=1, tier MEOWCHAN_MEDIA_SCALE=S|M|L|R25, optional report directory
-// MEOWCHAN_MEDIA_SCALE_REPORT. A measurement, not a pass/fail check (PERFORMANCE-GROSSE-SAMMLUNG-2026-11-13, 4.2):
+// MEOWCHAN_MEDIA_SCALE_REPORT. R25 waits five minutes on Downloads, or ten with MEOWCHAN_ARCHIVE_INDEX_IDLE_MINUTES=10.
+// The benchmark reports performance targets and asserts functional invariants (PERFORMANCE-GROSSE-SAMMLUNG-2026-11-13, 4.2):
 // the real MainWindow, host and pages on a synthetic large profile (MediaScaleFixture), managed input only, private
 // Xvfb only. Every step records wall time, the synchronous UI-thread part where the step is one call, the UI probe's
 // largest gap and P95 lag inside the step, RSS and the peak RSS of the step (VmHWM after clear_refs), Gen2 collections,
@@ -97,6 +99,7 @@ internal static class MediaScaleBenchmark
         if (_tier == MediaScaleTier.R25)
         {
             await RunMediaReopenAsync(window, mediaNavigation, recorder);
+            await RunArchiveIndexIdleAsync(window, recorder);
             await RunArchiveIndexAsync(window, recorder);
             recorder.Write(_tier, _fixture, _seedMilliseconds);
             return;
@@ -457,6 +460,45 @@ internal static class MediaScaleBenchmark
                 .Where(tile => tile.IsEffectivelyVisible);
     }
 
+    private static async Task RunArchiveIndexIdleAsync(MainWindow window, Recorder recorder)
+    {
+        ArchiveIndexSession index = window.ArchiveIndexForTests
+            ?? throw new InvalidOperationException("The window has no archive index.");
+        Button downloads = window.FindControl<Button>("DownloadsNavigationButton")!;
+        downloads.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await SettleAsync();
+        if (window.SelectedPage != MainWindow.WorkspacePage.Downloads)
+            throw new InvalidOperationException("The idle run requires the Downloads page.");
+        MediaLibrarySnapshot warm = index.Current ?? throw new InvalidOperationException("The archive index is not warm.");
+        if (warm.ArchiveThreads.Count != 800 || warm.Entries.Count != 50_000 || !warm.Complete)
+            throw new InvalidOperationException("The idle run requires the complete R25 fixture.");
+
+        int minutes = Environment.GetEnvironmentVariable("MEOWCHAN_ARCHIVE_INDEX_IDLE_MINUTES") == "10" ? 10 : 5;
+        await recorder.StepAsync("5 archive index", "warm Downloads idle", async () =>
+        {
+            using IDisposable counters = PerformanceWorkCounters.ActivateShared();
+            using Process process = Process.GetCurrentProcess();
+            ArchiveIndexWork before = index.Work;
+            MediaReadTotals readsBefore = MediaReadAttribution.Capture();
+            TimeSpan cpuBefore = process.TotalProcessorTime;
+            Stopwatch elapsed = Stopwatch.StartNew();
+            await Task.Delay(TimeSpan.FromMinutes(minutes));
+            double cpuMs = (process.TotalProcessorTime - cpuBefore).TotalMilliseconds;
+            double cpuPercent = cpuMs * 100 / elapsed.Elapsed.TotalMilliseconds;
+            MediaReadTotals reads = MediaReadAttribution.Capture().Since(readsBefore);
+            ArchiveIndexWork work = index.Work.Since(before);
+            long rssKiB = Proc("VmRSS");
+            if (work.FullBuilds != 0 || work.DeltaThreads != 0 || !ReferenceEquals(warm, index.Current))
+                throw new InvalidOperationException("The unchanged Downloads page rebuilt the warm archive index: " + work);
+            return (null, new
+            {
+                minutes, work, cpuMs, cpuPercent, cpuTargetMet = reads.Receipt == 0 ? (bool?)(cpuPercent < 10) : null,
+                warmRssTargetMet = rssKiB > 0 ? (bool?)(rssKiB <= 1.8 * 1024 * 1024) : null,
+                archive_pager_est = reads.ArchivePagerEstimate, receipt_read = reads.Receipt
+            });
+        });
+    }
+
     private static ArchiveIndexSession BenchmarkIndex(string profile, Func<CancellationToken, Task<ArchiveReader>> open,
         CancellationToken token, Func<string>? mediaRoot = null) => new(profile, open, mediaRoot ?? (() => profile),
             () => (MediaLibraryIndexCache.DefaultLimitBytes, MediaLibraryIndexCache.DefaultEntryLimit,
@@ -465,7 +507,7 @@ internal static class MediaScaleBenchmark
     private static async Task RunArchiveIndexAsync(MainWindow owner, Recorder recorder)
     {
         // A separate synthetic catalog keeps the shell's background refresh from winning the measured cold or delta run.
-        // The backup still refers to the same fixture manifests, which this scenario only reads.
+        // The backup refers to the fixture manifests. The last step parks one of them temporarily.
         string source = owner.SessionHost.ProfileDirectory;
         string profile = Path.Combine(source, "archive-index-measurement");
         await Task.Run(() =>
@@ -483,7 +525,7 @@ internal static class MediaScaleBenchmark
         MediaLibrarySnapshot? baseline = null;
         await recorder.StepAsync("5 archive index", "background build without snapshot", async () =>
         {
-            if (await cold.Initial != null) throw new InvalidOperationException("The cold index fixture already has a snapshot.");
+            if (await cold.ReadAsync(lifetime.Token) != null) throw new InvalidOperationException("The cold index fixture already has a snapshot.");
             Stopwatch watch = Stopwatch.StartNew();
             baseline = await cold.RefreshAsync().WaitAsync(Long);
             if (baseline.ArchiveThreads.Count != 800 || baseline.Entries.Count != 50_000
@@ -543,14 +585,55 @@ internal static class MediaScaleBenchmark
         {
             for (int i = 0; i < 5; i++)
                 await catalog.UpdateObservedTitleAsync(MediaScaleFixture.ThreadId(i), $"Archive delta {i}", lifetime.Token);
+            ArchiveIndexWork before = cold.Work;
+            cold.MarkDirty(Enumerable.Range(0, 5).Select(MediaScaleFixture.ThreadId));
             Stopwatch watch = Stopwatch.StartNew();
-            MediaLibrarySnapshot delta = await cold.RefreshAsync().WaitAsync(Long);
+            MediaLibrarySnapshot delta = await cold.ReconcileAsync(checkExternal: false).WaitAsync(Long);
             double elapsed = watch.Elapsed.TotalMilliseconds;
+            ArchiveIndexWork work = cold.Work.Since(before);
             var old = baseline!.Threads.ToDictionary(row => row.Thread);
             int changed = delta.Threads.Count(row => !ReferenceEquals(row, old[row.Thread]));
-            if (delta.Threads.Count != 800 || changed != 5 || cold.CacheWrite?.Status != MediaLibraryIndexCacheWriteStatus.Written)
+            if (delta.Threads.Count != 800 || changed != 5 || cold.CacheWrite?.Status != MediaLibraryIndexCacheWriteStatus.Written
+                || work != new ArchiveIndexWork(0, 0, 0, 0, 5, 5))
                 throw new InvalidOperationException("The five-thread delta did not retain the 795 unchanged projections.");
-            return (null, new { deltaMs = elapsed, changed, reused = delta.Threads.Count - changed, targetMet = elapsed < 1000 });
+            return (null, new { deltaMs = elapsed, changed, reused = delta.Threads.Count - changed, targetMet = elapsed < 1000, work });
+        });
+
+        await recorder.StepAsync("5 archive index", "external capture and manifest changes", async () =>
+        {
+            using IDisposable counters = PerformanceWorkCounters.ActivateShared();
+            MediaReadTotals readsBefore = MediaReadAttribution.Capture();
+            ArchiveIndexWork before = cold.Work;
+            MediaLibrarySnapshot previous = cold.Current!;
+            ArchiveThreadSummary capture = previous.ArchiveThreads[0];
+            ArchiveThreadSummary receipt = previous.ArchiveThreads[1];
+            DateTimeOffset capturedAt = DateTimeOffset.UtcNow;
+            await catalog.CaptureAsync(new(capture.Id, capture.Url, "External capture", capture.SourceState,
+                capturedAt, capture.MediaDirectory, []), lifetime.Token);
+            string manifest = Path.Combine(receipt.MediaDirectory, MediaStore.ManifestFileName);
+            string parked = manifest + ".archive-index-benchmark";
+            File.Move(manifest, parked);
+            try
+            {
+                MediaLibrarySnapshot delta = previous;
+                // Resume the same bounded pass across the 800-thread fixture and its known IDs.
+                for (int step = 0; step < 12; step++)
+                {
+                    delta = await cold.ReconcileAsync().WaitAsync(Long);
+                    if (delta.ArchiveThreads.Any(row => row.Id == capture.Id && row.LastCapturedAt == capturedAt)
+                        && !delta.Entries.Any(entry => entry.Thread == receipt.Id && entry.Presence == MediaLibraryPresence.Present))
+                        break;
+                }
+                var byId = previous.Threads.ToDictionary(row => row.Thread);
+                ArchiveIndexWork work = cold.Work.Since(before);
+                if (!delta.ArchiveThreads.Any(row => row.Id == capture.Id && row.LastCapturedAt == capturedAt)
+                    || delta.Entries.Any(entry => entry.Thread == receipt.Id && entry.Presence == MediaLibraryPresence.Present)
+                    || delta.Threads.Count != 800 || delta.Threads.Count(row => !ReferenceEquals(byId[row.Thread], row)) != 2
+                    || work.FullBuilds != 0 || work.DeltaThreads != 2)
+                    throw new InvalidOperationException("External reconciliation did not update only the capture and manifest threads: " + work);
+                return (null, new { work, archive_pager_est = MediaReadAttribution.Capture().Since(readsBefore).ArchivePagerEstimate });
+            }
+            finally { File.Move(parked, manifest); }
         });
 
         static SqliteConnection OpenDatabase(string directory, SqliteOpenMode mode)

@@ -16,6 +16,34 @@ public sealed partial class ArchiveReader
 {
     internal const int MediaIndexPageSize = 200;
 
+    internal Task<IReadOnlyList<(ArchiveThreadSummary Summary, IReadOnlyList<string> Directories)>> ReadMediaIndexPageByIdAsync(
+        ResourceId? after, CancellationToken token) =>
+        ReadAsync((connection, transaction) => ReadMediaIndexInputs(connection, transaction,
+            ArchiveSql.ReadMediaIndexPageById(connection, transaction, after, MediaIndexPageSize, token), token), token);
+
+    internal Task<IReadOnlyList<(ArchiveThreadSummary Summary, IReadOnlyList<string> Directories)>> ReadMediaIndexThreadsAsync(
+        IReadOnlyCollection<ResourceId> ids, CancellationToken token) =>
+        ReadAsync((connection, transaction) =>
+        {
+            List<ArchiveThreadSummary> summaries = new(ids.Count);
+            foreach (ResourceId id in ids)
+            {
+                token.ThrowIfCancellationRequested();
+                ArchiveValidation.ValidateId(id);
+                if (ArchiveSql.ReadSummary(connection, transaction, id) is { } summary) summaries.Add(summary);
+            }
+            return ReadMediaIndexInputs(connection, transaction, summaries, token);
+        }, token);
+
+    private static IReadOnlyList<(ArchiveThreadSummary Summary, IReadOnlyList<string> Directories)> ReadMediaIndexInputs(
+        SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<ArchiveThreadSummary> summaries, CancellationToken token)
+    {
+        IReadOnlyList<string>[] directories = ReadMediaIndexDirectories(connection, transaction, summaries, token);
+        var inputs = new (ArchiveThreadSummary, IReadOnlyList<string>)[summaries.Count];
+        for (int i = 0; i < inputs.Length; i++) inputs[i] = (summaries[i], directories[i]);
+        return inputs;
+    }
+
     /// <summary>
     /// Reads a keyset page of the thread list and its historical media directories in the same catalog snapshot: the threads after
     /// <paramref name="after"/>, or with <paramref name="newerThan"/> only those captured after that order key (see

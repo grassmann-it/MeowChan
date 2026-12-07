@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
@@ -13,10 +15,6 @@ public partial class MainWindow
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
         Justification = "DrainArchiveIndexAsync disposes the source after the background worker and page requests have ended.")]
     private readonly CancellationTokenSource _archiveIndexLifetime = new();
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
-        Justification = "DrainArchiveIndexAsync disposes the semaphore after the background worker has ended.")]
-    private readonly SemaphoreSlim _archiveIndexWake = new(0, 1);
-    private Task _archiveIndexWorker = Task.CompletedTask;
     private Task _archiveIndexDrain = Task.CompletedTask;
 
     private void InitializeArchiveIndex()
@@ -32,51 +30,61 @@ public partial class MainWindow
         _archiveIndex.FirstTilesReady += OnArchiveIndexFirstTiles;
     }
 
-    private void StartArchiveIndex()
+    internal ArchiveIndexSession? ArchiveIndexForTests => _archiveIndex;
+
+    private void StartArchiveIndex() => _archiveIndex?.StartReconciliation();
+
+    private async Task WarmArchiveIndexForListAsync()
     {
-        if (_archiveIndex is not { } index) return;
-        CancellationToken token = _archiveIndexLifetime.Token;
-        _archiveIndexWorker = Task.Run(async () =>
-        {
-            try
-            {
-                do
-                {
-                    try { await index.RefreshAsync().ConfigureAwait(false); }
-                    catch (Exception error) when (ArchiveIndexCache.IsCacheError(error)) { }
-                    // Downloads normally wake this loop. The periodic pass covers edits from outside the session.
-                    if (await _archiveIndexWake.WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false))
-                        await Task.Delay(TimeSpan.FromMilliseconds(150), token).ConfigureAwait(false);
-                }
-                while (!token.IsCancellationRequested);
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        }, token);
+        if (_archiveIndex is not { Current: null } index) return;
+        try { await index.RefreshAsync(); }
+        catch (OperationCanceledException) when (_archiveIndexLifetime.IsCancellationRequested) { }
+        catch (Exception error) when (ArchiveIndexCache.IsCacheError(error)) { }
     }
 
     private void WakeArchiveIndex(DesktopSessionProjection? before, DesktopSessionProjection after)
     {
-        if (_archiveIndex == null || _archiveIndexWake.CurrentCount != 0) return;
-        if (before == null || before.View.State != after.View.State || before.CompletedThreadSequence != after.CompletedThreadSequence
-            || ArchiveIndexInputsChanged(before, after)) _archiveIndexWake.Release();
+        if (Volatile.Read(ref _archiveIndex) is not { } index || ReferenceEquals(before, after)) return;
+        index.MarkDirty(ArchiveIndexChanges(before, after));
     }
 
-    private static bool ArchiveIndexInputsChanged(DesktopSessionProjection before, DesktopSessionProjection after)
+    private static IEnumerable<ResourceId> ArchiveIndexChanges(DesktopSessionProjection? before, DesktopSessionProjection after)
     {
-        if (before.View.Threads.Count != after.View.Threads.Count) return true;
-        for (int i = 0; i < after.View.Threads.Count; i++)
+        if (before == null) yield break;
+        if (before.CompletedThreadSequence != after.CompletedThreadSequence)
         {
-            var old = before.View.Threads[i];
-            var next = after.View.Threads[i];
-            if (ReferenceEquals(old.Snapshot, next.Snapshot)) continue;
-            if (old.WatchId != next.WatchId || old.Snapshot.CompletedMedia != next.Snapshot.CompletedMedia
-                || old.Snapshot.Content?.CaptureRevision != next.Snapshot.Content?.CaptureRevision
-                || old.Snapshot.DownloadDirectory != next.Snapshot.DownloadDirectory
-                || old.Snapshot.Title != next.Snapshot.Title || old.Snapshot.SourceState != next.Snapshot.SourceState
-                || old.Snapshot.Content?.CaptureEnabled != next.Snapshot.Content?.CaptureEnabled) return true;
+            foreach (CompletedThreadNotice notice in after.RecentCompletedThreads)
+                if (notice.Sequence > before.CompletedThreadSequence) yield return notice.Id;
         }
-        return false;
+
+        IReadOnlyList<DesktopThreadEntry> oldThreads = before.View.Threads;
+        IReadOnlyList<DesktopThreadEntry> newThreads = after.View.Threads;
+        int offset = 0;
+        for (; offset < Math.Min(oldThreads.Count, newThreads.Count); offset++)
+        {
+            if (oldThreads[offset].WatchId != newThreads[offset].WatchId) break;
+            if (ArchiveThreadChanged(oldThreads[offset].Snapshot, newThreads[offset].Snapshot))
+                yield return newThreads[offset].Snapshot.Id;
+        }
+        if (offset == oldThreads.Count && offset == newThreads.Count) yield break;
+
+        // A watch can disappear or move when the registry publishes a new watch set.
+        var remaining = oldThreads.Skip(offset).ToDictionary(thread => thread.WatchId, thread => thread.Snapshot);
+        for (; offset < newThreads.Count; offset++)
+        {
+            DesktopThreadEntry next = newThreads[offset];
+            if (!remaining.Remove(next.WatchId, out var old) || ArchiveThreadChanged(old, next.Snapshot))
+                yield return next.Snapshot.Id;
+        }
+        foreach (ThreadSnapshot removed in remaining.Values) yield return removed.Id;
     }
+
+    private static bool ArchiveThreadChanged(ThreadSnapshot before, ThreadSnapshot after) =>
+        !ReferenceEquals(before, after)
+        && (before.Id != after.Id || before.CompletedMedia != after.CompletedMedia
+            || before.Content?.CaptureRevision != after.Content?.CaptureRevision
+            || before.DownloadDirectory != after.DownloadDirectory || before.Title != after.Title
+            || before.SourceState != after.SourceState || before.Content?.CaptureEnabled != after.Content?.CaptureEnabled);
 
     private void OnArchiveIndexChanged() => Dispatcher.UIThread.Post(() =>
     {
@@ -89,7 +97,8 @@ public partial class MainWindow
 
     private void OnArchiveIndexFirstTiles(MediaLibrarySnapshot first) => Dispatcher.UIThread.Post(() =>
     {
-        if (!_isClosing && _mediaWorkspaceSelected && !ShellHiddenNow) _mediaPage?.ShowEarlyArchiveTiles(first);
+        if (!_isClosing && _mediaWorkspaceSelected && !ShellHiddenNow && ReferenceEquals(_archiveIndex?.FirstTiles, first))
+            _mediaPage?.ShowEarlyArchiveTiles(first);
     }, DispatcherPriority.Background);
 
     private void StopArchiveIndex()
@@ -104,13 +113,9 @@ public partial class MainWindow
 
     private async Task DrainArchiveIndexAsync(ArchiveIndexSession index)
     {
-        try { await Task.WhenAll(_archiveIndexWorker, index.DrainAsync()).ConfigureAwait(false); }
+        try { await index.DrainAsync().ConfigureAwait(false); }
         catch (OperationCanceledException) { }
         catch (Exception error) when (ArchiveIndexCache.IsCacheError(error)) { }
-        finally
-        {
-            _archiveIndexWake.Dispose();
-            _archiveIndexLifetime.Dispose();
-        }
+        finally { _archiveIndexLifetime.Dispose(); }
     }
 }
