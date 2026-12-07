@@ -1297,7 +1297,6 @@ public partial class ArchivePage : UserControl
         bool narrow = !CanShowArchivePreviewBesideList;
         bool compact = Bounds.Height > 0 && Bounds.Height < 500;
         ArchiveRoot.Margin = new Thickness(compact ? 8 : 12);
-        ArchiveRoot.RowSpacing = compact ? 6 : 8;
         Grid split = ArchiveSplit;
         // Keep the wide split stable before the first selection. Reflowing the list
         // after a click moves rows under the pointer and breaks rapid Ctrl selection.
@@ -1355,6 +1354,7 @@ public partial class ArchivePage : UserControl
         Localize();
         LocalizeReaderUpdates();
         RenderThread();
+        UpdateThreadFavoriteActions();
         ListBox list = ArchiveThreads;
         if (list.ItemsSource is IEnumerable<ArchiveThreadRow> rows)
         {

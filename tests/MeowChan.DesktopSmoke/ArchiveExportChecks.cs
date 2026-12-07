@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MeowChan.Testing;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Styling;
@@ -229,7 +230,7 @@ internal static class ArchiveExportChecks
                 fixture.FindControl<Button>("ArchiveExportClose")!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
                 Require(!fixture.FindControl<Border>("ArchiveExportDialog")!.IsVisible, "Export workflow did not close with Escape.");
                 RequireExportOriginFocus(fixture, "Closing export did not restore its real origin focus.");
-                await CheckExportOriginFocusAsync(fixture, saved.Summary.Id);
+                await CheckThreadMenuExportFocusAsync(fixture);
                 await ArchiveCollectionExportChecks.RunAsync(fixture, saved.Summary.Id, readerIdentity, destinationRoot, value => exportGate = value, () => opened);
                 await ArchiveResultsExportChecks.RunAsync(window, fixture, profile, exportLease, destinationRoot, value => exportGate = value);
             }
@@ -245,40 +246,27 @@ internal static class ArchiveExportChecks
         object? focused = TopLevel.GetTopLevel(page)?.FocusManager?.GetFocusedElement();
         Require(ReferenceEquals(focused, expected), $"{message} Expected {expected}, focused {focused}.");
     }
-    // Both presentations of the same action must return focus: wide enough to stay a direct
-    // item, and narrow enough to sit in the closed More popup.
-    private static async Task CheckExportOriginFocusAsync(ArchivePage page, ResourceId id)
+    private static async Task CheckThreadMenuExportFocusAsync(ArchivePage page)
     {
         Button origin = page.FindControl<Button>("ExportArchiveButton")!;
-        ActionToolBar toolbar = page.FindControl<ActionToolBar>("ReaderToolbar")!;
-        double width = toolbar.Width, maxWidth = toolbar.MaxWidth;
-        try
-        {
-            foreach (bool overflow in new[] { false, true })
-            {
-                toolbar.Width = overflow ? double.NaN : 3000;
-                toolbar.MaxWidth = overflow ? 200 : double.PositiveInfinity;
-                string state = overflow ? "overflowed" : "direct";
-                await Program.WaitUntilAsync(() =>
-                {
-                    page.UpdateLayout();
-                    return overflow
-                        ? toolbar.OverflowHost?.Children.Contains(origin) == true && toolbar.More?.IsEffectivelyVisible == true
-                        : toolbar.OverflowHost?.Children.Contains(origin) != true && origin.IsEffectivelyVisible
-                            && origin.Bounds.Width > 0 && origin.GetVisualAncestors().Contains(toolbar);
-                });
-                await page.OpenExportForThreadAsync(id, origin);
-                Border dialog = page.FindControl<Border>("ArchiveExportDialog")!;
-                Require(dialog.IsVisible, $"Export from the {state} origin did not open.");
-                page.FindControl<Button>("ArchiveExportClose")!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
-                Require(!dialog.IsVisible, $"Export from the {state} origin did not close with Escape.");
-                RequireExportOriginFocus(page, $"Closing export from the {state} origin did not restore its focus.");
-                // A queued toolbar repair must not move the restored focus either.
-                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                RequireExportOriginFocus(page, $"A deferred toolbar repair moved the focus restored for the {state} origin.");
-            }
-        }
-        finally { toolbar.Width = width; toolbar.MaxWidth = maxWidth; page.UpdateLayout(); }
+        Button thread = page.FindControl<Button>("ReaderThreadOpen")!;
+        ResourceId id = page.CurrentThread!.Summary.Id;
+        Require(ActionToolBar.GetOmitted(origin), "Export still occupies a Reader toolbar slot.");
+        await Program.WaitUntilAsync(() => thread.IsEffectivelyVisible && thread.IsEffectivelyEnabled);
+        SmokeActionClick.Execute(thread);
+        await Program.WaitUntilAsync(() => thread.ContextMenu is { IsOpen: true });
+        MenuItem export = thread.ContextMenu!.Items.OfType<MenuItem>().Single(item =>
+            AutomationProperties.GetAutomationId(item) == "export.open-html-dialog");
+        Require(export.IsEffectivelyEnabled, "Export is unavailable in the open thread's menu.");
+        SmokeActionClick.Execute(export);
+        Border dialog = page.FindControl<Border>("ArchiveExportDialog")!;
+        await Program.WaitUntilAsync(() => dialog.IsVisible && thread.ContextMenu?.IsOpen != true);
+        Require(page.FindControl<TextBlock>("ArchiveExportSummary")!.Text?.Contains(id.Thread!, StringComparison.Ordinal) == true,
+            "Export from Thread targeted the wrong thread.");
+        page.FindControl<Button>("ArchiveExportClose")!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        await Program.WaitUntilAsync(() => !dialog.IsVisible && thread.IsKeyboardFocusWithin);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Require(thread.IsKeyboardFocusWithin, "A deferred layout pass moved focus away from the Thread button.");
     }
     private static async Task CheckCompactLayoutsAsync(MainWindow window, ArchivePage page)
     {

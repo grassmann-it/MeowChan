@@ -251,6 +251,9 @@ public sealed class ArchiveReaderPopupToggleTests
 
         page.ArchiveColumnModePreference = WorkViewSetting.BarebonesName;
         toolbar.MaxWidth = 480;
+        Assert.Equal(Ursa.Controls.OverflowMode.Never, Ursa.Controls.ToolBar.GetOverflowMode(opener));
+        // Force the placement to exercise the shortcut's fallback anchor as well as its default inline opener.
+        Ursa.Controls.ToolBar.SetOverflowMode(opener, Ursa.Controls.OverflowMode.Always);
         fixture.Layout();
         var more = Find<ToggleButton>(fixture.Window, "ReaderToolbarMore");
         Assert.False(more.IsChecked);

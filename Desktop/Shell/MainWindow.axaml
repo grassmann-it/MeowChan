@@ -72,8 +72,9 @@
                                      the title stays small and centred over its values. Words are the default; icons are opt-in.
                                      The button alone exposes the full accessible description. -->
                                 <Panel>
-                                    <controls:IconGlyph x:Name="TransferCompactIcon" Role="activity" SlotSize="{StaticResource Workspace.Icon.Slot.Compact}"
-                                                        IsVisible="False" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+                                    <ContentControl x:Name="TransferCompactIcon" Width="{StaticResource Workspace.Icon.Slot.Compact}"
+                                                    Height="{StaticResource Workspace.Icon.Slot.Compact}" VerticalAlignment="Center"
+                                                    IsVisible="False" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                     <Grid x:Name="TransferLayoutGrid" ColumnDefinitions="Auto,Auto,Auto,Auto" RowDefinitions="Auto,Auto" RowSpacing="{StaticResource Workspace.Space.2}"
                                           Grid.IsSharedSizeScope="True" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
                                         <controls:IoGraph x:Name="TransferSpeedGraph" Source="NetworkIo" Width="128" MinWidth="120" Height="14" HistoryWindowSeconds="60" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
@@ -124,8 +125,9 @@
                         </StackPanel>
                         <Button x:Name="WorkspaceStoreWarningButton" Classes="subtle header-icon" IsVisible="False"
                                 Click="OnStoreWarningClick">
-                            <controls:IconGlyph Role="hard-drive" SlotSize="{StaticResource Workspace.Icon.Slot.Compact}"
-                                                Foreground="{DynamicResource Workspace.Warning}" AutomationProperties.AccessibilityView="Raw" />
+                            <ContentControl x:Name="WorkspaceStoreWarningIcon" VerticalAlignment="Center"
+                                            Foreground="{DynamicResource Workspace.Warning}" IsHitTestVisible="False"
+                                            AutomationProperties.AccessibilityView="Raw" />
                         </Button>
                         <StackPanel x:Name="ContinueReadingGroup" Orientation="Horizontal" IsVisible="False">
                             <Button x:Name="ContinueReadingButton" Classes="subtle header-icon" IsVisible="False"

@@ -46,14 +46,16 @@ public sealed class ReaderThreadMenuTests : IDisposable
     {
         string[] expected =
         [
+            "reader.thread-info", "reader.jump-to-day", "thread.tags", "thread.favorite-toggle", "export.open-html-dialog",
             "archive.capture-toggle", "watch.check", "watch.retry-media", "rules.edit-scope",
-            "reader.jump-to-day", "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files", "location.open-source", "selection.copy-links", "watch.remove"
+            "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files",
+            "location.open-source", "selection.copy-links", "watch.remove"
         ];
         Assert.Equal(expected, ArchivePage.ReaderThreadMenuIds);
         // The builder adds exactly those entries, in that order (separators between thread management, reading, locations and removal).
         string source = Source("Desktop/Views/Archive/ArchivePage.ThreadMenu.cs");
         Assert.Equal(expected, AddedCommandIds(source, "internal ContextMenu BuildReaderThreadMenu()"));
-        Assert.Equal(3, Regex.Matches(source, @"builder\.Section\(\)").Count);
+        Assert.Equal(4, Regex.Matches(source, @"builder\.Section\(\)").Count);
         // Deleting a thread permanently stays in the lists.
         Assert.DoesNotContain("archive.delete-permanently", source);
     }

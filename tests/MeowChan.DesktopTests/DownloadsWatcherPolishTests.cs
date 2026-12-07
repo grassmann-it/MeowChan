@@ -69,6 +69,9 @@ public sealed class DownloadsWatcherPolishTests
         T Find<T>(string name) where T : Control => window.FindControl<T>(name)!;
         ListBox watchers = Find<ListBox>("DownloadsWatcherList");
         ListBox findings = Find<ListBox>("DownloadsWatcherFindingsList");
+        TabControl details = Find<TabControl>("InspectorPreviewTabs");
+        TabItem info = Find<TabItem>("InspectorInfoTab");
+        TabItem results = Find<TabItem>("InspectorPostTab");
         TextBlock status = Find<TextBlock>("DownloadsWatcherStatus");
         TextBlock nextCheck = Find<TextBlock>("DownloadsWatcherTiming");
         TextBlock message = Find<TextBlock>("DownloadsWatcherMessage");
@@ -88,12 +91,17 @@ public sealed class DownloadsWatcherPolishTests
             "DownloadsWatcherFindingsNext", "DownloadsWatcherOpenPost", "DownloadsWatcherOpenMedia", "DownloadsWatcherFindingsList"
         ];
         Control[] controls = names.Select(Find<Control>).ToArray();
+        int firstResult = Array.IndexOf(names, "DownloadsWatcherFindingsHeading");
 
         Find<TabControl>("DownloadsTabs").SelectedItem = Find<TabItem>("BooruWatchersTab");
         await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 1, "the watcher row");
         watchers.SelectedIndex = 0;
-        await BooruTestSupport.WaitAsync(() => check.IsEnabled && findings.ItemCount == 8
-            && newCount.Text == Texts.T("downloads.watcher.visit.onlyNew", 9), "the active watcher and its first page");
+        await BooruTestSupport.WaitAsync(() => check.IsEffectivelyEnabled && message.IsEffectivelyVisible, "the active watcher Info tab");
+        Assert.Same(info, details.SelectedItem);
+        Assert.False(findings.IsEffectivelyVisible);
+        details.SelectedItem = results;
+        await BooruTestSupport.WaitAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 8
+            && newCount.Text == Texts.T("downloads.watcher.visit.onlyNew", 9), "the first Findings page");
         Assert.False(openMedia.IsEnabled);
         Assert.Equal(Texts.T("downloads.watcher.check.noNewFindings"), message.Text);
         Rect[] initial = Measure();
@@ -149,8 +157,16 @@ public sealed class DownloadsWatcherPolishTests
 
         Rect[] Measure()
         {
+            details.SelectedItem = info;
             window.UpdateLayout();
-            return controls.Select(control => BoundsIn(control, window)).ToArray();
+            Assert.True(message.IsEffectivelyVisible);
+            Assert.False(findings.IsEffectivelyVisible);
+            Rect[] headerAndInfo = controls.Take(firstResult).Select(control => BoundsIn(control, window)).ToArray();
+            details.SelectedItem = results;
+            window.UpdateLayout();
+            Assert.False(message.IsEffectivelyVisible);
+            Assert.True(findings.IsEffectivelyVisible);
+            return [.. headerAndInfo, .. controls.Skip(firstResult).Select(control => BoundsIn(control, window))];
         }
 
         ListBoxItem FirstFinding() => Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(0));

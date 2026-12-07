@@ -248,7 +248,8 @@ public sealed class ShellReachabilityTests : IDisposable
         FooterFitResult footer = Plan(270, DefaultPages());
         Assert.True(footer.PagesIconOnly && footer.SettingsIconOnly && footer.DownloadsIconOnly);
         Assert.Empty(footer.MovedToMore);
-        Assert.InRange(footer.RequiredWidth, 0, 270);
+        Assert.Empty(Plan(261, DefaultPages()).MovedToMore);
+        Assert.NotEmpty(Plan(260, DefaultPages()).MovedToMore);
     }
 
     [Fact]

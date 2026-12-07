@@ -34,6 +34,8 @@ public partial class MainWindow
     {
         TitleBarDownloadIcon.Content = CommandBindings.NamedIcon("download", (int)WorkspaceMetrics.IconCompact);
         TitleBarProblemIcon.Content = CommandBindings.NamedIcon("x-circle", (int)WorkspaceMetrics.IconCompact);
+        TransferCompactIcon.Content = CommandBindings.NamedIcon("activity", (int)WorkspaceMetrics.IconCompact);
+        WorkspaceStoreWarningIcon.Content = CommandBindings.NamedIcon("hard-drive", (int)WorkspaceMetrics.IconCompact);
         _ioStats = _session.IoStats;
         _ioUpdate = new CoalescedUiUpdate(ApplyIoSnapshot);
         _ioClaim = _ioStats.Subscribe(IoStatsVisibility.None);
@@ -239,7 +241,7 @@ public partial class MainWindow
         bool full = HeaderMonitorShown(_headerLayout.Hidden, Bounds.Width, readingRoom / HeaderIconRoom)
             && HeaderMonitorFitsMeasured(room, fixedParts, gap);
         Thickness padding = TransferSpeed.Padding, border = TransferSpeed.BorderThickness;
-        double iconWidth = TransferCompactIcon.SlotSize + padding.Left + padding.Right + border.Left + border.Right;
+        double iconWidth = TransferCompactIcon.Width + padding.Left + padding.Right + border.Left + border.Right;
         bool compact = !full && !ResolveTitleBarLayout(_config, double.PositiveInfinity).Hidden
             && HeaderMonitorFit.Fits(room, fixedParts, iconWidth, gap);
         bool show = full || compact;

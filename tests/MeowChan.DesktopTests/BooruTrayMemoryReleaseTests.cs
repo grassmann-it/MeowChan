@@ -7,6 +7,7 @@ using MeowChan.Desktop.Booru;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Http;
 using MeowChan.PluginSdk;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 

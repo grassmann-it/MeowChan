@@ -40,10 +40,12 @@ public sealed class MediaThumbnailCacheBudgetTests
     public void LiveBudgetChargesEvictedLeasesAndIdleReleaseKeepsForeignPixelsValid()
     {
         MediaThumbnailCache<Preview> cache = new(preview => preview.Bytes, capacity: 1, budgetBytes: 10, boundLiveBytes: true);
-        Preview foreign = Assert.IsType<Preview>(cache.Keep("foreign", new Preview(6)));
-        Preview current = Assert.IsType<Preview>(cache.Keep("current", new Preview(4)));
+        using Preview foreign = new(6);
+        using Preview current = new(4);
+        Assert.Same(foreign, cache.Keep("foreign", foreign));
+        Assert.Same(current, cache.Keep("current", current));
         Assert.Equal((1, 10L, 0L, 6L, 2), cache.Usage);
-        Preview refused = new(1);
+        using Preview refused = new(1);
         Assert.Null(cache.Keep("refused", refused));
         Assert.True(refused.Disposed);
         Assert.False(foreign.Disposed);

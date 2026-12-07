@@ -157,6 +157,8 @@ internal static class ReaderToolbarChecks
         var originalQueue = page.AddToTagQueue;
         List<int> opened = new();
         List<int> queued = new();
+        ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderMediaActions")!;
+        double originalMaximum = bar.MaxWidth;
         page.OpenMediaGallery = (entries, _, _) => { opened.Add(entries.Count); return Task.CompletedTask; };
         page.AddToTagQueue = entries => { queued.Add(entries.Count); return Task.FromResult(string.Empty); };
         try
@@ -174,10 +176,14 @@ internal static class ReaderToolbarChecks
             tiles.Selection.Select(1);
             Require(status.Text == Texts.T("media.selection.count", 2) && gallery.IsVisible && queue.IsVisible,
                 "Two selected files must keep Gallery and Queue available with the new count.");
-            window.UpdateLayout();
-            ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderMediaActions")!;
+            bar.MaxWidth = 180;
+            await Program.WaitUntilAsync(() =>
+            {
+                window.UpdateLayout();
+                return bar.Bounds.Width is > 0 and <= 180 && bar.More?.IsEffectivelyVisible == true;
+            });
             ToggleButton more = bar.More ?? throw new InvalidOperationException("The media selection toolbar has no overflow control.");
-            Require(more.IsEffectivelyVisible && bar.OverflowHost?.Children.Count > 0, "Actions must fit under More on a narrow reader.");
+            Require(more.IsEffectivelyVisible && bar.OverflowHost?.Children.Count > 0, "Actions must fit under More in the constrained toolbar.");
             more.IsChecked = true;
             if (bar.OverflowHost!.Children.Contains(queue)) Require(queue.IsEffectivelyVisible, "Queue cannot be reached in the overflow.");
             SmokeActionClick.Execute(queue);
@@ -194,6 +200,7 @@ internal static class ReaderToolbarChecks
         }
         finally
         {
+            bar.MaxWidth = originalMaximum;
             page.OpenMediaGallery = originalOpen;
             page.AddToTagQueue = originalQueue;
             tabs.SelectedIndex = 0;

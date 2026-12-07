@@ -69,7 +69,7 @@ internal static class ReaderThreadMenuChecks
             window.Show(owner);
             page.IsAvailable = true;
             await page.LoadThreadAsync(id);
-            await Program.WaitUntilAsync(() => !page.IsBusy && page.CurrentThread != null);
+            await Program.WaitUntilAsync(() => !page.IsBusy && page.CurrentThread != null && page.VisibleThreadProjection != null);
 
             Button open = page.FindControl<Button>("ReaderThreadOpen")!;
             Button gear = page.FindControl<Button>("ReaderSettingsOpen")!;
@@ -100,8 +100,8 @@ internal static class ReaderThreadMenuChecks
                 string?[] sections = segmented.Cast<object>().Zip(segmented.Cast<object>().Skip(1))
                     .Where(pair => pair.First is Separator && pair.Second is MenuItem)
                     .Select(pair => AutomationProperties.GetAutomationId((MenuItem)pair.Second)).ToArray();
-                Require(sections.SequenceEqual(new[] { "thread.details", "location.open-folder", "watch.remove" }),
-                    "The Thread menu did not separate capture, thread details, local/source actions and removal.");
+                Require(sections.SequenceEqual(new[] { "archive.capture-toggle", "thread.details", "location.open-folder", "watch.remove" }),
+                    "Unexpected Thread menu section starts: " + string.Join(", ", sections));
                 MenuItem capture = Item("archive.capture-toggle");
                 Require(capture.ToggleType == MenuItemToggleType.CheckBox
                     && capture.IsChecked == page.CurrentThread!.Summary.CaptureEnabled, "The capture entry's check mark is not the capture state.");
@@ -127,9 +127,15 @@ internal static class ReaderThreadMenuChecks
                 Require(Items().All(item =>
                 {
                     string? command = AutomationProperties.GetAutomationId(item);
-                    return item.IsEnabled == (command != ReviewChanges);
+                    return item.IsEnabled == (command is not (ReviewChanges or "thread.favorite-toggle"));
                 }), "The Thread menu has unexpected availability for a watched, idle thread.");
                 RequireReviewChangesUnavailable(Item(ReviewChanges));
+                MenuItem favorite = Item("thread.favorite-toggle");
+                string favoriteReason = Texts.T("media.selection.reason.unavailable");
+                Require(favorite.Command?.CanExecute(favorite.CommandParameter) == false
+                    && ToolTip.GetTip(favorite) is string favoriteTip && favoriteTip.Contains(favoriteReason, StringComparison.Ordinal)
+                    && AutomationProperties.GetHelpText(favorite) == favoriteTip,
+                    "The favorite command did not explain the missing favorite store in this fixture.");
                 bool captureBefore = page.CurrentThread!.Summary.CaptureEnabled;
                 Dictionary<string, string> expected = new()
                 {
@@ -140,9 +146,8 @@ internal static class ReaderThreadMenuChecks
                     ["location.open-source"] = "browser:7300", [OpenThirdPartyArchive] = "https://desuarchive.org/g/thread/7300/",
                     ["selection.copy-links"] = "copy:" + url, ["watch.remove"] = "remove:7300"
                 };
-                foreach (string command in expectedIds)
+                foreach (string command in expectedIds.Where(expected.ContainsKey))
                 {
-                    if (command == ReviewChanges) continue;
                     calls.Clear();
                     localCheck = null;
                     SmokeActionClick.Execute(Item(command));

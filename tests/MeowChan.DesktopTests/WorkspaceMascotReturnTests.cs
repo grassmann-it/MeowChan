@@ -63,7 +63,7 @@ public sealed class WorkspaceMascotReturnTests
                 if (tagging != null)
                     await BooruTestSupport.WaitAsync(() => tagging.StartButton.IsEnabled, "the tagging queue to be ready");
                 if (page == MainWindow.WorkspacePage.Archive)
-                    await BooruTestSupport.WaitAsync(() => window.ArchivePage.IsAvailable && !window.ArchivePage.IsBusy, "the archive to be ready");
+                    await BooruTestSupport.WaitAsync(() => window.ArchivePage.IsEffectivelyVisible && !window.ArchivePage.IsBusy, "the archive to be ready");
                 Task opening = page switch
                 {
                     MainWindow.WorkspacePage.Tagging => tagging!.StartAsync(null),

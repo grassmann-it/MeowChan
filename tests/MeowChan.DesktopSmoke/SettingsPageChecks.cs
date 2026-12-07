@@ -435,7 +435,7 @@ internal static class SettingsPageChecks
             // Passive oracle after natural layout: no test repair or UpdateLayout.
             // In the integrated status/navigation band the narrow English fixture needs an icon-only Downloads.
             SettingsFooterOverlapChecks.AssertCurrentScene(window, scene.Stage, scene.Language,
-                scene.Width, scene.Height, scene.FullLabels, requireCompactDownloads: !scene.FullLabels && scene.Language == "en");
+                scene.Width, scene.Height, scene.FullLabels, requireDownloadsLabel: !scene.FullLabels && scene.Language == "en");
         }
     }
 

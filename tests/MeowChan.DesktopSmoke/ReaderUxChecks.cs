@@ -771,16 +771,16 @@ internal static class ReaderUxChecks
             foreach (string language in new[] { "de", "en" })
             {
                 Texts.SetLanguage(language);
-                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                string add = language == "de" ? "Thread als Favorit markieren" : "Favorite thread";
+                await page.ReaderLocalizationTask;
+                string add = Texts.T("archive.threadFavorite.add");
                 Require(Avalonia.Automation.AutomationProperties.GetName(star) == add && MeowChan.Desktop.Controls.FavoriteStar.MarkOf(star.Content) == false,
-                    "Reader thread star lost its localized add label or unmarked state.");
+                    $"Expected the unmarked {language} label '{add}', got '{Avalonia.Automation.AutomationProperties.GetName(star)}'.");
                 star.Focus(); Click(star);
                 await Program.WaitUntilAsync(() => Marked() && MeowChan.Desktop.Controls.FavoriteStar.MarkOf(star.Content) == true,
                     () => "star: marked " + Marked() + ", shown mark " + MeowChan.Desktop.Controls.FavoriteStar.MarkOf(star.Content) + ", attached " + star.IsAttachedToVisualTree()
                         + ", enabled " + star.IsEnabled + ", visible " + star.IsEffectivelyVisible + ", bounds " + star.Bounds + ", row " + (star.DataContext as ArchiveThreadRow)?.Summary.Id
                         + ", current " + id);
-                string remove = language == "de" ? "Threadfavorit entfernen" : "Remove thread favorite";
+                string remove = Texts.T("archive.threadFavorite.remove");
                 Require(Avalonia.Automation.AutomationProperties.GetName(star) == remove,
                     "Reader thread star lost its localized remove label.");
                 Click(star);

@@ -444,6 +444,9 @@ internal static class DownloadsBooruWatcherChecks
             Require(watchers.ItemCount == 1, "The waiting watcher was missing before pausing the session.");
             watchers.SelectedIndex = 0;
             if (!inspector.IsEffectivelyVisible) SmokeActionClick.Execute(Find<Button>("DetailsToggleButton"));
+            TabControl details = Find<TabControl>("InspectorPreviewTabs");
+            TabItem info = Find<TabItem>("InspectorInfoTab");
+            details.SelectedItem = info;
             TextBlock reason = Find<TextBlock>("DownloadsWatcherReason");
             Button check = Find<Button>("DownloadsWatcherCheck");
             string sessionPause = BooruText.CodeText(BooruCodes.SessionPaused);
@@ -462,8 +465,10 @@ internal static class DownloadsBooruWatcherChecks
             {
                 await Program.WaitUntilAsync(() => inspector.IsEffectivelyVisible && reason.IsEffectivelyVisible, PauseState);
                 TextBlock firstVisit = Find<TextBlock>("DownloadsWatcherVisitNotice");
+                details.SelectedItem = Find<TabItem>("InspectorPostTab");
                 await Program.WaitUntilAsync(() => firstVisit.IsEffectivelyVisible
                     && firstVisit.Text == Texts.T("downloads.watcher.visit.first"));
+                details.SelectedItem = info;
                 await window.SessionHost.SetPausedAsync(true);
                 Require(window.SessionHost.Projection.IsPaused, "The host did not publish the real pause. " + PauseState());
                 await Program.WaitUntilAsync(() => watchers.ItemCount == 0 && !reason.IsEffectivelyVisible, PauseState);

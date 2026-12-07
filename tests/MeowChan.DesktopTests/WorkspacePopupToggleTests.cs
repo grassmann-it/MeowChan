@@ -358,7 +358,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Button more = Find<Button>(window, "GalleryMore");
             bool layoutOnBar = width == 1280;
             Assert.Equal(layoutOnBar, layout.IsEffectivelyVisible);
-            Assert.False(layout.Focusable);
+            Assert.True(layout.Focusable);
             if (layoutOnBar)
             {
                 VerifyPopup(window, layout, () => viewer.IsLayoutMenuOpen, returnFocus: viewer);

@@ -306,8 +306,13 @@ internal static class PresentationChecks
             Button close = window.FindControl<Button>("InspectorCloseButton")!;
             await WaitForLayoutAsync(window, () => inspector.IsEffectivelyVisible && InViewport(window, close)
                 && inspector.Bounds.Height > 0 && FitsVertically(inspector, window));
-            Require(ReferenceEquals(grid.SelectedItem, selected) && grid.Bounds.Height >= tableHeight - 1,
-                "The small-window details drawer replaced the selected watch or consumed the table height.");
+            Require(ReferenceEquals(grid.SelectedItem, selected),
+                "Opening the bottom details panel replaced the selected watch.");
+            Require(ReferenceEquals(inspector.GetVisualParent(), window.FindControl<Grid>("WorkspaceBody"))
+                && IsBelow(downloads, inspector, window)
+                && grid.GetVisualDescendants().OfType<DataGridRow>().Any(row => row.IsEffectivelyVisible
+                    && ReferenceEquals(row.DataContext, selected) && FitsVertically(row, grid)),
+                "The bottom details panel overlapped the list or obscured the selected watch.");
             Program.CaptureWindow(window, "smoke-" + scenario + "-details.png");
             Click(close);
             await Program.WaitUntilAsync(() => !inspector.IsVisible);
@@ -315,7 +320,8 @@ internal static class PresentationChecks
             await Program.WaitUntilAsync(() => inspector.IsVisible);
             window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
             await Program.WaitUntilAsync(() => !inspector.IsVisible);
-            Require(ReferenceEquals(grid.SelectedItem, selected), "Closing compact details discarded the selection.");
+            await WaitForLayoutAsync(window, () => ReferenceEquals(grid.SelectedItem, selected)
+                && grid.Bounds.Height >= tableHeight - 1);
             Console.WriteLine("SMOKE " + scenario + " window: " + width + "×" + height
                 + " with the admission flyout retains intake and a visible table row; details Close/Escape remains reachable.");
         }

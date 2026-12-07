@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -25,9 +26,6 @@ internal static class StatusDeepLinkChecks
 
     private static async Task SourcesLeadToTheFilteredDiagnosticsAsync(MainWindow window)
     {
-        // Work views (19e3c513, "Apply work views to the Rules, Sources and Plugins pages"): Barebones moves the source's
-        // Diagnostics action under More; Simple and Advanced show it directly. This check follows the direct button, so it
-        // runs in Simple and puts the smoke profile's Barebones view back afterwards.
         await PresentationChecks.SwitchModeAsync(window, "Simple");
         try { await SourcesLeadToTheFilteredDiagnosticsInSimpleAsync(window); }
         finally { await PresentationChecks.SwitchModeAsync(window, "Barebones"); }
@@ -40,21 +38,29 @@ internal static class StatusDeepLinkChecks
         SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Sources);
         await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Sources, () => "page " + window.SelectedPage);
         SourcesPage sources = (SourcesPage)window.FindControl<ContentControl>("SourcesPageHost")!.Content!;
-        Button diagnostics = sources.FindControl<Button>("SourceDiagnosticsButton")!;
-        await Program.WaitUntilAsync(() => diagnostics.IsEffectivelyVisible && diagnostics.IsEnabled,
-            () => $"The Diagnostics button of the Sources page is not usable: visible={diagnostics.IsEffectivelyVisible}, enabled={diagnostics.IsEnabled}, busy={sources.IsBusy}.");
+        Button[] actions = [sources.FindControl<Button>("SourcesMoreButton")!, sources.FindControl<Button>("SourcePluginMore")!];
         TextBlock identityText = sources.FindControl<TextBlock>("SourceIdentity")!;
-        await Program.WaitUntilAsync(() => !string.IsNullOrEmpty(identityText.Text),
-            () => "The Sources page shows no source identity: heading '" + sources.FindControl<TextBlock>("SourceHeading")!.Text + "'.");
-        string identity = identityText.Text ?? string.Empty;
-        // The page ignores a click while it is busy (a plugin catalog refresh can start after the button became usable):
-        // click again whenever it is usable until the Diagnostics segment is shown.
         await Program.WaitUntilAsync(() =>
         {
-            if (!window.DiagnosticsSegmentShown && diagnostics.IsEffectivelyVisible && diagnostics.IsEnabled && !sources.IsBusy)
-                diagnostics.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            return window.DiagnosticsSegmentShown;
-        }, () => "segment " + window.StatusSegmentSelected + " page " + window.SelectedPage + ", sources busy " + sources.IsBusy);
+            if (sources.IsBusy) return false;
+            if (identityText.Text?.Contains("4chan", StringComparison.Ordinal) != true) sources.SelectSource("4chan");
+            return identityText.Text?.Contains("4chan", StringComparison.Ordinal) == true
+                && actions.Any(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
+        },
+            () => "The Sources page shows no source identity: heading '" + sources.FindControl<TextBlock>("SourceHeading")!.Text + "'.");
+        string identity = identityText.Text ?? string.Empty;
+        Button more = actions.Single(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
+        SmokeActionClick.Execute(more);
+        if (!window.DiagnosticsSegmentShown)
+        {
+            await Program.WaitUntilAsync(() => more.ContextMenu is { IsOpen: true });
+            MenuItem diagnostics = more.ContextMenu!.Items.OfType<MenuItem>().Single(item =>
+                Equals(item.Tag, "navigation.diagnostics") || AutomationProperties.GetAutomationId(item) == "navigation.diagnostics");
+            Require(diagnostics.IsEffectivelyEnabled, "The Diagnostics entry in the source actions is disabled.");
+            SmokeActionClick.Execute(diagnostics);
+        }
+        await Program.WaitUntilAsync(() => window.DiagnosticsSegmentShown,
+            () => "segment " + window.StatusSegmentSelected + " page " + window.SelectedPage + ", sources busy " + sources.IsBusy);
         DiagnosticsPage page = (DiagnosticsPage)window.DiagnosticsPageHost.Content!;
         string? source = page.SourceFilter;
         Require(source != null && identity.Contains(source, StringComparison.Ordinal),
