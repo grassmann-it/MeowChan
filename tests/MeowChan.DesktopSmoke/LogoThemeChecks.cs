@@ -37,6 +37,7 @@ internal static class LogoThemeChecks
             RequireIcon(window, ThemeVariant.Light, "main window");
             RequireThemeLogo(window, workspaceLogo, ThemeVariant.Light, "main window header");
             RequireHeaderFits(window, workspaceLogo, "main window header (Light)");
+            RequireHeaderWithMascotHidden(window, workspaceLogo, ThemeVariant.Light);
             RequireTray(tray, ThemeVariant.Light);
             Program.CaptureWindow(window, "smoke-logo-main-light.png");
             CaptureControl(window.FindControl<Border>("WorkspaceTitleBarFrame")!, "smoke-logo-header-light.png");
@@ -65,6 +66,7 @@ internal static class LogoThemeChecks
             RequireIcon(window, ThemeVariant.Dark, "main window");
             RequireThemeLogo(window, workspaceLogo, ThemeVariant.Dark, "main window header");
             RequireHeaderFits(window, workspaceLogo, "main window header (Dark)");
+            RequireHeaderWithMascotHidden(window, workspaceLogo, ThemeVariant.Dark);
             RequireIcon(about, ThemeVariant.Dark, "About");
             RequirePair(about, catLogo, catLogoDark, ThemeVariant.Dark, "About");
             Require(ReferenceEquals(plain.Icon, ThemeLogo.IconFor(ThemeVariant.Dark)), "An open dialog kept the orange cat in Dark.");
@@ -207,6 +209,17 @@ internal static class LogoThemeChecks
         Require(logo.IsEffectivelyVisible && logo.Bounds.Width > 0 && logo.Bounds.Height > 0,
             name + " is not visible in " + theme + ".");
         RequireRendered(owner, logo, orange: !IsDark(theme), name + " " + Cat(theme) + " cat", theme);
+    }
+
+    private static void RequireHeaderWithMascotHidden(MainWindow window, Image logo, ThemeVariant theme)
+    {
+        string originalMode = MascotStore.Mode;
+        try
+        {
+            MascotStore.SetMode(Config.MascotModeHidden);
+            RequireThemeLogo(window, logo, theme, "main window header with mascot hidden");
+        }
+        finally { MascotStore.SetMode(originalMode); }
     }
 
     // One automation name for the About pair; the images are hidden from the accessibility tree.

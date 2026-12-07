@@ -8067,7 +8067,7 @@
     "settings.userThemes.gtkCssLimitHint": "每次导入读取的 CSS 数据总量，单位为 KiB。默认 {0}，最小 {1}，最大 {2}。",
     "settings.mascot.heading": "吉祥物",
     "settings.mascot.mode": "显示的吉祥物",
-    "settings.mascot.modeHint": "选择页眉、空白视图、窗口图标和托盘使用的吉祥物。浅色主题使用橘猫，深色主题使用灰猫。自定义吉祥物使用下方选择的图片，缺少的图片会用内置猫咪补齐。选择“隐藏吉祥物”会从页眉和空白视图中移除吉祥物。在此模式下，窗口和托盘使用内置猫咪。",
+    "settings.mascot.modeHint": "选择页眉、空白视图、窗口图标和托盘使用的吉祥物。浅色主题使用橘猫，深色主题使用灰猫。自定义吉祥物使用下方选择的图片，缺少的图片会用内置猫咪补齐。选择“隐藏吉祥物”会从空白视图中移除吉祥物。在此模式下，页眉、窗口图标和托盘会显示内置猫咪。",
     "settings.mascot.mode.builtin": "内置猫咪",
     "settings.mascot.mode.custom": "自己的吉祥物",
     "settings.mascot.mode.hidden": "隐藏吉祥物",

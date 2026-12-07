@@ -75,7 +75,7 @@ internal static class MascotStore
     /// <summary>The manifest of the stored package, or null when the profile has none (or it was unreadable).</summary>
     internal static MascotManifest? Active { get { lock (s_gate) return s_active; } }
 
-    /// <summary>Which mascot the surfaces show: the built-in cats, the own package, or no mascot in the header.</summary>
+    /// <summary>Which mascot to show: the built-in cats, the own package, or the built-in cats with empty-state artwork hidden.</summary>
     internal static string Mode { get { lock (s_gate) return s_mode; } }
 
     internal static bool IsCustom => Mode == Config.MascotModeCustom;

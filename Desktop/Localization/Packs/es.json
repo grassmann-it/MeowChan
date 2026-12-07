@@ -8210,7 +8210,7 @@
     "settings.userThemes.gtkCssLimitHint": "Total de datos CSS leídos por importación en KiB. Predeterminado {0}, mínimo {1}, máximo {2}.",
     "settings.mascot.heading": "Mascota",
     "settings.mascot.mode": "Mascota mostrada",
-    "settings.mascot.modeHint": "Elige la mascota para la cabecera, los estados vacíos, los iconos de ventana y la bandeja. El tema claro usa el gato naranja y el oscuro, el gris. Tu propia mascota usa las imágenes que elijas abajo y recurre al gato integrado si falta alguna. «Ocultar mascota» la quita de la cabecera y de los estados vacíos. En este modo, las ventanas y la bandeja usan el gato integrado.",
+    "settings.mascot.modeHint": "Elige la mascota para la cabecera, los estados vacíos, los iconos de ventana y la bandeja. El tema claro usa el gato naranja y el oscuro, el gris. Tu propia mascota usa las imágenes que elijas abajo y recurre al gato integrado si falta alguna. «Ocultar mascota» la quita de los estados vacíos. En este modo, la cabecera, los iconos de ventana y la bandeja muestran el gato integrado.",
     "settings.mascot.mode.builtin": "Gatos integrados",
     "settings.mascot.mode.custom": "Mascota propia",
     "settings.mascot.mode.hidden": "Ocultar mascota",

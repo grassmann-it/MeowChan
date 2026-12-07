@@ -8216,7 +8216,7 @@
     "settings.userThemes.gtkCssLimitHint": "Totale dei dati CSS letti per importazione in KiB. Predefinito {0}, minimo {1}, massimo {2}.",
     "settings.mascot.heading": "Mascotte",
     "settings.mascot.mode": "Mascotte mostrata",
-    "settings.mascot.modeHint": "Scegli la mascotte per l’intestazione, le viste vuote, le icone delle finestre e l’area di notifica. Il tema chiaro usa il gatto arancione e quello scuro usa il gatto grigio. La tua mascotte usa le immagini scelte qui sotto e sostituisce quelle mancanti con il gatto integrato. «Nascondi mascotte» la rimuove dall’intestazione e dalle viste vuote. In questa modalità, le finestre e l’area di notifica usano il gatto integrato.",
+    "settings.mascot.modeHint": "Scegli la mascotte per l’intestazione, le viste vuote, le icone delle finestre e l’area di notifica. Il tema chiaro usa il gatto arancione e quello scuro usa il gatto grigio. La tua mascotte usa le immagini scelte qui sotto e sostituisce quelle mancanti con il gatto integrato. «Nascondi mascotte» la rimuove dalle viste vuote. In questa modalità, l’intestazione, le icone delle finestre e l’area di notifica mostrano il gatto integrato.",
     "settings.mascot.mode.builtin": "Gatti integrati",
     "settings.mascot.mode.custom": "Mascotte personale",
     "settings.mascot.mode.hidden": "Nascondi mascotte",
