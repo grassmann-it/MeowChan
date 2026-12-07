@@ -61,6 +61,7 @@ public partial class MainWindow
         WorkspaceHeader.SizeChanged += OnWorkspaceHeaderSizeChanged;
         InitializeInspectorMedia();
         InitializeInspectorActions();
+        InitializeDownloadsDetailsDock();
         InspectorLayout.SizeChanged += OnInspectorSizeChanged;
         ApplyWorkspacePreferences();
         InitializeWindowPreferences();
@@ -132,16 +133,21 @@ public partial class MainWindow
 
     private void OnDownloadsWatcherHeaderSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (_workspaceNarrowLayout && IsDownloadsWatcherTab)
-            WorkspaceInspector.Margin = new Thickness(0, e.NewSize.Height, 0, 0);
+        UpdateWorkspaceLayout();
     }
 
     private void KeepSelectedDownloadVisible()
     {
         Dispatcher.UIThread.Post(() =>
         {
-            if (_isClosing || _selectedPage != WorkspacePage.Downloads || DownloadsTabs.SelectedIndex != 0) return;
-            if (ThreadsDataGrid.SelectedItem is { } selected) ThreadsDataGrid.ScrollIntoView(selected, null);
+            if (_isClosing || _selectedPage != WorkspacePage.Downloads || _downloadsDetailsFullHeight) return;
+            if (IsDownloadsWatcherTab)
+            {
+                if (DownloadsWatcherList.SelectedItem is { } watcher) DownloadsWatcherList.ScrollIntoView(watcher);
+                return;
+            }
+            DataGrid list = DownloadList(DownloadsTabs.SelectedIndex == 1);
+            if (list.SelectedItem is { } selected) list.ScrollIntoView(selected, null);
         }, DispatcherPriority.Background);
     }
     private void OnWorkspaceSizeChanged(object? sender, SizeChangedEventArgs e)
@@ -340,6 +346,7 @@ public partial class MainWindow
         AutomationProperties.SetName(WorkspaceModeComboBox, Texts.T("shell.mode"));
         ToolTip.SetTip(WorkspaceModeComboBox, Texts.T("shell.mode"));
         LocalizeInspectorActions();
+        LocalizeDownloadsDetailsDock();
         RefreshArchiveBridgeHint();
         RefreshThemeAction();
         RefreshBrandNavigation();
@@ -497,6 +504,7 @@ public partial class MainWindow
         DownloadsWatcherHeading.IsVisible = false;
         DownloadsWatcherInspector.IsVisible = DownloadsWatcherActions.IsVisible = false;
         if (_sessionRowsApplying) return;
+        RefreshDownloadsDetailsNavigation();
         if (_selectedPage != WorkspacePage.Downloads)
         {
             ShowInspectorProblems([]);
@@ -571,9 +579,9 @@ public partial class MainWindow
         }
         if (single && _session.Projection.IsPaused) status = Texts.T("work.paused");
         SetInspectorText(InspectorTitle, title);
-        SetInspectorTip(InspectorTitle, title);
+        SetInspectorTip(InspectorTitle, source.Length == 0 ? title : title + Environment.NewLine + source);
         SetInspectorText(InspectorSource, source);
-        InspectorSource.IsVisible = single;
+        ArrangeInspectorHeader();
         SetInspectorTip(InspectorSource, source);
         SetInspectorText(InspectorStatus, status);
         InspectorInfoStatusHeading.IsVisible = InspectorInfoStatus.IsVisible = single && isThread;
@@ -688,7 +696,7 @@ public partial class MainWindow
             WorkspaceNavigationButtons.IsVisible = true;
             // Keep the shared footer's height and padding from XAML in every view.
             Grid body = WorkspaceBody;
-            body.RowSpacing = retainedErrorLayout ? density.Inset(4) : density.SpaceControlGap;
+            DownloadsIntakeSection.Margin = new Thickness(0, 0, 0, retainedErrorLayout ? density.Inset(4) : density.SpaceControlGap);
             body.Margin = retainedErrorLayout
                 ? new Thickness(barebones ? density.SpaceControlGap : density.SpacePageInset, density.SpaceControlGap)
                 : density.PageInset;
@@ -703,7 +711,7 @@ public partial class MainWindow
                 : UseNarrowInspectorVisibility ? _workspaceNarrowInspectorVisible : _workspaceInspectorVisible;
             ThreadPreviewSlot slot = ThreadPreviewRules.Resolve(_config.ThreadPreviewPlacement, Bounds.Width, open);
             bool bottom = slot == ThreadPreviewSlot.Bottom;
-            ApplyDownloadsDetailsPlacement(bottom);
+            ApplyDownloadsDetailsPlacement(bottom, headerHeight);
             bool visible = slot != ThreadPreviewSlot.None;
             if (inspector.IsVisible != visible)
             {

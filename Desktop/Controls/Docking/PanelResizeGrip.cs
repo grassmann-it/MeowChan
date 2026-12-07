@@ -38,6 +38,8 @@ internal class PanelResizeGrip : GridSplitter
     }
 
     public Orientation Orientation { get; set; } = Orientation.Horizontal;
+    internal bool AllowShiftDrag { get; set; }
+    internal bool ShiftDown { get; private set; }
     internal Action? ResizeStarted { get; set; }
     internal Action<double>? ResizeMoved { get; set; }
     internal Action? ResizeCompleted { get; set; }
@@ -90,7 +92,9 @@ internal class PanelResizeGrip : GridSplitter
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || e.KeyModifiers != KeyModifiers.None) return;
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed
+            || e.KeyModifiers != KeyModifiers.None && !(AllowShiftDrag && e.KeyModifiers == KeyModifiers.Shift)) return;
+        ShiftDown = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         Focus(NavigationMethod.Pointer);
         if (e.ClickCount == 2 && ResetRequested is { } reset)
         {
@@ -99,6 +103,12 @@ internal class PanelResizeGrip : GridSplitter
             return;
         }
         base.OnPointerPressed(e);
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        ShiftDown = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        base.OnPointerMoved(e);
     }
 
     protected override void OnDragStarted(VectorEventArgs e)

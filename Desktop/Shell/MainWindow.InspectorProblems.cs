@@ -72,7 +72,7 @@ public partial class MainWindow
         chip.IsVisible = hasProblems;
         chip.Content = Texts.Count("detail.problemCount", problems.Length);
         AutomationProperties.SetName(chip, tabName);
-        InspectorProblemsBody.IsVisible = hasProblems && ActiveInspectorTab == InspectorDetailTab.Problems;
+        InspectorProblemsBody.IsVisible = !_downloadsDetailsBar && hasProblems && ActiveInspectorTab == InspectorDetailTab.Problems;
 
         if (!InspectorProblemsBody.IsVisible)
         {

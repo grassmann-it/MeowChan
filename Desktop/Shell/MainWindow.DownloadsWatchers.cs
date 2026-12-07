@@ -787,6 +787,7 @@ public partial class MainWindow
     private void RenderDownloadsWatcherInspector()
     {
         if (!DownloadsWatcherTabShowing || !WorkspaceInspector.IsVisible) return;
+        RefreshDownloadsDetailsNavigation();
         if (SelectedDownloadsWatcher is not { } selected || FindDownloadsWatcher(selected, selected.Owner.Model.View) is not { } row)
         {
             _downloadsWatcherDetailsMenu?.Close();
@@ -806,7 +807,7 @@ public partial class MainWindow
         InspectorEmptyState.IsVisible = false;
         InspectorHeading.IsVisible = false;
         DownloadsWatcherHeading.IsVisible = true;
-        DownloadsWatcherActions.IsVisible = InspectorPreviewHeader.IsVisible = true;
+        DownloadsWatcherActions.IsVisible = InspectorPreviewHeader.IsVisible = !_downloadsDetailsBar;
         RenderDownloadsWatcherDetails(selected, row);
     }
 
@@ -857,7 +858,7 @@ public partial class MainWindow
                 finding.Name, finding.Detail, finding.Attempts, finding.FailedAt, finding.Source, Finding: finding)).ToArray() ?? []
             : [];
         ShowInspectorProblems(problems, watcherDetailsCurrent: HasDownloadsWatcherDetails(selected));
-        DownloadsWatcherInspector.IsVisible = ActiveInspectorTab != InspectorDetailTab.Problems;
+        DownloadsWatcherInspector.IsVisible = !_downloadsDetailsBar && ActiveInspectorTab != InspectorDetailTab.Problems;
         DownloadsWatcherInfoBody.IsVisible = ActiveInspectorTab == InspectorDetailTab.Info;
         DownloadsWatcherResultsBody.IsVisible = ActiveInspectorTab is InspectorDetailTab.Posts or InspectorDetailTab.Media;
         SetInspectorText(DownloadsWatcherReason, string.Join(Environment.NewLine, reasons));

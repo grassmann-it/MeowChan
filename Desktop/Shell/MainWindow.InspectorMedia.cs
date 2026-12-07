@@ -440,7 +440,7 @@ public partial class MainWindow
     }
 
     private bool CanShowInspectorPreviews() => _workspaceInitialized && !_isClosing && !_galleryCoversWorkspace && !_largeReaderOpen
-        && !IsDownloadsWatcherTab && IsVisible && WindowState != WindowState.Minimized && _selectedPage == WorkspacePage.Downloads
+        && !_downloadsDetailsBar && !IsDownloadsWatcherTab && IsVisible && WindowState != WindowState.Minimized && _selectedPage == WorkspacePage.Downloads
         && _inspectorPreviewVisible && WorkspaceInspector.IsEffectivelyVisible;
 
     private void RefreshInspectorPreviews(object? selection, bool single)
@@ -458,12 +458,14 @@ public partial class MainWindow
             _inspectorSelectionThread = row?.Snapshot.Id;
         }
 
+        InspectorMediaShowAll.IsVisible = false;
         bool showPreview = selection != null && CanShowInspectorPreviews();
         InspectorDetailTab tab = ActiveInspectorTab;
         InspectorPreviewHeader.IsVisible = showPreview;
         InspectorPreviewSlot.IsVisible = showPreview;
         InspectorInfoBody.IsVisible = showPreview && tab == InspectorDetailTab.Info;
         InspectorMediaBody.IsVisible = showPreview && tab == InspectorDetailTab.Media;
+        InspectorMediaShowAll.IsVisible = InspectorMediaBody.IsVisible && _inspectorMediaEntries.Length > 0;
         InspectorPostBody.IsVisible = showPreview && tab == InspectorDetailTab.Posts;
         _inspectorPostsWanted = InspectorPostBody.IsVisible;
         ApplyInspectorSplit();
@@ -616,7 +618,8 @@ public partial class MainWindow
     private void SetInspectorMediaNotice(string? key)
     {
         _inspectorMediaNoticeKey = key;
-        InspectorMediaGrid.IsVisible = InspectorMediaShowAll.IsVisible = _inspectorMediaEntries.Length > 0;
+        InspectorMediaGrid.IsVisible = _inspectorMediaEntries.Length > 0;
+        InspectorMediaShowAll.IsVisible = InspectorMediaBody.IsVisible && _inspectorMediaEntries.Length > 0;
         bool loading = key == "detail.previewLoading";
         InspectorMediaSkeleton.IsVisible = loading;
         InspectorMediaSkeleton.ItemsSource = loading ? Enumerable.Repeat(_config.InspectorTileSize, ComputeInspectorMediaSkeletonCount()).ToArray() : null;

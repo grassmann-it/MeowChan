@@ -238,11 +238,11 @@
             </Grid>
         </controls:WorkspaceBanner>
         </StackPanel>
-        <Grid Grid.Row="2" x:Name="WorkspaceBody" RowDefinitions="Auto,*" Margin="{DynamicResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}"
+        <Grid Grid.Row="2" x:Name="WorkspaceBody" RowDefinitions="Auto,*,0,0" Margin="{DynamicResource Workspace.Inset.Page}"
               AutomationProperties.Name="{Binding #DownloadsAccessibleHeading.Text}">
             <TextBlock x:Name="DownloadsAccessibleHeading" Classes="page-title" Height="0" Opacity="0" IsHitTestVisible="False"
                        AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1" />
-            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+            <StackPanel x:Name="DownloadsIntakeSection" Spacing="{StaticResource Workspace.Space.8}">
                 <Border x:Name="StartupPreviewPanel" Classes="workspace-section" Padding="12,8" IsVisible="False">
                     <StackPanel Spacing="{StaticResource Workspace.Space.2}">
                         <TextBlock x:Name="StartupPreviewTitle" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -546,8 +546,9 @@
                 <Border x:Name="WorkspaceInspector" Classes="toast-right-pane" Grid.Column="2" ClipToBounds="True">
                     <Border x:Name="DownloadsInspectorSurface" Classes="workspace-section-flush" ClipToBounds="True">
                     <Grid x:Name="InspectorLayout" RowDefinitions="Auto,Auto,Auto,*">
-                        <controls:HeaderBar x:Name="InspectorHeader" Margin="12,8,8,4">
-                            <TextBlock x:Name="InspectorHeading" Tag="detail.title" Classes="localized section-title" Text="Details" VerticalAlignment="Center" />
+                        <Grid x:Name="InspectorHeader" ColumnDefinitions="*,Auto" Margin="12,0,8,0" MinHeight="34"
+                              AutomationProperties.Name="{Binding #InspectorHeading.Text}">
+                            <TextBlock x:Name="InspectorHeading" Tag="detail.title" Classes="localized visually-hidden" Text="Details" />
                             <controls:ShrinkRowPanel x:Name="DownloadsWatcherHeading" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
                                 <SelectableTextBlock x:Name="DownloadsWatcherQuery" Classes="section-title" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                 <Border x:Name="DownloadsWatcherStatusChip" Classes="workspace-status-chip" VerticalAlignment="Center">
@@ -555,30 +556,33 @@
                                                                Height="{DynamicResource Workspace.LineHeight.Small}" TextAlignment="Center" />
                                 </Border>
                             </controls:ShrinkRowPanel>
-                            <Button x:Name="InspectorCloseButton" Classes="subtle icon-square" controls:HeaderBar.IsEnd="True" Click="OnDetailsToggleClick" />
-                        </controls:HeaderBar>
-                        <controls:WorkspaceEmptyState x:Name="InspectorEmptyState" Grid.Row="1" Grid.RowSpan="3" Classes="workspace-empty-narrow">
-                            <TextBlock x:Name="InspectorEmptyText" Classes="workspace-empty-text" />
-                        </controls:WorkspaceEmptyState>
-                        <StackPanel x:Name="InspectorSelection" Grid.Row="1" Margin="12,4,12,8"
-                                    Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
-                            <StackPanel Spacing="{StaticResource Workspace.Space.4}">
-                                <SelectableTextBlock x:Name="InspectorTitle" Classes="card-title" TextWrapping="Wrap"
-                                                         MaxLines="2" TextTrimming="CharacterEllipsis"
-                                                         LineHeight="{DynamicResource Workspace.LineHeight.Body}"
-                                                         Height="{DynamicResource Workspace.LineHeight.BodyTwoLines}" />
-                                <controls:ShrinkRowPanel FillFirst="True" Spacing="{StaticResource Workspace.Space.4}">
-                                    <TextBlock x:Name="InspectorSource" Classes="workspace-meta" TextWrapping="NoWrap"
-                                                   TextTrimming="CharacterEllipsis" Height="{DynamicResource Workspace.LineHeight.Small}"
-                                                   VerticalAlignment="Center" />
-                                    <Border x:Name="InspectorStatusChip" Classes="workspace-status-chip">
-                                        <SelectableTextBlock x:Name="InspectorStatus" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                                                 Height="{DynamicResource Workspace.LineHeight.Small}" />
-                                    </Border>
-                                </controls:ShrinkRowPanel>
+                            <StackPanel Grid.Column="1" x:Name="InspectorHeaderButtons" Orientation="Horizontal" VerticalAlignment="Top">
+                            <StackPanel x:Name="DownloadsDetailsControls" Orientation="Horizontal" VerticalAlignment="Center"
+                                        IsVisible="False">
+                                <Button x:Name="DownloadsDetailsPrevious" Classes="ghost icon-square" Click="OnDownloadsDetailsNavigate" IsVisible="False" />
+                                <TextBlock x:Name="DownloadsDetailsPosition" Classes="workspace-meta tnum" VerticalAlignment="Center" IsVisible="False" />
+                                <Button x:Name="DownloadsDetailsNext" Classes="ghost icon-square" Click="OnDownloadsDetailsNavigate" IsVisible="False" />
+                                <Button x:Name="DownloadsDetailsCollapse" Classes="ghost icon-square" Click="OnDownloadsDetailsCollapse" />
+                                <Button x:Name="DownloadsDetailsFull" Classes="ghost icon-square" Click="OnDownloadsDetailsFull" />
                             </StackPanel>
+                                <Button x:Name="InspectorCloseButton" Classes="subtle icon-square" Click="OnDetailsToggleClick" />
+                            </StackPanel>
+                            <StackPanel x:Name="InspectorSelection" IsVisible="False">
+                                <Grid x:Name="InspectorSelectionHeader" ColumnDefinitions="*,Auto,Auto,Auto" RowDefinitions="Auto,Auto,Auto"
+                                      ColumnSpacing="6" VerticalAlignment="Top">
+                                    <SelectableTextBlock x:Name="InspectorTitle" Classes="card-title" TextWrapping="Wrap" MaxLines="2"
+                                                         TextTrimming="CharacterEllipsis" Grid.ColumnSpan="4" VerticalAlignment="Center"
+                                                         LineHeight="{DynamicResource Workspace.LineHeight.Body}" />
+                                    <TextBlock x:Name="InspectorSource" Classes="workspace-meta" Grid.Row="1" TextWrapping="NoWrap"
+                                               TextTrimming="CharacterEllipsis" Height="{DynamicResource Workspace.LineHeight.Small}"
+                                               VerticalAlignment="Center" />
+                                    <Border x:Name="InspectorStatusChip" Classes="workspace-status-chip" Grid.Row="1" Grid.Column="1"
+                                            MaxWidth="160" VerticalAlignment="Center">
+                                        <SelectableTextBlock x:Name="InspectorStatus" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                             Height="{DynamicResource Workspace.LineHeight.Small}" TextAlignment="Center" />
+                                    </Border>
                             <controls:ActionLabelRow x:Name="InspectorActionRow"
-                                                     AutomationProperties.AutomationId="InspectorActionRow">
+                                                     AutomationProperties.AutomationId="InspectorActionRow" Grid.Row="2" Grid.ColumnSpan="4" VerticalAlignment="Center">
                                 <Button x:Name="InspectorReadPosts" wv:WorkViewElement.Id="downloads.inspector.local-actions"
                                         Classes="ghost detail-action" controls:ActionLabelRow.Optional="True" Click="OnInspectorReadPosts" />
                                 <Button x:Name="InspectorPauseButton" Classes="subtle detail-action"
@@ -618,27 +622,34 @@
                                     </Button.Flyout>
                                 </Button>
                             </controls:ActionLabelRow>
-                            <StackPanel x:Name="InspectorMediaSection" Spacing="{StaticResource Workspace.Space.4}">
-                                <controls:ShrinkRowPanel FillFirst="True" MinHeight="22" Spacing="{StaticResource Workspace.Space.4}">
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+                        <controls:WorkspaceEmptyState x:Name="InspectorEmptyState" Grid.Row="1" Grid.RowSpan="3" Classes="workspace-empty-narrow">
+                            <TextBlock x:Name="InspectorEmptyText" Classes="workspace-empty-text" />
+                        </controls:WorkspaceEmptyState>
+                        <StackPanel x:Name="InspectorMediaSection" Grid.Row="1" Margin="12,0"
+                                    Spacing="{StaticResource Workspace.Space.4}">
+                            <Panel x:Name="InspectorLegacyStatistics">
+                                <controls:ShrinkRowPanel x:Name="InspectorStatistics" FillFirst="True" Spacing="{StaticResource Workspace.Space.4}">
                                     <SelectableTextBlock x:Name="InspectorProgress" Classes="workspace-meta tnum" TextWrapping="Wrap"
-                                                         MaxLines="2" TextTrimming="CharacterEllipsis"
-                                                         LineHeight="{DynamicResource Workspace.LineHeight.Small}"
-                                                         Height="{DynamicResource Workspace.LineHeight.SmallTwoLines}" />
+                                                         MaxLines="2" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                                         LineHeight="{DynamicResource Workspace.LineHeight.Small}" />
                                     <Button x:Name="InspectorProblemsChip" Classes="subtle" Padding="6,1" MinHeight="0"
                                             FontSize="{DynamicResource Workspace.Text.Meta}" Foreground="{DynamicResource Workspace.Warning}"
                                             Click="OnInspectorProblemsClick" IsVisible="False" />
                                 </controls:ShrinkRowPanel>
-                                <ProgressBar x:Name="InspectorProgressBar" Minimum="0" Maximum="100" Height="2" MinHeight="0" MaxHeight="2" />
-                            </StackPanel>
+                            </Panel>
+                            <ProgressBar x:Name="InspectorProgressBar" Minimum="0" Maximum="100" Height="2" MinHeight="0" MaxHeight="2" />
                         </StackPanel>
-                        <Border x:Name="InspectorPreviewHeader" Grid.Row="2" Margin="12,0,12,4"
+                        <Border x:Name="InspectorPreviewHeader" Grid.Row="2" Margin="12,0"
                                 Background="{DynamicResource Workspace.Raised}"
                                 CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" IsVisible="False">
-                            <Grid ColumnDefinitions="*,Auto">
+                            <Grid x:Name="InspectorTabsLayout" ColumnDefinitions="Auto,*,Auto,Auto,Auto" MinHeight="32">
                                 <TabControl x:Name="InspectorPreviewTabs" Classes="workspace-tab-headers" Padding="0"
-                                            HorizontalAlignment="Stretch" SelectedIndex="0">
+                                            HorizontalAlignment="Left" SelectedIndex="0">
                                     <TabControl.ItemsPanel>
-                                        <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+                                        <ItemsPanelTemplate><controls:MinLineWrapPanel ItemSpacing="0" LineSpacing="0" /></ItemsPanelTemplate>
                                     </TabControl.ItemsPanel>
                                     <TabItem x:Name="InspectorInfoTab" Padding="4,2">
                                         <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorInfoTabLabel" /></TabItem.Header>
@@ -660,7 +671,10 @@
                                         <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorMediaTabLabel" /></TabItem.Header>
                                     </TabItem>
                                 </TabControl>
-                                <Button x:Name="InspectorMediaSettings" Grid.Column="1" Classes="ghost icon-square" VerticalAlignment="Top" Margin="0,0,4,0">
+                                <Panel x:Name="InspectorTabStatistics" Grid.Column="1" Margin="8,0" />
+                                <Button x:Name="InspectorMediaShowAll" Grid.Column="2" Classes="ghost" Click="OnInspectorShowAllMedia" IsVisible="False" />
+                                <Panel x:Name="InspectorTabProblemActions" Grid.Column="3" />
+                                <Button x:Name="InspectorMediaSettings" Grid.Column="4" Classes="ghost icon-square" VerticalAlignment="Top" Margin="0,0,4,0">
                                     <Button.Flyout>
                                         <Flyout Placement="TopEdgeAlignedRight" FlyoutPresenterClasses="workspace-popover"
                                                 Opening="OnInspectorMediaSettingsOpening" Opened="OnInspectorMediaSettingsOpened" Closed="OnInspectorMediaSettingsClosed">
@@ -820,7 +834,6 @@
                                     <Grid ColumnDefinitions="*,Auto" Margin="0,0,8,0" ColumnSpacing="{StaticResource Workspace.Space.4}">
                                         <TextBlock x:Name="InspectorMediaNotice" Classes="workspace-meta" Margin="0,4"
                                                    AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
-                                        <Button x:Name="InspectorMediaShowAll" Grid.Column="1" Classes="ghost" Click="OnInspectorShowAllMedia" />
                                     </Grid>
                                     <!-- Keep the gutter stable when a reflow changes the number of rows. -->
                                     <controls:InspectorMediaGrid x:Name="InspectorMediaGrid" Grid.Row="1" Classes="inspector-media-grid" AutoScrollToSelectedItem="False"
@@ -938,6 +951,9 @@
                     </Border>
                 </Border>
             </Grid>
+            <docking:PanelResizeGrip x:Name="DownloadsDetailsGrip" Grid.Row="2" IsVisible="False"
+                                     Orientation="Horizontal" Background="Transparent" />
+            <TextBlock x:Name="DownloadsDetailsAnnouncement" Classes="visually-hidden" AutomationProperties.LiveSetting="Polite" />
         </Grid>
         <ContentControl Grid.Row="2" x:Name="SettingsPageHost" IsVisible="False" />
         <!-- Status: the Statistics and Diagnostics segments (Views/Status/StatusPage). -->
