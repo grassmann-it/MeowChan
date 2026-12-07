@@ -67,10 +67,9 @@ public partial class MainWindow
         InspectorPreviewTabs.SelectedIndex = _config.GetLayoutProfile(_config.WorkspaceMode).InspectorShowsMedia ? 1 : 0;
         InspectorPreviewTabs.SelectionChanged += OnInspectorPreviewTabChanged;
         InspectorPreviewTabs.AddHandler(KeyDownEvent, OnInspectorPreviewTabKey, RoutingStrategies.Tunnel);
-        InspectorLayout.LayoutUpdated += (_, _) =>
-        {
-            if (InspectorPreviewGrip.IsVisible) FitInspectorPreviewRowMinimums();
-        };
+        InspectorLayout.SizeChanged += (_, _) => FitInspectorPreviewRowMinimums();
+        foreach (Control child in InspectorLayout.Children)
+            if (Grid.GetRow(child) is 0 or 2 or 4) child.SizeChanged += (_, _) => FitInspectorPreviewRowMinimums();
         ThumbnailViewport.TrackWindow(DownloadsDock, visible =>
         {
             if (_inspectorPreviewVisible == visible) return;
@@ -183,10 +182,12 @@ public partial class MainWindow
         if (!showReader) summary.MinHeight = preview.MinHeight = 0;
         summary.Height = showReader ? new GridLength(percent, GridUnitType.Star) : GridLength.Star;
         preview.Height = showReader ? new GridLength(100 - percent, GridUnitType.Star) : new GridLength(0);
+        if (showReader) FitInspectorPreviewRowMinimums();
     }
 
     private void FitInspectorPreviewRowMinimums()
     {
+        if (!InspectorPreviewGrip.IsVisible) return;
         RowDefinitions rows = InspectorLayout.RowDefinitions;
         double availableHeight = InspectorLayout.Bounds.Height - rows[0].ActualHeight - rows[2].ActualHeight - rows[4].ActualHeight;
         // Workspace banners can leave the inspector too short for both minimums.

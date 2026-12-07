@@ -172,11 +172,8 @@ public sealed class InspectorRecentPostPolishTests
 
             allowDecode.TrySetResult(true);
             await Task.WhenAll(held);
-            await BooruTestSupport.WaitAsync(() =>
-            {
-                Layout();
-                return media.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap);
-            }, "the offscreen expanded post's preview to decode");
+            Layout();
+            Assert.DoesNotContain(media.GetVisualDescendants().OfType<Image>(), image => image.Source is Bitmap);
             Assert.InRange(Assert.Single(media.Cells).Bounds.Height, reservedHeight - 1, reservedHeight + 1);
             AssertPosition();
 
@@ -188,14 +185,22 @@ public sealed class InspectorRecentPostPolishTests
             Assert.Equal(openedId, Assert.IsType<InspectorRecentPost>(list.SelectedItem).Id);
 
             // A new reply ahead of the viewport changes row indices. The same post stays at the same viewport Y.
+            int corrections = list.AnchorCorrections;
             list.SetPosts([posts[0], posts[1] with { Id = "new", Metadata = "New reply" }, .. posts.Skip(1)]);
+            Assert.Equal(corrections, list.AnchorCorrections);
             Layout();
+            Assert.InRange(list.AnchorCorrections, corrections, corrections + 1);
             AssertAnchor();
             Assert.Equal(openedId, list.OpenPostId);
             scroll.ScrollToHome();
             Layout();
             var returned = Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromIndex(openedIndex + 1));
             Assert.True(returned.GetVisualDescendants().OfType<StackPanel>().Single(panel => panel.Name == "RecentPostDetails").IsVisible);
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                Layout();
+                return returned.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap);
+            }, "the expanded post's preview after returning to the viewport");
 
             void AssertPosition()
             {

@@ -92,6 +92,10 @@ internal sealed class InspectorRecentPostList : ListBox
     internal event Action<string, string, ListBoxItem>? NestedRequested;
     /// <summary>MR-05: the pointer rests on (quote set) or left (null) a quote in an opened reply; the area is the reference in its text.</summary>
     internal event Action<ArchiveQuoteRow?, Rect, ListBoxItem>? QuoteHovered;
+    private readonly record struct ViewportAnchor(string Id, double Top, string? Focused);
+    private ViewportAnchor? _pendingAnchor;
+    internal int AnchorCorrections { get; private set; }
+
     private ScrollViewer? _outerScroll;
     private ReaderSpoilerMode _spoilers = ReaderSpoilerMode.Hide;
 
@@ -108,6 +112,7 @@ internal sealed class InspectorRecentPostList : ListBox
 
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
+        CancelViewportRestore();
         base.OnApplyTemplate(e);
         if (_outerScroll != null) _outerScroll.ScrollChanged -= OnOuterScrollChanged;
         _outerScroll = e.NameScope.Find<ScrollViewer>("PART_ScrollViewer");
@@ -127,6 +132,7 @@ internal sealed class InspectorRecentPostList : ListBox
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         CancelPreload();
+        CancelViewportRestore();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -135,7 +141,11 @@ internal sealed class InspectorRecentPostList : ListBox
         // A taller or shorter visible list moves the share an opened image may take.
         if (e.ViewportDelta.Y != 0 && _expandedPost != null)
             foreach (Row row in _realized) row.RelayoutMedia();
-        if (e.OffsetDelta.Y != 0) HideQuotePreview();
+        if (e.OffsetDelta.Y != 0)
+        {
+            if (e.ExtentDelta.Y == 0 && e.ViewportDelta.Y == 0 && !_settingPosts) CancelViewportRestore();
+            HideQuotePreview();
+        }
         StateChanged?.Invoke();
     }
 
@@ -255,13 +265,15 @@ internal sealed class InspectorRecentPostList : ListBox
         posts ??= Array.Empty<InspectorRecentPost>();
         HashSet<string> ids = posts.Select(post => post.Id).ToHashSet(StringComparer.Ordinal);
         ScrollContentPresenter? viewport = ScrollPresenter();
-        var anchor = viewport is { IsEffectivelyVisible: true } && ScrollOffset > 0
-            ? PostPositions(viewport).FirstOrDefault(row => row.Top + row.Item.Bounds.Height > 0
-                && row.Top < viewport.Bounds.Height && ids.Contains(row.Post.Id))
-            : default;
         string? selected = (SelectedItem as InspectorRecentPost)?.Id;
         string? focused = (GetContainerFromEventSource(TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement())
             ?.DataContext as InspectorRecentPost)?.Id;
+        if (_pendingAnchor is not { } pending || !ids.Contains(pending.Id))
+        {
+            CancelViewportRestore();
+            if (viewport is { IsEffectivelyVisible: true } && ScrollOffset > 0)
+                CaptureViewportAnchor(viewport, ids, focused);
+        }
         bool hadOpen = _expandedPost != null;
         if (_expandedPost != null && !ids.Contains(_expandedPost)) _expandedPost = null;
         // A new read of the thread: who answers and what was opened inside are asked for again.
@@ -299,9 +311,8 @@ internal sealed class InspectorRecentPostList : ListBox
             if (first != null) Expand(first);
             UpdatePreload();
         }
-        if (viewport != null && anchor.Post != null) RestoreViewport(viewport, FindIndex(anchor.Post.Id), anchor.Top);
         if (hadOpen && _expandedPost == null) StateChanged?.Invoke();
-        if (focused != null && viewport != null && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() == null)
+        if (_pendingAnchor == null && focused != null && viewport != null && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() == null)
         {
             Control? row = ContainerFromIndex(FindIndex(focused));
             if (row != null && IsInViewport(row, viewport)) row.Focus();
@@ -311,45 +322,70 @@ internal sealed class InspectorRecentPostList : ListBox
     private ScrollContentPresenter? ScrollPresenter() =>
         _outerScroll?.GetVisualDescendants().OfType<ScrollContentPresenter>().FirstOrDefault();
 
-    private IEnumerable<(Control Item, InspectorRecentPost Post, double Top)> PostPositions(Control viewport) =>
-        GetRealizedContainers()
-            .Where(item => item.DataContext is InspectorRecentPost)
-            .Select(item => (Item: item, Post: (InspectorRecentPost)item.DataContext!,
-                Top: item.TranslatePoint(default, viewport)?.Y ?? double.NaN))
-            .Where(row => double.IsFinite(row.Top)).OrderBy(row => row.Top);
-
     private static bool IsInViewport(Control item, Control viewport) =>
         item.TranslatePoint(default, viewport) is { } at && at.Y < viewport.Bounds.Height && at.Y + item.Bounds.Height > 0;
 
-    private void RestoreViewport(Control viewport, int index, double top)
+    private void CaptureViewportAnchor(Control viewport, HashSet<string> ids, string? focused)
     {
-        if (_outerScroll is not { } scroll || index < 0) return;
-        // An insertion before the realized range can make Avalonia estimate a different range.
-        // Use the newly measured range to recover the old top post, then align it to its original position.
-        for (int pass = 0; pass < 4; pass++)
+        double top = double.PositiveInfinity;
+        string? anchor = null;
+        foreach (Control row in GetRealizedContainers())
         {
-            UpdateLayout();
-            double shift;
-            if (ContainerFromIndex(index) is { } item && item.TranslatePoint(default, viewport) is { } at)
-                shift = at.Y - top;
-            else
-            {
-                var rows = PostPositions(viewport).ToArray();
-                if (rows.Length == 0) break;
-                var first = rows[0];
-                var last = rows[^1];
-                double meanHeight = (last.Top + last.Item.Bounds.Height - first.Top) / rows.Length;
-                shift = first.Top - top + (index - IndexFromContainer(first.Item)) * meanHeight;
-            }
-            if (Math.Abs(shift) <= 0.5) break;
-            double offset = scroll.Offset.Y;
-            scroll.Offset = new Vector(scroll.Offset.X, offset + shift);
-            if (scroll.Offset.Y == offset) break;
+            if (row.DataContext is not InspectorRecentPost post || !ids.Contains(post.Id)
+                || row.TranslatePoint(default, viewport) is not { } point || point.Y >= top
+                || point.Y >= viewport.Bounds.Height || point.Y + row.Bounds.Height <= 0) continue;
+            anchor = post.Id;
+            top = point.Y;
         }
+        if (anchor == null) return;
+        _pendingAnchor = new(anchor, top, focused);
+        LayoutUpdated += RestoreViewport;
+    }
+
+    private void CancelViewportRestore()
+    {
+        if (_pendingAnchor == null) return;
+        _pendingAnchor = null;
+        LayoutUpdated -= RestoreViewport;
+    }
+
+    private void RestoreViewport(object? sender, EventArgs e)
+    {
+        if (_pendingAnchor is not { } anchor) return;
+        CancelViewportRestore();
+        if (_outerScroll is not { } scroll || ScrollPresenter() is not { IsEffectivelyVisible: true } viewport) return;
+        int index = FindIndex(anchor.Id);
+        if (index < 0) return;
+        double? top = ContainerFromIndex(index)?.TranslatePoint(default, viewport)?.Y;
+        if (top == null)
+        {
+            // After a large insertion the old row can fall outside the newly realized range.
+            Control? first = null, last = null;
+            int firstIndex = int.MaxValue, lastIndex = -1;
+            foreach (Control row in GetRealizedContainers())
+            {
+                int rowIndex = IndexFromContainer(row);
+                if (rowIndex < 0) continue;
+                if (rowIndex < firstIndex) { first = row; firstIndex = rowIndex; }
+                if (rowIndex > lastIndex) { last = row; lastIndex = rowIndex; }
+            }
+            if (first?.TranslatePoint(default, viewport) is { } start && last?.TranslatePoint(default, viewport) is { } end)
+                top = start.Y + (index - firstIndex) * (end.Y + last.Bounds.Height - start.Y) / (lastIndex - firstIndex + 1);
+        }
+
+        if (top is { } actual && Math.Abs(actual - anchor.Top) > 0.5)
+        {
+            AnchorCorrections++;
+            scroll.Offset = new Vector(scroll.Offset.X, scroll.Offset.Y + actual - anchor.Top);
+        }
+        if (anchor.Focused != null && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() == null
+            && ContainerFromIndex(FindIndex(anchor.Focused)) is { } focused && IsInViewport(focused, viewport))
+            focused.Focus();
     }
 
     internal bool TryRevealPost(string id)
     {
+        CancelViewportRestore();
         int index = FindIndex(id);
         if (index < 0) return false;
         SelectSplitPost(_items[index]);
