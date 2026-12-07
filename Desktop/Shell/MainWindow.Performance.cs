@@ -29,7 +29,7 @@ public partial class MainWindow
 
     private void StopPerformanceSampling()
     {
-        if (_perfMonitor != null) _perfMonitor.ReadingUpdated -= OnPerformanceSampled;
+        if (_perfMonitor != null) _perfMonitor.Sampled -= OnPerformanceSampled;
         _perfClaim?.Dispose();
         _perfClaim = null;
         _perfUpdate?.Dispose();
@@ -77,10 +77,11 @@ public partial class MainWindow
             shellHidden: ShellHiddenNow);
         PerformanceMonitorMode previous = _perfClaim.Mode;
         if (previous == want) return;
-        if (previous == PerformanceMonitorMode.None) _perfMonitor.ReadingUpdated += OnPerformanceSampled;
-        if (want == PerformanceMonitorMode.None) _perfMonitor.ReadingUpdated -= OnPerformanceSampled;
+        if (previous == PerformanceMonitorMode.Visible) _perfMonitor.Sampled -= OnPerformanceSampled;
+        if (want == PerformanceMonitorMode.Visible) _perfMonitor.Sampled += OnPerformanceSampled;
         _perfClaim.Mode = want;
         RefreshPerformanceChrome();
+        _trayStats?.Refresh();
         if (want == PerformanceMonitorMode.Visible)
         {
             RefreshWindowMaterialPerformance();
@@ -97,11 +98,10 @@ public partial class MainWindow
 
     private void ApplyPerformanceSnapshot()
     {
-        if (_isClosing) return;
-        RefreshPerformanceChrome();
         PerformanceMonitorHub? monitor = _perfMonitor;
-        if (!SpeedSamplingWanted || !PerformanceSegmentShown || _performancePage == null || monitor == null) return;
-        if (PerformanceMonitorClaim != PerformanceMonitorMode.Visible) return;
+        if (!SpeedSamplingWanted || !PerformanceSegmentShown || _performancePage == null || monitor == null
+            || PerformanceMonitorClaim != PerformanceMonitorMode.Visible) return;
+        RefreshPerformanceChrome();
         _performancePage.Apply(monitor.Snapshot());
     }
 
@@ -122,6 +122,5 @@ public partial class MainWindow
             FooterCpuUsage.IsVisible = text != null;
             UpdateFooterStatusStrip();
         }
-        _trayStats?.Refresh();
     }
 }

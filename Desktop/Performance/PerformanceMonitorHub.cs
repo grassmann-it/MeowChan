@@ -157,8 +157,6 @@ internal sealed class PerformanceMonitorHub : IDisposable
 
     /// <summary>Raised by the sampling timer for readings committed in <see cref="PerformanceMonitorMode.Visible"/> mode.</summary>
     internal event Action? Sampled;
-    /// <summary>Updates the shell's CPU status in both visible and tray modes.</summary>
-    internal event Action? ReadingUpdated;
 
     internal (double OneCorePercent, bool SingleCore)? CurrentCpu
     {
@@ -627,7 +625,6 @@ internal sealed class PerformanceMonitorHub : IDisposable
             Interlocked.Increment(ref _visibleNotifications);
             Sampled?.Invoke();
         }
-        ReadingUpdated?.Invoke();
     }
 
     private PerformanceMinuteDelta BuildMinuteDelta(PerformanceProbeReading start, PerformanceProbeReading end,

@@ -116,6 +116,7 @@ public partial class DownloadQueue : IAsyncDisposable
     private int _activeDownloads;
     private int _activeDownloadJobs;
     private int _publishedActiveDownloadJobs;
+    private int _publishedActiveDownloads;
     private long _finishedDownloadJobs;
     private long _receivedMediaBytes;
     private bool _stopping;
@@ -1176,6 +1177,8 @@ public partial class DownloadQueue : IAsyncDisposable
         lock (_stateLock) return (_activeDownloads, PendingReservationsLocked, _admissionWaiters.Count);
     }
 
+    internal int PublishedActiveDownloads => Volatile.Read(ref _publishedActiveDownloads);
+
     internal (int Active, long Finished) GetMemoryTrimProgress()
         => (Volatile.Read(ref _publishedActiveDownloadJobs), Interlocked.Read(ref _finishedDownloadJobs));
 
@@ -2172,6 +2175,7 @@ public partial class DownloadQueue : IAsyncDisposable
         }
         // Publish after dispatch so a replacement worker does not appear as a momentary idle period.
         Volatile.Write(ref _publishedActiveDownloadJobs, _activeDownloadJobs);
+        Volatile.Write(ref _publishedActiveDownloads, _activeDownloads);
         PulseCapacityLocked();
         return ready;
     }
