@@ -162,6 +162,7 @@ public sealed class IoGraph : Control
     private StreamGeometry? _area, _line, _secondaryLine;
     private Size _geometrySize;
     private bool _geometryDirty = true;
+    private (double Baseline, double Height)? _plotRange;
     private readonly IoGraphPenCache _penCache = new();
 
     static IoGraph() => AffectsRender<IoGraph>(StrokeProperty, FillProperty, SecondaryStrokeProperty, DiskStrokeProperty, GuideStrokeProperty,
@@ -243,6 +244,17 @@ public sealed class IoGraph : Control
 
     private static float[] Window(float[] values, int skip) => skip <= 0 ? values : values[Math.Min(skip, values.Length)..];
 
+    // The title-bar rows use the adjacent rate's baseline and cap height in graph coordinates.
+    internal void SetPlotRange((double Baseline, double Height)? range)
+    {
+        if (_plotRange == range) return;
+        _plotRange = range;
+        _geometryDirty = true;
+        InvalidateVisual();
+    }
+
+    private (double Baseline, double Height) PlotRange(Size size) => _plotRange ?? (size.Height - 1, size.Height - 3);
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -264,7 +276,8 @@ public sealed class IoGraph : Control
     internal (Point[] Primary, Point[] Secondary) Layout(Size size)
     {
         if (size.Width <= 2 || size.Height <= 2 || _idle) return ([], []);
-        double bottom = size.Height - 1, width = size.Width - 2, height = size.Height - 3;
+        var (bottom, height) = PlotRange(size);
+        double width = size.Width - 2;
         Point[] primary = PrimaryTrafficPeak > 0 ? IoGraphGeometry.Points(_values, _capacity, width, height, Peak, 1, bottom) : [];
         Point[] secondary = SecondaryTrafficPeak > 0 ? IoGraphGeometry.Points(_secondary, _capacity, width, height, Peak, 1, bottom) : [];
         return (primary.Length >= 2 ? primary : [], secondary.Length >= 2 ? secondary : []);
@@ -274,7 +287,8 @@ public sealed class IoGraph : Control
     {
         base.Render(context);
         if (Bounds.Width <= 2 || Bounds.Height <= 2) return;
-        double bottom = Bounds.Height - 1, width = Bounds.Width - 2, height = Bounds.Height - 3;
+        var (bottom, height) = PlotRange(Bounds.Size);
+        double width = Bounds.Width - 2;
 
         var pens = RenderPens;
         if (pens.Guide is { } guidePen)

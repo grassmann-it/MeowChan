@@ -41,9 +41,10 @@
                                    TextWrapping="NoWrap" TextTrimming="None" ClipToBounds="False" IsVisible="False" />
                     </Panel>
                     <StackPanel x:Name="WorkspaceHeaderTools" Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}" VerticalAlignment="Center">
-                        <StackPanel x:Name="TitleBarMonitor" Orientation="Horizontal" Background="Transparent"
+                        <controls:TitleBarMonitorPanel x:Name="TitleBarMonitor" Orientation="Horizontal" Background="Transparent"
                                     VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
-                            <StackPanel x:Name="TitleBarStatus" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                            <StackPanel x:Name="TitleBarStatus" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center"
+                                        UseLayoutRounding="False" TextOptions.BaselinePixelAlignment="Unaligned">
                                 <Button x:Name="TitleBarActiveDownloads" Classes="subtle header-graph" MinWidth="0"
                                         ToolTip.ShowOnDisabled="True" Click="OnDownloadsNavigationClick">
                                     <StackPanel x:Name="TitleBarDownloadBadge" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}"
@@ -76,6 +77,7 @@
                                                     Height="{StaticResource Workspace.Icon.Slot.Compact}" VerticalAlignment="Center"
                                                     IsVisible="False" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                     <Grid x:Name="TransferLayoutGrid" ColumnDefinitions="Auto,Auto,Auto,Auto" RowDefinitions="Auto,Auto" RowSpacing="{StaticResource Workspace.Space.2}"
+                                          TextOptions.BaselinePixelAlignment="Unaligned"
                                           Grid.IsSharedSizeScope="True" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
                                         <controls:IoGraph x:Name="TransferSpeedGraph" Source="NetworkIo" Width="128" MinWidth="120" Height="14" HistoryWindowSeconds="60" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
                                                           Stroke="{DynamicResource Workspace.Accent}" SecondaryStroke="{DynamicResource Workspace.Accent}" Fill="{DynamicResource Workspace.AccentSurface}" />
@@ -122,7 +124,7 @@
                                     </Grid>
                                 </Panel>
                             </Button>
-                        </StackPanel>
+                        </controls:TitleBarMonitorPanel>
                         <Button x:Name="WorkspaceStoreWarningButton" Classes="subtle header-icon" IsVisible="False"
                                 Click="OnStoreWarningClick">
                             <ContentControl x:Name="WorkspaceStoreWarningIcon" VerticalAlignment="Center"

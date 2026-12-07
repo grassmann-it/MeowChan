@@ -1,6 +1,6 @@
 # Feather icons for MeowChan
 
-The upstream SVGs are unchanged originals from [Feather Icons v4.29.2](https://github.com/feathericons/feather/releases/tag/v4.29.2),
+The upstream SVGs are from [Feather Icons v4.29.2](https://github.com/feathericons/feather/releases/tag/v4.29.2),
 commit [`1b002399e8758fb2bccea4d07312dc9e0f43dcb8`](https://github.com/feathericons/feather/tree/1b002399e8758fb2bccea4d07312dc9e0f43dcb8/icons).
 Copyright (c) 2013-2023 Cole Bemis. Distributed under the [MIT license](LICENSE);
 retain the copyright and license notice when redistributing these assets.
@@ -9,7 +9,9 @@ The files in `masks/` are transparent 48 × 48 PNG raster derivatives. The origi
 batch used rsvg-convert 2.62.3 / Cairo 1.18.4. Use their alpha channel with the existing
 Avalonia `ImageBrush`/`OpacityMask` approach and a theme foreground color. They
 cover 16–24 logical pixels through 200% display scaling. Larger sizes need larger
-derivatives or vector rendering. The original SVGs remain unchanged.
+derivatives or vector rendering.
+`download.svg` uses a narrower tray and a wider arrowhead to center the ink in its square.
+`masks/download.png` is rendered from it with `rsvg-convert -w 48 -h 48`.
 `masks/star-filled.png` is the one filled derivative: `star.svg` rendered the same way
 with `fill="currentColor"` instead of `fill="none"`; it now marks a rated star only.
 `masks/heart-filled.png` is the filled derivative of `heart.svg` made the same way (`fill="currentColor"`, `rsvg-convert -w 48 -h 48`,

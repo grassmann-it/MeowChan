@@ -364,8 +364,9 @@ internal static class StatisticsChecks
             {
                 Rect plot = Bounds(graphName);
                 Require(Near(wordA.Left - plot.Right, 8), scenario + ": graph/word gap is not 8 DIP.");
+                double lineHeight = window.FindControl<TextBlock>(first)!.LineHeight;
                 Require(Near(plot.Width, layout.TwoLineLabels ? 120 : 128)
-                    && Near(plot.Height, layout.TwoLineLabels ? 30 : 14),
+                    && Near(plot.Height, layout.TwoLineLabels ? 30 : lineHeight),
                     scenario + ": graph dimensions do not match the word matrix.");
             }
         }

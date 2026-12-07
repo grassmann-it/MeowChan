@@ -2,14 +2,17 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
+using MeowChan.DesktopTests.Support;
 using MeowChan.Persistence;
 
 namespace MeowChan.DesktopTests;
@@ -22,6 +25,101 @@ public sealed class TitleBarStatusTests : IDisposable
         Texts.Initialize();
         Texts.SetLanguage("en");
     }
+
+    [Theory]
+    [InlineData(2, 100)]
+    [InlineData(1.5, 125)]
+    public void RowGraphsAndCountersFollowTheRenderedRateLines(double scale, int textPercent) =>
+        DownloadWindowFixture.Run(async fixture =>
+        {
+            MainWindow window = fixture.Window;
+            window.SetRenderScaling(scale);
+            Assert.Equal(scale, window.RenderScaling);
+            BooruReviewTestPlatform.Resize(window, 1920);
+            var downloadCount = fixture.Find<TitleBarCount>("TitleBarDownloadCount");
+            var problemCount = fixture.Find<TitleBarCount>("TitleBarProblemCount");
+            await BooruTestSupport.WaitAsync(() => downloadCount.Text == "0" && problemCount.Text == "0", "ready title bar counts");
+
+            var monitor = fixture.Find<StackPanel>("TitleBarMonitor");
+            monitor.Background = Brushes.Black;
+            var network = fixture.Find<IoGraph>("TransferSpeedGraph");
+            var disk = fixture.Find<IoGraph>("TransferDiskGraph");
+            var download = fixture.Find<TextBlock>("TransferSpeedLabel");
+            var read = fixture.Find<TextBlock>("TransferDiskReadLabel");
+            var downWord = fixture.Find<TextBlock>("TransferDownMark");
+            var readWord = fixture.Find<TextBlock>("TransferReadMark");
+            var downloadIcon = fixture.Find<ContentControl>("TitleBarDownloadIcon");
+            var problemIcon = fixture.Find<ContentControl>("TitleBarProblemIcon");
+
+            using var downCap = SetCapital(download);
+            using var readCap = SetCapital(read);
+            using var downWordCap = SetCapital(downWord);
+            using var readWordCap = SetCapital(readWord);
+            downloadIcon.Foreground = problemIcon.Foreground = Brushes.White;
+            downloadCount.Foreground = problemCount.Foreground = Brushes.White;
+            foreach (IoGraph graph in new[] { network, disk })
+            {
+                graph.Stroke = Brushes.White;
+                graph.SetSeries(IoSeries.Empty);
+            }
+
+            Control[] subjects = [network, disk, download, read, downWord, readWord, downloadIcon, problemIcon, downloadCount, problemCount];
+            foreach (Control subject in subjects) Assert.True(subject.IsEffectivelyVisible, subject.Name);
+            using WriteableBitmap frame = Frame();
+            foreach (Control subject in subjects) subject.Opacity = 0;
+            using WriteableBitmap background = Frame();
+
+            Rect downCapital = Ink(download).Bounds, readCapital = Ink(read).Bounds;
+            AssertNear(downCapital.Bottom, Ink(downWord).Bounds.Bottom, "Down word baseline");
+            AssertNear(readCapital.Bottom, Ink(readWord).Bounds.Bottom, "Read word baseline");
+            AssertNear(downCapital.Bottom, Ink(network).Centroid.Y, "Network graph zero line");
+            AssertNear(readCapital.Bottom, Ink(disk).Centroid.Y, "Disk graph zero line");
+            double blockCenter = (downCapital.Center.Y + readCapital.Center.Y) / 2;
+            foreach (ContentControl icon in new[] { downloadIcon, problemIcon })
+            {
+                Rect slot = Bounds(icon);
+                Assert.Equal(slot.Width, slot.Height);
+                AssertNear(blockCenter, Ink(icon).Centroid.Y, icon.Name!);
+            }
+            AssertNear(blockCenter, Ink(downloadCount).Bounds.Center.Y, downloadCount.Name!);
+            AssertNear(blockCenter, Ink(problemCount).Bounds.Center.Y, problemCount.Name!);
+
+            // A sample on the maximum uses the same range as the zero line measured above.
+            IoSeries peak = new(2, 2, [0, 65536], [0, 0], [0, 0], [0, 65536], [0, 0]);
+            foreach ((IoGraph graph, Rect capital) in new[] { (network, downCapital), (disk, readCapital) })
+            {
+                graph.SetSeries(peak);
+                var (points, _) = graph.Layout(graph.Bounds.Size);
+                AssertNear(capital.Top, Bounds(graph).Top + points[^1].Y, graph.Name + " cap height");
+                AssertNear(capital.Bottom, Bounds(graph).Top + points[0].Y, graph.Name + " sample at zero");
+            }
+
+            IDisposable? SetCapital(TextBlock label)
+            {
+                label.Foreground = Brushes.White;
+                // H has flat edges and no descender. Keep the fixture's rate sampling live.
+                return label.SetValue(TextBlock.TextProperty, "H", BindingPriority.Animation);
+            }
+
+            WriteableBitmap Frame()
+            {
+                ContextGestures.Settle(window);
+                return Assert.IsType<WriteableBitmap>(window.CaptureRenderedFrame());
+            }
+
+            Rect Bounds(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+            IconInkProbe.Ink Ink(Control control) => IconInkProbe.Measure(frame, Bounds(control), scale, background);
+        }, seed: path =>
+        {
+            Config config = Config.LoadConfig(path);
+            config.StatsHeaderGraph = IoStatsDisplay.HeaderGraphNetworkAndDisk;
+            config.UiTextPercent = textPercent;
+            config.SaveConfig(path);
+            return Task.CompletedTask;
+        });
+
+    private static void AssertNear(double expected, double actual, string subject) =>
+        Assert.True(Math.Abs(actual - expected) <= 0.5, $"{subject}: expected {expected:F2} DIP, measured {actual:F2} DIP");
 
     [Theory]
     [InlineData("en")]
