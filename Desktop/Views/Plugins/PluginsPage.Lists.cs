@@ -12,7 +12,6 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
-using MeowChan.Desktop.WorkViews;
 using MeowChan.PluginSdk;
 
 namespace MeowChan;
@@ -43,7 +42,7 @@ public partial class PluginsPage
             KeyModifiers primary = ShortcutService.Current.Platform == ShortcutPlatform.MacOS
                 ? KeyModifiers.Meta : KeyModifiers.Control;
             if (e.Handled || ShortcutService.IsCapturing || !CanUseLists() || e.Key != Key.F || e.KeyModifiers != primary) return;
-            if (!C<WrapPanel>("PluginListTools").IsEffectivelyVisible)
+            if (!C<Grid>("PluginListTools").IsEffectivelyVisible)
             {
                 if (CurrentDraft?.HasDiscardableChanges == true && C<Border>("PluginDetailCard").IsEffectivelyVisible) return;
                 TryNavigateBack();
@@ -53,8 +52,7 @@ public partial class PluginsPage
             search.Focus(); search.SelectAll();
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
-        WorkViewMoreSurface.PrepareKeyboardToggle(C<Button>("PluginListMoreButton"));
-        foreach (string part in new[] { "PluginListSearch", "PluginListFilter", "PluginListReset", "PluginListSelect", "PluginListMatch", "PluginListEnable", "PluginListDisable" })
+        foreach (string part in new[] { "PluginListSearch", "PluginCategory", "PluginListFilter", "PluginListReset", "PluginListSelect", "PluginListMatch", "PluginListEnable", "PluginListDisable" })
             AutomationProperties.SetAutomationId(C<Control>(part), part);
     }
 
@@ -111,7 +109,7 @@ public partial class PluginsPage
     {
         bool sourceOverview = Filter == SourcesPluginsFilter.Sources && _sourceList != null && !ShowingSourcePluginDetails;
         bool singlePaneDetail = sourceOverview ? _sourceListHidden : _narrow && _showDetails;
-        C<WrapPanel>("PluginListTools").IsVisible = !singlePaneDetail;
+        C<Grid>("PluginListTools").IsVisible = !singlePaneDetail;
         C<DockPanel>("PluginBulkActions").IsVisible = !singlePaneDetail && _bulkMode && ActiveList.Matches.Any(row => row.Marked);
     }
 
@@ -120,7 +118,7 @@ public partial class PluginsPage
     private void UpdateListInteraction()
     {
         bool ready = CanUseLists();
-        C<WrapPanel>("PluginListTools").IsEnabled = ready;
+        C<Grid>("PluginListTools").IsEnabled = ready;
         C<DockPanel>("PluginBulkActions").IsEnabled = ready;
         PluginList.IsEnabled = ready;
         if (_sourceList != null) _sourceList.IsEnabled = ready;
@@ -143,7 +141,7 @@ public partial class PluginsPage
             int selected = Math.Max(0, filter.SelectedIndex);
             filter.ItemsSource = Enum.GetValues<PluginListFilter>().Select(value => Texts.T("plugins.list.filter." + value)).ToArray();
             filter.SelectedIndex = selected;
-            AutomationProperties.SetName(filter, Texts.T("plugins.list.filter"));
+            AutomationProperties.SetName(filter, Texts.T("plugins.list.status"));
             if (_sourceList != null) AutomationProperties.SetName(_sourceList, Texts.T("plugins.sources"));
             Button clear = C<Button>("PluginBulkClear");
             WorkspaceIcons.MakeSquare(clear, WorkspaceIcons.Close, Texts.T("media.selection.clear"), Texts.T("media.selection.clear"));
@@ -234,6 +232,8 @@ public partial class PluginsPage
 
     private PluginListFilter ListFilter => (PluginListFilter)Math.Max(0, C<ComboBox>("PluginListFilter").SelectedIndex);
     private string Query => C<TextBox>("PluginListSearch").Text?.Trim() ?? string.Empty;
+    private bool ListIsFiltered => Query.Length > 0 || ListFilter != Desktop.Plugins.PluginListFilter.All;
+    private bool ListResetAvailable => ListIsFiltered && !C<WorkspaceEmptyState>("PluginsEmptyState").IsVisible;
 
     private void ProjectActiveList()
     {
@@ -245,7 +245,7 @@ public partial class PluginsPage
         IReadOnlyList<PluginListRow> rows = list == PluginList ? _pluginRows ?? (IReadOnlyList<PluginListRow>)Array.Empty<PluginListRow>() : _sourceRows;
         string query = Query;
         PluginListFilter filter = ListFilter;
-        bool filtered = query.Length > 0 || filter != Desktop.Plugins.PluginListFilter.All;
+        bool filtered = ListIsFiltered;
         var matches = rows.Where(row => row.Matches(query, filter))
             .Select(row => row with { Marked = _bulkMode && _bulkMarks.Contains(row.Id), ShowMark = _bulkMode }).ToArray();
         list.Present(matches, filtered);
@@ -268,17 +268,16 @@ public partial class PluginsPage
         UpdateListEmptySpan();
         C<Button>("PluginsEmptyAdd").IsVisible = !filtered;
         SetLabel("PluginsEmptyReset", "plugins.list.reset", "media.filter.reset-all", filtered);
-        SetLabel("PluginListReset", "plugins.list.reset", "media.filter.reset-all", filtered && !empty);
+        SetLabel("PluginListReset", "plugins.list.reset", "media.filter.reset-all");
         string selectionCommand = _bulkMode ? "plugins.list.done" : "plugins.list.selection";
         SetLabel("PluginListSelect", selectionCommand, selectionCommand);
-        SetLabel("PluginListMatch", "plugins.list.selectMatches", "selection.select-all", _bulkMode);
+        SetLabel("PluginListMatch", "plugins.list.selectMatches", "selection.select-all");
         PluginListRow[] marked = matches.Where(row => row.Marked).ToArray();
         int canEnable = marked.Count(row => ListChangeBlockReason(list, row, true, ListActionEntry(list, row)) == null);
         int canDisable = marked.Count(row => ListChangeBlockReason(list, row, false, ListActionEntry(list, row)) == null);
         SetLabel("PluginListEnable", "plugins.list.enable", "plugins.enable", canEnable > 0, canEnable);
         SetLabel("PluginListDisable", "plugins.list.disable", "plugins.disable", canDisable > 0, canDisable);
         C<TextBlock>("PluginBulkCount").Text = Texts.Count("media.selection.count", marked.Length);
-        RefreshListToolsWorkView();
         FitHeaderActions();
         if (list == _sourceList) SourceListProjected?.Invoke(this, EventArgs.Empty);
         return;

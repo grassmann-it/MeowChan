@@ -74,7 +74,7 @@ details** take you to the relevant part of that plugin. Unavailable actions show
 their reason. Enable/disable does not save a settings draft; candidate selection
 and rollback remain choices for the next start.
 
-**All plugins** shows one row per plugin, grouped by type and sorted within each
+**Any type** shows one row per plugin, grouped by type and sorted within each
 group by localized name, with a stable ID to break ties. A plugin with multiple
 builds still has one row. Its details list the builds under **Builds (n)**
 (**Files (n)** in earlier builds). In **Builds (n)**, earlier candidates are
@@ -371,7 +371,7 @@ reloaded; it never silently changes the build or permissions being approved.
 
 If MeowChan cannot verify a compatible replacement for the Danbooru build
 from your 1.1.0 profile, the last good selection remains available for recovery.
-If the old build file is still intact in the profile cache, open **More → Plugins → All plugins
+If the old build file is still intact in the profile cache, open **More → Plugins → Any type
 → Danbooru**, then open **…** in the plugin details and choose **Use last good
 saved build next start · 1.0.0**. The label shows the plugin version (1.0.0)
 shipped with app and SDK version 1.1.0. Restart MeowChan to restore only the

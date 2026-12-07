@@ -530,13 +530,16 @@ public sealed class PageHeaderContractTests
     }
 
     [Theory]
+    [InlineData("en", 800)]
+    [InlineData("en", 1280)]
+    [InlineData("en", 1920)]
     [InlineData("de", 800)]
     [InlineData("de", 1280)]
     [InlineData("de", 1920)]
     [InlineData("ru", 800)]
     [InlineData("ru", 1280)]
     [InlineData("ru", 1920)]
-    public void PluginsSearchStartsBelowTheSingleRowHeader(string language, double width) =>
+    public void PluginsSearchAndActionsFitInOneRow(string language, double width) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -549,15 +552,46 @@ public sealed class PageHeaderContractTests
                 window.Show();
                 LayoutAtWidth(window, page, width);
                 var header = page.FindControl<PageHeader>("PluginsPageHeader")!;
-                var search = page.FindControl<TextBox>("PluginListSearch")!;
+                var search = page.FindControl<SearchBox>("PluginListSearch")!;
+                var type = page.FindControl<ComboBox>("PluginCategory")!;
+                var status = page.FindControl<ComboBox>("PluginListFilter")!;
+                var select = page.FindControl<Button>("PluginListSelect")!;
+                var add = page.FindControl<Button>("PluginsAdd")!;
+                var help = page.FindControl<HelpButton>("PluginsHelpButton")!;
                 var more = page.FindControl<Button>("PluginsMoreButton")!;
 
                 Assert.False(header.IsStacked);
                 Assert.InRange(header.Bounds.Height, 1, 36);
                 Assert.Equal(header.Bounds.Width, BoundsWithin(more, header).Right, precision: 0);
-                Assert.DoesNotContain(header.Children, child => PageHeader.GetRole(child) == PageHeaderRole.Context);
-                Assert.Null(Assert.IsType<SearchBox>(search).ResultText);
-                Assert.True(BoundsWithin(search, page).Top >= BoundsWithin(header, page).Bottom + 7);
+                Assert.Null(search.ResultText);
+                Assert.Null(page.FindControl<TextBlock>("SourcesShowLabel"));
+                Assert.Equal(Texts.T("plugins.list.type.All"), type.SelectedItem);
+                Assert.Equal(Texts.T("plugins.list.filter.All"), status.SelectedItem);
+                Assert.Equal(Texts.T("plugins.list.selection"), AutomationProperties.GetName(select));
+                Assert.Contains("primary", add.Classes);
+                bool fullWidth = width >= 1280;
+                Assert.All(new Control[] { type, status, select }, control => Assert.Equal(fullWidth, control.IsEffectivelyVisible));
+
+                Control[] ordered = fullWidth ? [search, type, status, select, add, help, more] : [search, add, help, more];
+                Rect searchBounds = BoundsWithin(search, header);
+                Assert.Equal(0, searchBounds.Left, precision: 0);
+                Assert.True(searchBounds.Width >= 180);
+                double edge = 0;
+                foreach (Control control in ordered)
+                {
+                    Rect bounds = BoundsWithin(control, header);
+                    Assert.InRange(bounds.Center.Y, searchBounds.Center.Y - 1, searchBounds.Center.Y + 1);
+                    Assert.True(bounds.Left >= edge - 1, $"{control.Name} overlaps its predecessor.");
+                    edge = bounds.Right;
+                }
+
+                List<string> findings = [];
+                VisualClipGuard.Inspect(window, finding =>
+                {
+                    if (finding.Path.Contains("/PluginsPageHeader/", StringComparison.Ordinal))
+                        findings.Add(VisualClipGuard.TableRow("Plugins", "Inventar", (int)width, language, finding));
+                });
+                Assert.True(findings.Count == 0, string.Join("\n", findings));
                 Assert.Contains(Texts.T("nav.sources"), AutomationProperties.GetName(more));
                 Assert.DoesNotContain(header.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("nav.sources"));
             }

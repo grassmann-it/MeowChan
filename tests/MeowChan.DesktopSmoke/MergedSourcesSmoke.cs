@@ -49,11 +49,11 @@ internal static class MergedSourcesSmoke
     {
         // Exercise the actual dropdown's change handler, not a second filtering model in the fixture.
         ComboBox dropdown = management.FindControl<ComboBox>("PluginCategory")!;
-        if (!dropdown.Items.OfType<string>().SequenceEqual(new[] { Texts.T("plugins.sources"), Texts.T("plugins.filters"), Texts.T("plugins.all") }))
-            throw new InvalidOperationException("The merged dropdown lost its Sources / Image filters / All plugins order or translation.");
+        if (!dropdown.Items.OfType<string>().SequenceEqual(new[] { Texts.T("plugins.sources"), Texts.T("plugins.filters"), Texts.T("plugins.list.type.All") }))
+            throw new InvalidOperationException("The type filter lost its Sources / Image filters / Any type order or translation.");
         dropdown.SelectedIndex = (int)filter;
         if (management.Filter != filter)
-            throw new InvalidOperationException("The merged Show dropdown did not select " + filter);
+            throw new InvalidOperationException("The type filter did not select " + filter);
     }
 
     internal static PluginSelectionList SourceList(SourcesPage page) => page.FindControl<PluginSelectionList>("SourceCards")!;

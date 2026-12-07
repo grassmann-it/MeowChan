@@ -82,10 +82,10 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(menu.IsOpen);
             if (id == "PluginsMoreButton")
             {
-                Assert.True(plugins.FindControl<Button>("PluginsRefresh")!.IsEffectivelyVisible);
-                Assert.True(plugins.FindControl<Button>("PluginsFolder")!.IsEffectivelyVisible);
-                string[] expected = ["plugins.list.filter", "plugins.list.selection"];
-                Assert.Equal(expected.Length, menu.Items.OfType<MenuItem>().Count());
+                Assert.False(plugins.FindControl<Button>("PluginsRefresh")!.IsEffectivelyVisible);
+                Assert.False(plugins.FindControl<Button>("PluginsFolder")!.IsEffectivelyVisible);
+                string[] expected = ["plugins.list.filter", "plugins.list.selection", "plugins.refresh", "plugins.folder"];
+                Assert.Equal(expected, menu.Items.OfType<MenuItem>().Select(item => AutomationProperties.GetAutomationId(item)));
                 foreach (string command in expected)
                 {
                     MenuItem item = Find<MenuItem>(menu, command);
@@ -126,6 +126,79 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             sources.EndLifetime();
             settings.EndLifetime();
         }
+    });
+
+    [Fact]
+    public void CompactPluginsMenuKeepsFilterChoicesAndSelectionAcrossResize() => OnUi(() =>
+    {
+        using PluginsPage page = new();
+        Window window = Show(page, width: 1280);
+        try
+        {
+            var type = page.FindControl<ComboBox>("PluginCategory")!;
+            var status = page.FindControl<ComboBox>("PluginListFilter")!;
+            var search = page.FindControl<SearchBox>("PluginListSearch")!;
+            var select = page.FindControl<Button>("PluginListSelect")!;
+            var more = page.FindControl<Button>("PluginsMoreButton")!;
+            search.Text = "fixture";
+            Assert.True(status.Focus(NavigationMethod.Tab));
+
+            Resize(800);
+            Assert.All(new Control[] { type, status, select }, control => Assert.False(control.IsEffectivelyVisible));
+            Assert.Same(more, window.FocusManager!.GetFocusedElement());
+
+            ContextMenu menu = OpenMore();
+            MenuItem imageFilters = Choose(menu, "plugins.list.type", (int)SourcesPluginsFilter.AllPlugins, (int)SourcesPluginsFilter.ImageFilters);
+            imageFilters.Command!.Execute(null);
+            Assert.Equal(SourcesPluginsFilter.ImageFilters, page.Filter);
+            Assert.False(menu.IsOpen);
+
+            menu = OpenMore();
+            MenuItem active = Choose(menu, "plugins.list.status", 0, (int)PluginListFilter.Active);
+            active.Command!.Execute(null);
+            Assert.Equal((int)PluginListFilter.Active, status.SelectedIndex);
+            Assert.False(menu.IsOpen);
+
+            menu = OpenMore();
+            MenuItem selectItems = Find<MenuItem>(menu, "plugins.list.selection");
+            Assert.Equal(Texts.T("plugins.list.selection"), AutomationProperties.GetName(selectItems));
+            selectItems.Command!.Execute(null);
+            menu.Close();
+            menu = OpenMore();
+            Assert.Equal(Texts.T("plugins.list.done"), AutomationProperties.GetName(Find<MenuItem>(menu, "plugins.list.selection")));
+            Assert.True(Find<MenuItem>(menu, "plugins.list.selectMatches").IsEnabled);
+            menu.Close();
+
+            Resize(1920);
+            Assert.All(new Control[] { type, status, select }, control => Assert.True(control.IsEffectivelyVisible));
+            Assert.Equal(Texts.T("plugins.list.done"), AutomationProperties.GetName(select));
+            Assert.Equal(SourcesPluginsFilter.ImageFilters, page.Filter);
+            Assert.Equal((int)PluginListFilter.Active, status.SelectedIndex);
+            Assert.Equal("fixture", search.Text);
+
+            ContextMenu OpenMore()
+            {
+                Click(window, more);
+                return Assert.IsType<ContextMenu>(page.PluginSurfaceMenu);
+            }
+
+            void Resize(int width)
+            {
+                BooruReviewTestPlatform.Resize(window, width);
+                Layout(window);
+                Assert.Equal(width, window.ClientSize.Width, precision: 1);
+            }
+
+            static MenuItem Choose(ContextMenu root, string group, int selected, int target)
+            {
+                var choices = Find<MenuItem>(root, group).Items.OfType<MenuItem>().ToArray();
+                Assert.Equal(group + "." + selected, AutomationProperties.GetAutomationId(Assert.Single(choices, item => item.IsChecked)));
+                Assert.All(choices, item => Assert.Equal(MenuItemToggleType.Radio, item.ToggleType));
+                return Assert.Single(choices, item => AutomationProperties.GetAutomationId(item) == group + "." + target);
+            }
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
     });
 
     [Fact]
@@ -1076,7 +1149,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             sources.SelectSource(sourceA);
             Layout(window);
             Assert.Equal(sourceListVisible, sourceCards.IsEffectivelyVisible);
-            Assert.Equal(sourceListVisible, plugins.FindControl<WrapPanel>("PluginListTools")!.IsEffectivelyVisible);
+            Assert.Equal(sourceListVisible, plugins.FindControl<Grid>("PluginListTools")!.IsEffectivelyVisible);
             Assert.Equal(!sourceListVisible, sourceBack.IsEffectivelyVisible);
             Assert.True(sourceHeading.Focus());
             PressAtFocus(window, Key.Escape);

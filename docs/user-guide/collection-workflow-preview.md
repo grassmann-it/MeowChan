@@ -8,7 +8,7 @@ MeowChan verwahrt bereits gespeicherte Chan-Medien lokal. Sie können sie im Arc
 
 ## Danbooru durchsuchen
 
-Öffnen Sie **Mehr → Booru** in der Hauptnavigation, geben Sie Tags ein und wählen Sie **Suchen**. Sie erreichen die Seite auch über **Medien → Mehr → Booru öffnen**. Das Danbooru-Plugin muss unter **Plugins → Alle Plugins** verfügbar und aktiviert sein. Falls Booru ausgeblendet ist, aktivieren Sie **Booru-Aktionen anzeigen** unter **Einstellungen → Oberfläche → Fußleiste**.
+Öffnen Sie **Mehr → Booru** in der Hauptnavigation, geben Sie Tags ein und wählen Sie **Suchen**. Sie erreichen die Seite auch über **Medien → Mehr → Booru öffnen**. Das Danbooru-Plugin muss unter **Plugins → Alle Typen** verfügbar und aktiviert sein. Falls Booru ausgeblendet ist, aktivieren Sie **Booru-Aktionen anzeigen** unter **Einstellungen → Oberfläche → Fußleiste**.
 
 Die Suche liefert öffentliche Danbooru-Posts. Sie können Treffer in der Vorschau ansehen und ausgewählte Originale ausdrücklich zum Download einreihen. Die Bedienwege stehen unter [Danbooru-Suche und Suchbeobachtungen](../Help.md#danbooru-search-and-watchers).
 

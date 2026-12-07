@@ -93,6 +93,12 @@ public partial class PluginsPage : UserControl, IDisposable
         // yield) stays active here (EffectiveShortcutBindings.EnterKeyContext). Inside the Sources page this host is the nearer one and wins.
         _keyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "plugins");
         InitializeComponent();
+        C<Button>("PluginsAdd").Content = new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            Spacing = WorkspaceMetrics.Space8,
+            Children = { CommandBindings.NamedIcon("plus"), _addLabel }
+        };
         _discardConfirmation = CreatePluginConfirmation(C<Button>("PluginDiscard"));
         InitializePluginDetails();
         InitializePluginActions();
@@ -118,6 +124,7 @@ public partial class PluginsPage : UserControl, IDisposable
         _statusTimer.Tick += OnStatusTick;
         _catalogRefreshTimer.Tick += OnCatalogRefreshTick;
         Localize();
+        ProjectActiveList();
     }
     internal void Attach(PluginManagementServices services)
     {
@@ -168,15 +175,14 @@ public partial class PluginsPage : UserControl, IDisposable
     };
 
     /// <summary>
-    /// Where focus goes when nothing is selected (after activation or Back): the list itself, never the "Show" filter in front of
-    /// it. A source list is the Sources page's own (its selected card); the plugin list focuses its selected or first card. The
-    /// dropdown is the fallback when the list cannot take focus.
+    /// Focuses the selected or first list card after activation or Back, with the type filter or search as fallbacks.
     /// </summary>
     internal void FocusListOrFilter()
     {
         if (SourceContent != null && Filter == SourcesPluginsFilter.Sources && FocusSourceCard?.Invoke() == true) return;
         if (PluginList.IsEffectivelyEnabled && PluginList.FocusCursor()) return;
-        if (!C<ComboBox>("PluginCategory").Focus()) C<Button>("PluginCancel").Focus();
+        if (!C<ComboBox>("PluginCategory").Focus() && !C<TextBox>("PluginListSearch").Focus())
+            C<Button>("PluginCancel").Focus();
     }
     private void FitStatusRow()
     {
@@ -248,13 +254,15 @@ public partial class PluginsPage : UserControl, IDisposable
         CommandBindings.EnsureIconBeforeText(C<Button>("PluginRollback"), CommandCatalog.Get("plugins.rollback").Icon);
         Button add = C<Button>("PluginsAdd");
         string addHelp = Texts.T("plugins.add.help");
-        add.Content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { CommandBindings.NamedIcon("plus"), new TextBlock { Text = Texts.T("plugins.add") } } }; AutomationProperties.SetName(add, Texts.T("plugins.add")); ToolTip.SetTip(add, addHelp); AutomationProperties.SetHelpText(add, addHelp);
+        _addLabel.Text = Texts.T("plugins.add");
+        AutomationProperties.SetName(add, _addLabel.Text);
+        ToolTip.SetTip(add, addHelp);
+        AutomationProperties.SetHelpText(add, addHelp);
         Button emptyAdd = C<Button>("PluginsEmptyAdd");
         emptyAdd.Content = IconAndLabel("plus", Texts.T("plugins.add")); AutomationProperties.SetName(emptyAdd, Texts.T("plugins.add")); ToolTip.SetTip(emptyAdd, addHelp); AutomationProperties.SetHelpText(emptyAdd, addHelp);
         AutomationProperties.SetName(C<Button>("PluginsReviewRepairs"), Texts.T("plugins.repair.review"));
         C<Button>("PluginsReviewRepairs").Content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { CommandBindings.NamedIcon("check"), new TextBlock { Text = Texts.T("plugins.repair.review") } } };
         C<TextBlock>("PluginInventoryHeader").Text = Texts.T("plugins.inventoryProblems");
-        RefreshPluginsMoreButton();
         AutomationProperties.SetName(PluginList, Texts.T("nav.plugins"));
         C<Expander>("PluginInfoExpander").Header = Texts.T("plugins.information");
         C<Expander>("PluginGrantExpander").Header = Texts.T("plugins.grants");
@@ -274,11 +282,11 @@ public partial class PluginsPage : UserControl, IDisposable
         LocalizeListTools();
         LocalizeOpenSections();
         _refreshing = true;
-        int selected = C<ComboBox>("PluginCategory").SelectedIndex;
-        C<ComboBox>("PluginCategory").ItemsSource = new[] { Texts.T("plugins.sources"), Texts.T("plugins.filters"), Texts.T("plugins.all") };
-        C<ComboBox>("PluginCategory").SelectedIndex = selected < 0 ? 2 : selected;
-        AutomationProperties.SetName(C<ComboBox>("PluginCategory"), Texts.T("sources.show"));
-        C<TextBlock>("SourcesShowLabel").Text = Texts.T("sources.show");
+        ComboBox category = C<ComboBox>("PluginCategory");
+        int selected = category.SelectedIndex;
+        category.ItemsSource = new[] { Texts.T("plugins.sources"), Texts.T("plugins.filters"), Texts.T("plugins.list.type.All") };
+        category.SelectedIndex = selected < 0 ? (int)SourcesPluginsFilter.AllPlugins : selected;
+        AutomationProperties.SetName(category, Texts.T("plugins.list.type"));
         if (_services != null)
         {
             Button folderButton = C<Button>("PluginsFolder");
@@ -286,6 +294,7 @@ public partial class PluginsPage : UserControl, IDisposable
             AutomationProperties.SetHelpText(folderButton, _services.PluginDirectory);
         }
         _refreshing = false;
+        FitHeaderActions();
     }
     private bool Included(PluginCatalogEntry entry) => SourcesPluginsFilterPolicy.Includes(entry, Filter);
 
@@ -309,7 +318,6 @@ public partial class PluginsPage : UserControl, IDisposable
     {
         PluginCatalogEntry? entry = Selected;
         ApplyPaneVisibility();
-        C<ComboBox>("PluginCategory").IsEnabled = !_busy && !IsDiscardConfirmationOpen;
         UpdateListInteraction();
         if (entry == null || !C<Border>("PluginDetailCard").IsVisible)
         {
@@ -378,7 +386,6 @@ public partial class PluginsPage : UserControl, IDisposable
         C<TextBlock>("PluginSourcePath").Text = entry.SourcePath;
         PrepareDetailSections(entry);
         UpdateDraftState(); UpdateTestButtons(); UpdateGrantActions(); RefreshWorkViewPresentation(); RefreshPluginActions();
-        C<ComboBox>("PluginCategory").IsEnabled = !_busy && !IsDiscardConfirmationOpen;
         PresentationChanged?.Invoke(this, EventArgs.Empty);
     }
     private void UpdateDraftState()
@@ -490,17 +497,29 @@ public partial class PluginsPage : UserControl, IDisposable
         // Shared breakpoint for both list/detail surfaces.
         bool narrow = Bounds.Width <= NarrowPaneWidth;
         bool layoutChanged = narrow != _narrow;
-        if (layoutChanged)
+        bool headerChanged = IsCompactHeader != IsCompactHeaderAt(e.PreviousSize.Width)
+            || IsTightHeader != IsTightHeaderAt(e.PreviousSize.Width);
+        ComboBox category = C<ComboBox>("PluginCategory");
+        ComboBox status = C<ComboBox>("PluginListFilter");
+        bool filterWasOpen = headerChanged && IsCompactHeader && (category.IsDropDownOpen || status.IsDropDownOpen);
+        bool headerHadFocus = headerChanged && ContainsFocus(C<Grid>("PluginListTools"));
+        if (filterWasOpen)
         {
-            ClosePluginMenus();
-            if (narrow && listHadFocus) _showDetails = false;
+            category.IsDropDownOpen = false;
+            status.IsDropDownOpen = false;
         }
+        if (layoutChanged) ClosePluginMenus();
+        else if (headerChanged && _pluginSurfaceMenu?.PlacementTarget is Button { Name: "PluginsMoreButton" })
+            ClosePluginSurfaceMenu();
+        if (layoutChanged && narrow && listHadFocus) _showDetails = false;
         _narrow = narrow;
         C<Grid>("PluginSplit").ColumnDefinitions[0].Width = new GridLength(_narrow ? 0 : ListPaneWidth);
         C<Grid>("PluginSplit").ColumnDefinitions[1].MaxWidth = _narrow ? double.PositiveInfinity : DetailPaneMaxWidth;
         C<Grid>("PluginSplit").ColumnSpacing = _narrow ? 0 : 16;
         Grid.SetColumn(C<Grid>("PluginListPane"), _narrow ? 1 : 0); ApplyPaneVisibility();
         if (layoutChanged) RefreshPluginActions();
+        if (filterWasOpen || headerHadFocus && focused?.IsEffectivelyVisible != true)
+            C<Button>("PluginsMoreButton").Focus(NavigationMethod.Tab);
         // Handoff is limited to focus that belonged to a pane that became unavailable.
         if ((listHadFocus || detailsHadFocus) && focused?.IsEffectivelyVisible != true)
         {

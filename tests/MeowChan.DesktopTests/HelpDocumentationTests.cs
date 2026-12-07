@@ -1823,13 +1823,13 @@ public sealed class HelpDocumentationTests
     public void SharedSourcesAndStatusHelpMatchesTheIntegratedRoutesRatherThanTheOldPlans()
     {
         string sources = Plain(Section(Read(Help), "Sources and plugins"));
-        foreach (string key in new[] { "nav.sources", "sources.show", "sources.pluginDetails", "sources.backToSource", "command.navigation.plugins" })
+        foreach (string key in new[] { "nav.sources", "sources.pluginDetails", "sources.backToSource", "command.navigation.plugins" })
         {
             var entry = Assert.Single(SourcesPluginsCatalog.Entries, candidate => candidate.Key == key);
             Assert.Contains(entry.English, sources, StringComparison.Ordinal);
             Assert.Contains(entry.German, sources, StringComparison.Ordinal);
         }
-        foreach (string key in new[] { "plugins.sources", "plugins.filters", "plugins.all" })
+        foreach (string key in new[] { "plugins.sources", "plugins.filters", "plugins.list.type", "plugins.list.type.All", "plugins.list.status", "plugins.list.filter.All" })
         {
             var entry = Assert.Single(PluginCatalog.Entries, candidate => candidate.Key == key);
             Assert.Contains(entry.English, sources, StringComparison.Ordinal);

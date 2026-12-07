@@ -157,7 +157,7 @@ Fußleistenknopf ausblendest, bleibt die Seite unter **Mehr** und erhält
 [Hilfe](../Help.md#page-shortcuts-and-footer-numbering). Eine gespeicherte Belegung
 eines anderen Befehls, etwa Plugins auf Strg+6 oder Strg+8, hat Vorrang vor dem
 Booru-Standard und behält ihre Bedeutung; eine gespeicherte Plugins-Belegung öffnet
-**Alle Plugins** auf der Seite Plugins. Vorhandene Bereichskürzel für Statistik
+**Alle Typen** auf der Seite Plugins. Vorhandene Bereichskürzel für Statistik
 und Diagnose bleiben erhalten; die Status-Ziffer öffnet den zuletzt benutzten
 Status-Bereich. F1 und die Fußleisten-Tooltips zeigen die wirksamen Belegungen, nicht
 einen zweiten Standard über deiner gespeicherten Wahl. Fußleiste und Menü folgen der
