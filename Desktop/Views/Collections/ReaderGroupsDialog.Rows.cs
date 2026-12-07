@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Data;
+using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -59,7 +60,7 @@ public partial class ReaderGroupsDialog
     internal sealed class MemberRow(ReaderGroupCandidate item) : DisplayRow
     {
         private string _status = "", _position = "", _dragTip = "", _addLabel = "", _addName = "";
-        private string _upName = "", _downName = "", _removeName = "", _addIcon = "plus";
+        private string _upName = "", _downName = "", _removeName = "";
         private bool _canMoveUp, _canMoveDown, _canRemove, _inGroup, _canAdd;
 
         public ReaderGroupCandidate Item { get; private set; } = item;
@@ -74,7 +75,7 @@ public partial class ReaderGroupsDialog
         public string RemoveName => _removeName;
         public string AddLabel => _addLabel;
         public string AddName => _addName;
-        public string AddIcon => _addIcon;
+        public bool InGroup => _inGroup;
         public bool CanMoveUp => _canMoveUp;
         public bool CanMoveDown => _canMoveDown;
         public bool CanRemove => _canRemove;
@@ -113,7 +114,7 @@ public partial class ReaderGroupsDialog
             if (_inGroup != inGroup)
             {
                 _inGroup = inGroup;
-                Set(ref _addIcon, inGroup ? WorkspaceIcons.Check : "plus", nameof(AddIcon));
+                Notify(nameof(InGroup));
                 RefreshAddLabel();
             }
             Set(ref _canAdd, !inGroup && canAdd, nameof(CanAdd));
@@ -192,9 +193,14 @@ public partial class ReaderGroupsDialog
     {
         if (row == null) return new Grid();
         Button add = new() { Name = "GroupCandidateAdd", Classes = { "row-action", "subtle", "ghost" }, VerticalAlignment = VerticalAlignment.Center };
-        IconGlyph icon = new();
-        icon.Bind(IconGlyph.RoleProperty, RowBinding(row, nameof(MemberRow.AddIcon)));
-        add.Content = new IconLabel(icon, RowLabel(row, nameof(MemberRow.AddLabel)));
+        TextBlock label = RowLabel(row, nameof(MemberRow.AddLabel));
+        Control plus = CommandBindings.ButtonIcon("plus", WorkspaceMetrics.IconNormal, label, byKey: true);
+        Control check = CommandBindings.ButtonIcon("check", WorkspaceMetrics.IconNormal, label, byKey: true);
+        plus.Name = "GroupCandidatePlus";
+        check.Name = "GroupCandidateCheck";
+        plus.Bind(IsVisibleProperty, new Binding(nameof(MemberRow.InGroup)) { Source = row, Converter = BoolConverters.Not });
+        check.Bind(IsVisibleProperty, RowBinding(row, nameof(MemberRow.InGroup)));
+        add.Content = new IconLabel(new Grid { Children = { plus, check } }, label);
         add.Bind(IsEnabledProperty, RowBinding(row, nameof(MemberRow.CanAdd)));
         BindDescription(add, row, nameof(MemberRow.AddName));
         ToolTip.SetShowOnDisabled(add, true);

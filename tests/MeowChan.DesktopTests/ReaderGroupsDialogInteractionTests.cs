@@ -80,6 +80,10 @@ public sealed class ReaderGroupsDialogInteractionTests
                 Button addOne = RowButton(candidates, 1, "GroupCandidateAdd");
                 var searchResults = candidates.ItemsSource;
                 Assert.Equal(Texts.T("readerGroups.candidate.add") + ": Fixture thread 2", AutomationProperties.GetName(addOne));
+                Control plus = addOne.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "GroupCandidatePlus");
+                Control check = addOne.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "GroupCandidateCheck");
+                Assert.True(plus.IsEffectivelyVisible);
+                Assert.False(check.IsEffectivelyVisible);
                 Assert.True(addOne.Focus());
                 Click(addOne);
                 Settle(dialog);
@@ -89,6 +93,8 @@ public sealed class ReaderGroupsDialogInteractionTests
                 Assert.Same(candidates.ContainerFromIndex(1), dialog.FocusManager?.GetFocusedElement());
                 Assert.Equal("Fixture thread", search.Text);
                 Assert.False(addOne.IsEffectivelyEnabled);
+                Assert.False(plus.IsEffectivelyVisible);
+                Assert.True(check.IsEffectivelyVisible);
                 Assert.Equal(Texts.T("readerGroups.candidate.added") + ": Fixture thread 2", AutomationProperties.GetName(addOne));
                 Assert.Equal(Texts.Count("readerGroups.added", 1), dialog.FindControl<TextBlock>("GroupMessage")!.Text);
 
