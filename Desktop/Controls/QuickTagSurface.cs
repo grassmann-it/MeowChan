@@ -31,7 +31,7 @@ internal enum QuickTagFocus { Field, Suggestions, Assigned, Other }
 internal enum QuickTagKeyAction
 {
     None, ToggleSuggestion, ToggleBadge, Move, MoveFirst, MoveLast, ToggleFocused, RemoveFocused,
-    FocusField, FocusSuggestions, FocusAssigned, FocusLastAssigned, Undo, CloseList, Close,
+    FocusField, FocusSuggestions, FocusAssigned, FocusLastAssigned, Undo, CloseList, Close, LeaveToPicture,
     /// <summary>Esc with text in the field: the text goes (and its suggestion list with it); the next Esc closes the surface.</summary>
     ClearField,
     Next, Previous, MarkNext, UnmarkPrevious, CommitAndNext, CopyPrevious, ThreadSection,
@@ -75,16 +75,17 @@ internal static class QuickTagKeys
             navigation, bindings ?? EffectiveShortcutBindings.Build(platform: platform));
 
     internal static QuickTagKeyRoute Route(KeyEventArgs press, QuickTagFocus focus, bool listOpen, bool fieldEmpty,
-        bool navigation, EffectiveShortcutBindings bindings, bool commands = true)
+        bool navigation, EffectiveShortcutBindings bindings, bool commands = true, bool hasPictureLayer = false)
     {
         QuickTagKeyRoute command = RouteCommand(press, focus, listOpen, fieldEmpty, navigation, bindings, commands: commands);
         if (command.Action != QuickTagKeyAction.None) return command;
         Key key = press.Key;
         KeyModifiers modifiers = press.KeyModifiers;
         if (key == Key.Escape && modifiers == KeyModifiers.None)
-            return new(focus != QuickTagFocus.Field ? QuickTagKeyAction.Close
-                : !fieldEmpty ? QuickTagKeyAction.ClearField
-                : listOpen ? QuickTagKeyAction.CloseList : QuickTagKeyAction.Close);
+            return new(focus == QuickTagFocus.Field && listOpen ? QuickTagKeyAction.CloseList
+                : focus == QuickTagFocus.Field && !fieldEmpty ? QuickTagKeyAction.ClearField
+                : hasPictureLayer && focus != QuickTagFocus.Other ? QuickTagKeyAction.LeaveToPicture
+                : QuickTagKeyAction.Close);
         if (modifiers != KeyModifiers.None) return QuickTagKeyRoute.None;
         switch (focus)
         {
@@ -134,7 +135,7 @@ internal static class QuickTagKeys
         if (!commands || focus == QuickTagFocus.Field && FieldOwnsCharacter(press, bindings.Platform)) return QuickTagKeyRoute.None;
         foreach (string id in QuickTagCommands.All)
         {
-            if (!bindings.Matches(press, id, context ?? EffectiveShortcutBindings.CurrentKeyContext) || GalleryTagPanelCommands.RouteOf(id) is not { } route) continue;
+            if (id == QuickTagCommands.FocusField || !bindings.Matches(press, id, context ?? EffectiveShortcutBindings.CurrentKeyContext) || GalleryTagPanelCommands.RouteOf(id) is not { } route) continue;
             if (route.Action == QuickTagKeyAction.Undo && focus == QuickTagFocus.Field && !fieldEmpty) return QuickTagKeyRoute.None;
             bool moves = route.Action is QuickTagKeyAction.Next or QuickTagKeyAction.Previous or QuickTagKeyAction.MarkNext
                 or QuickTagKeyAction.UnmarkPrevious or QuickTagKeyAction.CommitAndNext or QuickTagKeyAction.CopyPrevious
@@ -188,9 +189,11 @@ internal static class QuickTagKeys
     /// The shortcut text of a command as it is bound now (the person may have changed or removed it, or a default may have yielded to another
     /// command), several gestures joined by " / "; null when the command has no key. The help texts name this, never the catalog default.
     /// </summary>
-    internal static string? BoundGesture(string commandId, ShortcutPlatform platform)
+    internal static string? BoundGesture(string commandId, ShortcutPlatform platform, string? context = null)
     {
-        IReadOnlyList<ShortcutGesture> gestures = BindingsFor(platform).For(commandId);
+        EffectiveShortcutBindings bindings = BindingsFor(platform);
+        IReadOnlyList<ShortcutGesture> gestures = context == null ? bindings.For(commandId)
+            : bindings.For(commandId).Where(gesture => !bindings.IsYielded(commandId, gesture, context)).ToArray();
         return gestures.Count == 0 ? null : string.Join(" / ", gestures.Select(gesture => gesture.Display(platform)));
     }
 
@@ -370,6 +373,13 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private readonly PanelCloseButton _close;
     private readonly IdentitySuggestionBox _input = new() { ProtectComposition = true };
     private readonly TextBlock _suggestionsHeading = new() { FontWeight = FontWeight.SemiBold, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _layerHeading = new() { Classes = { "workspace-meta" }, IsVisible = false };
+    private readonly TextBlock _layerActions = new TrimTipTextBlock { Classes = { "workspace-meta" }, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _layerEscape = new() { Classes = { "workspace-meta" } };
+    private Grid? _layerHint;
+    private TagKeyLayer _layer = TagKeyLayer.Picture;
+    private bool _canSkip;
+    internal string? ShortcutContext { get; set; }
     private readonly TextBlock _suggestionLegend = new() { Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center };
     private IReadOnlyList<ShortcutGesture>[] _suggestionGestures = Array.Empty<IReadOnlyList<ShortcutGesture>>();
     private string?[] _suggestionBadges = Array.Empty<string?>();
@@ -511,6 +521,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _markedClear.Click += OnMarkedClear;
         _undo.Click += OnUndo;
         _stamp.Click += OnStamp;
+        KeepFocusOnPointer(_undo);
+        KeepFocusOnPointer(_stamp);
         _advanced.Click += OnAdvanced;
         PopupToggle.Prepare(_more);
         AutomationProperties.SetAutomationId(_input, _input.Name);
@@ -629,7 +641,19 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _title.Classes.Add("workspace-meta");
         ((Panel)_upper.Child!).Children.Remove(_extra);
         StackPanel tags = new() { Name = _name + "Tags", Spacing = 8,
-            Children = { new StackPanel { Spacing = 4, Children = { _title, _fieldArea } }, _upper, suggestionArea, _status } };
+            Children = { new StackPanel { Spacing = 4, Children = { new DockPanel { Children = { _layerHeading, _title } }, _fieldArea } }, _upper, suggestionArea, _status } };
+        DockPanel.SetDock(_layerHeading, Dock.Right);
+        if (HasPictureLayer)
+        {
+            Grid.SetColumn(_layerEscape, 1);
+            _layerHint = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6,
+                Children = { _layerActions, _layerEscape } };
+            _fieldArea.Children.Add(_layerHint);
+            _input.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == IdentitySuggestionBox.TextProperty) PresentLayer();
+            };
+        }
         _sidebarActions = new ContentControl { IsVisible = false };
         UseWrappingActions();
         StackPanel actions = new() { Spacing = FooterGap, Children = { _sidebarActions, Footer } };
@@ -1125,6 +1149,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         IReadOnlyList<ShortcutGesture> gestures = index < _suggestionGestures.Length ? _suggestionGestures[index] : Array.Empty<ShortcutGesture>();
         string? badge = index < _suggestionBadges.Length ? _suggestionBadges[index] : null;
         SuggestionChip chip = SuggestionChip.Create(_name + "Suggestion" + (index + 1), suggestion, index, _candidateLetters[index], badge, gestures, _platform);
+        KeepFocusOnPointer(chip.Button);
         chip.Button.Click += OnSuggestionClick;
         if (suggestion.Id is { } offered) AttachStampMenu(chip.Button, offered);
         StripItem item = new(chip, HitZone(chip.Button));
@@ -1207,6 +1232,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         foreach (QuickTagAssignment assignment in _session.Assignments())
         {
             AssignedChip chip = AssignedChip.Create(_name + "Assigned" + (_assignedChips.Count + 1), assignment, _session.IsSelection);
+            KeepFocusOnPointer(chip.Button);
+            KeepFocusOnPointer(chip.Remove);
             chip.Button.Click += OnAssignedClick;
             chip.Remove.Click += OnRemoveClick;
             AttachStampMenu(chip.Button, assignment.Tag.Id);
@@ -1235,7 +1262,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _allHeading.IsVisible = !AwaitingFirstTarget && (_sidebarSections == null || all > 0);
         _allChips.IsVisible = all > 0;
         _someHeading.IsVisible = _someChips.IsVisible = some > 0;
-        _assignedEmpty.IsVisible = _assignedChips.Count == 0 && !AwaitingFirstTarget;
+        _assignedEmpty.IsVisible = _assignedChips.Count == 0 && !AwaitingFirstTarget && _layerHint?.IsVisible != true;
         if (_sidebarSuggestionArea != null)
         {
             _sidebarSuggestionArea.IsVisible = _session.Snapshot != null;
@@ -1285,10 +1312,12 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _suggestionsHeading.Text = Texts.T("tags.quick.suggestions");
         var bindings = QuickTagKeys.BindingsFor(_platform);
         _suggestionGestures = Enumerable.Range(1, QuickTagOptions.NumberedSuggestions)
-            .Select(index => bindings.For(QuickTagCommands.Suggestion(index))).ToArray();
+            .Select(index => QuickTagCommands.Suggestion(index))
+            .Select(id => (IReadOnlyList<ShortcutGesture>)bindings.For(id).Where(gesture => !bindings.IsYielded(id, gesture, ShortcutContext)).ToArray()).ToArray();
         (_suggestionLegend.Text, _suggestionBadges) = QuickTagBadges.Legend(
             _suggestionGestures.Select(gestures => gestures.FirstOrDefault()).ToArray(), _platform);
         _suggestionLegend.IsVisible = _suggestionLegend.Text != null;
+        PresentLayer();
         AutomationProperties.SetName(_strip, Texts.T("tags.quick.suggestions"));
         AutomationProperties.SetHelpText(_strip, Texts.T("tags.quick.suggestions.help"));
         _stripEmpty.Text = Texts.T("tags.quick.suggestions.empty");
@@ -1653,7 +1682,52 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             && this.IsVisualAncestorOf(focused)
             && focused.GetSelfAndVisualDescendants().OfType<TextPresenter>().Any(presenter => !string.IsNullOrEmpty(presenter.PreeditText));
 
+    internal void PresentLayer(TagKeyLayer layer, bool canSkip)
+    {
+        _layer = layer;
+        _canSkip = canSkip;
+        PresentLayer();
+    }
+
+    private void PresentLayer()
+    {
+        if (_layerHint == null) return;
+        bool picture = _layer == TagKeyLayer.Picture;
+        string heading = Texts.T(picture ? "tags.quick.layer.picture" : "tags.quick.layer.writing");
+        _layerHeading.Text = heading;
+        _layerHeading.IsVisible = picture;
+        _layerHint.IsVisible = string.IsNullOrEmpty(_input.Text);
+        var actions = new List<string> { heading };
+        if (!picture && _suggestionLegend.Text is { } legend) actions.Add(Texts.T("tags.quick.layer.suggestion", legend));
+        if (TagKeyScope.RatingRange(_platform, ShortcutContext, shifted: !picture) is { } rating)
+            actions.Add(Texts.T("tags.quick.layer.stars", rating));
+        if (_canSkip)
+        {
+            var bindings = QuickTagKeys.BindingsFor(_platform);
+            var gestures = bindings.For(TagKeyScope.Skip)
+                .Where(gesture => !bindings.IsYielded(TagKeyScope.Skip, gesture, TagKeyScope.WalkContext))
+                .Where(gesture => picture || gesture.Resolve(_platform).KeyModifiers != KeyModifiers.None)
+                .Select(gesture => gesture.Display(_platform)).ToArray();
+            if (gestures.Length > 0) actions.Add(Texts.T("tags.quick.layer.skip", string.Join(" / ", gestures)));
+        }
+        if (picture && QuickTagKeys.BoundGesture(QuickTagCommands.FocusField, _platform, TagKeyScope.WalkContext) is { } focus)
+            actions.Add(Texts.T("tags.quick.layer.focus", focus));
+        _layerActions.Text = string.Join(" · ", actions);
+        _layerEscape.Text = Texts.T(picture ? "tags.quick.layer.escapePicture" : "tags.quick.layer.escapeWriting");
+        _assignedEmpty.IsVisible = !_layerHint.IsVisible && _assignedChips.Count == 0 && !AwaitingFirstTarget
+            && _sidebarSuggestionArea?.IsVisible == true;
+    }
+
     internal bool HostRoutesCommands { get; set; }
+    internal bool HasPictureLayer { get; set; }
+    internal event Action? LeaveToPictureRequested;
+
+    internal static void KeepFocusOnPointer(Control control) =>
+        control.GettingFocus += (_, e) => { if (e.NavigationMethod == NavigationMethod.Pointer) e.TryCancel(); };
+
+    internal bool RouteEscape() => Execute(QuickTagKeys.Route(
+        new KeyEventArgs { Key = Key.Escape }, FocusZone(), _input.HasSuggestionList,
+        string.IsNullOrEmpty(_input.Text), NavigationEnabled, ShortcutService.Current, commands: false, hasPictureLayer: HasPictureLayer));
 
     private void OnKey(object? sender, KeyEventArgs e)
     {
@@ -1662,7 +1736,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         if (_sidebarSections != null && e.Key == Key.Tab) return;
         QuickTagFocus focus = FocusZone();
         QuickTagKeyRoute route = QuickTagKeys.Route(e, focus, _input.HasSuggestionList,
-            string.IsNullOrEmpty(_input.Text), NavigationEnabled, ShortcutService.Current, commands: !HostRoutesCommands);
+            string.IsNullOrEmpty(_input.Text), NavigationEnabled, ShortcutService.Current, commands: !HostRoutesCommands, hasPictureLayer: HasPictureLayer);
         if (Execute(route) || focus is QuickTagFocus.Suggestions or QuickTagFocus.Assigned && TagKeyScope.ChipOwnsCharacter(e, _platform))
             e.Handled = true;
     }
@@ -1693,6 +1767,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
                 OpenActions.Start(() => RemoveAsync(removed), "tags.quick.remove.key");
                 return true;
             case QuickTagKeyAction.FocusField: _input.Focus(); return true;
+            case QuickTagKeyAction.LeaveToPicture: LeaveToPictureRequested?.Invoke(); return true;
             case QuickTagKeyAction.FocusSuggestions:
                 return FocusFirst(_suggestionChips.Select(chip => chip.Button));
             case QuickTagKeyAction.FocusAssigned: return FocusFirst(_assignedChips.Select(chip => chip.Button));
@@ -1841,11 +1916,15 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         ShowLetters(_strip.IsKeyboardFocusWithin);
     }
 
-    private void OnChordDown(object? sender, KeyEventArgs e)
+    internal Func<bool>? PictureOwnsChordPreview { get; set; }
+    internal void ClearChordPreview() => SetChordPreview(false);
+    private void OnChordDown(object? sender, KeyEventArgs e) => ObserveChordKey(e);
+
+    internal void ObserveChordKey(KeyEventArgs e)
     {
         KeyModifiers modifier = QuickTagKeys.ChooseModifier(_platform);
         bool modifierKey = modifier == KeyModifiers.Control ? e.Key is Key.LeftCtrl or Key.RightCtrl : e.Key is Key.LeftAlt or Key.RightAlt;
-        SetChordPreview(IsEffectivelyVisible && IsKeyboardFocusWithin && !ShortcutService.IsCapturing
+        SetChordPreview(IsEffectivelyVisible && (IsKeyboardFocusWithin || PictureOwnsChordPreview?.Invoke() == true) && !ShortcutService.IsCapturing
             && modifierKey && e.KeyModifiers == modifier);
     }
 
@@ -1967,6 +2046,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
     private sealed class ShortcutKeyBadge : Border
     {
+        protected override Type StyleKeyOverride => typeof(Border);
         internal void SetChord(bool active) => PseudoClasses.Set(":chord", active);
     }
 

@@ -182,7 +182,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private bool _videoStartMuted;
     private int _videoVolume = 70;
     private bool _dragging;
-    private Point _dragPoint;
+    private Point _dragPoint, _dragStart;
+    private bool _dragMoved;
     private int _request;
     private readonly long _diagnosticEpoch = PerformanceDiagnostics.NextId();
     private long _navigationId;
@@ -314,7 +315,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (TryExitPictureOnlySlideshow()) return true;
         if (IsFavoriteConfirmOpen) { CloseFavoriteConfirm(); return true; }
         if (_helpOpen) { SetHelp(false); return true; }
-        if (TryDismissThreadTagSection()) return true;
+        if (TryDismissTagScope()) return true;
         if (_contextOpen) { SetContextOpen(false); return true; }
         return false;
     }
@@ -638,6 +639,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             InitializeFavoriteConfirm();
         }
         _nativeVideoOverlay.AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+        _nativeVideoOverlay.AddHandler(GotFocusEvent, OnTagLayerFocus, RoutingStrategies.Bubble, handledEventsToo: true);
+        _nativeVideoOverlay.AddHandler(KeyUpEvent, (_, _) => _tagSurface?.ClearChordPreview(), RoutingStrategies.Tunnel, handledEventsToo: true);
         _nativeVideoOverlay.AddHandler(KeyUpEvent, OnFavoriteKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         _nativeVideoOverlay.AddHandler(KeyUpEvent, OnContextKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         _nativeVideoOverlay.AddHandler(KeyDownEvent, OnNativeOverlayKeyDown, RoutingStrategies.Bubble);
@@ -672,6 +675,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         // The keyboard's Menu key and Shift+F10 come from the focused control (the viewer or a toolbar button), not from the viewport.
         AddHandler(ContextRequestedEvent, OnKeyboardContextRequested);
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(GotFocusEvent, OnTagLayerFocus, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(KeyUpEvent, OnFavoriteKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(KeyUpEvent, OnContextKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true); // the key-up of a context key the gallery handled
         AttachedToVisualTree += (_, _) =>
@@ -1482,8 +1486,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             return;
         }
         if (!e.GetCurrentPoint(root).Properties.IsLeftButtonPressed) return;
-        Focus();
-        _dragging = true; _dragPoint = e.GetPosition(root); e.Pointer.Capture(root); e.Handled = true;
+        if (!TagScopeActive) Focus();
+        _dragging = true; _dragMoved = false; _dragStart = _dragPoint = e.GetPosition(root);
+        e.Pointer.Capture(root); e.Handled = true;
     }
 
     private static bool IsMouseXButton(PointerPressedEventArgs e, Control root, out bool forward)
@@ -2068,6 +2073,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         // stays active in the gallery, where nothing else has it (EffectiveShortcutBindings.YieldedContexts).
         using var keyContext = EffectiveShortcutBindings.EnterKeyContext(_shortcutContext);
         ForgetContextKeyUp(e);
+        if (ReferenceEquals(sender, _nativeVideoOverlay)) _tagSurface?.ObserveChordKey(e);
         RouteKeyDown(sender, e);
     }
     private void RouteKeyDown(object? sender, KeyEventArgs e)
@@ -2113,6 +2119,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         { RequestShortcutHelp(); e.Handled = true; return; }
         if (_helpOpen) return;
         if (IsFavoriteConfirmOpen) { RouteFavoriteConfirmKey(e); return; }
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && IsGalleryShortcutInput(e) && TryDismissTagScope())
+        { e.Handled = true; return; }
         // The Menu key and Shift+F10 open the same media menu as a right-click, for the medium shown now.
         // A focused control with a menu of its own (a tag chip, the slideshow toggle, the speed button) opens that one, as its right-click does
         // (sweep S2 F4). With the focus on another control of the dock (a tool, the info line; not the filmstrip or the video bar) they open the
@@ -2131,10 +2139,15 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         }
         if (TagScopeActive && tagLayer != TagKeyLayer.Picture)
         {
-            if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && TryDismissThreadTagSection()) e.Handled = true;
-            else RouteWritingLayerKey(e, tagKey);
+            if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None) e.Handled = TryDismissTagScope();
+            else if (ShortcutService.Current.Matches(e, "media.tags.edit", _shortcutContext))
+            { _tagSurface!.FocusFieldWithoutScrolling(); e.Handled = true; }
+            else RouteTagScopeKey(e, tagKey);
             return;
         }
+        if (TagScopeActive && tagKey.Action == TagKeyAction.FocusField && _filmstrip.IsKeyboardFocusWithin && HandleFilmstripKey(e)) return;
+        if (TagScopeActive && tagKey.Action is TagKeyAction.FocusField or TagKeyAction.Blocked
+            && IsGalleryShortcutInput(e) && RouteTagScopeKey(e, tagKey)) return;
         if (RouteDecisionRowKey(e)) return; // the stars of the panel rove with the arrows and Esc returns to the picture
         // The tagging mode's card keys are the bare digits 1 to 5 while the cards are shown: they come before the rating's 1 to 5 (Lightroom keys).
         if (_tagging != null && _cardsOn && _tagSurface?.IsKeyboardFocusWithin != true && RouteCardKey(e)) return;
@@ -2142,7 +2155,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (_contextOpen && _sidePanel.RouteSegmentKey(e)) return;
         if (TagScopeActive && tagKey.Action is TagKeyAction.Walk or TagKeyAction.Playback
             && (IsGalleryShortcutInput(e) || tagKey.Action == TagKeyAction.Walk && e.KeyModifiers != KeyModifiers.None)
-            && RouteWritingLayerKey(e, tagKey)) return;
+            && RouteTagScopeKey(e, tagKey)) return;
         if (_tagging != null && RouteTaggingKey(e)) return; // the tagging mode's keys come first (PT3)
         if (_tagPanelOpen && RouteTagPanelKey(e)) return;
         if (TryMoveToTrashKey(e)) return;

@@ -68,6 +68,37 @@ public sealed class TagKeyScopeTests
         }
     }
 
+    [Theory]
+    [InlineData(Key.T, KeyModifiers.None, "gallery.show-in-thread")]
+    [InlineData(Key.R, KeyModifiers.None, "media.rating.edit")]
+    [InlineData(Key.I, KeyModifiers.None, "media.details")]
+    [InlineData(Key.Q, KeyModifiers.None, "media.queue.add")]
+    [InlineData(Key.S, KeyModifiers.Alt, "media.similar.find")]
+    public void GalleryExitShortcutsAreBlockedOnThePicture(Key key, KeyModifiers modifiers, string id)
+    {
+        var bindings = EffectiveShortcutBindings.Build(platform: ShortcutPlatform.Linux);
+        var press = new KeyEventArgs { Key = key, KeyModifiers = modifiers };
+        Assert.Equal(new TagKeyDecision(TagKeyAction.Blocked, id),
+            TagKeyScope.Classify(true, TagKeyLayer.Picture, true, false, false, press, bindings));
+        Assert.Equal(TagKeyAction.PassToGallery,
+            TagKeyScope.Classify(false, TagKeyLayer.Picture, true, false, false, press, bindings).Action);
+    }
+
+    [Fact]
+    public void EnterFocusesTheFieldFromThePictureAndStaysLocalInTheWritingLayer()
+    {
+        var bindings = EffectiveShortcutBindings.Build(platform: ShortcutPlatform.Windows);
+        var press = new KeyEventArgs { Key = Key.Enter };
+        Assert.Equal(TagKeyAction.FocusField,
+            TagKeyScope.Classify(true, TagKeyLayer.Picture, true, false, false, press, bindings).Action);
+        Assert.Equal(TagKeyAction.Surface,
+            TagKeyScope.Classify(true, TagKeyLayer.Field, true, false, false, press, bindings).Action);
+        Assert.Equal(QuickTagKeyAction.LeaveToPicture,
+            QuickTagKeys.Route(new KeyEventArgs { Key = Key.Escape }, QuickTagFocus.Field, false, true, true, bindings, hasPictureLayer: true).Action);
+        Assert.Equal(QuickTagKeyAction.Close,
+            QuickTagKeys.Route(new KeyEventArgs { Key = Key.Escape }, QuickTagFocus.Field, false, true, false, bindings).Action);
+    }
+
     [Fact]
     public void OptionNumberStaysTextInAMacField()
     {

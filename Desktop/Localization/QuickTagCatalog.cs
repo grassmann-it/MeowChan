@@ -8,6 +8,16 @@ internal static class QuickTagCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
+        ("tags.quick.scope.blocked", "{0} is inactive while tagging.", "Im Tag-Modus gesperrt: {0}."),
+        ("tags.quick.layer.writing", "Writing", "Schreiben"),
+        ("tags.quick.layer.picture", "Picture keys", "Bildtasten"),
+        ("tags.quick.layer.suggestion", "{0} suggestion", "{0} Vorschlag"),
+        ("tags.quick.layer.stars", "{0} stars", "{0} Sterne"),
+        ("tags.quick.layer.skip", "{0} skip", "{0} überspringen"),
+        ("tags.quick.layer.focus", "{0} to write", "{0} schreiben"),
+        ("tags.quick.layer.escapeWriting", "Esc → picture keys", "Esc → Bildtasten"),
+        ("tags.quick.layer.escapePicture", "Esc → leave tagging", "Esc → Tag-Modus verlassen"),
+        ("tags.quick.layer.starWriting", "{0} in the empty tag field", "{0} im leeren Tagfeld"),
         ("tags.quick.heading", "Tags", "Tags"),
         ("tags.quick.title", "Tags · {0}", "Tags · {0}"),
         ("tags.quick.name", "Tags for {0}", "Tags für {0}"),

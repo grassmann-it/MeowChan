@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Input;
 using MeowChan.Desktop.Controls;
@@ -18,6 +19,11 @@ internal static class TagKeyScope
     internal const string Skip = "tags.queue.skip";
     internal const string Back = "tags.queue.back";
     internal const string PlayPause = "tags.queue.play-pause";
+
+    internal static IReadOnlySet<string> BlockedInScope { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "gallery.show-in-thread", "media.rating.edit", "media.details", "media.sidebar.info", "media.queue.add", "media.similar.find"
+    };
 
     internal static bool FieldRatingOrPlaybackKey(KeyEventArgs key, bool empty, bool listOpen) =>
         empty && !listOpen && key.KeyModifiers == KeyModifiers.Shift
@@ -65,7 +71,38 @@ internal static class TagKeyScope
         QuickTagFocus focus = inField ? QuickTagFocus.Field : QuickTagFocus.Other;
         if (QuickTagKeys.RouteCommand(key, focus, listOpen, fieldEmpty, navigation, bindings, context) is { Action: not QuickTagKeyAction.None } route)
             return new(TagKeyAction.QuickTag, Route: route);
-        return new(picture ? TagKeyAction.PassToGallery : TagKeyAction.Surface);
+        if (!picture) return new(TagKeyAction.Surface);
+        if (navigation && bindings.Matches(key, QuickTagCommands.FocusField, WalkContext))
+            return new(TagKeyAction.FocusField, QuickTagCommands.FocusField);
+        if (navigation)
+            foreach (string command in BlockedInScope)
+                if (bindings.Matches(key, command, context)) return new(TagKeyAction.Blocked, command);
+        return new(TagKeyAction.PassToGallery);
+    }
+
+    internal static IReadOnlyList<ShortcutGesture> RatingGestures(int stars, ShortcutPlatform platform, string? context, bool shifted)
+    {
+        string id = stars == 0 ? "media.rating.clear" : "media.rating.set-" + stars;
+        EffectiveShortcutBindings bindings = QuickTagKeys.BindingsFor(platform);
+        return bindings.For(id).Where(gesture => !bindings.IsYielded(id, gesture, context))
+            .Where(gesture => !shifted || gesture.Resolve(platform) is { KeyModifiers: KeyModifiers.Shift } key
+                && (key.Key is >= Key.D0 and <= Key.D5 || key.Key is >= Key.NumPad0 and <= Key.NumPad5)).ToArray();
+    }
+
+    internal static string? RatingRange(ShortcutPlatform platform, string? context, bool shifted)
+    {
+        var gestures = Enumerable.Range(1, 5).Select(stars =>
+        {
+            var choices = RatingGestures(stars, platform, context, shifted);
+            var usual = choices.FirstOrDefault(gesture => gesture.Resolve(platform) is { } key && key.Key == Key.D0 + stars
+                && key.KeyModifiers == (shifted ? KeyModifiers.Shift : KeyModifiers.None));
+            return usual ?? choices.FirstOrDefault();
+        }).ToArray();
+        if (gestures.Select((gesture, index) => gesture?.Resolve(platform) is { } key && key.Key == Key.D1 + index
+                && key.KeyModifiers == (shifted ? KeyModifiers.Shift : KeyModifiers.None)).All(usual => usual))
+            return gestures[0]!.Display(platform) + "–5";
+        string text = string.Join(" / ", gestures.OfType<ShortcutGesture>().Select(gesture => gesture.Display(platform)));
+        return text.Length == 0 ? null : text;
     }
 
     private static TagKeyDecision? Rating(KeyEventArgs key, EffectiveShortcutBindings bindings, string context)

@@ -250,7 +250,11 @@ internal sealed partial class GalleryViewer
         if (!_contextOpen || _terminalRetirement) return;
         if (segment == GallerySidePanelSegment.Tags)
         {
-            if (_tagPanelOpen) return;
+            if (_tagPanelOpen)
+            {
+                if (focusContent) _tagSurface?.FocusFieldWithoutScrolling();
+                return;
+            }
             RequestTags(); // the owner opens the tag panel into the Tags slot (ShowTagPanel)
             if (_tagSurface is { } surface)
             {

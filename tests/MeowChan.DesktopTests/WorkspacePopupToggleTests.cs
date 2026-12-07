@@ -636,14 +636,17 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.Equal("draft", editor.Text);
 
             PressAtFocus(window, Key.Escape);
-            Assert.Equal(string.Empty, field.Text);
+            Assert.Equal("draft", field.Text);
             Assert.False(field.HasSuggestionList);
+            PressAtFocus(window, Key.Escape);
+            Assert.Equal(string.Empty, field.Text);
             Assert.True(editor.IsFocused);
             Assert.Equal(ExpandCollapseState.Expanded, disclosure.ExpandCollapseState);
             QuickTagSurface surface = viewer.TagSurface!;
             surface.Input.Text = "media draft";
             surface.FocusField();
             Layout(window);
+            if (surface.Input.HasSuggestionList) PressAtFocus(window, Key.Escape);
             PressAtFocus(window, Key.Escape);
             Assert.Equal(string.Empty, surface.Input.Text);
             Assert.Equal(ExpandCollapseState.Expanded, disclosure.ExpandCollapseState);

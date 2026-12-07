@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Tags;
 
@@ -48,12 +49,14 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
         TagSuggestionInput.Attach(_input, () => _model is { Busy: false } model ? model.Snapshot : null,
             () => _model?.AssignedIds() ?? new HashSet<TagId>(), () => _ = AddTypedAsync());
         _input.AddHandler(InputElement.KeyDownEvent, OnInputKey, RoutingStrategies.Tunnel);
+        _chips.AddHandler(InputElement.KeyDownEvent, OnChipKey, RoutingStrategies.Tunnel);
         Texts.Changed += OnLanguageChanged;
         Localize();
         Refresh();
     }
 
     internal IdentitySuggestionBox Input => _input;
+    internal bool HasFocusedChip => _chips.IsKeyboardFocusWithin;
     internal IReadOnlyList<Button> ChipButtons => _built.Select(item => item.Chip).ToArray();
     internal TextBlock Error => _error;
     internal event Action? Refreshed;
@@ -111,6 +114,7 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
             string remove = Texts.T("tags.quick.thread.remove", tag.Name.Display);
             AutomationProperties.SetName(chip, remove);
             ToolTip.SetTip(chip, remove);
+            QuickTagSurface.KeepFocusOnPointer(chip);
             chip.Click += OnChipClick;
             _built.Add((chip, tag.Id));
             _chips.Children.Add(chip);
@@ -162,6 +166,27 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
     }
 
     // Enter adds the draft, unless the field takes it (TagSuggestionInput.FieldTakesEnter).
+    private void OnChipKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || ShortcutService.IsCapturing || !HasFocusedChip) return;
+        if (TagKeyScope.ChipOwnsCharacter(e, ShortcutService.Current.Platform) && e.Key != Key.Space)
+        { e.Handled = true; return; }
+        if (e.KeyModifiers != KeyModifiers.None) return;
+        int from = _built.FindIndex(item => item.Chip.IsKeyboardFocusWithin);
+        if (from < 0) return;
+        int to = e.Key switch
+        {
+            Key.Left => Math.Max(0, from - 1),
+            Key.Right => Math.Min(_built.Count - 1, from + 1),
+            Key.Home => 0,
+            Key.End => _built.Count - 1,
+            _ => -1
+        };
+        if (to < 0) return;
+        _built[to].Chip.Focus(NavigationMethod.Directional);
+        e.Handled = true;
+    }
+
     private async void OnInputKey(object? sender, KeyEventArgs e)
     {
         if (e.Handled || e.KeyModifiers != KeyModifiers.None) return;

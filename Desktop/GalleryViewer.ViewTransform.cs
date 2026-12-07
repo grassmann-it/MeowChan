@@ -290,7 +290,7 @@ internal sealed partial class GalleryViewer
             if (!IsOverVideoSurface(e.Source, root) || !browse && CurrentGeometry == null) return;
         }
         else if (ReferenceEquals(root, _nativeVideoOverlay)) return;
-        Focus();
+        if (!TagScopeActive) Focus();
         if (TryScrollFitByWheel(e)) { e.Handled = true; return; }
         if (browse) { BrowseByWheel(e.Delta.Y); e.Handled = true; return; }
         Point point = e.GetPosition(root);
@@ -302,13 +302,19 @@ internal sealed partial class GalleryViewer
     {
         if (!_dragging) return;
         _dragging = false;
-        if (sender is Control root && ReferenceEquals(e.Pointer.Captured, root)) e.Pointer.Capture(null);
+        if (sender is Control root && ReferenceEquals(e.Pointer.Captured, root))
+        {
+            e.Pointer.Capture(null);
+            if (TagScopeActive && !_dragMoved) ReclaimGallerySurface();
+        }
     }
 
     private void OnViewPointerMoved(object? sender, PointerEventArgs e)
     {
-        if (!_dragging || !_manualZoom || sender is not Control root) return;
+        if (!_dragging || sender is not Control root) return;
         Point point = e.GetPosition(root);
+        _dragMoved |= Math.Abs(point.X - _dragStart.X) > 3 || Math.Abs(point.Y - _dragStart.Y) > 3;
+        if (!_manualZoom) return;
         _panX += point.X - _dragPoint.X; _panY += point.Y - _dragPoint.Y; _dragPoint = point; ApplyPan();
     }
 

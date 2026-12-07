@@ -358,6 +358,7 @@ public sealed class EffectiveShortcutBindings
         // new can collide with a saved binding. What a saved profile holds stays exactly as it is: a binding saved for "Add favorite" that lists B
         // (the editor freezes the whole list when a person adds a key) keeps B, and a saved binding of another command on B no longer has a default to
         // silence it (B is free in the gallery, the reader, the Media page and the archive).
+        [QuickTagCommands.FocusField] = 44,
         // Revision 22 (UX-LEDGER-17): one gesture, one meaning across tagging, reader and video transport.
         // Changed entries above carry 22; explicit saved bindings remain untouched and new defaults yield to them.
     };

@@ -71,7 +71,7 @@ internal static class GalleryTagPanelCommands
     internal static IReadOnlyList<string> Handled { get; } = Array.AsReadOnly(
         new[] { QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext, QuickTagCommands.CopyPrevious,
             QuickTagCommands.MarkNext, QuickTagCommands.MarkPrevious, QuickTagCommands.ThreadSection, QuickTagCommands.Undo,
-            QuickTagCommands.StampApply }
+            QuickTagCommands.StampApply, QuickTagCommands.FocusField }
             .Concat(Enumerable.Range(1, QuickTagCommands.SuggestionCount).Select(QuickTagCommands.Suggestion)).ToArray());
 
     /// <summary>The surface action of a handled command; null for any other id.</summary>
@@ -85,6 +85,7 @@ internal static class GalleryTagPanelCommands
             case QuickTagCommands.CopyPrevious: return new(QuickTagKeyAction.CopyPrevious);
             case QuickTagCommands.MarkNext: return new(QuickTagKeyAction.MarkNext);
             case QuickTagCommands.MarkPrevious: return new(QuickTagKeyAction.UnmarkPrevious);
+            case QuickTagCommands.FocusField: return new(QuickTagKeyAction.FocusField);
             case QuickTagCommands.ThreadSection: return new(QuickTagKeyAction.ThreadSection);
             case QuickTagCommands.Undo: return new(QuickTagKeyAction.Undo);
             case QuickTagCommands.StampApply: return new(QuickTagKeyAction.ApplyStamp);

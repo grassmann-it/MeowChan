@@ -20,7 +20,7 @@ public sealed class QuickTagCommandTests
     [Fact]
     public void EveryQuickTagIdIsACatalogCommandWithLabelsAndNothingElseUsesTheNamespace()
     {
-        Assert.Equal(18, QuickTagCommands.All.Count);
+        Assert.Equal(19, QuickTagCommands.All.Count);
         Assert.Equal(QuickTagCommands.All.Count, QuickTagCommands.All.Distinct().Count());
         foreach (string id in QuickTagCommands.All)
         {
@@ -136,7 +136,7 @@ public sealed class QuickTagCommandTests
     private static readonly string[] PanelCommands =
     {
         QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext, QuickTagCommands.CopyPrevious,
-        QuickTagCommands.MarkNext, QuickTagCommands.MarkPrevious, QuickTagCommands.ThreadSection
+        QuickTagCommands.MarkNext, QuickTagCommands.MarkPrevious, QuickTagCommands.ThreadSection, QuickTagCommands.FocusField
     };
 
     [Fact]
