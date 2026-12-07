@@ -412,11 +412,13 @@ public sealed class PageHeaderToolbarTests
 
             StackPanel actions = Assert.IsType<StackPanel>(page.FindControl<Control>("MediaHeaderActions"));
             Assert.Equal(PageHeaderRole.Actions, PageHeader.GetRole(actions));
-            Assert.Equal("MediaManagedImages", Assert.Single(actions.Children.Where(control => control.IsVisible)).Name);
+            // Layout closes the action slot; library upkeep (managed images, recycle bin) is in the one page menu.
+            Assert.Equal("MediaToolbarEnd", Assert.Single(actions.Children.Where(control => control.IsVisible)).Name);
+            Assert.Same(page.ToolbarRow, header.Parent);
             Button managed = page.FindControl<Button>("MediaManagedImages")!;
             Assert.Contains(managed, actions.Children);
-            Assert.True(managed.IsVisible);
-            Assert.DoesNotContain("media.toolbar.managed-images", page.HeaderMoreIds);
+            Assert.False(managed.IsVisible);
+            Assert.Contains("media.toolbar.managed-images", page.HeaderMoreIds);
             Button trash = page.FindControl<Button>("OpenMediaTrash")!;
             Assert.Contains(trash, actions.Children);
             Assert.False(trash.IsVisible);

@@ -198,7 +198,8 @@ public sealed partial class MediaPage
         WorkViewGate.Apply(_sort, view);
         WorkViewGate.Apply(_focus, view, stateVisible: CanToggleFocusMode);
         WorkViewGate.Apply(_refresh, view);
-        WorkViewGate.Apply(_managedImages, view, stateVisible: _openManagedImages != null);
+        // An empty library keeps the way to the managed images on the row: the page menu is all that is left beside it.
+        WorkViewGate.Apply(_managedImages, view, stateVisible: _openManagedImages != null, nonDefaultState: !_headerBody.IsVisible);
         WorkViewGate.Apply(_openTrash, view, stateVisible: _showTrash != null);
         WorkViewGate.Apply(_shuffle, view, stateVisible: _scopedAlbum is null && Sort == MediaLibrarySort.Random);
         WorkViewGate.Apply(_exportAll, view);
@@ -206,10 +207,11 @@ public sealed partial class MediaPage
         WorkViewGate.Apply(_collections, view, stateVisible: _collectionStore is not null);
         WorkViewGate.Apply(_albums, view, stateVisible: _albumStore is not null);
         WorkViewGate.Apply(_booruOpen, view, stateVisible: !HasFooterNavigation && _canOpenBooru?.Invoke() == true);
-        _booruMode.IsVisible = true;
+        // An empty library has no raster and no panels to switch; the row keeps the page menu only.
+        _booruMode.IsVisible = _headerBody.IsVisible;
         WorkViewGate.Apply(_layoutButton, view);
         if (!_headerBody.IsVisible) _layoutButton.IsVisible = false;
-        _panelToggle.IsVisible = CanTogglePanel;
+        _panelToggle.IsVisible = _headerBody.IsVisible && CanTogglePanel;
         WorkViewGate.Apply(_queueWalk, view, stateVisible: OpenTagQueueWalk != null);
         WorkViewGate.Apply(_taggingPageOpen, view, stateVisible: !HasFooterNavigation && OpenTaggingPage != null);
         WorkViewGate.Apply(_queueAll, view, stateVisible: AddToTagQueue != null);
@@ -313,7 +315,7 @@ public sealed partial class MediaPage
         int previousGroup = -1;
         foreach (Control control in items)
         {
-            int group = groupHeader ? HeaderMoreGroup(control) : 0;
+            int group = groupHeader ? HeaderMoreGroup(control) : SelectionMoreGroup(control);
             if (group != previousGroup)
             {
                 if (previousGroup >= 0) flyout.Items.Add(new Separator());

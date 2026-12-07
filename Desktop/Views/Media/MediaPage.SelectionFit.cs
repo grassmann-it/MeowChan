@@ -159,6 +159,8 @@ public sealed partial class MediaPage
             .ToArray();
         Button[] ranked = [.. candidates, .. available.Except(candidates)];
         int required = candidates.Count(Required);
+        // The candidates start with the required actions and those the view (or the person) puts on the bar; the rest are More's own.
+        int surface = candidates.Count(button => Required(button) || WorkViewGate.Visible(button, _workView));
         double endWidth = clearWidth + _selectionEnd.ColumnDefinitions[1].Width.Value;
         double capacity = width - endWidth - 2 * _selectionRow.ColumnSpacing;
         double maxCounter = Math.Max(0, capacity);
@@ -187,21 +189,38 @@ public sealed partial class MediaPage
                 maxCounter = Math.Max(0, capacity - minimum);
                 space = capacity - Math.Min(maxCounter, counter);
             }
+            // The bar's own actions come first, as symbols when the row is short. An action the view keeps under More joins them
+            // only with its words, and only once the bar's own actions show theirs: a row of bare symbols (two "+", two
+            // magnifiers side by side) explains nothing.
+            for (int i = surface; i < candidates.Length; i++) scratch.Modes[i] = OverflowMode.Always;
             double toolsWidth = ActionOverflowLayout.Fit(count, scratch.Compact, scratch.Groups, scratch.Flags, scratch.Modes,
                 scratch.Shown, space, menuWidth + ToolbarGap, null, scratch.Parked, scratch.Order, scratch.Flags, scratch.Flags, 0, scratch.Fit);
             double labelRoom = space - toolsWidth
                 - ActionOverflowLayout.MenuSlot(Array.IndexOf(scratch.Parked, true, 0, count) >= 0, toolsWidth, menuWidth + ToolbarGap);
+            bool worded = true;
             for (int i = 0; i < candidates.Length; i++)
             {
                 double extra = scratch.Labelled[i] - scratch.Compact[i];
                 bool show = !scratch.Parked[i] && extra <= labelRoom;
                 scratch.Labels[i] = show;
                 if (show) labelRoom -= extra;
+                else if (i < surface) worded = false;
+            }
+            if (worded && surface < candidates.Length)
+            {
+                for (int i = 0; i < candidates.Length; i++)
+                {
+                    scratch.Compact[i] = scratch.Labelled[i];
+                    scratch.Labels[i] = true;
+                    if (i >= surface) scratch.Modes[i] = OverflowMode.AsNeeded;
+                }
+                ActionOverflowLayout.Fit(count, scratch.Compact, scratch.Groups, scratch.Flags, scratch.Modes,
+                    scratch.Shown, space, menuWidth + ToolbarGap, null, scratch.Parked, scratch.Order, scratch.Flags, scratch.Flags, 0, scratch.Fit);
             }
         }
         else Array.Fill(scratch.Parked, true, candidates.Length, count - candidates.Length);
         List<Button> direct = [.. ranked.Where((_, i) => !scratch.Parked[i])];
-        List<Control> overflow = [.. available.Except(direct)];
+        List<Control> overflow = [.. available.Except(direct).OrderBy(SelectionMoreGroup)];
         _clearLabel.IsVisible = !compact;
         _selClear.Classes.Set(WorkspaceIcons.SquareClass, compact);
         _selectionText.MaxWidth = width > 0 ? maxCounter : double.PositiveInfinity;
@@ -246,6 +265,17 @@ public sealed partial class MediaPage
         }
         else if (!_selClear.Focus(method)) FocusGrid(method: method);
     }
+
+    // The sections of the selection's More: tagging, organising, finding, output, then the selection itself.
+    private static int SelectionMoreGroup(Control control) => WorkViewElement.GetId(control) switch
+    {
+        "media.selection.gallery" or "media.selection.trash" => 0,
+        "media.selection.tag" or "media.selection.queue" or "media.selection.stamp" => 1,
+        "media.selection.album-add" or "media.selection.collection-check" => 2,
+        "media.selection.similar" or CompareAction => 3,
+        "media.selection.export" or "media.selection.copy-table" or "media.selection.contact-sheet" => 4,
+        _ => 5
+    };
 
     private static double SelectionOccupied(double actions, int count, int total, double menuWidth) =>
         actions + Math.Max(0, count - 1) * ToolbarGap + (count < total ? menuWidth + (count > 0 ? ToolbarGap : 0) : 0);

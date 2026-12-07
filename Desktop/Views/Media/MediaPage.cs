@@ -197,12 +197,11 @@ public sealed partial class MediaPage : UserControl
         Name = "MediaPage";
         InitializeLayoutButton(); // MP5: the "Layout" button of the toolbar (MediaPage.Layout.cs)
         InitializePanelToggle(); // S-4: keep the media sidebar switch beside the layout action in the right toolbar cluster
-        Grid tools = BuildToolbar();
-        // Search and page actions share the first row. View tools and status details sit below it.
-        _pageHeader.Children.Add(BuildMediaTitleBar()); _pageHeader.Children.Add(_headerBody);
+        // Search, order, view tools and the page menu share the one header row. Status details sit below it.
+        _pageHeader.Children.Add(BuildToolbar()); _pageHeader.Children.Add(_headerBody);
         // Navigation feedback must survive an empty selection and the fully hidden empty-library header.
         _pageHeader.Children.Add(_selectionNote);
-        _headerBody.Children.Add(tools); _headerBody.Children.Add(_searchCarryOffer);
+        _headerBody.Children.Add(_searchCarryOffer);
         // The filter fields open as an inline section under the status line that pushes the grid down (S1, MediaPage.FilterSurface.cs);
         // what is applied stays in the header above it.
         Border filterSurface = BuildFilterSurface(BuildFilterRow());

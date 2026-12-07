@@ -44,7 +44,7 @@ public sealed partial class MediaPage
         HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
     };
     private StackPanel? _topRows, _bottomRows;
-    private Action _refreshBottomRowsVisibility = null!;
+    private Action _refreshTopRowsVisibility = null!, _refreshBottomRowsVisibility = null!;
     private bool _focusMode;
 
     /// <summary>Whether the page is in focus mode (a working state, never saved).</summary>
@@ -60,8 +60,8 @@ public sealed partial class MediaPage
     internal Button FocusFiltersButton => _focusFilters;
     /// <summary>The text the screen reader got last for the mode ("Focus mode on" / "Focus mode off"; null: never changed), for tests and smokes.</summary>
     internal string? FocusAnnouncement => _focusAnnouncement.Text;
-    /// <summary>The rows above the grid that the mode hides: the toolbar with the chips, and the hint, status and filter section.</summary>
-    internal Control[] FocusHiddenRows => new Control[] { _topRows!, _bottomRows!, _mediaTitleBar };
+    /// <summary>The rows above the grid that the mode hides: the chips, the hint with status and filter section, and the header row with its page actions.</summary>
+    internal Control[] FocusHiddenRows => new Control[] { _topRows!, _bottomRows!, _mediaTitleBar, _toolbar! };
     /// <summary>Raised after the mode started or ended; the shell hides or restores the chrome around the page (the footer, the header).</summary>
     internal event Action<bool>? FocusModeChanged;
     /// <summary>The mode can start while the header is shown (an empty library has no header to hide).</summary>
@@ -72,7 +72,7 @@ public sealed partial class MediaPage
     // rows had as direct children of the header body, so the header looks as before while the mode is off.
     private void InstallFocus(Panel body)
     {
-        Control[] top = { _toolbar!, _searchCarryOffer, (Control)_filterChips.Parent! };
+        Control[] top = { _searchCarryOffer, (Control)_filterChips.Parent! };
         Control[] bottom = { _queryHint, _statusContext, _filterSurface! };
         int at = _headerBody.Children.IndexOf(top[0]);
         foreach (Control row in top) _headerBody.Children.Remove(row);
@@ -81,6 +81,7 @@ public sealed partial class MediaPage
         _bottomRows = new StackPanel { Name = "MediaHeaderStatus", Spacing = _headerBody.Spacing };
         foreach (Control row in top) _topRows.Children.Add(row);
         foreach (Control row in bottom) _bottomRows.Children.Add(row);
+        _refreshTopRowsVisibility = TrackHeaderGroupVisibility(_topRows, () => !_focusMode);
         _refreshBottomRowsVisibility = TrackHeaderGroupVisibility(_bottomRows, () => !_focusMode);
         _headerBody.Children.Insert(at, BuildFocusRow());
         _headerBody.Children.Insert(at + 1, _topRows);
@@ -136,7 +137,7 @@ public sealed partial class MediaPage
     {
         if (_lifetime.IsCancellationRequested || on == _focusMode || on && !CanToggleFocusMode) return;
         // The control that has the keyboard focus may be hidden by the change: the focus goes on where the user's attention is.
-        bool inHeader = FocusWithin(_mediaTitleBar) || FocusWithin(_topRows!) || FocusWithin(_bottomRows!), inRow = FocusWithin(_focusRow);
+        bool inHeader = FocusWithin(_toolbar!) || FocusWithin(_topRows!) || FocusWithin(_bottomRows!), inRow = FocusWithin(_focusRow);
         bool fromPageMenu = on && _more.Flyout?.IsOpen == true;
         _focusMode = on;
         if (on)
@@ -145,11 +146,11 @@ public sealed partial class MediaPage
             DismissStampAsk();
         }
         _focusRow.IsVisible = on;
-        _topRows!.IsVisible = !on;
+        _refreshTopRowsVisibility();
         _refreshBottomRowsVisibility();
         // The title bar and subtitle go too. The counter lives on in the focus row. The rows the layout left
         // out stay out when the mode ends (the layout plan owns the subtitle, the chips and the status line).
-        _mediaTitleBar.IsVisible = !on;
+        _toolbar!.IsVisible = _mediaTitleBar.IsVisible = !on;
         ApplyLayoutPlan();
         if (!on) ToolTip.SetIsOpen(_focusFilters, false);
         RefreshFocusRow();

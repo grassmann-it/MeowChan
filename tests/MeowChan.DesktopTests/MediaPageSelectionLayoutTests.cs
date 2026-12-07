@@ -98,12 +98,14 @@ public sealed class MediaPageSelectionLayoutTests
                 {
                     bool hadIconLabel = button.Classes.Contains(ToolbarBarPresenter.IconsOnlyClass);
                     bool wasSquare = button.Classes.Contains(WorkspaceIcons.SquareClass);
+                    // An action the view keeps under More returns to the bar only with its words; the bar's own actions may be symbols.
+                    bool symbol = WorkViewGate.Visible(button, page.CurrentWorkView);
                     try
                     {
                         if (ToolbarBarPresenter.IsLabelled(button))
                         {
-                            button.Classes.Add(ToolbarBarPresenter.IconsOnlyClass);
-                            button.Classes.Add(WorkspaceIcons.SquareClass);
+                            button.Classes.Set(ToolbarBarPresenter.IconsOnlyClass, symbol);
+                            button.Classes.Set(WorkspaceIcons.SquareClass, symbol);
                         }
                         button.IsVisible = true;
                         button.Measure(Size.Infinity);

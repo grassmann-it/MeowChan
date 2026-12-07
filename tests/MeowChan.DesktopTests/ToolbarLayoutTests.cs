@@ -517,13 +517,13 @@ public sealed class ToolbarLayoutTests : IDisposable
             window.UpdateLayout();
             StackPanel titleActions = page.GetVisualDescendants().OfType<StackPanel>().Single(panel => panel.Name == "MediaHeaderActions");
             string[] Visible() => titleActions.Children.Where(control => control.IsEffectivelyVisible).Select(control => control.Name!).ToArray();
-            Assert.Equal(new[] { "MediaCollections", "MediaMore" }, Visible());
+            Assert.Equal(new[] { "MediaCollections", "MediaToolbarEnd" }, Visible());
             Assert.DoesNotContain(collections, page.HeaderMoreIds);
             Assert.Equal(new[] { sizes, refresh }, page.HeaderMoreIds.Where(id => id == refresh || id == sizes));
             Assert.DoesNotContain(retiredRatings, page.HeaderMoreIds);
             Assert.IsType<ContextMenu>(page.ToolbarRow.ContextMenu);
 
-            var more = Assert.IsType<Button>(titleActions.Children[^1]);
+            var more = page.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaMore");
             var menu = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
             menu.ShowAt(more);
             Assert.True(menu.IsOpen);

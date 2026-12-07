@@ -108,7 +108,6 @@ public sealed partial class MediaPage
 
     private Control BuildMediaTitleBar()
     {
-        PageHeader.SetRole(_mediaTitleQuery, PageHeaderRole.LeadingTabs);
         PageHeader.SetRole(_mediaHeaderContext, PageHeaderRole.Context);
         PageHeader.SetRole(_mediaHeaderActions, PageHeaderRole.Actions);
         BuildMediaTrashHeader();
@@ -119,13 +118,12 @@ public sealed partial class MediaPage
         }
         StyleToolbarButton(_more);
         PageHeader.SetRole(_more, PageHeaderRole.More);
-        _mediaTitleBar.Children.AddRange([_mediaTitleQuery, _mediaHeaderContext, _mediaHeaderActions, _more]);
-        _mediaTitleBar.SizeChanged += (_, e) => { if (e.WidthChanged) ScheduleHeaderFit(); };
+        // The page-action part of the one header row: the count, placed actions with Layout, and the page menu at its end.
+        _mediaTitleBar.Children.AddRange([_mediaHeaderContext, _mediaHeaderActions, _more]);
         _mediaHeaderContext.PropertyChanged += (_, e) =>
         {
             if (e.Property == TextBlock.TextProperty) ScheduleHeaderFit();
         };
-        AttachToolbarCustomizer(_mediaTitleBar);
         AutomationProperties.SetAutomationId(_managedImages, _managedImages.Name);
         _managedImages.Click += (_, _) =>
         {
@@ -158,7 +156,9 @@ public sealed partial class MediaPage
         LocalizeMediaTrash();
         string name = Texts.T("media.managed.open") + "…";
         _managedImages.Content = name;
-        CommandBindings.EnsureIconBeforeText(_managedImages, "folder"); // "image" already means "Open in gallery" (rule 2.3)
+        // An entry of the page menu beside the recycle bin and the media folders; "image" already means "Open in gallery" (rule 2.3).
+        CommandBindings.EnsureIconBeforeText(_managedImages, "folder");
+        IconButtons.Record(_managedImages, "folder");
         AutomationProperties.SetName(_managedImages, name);
         ToolTip.SetTip(_managedImages, name);
     }

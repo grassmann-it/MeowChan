@@ -41,7 +41,10 @@ public sealed class ManagedMediaEntryPointTests
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
             Assert.Empty(page.Grid.Items);
-            Assert.False(page.ToolbarRow.IsEffectivelyVisible);
+            // The empty library keeps the header row for the page actions only: no search, order or panel switches.
+            Assert.True(page.ToolbarRow.IsEffectivelyVisible);
+            Assert.DoesNotContain(page.ToolbarRow.GetVisualDescendants().OfType<Control>(), control =>
+                control.IsEffectivelyVisible && control.Name is "MediaNameFilter" or "MediaSort" or "MediaLayout" or "MediaSidebarToggles");
             Button open = Assert.Single(page.GetVisualDescendants().OfType<Button>(),
                 button => AutomationProperties.GetAutomationId(button) == "MediaManagedImages");
             Assert.True(open.IsEffectivelyVisible);

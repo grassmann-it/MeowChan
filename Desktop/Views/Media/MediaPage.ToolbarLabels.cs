@@ -33,6 +33,8 @@ public sealed partial class MediaPage
     private void ApplyToolbarLabels(double rowWidth)
     {
         if (!_workViewRegistered || _toolbarQuery is not { } query || _toolbarOrder is not { } order || _toolbarView is not { } view) return;
+        // An empty library shows the page actions only; the label tiers belong to the full row.
+        if (!_headerBody.IsVisible) return;
         bool shuffle = _scopedAlbum is null && Sort == MediaLibrarySort.Random && WorkViewGate.Visible(_shuffle, _workView);
         var inputs = new LabelInputs(Texts.Language, _workView, ToolbarCustomization.Current, _layout.TagListSide,
             _layout.PanelSide, shuffle, _filters.BadgeText, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
@@ -50,9 +52,12 @@ public sealed partial class MediaPage
     {
         // Measure the full controls without the row's current narrow-width reductions.
         var layout = (_layoutButton.IsVisible, _layoutLabel.IsVisible);
+        var groups = (order.IsVisible, view.IsVisible, _viewDivider.IsVisible);
+        order.IsVisible = true;
         var sort = (_sort.ShowsPrefix, _sort.MinWidth, _sort.MaxWidth, _shuffle.IsVisible, _sortDirection.IsVisible);
         _layoutButton.IsVisible = WorkViewGate.Visible(_layoutButton, _workView);
         _layoutLabel.IsVisible = true;
+        view.IsVisible = _viewDivider.IsVisible = _layoutButton.IsVisible;
         _shuffle.IsVisible = shuffle;
         _sortDirection.IsVisible = !shuffle;
         ApplySortPrefix(true, MediaToolbarLayout.Level.Wide);
@@ -61,9 +66,12 @@ public sealed partial class MediaPage
             ApplyToolbarLabelTier(tier);
             // The optional sidebar words use surplus room after the search field has reached its preferred width.
             double search = tier == 0 ? MediaToolbarLayout.SearchMaxWidth : MediaToolbarLayout.SearchMinWidth;
-            _toolbarLabelNeeds[tier] = Math.Ceiling(search + MediaToolbarLayout.GroupGap + NaturalWidth(query) + NaturalWidth(order) + NaturalWidth(view) + NaturalWidth(_sidebarToggles));
+            // One line: search, filter, order, then Layout, the page menu and the panel switches with the gaps between the groups.
+            _toolbarLabelNeeds[tier] = Math.Ceiling(search + NaturalWidth(query) + GroupWidth(order) + NaturalWidth(view)
+                + MenuButtonWidth(_more) + GroupWidth(_sidebarToggles) + MediaToolbarLayout.GroupGap + 3 * ToolbarGap);
         }
         (_layoutButton.IsVisible, _layoutLabel.IsVisible) = layout;
+        (order.IsVisible, view.IsVisible, _viewDivider.IsVisible) = groups;
         (_sort.ShowsPrefix, _sort.MinWidth, _sort.MaxWidth, _shuffle.IsVisible, _sortDirection.IsVisible) = sort;
     }
 

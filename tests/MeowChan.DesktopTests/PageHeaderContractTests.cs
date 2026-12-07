@@ -296,7 +296,7 @@ public sealed class PageHeaderContractTests
     [InlineData(1280)]
     [InlineData(1920)]
     [InlineData(640)]
-    public void TheMediaPageMenuAndSortDirectionReachTheirRightEdges(double width) => BooruComponentDispatcher.Run(() =>
+    public void TheMediaSearchLeadsTheOneHeaderRowAndThePanelSwitchesEndIt(double width) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Texts.SetLanguage("de");
@@ -313,7 +313,10 @@ public sealed class PageHeaderContractTests
             Grid toolbar = page.ToolbarRow;
             StackPanel header = Assert.Single(toolbar.GetVisualAncestors().OfType<StackPanel>(), panel => panel.Classes.Contains("workspace-page-header"));
             Assert.Equal(Orientation.Vertical, header.Orientation);
+            // No row of its own for the page actions: the search row is the first row of the page.
+            Assert.Same(toolbar, header.Children[0]);
             PageHeader titleBar = Assert.Single(header.GetVisualDescendants().OfType<PageHeader>(), item => item.Name == "MediaTitleBar");
+            Assert.Same(toolbar, titleBar.Parent);
             TrimTipTextBlock context = Assert.Single(titleBar.Children.OfType<TrimTipTextBlock>());
             string longContext = string.Join(" · ", Enumerable.Repeat("812 results", 80));
             context.Text = longContext;
@@ -321,31 +324,66 @@ public sealed class PageHeaderContractTests
 
             Button more = Assert.Single(titleBar.Children.OfType<Button>(), button => AutomationProperties.GetAutomationId(button) == "MediaMore");
             Assert.StartsWith(Texts.T("workview.pageActions", Texts.T("nav.media")), AutomationProperties.GetName(more));
+            Assert.Same(more, Assert.Single(header.GetVisualDescendants().OfType<Button>(), button => button.IsEffectivelyVisible
+                && button.Name is "MediaMore" or "MediaSelectionMore"));
             Assert.False(titleBar.IsStacked);
             Assert.InRange(titleBar.Bounds.Height, 1, 36);
             Assert.InRange(BoundsWithin(more, titleBar).Right, titleBar.Bounds.Width - 1, titleBar.Bounds.Width + 1);
-            Assert.True(context.IsTrimmed);
-            Assert.Equal(longContext, ToolTip.GetTip(context));
+            if (context.IsEffectivelyVisible)
+            {
+                Assert.True(context.IsTrimmed);
+                Assert.Equal(longContext, ToolTip.GetTip(context));
+            }
             Assert.DoesNotContain(titleBar.GetVisualDescendants().OfType<TextBlock>(), text =>
                 text.IsEffectivelyVisible && text.Text == Texts.T("nav.media"));
-            Assert.True(BoundsWithin(toolbar, header).Top >= titleBar.Bounds.Bottom - 0.5);
             Assert.Equal(MediaToolbarLayout.For(toolbar.Bounds.Width), page.ToolbarLevel);
-            Control[] tools = new[] { "MediaNameFilter", "MediaFilters", "MediaBooruMode", "MediaLayout", "MediaSort", "MediaSortDirection" }
-                .Select(name => Assert.Single(toolbar.GetVisualDescendants().OfType<Control>(), child => child.Name == name && child.IsEffectivelyVisible)).ToArray();
-            Rect[] slots = tools.Select(tool => BoundsWithin(tool, toolbar)).ToArray();
-            foreach ((Rect before, Rect after) in slots.Zip(slots.Skip(1)))
-                Assert.True(before.Right <= after.Left + 0.5, $"Media toolbar controls overlap at {width} DIP: {before}, {after}.");
-            Assert.InRange(slots[^1].Right, toolbar.Bounds.Width - 1, toolbar.Bounds.Width + 1);
 
+            // Search, filter and order start the row; Layout, the one page menu and the joined panel switches end it.
+            Control Tool(string name) => Assert.Single(toolbar.GetVisualDescendants().OfType<Control>(), child => child.Name == name);
+            Control search = Tool("MediaNameFilter"), switches = Tool("MediaSidebarToggles");
+            Control[] tools = new[] { "MediaNameFilter", "MediaFilters", "MediaSort", "MediaSortDirection", "MediaLayout", "MediaMore", "MediaSidebarToggles" }
+                .Select(Tool).Where(tool => tool.Name != "MediaLayout" || tool.IsEffectivelyVisible).ToArray();
+            Rect[] slots = tools.Select(tool => BoundsWithin(tool, toolbar)).ToArray();
+            Rect first = slots[0];
+            Assert.True(first.Top < first.Height, $"The search is not on the first line at {width} DIP: {first}.");
+            Assert.True(first.Width >= 160, $"The search is squeezed to {first.Width} DIP at {width} DIP.");
+            foreach ((Rect before, Rect after) in slots.Zip(slots.Skip(1)))
+            {
+                bool sameLine = after.Top < before.Bottom - 1 && before.Top < after.Bottom - 1;
+                Assert.True(sameLine ? before.Right <= after.Left + 0.5 : after.Top >= before.Bottom - 0.5,
+                    $"Media header controls overlap at {width} DIP: {before}, {after}.");
+            }
+            Assert.InRange(slots[^1].Right, toolbar.Bounds.Width - 1, toolbar.Bounds.Width + 1);
+            if (page.ToolbarStacked)
+                Assert.All(slots.Skip(2), slot => Assert.True(slot.Top >= first.Bottom - 0.5));
+            else
+            {
+                Assert.All(slots, slot => Assert.True(slot.Top < first.Bottom - 1 && first.Top < slot.Bottom - 1,
+                    $"A header control left the search line at {width} DIP: {slot}."));
+                Assert.InRange(toolbar.Bounds.Height, 1, 44);
+            }
+            if (width >= 1280)
+            {
+                Assert.False(page.ToolbarStacked);
+                Assert.True(page.LayoutButton.IsEffectivelyVisible);
+            }
+
+            // Library upkeep is an entry of the page menu beside the recycle bin, not a button on an otherwise empty row.
             Button open = Assert.Single(titleBar.GetVisualDescendants().OfType<Button>(), item => item.Name == "MediaManagedImages");
-            Assert.True(open.IsEffectivelyVisible);
-            Assert.Equal("Verwaltete Bilder…", AutomationProperties.GetName(open));
-            Assert.DoesNotContain("media.toolbar.managed-images", page.HeaderMoreIds);
+            Assert.False(open.IsEffectivelyVisible);
+            Assert.Contains("media.toolbar.managed-images", page.HeaderMoreIds);
             window.Activate();
-            Assert.True(open.Focus(NavigationMethod.Tab));
-            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
-            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Assert.True(more.Focus(NavigationMethod.Tab));
+            MenuFlyout menu = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
+            menu.ShowAt(more);
+            Dispatcher.UIThread.RunJobs();
+            MenuItem entry = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "MediaManagedImages");
+            Assert.Equal("Verwaltete Bilder…", entry.Header);
+            Assert.True(menu.Items.OfType<MenuItem>().Count() > 1);
+            entry.Command!.Execute(null);
+            Dispatcher.UIThread.RunJobs();
             Assert.Equal(1, openings);
+            menu.Hide();
         }
         finally
         {

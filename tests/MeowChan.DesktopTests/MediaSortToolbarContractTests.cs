@@ -188,7 +188,7 @@ public sealed class MediaSortToolbarContractTests
             foreach (string id in new[] { "media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.collections", "media.toolbar.trash" })
                 Assert.Equal(Presence.Overflow, WorkViewPolicy.Get(id).For(view));
             Assert.Equal(Presence.Direct, WorkViewPolicy.Get("media.toolbar.layout").For(view));
-            Assert.Equal(Presence.Direct, WorkViewPolicy.Get("media.toolbar.managed-images").For(view));
+            Assert.Equal(Presence.Overflow, WorkViewPolicy.Get("media.toolbar.managed-images").For(view));
         }
     }
 
@@ -233,7 +233,16 @@ public sealed class MediaSortToolbarContractTests
                 double directionLeft = direction.TranslatePoint(default, toolbar)!.Value.X;
                 double directionRight = directionLeft + direction.Bounds.Width;
                 Assert.True(criterionRight <= directionLeft + 0.5);
-                Assert.InRange(directionRight, toolbar.Bounds.Width - 1, toolbar.Bounds.Width + 1);
+                // Order follows search and filter; the page menu and the panel switches end the row.
+                var more = Assert.Single(toolbar.GetVisualDescendants().OfType<Button>(), child => child.Name == "MediaMore");
+                Assert.True(more.IsEffectivelyVisible);
+                if (!page.ToolbarStacked)
+                    Assert.True(directionRight <= pin.TranslatePoint(default, toolbar)!.Value.X + 0.5);
+                Assert.True(pin.TranslatePoint(new Point(pin.Bounds.Width, 0), toolbar)!.Value.X
+                    <= more.TranslatePoint(default, toolbar)!.Value.X + 0.5);
+                Control switches = Assert.IsAssignableFrom<Control>(page.BooruModeButton.Parent);
+                Assert.InRange(switches.TranslatePoint(new Point(switches.Bounds.Width, 0), toolbar)!.Value.X,
+                    toolbar.Bounds.Width - 1, toolbar.Bounds.Width + 1);
             }
         }
         finally
