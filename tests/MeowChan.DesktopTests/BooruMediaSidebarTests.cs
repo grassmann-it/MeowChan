@@ -666,7 +666,10 @@ public sealed class BooruMediaSidebarTests
                 Button[] buttons = new[] { "BooruLoad", "BooruOpenPost", "BooruCopyLink" }
                     .Select(action => ById<Button>(sidebar, $"BooruPanel{action}:101")).ToArray();
                 Rect[] bounds = buttons.Select(button => In(button, actions)).ToArray();
-                Assert.Single(bounds.Select(button => button.Y).Distinct());
+                // booru-design-final 3.3: the download takes its own line in full width; the quiet actions share the line below.
+                Assert.Equal(actions.Bounds.Width, bounds[0].Width, precision: 0);
+                Assert.Equal(bounds[1].Y, bounds[2].Y);
+                Assert.True(bounds[0].Bottom <= bounds[1].Top);
                 Assert.All(buttons, button =>
                 {
                     Assert.True(button.Focusable && button.IsTabStop);

@@ -248,7 +248,7 @@ internal sealed partial class BooruWorkbenchView
             var segments = _view.ResultSegments();
             double[] labelWidths = Array.ConvertAll(segments, item => Math.Clamp(item.Label.NaturalWidth(_height), 92, 130));
             double panelWidth = _view._mediaToggle.IsVisible ? Math.Clamp(_view._detailsLabel.NaturalWidth(_height), 92, 134) : 0;
-            double leadingWidth = (_view._pager.IsVisible ? 268 : 0) + (_view._gallerySplit.IsVisible ? 204 + ToolbarGroupGap : 0);
+            double leadingWidth = _view._pager.IsVisible ? 268 : 0;
             double trailingWidth = 0;
             foreach (double labelWidth in labelWidths) trailingWidth += labelWidth;
             if (panelWidth > 0) trailingWidth += panelWidth + WorkspaceTokens.Space(8);
@@ -264,12 +264,7 @@ internal sealed partial class BooruWorkbenchView
             _view._position.Width = (compact ? 184 : 268) - 2 * (_height + ToolbarGap);
             ((IconGlyph)_view._positionLabel.Icon).SlotSize =
                 _height <= 28 ? WorkspaceMetrics.ChevronCompact : WorkspaceMetrics.ChevronNormal;
-            _view._gallery.DownloadButton.Width = (compact ? 132 : 204) - _height + 1;
-            _view._gallery.DownloadButton.Padding = new Thickness(WorkspaceTokens.Space(4), 0);
             _view.RenderResultPosition(_view._model.Search.View, compact);
-            if (_view._gallery.CurrentPostId is { } id && _view.CurrentGalleryTarget(id) is { } target
-                && _view._model.Search.ResultRow(target) is { } row)
-                _view.RenderDownloadLabel(row, compact);
             for (int i = 0; i < segments.Length; i++)
             {
                 segments[i].Label.ShowLabel = !compact;

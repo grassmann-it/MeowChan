@@ -121,7 +121,7 @@ internal sealed partial class BooruWorkbenchView
         {
             Name = "BooruResultActions", Orientation = Orientation.Horizontal,
             ItemSpacing = ToolbarGroupGap, LineSpacing = WorkspaceTokens.Space(8),
-            Children = { _pager, _gallerySplit }
+            Children = { _pager }
         };
         _inlineToolbarFocus = PointerFocusReclaim.Attach(leading, FocusGalleryStage);
         return new ResultsToolbarLayout(this, leading);

@@ -1,7 +1,9 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
 using MeowChan.PluginSdk;
 using MeowChan.Desktop.Controls;
@@ -13,10 +15,12 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class BooruGalleryToolbarLabelsTests
 {
+    // booru-design-final 3.3/3.4: no post action in row 2. With the Details panel closed the download (icon only, primary) and the post
+    // menu sit at the top right of the stage; with the panel shown they live in the panel. The download is visible exactly once.
     [Theory]
     [InlineData("en", 1920)]
     [InlineData("de", 800)]
-    public void TheInlineSplitKeepsAUsablePostMenuWhenTheOriginalIsUnavailable(string language, int width) =>
+    public void ThePostActionsMoveBetweenStageAndPanelAndKeepAUsableMenu(string language, int width) =>
         BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -37,16 +41,21 @@ public sealed class BooruGalleryToolbarLabelsTests
             Assert.True(page.View.OpenGallery("102"));
             ContextGestures.Settle(host);
 
+            // Panel closed: the stage carries the actions.
             Button download = page.View.Gallery.DownloadButton;
             Button more = SidePanelDesignTests.ById<Button>(page, "BooruGalleryActions");
             Assert.True(download.IsEffectivelyVisible && !download.IsEffectivelyEnabled);
+            Assert.Contains("primary", download.Classes);
+            Assert.Equal(32, download.Bounds.Width, precision: 0);
             Assert.True(ToolTip.GetShowOnDisabled(download));
             Assert.Contains(Texts.T("booru.ui.loadFor", "102"), AutomationProperties.GetHelpText(download));
             Assert.True(more.IsEffectivelyVisible && more.IsEffectivelyEnabled);
             Assert.Equal(Texts.T("booru.toolbar.postActions"), AutomationProperties.GetName(more));
             Assert.Same(download.Parent, more.Parent);
-            Assert.DoesNotContain(page.View.Gallery.GetLogicalDescendants().OfType<Button>(), button =>
-                button.Name is "BooruGalleryOpenPost" or "BooruGalleryOpenWindow");
+            Assert.True(download.GetVisualAncestors().Contains(page.View.Gallery.Stage));
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<Control>(), control =>
+                control.Name is "BooruGallerySplit" && control.IsEffectivelyVisible);
+            Assert.Equal(1, VisibleDownloads());
             ContextGestures.Click(more);
             ContextMenu popup = Assert.IsType<ContextMenu>(more.ContextMenu);
             MenuItem[] items = popup.Items.OfType<MenuItem>().ToArray();
@@ -62,6 +71,41 @@ public sealed class BooruGalleryToolbarLabelsTests
             Assert.Empty(harness.Links.Opened);
             Assert.True(download.IsEffectivelyEnabled);
             Assert.Contains(Texts.T("booru.ui.loadFor", "103"), AutomationProperties.GetHelpText(download));
+
+            // Panel shown: the stage overlay is gone, the panel has the primary download and the same post menu.
+            ContextGestures.Click(SidePanelDesignTests.ById<ToggleButton>(page, "BooruMediaToggle"));
+            ContextGestures.Settle(host);
+            Assert.False(download.IsEffectivelyVisible);
+            Assert.False(more.IsEffectivelyVisible);
+            Button panelDownload = SidePanelDesignTests.ById<Button>(page, "BooruPanelBooruLoad:103");
+            Assert.True(panelDownload.IsEffectivelyVisible && panelDownload.IsTabStop);
+            Assert.Contains("primary", panelDownload.Classes);
+            Assert.Equal(1, VisibleDownloads());
+            Button panelMore = SidePanelDesignTests.ById<Button>(page, "BooruPanelPostActions:103");
+            Assert.True(panelMore.IsEffectivelyVisible && panelMore.IsTabStop);
+            ContextGestures.Click(panelMore);
+            ContextMenu panelPopup = Assert.IsType<ContextMenu>(panelMore.ContextMenu);
+            MenuItem[] panelItems = panelPopup.Items.OfType<MenuItem>().ToArray();
+            Assert.Equal(new[] { "BooruGalleryOpenPost", "BooruGalleryOpenWindow", "window.fullscreen" },
+                panelItems.Select(AutomationProperties.GetAutomationId));
+            Assert.Contains("/posts/103", AutomationProperties.GetHelpText(panelItems[0]));
+
+            // A stale panel menu does nothing after the post changed or another tab is shown.
+            page.View.Gallery.Move(-1);
+            ContextGestures.Settle(host);
+            Assert.False(panelPopup.IsOpen);
+            Assert.False(panelItems[0].Command!.CanExecute(null));
+            Button again = SidePanelDesignTests.ById<Button>(page, "BooruPanelPostActions:102");
+            ContextGestures.Click(again);
+            ContextMenu againPopup = Assert.IsType<ContextMenu>(again.ContextMenu);
+            MenuItem[] againItems = againPopup.Items.OfType<MenuItem>().ToArray();
+            page.View.ShowWatchers();
+            ContextGestures.Settle(host);
+            Assert.All(againItems, item => Assert.False(item.Command!.CanExecute(null)));
+            Assert.Empty(harness.Links.Opened);
+
+            int VisibleDownloads() => page.GetVisualDescendants().OfType<Button>().Count(button => button.IsEffectivelyVisible
+                && (button == page.View.Gallery.DownloadButton || button.Name?.StartsWith("BooruPanelBooruLoad:", StringComparison.Ordinal) == true));
         }
         finally
         {

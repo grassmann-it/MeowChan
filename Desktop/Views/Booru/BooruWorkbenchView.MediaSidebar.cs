@@ -38,6 +38,8 @@ internal sealed partial class BooruWorkbenchView
     private readonly PressOpenedContextGate _sidebarContextPress = new();
     private ContextMenuHost? _sidebarViewMenu;
     private ContextMenuHost? _sidebarPictureMenu;
+    // "More post actions" in the panel while the gallery shows the post (rebuilt with the actions).
+    private ContextMenuHost? _sidebarPostMenu;
     private (BooruResultRevision Revision, BooruResultRowView Row, string Language, bool Saved, bool CanFindSimilar, long ShortcutsVersion, int MaximumPixels)? _sidebarContent;
     private (BooruResultTarget Target, string Language)? _sidebarTagContent;
     private (string Source, string Instance, BooruInputMode Mode, string Input)? _sidebarTagDraft;
@@ -307,6 +309,8 @@ internal sealed partial class BooruWorkbenchView
             ? _sidebarContent?.Row.Post.PostId ?? _cursorPostId : null;
         bool wasVisible = _mediaSidebar.IsVisible;
         _mediaSidebar.IsVisible = visible;
+        // The post's download is visible exactly once: in the panel while it is shown, else on the gallery stage.
+        _gallery.ShowStageOverlays = gallery && supported && _gallery.CurrentPostId is not null && !visible;
         _mediaSidebar.Classes.Set(ToastHost.RightPaneClass, true);
         // In the gallery the stage shows the post: the panel holds no picture of its own and requests no sample. Back in the
         // list or grid the panel presents its post again, so it decodes its preview anew.
@@ -484,16 +488,38 @@ internal sealed partial class BooruWorkbenchView
 
     private void BuildSidebarActions(BooruResultRowView row, ResultActions result)
     {
-        _mediaSidebar.ClearActions();
-        _sidebarWorkViewButtons.Clear();
+        ClearSidebarActions();
         ResultCommand[] commands = result.Commands(row).ToArray();
         ResultCommand? primary = commands.FirstOrDefault(command => command.Action == ResultAction.ShowInMedia)
             ?? commands.FirstOrDefault(command => command.Action is ResultAction.Load or ResultAction.Cancel or ResultAction.Retry);
-        // Tom, 25.11. 14:55: download first, then copy post link, then the small open-in-browser icon at the end.
+        // Tom, 25.11. 14:55: download first, then copy post link, then the small open-in-browser icon at the end. booru-design-final
+        // 3.3: the primary action takes its own line in full width, the quiet ones follow; in the gallery "More post actions" ends the line.
         if (primary != null) Add(primary, primary: true);
         if (commands.FirstOrDefault(command => command.Action == ResultAction.FindSimilar) is { } similar) Add(similar, primary: false);
         foreach (ResultAction action in new[] { ResultAction.Copy, ResultAction.Open })
             if (commands.FirstOrDefault(command => command.Action == action) is { } link) Add(link, primary: false);
+        if (_resultView == BooruResultView.Gallery) AddPostMenu();
+
+        void AddPostMenu()
+        {
+            string title = Texts.T("booru.toolbar.postActions");
+            Button more = new() { Name = "BooruPanelPostActions:" + result.PostId, Focusable = true, IsTabStop = true };
+            more.Classes.Add("ghost");
+            AutomationProperties.SetAutomationId(more, more.Name);
+            AutomationProperties.SetName(more, title);
+            ToolTip.SetTip(more, title);
+            PopupToggle.Prepare(more);
+            _sidebarPostMenu = new ContextMenuHost(more, () =>
+            {
+                // The menu acts on the post it was opened for only: another post, tab or content profile disables it.
+                if (!SidebarResultIsCurrent(result) || CaptureGalleryMenuTarget() is not { } target
+                    || !ReferenceEquals(target.Row.Post, result.Target.Post)) return null;
+                return ComposeGalleryMenu(target, () => SidebarResultIsCurrent(result) && CaptureGalleryMenuTarget() == target);
+            }, () => { if (SidebarResultIsCurrent(result)) more.Focus(); }, toggle: true);
+            ContextMenuHost menu = _sidebarPostMenu;
+            more.Click += (_, _) => menu.Activate();
+            _mediaSidebar.AddAction(more, "more-horizontal", title, compact: true);
+        }
 
         void Add(ResultCommand command, bool primary)
         {
@@ -519,8 +545,17 @@ internal sealed partial class BooruWorkbenchView
                 ResultAction.ShowInMedia => Texts.T("booru.ui.result.short.media"),
                 _ => null
             };
-            _mediaSidebar.AddAction(button, command.Icon, command.Label, shortLabel, compact: command.Action is ResultAction.Open or ResultAction.FindSimilar);
+            _mediaSidebar.AddAction(button, command.Icon, command.Label, shortLabel,
+                compact: command.Action is ResultAction.Open or ResultAction.FindSimilar, primary: primary);
         }
+    }
+
+    private void ClearSidebarActions()
+    {
+        _sidebarPostMenu?.Dispose();
+        _sidebarPostMenu = null;
+        _mediaSidebar.ClearActions();
+        _sidebarWorkViewButtons.Clear();
     }
 
     private Control BuildSidebarTags(BooruResultRowView row, ResultActions result)
@@ -613,14 +648,14 @@ internal sealed partial class BooruWorkbenchView
         _sidebarPictureMenu?.Close();
         ReleaseSidebarTags();
         _mediaSidebar.Tags.Content = null;
-        _mediaSidebar.ClearActions();
-        _sidebarWorkViewButtons.Clear();
+        ClearSidebarActions();
         _mediaSidebar.Release();
     }
 
     private void DisposeMediaSidebar()
     {
         ReleaseMediaSidebar();
+        _sidebarPostMenu?.Dispose();
         _sidebarPictureMenu?.Dispose();
         _sidebarViewMenu?.Dispose();
         _mediaSidebar.Dispose();

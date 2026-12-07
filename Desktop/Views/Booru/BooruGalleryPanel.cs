@@ -118,6 +118,18 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     private readonly ContentControl _left = new() { Name = "BooruGalleryDockLeft", IsVisible = false };
     private readonly ContentControl _right = new() { Name = "BooruGalleryDockRight", IsVisible = false };
     private readonly ContentControl _bottom = new() { Name = "BooruGalleryDockBottom", IsVisible = false };
+    // Stage overlays while the Details panel is closed: the post's download and its menu at the top right (booru-design-final 3.4).
+    private readonly StackPanel _stageActions = new()
+    {
+        Name = "BooruGalleryStageActionRow", Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4,
+        Margin = new Thickness(WorkspaceMetrics.Space4)
+    };
+    private readonly Panel _stageActionsHost = new()
+    {
+        Name = "BooruGalleryStageActions", HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+        Margin = new Thickness(WorkspaceMetrics.Space8), IsVisible = false
+    };
+    private bool _stageOverlays;
     private BooruSearchView? _resultView;
     private ImmutableArray<BooruResultRowView> _rows = ImmutableArray<BooruResultRowView>.Empty;
     private BooruPostKey? _currentPost;
@@ -146,7 +158,9 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _sample.AllowsMedia = post => AllowsMedia?.Invoke(post) != false && Treatment?.Invoke(post) != BooruPreviewTreatment.Hide;
         _presentation = new(_image, () => CurrentRow is { } row && AllowsMedia?.Invoke(row.Post) != false
             && Treatment?.Invoke(row.Post) != BooruPreviewTreatment.Hide, shortcutContext: CommandCatalog.BooruInlineGallery);
-        _stage.Child = new Panel { Children = { _presentation, _placeholder, focusRing } };
+        _stageActionsHost.Children.AddRange([StageOverlaySurface(), _stageActions]);
+        AutomationProperties.SetAutomationId(_stageActionsHost, _stageActionsHost.Name);
+        _stage.Child = new Panel { Children = { _presentation, _placeholder, _stageActionsHost, focusRing } };
         _stage[!BackgroundProperty] = new DynamicResourceExtension(StageBackground);
         _stage[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
         AddHandler(KeyDownEvent, (_, e) => RouteKey(e), RoutingStrategies.Tunnel);
@@ -216,6 +230,38 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
 
     internal void AddSelectionStatus(Control status) => _selection.Children.Add(status);
     internal void RemoveSelectionStatus(Control status) => _selection.Children.Remove(status);
+
+    /// <summary>The overlay row at the top right of the stage; the page puts the download and the post menu here.</summary>
+    internal StackPanel StageActions => _stageActions;
+
+    /// <summary>True while the Details panel is not shown beside the results: the post's actions then sit on the stage.</summary>
+    internal bool ShowStageOverlays
+    {
+        get => _stageOverlays;
+        set
+        {
+            if (_stageOverlays == value) return;
+            _stageOverlays = value;
+            UpdateStageOverlays();
+        }
+    }
+
+    private void UpdateStageOverlays()
+    {
+        bool shown = _stageOverlays && _currentPost is not null;
+        bool returnFocus = !shown && _stageActionsHost.IsKeyboardFocusWithin;
+        _stageActionsHost.IsVisible = shown;
+        if (returnFocus) FocusStage(WorkspaceFocusInput.Current);
+    }
+
+    /// <summary>E4 at 92 % behind the stage overlays, so their contrast holds on any picture.</summary>
+    internal static Border StageOverlaySurface() => new()
+    {
+        Classes = { "booru-stage-overlay" }, Opacity = 0.92, IsHitTestVisible = false,
+        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E4"),
+        [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control"),
+        [!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay")
+    };
 
     internal double StageChromeHeight => Chrome(_statusRow) + Chrome(_bottom);
 
@@ -371,6 +417,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _requestSample = false;
         _currentPost = post;
         _toolbar.IsVisible = post is not null;
+        UpdateStageOverlays();
         _previewBytes = null;
         _picture = BooruGalleryPicture.None;
         _image.Source = null;

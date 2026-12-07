@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -207,16 +208,18 @@ internal static partial class BooruWorkbenchChecks
         await SettleAsync(owner);
         Require(At(2) && gallery.CurrentPostId == "102", "Right on the stage did not advance the gallery.");
 
+        // booru-design-final 3.4: with the Details panel closed, the download and the post menu sit at the top right of the stage.
+        if (page.View.MediaSidebarForTests.IsVisible) Click(FindById<ToggleButton>(page, "BooruMediaToggle"));
+        await SettleAsync(owner);
         Rect left = SearchLayoutBounds(previous, owner), count = SearchLayoutBounds(position, owner);
-        Rect right = SearchLayoutBounds(next, owner), selection = SearchLayoutBounds(gallery.SelectBox, owner);
+        Rect right = SearchLayoutBounds(next, owner);
         Rect download = SearchLayoutBounds(gallery.DownloadButton, owner), split = SearchLayoutBounds(more, owner);
         Rect stage = SearchLayoutBounds(gallery.Stage, owner);
-        Require(left.Size == new Size(32, 32) && right.Size == left.Size && split.Size == left.Size
-            && Math.Abs(download.Height - left.Height) <= 1 && Math.Abs(split.Left - download.Right + 1) <= 1
+        Require(left.Size == new Size(32, 32) && right.Size == left.Size && split.Size == left.Size && download.Size == left.Size
+            && Math.Abs(split.Left - download.Right - 4) <= 1 && Math.Abs(download.Center.Y - split.Center.Y) <= 1
             && Math.Abs(count.Left - left.Right - 6) <= 1 && Math.Abs(right.Left - count.Right - 6) <= 1
-            && Math.Abs(download.Left - right.Right - 16) <= 1
-            && Math.Abs(download.Center.Y - left.Center.Y) <= 1 && selection.Top >= stage.Bottom,
-            $"Gallery toolbar groups are misaligned: previous={left}, count={count}, next={right}, selection={selection}, download={download}, split={split}");
+            && stage.Contains(download) && stage.Contains(split) && stage.Right - split.Right <= 16 && download.Top - stage.Top <= 16,
+            $"Gallery toolbar and stage actions are misaligned: previous={left}, count={count}, next={right}, download={download}, split={split}, stage={stage}");
         Require(gallery.DownloadButton.Classes.Contains("primary") && more.IsEffectivelyEnabled,
             "The original lacks a primary action and a usable menu.");
         Capture(owner, shots, "gallery-toolbar-light");
