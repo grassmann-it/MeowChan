@@ -60,11 +60,13 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         Name = "BooruMediaHeader", ColumnDefinitions = new("Auto,Auto,Auto,*,Auto"),
         Height = WorkspaceMetrics.InputHeight, Margin = new Thickness(Inset, 0)
     };
-    private readonly TextBlock _ratingStat = StatText("BooruMediaStatRating");
-    private readonly TextBlock _scoreStat = StatText("BooruMediaStatScore");
-    private readonly TextBlock _tagCount = StatText("BooruMediaStatTagCount");
-    private readonly StackPanel _tagStat = new() { Name = "BooruMediaStatTags", Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4 };
-    private readonly WrapPanel _stats = new() { Name = "BooruMediaStats", ItemSpacing = WorkspaceMetrics.Space16, LineSpacing = WorkspaceMetrics.Space4, Margin = new Thickness(Inset, 0) };
+    private readonly IconGlyph _infoChevron = WorkspaceIcons.CreateChevron(compact: true);
+    private readonly TextBlock _infoHeading = new() { Classes = { "section-title" }, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _infoSummary = new()
+    {
+        Name = "BooruMediaInfoSummary", Classes = { "workspace-meta", "muted", "tnum" }, VerticalAlignment = VerticalAlignment.Center,
+        TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1
+    };
     private readonly Image _image = new() { Name = "BooruMediaPreview", Stretch = Stretch.Uniform };
     private readonly SidebarGifPlayback _gif;
     private readonly TextBlock _placeholder = new()
@@ -106,7 +108,11 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     internal bool HasDecodedPictureForTests => _bitmap != null || _image.Source != null;
 
     internal PanelCloseButton Close { get; } = new("BooruMediaClose") { Focusable = true, IsTabStop = true };
-    internal ToggleButton Info { get; } = new() { Name = "BooruMediaInfo", IsChecked = true };
+    internal DisclosureButton Info { get; } = new()
+    {
+        Name = "BooruMediaInfo", Classes = { "disclosure" }, Focusable = true, IsTabStop = true, IsChecked = true,
+        HorizontalContentAlignment = HorizontalAlignment.Stretch
+    };
     internal Action? FactsToggled { get; set; }
     internal Action? FactsRefreshRequested { get; set; }
     internal Button OpenGallery { get; } = new()
@@ -164,9 +170,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         Name = "BooruMediaSidebar";
         IsVisible = false;
         Margin = new Thickness(HandleMargin, 0, 0, 0); // the 6 DIP handle and this margin keep the former 8 DIP gap to the hits
-        // Header, preview, actions, numbers, Info, facts, source tags.
-        RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,Auto,Auto,*");
-        RowSpacing = Inset;
+        // Header, preview, actions, Info heading and facts, source tag heading and tags.
+        RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,Auto,*");
         ClipToBounds = true;
         _title.Margin = new Thickness(WorkspaceMetrics.IconTextGap, 0, 0, 0);
         _position[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Caption");
@@ -174,15 +179,20 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         SetColumn(_position, 2);
         SetColumn(Close, 4);
         _header.Children.AddRange([Select, _title, _position, Close]);
-        Info.HorizontalAlignment = HorizontalAlignment.Left;
-        Info.Margin = new Thickness(Inset, 0);
-        Info.Focusable = Info.IsTabStop = true;
-        _tagStat.Children.AddRange([CommandBindings.FollowLabel(CommandBindings.IconFromKey("tag", 16), _tagCount), _tagCount]);
-        _stats.Children.AddRange([_ratingStat, _scoreStat, _tagStat]);
+        _infoChevron.VerticalAlignment = VerticalAlignment.Center;
+        SetColumn(_infoHeading, 1);
+        SetColumn(_infoSummary, 2);
+        Info.Content = new Grid
+        {
+            ColumnDefinitions = new("Auto,Auto,*"), ColumnSpacing = WorkspaceMetrics.IconTextGap,
+            Children = { _infoChevron, _infoHeading, _infoSummary }
+        };
+        Info.Margin = TagsHeader.Margin = new Thickness(Inset, WorkspaceMetrics.Space12, Inset, 0);
+        OpenGallery.Margin = new Thickness(Inset, Inset, Inset, 0);
+        Actions.Margin = new Thickness(Inset, Inset, Inset, 0);
         Info.Click += (_, _) => ToggleFacts();
         Select.Click += (_, _) => { if (_target is { } shown) SelectionToggled?.Invoke(shown.Post.PostId); };
         TagsHeader.Content = _tagsHeading;
-        TagsHeader.Margin = new Thickness(Inset, 0);
         TagsHeader.IsVisible = false;
         TagsHeader.Click += (_, _) =>
         {
@@ -206,16 +216,15 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             Child = new Panel { Children = { _presentation, _placeholder, _kind } }
         };
         AutomationProperties.SetAccessibilityView(_image, AccessibilityView.Raw);
-        foreach (Control control in new Control[] { this, _header, _title, _position, Select, Info, Close, OpenGallery, _image, Actions, _stats, _ratingStat, _scoreStat, _tagStat, _tagCount, TagsHeader, Tags, _facts })
+        foreach (Control control in new Control[] { this, _header, _title, _position, Select, Info, Close, OpenGallery, _image, Actions, _infoSummary, TagsHeader, Tags, _facts })
             AutomationProperties.SetAutomationId(control, control.Name);
         SetRow(OpenGallery, 1);
         SetRow(Actions, 2);
-        SetRow(_stats, 3);
-        SetRow(Info, 4);
-        SetRow(_facts, 5);
-        SetRow(TagsHeader, 6);
-        SetRow(Tags, 7);
-        Children.AddRange([_header, OpenGallery, Actions, _stats, Info, _facts, TagsHeader, Tags]);
+        SetRow(Info, 3);
+        SetRow(_facts, 4);
+        SetRow(TagsHeader, 5);
+        SetRow(Tags, 6);
+        Children.AddRange([_header, OpenGallery, Actions, Info, _facts, TagsHeader, Tags]);
         AutomationProperties.SetControlTypeOverride(this, Avalonia.Automation.Peers.AutomationControlType.Group);
         AttachedToVisualTree += (_, _) => ObserveVisibility();
         DetachedFromVisualTree += (_, _) => StopObservingVisibility();
@@ -281,9 +290,11 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _title.Text = _postTitle;
         AutomationProperties.SetName(_title, _postTitle);
         ToolTip.SetTip(_title, _postTitle);
-        CommandBindings.ApplyLabeled(Info, "media.sidebar.info", Texts.T("gallery.toolbar.label.info"),
-            _ => CommandBindings.Tooltip("media.sidebar.info", keyContext: "booru"));
-        Info.Focusable = Info.IsTabStop = true;
+        _infoHeading.Text = Texts.T("gallery.toolbar.label.info");
+        AutomationProperties.SetName(Info, _infoHeading.Text);
+        string infoTip = CommandBindings.Tooltip("media.sidebar.info", visibleLabel: _infoHeading.Text, keyContext: "booru");
+        ToolTip.SetTip(Info, infoTip);
+        AutomationProperties.SetHelpText(Info, infoTip);
         AutomationProperties.SetName(this, Texts.T("action.details"));
         AutomationProperties.SetName(Tags, Texts.T("booru.tags.sourceLabel"));
         _tagsHeading.Text = Texts.T("booru.tags.sourceLabel");
@@ -312,12 +323,6 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         int? width = post.Original?.Width;
         int? height = post.Original?.Height;
         _aspect = width is > 0 && height is > 0 ? (double)width.Value / height.Value : 1;
-        string? rating = post.Rating != BooruRating.Unknown ? BooruText.Rating(post.Rating)
-            : string.IsNullOrWhiteSpace(post.RawRating) ? null : BooruText.Rating(post.Rating) + " (" + post.RawRating + ")";
-        string? score = post.Score?.ToString(Texts.Culture);
-        string? ratingName = rating is null ? null : Texts.T("booru.rating.badge", rating);
-        string? scoreName = score is null ? null : Texts.T("booru.media.provider.score", score);
-        PresentStats(post, rating, ratingName, score, scoreName);
         _attribution.Present(post);
         _factsKey = null;
         PresentFacts();
@@ -355,17 +360,50 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         string? ratingName = rating is null ? null : Texts.T("booru.rating.badge", rating);
         string? scoreName = score is null ? null : Texts.T("booru.media.provider.score", score);
 
+        string? sizeText = post.Original?.ExpectedSize is { } size ? SizeText.Format(size) : null;
+        _infoSummary.Text = string.Join(" · ", new[]
+        {
+            rating, score is null ? null : Texts.T("booru.ui.result.short.score", score), dimensions, sizeText
+        }.Where(part => !string.IsNullOrEmpty(part)));
+        ToolTip.SetTip(_infoSummary, _infoSummary.Text);
+        UpdateInfoHeader();
+
         MediaFactGrid facts = new("BooruMediaFactGrid");
-        AddFact(Texts.T("booru.facts.providerRating", BooruText.ProviderName(post.SourceId)), rating, ratingName, "BooruMediaRating");
-        AddFact(Texts.T("booru.media.provider.score", string.Empty).TrimEnd(), score, scoreName, "BooruMediaScore");
+        if (rating is not null)
+        {
+            string label = Texts.T("booru.facts.rating");
+            SelectableTextBlock value = MediaFactGrid.CreateValue(label, rating, "BooruMediaRating");
+            AutomationProperties.SetName(value, ratingName);
+            ToolTip.SetTip(value, ratingName);
+            string brush = post.Rating switch
+            {
+                BooruRating.General => "Workspace.Success",
+                BooruRating.Sensitive => "Workspace.Accent",
+                BooruRating.Questionable => "Workspace.Warning",
+                BooruRating.Explicit => "Workspace.Error",
+                _ => "Workspace.Muted"
+            };
+            Border dot = new()
+            {
+                Name = "BooruMediaRatingDot", Width = 8, Height = 8, CornerRadius = new CornerRadius(4),
+                VerticalAlignment = VerticalAlignment.Center, [!Border.BackgroundProperty] = new DynamicResourceExtension(brush)
+            };
+            SetColumn(value, 1);
+            facts.AddControl(label, new Grid
+            {
+                ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.IconTextGap,
+                Children = { dot, value }
+            });
+        }
+        AddFact(Texts.T("booru.facts.score"), score, scoreName, "BooruMediaScore");
         facts.Add(Texts.T("booru.ui.post.field.favorites"), favorites);
         facts.Add(Texts.T("media.fact.dimensions"), dimensions);
-        facts.Add(Texts.T("booru.facts.size"), post.Original?.ExpectedSize is { } size ? SizeText.Format(size) : null, "BooruMediaSize");
+        facts.Add(Texts.T("booru.facts.size"), sizeText, "BooruMediaSize");
         string? file = post.Original?.Url is { IsAbsoluteUri: true } url
             ? Uri.UnescapeDataString(Path.GetFileName(url.AbsolutePath)) : null;
         facts.Add(Texts.T("media.fact.file"), file, "BooruMediaFile", fileName: true);
         facts.Add(Texts.T("booru.facts.source"), _provider, "BooruMediaSource");
-        facts.Add(Texts.T("booru.ui.post.field.created"), TimestampText.Detail(post.CreatedAt));
+        facts.Add(Texts.T("booru.ui.post.field.created"), post.CreatedAt is { } created ? TimestampText.Date(created) : null);
         BooruGalleryShown shown = BooruGalleryStatus.Shown(row, picture, sampleState, limits);
         if (shown.Failed)
         {
@@ -440,35 +478,6 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         ToolTip.SetTip(TagsHeader, tip);
     }
 
-    /// <summary>
-    /// The provider's own numbers for the post, in place of the local rating and tag editor (Tom, 25.11. 14:48): only
-    /// what the provider delivered, no empty placeholders.
-    /// </summary>
-    private void PresentStats(BooruPostView post, string? rating, string? ratingName, string? score, string? scoreName)
-    {
-        Show(_ratingStat, rating, ratingName);
-        Show(_scoreStat, score is null ? null : Texts.T("booru.ui.result.short.score", score), scoreName);
-        bool tags = post.Post.Fields.HasFlag(BooruFieldPresence.Tags);
-        _tagCount.Text = tags ? post.Tags.Length.ToString(Texts.Culture) : null;
-        string tagName = Texts.Count("booru.media.gallery.tags", post.Tags.Length);
-        _tagStat.IsVisible = tags;
-        AutomationProperties.SetName(_tagStat, tags ? tagName : null);
-        ToolTip.SetTip(_tagStat, tags ? tagName : null);
-        UpdateCompactStats();
-
-        static void Show(TextBlock stat, string? text, string? name)
-        {
-            stat.Text = text;
-            AutomationProperties.SetName(stat, name);
-            ToolTip.SetTip(stat, name);
-        }
-    }
-
-    private static TextBlock StatText(string name) => new()
-    {
-        Name = name, Classes = { "workspace-meta", "tnum" }, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center
-    };
-
     internal void ToggleFacts()
     {
         bool visible = !_facts.IsVisible;
@@ -489,7 +498,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     {
         _facts.IsVisible = _factsPreferred && !_factsFoldedForHeight;
         Info.IsChecked = _facts.IsVisible;
-        UpdateCompactStats();
+        UpdateInfoHeader();
     }
 
     /// <summary>Below <see cref="ShortPanelHeight"/> the facts start folded and are capped when opened; neither is saved.</summary>
@@ -505,11 +514,13 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
 
     internal bool FactsFoldedForHeight => _factsFoldedForHeight;
 
-    private void UpdateCompactStats()
+    private void UpdateInfoHeader()
     {
-        _ratingStat.IsVisible = !_facts.IsVisible && _ratingStat.Text is not null;
-        _scoreStat.IsVisible = !_facts.IsVisible && _scoreStat.Text is not null;
-        _stats.IsVisible = _ratingStat.IsVisible || _scoreStat.IsVisible || _tagStat.IsVisible;
+        bool expanded = _facts.IsVisible;
+        _infoChevron.Role = expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
+        _infoSummary.IsVisible = !expanded && !string.IsNullOrEmpty(_infoSummary.Text);
+        string? tip = ToolTip.GetTip(Info) as string;
+        AutomationProperties.SetHelpText(Info, _infoSummary.IsVisible ? tip + " · " + _infoSummary.Text : tip);
     }
 
     private BooruPreviewTreatment TreatmentFor(BooruPostView post) =>
@@ -634,14 +645,17 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             _title.FontSize, _title.Foreground).Width > titleRoom ? "#" + _postId : _postTitle;
         _header.Measure(row);
         Actions.Measure(row);
-        _stats.Measure(row);
         Info.Measure(row);
         _facts.Measure(row);
         TagsHeader.Measure(row);
-        double bars = _header.DesiredSize.Height + Actions.DesiredSize.Height + _stats.DesiredSize.Height
-            + Info.DesiredSize.Height + _facts.DesiredSize.Height + TagsHeader.DesiredSize.Height + 7 * RowSpacing;
+        double bars = _header.DesiredSize.Height + Actions.DesiredSize.Height + Info.DesiredSize.Height
+            + _facts.DesiredSize.Height + TagsHeader.DesiredSize.Height;
         if (_showPreview)
-            OpenGallery.Height = Math.Min(width / _aspect, Math.Max(0, availableSize.Height - bars - (Tags.IsVisible ? TagRoom : 0)));
+        {
+            double previewWidth = Math.Max(0, width - OpenGallery.Margin.Left - OpenGallery.Margin.Right);
+            double previewHeight = availableSize.Height - bars - OpenGallery.Margin.Top - (Tags.IsVisible ? TagRoom : 0);
+            OpenGallery.Height = Math.Min(previewWidth / _aspect, Math.Max(0, previewHeight));
+        }
         return base.MeasureOverride(availableSize);
     }
 
@@ -695,6 +709,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _sample.Reset(offered: false);
         SampleLoad = Task.CompletedTask;
         _facts.Content = null;
+        _infoSummary.Text = null;
+        UpdateInfoHeader();
         _target = null;
         _row = null;
         _stage = null;

@@ -28,7 +28,11 @@ internal sealed class MediaFactGrid : Grid
     internal void Add(string label, string? value, string? name = null, bool fileName = false)
     {
         if (string.IsNullOrWhiteSpace(value)) return;
-        TextBlock key = new() { Text = label, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Left };
+        AddControl(label, CreateValue(label, value, name, fileName));
+    }
+
+    internal static SelectableTextBlock CreateValue(string label, string value, string? name = null, bool fileName = false)
+    {
         SelectableTextBlock text = fileName ? new FileNameValue(value) : new SelectableTextBlock
         {
             Text = value, Classes = { "media-fact-value", "tnum" }, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2
@@ -74,9 +78,7 @@ internal sealed class MediaFactGrid : Grid
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
         menu.Closed += (_, _) => menu.Placement = PlacementMode.Pointer;
-        Children.Add(key);
-        Children.Add(text);
-        InvalidateMeasure();
+        return text;
     }
 
     /// <summary>A fact whose value is a control of its own (a link, a value with an action); it pairs with its label like a text value.</summary>
