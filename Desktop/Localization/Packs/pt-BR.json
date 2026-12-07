@@ -1834,7 +1834,7 @@
     "archive.allSourceBoards": "Todas as fontes",
     "archive.dateBasis": "Primeiro registro local",
     "archive.dateHint": "Primeiro registro local. O dia final está incluído.",
-    "archive.viewChoice": "Exibição: {0}",
+    "archive.view": "Visualização",
     "archive.dateFrom": "De",
     "archive.dateTo": "Até",
     "archive.dateZone": "Fuso horário: {0}",

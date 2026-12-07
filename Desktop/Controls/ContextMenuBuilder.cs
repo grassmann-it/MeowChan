@@ -73,13 +73,14 @@ internal sealed class ContextMenuBuilder
     /// <paramref name="available"/> = false stays visible with its state, disabled, and says <paramref name="reason"/> as its tooltip and help text.
     /// </summary>
     internal ContextMenuBuilder Radio(string group, string id, string label, bool isChecked, Action invoke, bool available = true,
-        string? reason = null, string? icon = null, string? shortcutCommandId = null)
+        string? reason = null, string? icon = null, string? shortcutCommandId = null, bool showChoiceIcon = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(group);
         ArgumentNullException.ThrowIfNull(invoke);
         if (isChecked && _sections.SelectMany(section => section).Any(entry => entry.Kind == ContextMenuEntryKind.Radio && entry.Group == group && entry.Checked))
             throw new ArgumentException("Only one entry of the group \"" + group + "\" can be checked.", nameof(isChecked));
-        return Add(new(ContextMenuEntryKind.Radio, id, label, null, group, isChecked, available, reason, invoke, true, Icon: icon, ShortcutCommandId: shortcutCommandId));
+        return Add(new(ContextMenuEntryKind.Radio, id, label, null, group, isChecked, available, reason, invoke, true,
+            Icon: icon, ShortcutCommandId: shortcutCommandId, ShowChoiceIcon: showChoiceIcon));
     }
 
     /// <summary>A switch; a switch that is not <paramref name="available"/> stays visible with its state, disabled, and says <paramref name="reason"/>.</summary>
@@ -286,6 +287,7 @@ internal sealed class ContextMenuBuilder
         if (entry.Dangerous) item.Classes.Add("danger");
         if (entry.Kind == ContextMenuEntryKind.Radio)
         {
+            if (entry.ShowChoiceIcon) item.Classes.Add("menu-choice-icon");
             item.ToggleType = MenuItemToggleType.Radio;
             item.GroupName = entry.Group;
             item.IsChecked = entry.Checked;

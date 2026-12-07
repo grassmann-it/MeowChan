@@ -2144,7 +2144,7 @@
     "archive.allSourceBoards": "Todas las fuentes",
     "archive.dateBasis": "Primer registro local",
     "archive.dateHint": "Primer registro local. Se incluye el día final.",
-    "archive.viewChoice": "Vista: {0}",
+    "archive.view": "Vista",
     "archive.dateFrom": "Desde",
     "archive.dateTo": "Hasta",
     "archive.dateZone": "Zona horaria: {0}",

@@ -2073,7 +2073,7 @@
     "archive.allSourceBoards": "所有来源",
     "archive.dateBasis": "首次在本地登记",
     "archive.dateHint": "以首次在本地登记的日期为准，包含结束当天。",
-    "archive.viewChoice": "视图：{0}",
+    "archive.view": "视图",
     "archive.dateFrom": "从",
     "archive.dateTo": "至",
     "archive.dateZone": "时区：{0}",

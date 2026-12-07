@@ -10,7 +10,7 @@
             <ControlTemplate>
                 <Border>
                     <Panel>
-                        <Viewbox Width="{DynamicResource Workspace.Size.Icon}" Height="{DynamicResource Workspace.Size.Icon}"
+                        <Viewbox Name="PART_ChoiceIcon" Width="{DynamicResource Workspace.Size.Icon}" Height="{DynamicResource Workspace.Size.Icon}"
                                  StretchDirection="DownOnly" IsVisible="{TemplateBinding ShowIcon}"
                                  HorizontalAlignment="Center" VerticalAlignment="Center">
                             <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
@@ -27,6 +27,14 @@
         </Setter>
         <Style Selector="^:disabled">
             <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        </Style>
+        <Style Selector="^:choice-icon /template/ Viewbox#PART_ChoiceIcon">
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="Margin" Value="0,0,4,0" />
+        </Style>
+        <Style Selector="^:choice-icon /template/ Border#PART_CheckBar">
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="Margin" Value="4,0,0,0" />
         </Style>
     </ControlTheme>
 
@@ -98,6 +106,9 @@
         </Setter>
         <Style Selector="^:selected /template/ Border#PART_LayoutRoot">
             <Setter Property="Background" Value="{DynamicResource MenuItemPointeroverBackground}" />
+        </Style>
+        <Style Selector="^.menu-choice-icon /template/ controls|MenuStateChip#PART_IconPresenter">
+            <Setter Property="ShowChoiceIcon" Value="True" />
         </Style>
         <Style Selector="^ /template/ controls|IconGlyph#PART_ExpandIcon">
             <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />

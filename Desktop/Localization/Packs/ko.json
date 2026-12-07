@@ -2073,7 +2073,7 @@
     "archive.allSourceBoards": "모든 소스",
     "archive.dateBasis": "로컬 최초 등록",
     "archive.dateHint": "로컬에 처음 등록된 날짜입니다. 종료일도 포함됩니다.",
-    "archive.viewChoice": "보기: {0}",
+    "archive.view": "보기",
     "archive.dateFrom": "시작",
     "archive.dateTo": "종료",
     "archive.dateZone": "시간대: {0}",

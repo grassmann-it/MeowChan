@@ -20,6 +20,8 @@ internal sealed class MenuStateChip : TemplatedControl
         AvaloniaProperty.Register<MenuStateChip, bool>(nameof(ShowIcon));
     public static readonly StyledProperty<bool> ShowCheckProperty =
         AvaloniaProperty.Register<MenuStateChip, bool>(nameof(ShowCheck));
+    public static readonly StyledProperty<bool> ShowChoiceIconProperty =
+        AvaloniaProperty.Register<MenuStateChip, bool>(nameof(ShowChoiceIcon));
 
     private IDisposable? _maskTint;
 
@@ -38,6 +40,7 @@ internal sealed class MenuStateChip : TemplatedControl
     public bool IsChecked { get => GetValue(IsCheckedProperty); set => SetValue(IsCheckedProperty, value); }
     public bool ShowIcon => GetValue(ShowIconProperty);
     public bool ShowCheck => GetValue(ShowCheckProperty);
+    public bool ShowChoiceIcon { get => GetValue(ShowChoiceIconProperty); set => SetValue(ShowChoiceIconProperty, value); }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -49,14 +52,18 @@ internal sealed class MenuStateChip : TemplatedControl
                 ? mask.Bind(Border.BackgroundProperty, this.GetObservable(ForegroundProperty), BindingPriority.Animation)
                 : null;
         }
-        if (change.Property == ContentProperty || change.Property == ToggleTypeProperty || change.Property == IsCheckedProperty)
+        if (change.Property == ContentProperty || change.Property == ToggleTypeProperty || change.Property == IsCheckedProperty
+            || change.Property == ShowChoiceIconProperty)
             UpdateAppearance();
     }
 
     private void UpdateAppearance()
     {
         bool isToggle = ToggleType != MenuItemToggleType.None;
-        bool showIcon = !isToggle && Content != null;
+        bool showBoth = isToggle && ShowChoiceIcon && Content != null;
+        bool showIcon = (!isToggle || showBoth) && Content != null;
+        Width = showBoth ? MenuLayout.ChipColumn * 2 : MenuLayout.ChipColumn;
+        PseudoClasses.Set(":choice-icon", showBoth);
         IsVisible = showIcon || isToggle;
         SetValue(ShowIconProperty, showIcon);
         SetValue(ShowCheckProperty, isToggle && IsChecked);

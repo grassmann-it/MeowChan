@@ -40,7 +40,7 @@ internal static class ArchiveCatalog
         ("archive.allSourceBoards", "All sources", "Alle Quellen"),
         ("archive.dateBasis", "First registered locally", "Erstmals lokal erfasst"),
         ("archive.dateHint", "First local record. The end day is included.", "Erster lokaler Eintrag. Der Endtag zählt mit."),
-        ("archive.viewChoice", "View: {0}", "Ansicht: {0}"),
+        ("archive.view", "View", "Ansicht"),
         ("archive.dateFrom", "From", "Von"),
         ("archive.dateTo", "Through", "Bis einschließlich"),
         ("archive.dateZone", "Time zone: {0}", "Zeitzone: {0}"),

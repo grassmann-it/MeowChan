@@ -2144,7 +2144,7 @@
     "archive.allSourceBoards": "Toutes les sources",
     "archive.dateBasis": "Premier enregistrement local",
     "archive.dateHint": "Premier enregistrement local. Le jour de fin est inclus.",
-    "archive.viewChoice": "Vue : {0}",
+    "archive.view": "Affichage",
     "archive.dateFrom": "Du",
     "archive.dateTo": "Au",
     "archive.dateZone": "Fuseau horaire : {0}",

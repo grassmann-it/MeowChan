@@ -2073,7 +2073,7 @@
     "archive.allSourceBoards": "すべてのソース",
     "archive.dateBasis": "ローカル初回登録日",
     "archive.dateHint": "ローカルでの初回登録日。終了日も含みます。",
-    "archive.viewChoice": "表示: {0}",
+    "archive.view": "表示",
     "archive.dateFrom": "開始",
     "archive.dateTo": "終了",
     "archive.dateZone": "タイムゾーン: {0}",

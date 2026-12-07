@@ -299,11 +299,11 @@ public sealed class ToolbarGapPatternTests
         ActionToolBar presentation = FindBar("TaggingListPresentation");
         ActionToolBar actions = FindBar("TaggingActions");
         var slot = Assert.IsType<SidebarToggleGroup>(presentation.Items[^1]);
-        Assert.Equal(new Control[] { page.ColumnsButton, slot }, presentation.Items.Cast<Control>());
+        Assert.Equal(new Control[] { page.ViewSwitch, page.ColumnsButton, slot }, presentation.Items.Cast<Control>());
         Assert.Same(page.PanelToggle, Assert.Single(slot.Children));
         Assert.Same(page.Actions, actions);
         Assert.Equal(new Control[] { actions, presentation }, page.Header.Children.TakeLast(2));
-        Assert.Equal(new Control[] { page.GroupManageButton, page.ClearDoneButton, page.ClearButton, page.ListViewAction, page.GridViewAction },
+        Assert.Equal(new Control[] { page.GroupManageButton, page.ClearDoneButton, page.ClearButton },
             actions.Items.Cast<Control>());
     });
 

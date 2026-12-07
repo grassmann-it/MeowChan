@@ -79,13 +79,9 @@ public sealed partial class TaggingPage
         _addAndHelp.Items.Add(_help);
         foreach (Control item in new Control[] { _groupManage, _clearDone, _clear })
             _actions.Items.Add(item);
+        ToolBar.SetOverflowMode(_viewSwitch, OverflowMode.Never);
+        _listPresentation.Items.Add(_viewSwitch);
         _listPresentation.Items.Add(_columnsButton);
-        foreach (RadioButton item in new[] { _listViewAction, _gridViewAction })
-        {
-            Ursa.Controls.ToolBar.SetOverflowMode(item, Ursa.Controls.OverflowMode.Always);
-            ActionToolBar.SetGroup(item, 1);
-            _actions.Items.Add(item);
-        }
         _panelSlot.Children.Add(_panelToggle);
         ActionToolBar.SetPanelSlot(_panelSlot, ToolBarPanelSlot.Right);
         _listPresentation.Items.Add(_panelSlot);
@@ -93,7 +89,8 @@ public sealed partial class TaggingPage
 
         // Keep tab order local to the header across its wrapped lines.
         KeyboardNavigation.SetTabNavigation(_header, KeyboardNavigationMode.Local);
-        Control[] stops = [_start, _add, _help, _stampButton, _group, _filter, _columnsButton, _panelToggle];
+        Control[] stops = [_start, _add, _help, _stampButton, _group, _filter,
+            ListViewAction, GridViewAction, _columnsButton, _panelToggle];
         for (int i = 0; i < stops.Length; i++) stops[i].TabIndex = 2 * i;
         _actions.TemplateApplied += (_, _) =>
         {
@@ -133,6 +130,7 @@ public sealed partial class TaggingPage
     private void SetViewCompact(bool compact)
     {
         bool visible = !compact;
+        if (_viewSwitch.SetLabelsVisible(visible)) _listPresentation.InvalidateLabelWidths();
         if (_columnsButton.Content is StackPanel { Children: [_, Control thumbnails] } && thumbnails.IsVisible != visible)
         {
             thumbnails.IsVisible = visible;

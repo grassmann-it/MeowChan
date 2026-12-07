@@ -35,10 +35,12 @@ internal sealed class TwoWayToggle() : WorkspaceSegments(2)
         DescribeLabeledIcon(Second, secondIcon, second, secondHint);
     }
 
-    internal void SetLabelsVisible(bool visible)
+    internal bool SetLabelsVisible(bool visible)
     {
-        if (First.Content is StackPanel first) first.Children[1].IsVisible = visible;
-        if (Second.Content is StackPanel second) second.Children[1].IsVisible = visible;
+        if (First.Content is not StackPanel first || Second.Content is not StackPanel second
+            || first.Children[1].IsVisible == visible) return false;
+        first.Children[1].IsVisible = second.Children[1].IsVisible = visible;
+        return true;
     }
 
     private static void DescribeLabeledIcon(ToggleButton button, string icon, string text, string hint)

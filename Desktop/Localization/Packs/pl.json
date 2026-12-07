@@ -1856,7 +1856,7 @@
     "archive.allSourceBoards": "Wszystkie źródła",
     "archive.dateBasis": "Pierwsza rejestracja lokalna",
     "archive.dateHint": "Pierwszy lokalny zapis. Dzień końcowy jest wliczony.",
-    "archive.viewChoice": "Widok: {0}",
+    "archive.view": "Widok",
     "archive.dateFrom": "Od",
     "archive.dateTo": "Do (włącznie)",
     "archive.dateZone": "Strefa czasowa: {0}",

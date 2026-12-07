@@ -7,6 +7,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -142,6 +143,40 @@ public sealed partial class MenuIconLayoutTests
             host.Close();
         });
 
+    });
+
+    [Fact]
+    public void ChoicesCanShowTheirIconBesideTheExclusiveCheckmark() => OnUi(() =>
+    {
+        Button anchor = new() { Content = "Menu", HorizontalAlignment = HorizontalAlignment.Center };
+        using ContextMenuHost host = new(anchor, () => new ContextMenuBuilder()
+            .GroupHeading("view.heading", "View")
+            .Radio("view", "list", "List", true, () => { }, icon: "list", showChoiceIcon: true)
+            .Radio("view", "grid", "Grid", false, () => { }, icon: "grid", showChoiceIcon: true));
+        WithWindow(anchor, _ =>
+        {
+            Assert.True(anchor.Focus(NavigationMethod.Tab));
+            SendMenuKey(anchor, Key.F10, KeyModifiers.Shift);
+            ContextMenu menu = Assert.IsType<ContextMenu>(host.OpenMenu);
+            MenuItem list = Item(menu, "list"), grid = Item(menu, "grid");
+            Assert.False(Item(menu, "view.heading").IsEnabled);
+            Assert.Single(menu.Items.OfType<MenuItem>(), row => row.IsChecked);
+            foreach (MenuItem row in new[] { list, grid })
+            {
+                MenuStateChip chip = IconSlot(row);
+                Assert.Equal(MenuItemToggleType.Radio, row.ToggleType);
+                Assert.True(chip.ShowIcon);
+                Assert.Equal(row.IsChecked, chip.ShowCheck);
+                Assert.True(Part<Viewbox>(row, "PART_ChoiceIcon").IsEffectivelyVisible);
+            }
+            Border check = Part<Border>(list, "PART_CheckBar");
+            Viewbox icon = Part<Viewbox>(list, "PART_ChoiceIcon");
+            Assert.True(check.IsEffectivelyVisible);
+            Assert.True(check.Bounds.Right <= icon.Bounds.Left);
+            Assert.Equal(LabelOf(list).TranslatePoint(default, list)!.Value.X,
+                LabelOf(grid).TranslatePoint(default, grid)!.Value.X, precision: 0);
+            host.Close();
+        });
     });
 
     [Fact]

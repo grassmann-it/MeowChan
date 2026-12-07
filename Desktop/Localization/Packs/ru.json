@@ -2165,7 +2165,7 @@
     "archive.allSourceBoards": "Все источники",
     "archive.dateBasis": "Первая локальная регистрация",
     "archive.dateHint": "Первая локальная запись. Конечный день включён.",
-    "archive.viewChoice": "Вид: {0}",
+    "archive.view": "Вид",
     "archive.dateFrom": "С",
     "archive.dateTo": "По",
     "archive.dateZone": "Часовой пояс: {0}",

@@ -1857,7 +1857,7 @@
     "archive.allSourceBoards": "Všechny zdroje",
     "archive.dateBasis": "Poprvé místně zaznamenáno",
     "archive.dateHint": "První místní záznam. Koncový den se započítává.",
-    "archive.viewChoice": "Zobrazení: {0}",
+    "archive.view": "Zobrazení",
     "archive.dateFrom": "Od",
     "archive.dateTo": "Do (včetně)",
     "archive.dateZone": "Časové pásmo: {0}",
