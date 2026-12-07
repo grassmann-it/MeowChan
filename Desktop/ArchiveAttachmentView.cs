@@ -198,7 +198,12 @@ public sealed class ArchiveAttachmentView : UserControl
             RefreshInlineVideo(); UpdateButtonName(DataContext as ArchiveAttachmentRow);
             RestoreExpanded();
         }
-        if (change.Property == ReaderPostLayout.FocusedProperty && _column != null) ScheduleInlineAutoplay();
+        if (change.Property == ReaderPostLayout.FocusedProperty && _column != null)
+        {
+            if (change.NewValue is false && _inlineVideo is { } slot)
+                OpenActions.Start(slot.RetireForHostAsync, "reader.video.selection-left");
+            ScheduleInlineAutoplay();
+        }
     }
 
     // The choice "Clicking a medium" changed: a post that no longer opens media in place puts its image back and offers no video.
@@ -612,8 +617,8 @@ public sealed class ArchiveAttachmentView : UserControl
     private ReaderInlineVideoSlot EnsureInlineVideo()
     {
         if (_inlineVideo != null) return _inlineVideo;
-        // Posts keep their own thumbnail button as the idle click target (hover preview, media menu); the slot's activator appears
-        // only over a paused older video, whose picture covers that button.
+        // Posts use their thumbnail button as the initial click target (hover preview and media menu).
+        // After playback is retired, the slot offers Play over the poster.
         ReaderInlineVideoSlot slot = _inlineVideo = new ReaderInlineVideoSlot(_slot, activatorWhenIdle: false)
         {
             HostHidden = () => _autoplay?.Stop()

@@ -421,7 +421,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
 
     internal Task PauseAsync() => _player != null && _controller != null ? _controller.PauseAsync(this) : Task.CompletedTask;
 
-    private Task RetireForHostAsync()
+    internal Task RetireForHostAsync()
     {
         if (_controller?.IsLive(this) == true)
         {
