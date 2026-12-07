@@ -506,6 +506,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(row.IsFocused && Details(row).IsEffectivelyVisible);
         Assert.False(Media(row).IsVisible);
         Assert.Same(recent.PreviewGate, Media(row).PreviewGate);
+        Assert.False(Part<ActionLabelRow>(row, "RecentPostActions").IsVisible);
+        Grid split = downloads.Find<Grid>("InspectorSplitPane");
+        ActionLabelRow splitActions = Assert.Single(split.Children.OfType<ActionLabelRow>());
+        Assert.True(splitActions.IsEffectivelyVisible);
+        Assert.True(Grid.GetRow(splitActions) > Grid.GetRow(media));
+        Assert.Equal(new[] { "Open in reader", "Open in gallery", "Add to tagging queue" },
+            splitActions.Children.OfType<Button>().Take(3).Select(button => AutomationProperties.GetName(button)));
 
         GalleryEntryKey first = window.InspectorSplitCurrent!.EntryKey;
         Press(window, Key.Right);

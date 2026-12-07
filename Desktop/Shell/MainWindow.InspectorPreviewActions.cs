@@ -2,8 +2,10 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
+using Avalonia.Input;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -14,6 +16,74 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
+    private ActionLabelRow _inspectorSplitActions = null!;
+    private Button _inspectorSplitRead = null!, _inspectorSplitGallery = null!, _inspectorSplitQueue = null!, _inspectorSplitMore = null!;
+    private GalleryEntry? _inspectorSplitActionEntry;
+
+    private void InitializeInspectorSplitActions()
+    {
+        _inspectorSplitRead = InspectorPreviewActions.Button("InspectorSplitRead", InspectorPreviewAction.Reader,
+            () => InvokeInspectorSplitAction(InspectorPreviewAction.Reader));
+        _inspectorSplitGallery = InspectorPreviewActions.Button("InspectorSplitGallery", InspectorPreviewAction.Gallery,
+            () => InvokeInspectorSplitAction(InspectorPreviewAction.Gallery));
+        _inspectorSplitQueue = InspectorPreviewActions.Button("InspectorSplitQueue", InspectorPreviewAction.Queue,
+            () => InvokeInspectorSplitAction(InspectorPreviewAction.Queue));
+        _inspectorSplitMore = new Button { Name = "InspectorSplitMore", Classes = { "panel-action" } };
+        ContextMenuHost? menu = null;
+        _inspectorSplitMore.AttachedToVisualTree += (_, _) =>
+            menu = ContextMenuHost.Install(_inspectorSplitMore, BuildInspectorSplitMoreMenu, toggle: true);
+        _inspectorSplitMore.Click += (_, e) => { e.Handled = true; menu?.Activate(); };
+        _inspectorSplitActions = new ActionLabelRow
+        {
+            Name = "InspectorSplitActions", CollapseLabelsTogether = true, IsVisible = false,
+            Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, 0),
+            Children = { _inspectorSplitRead, _inspectorSplitGallery, _inspectorSplitQueue, _inspectorSplitMore }
+        };
+        _inspectorSplitActions.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Tab) return;
+            if (e.KeyModifiers == KeyModifiers.None && ReferenceEquals(e.Source, _inspectorSplitMore))
+                e.Handled = FocusInspectorPreviewTabs();
+            else if (e.KeyModifiers == KeyModifiers.Shift && ReferenceEquals(e.Source, _inspectorSplitRead))
+                e.Handled = InspectorSplitMedia.Focus(NavigationMethod.Tab);
+        };
+        InspectorSplitPane.RowDefinitions = new RowDefinitions("*,Auto");
+        Grid.SetRow(_inspectorSplitActions, 1);
+        InspectorSplitPane.Children.Add(_inspectorSplitActions);
+    }
+
+    private void DescribeInspectorSplitActions(GalleryEntry? entry)
+    {
+        if (entry?.Post is not { } post || InspectorRecentList.IsOpeningPost(post.PostId)) entry = null;
+        if (!ReferenceEquals(entry, _inspectorSplitActionEntry)) _inspectorSplitMore.ContextMenu?.Close();
+        _inspectorSplitActionEntry = entry;
+        _inspectorSplitActions.IsVisible = entry != null;
+        InspectorSplitMedia.Open.IsVisible = entry == null;
+        if (entry == null) return;
+        string? blocked = TagQueueActions.BlockedReason(entry);
+        _inspectorSplitQueue.IsEnabled = blocked == null;
+        InspectorPreviewActions.Localize(_inspectorSplitRead, InspectorPreviewAction.Reader);
+        InspectorPreviewActions.Localize(_inspectorSplitGallery, InspectorPreviewAction.Gallery);
+        InspectorPreviewActions.Localize(_inspectorSplitQueue, InspectorPreviewAction.Queue, blocked);
+        IconButtons.Apply(_inspectorSplitMore, "more-horizontal", Texts.T("detail.moreActions"));
+    }
+
+    private bool InspectorSplitActionIsCurrent(GalleryEntry entry) => ReferenceEquals(entry, _inspectorSplitActionEntry)
+        && ReferenceEquals(entry, InspectorSplitCurrent) && _inspectorSplitPostId == entry.Post?.PostId && AllowsInspectorSplitMedia(entry);
+
+    private ContextMenuBuilder? BuildInspectorSplitMoreMenu()
+    {
+        if (_inspectorSplitActionEntry is not { Post: { } post } entry || !InspectorSplitActionIsCurrent(entry)) return null;
+        return InspectorPreviewActions.Menu(primary: false, hasPost: true, InspectorPostLink(post.PostId) != null,
+            entry, InvokeInspectorSplitAction, () => InspectorSplitActionIsCurrent(entry));
+    }
+
+    private void InvokeInspectorSplitAction(InspectorPreviewAction action)
+    {
+        if (_inspectorSplitActionEntry is { Post: { } post } entry && InspectorSplitActionIsCurrent(entry))
+            OpenActions.Start(() => RunInspectorPostActionAsync(action, post.PostId, entry, InspectorSplitMedia), "inspector.split-action");
+    }
+
     private string? InspectorPostLink(string postId) => LeadThread is { } lead
         ? PostMenuText.Link(lead.Snapshot.Id, lead.Snapshot.Url, postId) : null;
 
@@ -21,6 +91,7 @@ public partial class MainWindow
     {
         if (_inspectorPostStamp is not { } stamp || !CanActivateInspectorPost(stamp) || !InspectorRecentList.IsPostExpanded(postId))
             return Task.CompletedTask;
+        if (action == InspectorPreviewAction.Reader) return OpenInspectorPostAsync(postId, origin);
         if (action == InspectorPreviewAction.CopyLink) return CopyInspectorPostLinkAsync(postId);
         if (entry == null || entry.Post?.PostId != postId || entry.Key.Thread != stamp.Capture.Thread
             || InspectorHidesMedia || !AllowsInspectorPixels(stamp.Capture.Thread)) return Task.CompletedTask;

@@ -108,7 +108,8 @@ internal sealed class InspectorRecentPostList : ListBox
 
     internal bool DecodePaused => _paused;
     internal string? OpenPostId => _expandedReply ?? _openingPostId;
-    internal bool IsPostExpanded(string id) => id == _openingPostId || id == _expandedReply;
+    internal bool IsOpeningPost(string id) => id == _openingPostId;
+    internal bool IsPostExpanded(string id) => IsOpeningPost(id) || id == _expandedReply;
     /// <summary>The post shown compactly inside the opened reply, or null.</summary>
     internal string? NestedPostId => _nested?.Post.Id;
     internal string? NestedHostId => _nested?.HostId;
@@ -762,7 +763,7 @@ internal sealed class InspectorRecentPostList : ListBox
         if (direction > 0)
         {
             if (at + 1 < stops.Count) return FocusStop(stops[at + 1], KeyModifiers.None);
-            return at >= 0 && TabOut?.Invoke() == true;
+            return TabOut?.Invoke() == true;
         }
         return FocusStop(at > 0 ? stops[at - 1] : item, KeyModifiers.Shift);
     }
@@ -888,6 +889,7 @@ internal sealed class InspectorRecentPostList : ListBox
         private readonly Grid _summary;
         private readonly Button _read, _gallery, _queue;
         private readonly Button _more = new() { Name = "RecentPostMore", Classes = { "panel-action" } };
+        private readonly ActionLabelRow _actions;
         private readonly ContextMenuHost _moreMenu;
         // MR-05: "Replies" (one button per answering post) and the one compact quoted post, both between the text and the reader button.
         private readonly WrapPanel _replies = new()
@@ -1015,7 +1017,7 @@ internal sealed class InspectorRecentPostList : ListBox
                 () => InvokeAction(InspectorPreviewAction.Queue));
             _moreMenu = new ContextMenuHost(_more, BuildMoreMenu, toggle: true);
             _more.Click += (_, e) => { e.Handled = true; _moreMenu.Activate(); };
-            ActionLabelRow actions = new()
+            _actions = new()
             {
                 Name = "RecentPostActions", CollapseLabelsTogether = true, Children = { _read, _gallery, _queue, _more }
             };
@@ -1023,7 +1025,7 @@ internal sealed class InspectorRecentPostList : ListBox
             {
                 Name = "RecentPostDetails", Margin = new Thickness(0, WorkspaceMetrics.Space8, 0, Space2),
                 Spacing = WorkspaceMetrics.Space8, IsVisible = false,
-                Children = { _subject, _mediaAndBody, _nested, _replies, actions }
+                Children = { _subject, _mediaAndBody, _nested, _replies, _actions }
             };
             SetRow(_details, 1);
             Children.Add(_summary);
@@ -1175,10 +1177,13 @@ internal sealed class InspectorRecentPostList : ListBox
             stops.AddRange(_media.VideoTabStops());
             if (_nested.IsVisible) { stops.Add(NestedOpen); stops.Add(NestedClose); }
             if (_replies.IsVisible) stops.AddRange(_replies.Children.OfType<Button>());
-            stops.Add(_read);
-            if (_gallery.IsVisible) stops.Add(_gallery);
-            if (_queue.IsVisible && _queue.IsEnabled) stops.Add(_queue);
-            if (_more.IsVisible) stops.Add(_more);
+            if (_actions.IsVisible)
+            {
+                stops.Add(_read);
+                if (_gallery.IsVisible) stops.Add(_gallery);
+                if (_queue.IsVisible && _queue.IsEnabled) stops.Add(_queue);
+                if (_more.IsVisible) stops.Add(_more);
+            }
             return stops;
         }
 
@@ -1217,23 +1222,25 @@ internal sealed class InspectorRecentPostList : ListBox
             RefreshActions();
         }
 
-        private GalleryEntry? ActionEntry(InspectorRecentPost post, bool current)
+        private GalleryEntry? ActionEntry(InspectorRecentPost post)
         {
             if (_owner._paused || !_owner.IsPostExpanded(post.Id)) return null;
-            GalleryEntry? entry = _media.Current;
-            if (_owner.SplitMode && post.Id != _owner._openingPostId)
-            {
-                GalleryEntry? shown = current ? _owner.SplitMediaCurrent?.Invoke() : null;
-                entry = shown?.Post?.PostId == post.Id ? shown : _owner._thumbnails?.GetValueOrDefault(post.Id)?.FirstOrDefault();
-            }
-            entry ??= _owner._actionEntries?.GetValueOrDefault(post.Id)?.FirstOrDefault();
+            GalleryEntry? entry = _media.Current ?? _owner._actionEntries?.GetValueOrDefault(post.Id)?.FirstOrDefault();
             return entry != null && _owner.PreviewAllowed?.Invoke(entry) != false ? entry : null;
         }
 
         private void RefreshActions()
         {
             if (DataContext is not InspectorRecentPost post || !_owner.IsPostExpanded(post.Id)) return;
-            GalleryEntry? entry = ActionEntry(post, current: false);
+            // The split pane carries these same actions under the reply's preview.
+            _actions.IsVisible = !_owner.SplitMode || _owner.IsOpeningPost(post.Id)
+                || _owner._thumbnails?.GetValueOrDefault(post.Id) is not { Count: > 0 };
+            if (!_actions.IsVisible)
+            {
+                _moreMenu.Close();
+                return;
+            }
+            GalleryEntry? entry = ActionEntry(post);
             _gallery.IsVisible = _queue.IsVisible = entry != null;
             string? blocked = entry == null ? null : TagQueueActions.BlockedReason(entry);
             _queue.IsEnabled = blocked == null;
@@ -1244,18 +1251,18 @@ internal sealed class InspectorRecentPostList : ListBox
 
         private void InvokeAction(InspectorPreviewAction action)
         {
-            if (DataContext is InspectorRecentPost post && Item is { } item && ActionEntry(post, current: true) is { } entry)
+            if (DataContext is InspectorRecentPost post && Item is { } item && ActionEntry(post) is { } entry)
                 _owner.ActionRequested?.Invoke(action, post.Id, entry, item);
         }
 
         private ContextMenuBuilder? BuildMoreMenu()
         {
             if (DataContext is not InspectorRecentPost post || Item is not { } item) return null;
-            GalleryEntry? entry = ActionEntry(post, current: true);
+            GalleryEntry? entry = ActionEntry(post);
             return InspectorPreviewActions.Menu(primary: false, hasPost: true, _owner.CanCopyPostLink?.Invoke(post.Id) == true,
                 entry, action => _owner.ActionRequested?.Invoke(action, post.Id, entry, item),
                 () => ReferenceEquals(DataContext, post) && _owner.IsPostExpanded(post.Id)
-                    && (entry == null || ActionEntry(post, current: true)?.EntryKey == entry.EntryKey));
+                    && (entry == null || ActionEntry(post)?.EntryKey == entry.EntryKey));
         }
 
         internal void RefreshImage()
