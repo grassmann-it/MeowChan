@@ -7969,6 +7969,8 @@
     "budgets.backgroundDecodeMiBHint": "Wczytywanie z wyprzedzeniem i miniatury podobnych zdjęć pomijają obrazy przekraczające limit. Bieżący obraz może być dekodowany samodzielnie. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
     "budgets.thumbnailCacheMiB": "Piksele w pamięci podręcznej miniatur (MiB)",
     "budgets.thumbnailCacheMiBHint": "Maksymalna pamięć na zdekodowane piksele w archiwum, czytniku, pasku filmu i kafelkach multimediów. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
+    "budgets.inspectorPosterCacheMiB": "Lista postów w Pobranych: miniatury filmów w pamięci (MiB)",
+    "budgets.inspectorPosterCacheMiBHint": "Limit pamięci zdekodowanych miniatur filmów na liście postów w Pobranych. Wartość domyślna: {0} MiB. Zakres: {1}–{2} MiB.",
     "budgets.photoHashWarmCacheMiB": "Podobieństwo zdjęć: pamięć podręczna skrótów (MiB)",
     "budgets.photoHashWarmCacheMiBHint": "Szacowany limit pamięci dla ostatnio używanych dokładnych skrótów. Przy wartości 0 zapytania trafiają bezpośrednio do SQLite. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
     "budgets.photoHashPosterBufferMiB": "Podobieństwo zdjęć: bufory plakatów wideo (MiB)",

@@ -42,11 +42,10 @@ public partial class MainWindow
     private CancellationTokenSource? _inspectorOpeningGalleryRequest;
     private string? _inspectorPostNoticeKey;
 
-    private void InitializeInspectorPosts(ThumbnailDecodeGate gate)
+    private void InitializeInspectorPosts()
     {
         InspectorPostCount.Minimum = Config.InspectorPostLimitMinimum;
         InspectorPostCount.Maximum = Config.InspectorPostLimitMaximum;
-        InspectorRecentList.UseDecodeGate(gate);
         InspectorRecentList.OpenRequested += (post, origin) =>
             OpenActions.Start(() => OpenInspectorPostAsync(post.Id, origin), "inspector.read-post");
         // MR-04: an image of an opened post opens the thread's gallery at exactly this image.
@@ -85,7 +84,9 @@ public partial class MainWindow
     {
         _inspectorRequestedPostMedia = media;
         InspectorRecentList.SetMaximumPreviewPixels(_config.SidebarPreviewMaximumPixels);
-        int limit = _config.InspectorPostLimit;
+        int cachedLimit = _inspectorPostStamp is { } current && current.Capture.Watch == media.Content.Watch
+            && current.Capture.Thread == media.Thread ? current.Limit : 0;
+        int limit = InspectorPostBody.IsVisible ? _config.InspectorPostLimit : cachedLimit;
         InspectorPostStamp stamp = new(media.Content, filters, limit,
             ReaderSettingsPreferences.DateStyle(_config), ReaderSettingsPreferences.Spoilers(_config), Texts.Language,
             InspectorMediaOnly, _inspectorPinnedPostId);
@@ -97,16 +98,22 @@ public partial class MainWindow
 
         CancelInspectorPostRead();
         CancelInspectorPostVisit();
-        ClearInspectorPostMedia();
-        if (_inspectorPostResult is not { } previous)
-            SetInspectorPostNotice("detail.postsLoading");
-        else if (previous.Stamp.Capture != stamp.Capture || previous.Stamp.Filters != stamp.Filters || previous.Stamp.MediaOnly != stamp.MediaOnly
-            || previous.Stamp.Spoilers != stamp.Spoilers)
+        if (_inspectorPostResult is not { } previous || previous.Stamp.Capture.Watch != stamp.Capture.Watch
+            || previous.Stamp.Capture.Thread != stamp.Capture.Thread || previous.Stamp.Filters != stamp.Filters
+            || previous.Stamp.MediaOnly != stamp.MediaOnly || previous.Stamp.Spoilers != stamp.Spoilers || !AllowsInspectorThread(media.Thread))
         {
+            ClearInspectorPostMedia();
             InspectorRecentPosts.IsVisible = false;
             InspectorRecentList.SetPosts(null);
             _inspectorPostResult = null;
             SetInspectorPostNotice("detail.postsLoading");
+        }
+        else if (InspectorHidesMedia || !AllowsInspectorPixels(media.Thread)) ClearInspectorPostMedia();
+        else
+        {
+            // Keep the displayed posts and their media slots while a capture of the same watch is read.
+            CancelInspectorOpeningGallery();
+            CancelInspectorPostMediaRead();
         }
 
         _inspectorPostStamp = stamp;
@@ -178,13 +185,13 @@ public partial class MainWindow
 
     private void RefreshInspectorPostMedia()
     {
-        if (InspectorHidesMedia || _inspectorPostResult is not { } result
-            || result.Stamp != _inspectorPostStamp || _inspectorRequestedPostMedia is not { } media
+        if (InspectorHidesMedia || _inspectorPostResult is not { } result || _inspectorRequestedPostMedia is not { } media
             || !AllowsInspectorPixels(media.Thread) || !InspectorPostBody.IsVisible)
         {
             ClearInspectorPostMedia();
             return;
         }
+        if (result.Stamp != _inspectorPostStamp) return;
 
         InspectorRecentList.SetDecodePaused(false);
         SetInspectorSplitPaused(!InspectorRecentList.SplitMode);
@@ -193,6 +200,7 @@ public partial class MainWindow
         if (result.Projection.Opening?.Post.Attachments is not { Count: > 0 }
             && !result.Projection.Recent.Any(reply => result.Thread.Posts[result.Thread.FindPostIndex(reply.Id)].Attachments is { Count: > 0 }))
         {
+            InspectorRecentList.SetThumbnails(null);
             _inspectorPostMediaStamp = media;
             return;
         }
@@ -304,8 +312,6 @@ public partial class MainWindow
     private void ApplyInspectorPosts(InspectorPostRead? result, ReaderSpoilerMode spoilers)
     {
         InspectorOpeningPost? opening = result?.Projection.Opening;
-        ScrollViewer? recentScroll = InspectorRecentList.Scroll as ScrollViewer;
-        Vector recentOffset = recentScroll?.Offset ?? default;
         InspectorRecentList.SetSpoilerMode(spoilers);
         InspectorRecentList.SetQuoteLines(_config.InspectorQuoteLines);
         InspectorRecentList.SetExcerptLines(_config.InspectorExcerptLines);
@@ -317,13 +323,9 @@ public partial class MainWindow
         if (opening != null && ShouldShowInspectorPostSubject(opening.Post.Subject, InspectorTitle.Text))
             posts = [opening.Row with { Subject = opening.Post.Subject }, .. result!.Projection.Recent];
         InspectorRecentList.SetPosts(posts, openFirstPost && opening != null ? posts?.FirstOrDefault() : null);
-        if (_inspectorMediaJump?.PostId is { } target && !InspectorRecentList.TrySelectPost(target))
+        if (_inspectorMediaJump?.PostId is { } target && (InspectorRecentList.SelectedItem as InspectorRecentPost)?.Id != target
+            && !InspectorRecentList.TryRevealPost(target))
             _inspectorMediaJump = null;
-        if (result is not null && _inspectorPostResult is not null && recentScroll is not null)
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (ReferenceEquals(_inspectorPostResult, result)) recentScroll.Offset = recentOffset;
-            }, DispatcherPriority.Loaded);
         TryFocusInspectorPosts();
 
         SetInspectorPostNotice(opening == null

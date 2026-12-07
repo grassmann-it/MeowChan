@@ -14,35 +14,50 @@ internal readonly record struct InspectorMediaCell(int Index, Rect Bounds, int H
 /// </summary>
 internal static class InspectorPostMediaLayout
 {
-    internal const double Gap = 4, StripTileMaximum = 88, DefaultAspect = 4d / 3d;
+    internal const double Gap = 4, StripTileMaximum = 88, DefaultAspect = 4d / 3d, DefaultVideoAspect = 16d / 9d;
     private const double AspectMinimum = .5, AspectMaximum = 2.4;
 
     /// <param name="aspects">Width divided by height per image; null or not positive means unknown.</param>
     /// <param name="width">Available width.</param>
     /// <param name="maxHeight">Upper bound for the large image (share of the visible list).</param>
     /// <param name="stripLimit">Tiles in the strip, at least one.</param>
-    internal static IReadOnlyList<InspectorMediaCell> Arrange(IReadOnlyList<double?> aspects, double width, double maxHeight, int stripLimit)
+    /// <param name="isVideo">Whether a cell keeps the video aspect ratio inside its allocated area.</param>
+    internal static IReadOnlyList<InspectorMediaCell> Arrange(IReadOnlyList<double?> aspects, double width, double maxHeight, int stripLimit,
+        Func<int, bool>? isVideo = null)
     {
         int count = aspects.Count;
         if (count == 0 || !(width > 0) || !(maxHeight > 0)) return Array.Empty<InspectorMediaCell>();
         List<InspectorMediaCell> cells = new(Math.Min(count, Math.Max(1, stripLimit) + 1));
         if (count == 1)
         {
-            cells.Add(new(0, new Rect(0, 0, width, FitHeight(width, aspects[0], maxHeight)), 0));
+            cells.Add(new(0, LargeCell(), 0));
             return cells;
         }
         if (count == 2)
         {
             double column = Math.Max(0, (width - Gap) / 2);
             double height = Math.Min(maxHeight, column / Math.Clamp(Mean(aspects[0], aspects[1]), 1, 1.6));
-            cells.Add(new(0, new Rect(0, 0, column, height), 0));
-            cells.Add(new(1, new Rect(column + Gap, 0, column, height), 0));
+            for (int i = 0; i < count; i++)
+            {
+                double left = i * (column + Gap);
+                Rect bounds = isVideo?.Invoke(i) == true
+                    ? FitVideo(new Rect(left, 0, column, maxHeight), aspects[i])
+                    : new Rect(left, 0, column, height);
+                cells.Add(new(i, bounds, 0));
+            }
             return cells;
         }
-        double large = FitHeight(width, aspects[0], maxHeight);
-        cells.Add(new(0, new Rect(0, 0, width, large), 0));
-        AddStrip(cells, count, width, double.PositiveInfinity, stripLimit, large);
+        Rect large = LargeCell();
+        cells.Add(new(0, large, 0));
+        AddStrip(cells, count, width, double.PositiveInfinity, stripLimit, large.Height);
+        if (isVideo != null)
+            for (int i = 1; i < cells.Count; i++)
+                if (isVideo(i)) cells[i] = cells[i] with { Bounds = FitVideo(cells[i].Bounds, aspects[i]) };
         return cells;
+
+        Rect LargeCell() => isVideo?.Invoke(0) == true
+            ? FitVideo(new Rect(0, 0, width, maxHeight), aspects[0])
+            : new Rect(0, 0, width, FitHeight(width, aspects[0], maxHeight));
     }
 
     internal static IReadOnlyList<InspectorMediaCell> ArrangeInPane(int count, Size available, int stripLimit)
@@ -79,6 +94,13 @@ internal static class InspectorPostMediaLayout
 
     internal static double? Aspect(int? width, int? height) =>
         width is > 0 && height is > 0 ? (double)width.Value / height.Value : null;
+
+    internal static Rect FitVideo(Rect available, double? aspect)
+    {
+        double ratio = aspect is > 0 && double.IsFinite(aspect.Value) ? aspect.Value : DefaultVideoAspect;
+        double width = Math.Min(available.Width, available.Height * ratio);
+        return new Rect(available.X + (available.Width - width) / 2, available.Y, width, width / ratio);
+    }
 
     private static double FitHeight(double width, double? aspect, double maxHeight) =>
         Math.Min(maxHeight, width / Clamp(aspect));

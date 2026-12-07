@@ -110,6 +110,7 @@ internal sealed partial class DesktopSessionHost
         VideoPosterCache.Configure((long)Config.PosterCacheLimitMiB * 1024 * 1024, Config.PosterCacheFileLimit);
         global::MeowChan.Config.MediaDecoderOptions.Configure(Config.GetMediaDecoderOptions());
         MediaTileThumbnails.Configure(Config.ThumbnailCacheTiles, Config.ThumbnailCacheMiB);
+        Controls.InspectorVideoPosters.Configure(Config.InspectorPosterCacheMiB);
         Controls.MediaBadgeLimits.Configure(Config); // MB1: the thumbnail sizes at which the badges collapse or hide, and the corner capacity
         GalleryImageCache.Configure(Config.GalleryImageCacheMiB, Config.GalleryPreloadAhead, Config.GalleryPreloadBehind);
         Effects.ViewerBlurredBackdropCache.Configure(Config.ViewerBackdropCacheEntries);

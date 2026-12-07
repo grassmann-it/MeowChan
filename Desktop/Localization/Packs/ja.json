@@ -7750,6 +7750,8 @@
     "budgets.backgroundDecodeMiBHint": "先読みと類似写真のプレビューは上限を超える画像をスキップします。表示する画像は単独でデコードできます。 既定: {0} MiB。範囲: {1}〜{2} MiB。",
     "budgets.thumbnailCacheMiB": "サムネイルキャッシュの画素 (MiB)",
     "budgets.thumbnailCacheMiBHint": "アーカイブ、リーダー、フィルムストリップ、メディアタイルのデコード済み画素の上限です。 既定: {0} MiB。範囲: {1}〜{2} MiB。",
+    "budgets.inspectorPosterCacheMiB": "ダウンロードの投稿一覧にある動画ポスターのメモリ使用量 (MiB)",
+    "budgets.inspectorPosterCacheMiBHint": "ダウンロードの投稿一覧に表示するデコード済みの動画ポスターのメモリ上限。既定値: {0} MiB。範囲: {1}～{2} MiB。",
     "budgets.photoHashWarmCacheMiB": "写真の類似度: ハッシュのメモリキャッシュ (MiB)",
     "budgets.photoHashWarmCacheMiBHint": "最近使用した完全一致ハッシュを保持する推定メモリ上限です。0 にすると SQLite を直接参照します。 既定: {0} MiB。範囲: {1}〜{2} MiB。",
     "budgets.photoHashPosterBufferMiB": "写真の類似度: 動画ポスターのバッファー (MiB)",

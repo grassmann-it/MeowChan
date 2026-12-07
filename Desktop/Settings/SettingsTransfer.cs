@@ -527,6 +527,7 @@ public static class SettingsTransfer
             BackgroundOriginalMiB = source.BackgroundOriginalMiB,
             BackgroundDecodeMiB = source.BackgroundDecodeMiB,
             ThumbnailCacheMiB = source.ThumbnailCacheMiB,
+            InspectorPosterCacheMiB = source.InspectorPosterCacheMiB,
             GalleryImageMegapixels = source.GalleryImageMegapixels,
             GalleryAnimationFileMiB = source.GalleryAnimationFileMiB,
             GalleryAnimationMegapixels = source.GalleryAnimationMegapixels,

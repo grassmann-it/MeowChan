@@ -7891,6 +7891,8 @@
     "budgets.backgroundDecodeMiBHint": "La precarga y las miniaturas de fotos similares omiten imágenes que excedan el presupuesto. Las imágenes en primer plano pueden decodificarse solas. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.thumbnailCacheMiB": "Píxeles en la caché de miniaturas (MiB)",
     "budgets.thumbnailCacheMiBHint": "Memoria máxima de píxeles decodificados para el archivo, el lector, la tira y los mosaicos multimedia. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "budgets.inspectorPosterCacheMiB": "Lista de publicaciones de Descargas: portadas de vídeo en memoria (MiB)",
+    "budgets.inspectorPosterCacheMiBHint": "Límite de memoria para las portadas de vídeo decodificadas en la lista de publicaciones de Descargas. Valor predeterminado: {0} MiB. Intervalo: {1}–{2} MiB.",
     "budgets.photoHashWarmCacheMiB": "Similitud de fotos: caché de hashes en RAM (MiB)",
     "budgets.photoHashWarmCacheMiBHint": "Memoria estimada máxima para hashes exactos usados recientemente. Con 0 se consulta SQLite directamente. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.photoHashPosterBufferMiB": "Similitud de fotos: búferes de pósteres de vídeo (MiB)",

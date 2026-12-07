@@ -98,7 +98,7 @@ internal static class VideoPosterCache
     /// <summary>One native decode session at a time across posters and scrub previews (<see cref="VideoScrubPreviewCache"/> shares it).</summary>
     internal static SemaphoreSlim NativeDecodeGate => Gate;
     private static readonly object FailuresLock = new();
-    private static readonly Dictionary<string, DateTime> Failures = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (DateTime RetryAt, long DurationMs)> Failures = new(StringComparer.Ordinal);
     /// <summary>Process-wide request admission: 8 working requests, at most 64 more waiting for a slot.</summary>
     internal static VideoPosterAdmission Admission { get; } = new(activeLimit: 8, queueLimit: 64);
 
@@ -207,7 +207,8 @@ internal static class VideoPosterCache
     // Kept independent of Avalonia initialization so native decoder/cache acceptance can run without any display.
     internal static async Task<byte[]?> GetPngAsync(MediaAssetSnapshot manifest, MediaAssetReference asset,
         string? cacheDirectory, CancellationToken token, VerifiedFileMemo? verifiedFiles = null,
-        VideoPosterCacheTestSeam? testSeam = null, bool useFailureBackoff = true)
+        VideoPosterCacheTestSeam? testSeam = null, bool useFailureBackoff = true,
+        Action<long>? durationObserved = null, bool joinWorker = false)
     {
         token.ThrowIfCancellationRequested();
         VideoPosterAttemptDiagnostics? diagnostics = testSeam?.Diagnostics;
@@ -230,12 +231,17 @@ internal static class VideoPosterCache
         // A failure belongs to one saved file: another occurrence of the same bytes may still verify and decode.
         string failureKey = path + "|" + Path.GetFullPath(asset.Path);
         if (useFailureBackoff)
+        {
+            (DateTime RetryAt, long DurationMs) failure;
             lock (FailuresLock)
-                if (Failures.TryGetValue(failureKey, out DateTime retryAt) && retryAt > DateTime.UtcNow)
-                {
-                    diagnostics?.Failure = "failure backoff";
-                    return null;
-                }
+                Failures.TryGetValue(failureKey, out failure);
+            if (failure.RetryAt > DateTime.UtcNow)
+            {
+                if (failure.DurationMs > 0) durationObserved?.Invoke(failure.DurationMs);
+                diagnostics?.Failure = "failure backoff";
+                return null;
+            }
+        }
         // A burst beyond the working slots waits (caller token only, outside the watchdog below) instead of returning an untracked
         // missing poster; only a full bounded queue refuses, without a negative cache entry, so a later request can still succeed.
         VideoPosterAdmission admission = testSeam?.Admission ?? Admission;
@@ -252,6 +258,7 @@ internal static class VideoPosterCache
         Task<byte[]?> operation = Task.Run(async () =>
         {
             CancellationToken boundedToken = default;
+            long durationMs = 0;
             try
             {
                 using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -314,7 +321,12 @@ internal static class VideoPosterCache
                         // Transfer the handle only after the decoder has accepted the call and returned its task.
                         // A decoder can throw synchronously before it owns the stream; that path remains ours to dispose.
                         Func<Stream, CancellationToken, Task<byte[]>> decoder = testSeam?.Decoder
-                            ?? ((verified, cancellation) => VideoPosterDecoder.DecodeAsync(verified, asset.Path, diagnostics, cancellation));
+                            ?? ((verified, cancellation) => VideoPosterDecoder.DecodeAsync(verified, asset.Path, diagnostics, cancellation,
+                                length =>
+                                {
+                                    Interlocked.Exchange(ref durationMs, length);
+                                    durationObserved?.Invoke(length);
+                                }));
                         Task<byte[]> decoding;
                         diagnostics?.CachePhase = "decode";
                         using (PerformanceDiagnostics.Measure("gallery.poster.decode", request, asset: asset.AssetId))
@@ -382,14 +394,16 @@ internal static class VideoPosterCache
                 {
                     lock (FailuresLock)
                     {
-                        if (Failures.Count >= 256) Failures.Remove(Failures.MinBy(pair => pair.Value).Key);
-                        Failures[failureKey] = DateTime.UtcNow.AddSeconds(30);
+                        if (Failures.Count >= 256) Failures.Remove(Failures.MinBy(pair => pair.Value.RetryAt).Key);
+                        Failures[failureKey] = (DateTime.UtcNow.AddSeconds(30), Interlocked.Read(ref durationMs));
                     }
                 }
                 return null;
             }
             finally { admission.Exit(); }
         }, CancellationToken.None);
+        // A caller that owns a decode slot can retain it until the canceled worker has finished native cleanup.
+        if (joinWorker) return await operation.ConfigureAwait(false);
         // If a native plugin takes too long to stop, only its single worker remains occupied.
         // The caller leaves promptly; callbacks/buffers/verified stream remain owned until native release finishes.
         try { return await operation.WaitAsync(TimeSpan.FromSeconds(14), token).ConfigureAwait(false); }

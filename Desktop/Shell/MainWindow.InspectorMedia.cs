@@ -98,8 +98,8 @@ public partial class MainWindow
         AddHandler(KeyUpEvent, OnInspectorKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(KeyDownEvent, OnInspectorKeyDone, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(KeyUpEvent, OnInspectorKeyDone, RoutingStrategies.Bubble, handledEventsToo: true);
-        InitializeInspectorPosts(gate);
-        InitializeInspectorSplit(gate);
+        InitializeInspectorPosts();
+        InitializeInspectorSplit();
         InspectorPreviewCollapse.Click += (_, _) => ToggleInspectorPreview();
         InspectorPreviewTabs.AddHandler(PointerReleasedEvent, OnInspectorPreviewTabPointer, handledEventsToo: true);
         CommandBindings.ObservePresentation(InspectorPreviewCollapse, RefreshInspectorPreviewCollapse);

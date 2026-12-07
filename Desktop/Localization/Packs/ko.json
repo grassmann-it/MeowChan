@@ -7750,6 +7750,8 @@
     "budgets.backgroundDecodeMiBHint": "미리 읽기와 유사 사진 미리보기는 픽셀 한도를 초과한 이미지를 건너뜁니다. 현재 보는 이미지는 단독으로 디코딩할 수 있습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
     "budgets.thumbnailCacheMiB": "썸네일 캐시 픽셀(MiB)",
     "budgets.thumbnailCacheMiBHint": "보관함, 리더, 필름 스트립 및 미디어 타일의 디코딩된 픽셀 메모리 한도입니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
+    "budgets.inspectorPosterCacheMiB": "다운로드 게시물 목록의 동영상 포스터 메모리 (MiB)",
+    "budgets.inspectorPosterCacheMiBHint": "다운로드 게시물 목록에서 디코딩된 동영상 포스터의 메모리 한도입니다. 기본값: {0} MiB. 범위: {1}~{2} MiB.",
     "budgets.photoHashWarmCacheMiB": "사진 유사도: 해시 메모리 캐시(MiB)",
     "budgets.photoHashWarmCacheMiBHint": "최근 사용한 정확한 해시를 유지하는 예상 메모리 한도입니다. 0이면 SQLite를 직접 조회합니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
     "budgets.photoHashPosterBufferMiB": "사진 유사도: 동영상 포스터 버퍼(MiB)",

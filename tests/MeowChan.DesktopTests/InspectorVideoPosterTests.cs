@@ -1,0 +1,249 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Headless;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Gallery;
+using MeowChan.Storage;
+using SkiaSharp;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Avalonia global state")]
+public sealed class InspectorVideoPosterTests
+{
+    [Theory]
+    [InlineData(0, 0, 640, 360)]
+    [InlineData(540, 960, 360, 640)]
+    public void TheVerifiedPosterFillsTheReservedFieldWithACentredPlayMark(int width, int height, int pngWidth, int pngHeight)
+        => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false, fileName: "clip.webm");
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(fixture.Directory, fixture.Directory, CancellationToken.None);
+        GalleryEntry video = EntryFor(manifest, fixture.Attachment with { Width = width > 0 ? width : null, Height = height > 0 ? height : null }, "1");
+        string cache = Directory.CreateDirectory(Path.Combine(fixture.Directory, "cache", VideoPosterCache.DirectoryName)).FullName;
+        await File.WriteAllBytesAsync(Path.Combine(cache, video.Asset.Sha256.ToLowerInvariant() + ".png"), PosterPng(pngWidth, pngHeight));
+
+        ThumbnailDecodeGate gate = new(ThumbnailDecodeGate.InspectorPostMediaSlots);
+        InspectorPostMediaView media = new() { VideoPosters = new(gate), Width = 480 };
+        media.Configure(gate, () => (320, 4), null);
+        media.SetEntries([video]);
+        media.SetDecodePaused(false);
+        Window window = new() { Width = 500, Height = 410, Content = media };
+        try
+        {
+            window.Show();
+            Layout(window);
+            Rect reserved = Assert.Single(media.Cells).Bounds;
+            double aspect = (double)pngWidth / pngHeight;
+            Assert.Equal(aspect, reserved.Width / reserved.Height, 6);
+            Border poster = Assert.Single(media.GetVisualDescendants().OfType<Border>().Where(border => border.Background is ImageBrush));
+            ImageBrush brush = Assert.IsType<ImageBrush>(poster.Background);
+            Assert.Null(brush.ImageSource);
+            Assert.Equal(Stretch.Uniform, brush.Stretch);
+            TextBlock placeholder = Assert.Single(media.GetVisualDescendants().OfType<TextBlock>().Where(text => text.Text == "WEBM · –:–"));
+            Assert.Equal(1d, placeholder.Opacity);
+
+            media.SetVideoInViewport(true);
+            await BooruTestSupport.WaitAsync(() => brush.ImageSource is Bitmap, "the verified panel-sized video poster");
+            Layout(window);
+            Assert.Equal(reserved, Assert.Single(media.Cells).Bounds);
+            Assert.Equal(0d, placeholder.Opacity);
+            Bitmap bitmap = Assert.IsAssignableFrom<Bitmap>(brush.ImageSource);
+            Assert.Equal(InspectorVideoPosters.Target(reserved.Size, window.RenderScaling).Width, bitmap.PixelSize.Width);
+            Assert.True(bitmap.PixelSize.Height > ArchiveListThumbnails.MaximumHeight);
+
+            Border play = Assert.Single(media.GetVisualDescendants().OfType<Border>().Where(border => border.Classes.Contains("inspector-video-badge")));
+            Point centre = play.TranslatePoint(new Point(play.Bounds.Width / 2, play.Bounds.Height / 2), poster)!.Value;
+            Assert.InRange(centre.X, poster.Bounds.Width / 2 - 1, poster.Bounds.Width / 2 + 1);
+            Assert.InRange(centre.Y, poster.Bounds.Height / 2 - 1, poster.Bounds.Height / 2 + 1);
+
+            using WriteableBitmap frame = Assert.IsType<WriteableBitmap>(window.CaptureRenderedFrame());
+            using MemoryStream png = new();
+            frame.Save(png);
+            png.Position = 0;
+            using SKBitmap rendered = SKBitmap.Decode(png);
+            AssertPosterPixel(new(12, 12));
+            AssertPosterPixel(new(poster.Bounds.Width - 12, poster.Bounds.Height - 12));
+            media.SetVideoInViewport(false);
+            Assert.Null(brush.ImageSource);
+            media.SetVideoInViewport(true);
+            await BooruTestSupport.WaitAsync(() => ReferenceEquals(brush.ImageSource, bitmap), "the retained decoded poster");
+
+            void AssertPosterPixel(Point inset)
+            {
+                Point point = poster.TranslatePoint(inset, window)!.Value;
+                SKColor pixel = rendered.GetPixel((int)(point.X * window.RenderScaling), (int)(point.Y * window.RenderScaling));
+                Assert.True(pixel.Blue > 180 && pixel.Green > 125 && pixel.Red < 60, $"Poster pixel at {point} was {pixel}");
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void AnUnavailablePosterKeepsTheSameFieldAndShowsTheReportedDuration() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false, fileName: "clip.webm");
+        ThumbnailDecodeGate gate = new(ThumbnailDecodeGate.InspectorPostMediaSlots);
+        InspectorPostMediaView media = new()
+        {
+            VideoPosters = new(gate, (_, _, _) => Task.FromResult(new InspectorVideoPoster(null, TimeSpan.FromSeconds(83)))),
+            Width = 400
+        };
+        media.Configure(gate, () => (300, 4), null);
+        media.SetEntries([EntryFor(fixture.Snapshot, fixture.Attachment, "1")]);
+        media.SetDecodePaused(false);
+        Window window = new() { Width = 460, Height = 360, Content = media };
+        try
+        {
+            window.Show();
+            Layout(window);
+            Rect field = Assert.Single(media.Cells).Bounds;
+            media.SetVideoInViewport(true);
+            await BooruTestSupport.WaitAsync(() => media.GetVisualDescendants().OfType<TextBlock>()
+                .Any(text => text.Text == "WEBM · 1:23" && text.IsEffectivelyVisible), "format and duration on the missing-poster field");
+            Layout(window);
+            Assert.Equal(field, Assert.Single(media.Cells).Bounds);
+            Assert.Equal(InspectorPostMediaLayout.DefaultVideoAspect, field.Width / field.Height, 6);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void ScrollingTwoHundredVideoPostsKeepsFramesUnderFiftyMsAndTheTopRowStable() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false, fileName: "clip.webm");
+        InspectorRecentPostList list = new() { Classes = { "inspector-recent-posts" } };
+        InspectorRecentPost[] posts = Enumerable.Range(1, 200).Select(index =>
+            new InspectorRecentPost(index.ToString(), $"Post {index}", "", "Reply with a video", "", "1")).ToArray();
+        list.SetPosts(posts, openFirst: posts[0]);
+        list.SetThumbnails(posts.ToDictionary(post => post.Id, post => (IReadOnlyList<GalleryEntry>)
+            [EntryFor(fixture.Snapshot, fixture.Attachment, post.Id)]));
+
+        int running = 0, onUi = 0, cancellations = 0, activations = 0;
+        ConcurrentBag<int> concurrency = new();
+        TaskCompletionSource<bool> expandedCanceled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        byte[] png = PosterPng(40, 24);
+        list.VideoPosters = new(list.PreviewGate, (entry, target, token) =>
+        {
+            if (Dispatcher.UIThread.CheckAccess()) Interlocked.Increment(ref onUi);
+            concurrency.Add(Interlocked.Increment(ref running));
+            bool expanded = entry.Post!.PostId == posts[0].Id && target.Width > 100;
+            try
+            {
+                // A synchronous decoder of this duration would miss the UI frame budget. Keep the opening poster
+                // in flight long enough to verify cancellation when that row leaves the viewport.
+                if (token.WaitHandle.WaitOne(expanded ? 4000 : 70))
+                {
+                    Interlocked.Increment(ref cancellations);
+                    if (expanded) expandedCanceled.TrySetResult(true);
+                    token.ThrowIfCancellationRequested();
+                }
+                using MemoryStream stream = new(png, writable: false);
+                return Task.FromResult(new InspectorVideoPoster(new Bitmap(stream), null));
+            }
+            finally { Interlocked.Decrement(ref running); }
+        });
+        list.MediaOpenRequested += (_, _) => activations++;
+        list.SetDecodePaused(false);
+        Window window = new() { Width = 390, Height = 425, Content = list };
+        try
+        {
+            window.Show();
+            Layout(window);
+            ScrollViewer scroll = Assert.IsType<ScrollViewer>(list.Scroll);
+            ScrollContentPresenter viewport = scroll.GetVisualDescendants().OfType<ScrollContentPresenter>().First();
+            Assert.True(list.FocusPosts());
+            Layout(window);
+            await BooruTestSupport.WaitAsync(() => concurrency.Contains(2), "both inspector decode slots active");
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Layout(window);
+
+            HashSet<string> visited = [];
+            double worst = 0;
+            SampleViewport();
+            while (!visited.Contains(posts[^1].Id))
+            {
+                double requested = Math.Min(scroll.Offset.Y + 128, scroll.Extent.Height - scroll.Viewport.Height);
+                Assert.True(requested > scroll.Offset.Y, "The scroll extent ended before the last video post appeared.");
+                long frameStart = Stopwatch.GetTimestamp();
+                scroll.Offset = new Vector(scroll.Offset.X, requested);
+                Layout(window);
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+                worst = Math.Max(worst, Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds);
+                double expected = Math.Min(requested, scroll.Extent.Height - scroll.Viewport.Height);
+                Assert.InRange(scroll.Offset.Y, expected - 1, expected + 1);
+                SampleViewport();
+                await Task.Delay(8);
+            }
+            double settledOffset = scroll.Offset.Y;
+            var anchor = VisibleRows().First();
+            await BooruTestSupport.WaitAsync(() => list.PreviewGate.Free == 2, "visible poster work to finish");
+            Layout(window);
+            var after = VisibleRows().First();
+            Assert.Equal(anchor.Id, after.Id);
+            Assert.InRange(after.Top, anchor.Top - 1, anchor.Top + 1);
+            Assert.InRange(scroll.Offset.Y, settledOffset - 1, settledOffset + 1);
+            Assert.Equal(posts.Length, visited.Count);
+            Assert.True(expandedCanceled.Task.IsCompletedSuccessfully);
+            Assert.True(cancellations > 0);
+            Assert.Equal(2, concurrency.Max());
+            Assert.Equal(0, onUi);
+            Assert.Equal(0, activations);
+            Assert.True(worst <= 50, $"Slowest UI scroll frame was {worst:F1} ms.");
+
+            void SampleViewport()
+            {
+                Assert.InRange(list.GetRealizedContainers().Count(), 1, 24);
+                foreach (var row in VisibleRows()) visited.Add(row.Id);
+            }
+
+            IEnumerable<(string Id, double Top)> VisibleRows() => list.GetRealizedContainers()
+                .Select(item => (Item: item, Top: item.TranslatePoint(default, viewport)?.Y ?? double.NaN))
+                .Where(row => row.Top + row.Item.Bounds.Height > 0 && row.Top < viewport.Bounds.Height)
+                .OrderBy(row => row.Top)
+                .Select(row => (((InspectorRecentPost)row.Item.DataContext!).Id, row.Top));
+        }
+        finally
+        {
+            window.Close();
+            await BooruTestSupport.WaitAsync(() => list.PreviewGate.Free == 2, "canceled poster work to leave its slots");
+            Layout(window);
+        }
+    });
+
+    private static GalleryEntry EntryFor(MediaAssetSnapshot manifest, CapturedAttachment attachment, string id)
+    {
+        ResourceId thread = new("fixture", "g", "1");
+        MediaAssetReference asset = Assert.Single(manifest.GetPage());
+        return new(new(thread, manifest.Directory, asset.AssetId), manifest, asset,
+            new CapturedPost(id, 1, PostFieldPresence.All), attachment, false, false);
+    }
+
+    private static byte[] PosterPng(int width, int height)
+    {
+        using SKBitmap image = new(width, height);
+        image.Erase(new SKColor(32, 148, 212));
+        using SKData encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        return encoded.ToArray();
+    }
+
+    private static void Layout(Window window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+    }
+}
