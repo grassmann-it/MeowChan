@@ -50,6 +50,7 @@ def run_cell(runner, lane, target, source, root, repo, dotnet, budget, grace, sh
     output = root.resolve() / lane
     manifest = dict(schema=1, lane=lane, shard_count=shard_count, platform=target, source=source,
                     architecture=architecture(), operating_system=platform.system(), budget_seconds=budget, cleanup_grace_seconds=grace, passed=False)
+    phase = 'setup'
     try:
         require(lane in lanes(shard_count) and target in ARCHITECTURES, 'Invalid lane/platform')
         require(0 < budget <= BUDGET, 'Invalid Desktop deadline')
@@ -63,6 +64,7 @@ def run_cell(runner, lane, target, source, root, repo, dotnet, budget, grace, sh
         output.mkdir(parents=True, exist_ok=False)
         assembly = repo / Path(PROJECT).parent / 'bin/Release/net10.0/MeowChan.DesktopTests.dll'
         require(assembly.is_file(), 'Missing built Desktop assembly')
+        phase = 'discovery'
         discovery_dir = output / 'discovery' / Path(PROJECT).stem
         command = [dotnet, 'vstest', str(assembly), '--ListTests', '--Diag:' + str(discovery_dir / 'vstest-diag.log')]
         remaining = budget - (time.monotonic() - started)
@@ -72,6 +74,7 @@ def run_cell(runner, lane, target, source, root, repo, dotnet, budget, grace, sh
             cleanup_grace_seconds=grace, command_override=command)
         manifest['discovery'] = asdict(discovery)
         require(process_passed(manifest['discovery']), 'Discovery failed/timed out')
+        phase = 'planning'
         inventory = planner.discovery_inventory(discovery_dir / 'vstest-diag.log', discovery_dir / 'inventory.json')
         manifest['inventory'] = inventory
         manifest['inventory_sha256'] = planner.digest(inventory)
@@ -82,15 +85,18 @@ def run_cell(runner, lane, target, source, root, repo, dotnet, budget, grace, sh
         planner.write_settings(settings, assigned)
         remaining = budget - (time.monotonic() - started)
         require(remaining > 0, 'Desktop deadline exhausted during discovery')
+        phase = 'execution'
         results = output / 'run' / Path(PROJECT).stem
         command = runner.build_test_command(dotnet, PROJECT, results) + ['--settings', str(settings)]
         run = runner.run_project(PROJECT, shard_directory=output / 'run', repo_root=repo,
             dotnet=dotnet, timeout_seconds=remaining, cleanup_grace_seconds=grace, command_override=command)
         manifest['run'] = asdict(run)
         require(process_passed(manifest['run']), 'Desktop failed/timed out')
+        phase = 'coverage'
         manifest['coverage'] = planner.trx_coverage(results, inventory, assigned)
         manifest['passed'] = True
     except Exception as exc:
+        manifest['failed_phase'] = phase
         manifest['error'] = str(exc)
     # A stale existing directory is a failure, not evidence to overwrite.
     receipt = output / 'desktop-manifest.json'
@@ -98,12 +104,13 @@ def run_cell(runner, lane, target, source, root, repo, dotnet, budget, grace, sh
         raise ValueError('Refusing to overwrite prior Desktop receipt')
     write_json(receipt, manifest)
     project = dict(project=PROJECT, status='passed' if manifest['passed'] else 'failed')
-    process = manifest.get('run', manifest.get('discovery'))
-    if process and not manifest['passed']:
-        project.update(exit_code=process['exit_code'], results_directory=process['results_directory'],
-                       command=process['command'])
-        if process['status'] != 'passed':
-            project['status'] = process['status']
+    if not manifest['passed']:
+        process = manifest.get('run', manifest.get('discovery'))
+        if process and process['status'] != 'passed':
+            project.update(status=process['status'], exit_code=process['exit_code'],
+                           results_directory=process['results_directory'], command=process['command'])
+        else:
+            project['failed_phase'] = phase
     return runner.ShardResult('desktop-cell', 'passed' if manifest['passed'] else 'failed',
         0 if manifest['passed'] else 1, round(time.monotonic() - started, 3), budget,
         projects=[project],
