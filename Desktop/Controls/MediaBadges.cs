@@ -9,6 +9,7 @@ using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using MeowChan.Desktop.Commands;
@@ -568,7 +569,8 @@ internal sealed partial class MediaBadgeView : Control
     private string? _language;
     private bool _applied;
     private MediaBadgePlan _plan = MediaBadgePlan.Empty;
-    private FormattedText?[]? _texts;
+    private TextLayout?[]? _texts;
+    private Pen? _untaggedPen;
     private readonly Action _limitsChanged;
     private bool _following;
 
@@ -601,12 +603,29 @@ internal sealed partial class MediaBadgeView : Control
         base.OnAttachedToVisualTree(e);
         if (!_following) { _following = true; MediaBadgeLimits.Changed += _limitsChanged; }
         RefreshForLimits(); // limits that changed while this view was off screen
+        if (_texts is null) PrepareText();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
         if (_following) { _following = false; MediaBadgeLimits.Changed -= _limitsChanged; }
+        ReleaseText();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property != TextElement.FontFamilyProperty) return;
+        ReleaseText();
+        if (_following || IsArrangeValid) PrepareText();
+        InvalidateVisual();
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (_texts is null) PrepareText();
+        return base.ArrangeOverride(finalSize);
     }
 
     // The limits are one process-wide value; the event may come from any thread (a settings apply), the drawing is the UI thread's.
@@ -671,6 +690,7 @@ internal sealed partial class MediaBadgeView : Control
             picture = slot;
         if (_applied && state.Equals(_state) && picture == _picture && effectiveSlot == _slot && options == _options
             && ReferenceEquals(limits, _limits) && (!state.PreviewOnly || string.Equals(language, _language, StringComparison.Ordinal))) return;
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.BadgePlan);
         _applied = true;
         _state = state;
         _picture = picture;
@@ -679,7 +699,15 @@ internal sealed partial class MediaBadgeView : Control
         _limits = limits;
         _language = language;
         _plan = MediaBadgeLayout.Plan(state, picture, slot, options, limits);
-        _texts = null;
+        ReleaseText();
+        if (_following || IsArrangeValid) PrepareText();
+        _untaggedPen = null;
+        foreach (PlacedBadge placed in _plan.Badges)
+        {
+            if (placed.Dot || placed.Badge.Id != MediaBadgeId.Untagged) continue;
+            _untaggedPen = UntaggedPen(MediaBadgeLayout.IconSize(MediaBadgeId.Untagged, _plan.Unit));
+            break;
+        }
         if (!FixedSlot)
         {
             Size area = MediaBadgeLayout.Area(picture, slot, options.Anchor);
@@ -702,11 +730,30 @@ internal sealed partial class MediaBadgeView : Control
     /// <summary>The slot the plan was made for (the picture's size unless the anchor is the slot).</summary>
     internal Size Slot => _slot;
 
+    private void PrepareText()
+    {
+        PlacedBadge[] badges = _plan.Badges;
+        for (int index = 0; index < badges.Length; index++)
+        {
+            if (badges[index].Dot || badges[index].Badge.Label is not { } label) continue;
+            _texts ??= new TextLayout?[badges.Length];
+            Typeface typeface = new(TextElement.GetFontFamily(this), FontStyle.Normal, FontWeight.SemiBold);
+            _texts[index] = new TextLayout(label, typeface, _plan.FontSize, VideoPlayMark.GlyphBrush);
+        }
+    }
+
+    private void ReleaseText()
+    {
+        if (_texts is null) return;
+        foreach (TextLayout? text in _texts) text?.Dispose();
+        _texts = null;
+    }
+
     public override void Render(DrawingContext context)
     {
         PlacedBadge[] badges = _plan.Badges;
         if (badges.Length == 0) return;
-        Typeface typeface = new(TextElement.GetFontFamily(this), FontStyle.Normal, FontWeight.SemiBold); // a struct: nothing on the heap
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.BadgeRender);
         for (int index = 0; index < badges.Length; index++)
         {
             PlacedBadge placed = badges[index];
@@ -714,27 +761,21 @@ internal sealed partial class MediaBadgeView : Control
             if (placed.Badge.Id == MediaBadgeId.PlayMark) { DrawPlayMark(context, bounds); continue; }
             context.DrawRectangle(VideoPlayMark.DiscBrush, Ring, bounds, bounds.Height / 2, bounds.Height / 2);
             if (placed.Dot) continue;
-            DrawContent(context, placed.Badge, bounds, index, typeface);
+            DrawContent(context, placed.Badge, bounds, _texts?[index]);
         }
     }
 
-    private void DrawContent(DrawingContext context, in MediaBadge badge, Rect bounds, int index, Typeface typeface)
+    private void DrawContent(DrawingContext context, in MediaBadge badge, Rect bounds, TextLayout? text)
     {
         double unit = _plan.Unit;
         double icon = badge.Icon != null ? MediaBadgeLayout.IconSize(badge.Id, unit) : 0;
-        FormattedText? text = null;
-        if (badge.Label != null)
-        {
-            _texts ??= new FormattedText?[_plan.Badges.Length];
-            text = _texts[index] ??= new FormattedText(badge.Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, _plan.FontSize, VideoPlayMark.GlyphBrush);
-        }
         // Icon and text are centred as one group on the chip, so a text a little wider than the estimate still has equal room on both sides.
         double group = icon + (icon > 0 && text != null ? MediaBadgeLayout.IconTextGap : 0) + (text?.Width ?? 0);
         double x = bounds.X + (bounds.Width - group) / 2;
         if (badge.Icon != null)
         {
             Rect target = new(x, bounds.Y + (bounds.Height - icon) / 2, icon, icon);
-            if (badge.Icon == MediaBadgeIcons.Untagged) DrawUntagged(context, target);
+            if (badge.Icon == MediaBadgeIcons.Untagged) DrawUntagged(context, target, _untaggedPen);
             else if (badge.Icon.StartsWith(MediaBadgeIcons.LabelPrefix, StringComparison.Ordinal))
                 context.DrawEllipse(MeowChan.Desktop.MediaLabelText.Brush(this, badge.Icon[MediaBadgeIcons.LabelPrefix.Length..]), null, target.Center, target.Width / 2, target.Height / 2);
             else
@@ -745,7 +786,7 @@ internal sealed partial class MediaBadgeView : Control
             }
             x += icon + MediaBadgeLayout.IconTextGap;
         }
-        if (text != null) context.DrawText(text, new Point(x, bounds.Y + (bounds.Height - text.Height) / 2));
+        text?.Draw(context, new Point(x, bounds.Y + (bounds.Height - text.Height) / 2));
     }
 
     private static void DrawPlayMark(DrawingContext context, Rect circle)
@@ -767,18 +808,23 @@ internal sealed partial class MediaBadgeView : Control
         using (context.PushTransform(place)) context.DrawGeometry(VideoPlayMark.GlyphBrush, null, triangle);
     }
 
-    private static void DrawUntagged(DrawingContext context, Rect target)
+    private static Pen UntaggedPen(double iconWidth)
     {
-        // The existing drawn mark of an untagged medium (a tag outline with a slash, 12 x 12), stroked in white.
-        s_untagged ??= Geometry.Parse(WorkspaceChips.MarkUntagged);
-        double scale = target.Width / 12;
-        double width = Math.Max(1, 1.5 * scale);
+        double width = Math.Max(1, 1.5 * (iconWidth / 12));
         Dictionary<double, Pen> pens = s_untaggedPens ??= new();
         if (!pens.TryGetValue(width, out Pen? pen))
         {
             pen = new Pen(VideoPlayMark.GlyphBrush, width, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
             if (pens.Count < UntaggedPenLimit) pens.Add(width, pen); // an unexpected size is drawn with a pen of its own, not kept
         }
+        return pen;
+    }
+
+    private static void DrawUntagged(DrawingContext context, Rect target, Pen? pen)
+    {
+        // The existing drawn mark of an untagged medium (a tag outline with a slash, 12 x 12), stroked in white.
+        s_untagged ??= Geometry.Parse(WorkspaceChips.MarkUntagged);
+        double scale = target.Width / 12;
         Matrix place = Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(target.X, target.Y);
         using (context.PushTransform(place)) context.DrawGeometry(null, pen, s_untagged);
     }

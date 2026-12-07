@@ -183,6 +183,19 @@ internal sealed class MediaManifestCache
     internal async Task<MediaAssetSnapshot> OpenAsync(string directory, CancellationToken cancellationToken = default) =>
         (await GetAsync(directory, keep: true, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false)).Snapshot;
 
+    /// <summary>A completed view from this round, without starting a read or probing the filesystem.</summary>
+    internal MediaAssetSnapshot? TryGetCurrent(string directory)
+    {
+        lock (_slots)
+        {
+            if (!_slots.TryGetValue(directory, out Slot? slot) || slot.Round != _round || !slot.Read.IsCompletedSuccessfully)
+                return null;
+            _recency.Remove(slot.Node);
+            _recency.AddFirst(slot.Node);
+            return slot.Read.Result.Snapshot;
+        }
+    }
+
     /// <summary>The index build's use: a valid kept view or a fresh read, which is not kept.</summary>
     internal Task<MediaManifestRead> ReadAsync(string directory, CancellationToken cancellationToken = default) =>
         GetAsync(directory, keep: false, cancellationToken).WaitAsync(cancellationToken);

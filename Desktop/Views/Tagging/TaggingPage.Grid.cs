@@ -16,6 +16,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
+using MeowChan.Gallery;
 using MeowChan.Tags;
 
 namespace MeowChan;
@@ -123,7 +124,7 @@ public sealed partial class TaggingPage
             NavigateAcrossRowEdges = true
         });
         _grid.ItemTemplate = new FuncDataTemplate<TaggingQueueRow>((_, _) =>
-            new TaggingQueueTileView(_thumbnails, TagCountOf, next, DecisionOf, captionLineHeight));
+            new TaggingQueueTileView(_thumbnails, next, GridBadgeDataOf, captionLineHeight));
         _grid.InvalidateMeasure();
         if (anchor is { } kept)
             Dispatcher.UIThread.Post(() =>
@@ -132,6 +133,14 @@ public sealed partial class TaggingPage
                 _grid.GetVisualDescendants().OfType<MediaTilePanel>().FirstOrDefault()
                     ?.RestoreAnchor(kept.Index, -Math.Min(-kept.Offset, _tileAppearance.CellHeight - 1));
             }, DispatcherPriority.Background);
+    }
+
+    private (int? Tags, bool Favorite, int? Rating) GridBadgeDataOf(TagQueueItem item)
+    {
+        if (_userData is not { } data) return default;
+        MediaLibraryEntry entry = EntryOf(item);
+        return (data.OwnTagCount(MediaTagSubjects.Of(entry)),
+            data.FavoritesAvailable && data.IsFavorite(entry), data.RatingsAvailable ? data.RatingOf(entry) : null);
     }
 
     private void RefreshGridDecisions()

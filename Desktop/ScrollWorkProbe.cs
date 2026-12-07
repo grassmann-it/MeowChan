@@ -7,7 +7,11 @@ namespace MeowChan.Desktop;
 // (for example a tile bind inside Measure), so their times are inclusive.
 internal sealed class ScrollWorkProbe : IDisposable
 {
-    internal enum Phase { Measure, Arrange, Template, Bind, ThumbnailRequest, ThumbnailCacheHit, ThumbnailPresent, PostRowMeasure, VideoSlot, Count }
+    internal enum Phase
+    {
+        Measure, Arrange, Template, Bind, ThumbnailViewport, ThumbnailRequest, ThumbnailCacheHit,
+        ThumbnailUnavailable, ThumbnailPresent, BadgePlan, BadgeRender, PostRowMeasure, VideoSlot, Count
+    }
 
     [ThreadStatic] private static ScrollWorkProbe? _active;
     private readonly Sample[] _samples = new Sample[(int)Phase.Count];

@@ -21,7 +21,7 @@ internal sealed class MediaTileView : Grid
     internal const string QuietFavoriteClass = "tile-favorite-quiet";
 
     private readonly LetterboxPanel _preview = new() { MarksOnSlot = true };
-    private readonly Image _image = new() { Stretch = Stretch.Uniform };
+    private readonly Image _image;
     private readonly SlotImage? _slotImage;
     private readonly Func<bool>? _canRevealBooruPreview;
     private TileLoadingSkeleton? _loadingSkeleton;
@@ -54,9 +54,9 @@ internal sealed class MediaTileView : Grid
             // Keep Image.Source stable in a fixed slot. Updating a cached bitmap
             // only redraws the image and the badges at the current slot size.
             _slotImage = new SlotImage();
-            _image.Source = _slotImage;
             _preview.PictureUsesSlot = true;
         }
+        _image = _slotImage is { } slot ? slot : new Image { Stretch = Stretch.Uniform };
         UpdateSelectionInset();
         Badges.PlanChanged += UpdateSelectionInset;
         favorite.Classes.Add(QuietFavoriteClass);
@@ -172,19 +172,8 @@ internal sealed class MediaTileView : Grid
         }
         if (ReferenceEquals(slot.Bitmap, bitmap)) return;
         slot.Bitmap = bitmap;
-        _image.InvalidateVisual();
         _preview.Aspect = aspect;
         ShowBadges(Badges.State);
-    }
-
-    private sealed class SlotImage : IImage
-    {
-        internal Bitmap? Bitmap { get; set; }
-        public Size Size => Bitmap?.Size ?? new Size(1, 1);
-        public void Draw(DrawingContext context, Rect sourceRect, Rect destRect)
-        {
-            if (Bitmap is { } bitmap) context.DrawImage(bitmap, sourceRect, destRect);
-        }
     }
 
     internal void SetPreviewSize(double width, double height, bool stretchWidth = false)

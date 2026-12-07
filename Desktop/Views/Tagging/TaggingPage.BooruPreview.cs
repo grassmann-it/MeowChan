@@ -30,6 +30,13 @@ public sealed partial class TaggingPage
         if (_host.LocalMediaCatalog is { } catalog) catalog.LocalRatingChanged -= OnBooruPreviewChanged;
     }
 
+    private BooruPreviewTreatment TaggingPreviewTreatment(TagQueueItem item)
+    {
+        if (item.BooruPost == null)
+            return BooruMediaIdentity.IsBooruThread(item.Thread) ? BooruPreviewTreatment.Hide : BooruPreviewTreatment.Show;
+        return TaggingPreviewTreatment(item.ToLibraryEntry());
+    }
+
     private BooruPreviewTreatment TaggingPreviewTreatment(MediaLibraryEntry entry)
     {
         if (entry.BooruIdentity is not { } identity)

@@ -42,6 +42,31 @@ public sealed class MediaManifestCacheBudgetTests
     }
 
     [Fact]
+    public async Task ACacheOnlyLookupUsesCompletedViewsFromTheCurrentRound()
+    {
+        TaskCompletionSource<MediaAssetSnapshot> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int opens = 0;
+        MediaManifestCache cache = new((directory, _) =>
+            Interlocked.Increment(ref opens) == 1 ? pending.Task : Task.FromResult(Snapshot(directory)));
+
+        Assert.Null(cache.TryGetCurrent("a"));
+        Assert.Equal(0, Volatile.Read(ref opens));
+        Task<MediaAssetSnapshot> read = cache.OpenAsync("a");
+        Assert.Null(cache.TryGetCurrent("a"));
+        pending.SetResult(Snapshot("a"));
+        Assert.Same(await read, cache.TryGetCurrent("a"));
+
+        cache.Invalidate();
+        Assert.Null(cache.TryGetCurrent("a"));
+        Assert.Equal(1, Volatile.Read(ref opens));
+        Assert.Same(await cache.OpenAsync("a"), cache.TryGetCurrent("a"));
+        Assert.Equal(2, Volatile.Read(ref opens));
+
+        cache.Clear();
+        Assert.Null(cache.TryGetCurrent("a"));
+    }
+
+    [Fact]
     public async Task AViewTooLargeForTheBudgetIsReturnedButNeverRetained()
     {
         Dictionary<string, int> opens = new(StringComparer.Ordinal);
