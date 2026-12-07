@@ -339,8 +339,7 @@ internal sealed class WorkerServer : IDisposable
             string message = OneLine(detail.Length > 2048 ? detail[..2048] : detail);
             if (code is not ("cancelled" or "frame-too-large"))
                 Console.Error.WriteLine($"Warning: {envelope.Operation} failed ({code}): {message}");
-            Volatile.Write(ref slot.CompletedRequestId, envelope.RequestId);
-            try { await _codec.WritePayloadAsync(envelope.WithPayload("error", new WireFailure(code, message)), _shutdown.Token).ConfigureAwait(false); }
+            try { await WriteCallReplyAsync(slot, envelope.WithPayload("error", new WireFailure(code, message))).ConfigureAwait(false); }
             catch (Exception) when (_shutdown.IsCancellationRequested) { }
         }
         finally
@@ -423,14 +422,18 @@ internal sealed class WorkerServer : IDisposable
         _ => "plugin-error"
     };
 
-    private Task ReplyAsync<T>(PluginSlot slot, WireEnvelope request, T response)
-    {
-        WireEnvelope<T> reply = request.WithPayload("response", response);
-        // Publishing completion precedes writing the response: the host may issue its next
-        // serial request as soon as these bytes arrive, before our async task continuation runs.
-        Volatile.Write(ref slot.CompletedRequestId, request.RequestId);
-        return _codec.WritePayloadAsync(reply, _shutdown.Token, WireJson.PayloadSizeHint(response));
-    }
+    private Task ReplyAsync<T>(PluginSlot slot, WireEnvelope request, T response) =>
+        WriteCallReplyAsync(slot, request.WithPayload("response", response), WireJson.PayloadSizeHint(response));
+
+    private Task WriteCallReplyAsync<T>(PluginSlot slot, WireEnvelope<T> reply, int payloadBytesHint = 0) =>
+        _codec.TryWritePayloadAsync(reply, publish =>
+        {
+            // Commit completion only once the reply is ready to go on the wire. The
+            // reader can receive the next request or unload before this write resumes.
+            Volatile.Write(ref slot.CompletedRequestId, reply.RequestId);
+            publish();
+            return true;
+        }, _shutdown.Token, payloadBytesHint);
 
     private async Task<TResponse> ServiceAsync<TRequest, TResponse>(PluginSlot slot, WireEnvelope parent, string operation,
         TRequest request, CancellationToken token)
@@ -438,7 +441,7 @@ internal sealed class WorkerServer : IDisposable
         token.ThrowIfCancellationRequested();
         string requestId = Guid.NewGuid().ToString("N");
         TaskCompletionSource<WireEnvelope> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!slot.ServiceSlots.Wait(0, token)) throw new InvalidOperationException("Too many concurrent host-service calls.");
+        if (!slot.TryBeginService()) throw new InvalidOperationException("Too many concurrent host-service calls.");
         _services[requestId] = (slot, completion);
         try
         {
@@ -446,7 +449,15 @@ internal sealed class WorkerServer : IDisposable
                 parent.WorkerInstance, parent.BuildRevision, parent.ConfigurationRevision,
                 parent.ResourceId, parent.Generation, parent.RuleRevision, parent.GrantRevision,
                 parent.RequestId, request);
-            await _codec.WritePayloadAsync(outbound, token, WireJson.PayloadSizeHint(request)).ConfigureAwait(false);
+            bool published = await _codec.TryWritePayloadAsync(outbound, publish =>
+            {
+                // A background service that lost the race to its final reply must
+                // never publish against a call that the host can already unload.
+                if (!slot.IsActiveCall(parent.RequestId)) return false;
+                publish();
+                return true;
+            }, token, WireJson.PayloadSizeHint(request)).ConfigureAwait(false);
+            if (!published) throw new OperationCanceledException(token);
             WireEnvelope response = await completion.Task.WaitAsync(token).ConfigureAwait(false);
             if (response.ParentRequestId != parent.RequestId || response.Operation != operation
                 || response.ResourceId != parent.ResourceId || response.Generation != parent.Generation
@@ -455,7 +466,7 @@ internal sealed class WorkerServer : IDisposable
             if (response.Direction == "error") throw new HostServiceException(WireJson.Read<WireFailure>(response.Payload).Message);
             return WireJson.Read<TResponse>(response.Payload);
         }
-        finally { _services.TryRemove(requestId, out _); slot.ServiceSlots.Release(); }
+        finally { _services.TryRemove(requestId, out _); slot.EndService(); }
     }
 
     private sealed class PluginSlot(string workerInstance, string buildRevision, string configurationRevision, Action? onReleased = null) : IDisposable
@@ -463,6 +474,7 @@ internal sealed class WorkerServer : IDisposable
         private readonly object _gate = new();
         private readonly Action? _onReleased = onReleased;
         private int _activeExecutions;
+        private int _activeServices;
         private bool _unloadRequested;
         private int _disposed;
 
@@ -470,7 +482,6 @@ internal sealed class WorkerServer : IDisposable
         public string BuildRevision { get; } = buildRevision;
         public string ConfigurationRevision { get; } = configurationRevision;
         public PluginSlotLoadContext LoadContext { get; } = new();
-        public SemaphoreSlim ServiceSlots { get; } = new(8, 8);
         public WireEnvelope? Active;
         public CallState? ActiveCall;
         public Task? ActiveTask;
@@ -482,6 +493,22 @@ internal sealed class WorkerServer : IDisposable
         public string? SdkBindingProblem;
 
         public bool HasActiveCall => Active is { } active && active.RequestId != Volatile.Read(ref CompletedRequestId);
+
+        public bool IsActiveCall(string requestId)
+        {
+            lock (_gate)
+                return Active?.RequestId == requestId && requestId != Volatile.Read(ref CompletedRequestId);
+        }
+
+        public bool TryBeginService()
+        {
+            if (Interlocked.Increment(ref _activeServices) <= 8) return true;
+            EndService();
+            return false;
+        }
+
+        // Call cancellation and unload can finish while a background service unwinds.
+        public void EndService() => Interlocked.Decrement(ref _activeServices);
 
         public bool IsExecuting
         {
@@ -549,7 +576,6 @@ internal sealed class WorkerServer : IDisposable
             Resources = new();
             ActiveCall?.Dispose();
             ActiveCall = null;
-            ServiceSlots.Dispose();
             try { LoadContext.Unload(); } catch (InvalidOperationException) { }
             _onReleased?.Invoke();
         }
@@ -557,16 +583,7 @@ internal sealed class WorkerServer : IDisposable
         public void Dispose()
         {
             if (IsExecuting || ActiveTask is { IsCompleted: false }) return;
-            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-            Plugin = null;
-            Description = null;
-            Configuration = null;
-            Resources = new();
-            ActiveCall?.Dispose();
-            ActiveCall = null;
-            ServiceSlots.Dispose();
-            try { LoadContext.Unload(); } catch (InvalidOperationException) { }
-            _onReleased?.Invoke();
+            ReleaseResources();
         }
 
         internal sealed class CallState(CancellationToken shutdown) : IDisposable

@@ -48,6 +48,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
     private readonly IDisposable _processLease;
     private bool _supportsTagger;
     private bool _supportsVerifiedAssemblyLoad;
+    private volatile bool _readFailed;
     private Exception? _failure;
     private readonly TaskCompletionSource<string?> _terminated = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task _failureCancellation = Task.CompletedTask;
@@ -61,7 +62,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
     {
         get
         {
-            if (Volatile.Read(ref _disposed) != 0 || _failure != null) return false;
+            if (Volatile.Read(ref _disposed) != 0 || _readFailed || Volatile.Read(ref _failure) != null) return false;
             try { return !_process.HasExited; } catch (InvalidOperationException) { return false; }
         }
     }
@@ -237,7 +238,8 @@ internal sealed class WorkerConnection : IAsyncDisposable
     }
 
     internal async Task<PluginDescription> AttachSlotAsync(PluginWorkerIdentity slotIdentity, PluginArtifact artifact,
-        Dictionary<string, string> resources, PluginConfiguration configuration, IPluginHostServices services, CancellationToken token)
+        Dictionary<string, string> resources, PluginConfiguration configuration, IPluginHostServices services, CancellationToken token,
+        Action? onPublishing = null)
     {
         if (!IsAlive || !SupportsMultiplexing)
             throw new PluginWorkerException("worker-exit", "Plugin worker is unavailable.", _failure);
@@ -254,7 +256,12 @@ internal sealed class WorkerConnection : IAsyncDisposable
                 description = await InvokeSlotAsync<InitializeRequest, PluginDescription>(slotIdentity, "describe",
                     new(Path.GetFullPath(artifact.AssemblyPath), resources, configuration, true,
                         artifact.VerifyAssemblyOnLoad ? artifact.AssemblySha256 : null), null, _options.HandshakeTimeout, token,
-                    onResponse: () => workerSlotAttached = true).ConfigureAwait(false);
+                    onResponse: () => workerSlotAttached = true, beforePublication: () =>
+                    {
+                        if (!IsAlive)
+                            throw new PluginWorkerException("worker-exit", "Plugin worker is unavailable.", _failure);
+                        onPublishing?.Invoke();
+                    }).ConfigureAwait(false);
             SdkValidation.ThrowIfInvalid(SdkValidation.ValidateDescription(description));
             SdkValidation.ThrowIfInvalid(SdkValidation.ValidateConfiguration(description, configuration));
             slot.Description = description;
@@ -300,7 +307,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
 
     internal async Task<TResponse> InvokeSlotAsync<TRequest, TResponse>(PluginWorkerIdentity slotIdentity, string operation,
         TRequest request, PluginOperationContext? context, TimeSpan timeout, CancellationToken cancellationToken,
-        Action? onResponse = null)
+        Action? onResponse = null, Action? beforePublication = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (_failure != null || !_slots.TryGetValue(slotIdentity.InstanceId, out SlotBinding? slot))
@@ -333,6 +340,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
         {
             await _codec.TryWritePayloadAsync(outbound, publish =>
             {
+                beforePublication?.Invoke();
                 if (unloading) deadline.CancelAfter(timeout);
                 publicationStarted = true;
                 pending.Published = true;
@@ -481,19 +489,24 @@ internal sealed class WorkerConnection : IAsyncDisposable
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception exception)
         {
+            // Stop admitting new slots while the exit code and stderr are being drained.
+            _readFailed = true;
             string code = exception is FrameLimitException ? "frame-too-large" : exception is EndOfStreamException ? "worker-exit" : "protocol";
+            string message = exception.Message;
             if (exception is EndOfStreamException)
             {
                 try
                 {
                     await _process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+                    int exitCode = _process.ExitCode;
+                    message = FormattableString.Invariant($"{message} (exitCode={exitCode})");
                     await _logs.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
-                    if (_process.ExitCode == 72 && _log.Snapshot().Any(line => line.Contains("MEOWCHAN_WORKER_MEMORY_LIMIT", StringComparison.Ordinal)))
+                    if (exitCode == 72 && _log.Snapshot().Any(line => line.Contains("MEOWCHAN_WORKER_MEMORY_LIMIT", StringComparison.Ordinal)))
                         code = "memory-limit";
                 }
                 catch (Exception exitFailure) when (exitFailure is TimeoutException or InvalidOperationException) { }
             }
-            Fail(new PluginWorkerException(code, code == "memory-limit" ? "Worker reached its configured managed heap limit." : exception.Message, exception));
+            Fail(new PluginWorkerException(code, code == "memory-limit" ? "Worker reached its configured managed heap limit." : message, exception));
             _processTree.Kill();
         }
     }

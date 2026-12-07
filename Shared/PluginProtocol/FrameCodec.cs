@@ -216,6 +216,7 @@ internal sealed class FrameBuffer : IBufferWriter<byte>, IDisposable
     {
         byte[] buffer = _buffer ?? throw new ObjectDisposedException(nameof(FrameBuffer));
         int required = Math.Max(sizeHint, 1);
+        if (required <= buffer.Length - _written) return;
         // Allow pessimistic JSON escaping hints while bounding the rent before Advance checks the actual bytes.
         long minimumSize = (long)_written + required;
         if (minimumSize > MaximumBufferRequestBytes) throw new FrameLimitException("The protocol frame exceeds 16 MiB.");
