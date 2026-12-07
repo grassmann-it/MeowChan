@@ -59,6 +59,12 @@ internal sealed class BooruWatcherListModel : IDisposable
     internal event Action? Changed;
 
     internal BooruWatcherListView View { get { lock (_gate) return _view; } }
+    internal event Action<WatcherFindingInvalidation>? FindingInvalidated
+    {
+        add => _port.FindingInvalidated += value;
+        remove => _port.FindingInvalidated -= value;
+    }
+
     internal long FindingsRevision => _port.FindingsRevision;
 
     /// <summary>Watchers that still observe anything (everything but removed ones).</summary>

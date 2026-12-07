@@ -579,6 +579,7 @@ internal sealed class BooruCatalogStore
         internal event Action? ObservedPageStarted;
         internal event Action? ObservedPageFinished;
         internal event Action<BooruPostKey>? WatcherFindingsChanged;
+        internal event Action<BooruPostKey, bool>? WatcherFindingInvalidated;
         internal event Action<string>? ProviderCooldownReset;
 
         internal long LocalRatingRevision => Volatile.Read(ref _localRatingRevision);
@@ -594,7 +595,11 @@ internal sealed class BooruCatalogStore
             LocalRatingChanged?.Invoke();
         }
         internal void OnObservedPageFinished() => Publish(() => ObservedPageFinished?.Invoke());
-        internal void PublishWatcherFindings(BooruPostKey post) => WatcherFindingsChanged?.Invoke(post);
+        internal void PublishWatcherFindings(BooruPostKey post, bool contentChanged)
+        {
+            WatcherFindingInvalidated?.Invoke(post, contentChanged);
+            WatcherFindingsChanged?.Invoke(post);
+        }
         internal void PublishProviderCooldownReset(string sourceId) => ProviderCooldownReset?.Invoke(sourceId);
     }
 
@@ -769,7 +774,7 @@ internal sealed class BooruCatalogStore
     private void PublishContentConfirmationChanged(BooruPostKey key) => Publish(() =>
     {
         _changes.PublishLocalRating();
-        _changes.PublishWatcherFindings(key);
+        _changes.PublishWatcherFindings(key, contentChanged: true);
     });
 
     // Observers can reenter the catalog, the scheduler or the UI synchronously. A catalog write therefore
@@ -799,6 +804,12 @@ internal sealed class BooruCatalogStore
     }
 
     // This also covers pending originals and writes from another store for the same profile.
+    internal event Action<BooruPostKey, bool>? WatcherFindingInvalidated
+    {
+        add => _changes.WatcherFindingInvalidated += value;
+        remove => _changes.WatcherFindingInvalidated -= value;
+    }
+
     internal event Action<BooruPostKey>? WatcherFindingsChanged
     {
         add => _changes.WatcherFindingsChanged += value;
@@ -1788,7 +1799,7 @@ internal sealed class BooruCatalogStore
         if (!findings && !content) return;
         Publish(() =>
         {
-            if (findings) _changes.PublishWatcherFindings(next.Identity);
+            if (findings) _changes.PublishWatcherFindings(next.Identity, content);
             if (content) _changes.PublishLocalRating();
         });
     }

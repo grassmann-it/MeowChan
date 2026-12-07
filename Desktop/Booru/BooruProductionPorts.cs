@@ -495,11 +495,12 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
         _content = content;
         _scheduler.Changed += OnSchedulerChanged;
         if (_content is not null) _content.Changed += NotifyChanged;
-        if (_catalog is not null) _catalog.WatcherFindingsChanged += OnCatalogFindingsChanged;
+        if (_catalog is not null) _catalog.WatcherFindingInvalidated += OnCatalogFindingsChanged;
     }
 
     public event Action? Changed;
     public event Action? FindingsChanged;
+    public event Action<WatcherFindingInvalidation>? FindingInvalidated;
     public long FindingsRevision => Volatile.Read(ref _findingsRevision);
     public bool IsWithheld { get; }
 
@@ -838,13 +839,17 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
         ReportFinishedChecks();
     }
 
-    private void OnCatalogFindingsChanged(BooruPostKey post)
+    private void OnCatalogFindingsChanged(BooruPostKey post, bool contentChanged)
     {
         if (Volatile.Read(ref _disposed) != 0 || post.SourceId != _sourceId || post.InstanceId != BooruPostKey.DefaultInstance)
             return;
-        Interlocked.Increment(ref _findingsRevision);
+        long revision = Interlocked.Increment(ref _findingsRevision);
         // The catalog writer holds the profile lock. Observers only invalidate and schedule their next read.
-        try { FindingsChanged?.Invoke(); }
+        try
+        {
+            FindingInvalidated?.Invoke(new(post, contentChanged, revision));
+            FindingsChanged?.Invoke();
+        }
         catch (Exception exception) { Log.Error(exception, "Booru watcher findings observer failed"); }
     }
 
@@ -894,7 +899,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _scheduler.Changed -= OnSchedulerChanged;
         if (_content is not null) _content.Changed -= NotifyChanged;
-        if (_catalog is not null) _catalog.WatcherFindingsChanged -= OnCatalogFindingsChanged;
+        if (_catalog is not null) _catalog.WatcherFindingInvalidated -= OnCatalogFindingsChanged;
     }
 }
 
