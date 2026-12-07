@@ -81,6 +81,12 @@
                                         </MultiBinding>
                                     </TextBlock.Text>
                                 </TextBlock>
+                                <TextBlock Name="PART_CurrentValue" Grid.Column="2" HorizontalAlignment="Right"
+                                           VerticalAlignment="Center" Margin="{DynamicResource Workspace.Inset.ChevronBefore}"
+                                           MaxWidth="{DynamicResource MenuItemInputGestureTextMaxWidth}" TextTrimming="CharacterEllipsis"
+                                           Text="{TemplateBinding Property={x:Static controls:CascadingMenu.CurrentValueProperty}}"
+                                           IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                           FontSize="{DynamicResource Workspace.Type.Small.Size}" Foreground="{DynamicResource Workspace.Muted}" />
                                 <controls:IconGlyph Name="PART_ExpandIcon" Grid.Column="3" Role="chevron-right"
                                                     SlotSize="{DynamicResource Workspace.Icon.Slot.Chevron}"
                                                     Margin="{DynamicResource Workspace.Inset.ChevronBefore}" />
@@ -140,6 +146,12 @@
         </Style>
         <Style Selector="^:empty /template/ controls|IconGlyph#PART_ExpandIcon">
             <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^.toolbar-choice /template/ Popup#PART_Popup">
+            <Setter Property="Placement" Value="BottomEdgeAlignedLeft" />
+        </Style>
+        <Style Selector="^.toolbar-choice /template/ controls|IconGlyph#PART_ExpandIcon">
+            <Setter Property="Role" Value="chevron-down" />
         </Style>
         <Style Selector="^:separator">
             <Setter Property="MinHeight" Value="0" />

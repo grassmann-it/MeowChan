@@ -215,7 +215,7 @@ public sealed class ToolbarVisualIconAuditTests
             Assert.True(more.IsEffectivelyVisible);
             more.IsChecked = true;
             Settle(window);
-            Button threadMedia = Bar<Button>(mediaTools.OverflowHost!, "ArchiveThreadMediaMenuButton");
+            MenuItem threadMedia = Bar<MenuItem>(mediaTools.OverflowHost!, "ArchiveThreadMediaMenuButton");
             Assert.True(threadMedia.IsEffectivelyVisible && HasRenderedIcon(threadMedia));
             more.IsChecked = false;
         }

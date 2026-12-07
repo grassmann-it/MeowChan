@@ -205,10 +205,12 @@ public sealed class ArchiveReaderPopupToggleTests
         var more = Find<ToggleButton>(fixture.Window, "ReaderToolbarMore");
 
         Click(fixture, more);
-        Click(fixture, Find<Button>(TopLevel.GetTopLevel(toolbar.OverflowHost!)!, "ReaderThreadOpen"));
-        Assert.True(more.ContextMenu?.IsOpen);
+        MenuItem thread = Find<MenuItem>(TopLevel.GetTopLevel(toolbar.OverflowHost!)!, "ReaderThreadOpen");
+        ContextGestures.Click(thread);
+        Assert.True(thread.IsSubMenuOpen);
+        Assert.True(more.IsChecked);
         Click(fixture, more);
-        Assert.Null(more.ContextMenu);
+        Assert.False(thread.IsSubMenuOpen);
         Assert.False(more.IsChecked);
 
         Click(fixture, more);
@@ -294,7 +296,7 @@ public sealed class ArchiveReaderPopupToggleTests
         var more = Find<ToggleButton>(fixture.Window, "ReaderToolbarMore");
         Assert.False(more.IsChecked);
         Assert.False(toolbar.IsVisualAncestorOf(opener));
-        Assert.Contains(opener, toolbar.OverflowHost!.Children);
+        Assert.True(toolbar.IsInOverflow(opener));
         Assert.True(opener.Focusable && opener.IsTabStop);
         FocusPost(posts);
         var bindings = ShortcutService.CurrentSection.Set("reader.quick-settings", []);

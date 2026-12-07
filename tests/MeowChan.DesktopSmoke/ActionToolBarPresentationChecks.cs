@@ -14,6 +14,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -164,15 +165,13 @@ internal static class ActionToolBarPresentationChecks
                 host.Width = 1380; host.Height = 850;
                 await WaitForRequestedSize(owner, host, 1380, 850, expectedScale,
                     $"{item.Language}/{item.Theme}/{item.Mode}/results-menu");
-                Button pageMenu = SmokeActionClick.ArchiveMenu(page);
-                SmokeActionClick.Execute(pageMenu);
-                ContextMenu menu = pageMenu.ContextMenu!;
+                ItemsControl menu = SmokeActionClick.OpenArchiveMenu(page);
                 MenuItem gallery = menu.Items.OfType<MenuItem>().Single(entry => Equals(entry.Tag, "gallery.open-results"));
                 await Program.WaitUntilAsync(() => gallery.IsEffectivelyVisible && gallery.IsEffectivelyEnabled);
                 Require(gallery.Focus(NavigationMethod.Tab), "Cannot focus the page menu gallery action.");
                 int before = galleryCalls;
                 SmokeActionClick.Execute(gallery);
-                await Program.WaitUntilAsync(() => galleryCalls == before + 1 && !menu.IsOpen);
+                await Program.WaitUntilAsync(() => galleryCalls == before + 1 && !SmokeActionClick.IsOpen(menu));
                 string menuStem = $"smoke-action-overflow-archive-{item.Language}-{item.Theme.ToLowerInvariant()}-{item.Mode.ToLowerInvariant()}-page-menu";
                 Capture(host, menuStem + ".png", output);
                 rows.Add(new { source_digest = source, scene = "actual-archive-page-menu", item.Language, item.Theme, item.Mode,
@@ -219,20 +218,24 @@ internal static class ActionToolBarPresentationChecks
         {
             Require(identities.TryGetValue(action, out var command) && ReferenceEquals(command, action.Command), "Action or real command replaced.");
             if (!action.IsVisible || ActionToolBar.IsOmitted(action)) continue;
-            bool inOverflow = overflow.Contains(action);
+            Control presentation = toolbar.OverflowPresentation(action);
+            bool inOverflow = overflow.Contains(presentation);
             if (ToolBar.GetOverflowMode(action) == OverflowMode.Always && !ActionToolBar.IsRequiredInline(action)
                 && toolbar.More?.IsVisible == true) Require(inOverflow, "Eligible forced-menu action is not overflowed.");
             bool direct = action.GetVisualAncestors().Contains(toolbar);
             Require((inOverflow ? 1 : 0) + (direct ? 1 : 0) == 1, "Action must occupy exactly one direct or overflow presentation.");
-            Require(overflow.Count(c => ReferenceEquals(c, action)) <= 1, "Action is duplicated in overflow.");
+            Require(overflow.Count(c => ReferenceEquals(c, presentation)) <= 1, "Action is duplicated in overflow.");
         }
     }
 
     private static void AssertVisibleActionsInViewport(ActionToolBar toolbar)
     {
-        foreach (Button button in toolbar.Items.OfType<Button>().Where(button => button.IsEffectivelyVisible))
+        foreach (Button source in toolbar.Items.OfType<Button>())
         {
-            Control container = toolbar.OverflowHost!.Children.Contains(button) ? toolbar.OverflowHost : toolbar;
+            bool overflow = toolbar.IsInOverflow(source);
+            Control button = overflow ? toolbar.OverflowPresentation(source) : source;
+            if (!button.IsEffectivelyVisible || !button.IsAttachedToVisualTree()) continue;
+            Control container = overflow ? toolbar.OverflowHost! : toolbar;
             Require(Fits(button, container), "Action lies outside its actual toolbar/popup clip: " + button.Name);
             TopLevel root = TopLevel.GetTopLevel(button) ?? throw new InvalidOperationException("Visible action is detached.");
             Point? origin = button.TranslatePoint(default, root);
@@ -294,12 +297,12 @@ internal static class ActionToolBarPresentationChecks
 
     private static void AssertPopupContents(ActionToolBar toolbar, Control root)
     {
-        Button[] expected = toolbar.OverflowHost!.Children.OfType<Button>().Where(button => button.IsVisible).ToArray();
-        Button[] materialized = root.GetVisualDescendants().OfType<Button>()
+        Control[] expected = toolbar.OverflowHost!.Children.Where(control => control.IsVisible && control is Button or CascadingMenu).ToArray();
+        Control[] materialized = root.GetVisualDescendants().OfType<Control>()
             .Where(button => button.IsEffectivelyVisible && expected.Contains(button)).ToArray();
         Require(expected.Length > 0 && materialized.Length == expected.Length
-            && materialized.Distinct().Count() == expected.Length, "Captured popup does not contain exactly its expected original action controls.");
-        foreach (Button action in expected)
+            && materialized.Distinct().Count() == expected.Length, "Captured popup does not contain exactly its expected action rows.");
+        foreach (Control action in expected)
         {
             Require(Fits(action, toolbar.OverflowHost) && Fits(action, root), "Expected action is outside captured popup: " + action.Name);
             TextBlock[] labels = action.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible
@@ -317,7 +320,7 @@ internal static class ActionToolBarPresentationChecks
         button.Name, localized_name = AutomationProperties.GetName(button), enabled = button.IsEnabled,
         can_execute = button.Command?.CanExecute(button.CommandParameter), help = AutomationProperties.GetHelpText(button),
         visible = button.IsVisible, effectively_visible = button.IsEffectivelyVisible,
-        in_overflow = toolbar.OverflowHost!.Children.Contains(button),
+        in_overflow = toolbar.IsInOverflow(button),
         actual_theme = button.ActualThemeVariant.ToString(), actual_bounds = button.Bounds.ToString(),
         toolbar_rect = button.TranslatePoint(default, toolbar)?.ToString(),
         popup_rect = button.TranslatePoint(default, toolbar.OverflowHost!)?.ToString(),

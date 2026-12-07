@@ -2026,6 +2026,7 @@
     "gallery.read": "Czytaj posty",
     "gallery.list": "Lista",
     "gallery.allVersions": "Wszystkie zapisane wersje",
+    "gallery.versionScope": "Wersje",
     "gallery.earlierVersion": "Wcześniejsza zapisana wersja",
     "gallery.latestVersions": "Ostatnia zapisana wersja",
     "gallery.context": "Post",

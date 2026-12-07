@@ -12,6 +12,8 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 
+using MeowChan.Desktop.Controls;
+
 namespace MeowChan.DesktopSmoke;
 
 // Latest accepted interaction contract (29 October), reached through the existing feature
@@ -471,7 +473,7 @@ internal static partial class GalleryPlaybackFeatureChecks
         viewer.SetOverflowOpen(true);
         await UntilAsync(() => viewer.IsOverflowOpen,
             "Playback mode overflow menu never opened.");
-        ComboBox mode = Find<ComboBox>(viewer, "GalleryPlaybackModeSelector");
+        MenuItem mode = Find<CascadingMenu>(viewer, "GalleryPlaybackModeSelector").Row;
         // After the native start click and popup reparenting Avalonia can retain the
         // selector for one layout turn with visible-but-detached bounds. Do not pass that
         // stale target to OS input; wait for its current hit root.
@@ -481,12 +483,12 @@ internal static partial class GalleryPlaybackFeatureChecks
         menuTrace.Record("before-click");
         await native.ClickAsync(mode);
         menuTrace.Record("after-click");
-        await UntilAsync(() => mode.IsDropDownOpen, "Native mode menu did not open.");
+        await UntilAsync(() => mode.IsSubMenuOpen, "Native mode menu did not open.");
         Require(menuTrace.ModePressed && menuTrace.ModeReleased && !menuTrace.ViewportCaptured,
             "Native mode click did not retain its press/release route independently of image panning.");
         await ObservePlayingAsync(player, "open playback menu");
         await native.KeyAsync(MediaNativeInput.Escape);
-        await UntilAsync(() => !mode.IsDropDownOpen, "Native Escape did not close mode menu.");
+        await UntilAsync(() => !mode.IsSubMenuOpen, "Native Escape did not close mode menu.");
         await ObservePlayingAsync(player, "closed playback menu");
         Require(contextWrites == 2, "Transient bottom-panel hover persisted post-context choices.");
         Console.WriteLine("SMOKE gallery playback menu PASS: native clock advanced with the menu open and after Escape.");

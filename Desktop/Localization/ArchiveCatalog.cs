@@ -161,6 +161,7 @@ internal static class ArchiveCatalog
         ("gallery.read", "Read posts", "Posts lesen"),
         ("gallery.list", "List", "Liste"),
         ("gallery.allVersions", "All saved versions", "Alle gespeicherten Fassungen"),
+        ("gallery.versionScope", "Versions", "Fassungen"),
         ("gallery.earlierVersion", "Earlier saved version", "Frühere gespeicherte Fassung"),
         ("gallery.latestVersions", "Last saved version", "Letzte gespeicherte Fassung"),
         ("gallery.context", "Post", "Post"),

@@ -106,8 +106,8 @@ internal static class HtmlExportButtonLabelChecks
                 await Program.WaitUntilAsync(() => !page.IsBusy);
                 Require(ActionToolBar.IsOmitted(results) && ActionToolBar.IsOmitted(readerExport),
                     "The Archive and Thread menus must own their default export actions.");
-                Button archiveMenu = SmokeActionClick.ArchiveMenu(page);
-                MenuItem resultEntry = await OpenEntryAsync(host, archiveMenu, archiveMenu, "export.open-all-results-html-dialog");
+                ItemsControl archiveMenu = SmokeActionClick.OpenArchiveMenu(page);
+                MenuItem resultEntry = await FindOpenEntryAsync(host, archiveMenu, "export.open-all-results-html-dialog");
                 string expected = Texts.Count("export.resultsAction", 1);
                 CheckAction(resultEntry, expected, code + "/archive-menu");
                 CapturePopup(resultEntry, "smoke-html-label-results-" + code + ".png");
@@ -142,20 +142,21 @@ internal static class HtmlExportButtonLabelChecks
 
             async Task CheckThreadExportAsync(Window window, string scene, string screenshot)
             {
-                Button anchor = threadMenu;
-                if (toolbar.OverflowHost?.Children.Contains(threadMenu) == true)
+                ItemsControl menu;
+                if (toolbar.IsInOverflow(threadMenu)) menu = SmokeActionClick.OpenToolbarSubmenu(toolbar, threadMenu);
+                else
                 {
-                    ToggleButton more = toolbar.More ?? throw new InvalidOperationException("The Reader has no overflow trigger.");
-                    more.IsChecked = true;
-                    anchor = more;
+                    await Program.WaitUntilAsync(() => threadMenu.IsEffectivelyVisible && threadMenu.IsEffectivelyEnabled && threadMenu.Bounds.Width > 0);
+                    SmokeActionClick.Execute(threadMenu);
+                    menu = threadMenu.ContextMenu!;
                 }
-                MenuItem entry = await OpenEntryAsync(window, threadMenu, anchor, "export.open-html-dialog");
+                MenuItem entry = await FindOpenEntryAsync(window, menu, "export.open-html-dialog");
                 try
                 {
                     CheckAction(entry, CommandCatalog.Label("export.open-html-dialog"), scene);
                     CapturePopup(entry, screenshot);
                 }
-                finally { anchor.ContextMenu?.Close(); }
+                finally { SmokeActionClick.Close(menu); }
                 await SettleAsync(window);
             }
         }
@@ -181,12 +182,10 @@ internal static class HtmlExportButtonLabelChecks
         await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Render);
     }
 
-    private static async Task<MenuItem> OpenEntryAsync(Window host, Button trigger, Button anchor, string id)
+    private static async Task<MenuItem> FindOpenEntryAsync(Window host, ItemsControl menu, string id)
     {
-        await Program.WaitUntilAsync(() => trigger.IsEffectivelyVisible && trigger.IsEffectivelyEnabled && trigger.Bounds.Width > 0);
-        SmokeActionClick.Execute(trigger);
-        await Program.WaitUntilAsync(() => anchor.ContextMenu is { IsOpen: true });
-        MenuItem entry = anchor.ContextMenu!.Items.OfType<MenuItem>()
+        await Program.WaitUntilAsync(() => SmokeActionClick.IsOpen(menu));
+        MenuItem entry = menu.Items.OfType<MenuItem>()
             .Single(item => AutomationProperties.GetAutomationId(item) == id);
         await SettleAsync(host);
         await Program.WaitUntilAsync(() => entry.IsEffectivelyVisible && entry.Bounds.Width > 0);

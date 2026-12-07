@@ -1510,9 +1510,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             e.Handled = true;
             return;
         }
-        // VideoView forwards unhandled overlay presses to its owner. In particular,
-        // ComboBox opens on release: image panning must not capture that press or
-        // steal focus from a native video control before it receives the release.
+        // VideoView forwards unhandled overlay presses to its owner. Leave
+        // presses on controls with their own interaction to those controls.
         if (_viewerInteractionStopped || !_interactionAvailable || _videoSuspended || _mediaFailed
             || _sessionCancellation.IsCancellationRequested || sender is not Control root || !IsEffectivelyVisible) return;
         if (!ItemActivation.IsOwnedByInteractivePart(e.Source, root)) ContextClick.RequestOnMacControlPress(e, root);
@@ -1554,7 +1553,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private void FocusSurfaceAfterPlainClick(Control root, PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(root).Properties.IsLeftButtonPressed) return;
-        if (e.Source is Visual source && source.GetSelfAndVisualAncestors().Any(visual => visual is Button or Slider or TextBox or ComboBox)) return;
+        if (e.Source is Visual source && source.GetSelfAndVisualAncestors().Any(visual => visual is Button or MenuItem or Slider or TextBox or ComboBox)) return;
         (ReferenceEquals(root, _nativeVideoOverlay) ? (Control)_nativeVideoOverlay : this).Focus(NavigationMethod.Pointer);
     }
 

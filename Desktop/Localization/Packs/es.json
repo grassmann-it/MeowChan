@@ -2354,6 +2354,7 @@
     "gallery.read": "Leer publicaciones",
     "gallery.list": "Lista",
     "gallery.allVersions": "Todas las versiones guardadas",
+    "gallery.versionScope": "Versiones",
     "gallery.earlierVersion": "Versión guardada anterior",
     "gallery.latestVersions": "Última versión guardada",
     "gallery.context": "Publicación",

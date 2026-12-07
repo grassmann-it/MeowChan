@@ -505,9 +505,9 @@ internal static class ReaderToolbarChecks
     private static Button Named(ArchivePage page, string name) => page.FindControl<Button>(name)!;
 
     private static bool OnBar(ActionToolBar bar, Control item) =>
-        bar.OverflowHost?.Children.Contains(item) != true && item.IsVisible && item.IsEffectivelyVisible && item.Bounds.Width > 0;
+        bar.DirectHost?.Children.Contains(item) == true && item.IsVisible && item.IsEffectivelyVisible && item.Bounds.Width > 0;
 
-    private static bool UnderMore(ActionToolBar bar, Control item) => bar.OverflowHost?.Children.Contains(item) == true;
+    private static bool UnderMore(ActionToolBar bar, Control item) => bar.IsInOverflow(item);
 
     private static async Task CheckSidebarHostTransitionsAsync(ArchivePage page, Window window)
     {

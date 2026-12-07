@@ -88,6 +88,8 @@ public partial class ArchivePage
         ActionToolBar.SetOpensFlyout(ArchiveEditRatingButton, true);
         ActionToolBar.SetOpensFlyout(ArchiveMediaSelectionTag, true);
         ActionToolBar.SetOpensFlyout(ArchiveReaderPageMenu, true);
+        ReaderToolbar.UseOverflowSubmenu(ArchiveReaderPageMenu, () => Texts.T("archive.header.actions"),
+            () => ComposeArchivePageMenu().ComposeItems(), "more-horizontal");
         foreach (ActionToolBar toolbar in new[] { ReaderToolbar, ReaderMediaTools, ReaderMediaActions, ArchiveResultActions })
             ToolbarCustomizer.Attach(toolbar, () => ArchiveWorkView);
     }
@@ -156,7 +158,7 @@ public partial class ArchivePage
     private Button ArchivePageMenuAnchor => ArchiveReaderPageMenu.IsVisible ? ArchiveReaderPageMenu : ArchivePageMenu;
 
     private Button ArchivePageMenuOrigin => ArchiveReaderPageMenu.IsVisible
-        && ReaderToolbar.OverflowHost?.Children.Contains(ArchiveReaderPageMenu) == true && ReaderToolbar.More is { } more
+        && ReaderToolbar.IsInOverflow(ArchiveReaderPageMenu) && ReaderToolbar.More is { } more
             ? more : ArchivePageMenuAnchor;
 
     private Control ArchivePageActionOrigin(Button action) => !ArchiveReaderPane.IsVisible || ActionToolBar.IsOmitted(action)
@@ -165,7 +167,9 @@ public partial class ArchivePage
     private void CloseInactiveArchivePageMenu() =>
         (ArchiveReaderPageMenu.IsVisible ? ArchivePageMenu : ArchiveReaderPageMenu).ContextMenu?.Close();
 
-    internal ContextMenu? BuildArchivePageMenu()
+    internal ContextMenu? BuildArchivePageMenu() => ComposeArchivePageMenu().Build();
+
+    private ContextMenuBuilder ComposeArchivePageMenu()
     {
         ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("archive.header.actions"));
         bool InMenu(string id) => !ArchiveReaderPane.IsVisible || InPageMenu("archive.header." + id);
@@ -196,7 +200,7 @@ public partial class ArchivePage
             () => ClosePageMenuAnd(() => Dispatcher.UIThread.Post(() =>
                 OpenActions.Start(() => ToolbarCustomizer.OpenAsync(ReaderToolbar, ArchivePageMenuOrigin, ArchiveWorkView),
                     "archive.header.customize"), DispatcherPriority.Background)), icon: "settings");
-        return builder.Build();
+        return builder;
     }
 
     private void ClosePageMenuAnd(Action invoke)
@@ -308,7 +312,7 @@ public partial class ArchivePage
         // "More" popup or is left out by the view ("K"). Either way focus returns to the toolbar's "More", never to the hidden control.
         Control? more = toolbar.More is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } toggle
             && root != null && ReferenceEquals(TopLevel.GetTopLevel(toggle), root) ? toggle : null;
-        if (toolbar.OverflowHost?.Children.Contains(origin) == true) return more;
+        if (toolbar.IsInOverflow(origin)) return more;
         if (more != null) return more;
         // Left out and nothing overflows (no "More" on the bar): the first action still shown keeps the keyboard in the toolbar.
         return root == null ? origin : toolbar.Items.OfType<Control>().FirstOrDefault(item =>

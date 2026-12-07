@@ -202,7 +202,10 @@ public partial class ArchivePage
     /// The one column menu of the "Columns…" button and of a header's right-click: fit commands (A3), the visibility list, reset.
     /// <paramref name="target"/> is the column of the clicked header (null from the button).
     /// </summary>
-    private ContextMenu BuildArchiveColumnsMenu(DataGrid grid, string? target)
+    private ContextMenu BuildArchiveColumnsMenu(DataGrid grid, string? target) =>
+        new() { ItemsSource = BuildArchiveColumnItems(grid, target) };
+
+    private IReadOnlyList<Control> BuildArchiveColumnItems(DataGrid grid, string? target)
     {
         ContextMenuBuilder builder = new ContextMenuBuilder();
         string[] keys = ColumnKeys(grid);
@@ -224,13 +227,13 @@ public partial class ArchivePage
         }
         builder.Section().Command("table.reset-layout", () => _ = ResetArchiveColumnsAsync(grid),
             label: Texts.T("archive.columnsReset"), entryId: "archive.columnsReset", showShortcut: false);
-        ContextMenu menu = builder.Build()!;
-        if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, "archive.columnsReset")) is { } reset)
+        IReadOnlyList<Control> items = builder.ComposeItems();
+        if (items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, "archive.columnsReset")) is { } reset)
         {
             ToolTip.SetTip(reset, Texts.T("archive.columnsReset.hint"));
             Avalonia.Automation.AutomationProperties.SetHelpText(reset, Texts.T("archive.columnsReset.hint"));
         }
-        return menu;
+        return items;
     }
 
     private async Task ToggleArchiveColumnAsync(DataGrid grid, string key, bool visible)

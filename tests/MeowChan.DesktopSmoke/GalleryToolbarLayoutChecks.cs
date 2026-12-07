@@ -18,6 +18,8 @@ using MeowChan.Gallery;
 using MeowChan.Storage;
 using SkiaSharp;
 
+using MeowChan.Desktop.Controls;
+
 namespace MeowChan.DesktopSmoke;
 
 // Root dispatch only: MEOWCHAN_GALLERY_TOOLBAR_ONLY. A real main-window gallery with a decoded picture and a post is
@@ -110,7 +112,7 @@ internal static partial class GalleryToolbarLayoutChecks
                     Control current = (Control)TopLevel.GetTopLevel(viewer.OverflowMenuContent)!.FocusManager!.GetFocusedElement()!;
                     PressKey(current, Key.Down);
                 }
-                Require(Find<ComboBox>(viewer, "GalleryPlaybackModeSelector").SelectedIndex == 0, "Down changed the playback mode instead of moving on.");
+                Require(Find<CascadingMenu>(viewer, "GalleryPlaybackModeSelector").SelectedChoice == 0, "Down changed the playback mode instead of moving on.");
                 PressKey((Control)TopLevel.GetTopLevel(viewer.OverflowMenuContent)!.FocusManager!.GetFocusedElement()!, Key.Escape);
                 await UntilAsync(() => !viewer.IsOverflowOpen);
                 await UntilAsync(() => window.FocusManager?.GetFocusedElement() == viewer);
@@ -137,11 +139,11 @@ internal static partial class GalleryToolbarLayoutChecks
                     Click(overlayChoice);
                     await LayoutAsync(window);
                     // Choosing a slideshow moves its control onto the toolbar; manual returns it to the menu.
-                    ComboBox mode = Find<ComboBox>(viewer, "GalleryPlaybackModeSelector");
+                    CascadingMenu mode = Find<CascadingMenu>(viewer, "GalleryPlaybackModeSelector");
                     Border chrome = Find<Border>(viewer, "GalleryOverlayControls");
                     Button slideshow = Find<Button>(viewer, "GallerySlideshowToggle");
                     Require(!chrome.IsVisualAncestorOf(slideshow), "The slideshow control sits on the toolbar in manual mode.");
-                    mode.SelectedIndex = (int)GalleryPlaybackMode.Slideshow;
+                    SmokeActionClick.Execute((MenuItem)mode.Row.Items[(int)GalleryPlaybackMode.Slideshow]!);
                     await LayoutAsync(window);
                     Require(chrome.IsVisualAncestorOf(slideshow) && slideshow.IsEffectivelyVisible,
                         "The slideshow control did not move onto the toolbar for a chosen slideshow.");
@@ -156,13 +158,13 @@ internal static partial class GalleryToolbarLayoutChecks
                     splitMenu.Focus();
                     Require(viewer.SetSlideshowMenuOpen(true), "The slideshow flyout could not be opened from the bar.");
                     await UntilAsync(() => viewer.IsSlideshowMenuOpen);
-                    Require(!((Panel)viewer.OverflowMenuContent).Children.Contains(settings) && Find<ComboBox>(viewer, "GalleryPlaybackModeSelector").IsEffectivelyVisible,
+                    Require(!((Panel)viewer.OverflowMenuContent).Children.Contains(settings) && Find<CascadingMenu>(viewer, "GalleryPlaybackModeSelector").IsEffectivelyVisible,
                         "The slideshow flyout did not take the settings from the menu.");
                     PressKey((Control)TopLevel.GetTopLevel(viewer)!.FocusManager!.GetFocusedElement()!, Key.Escape);
                     await UntilAsync(() => !viewer.IsSlideshowMenuOpen);
                     await UntilAsync(() => window.FocusManager?.GetFocusedElement() == splitMenu);
                     Require(((Panel)viewer.OverflowMenuContent).Children.Contains(settings), "The slideshow settings did not return to the menu after the flyout closed.");
-                    mode.SelectedIndex = 0;
+                    SmokeActionClick.Execute((MenuItem)mode.Row.Items[0]!);
                     await LayoutAsync(window);
                     Require(!chrome.IsVisualAncestorOf(slideshow), "The slideshow control did not return to the menu.");
                     // GL3: the Layout button beside "More": flyout rows, one block per row, right click on free area, reset with undo.
@@ -288,7 +290,7 @@ internal static partial class GalleryToolbarLayoutChecks
         // A row the viewer hides on purpose stays hidden (the slideshow-only "Pause when MeowChan loses focus" outside a chosen slideshow).
         foreach (Control row in viewer.OverflowItems.Where(row => row.IsVisible))
             Require(row.IsEffectivelyVisible && row.Bounds.Height >= 28 && row.Bounds.Width >= 200, "Menu row not shown: " + row.Name);
-        Require(Find<ComboBox>(viewer, "GalleryPlaybackModeSelector").IsEffectivelyVisible, "The playback choice is not shown in the menu.");
+        Require(Find<CascadingMenu>(viewer, "GalleryPlaybackModeSelector").IsEffectivelyVisible, "The playback choice is not shown in the menu.");
     }
 
     private static void CapturePopup(GalleryViewer viewer, string path)

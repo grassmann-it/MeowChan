@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -60,7 +62,17 @@ public partial class ArchivePage
     private bool DismissReaderThreadMenu() => CloseReaderThreadMenu() || CloseReaderFindOptions(restoreFocus: true);
 
     private bool CloseReaderThreadMenu() => PopupToggle.Close(ReaderThreadOpen)
-        || ReaderToolbar.More is { } more && PopupToggle.Close(more);
+        || ReaderToolbar.More is { } more && PopupToggle.Close(more)
+        || CloseReaderThreadSubmenu();
+
+    private bool CloseReaderThreadSubmenu()
+    {
+        if (ReaderToolbar.OverflowPresentation(ReaderThreadOpen) is not CascadingMenu { Row.IsSubMenuOpen: true } submenu)
+            return false;
+        if (ReaderToolbar.More is { } more) more.IsChecked = false;
+        submenu.Close();
+        return true;
+    }
 
     private void FocusReaderThreadMenu(Control anchor)
     {
@@ -78,13 +90,20 @@ public partial class ArchivePage
 
     private ContextMenu BuildReaderThreadMenu(Control anchor)
     {
+        ContextMenu menu = new() { ItemsSource = BuildReaderThreadMenuItems(anchor) };
+        AutomationProperties.SetName(menu, Texts.T("reader.thread.menu"));
+        return menu;
+    }
+
+    private IReadOnlyList<Control> BuildReaderThreadMenuItems(Control anchor)
+    {
         ArchivedThreadView? thread = _thread;
         int tab = ArchiveContentTabs.SelectedIndex;
         ArchiveThreadSummary? summary = _thread?.Summary;
         // The row the shell callbacks resolve folder and source from when the thread is not (or no longer) in the lists.
         ArchiveThreadRow? row = summary == null ? null : new ArchiveThreadRow(summary);
         ResourceId? id = summary?.Id;
-        ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("reader.thread.menu"));
+        ContextMenuBuilder builder = new();
 
         bool IsCurrent() => ThreadMenuReady && ReferenceEquals(thread, _thread) && tab == ArchiveContentTabs.SelectedIndex;
 
@@ -166,18 +185,18 @@ public partial class ArchivePage
         Add("watch.remove", () => { if (id != null && RemoveSelectedWatches != null) _ = RemoveSelectedWatches(new[] { id }); },
             () => RemoveSelectedWatches != null && OpenThreadIsWatched, () => Texts.T("archive.command.noWatch"));
 
-        ContextMenu menu = builder.Build()!;
-        ThirdPartyThreadArchiveMenu.Present(menu, thirdPartyArchive);
-        MenuItem? capture = menu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, "archive.capture-toggle"));
+        IReadOnlyList<Control> items = builder.ComposeItems();
+        ThirdPartyThreadArchiveMenu.Present(items.OfType<MenuItem>(), thirdPartyArchive);
+        MenuItem? capture = items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, "archive.capture-toggle"));
         if (capture != null)
         {
             capture.ToggleType = MenuItemToggleType.CheckBox;
             capture.IsChecked = capturing;
             string captureTip = Texts.T("archive.captureOn") + " · " + Texts.T("archive.captureHint");
             ToolTip.SetTip(capture, captureTip);
-            Avalonia.Automation.AutomationProperties.SetHelpText(capture, captureTip);
+            AutomationProperties.SetHelpText(capture, captureTip);
         }
-        return menu;
+        return items;
     }
 
     // Installed once on the pane (it moves between the archive view and the large reader). The large reader's tunnel (OnReaderKeyDown) has already taken
@@ -186,6 +205,9 @@ public partial class ArchivePage
     {
         PopupToggle.Prepare(ReaderThreadOpen);
         ReaderThreadOpen.Focusable = true;
+        ReaderToolbar.UseOverflowSubmenu(ReaderThreadOpen, () => Texts.T("reader.thread.menu"),
+            () => BuildReaderThreadMenuItems((Control?)ReaderToolbar.More ?? ReaderThreadOpen),
+            CommandCatalog.Get("reader.thread-menu").Icon);
         CommandBindings.ObservePresentation(ReaderThreadOpen, UpdateReaderThreadActions);
         InitializeToolbarPopupAnchor(ReaderToolbar);
         VisibleThreadProjectionChanged += (_, _) => CloseReaderThreadMenu();

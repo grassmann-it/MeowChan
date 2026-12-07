@@ -78,7 +78,7 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
         using var directory = new TempDirectory();
         const string key = "viewer.playback.manual";
         var viewer = (GalleryViewer)RuntimeHelpers.GetUninitializedObject(typeof(GalleryViewer));
-        var selector = new ComboBox();
+        var selector = new CascadingMenu();
         var preferences = new GalleryPlaybackPreferences(GalleryPlaybackMode.Slideshow);
         Set(viewer, "_playbackMode", selector);
         Set(viewer, "_playbackPreferences", preferences);
@@ -92,18 +92,18 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
             Texts.SetLanguage("fr");
             Assert.Empty(Texts.Warnings);
             viewer.RefreshPlaybackModeChoices(Labels());
-            Assert.Equal(1, selector.SelectedIndex);
+            Assert.Equal(1, selector.SelectedChoice);
             Assert.Same(preferences, Get<GalleryPlaybackPreferences>(viewer, "_playbackPreferences"));
             Assert.False(Get<bool>(viewer, "_updatingPlaybackControls"));
         }
         Reload(new() { [key] = "Manuel v1" });
-        var first = selector.ItemsSource;
+        var first = selector.ChoiceLabels;
         Assert.Equal("Manuel v1", GalleryPlaybackCatalog.Get(key));
         Reload(new() { [key] = "Manuel v2" });
         Assert.Equal("fr", Texts.Language);
         Assert.Equal("Manuel v2", GalleryPlaybackCatalog.Get(key));
-        Assert.NotSame(first, selector.ItemsSource);
-        Assert.Equal("Manuel v2", Assert.IsType<string[]>(selector.ItemsSource)[0]);
+        Assert.NotSame(first, selector.ChoiceLabels);
+        Assert.Equal("Manuel v2", Assert.IsType<string[]>(selector.ChoiceLabels)[0]);
         // A valid sparse pack replaces the bundle without translating playback.manual.
         // English fallback belongs solely to Texts, not GalleryPlaybackCatalog.
         Reload(new() { ["action.cancel"] = "Annuler" });
@@ -111,7 +111,7 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
         Assert.Equal("Annuler", Texts.T("action.cancel"));
         Assert.Equal("Manual", Texts.T(key));
         Assert.Equal(Texts.T(key), GalleryPlaybackCatalog.Get(key));
-        Assert.Equal("Manual", Assert.IsType<string[]>(selector.ItemsSource)[0]);
+        Assert.Equal("Manual", Assert.IsType<string[]>(selector.ChoiceLabels)[0]);
     }
 
     [Theory]
@@ -138,17 +138,13 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
     public void ChoiceRefreshPreservesSemanticIndexAndSuppressesSelectionFeedback(int mode)
     {
         var viewer = (GalleryViewer)RuntimeHelpers.GetUninitializedObject(typeof(GalleryViewer));
-        var selector = new ComboBox();
+        var selector = new CascadingMenu();
         var preferences = new GalleryPlaybackPreferences((GalleryPlaybackMode)mode, ImageSeconds: 17,
             MediaFocus: true, OverlayControls: true, AutoHideControls: true, OverlayPostContext: true);
         Set(viewer, "_playbackMode", selector);
         Set(viewer, "_playbackPreferences", preferences);
-        int changes = 0, unguarded = 0, preferenceWrites = 0;
-        selector.SelectionChanged += (_, _) =>
-        {
-            changes++;
-            if (!Get<bool>(viewer, "_updatingPlaybackControls")) unguarded++;
-        };
+        int choicesMade = 0, preferenceWrites = 0;
+        selector.ChoiceSelected += _ => choicesMade++;
         viewer.PlaybackPreferencesChanged += _ => preferenceWrites++;
         foreach (string language in new[] { "en", "de", "fr", "es", "ru" })
         {
@@ -157,20 +153,19 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
             string[] Labels() => new[] { "manual", "slideshow" }
                 .Select(suffix => GalleryPlaybackCatalog.Get("viewer.playback." + suffix)).ToArray();
             viewer.RefreshPlaybackModeChoices(Labels());
-            Assert.Equal(mode, selector.SelectedIndex);
-            var first = selector.ItemsSource;
+            Assert.Equal(mode, selector.SelectedChoice);
+            var first = selector.ChoiceLabels;
             viewer.RefreshPlaybackModeChoices(Labels());
-            Assert.Same(first, selector.ItemsSource); // ordinary interaction ticks do not churn choices
+            Assert.Same(first, selector.ChoiceLabels); // ordinary interaction ticks do not churn choices
             Texts.Initialize(); // same code, refreshed global catalog snapshot
             viewer.RefreshPlaybackModeChoices(Labels());
-            Assert.Same(first, selector.ItemsSource); // unchanged catalog content does not churn choices
-            Assert.Equal(Labels(), Assert.IsType<string[]>(selector.ItemsSource));
-            Assert.Equal(mode, selector.SelectedIndex);
+            Assert.Same(first, selector.ChoiceLabels); // unchanged catalog content does not churn choices
+            Assert.Equal(Labels(), Assert.IsType<string[]>(selector.ChoiceLabels));
+            Assert.Equal(mode, selector.SelectedChoice);
             Assert.Same(preferences, Get<GalleryPlaybackPreferences>(viewer, "_playbackPreferences"));
             Assert.False(Get<bool>(viewer, "_updatingPlaybackControls"));
         }
-        Assert.True(changes > 0);
-        Assert.Equal(0, unguarded);
+        Assert.Equal(0, choicesMade);
         Assert.Equal(0, preferenceWrites);
         Set(viewer, "_updatingPlaybackControls", true);
         viewer.RefreshPlaybackModeChoices(new[] { "Manual", "Slideshow" });
@@ -190,7 +185,7 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
         slideshow.Start();
         var timer = new DispatcherTimer(); // remains stopped; no dispatcher loop runs
         var raw = new TextBlock { Text = "provider: errno=42 / сырой / ü" };
-        Set(viewer, "_playbackMode", new ComboBox());
+        Set(viewer, "_playbackMode", new CascadingMenu());
         Set(viewer, "_playbackPreferences", new GalleryPlaybackPreferences(GalleryPlaybackMode.Slideshow));
         Set(viewer, "_slideshow", slideshow);
         Set(viewer, "_interactionTimer", timer);
@@ -255,7 +250,7 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
         string refresh = source[source.IndexOf("    private void RefreshPlaybackControls()", StringComparison.Ordinal)..
             source.IndexOf("    private static void SetToggleLabel(", StringComparison.Ordinal)];
         Assert.Contains("RefreshPlaybackModeChoices(new[]", refresh);
-        Assert.Contains("SequenceEqual(labels, StringComparer.Ordinal)", refresh);
+        Assert.Contains("SequenceEqual(labels, StringComparer.Ordinal)", ReadSource("Desktop/Controls/CascadingMenu.cs"));
         Assert.DoesNotContain("_playbackLabelsLanguage", source);
         Assert.DoesNotContain("GalleryViewerText.Get", source);
         foreach (string forbidden in new[] { "ConfigurePlayback(", "ChangePlaybackPreferences(", ".SetMode(",

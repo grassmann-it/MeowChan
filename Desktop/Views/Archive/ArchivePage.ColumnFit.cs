@@ -36,6 +36,10 @@ public partial class ArchivePage
         PopupToggle.Prepare(ArchiveMediaColumnsButton);
         InitializeToolbarPopupAnchor(ArchiveResultActions);
         InitializeToolbarPopupAnchor(ReaderMediaTools);
+        ArchiveResultActions.UseOverflowSubmenu(ArchiveThreadColumnsButton, () => CommandCatalog.Label("table.choose-columns"),
+            () => BuildArchiveColumnItems(ArchiveThreadTable, null), "columns");
+        ReaderMediaTools.UseOverflowSubmenu(ArchiveMediaColumnsButton, () => CommandCatalog.Label("table.choose-columns"),
+            () => BuildArchiveColumnItems(ArchiveMediaGrid, null), "columns");
         // Tunnel: the table's own selection menu would otherwise take the request first. Column headers are not focusable, so the
         // keyboard reaches the same commands through the "Columns…" button.
         foreach (DataGrid grid in new[] { ArchiveThreadTable, ArchiveMediaGrid })

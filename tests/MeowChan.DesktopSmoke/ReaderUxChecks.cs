@@ -543,11 +543,8 @@ internal static class ReaderUxChecks
                 results.SelectedItem = selected;
                 await Program.WaitUntilAsync(() => !page.IsBusy);
                 await page.MediaLoadTask;
-                Button trigger = SmokeActionClick.ArchiveMenu(page);
-                await Program.WaitUntilAsync(() => GalleryActionIsReachable(trigger));
-                SmokeActionClick.Execute(trigger);
-                await Program.WaitUntilAsync(() => trigger.ContextMenu is { IsOpen: true });
-                ContextMenu menu = trigger.ContextMenu!;
+                ItemsControl menu = SmokeActionClick.OpenArchiveMenu(page);
+                await Program.WaitUntilAsync(() => SmokeActionClick.IsOpen(menu));
                 MenuItem action = menu.Items.OfType<MenuItem>()
                     .Single(item => AutomationProperties.GetAutomationId(item) == "gallery.open-results");
                 await Program.WaitUntilAsync(() => GalleryActionIsReachable(action),
@@ -559,7 +556,7 @@ internal static class ReaderUxChecks
                 try
                 {
                     RawKeyboardInput.Press(TopLevel.GetTopLevel(action)!, Key.Enter);
-                    await Program.WaitUntilAsync(() => !menu.IsOpen);
+                    await Program.WaitUntilAsync(() => !SmokeActionClick.IsOpen(menu));
                 }
                 finally { action.Click -= ObserveGalleryClick; }
                 Require(galleryClicks == 1, "Enter did not activate exactly one list-origin gallery menu entry.");
@@ -581,7 +578,7 @@ internal static class ReaderUxChecks
                     "List-origin gallery close lost the search or page.");
                 Require(results.SelectedItems!.OfType<ArchiveThreadRow>().Select(row => row.Summary.Id).SequenceEqual([selected.Summary.Id]),
                     "List-origin gallery close changed the selected result.");
-                Require(trigger.ContextMenu?.IsOpen != true, "Returning from the list-origin gallery reopened the Archive menu.");
+                Require(!SmokeActionClick.IsOpen(menu), "Returning from the list-origin gallery reopened the Archive menu.");
                 Control? focus = window.FocusManager?.GetFocusedElement() as Control;
                 string focusState = $"type={focus?.GetType().Name}; id={focus?.Name}; bounds={focus?.Bounds}; "
                     + $"visible={focus?.IsEffectivelyVisible}; focusable={focus?.Focusable}; inResults={focus != null && results.IsVisualAncestorOf(focus)}";
@@ -815,20 +812,22 @@ internal static class ReaderUxChecks
             await Program.WaitUntilAsync(() => favorite.DataContext is ArchiveThreadRow row
                 && row.ThreadFavorite == marked && row.CanToggleThreadFavorite,
                 () => $"Thread favorite state has not settled to {marked} for {id}");
-            bool underMore = bar.OverflowHost?.Children.Contains(threadMenu) == true;
-            if (underMore) bar.More!.IsChecked = true;
-            await Program.WaitUntilAsync(() => GalleryActionIsReachable(threadMenu));
-            SmokeActionClick.Execute(threadMenu);
-            Button anchor = underMore ? bar.More! : threadMenu;
-            await Program.WaitUntilAsync(() => anchor.ContextMenu is { IsOpen: true });
-            ContextMenu menu = anchor.ContextMenu!;
+            ItemsControl menu;
+            if (bar.IsInOverflow(threadMenu)) menu = SmokeActionClick.OpenToolbarSubmenu(bar, threadMenu);
+            else
+            {
+                await Program.WaitUntilAsync(() => GalleryActionIsReachable(threadMenu));
+                SmokeActionClick.Execute(threadMenu);
+                menu = threadMenu.ContextMenu!;
+            }
+            await Program.WaitUntilAsync(() => SmokeActionClick.IsOpen(menu));
             MenuItem entry = menu.Items.OfType<MenuItem>()
                 .Single(item => AutomationProperties.GetAutomationId(item) == "thread.favorite-toggle");
             string label = Texts.T(labelKey);
             Require(Equals(entry.Header, label) && AutomationProperties.GetName(entry) == label && entry.IsEffectivelyEnabled,
                 $"The Thread menu favorite entry must offer '{label}' in {Texts.Language}.");
             SmokeActionClick.Execute(entry);
-            menu.Close();
+            SmokeActionClick.Close(menu);
         }
     }
 

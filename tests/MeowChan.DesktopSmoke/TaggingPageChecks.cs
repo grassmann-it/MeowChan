@@ -632,17 +632,26 @@ internal static class TaggingPageChecks
         Require(((TaggingGroupChoice)tagging.GroupBox.SelectedItem!).Label == Texts.T("tagging.page.group.all"), "Missing All groups default.");
         Require(tagging.Actions.Items.Contains(tagging.GroupManageButton), "Group management is missing from the queue toolbar.");
         ToggleButton pageMore = tagging.Actions.More ?? throw new InvalidOperationException("The page has no More button.");
-        if (tagging.Actions.OverflowHost!.Children.Contains(tagging.GroupManageButton))
+        if (tagging.Actions.IsInOverflow(tagging.GroupManageButton))
         {
             pageMore.IsChecked = true;
             await SettleAsync(window);
+            var groupMenu = (CascadingMenu)tagging.Actions.OverflowPresentation(tagging.GroupManageButton);
+            Require(groupMenu.Row.IsAttachedToVisualTree() && groupMenu.Row.IsEffectivelyVisible,
+                "Group management is missing from page More.");
+            Press(groupMenu.Row, Key.Right);
+            await Program.WaitUntilAsync(() => groupMenu.Row.IsSubMenuOpen);
+            groupMenu.Row.Close();
+            pageMore.IsChecked = false;
         }
-        Require(tagging.GroupManageButton.IsAttachedToVisualTree() && tagging.GroupManageButton.IsEffectivelyVisible,
-            "Group management is unreachable.");
-        Press(tagging.GroupManageButton, Key.Enter);
-        await Program.WaitUntilAsync(() => tagging.GroupManageButton.ContextMenu is { IsOpen: true });
-        tagging.GroupManageButton.ContextMenu!.Close();
-        pageMore.IsChecked = false;
+        else
+        {
+            Require(tagging.GroupManageButton.IsAttachedToVisualTree() && tagging.GroupManageButton.IsEffectivelyVisible,
+                "Group management is unreachable.");
+            Press(tagging.GroupManageButton, Key.Enter);
+            await Program.WaitUntilAsync(() => tagging.GroupManageButton.ContextMenu is { IsOpen: true });
+            tagging.GroupManageButton.ContextMenu!.Close();
+        }
         CheckGroupMenu(namedGroup: false);
 
         string longName = new('W', 48);

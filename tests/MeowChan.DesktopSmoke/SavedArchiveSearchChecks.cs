@@ -343,11 +343,11 @@ internal static partial class SavedArchiveSearchChecks
     }
     private static async Task<SavedArchiveSearchesDialog> OpenAsync(MainWindow owner, ArchivePage page, bool save, Evidence log)
     {
-        Button trigger = SmokeActionClick.ArchiveMenu(page);
-        await ClickAsync(trigger, log, "Open the Archive menu");
-        await Program.WaitUntilAsync(() => trigger.ContextMenu is { IsOpen: true });
+        ItemsControl menu = SmokeActionClick.OpenArchiveMenu(page);
+        await Program.WaitUntilAsync(() => SmokeActionClick.IsOpen(menu));
+        log.Note("observed control event", "Open the Archive menu", new { control = menu.GetType().Name });
         string id = save ? "archive.saved-searches.save-current" : "archive.saved-searches.open-manager";
-        MenuItem item = trigger.ContextMenu!.Items.OfType<MenuItem>()
+        MenuItem item = menu.Items.OfType<MenuItem>()
             .Single(candidate => AutomationProperties.GetAutomationId(candidate) == id);
         await Program.WaitUntilAsync(() => item.IsEffectivelyVisible && item.Bounds.Width > 0);
         await ClickAsync(item, log, save ? "Save freezes applied A and focuses the name editor"

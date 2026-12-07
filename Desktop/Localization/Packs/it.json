@@ -2004,6 +2004,7 @@
     "gallery.read": "Leggi post",
     "gallery.list": "Elenco",
     "gallery.allVersions": "Tutte le versioni salvate",
+    "gallery.versionScope": "Versioni",
     "gallery.earlierVersion": "Versione salvata precedente",
     "gallery.latestVersions": "Ultima versione salvata",
     "gallery.context": "Post",

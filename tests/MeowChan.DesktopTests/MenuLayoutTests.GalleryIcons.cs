@@ -117,28 +117,28 @@ public sealed partial class MenuIconLayoutTests
             AssertAt(16, view, menu);
             Assert.False(playback.Focusable);
             Assert.False(view.Focusable);
-            ComboBox mode = ById<ComboBox>(menu, "GalleryPlaybackModeSelector");
-            ComboBox order = ById<ComboBox>(menu, "GallerySlideshowOrder");
+            CascadingMenu mode = ById<CascadingMenu>(menu, "GalleryPlaybackModeSelector");
+            CascadingMenu order = ById<CascadingMenu>(menu, "GallerySlideshowOrder");
             ToggleButton pictureOnly = ById<ToggleButton>(menu, "gallery.slideshow-picture-only");
             var seconds = ById<NumericUpDown>(menu, "GallerySlideshowSecondsInput");
-            ComboBox videos = ById<ComboBox>(menu, "GallerySlideshowVideoRuleSelector");
+            CascadingMenu videos = ById<CascadingMenu>(menu, "GallerySlideshowVideoRuleSelector");
             foreach (var language in Texts.Languages)
             {
                 Texts.SetLanguage(language.Code);
                 Settle(menu);
                 Assert.Equal(Texts.T("viewer.playback.group.playback"), playback.Text);
                 Assert.Equal(Texts.T("viewer.playback.group.view"), view.Text);
-                CheckSetting(mode, "viewer.playback.menu.mode");
-                CheckSetting(order, "viewer.playback.order");
+                CheckChoice(mode, "viewer.playback.menu.mode");
+                CheckChoice(order, "viewer.playback.order");
                 CheckSetting(seconds, "viewer.playback.menu.seconds");
-                CheckSetting(videos, "viewer.playback.menu.videos");
+                CheckChoice(videos, "viewer.playback.menu.videos");
             }
             Assert.True(repeat.Focus(NavigationMethod.Directional));
             Press(repeat, Key.Down);
             Assert.True(mode.IsKeyboardFocusWithin);
-            Press(mode, Key.Down);
+            Press(mode.Row, Key.Down);
             Assert.True(order.IsKeyboardFocusWithin);
-            Press(order, Key.Down);
+            Press(order.Row, Key.Down);
             Assert.True(pictureOnly.IsFocused);
             Press(pictureOnly, Key.Down);
             Assert.True(seconds.IsKeyboardFocusWithin);
@@ -147,7 +147,7 @@ public sealed partial class MenuIconLayoutTests
             Assert.Equal(value + 1, seconds.Value);
             Press(seconds, Key.Down);
             Assert.True(videos.IsKeyboardFocusWithin);
-            Press(videos, Key.Up);
+            Press(videos.Row, Key.Up);
             Assert.True(seconds.IsKeyboardFocusWithin);
             Press(seconds, Key.Escape);
             Assert.False(viewer.IsOverflowOpen);
@@ -166,9 +166,17 @@ public sealed partial class MenuIconLayoutTests
 
             Assert.True(viewer.SetSlideshowMenuOpen(true));
             Settle(viewer.SlideshowSettingsPanel);
-            Assert.Same(mode, ById<ComboBox>(viewer.SlideshowSettingsPanel, "GalleryPlaybackModeSelector"));
+            Assert.Same(mode, ById<CascadingMenu>(viewer.SlideshowSettingsPanel, "GalleryPlaybackModeSelector"));
             Assert.Same(playback, ById<TextBlock>(viewer.SlideshowSettingsPanel, "GalleryMenuPlayback"));
             viewer.SetSlideshowMenuOpen(false);
+
+            void CheckChoice(CascadingMenu choice, string resource)
+            {
+                Assert.Equal(Texts.T(resource), choice.Row.Header);
+                Assert.Equal(choice.ChoiceLabels[choice.SelectedChoice], Part<TextBlock>(choice.Row, "PART_CurrentValue").Text);
+                Assert.True(Part<IconGlyph>(choice.Row, "PART_ExpandIcon").IsEffectivelyVisible);
+                Assert.Single(choice.Row.Items.OfType<MenuItem>(), item => item.IsChecked && item.ToggleType == MenuItemToggleType.Radio);
+            }
 
             void CheckSetting(Control input, string resource)
             {

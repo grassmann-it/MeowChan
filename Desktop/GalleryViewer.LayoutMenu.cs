@@ -265,8 +265,7 @@ internal sealed partial class GalleryViewer
 
     private static bool TryToggleLayoutFromMenu(KeyEventArgs e, FlyoutBase flyout)
     {
-        if (ShortcutService.IsCapturing || e.Source is Visual source && source.GetSelfAndVisualAncestors()
-            .OfType<ComboBox>().Any(box => box.IsDropDownOpen)) return false;
+        if (ShortcutService.IsCapturing || CascadingMenu.OwnsKey(e)) return false;
         using var context = EffectiveShortcutBindings.EnterKeyContext("gallery");
         if (!CommandBindings.Matches(e, GalleryLayoutMenu.OpenCommandId)) return false;
         flyout.Hide();

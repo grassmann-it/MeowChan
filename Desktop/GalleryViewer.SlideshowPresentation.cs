@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -15,9 +14,7 @@ namespace MeowChan.Desktop;
 
 internal sealed partial class GalleryViewer
 {
-    private readonly ComboBox _slideshowOrderInput = new() { Name = "GallerySlideshowOrder", MinWidth = 120 };
-    private readonly TextBlock _slideshowOrderCaption = new();
-    private Grid _slideshowOrderRow = null!;
+    private readonly CascadingMenu _slideshowOrderInput = new() { Name = "GallerySlideshowOrder" };
     private readonly ToggleButton _pictureOnlyToggle = new() { Name = "GallerySlideshowPictureOnly" };
     private readonly TextBlock _pictureOnlyHelp = new()
     {
@@ -37,13 +34,10 @@ internal sealed partial class GalleryViewer
 
     private void InitializeSlideshowPresentationSettings()
     {
-        _slideshowOrderRow = AddPlaybackSetting(_slideshowOrderInput, _slideshowOrderCaption);
-        AutomationProperties.SetLabeledBy(_slideshowOrderInput, _slideshowOrderCaption);
-        _slideshowOrderInput.SelectionChanged += (_, _) =>
-        {
-            if (!_updatingPlaybackControls && _slideshowOrderInput.SelectedIndex is >= 0 and <= 2)
-                ChangePlaybackPreferences(_playbackPreferences with { Order = (GallerySlideshowOrder)_slideshowOrderInput.SelectedIndex });
-        };
+        _slideshowHome.Children.Add(_slideshowOrderInput);
+        InitializePlaybackChoice(_slideshowOrderInput);
+        _slideshowOrderInput.ChoiceSelected += index =>
+            ChangePlaybackPreferences(_playbackPreferences with { Order = (GallerySlideshowOrder)index });
         AddOverflowItem(_pictureOnlyToggle, "gallery.slideshow-picture-only", check: true, keepOpen: true,
             label: () => GalleryPlaybackCatalog.Get("viewer.playback.pictureOnly"), host: _slideshowHome, iconKey: "image");
         _slideshowHome.Children.Add(_pictureOnlyHelp);
@@ -54,9 +48,9 @@ internal sealed partial class GalleryViewer
     private void RefreshSlideshowPresentationSettings()
     {
         bool slideshow = _playbackPreferences.Mode == GalleryPlaybackMode.Slideshow;
-        _slideshowOrderRow.IsVisible = _pictureOnlyToggle.IsVisible = slideshow;
+        _slideshowOrderInput.IsVisible = _pictureOnlyToggle.IsVisible = slideshow;
         _pictureOnlyToggle.IsChecked = _playbackPreferences.PictureOnly;
-        SetSettingLabel(_slideshowOrderCaption, GalleryPlaybackCatalog.Get("viewer.playback.order"));
+        _slideshowOrderInput.Present(GalleryPlaybackCatalog.Get("viewer.playback.order"));
         string orderHelp = GalleryPlaybackCatalog.Get("viewer.playback.orderHelp");
         ToolTip.SetTip(_slideshowOrderInput, orderHelp);
         AutomationProperties.SetHelpText(_slideshowOrderInput, orderHelp);
@@ -65,10 +59,7 @@ internal sealed partial class GalleryViewer
             GalleryPlaybackCatalog.Get("viewer.playback.order.reverse"),
             GalleryPlaybackCatalog.Get("viewer.playback.order.shuffle")
         ];
-        if (_slideshowOrderInput.ItemsSource is not string[] current || !current.SequenceEqual(labels, StringComparer.Ordinal))
-            _slideshowOrderInput.ItemsSource = labels;
-        if (_slideshowOrderInput.SelectedIndex != (int)_playbackPreferences.Order)
-            _slideshowOrderInput.SelectedIndex = (int)_playbackPreferences.Order;
+        _slideshowOrderInput.SetChoices(labels, (int)_playbackPreferences.Order);
 
         string help = GalleryPlaybackCatalog.Get("viewer.playback.pictureOnlyHelp");
         ToolTip.SetTip(_pictureOnlyToggle, help);

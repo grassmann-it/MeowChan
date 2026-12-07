@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -44,9 +45,11 @@ internal static class ThirdPartyThreadArchiveMenu
         return target;
     }
 
-    internal static void Present(ContextMenu menu, Uri? target)
+    internal static void Present(ContextMenu menu, Uri? target) => Present(menu.Items.OfType<MenuItem>(), target);
+
+    internal static void Present(IEnumerable<MenuItem> items, Uri? target)
     {
-        if (target == null || menu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, Id)) is not { } action)
+        if (target == null || items.FirstOrDefault(item => Equals(item.Tag, Id)) is not { } action)
             return;
 
         void Update()
