@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Input;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -105,10 +106,13 @@ internal static class DownloadsFeedbackChecks
                 menu.Hide();
             }
         }
-        var scroll = (ScrollViewer)window.AdmissionFlyoutForTests.Content!;
+        ScrollViewer scroll = ReportViewport(window);
         await Program.WaitUntilAsync(() => window.AdmissionFlyoutForTests.IsOpen && scroll.IsEffectivelyVisible && scroll.Bounds.Height > 0);
         return scroll;
     }
+
+    internal static ScrollViewer ReportViewport(MainWindow window) => ((Control)window.AdmissionFlyoutForTests.Content!)
+        .GetLogicalDescendants().OfType<ScrollViewer>().Single(scroll => scroll.Name == "AdmissionResultsScroll");
 
     internal static TextBox Report(ScrollViewer scroll) => scroll.GetVisualDescendants().OfType<TextBox>()
         .Single(box => AutomationProperties.GetAutomationId(box) == "admission.results");

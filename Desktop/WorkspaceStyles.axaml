@@ -2668,6 +2668,13 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="BorderThickness" Value="0" />
     </Style>
+    <Style Selector="Button.panel-close:disabled">
+        <Setter Property="Opacity" Value="0.75" />
+    </Style>
+    <Style Selector="Button.panel-close:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
     <!-- detail-action (ActionLabelRow, Tom 05.12.2026): an action of a details row that shows icon and label while the row has room and
          only its icon when it does not. Without the label it is the icon-square (16 icon, 7 + 7 padding, 1 + 1 edge = the input height),
          with it the label follows the icon inside the same padding. The row decides which labels show; nothing here caps a width. -->
@@ -2863,6 +2870,10 @@
     <Style Selector="ToggleButton.reader-tool-toggle:checked:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="ToggleButton.reader-tool-toggle:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <Style Selector="ToggleButton.header-icon.surface-toggle:checked Path.header-icon">
         <Setter Property="RenderTransform" Value="rotate(180deg)" />

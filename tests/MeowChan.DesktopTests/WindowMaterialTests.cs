@@ -255,7 +255,7 @@ public sealed class WindowMaterialTests
     {
         var slider = new WindowMaterialPreferences(WindowMaterialMode.Mica, 60, false, true);
         Assert.Equal(90, WindowMaterialPolicy.WithThemeHint(slider, 0.90).Opacity);
-        Assert.Equal(60, WindowMaterialPolicy.WithThemeHint(slider, 0.72).Opacity);
+        Assert.Equal(72, WindowMaterialPolicy.WithThemeHint(slider, 0.72).Opacity);
         // No hint leaves the user's slider alone; an explicit maximum asks for an opaque surface.
         Assert.Equal(60, WindowMaterialPolicy.WithThemeHint(slider, null).Opacity);
         Assert.Equal(100, WindowMaterialPolicy.WithThemeHint(slider, 1.0).Opacity);

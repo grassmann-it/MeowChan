@@ -146,7 +146,8 @@ public sealed class UnhandledErrorsTests
         Assert.Contains("await StopAfterDetachAsync(StopAsync);", Source("Desktop/GalleryVideoPlayer.cs"));
         Assert.Contains("UnhandledErrors.TryRecover(error, \"media.grid.key\")", Source("Desktop/Views/Media/MediaPage.cs"));
         Assert.Equal(2, Count(Source("Desktop/Views/Media/MediaSelectionTagDialog.cs"), "UnhandledErrors.TryRecover(error, \"media.selection.tags.add\")"));
-        Assert.Contains("UnhandledErrors.TryRecover(error, \"inspector.gallery\")", Source("Desktop/Shell/MainWindow.ReaderActions.cs"));
+        Assert.Contains("OpenActions.Start(() => OpenGalleryAsync(target.Lead, origin: InspectorMoreActions), \"inspector.gallery\")",
+            Source("Desktop/Shell/MainWindow.InspectorActions.cs"));
         string program = Source("Program.cs");
         Assert.Contains("UnhandledErrors.Install(failHard: false);", program);
         Assert.Contains("UnhandledErrors.Install(failHard: true);", Source("Program.Development.cs"));

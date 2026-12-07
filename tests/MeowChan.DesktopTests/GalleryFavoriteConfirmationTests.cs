@@ -29,6 +29,7 @@ public sealed class GalleryFavoriteConfirmationTests
         internal Harness()
         {
             Set("_favoriteConfirmPanel", new Border());
+            Set("_favoriteConfirmScrim", new Border());
             Set("_favoriteConfirmTitle", new TextBlock());
             Set("_favoriteConfirmHint", new TextBlock());
             Set("_favoriteConfirmClose", new Button());

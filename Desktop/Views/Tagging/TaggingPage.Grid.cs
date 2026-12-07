@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -26,8 +27,9 @@ namespace MeowChan;
 public sealed partial class TaggingPage
 {
     private readonly ListBox _grid = new TaggingResultList() { Name = "TaggingGrid", SelectionMode = SelectionMode.Multiple, Classes = { "workspace-selection-bar" }, IsVisible = false };
-    private readonly RadioButton _listViewAction = new() { Name = "TaggingListView", GroupName = "TaggingView" };
-    private readonly RadioButton _gridViewAction = new() { Name = "TaggingGridView", GroupName = "TaggingView" };
+    private static long _nextViewGroup;
+    private readonly RadioButton _listViewAction = new() { Name = "TaggingListView" };
+    private readonly RadioButton _gridViewAction = new() { Name = "TaggingGridView" };
     private TaggingViewMode _viewMode = TaggingViewMode.List;
     private ContextMenuHost? _gridMenuHost;
     private bool _rendering;
@@ -58,6 +60,9 @@ public sealed partial class TaggingPage
 
     private void InitializeGrid()
     {
+        // Named Avalonia radio groups can share state while detached. Each page owns a separate pair.
+        string viewGroup = "TaggingView" + Interlocked.Increment(ref _nextViewGroup);
+        _listViewAction.GroupName = _gridViewAction.GroupName = viewGroup;
         ApplyTileAppearance(force: true);
         ThemeRuntime.FollowApplied(this, () => ApplyTileAppearance());
         ActualThemeVariantChanged += (_, _) => ApplyTileAppearance();

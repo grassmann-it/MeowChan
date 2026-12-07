@@ -1727,9 +1727,10 @@ namespace MeowChan
                 candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
                 ApplyDesignEffectsDraft(candidate);
                 candidate.WorkspaceMode = SelectedWorkspaceMode?.Value ?? _config.WorkspaceMode;
-                if (CompactDensity != _initialCompactDensity || (_importedReadingFontSize != null && candidate.WorkspaceMode != _initialWorkspaceMode))
+                bool viewChanged = WorkViewSetting.Parse(candidate.WorkspaceMode) != WorkViewSetting.Parse(_initialWorkspaceMode);
+                if (CompactDensity != _initialCompactDensity || (_importedReadingFontSize != null && viewChanged))
                     candidate.CompactDensity = CompactDensity;
-                if (PendingImportedReadingFontSize is { } importedSize && (candidate.WorkspaceMode != _initialWorkspaceMode || importedSize != _initialReadingFontSize))
+                if (PendingImportedReadingFontSize is { } importedSize && (viewChanged || importedSize != _initialReadingFontSize))
                     candidate.ReadingFontSize = importedSize;
                 SaveDesignTokenDraft(candidate);
                 candidate.StatsHeaderGraph = SelectedStatsHeaderGraph?.Value ?? _config.StatsHeaderGraph;

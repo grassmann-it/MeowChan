@@ -58,9 +58,9 @@ public sealed record PersonalAppearance
         DensityPercent = Clamp(DensityPercent, DensityPercentMinimum, DensityPercentMaximum),
         ReaderFontDip = Clamp(ReaderFontDip, ReaderFontDipMinimum, ReaderFontDipMaximum),
         ReaderLineHeightPercent = Clamp(ReaderLineHeightPercent, ReaderLineHeightPercentMinimum, ReaderLineHeightPercentMaximum),
-        UiFontFamily = NormalizeFontFamily(UiFontFamily),
-        ReadingFontFamily = NormalizeFontFamily(ReadingFontFamily),
-        MonoFontFamily = NormalizeFontFamily(MonoFontFamily),
+        UiFontFamily = NormalizeFontChoice(UiFontFamily),
+        ReadingFontFamily = NormalizeFontChoice(ReadingFontFamily),
+        MonoFontFamily = NormalizeFontChoice(MonoFontFamily),
     };
 
     /// <summary>Whether an area holds any personal choice.</summary>
@@ -84,6 +84,9 @@ public sealed record PersonalAppearance
     };
 
     private static int? Clamp(int? value, int minimum, int maximum) => value is { } number ? Math.Clamp(number, minimum, maximum) : null;
+
+    private static string? NormalizeFontChoice(string? name) =>
+        SystemFontCatalog.IsSystemChoice(name) ? SystemFontCatalog.SystemChoice : NormalizeFontFamily(name);
 
     internal static string? NormalizeFontFamily(string? name)
     {

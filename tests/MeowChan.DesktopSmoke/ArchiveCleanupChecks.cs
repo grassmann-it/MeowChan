@@ -223,10 +223,19 @@ internal static class ArchiveCleanupChecks
         // the cleanup, so the durable baseline is taken once that write has landed.
         await Program.WaitUntilAsync(() => HintSeenStored(profile), () => "Archive hint preference not stored yet");
         var protectedBefore = Durable(profile);
-        Button entry = owner.ArchivePage.FindControl<Button>("ArchiveCleanupOpen")
-            ?? throw new InvalidOperationException("Archive cleanup entry is missing.");
-        Require(entry.IsVisible && entry.IsEnabled, "Archive cleanup entry is unavailable.");
-        entry.Focus(); Click(entry);
+        Button entry = owner.ArchivePage.FindControl<Button>("ArchivePageMenu")
+            ?? throw new InvalidOperationException("The Archive page menu is missing.");
+        void OpenCleanup()
+        {
+            Require(entry.IsEffectivelyVisible && entry.IsEnabled && entry.Focus(NavigationMethod.Tab), "The Archive page menu is unavailable.");
+            SmokeActionClick.Execute(entry);
+            ContextMenu menu = entry.ContextMenu is { IsOpen: true } opened ? opened
+                : throw new InvalidOperationException("The Archive page menu did not open.");
+            MenuItem action = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "archive.cleanup"));
+            Require(action.IsEffectivelyEnabled, "The Archive cleanup command is unavailable.");
+            SmokeActionClick.Execute(action);
+        }
+        OpenCleanup();
         await Program.WaitUntilAsync(() => owner.OwnedWindows.OfType<ArchiveCleanupDialog>().Any());
         ArchiveCleanupDialog dialog = owner.OwnedWindows.OfType<ArchiveCleanupDialog>().Single(); await Ready(dialog);
         await CheckSelectionSummaryAsync(dialog, 0, 0);
@@ -234,19 +243,12 @@ internal static class ArchiveCleanupChecks
         Capture(dialog, "real-preview"); Click(dialog, "Close");
         await Program.WaitUntilAsync(() => !owner.OwnedWindows.Contains(dialog));
         Require(File.Exists(Path.Combine(Media(profile, "102"), "asset0.bin")), "Closing preview deleted real media.");
-        // Focus returns to the entry while it is on the header bar; a view or a narrow window that moved it under the bar's "More"
-        // returns focus to that "More" instead (A19, ArchivePage.ActionOriginFocusTarget), never to the hidden entry.
-        ActionToolBar header = entry.GetLogicalAncestors().OfType<ActionToolBar>().First();
-        bool direct = entry.GetVisualAncestors().Contains(header) && ReferenceEquals(TopLevel.GetTopLevel(entry), owner);
-        Control returnTarget = direct ? entry : header.More ?? throw new InvalidOperationException("The overflowed entry has no More.");
-        Require(ReferenceEquals(owner.ArchivePage.ActionOriginFocusTarget(entry), returnTarget), "The page names another focus target for the entry.");
-        Console.WriteLine("SMOKE archive cleanup entry " + (direct ? "on the header bar" : "under More") + "; focus returns to " + returnTarget.Name + ".");
-        await Program.WaitUntilAsync(() => entry.IsEnabled && ReferenceEquals(owner.FocusManager?.GetFocusedElement(), returnTarget),
-            () => "entry enabled " + entry.IsEnabled + ", visible " + entry.IsEffectivelyVisible + ", direct " + direct + ", focused "
-                + (owner.FocusManager?.GetFocusedElement() is Control focused ? focused.GetType().Name + "#" + focused.Name : "none")
-                + ", owner active " + owner.IsActive);
-        await CheckFocusAsync(owner, returnTarget, "entry-return");
-        Click(entry); await Program.WaitUntilAsync(() => owner.OwnedWindows.OfType<ArchiveCleanupDialog>().Any());
+        Require(ReferenceEquals(owner.ArchivePage.ActionOriginFocusTarget(entry), entry), "The page menu must take focus back.");
+        await Program.WaitUntilAsync(() => entry.IsEnabled && ReferenceEquals(owner.FocusManager?.GetFocusedElement(), entry),
+            () => "Cleanup focus after close: " + (owner.FocusManager?.GetFocusedElement() as Control)?.Name);
+        await CheckFocusAsync(owner, entry, "entry-return");
+        OpenCleanup();
+        await Program.WaitUntilAsync(() => owner.OwnedWindows.OfType<ArchiveCleanupDialog>().Any());
         dialog = owner.OwnedWindows.OfType<ArchiveCleanupDialog>().Single(); await Ready(dialog);
         foreach (var (thread, reason) in Annotated)
             await CheckAnnotatedRowAsync(dialog, thread, reason);

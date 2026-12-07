@@ -235,7 +235,7 @@ public sealed class OverlayFrameTests
         Assert.DoesNotContain("e.Key == Key.Escape", exportDialog);
         Assert.Contains("OverlayFrame.Attach(ReaderLinkDialog, CloseExternalLinkDialog)", links);
         Assert.Contains("OverlayFrame.TryHandleEscape(e, () => CloseConfirmation(focusReset: true))", statistics);
-        Assert.Contains("OverlayFrame.TryHandleEscape(e, () => Close(restoreFocus: true))", surface);
+        Assert.Contains("OverlayFrame.TryHandleEscape(e, () => Close(restoreFocus: true, NavigationMethod.Tab))", surface);
         Assert.DoesNotContain("Key.Escape", surface);
     }
 

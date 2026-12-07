@@ -259,10 +259,10 @@ public partial class ArchivePage : UserControl
         CancellationToken token = loading.Token;
         // The shown thread still owns its media scan until a replacement thread is committed.
         CancelReaderMediaActivation(); ClosePreview();
-        _busy = true;
         ResourceId? selected = _selectedThread;
         int pageSize = _archivePageSize;
         bool committed = false;
+        _busy = true;
         // Everything after _busy is set runs inside the try: a failure here must reach the finally that clears it,
         // or every reader and list action would stay disabled.
         try

@@ -117,7 +117,7 @@ internal static class SystemNotificationCatalog
             "Exporte fertig: {0}"),
         ("systemNotify.problem.title",
             "MeowChan needs your attention",
-            "MeowChan braucht Ihre Aufmerksamkeit"),
+            "MeowChan braucht deine Aufmerksamkeit"),
         ("systemNotify.problem.count",
             "Problems in background work: {0}",
             "Probleme bei Hintergrundarbeit: {0}")

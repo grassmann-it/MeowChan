@@ -1,4 +1,3 @@
-using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using MeowChan.Desktop.WorkViews;
@@ -15,31 +14,17 @@ public sealed class MediaBooruOverflowRegistrationTests
         Assert.Contains("WorkViewElement.SetId(_booruOpen, \"media.toolbar.booru\")", view);
         Assert.Contains("WorkViewElement.SetId(_sizeOverviewTool, \"media.toolbar.size-overview\")", view);
         Assert.Contains("WorkViewElement.SetId(_panelToggle, \"media.toolbar.panel\")", view);
-        Match overflow = Regex.Match(view,
-            @"private List<Control> HeaderOverflow\(\) => Overflowed\((?<controls>.*?)\)\s*\.Where",
+        Match controls = Regex.Match(view, @"private Button\[\] PageHeaderTools\(\) =>\s*\[(?<controls>.*?)\];",
             RegexOptions.Singleline);
-        Assert.True(overflow.Success, "HeaderOverflow must keep one explicit registered control list.");
-        Assert.Equal(
-            new[]
-            {
-                "_layoutButton", "_focus", "_refresh", "_shuffle",
-                "_exportAll", "_sizeOverviewTool", "_booruOpen", "_queueWalk", "_taggingPageOpen", "_queueAll",
-                "_tagAllMatches", "_stampAllMatches", "_mediaFolders", "_collections", "_albums"
-            },
-            Regex.Matches(overflow.Groups["controls"].Value, @"\b_[A-Za-z][A-Za-z0-9]*\b")
-                .Select(match => match.Value)
-                .ToArray());
-        Assert.Contains("UpdateMore(_more, HeaderOverflow())", view);
-        Match opening = Regex.Match(view,
-            @"\(\(MenuFlyout\)_more\.Flyout!\)\.Opening.*?\n\s*};\s*\n\s*\(\(MenuFlyout\)_selMore",
-            RegexOptions.Singleline);
-        Assert.True(opening.Success, "The header More opening handler must remain source-visible.");
-        Assert.Equal(1, Regex.Matches(opening.Value, @"\bHeaderOverflow\(\)").Count);
-        Assert.Contains("List<Control> items = HeaderOverflow();", opening.Value);
-        Assert.Contains("UpdateMore(_more, items);", opening.Value);
-        Assert.Contains("FillMore((MenuFlyout)_more.Flyout!, items);", opening.Value);
+        Assert.True(controls.Success);
+        Assert.Contains("_booruOpen", controls.Groups["controls"].Value);
+        Assert.Contains("CustomizableHeaderTools() => [.. PageHeaderTools(), _layoutButton, _shuffle]", view);
+        Assert.Contains("HeaderOverflow() => CustomizableHeaderTools().Where(WorkViewGate.HiddenByView)", view);
+        Assert.Contains("List<Control> headerItems = HeaderOverflow();", view);
+        Assert.Contains("UpdateMore(_more, headerItems);", view);
+        Assert.Contains("FillMore((MenuFlyout)_more.Flyout!, HeaderOverflow());", view);
         Assert.Contains("WorkViewGate.Apply(_booruOpen, view, stateVisible: !HasFooterNavigation && _canOpenBooru?.Invoke() == true)", view);
-        Assert.Contains("WorkViewGate.Apply(_panelToggle, view, stateVisible: CanTogglePanel)", view);
+        Assert.Contains("_panelToggle.IsVisible = CanTogglePanel;", view);
         Assert.DoesNotContain("AddBooruOverflow", toolbar);
         Assert.DoesNotContain("flyout.Items.Insert", toolbar);
         Assert.All(WorkViewSetting.All, mode =>
@@ -53,8 +38,7 @@ public sealed class MediaBooruOverflowRegistrationTests
         Assert.Contains("if (!_lifetime.IsCancellationRequested && _canOpenBooru?.Invoke() == true)", source);
         Assert.Contains("_booruOpen.Click += (_, _) => InvokeBooruOverflow()", view);
         Assert.Contains("LocalizeBooruOverflow();", view);
-        Assert.Contains("_exportAll, _sizeOverviewTool, _booruOpen,", source);
-        Assert.Contains("_layoutButton, _focus, _sidebarToggles", source);
+        Assert.Contains("private void InvokeBooruOverflow()", source);
     }
 
     private static string Read(string file, [CallerFilePath] string caller = "") =>

@@ -17,7 +17,6 @@ async-void-unguarded	Desktop/Shell/MainWindow.ClipboardMonitor.cs::OnClipboardMo
 async-void-unguarded	Desktop/Shell/MainWindow.DragDrop.cs::OnWorkspaceDrop	1
 async-void-unguarded	Desktop/Shell/MainWindow.HeaderMenu.cs::ChooseThemePreference	1
 async-void-unguarded	Desktop/Shell/MainWindow.Navigation.cs::OnCheckSelectionClick	1
-async-void-unguarded	Desktop/Shell/MainWindow.ReaderActions.cs::OnInspectorHtmlExport	1
 async-void-unguarded	Desktop/Shell/MainWindow.ReaderActions.cs::OnInspectorReadPosts	1
 async-void-unguarded	Desktop/Shell/MainWindow.Updates.cs::OnCheckUpdatesMenuClick	1
 async-void-unguarded	Desktop/Shell/MainWindow.Updates.cs::OnTrayUpdateClick	1
@@ -67,7 +66,6 @@ async-void-unguarded	Desktop/Views/Archive/ArchivePage.ThreadFavorites.cs::OnThr
 async-void-unguarded	Desktop/Views/Archive/ArchivePage.TransferExport.cs::OnTransferExportClick	1
 async-void-unguarded	Desktop/Views/Archive/ArchivePage.TransferPreview.cs::OnTransferPreviewClick	1
 async-void-unguarded	Desktop/Views/Archive/ArchivePage.Unread.cs::OnReaderUnreadReturnClick	1
-async-void-unguarded	Desktop/Views/Archive/ArchivePage.axaml.cs::OnArchiveLayoutClick	1
 async-void-unguarded	Desktop/Views/Archive/ArchivePage.axaml.cs::OnArchiveSplitKeyUp	1
 async-void-unguarded	Desktop/Views/Archive/ArchivePage.axaml.cs::OnArchiveSplitReleased	1
 async-void-unguarded	Desktop/Views/Archive/ArchivePage.axaml.cs::OnFavoritesOverviewClick	1

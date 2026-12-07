@@ -20,12 +20,6 @@ namespace MeowChan.Desktop;
 // Built by WindowChrome.Frame or placed in XAML; it attaches to the window it is shown in.
 public sealed class WindowChromeBar : UserControl
 {
-    // Parsed on first use, never in a static initializer: Geometry.Parse needs the render platform, and a type
-    // initializer that throws without Avalonia would break every caller outside the UI (tests).
-    private static Geometry? _maximizeGeometry;
-    private static Geometry? _restoreGeometry;
-    private static Geometry MaximizeGeometry => _maximizeGeometry ??= Geometry.Parse(WindowChromePolicy.MaximizePath);
-    private static Geometry RestoreGeometry => _restoreGeometry ??= Geometry.Parse(WindowChromePolicy.RestorePath);
     private readonly TextBlock _title;
     private readonly Button _minimize;
     private readonly Button _maximize;
@@ -202,7 +196,7 @@ public sealed class WindowChromeBar : UserControl
             && (_kind != WindowChromeKind.Dialog || window.CanMaximize || window.WindowState == WindowState.Maximized);
         _minimize.IsEnabled = window.CanMinimize;
         _maximize.IsEnabled = WindowChromePolicy.CanToggleMaximize(window.WindowState, window.CanMaximize, window.CanResize);
-        _maximizeIcon.Data = window.WindowState == WindowState.Maximized ? RestoreGeometry : MaximizeGeometry;
+        _maximizeIcon.Data = WindowChromePolicy.MaximizeIcon(window.WindowState == WindowState.Maximized);
         SetLabel(_minimize, "window.minimize");
         SetLabel(_maximize, WindowChromePolicy.MaximizeLabel(window.WindowState));
         SetLabel(_close, "action.close");

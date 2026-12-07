@@ -23,7 +23,7 @@ public sealed class ButtonRoleStyleTests
         foreach (string type in new[] { "Button", "ComboBox" })
         {
             XElement theme = XDocument.Load(Root("Desktop/Theming/Controls/" + type + ".axaml")).Root!
-                .Elements(A + "ControlTheme").Single();
+                .Elements(A + "ControlTheme").Single(controlTheme => (string?)controlTheme.Attribute(X + "Key") == "{x:Type " + type + "}");
             Assert.Equal(activeHeight, (string?)theme.Elements(A + "Setter").Single(setter => (string?)setter.Attribute("Property") == "MinHeight").Attribute("Value"));
         }
         Assert.Equal(activeHeight, Setting("TextBox, NumericUpDown", "MinHeight"));

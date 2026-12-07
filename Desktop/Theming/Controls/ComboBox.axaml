@@ -186,11 +186,9 @@
                             IsVisible="{TemplateBinding IsEditable}" />
 
                         <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto">
-                            <Border Name="GlyphSlotWidth" Width="{DynamicResource Workspace.Icon.Slot.Chevron}" />
+                            <Border Name="GlyphSlotWidth" />
                             <Border Grid.Column="1" Width="{DynamicResource Workspace.Space.12}" />
-                            <controls:IconGlyph Name="DropDownGlyph" Role="chevron-down"
-                                                SlotSize="{DynamicResource Workspace.Icon.Slot.Chevron}"
-                                                Foreground="{DynamicResource Workspace.Muted}" />
+                            <controls:IconGlyph Name="DropDownGlyph" />
                             <Button Name="ClearButton" Grid.ColumnSpan="2"
                                     Theme="{DynamicResource GlyphButton}" MinWidth="0" Padding="0"
                                     HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
@@ -229,6 +227,15 @@
                 </DataValidationErrors>
             </ControlTemplate>
         </Setter>
+
+        <Style Selector="^ /template/ Border#GlyphSlotWidth">
+            <Setter Property="Width" Value="{DynamicResource Workspace.Icon.Slot.Chevron}" />
+        </Style>
+        <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
+            <Setter Property="Role" Value="chevron-down" />
+            <Setter Property="SlotSize" Value="{DynamicResource Workspace.Icon.Slot.Chevron}" />
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        </Style>
 
         <Style Selector="^.clearButton, ^.ClearButton">
             <Style Selector="^:pointerover, ^:focus">

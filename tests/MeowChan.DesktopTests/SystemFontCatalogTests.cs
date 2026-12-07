@@ -145,7 +145,8 @@ public sealed class SystemFontCatalogTests
     public void BothCatalogLimitsArePersistedClampedAndUsedForReading()
     {
         using TempDirectory temp = new();
-        string file = System.IO.Path.Combine(temp.Path, "kdeglobals");
+        using TempDirectory fontConfig = new();
+        string file = System.IO.Path.Combine(fontConfig.Path, "kdeglobals");
         string contents = "[General]\nfont=System,10\n" + new string(' ', 18 * 1024);
         File.WriteAllText(file, contents);
         var config = new Config { SystemFontFamilyLimit = 200, SystemFontConfigKiB = 24 };
@@ -200,7 +201,7 @@ public sealed class SystemFontCatalogTests
     [Fact]
     public void ThePickersAreWiredIntoSaveResetSearchAndTheDraftGuard()
     {
-        Assert.Contains("ApplyFontPickerDraft(candidate)", File.ReadAllText(Path("Desktop/Views/Settings/SettingsEditor.DesignTokens.cs")));
+        Assert.Contains("candidate.PersonalAppearance = WithFontPickerDraft(", File.ReadAllText(Path("Desktop/Views/Settings/SettingsEditor.DesignTokens.cs")));
         string effects = File.ReadAllText(Path("Desktop/Views/Settings/SettingsEditor.Effects.cs"));
         Assert.Contains("LoadFontPickerDraft(config)", effects);
         Assert.Contains("RefreshFontPickerTexts()", effects);

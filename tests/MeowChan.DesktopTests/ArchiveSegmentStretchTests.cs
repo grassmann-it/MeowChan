@@ -112,14 +112,11 @@ public sealed class ArchiveSegmentStretchTests
     }
 
     [Fact]
-    public void ArchiveSegmentsKeepTheirJoinedAlignmentWithinTheNaturalToolbarSlot()
+    public void TheArchivePageMenuOffersBothResultViewsAsOneRadioGroup()
     {
-        XElement[] items = Toolbar("ArchiveResultActions").Elements()
-            .Where(element => !element.Name.LocalName.Contains('.')).TakeLast(2).ToArray();
-
-        // ActionToolBar allocates the spare row width in the control slots. Avalonia otherwise keeps a ToggleButton
-        // at its natural width inside that slot, recreating the large empty gap even though the panel is stretched.
-        Assert.All(items, item => Assert.Equal("Stretch", (string?)item.Attribute("HorizontalAlignment")));
+        string source = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.ActionToolBar.cs"));
+        Assert.Contains(".Radio(\"archive.view\", \"archive.view.list\"", source);
+        Assert.Contains(".Radio(\"archive.view\", \"archive.view.table\"", source);
     }
 
     [Fact]

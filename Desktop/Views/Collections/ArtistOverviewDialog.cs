@@ -3,7 +3,6 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
-using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using MeowChan.Desktop.Controls;
@@ -65,13 +64,7 @@ internal sealed class ArtistOverviewDialog : Window
         close.Click += (_, _) => Close();
         open.Click += (_, _) => OpenSelected();
         list.SelectionChanged += (_, _) => open.IsEnabled = list.SelectedItem is ArtistOverviewRow;
-        list.DoubleTapped += (_, _) => OpenSelected();
-        list.KeyDown += (_, args) =>
-        {
-            if (args.Key != Key.Enter) return;
-            args.Handled = true;
-            OpenSelected();
-        };
+        ListRowActions.OnActivate(list, OpenSelected);
         Control? header = rows.Count > 0 ? DialogSections.Subtitle(Texts.T("tags.artist.intro")) : null;
         Control body = rows.Count == 0
             ? DialogFrame.Body(WorkspaceEmptyState.Create("ArtistOverviewEmpty", Texts.T("tags.artist.empty")))

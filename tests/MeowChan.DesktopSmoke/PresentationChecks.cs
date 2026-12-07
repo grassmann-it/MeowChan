@@ -230,7 +230,7 @@ internal static class PresentationChecks
         Border inspector = window.FindControl<Border>("WorkspaceInspector")!;
         Grid intake = window.FindControl<Grid>("DownloadsIntake")!;
         Button status = DownloadsFeedbackChecks.Status(window);
-        ScrollViewer resultViewport = (ScrollViewer)window.AdmissionFlyoutForTests.Content!;
+        ScrollViewer resultViewport = DownloadsFeedbackChecks.ReportViewport(window);
         Border downloads = window.FindControl<Border>("DownloadsPanel")!;
         string? draft = input.Text;
         try

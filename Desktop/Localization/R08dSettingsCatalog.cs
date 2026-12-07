@@ -231,7 +231,7 @@ internal static class R08dSettingsCatalog
         ("settings.font.mono", "Monospace font", "Festbreitenschrift"),
         ("settings.font.monoHint", "Used for code and fixed-width text.", "Wird für Code und Text mit fester Zeichenbreite verwendet."),
         ("settings.font.note", "The system font follows your platform: Segoe UI Variable on Windows, the system font on macOS, the configured desktop font on Linux. The font list is read when you first open a picker.",
-            "Die Systemschrift folgt Ihrer Plattform: Segoe UI Variable unter Windows, die Systemschrift unter macOS, die eingestellte Desktop-Schrift unter Linux. Die Schriftliste wird beim ersten Öffnen einer Auswahl gelesen."),
+            "Die Systemschrift folgt deiner Plattform: Segoe UI Variable unter Windows, die Systemschrift unter macOS, die eingestellte Desktop-Schrift unter Linux. Die Schriftliste wird beim ersten Öffnen einer Auswahl gelesen."),
         ("settings.designTokens.motion", "Animation duration", "Animationsdauer"),
         ("settings.designTokens.motionHint", "Default {0}%, range {1}–{2}%. At 0% transitions are instant. Limit {3} ms per transition.",
             "Standard {0} %, Bereich {1}–{2} %. Bei 0 % erfolgen Übergänge sofort. Höchstens {3} ms pro Übergang."),

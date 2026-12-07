@@ -38,8 +38,9 @@ public partial class PluginsPage
         _migrationWindow?.Close();
     }
 
-    private async void OnReviewBundledRepairsClick(object? sender, RoutedEventArgs e) =>
-        await RunRepairReviewAsync((sender as Button)?.Tag as BundledChangeOffer, C<Button>("PluginsReviewRepairs"));
+    private void OnReviewBundledRepairsClick(object? sender, RoutedEventArgs e) =>
+        OpenActions.Start(() => RunRepairReviewAsync((sender as Button)?.Tag as BundledChangeOffer,
+            C<Button>("PluginsReviewRepairs")), "plugins.bundled.review");
 
     /// <summary>
     /// Why the review dialog cannot open right now, as a text key, or null. Visibility and routing are the caller's

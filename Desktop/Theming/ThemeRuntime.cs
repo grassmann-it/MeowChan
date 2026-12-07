@@ -11,7 +11,6 @@ using Avalonia.Threading;
 using MeowChan.Desktop.Effects;
 using MeowChan.Desktop.Motion;
 using Avalonia.VisualTree;
-using MeowChan.Desktop.Motion;
 using Serilog;
 
 namespace MeowChan.Desktop.Theming;

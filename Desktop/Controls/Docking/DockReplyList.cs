@@ -4,7 +4,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
-using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -47,18 +46,10 @@ internal sealed class DockReplyList : Grid
         Children.Add(_heading);
         Children.Add(_list);
         Children.Add(_empty);
-        _list.DoubleTapped += (_, e) =>
+        ListRowActions.OnActivate(_list, () =>
         {
-            if (_list.SelectedItem is not InspectorReplyRef reply) return;
-            e.Handled = true;
-            open(reply.Id, _list);
-        };
-        _list.KeyDown += (_, e) =>
-        {
-            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || _list.SelectedItem is not InspectorReplyRef reply) return;
-            e.Handled = true;
-            open(reply.Id, _list);
-        };
+            if (_list.SelectedItem is InspectorReplyRef reply) open(reply.Id, _list);
+        });
         Show(null, null);
     }
 

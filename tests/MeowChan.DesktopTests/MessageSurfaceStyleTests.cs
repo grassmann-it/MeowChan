@@ -24,7 +24,11 @@ public sealed class MessageSurfaceStyleTests
         Assert.Equal("{DynamicResource Workspace." + edge + "}", Setting(selector, "BorderBrush"));
         Assert.Equal("{StaticResource Workspace.Inset.Message}", Setting(selector, "Padding"));
         // Edge width and radius come from the shared base rule, so all four follow the tokens together.
-        string shared = (string)Assert.Single(Styles().Where(style => ((string?)style.Attribute("Selector"))!.StartsWith("Border.workspace-section,"))).Attribute("Selector")!;
+        XElement sharedRule = Assert.Single(Styles(), style => ((string?)style.Attribute("Selector"))!.StartsWith("Border.workspace-section,")
+            && style.Elements(A + "Setter").Any(setter => (string?)setter.Attribute("Property") == "CornerRadius"));
+        Assert.Equal("1", (string?)Assert.Single(sharedRule.Elements(A + "Setter"), setter =>
+            (string?)setter.Attribute("Property") == "BorderThickness").Attribute("Value"));
+        string shared = (string)sharedRule.Attribute("Selector")!;
         Assert.Contains(selector + ",", shared + ",");
     }
 

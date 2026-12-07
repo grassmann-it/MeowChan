@@ -195,7 +195,9 @@ public sealed class MenuItemTemplateQuickWinTests
         Assert.DoesNotContain("MenuItemDisabledExpandIconForeground", raw, StringComparison.Ordinal);
 
         XDocument doc = XDocument.Load(path);
-        XElement[] disabledStyles = doc.Descendants(A + "Style")
+        XElement[] disabledStyles = doc.Descendants(A + "ControlTheme")
+            .Where(theme => (string?)theme.Attribute("TargetType") == "MenuItem")
+            .SelectMany(theme => theme.Elements(A + "Style"))
             .Where(style => (string?)style.Attribute("Selector") == "^:disabled")
             .ToArray();
         Assert.Equal(2, disabledStyles.Length);

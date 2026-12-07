@@ -5,7 +5,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 
@@ -13,14 +12,6 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
-    // Parsed on first use from the UI path, never in a static initializer: Geometry.Parse needs the render platform, and
-    // tests reach static MainWindow members (e.g. ApphostFixturePluginEnabled) without Avalonia set up. An initializer here
-    // made MainWindow's type initializer throw "Unable to locate IPlatformRenderInterface" for them.
-    private static Geometry? _maximizeGeometry;
-    private static Geometry? _restoreGeometry;
-    private static Geometry MaximizeGeometry => _maximizeGeometry ??= Geometry.Parse(WindowChromePolicy.MaximizePath);
-    private static Geometry RestoreGeometry => _restoreGeometry ??= Geometry.Parse(WindowChromePolicy.RestorePath);
-
     // The shell's drawn marks that XAML cannot name (P6): the "more" icon of the application menu, the close icons of the
     // feedback banner and the details panel. Their geometry is built when first shown (WorkspaceIcons).
     private void InitializeGlyphIcons()
@@ -135,7 +126,7 @@ public partial class MainWindow
         minimize.IsEnabled = CanMinimize;
         maximize.IsEnabled = WindowState == WindowState.FullScreen ? CanMaximize
             : WindowChromePolicy.CanToggleMaximize(WindowState, CanMaximize, CanResize);
-        WindowMaximizeIcon.Data = maximized ? RestoreGeometry : MaximizeGeometry;
+        WindowMaximizeIcon.Data = WindowChromePolicy.MaximizeIcon(maximized);
         SetWindowControlLabel(minimize, "window.minimize");
         SetWindowControlLabel(maximize, WindowChromePolicy.MaximizeLabel(WindowState));
         SetWindowControlLabel(WindowCloseButton, "action.close");

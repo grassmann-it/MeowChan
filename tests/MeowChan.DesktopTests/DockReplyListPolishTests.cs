@@ -161,10 +161,10 @@ public sealed class DockReplyListPolishTests : IDisposable
             window.UpdateLayout();
             Assert.Equal(new Thickness(2, 0, 0, 0), item0.BorderThickness);
 
-            list.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
-                new PointerEventArgs(InputElement.PointerReleasedEvent, list, SyntheticMouse, null, default, 0,
+            item0.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
+                new PointerEventArgs(InputElement.PointerReleasedEvent, item0, SyntheticMouse, null, default, 0,
                     PointerPointProperties.None, KeyModifiers.None))
-            { Source = list });
+            { Source = item0 });
             Assert.Single(opened);
             Assert.Equal(("4246", (Control)list), opened[0]);
 

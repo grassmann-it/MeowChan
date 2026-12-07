@@ -146,8 +146,9 @@ internal static class TrayHostChecks
     {
         List<string> expected = [CommandLabel("app.show")];
         if (statisticsEntry != null) expected.Add(statisticsEntry);
-        expected.AddRange([CommandLabel("location.open-folder"), CommandLabel("watch.import-clipboard"), pause, "",
-            CommandLabel("navigation.status"), CommandLabel("navigation.settings"), "", CommandLabel("app.quit")]);
+        expected.AddRange([CommandLabel("location.open-folder"), CommandLabel("watch.import-clipboard"), pause, ""]);
+        if (statisticsEntry is null) expected.Add(CommandLabel("navigation.status"));
+        expected.AddRange([CommandLabel("navigation.settings"), "", CommandLabel("app.quit")]);
 
         using DBusConnection connection = new(DBusAddress.Session!);
         await connection.ConnectAsync();

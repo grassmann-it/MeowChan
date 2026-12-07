@@ -35,8 +35,6 @@ public sealed class WorkViewArchiveTests
         { "archive.filters.zone", Presence.Overflow, Presence.Overflow, Presence.Direct },
         { "archive.filters.applied", Presence.Required, Presence.Required, Presence.Required },
         { "archive.results.bar", Presence.Required, Presence.Required, Presence.Required },
-        { "archive.results.layout-list", Presence.Required, Presence.Required, Presence.Required },
-        { "archive.results.layout-table", Presence.Required, Presence.Required, Presence.Required },
         { "archive.results.gallery", Presence.Direct, Presence.Direct, Presence.Direct },
         { "archive.results.open-in-media", Presence.Overflow, Presence.Direct, Presence.Direct },
         { "archive.results.favorites", Presence.Overflow, Presence.Direct, Presence.Direct },
@@ -44,7 +42,6 @@ public sealed class WorkViewArchiveTests
         { "archive.results.export", Presence.Overflow, Presence.Overflow, Presence.Direct },
         { "archive.results.reader-groups", Presence.Overflow, Presence.Overflow, Presence.Direct },
         { "archive.results.saved-searches", Presence.Overflow, Presence.Overflow, Presence.Direct },
-        { "archive.results.bookmarks", Presence.Overflow, Presence.Overflow, Presence.Direct },
     };
 
     [Theory, MemberData(nameof(Matrix))]

@@ -75,8 +75,7 @@
                                 </TextBlock>
                                 <controls:IconGlyph Name="PART_ExpandIcon" Grid.Column="3" Role="chevron-right"
                                                     SlotSize="{DynamicResource Workspace.Icon.Slot.Chevron}"
-                                                    Margin="{DynamicResource Workspace.Inset.ChevronBefore}"
-                                                    Foreground="{DynamicResource Workspace.Muted}" />
+                                                    Margin="{DynamicResource Workspace.Inset.ChevronBefore}" />
                             </Grid>
                         </Border>
                         <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}"
@@ -99,6 +98,9 @@
         </Setter>
         <Style Selector="^:selected /template/ Border#PART_LayoutRoot">
             <Setter Property="Background" Value="{DynamicResource MenuItemPointeroverBackground}" />
+        </Style>
+        <Style Selector="^ /template/ controls|IconGlyph#PART_ExpandIcon">
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
         </Style>
         <Style Selector="^:selected /template/ controls|IconGlyph#PART_ExpandIcon">
             <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />

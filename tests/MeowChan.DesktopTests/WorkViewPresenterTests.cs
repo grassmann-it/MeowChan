@@ -20,10 +20,10 @@ public sealed class WorkViewPresenterTests
         foreach (WorkView view in WorkViewSetting.All)
         {
             OverflowMode expected = view == WorkView.Barebones ? OverflowMode.Always : OverflowMode.AsNeeded;
-            // Every Downloads view prefers Columns under More when the complete row does not fit.
+            // The Downloads row offers Columns directly in every work view. Physical width still governs an AsNeeded slot.
             Assert.True(WorkViewPresenter.ApplyToolBarItem(columns, view));
-            Assert.Equal(OverflowMode.Always, ToolBar.GetOverflowMode(columns));
-            Assert.True(columns.GetValue(ActionToolBar.PreferOverflowProperty));
+            Assert.Equal(OverflowMode.AsNeeded, ToolBar.GetOverflowMode(columns));
+            Assert.False(columns.GetValue(ActionToolBar.PreferOverflowProperty));
             Assert.False(WorkViewPresenter.ApplyToolBarItem(plain, view));
             Assert.Equal(OverflowMode.Never, ToolBar.GetOverflowMode(plain));
             Assert.True(WorkViewPresenter.ApplyToolBarItem(later, view, "archive.results.other"));
@@ -31,9 +31,9 @@ public sealed class WorkViewPresenterTests
             Assert.False(ActionToolBar.GetOmitted(columns));
         }
         // R6: a non-default state brings an overflowed item back onto the bar.
-        WorkViewPresenter.ApplyToolBarItem(columns, WorkView.Barebones, nonDefaultState: true);
-        Assert.Equal(OverflowMode.AsNeeded, ToolBar.GetOverflowMode(columns));
-        Assert.False(columns.GetValue(ActionToolBar.PreferOverflowProperty));
+        WorkViewPresenter.ApplyToolBarItem(later, WorkView.Barebones, "archive.results.other", nonDefaultState: true);
+        Assert.Equal(OverflowMode.AsNeeded, ToolBar.GetOverflowMode(later));
+        Assert.False(later.GetValue(ActionToolBar.PreferOverflowProperty));
     }
 
     [Fact]

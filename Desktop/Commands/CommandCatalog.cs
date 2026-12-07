@@ -81,7 +81,7 @@ public static class CommandCatalog
         new("media.label.green", "command.media.label.green", "Label: green", "Farblabel: Grün", "tag", "8", CommandScope.Media | CommandScope.Gallery, new[] { "media-rating" }),
         new("media.label.blue", "command.media.label.blue", "Label: blue", "Farblabel: Blau", "tag", "9", CommandScope.Media | CommandScope.Gallery, new[] { "media-rating" }),
         new("media.label.clear", "command.media.label.clear", "Remove label", "Farblabel entfernen", "tag", null, CommandScope.Media | CommandScope.Gallery, new[] { "media-rating" }),
-        new("post-bookmarks.open-manager", "bookmarks.title", "Post bookmarks", "Post-Lesezeichen", "book-open", "Primary+Alt+B", CommandScope.Application, new[] { "app-menu", "reader-toolbar" }),
+        new("post-bookmarks.open-manager", "bookmarks.title", "Post bookmarks", "Post-Lesezeichen", "book-open", "Primary+B", CommandScope.Application, new[] { "app-menu", "reader-toolbar" }),
         new("post-bookmarks.edit-post", "bookmarks.edit", "Add / edit post bookmark…", "Post-Lesezeichen hinzufügen / bearbeiten…", "edit-2", null, CommandScope.Reader, new[] { "reader-post-menu" }),
         new("post-bookmarks.open-target", "bookmarks.open", "Open exact local post", "Exakten lokalen Post öffnen", "corner-up-right", null, CommandScope.Dialog, new[] { "post-bookmarks" }),
         new("post-bookmarks.save", "bookmarks.save", "Save bookmark", "Lesezeichen speichern", "save", null, CommandScope.Dialog, new[] { "post-bookmarks" }),

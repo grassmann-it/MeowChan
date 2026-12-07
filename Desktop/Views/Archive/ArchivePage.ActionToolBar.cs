@@ -258,8 +258,6 @@ public partial class ArchivePage
     internal Control? ActionOriginFocusTarget(Control? origin)
     {
         if (origin == null) return null;
-        // A-AR: the two menu buttons are stable anchors; their actions return focus to the menu that opened them.
-        if (ReferenceEquals(origin, ArchivePageMenu)) return ArchivePageMenu;
         if (ReferenceEquals(origin, ArchivePageMenu)) return ArchivePageMenu;
         // A-AR: an administrative action that lives in the page menu (its legacy button is omitted) returns there.
         if (origin is Button && !origin.IsEffectivelyVisible

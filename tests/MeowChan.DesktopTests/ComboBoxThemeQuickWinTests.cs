@@ -162,7 +162,7 @@ public sealed class ComboBoxThemeQuickWinTests
             SetPseudoClass(combo, ":focus-visible", true);
             Settle(window);
             AssertState("ComboBoxSelectorFocusBorderBrush", accent);
-            SetPseudoClass(combo, ":focus", false);
+            SetPseudoClass(combo, ":focus-visible", false);
 
             SetPseudoClass(combo, ":pressed", true);
             Settle(window);

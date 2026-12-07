@@ -13,6 +13,7 @@ namespace MeowChan.DesktopTests;
 // ui-ne4 (Opus screen review r14, 06.12.2026, findings 6, 7, 11): the gallery's chrome beside the open side panel. The footer is one even surface
 // (no seam where the picture ends), the rating is shown once (the panel's row, not the badge on the picture as well) and the pager stays on the
 // toolbar's centre whatever the right region carries. The live check in light and dark is the gallery-toolbar smoke (RequirePostPanelChrome).
+[Collection("Gallery viewer construction")]
 public sealed class GalleryPanelChromeTests
 {
     private const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic;

@@ -769,7 +769,7 @@ public sealed class ActionToolBarPanel : StackPanel
         }
         // Auto columns and PageHeader can ask for natural size before assigning a real slot. Their probe must not close
         // an open popup or move the keyboard. Arrange supplies the width if no finite measure follows.
-        _needsArrangedProjection = _hasPreferredOverflow && double.IsPositiveInfinity(availableSize.Width);
+        _needsArrangedProjection = double.IsPositiveInfinity(availableSize.Width);
         double width = LayoutActions(owner, items, availableSize.Width, commit: !_needsArrangedProjection);
         return new Size(width, height);
     }
@@ -869,14 +869,17 @@ public sealed class ActionToolBarPanel : StackPanel
         _overflowed[single] = false;
         // A popup row uses different styles. Reuse its last inline width during the projection.
         double direct = ActionOverflowLayout.BarWidth(items.Length, _itemWidths, _groups, _segments, _visible, _overflowed);
-        if (direct <= available) return direct;
+        bool returning = _overflow.Contains(items[single]) && ToolBar.GetOverflowMode(items[single]) == OverflowMode.AsNeeded;
+        double reentryRoom = owner.UsesLabelTiers ? ToolbarLabelTiers.OverflowReturnRoom : owner.OverflowHysteresis;
+        if (direct + (returning ? reentryRoom : 0) <= available) return direct;
 
-        // If a second optional action can give the popup enough room, keep both under More.
+        // Keep both under More when removing a second action prevents an overflowing or premature return.
         _overflowed[single] = true;
         for (int k = items.Length - 1; k >= 0; k--)
         {
             int i = owner.PrioritizedOverflow ? _order[k] : k;
-            if (!_visible[i] || _modes[i] != OverflowMode.AsNeeded || i == single || _segments[i]) continue;
+            if (!_visible[i] || i == single || _segments[i] || ActionToolBar.IsRequiredInline(items[i])
+                || ToolBar.GetOverflowMode(items[i]) != OverflowMode.AsNeeded) continue;
             _overflowed[i] = true;
             double occupied = ActionOverflowLayout.BarWidth(items.Length, _itemWidths, _groups, _segments, _visible, _overflowed) + moreWidth;
             if (occupied <= available) return occupied;

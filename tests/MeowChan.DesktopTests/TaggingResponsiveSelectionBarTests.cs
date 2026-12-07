@@ -491,8 +491,8 @@ public sealed class TaggingResponsiveSelectionBarTests
         using IDisposable state = PreserveGlobalState();
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
-        string mediaDir = Path.Combine(profile.Path, "media");
-        Directory.CreateDirectory(mediaDir);
+        using TempDirectory media = new();
+        string mediaDir = media.Path;
         new Config { AutomaticUpdateChecks = false, SaveUrlsOnExit = false, DownloadPath = mediaDir }.SaveConfig(profile.Path);
         DesktopSessionHost host = new(profile.Path, []);
         TaggingPage? page = null;

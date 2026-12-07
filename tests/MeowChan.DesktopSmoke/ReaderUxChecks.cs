@@ -663,7 +663,7 @@ internal static class ReaderUxChecks
         {
             foreach (string layout in new[] { "List", "Table" })
             {
-                SmokeActionClick.Execute(page.FindControl<Button>("ArchiveLayout" + layout)!);
+                SmokeActionClick.SetArchiveView(page, layout);
                 await Program.WaitUntilAsync(() => page.ArchiveLayoutPreference == layout);
                 DataGrid table = page.FindControl<DataGrid>("ArchiveThreadTable")!;
                 ListBox cards = page.FindControl<ListBox>("ArchiveThreads")!;
@@ -747,7 +747,7 @@ internal static class ReaderUxChecks
         {
             await SmokeCleanup.RunAsync(failureBeforeCleanup, async () =>
             {
-                SmokeActionClick.Execute(page.FindControl<Button>("ArchiveLayout" + originalLayout)!);
+                SmokeActionClick.SetArchiveView(page, originalLayout);
                 await Program.WaitUntilAsync(() => page.ArchiveLayoutPreference == originalLayout);
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in ReaderUxChecks: " + exception));
         }
@@ -838,7 +838,7 @@ internal static class ReaderUxChecks
             foreach (string code in new[] { "en", "de" })
             {
                 if (page.ArchiveLayoutPreference != layout)
-                    SmokeActionClick.Execute(page.FindControl<Button>("ArchiveLayout" + layout)!);
+                    SmokeActionClick.SetArchiveView(page, layout);
                 await Program.WaitUntilAsync(() => page.ArchiveLayoutPreference == layout && !page.IsBusy);
                 Texts.SetLanguage(code);
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
@@ -1017,7 +1017,7 @@ internal static class ReaderUxChecks
         finally
         {
             if (page.ArchiveLayoutPreference != originalLayout)
-                SmokeActionClick.Execute(page.FindControl<Button>("ArchiveLayout" + originalLayout)!);
+                SmokeActionClick.SetArchiveView(page, originalLayout);
             Texts.SetLanguage(language);
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
         }

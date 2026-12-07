@@ -60,9 +60,11 @@ public sealed class ReaderStateGatesAndHostingTests
 
     // Gates that read a visibility on purpose, none of them a button's: the two live shortcuts act "where the live bar is shown" (the status line follows the
     // reader's tab and the page that owns it, and is Required in every work view); CanCheckReaderUpdate asks whether the page itself is on screen (a timer, not
-    // a command); CanExportResults reads the export dialog's modal state. Anything new must be gated on state.
+    // a command); CanExportResults and CanUpdateDialog read a dialog lifetime. CanShowReaderBookmarks checks the reader pane
+    // itself so the shell can fall back to the modal bookmark manager when no inline host is visible.
     private static readonly string[] VisibilityGatesByDesign =
-        ["CanToggleFollowLiveByShortcut", "CanShowNewPostsByShortcut", "CanCheckReaderUpdate", "CanExportResults"];
+        ["CanToggleFollowLiveByShortcut", "CanShowNewPostsByShortcut", "CanCheckReaderUpdate", "CanExportResults",
+         "CanUpdateDialog", "CanShowReaderBookmarks"];
 
     [Fact]
     public void NoArchivePageCanMemberReadsAControlsVisibility()

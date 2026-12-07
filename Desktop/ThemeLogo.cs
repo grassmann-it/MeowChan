@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Styling;
+using Avalonia.Threading;
 
 namespace MeowChan.Desktop;
 
@@ -140,13 +141,20 @@ internal static class ThemeLogo
     {
         Application? application = Application.Current;
         // The native tray owns its icon separately from the windows, so it receives its own instance.
-        void Apply(object? sender, EventArgs e) => trayIcon.Icon = IconFor(application?.ActualThemeVariant, tray: true);
-        void OnChanged() => trayIcon.Icon = IconFor(application?.ActualThemeVariant, tray: true);
-        Apply(null, EventArgs.Empty);
+        Dispatcher dispatcher = trayIcon.Dispatcher;
+        bool active = true;
+        void Refresh()
+        {
+            if (active) trayIcon.Icon = IconFor(application?.ActualThemeVariant, tray: true);
+        }
+        void Apply(object? sender, EventArgs e) => Refresh();
+        void OnChanged() => ApplyOn(dispatcher, Refresh);
+        Refresh();
         if (application != null) application.ActualThemeVariantChanged += Apply;
         Changed += OnChanged;
         return new Subscription(() =>
         {
+            active = false;
             if (application != null) application.ActualThemeVariantChanged -= Apply;
             Changed -= OnChanged;
         });
@@ -173,8 +181,14 @@ internal static class ThemeLogo
             snapshot = s_followers.ToArray();
         }
         foreach (WeakReference<Follower> reference in snapshot)
-            if (reference.TryGetTarget(out Follower? follower)) follower.Reapply();
+            if (reference.TryGetTarget(out Follower? follower)) follower.ReapplyOnOwner();
         Changed?.Invoke();
+    }
+
+    private static void ApplyOn(Dispatcher owner, Action apply)
+    {
+        if (owner.CheckAccess()) apply();
+        else owner.Post(apply);
     }
 
     // The weak table keeps the callback while its element is alive, even when the callback captures the element.
@@ -196,6 +210,8 @@ internal static class ThemeLogo
         }
 
         internal void Reapply() => _apply?.Invoke(_element.ActualThemeVariant);
+
+        internal void ReapplyOnOwner() => ApplyOn(_element.Dispatcher, Reapply);
 
         private void OnThemeChanged(object? sender, EventArgs e) => Reapply();
 

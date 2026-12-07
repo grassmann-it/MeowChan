@@ -201,7 +201,10 @@ public partial class PluginsPage
     private void RefreshPluginsMoreButton()
     {
         Button origin = C<Button>("PluginsMoreButton");
-        WorkViewMoreSurface.Configure(origin, WorkViewMoreSurface.Entries(PluginsMoreMenu(origin).ToModel()));
+        WorkViewMoreSurface.Entry[] entries = WorkViewMoreSurface.Entries(PluginsMoreMenu(origin).ToModel());
+        WorkViewMoreSurface.Configure(origin, entries);
+        if (entries.Length > 1)
+            AutomationProperties.SetName(origin, Texts.T("workview.pageActions", C<PageHeader>("PluginsPageHeader").PageName));
         if (!CanUseLists()) origin.IsEnabled = false;
     }
 

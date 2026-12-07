@@ -18,7 +18,8 @@ public sealed class CardClassesTests
     public void TheFlushSectionIsTheSectionSurfaceWithInsetZeroAndTheControlRadius()
     {
         XElement root = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!;
-        XElement shared = Assert.Single(root.Elements(A + "Style"), style => ((string?)style.Attribute("Selector"))!.StartsWith("Border.workspace-section,"));
+        XElement shared = Assert.Single(root.Elements(A + "Style"), style => ((string?)style.Attribute("Selector"))!.StartsWith("Border.workspace-section,")
+            && style.Elements(A + "Setter").Any(setter => (string?)setter.Attribute("Property") == "Background"));
         Assert.Contains("Border.workspace-section-flush", (string)shared.Attribute("Selector")!);
         Assert.Equal("{DynamicResource Workspace.Shape.Radius.Control}", Value(shared, "CornerRadius"));
         Assert.Equal("{DynamicResource Workspace.Panel}", Value(shared, "Background"));

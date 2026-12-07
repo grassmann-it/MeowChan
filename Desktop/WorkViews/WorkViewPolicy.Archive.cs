@@ -42,19 +42,14 @@ public static partial class WorkViewPolicy
         Same("archive.filters.more", WorkViewPage.Archive, WorkViewKind.Section, Collapsed),
         // Results bar: the "Hits …" menu and the view selector stay direct in every view; the pager and range line are data (P).
         Same("archive.results.bar", WorkViewPage.Archive, WorkViewKind.Element, Required),
-        Same("archive.results.menu", WorkViewPage.Archive, WorkViewKind.Action, Required),
-        Same("archive.results.view", WorkViewPage.Archive, WorkViewKind.Element, Required),
         Same("archive.results.count", WorkViewPage.Archive, WorkViewKind.Element, Required),
         Same("archive.results.gallery", WorkViewPage.Archive, WorkViewKind.Action, Direct, "gallery.open-results"),
-        new("archive.results.layout-list", WorkViewPage.Archive, WorkViewKind.Action, Required, Required, Required, OverflowOrder: 10),
-        new("archive.results.layout-table", WorkViewPage.Archive, WorkViewKind.Action, Required, Required, Required, OverflowOrder: 20),
         new("archive.results.open-in-media", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Direct, Direct, "archive.open-results-in-media", OverflowOrder: 25),
         new("archive.results.favorites", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Direct, Direct, "favorites.open", OverflowOrder: 30),
         new("archive.results.columns", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "table.choose-columns", OverflowOrder: 40),
         new("archive.results.export", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "export.open-all-results-html-dialog", OverflowOrder: 50),
         new("archive.results.reader-groups", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "reader-groups.open-manager", OverflowOrder: 60),
         new("archive.results.saved-searches", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "archive.saved-searches.open-manager", OverflowOrder: 70),
-        new("archive.results.bookmarks", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "post-bookmarks.open-manager", OverflowOrder: 80),
         // Every other results action, including ones added later, until it gets a row of its own.
         new("archive.results.other", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 100),
         // Thread table columns (ArchivePage.ThreadColumnKeys).
