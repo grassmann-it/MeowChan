@@ -43,9 +43,10 @@ public sealed class MediaRevalidationTests
     {
         await using RevalidationScenario scenario = await RevalidationScenario.StartAsync(eightKun);
         byte[] changed = ChanImageFixture.AlternateJpeg();
+        Assert.Equal(InitialPayload.Length, changed.Length);
         await File.WriteAllBytesAsync(scenario.CanonicalPath, changed);
 
-        await scenario.NextCheckAsync();
+        await scenario.NextCheckAsync(expectedMediaRequests: 2);
 
         Assert.Equal(2, scenario.Handler.MediaRequests);
         MediaCommitResult restored = await scenario.AssertVerifiedCompletionAsync(InitialPayload);
@@ -201,12 +202,16 @@ public sealed class MediaRevalidationTests
             await _queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
         }
 
-        public async Task NextCheckAsync()
+        public async Task NextCheckAsync(int? expectedMediaRequests = null)
         {
             int expectedWaits = _clock.Waits + 1;
             _clock.Advance();
             await TestWait.UntilAsync(() => _clock.Waits == expectedWaits,
                 "The next real provider check did not complete.");
+            // Same-size changes are queued for background verification after the provider check.
+            if (expectedMediaRequests is int requests)
+                await TestWait.UntilAsync(() => Handler.MediaRequests >= requests,
+                    "The scheduled media verification did not start its repair download.");
             await _queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
         }
 
