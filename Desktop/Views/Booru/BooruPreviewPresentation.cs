@@ -163,7 +163,12 @@ internal sealed class BooruPreviewPresentation : Panel
             {
                 Classes = { "booru-preview-notice" }, HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
-                Child = new TextBlock { TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } }
+                Child = new TextBlock
+                {
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                    TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, IsHitTestVisible = false,
+                    Classes = { "workspace-meta" }
+                }
             };
             Children.Add(_noticePill);
         }

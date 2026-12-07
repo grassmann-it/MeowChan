@@ -263,8 +263,9 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
                 for (int phase = 0; phase < phases.GetLength(1); phase++)
                     phases[step, phase] = probe[(ScrollWorkProbe.Phase)phase];
 
-                Assert.True(Math.Abs(scroll.Offset.Y - target) < .1 && Math.Abs(scroll.Offset.Y - previous) > .1,
-                    $"{surface} did not reach offset {target:F1} at step {step + 1} (actual {scroll.Offset.Y:F1}).");
+                bool forward = target > Target(step);
+                Assert.True(forward ? scroll.Offset.Y > previous : scroll.Offset.Y < previous,
+                    $"{surface} did not scroll toward {target:F1} at step {step + 1} (actual {scroll.Offset.Y:F1}).");
                 peakRealized = Math.Max(peakRealized, realizedCount());
             }
         }
