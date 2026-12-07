@@ -9,6 +9,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Stats;
 using MeowChan.Persistence;
 
 namespace MeowChan.DesktopTests;
@@ -26,72 +27,93 @@ public sealed class FooterStatisticsTests : IDisposable
     [InlineData("en")]
     [InlineData("de")]
     [InlineData("ru")]
-    public void WholeStatisticsFitAtAllWidthsAndOpenDiagnosticsFromAProblem(string language) =>
+    public void TitleBarStatusFollowsPositiveCountsAndRoutesClicks(string language) =>
         DownloadWindowFixture.Run(fixture =>
         {
             MainWindow window = fixture.Window;
-            Button statistics = fixture.Find<Button>("WorkspaceStatisticsButton");
-            FooterStatisticsLine counts = fixture.Find<FooterStatisticsLine>("WorkspaceCounts");
-            TextBlock progress = fixture.Find<TextBlock>("WorkspaceStatusProgress");
-            TextBlock status = fixture.Find<TextBlock>("WorkspaceStatus");
-            Assert.False(counts.IsVisible);
-
-            DesktopThreadEntry thread = DownloadWindowFixture.Thread(1, status: MediaWorkStatus.NeedsIntervention);
-            fixture.ShowThreads([thread with { Snapshot = thread.Snapshot with { Downloads = new(3, 2) } }]);
-            fixture.Find<TextBox>("DownloadSearchInput").Text = "No matching watch";
-            fixture.CallWindow("RefreshSession");
+            Config config = window.SessionHost.Config;
+            config.FooterIoMode = nameof(FooterIoPlacement.Off);
+            config.StatsHeaderGraph = IoStatsDisplay.HeaderGraphText;
+            window.ApplyFooterDisplayPreferences();
+            BooruReviewTestPlatform.Resize(window, 1920);
             fixture.Layout();
-            Assert.Empty(window.VisibleThreads);
+            StackPanel status = fixture.Find<StackPanel>("TitleBarStatus");
+            Grid header = fixture.Find<Grid>("WorkspaceHeader");
+            Button rates = fixture.Find<Button>("TransferSpeed");
+            Button active = fixture.Find<Button>("TitleBarActiveDownloads");
+            Button progress = fixture.Find<Button>("TitleBarStorageProgress");
+            Button problems = fixture.Find<Button>("TitleBarProblems");
+            Border footerStatus = fixture.Find<Border>("WorkspaceStatusBar");
+            Grid footer = fixture.Find<Grid>("WorkspaceBandGrid");
+            Assert.True(config.ShowTitleBarStatus);
+            Assert.True(rates.IsEffectivelyVisible);
+            Assert.False(status.IsVisible || footerStatus.IsVisible);
+            Assert.Equal(2, footer.ColumnDefinitions.Count);
 
             using CancellationTokenSource check = new();
             SetWindowField("_storageCheck", check);
-            SetWindowField("_storageProgress", (0, 1));
             try
             {
-                string totals = Texts.T("downloads.statusSummary", 1, 0, 3, 2);
-                string expectedProgress = Texts.T("footer.statistics.progress", 0, 1);
-                string expectedStorage = Texts.T("footer.statistics.storage");
-                foreach (bool detailed in new[] { false, true })
-                {
-                    window.SessionHost.Config.FooterStatisticsDetailed = detailed;
-                    window.ApplyFooterDisplayPreferences();
-                    foreach (double width in new[] { 800d, 1280d, 1920d })
-                    {
-                        BooruReviewTestPlatform.Resize(window, width);
-                        fixture.Layout();
-                        Assert.True(progress.IsEffectivelyVisible && progress.Opacity == 1);
-                        Assert.Equal(expectedProgress, progress.Text);
-                        Assert.Equal(expectedStorage, status.Text);
-                        Assert.True(progress.TranslatePoint(default, statistics)!.Value.Y
-                            < counts.TranslatePoint(default, statistics)!.Value.Y);
-                        string[] lines = Assert.IsType<string>(ToolTip.GetTip(statistics)).Split(Environment.NewLine);
-                        Assert.Contains(totals, lines);
-                        Assert.Contains(expectedStorage + " " + expectedProgress, lines);
-                        Assert.Contains(Texts.T("footer.statistics.problems") + " · 1", lines);
-                        Assert.Contains(totals, AutomationProperties.GetName(statistics));
+                SetWindowField("_storageProgress", (0, 74));
+                DesktopThreadEntry queuedOnly = DownloadWindowFixture.Thread(1);
+                queuedOnly = queuedOnly with { Snapshot = queuedOnly.Snapshot with { Downloads = new(3, 0) } };
+                fixture.ShowThreads([queuedOnly]);
+                Assert.False(status.IsVisible || footerStatus.IsVisible);
 
-                        TextBlock[] painted = statistics.GetVisualDescendants().OfType<TextBlock>()
-                            .Where(text => text.IsEffectivelyVisible && text.GetSelfAndVisualAncestors().All(visual => visual.Opacity > 0)).ToArray();
-                        Assert.Contains(painted, text => text.Text == "1");
-                        Assert.Contains(painted, text => text.Text == "2");
-                        Assert.Contains(painted, text => text.Text == "3");
-                        Assert.All(painted, text =>
-                        {
-                            Assert.Same(TextTrimming.None, text.TextTrimming);
-                            Rect bounds = new(text.TranslatePoint(default, statistics)!.Value, text.Bounds.Size);
-                            Assert.True(bounds.Width + 1 >= text.DesiredSize.Width);
-                            Assert.True(new Rect(statistics.Bounds.Size).Inflate(1).Contains(bounds));
-                        });
-                        if (width == 1920)
-                            Assert.Equal(detailed, painted.Any(text => text.Text == Texts.T("footer.statistics.queued")));
-                    }
-                }
+                DesktopThreadEntry failed = DownloadWindowFixture.Thread(2, status: MediaWorkStatus.NeedsIntervention);
+                fixture.ShowThreads([queuedOnly with { Snapshot = queuedOnly.Snapshot with { Downloads = new(3, 2) } }, failed]);
+                AssertBadge(active, "2", Texts.Count("footer.statistics.active.count", 2) + Environment.NewLine
+                    + Texts.Count("footer.statistics.queued.count", 3));
+                AssertBadge(problems, "1", Texts.Count("footer.statistics.problems.count", 1));
+                Assert.False(progress.IsEffectivelyVisible);
 
-                Point point = statistics.TranslatePoint(new Point(statistics.Bounds.Width / 2, statistics.Bounds.Height / 2), window)!.Value;
-                window.MouseDown(point, MouseButton.Left);
-                window.MouseUp(point, MouseButton.Left);
+                SetWindowField("_storageProgress", (1, 74));
+                fixture.CallWindow("RefreshWorkspaceStatusText");
+                fixture.Layout();
+                string fraction = Texts.T("footer.statistics.progress", 1, 74);
+                AssertBadge(progress, fraction, Texts.T("footer.statistics.storage") + " " + fraction);
+                Assert.True(BoundsIn(rates, header).Right <= BoundsIn(status, header).Left);
+                Assert.False(footerStatus.IsVisible);
+
+                Click(problems);
                 Assert.Equal(MainWindow.WorkspacePage.Status, window.SelectedPage);
                 Assert.Equal(StatusSegment.Diagnostics, window.StatusSegmentSelected);
+                Click(active);
+                Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+                Click(problems);
+                Click(progress);
+                Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+
+                config.ShowTitleBarStatus = false;
+                window.ApplyFooterDisplayPreferences();
+                fixture.Layout();
+                Assert.False(status.IsVisible);
+                Assert.True(footerStatus.IsEffectivelyVisible);
+                Assert.Equal(3, footer.ColumnDefinitions.Count);
+                Assert.True(fixture.Find<TextBlock>("WorkspaceStatusProgress").IsEffectivelyVisible);
+
+                config.ShowTitleBarStatus = true;
+                window.ApplyFooterDisplayPreferences();
+                fixture.Layout();
+                Assert.True(status.IsEffectivelyVisible);
+                Assert.False(footerStatus.IsVisible);
+                Assert.Equal(2, footer.ColumnDefinitions.Count);
+
+                SetWindowField("_storageProgress", (int.MaxValue - 1, int.MaxValue));
+                fixture.ShowThreads([queuedOnly with { Snapshot = queuedOnly.Snapshot with { Downloads = new(0, int.MaxValue) } }, failed]);
+                BooruReviewTestPlatform.Resize(window, window.MinWidth);
+                fixture.Layout();
+                Assert.False(status.IsVisible);
+                Assert.True(footerStatus.IsEffectivelyVisible);
+                BooruReviewTestPlatform.Resize(window, 1920);
+                fixture.Layout();
+                Assert.True(status.IsEffectivelyVisible);
+                Assert.False(footerStatus.IsVisible);
+
+                SetWindowField("_storageProgress", (0, 74));
+                fixture.ShowThreads([]);
+                Assert.All(status.Children, badge => Assert.False(badge.IsVisible));
+                Assert.False(status.IsVisible || footerStatus.IsVisible);
             }
             finally
             {
@@ -102,6 +124,169 @@ public sealed class FooterStatisticsTests : IDisposable
 
             void SetWindowField(string name, object? value) =>
                 typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, value);
+
+            static Rect BoundsIn(Control control, Visual root) =>
+                new(control.TranslatePoint(default, root)!.Value, control.Bounds.Size);
+
+            void AssertBadge(Button button, string value, string tip)
+            {
+                Assert.True(button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Focusable);
+                Assert.Equal(tip, ToolTip.GetTip(button));
+                Assert.Equal(tip, AutomationProperties.GetName(button));
+                IconLabel content = Assert.IsType<IconLabel>(button.Content);
+                Assert.Equal(value, content.Text);
+                Assert.Contains(content.Label.FontFeatures!, feature => feature.Tag == "tnum");
+                Rect icon = BoundsIn(content.Children[0], window), label = BoundsIn(content.Label, window);
+                Assert.Equal(WorkspaceMetrics.IconCompact, icon.Width);
+                Assert.InRange(Math.Abs(label.Left - icon.Right - WorkspaceMetrics.IconTextGapCompact), 0, 1);
+                Assert.InRange(Math.Abs(icon.Center.Y - label.Center.Y), 0, 1);
+                Assert.True(new Rect(header.Bounds.Size).Inflate(1).Contains(BoundsIn(button, header)));
+            }
+
+            void Click(Button button)
+            {
+                Point point = BoundsIn(button, window).Center;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                fixture.Layout();
+            }
+        }, language: language);
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    [InlineData("ru")]
+    public void WholeStatisticsFitAtAllWidthsAndOpenDiagnosticsFromAProblem(string language) =>
+        DownloadWindowFixture.Run(fixture =>
+        {
+            MainWindow window = fixture.Window;
+            Button statistics = fixture.Find<Button>("WorkspaceStatisticsButton");
+            Grid group = fixture.Find<Grid>("WorkspaceStatisticsGroup");
+            FooterStatisticsLine counts = fixture.Find<FooterStatisticsLine>("WorkspaceCounts");
+            TextBlock progress = fixture.Find<TextBlock>("WorkspaceStatusProgress");
+            TextBlock status = fixture.Find<TextBlock>("WorkspaceStatus");
+            Button downloads = fixture.Find<Button>("DownloadsNavigationButton");
+            Border strip = fixture.Find<Border>("WorkspaceStatusBar");
+            Assert.False(counts.IsVisible);
+            window.SessionHost.Config.ShowTitleBarStatus = false;
+            window.SessionHost.Config.FooterStatusMinWidth = Config.FooterStatusMinWidthMinimum;
+
+            DesktopThreadEntry[] threads = Enumerable.Range(1, 17)
+                .Select(id => DownloadWindowFixture.Thread(id, status: MediaWorkStatus.NeedsIntervention)).ToArray();
+            threads[0] = threads[0] with { Snapshot = threads[0].Snapshot with { Downloads = new(3, 1) } };
+            fixture.ShowThreads(threads);
+            fixture.Find<TextBox>("DownloadSearchInput").Text = "No matching watch";
+            fixture.CallWindow("RefreshSession");
+            fixture.Layout();
+            Assert.Empty(window.VisibleThreads);
+
+            using CancellationTokenSource check = new();
+            SetWindowField("_storageCheck", check);
+            SetWindowField("_storageProgress", (1, 2));
+            try
+            {
+                string totals = Texts.T("downloads.statusSummary", 17, 0, 3, 1);
+                string expectedProgress = Texts.T("footer.statistics.progress", 1, 2);
+                string expectedStorage = Texts.T("footer.statistics.storage");
+                foreach (bool detailed in new[] { false, true })
+                {
+                    window.SessionHost.Config.FooterStatisticsDetailed = detailed;
+                    window.ApplyFooterDisplayPreferences();
+                    foreach (double width in new[] { 800d, 1280d, 1920d })
+                    {
+                        window.SessionHost.Config.FooterIoMode = width == 800 ? "Always" : "Auto";
+                        window.ApplyFooterDisplayPreferences();
+                        BooruReviewTestPlatform.Resize(window, width);
+                        fixture.Layout();
+                        Assert.Equal(width, window.ClientSize.Width, precision: 1);
+                        Assert.True(progress.IsEffectivelyVisible && progress.Opacity == 1);
+                        Assert.Equal(expectedProgress, progress.Text);
+                        Assert.Equal(expectedStorage, status.Text);
+                        Assert.True(progress.TranslatePoint(default, group)!.Value.Y
+                            < counts.TranslatePoint(default, group)!.Value.Y);
+                        string[] lines = Assert.IsType<string>(ToolTip.GetTip(statistics)).Split(Environment.NewLine);
+                        Assert.Contains(totals, lines);
+                        Assert.Contains(expectedStorage + " " + expectedProgress, lines);
+                        Assert.Contains(Texts.T("footer.statistics.problems") + " · 17", lines);
+                        Assert.Contains(totals, AutomationProperties.GetName(statistics));
+
+                        TextBlock[] painted = group.GetVisualDescendants().OfType<TextBlock>()
+                            .Where(text => text.IsEffectivelyVisible && text.GetSelfAndVisualAncestors().All(visual => visual.Opacity > 0)).ToArray();
+                        Assert.Contains(painted, text => text.Text == "1");
+                        Assert.Contains(painted, text => text.Text == "17");
+                        Assert.Contains(painted, text => text.Text == "3");
+                        Assert.All(painted, text =>
+                        {
+                            Assert.Same(TextTrimming.None, text.TextTrimming);
+                            Rect bounds = new(text.TranslatePoint(default, strip)!.Value, text.Bounds.Size);
+                            Assert.True(bounds.Width + 1 >= text.DesiredSize.Width);
+                            Assert.True(new Rect(strip.Bounds.Size).Inflate(1).Contains(bounds));
+                        });
+                        Button[] chips = counts.Children.OfType<Button>().Where(chip => chip.IsEffectivelyVisible).ToArray();
+                        Assert.Equal(3, chips.Length);
+                        AssertChip(chips[0], "17", Texts.Count("footer.statistics.problems.count", 17));
+                        AssertChip(chips[1], "1", Texts.Count("footer.statistics.active.count", 1));
+                        AssertChip(chips[2], "3", Texts.Count("footer.statistics.queued.count", 3));
+                        if (width == 1920)
+                            Assert.Equal(detailed, painted.Any(text => text.Text == Texts.T("footer.statistics.queued")));
+                    }
+                }
+
+                Click(statistics);
+                AssertDiagnosticsOpen();
+                Click(Assert.IsType<Button>(counts.Children[2]));
+                Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+                Click(Assert.IsType<Button>(counts.Children[0]));
+                AssertDiagnosticsOpen();
+                Click(Assert.IsType<Button>(counts.Children[1]));
+                Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+
+                fixture.ShowThreads([]);
+                Assert.False(counts.IsVisible);
+                Assert.All(counts.Children, chip => Assert.False(chip.IsVisible));
+            }
+            finally
+            {
+                SetWindowField("_storageCheck", null);
+                SetWindowField("_storageProgress", null);
+            }
+            return Task.CompletedTask;
+
+            void SetWindowField(string name, object? value) =>
+                typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, value);
+
+            void AssertDiagnosticsOpen()
+            {
+                Assert.Equal(MainWindow.WorkspacePage.Status, window.SelectedPage);
+                Assert.Equal(StatusSegment.Diagnostics, window.StatusSegmentSelected);
+            }
+
+            void AssertChip(Button chip, string number, string tip)
+            {
+                Assert.Equal(1, chip.Opacity);
+                Assert.True(chip.Focusable && chip.IsHitTestVisible);
+                Assert.Equal(tip, ToolTip.GetTip(chip));
+                Assert.Equal(tip, AutomationProperties.GetName(chip));
+                FooterStatisticsLine content = Assert.IsType<FooterStatisticsLine>(chip.Content);
+                StackPanel compact = Assert.IsType<StackPanel>(content.Children[0]);
+                Control icon = compact.Children[0];
+                TextBlock value = Assert.IsType<TextBlock>(compact.Children[1]);
+                Assert.Equal(number, value.Text);
+                Assert.Equal(downloads.FontSize, value.FontSize);
+                Assert.Equal(14, icon.Bounds.Width);
+                Assert.Equal(14, icon.Bounds.Height);
+                Assert.InRange(Math.Abs(icon.TranslatePoint(new Point(0, 7), chip)!.Value.Y
+                    - value.TranslatePoint(new Point(0, value.Bounds.Height / 2), chip)!.Value.Y), 0, 1);
+                Assert.DoesNotContain(value.GetVisualAncestors(), ancestor => ancestor is Viewbox);
+            }
+
+            void Click(Button button)
+            {
+                Point point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                fixture.Layout();
+            }
         }, language: language);
 
     [Fact]
@@ -129,13 +314,22 @@ public sealed class FooterStatisticsTests : IDisposable
     {
         Texts.Initialize();
         string[] keys = FooterSettingsCatalog.Entries.Select(entry => entry.Key)
-            .Where(key => key.StartsWith("footer.statistics.") || key.StartsWith("settings.footer.statistics")).ToArray();
+            .Where(key => key.StartsWith("footer.statistics.") || key.StartsWith("settings.footer.statistics")
+                || key.StartsWith("settings.footer.io") || key.StartsWith("settings.titleBar.status")).ToArray();
         Assert.NotEmpty(keys);
         foreach (string language in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
         {
             Texts.SetLanguage(language);
             Assert.Equal(language, Texts.Language);
-            Assert.All(keys, key => Assert.False(string.IsNullOrWhiteSpace(Texts.Own(key)), $"{language}: {key}"));
+            Assert.All(keys.Where(key => !key.EndsWith(".one") || PluralRules.Category(language, 1) == "one"),
+                key => Assert.False(string.IsNullOrWhiteSpace(Texts.Own(key)), $"{language}: {key}"));
+            foreach (string metric in new[] { "problems", "active", "queued" })
+                Assert.Contains("17", Texts.Count($"footer.statistics.{metric}.count", 17));
+            if (language == "de")
+            {
+                Assert.Equal("17 Probleme", Texts.Count("footer.statistics.problems.count", 17));
+                Assert.Equal("1 aktiver Download", Texts.Count("footer.statistics.active.count", 1));
+            }
         }
     }
 }

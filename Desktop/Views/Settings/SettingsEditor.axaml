@@ -445,6 +445,27 @@
                         <StackPanel x:Name="SettingsInterfaceMoreBody" Spacing="0" Margin="0,8,0,0">
                     <TextBlock Text="{Binding FooterDisplaysLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="TitleBarStatusFieldLabel" Text="{Binding TitleBarStatusLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding TitleBarStatusHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="ShowTitleBarStatusInput" IsChecked="{Binding ShowTitleBarStatus, Mode=TwoWay}" AutomationProperties.Name="{Binding TitleBarStatusLabel}" AutomationProperties.HelpText="{Binding TitleBarStatusHint}" ToolTip.Tip="{Binding TitleBarStatusHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=TitleBarStatusFieldLabel}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="FooterIoFieldLabel" Text="{Binding FooterIoLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding FooterIoHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="FooterIoInput" ItemsSource="{Binding FooterIoChoices}" SelectedItem="{Binding SelectedFooterIo, Mode=TwoWay}" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=FooterIoFieldLabel}" AutomationProperties.Name="{Binding FooterIoLabel}" AutomationProperties.HelpText="{Binding FooterIoHint}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="ShowFooterNetworkFieldLabel" Text="{Binding FooterNetworkLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />

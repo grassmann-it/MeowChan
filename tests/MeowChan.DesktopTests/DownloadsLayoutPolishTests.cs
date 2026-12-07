@@ -151,11 +151,14 @@ public sealed class DownloadsLayoutPolishTests
     }
 
     [Fact]
-    public void FooterStatusStripUsesDynamicTextMetaAndOpensTooltipsAbove()
+    public void FooterStatusStripUsesDynamicTextTokensAndOpensTooltipsAbove()
     {
         XDocument window = LoadMainWindow();
 
-        foreach (string name in new[] { "WorkspaceStatus", "WorkspaceStatusProgress", "WorkspaceStoreWarning", "FooterNetworkRate", "FooterDiskRate" })
+        foreach (string name in new[] { "WorkspaceStatus", "WorkspaceStatusProgress" })
+            Assert.Equal("{DynamicResource Workspace.Type.Caption.Size}", (string?)Named(window, name).Attribute("FontSize"));
+
+        foreach (string name in new[] { "WorkspaceStoreWarning", "FooterNetworkRate", "FooterDiskRate" })
         {
             XElement element = Named(window, name);
             Assert.Equal("{DynamicResource Workspace.Text.Meta}", (string?)element.Attribute("FontSize"));

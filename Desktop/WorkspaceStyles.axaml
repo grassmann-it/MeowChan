@@ -1316,6 +1316,9 @@
          (5.14:1 / 5.72:1 on the fill, 6.84:1 / 7.00:1 on the bar; padding 12,8,12,5 keeps the inset), label Text, icon Accent; selected
          and hovered keeps the bar. -->
     <Style Selector="Button.nav"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /><Setter Property="Padding" Value="11,7" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Nav}" /></Style>
+    <Style Selector="Border.footer-band Button.nav">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" />
+    </Style>
     <Style Selector="Button.nav:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
     </Style>
@@ -2148,9 +2151,6 @@
     </Style>
     <Style Selector="TextBlock.panel-action-label">
         <Setter Property="FontWeight" Value="Normal" />
-    </Style>
-    <Style Selector="Button.footer-statistics TextBlock.panel-action-label">
-        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" />
     </Style>
     <Style Selector="Button.rating-clear">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />

@@ -667,7 +667,9 @@ public sealed class MediaFocusFullscreenTests : IDisposable
     private static void AssertFooter(MainWindow window, bool visible)
     {
         Grid root = window.FindControl<Grid>("WorkspaceRoot")!;
-        Assert.Equal(visible, window.FindControl<Border>("WorkspaceStatusBar")!.IsEffectivelyVisible);
+        Panel status = window.FindControl<Panel>("WorkspaceStatusRow")!;
+        Assert.Equal(visible && status.Children.Any(child => child.IsVisible),
+            window.FindControl<Border>("WorkspaceStatusBar")!.IsEffectivelyVisible);
         Assert.Equal(visible, window.FindControl<Border>("WorkspaceNavigation")!.IsEffectivelyVisible);
         // UIX-12: status strip and navigation share the one footer band row.
         Assert.Equal(3, root.RowDefinitions.Count);

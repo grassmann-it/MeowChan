@@ -28,6 +28,10 @@ public partial class SettingsEditor
     public string FooterDisplaysLabel => Texts.T("settings.footer.displays");
     public string FooterNetworkLabel => IoStatsDisplay.NetworkTitle();
     public string FooterDiskLabel => IoStatsDisplay.DiskTitle();
+    public string FooterIoLabel => Texts.T("settings.footer.io");
+    public string FooterIoHint => Texts.T("settings.footer.io.hint");
+    public string TitleBarStatusLabel => Texts.T("settings.titleBar.status");
+    public string TitleBarStatusHint => Texts.T("settings.titleBar.status.hint");
     public string FooterStatusLabel => Texts.T("settings.footer.statistics");
     public string FooterNetworkHint => Texts.T("settings.footer.network.hint");
     public string FooterDiskHint => Texts.T("settings.footer.disk.hint");
@@ -40,7 +44,7 @@ public partial class SettingsEditor
     public decimal FooterStatusMinWidthMinimum => Config.FooterStatusMinWidthMinimum;
     public decimal FooterStatusMinWidthMaximum => Config.FooterStatusMinWidthMaximum;
 
-    private bool _showFooterNetwork, _showFooterDisk, _footerIconsOnly;
+    private bool _showFooterNetwork, _showFooterDisk, _footerIconsOnly, _showTitleBarStatus;
     private decimal? _footerStatusMinWidth = Config.FooterStatusMinWidthDefault;
     public bool FooterIconsOnly
     {
@@ -67,7 +71,29 @@ public partial class SettingsEditor
         set => SetField(ref _showFooterDisk, value, nameof(ShowFooterDisk));
     }
 
+    public bool ShowTitleBarStatus
+    {
+        get => _showTitleBarStatus;
+        set => SetField(ref _showTitleBarStatus, value, nameof(ShowTitleBarStatus));
+    }
+
     public IReadOnlyList<SettingsChoice> FooterStatisticsChoices { get; private set; } = [];
+    public IReadOnlyList<SettingsChoice> FooterIoChoices { get; private set; } = [];
+    private SettingsChoice? _selectedFooterIo;
+    public SettingsChoice? SelectedFooterIo
+    {
+        get => _selectedFooterIo;
+        set => SetField(ref _selectedFooterIo, value, nameof(SelectedFooterIo));
+    }
+
+    private FooterIoPlacement FooterIoSelection => SelectedFooterIo is { } choice
+        ? FooterIoPlacementCatalog.Parse(choice.Value) : _footerDisplaysBaseline.IoPlacement;
+
+    private void SelectFooterIo(FooterIoPlacement placement)
+    {
+        if (FooterIoChoices.Count != 0) SelectedFooterIo = FooterIoChoices[(int)placement];
+    }
+
     private SettingsChoice? _selectedFooterStatistics;
     public SettingsChoice? SelectedFooterStatistics
     {
@@ -130,6 +156,8 @@ public partial class SettingsEditor
     {
         ShowFooterNetwork = displays.Network;
         ShowFooterDisk = displays.Disk;
+        ShowTitleBarStatus = displays.TitleBarStatus;
+        SelectFooterIo(displays.IoPlacement);
         SelectFooterStatistics(displays.StatisticsMode);
         FooterIconsOnly = displays.IconsOnly;
     }
@@ -153,12 +181,16 @@ public partial class SettingsEditor
         {
             if (ShowFooterNetwork == _footerDisplaysBaseline.Network) ShowFooterNetwork = displays.Network;
             if (ShowFooterDisk == _footerDisplaysBaseline.Disk) ShowFooterDisk = displays.Disk;
+            if (ShowTitleBarStatus == _footerDisplaysBaseline.TitleBarStatus) ShowTitleBarStatus = displays.TitleBarStatus;
+            if (FooterIoSelection == _footerDisplaysBaseline.IoPlacement) SelectFooterIo(displays.IoPlacement);
             if (FooterStatisticsSelection == _footerDisplaysBaseline.StatisticsMode) SelectFooterStatistics(displays.StatisticsMode);
             if (FooterIconsOnly == _footerDisplaysBaseline.IconsOnly) FooterIconsOnly = displays.IconsOnly;
         }
         _footerDisplaysBaseline = displays;
         RefreshToggleGroupBaseline(ShowFooterNetworkInput, displays.Network);
         RefreshToggleGroupBaseline(ShowFooterDiskInput, displays.Disk);
+        RefreshToggleGroupBaseline(ShowTitleBarStatusInput, displays.TitleBarStatus);
+        RefreshGroupBaseline(FooterIoInput, ((int)displays.IoPlacement).ToString(CultureInfo.InvariantCulture));
         RefreshGroupBaseline(FooterStatisticsInput, ((int)displays.StatisticsMode).ToString(CultureInfo.InvariantCulture));
         RefreshToggleGroupBaseline(FooterIconsOnlyInput, displays.IconsOnly);
         QueueGroupSweep();
@@ -182,6 +214,8 @@ public partial class SettingsEditor
         candidate.ShowBooruTools = ShowBooruActions;
         candidate.ShowFooterNetwork = ShowFooterNetwork;
         candidate.ShowFooterDisk = ShowFooterDisk;
+        candidate.ShowTitleBarStatus = ShowTitleBarStatus;
+        candidate.FooterIoMode = FooterIoSelection.ToString();
         FooterStatisticsMode mode = FooterStatisticsSelection;
         candidate.ShowFooterStatus = mode != FooterStatisticsMode.Off;
         candidate.FooterStatisticsDetailed = mode == FooterStatisticsMode.Detailed
@@ -198,8 +232,14 @@ public partial class SettingsEditor
             Config.FooterStatusMinWidthMinimum, Config.FooterStatusMinWidthMaximum, true);
     }
 
-    private void RefreshFooterStatisticsChoices()
+    private void RefreshFooterDisplayChoices()
     {
+        FooterIoPlacement placement = FooterIoSelection;
+        FooterIoChoices = Array.ConvertAll(Enum.GetValues<FooterIoPlacement>(),
+            value => new SettingsChoice(value.ToString(), FooterIoPlacementCatalog.Label(value)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(FooterIoChoices)));
+        SelectFooterIo(placement);
+
         FooterStatisticsMode mode = FooterStatisticsSelection;
         FooterStatisticsChoices =
         [
@@ -216,7 +256,8 @@ public partial class SettingsEditor
         if (_isClosed) return;
         foreach (string property in new[] { nameof(FooterLayoutLabel), nameof(FooterLayoutHelp),
             nameof(ShowBooruActionsLabel), nameof(ShowBooruActionsHint), nameof(FooterDisplaysLabel), nameof(FooterNetworkLabel), nameof(FooterDiskLabel), nameof(FooterStatusLabel),
-            nameof(FooterNetworkHint), nameof(FooterDiskHint), nameof(FooterStatusHint), nameof(FooterIconsOnlyLabel), nameof(FooterIconsOnlyHint),
+            nameof(FooterNetworkHint), nameof(FooterDiskHint), nameof(FooterIoLabel), nameof(FooterIoHint), nameof(FooterStatusHint), nameof(FooterIconsOnlyLabel), nameof(FooterIconsOnlyHint),
+            nameof(TitleBarStatusLabel), nameof(TitleBarStatusHint),
             nameof(FooterStatusMinWidthLabel), nameof(FooterStatusMinWidthHint), nameof(FooterStatusMinWidthHelp) })
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(property));
     }

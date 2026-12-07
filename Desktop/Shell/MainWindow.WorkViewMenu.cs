@@ -159,11 +159,11 @@ public partial class MainWindow
 
     private void OnWorkspaceHeaderSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        bool wasCompact = !WorkspaceWordmark.IsVisible;
+        bool hadWordmark = WorkspaceWordmark.IsVisible;
         ApplyHeaderWorkView(ConfiguredWorkView);
-        if (wasCompact && WorkspaceWordmark.IsVisible)
+        if (hadWordmark != WorkspaceWordmark.IsVisible)
         {
-            // The monitor needs the restored brand and tools' desired sizes to decide if it fits.
+            // A compactness change affects the width available to both header displays.
             Dispatcher.UIThread.Post(() =>
             {
                 if (_workspaceInitialized) ApplyHeaderMonitorVisibility();

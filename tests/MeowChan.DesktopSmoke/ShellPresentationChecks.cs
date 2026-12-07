@@ -31,8 +31,10 @@ internal static class ShellPresentationChecks
     {
         Grid root = window.FindControl<Grid>("WorkspaceRoot")!;
         Border status = window.FindControl<Border>("WorkspaceStatusBar")!;
+        Panel statusRow = window.FindControl<Panel>("WorkspaceStatusRow")!;
         Border navigation = window.FindControl<Border>("WorkspaceNavigation")!;
-        Require(status.IsEffectivelyVisible == visible && navigation.IsEffectivelyVisible == visible
+        Require(status.IsEffectivelyVisible == (visible && statusRow.Children.Any(child => child.IsVisible))
+            && navigation.IsEffectivelyVisible == visible
             && root.RowDefinitions.Count == 3
             && (root.RowDefinitions[2].Height.Value > 0) == visible,
             $"Expected shell footer visibility {visible} on {window.SelectedPage} in {window.WindowState}.");

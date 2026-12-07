@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -17,13 +18,14 @@ public partial class MainWindow
     private DesktopSessionProjection? _footerStatisticsProjection;
     private FooterActivity _footerActivity;
     private string? _footerOperationIcon;
-    private (GalleryToolbarActionContent Content, TextBlock Value, string LabelKey)[]? _footerMetrics;
+    private (Button Button, TextBlock Value, TextBlock Label, string LabelKey)[]? _footerMetrics;
 
-    private void RefreshFooterStatistics()
+    private void RefreshStatusDisplays(bool replanFooter = true)
     {
-        if (!_config.ShowFooterStatus)
+        if (!_config.ShowTitleBarStatus && !_config.ShowFooterStatus)
         {
             _footerStatisticsProjection = null;
+            ApplyHeaderMonitorVisibility(replanFooter);
             return;
         }
         DesktopSessionProjection projection = _session.Projection;
@@ -43,19 +45,76 @@ public partial class MainWindow
         };
         (int Done, int Total)? progress = StorageProgress;
         bool checking = (stateKey is "shell.ready" or "shell.paused") && (progress != null || _storageCheck != null);
-        string progressText = checking && progress is { } storageProgress
+        string progressText = checking && progress is { Done: > 0, Total: > 0 } storageProgress
             ? Texts.T("footer.statistics.progress", storageProgress.Done, storageProgress.Total) : string.Empty;
-        string state = checking ? Texts.T("footer.statistics.storage") : Texts.T(stateKey);
+        string? startupError = _session.StartupError;
+        if (_config.ShowTitleBarStatus) RefreshTitleBarStatus(projection, progressText, startupError);
+        if (_config.ShowFooterStatus)
+        {
+            string state = checking ? Texts.T("footer.statistics.storage") : Texts.T(stateKey);
+            RefreshFooterStatistics(projection, stateKey, state, checking, progressText, startupError);
+        }
+        ApplyHeaderMonitorVisibility(replanFooter);
+    }
+
+    private void RefreshTitleBarStatus(DesktopSessionProjection projection, string progress, string? startupError)
+    {
+        bool ready = projection.View.State == DesktopSessionState.Ready;
+        long active = ready ? _footerActivity.Active : 0;
+        bool hasStartupError = !string.IsNullOrWhiteSpace(startupError);
+        long problems = (ready ? _footerActivity.Problems : 0) + (hasStartupError ? 1 : 0);
+        string? activeTip = active > 0 ? Texts.Count("footer.statistics.active.count", active) : null;
+        if (activeTip != null)
+        {
+            if (_footerActivity.Queued > 0)
+                activeTip += Environment.NewLine + Texts.Count("footer.statistics.queued.count", _footerActivity.Queued);
+            var concurrency = projection.MediaConcurrency;
+            if (concurrency.DeferredSlots > 0)
+                activeTip += Environment.NewLine + Texts.T("downloads.protectionDetails", concurrency.Configured, concurrency.Effective);
+        }
+        string? problemsTip = problems > 0 ? Texts.Count("footer.statistics.problems.count", problems) : null;
+        if (hasStartupError) problemsTip += Environment.NewLine + startupError;
+        SetTitleBarBadge(TitleBarActiveDownloads, "download", active > 0 ? active.ToString("N0", Texts.Culture) : string.Empty, activeTip);
+        SetTitleBarBadge(TitleBarStorageProgress, "hard-drive", progress,
+            progress.Length > 0 ? Texts.T("footer.statistics.storage") + " " + progress : null);
+        SetTitleBarBadge(TitleBarProblems, "x-circle", problems > 0 ? problems.ToString("N0", Texts.Culture) : string.Empty, problemsTip);
+    }
+
+    private static void SetTitleBarBadge(Button button, string icon, string value, string? tip)
+    {
+        button.IsVisible = tip != null;
+        if (tip == null) return;
+        if (button.Content is not IconLabel content)
+        {
+            var label = new TextBlock { Classes = { "tnum" } }.CaptionText();
+            Control glyph = CommandBindings.FollowLabel(CommandBindings.NamedIcon(icon, (int)WorkspaceMetrics.IconCompact), label);
+            content = new IconLabel(glyph, label)
+            {
+                LabelGap = WorkspaceMetrics.IconTextGapCompact, IsHitTestVisible = false
+            };
+            AutomationProperties.SetAccessibilityView(content, AccessibilityView.Raw);
+            button.Content = content;
+        }
+        content.Text = value;
+        ToolTip.SetTip(button, tip);
+        AutomationProperties.SetName(button, tip);
+    }
+
+    private void OnTitleBarProblemsClick(object? sender, RoutedEventArgs e) => ShowStatus(StatusSegment.Diagnostics);
+
+    private void RefreshFooterStatistics(DesktopSessionProjection projection, string stateKey, string state, bool checking,
+        string progressText, string? startupError)
+    {
+        DesktopSessionView view = projection.View;
         WorkspaceStatus.Text = state;
         WorkspaceStatusProgress.Text = progressText;
         WorkspaceStatusProgress.IsVisible = progressText.Length > 0;
         WorkspaceOperation.IsVisible = checking || stateKey != "shell.ready";
 
-        string? startupError = _session.StartupError;
         string icon = checking ? "hard-drive" : string.IsNullOrWhiteSpace(startupError) ? "activity" : "x-circle";
         if (_footerOperationIcon != icon)
         {
-            WorkspaceStatisticsIcon.Content = CommandBindings.NamedIcon(icon);
+            WorkspaceStatisticsButton.Content = CommandBindings.NamedIcon(icon, (int)WorkspaceMetrics.IconCompact);
             _footerOperationIcon = icon;
         }
 
@@ -71,20 +130,23 @@ public partial class MainWindow
             showLimit ? concurrency.Effective : 0];
         _footerMetrics ??=
         [
-            CreateFooterMetric("x-circle", "footer.statistics.problems"),
-            CreateFooterMetric("download", "footer.statistics.active"),
-            CreateFooterMetric("list", "footer.statistics.queued"),
-            CreateFooterMetric("sliders", "footer.statistics.limit")
+            CreateFooterMetric("x-circle", "footer.statistics.problems", (_, _) => ShowStatus(StatusSegment.Diagnostics)),
+            CreateFooterMetric("download", "footer.statistics.active", OnDownloadsNavigationClick),
+            CreateFooterMetric("list", "footer.statistics.queued", OnDownloadsNavigationClick),
+            CreateFooterMetric("sliders", "footer.statistics.limit", (_, _) => ShowStatus(StatusSegment.Statistics))
         ];
         for (int index = 0; index < _footerMetrics.Length; index++)
         {
-            var (content, value, labelKey) = _footerMetrics[index];
+            var (button, value, shortLabel, labelKey) = _footerMetrics[index];
             long count = values[index];
-            content.IsVisible = count > 0;
+            button.IsVisible = count > 0;
             if (count <= 0) continue;
-            content.Text = Texts.T(labelKey);
-            content.AllowLabel = detailed;
+            shortLabel.Text = Texts.T(labelKey);
+            shortLabel.IsVisible = detailed;
             value.Text = count.ToString("N0", Texts.Culture);
+            string tip = Texts.Count(labelKey + ".count", count);
+            ToolTip.SetTip(button, tip);
+            AutomationProperties.SetName(button, tip);
         }
         WorkspaceCounts.IsVisible = WorkspaceCounts.Children.Any(child => child.IsVisible);
 
@@ -99,20 +161,45 @@ public partial class MainWindow
 
         string label = string.Join(Environment.NewLine, details);
         ToolTip.SetTip(WorkspaceStatisticsButton, label);
+        ToolTip.SetTip(WorkspaceOperation, label);
         AutomationProperties.SetName(WorkspaceStatisticsButton, Texts.T("footer.statistics.open", Texts.T("nav.status")) + Environment.NewLine + label);
     }
 
-    private (GalleryToolbarActionContent Content, TextBlock Value, string LabelKey) CreateFooterMetric(string icon, string labelKey)
+    private (Button Button, TextBlock Value, TextBlock Label, string LabelKey) CreateFooterMetric(string icon, string labelKey,
+        EventHandler<RoutedEventArgs> click)
     {
         var value = new TextBlock { Classes = { "tnum" }, VerticalAlignment = VerticalAlignment.Center }.CaptionText();
+        var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center }.CaptionText();
+        Control glyph = CommandBindings.NamedIcon(icon, (int)WorkspaceMetrics.IconCompact);
+        glyph.VerticalAlignment = VerticalAlignment.Center;
         StackPanel compact = new()
         {
-            Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4,
-            Children = { CommandBindings.NamedIcon(icon, 12), value }
+            Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.IconTextGapCompact,
+            Children = { glyph, value }
         };
-        var content = new GalleryToolbarActionContent(compact, string.Empty);
-        WorkspaceCounts.Children.Add(content);
-        return (content, value, labelKey);
+        FooterStatisticsLine content = new() { IsHitTestVisible = false, Children = { compact, label } };
+        AutomationProperties.SetAccessibilityView(content, AccessibilityView.Raw);
+        Button button = new()
+        {
+            Classes = { "nav", "tip-above" }, Padding = new Thickness(4, 2), MinHeight = 0, MinWidth = 0,
+            VerticalAlignment = VerticalAlignment.Center, Content = content
+        };
+        button.Click += click;
+        ToolTip.SetShowOnDisabled(button, true);
+        WorkspaceCounts.Children.Add(button);
+        return (button, value, label, labelKey);
+    }
+
+    private double FooterStatisticsMinimumWidth()
+    {
+        if (!WorkspaceStatisticsGroup.IsVisible) return 0;
+        WorkspaceCounts.Measure(Size.Infinity);
+        WorkspaceOperation.Measure(Size.Infinity);
+        double iconWidth = WorkspaceMetrics.IconCompact + WorkspaceStatisticsButton.Padding.Left + WorkspaceStatisticsButton.Padding.Right
+            + WorkspaceStatisticsButton.BorderThickness.Left + WorkspaceStatisticsButton.BorderThickness.Right;
+        double countsWidth = WorkspaceCounts.IsVisible ? WorkspaceCounts.CompactWidth : 0;
+        double stateWidth = WorkspaceOperation.IsVisible ? WorkspaceOperation.FirstItemWidth : 0;
+        return Math.Ceiling(iconWidth + WorkspaceStatisticsGroup.ColumnSpacing + Math.Max(countsWidth, stateWidth));
     }
 
     private void OnFooterStatisticsClick(object? sender, RoutedEventArgs e) =>

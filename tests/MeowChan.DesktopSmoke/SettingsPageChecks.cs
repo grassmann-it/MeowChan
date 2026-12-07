@@ -392,16 +392,16 @@ internal static class SettingsPageChecks
                 body.Offset = new Vector(0, 0);
                 Border footer = editor.FindControl<Grid>("SettingsFooter")!.Parent as Border
                     ?? throw new InvalidOperationException("The settings footer lost its border.");
-                Border status = window.FindControl<Border>("WorkspaceStatusBar")!;
+                Border navigation = window.FindControl<Border>("WorkspaceNavigation")!;
                 await Program.WaitUntilAsync(() => InViewport(window, editor.FindControl<Button>("SaveSettingsButton")!)
                     && InViewport(window, editor.FindControl<Button>("CancelSettingsButton")!));
                 window.UpdateLayout();
                 double Bottom(Control control) => control.TranslatePoint(new Point(0, control.Bounds.Height), window)!.Value.Y;
                 double Top(Control control) => control.TranslatePoint(default, window)!.Value.Y;
                 Program.CaptureWindow(window, $"smoke-settings-page-advanced-minimum-banner-{language}.png");
-                Require(Bottom(body) <= Top(footer) + 1 && Bottom(footer) <= Top(status) + 1 && Bottom(editor) <= Top(status) + 1,
+                Require(Bottom(body) <= Top(footer) + 1 && Bottom(footer) <= Top(navigation) + 1 && Bottom(editor) <= Top(navigation) + 1,
                     $"Settings page overflowed at 760x500: body bottom {Bottom(body)}, footer {Top(footer)}-{Bottom(footer)}, "
-                    + $"editor bottom {Bottom(editor)}, status top {Top(status)}.");
+                    + $"editor bottom {Bottom(editor)}, navigation top {Top(navigation)}.");
                 Require(body.Extent.Height > body.Viewport.Height, "The minimum-size Downloads section did not need the body to scroll.");
             }
         }

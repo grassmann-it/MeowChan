@@ -725,6 +725,8 @@ public static class SettingsTransfer
             FooterPages = (string[])source.FooterPages.Clone(), // F1: the footer layout of the profile
             ShowFooterNetwork = source.ShowFooterNetwork,
             ShowFooterDisk = source.ShowFooterDisk,
+            FooterIoMode = source.FooterIoMode,
+            ShowTitleBarStatus = source.ShowTitleBarStatus,
             ShowFooterStatus = source.ShowFooterStatus,
             FooterStatisticsDetailed = source.FooterStatisticsDetailed,
             FooterIconsOnly = source.FooterIconsOnly,

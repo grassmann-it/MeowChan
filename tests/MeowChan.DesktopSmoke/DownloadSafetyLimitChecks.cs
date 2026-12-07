@@ -21,7 +21,7 @@ internal static class DownloadSafetyLimitChecks
         new Config { DownloadPath = media, MaxParallelDownloads = 90, ParallelDownloadsSafetyLimit = 32,
             AutomaticUpdateChecks = false, SaveUrlsOnExit = false, FirstRunSetupVersion = 1,
             MinimumFreeSpaceGiB = 0, CloseToTray = false, MinimizeToTray = false, WorkspaceMode = "Advanced",
-            FooterStatisticsDetailed = true }.SaveConfig(profile);
+            ShowTitleBarStatus = false, FooterStatisticsDetailed = true }.SaveConfig(profile);
         Directory.CreateDirectory(media);
         DesktopSessionHost? host = null;
         MainWindow? shell = null;
@@ -69,7 +69,7 @@ internal static class DownloadSafetyLimitChecks
             Panel counts = shell.FindControl<Panel>("WorkspaceCounts")!;
             string details = Texts.T("downloads.protectionDetails", 90, 64);
             await Program.WaitUntilAsync(() => AutomationProperties.GetName(statistics)?.Contains(details, StringComparison.Ordinal) == true);
-            Require((ToolTip.GetTip(statistics)?.ToString() ?? "").Contains(details, StringComparison.Ordinal)
+            Require(statistics.IsEffectivelyVisible && (ToolTip.GetTip(statistics)?.ToString() ?? "").Contains(details, StringComparison.Ordinal)
                 && !counts.IsVisible,
                 "The footer must explain the effective limit in its tooltip and keep the idle activity row empty.");
             Program.CaptureWindow(shell, "smoke-download-safety-limit.png");

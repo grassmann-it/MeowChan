@@ -164,7 +164,7 @@ public sealed class WorkViewSettingsTests
     public void ConfirmedFooterDisplaysDoNotCountAsDraftEdits() => BooruComponentDispatcher.Run(() =>
     {
         TokenApplication.Bind();
-        Config config = new() { WorkspaceMode = WorkView.Barebones.ToSetting() };
+        Config config = new() { WorkspaceMode = WorkView.Barebones.ToSetting(), ShowFooterNetwork = false, ShowFooterDisk = false };
         SettingsEditor editor = new(config);
         try
         {
@@ -215,21 +215,21 @@ public sealed class WorkViewSettingsTests
         SettingsEditor editor = new(config);
         try
         {
-            Assert.False(editor.ShowFooterNetwork);
+            Assert.True(editor.ShowFooterNetwork);
             editor.ResetDraft(SettingsEditor.SettingsResetScope.Interface);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(0, InterfaceGroup().Changed);
 
             // FIX-112-CI round 2 review: a confirmed footer menu choice changes the reference while a reset holds the draft.
-            config.ShowFooterNetwork = true;
+            config.ShowFooterNetwork = false;
             editor.RefreshConfirmedFooterDisplays();
             Dispatcher.UIThread.RunJobs();
 
-            Assert.Equal((false, false, "Compact"), (editor.ShowFooterNetwork, editor.ShowFooterDisk, editor.SelectedFooterStatistics!.Value));
+            Assert.Equal((true, true, "Compact"), (editor.ShowFooterNetwork, editor.ShowFooterDisk, editor.SelectedFooterStatistics!.Value));
             Assert.Equal(1, InterfaceGroup().Changed);
             Assert.True(editor.HasUnsavedChanges);
 
-            config.ShowFooterNetwork = false;
+            config.ShowFooterNetwork = true;
             editor.RefreshConfirmedFooterDisplays();
             Dispatcher.UIThread.RunJobs();
 

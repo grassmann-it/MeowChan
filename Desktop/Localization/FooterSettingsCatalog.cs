@@ -1,12 +1,18 @@
 namespace MeowChan.Desktop.Localization;
 
-// Settings › Appearance › Footer, and the activity summary in the footer itself.
+// Settings › Appearance › Footer, and the shell's activity summary.
 internal static class FooterSettingsCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
         ("settings.footer.title", "Footer", "Fußleiste"),
         ("settings.footer.displays", "Footer displays", "Fußleistenanzeigen"),
+        ("settings.titleBar.status", "Status in the title bar", "Status in der Titelleiste"),
+        ("settings.titleBar.status.hint", "Shows active downloads, storage check progress, and problems. The footer setting applies when the title bar display is off or there is too little space.", "Zeigt aktive Downloads, den Fortschritt der Speicherprüfung und Probleme. Bei ausgeschalteter Titelleisten-Anzeige oder zu wenig Platz gilt die Fußleisten-Einstellung."),
+        ("settings.footer.io", "Network and disk in the footer", "Netz/Disk in der Fußleiste"),
+        ("settings.footer.io.hint", "Auto shows the selected rates when the title bar monitor is hidden.", "Auto zeigt die ausgewählten Raten, wenn die Titelleisten-Anzeige ausgeblendet ist."),
+        ("settings.footer.io.auto", "Auto", "Auto"),
+        ("settings.footer.io.always", "Always", "Immer"),
         ("settings.footer.statistics", "Footer statistics", "Statistik in der Fußleiste"),
         ("settings.footer.statistics.hint", "Compact shows current activity as icons and counts. Detailed adds labels where space allows and shows active media limits.", "Kompakt zeigt laufende Vorgänge als Symbole und Zahlen. Ausführlich ergänzt bei Platz die Beschriftungen und zeigt wirksame Medienlimits."),
         ("settings.footer.statistics.off", "Off", "Aus"),
@@ -38,5 +44,12 @@ internal static class FooterSettingsCatalog
         ("footer.statistics.active", "Active downloads", "Aktive Downloads"),
         ("footer.statistics.queued", "Queued", "Wartend"),
         ("footer.statistics.limit", "Media limit", "Medienlimit"),
+        ("footer.statistics.problems.count", "{0:N0} problems", "{0:N0} Probleme"),
+        ("footer.statistics.problems.count.one", "{0:N0} problem", "{0:N0} Problem"),
+        ("footer.statistics.active.count", "{0:N0} active downloads", "{0:N0} aktive Downloads"),
+        ("footer.statistics.active.count.one", "{0:N0} active download", "{0:N0} aktiver Download"),
+        ("footer.statistics.queued.count", "{0:N0} queued downloads", "{0:N0} wartende Downloads"),
+        ("footer.statistics.queued.count.one", "{0:N0} queued download", "{0:N0} wartender Download"),
+        ("footer.statistics.limit.count", "Effective media limit: {0:N0}", "Wirksames Medienlimit: {0:N0}"),
     };
 }

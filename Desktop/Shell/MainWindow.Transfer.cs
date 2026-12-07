@@ -201,42 +201,58 @@ public partial class MainWindow
         !hiddenBySetting && (windowWidth <= 0 || windowWidth >= HeaderMonitorMinimumWidth + optionalIcons * HeaderIconRoom);
 
     /// <summary>
-    /// Shows or hides the whole display: hidden by the setting "Off" (the user's explicit choice, which wins over the work view's
-    /// "Required" row) and below <see cref="HeaderMonitorMinimumWidth"/> plus the room of the optional header icons shown. The sampling claim follows at once, so a hidden display
-    /// measures nothing (the statistics page still claims samples while it is open).
+    /// Places the status badges and rate display. The badges take precedence when only one display fits.
+    /// The sampling claim follows the visible rate displays and the Statistics segment.
     /// </summary>
-    private void ApplyHeaderMonitorVisibility()
+    private void ApplyHeaderMonitorVisibility(bool replanFooter = true)
     {
+        var (room, fixedParts, gap) = HeaderDisplayRoom();
+        double statusWidth = _config.ShowTitleBarStatus ? TitleBarStatusWidth() : 0;
+        bool statusFits = _config.ShowTitleBarStatus && WorkspaceTitleBarFrame.IsVisible
+            && HeaderMonitorFit.Fits(room, fixedParts, statusWidth, gap);
+        TitleBarStatus.IsVisible = statusFits && statusWidth > 0;
+        WorkspaceStatisticsGroup.IsVisible = _config.ShowFooterStatus && !statusFits;
+        WorkspaceStatusRow.FillFirst = WorkspaceStatisticsGroup.IsVisible;
+        if (TitleBarStatus.IsVisible) fixedParts += statusWidth + gap;
+
         double readingRoom = ContinueReadingGroup.IsVisible ? ReadingControlsWidth + WorkspaceHeaderTools.Spacing : 0;
         bool show = HeaderMonitorShown(_headerLayout.Hidden, Bounds.Width, readingRoom / HeaderIconRoom)
-            && HeaderMonitorFitsMeasured();
-        if (TransferSpeed.IsVisible == show) return;
+            && HeaderMonitorFitsMeasured(room, fixedParts, gap);
+        bool monitorAppeared = show && !TransferSpeed.IsVisible;
         TransferSpeed.IsVisible = show;
-        UpdateSpeedSamplingState();
-        if (show && SpeedSamplingWanted) _ioUpdate?.RequestImmediate(); // a graph that just appeared needs its history now
+        bool footerRatesChanged = ApplyFooterRateVisibility(FooterDisplayPreferences.FromConfig(_config));
+        UpdateFooterStatusStrip(replanFooter);
+        if (SpeedSamplingWanted && (monitorAppeared || footerRatesChanged)) _ioUpdate?.RequestImmediate();
     }
 
     private readonly System.Collections.Generic.Dictionary<(string Text, double Size, string Family, FontWeight Weight), double> _headerTextWidths = new();
 
-    /// <summary>
-    /// Narrow-window sweep (16.11.2026): whether the display fits beside branding, the other header icons and the menu in the current
-    /// language (<see cref="HeaderMonitorFit"/>). The fixed breakpoint above was sized for the English words; the measured words and the
-    /// reserved rate column make the display give way exactly when it would push the header into the window controls. Until the header
-    /// has been laid out once nothing is hidden by this rule.
-    /// </summary>
-    private bool HeaderMonitorFitsMeasured()
+    private double TitleBarStatusWidth()
+    {
+        double width = 0;
+        foreach (Control badge in TitleBarStatus.Children)
+        {
+            if (!badge.IsVisible) continue;
+            badge.Measure(Size.Infinity);
+            width += badge.DesiredSize.Width + (width > 0 ? TitleBarStatus.Spacing : 0);
+        }
+        return width;
+    }
+
+    // Both optional displays have to fit beside branding, the menu, and the window controls.
+    private (double Room, double FixedParts, double Gap) HeaderDisplayRoom()
     {
         double width = Bounds.Width;
         bool captions = WindowCaptionButtons.IsVisible;
         if (width <= 0 || WorkspaceBrand.DesiredSize.Width <= 0 || WorkspaceMenuBar.DesiredSize.Width <= 0
-            || (captions && WindowCaptionButtons.DesiredSize.Width <= 0)) return true;
+            || (captions && WindowCaptionButtons.DesiredSize.Width <= 0)) return default;
         double room = width - WorkspaceTitleBarFrame.Padding.Left - WorkspaceTitleBarFrame.Padding.Right
             - (captions ? WindowCaptionButtons.DesiredSize.Width : 0) - WorkspaceHeader.Margin.Left - WorkspaceHeader.Margin.Right;
         double tools = 0;
         int toolCount = 0;
         foreach (Control child in WorkspaceHeaderTools.Children)
         {
-            if (ReferenceEquals(child, TransferSpeed) || !child.IsVisible) continue;
+            if (child == TransferSpeed || child == TitleBarStatus || !child.IsVisible) continue;
             // The reading buttons may have just become visible, before the group has a desired size.
             tools += ReferenceEquals(child, ContinueReadingGroup) ? ReadingControlsWidth
                 : double.IsNaN(child.Width) ? child.DesiredSize.Width : child.Width + child.Margin.Left + child.Margin.Right;
@@ -246,13 +262,18 @@ public partial class MainWindow
             + WorkspaceHeaderTools.Spacing * Math.Max(0, toolCount - 1)
             + WorkspaceHeader.ColumnSpacing * Math.Max(0, WorkspaceHeader.ColumnDefinitions.Count - 1);
         if (ContinueReadingGroup.IsVisible) fixedParts += ReadingHeaderDragRoom;
+        return (room, fixedParts, toolCount > 0 ? WorkspaceHeaderTools.Spacing : 0);
+    }
+
+    private bool HeaderMonitorFitsMeasured(double room, double fixedParts, double gap)
+    {
         double monitor = HeaderMonitorFit.Width(_headerLayout,
             HeaderWordWidth(TransferDownMark, TransferDownMarker), HeaderWordWidth(TransferUpMark, TransferUpMarker),
             HeaderWordWidth(TransferReadMark, TransferReadMarker), HeaderWordWidth(TransferWriteMark, TransferWriteMarker),
             HeaderTextWidth(HeaderMonitorFit.WidestRateText(), TransferSpeedLabel),
             _headerRateType.ShowTitle ? HeaderTextWidth(TransferNetworkTitle.Text ?? string.Empty, TransferNetworkTitle) : 0,
             _headerRateType.ShowTitle ? HeaderTextWidth(TransferDiskTitle.Text ?? string.Empty, TransferDiskTitle) : 0);
-        return HeaderMonitorFit.Fits(room, fixedParts, monitor, toolCount > 0 ? WorkspaceHeaderTools.Spacing : 0);
+        return HeaderMonitorFit.Fits(room, fixedParts, monitor, gap);
     }
 
     private double HeaderWordWidth(TextBlock word, Control marker) =>
@@ -306,6 +327,7 @@ public partial class MainWindow
     }
 
     private bool SpeedSamplingWanted => !_isClosing && IsVisible && WindowState != WindowState.Minimized;
+    private bool HeaderIoShown => TransferSpeed.IsVisible && WorkspaceTitleBarFrame.IsVisible;
 
     private void OnSpeedWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
@@ -320,7 +342,7 @@ public partial class MainWindow
     private void UpdateSpeedSamplingState()
     {
         if (_ioClaim == null || _ioStats == null) return;
-        IoStatsVisibility want = IoStatsDisplay.Claim(SpeedSamplingWanted, TransferSpeed.IsVisible || FooterRatesShown, StatisticsSegmentShown,
+        IoStatsVisibility want = IoStatsDisplay.Claim(SpeedSamplingWanted, HeaderIoShown || FooterRatesShown, StatisticsSegmentShown,
             keepHiddenHistory: !_isClosing && ShellHiddenNow);
         IoStatsVisibility previous = _ioClaim.Visibility;
         if (previous == want) return;
