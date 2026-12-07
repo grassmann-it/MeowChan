@@ -116,6 +116,36 @@ internal sealed class MountedStackPanel : VirtualizingPanel
         return top;
     }
 
+    internal double? GetRowTop(int index) => index >= 0 && index < _heightDeltas.Length - 1
+        ? TopOf(index) : null;
+
+    internal double[]? CaptureRowHeights()
+    {
+        if (_heightDeltas.Length != Items.Count + 1) return null;
+        double[] heights = new double[Items.Count];
+        double top = 0;
+        for (int i = 0; i < heights.Length; i++)
+        {
+            double bottom = TopOf(i + 1);
+            heights[i] = bottom - top;
+            top = bottom;
+        }
+        return heights;
+    }
+
+    internal void RestoreRowHeights(IEnumerable<double> heights)
+    {
+        _heightDeltas = new double[Items.Count + 1];
+        int index = 0;
+        foreach (double height in heights)
+            _heightDeltas[++index] = height > 0 ? height - _estimate : 0;
+        for (int i = 1; i < _heightDeltas.Length; i++)
+        {
+            int parent = i + (i & -i);
+            if (parent < _heightDeltas.Length) _heightDeltas[parent] += _heightDeltas[i];
+        }
+    }
+
     private int IndexAt(double offset)
     {
         int count = _heightDeltas.Length - 1;
@@ -209,8 +239,10 @@ internal sealed class MountedStackPanel : VirtualizingPanel
 
     protected override IEnumerable<Control> GetRealizedContainers()
     {
+        if (_focused is int before && before < FirstRealizedIndex && _mounted.At(before) is { } earlier) yield return earlier;
         for (int index = FirstRealizedIndex; index >= 0 && index <= _last; index++)
             if (_mounted.At(index) is { } child) yield return child;
+        if (_focused is int after && after > _last && _mounted.At(after) is { } later) yield return later;
     }
 
     protected override void OnItemsChanged(IReadOnlyList<object?> items, NotifyCollectionChangedEventArgs e)

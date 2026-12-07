@@ -16,11 +16,12 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Storage;
 using SkiaSharp;
+using Xunit.Abstractions;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Avalonia global state")]
-public sealed class InspectorVideoPosterTests
+public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
 {
     [Theory]
     [InlineData(0, 0, 640, 360)]
@@ -155,6 +156,8 @@ public sealed class InspectorVideoPosterTests
             Point click = field.TranslatePoint(new Rect(posterSize).Center, window)!.Value;
             Assert.Equal(0, controller.LiveCount);
             Assert.Equal(0L, controller.Created);
+            if (!mediaTab)
+                Assert.DoesNotContain(window.GetVisualDescendants().OfType<Panel>(), panel => panel.Name == "ReaderInlineVideoTransport");
 
             // Hold the real application's admission barrier. The click builds the real slot and sets its playback intent
             // while native decoding waits, so the viewport retirement can be tested without VLC or a working audio device.
@@ -271,7 +274,9 @@ public sealed class InspectorVideoPosterTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false, fileName: "clip.webm");
-        InspectorRecentPostList list = new() { Classes = { "inspector-recent-posts" } };
+        ReaderInlineVideoController controller = new();
+        await controller.ConfigureAsync(ReaderInlineVideoOptions.Default with { Enabled = true });
+        InspectorRecentPostList list = new() { Classes = { "inspector-recent-posts" }, VideoController = controller };
         InspectorRecentPost[] posts = Enumerable.Range(1, 200).Select(index =>
             new InspectorRecentPost(index.ToString(), $"Post {index}", "", "Reply with a video", "", "1")).ToArray();
         list.SetPosts(posts, openingPostId: posts[0].Id);
@@ -318,22 +323,36 @@ public sealed class InspectorVideoPosterTests
             Layout(window);
 
             HashSet<string> visited = [];
-            double worst = 0;
+            List<double> frames = [];
+            var phases = new List<ScrollWorkProbe.Sample[]>();
             SampleViewport();
             while (!visited.Contains(posts[^1].Id))
             {
                 double requested = Math.Min(scroll.Offset.Y + 128, scroll.Extent.Height - scroll.Viewport.Height);
                 Assert.True(requested > scroll.Offset.Y, "The scroll extent ended before the last video post appeared.");
-                long frameStart = Stopwatch.GetTimestamp();
-                scroll.Offset = new Vector(scroll.Offset.X, requested);
-                Layout(window);
-                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                Dispatcher.UIThread.RunJobs();
-                worst = Math.Max(worst, Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds);
+                using (ScrollWorkProbe probe = new())
+                {
+                    long frameStart = Stopwatch.GetTimestamp();
+                    scroll.Offset = new Vector(scroll.Offset.X, requested);
+                    Layout(window);
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    Dispatcher.UIThread.RunJobs();
+                    frames.Add(Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds);
+                    phases.Add(Enumerable.Range(0, (int)ScrollWorkProbe.Phase.Count)
+                        .Select(phase => probe[(ScrollWorkProbe.Phase)phase]).ToArray());
+                }
                 double expected = Math.Min(requested, scroll.Extent.Height - scroll.Viewport.Height);
                 Assert.InRange(scroll.Offset.Y, expected - 1, expected + 1);
                 SampleViewport();
                 await Task.Delay(8);
+            }
+            double worst = frames.Max();
+            int slowest = frames.IndexOf(worst);
+            output.WriteLine(FormattableString.Invariant($"{posts.Length} video posts, {frames.Count} frames, p95 {P95(frames):F2} ms, max {worst:F2} ms (frame {slowest + 1})"));
+            foreach (ScrollWorkProbe.Phase phase in Enum.GetValues<ScrollWorkProbe.Phase>().Where(phase => phase != ScrollWorkProbe.Phase.Count))
+            {
+                var samples = phases.Select(frame => frame[(int)phase]).ToArray();
+                output.WriteLine(FormattableString.Invariant($"{phase}: {samples.Sum(sample => sample.Calls)} calls, inclusive p95 {P95(samples.Select(sample => sample.Milliseconds)):F2} ms, slowest frame {samples[slowest].Milliseconds:F2} ms, mean {samples.Average(sample => sample.Bytes):F0} UI bytes/frame"));
             }
             double settledOffset = scroll.Offset.Y;
             var anchor = VisibleRows().First();
@@ -349,7 +368,15 @@ public sealed class InspectorVideoPosterTests
             Assert.Equal(2, concurrency.Max());
             Assert.Equal(0, onUi);
             Assert.Equal(0, activations);
+            Assert.Equal(0L, controller.Created);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Panel>(), panel => panel.Name == "ReaderInlineVideoTransport");
             Assert.True(worst <= 50, $"Slowest UI scroll frame was {worst:F1} ms.");
+
+            static double P95(IEnumerable<double> values)
+            {
+                double[] ordered = values.Order().ToArray();
+                return ordered[(int)Math.Ceiling(ordered.Length * .95) - 1];
+            }
 
             void SampleViewport()
             {

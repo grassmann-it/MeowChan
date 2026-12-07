@@ -196,27 +196,17 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         attachment.MediaId ?? string.Empty, attachment.Variant, attachment.OriginalFileName ?? string.Empty, attachment.AttachmentRevisionKey ?? string.Empty,
         attachment.ExpectedMd5 ?? string.Empty);
 
-    internal ReaderInlineVideoSlot(Panel area, bool activatorWhenIdle, bool trackViewport = false, bool showPlayMark = false)
+    internal ReaderInlineVideoSlot(Panel area, bool activatorWhenIdle, bool trackViewport = false, bool showPlayMark = false,
+        Rect? initialViewport = null)
     {
         _area = area;
         _activatorWhenIdle = activatorWhenIdle;
         _trackViewport = trackViewport;
-        // Over the poster, so it never paints a surface of its own: the class (WorkspaceStyles) keeps every state of the button transparent
-        // (Semi's hover tint would otherwise turn the whole picture into a flat grey rectangle) and shows a thin ring on hover.
-        Activator = new Button
-        {
-            Name = "ReaderInlineVideoPlay", Classes = { "video-activator" }, Focusable = false, IsTabStop = false,
-            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, IsVisible = false,
-            Cursor = new Cursor(StandardCursorType.Hand)
-        };
+        _viewport = initialViewport;
+        Activator = CreateActivator();
         if (showPlayMark)
         {
-            VideoPlayMarkView mark = new() { Name = "ReaderInlineVideoPlayMark" };
-            Activator.HorizontalContentAlignment = HorizontalAlignment.Center;
-            Activator.VerticalContentAlignment = VerticalAlignment.Center;
-            Activator.Content = mark;
-            area.SizeChanged += (_, e) => mark.Diameter = VideoPlayMark.Diameter(e.NewSize);
-            mark.Diameter = VideoPlayMark.Diameter(area.Bounds.Size);
+            AddPlayMark(area, Activator);
             MenuItem open = _previewGalleryItem = new();
             open.Click += (_, _) => _openGallery?.Invoke();
             area.ContextMenu = new ContextMenu { Items = { open } };
@@ -291,6 +281,28 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             target.AddHandler(InputElement.KeyDownEvent, (_, e) => OnKeyDown(e), RoutingStrategies.Bubble);
             target.AddHandler(InputElement.KeyDownEvent, (_, e) => OnNavigationKey(e), RoutingStrategies.Tunnel);
         }
+    }
+
+    internal static Button CreateActivator() => new()
+    {
+        Name = "ReaderInlineVideoPlay", Classes = { "video-activator" }, Focusable = false, IsTabStop = false,
+        HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, IsVisible = false,
+        Cursor = new Cursor(StandardCursorType.Hand)
+    };
+
+    internal static void AddPlayMark(Panel area, Button activator)
+    {
+        VideoPlayMarkView mark = new() { Name = "ReaderInlineVideoPlayMark" };
+        activator.HorizontalContentAlignment = HorizontalAlignment.Center;
+        activator.VerticalContentAlignment = VerticalAlignment.Center;
+        activator.Content = mark;
+        void Resize(object? sender, SizeChangedEventArgs e) => mark.Diameter = VideoPlayMark.Diameter(e.NewSize);
+        activator.AttachedToVisualTree += (_, _) =>
+        {
+            area.SizeChanged += Resize;
+            mark.Diameter = VideoPlayMark.Diameter(area.Bounds.Size);
+        };
+        activator.DetachedFromVisualTree += (_, _) => area.SizeChanged -= Resize;
     }
 
     private void RefreshActivationHelp()
@@ -412,7 +424,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     internal Task AutoplayAsync(bool muted = false) => CanAutoplay ? PlayAsync(muted) : Task.CompletedTask;
     internal void SuppressAutoplay() => _autoplaySuppressedKey = _lastOfferedKey;
 
-    private Task PlayAsync(bool muted, bool pointer)
+    internal Task PlayAsync(bool muted, bool pointer)
     {
         if (_controller is not { } controller || controller.PlaybackGate?.GalleryOwnsPlayback == true
             || !IsOffered || !CanPlayHere()) return Task.CompletedTask;

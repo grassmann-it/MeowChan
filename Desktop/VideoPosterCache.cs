@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Media.Imaging;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
@@ -175,10 +176,11 @@ internal static class VideoPosterCache
             using SKCodec? codec = SKCodec.Create(managed);
             if (codec == null || codec.Info.Width is <= 0 or > VideoPosterDecoder.PosterMaximumWidth
                 || codec.Info.Height is <= 0 or > VideoPosterDecoder.PosterMaximumHeight) return null;
-            double ratio = Math.Min(1, Math.Min((double)Math.Max(1, maximumWidth) / codec.Info.Width,
-                (double)Math.Max(1, maximumHeight) / codec.Info.Height));
+            PixelSize source = ImageOrientation.DisplaySize(codec);
+            PixelSize target = GalleryFitTarget.Calculate(new GalleryImageInfo(source.Width, source.Height, "PNG", true),
+                new GalleryDecodeRequest.Fit(maximumWidth, maximumHeight));
             // P-064: the codec that read the header also decodes the pixels (one PNG parse instead of two).
-            Bitmap bitmap = ImageOrientation.DecodeToWidth(codec, Math.Max(1, (int)(codec.Info.Width * ratio)));
+            Bitmap bitmap = ImageOrientation.DecodeScaled(codec, target);
             if (token.IsCancellationRequested) { bitmap.Dispose(); token.ThrowIfCancellationRequested(); }
             return bitmap;
         }, token).ConfigureAwait(false);
