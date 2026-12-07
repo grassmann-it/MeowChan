@@ -385,7 +385,7 @@ internal static class ClipboardMonitorChecks
         {
             Profile = profile;
             _scope = AvaloniaLocator.EnterScope();
-            AvaloniaLocator.CurrentMutable.Bind<IClipboard>().ToConstant(Clipboard);
+            ClipboardChecks.BindFixture(Clipboard);
             _client = new HttpClient(Transport);
         }
         internal static async Task<Fixture> OpenAsync(MainWindow owner, string profile, bool enabled)
