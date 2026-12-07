@@ -15,6 +15,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 using MeowChan.Storage;
 using MeowChan.Tags;
@@ -70,6 +71,9 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         Logger.Sink = log;
         try
         {
+            ToolbarLayout pinnedArchiveActions = new(ToolbarLabels.Text, [],
+                [new("archive.results.gallery", ToolbarPlacement.Bar, true), new("archive.results.export", ToolbarPlacement.Bar, true)]);
+            string layouts = ToolbarLayoutSet.Empty.With("ArchiveResultActions", pinnedArchiveActions).Format();
             await WithSeededShellAsync(width, "de", async (window, thread, _) =>
             {
                 Navigate(WorkspacePage.Archive);
@@ -112,11 +116,12 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     Assert.True(toolbar.IsEffectivelyVisible, toolbar.Name);
                     Assert.True(toolbar.Bounds.Width > 0 && toolbar.Bounds.Height > 0, toolbar.Name);
                 }
-            });
+            }, layouts);
         }
         finally
         {
             Logger.Sink = previousSink;
+            output.WriteLine($"Avalonia layout cycles at {width} DIP: {log.Cycles.Count}");
             Texts.Initialize();
             Texts.SetLanguage(previousLanguage);
         }
@@ -179,7 +184,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
     }, timeout: CaseDeadline);
 
     private static async Task WithSeededShellAsync(int width, string language,
-        Func<MainWindow, ArchivedThreadView, MediaAssetSnapshot, Task> exercise)
+        Func<MainWindow, ArchivedThreadView, MediaAssetSnapshot, Task> exercise, string toolbarLayouts = "")
     {
         using TempDirectory temp = new();
         string root = Path.GetFullPath(temp.Path);
@@ -194,7 +199,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         {
             DownloadPath = Path.Combine(root, "downloads"), FirstRunSetupVersion = 1, DownloadsPaused = true,
             SaveUrlsOnExit = false, WorkspaceMode = "Advanced", Language = language, WindowWidth = width, WindowHeight = Height,
-            AutomaticUpdateChecks = false
+            AutomaticUpdateChecks = false, ToolbarLayouts = toolbarLayouts
         }.SaveConfig(profile);
         await RateAndTagWindowFixture.SeedAsync(profile, thread);
 

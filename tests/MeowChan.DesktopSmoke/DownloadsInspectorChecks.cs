@@ -197,10 +197,11 @@ internal static class DownloadsInspectorChecks
             await Program.WaitUntilAsync(() => recent.ItemCount == 3 && recent.ContainerFromIndex(0) is Control secondReply
                 && HasBitmap(secondReply), Details);
             string secondOpening = ((InspectorRecentPost)recent.Items[0]!).Id;
-            Require(recent.Items.Cast<InspectorRecentPost>().All(post => post.Id != ShowcaseData.InspectorImageReply)
-                && recent.OpenPostId == secondOpening
+            await Program.WaitUntilAsync(() => recent.OpenPostId == secondOpening
                 && (!recent.SplitMode || (recent.SelectedItem as InspectorRecentPost)?.Id == secondOpening),
-                "The new thread inherited the previous reply or its expansion.");
+                () => $"Expected new thread's opening post {secondOpening}; open {recent.OpenPostId}, selected {(recent.SelectedItem as InspectorRecentPost)?.Id}, split {recent.SplitMode}");
+            Require(recent.Items.Cast<InspectorRecentPost>().All(post => post.Id != ShowcaseData.InspectorImageReply),
+                "The new thread inherited the previous thread's reply.");
             threads.SelectedItem = synthetic.Threads[0];
             await Program.WaitUntilAsync(() => recent.ItemCount == 10, Details);
 

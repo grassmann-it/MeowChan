@@ -56,8 +56,12 @@ internal static class MediaRetryChecks
                 await Program.WaitUntilAsync(() => retry.IsEffectivelyVisible && retry.IsEnabled);
                 ListBox problems = window.FindControl<ListBox>("InspectorProblemList")!;
                 string cause = httpStatus.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                if (!problems.GetVisualDescendants().OfType<TextBlock>().Any(text => text.IsEffectivelyVisible && text.Text == cause))
-                    throw new InvalidOperationException("The media failure's HTTP status was missing next to Retry missing media.");
+                await Program.WaitUntilAsync(() =>
+                {
+                    var visibleText = problems.GetVisualDescendants().OfType<TextBlock>()
+                        .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+                    return visibleText.Contains(cause) && visibleText.Contains("fixture.jpg");
+                }, () => $"Problems list {problems.Bounds} has {problems.ItemCount} entries; expected HTTP {cause} and fixture.jpg");
                 if (window.FindControl<Button>("InspectorCheckButton")!.IsEnabled)
                     throw new InvalidOperationException("A passive fixture unexpectedly enabled source checking.");
                 var enabledChanges = new List<bool>();

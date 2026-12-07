@@ -17,7 +17,7 @@ namespace MeowChan.DesktopTests;
 
 /// <summary>
 /// Tom, 25.11.2026 14:48/14:55: the Booru sidebar shows the provider's data instead of the local rating and tag editor, and
-/// its actions read download, copy post link, then the small open-in-browser icon, filling the row without clipping.
+/// its full-width download sits above the copy link and open-in-browser actions, with no clipping.
 /// </summary>
 [Collection("Booru exact navigation")]
 public sealed class BooruMediaSidebarBooruDataTests
@@ -243,7 +243,7 @@ public sealed class BooruMediaSidebarBooruDataTests
     [InlineData("ru", 320)]
     [InlineData("ru", 360)]
     [InlineData("ru", 480)]
-    public void ActionsReadDownloadCopyThenOpenAndFillTheRow(string language, int width) => InWindow((harness, model, view, window) =>
+    public void ActionsPutTheFullWidthDownloadAboveCopyAndOpen(string language, int width) => InWindow((harness, model, view, window) =>
     {
         Texts.SetLanguage(language);
         harness.Serve(pages: 1, perPage: 1);
@@ -260,16 +260,16 @@ public sealed class BooruMediaSidebarBooruDataTests
         Assert.All(new[] { load, copy, open }, button =>
         {
             Assert.True(button.IsEffectivelyVisible);
-            Assert.False(button.Focusable);
+            Assert.True(button.Focusable && button.IsTabStop);
             Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)));
         });
-        Assert.Single(bounds.Select(rect => Math.Round(rect.Y)).Distinct());
-        Assert.True(bounds[0].Right <= bounds[1].Left && bounds[1].Right <= bounds[2].Left, "Download, copy and open are out of order.");
-        // The row is filled: download starts at its left edge, the open icon ends at its right edge.
+        Assert.Equal(bounds[1].Top, bounds[2].Top);
+        Assert.True(bounds[0].Bottom <= bounds[1].Top && bounds[1].Right <= bounds[2].Left,
+            "Download belongs above the copy and open actions, in that order.");
         Assert.Equal(0, bounds[0].Left, precision: 0);
+        Assert.Equal(actions.Bounds.Width, bounds[0].Width, precision: 0);
         Assert.InRange(bounds[2].Right, actions.Bounds.Width - 1, actions.Bounds.Width + 0.5);
         Assert.InRange(In(actions, sidebar).Right, 1, width);
-        Assert.Equal(bounds[0].Width, bounds[1].Width, precision: 0);
         Assert.Equal(open.Bounds.Height, open.Bounds.Width);
         Assert.False(ById<TextBlock>(open, "BooruPanelBooruOpenPost:101:Label").IsEffectivelyVisible);
         AssertActionLabelFits(load, requireLabel: width >= 480);

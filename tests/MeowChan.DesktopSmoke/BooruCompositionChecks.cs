@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
@@ -224,6 +225,9 @@ internal static class BooruCompositionChecks
             Capture(shell, shots, "composition-results-light");
 
             // ---- copy link through the shell's own top-level clipboard (the harness fixture; opening would start a browser: covered with fakes in booru-workbench) ----
+            ToggleButton details = Find<ToggleButton>(page, "BooruMediaToggle");
+            if (details.IsChecked == true) Click(details);
+            await Program.WaitUntilAsync(() => details.IsChecked != true);
             const string copiedPostUrl = "https://danbooru.donmai.us/posts/8004";
             bool copiedLink = await ClipboardChecks.CheckIsolatedCopyAsync(shell, async () =>
             {

@@ -862,6 +862,7 @@ internal static partial class BooruMediaChecks
         QuickTagPopover popover = page.SelectionTagPopover!;
         try
         {
+            await UntilAsync(() => popover.DecisionRow?.View.Available == true);
             Require(popover is { Surface: { Session.IsSelection: true, AssignedButtons.Count: 0 },
                     DecisionRow.View: { Available: true, Count: 1 } },
                 phase + ": the grouped tile must open one rating target and a tag editor with no provider tags assigned as private tags.");

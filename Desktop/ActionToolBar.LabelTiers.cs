@@ -188,6 +188,32 @@ public sealed partial class ActionToolBar
         return widths;
     }
 
+    internal bool RememberInlineWidths(Control[] items, Panel host)
+    {
+        if (_tierWidths is not { } widths || _labelItems is not { } labels) return false;
+        int tiers = widths.GetLength(0);
+        int tier = Math.Min(LabelTier, tiers - 1);
+        bool changed = false;
+        for (int i = 0; i < items.Length; i++)
+        {
+            Control item = items[i];
+            if (!item.IsVisible || !host.Children.Contains(item)) continue;
+            double measured = item.DesiredSize.Width;
+            if (!double.IsFinite(measured) || Math.Abs(measured - widths[tier, i]) <= 0.5) continue;
+
+            int compactFrom = tiers;
+            foreach (var (labelled, threshold) in labels)
+                if (ReferenceEquals(labelled, item)) { compactFrom = threshold; break; }
+            // Every tier on the same side of this action's compact threshold has the same presentation.
+            int first = tier >= compactFrom ? compactFrom : 0;
+            int end = tier >= compactFrom ? tiers : compactFrom;
+            for (int index = first; index < end; index++) widths[index, i] = measured;
+            changed = true;
+        }
+        if (changed) UpdateLabelNeeds(widths, _labelMoreWidth);
+        return changed;
+    }
+
     private (Control Item, int CompactFrom)[]? _labelItems;
     private (Control Item, int CompactFrom)[]? _appliedLabelItems;
 }

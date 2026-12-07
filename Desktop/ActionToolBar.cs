@@ -618,6 +618,7 @@ public sealed class ActionToolBarPanel : StackPanel
     private double _arrangedWidth = double.PositiveInfinity;
     private (double Constraint, double Slot)? _slotCorrection;
     private bool _slotCheckQueued;
+    private bool _inlineWidthsChanged;
     internal int FitPassCount { get; private set; }
     internal int MeasurePassCount { get; private set; }
 
@@ -761,6 +762,13 @@ public sealed class ActionToolBarPanel : StackPanel
                 item.Measure(Size.Infinity);
                 height = Math.Max(height, item.DesiredSize.Height);
             }
+            // Moving an item out of a popup changes which inline styles apply. Feed the actual
+            // inline widths back into the next fit after the current layout pass has settled.
+            if (owner.RememberInlineWidths(items, this))
+            {
+                _inlineWidthsChanged = true;
+                QueueSlotCheck();
+            }
             _separatorLayer.Measure(Size.Infinity);
             return new Size(_fittedWidth, height);
         }
@@ -871,11 +879,7 @@ public sealed class ActionToolBarPanel : StackPanel
         _arrangedWidth = finalSize.Width;
         // A parent can allocate less than its measure constraint. Remember that resolved slot
         // for the next measure, coalescing any correction outside the current layout pass.
-        if (NeedsSlotCorrection() && !_slotCheckQueued)
-        {
-            _slotCheckQueued = true;
-            Dispatcher.UIThread.Post(CheckArrangedSlot, DispatcherPriority.Loaded);
-        }
+        if (NeedsSlotCorrection()) QueueSlotCheck();
         // One horizontal row with the bar's own gaps (the measure counted the same ones): the item gap between neighbours, the group gap
         // where a new group starts (the line stands in its middle), none between two joined segments and none at either end.
         // A trailing joined stretch group (ActionToolBar.Stretch) fills the free room at the end, before "More" when shown.
@@ -948,12 +952,23 @@ public sealed class ActionToolBarPanel : StackPanel
             || _arrangedWidth > fit.Width + roundingTolerance;
     }
 
+    private void QueueSlotCheck()
+    {
+        if (_slotCheckQueued) return;
+        _slotCheckQueued = true;
+        Dispatcher.UIThread.Post(CheckArrangedSlot, DispatcherPriority.Loaded);
+    }
+
     private void CheckArrangedSlot()
     {
         _slotCheckQueued = false;
-        if (!this.IsAttachedToVisualTree() || !NeedsSlotCorrection()) return;
-        _slotCorrection = (_measureWidth, _arrangedWidth);
-        InvalidateMeasure();
+        bool refit = _inlineWidthsChanged;
+        _inlineWidthsChanged = false;
+        if (!this.IsAttachedToVisualTree()) return;
+        bool needsSlot = NeedsSlotCorrection();
+        if (needsSlot) _slotCorrection = (_measureWidth, _arrangedWidth);
+        if (refit) _lastFit = null;
+        if (needsSlot || refit) InvalidateMeasure();
     }
 
     /// <summary>Whether a line stands between two neighbouring shown items of these groups (the one rule of the bar's separators).</summary>

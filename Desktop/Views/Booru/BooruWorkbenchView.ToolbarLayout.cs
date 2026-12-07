@@ -214,12 +214,18 @@ internal sealed partial class BooruWorkbenchView
             for (int tier = 0; tier < needs.Length; tier++)
             {
                 double used = SlotsFor(tier).Fixed;
-                needs[tier] = used + FieldMinimum / 2 + PageInset < NarrowPage ? used + FieldMinimum / 2
+                needs[tier] = used + MinimumQueryWidth + PageInset < NarrowPage ? used + MinimumQueryWidth
                     : Math.Max(NarrowPage - PageInset, used + FieldMinimum);
             }
             _searchTier = ToolbarLabelTiers.Resolve(width, _searchTier, needs);
             _wrap = page < WrapPage;
             Slots slots = SlotsFor(_searchTier);
+            if (_searchTier >= ShortSourceTier && hasSource)
+            {
+                double searchWidth = _wrap ? width : width - slots.ResultWidth - slots.Gap;
+                double sourceBudget = searchWidth - MinimumQueryWidth - slots.Submit - slots.Filter - 3 * ToolbarGap;
+                slots = slots with { Source = Math.Clamp(sourceBudget, Math.Min(h, slots.Source), slots.Source) };
+            }
             bool showMode = slots.Mode > 0;
             bool compact = _searchTier >= CompactTier;
             _groupGap = slots.Gap;
@@ -247,7 +253,7 @@ internal sealed partial class BooruWorkbenchView
             _view._navigationSlot.Width = slots.Navigation;
             _view._selectionSlot.Width = slots.Chip;
             _view._viewSlot.Width = slots.View + WorkspaceTokens.Space(8) + slots.Details;
-            _resultsWidth = slots.Navigation + slots.Chip + _view._viewSlot.Width + 2 * slots.Gap;
+            _resultsWidth = slots.ResultWidth;
             for (int i = 0; i < segments.Length; i++)
             {
                 segments[i].Label.ShowLabel = _searchTier < IconViewTier;
@@ -273,9 +279,11 @@ internal sealed partial class BooruWorkbenchView
         private readonly record struct Slots(double Source, double Mode, double Submit, double Filter, double Navigation, double Chip,
             double View, double Details, double Gap)
         {
+            internal double ResultWidth => Navigation + Chip + View + WorkspaceTokens.Space(8) + Details + 2 * Gap;
+
             // Everything of row 2 but the field: the search group's 6 DIP gaps, three group gaps and 8 DIP from the view to Details.
             internal double Fixed => Source + (Source > 0 ? ToolbarGap : 0) + Mode + (Mode > 0 ? ToolbarGap : 0) + ToolbarGap + Submit
-                + ToolbarGap + Filter + 3 * Gap + Navigation + Chip + View + WorkspaceTokens.Space(8) + Details;
+                + ToolbarGap + Filter + Gap + ResultWidth;
         }
 
         /// <summary>The post counter is as wide as "100/100" in tabular figures, so it does not jitter while paging.</summary>

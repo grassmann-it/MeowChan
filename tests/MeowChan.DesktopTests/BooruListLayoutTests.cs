@@ -18,6 +18,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
 using SkiaSharp;
@@ -29,8 +30,7 @@ public sealed class BooruListLayoutTests
 {
     private static readonly string[] ActionPrefixes =
     [
-        BooruWorkbenchView.LoadPrefix, BooruWorkbenchView.OpenPostPrefix, BooruWorkbenchView.CopyLinkPrefix,
-        "BooruView:"
+        BooruWorkbenchView.LoadPrefix, "BooruView:"
     ];
 
     public static TheoryData<string> Languages()
@@ -403,15 +403,19 @@ public sealed class BooruListLayoutTests
             window.Show();
             window.UpdateLayout();
             WorkspaceEmptyState empty = Find<WorkspaceEmptyState>(page, "BooruEmptySearchResults");
-            Assert.True(empty.IsEffectivelyVisible);
-            Assert.NotNull(empty.Mascot);
-            Assert.Equal(Texts.T("emptyState.booru.searchTitle"), empty.Title);
-            Assert.Equal(Texts.T("booru.ui.status.idle"), empty.Sentence!.Text);
+            WorkspaceEmptyState newTab = Find<WorkspaceEmptyState>(page, "BooruNewTabState");
+            Assert.True(newTab.IsEffectivelyVisible);
+            Assert.False(empty.IsEffectivelyVisible);
+            Assert.NotNull(newTab.Mascot);
+            Assert.Equal(Texts.T("booru.empty.newTab.title", page.Model.Search.View.ProviderName), newTab.Title);
+            Assert.Equal(Texts.T("booru.empty.newTab.example", "cat blue_eyes"), newTab.Sentence!.Text);
             Assert.False(Find<Border>(page, BooruWorkbenchView.StatusName).IsEffectivelyVisible);
 
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
             Dispatcher.UIThread.RunJobs();
+            Assert.False(newTab.IsEffectivelyVisible);
             Assert.True(empty.IsEffectivelyVisible);
+            Assert.NotNull(empty.Mascot);
             Assert.Equal(Texts.T("emptyState.booru.emptyTitle"), empty.Title);
             Assert.Equal(Texts.T("booru.ui.status.empty", "cat", 1), empty.Sentence!.Text);
 
@@ -593,8 +597,8 @@ public sealed class BooruListLayoutTests
         Border idle = fixture.Card("101");
         Border refusal = fixture.Card("102");
         Assert.Equal(BooruRowLoad.RefusalPending, fixture.Model.Search.View.Rows[1].Load);
-        Button idleOpen = FindById<Button>(idle, BooruWorkbenchView.OpenPostPrefix + "101");
-        Button refusalOpen = FindById<Button>(refusal, BooruWorkbenchView.OpenPostPrefix + "102");
+        Button idleOpen = FindById<Button>(idle, "BooruView:101");
+        Button refusalOpen = FindById<Button>(refusal, "BooruView:102");
 
         int narrow = 460, wide = 800;
         fixture.ResizeViewport(narrow);
@@ -770,6 +774,8 @@ public sealed class BooruListLayoutTests
             Assert.True(first.Bounds.Height - first.BorderThickness.Bottom - tags.Bottom >= 7);
         }
         foreach (string prefix in ActionPrefixes) CheckAction(first, prefix + "101", "101");
+        foreach (string prefix in new[] { BooruWorkbenchView.OpenPostPrefix, BooruWorkbenchView.CopyLinkPrefix })
+            Assert.True(WorkViewGate.HiddenByView(FindById<Button>(first, prefix + "101")));
         Assert.All(ShownTags(first), chip =>
         {
             ChipOutline outline = Assert.IsType<ChipOutline>(chip.Content);

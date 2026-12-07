@@ -24,6 +24,8 @@ public static partial class WorkViewPolicy
         new("booru.result.retry", WorkViewPage.Booru, WorkViewKind.Action, Direct, Direct, Direct),
         Same("booru.result.open", WorkViewPage.Booru, WorkViewKind.Action, Overflow),
         Same("booru.result.copy-link", WorkViewPage.Booru, WorkViewKind.Action, Overflow),
+        Same("booru.panel.open", WorkViewPage.Booru, WorkViewKind.Action, Direct),
+        Same("booru.panel.copy-link", WorkViewPage.Booru, WorkViewKind.Action, Direct),
         Same("booru.result.details", WorkViewPage.Booru, WorkViewKind.Element, Direct),
         Same("booru.watchers.list", WorkViewPage.Booru, WorkViewKind.Element, Required, safety: true),
         Same("booru.watcher.check-now", WorkViewPage.Booru, WorkViewKind.Action, Overflow),

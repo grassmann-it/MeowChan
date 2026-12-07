@@ -271,7 +271,7 @@ internal static class DownloadSearchChecks
             .Single(button => button.Classes.Contains("row-action"));
         Border RowBackground(DataGridRow row) => row.GetVisualDescendants().OfType<Border>()
             .Single(border => border.Name == "BackgroundBorder");
-        void AssertRowFocus(DataGridRow row)
+        void AssertRowFocus(DataGridRow row, bool keyboard = true)
         {
             var cells = row.GetVisualDescendants().OfType<DataGridCell>().ToArray();
             DataGridCell current = cells.Single(cell => cell.Classes.Contains(":current"));
@@ -283,21 +283,22 @@ internal static class DownloadSearchChecks
                         .Where(control => control.Name == part).All(control => control.Opacity == 0),
                     $"A realized Downloads cell exposes {part}.");
             }
-            Require(RowBackground(row).BorderThickness == new Thickness(3, 1, 1, 1),
-                "The focused Downloads row lacks a border.");
+            Thickness expected = keyboard ? new Thickness(3, 1, 1, 1) : new Thickness(3, 0, 0, 0);
+            Require(RowBackground(row).BorderThickness == expected,
+                $"The current Downloads row has the wrong decoration for {(keyboard ? "keyboard" : "pointer")} input.");
         }
 
         DataGridCell titleCell = PriorityAction(Row(first)).GetVisualAncestors().OfType<DataGridCell>().Single();
         await SelectionChecks.PressAsync(window, titleCell);
         Require(ReferenceEquals(grid.SelectedItem, first) && grid.CurrentColumn == title,
             "Clicking the Downloads title did not select its row.");
-        AssertRowFocus(Row(first));
+        AssertRowFocus(Row(first), keyboard: false);
         foreach (DataGridColumn column in grid.Columns.Where(column => column.IsVisible))
         {
             grid.CurrentColumn = column;
             grid.ScrollIntoView(first, column);
             window.UpdateLayout();
-            AssertRowFocus(Row(first));
+            AssertRowFocus(Row(first), keyboard: false);
         }
         grid.CurrentColumn = next;
         Require(grid.Focus(NavigationMethod.Tab), "The Downloads table did not take keyboard focus.");

@@ -62,7 +62,8 @@ public sealed class BooruContentDialogTests
         window.UpdateLayout();
         Button shield = ById<Button>(page.View.Header, "BooruContentSettings");
         Assert.Same(window, TopLevel.GetTopLevel(shield));
-        Assert.True(shield.IsEffectivelyVisible && shield.IsEffectivelyEnabled);
+        await BooruTestSupport.WaitAsync(() => shield.IsEffectivelyVisible && shield.IsEffectivelyEnabled,
+            "the available content rules button");
         Assert.Equal("shield", IconButtons.KeyOf(shield));
         Click(shield);
         await BooruTestSupport.WaitAsync(() => window.OwnedWindows.OfType<BooruContentDialog>().Any(dialog => dialog.IsVisible),

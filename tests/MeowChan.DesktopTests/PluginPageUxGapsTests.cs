@@ -523,8 +523,10 @@ public sealed class PluginPageUxGapsTests
             int publications = 0;
             page.CatalogChanged += (_, _) => publications++;
 
+            ListBoxItem item = Assert.IsType<ListBoxItem>(cards.Realized(row.Id));
+            ToggleSwitch origin = Assert.Single(item.GetVisualDescendants().OfType<ToggleSwitch>());
             var toggleMethod = typeof(PluginsPage).GetMethod("ToggleListRowAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            toggle = Assert.IsAssignableFrom<Task>(toggleMethod.Invoke(page, [cards, row]));
+            toggle = Assert.IsAssignableFrom<Task>(toggleMethod.Invoke(page, [cards, row, origin]));
             await inventory.Entered.Task.WaitAsync(deadline);
             Assert.False(toggle.IsCompleted);
             Assert.True(page.IsBusy);
