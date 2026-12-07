@@ -321,7 +321,7 @@ internal static partial class SavedArchiveSearchChecks
         input.Text = value;
         log.Note("observed edit", prediction, new { control = input.Name, raw = input.Text });
     }
-    private static async Task ClickAsync(Control control, Evidence log, string prediction, bool activate = true)
+    private static async Task ClickAsync(Control control, Evidence log, string prediction)
     {
         if (!control.IsEffectivelyVisible)
         {
@@ -334,7 +334,6 @@ internal static partial class SavedArchiveSearchChecks
             }
         }
         Require(control.IsEffectivelyVisible && control.IsEnabled, "Cannot activate hidden/disabled " + control.Name);
-        if (!activate) return;
         log.Action("click", prediction, new { control = control.Name ?? control.GetType().Name });
         control.Focus(NavigationMethod.Tab);
         SmokeActionClick.Execute(control);
@@ -343,16 +342,15 @@ internal static partial class SavedArchiveSearchChecks
     }
     private static async Task<SavedArchiveSearchesDialog> OpenAsync(MainWindow owner, ArchivePage page, bool save, Evidence log)
     {
-        // AP2: one split button; its main part opens the manager, its arrow menu holds "Save applied search…".
-        SplitButton split = page.FindControl<SplitButton>("ArchiveSavedSearches")!;
-        if (save)
-        {
-            await ClickAsync(split, log, "Reveal the saved-search split button", activate: false);
-            split.Flyout!.ShowAt(split);
-            await Program.WaitUntilAsync(() => page.SaveCurrentSearchMenuItem.IsEffectivelyVisible);
-            await ClickAsync(page.SaveCurrentSearchMenuItem, log, "Save freezes applied A and focuses the name editor");
-        }
-        else await ClickAsync(split, log, "Manager loads definitions without applying any selection");
+        Button trigger = SmokeActionClick.ArchiveMenu(page);
+        await ClickAsync(trigger, log, "Open the Archive menu");
+        await Program.WaitUntilAsync(() => trigger.ContextMenu is { IsOpen: true });
+        string id = save ? "archive.saved-searches.save-current" : "archive.saved-searches.open-manager";
+        MenuItem item = trigger.ContextMenu!.Items.OfType<MenuItem>()
+            .Single(candidate => AutomationProperties.GetAutomationId(candidate) == id);
+        await Program.WaitUntilAsync(() => item.IsEffectivelyVisible && item.Bounds.Width > 0);
+        await ClickAsync(item, log, save ? "Save freezes applied A and focuses the name editor"
+            : "Manager loads definitions without applying any selection");
         await Program.WaitUntilAsync(() => owner.OwnedWindows.OfType<SavedArchiveSearchesDialog>().Any(x => x.IsVisible));
         var dialog = owner.OwnedWindows.OfType<SavedArchiveSearchesDialog>().Single(x => x.IsVisible);
         await Program.WaitUntilAsync(() => save ? Control<TextBox>(dialog, "SavedSearchName").IsVisible && Control<Button>(dialog, "SavedSearchConfirm").IsEnabled
