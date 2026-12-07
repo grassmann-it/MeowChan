@@ -33,7 +33,7 @@ internal enum MediaBadgeKind { Image, Video, Gif }
 internal enum MediaTaggingState { None, Done, Skipped }
 
 /// <summary>The badges, in the order that breaks a tie of priority.</summary>
-internal enum MediaBadgeId { Missing, Favorite, PlayMark, Video, Gif, Queued, Tagging, TagCount, Untagged, Rating, Booru, Label, Preview, Rejected }
+internal enum MediaBadgeId { Missing, Favorite, PlayMark, Video, Gif, Queued, Tagging, TagCount, Untagged, Rating, Booru, Label, Preview, Rejected, Finding }
 
 internal enum MediaBadgeCorner { TopLeft, TopRight, BottomLeft, BottomRight, Center }
 
@@ -70,10 +70,11 @@ internal enum MediaBadgeMode { Hidden, Dots, Full }
 /// <param name="Label">The colour label (red, yellow, green, blue) or null; drawn as a coloured mark and always named in the sentence.</param>
 /// <param name="PreviewOnly">True when the saved file is only a preview thumbnail (original missing in archive).</param>
 /// <param name="Rejected">True when the saved original is persistently marked for deletion for later review (Q3).</param>
+/// <param name="Finding">The disposition of a watcher finding shown on its inspector tile.</param>
 internal readonly record struct MediaBadgeState(
     bool Favorite = false, int? Rating = null, MediaBadgeKind Kind = MediaBadgeKind.Image, TimeSpan? Duration = null,
     int? TagCount = null, bool Queued = false, MediaTaggingState Tagging = MediaTaggingState.None, bool Missing = false, bool Booru = false, string? Label = null,
-    bool PreviewOnly = false, bool Rejected = false);
+    bool PreviewOnly = false, bool Rejected = false, MediaBadge? Finding = null);
 
 /// <summary>What a surface shows of the badge set: two badges are opt-in per surface, the play mark and the density depend on the surface's picture.</summary>
 /// <param name="ShowUntagged">The "no tags yet" mark (media page and tagging grid only, F7).</param>
@@ -195,6 +196,7 @@ internal static class MediaBadgeModel
         List<MediaBadge>? list = null;
         void Add(MediaBadge badge) => (list ??= new List<MediaBadge>(6)).Add(badge);
 
+        if (state.Finding is { } finding) Add(finding);
         if (state.Missing) Add(new(MediaBadgeId.Missing, MediaBadgeCorner.TopRight, 1, MediaBadgeIcons.Missing, null));
         if (state.Rejected) Add(new(MediaBadgeId.Rejected, MediaBadgeCorner.TopRight, 2, MediaBadgeIcons.Rejected, null));
         if (state.Favorite) Add(new(MediaBadgeId.Favorite, MediaBadgeCorner.TopLeft, 2, MediaBadgeIcons.Favorite, null));
@@ -487,6 +489,7 @@ internal static class MediaBadgeText
         List<string>? parts = null;
         void Add(string text) => (parts ??= new List<string>(6)).Add(text);
 
+        if (state.Finding is { } finding) Add(finding);
         if (state.Missing) Add(Texts.T("media.badge.missing"));
         if (state.Rejected) Add(Texts.T("mediaTrash.inTrash"));
         if (state.PreviewOnly) Add(Texts.T("media.badge.previewOnly"));

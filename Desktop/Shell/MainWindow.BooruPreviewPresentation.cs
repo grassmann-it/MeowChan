@@ -63,6 +63,11 @@ public partial class MainWindow
             InspectorMediaGrid.DismissLargePreview();
             RefreshInspectorContentBoundary();
         }
+        if (DownloadsWatcherTabShowing)
+        {
+            DownloadsWatcherFindingGrid.DismissLargePreview();
+            RenderDownloadsWatcherInspector();
+        }
         _mediaPage?.SetBooruPreviewPolicy(policy);
         SetBooruFilmstripPreviewPolicy(policy);
         RefreshSimilarPhotosPreviewPresentation();

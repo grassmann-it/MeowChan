@@ -12,9 +12,10 @@ using MeowChan.Gallery;
 
 namespace MeowChan.Desktop.Controls;
 
-internal sealed class InspectorKeyedMediaItem(BooruPostKey key, InspectorKeyedMediaPresentation presentation)
+internal sealed class InspectorKeyedMediaItem(DownloadsWatcherFinding finding, InspectorKeyedMediaPresentation presentation)
 {
-    internal BooruPostKey Key { get; } = key;
+    internal BooruPostKey Key => Finding.Post;
+    internal DownloadsWatcherFinding Finding { get; set; } = finding;
     internal InspectorKeyedMediaPresentation Presentation { get; set; } = presentation;
 }
 
@@ -119,6 +120,7 @@ internal sealed partial class InspectorMediaGrid
                         _entries.Move(_entries.IndexOf(retained), index);
                         changed = true;
                     }
+                    retained.Finding = item.Finding;
                     if (retained.Presentation != item.Presentation)
                     {
                         retained.Presentation = item.Presentation;
@@ -139,7 +141,7 @@ internal sealed partial class InspectorMediaGrid
 
         if (!changed) return 0;
         int selected = selection is { } key ? IndexOf(key) : -1;
-        if (selected < 0 && previousIndex >= 0 && items.Count > 0) selected = Math.Min(previousIndex, items.Count - 1);
+        if (selected < 0 && items.Count > 0) selected = Math.Clamp(previousIndex, 0, items.Count - 1);
         SelectedIndex = selected;
         if (anchor is { Index: > 0 } saved && anchorKey is { } top)
         {

@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
+using Avalonia;
 using Avalonia.Automation;
+using MeowChan.Desktop.Controls;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -15,6 +17,9 @@ internal sealed class BooruWatcherCheckReportExpander : Expander
     private BooruWatcherCheckReportView? _report;
     private string? _language;
     private string? _query;
+
+    internal Action<string>? OpenFinding { get; set; }
+    internal bool GroupResults { get; init; }
 
     protected override Type StyleKeyOverride => typeof(Expander);
 
@@ -42,12 +47,14 @@ internal sealed class BooruWatcherCheckReportExpander : Expander
         BooruWatcherCheckReportView? report = watcher.LastCheckReport;
         string language = Texts.Language;
         bool languageChanged = _language != language;
-        bool refreshDetails = IsExpanded && (Content is null || languageChanged || !SameReport(_report, report));
+        bool changed = !SameReport(_report, report);
+        bool refreshDetails = IsExpanded && (Content is null || languageChanged || changed);
         _report = report;
-        if (languageChanged)
+        if (languageChanged || GroupResults && changed)
         {
             _language = language;
-            string title = Texts.T(TextPrefix + "title");
+            string title = GroupResults && report is not null
+                ? Texts.T("downloads.watcher.details.report", report.Rows.Count) : Texts.T(TextPrefix + "title");
             Header = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap };
             AutomationProperties.SetName(this, title);
         }
@@ -82,9 +89,26 @@ internal sealed class BooruWatcherCheckReportExpander : Expander
                 Texts.T(TextPrefix + "kind" + report.Kind))));
             if (report.Kind == DanbooruWatcherCheckKind.Completed && report.Rows.Count == 0)
                 details.Children.Add(ReportLine(Texts.T(TextPrefix + "empty")));
-            foreach (BooruWatcherCheckRowView row in report.Rows)
-                details.Children.Add(ReportLine(Texts.T(TextPrefix + "row", row.PostId,
-                    Texts.T(TextPrefix + "state" + row.State))));
+            if (GroupResults)
+            {
+                foreach (var group in report.Rows.GroupBy(row => row.State))
+                {
+                    details.Children.Add(ReportLine(Texts.T(TextPrefix + "state" + group.Key) + " · " + group.Count().ToString(Texts.Culture)));
+                    var posts = new MinLineWrapPanel { ItemSpacing = 4, LineSpacing = 4 };
+                    foreach (var row in group)
+                    {
+                        var chip = new Button { Content = "#" + row.PostId, Classes = { "subtle" }, Padding = new Thickness(6, 2), MinHeight = 24 };
+                        chip.Click += (_, _) => OpenFinding?.Invoke(row.PostId);
+                        AutomationProperties.SetName(chip, Texts.T(TextPrefix + "row", row.PostId, Texts.T(TextPrefix + "state" + group.Key)));
+                        posts.Children.Add(chip);
+                    }
+                    details.Children.Add(posts);
+                }
+            }
+            else
+                foreach (BooruWatcherCheckRowView row in report.Rows)
+                    details.Children.Add(ReportLine(Texts.T(TextPrefix + "row", row.PostId,
+                        Texts.T(TextPrefix + "state" + row.State))));
         }
         Content = details;
     }
@@ -96,6 +120,7 @@ internal sealed class BooruWatcherCheckReportExpander : Expander
         Content = null;
         _query = null;
         _report = null;
+        _language = null;
     }
 
     private static TextBlock ReportLine(string text) => new()

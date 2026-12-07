@@ -498,20 +498,18 @@ public partial class MainWindow
         if (IsDownloadsWatcherTab)
         {
             RefreshInspectorThreadInfo(null);
-            InspectorMediaSection.IsVisible = false;
-            InspectorSelection.IsVisible = false;
+            SetWatcherInspectorMode(true);
             InspectorInfoBody.IsVisible = InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible =
                 InspectorPreviewSlot.IsVisible = _inspectorPostsWanted = false;
             ApplyInspectorSplit();
             ClearInspectorPreviews();
             BindInspectorCopyValues(null, null, null);
-            RefreshInspectorOptions([], 0, false);
             RenderDownloadsWatcherInspector();
             return;
         }
         InspectorHeading.IsVisible = true;
-        DownloadsWatcherHeading.IsVisible = false;
-        DownloadsWatcherInspector.IsVisible = DownloadsWatcherActions.IsVisible = false;
+        SetWatcherInspectorMode(false);
+        DownloadsWatcherInspector.IsVisible = DownloadsWatcherResultsBody.IsVisible = false;
         if (_sessionRowsApplying) return;
         RefreshDownloadsDetailsNavigation();
         if (_selectedPage != WorkspacePage.Downloads)
@@ -679,6 +677,7 @@ public partial class MainWindow
     private void SetInspectorStatusTone(bool error, ThreadRow? thread)
     {
         InspectorStatusTone tone = ResolveInspectorStatusTone(_session.Projection.IsPaused || _isClosing, error, thread);
+        InspectorStatusChip.Classes.Set("workspace-status-active", false);
         InspectorStatusChip.Classes.Set("workspace-status-error", tone == InspectorStatusTone.Error);
         InspectorStatusChip.Classes.Set("workspace-status-warning", tone == InspectorStatusTone.Warning);
         InspectorStatusChip.Classes.Set("workspace-status-success", tone == InspectorStatusTone.Success);

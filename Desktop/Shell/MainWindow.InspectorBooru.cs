@@ -101,12 +101,17 @@ public partial class MainWindow
     private void OnInspectorBooruObservationChanged()
     {
         Interlocked.Increment(ref _inspectorObservationGeneration);
-        if (_inspectorBooruDecision == null
-            || Interlocked.Exchange(ref _inspectorObservationRefreshPending, 1) != 0) return;
+        if (Interlocked.Exchange(ref _inspectorObservationRefreshPending, 1) != 0) return;
         Dispatcher.UIThread.Post(() =>
         {
             Interlocked.Exchange(ref _inspectorObservationRefreshPending, 0);
-            if (!_isClosing) RefreshInspectorContentBoundary();
+            if (_isClosing) return;
+            if (DownloadsWatcherTabShowing)
+            {
+                RenderDownloadsWatcherInspector();
+                OnDownloadsWatcherChanged();
+            }
+            else if (_inspectorBooruDecision is not null) RefreshInspectorContentBoundary();
         }, DispatcherPriority.Send);
     }
 }

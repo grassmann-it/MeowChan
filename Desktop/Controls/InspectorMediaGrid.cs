@@ -13,6 +13,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -307,10 +308,12 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             if (index >= 0) FocusItem(index);
             e.Handled = true;
         }
-        else if (UseKeyedItems && e.Key is Key.Enter or Key.Space && SelectedItem is InspectorKeyedMediaItem item
-            && ContainerFromIndex(SelectedIndex) is ListBoxItem keyedOrigin)
+        else if (UseKeyedItems && e.Key is Key.Enter or Key.Space
+            && (ItemActivation.ContainerAt(e.Source, this) as ListBoxItem ?? ContainerFromIndex(SelectedIndex) as ListBoxItem) is { } keyedOrigin
+            && RowAt(IndexFromContainer(keyedOrigin)) is InspectorKeyedMediaItem item)
         {
             e.Handled = true;
+            SelectedItem = item;
             if (e.Key == Key.Enter) KeyedOpenRequested?.Invoke(item.Key, keyedOrigin);
         }
         else if (e.Key is Key.Enter or Key.Space && SelectedItem is GalleryEntry entry
@@ -382,21 +385,16 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         private readonly Image _image = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
         private readonly Control _placeholder = CommandBindings.NamedIcon("image", 20);
         private readonly Grid _frame;
-        private readonly BooruPreviewPresentation _protectedPreview;
+        private readonly BooruPreviewPresentation? _protectedPreview;
         private readonly TextBlock _postNumber = new()
         {
             Classes = { "workspace-meta", "tnum" }, TextTrimming = TextTrimming.CharacterEllipsis,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
-        private readonly Border _status = new()
-        {
-            Classes = { "workspace-status-chip" }, HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(4), IsHitTestVisible = false
-        };
-        private readonly TextBlock _statusText = new() { Classes = { "workspace-meta" }, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly MediaBadgeView? _findingBadge;
         private readonly TextBlock _new = new()
         {
-            Text = "●", Classes = { "workspace-meta" }, HorizontalAlignment = HorizontalAlignment.Left,
+            Name = "InspectorMediaTileNew", Text = "●", Classes = { "workspace-meta" }, HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6, 2), IsHitTestVisible = false
         };
         private GalleryEntry? _previewEntry;
@@ -417,14 +415,24 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             _owner = owner;
             Classes.Add("inspector-preview-tile");
             ClipToBounds = true;
-            _protectedPreview = new(_image, hint: BooruPreviewHint.Badge);
-            _protectedPreview.IsHitTestVisible = false;
-            _status.Child = _statusText;
+            if (owner.UseKeyedItems)
+            {
+                _protectedPreview = new(_image, hint: BooruPreviewHint.Badge) { IsHitTestVisible = false };
+                _findingBadge = new() { FixedSlot = true };
+            }
+            AutomationProperties.SetAccessibilityView(_new, AccessibilityView.Raw);
             _new[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Accent");
-            _frame = new Grid { ClipToBounds = true, Children = { _loadingSkeleton, _placeholder, _postNumber, _protectedPreview } };
+            _frame = new Grid { ClipToBounds = true, Children = { _loadingSkeleton, _placeholder, _postNumber, (Control?)_protectedPreview ?? _image } };
             _fittedFrame = new ReaderMediaSidebar.VideoFrame { Child = _frame };
-            Child = new Panel { Children = { _fittedFrame, _status, _new, _more } };
-            SizeChanged += (_, _) => RefreshBadge();
+            var tile = new Panel { Children = { _fittedFrame } };
+            if (_findingBadge is not null)
+            {
+                tile.Children.Add(_findingBadge);
+                tile.Children.Add(_new);
+                SizeChanged += (_, _) => RefreshBadge();
+            }
+            tile.Children.Add(_more);
+            Child = tile;
             _more.Click += (_, e) =>
             {
                 e.Handled = true;
@@ -489,7 +497,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
 
         private bool CanPreview() => !_owner._paused && _lease != null && InViewport && IsEffectivelyVisible
             && _previewEntry is { Kind: SavedMediaKind.Image }
-            && _protectedPreview.Treatment == BooruPreviewTreatment.Show && _owner.AllowsLargePreview;
+            && (_protectedPreview?.Treatment ?? BooruPreviewTreatment.Show) == BooruPreviewTreatment.Show && _owner.AllowsLargePreview;
 
         private bool CanHover() => !_more.IsPointerOver && _owner._tileMenu.OpenMenu == null
             && _owner._allowsHover?.Invoke() == true && CanPreview();
@@ -539,11 +547,15 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         internal void RefreshBadge()
         {
             var item = DataContext as InspectorKeyedMediaItem;
-            _status.IsVisible = item is not null;
             _new.IsVisible = item?.Presentation.IsNew == true;
-            _statusText.Text = item is null ? null : Bounds.Width >= 96 && item.Presentation.StatusText.Length != 0
-                ? item.Presentation.StatusIcon + " " + item.Presentation.StatusText : item.Presentation.StatusIcon;
-            _status.Classes.Set("workspace-status-warning", item?.Presentation.Warning == true);
+            if (item is not null)
+            {
+                var state = item.Presentation;
+                var badge = new MediaBadge(state.Warning ? MediaBadgeId.Missing : MediaBadgeId.Finding, MediaBadgeCorner.BottomLeft,
+                    1, state.StatusIcon, Bounds.Width >= 96 && state.StatusText.Length != 0 ? state.StatusText : null);
+                _findingBadge?.Apply(new MediaBadgeState(Finding: badge), Bounds.Size, MediaBadgeOptions.ArchiveTile);
+            }
+            else _findingBadge?.Clear();
             _postNumber.Text = item is null ? null : "#" + item.Key.PostId;
             _postNumber.IsVisible = item is not null && _image.Source is null;
             _placeholder.IsVisible = item is null && _image.Source is null;
@@ -554,7 +566,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             var item = DataContext as InspectorKeyedMediaItem;
             GalleryEntry? entry = item?.Presentation.Preview ?? DataContext as GalleryEntry;
             var treatment = item?.Presentation.Treatment ?? BooruPreviewTreatment.Show;
-            if (preservePreview && ReferenceEquals(_previewEntry, entry) && _protectedPreview.Treatment == treatment)
+            if (preservePreview && ReferenceEquals(_previewEntry, entry) && (_protectedPreview?.Treatment ?? BooruPreviewTreatment.Show) == treatment)
             {
                 _loadingSkeleton.IsLoading = !_owner._paused && (item?.Presentation.Loading == true || _pending is not null);
                 RefreshBadge();
@@ -562,7 +574,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             }
             Release();
             _previewEntry = entry;
-            _protectedPreview.SetTreatment(treatment);
+            _protectedPreview?.SetTreatment(treatment);
             RefreshBadge();
             if (entry is null)
             {
