@@ -134,6 +134,16 @@ internal static class GalleryMediaTagChecks
                         && Math.Abs(close.Right - panel.Bounds.Width) <= 1
                         && new[] { post, tagsTab, close }.All(control => control.Height == 32 && Math.Abs(control.Center.Y - position.Center.Y) <= 1),
                         $"The gallery header is misaligned (counter {position}, Post {post}, Tags {tagsTab}, Close {close}).");
+                    if (counterLanguage == "de" && width == 280)
+                    {
+                        TextBlock hint = inspector.Input.GetVisualDescendants().OfType<TextBlock>()
+                            .Single(text => text.Name == "PART_Placeholder" && text.IsEffectivelyVisible);
+                        ScrollViewer viewport = hint.FindAncestorOfType<ScrollViewer>()!;
+                        Require(hint.Text == Texts.T("tags.input.several") && hint.Bounds.Width > 0
+                            && hint.TextTrimming == Avalonia.Media.TextTrimming.CharacterEllipsis
+                            && hint.TextLayout.TextLines is [{ } line] && line.Width <= viewport.Viewport.Width + 1,
+                            "The German quick-tag hint is not a single line fitted to the 280 DIP panel.");
+                    }
                     Console.WriteLine($"SMOKE gallery counter metrics: language={counterLanguage}, width={width}, counter={position}, visible={counter.Label.Text}, announced={AutomationProperties.GetName(counter)}");
                     Program.CaptureWindow(window, $"smoke-gallery-counter-header-{counterLanguage}-{width}.png");
                 }

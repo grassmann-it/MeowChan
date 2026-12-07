@@ -86,7 +86,7 @@ public sealed class SettingsActionLayoutTests
     [InlineData("en")]
     [InlineData("de")]
     [InlineData("ru")]
-    public void PairedActionsFillTheirColumnAndKeepBothLabelsVisible(string language) => BooruComponentDispatcher.Run(() =>
+    public void ThemeActionsFillTheirColumnAndKeepBothLabelsVisible(string language) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
@@ -113,16 +113,23 @@ public sealed class SettingsActionLayoutTests
             Assert.False(export.IsEffectivelyVisible);
             Assert.False(remove.IsEffectivelyVisible);
 
-            foreach (int width in new[] { 1100, 420 })
+            foreach (int width in new[] { 1100, 800, 420 })
             {
                 BooruReviewTestPlatform.Resize(window, width);
                 Rect colorBounds = Box(colors);
-                Rect libraryBounds = AssertPair(create, import);
-                Assert.Equal(colorBounds.X, libraryBounds.X, precision: 1);
-                Assert.Equal(colorBounds.Right, libraryBounds.Right, precision: 1);
+                Assert.True(create.IsEffectivelyVisible && import.IsEffectivelyVisible);
+                Rect createBounds = Box(create), importBounds = Box(import);
+                foreach (Rect action in new[] { createBounds, importBounds })
+                {
+                    Assert.Equal(colorBounds.X, action.X, precision: 1);
+                    Assert.Equal(colorBounds.Right, action.Right, precision: 1);
+                }
+                Assert.Equal(8d, importBounds.Top - createBounds.Bottom, precision: 1);
                 AssertLabel(colors, editor.ThemeColorsOpenLabel);
                 AssertLabel(create, editor.CreateThemeLabel);
                 AssertLabel(import, editor.ImportThemeLabel);
+                Assert.False(Assert.Single(import.GetVisualDescendants().OfType<TextBlock>()
+                    .Single(label => label.Text == editor.ImportThemeLabel).TextLayout.TextLines).HasCollapsed);
             }
 
             editor.FindControl<ComboBox>("ThemeInput")!.SelectedItem =

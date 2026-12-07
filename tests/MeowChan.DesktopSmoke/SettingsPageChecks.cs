@@ -198,21 +198,24 @@ internal static class SettingsPageChecks
         await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(window, 1100, 800));
         window.UpdateLayout();
 
-        // The paired theme action buttons fill their column and keep both labels visible.
+        // Both library actions fill the colour editor's column and keep the import label on one line.
         Button create = editor.FindControl<Button>("CreateThemeButton")!;
         Button import = editor.FindControl<Button>("ImportThemeButton")!;
         Require(create.IsEffectivelyVisible && import.IsEffectivelyVisible,
             "Theme action buttons are not both visible.");
         Rect createBox = Box(create, window), importBox = Box(import, window);
-        Require(Math.Abs(createBox.Width - importBox.Width) <= 1 && Math.Abs(createBox.Right - importBox.Right) <= 1,
-            "Paired theme action buttons do not share the same width and right edge.");
+        Rect colorBox = Box(editor.FindControl<Button>("ThemeColorsButton")!, window);
+        Require(new[] { createBox, importBox }.All(action => Math.Abs(action.Left - colorBox.Left) <= 1
+                && Math.Abs(action.Right - colorBox.Right) <= 1) && Math.Abs(importBox.Top - createBox.Bottom - 8) <= 1,
+            "Theme action buttons do not fill the shared column on separate rows.");
 
         // Import label is fully inside the button (no wrap).
         TextBlock importLabel = import.GetVisualDescendants().OfType<TextBlock>()
             .Single(text => text.IsEffectivelyVisible && text.Text == editor.ImportThemeLabel);
         Point importOrigin = importLabel.TranslatePoint(default, import)!.Value;
-        Require(importOrigin.X + importLabel.TextLayout.Width <= import.Bounds.Width + 1,
-            "Import theme label wraps inside its button.");
+        Require(importLabel.TextLayout.TextLines is [{ HasCollapsed: false }]
+            && importOrigin.X + importLabel.TextLayout.Width <= import.Bounds.Width + 1,
+            "The import theme label wraps or is truncated.");
 
         // Footer: the first up button (Downloads, pinned) is disabled.
         FooterLayoutEditor footer = editor.FooterEditor;
@@ -415,9 +418,9 @@ internal static class SettingsPageChecks
     private static async Task CheckFooterReturnAndWideAsync(MainWindow window)
     {
         foreach (var scene in new[] {
-            (Language: "en", Width: 640d, Height: 480d, Stage: "en-after-de", FullLabels: true),
+            (Language: "en", Width: 640d, Height: 480d, Stage: "en-after-de", FullLabels: false),
             (Language: "de", Width: 640d, Height: 480d, Stage: "de-return", FullLabels: false),
-            (Language: "en", Width: 640d, Height: 480d, Stage: "en-return", FullLabels: true),
+            (Language: "en", Width: 640d, Height: 480d, Stage: "en-return", FullLabels: false),
             (Language: "en", Width: 1400d, Height: 600d, Stage: "en-wide", FullLabels: true) })
         {
             Texts.SetLanguage(scene.Language);
@@ -430,8 +433,9 @@ internal static class SettingsPageChecks
                     .Where(control => control.IsEffectivelyVisible)
                     .All(control => control.IsMeasureValid && control.IsArrangeValid));
             // Passive oracle after natural layout: no test repair or UpdateLayout.
+            // In the integrated status/navigation band the narrow English fixture needs an icon-only Downloads.
             SettingsFooterOverlapChecks.AssertCurrentScene(window, scene.Stage, scene.Language,
-                scene.Width, scene.Height, scene.FullLabels);
+                scene.Width, scene.Height, scene.FullLabels, requireCompactDownloads: !scene.FullLabels && scene.Language == "en");
         }
     }
 

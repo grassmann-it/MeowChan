@@ -926,6 +926,46 @@
         <!-- Typography pass: 12 at the sides, 8 above and below, so a two-line tooltip does not touch its outline. -->
         <Thickness x:Key="ToolTipPadding">12,8</Thickness>
         <CornerRadius x:Key="NotificationCardCornerRadius">8</CornerRadius>
+        <!-- ToastHost owns the card lifetime. The content style below owns its only entrance animation. -->
+        <ControlTheme x:Key="Workspace.ToastCard" TargetType="notifications:NotificationCard">
+            <Setter Property="Background" Value="{DynamicResource NotificationCardBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource NotificationCardBorderBrush}" />
+            <Setter Property="BorderThickness" Value="{DynamicResource NotificationCardBorderThickness}" />
+            <Setter Property="Padding" Value="{DynamicResource NotificationCardPadding}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource NotificationCardCornerRadius}" />
+            <Setter Property="Template">
+                <ControlTemplate TargetType="notifications:NotificationCard">
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}" BoxShadow="{DynamicResource NotificationCardBoxShadows}">
+                        <DockPanel>
+                            <PathIcon Name="SeverityIcon" DockPanel.Dock="Left" VerticalAlignment="Top"
+                                      IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
+                                      Width="{DynamicResource NotificationCardIconWidth}" Height="{DynamicResource NotificationCardIconHeight}"
+                                      Margin="{DynamicResource NotificationCardIconMargin}" />
+                            <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                              ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalContentAlignment="Stretch" />
+                        </DockPanel>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:information /template/ PathIcon#SeverityIcon">
+                <Setter Property="Foreground" Value="{DynamicResource NotificationCardInformationIconForeground}" />
+                <Setter Property="Data" Value="{DynamicResource NotificationCardInformationIconPathData}" />
+            </Style>
+            <Style Selector="^:success /template/ PathIcon#SeverityIcon">
+                <Setter Property="Foreground" Value="{DynamicResource NotificationCardSuccessIconForeground}" />
+                <Setter Property="Data" Value="{DynamicResource NotificationCardSuccessIconPathData}" />
+            </Style>
+            <Style Selector="^:warning /template/ PathIcon#SeverityIcon">
+                <Setter Property="Foreground" Value="{DynamicResource NotificationCardWarningIconForeground}" />
+                <Setter Property="Data" Value="{DynamicResource NotificationCardWarningIconPathData}" />
+            </Style>
+            <Style Selector="^:error /template/ PathIcon#SeverityIcon">
+                <Setter Property="Foreground" Value="{DynamicResource NotificationCardErrorIconForeground}" />
+                <Setter Property="Data" Value="{DynamicResource NotificationCardErrorIconPathData}" />
+            </Style>
+        </ControlTheme>
         <CornerRadius x:Key="ComboBoxPopupBoxCornerRadius">8</CornerRadius>
         <CornerRadius x:Key="AutoCompleteBoxPopupCornerRadius">8</CornerRadius>
         <x:Double x:Key="DataGridColumnHeaderMinHeight">28</x:Double>
@@ -1365,6 +1405,11 @@
     <Style Selector="TextBox">
         <Setter Property="SelectionBrush" Value="{DynamicResource Workspace.Accent}" />
         <Setter Property="SelectionForegroundBrush" Value="{DynamicResource Workspace.OnAccent}" />
+    </Style>
+    <Style Selector="TextBox.quick-tag-input /template/ TextBlock#PART_Placeholder">
+        <!-- The single-line editor can scroll horizontally. The hint is limited to the viewport. -->
+        <Setter Property="MaxWidth" Value="{Binding Viewport.Width, RelativeSource={RelativeSource FindAncestor, AncestorType=ScrollViewer}}" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
     <!-- A checkbox in a horizontal control row (filter rows: Diagnostics, Reader status line, toolbars) sits on the row's
          centre line with the 32 dip inputs and buttons beside it, not at the top of the line. Vertical lists are unaffected. -->
@@ -3826,20 +3871,6 @@
     <!-- E5: motion-off also silences transitions the theme brings along on the roles above. -->
     <Style Selector=":is(TopLevel).motion-off Button /template/ ContentPresenter#PART_ContentPresenter, :is(TopLevel).motion-off-feedback Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Transitions" Value="{x:Null}" /></Style>
     <Style Selector=":is(TopLevel).motion-off ToggleButton /template/ ContentPresenter#PART_ContentPresenter, :is(TopLevel).motion-off-feedback ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Transitions" Value="{x:Null}" /></Style>
-    <!-- E5: the theme's own NotificationCard entrance (opacity, slide and scale over 450 ms) carries no motion-off guard, so a
-         notice still fades in under reduced motion and is captured half transparent — unreadable, above all in the dark theme.
-         BindingPriority.Animation outranks every setter, so the card is held at full opacity by an animation of its own
-         (2 x 250 ms = 500 ms stays within the 260 ms per-animation budget while outlasting the theme's 450 ms entrance). -->
-    <Style Selector=":is(TopLevel).motion-off notifications|NotificationCard, :is(TopLevel).motion-off-content notifications|NotificationCard">
-        <Setter Property="Transitions" Value="{x:Null}" />
-        <Setter Property="Opacity" Value="1" />
-        <Style.Animations>
-            <Animation Duration="0:0:0.25" IterationCount="2" FillMode="Forward">
-                <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1" /></KeyFrame>
-                <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /></KeyFrame>
-            </Animation>
-        </Style.Animations>
-    </Style>
     <Style Selector="ListBox.plugin-data-list">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />

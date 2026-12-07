@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
@@ -165,7 +166,8 @@ internal sealed class ToastHost : Panel
         if (notice.Card is { } existing) return existing;
         var card = new NotificationCard
         {
-            Content = notice.Content ??= notice.Create(), NotificationType = notice.Type, Margin = default, MinWidth = 0
+            Content = notice.Content ??= notice.Create(), NotificationType = notice.Type, Margin = default, MinWidth = 0,
+            [!ThemeProperty] = new DynamicResourceExtension("Workspace.ToastCard")
         };
         card.PropertyChanged += (_, args) =>
         {

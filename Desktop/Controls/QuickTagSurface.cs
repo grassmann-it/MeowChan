@@ -494,7 +494,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
     private static Control BuildTagInput(IdentitySuggestionBox input, INameScope scope)
     {
-        TextBox editor = new() { Name = "PART_TextBox", Height = WorkspaceMetrics.InputHeight };
+        TextBox editor = new() { Name = "PART_TextBox", Height = WorkspaceMetrics.InputHeight, Classes = { "quick-tag-input" } };
         editor.Bind(TextBox.PlaceholderTextProperty, input.GetObservable(IdentitySuggestionBox.PlaceholderTextProperty));
         editor.Bind(AutomationProperties.NameProperty, input.GetObservable(AutomationProperties.NameProperty));
         AutomationProperties.SetAutomationId(editor, input.Name + "Editor");

@@ -256,10 +256,8 @@
                                 <TextBlock Text="{Binding UserThemesHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" Spacing="{StaticResource Workspace.Space.8}">
-                                <Grid Classes="settings-actions" ColumnDefinitions="*,*">
-                                    <Button x:Name="CreateThemeButton" Classes="settings-action-text" Content="{Binding CreateThemeLabel}" AutomationProperties.Name="{Binding CreateThemeLabel}" Click="OnCreateThemeClick" />
-                                    <Button x:Name="ImportThemeButton" Classes="settings-action-text" Grid.Column="1" Content="{Binding ImportThemeLabel}" AutomationProperties.Name="{Binding ImportThemeLabel}" Click="OnImportThemeClick" />
-                                </Grid>
+                                <Button x:Name="CreateThemeButton" Classes="settings-action-text" Content="{Binding CreateThemeLabel}" AutomationProperties.Name="{Binding CreateThemeLabel}" Click="OnCreateThemeClick" HorizontalAlignment="Stretch" />
+                                <Button x:Name="ImportThemeButton" Classes="settings-action-text" Content="{Binding ImportThemeLabel}" AutomationProperties.Name="{Binding ImportThemeLabel}" Click="OnImportThemeClick" HorizontalAlignment="Stretch" />
                                 <Button x:Name="ImportDesktopThemeButton" Classes="settings-action-text" Content="{Binding ImportDesktopThemeLabel}" AutomationProperties.Name="{Binding ImportDesktopThemeLabel}" Click="OnImportDesktopThemeClick" IsVisible="{Binding CanImportDesktopTheme}" HorizontalAlignment="Stretch" />
                                 <Grid Classes="settings-actions" ColumnDefinitions="*,*" IsVisible="{Binding HasSelectedUserTheme}">
                                     <Button x:Name="ExportThemeButton" Classes="settings-action-text" Content="{Binding ExportThemeLabel}" AutomationProperties.Name="{Binding ExportThemeLabel}" Click="OnExportThemeClick" />
