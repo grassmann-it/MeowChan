@@ -443,7 +443,6 @@ public partial class ArchivePage
                 Grid.SetColumn(ArchiveReaderEmptyStates, postsColumn);
                 if (ReaderHeaderRows is { } headerRows) Grid.SetColumn(headerRows, postsColumn);
             }
-            ColumnDefinitions columns = host.ColumnDefinitions;
             side.Width = shown ? new GridLength(width) : new GridLength(0);
             side.MinWidth = shown ? ReaderDisplayPreferences.MediaSidebarWidthMinimum : 0;
             side.MaxWidth = shown ? maximum : double.PositiveInfinity;
