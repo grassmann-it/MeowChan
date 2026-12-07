@@ -60,17 +60,22 @@ internal static class BooruComponentDispatcher
         ArgumentNullException.ThrowIfNull(task);
         Dispatcher owner = Dispatcher.UIThread;
         owner.VerifyAccess();
-        while (!task.IsCompleted)
-        {
-            Current.CheckDeadline();
-            owner.RunJobs();
-            if (!task.IsCompleted) Thread.Sleep(1);
-        }
+        if (task.IsCompleted) return;
+        // Keep pumping after the test deadline so the cancellation continuations and
+        // async fixture disposal can finish on the dispatcher that owns them.
+        Owner fixture = Current;
+        DispatcherFrame frame = new();
+        using CancellationTokenRegistration stop = fixture.CleanupDeadline.Register(() => frame.Continue = false);
+        task.ConfigureAwait(false).GetAwaiter().OnCompleted(() => frame.Continue = false);
+        owner.PushFrame(frame);
+        if (!task.IsCompleted)
+            Environment.FailFast("The component work did not finish its cancellation cleanup.");
     }
 
     private sealed class Owner : IDisposable
     {
         private readonly CancellationTokenSource _deadline;
+        private readonly CancellationTokenSource _cleanupDeadline = new();
         private readonly TimeSpan _timeout;
         private readonly Thread _thread;
         private readonly Func<string>? _waitingFor;
@@ -85,6 +90,7 @@ internal static class BooruComponentDispatcher
         }
 
         internal CancellationToken Cancellation => _deadline.Token;
+        internal CancellationToken CleanupDeadline => _cleanupDeadline.Token;
 
         internal void CheckDeadline()
         {
@@ -97,6 +103,7 @@ internal static class BooruComponentDispatcher
         internal void Run()
         {
             _deadline.CancelAfter(_timeout);
+            _cleanupDeadline.CancelAfter(_timeout + ShutdownGrace / 2);
             _thread.Start();
             if (!_thread.Join(_timeout + ShutdownGrace))
             {
@@ -123,7 +130,11 @@ internal static class BooruComponentDispatcher
             finally { _current = null; }
         }
 
-        public void Dispose() => _deadline.Dispose();
+        public void Dispose()
+        {
+            _cleanupDeadline.Dispose();
+            _deadline.Dispose();
+        }
     }
 
     private static void RunOnOwnedDispatcher(Action test)
@@ -168,9 +179,9 @@ internal static class BooruComponentDispatcher
         {
             try
             {
-                // Fixture disposal has ended the page lifetime. Drain only work posted to this
-                // fresh scope; it cannot contain callbacks inherited from another test.
-                try { owner.RunJobs(); }
+                // Drain queued UI work after successful fixture disposal. On timeout, shutting
+                // down cancels any remaining callbacks instead of re-entering the expired scope.
+                try { if (!Current.Cancellation.IsCancellationRequested) owner.RunJobs(DispatcherPriority.Background); }
                 finally
                 {
                     // Avalonia's tray shutdown handler queries the application after the window fixture has disposed its scope.

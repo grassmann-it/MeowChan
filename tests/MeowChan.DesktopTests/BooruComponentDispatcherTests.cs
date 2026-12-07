@@ -98,6 +98,22 @@ public sealed class BooruComponentDispatcherTests
     }
 
     [Fact]
+    public void DeadlinePumpsAsyncCancellationCleanupOnTheOwner()
+    {
+        bool cleaned = false;
+        Assert.Throws<TimeoutException>(() => BooruComponentDispatcher.Run(async () =>
+        {
+            Dispatcher owner = Dispatcher.UIThread;
+            try { await Task.Delay(Timeout.Infinite, BooruComponentDispatcher.Cancellation); }
+            finally
+            {
+                await owner.InvokeAsync(() => cleaned = owner.CheckAccess(), DispatcherPriority.Background);
+            }
+        }, timeout: TimeSpan.FromSeconds(1)));
+        Assert.True(cleaned);
+    }
+
+    [Fact]
     public void WorkbenchModelNotificationsRenderOnTheViewsDispatcher() => BooruComponentDispatcher.Run(() =>
     {
         // Setting a styled property forces the splitter's type initializer before the Booru docks are present.
