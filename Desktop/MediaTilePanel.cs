@@ -15,12 +15,13 @@ using Ursa.Controls;
 namespace MeowChan.Desktop;
 
 /// <summary>
-/// Fixed archive cells with Ursa's realization/recycling. Audited against Ursa 2.3.1
+/// Fixed cells. The Media library retains mounted tiles across recycling. Archive, tagging and inspector cells
+/// use Ursa's realization/recycling. Audited against Ursa 2.3.1
 /// (commit 28d87a18 / PR #1060 only added EffectiveColumns): Ursa's pending-scroll flag
 /// (_isWaitingForViewportUpdate), depth-dependent arrange loop and mutation-index
 /// bookkeeping remain unfixed, so all three overrides stay required.
 /// </summary>
-public sealed class MediaTilePanel : VirtualizingUniformGrid
+public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSnapPointsInfo
 {
     public const double CellWidth = 190;
     /// <summary>Default cell height (archive tiles). A page with taller tiles sets <c>ItemHeight</c>; layout, virtualization and paging follow it.</summary>
@@ -34,6 +35,7 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
     private bool _resizeRestorePosted;
     private int? _heldIndex;
     private ItemsControl? _inputOwner;
+    private IScrollAnchorProvider? _scrollAnchors;
     private Size _measuredCell, _measureConstraint, _measuredExtent;
     private (int Rows, double Height) _snapPoints;
     private bool _canReuseMeasure;
@@ -45,6 +47,7 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
         UniformItemHeight = true;
         CacheLength = .5;
         AddHandler(KeyDownEvent, OnPageKeyDown, RoutingStrategies.Bubble);
+        AddHandler(LostFocusEvent, OnMediaFocusLost, RoutingStrategies.Bubble);
         EffectiveViewportChanged += (_, e) =>
         {
             Rect previous = _viewport;
@@ -123,6 +126,7 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
                 if (FitSquareCells && ItemHeight != cellWidth) SetCurrentValue(ItemHeightProperty, cellWidth);
             }
             Size cell = new(ItemWidth, ItemHeight);
+            if (ItemsControl is MediaLibraryGrid) return MeasureMediaViewport(cell);
             if (_canReuseMeasure && availableSize == _measureConstraint && cell == _measuredCell
                 && HasMeasuredViewport()) return _measuredExtent;
 
@@ -156,7 +160,6 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
         _inLayout = true;
         try
         {
-            IScrollAnchorProvider? anchors = this.FindAncestorOfType<IScrollAnchorProvider>();
             double layoutScale = CellLayoutScale();
             if (ItemsControl is null)
             {
@@ -171,8 +174,10 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
                     if (ContainerFromIndex(index) is not { } child) continue;
                     Rect rect = CellRect(index, layoutScale);
                     child.Arrange(rect);
-                    if (child.IsVisible && _viewport.Intersects(rect)) anchors?.RegisterAnchorCandidate(child);
+                    if (child.IsVisible && _viewport.Intersects(rect)) _scrollAnchors?.RegisterAnchorCandidate(child);
                 }
+                if (_focusedOutsideViewport is int focused && ContainerFromIndex(focused) is { } focusedChild)
+                    focusedChild.Arrange(CellRect(focused, layoutScale));
             }
             return finalSize;
         }
@@ -191,10 +196,16 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
 
     protected override void OnItemsChanged(IReadOnlyList<object?> items, NotifyCollectionChangedEventArgs e)
     {
-        // Ursa's incremental bookkeeping does not shift its realized first index.
-        // Reset preserves the owning ListBox selection while recycling containers.
         CancelResizeRestore();
         _canReuseMeasure = false;
+        if (ItemsControl is MediaLibraryGrid)
+        {
+            ResetMediaViewport();
+            InvalidateMeasure();
+            return;
+        }
+        // Ursa's incremental bookkeeping does not shift its realized first index.
+        // Reset preserves the owning ListBox selection while recycling containers.
         bool append = AppendWithoutReset && e.Action == NotifyCollectionChangedAction.Add
             && e.NewItems != null && e.NewStartingIndex == items.Count - e.NewItems.Count;
         base.OnItemsChanged(items, append ? e : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
@@ -236,6 +247,7 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _scrollAnchors = this.FindAncestorOfType<IScrollAnchorProvider>();
         if (!_layoutSubscribed) { LayoutUpdated += OnLayoutUpdated; _layoutSubscribed = true; }
         _inputOwner = ItemsControl;
         // The scrollbar is outside the panel but inside its owning ListBox.
@@ -245,6 +257,11 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
         _inputOwner?.AddHandler(PointerMovedEvent, OnPointerMoved, RoutingStrategies.Tunnel);
         _inputOwner?.AddHandler(PointerWheelChangedEvent, OnUserInput, RoutingStrategies.Tunnel);
         _inputOwner?.AddHandler(KeyDownEvent, OnUserInput, RoutingStrategies.Tunnel);
+    }
+
+    private void OnMediaFocusLost(object? sender, RoutedEventArgs e)
+    {
+        if (_focusedOutsideViewport is not null) InvalidateMeasure();
     }
 
     private void OnPointerMoved(object? sender, PointerEventArgs e)
@@ -267,7 +284,9 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
         _inputOwner?.RemoveHandler(PointerMovedEvent, OnPointerMoved);
         _inputOwner?.RemoveHandler(PointerWheelChangedEvent, OnUserInput);
         _inputOwner?.RemoveHandler(KeyDownEvent, OnUserInput);
+        foreach (RealizedTile tile in _mediaContainers.Values) _scrollAnchors?.UnregisterAnchorCandidate(tile.Container);
         _inputOwner = null;
+        _scrollAnchors = null;
         _canReuseMeasure = false;
         CancelResizeRestore();
         base.OnDetachedFromVisualTree(e);
@@ -426,13 +445,14 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
 
     /// <summary>
     /// P-058: how many item containers the panel holds realized now (viewport plus its own overscan, <c>CacheLength</c>). Read-only; the
-    /// realization itself is Ursa's.
+    /// realization is bounded by the current viewport.
     /// </summary>
-    internal int RealizedContainerCount => FirstRealizedIndex < 0 || LastRealizedIndex < FirstRealizedIndex ? 0 : LastRealizedIndex - FirstRealizedIndex + 1;
+    internal int RealizedContainerCount => ItemsControl is MediaLibraryGrid ? _mediaContainers.Count
+        : FirstRealizedIndex < 0 || LastRealizedIndex < FirstRealizedIndex ? 0 : LastRealizedIndex - FirstRealizedIndex + 1;
 
     /// <summary>
     /// P-058: the most containers the current viewport may realize: the rows of the viewport widened by <c>CacheLength</c> on each side,
-    /// plus one partial row at each edge, times the columns. No new limit: it only restates the panel's existing overscan as a number.
+    /// plus one partial row at each edge, times the columns. The keyboard focus can hold one additional Media container.
     /// </summary>
     internal int RealizationBudget
     {
@@ -440,7 +460,7 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
         {
             if (_viewport.Height <= 0 || ItemHeight <= 0 || double.IsNaN(ItemHeight)) return 0;
             int rows = (int)Math.Ceiling(_viewport.Height * (1 + 2 * Math.Max(0, CacheLength)) / ItemHeight) + 2;
-            return Math.Max(1, Columns) * rows;
+            return Math.Max(1, Columns) * rows + (_focusedOutsideViewport is null ? 0 : 1);
         }
     }
 

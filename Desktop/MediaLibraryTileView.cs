@@ -102,7 +102,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
     private readonly TextBlock _duplicates = new TextBlock { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis }.CaptionText();
     private readonly Button _duplicatesLink = new() { Name = "MediaTileDuplicates", Padding = new Thickness(0), Classes = { "link" }, IsVisible = false,
         Focusable = false, IsTabStop = false, HorizontalAlignment = HorizontalAlignment.Left, HorizontalContentAlignment = HorizontalAlignment.Left };
-    private readonly MediaBadgeView _badges = new() { Name = "MediaTileBadges", Options = MediaBadgeOptions.MediaPage, IsTabStop = false };
+    private readonly MediaBadgeView _badges = new() { Name = "MediaTileBadges", Options = MediaBadgeOptions.MediaPage, IsTabStop = false, FixedSlot = true };
     private readonly WrapPanel _footer;
     private readonly TagRow _tags;
     private string _sentence = string.Empty;
@@ -128,6 +128,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
     private CancellationTokenSource? _loading;
     private int _request;
     private bool _visible;
+    private readonly Action _resetThumbnailViewport;
 
     private Func<Bitmap?>? _readHoverThumbnail;
     internal TileHoverPreview? HoverPreview { get; set; }
@@ -323,13 +324,15 @@ internal sealed partial class MediaLibraryTileView : UserControl
         }, RoutingStrategies.Tunnel);
         _tile.PictureSlot.PointerMoved += OnPicturePointerMoved;
         DataContextChanged += (_, _) => OnRowChanged();
-        ThumbnailViewport.Track(this, visible =>
+        _resetThumbnailViewport = ThumbnailViewport.Track(this, visible =>
         {
             if (visible == _visible) return;
             _visible = visible;
             if (visible) _ = LoadAsync(); else Reset();
         });
     }
+
+    internal void ResetThumbnailViewport() => _resetThumbnailViewport();
 
     // P-058: the row the tile was last bound to. A container that is bound straight from one row to another of the same occurrence (a kept
     // row after a re-present, or a recycled container that lands on the same medium) keeps its preview and its lease instead of giving the

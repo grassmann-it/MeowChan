@@ -35,6 +35,11 @@ internal sealed partial class MediaLibraryTileView
     /// <summary>The "+N" link (tests and smokes).</summary>
     internal Button MoreTagsLink => _moreTagsLink;
 
+    // Let detach end an active pointer gesture or close a chip menu before that
+    // control can represent a different row.
+    internal bool HasActiveAffordance => _favoriteToggle.IsPressed || _threadLink.IsPressed || _duplicatesLink.IsPressed
+        || _moreTagsLink.IsPressed || _tagChips.Any(static chip => chip.IsPressed || chip.ContextMenu is { IsOpen: true });
+
     private void RequestTagEditor()
     {
         if (DataContext is MediaLibraryTileRow row) EditTags?.Invoke(row, this);
