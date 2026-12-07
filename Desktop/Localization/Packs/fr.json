@@ -8210,7 +8210,7 @@
     "settings.userThemes.gtkCssLimitHint": "Total des données CSS lues par importation, en Kio. Par défaut : {0}, minimum : {1}, maximum : {2}.",
     "settings.mascot.heading": "Mascotte",
     "settings.mascot.mode": "Mascotte affichée",
-    "settings.mascot.modeHint": "Choisissez la mascotte de l’en-tête, des vues vides, des icônes de fenêtre et de la zone de notification. Le thème clair utilise le chat orange et le thème sombre, le chat gris. Votre mascotte utilise les images choisies ci-dessous et remplace les images manquantes par le chat intégré. « Masquer la mascotte » la retire de l’en-tête et des vues vides. Dans ce mode, les fenêtres et la zone de notification utilisent le chat intégré.",
+    "settings.mascot.modeHint": "Choisissez la mascotte de l’en-tête, des vues vides, des icônes de fenêtre et de la zone de notification. Le thème clair utilise le chat orange et le thème sombre, le chat gris. Votre mascotte utilise les images choisies ci-dessous et remplace les images manquantes par le chat intégré. « Masquer la mascotte » la retire des vues vides. Dans ce mode, l’en-tête, les icônes de fenêtre et la zone de notification affichent le chat intégré.",
     "settings.mascot.mode.builtin": "Chats intégrés",
     "settings.mascot.mode.custom": "Mascotte personnelle",
     "settings.mascot.mode.hidden": "Masquer la mascotte",

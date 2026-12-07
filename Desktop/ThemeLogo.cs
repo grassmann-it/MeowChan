@@ -40,9 +40,6 @@ internal static class ThemeLogo
     /// </summary>
     internal static event Action? Changed;
 
-    /// <summary>Whether a mascot belongs in the header.</summary>
-    internal static bool IsHeaderVisible => !MascotStore.IsHidden;
-
     internal static string AssetFor(ThemeVariant? variant) => Theming.ThemePreference.IsDark(variant) ? DarkAsset : LightAsset;
 
     // Decoded once per asset and shared; neither Image nor Window disposes a source it was given.
@@ -122,13 +119,13 @@ internal static class ThemeLogo
     internal static void Follow(StyledElement element, Action<ThemeVariant?> apply, Window? owner = null) =>
         Register(element, apply, owner ?? element as Window, refreshOnAttach: false);
 
-    /// <summary>Keeps the shell's mascot picture and visibility in sync with the current theme and mascot mode.</summary>
+    /// <summary>Keeps the header logo visible and in sync with the current theme and mascot mode.</summary>
     internal static void FollowHeader(Image image, Window? owner = null) => Register(image, variant =>
     {
         image.Source = BitmapFor(variant);
-        image.IsVisible = IsHeaderVisible;
+        image.IsVisible = true;
         // A reappearing header can still hold the same bitmap, so Source alone may not invalidate rendering.
-        if (image.IsVisible) image.InvalidateVisual();
+        image.InvalidateVisual();
     }, owner, refreshOnAttach: true);
 
     internal static void RefreshHeader(Image image)

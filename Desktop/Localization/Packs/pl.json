@@ -8289,7 +8289,7 @@
     "settings.userThemes.gtkCssLimitHint": "Łączna ilość danych CSS odczytywanych przy imporcie w KiB. Domyślnie {0}, minimum {1}, maksimum {2}.",
     "settings.mascot.heading": "Maskotka",
     "settings.mascot.mode": "Pokazywana maskotka",
-    "settings.mascot.modeHint": "Wybierz maskotkę dla nagłówka, pustych widoków, ikon okien i zasobnika. Jasny motyw używa pomarańczowego kota, a ciemny szarego. Własna maskotka używa obrazów wybranych poniżej i uzupełnia brakujące obrazy wbudowanym kotem. Opcja „Ukryj maskotkę” usuwa ją z nagłówka i pustych widoków. W tym trybie okna i zasobnik używają wbudowanego kota.",
+    "settings.mascot.modeHint": "Wybierz maskotkę dla nagłówka, pustych widoków, ikon okien i zasobnika. Jasny motyw używa pomarańczowego kota, a ciemny szarego. Własna maskotka używa obrazów wybranych poniżej i uzupełnia brakujące obrazy wbudowanym kotem. Opcja „Ukryj maskotkę” usuwa ją z pustych widoków. W tym trybie w nagłówku, ikonach okien i zasobniku wyświetla się wbudowany kot.",
     "settings.mascot.mode.builtin": "Wbudowane koty",
     "settings.mascot.mode.custom": "Własna maskotka",
     "settings.mascot.mode.hidden": "Ukryj maskotkę",

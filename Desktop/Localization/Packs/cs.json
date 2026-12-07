@@ -8289,7 +8289,7 @@
     "settings.userThemes.gtkCssLimitHint": "Celkový objem načtených dat CSS na jeden import v KiB. Výchozí {0}, minimum {1}, maximum {2}.",
     "settings.mascot.heading": "Maskot",
     "settings.mascot.mode": "Zobrazený maskot",
-    "settings.mascot.modeHint": "Vyberte maskota pro záhlaví, prázdné stavy, ikony oken a oznamovací oblast. Ve světlém motivu se používá oranžová kočka, v tmavém šedá. Vlastní maskot používá obrázky vybrané níže a chybějící obrázky nahradí vestavěnou kočkou. Volba „Skrýt maskota“ ho skryje v záhlaví a v prázdných stavech. V ikonách oken a oznamovací oblasti se v tomto režimu používá vestavěná kočka.",
+    "settings.mascot.modeHint": "Vyberte maskota pro záhlaví, prázdné stavy, ikony oken a oznamovací oblast. Ve světlém motivu se používá oranžová kočka, v tmavém šedá. Vlastní maskot používá obrázky vybrané níže a chybějící obrázky nahradí vestavěnou kočkou. Volba „Skrýt maskota“ ho skryje v prázdných stavech. V záhlaví, ikonách oken a oznamovací oblasti se v tomto režimu zobrazuje vestavěná kočka.",
     "settings.mascot.mode.builtin": "Vestavěné kočky",
     "settings.mascot.mode.custom": "Vlastní maskot",
     "settings.mascot.mode.hidden": "Skrýt maskota",

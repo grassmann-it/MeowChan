@@ -247,18 +247,23 @@ public sealed class ThemeLogoTests : IDisposable
         Assert.Same(MascotStore.TryBitmap(MascotSlot.Light), ThemeLogo.BitmapFor(ThemeVariant.Dark));
     }
 
-    // The "no mascot" mode hides the header picture and nothing else: windows and the tray keep the built-in cat.
     [Fact]
-    public void TheNoMascotModeHidesOnlyTheHeaderPicture() => OnOwnedDispatcher(() =>
+    public void TheHeaderShowsTheBuiltInCatsWhenTheMascotIsHidden() => OnOwnedDispatcher(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         var header = new Image();
+        var scope = new ThemeVariantScope { RequestedThemeVariant = ThemeVariant.Light, Child = header };
         ThemeLogo.FollowHeader(header);
         Assert.True(header.IsVisible);
 
         MascotStore.SetMode(Config.MascotModeHidden);
-        Assert.False(header.IsVisible);
+        Assert.True(header.IsVisible);
+        Assert.Same(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Light), header.Source);
         Assert.Same(ThemeLogo.BuiltInIconFor(ThemeVariant.Light), ThemeLogo.IconFor(ThemeVariant.Light));
+
+        scope.RequestedThemeVariant = ThemeVariant.Dark;
+        Assert.True(header.IsVisible);
+        Assert.Same(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Dark), header.Source);
 
         MascotStore.SetMode(Config.MascotModeBuiltin);
         Assert.True(header.IsVisible);
@@ -334,12 +339,14 @@ public sealed class ThemeLogoTests : IDisposable
             closed.Show();
             open.Show();
             closed.Close();
+            header.Source = null;
             int updatesAtClose = closedUpdates;
             int openUpdatesBeforeSwitch = openUpdates;
             MascotStore.SetMode(Config.MascotModeHidden);
 
             Assert.Equal(updatesAtClose, closedUpdates);
             Assert.True(header.IsVisible);
+            Assert.Null(header.Source);
             Assert.Equal(openUpdatesBeforeSwitch + 1, openUpdates);
         }
         finally

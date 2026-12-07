@@ -130,8 +130,7 @@ public sealed class WorkspaceMascotReturnTests
                     MascotStore.SetMode(Config.MascotModeHidden);
                     CloseGallery(Assert.IsType<GalleryViewer>(host.Content));
                     await window.GalleryCleanupTask;
-                    Assert.False(logo.IsVisible);
-                    Assert.False(logo.IsEffectivelyVisible);
+                    AssertMascot(window, logo, bitmap);
                 }
                 finally { MascotStore.SetMode(Config.MascotModeBuiltin); }
                 AssertMascot(window, logo, bitmap);

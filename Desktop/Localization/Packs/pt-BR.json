@@ -8216,7 +8216,7 @@
     "settings.userThemes.gtkCssLimitHint": "Total de dados CSS lidos por importação em KiB. Padrão {0}, mínimo {1}, máximo {2}.",
     "settings.mascot.heading": "Mascote",
     "settings.mascot.mode": "Mascote exibido",
-    "settings.mascot.modeHint": "Escolha o mascote para o cabeçalho, as telas vazias, os ícones de janela e a bandeja. O tema claro usa o gato laranja e o escuro usa o gato cinza. Seu mascote usa as imagens escolhidas abaixo e preenche as que faltam com o gato integrado. “Ocultar mascote” o remove do cabeçalho e das telas vazias. Nesse modo, as janelas e a bandeja usam o gato integrado.",
+    "settings.mascot.modeHint": "Escolha o mascote para o cabeçalho, as telas vazias, os ícones de janela e a bandeja. O tema claro usa o gato laranja e o escuro usa o gato cinza. Seu mascote usa as imagens escolhidas abaixo e preenche as que faltam com o gato integrado. “Ocultar mascote” o remove das telas vazias. Nesse modo, o cabeçalho, os ícones de janela e a bandeja exibem o gato integrado.",
     "settings.mascot.mode.builtin": "Gatos integrados",
     "settings.mascot.mode.custom": "Mascote próprio",
     "settings.mascot.mode.hidden": "Ocultar mascote",
