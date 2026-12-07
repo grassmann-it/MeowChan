@@ -334,7 +334,7 @@ public sealed class BooruSearchDestinationTests
             Control search = FindVisual<Control>(page.View.Header, "BooruSearchToolbar");
             // booru-design-final 3.1: the result tools are the trailing slots of toolbar row 2.
             Panel resultTools = Named<Panel>("BooruResultSlots");
-            Grid pager = Named<Grid>("BooruResultNavigation");
+            Panel pager = Named<Panel>("BooruResultNavigation");
             ScrollViewer viewport = Named<ScrollViewer>("BooruResultScroll");
             Control band = Named<Control>(BooruWorkbenchView.NoticeBandName);
             double gap = WorkspaceTokens.Space(8);

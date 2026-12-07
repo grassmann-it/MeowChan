@@ -315,7 +315,7 @@ internal static partial class BooruWorkbenchChecks
                 await native.ClickAsync(position);
                 Flyout flyout = (Flyout)position.Flyout!;
                 await Program.WaitUntilAsync(() => flyout.IsOpen);
-                await native.ClickAsync(FindById<Button>((Control)flyout.Content!, "BooruLoadMorePages"));
+                await native.ClickAsync(FindById<Button>((Control)flyout.Content!, "BooruMenuNextPage"));
             }
             var serve = h.Search.OnSearch!;
             TaskCompletionSource pageReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
