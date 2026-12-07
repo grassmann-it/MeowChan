@@ -97,8 +97,7 @@ internal sealed class MediaTileView : Grid
     }
 
     /// <summary>
-    /// Sets the tile's thumbnail bitmap. Only asynchronous decode arrivals fade in via Composition;
-    /// cache hits, handovers, resets and motion-off stay immediate with zero composition overhead.
+    /// Sets the tile's thumbnail bitmap. An asynchronous arrival can fade via Composition once scrolling rests.
     /// </summary>
     internal void ShowThumbnail(Bitmap? value, bool arrivedAsync)
     {
@@ -115,13 +114,8 @@ internal sealed class MediaTileView : Grid
         _loadingSkeleton.IsLoading = false;
         _image.Source = value;
         _preview.Aspect = MediaSlotGeometry.AspectOf(value);
-        if (arrivedAsync)
-            _hasThumbnailFade = CompositionMotion.FadeInThumbnail(_image, arrivedAsync: true, hasSource: true);
-        else
-        {
-            CompositionMotion.ClearThumbnailFade(_image, _hasThumbnailFade);
-            _hasThumbnailFade = false;
-        }
+        CompositionMotion.ClearThumbnailFade(_image, _hasThumbnailFade);
+        _hasThumbnailFade = arrivedAsync && CompositionMotion.FadeInThumbnail(_image, arrivedAsync: true, hasSource: true);
     }
 
     internal void SetPreviewSize(double width, double height, bool stretchWidth = false)

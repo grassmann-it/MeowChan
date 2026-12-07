@@ -28,8 +28,8 @@ internal enum DockEdge
 /// <item><b>Reduced</b> (<see cref="MotionLevel.Reduced"/>): short non-spatial opacity fades only; hover scaling
 /// and dock slide offsets are disabled.</item>
 /// <item><b>Full</b> (<see cref="MotionLevel.Full"/>): all four transitions run on the Composition render thread.</item>
-/// <item><b>Gallery scrolling &amp; LibVLC airspace</b>: cache hits and recycled tiles never animate; hover scale is
-/// suppressed during/shortly after gallery scrolling; native LibVLC video surfaces are never animated and stay opaque.</item>
+/// <item><b>Gallery scrolling &amp; LibVLC airspace</b>: thumbnails appear immediately during scrolling, and hover scale
+/// waits for scroll rest. Native LibVLC video surfaces stay opaque.</item>
 /// </list>
 /// </summary>
 internal static class CompositionMotion
@@ -94,11 +94,11 @@ internal static class CompositionMotion
                 _ => null
             };
 
-    // ---- Gallery scroll suppression (hover scale never fires while scrolling) ----
+    // ---- Scroll suppression for tile effects ----
 
     internal static void NotifyGalleryScroll()
     {
-        if (!MotionPolicy.IsFull) return;
+        if (MotionPolicy.IsOff) return;
         Volatile.Write(ref _lastGalleryScrollTimestamp, Stopwatch.GetTimestamp());
     }
 
@@ -115,6 +115,7 @@ internal static class CompositionMotion
     internal static bool FadeInThumbnail(Visual target, bool arrivedAsync, bool hasSource)
     {
         ArgumentNullException.ThrowIfNull(target);
+        if (IsGalleryScrollingRecently()) return false;
         if (ThumbnailFadeDuration(MotionPolicy.Level, arrivedAsync, hasSource, target.IsEffectivelyVisible) is not { } duration)
             return false;
         if (ElementComposition.GetElementVisual(target) is not { } visual)
