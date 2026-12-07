@@ -87,7 +87,8 @@ public sealed class WorkStateSqliteSessionTests
             db.Open();
             using SqliteCommand setup = db.CreateCommand();
             setup.CommandText = """
-                PRAGMA page_size=1024; PRAGMA synchronous=FULL; PRAGMA cache_size=2; PRAGMA user_version=1;
+                PRAGMA journal_mode=DELETE; PRAGMA page_size=1024; PRAGMA synchronous=FULL;
+                PRAGMA cache_size=2; PRAGMA cache_spill=ON; PRAGMA user_version=1;
                 CREATE TABLE saved(id INTEGER PRIMARY KEY, label TEXT, payload BLOB);
                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<32)
                 INSERT INTO saved SELECT i,'committed',zeroblob(2000) FROM n;
@@ -98,21 +99,40 @@ public sealed class WorkStateSqliteSessionTests
             spill.Transaction = uncommitted;
             spill.CommandText = "UPDATE saved SET label='untrusted',payload=randomblob(2000)";
             spill.ExecuteNonQuery();
-            File.Copy(live, crashed);
-            File.Copy(live + "-journal", crashed + "-journal");
+            CopyRollbackFixtureFile(live, crashed);
+            CopyRollbackFixtureFile(live + "-journal", crashed + "-journal");
             uncommitted.Rollback();
         }
         byte[] before = File.ReadAllBytes(crashed), journal = File.ReadAllBytes(crashed + "-journal");
+        ReadOnlySpan<byte> rollbackJournalMagic = [0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7];
+        Assert.True(journal.Length > 512 && journal.AsSpan().StartsWith(rollbackJournalMagic),
+            "The crash fixture must contain a hot rollback journal.");
+        Assert.True(before.AsSpan().IndexOf("untrusted"u8) >= 0,
+            "The crash fixture must contain uncommitted pages spilled to disk.");
         using ProfileLease working = ProfileUpgrade.Open(source, Path.Combine(temp.Path, "downloads"));
         string recovered = DatabasePath(working.ProfileDirectory);
-        Assert.Equal("32", Scalar(recovered, "SELECT count(*) FROM saved WHERE label='committed'"));
         Assert.False(File.Exists(recovered + "-journal"));
+        Assert.Equal("32", Scalar(recovered, "SELECT count(*) FROM saved WHERE label='committed' AND payload=zeroblob(2000)"));
         string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
         string saved = DatabasePath(Path.Combine(backup, ProfileSnapshot.DataName));
         Assert.Equal(before, File.ReadAllBytes(saved));
         Assert.Equal(journal, File.ReadAllBytes(saved + "-journal"));
         Assert.Equal(before, File.ReadAllBytes(crashed));
         Assert.Equal(journal, File.ReadAllBytes(crashed + "-journal"));
+    }
+
+    private static void CopyRollbackFixtureFile(string source, string destination)
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            File.Copy(source, destination);
+            return;
+        }
+
+        // The only writer is paused in this test. Read the spilled bytes while SQLite still holds its lock.
+        using FileStream input = RegularProfileFile.OpenRead(source, lockSharedOnUnix: false);
+        using FileStream output = new(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        input.CopyTo(output);
     }
 
     [Theory]
