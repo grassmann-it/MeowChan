@@ -125,6 +125,8 @@ MeowChan.PluginSdk.BooruPost.SourceClaim.get -> string?
 MeowChan.PluginSdk.BooruPost.SourceClaim.init -> void
 MeowChan.PluginSdk.BooruPost.Tags.get -> System.Collections.Generic.IReadOnlyList<MeowChan.PluginSdk.BooruTag!>?
 MeowChan.PluginSdk.BooruPost.Tags.init -> void
+MeowChan.PluginSdk.BooruPost.TagsIncomplete.get -> bool
+MeowChan.PluginSdk.BooruPost.TagsIncomplete.init -> void
 MeowChan.PluginSdk.BooruPostDeferred
 MeowChan.PluginSdk.BooruPostDeferred.BooruPostDeferred(MeowChan.PluginSdk.BooruPostId! Post, System.DateTimeOffset RetryAt, string! ReasonCode, int? HttpStatusCode = null) -> void
 MeowChan.PluginSdk.BooruPostDeferred.HttpStatusCode.get -> int?
@@ -668,6 +670,8 @@ MeowChan.PluginSdk.SourceAttachment.Position.init -> void
 MeowChan.PluginSdk.SourceAttachment.ProviderSizeHint.get -> MeowChan.PluginSdk.SourceSizeHint?
 MeowChan.PluginSdk.SourceAttachment.ProviderSizeHint.init -> void
 MeowChan.PluginSdk.SourceAttachment.SourceAttachment(int Position, string? MediaId, string! Variant = "original", System.Uri? Url = null, string? OriginalFileName = null, string? Extension = null, long? ExpectedSize = null, string? ExpectedMd5 = null, string? ExpectedSha256 = null, string? MimeType = null, bool IsDeleted = false) -> void
+MeowChan.PluginSdk.SourceAttachment.ThumbnailUrl.get -> System.Uri?
+MeowChan.PluginSdk.SourceAttachment.ThumbnailUrl.init -> void
 MeowChan.PluginSdk.SourceAttachment.Url.get -> System.Uri?
 MeowChan.PluginSdk.SourceAttachment.Url.init -> void
 MeowChan.PluginSdk.SourceAttachment.Variant.get -> string!

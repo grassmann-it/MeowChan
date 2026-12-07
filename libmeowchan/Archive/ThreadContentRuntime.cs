@@ -29,9 +29,9 @@ public sealed class ThreadContentRuntime : IAsyncDisposable
     public ArchiveCatalog Catalog => _catalog ?? throw new InvalidOperationException("Initialize content services before starting watches.");
 
     /// <summary>P-019: first-intent decisions written per archive commit. The desktop setting (V3) supplies the value.</summary>
-    public const int DefaultDecisionBatchSize = 32, MinimumDecisionBatchSize = 1, MaximumDecisionBatchSize = 256;
+    internal const int DefaultDecisionBatchSize = 32, MinimumDecisionBatchSize = 1, MaximumDecisionBatchSize = 256;
     private int _decisionBatchSize = DefaultDecisionBatchSize;
-    public int DecisionBatchSize
+    internal int DecisionBatchSize
     {
         get => Volatile.Read(ref _decisionBatchSize);
         set

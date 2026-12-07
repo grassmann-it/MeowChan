@@ -408,6 +408,7 @@ MeowChan.Archive.ArchiveReader.ReadBoardIdentitiesAsync(string? source = null, i
 MeowChan.Archive.ArchiveReader.ReadSourceIdentitiesAsync(int limit = 256, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MeowChan.Archive.ArchiveIdentityPage<string!>!>!
 MeowChan.Archive.ArchiveReader.ReadThreadAsync(MeowChan.ResourceId! id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MeowChan.Archive.ArchivedThreadView?>!
 MeowChan.Archive.ArchiveReader.ReadThreadPreviewsAsync(System.Collections.Generic.IReadOnlyList<MeowChan.ResourceId!>! ids, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<MeowChan.ResourceId!, MeowChan.Archive.ArchiveThreadPreview!>!>!
+MeowChan.Archive.ArchiveReader.ReadThreadRevisionAsync(MeowChan.ResourceId! id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long?>!
 MeowChan.Archive.ArchiveReader.ReadThreadSummaryAsync(MeowChan.ResourceId! id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MeowChan.Archive.ArchiveThreadSummary?>!
 MeowChan.Archive.ArchiveReader.ResolveQuoteAsync(MeowChan.Archive.ArchiveQuote! quote, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MeowChan.Archive.ArchiveQuoteResolution!>!
 MeowChan.Archive.ArchiveReader.SearchThreadsAsync(MeowChan.Archive.ArchiveThreadQuery! query, int offset = 0, int limit = 100, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MeowChan.Archive.ArchiveThreadPage!>!
@@ -469,6 +470,8 @@ MeowChan.Archive.ArchiveThreadPreview.FirstPostId.get -> string?
 MeowChan.Archive.ArchiveThreadPreview.FirstPostId.init -> void
 MeowChan.Archive.ArchiveThreadPreview.Id.get -> MeowChan.ResourceId!
 MeowChan.Archive.ArchiveThreadPreview.Id.init -> void
+MeowChan.Archive.ArchiveThreadPreview.OpeningText.get -> string!
+MeowChan.Archive.ArchiveThreadPreview.OpeningText.init -> void
 MeowChan.Archive.ArchiveThreadQuery
 MeowChan.Archive.ArchiveThreadQuery.ArchiveThreadQuery(string! Text = "", string? Source = null, string? Board = null, MeowChan.Interfaces.ThreadSourceState? SourceState = null, bool? CaptureEnabled = null, bool? HasPosts = null, MeowChan.Archive.ArchiveThreadSort Sort = MeowChan.Archive.ArchiveThreadSort.LatestCapture) -> void
 MeowChan.Archive.ArchiveThreadQuery.Board.get -> string?
@@ -831,6 +834,7 @@ MeowChan.Downloader.DownloadQueue.CancelDownloadsForThread(MeowChan.Interfaces.I
 MeowChan.Downloader.DownloadQueue.CancelDownloadsForThreadAsync(MeowChan.Interfaces.IThread! thread) -> System.Threading.Tasks.Task!
 MeowChan.Downloader.DownloadQueue.CheckTargetsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MeowChan.Downloader.DownloadQueue.ConfigureWorkState(MeowChan.Persistence.IWorkStateStore! store) -> void
+MeowChan.Downloader.DownloadQueue.DisposeAsync() -> System.Threading.Tasks.ValueTask
 MeowChan.Downloader.DownloadQueue.DownloadQueue(int maxParallelDownloads, long maxBandwidthBytesPerSecond, MeowChan.Storage.MediaStore? mediaStore = null, System.TimeSpan? bodyIdleTimeout = null, System.TimeProvider? timeProvider = null, Serilog.ILogger? logger = null) -> void
 MeowChan.Downloader.DownloadQueue.DownloadQueue(int maxParallelDownloads, long maxBandwidthBytesPerSecond, int maxPendingDownloads, MeowChan.Storage.MediaStore? mediaStore = null, System.TimeSpan? bodyIdleTimeout = null, System.TimeProvider? timeProvider = null, Serilog.ILogger? logger = null) -> void
 MeowChan.Downloader.DownloadQueue.EnqueueAsync(MeowChan.Downloader.DownloadItem! item, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
@@ -859,6 +863,7 @@ MeowChan.Downloader.DownloadQueue.StopAllAsync() -> System.Threading.Tasks.Task!
 MeowChan.Downloader.DownloadQueue.TargetWaitStates.get -> System.Collections.Generic.IReadOnlyList<MeowChan.Downloader.DownloadTargetWaitState!>!
 MeowChan.Downloader.DownloadQueue.TryEnqueue(MeowChan.Downloader.DownloadItem! item) -> bool
 MeowChan.Downloader.DownloadQueue.UpdateConcurrencyLimits(int requested, int safetyLimit) -> void
+MeowChan.Downloader.DownloadQueue.UpdateConcurrencyLimits(int requested, int safetyLimit, int perSource) -> void
 MeowChan.Downloader.DownloadQueue.UpdateMaxBandwidth(long newMaxBytesPerSecond) -> void
 MeowChan.Downloader.DownloadQueue.UpdateMaxParallelDownloads(int newMax) -> void
 MeowChan.Downloader.DownloadQueue.UpdateMinimumFreeSpaceBytes(long bytes) -> void
@@ -904,6 +909,7 @@ MeowChan.FailureKind.Unknown = 5 -> MeowChan.FailureKind
 MeowChan.FailureNetworkStage
 MeowChan.FailureNetworkStage.Connection = 1 -> MeowChan.FailureNetworkStage
 MeowChan.FailureNetworkStage.NameResolution = 0 -> MeowChan.FailureNetworkStage
+MeowChan.FailureNetworkStage.ProxyTunnel = 3 -> MeowChan.FailureNetworkStage
 MeowChan.FailureNetworkStage.SecureConnection = 2 -> MeowChan.FailureNetworkStage
 MeowChan.Favorites.FavoriteAssetKey
 MeowChan.Favorites.FavoriteAssetKey.FavoriteAssetKey(MeowChan.ResourceId! Thread, string! MediaIdentifier, string! Variant, string! Sha256) -> void
@@ -1063,6 +1069,10 @@ MeowChan.Http.RequestPolicyProgress.Phase.get -> MeowChan.Http.RequestPolicyPhas
 MeowChan.Http.RequestPolicyProgress.Phase.init -> void
 MeowChan.Http.RequestPolicyProgress.RequestPolicyProgress(MeowChan.Http.RequestPolicyPhase Phase, System.TimeSpan? Delay, int Attempt) -> void
 MeowChan.Http.RequestPolicyState
+MeowChan.Http.RequestPolicyState.HeaderDeadline.get -> System.TimeSpan
+MeowChan.Http.RequestPolicyState.HeaderDeadline.set -> void
+MeowChan.Http.RequestPolicyState.OverallDeadline.get -> System.TimeSpan
+MeowChan.Http.RequestPolicyState.OverallDeadline.set -> void
 MeowChan.Http.RequestPolicyState.RequestPolicyState(System.TimeProvider? timeProvider = null, System.Func<double>? jitter = null) -> void
 MeowChan.Http.RequestPolicyState.TimeProvider.get -> System.TimeProvider!
 MeowChan.IFailureInfoProvider
@@ -1580,10 +1590,18 @@ MeowChan.Rules.RuleTemplateStore.SaveAsync(System.Collections.Generic.IEnumerabl
 MeowChan.SessionOptions
 MeowChan.SessionOptions.BandwidthBytesPerSecond.get -> long
 MeowChan.SessionOptions.BandwidthBytesPerSecond.init -> void
+MeowChan.SessionOptions.DownloadAttemptsPerFile.get -> int
+MeowChan.SessionOptions.DownloadAttemptsPerFile.init -> void
+MeowChan.SessionOptions.DownloadFirstRetryMinutes.get -> int
+MeowChan.SessionOptions.DownloadFirstRetryMinutes.init -> void
+MeowChan.SessionOptions.DownloadLaterRetryMinutes.get -> int
+MeowChan.SessionOptions.DownloadLaterRetryMinutes.init -> void
 MeowChan.SessionOptions.DownloadPath.get -> string!
 MeowChan.SessionOptions.DownloadPath.init -> void
 MeowChan.SessionOptions.MaxParallelDownloads.get -> int
 MeowChan.SessionOptions.MaxParallelDownloads.init -> void
+MeowChan.SessionOptions.ParallelDownloadsPerSource.get -> int
+MeowChan.SessionOptions.ParallelDownloadsPerSource.init -> void
 MeowChan.SessionOptions.ParallelDownloadsSafetyLimit.get -> int
 MeowChan.SessionOptions.ParallelDownloadsSafetyLimit.init -> void
 MeowChan.SessionOptions.RecheckInterval.get -> System.TimeSpan
@@ -1848,6 +1866,7 @@ MeowChan.ThreadWorkSnapshot.CapturePending.init -> void
 MeowChan.ThreadWorkSnapshot.Deadline.get -> System.DateTimeOffset?
 MeowChan.ThreadWorkSnapshot.EndObservedAt.get -> System.DateTimeOffset?
 MeowChan.ThreadWorkSnapshot.EndObservedAt.init -> void
+MeowChan.ThreadWorkSnapshot.ErrorMedia.get -> int
 MeowChan.ThreadWorkSnapshot.Intent.get -> MeowChan.Persistence.WorkIntent
 MeowChan.ThreadWorkSnapshot.Intent.init -> void
 MeowChan.ThreadWorkSnapshot.Media.get -> System.Collections.Generic.IReadOnlyList<MeowChan.Persistence.MediaWork!>!
