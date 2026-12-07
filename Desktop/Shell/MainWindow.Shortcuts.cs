@@ -6,6 +6,7 @@ using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.WorkViews;
 
@@ -265,6 +266,7 @@ public partial class MainWindow
         if (e.Handled || ShortcutService.IsCapturing || !IsEnabled || _isClosing || HasVisibleShellDialog()
             || HasBlockingPageDecision() || _archivePage?.IsReaderDialogOpen == true
             || ShellHelpOverlay.IsVisible) return false;
+        if (QuickTagPopover.Current is { } popover && (popover.HasKeyScope(this) || popover.OwnsKeySource(e.Source))) return false;
         if (!CommandRouter.IsRoutingContextActive(this, e.Source)) return false;
         // The routes below are synchronous: the scope covers them and ends with this call (the gallery enters its own context inside).
         if (ShellKeyContext(e) is not { } context) return RouteWorkspaceShortcutInContext(e);

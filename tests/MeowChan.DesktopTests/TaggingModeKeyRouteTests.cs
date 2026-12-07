@@ -142,9 +142,11 @@ public sealed class TaggingModeKeyRouteTests : IDisposable
         Assert.Contains("if (_tagging != null) CoupleTaggingPanel(surface, controller);", tags);
         Assert.Contains("UncoupleTaggingPanel(surface, keepUndo);", tags);
         string strip = Source("Desktop", "GalleryViewer.TaggingMode.cs");
-        // Inside the tag panel only an empty field's Enter finishes; chips keep Space and Backspace.
-        Assert.Contains("if (surface?.IsKeyboardFocusWithin == true)", strip);
-        Assert.Contains("string.IsNullOrEmpty(surface.Input.Text)", strip);
+        // The shared focus policy runs before the card, rating and navigation handlers.
+        int scope = viewer.IndexOf("TagKeyScope.Classify(", StringComparison.Ordinal);
+        Assert.True(scope > 0 && scope < mode);
+        Assert.Contains("if (TagScopeActive && tagLayer != TagKeyLayer.Picture)", viewer);
+        Assert.Contains("case TagKeyScope.Skip: DecideFromTaggingStrip(TagQueueState.Skipped);", strip);
         // A quick second key never decides a medium that is not shown yet.
         Assert.Contains("_navigationPending", strip);
         Assert.Contains("surface.StampApplied += OnTaggingStampApplied;", strip);

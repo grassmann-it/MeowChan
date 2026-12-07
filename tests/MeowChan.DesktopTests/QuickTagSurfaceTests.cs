@@ -552,7 +552,7 @@ public sealed class QuickTagSurfaceTests : IDisposable
     [InlineData(Key.Z, KeyModifiers.Meta, QuickTagFocus.Assigned, false, true, ShortcutPlatform.MacOS, QuickTagKeyAction.Undo, 0)]
     // Escape is layered and never needs more than two presses (Tom, 16.11.2026): text in the field goes first (with its list), an open list over an
     // empty field next, then the surface closes, from any of its elements.
-    [InlineData(Key.Escape, KeyModifiers.None, QuickTagFocus.Field, true, false, ShortcutPlatform.Linux, QuickTagKeyAction.ClearField, 0)]
+    [InlineData(Key.Escape, KeyModifiers.None, QuickTagFocus.Field, true, false, ShortcutPlatform.Linux, QuickTagKeyAction.CloseList, 0)]
     [InlineData(Key.Escape, KeyModifiers.None, QuickTagFocus.Field, false, false, ShortcutPlatform.Linux, QuickTagKeyAction.ClearField, 0)]
     [InlineData(Key.Escape, KeyModifiers.None, QuickTagFocus.Field, true, true, ShortcutPlatform.Linux, QuickTagKeyAction.CloseList, 0)]
     [InlineData(Key.Escape, KeyModifiers.None, QuickTagFocus.Field, false, true, ShortcutPlatform.Linux, QuickTagKeyAction.Close, 0)]
@@ -588,8 +588,8 @@ public sealed class QuickTagSurfaceTests : IDisposable
     {
         Assert.Equal("Alt+1", QuickTagKeys.SuggestionGesture(0, ShortcutPlatform.Linux));
         Assert.Equal("Alt+9", QuickTagKeys.SuggestionGesture(8, ShortcutPlatform.Windows));
-        Assert.Equal("⌃1", QuickTagKeys.SuggestionGesture(0, ShortcutPlatform.MacOS));
-        Assert.Equal("⌃9", QuickTagKeys.SuggestionGesture(8, ShortcutPlatform.MacOS));
+        Assert.Equal("⌃1 / ⌥1", QuickTagKeys.SuggestionGesture(0, ShortcutPlatform.MacOS));
+        Assert.Equal("⌃9 / ⌥9", QuickTagKeys.SuggestionGesture(8, ShortcutPlatform.MacOS));
         Assert.Null(QuickTagKeys.SuggestionGesture(9, ShortcutPlatform.Linux));
         Assert.Equal("Ctrl+Z", QuickTagKeys.UndoGesture(ShortcutPlatform.Linux));
         Assert.Equal("⌘Z", QuickTagKeys.UndoGesture(ShortcutPlatform.MacOS));

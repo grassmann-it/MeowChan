@@ -70,6 +70,9 @@ internal sealed partial class GalleryViewer
         _taggingStrip[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
         _taggingStatus[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         _taggingActions.Children.AddRange([_taggingBack, _taggingSkip, _taggingFavorite, _taggingStamp, _taggingDone]);
+        QuickTagSurface.KeepFocusOnPointer(_taggingBack);
+        QuickTagSurface.KeepFocusOnPointer(_taggingFavorite);
+        QuickTagSurface.KeepFocusOnPointer(_taggingStamp);
         _taggingBack.Click += (_, _) => _ = TaggingBackAsync();
         _taggingSkip.Click += (_, _) => DecideFromTaggingStrip(TagQueueState.Skipped);
         _taggingFavorite.Click += (_, _) => OpenActions.Start(() => ApplyTaggingActionAsync(FavoriteAndNext), "gallery.tagging.favorite");
@@ -323,37 +326,37 @@ internal sealed partial class GalleryViewer
     private void UpdateTaggingStripStatusVisibility() => _taggingStatus.IsVisible =
         GalleryChromePlan.StripStatusVisible(panelCoupled: _taggingSurface != null) && !string.IsNullOrEmpty(_taggingStatus.Text);
 
-    /// <summary>
-    /// Routes the keys of the tagging mode ahead of the gallery's own: Primary+Enter, S and Backspace on the picture and the controls, the
-    /// stamp and Ctrl+Enter everywhere. Inside the tag panel the keys stay the panel's (Backspace removes a focused chip, Space toggles it,
-    /// typing stays typing); only an empty field's done-next binding finishes the medium there. Returns true when handled.
-    /// </summary>
+    // A walk still has its picture shortcuts if its tag panel is closed.
     private bool RouteTaggingKey(KeyEventArgs e)
     {
         if (_tagging == null || e.Handled) return false;
-        using var keyContext = EffectiveShortcutBindings.EnterKeyContext("gallery-tagging");
-        QuickTagSurface? surface = _tagSurface;
-        bool inField = surface?.Input.IsKeyboardFocusWithin == true;
-        bool listOpen = inField && surface!.Input.IsDropDownOpen;
-        if (surface != null && ShortcutService.Current.Matches(e, QuickTagCommands.StampApply)) return Handled(e, () => _ = StampFromTaggingStripAsync());
-        if (!listOpen && ShortcutService.Current.Matches(e, QuickTagCommands.CommitNext)) return Handled(e, () => _ = TaggingCommitAsync());
-        if (surface?.IsKeyboardFocusWithin == true)
+        using var keyContext = EffectiveShortcutBindings.EnterKeyContext(TagKeyScope.WalkContext);
+        if (!TagScopeActive && ShortcutService.Current.Matches(e, QuickTagCommands.CommitNext, _shortcutContext))
         {
-            if (inField && !listOpen && string.IsNullOrEmpty(surface.Input.Text) && ShortcutService.Current.Matches(e, "tags.queue.done-next"))
-                return Handled(e, () => DecideFromTaggingStrip(TagQueueState.Done));
-            return false;
-        }
-        if (CommandBindings.Matches(e, "tags.queue.done-next")) return Handled(e, () => DecideFromTaggingStrip(TagQueueState.Done));
-        if (CommandBindings.Matches(e, "tags.queue.skip")) return Handled(e, () => DecideFromTaggingStrip(TagQueueState.Skipped));
-        if (CommandBindings.Matches(e, "tags.queue.back")) return Handled(e, () => _ = TaggingBackAsync());
-        if (CommandBindings.Matches(e, "tags.queue.play-pause")) return Handled(e, ToggleTaggingPlayback);
-        return RouteCardKey(e); // K and the card keys (PT4)
-
-        static bool Handled(KeyEventArgs args, Action action)
-        {
-            args.Handled = true;
-            action();
+            e.Handled = true;
+            ExecuteTagWalkCommand(QuickTagCommands.CommitNext);
             return true;
+        }
+        foreach (string command in new[] { TagKeyScope.Done, TagKeyScope.Skip, TagKeyScope.Back, TagKeyScope.PlayPause })
+        {
+            if (!CommandBindings.Matches(e, command)) continue;
+            e.Handled = true;
+            ExecuteTagWalkCommand(command);
+            return true;
+        }
+        return RouteCardKey(e);
+    }
+
+    private void ExecuteTagWalkCommand(string command)
+    {
+        switch (command)
+        {
+            case QuickTagCommands.StampApply: _ = StampFromTaggingStripAsync(); break;
+            case QuickTagCommands.CommitNext: _ = TaggingCommitAsync(); break;
+            case TagKeyScope.Done: DecideFromTaggingStrip(TagQueueState.Done); break;
+            case TagKeyScope.Skip: DecideFromTaggingStrip(TagQueueState.Skipped); break;
+            case TagKeyScope.Back: _ = TaggingBackAsync(); break;
+            case TagKeyScope.PlayPause: ToggleTaggingPlayback(); break;
         }
     }
 

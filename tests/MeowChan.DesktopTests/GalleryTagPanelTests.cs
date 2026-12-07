@@ -471,7 +471,7 @@ public sealed class GalleryTagPanelTests : IDisposable
         IReadOnlySet<string> awaiting = QuickTagCommands.AwaitingHandler;
         IEnumerable<string> wired = QuickTagCommands.All.Where(id => !awaiting.Contains(id));
         Assert.Equal(GalleryTagPanelCommands.Handled.OrderBy(x => x, StringComparer.Ordinal), wired.OrderBy(x => x, StringComparer.Ordinal));
-        Assert.Equal(18, GalleryTagPanelCommands.Handled.Count); // PT3 wired the stamp (stamp-apply), K1 copy-previous in the panel
+        Assert.Equal(19, GalleryTagPanelCommands.Handled.Count);
         Assert.DoesNotContain(QuickTagCommands.MarkNext, awaiting);
         Assert.DoesNotContain(QuickTagCommands.MarkPrevious, awaiting);
         foreach (string id in GalleryTagPanelCommands.Handled) Assert.NotNull(GalleryTagPanelCommands.RouteOf(id));

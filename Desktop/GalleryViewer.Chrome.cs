@@ -345,8 +345,8 @@ internal sealed partial class GalleryViewer
         NavigationMethod method = WorkspaceFocusInput.ForTransfer(IsTagMode ? _modeTag : _modeView);
         if (tag != IsTagMode) TaggingModeRequested?.Invoke(tag);
         PresentModeSwitch(); // a ToggleButton flips itself on click; the shown state is the mode's
-        // The mode change keeps the focus on the switch (the half that is now on), never on a block that just left the bar.
-        if (hadFocus && _modeTools.IsEffectivelyVisible) (IsTagMode ? _modeTag : _modeView).Focus(method);
+        if (tag && _freeTagMode && _tagSurface is { } surface) surface.FocusFieldWithoutScrolling();
+        else if (hadFocus && _modeTools.IsEffectivelyVisible) (IsTagMode ? _modeTag : _modeView).Focus(method);
     }
 
     // StartTaggingMode and EndTaggingMode: the switch, the chrome and the screen reader follow the mode.

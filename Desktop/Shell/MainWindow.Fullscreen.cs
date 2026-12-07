@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Desktop.Localization;
 
@@ -833,10 +834,18 @@ public partial class MainWindow
     internal static bool EscapeBelongsToTextComposition(object? source) =>
         MeowChan.Desktop.Controls.TextComposition.IsComposing(source);
 
+    internal void RouteTagPopoverShellKey(KeyEventArgs e) => OnShellKeyDown(this, e);
+
     private void OnShellKeyDown(object? sender, KeyEventArgs e)
     {
-        // A bare Alt release transfers focus. Alt-based commands keep their current focus and routing.
-        _titleBarAltKey = TitleBarFloats && (e.Key is Key.LeftAlt or Key.RightAlt)
+        QuickTagPopover? popover = QuickTagPopover.Current;
+        bool tagPopover = popover?.HasKeyScope(this) == true || popover?.OwnsKeySource(e.Source) == true;
+        GalleryViewer? gallery = _gallerySuspended ? null : _gallery;
+        bool tagWriting = tagPopover || gallery?.OwnsTagWritingKeys(e.Source) == true;
+        bool allowTagShellKey = !tagWriting || TagKeyScope.AllowsShellChord(e, ShortcutService.Current.Platform,
+            TextComposition.IsComposing(e.Source));
+        // A bare Alt release outside tagging transfers focus to the title bar.
+        _titleBarAltKey = !tagPopover && gallery?.TagScopeActive != true && TitleBarFloats && (e.Key is Key.LeftAlt or Key.RightAlt)
             && (e.KeyModifiers is KeyModifiers.None or KeyModifiers.Alt) ? e.Key : Key.None;
         if (ShortcutService.IsCapturing) return;
         if (e.Handled || _isClosing || !IsEnabled || HasVisibleShellDialog()) return;
@@ -849,6 +858,7 @@ public partial class MainWindow
             && DownloadSearchIsComposing()) return;
         if (escape)
         {
+            if (tagPopover) return;
             // Popups/editors own their first Escape; never cascade a handled key.
             // A native ComboBox can report DropDownClosed before this shell handler
             // sees Escape on macOS. The gallery retains that ownership for one
@@ -940,31 +950,32 @@ public partial class MainWindow
             return;
         }
         if (HasBlockingPageDecision()) return;
-        if (RouteDownloadsDetailsSizeKey(e)) return;
-        if (CommandBindings.Matches(e, "window.fullscreen"))
+        if (!tagWriting && RouteDownloadsDetailsSizeKey(e)) return;
+        if (allowTagShellKey && CommandBindings.Matches(e, "window.fullscreen"))
         {
             if (_archivePage?.IsReaderDialogOpen == true) return;
             e.Handled = true; ToggleFullscreen(); return;
         }
-        if (e.Key == Key.F6 && e.KeyModifiers == KeyModifiers.None && _archivePage?.IsReaderDialogOpen != true
-            && !IntakeOwnsDetailsKey(e.Source) && !CommandRouter.HasOpenPopup(this) && ToggleTitleBarFocus())
+        if (allowTagShellKey && e.Key == Key.F6 && e.KeyModifiers == KeyModifiers.None && _archivePage?.IsReaderDialogOpen != true
+            && !IntakeOwnsDetailsKey(e.Source) && (tagPopover || !CommandRouter.HasOpenPopup(this)) && ToggleTitleBarFocus())
         { e.Handled = true; return; }
-        if (CommandBindings.Matches(e, "viewer.shortcut-help") && (_gallery == null || _gallerySuspended))
-        { e.Handled = true; ShowShellHelp(); return; }
+        if (allowTagShellKey && CommandBindings.Matches(e, "viewer.shortcut-help") && (gallery == null || tagPopover))
+        { e.Handled = true; ShowShellHelp(gallery?.ShortcutHelp()); return; }
+        if (!allowTagShellKey) return;
         // Command-M on macOS (the Window menu entry): the menu bar never owns a key equivalent, the window resolves it.
-        if (CommandBindings.Matches(e, "window.minimize"))
+        if (!tagWriting && CommandBindings.Matches(e, "window.minimize"))
         { e.Handled = true; MinimizeWindow(toTray: false); return; }
         if (_archivePage?.IsReaderDialogOpen == true) return;
-        if ((_selectedPage == WorkspacePage.Archive || _largeReaderOpen) && (_gallery == null || _gallerySuspended)
+        if (!tagWriting && (_selectedPage == WorkspacePage.Archive || _largeReaderOpen) && (_gallery == null || _gallerySuspended)
             && _archivePage?.TryToggleArchiveColumnsByKey(e) == true)
         { e.Handled = true; return; }
-        if (TryRouteMediaReturn(e)) return;
+        if (!tagWriting && TryRouteMediaReturn(e)) return;
         // Native video -> image retirement can clear focus before the next key.
         // A Window-source arrow would otherwise reach Avalonia's directional focus
         // navigation before our bubble fallback, focusing unrelated shell chrome.
         // Enter the same gallery policy from this existing tunnel handler, ONLY
         // for genuine unfocused host input; focused controls/popups retain ownership.
-        if (_gallery is { BlocksUnfocusedHostKeys: false } activeGallery && !_gallerySuspended
+        if (!tagPopover && _gallery is { BlocksUnfocusedHostKeys: false } activeGallery && !_gallerySuspended
             && !ShellHelpOverlay.IsVisible
             && activeGallery.RouteUnfocusedHostShortcut(e)) return;
         if (CanExecuteShellPowerCommand(e))
@@ -981,6 +992,7 @@ public partial class MainWindow
                 }
                 return;
             }
+            if (tagWriting) return;
             // Compatibility route: saved plugin shortcuts open the merged page's All plugins mode, not a hidden footer button.
             if (CommandBindings.Matches(e, "navigation.plugins"))
             {
@@ -1038,6 +1050,7 @@ public partial class MainWindow
             }
             if (TryRunUnroutedShellCommand(e)) return;
         }
+        if (tagWriting) return;
         if (CommandBindings.Matches(e, "input.focus-url"))
         {
             e.Handled = true;

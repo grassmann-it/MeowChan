@@ -163,7 +163,7 @@ public sealed class EffectiveShortcutBindings
     private static long _nextVersion;
     /// <summary>Revision of the default table. Raise it, and list the command in
     /// <see cref="DefaultChangedInRevision"/>, whenever a default gesture is added to or changed on a command.</summary>
-    public const int DefaultsRevision = 44;
+    public const int DefaultsRevision = 45;
     /// <summary>Command ids that existed in an earlier build and were removed on purpose.
     /// A saved binding for one is dead data, not a typo: <see cref="Build"/> skips it without an issue and the next save drops it
     /// (<see cref="ShortcutBindingsSection.WithoutRetired"/>). A truly unknown id is still reported and kept. The defaults revision does not change.</summary>
@@ -178,6 +178,7 @@ public sealed class EffectiveShortcutBindings
     /// saved binding can date from any earlier revision (including frozen "add another shortcut" lists).</summary>
     private static readonly IReadOnlyDictionary<string, int> DefaultChangedInRevision = new Dictionary<string, int>(StringComparer.Ordinal)
     {
+        [TagKeyScope.Skip] = 45, [QuickTagCommands.FocusField] = 45,
         ["details.size.larger"] = 44, ["details.size.smaller"] = 44, ["details.size.full"] = 44,
         [CommandCatalog.BooruSelectResult] = 43, [CommandCatalog.BooruRevealPreview] = 43,
         ["post-bookmarks.open-manager"] = 42,
@@ -245,9 +246,9 @@ public sealed class EffectiveShortcutBindings
         // commands are inactive (CommandDefinition.IsAwaitingHandler), their defaults already yield like any new default.
         ["tags.quick.next"] = 6, ["tags.quick.previous"] = 6, ["tags.quick.commit-next"] = 6, ["tags.quick.mark-next"] = 6,
         ["tags.quick.mark-previous"] = 6, ["tags.quick.undo"] = 6, ["tags.quick.thread-section"] = 6, ["tags.quick.stamp-apply"] = 6,
-        ["tags.quick.suggestion-1"] = 38, ["tags.quick.suggestion-2"] = 38, ["tags.quick.suggestion-3"] = 38,
-        ["tags.quick.suggestion-4"] = 38, ["tags.quick.suggestion-5"] = 38, ["tags.quick.suggestion-6"] = 38,
-        ["tags.quick.suggestion-7"] = 38, ["tags.quick.suggestion-8"] = 38, ["tags.quick.suggestion-9"] = 38,
+        ["tags.quick.suggestion-1"] = 45, ["tags.quick.suggestion-2"] = 45, ["tags.quick.suggestion-3"] = 45,
+        ["tags.quick.suggestion-4"] = 45, ["tags.quick.suggestion-5"] = 45, ["tags.quick.suggestion-6"] = 45,
+        ["tags.quick.suggestion-7"] = 45, ["tags.quick.suggestion-8"] = 45, ["tags.quick.suggestion-9"] = 45,
         // New in revision 7: Diagnostics and Statistics are segments of one Status page (MainPageOrder). Status takes Primary+7 and
         // yields to a saved binding of another command; Diagnostics and Statistics lose their digits (Primary+8 is free) and
         // keep any binding the user saved for them.
@@ -269,7 +270,7 @@ public sealed class EffectiveShortcutBindings
         ["media.focus-mode"] = 9,
         // New in revision 9 (PT3): the keys of the tagging mode in the gallery. They live in their own context ("gallery-tagging"), so they
         // never compete with Space, Enter and Backspace of the plain gallery, and yield to a saved binding like every new default.
-        ["tags.queue.done-next"] = 22, ["tags.queue.skip"] = 22, ["tags.queue.back"] = 9, ["tags.queue.play-pause"] = 9,
+        ["tags.queue.done-next"] = 22, ["tags.queue.back"] = 9, ["tags.queue.play-pause"] = 9,
         // New in revision 9 (PT2): the list keys of the tagging page. They act only in its queue list (context "tagging") and
         // yield to a saved binding of another command like every new default.
         ["tagging.continue-here"] = 9, ["tagging.move-up"] = 9, ["tagging.move-down"] = 9,
@@ -369,11 +370,14 @@ public sealed class EffectiveShortcutBindings
     {
         "window.fullscreen", "viewer.shortcut-help", "watch.remove", "thread.details",
         "watch.check", "watch.retry-media", "archive.previous-page", "archive.next-page", "media.return", "window.minimize", "window.close",
-        "booru.preview-privacy", "archive.post-link"
+        "booru.preview-privacy", "archive.post-link",
+        "tags.quick.suggestion-1", "tags.quick.suggestion-2", "tags.quick.suggestion-3", "tags.quick.suggestion-4",
+        "tags.quick.suggestion-5", "tags.quick.suggestion-6", "tags.quick.suggestion-7", "tags.quick.suggestion-8", "tags.quick.suggestion-9"
     };
     /// <summary>Whether the default of <paramref name="id"/> yields to saved bindings on <paramref name="platform"/>.</summary>
     public static bool YieldsOn(string id, ShortcutPlatform platform) =>
-        DefaultChangedInRevision.ContainsKey(id) && (platform == ShortcutPlatform.MacOS || !MacOnlyDefaultChanges.Contains(id));
+        DefaultChangedInRevision.ContainsKey(id) && (platform == ShortcutPlatform.MacOS || !MacOnlyDefaultChanges.Contains(id)
+            || QuickTagCommands.IsSuggestion(id)); // The original Windows/Linux Alt+digit defaults already yielded.
     /// <summary>Whether an issue deserves the startup warning: only what silences or blocks a binding
     /// (never the informational yield, unknown or not-implemented entries).</summary>
     public static bool NeedsStartupWarning(ShortcutIssue issue)
@@ -388,9 +392,25 @@ public sealed class EffectiveShortcutBindings
     /// <summary>A default gesture that a saved binding took away in some contexts only: it stays active in the others.</summary>
     private readonly record struct ContextYield(ShortcutGesture Gesture, IReadOnlyList<string> Contexts);
     private readonly Dictionary<string, List<ContextYield>> _contextYields;
-    private EffectiveShortcutBindings(ShortcutPlatform platform, Dictionary<string, IReadOnlyList<ShortcutGesture>> gestures, List<ShortcutIssue> issues, Dictionary<string, IReadOnlyList<ShortcutGesture>> requested, bool singleKeys,
-        Dictionary<string, List<ContextYield>>? contextYields = null)
-    { Platform = platform; SingleKeyShortcuts = singleKeys; _contextYields = contextYields ?? new(StringComparer.Ordinal); Gestures = new ReadOnlyDictionary<string, IReadOnlyList<ShortcutGesture>>(gestures); Issues = issues.AsReadOnly(); RequestedGestures = new ReadOnlyDictionary<string, IReadOnlyList<ShortcutGesture>>(requested); }
+    private readonly IReadOnlySet<string> _overrides;
+
+    private EffectiveShortcutBindings(ShortcutPlatform platform, Dictionary<string, IReadOnlyList<ShortcutGesture>> gestures,
+        List<ShortcutIssue> issues, Dictionary<string, IReadOnlyList<ShortcutGesture>> requested, bool singleKeys,
+        Dictionary<string, List<ContextYield>> contextYields, IReadOnlySet<string> overrides)
+    {
+        Platform = platform;
+        SingleKeyShortcuts = singleKeys;
+        _contextYields = contextYields;
+        _overrides = overrides;
+        Gestures = new ReadOnlyDictionary<string, IReadOnlyList<ShortcutGesture>>(gestures);
+        Issues = issues.AsReadOnly();
+        RequestedGestures = new ReadOnlyDictionary<string, IReadOnlyList<ShortcutGesture>>(requested);
+    }
+
+    internal bool IsPictureOnlyTagSuggestion(string id, ShortcutGesture gesture) => Platform == ShortcutPlatform.MacOS
+        && QuickTagCommands.IsSuggestion(id) && !_overrides.Contains(id)
+        && gesture.Resolve(Platform) is { Key: >= Key.D1 and <= Key.D9, KeyModifiers: KeyModifiers.Alt };
+
     public static ShortcutPlatform CurrentPlatform => OperatingSystem.IsMacOS() ? ShortcutPlatform.MacOS : OperatingSystem.IsWindows() ? ShortcutPlatform.Windows : ShortcutPlatform.Linux;
     public IReadOnlyList<ShortcutGesture> For(string id) => Gestures.TryGetValue(CommandCatalog.CanonicalId(id), out var value) ? value : Array.Empty<ShortcutGesture>();
     public string? Display(string id) => For(id).Count == 0 ? null : string.Join(" / ", For(id).Select(g => g.Display(Platform)));
@@ -413,7 +433,9 @@ public sealed class EffectiveShortcutBindings
     public bool Matches(KeyEventArgs e, string id) => Matches(e, id, _keyContext);
     /// <summary><see cref="Matches(KeyEventArgs, string)"/> for a caller that knows its execution context (see <see cref="ExecutionContexts"/>): a default that
     /// a saved binding took away elsewhere still matches here, where nothing else has the gesture.</summary>
-    public bool Matches(KeyEventArgs e, string id, string? context)
+    public bool Matches(KeyEventArgs e, string id, string? context) => Matches(e, id, context, tagPicture: true);
+
+    internal bool Matches(KeyEventArgs e, string id, string? context, bool tagPicture)
     {
         string canonicalId = CommandCatalog.CanonicalId(id);
         if (!ObjectShortcutApplies(canonicalId, context) ||
@@ -424,7 +446,7 @@ public sealed class EffectiveShortcutBindings
         {
             var resolved = g.Resolve(Platform);
             return resolved.KeyModifiers == e.KeyModifiers && (resolved.Key == e.Key || g.Symbol != null && g.Symbol == e.KeySymbol)
-                && !IsYielded(canonicalId, g, context);
+                && !IsYielded(canonicalId, g, context) && (tagPicture || !IsPictureOnlyTagSuggestion(canonicalId, g));
         });
     }
 
@@ -468,6 +490,7 @@ public sealed class EffectiveShortcutBindings
         else if (command.Shortcut is not null && command.Shortcut != "Escape") list.Add(ShortcutGesture.Parse(command.Shortcut));
         switch (command.Id)
         {
+            case TagKeyScope.Skip: list.Add(ShortcutGesture.Parse("Alt+Enter")); break;
             case "gallery.open": list.Add(ShortcutGesture.Parse("Shift+Enter")); break;
             case "gallery.fit": list.Add(ShortcutGesture.Parse("NumPad0")); break;
             // Revision 24: the bare digits 0 and 1 belong to the rating (Lightroom scheme), so Fit keeps NumPad0 and gains Primary+0, and 1:1 gains Z (Lightroom's
@@ -556,16 +579,16 @@ public sealed class EffectiveShortcutBindings
             "tags.quick.previous" => Of("Primary+Up", "PageUp"),
             "tags.quick.mark-next" => Of("Primary+Shift+Down", "Shift+PageDown"),
             "tags.quick.mark-previous" => Of("Primary+Shift+Up", "Shift+PageUp"),
-            // K1 (revision 38): Option+digit types characters in macOS text fields, so numbered suggestions use Control+1..9 on macOS.
-            "tags.quick.suggestion-1" => Of("Control+1"),
-            "tags.quick.suggestion-2" => Of("Control+2"),
-            "tags.quick.suggestion-3" => Of("Control+3"),
-            "tags.quick.suggestion-4" => Of("Control+4"),
-            "tags.quick.suggestion-5" => Of("Control+5"),
-            "tags.quick.suggestion-6" => Of("Control+6"),
-            "tags.quick.suggestion-7" => Of("Control+7"),
-            "tags.quick.suggestion-8" => Of("Control+8"),
-            "tags.quick.suggestion-9" => Of("Control+9"),
+            // Control works in the tag field. Option is an alternative on the picture if macOS intercepts Control+digit.
+            "tags.quick.suggestion-1" => Of("Control+1", "Alt+1"),
+            "tags.quick.suggestion-2" => Of("Control+2", "Alt+2"),
+            "tags.quick.suggestion-3" => Of("Control+3", "Alt+3"),
+            "tags.quick.suggestion-4" => Of("Control+4", "Alt+4"),
+            "tags.quick.suggestion-5" => Of("Control+5", "Alt+5"),
+            "tags.quick.suggestion-6" => Of("Control+6", "Alt+6"),
+            "tags.quick.suggestion-7" => Of("Control+7", "Alt+7"),
+            "tags.quick.suggestion-8" => Of("Control+8", "Alt+8"),
+            "tags.quick.suggestion-9" => Of("Control+9", "Alt+9"),
             // The Apple delete key is Key.Back; forward Delete needs Fn and stays an extra (like watch.remove).
             "tagging.remove" => Of("Primary+Back", "Delete"),
             // Revision 30: F7/F8 need Fn on an Apple keyboard, so the Booru search field's Watch and Download/Stop get ⌥⌘W / ⌥⌘L first
@@ -701,6 +724,9 @@ public sealed class EffectiveShortcutBindings
         // A default is per command, not per context. When the saved binding collides in only some of the command's contexts (a saved archive command on F
         // against favorites.toggle, which also runs in the gallery), the default stays active in the others and records where it gives way.
         var contextYields = new Dictionary<string, List<ContextYield>>(StringComparer.Ordinal);
+        HashSet<string> overrides = section.IsEditable
+            ? section.Overrides.Select(entry => entry.Name).ToHashSet(StringComparer.Ordinal)
+            : new(StringComparer.Ordinal);
         // The standard Delete key belongs to local files in Media. A user who explicitly assigned a
         // queue shortcut keeps that assignment, with ordinary precedence over the new trash default.
         if (!section.IsEditable || !section.HasOverride("tagging.remove"))
@@ -714,12 +740,14 @@ public sealed class EffectiveShortcutBindings
             {
                 IReadOnlyList<string> own = ContextsOf(id, gesture);
                 string[] owners = CommandCatalog.All.Where(c => c.IsImplemented && c.Id != id
-                    && section.HasOverride(c.Id) && ContextsOverlap(own, ConflictContexts(c.Id))
+                    && overrides.Contains(c.Id)
+                    && (ContextsOverlap(own, ConflictContexts(c.Id)) || SharesTagPicture(id, c.Id, gesture, os))
                     && values[c.Id].Any(g => Equivalent(gesture, g, os))).Select(c => c.Id).ToArray();
                 if (owners.Length == 0) { retained.Add(gesture); continue; }
                 // Where the saved binding works: all execution contexts of its command, also those where a video key gives way to its page's commands
                 // (ConflictContexts), because a default that kept the key there would take it from the saved binding.
-                string[] yielded = own.Where(context => owners.Any(owner => ContextsOverlap(new[] { context }, ExecutionContexts(owner)))).ToArray();
+                string[] yielded = own.Where(context => owners.Any(owner => ContextsOverlap(new[] { context }, ExecutionContexts(owner))
+                    || context == TagKeyScope.WalkContext && SharesTagPicture(id, owner, gesture, os))).ToArray();
                 if (yielded.Length < own.Count)
                 {
                     retained.Add(gesture);
@@ -752,11 +780,18 @@ public sealed class EffectiveShortcutBindings
             // separate modal surfaces, where runtime context overlap is intentionally not required).
             bool bothExplicit = section.HasOverride(ids[a]) && section.HasOverride(ids[b]);
             bool editorConflict = bothExplicit && ShortcutMeaning.Compete(ids[a], ids[b]);
-            if (!ContextsOverlap(ids[a], ids[b]) && !editorConflict) continue;
+            bool tagPicturePair = ids[a] is QuickTagCommands.FocusField or TagKeyScope.Skip
+                || ids[b] is QuickTagCommands.FocusField or TagKeyScope.Skip;
+            if (!ContextsOverlap(ids[a], ids[b]) && !editorConflict && !tagPicturePair) continue;
             foreach (var first in values[ids[a]]) foreach (var second in values[ids[b]])
                 if (Equivalent(first, second, os) && !SharesFocusedOpen(ids[a], ids[b], first, os))
                 {
-                    bool runtimeConflict = ContextsOverlap(ContextsOf(ids[a], first), ContextsOf(ids[b], second));
+                    IReadOnlyList<string> firstContexts = ContextsOf(ids[a], first), secondContexts = ContextsOf(ids[b], second);
+                    bool runtimeConflict = ContextsOverlap(firstContexts, secondContexts) || tagPicturePair
+                        && (firstContexts.Contains(TagKeyScope.WalkContext) && secondContexts.Contains("gallery")
+                                && SharesTagPicture(ids[a], ids[b], first, os)
+                            || secondContexts.Contains(TagKeyScope.WalkContext) && firstContexts.Contains("gallery")
+                                && SharesTagPicture(ids[b], ids[a], second, os));
                     if (!runtimeConflict && !editorConflict) continue;
                     issues.Add(ShortcutIssue.FromReason(ids[a], new("conflictingActions", "Conflicting actions / Kollidierende Aktionen"), ids[b]));
                     // Keep legacy runtime fallback/migration behavior. Save must nevertheless explain
@@ -768,7 +803,7 @@ public sealed class EffectiveShortcutBindings
                 }
         }
         foreach (var pair in rejected) values[pair.Key] = Array.AsReadOnly(values[pair.Key].Where(g => !pair.Value.Contains(g)).ToArray());
-        return new(os, values, issues, requested, singleKeys, contextYields);
+        return new(os, values, issues, requested, singleKeys, contextYields, overrides);
 
         // The contexts in which a gesture competes: those of its command, less the ones where it gave way to a saved binding.
         IReadOnlyList<string> ContextsOf(string id, ShortcutGesture gesture)
@@ -779,6 +814,13 @@ public sealed class EffectiveShortcutBindings
             return gone.Count == 0 ? contexts : contexts.Where(context => !gone.Contains(context)).ToArray();
         }
     }
+    // The new picture defaults also give way to existing gallery commands that run while tagging.
+    // The filmstrip owns gallery.open at its own focus target, and the walk's legacy S/Backspace precedence stays intact.
+    private static bool SharesTagPicture(string id, string owner, ShortcutGesture gesture, ShortcutPlatform platform) =>
+        (id == QuickTagCommands.FocusField || id == TagKeyScope.Skip
+            && gesture.Resolve(platform) is { Key: Key.Enter, KeyModifiers: KeyModifiers.Alt })
+        && TagKeyScope.UsesGalleryPicture(owner);
+
     // Enter means open/activate the focused object in all three cases. These are not
     // unrelated meanings excused by scopes: the focused medium routes before the
     // containing post/thread. Other gestures still undergo ordinary conflict checking.

@@ -189,6 +189,7 @@ internal sealed partial class GalleryViewer
     private bool RouteCardKey(KeyEventArgs e)
     {
         if (_tagging == null) return false;
+        using var context = EffectiveShortcutBindings.EnterKeyContext(TagKeyScope.WalkContext);
         if (CommandBindings.Matches(e, TaggingCardCommands.Toggle))
         {
             e.Handled = true;

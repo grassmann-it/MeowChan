@@ -20,7 +20,7 @@ public sealed class QuickTagCommandTests
     [Fact]
     public void EveryQuickTagIdIsACatalogCommandWithLabelsAndNothingElseUsesTheNamespace()
     {
-        Assert.Equal(18, QuickTagCommands.All.Count);
+        Assert.Equal(19, QuickTagCommands.All.Count);
         Assert.Equal(QuickTagCommands.All.Count, QuickTagCommands.All.Distinct().Count());
         foreach (string id in QuickTagCommands.All)
         {
@@ -67,7 +67,7 @@ public sealed class QuickTagCommandTests
     public void OnMacTheArrowsAreTheFirstGestureAndPageKeysOnlyExtras()
     {
         // ⌘1-9 would collide with the page navigation (⌘1-7, shell context) and ⌥1-9 types characters in macOS text fields,
-        // so macOS numbered suggestions use ⌃1-9 (K1, revision 38).
+        // so Control stays the first gesture. Option is available on the picture.
         Assert.Equal("⌘↓ / ⇟", Show(QuickTagCommands.Next, ShortcutPlatform.MacOS));
         Assert.Equal("⌘↑ / ⇞", Show(QuickTagCommands.Previous, ShortcutPlatform.MacOS));
         Assert.Equal("⇧⌘↓ / ⇧⇟", Show(QuickTagCommands.MarkNext, ShortcutPlatform.MacOS));
@@ -77,7 +77,7 @@ public sealed class QuickTagCommandTests
         Assert.Equal("⌘T", Show(QuickTagCommands.ThreadSection, ShortcutPlatform.MacOS));
         Assert.Equal("⌘Z", Show(QuickTagCommands.Undo, ShortcutPlatform.MacOS));
         for (int n = 1; n <= QuickTagCommands.SuggestionCount; n++)
-            Assert.Equal("⌃" + n, Show(QuickTagCommands.Suggestion(n), ShortcutPlatform.MacOS));
+            Assert.Equal($"⌃{n} / ⌥{n}", Show(QuickTagCommands.Suggestion(n), ShortcutPlatform.MacOS));
         foreach (string id in QuickTagCommands.All)
             Assert.False(EffectiveShortcutBindings.Defaults(CommandCatalog.Get(id), ShortcutPlatform.MacOS)
                 .All(g => g.Key is "PageUp" or "PageDown"), id);
@@ -136,7 +136,7 @@ public sealed class QuickTagCommandTests
     private static readonly string[] PanelCommands =
     {
         QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext, QuickTagCommands.CopyPrevious,
-        QuickTagCommands.MarkNext, QuickTagCommands.MarkPrevious, QuickTagCommands.ThreadSection
+        QuickTagCommands.MarkNext, QuickTagCommands.MarkPrevious, QuickTagCommands.ThreadSection, QuickTagCommands.FocusField
     };
 
     [Fact]

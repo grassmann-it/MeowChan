@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Commands;
+using MeowChan.Favorites;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -89,13 +91,40 @@ internal static class TaggingModeChecks
             PressFocused(Key.Back);
             await UntilAsync(() => viewer.DecisionRow?.View.Rating == null && !walk.Busy, "Undo did not remove the test rating.");
 
-            void PressFocused(Key key)
+            void PressFocused(Key key, KeyModifiers modifiers = KeyModifiers.None, string? symbol = null)
             {
                 var focused = window.FocusManager?.GetFocusedElement() as Control
                     ?? throw new InvalidOperationException("The queue has no focused control.");
-                var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key };
+                var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers, KeySymbol = symbol };
                 focused.RaiseEvent(args);
+                focused.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = key, KeyModifiers = modifiers });
                 Require(args.Handled, $"{key} did not reach the queue from {focused.GetType().Name}.");
+            }
+
+            FavoriteAssetKey firstAsset = FavoriteAssetKey.From(bound.Key.Thread, bound.Asset);
+            PressFocused(Key.T);
+            PressFocused(Key.R);
+            PressFocused(Key.I);
+            PressFocused(Key.Q);
+            CheckOnlyTagsChanged(null);
+            Require(viewer.TagSurface!.Status.Text!.Contains(Texts.T("tags.quick.scope.blocked", "T"), StringComparison.Ordinal),
+                "The blocked shortcut was not explained.");
+            PressFocused(Key.Enter);
+            await UntilAsync(() => viewer.TagSurface?.Input.IsKeyboardFocusWithin == true, "Enter did not focus the tag field.");
+            PressFocused(Key.D4, KeyModifiers.Shift, "$");
+            await UntilAsync(() => host.GetMediaRating(firstAsset) == 4 && viewer.DecisionRow?.View.Rating == 4, "Shift+4 did not rate from the empty field.");
+            CheckOnlyTagsChanged(4);
+            PressFocused(Key.D0, KeyModifiers.Shift, ")");
+            await UntilAsync(() => host.GetMediaRating(firstAsset) == null && viewer.DecisionRow?.View.Rating == null,
+                "Shift+0 did not clear the rating from the empty field.");
+
+            void CheckOnlyTagsChanged(int? rating)
+            {
+                Require(Shown(viewer) == bound.EntryKey && State(host, 0) == TagQueueState.Open && walk.Steps == 0,
+                    "Tagging keys changed the medium or queue state.");
+                Require(host.GetMediaRating(firstAsset) == rating && host.GetMediaLabel(firstAsset) == null
+                    && host.GetFavorites().All(item => item.Key != firstAsset), "Tagging keys changed stars, labels or favorites unexpectedly.");
+                Require(!window.ArchivePage.IsLargeReader && QuickTagPopover.Current == null, "Tagging keys opened another editor or the reader.");
             }
 
             Program.CaptureWindow(window, "smoke-112-p2-tagging-gallery-tags.png");
@@ -114,19 +143,64 @@ internal static class TaggingModeChecks
             QuickTagSurface tags = viewer.TagSurface!;
             await UntilAsync(() => tags.Input.IsKeyboardFocusWithin, "Explicitly opening Tags did not focus the editor.");
             TextBox editor = tags.Input.GetVisualDescendants().OfType<TextBox>().Single(box => box.IsKeyboardFocusWithin);
-            foreach ((Key key, string symbol) in new[] { (Key.D3, "3"), (Key.S, "s") })
+            foreach ((Key key, string symbol) in new[] { (Key.D1, "1"), (Key.G, "g"), (Key.I, "i"), (Key.R, "r"), (Key.L, "l"), (Key.T, "t"), (Key.F, "f"), (Key.S, "s") })
             {
                 var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeySymbol = symbol };
                 editor.RaiseEvent(args);
                 Require(!args.Handled, $"{symbol} was taken from the focused tag editor.");
                 editor.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = symbol });
             }
-            await UntilAsync(() => tags.Input.Text == "3s", "3 and S did not enter text in the tag editor.");
-            Require(viewer.DecisionRow?.View is { Available: true, Rating: null }
-                && State(host, 0) == TagQueueState.Open && Shown(viewer) == bound.EntryKey,
-                "Typing changed the rating or skipped the first queue entry.");
-            editor.Text = string.Empty;
+            var shifted = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.D4, KeyModifiers = KeyModifiers.Shift, KeySymbol = "$" };
+            editor.RaiseEvent(shifted);
+            Require(!shifted.Handled, "Shift+4 took text from a nonempty field.");
+            editor.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "$" });
+            await UntilAsync(() => tags.Input.Text == "1girltfs$", "The tag text did not reach the editor.");
+            CheckOnlyTagsChanged(null);
+
             tags.Input.Dismiss();
+            PressFocused(Key.Escape);
+            Require(string.IsNullOrEmpty(tags.Input.Text) && tags.Input.IsKeyboardFocusWithin, "Escape did not clear the draft in place.");
+
+            Require(PrivateTagName.TryCreate("music", out PrivateTagName? music, out _), "Invalid suggestion fixture.");
+            tags.Suggestions = new DelegateQuickTagSuggestions(_ => [new(music!, null, 1, QuickTagReason.Frequent, 1)]);
+            await UntilAsync(() => tags.Shown.Any(item => item.Name.Key == music!.Key), "The music suggestion did not appear.");
+            int musicIndex = tags.Shown.ToList().FindIndex(item => item.Name.Key == music!.Key);
+            KeyModifiers choose = QuickTagKeys.ChooseModifier(ShortcutService.Current.Platform);
+            PressFocused(Key.D1 + musicIndex, choose);
+            await UntilAsync(() => !tags.Session.Busy && host.GetPrivateTagSnapshot().Snapshot!.TagsOf(target).Any(tag => tag.Name.Key == music!.Key),
+                "The suggestion shortcut did not apply music.");
+            CheckOnlyTagsChanged(null);
+
+            KeyModifiers primary = QuickTagKeys.PrimaryModifier(ShortcutService.Current.Platform);
+            PressFocused(Key.Z, primary);
+            await UntilAsync(() => !tags.Session.Busy && host.GetPrivateTagSnapshot().Snapshot!.TagsOf(target).Count == 0,
+                "Undo did not take back the suggestion.");
+            await UntilAsync(() => tags.SuggestionButtons.Count >= 2 && tags.SuggestionButtons[0].IsEffectivelyVisible, "The suggestion chips did not return.");
+            Button firstChip = tags.SuggestionButtons[0];
+            Require(firstChip.Focus(), "Could not focus the first suggestion.");
+            PressFocused(Key.T, symbol: "t");
+            PressFocused(Key.D4, symbol: "4");
+            PressFocused(Key.D6, symbol: "6");
+            PressFocused(Key.Right);
+            Require(tags.SuggestionButtons[1].IsFocused, "Right did not move to the next chip.");
+            PressFocused(Key.Home);
+            Require(firstChip.IsFocused, "Home did not focus the first chip.");
+            CheckOnlyTagsChanged(null);
+
+            PressFocused(Key.Escape);
+            Require(ReferenceEquals(window.FocusManager?.GetFocusedElement(), viewer) && viewer.IsTagPanelOpen,
+                "Escape from the chips did not return to the picture.");
+            PressFocused(Key.Enter);
+            await UntilAsync(() => tags.Input.IsKeyboardFocusWithin, "The tag field did not take focus again.");
+            PressFocused(Key.Enter, KeyModifiers.Alt);
+            await UntilAsync(() => Shown(viewer) == looseA.EntryKey && State(host, 0) == TagQueueState.Skipped && !walk.Busy,
+                "Alt+Enter did not skip from the tag field.");
+            Require(tags.Input.IsKeyboardFocusWithin, "Skipping from the field lost the writing layer.");
+            PressFocused(Key.Escape);
+            PressFocused(Key.Back);
+            await UntilAsync(() => Shown(viewer) == bound.EntryKey && State(host, 0) == TagQueueState.Open && !walk.Busy,
+                "Undo did not restore the Alt+Enter skip.");
+            CheckOnlyTagsChanged(null);
             await tags.Session.AddAsync("undo-after-close", tags.WriteToken);
             Require(host.GetPrivateTagSnapshot().Snapshot!.TagsOf(target).Any(tag => tag.Name.Display == "undo-after-close"),
                 "The close-and-undo fixture must actually save its tag.");
@@ -138,7 +212,6 @@ internal static class TaggingModeChecks
                 "Backspace lost the tag undo when the panel closed.");
             Require(viewer.IsTaggingMode && !viewer.IsTagPanelOpen && viewer.PositionText == "Queue 1 of 3" && walk.Steps == 0,
                 "Undo with the panel closed must keep the same medium and queue state.");
-            KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
             Raise(viewer, Key.T, primary | KeyModifiers.Shift);
             await UntilAsync(() => viewer.IsTagPanelOpen && viewer.TagSurface?.Session.Ready == true,
                 "Tags could not be reopened with a ready target after the hidden-panel undo.");

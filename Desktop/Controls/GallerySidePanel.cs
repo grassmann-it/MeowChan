@@ -120,7 +120,7 @@ internal sealed class GallerySidePanel : MediaSidebarHeader
     private void OnSegmentClick(GallerySidePanelSegment segment)
     {
         ApplySegment(); // a ToggleButton flips itself on click; the shown state is the viewer's
-        if (segment != _shown) SegmentRequested?.Invoke(segment, true);
+        if (segment != _shown || segment == GallerySidePanelSegment.Tags) SegmentRequested?.Invoke(segment, true);
     }
 
     /// <summary>

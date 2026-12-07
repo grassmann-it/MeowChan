@@ -25,14 +25,17 @@ public static class QuickTagCommands
     public const string Undo = "tags.quick.undo";
     /// <summary>Panel and popover (gallery, media page, reader, archive): give the stamp set to the shown medium or selection.</summary>
     public const string StampApply = "tags.quick.stamp-apply";
+    public const string FocusField = "tags.quick.focus-field";
     public const int SuggestionCount = 9;
 
     /// <summary>Panel and popover: toggle suggestion <paramref name="number"/> (1 to 9).</summary>
     public static string Suggestion(int number) => number is >= 1 and <= SuggestionCount
         ? "tags.quick.suggestion-" + number : throw new ArgumentOutOfRangeException(nameof(number));
 
+    internal static bool IsSuggestion(string id) => id.StartsWith("tags.quick.suggestion-", StringComparison.Ordinal);
+
     public static IReadOnlyList<string> All { get; } = Array.AsReadOnly(
-        new[] { Next, Previous, CommitNext, CopyPrevious, MarkNext, MarkPrevious, ThreadSection, Undo, StampApply }
+        new[] { Next, Previous, CommitNext, CopyPrevious, MarkNext, MarkPrevious, ThreadSection, Undo, StampApply, FocusField }
             .Concat(Enumerable.Range(1, SuggestionCount).Select(Suggestion)).ToArray());
 
     /// <summary>Ids whose handler is wired. The package that wires one (TP2 panel, TP4 marking, TP3 popover) adds it here: the command
@@ -43,7 +46,7 @@ public static class QuickTagCommands
     // PT5 (wave3 glue): stamp-apply gives the shared stamp in the gallery panel (GalleryTagPanelCommands) and in the popover.
     // PT3: in the tagging mode stamp-apply also finishes the medium and goes on.
     // K1: copy-previous copies net own tags from the previous medium in the gallery focus walk (GalleryViewer.FocusTagTransfer).
-    private static readonly string[] Wired = new[] { Next, Previous, CommitNext, CopyPrevious, MarkNext, MarkPrevious, ThreadSection, Undo, StampApply }
+    private static readonly string[] Wired = new[] { Next, Previous, CommitNext, CopyPrevious, MarkNext, MarkPrevious, ThreadSection, Undo, StampApply, FocusField }
         .Concat(Enumerable.Range(1, SuggestionCount).Select(Suggestion)).ToArray();
 
     /// <summary>Ids of <paramref name="all"/> that are not in <paramref name="wired"/>: registered, but without a handler.</summary>

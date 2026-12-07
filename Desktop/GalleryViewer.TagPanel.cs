@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -26,6 +27,7 @@ internal sealed partial class GalleryViewer
     private const string TagPanelName = "GalleryTagPanel";
     private GalleryTagPanelController? _tagController;
     private QuickTagSurface? _tagSurface;
+    private bool _announcedBlockedTagKey;
     private GalleryThreadTagSection? _threadSection;
     private GalleryThreadDock? _threadDock;
     private Func<string?>? _threadDockResult;
@@ -104,6 +106,10 @@ internal sealed partial class GalleryViewer
         else controller = GalleryTagPanelController.Create(owner, entry, _marks, AllowsMedia);
         QuickTagSurface surface = new(controller.Session, owner.Options, TagPanelName)
         {
+            HostRoutesCommands = true,
+            HasPictureLayer = true,
+            ShortcutContext = _shortcutContext,
+            PictureOwnsChordPreview = () => TagScopeActive && (IsKeyboardFocusWithin || _nativeVideoOverlay.IsKeyboardFocusWithin),
             NavigationEnabled = true,
             FillSuggestions = true,
             ReadSourceTags = owner.ReadSourceTags,
@@ -128,6 +134,7 @@ internal sealed partial class GalleryViewer
         surface.SetSidebarDock(_threadDock);
         surface.ExtraContent = extra;
         surface.CloseRequested += CloseTagPanel;
+        surface.LeaveToPictureRequested += FocusGallerySurface;
         surface.AdvancedRequested += OnTagAdvancedRequested;
         surface.NavigationRequested += OnTagNavigationRequested;
         surface.MarksClearRequested += OnTagMarksClearRequested;
@@ -141,6 +148,7 @@ internal sealed partial class GalleryViewer
             { FieldFocused = () => surface.Input.IsKeyboardFocusWithin, ReturnFocus = () => surface.FocusField(), KeyContext = "gallery",
                 ReserveNoticeSpace = ReadMediaDetails != null, CanChange = () => !_detailsPending && !_markedDecisionsPending };
             _decisionRow.UseGallerySidebarChrome();
+            _decisionRow.UseTagLayerHints();
             if (ReadMediaDetails != null) _decisionRow.Show(GalleryDecisionView.Empty);
             _decisionRow.FavoriteRequested += OnDecisionFavoriteRequested;
             _decisionRow.RatingRequested += RequestDecisionRating;
@@ -155,6 +163,8 @@ internal sealed partial class GalleryViewer
         if (!_detailsPending) ShowUnavailableReason(controller.UnavailableReason);
         surface.LoadSourceTags();
         _tagPanelOpen = true;
+        _announcedBlockedTagKey = false;
+        surface.PresentLayer(TagLayer, _tagging != null);
         InstallGalleryStampBar(extra);
         if (expandThreadSection) _threadDock.SetExpanded(true);
         else _threadDock.RestoreExpanded(ThreadDockExpanded);
@@ -204,6 +214,7 @@ internal sealed partial class GalleryViewer
         {
             UncoupleTaggingPanel(surface, keepUndo);
             surface.CloseRequested -= CloseTagPanel;
+            surface.LeaveToPictureRequested -= FocusGallerySurface;
             surface.AdvancedRequested -= OnTagAdvancedRequested;
             surface.NavigationRequested -= OnTagNavigationRequested;
             surface.MarksClearRequested -= OnTagMarksClearRequested;
@@ -303,7 +314,7 @@ internal sealed partial class GalleryViewer
             RefreshThreadDock();
             return;
         }
-        bool hadFocus = surface.IsKeyboardFocusWithin;
+        TagKeyLayer previousLayer = TagLayer;
         _decisionRow?.SetError(null);
         GalleryTagPanelFrame frame = controller.Frame(entry);
         surface.Retarget(frame.Target, frame.Label);
@@ -312,8 +323,9 @@ internal sealed partial class GalleryViewer
         ShowUnavailableReason(frame.UnavailableReason);
         RefreshThreadDock();
         PresentDecision();
-        // The field stays focused while paging: a focus lost with the replaced chips returns to it.
-        if (hadFocus && !surface.IsKeyboardFocusWithin) surface.FocusField();
+        // Replacing chips can leave focus nowhere or on the picture. Keep the writing layer in that case.
+        if (previousLayer != TagKeyLayer.Picture && TagLayer == TagKeyLayer.Picture) surface.FocusField();
+        surface.PresentLayer(TagLayer, _tagging != null);
 
         void PresentDecision()
         {
@@ -484,12 +496,70 @@ internal sealed partial class GalleryViewer
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "gallery.decision")) { /* Logged and shown. */ }
     }
 
-    private bool QuickTagFieldOwnsKey(KeyEventArgs e)
+    internal bool TagScopeActive => _contextOpen && _tagPanelOpen && _sidePanel.Segment == GallerySidePanelSegment.Tags
+        && _tagSurface is { IsEffectivelyVisible: true };
+
+    private IdentitySuggestionBox? FocusedTagInput => _tagSurface is { Input.IsKeyboardFocusWithin: true } surface ? surface.Input
+        : _threadSection?.Input is { IsKeyboardFocusWithin: true } thread ? thread : null;
+
+    private TagKeyLayer TagLayer => FocusedTagInput != null ? TagKeyLayer.Field
+        : _threadSection?.HasFocusedChip == true ? TagKeyLayer.Chip
+        : _tagSurface?.FocusZone() switch
+        {
+            QuickTagFocus.Suggestions => TagKeyLayer.Strip,
+            QuickTagFocus.Assigned => TagKeyLayer.Chip,
+            _ => TagKeyLayer.Picture
+        };
+
+    internal bool OwnsTagWritingKeys(object? source) => TagScopeActive && TagLayer != TagKeyLayer.Picture
+        && source is Visual visual && _tagSurface!.IsVisualAncestorOf(visual);
+
+    private bool QuickTagFieldOwnsKey(KeyEventArgs e) => TagScopeActive && FocusedTagInput is { } input
+        && TagKeyScope.FieldOwnsKey(e, string.IsNullOrEmpty(input.Text), input.IsComposing,
+            input.HasSuggestionList, ShortcutService.Current.Platform);
+
+    private void OnTagLayerFocus(object? sender, GotFocusEventArgs e) =>
+        _tagSurface?.PresentLayer(TagLayer, _tagging != null);
+
+    private bool RouteTagScopeKey(KeyEventArgs e, TagKeyDecision decision)
     {
-        IdentitySuggestionBox? input = _tagSurface is { Input.IsKeyboardFocusWithin: true } surface
-            ? surface.Input : _threadSection?.Input;
-        return input is { IsKeyboardFocusWithin: true }
-            && (input.IsComposing || QuickTagKeys.FieldOwnsCharacter(e, ShortcutService.Current.Platform));
+        switch (decision.Action)
+        {
+            case TagKeyAction.FocusField:
+                _tagSurface!.FocusFieldWithoutScrolling();
+                break;
+            case TagKeyAction.Blocked:
+                if (!_announcedBlockedTagKey)
+                {
+                    _announcedBlockedTagKey = true;
+                    string gesture = MenuShortcutText.Format(new KeyGesture(e.Key, e.KeyModifiers), ShortcutService.Current.Platform);
+                    _tagSurface!.Announce(() =>
+                    {
+                        string? focus = QuickTagKeys.BoundGesture(QuickTagCommands.FocusField, ShortcutService.Current.Platform, TagKeyScope.WalkContext);
+                        return Texts.T("tags.quick.scope.blocked", gesture) + " "
+                            + (focus == null ? "" : Texts.T("tags.quick.layer.focus", focus) + " · ")
+                            + Texts.T("tags.quick.layer.escapePicture");
+                    });
+                }
+                break;
+            case TagKeyAction.Rating:
+                if (_ratingAvailable) RequestRating(decision.Stars == 0 ? null : decision.Stars);
+                break;
+            case TagKeyAction.Playback:
+                ToggleTaggingPlayback();
+                break;
+            case TagKeyAction.Walk:
+                ExecuteTagWalkCommand(decision.CommandId!);
+                break;
+            case TagKeyAction.QuickTag:
+                if (decision.Route.Action != QuickTagKeyAction.ApplyStamp || !RouteGalleryStampKey(e))
+                    _tagSurface!.Execute(decision.Route);
+                break;
+            default:
+                return false;
+        }
+        e.Handled = true;
+        return true;
     }
 
     // The button and the effective shortcut toggle the section independently of which field has focus.
@@ -566,16 +636,22 @@ internal sealed partial class GalleryViewer
         _threadDockResult = null;
     }
 
-    private bool TryDismissThreadTagSection()
+    private bool TryDismissTagScope()
     {
-        if (_threadDock is not { IsExpanded: true, IsKeyboardFocusWithin: true } || _threadSection is not { } section
-            || section.Input.IsComposing) return false;
-        if (section.Input.HasSuggestionList || section.Input.IsKeyboardFocusWithin && !string.IsNullOrEmpty(section.Input.Text))
+        if (!TagScopeActive || _tagSurface is not { } surface || FocusedTagInput?.IsComposing == true) return false;
+        if (FocusedTagInput is { } input)
         {
-            section.Input.Dismiss();
-            section.Input.Text = string.Empty;
+            if (input.HasSuggestionList) { input.Dismiss(); return true; }
+            if (!string.IsNullOrEmpty(input.Text)) { input.Text = string.Empty; return true; }
         }
-        else OnTagThreadSectionRequested();
+        if (_threadDock is { IsExpanded: true })
+        {
+            OnTagThreadSectionRequested();
+            return true;
+        }
+        if (TagLayer != TagKeyLayer.Picture) return surface.RouteEscape();
+        if (_freeTagMode) EndFreeTagMode();
+        else CloseTagPanel();
         return true;
     }
 
@@ -596,21 +672,18 @@ internal sealed partial class GalleryViewer
         if (!_tagPanelOpen || _tagSurface is not { } surface || e.Handled) return false;
         if (_detailsPending)
         {
-            if (CommandBindings.Matches(e, "media.tags.edit")) { CloseTagPanel(); e.Handled = true; }
+            if (CommandBindings.Matches(e, "media.tags.edit")) { surface.FocusFieldWithoutScrolling(); e.Handled = true; }
             else if (CommandBindings.Matches(e, QuickTagCommands.Next)) { Move(1); e.Handled = true; }
             else if (CommandBindings.Matches(e, QuickTagCommands.Previous)) { Move(-1); e.Handled = true; }
             return e.Handled;
         }
-        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && TryDismissThreadTagSection())
-        { e.Handled = true; return true; }
         if (_threadSection?.Input.IsComposing != true && ShortcutService.Current.Matches(e, QuickTagCommands.ThreadSection))
         { OnTagThreadSectionRequested(); e.Handled = true; return true; }
-        // The command that opened the panel closes it again, also from inside the field.
-        if (CommandBindings.Matches(e, "media.tags.edit")) { CloseTagPanel(); e.Handled = true; return true; }
+        if (CommandBindings.Matches(e, "media.tags.edit")) { surface.FocusFieldWithoutScrolling(); e.Handled = true; return true; }
         if (RouteGalleryStampKey(e)) return true;
         foreach (string id in GalleryTagPanelCommands.Handled)
         {
-            if (!CommandBindings.Matches(e, id) || GalleryTagPanelCommands.RouteOf(id) is not { } route) continue;
+            if (id == QuickTagCommands.FocusField || !CommandBindings.Matches(e, id) || GalleryTagPanelCommands.RouteOf(id) is not { } route) continue;
             if (surface.Execute(route)) e.Handled = true;
             return e.Handled;
         }

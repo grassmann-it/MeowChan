@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -20,20 +21,25 @@ internal static class TextEntryKeys
     /// The text an unhandled <paramref name="e"/> types, or null for a key that types nothing (Enter, Esc, arrows, a command chord). Ctrl and ⌘ chords
     /// type nothing; Alt types on macOS only (Option makes characters there, as @ on a German layout), Ctrl+Alt on Windows only (AltGr).
     /// </summary>
-    internal static string? TextOf(KeyEventArgs e)
+    internal static string? TextOf(KeyEventArgs e) => TextOf(e, EffectiveShortcutBindings.CurrentPlatform);
+
+    internal static string? TextOf(KeyEventArgs e, ShortcutPlatform platform)
     {
         ArgumentNullException.ThrowIfNull(e);
         KeyModifiers modifiers = e.KeyModifiers;
         bool control = (modifiers & KeyModifiers.Control) != 0, alt = (modifiers & KeyModifiers.Alt) != 0;
         if ((modifiers & KeyModifiers.Meta) != 0) return null;
         if (control && !(alt && OperatingSystem.IsWindows())) return null;
-        if (alt && !control && !OperatingSystem.IsMacOS()) return null;
+        if (alt && !control && platform != ShortcutPlatform.MacOS) return null;
         string? symbol = e.KeySymbol;
         return string.IsNullOrEmpty(symbol) || symbol.Any(char.IsControl) ? null : symbol;
     }
 
     /// <summary>True for a key that becomes text or feeds a composition when it stays unhandled (a printable key, an IME or dead key).</summary>
-    internal static bool TypesText(KeyEventArgs e) => e.Key is Key.ImeProcessed or Key.DeadCharProcessed || TextOf(e) != null
+    internal static bool TypesText(KeyEventArgs e) => TypesText(e, EffectiveShortcutBindings.CurrentPlatform);
+
+    internal static bool TypesText(KeyEventArgs e, ShortcutPlatform platform) =>
+        e.Key is Key.ImeProcessed or Key.DeadCharProcessed || TextOf(e, platform) != null
         // X11 can omit KeySymbol for shifted number-row keys even though the unhandled key produces text.
         // Do not invent a layout-dependent character for redirection; just leave native text generation alone in an editor.
         || (e.Key is >= Key.D0 and <= Key.D9 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift);

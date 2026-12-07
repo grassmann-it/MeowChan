@@ -116,6 +116,8 @@ public sealed partial class TaggingPage
         InstallRowContext(_list);
         _list.AddHandler(KeyDownEvent, OnListKeyDown, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, OnResultSpaceUp, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(LostFocusEvent, (_, e) => { if (ReferenceEquals(e.Source, _spaceRow)) _spaceRow = null; },
+            RoutingStrategies.Bubble, handledEventsToo: true);
         // A double-click on an entry runs "Continue here" like Enter; one that cannot (a finished entry, a busy queue) says why in the status line
         // instead of doing nothing (the gate used to sit here, so the sentence of ExecuteRowCommandAsync was never reached).
         _list.DoubleTapped += (_, e) =>
@@ -508,7 +510,8 @@ public sealed partial class TaggingPage
     // type-ahead; a key that matches a command is consumed even when the command does not apply right now.
     private void OnListKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || _queueWork.Ended || ShortcutService.IsCapturing || !MainWindow.IsListCommandSource(e.Source, ActiveList)) return;
+        if (e.Handled || _tagPopover?.IsOpen == true || _queueWork.Ended || ShortcutService.IsCapturing
+            || !MainWindow.IsListCommandSource(e.Source, ActiveList)) return;
         if (OpenListMenu != null || OpenSelectionMenu != null) return;
         // Esc (fixed) dismisses any open local popover or confirmation before clearing a selection; without one the key is left to the window.
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
@@ -708,7 +711,7 @@ public sealed partial class TaggingPage
         if (e.Key != Key.Space) return;
         ListBoxItem? pressed = _spaceRow;
         _spaceRow = null;
-        if (e.Handled || pressed == null || e.KeyModifiers != KeyModifiers.None || !pressed.IsFocused
+        if (e.Handled || _tagPopover?.IsOpen == true || pressed == null || e.KeyModifiers != KeyModifiers.None || !pressed.IsFocused
             || ShortcutService.IsCapturing || !ReferenceEquals(ResultItem(e.Source), pressed)
             || !MainWindow.IsListCommandSource(e.Source, ActiveList)) return;
 

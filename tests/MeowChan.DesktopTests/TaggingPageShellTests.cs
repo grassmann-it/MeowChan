@@ -136,6 +136,173 @@ public sealed class TaggingPageShellTests
         }
     });
 
+    [Fact]
+    public void TheGalleryTaggingLayersKeepTextAndChipNavigationAwayFromTheReaderAndMetadata() =>
+        WithTaggingPage(false, async (window, session, key) =>
+        {
+            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            Assert.True(page.StartButton.Focus());
+            Press(window, PhysicalKey.Space);
+            ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
+            await WaitAsync(window, () => host.Content is GalleryViewer { IsTaggingMode: true, DecisionRow.View.Available: true },
+                "the focused gallery and its tag decisions");
+            GalleryViewer viewer = Assert.IsType<GalleryViewer>(host.Content);
+            QuickTagSurface panel = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+            GalleryEntry entry = Assert.IsType<GalleryEntry>(viewer.CurrentEntry);
+            TagQueueKey first = viewer.Tagging!.Items[0].Key;
+            GalleryEntryKey initial = entry.EntryKey;
+            Assert.Same(viewer, window.FocusManager?.GetFocusedElement());
+            panel.Suggestions = TestSuggestions();
+
+            foreach (Key blocked in new[] { Key.T, Key.R, Key.I, Key.Q })
+                Assert.True(TagKeyAtFocus(window, blocked).Handled);
+            Assert.Contains(Texts.T("tags.quick.scope.blocked", "T"), panel.Status.Text);
+            CheckUnchanged(null);
+
+            Assert.True(TagKeyAtFocus(window, Key.Enter).Handled);
+            await WaitAsync(window, () => panel.Input.IsKeyboardFocusWithin, "Enter focusing the field");
+            Assert.True(TagKeyAtFocus(window, Key.D4, KeyModifiers.Shift, "$").Handled);
+            await WaitAsync(window, () => session.GetMediaRating(key) == 4 && viewer.DecisionRow?.View.Rating == 4,
+                "Shift+4 rating the item from the empty tag field");
+            Assert.True(string.IsNullOrEmpty(panel.Input.Text));
+
+            TypeTag(window, Key.D1, "1");
+            TypeTag(window, Key.G, "g");
+            TypeTag(window, Key.I, "i");
+            TypeTag(window, Key.R, "r");
+            TypeTag(window, Key.L, "l");
+            TypeTag(window, Key.T, "t");
+            TypeTag(window, Key.F, "f");
+            TypeTag(window, Key.S, "s");
+            TypeTag(window, Key.D6, "6");
+            TypeTag(window, Key.D4, "$", KeyModifiers.Shift);
+            Assert.Equal("1girltfs6$", panel.Input.Text);
+            CheckUnchanged(4);
+
+            panel.Input.Dismiss();
+            Assert.True(TagKeyAtFocus(window, Key.Escape).Handled);
+            Assert.True(string.IsNullOrEmpty(panel.Input.Text));
+            Assert.True(panel.Input.IsKeyboardFocusWithin);
+            KeyModifiers choose = QuickTagKeys.ChooseModifier(ShortcutService.Current.Platform);
+            Assert.True(TagKeyAtFocus(window, Key.D4, choose).Handled);
+            MediaTagSubject subject = Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(entry));
+            await WaitAsync(window, () => session.GetPublishedPrivateTagSnapshot().Snapshot?.TagsOf(subject)
+                .Any(tag => tag.Name.Display == "music") == true && !panel.Session.Busy, "the fourth suggestion being applied");
+            CheckUnchanged(4);
+
+            Button firstChip = panel.SuggestionButtons[0];
+            Assert.True(TagKeyAtFocus(window, Key.Tab).Handled);
+            Assert.True(firstChip.IsFocused);
+            foreach ((Key letter, string symbol) in new[] { (Key.T, "t"), (Key.F, "f"), (Key.S, "s"), (Key.R, "r"), (Key.D4, "4"), (Key.D6, "6") })
+                Assert.True(TagKeyAtFocus(window, letter, symbol: symbol).Handled);
+            Assert.True(TagKeyAtFocus(window, Key.Right).Handled);
+            Assert.True(panel.SuggestionButtons[1].IsFocused);
+            Assert.True(TagKeyAtFocus(window, Key.End).Handled);
+            Assert.True(panel.SuggestionButtons[^1].IsFocused);
+            Assert.True(TagKeyAtFocus(window, Key.Home).Handled);
+            Assert.True(firstChip.IsFocused);
+            CheckUnchanged(4);
+
+            Assert.True(TagKeyAtFocus(window, Key.Escape).Handled);
+            Assert.Same(viewer, window.FocusManager?.GetFocusedElement());
+            Assert.True(viewer.IsTagPanelOpen);
+            viewer.SidePanel.TagsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(panel.Input.IsKeyboardFocusWithin);
+            Assert.True(TagKeyAtFocus(window, Key.Enter, KeyModifiers.Alt).Handled);
+            await WaitAsync(window, () => viewer.CurrentEntry?.EntryKey != initial && viewer.Tagging is { Busy: false }
+                && session.GetTagQueue()!.Items.Single(item => item.Key == first).State == TagQueueState.Skipped,
+                "Alt+Enter skipping exactly one entry");
+            Assert.True(panel.Input.IsKeyboardFocusWithin);
+            Assert.True(TagKeyAtFocus(window, Key.Escape).Handled);
+            Assert.Same(viewer, window.FocusManager?.GetFocusedElement());
+            Assert.True(TagKeyAtFocus(window, Key.Escape).Handled);
+            Assert.False(viewer.IsTagPanelOpen);
+            Assert.True(viewer.IsTaggingMode);
+
+            void CheckUnchanged(int? stars)
+            {
+                Assert.Equal(initial, viewer.CurrentEntry?.EntryKey);
+                Assert.Equal(stars, session.GetMediaRating(key));
+                Assert.Null(session.GetMediaLabel(key));
+                Assert.DoesNotContain(session.GetFavorites(), favorite => favorite.Key == key);
+                Assert.False(window.ArchivePage.IsLargeReader);
+                Assert.Null(QuickTagPopover.Current);
+                Assert.All(session.GetTagQueue()!.Items, item => Assert.Equal(TagQueueState.Open, item.State));
+            }
+        }, includeSecondImage: true);
+
+    [Fact]
+    public void TheQueuePopoverKeepsItsDigitsAndLettersAndReturnsTheThreadShortcutToTheRow() =>
+        WithTaggingPage(true, async (window, session, key) =>
+        {
+            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            ListBoxItem row = Find<ListBoxItem>(window, "TaggingListEntry1");
+            page.ShownList.SelectedIndex = 0;
+            Assert.True(row.Focus());
+            // A Space that began on the row must lose its pending selection toggle when R opens the editor.
+            TagKeyAtFocus(window, Key.Space, release: false);
+            Press(window, PhysicalKey.R);
+            await WaitAsync(window, () => page.TagPopover is { IsOpen: true, DecisionRow.View.Available: true, Surface.Input.IsKeyboardFocusWithin: true },
+                "Rate and tag over the queue row");
+            QuickTagPopover popover = page.TagPopover!;
+            QuickTagSurface panel = popover.Surface!;
+            TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(panel));
+            panel.Suggestions = TestSuggestions();
+
+            Assert.True(TagKeyAtFocus(root, Key.D4, KeyModifiers.Shift, "$").Handled);
+            await WaitAsync(window, () => session.GetMediaRating(key) == 4, "rating from the popover's empty field");
+            TypeTag(root, Key.D3, "3");
+            TypeTag(root, Key.T, "t");
+            Assert.Equal("3t", panel.Input.Text);
+            panel.Input.Dismiss();
+            TagKeyAtFocus(root, Key.Escape);
+            Assert.True(popover.IsOpen);
+            Assert.True(string.IsNullOrEmpty(panel.Input.Text));
+            Assert.True(panel.SuggestionButtons[0].Focus());
+            Assert.True(TagKeyAtFocus(root, Key.D2, symbol: "2").Handled);
+            Assert.True(TagKeyAtFocus(root, Key.T, symbol: "t").Handled);
+            Assert.True(TagKeyAtFocus(root, Key.F, symbol: "f").Handled);
+            Assert.True(panel.SuggestionButtons[0].IsFocused);
+            Assert.Null(session.GetMediaLabel(key));
+            Assert.Equal(4, session.GetMediaRating(key));
+            Assert.DoesNotContain(session.GetFavorites(), favorite => favorite.Key == key);
+            Assert.Equal(TagQueueState.Open, session.GetTagQueue()!.Items[0].State);
+            Assert.False(window.ArchivePage.IsLargeReader);
+
+            Assert.True(TagKeyAtFocus(root, Key.Escape, release: false).Handled);
+            await WaitAsync(window, () => page.TagPopover == null && row.IsFocused, "Escape returning focus to the queue row");
+            row.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Escape });
+            row.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Space });
+            Assert.Equal(1, page.SelectedCount);
+            Assert.True(TagKeyAtFocus(window, Key.T).Handled);
+            await WaitAsync(window, () => window.ArchivePage.IsLargeReader, "T opening the post from the queue row");
+        });
+
+    private static DelegateQuickTagSuggestions TestSuggestions() => new(_ =>
+        new[] { "alpha", "beta", "gamma", "music" }.Select((label, index) =>
+        {
+            Assert.True(PrivateTagName.TryCreate(label, out PrivateTagName? name, out _));
+            return new QuickTagSuggestion(name!, null, 10 - index, QuickTagReason.Frequent, 1);
+        }).ToArray());
+
+    private static KeyEventArgs TagKeyAtFocus(TopLevel root, Key key, KeyModifiers modifiers = KeyModifiers.None,
+        string? symbol = null, bool release = true)
+    {
+        Control focused = Assert.IsAssignableFrom<Control>(root.FocusManager?.GetFocusedElement());
+        var press = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers, KeySymbol = symbol };
+        focused.RaiseEvent(press);
+        if (release)
+            focused.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = key, KeyModifiers = modifiers });
+        return press;
+    }
+
+    private static void TypeTag(TopLevel root, Key key, string symbol, KeyModifiers modifiers = KeyModifiers.None)
+    {
+        Assert.False(TagKeyAtFocus(root, key, modifiers, symbol).Handled);
+        TextBox editor = Assert.IsType<TextBox>(root.FocusManager?.GetFocusedElement());
+        editor.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = symbol });
+    }
+
     [Theory]
     [InlineData(1440, false, false)]
     [InlineData(760, true, false)]

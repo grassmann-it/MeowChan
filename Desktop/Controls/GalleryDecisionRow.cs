@@ -321,6 +321,16 @@ internal sealed class GalleryDecisionRow : StackPanel
         set { if (string.Equals(_keyContext, value, StringComparison.Ordinal)) return; _keyContext = value; Localize(); }
     }
 
+    private bool _tagLayerHints;
+
+    internal void UseTagLayerHints()
+    {
+        _tagLayerHints = true;
+        foreach (Control control in _stars.Cast<Control>().Append(_favorite).Append(_clear))
+            QuickTagSurface.KeepFocusOnPointer(control);
+        Localize();
+    }
+
     /// <summary>Names, tooltips (with the gestures as bound now) and the group name, in the current language.</summary>
     internal void Localize()
     {
@@ -332,6 +342,13 @@ internal sealed class GalleryDecisionRow : StackPanel
             string label = CommandCatalog.Label(id);
             AutomationProperties.SetName(_stars[number - 1], label);
             string tip = CommandCatalog.ShortcutTooltipDisplay(id, _keyContext) is { } gesture ? label + " · " + gesture : label;
+            if (_tagLayerHints)
+            {
+                EffectiveShortcutBindings bindings = ShortcutService.Current;
+                string writing = string.Join(" / ", TagKeyScope.RatingGestures(number, bindings, _keyContext, shifted: true)
+                    .Select(key => key.Display(bindings.Platform)));
+                if (writing.Length > 0) tip += " · " + Texts.T("tags.quick.layer.starWriting", writing);
+            }
             ToolTip.SetTip(_stars[number - 1], tip);
             AutomationProperties.SetHelpText(_stars[number - 1], tip);
         }

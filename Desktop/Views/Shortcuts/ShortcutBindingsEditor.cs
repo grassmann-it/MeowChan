@@ -553,6 +553,8 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _conflictBadge.Classes.Set("workspace-status-error", count > 0);
     }
 
+    private bool _taggingHelpExpanded;
+
     private void RefreshNotes()
     {
         List<string> notes = (_context.NoteKeys ?? Array.Empty<string>()).Select(ReaderShortcutHelp.Note).ToList();
@@ -567,7 +569,36 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _noteLines = notes.Distinct().ToArray();
         _notes.Children.Clear();
         foreach (string line in _noteLines) _notes.Children.Add(NoteLine(line));
-        _notesHost.IsVisible = _noteLines.Count > 0;
+        if (_context.TaggingWalk is { } walk)
+        {
+            var (writing, picture, platformNote) = ShortcutHelp.TaggingLayers(_session.Snapshot(), walk);
+            Grid layers = new() { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 16 };
+            layers.Children.Add(TaggingColumn("tags.quick.layer.writing", writing));
+            Control pictureColumn = TaggingColumn("tags.quick.layer.picture", picture);
+            Grid.SetColumn(pictureColumn, 1);
+            layers.Children.Add(pictureColumn);
+            StackPanel content = new() { Spacing = 6, Children = { layers } };
+            if (platformNote != null) content.Children.Add(NoteLine(platformNote));
+            Expander tagging = new()
+            {
+                Header = Texts.T("tags.quick.help.heading"), IsExpanded = _taggingHelpExpanded,
+                HorizontalAlignment = HorizontalAlignment.Stretch, Content = new ScrollViewer { MaxHeight = 240, Content = content }
+            };
+            tagging.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == Expander.IsExpandedProperty) _taggingHelpExpanded = tagging.IsExpanded;
+            };
+            _notes.Children.Add(tagging);
+        }
+        _notesHost.IsVisible = _notes.Children.Count > 0;
+    }
+
+    private static Control TaggingColumn(string heading, IReadOnlyList<string> lines)
+    {
+        StackPanel column = new() { Spacing = 4,
+            Children = { new TextBlock { Text = Texts.T(heading), Classes = { "section-title" } } } };
+        foreach (string line in lines) column.Children.Add(NoteLine(line));
+        return column;
     }
 
     private static readonly System.Text.RegularExpressions.Regex KeyHint = new(@"^(?<key>\S{1,8})\s{2,}(?<text>\S.*)$",
@@ -720,6 +751,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
             List<string> parts = new();
             if (!CommandCatalog.HasGenericScope(row.CommandId) && CommandCatalog.ScopeHint(row.CommandId, _context.ScopeContext) is { } hint) parts.Add(hint);
             if (row.UnderMore) parts.Add(Texts.T("workview.underMore"));
+            if (ShortcutHelp.TaggingAvailability(row.CommandId) is { } tagging) parts.Add(tagging);
             return string.Join(" · ", parts);
         }
         void Refresh()
@@ -1182,6 +1214,12 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         }
         foreach (string key in context.NoteKeys ?? Array.Empty<string>())
             if (key != "help.scope.generalNote") sections.Insert(0, ReaderShortcutHelp.Note(key));
+        if (context.TaggingWalk is { } walk)
+        {
+            var (writing, picture, platformNote) = ShortcutHelp.TaggingLayers(_session.Snapshot(), walk);
+            sections.Add(string.Join(Environment.NewLine, new[] { Texts.T("tags.quick.help.heading"), Texts.T("tags.quick.layer.writing") }
+                .Concat(writing).Append(Texts.T("tags.quick.layer.picture")).Concat(picture).Concat(platformNote == null ? [] : new[] { platformNote })));
+        }
         // The "outside inputs and overlays" qualifier of the page shortcuts is stated once, not on every line (UX round 3).
         if (ids.Any(CommandCatalog.HasGenericScope)) sections.Add(Texts.T("help.scope.generalNote"));
         return string.Join(Environment.NewLine + Environment.NewLine, sections)
