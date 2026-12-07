@@ -85,7 +85,8 @@ public partial class ArchivePage
 
     // A reader attachment's saved file (null while it is not saved or the scan is not known yet).
     private GalleryEntry? AttachmentEntry(ResourceId threadId, string postId, ArchiveAttachmentRow attachment) =>
-        FindMatchingAsset(threadId, postId, attachment.Attachment, _assets) is { } asset ? AssetEntry(threadId, asset) : null;
+        attachment.DisplayEntry is { IsDifferentSavedVersion: true } displayed ? displayed
+        : FindMatchingAsset(threadId, postId, attachment.Attachment, _assets) is { } asset ? AssetEntry(threadId, asset) : null;
 
     // One decision for the whole target (FavoriteKeys.Writes), then the explicit write for each medium that changes, one after the other.
     private async Task WriteFavoriteKeyAsync(FavoriteKeyAction action, IReadOnlyList<GalleryEntry> targets, Control source)

@@ -2080,6 +2080,8 @@
     "archive.deletedPost": "Usunięty w źródle",
     "archive.notSaved": "Brak zapisanej wersji tego załącznika.",
     "archive.differentVersion": "Istnieją zapisane wersje, ale żadna nie pasuje do sumy kontrolnej przechwyconego załącznika.",
+    "archive.savedVersionMismatch": "Zapisany plik różni się od przechwyconego załącznika.",
+    "archive.savedVersionSelect": "Zapisana wersja pliku",
     "archive.displayLimit": "Wyświetlanie skrócone; pełny tekst jest zachowany w archiwum.",
     "archive.loading": "Wczytywanie archiwum…",
     "archive.loadingMedia": "Wczytywanie zapisanych mediów… Posty są gotowe do czytania.",

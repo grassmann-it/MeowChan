@@ -88,6 +88,7 @@ public partial class ArchivePage
             MediaReadAttempt attempt = read.Attempt;
             Task<IReadOnlyList<ArchiveAssetRow>> ready = attempt.Ready.Task;
             if (!ready.IsCompletedSuccessfully) return null;
+            if (row.DisplayEntry is { IsDifferentSavedVersion: true } displayed) return displayed;
             if (!ReferenceEquals(attempt, resolvedAttempt))
             {
                 entry = FindMatchingAsset(summary.Id, postId, row.Attachment, ready.Result) is { } match
@@ -456,10 +457,12 @@ public partial class ArchivePage
         GalleryEntry[] galleryEntries = BuildVisibleGalleryEntries(thread, assets, visible);
         GalleryEntry[] entries = GallerySelection.Build(thread, assets.Select(row => row.Manifest).DistinctBy(manifest => manifest.Directory),
             true, includeOtherMedia: true).Entries.ToArray();
-        GalleryEntry[] candidates = asset == null ? Array.Empty<GalleryEntry>() : entries.Where(item => item.Key == new GalleryAssetKey(threadId, asset.Manifest.Directory, asset.Asset.AssetId)
+        GalleryEntry[] candidates = attachment?.DisplayEntry is { IsDifferentSavedVersion: true } display ? [display]
+            : asset == null ? Array.Empty<GalleryEntry>() : entries.Where(item => item.Key == new GalleryAssetKey(threadId, asset.Manifest.Directory, asset.Asset.AssetId)
             && (postId == null || item.Post?.PostId == postId)
             && (attachment == null || item.Attachment?.Position == attachment.Attachment.Position)).ToArray();
         GalleryEntry? entry = candidates.FirstOrDefault();
+        if (entry?.IsDifferentSavedVersion == true) entry = entry with { ThreadUrl = thread.Summary.Url };
         // A saved file shared by several post bindings has several tag targets and several posts: never pick one silently.
         MediaTagSubject[] tagSubjects = candidates.Select(item => MediaTagSubjects.Of(item)).OfType<MediaTagSubject>().Distinct().ToArray();
         bool ambiguousTagTarget = tagSubjects.Length > 1;
@@ -750,8 +753,8 @@ public partial class ArchivePage
         // A post's medium (a thumbnail in a post, the media sidebar, a thumbnail of its strip) that the Media tab does not list (its "Favorites only", rating
         // filter or "Latest versions" scope hides it) opens where a click on it opens: the thread's gallery at exactly that medium (audit 16.11.2026: the entry
         // was refused as "not in the gallery sequence" for a file the post shows, and a click on the same file opened it).
-        GalleryEntryKey? readerKey = attachment != null && asset != null && postId != null
-            ? new GalleryEntryKey(new GalleryAssetKey(threadId, asset.Manifest.Directory, asset.Asset.AssetId), postId, attachment.Attachment.Position) : null;
+        GalleryEntryKey? readerKey = attachment != null && target != null && postId != null
+            ? new GalleryEntryKey(target.Key, postId, attachment.Attachment.Position) : null;
         // Every precondition is stated once: the facts are made from it and its handler runs under it (MediaMenuHandlers.When), so no entry is an enabled no-op.
         bool CanOpenInSequence() => galleryTarget != null && OpenMediaGallery != null;
         bool CanOpenInThread() => galleryTarget == null && readerKey != null && OpenGallery != null;

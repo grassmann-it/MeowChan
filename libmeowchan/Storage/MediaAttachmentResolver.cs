@@ -5,12 +5,17 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using MeowChan.Archive;
+using MeowChan.Gallery;
 
 namespace MeowChan.Storage;
 
 /// <summary>A metadata association; callers still verify bytes with Snapshot.OpenVerifiedReadAsync.</summary>
 public sealed record ResolvedMediaAttachment(MediaAssetSnapshot Snapshot, MediaAssetReference Asset,
-    MediaAttachmentBinding? Binding, bool IsLegacy);
+    MediaAttachmentBinding? Binding, bool IsLegacy)
+{
+    internal bool IsDifferentSavedVersion { get; init; }
+    internal IReadOnlyList<ResolvedMediaAttachment>? SavedVersions { get; init; }
+}
 
 public static class MediaAttachmentResolver
 {
@@ -75,6 +80,15 @@ public static class MediaAttachmentResolver
         private readonly CancellationToken _token;
         private ILookup<(string MediaId, string Variant), (MediaAssetSnapshot Snapshot, MediaAssetReference Asset)>? _legacy;
 
+        private ILookup<(string MediaId, string Variant), (MediaAssetSnapshot Snapshot, MediaAssetReference Asset)> Versions =>
+            _legacy ??= BuildVersionIndex();
+
+        private ILookup<(string, string), (MediaAssetSnapshot, MediaAssetReference)> BuildVersionIndex()
+        {
+            LegacyIndexBuilds++;
+            return EnumerateAssets().ToLookup(pair => (pair.Asset.MediaIdentifier, pair.Asset.Variant));
+        }
+
         internal int LegacyIndexBuilds { get; private set; }
         internal int LegacyCandidatesExamined { get; private set; }
 
@@ -93,13 +107,8 @@ public static class MediaAttachmentResolver
             if (attachment.AttachmentRevisionKey != null) return ResolveExact(_ordered, resource, postId, attachment);
             if (!HasLegacyEvidence(attachment)) return null;
 
-            if (indexLegacy && _legacy == null)
-            {
-                LegacyIndexBuilds++;
-                _legacy = EnumerateAssets().ToLookup(pair => (pair.Asset.MediaIdentifier, pair.Asset.Variant));
-            }
             var candidates = indexLegacy
-                ? _legacy![(attachment.MediaId!, attachment.Variant)]
+                ? Versions[(attachment.MediaId!, attachment.Variant)]
                 : EnumerateAssets();
             (MediaAssetSnapshot Snapshot, MediaAssetReference Asset)? first = null;
             bool ambiguous = false;
@@ -114,6 +123,70 @@ public static class MediaAttachmentResolver
                     ambiguous = true;
             }
             return !ambiguous && first is { } match ? new(match.Snapshot, match.Asset, null, true) : null;
+        }
+
+        /// <summary>
+        /// Display only. Keep an exact saved original first. Otherwise rank complete manifest files of the same
+        /// media ID and variant by newest write time, then largest length, then directory and asset ID.
+        /// Preview-only thumbnails come last. Opening any selected file still verifies its own manifest digest.
+        /// </summary>
+        internal ResolvedMediaAttachment? ResolveForDisplay(ResourceId resource, string postId,
+            CapturedAttachment attachment, bool indexVersions = true, bool reportReadErrors = false)
+        {
+            if (attachment.IsDeleted) return null;
+            ResolvedMediaAttachment? exact = Resolve(resource, postId, attachment, indexVersions);
+            if (_corrupt || attachment.MediaId == null || !HasLegacyEvidence(attachment)
+                || BooruMediaIdentity.IsProviderNamespace(resource))
+                return exact ?? ResolvePreviewFallback(resource, postId, attachment);
+
+            var candidates = indexVersions ? Versions[(attachment.MediaId, attachment.Variant)]
+                : EnumerateAssets().Where(pair => pair.Asset.MediaIdentifier == attachment.MediaId && pair.Asset.Variant == attachment.Variant);
+            var alternatives = candidates.Where(pair => !pair.Asset.PreviewOnly && pair.Asset.Length > 0
+                && !(exact != null && ReferenceEquals(pair.Snapshot, exact.Snapshot) && pair.Asset == exact.Asset)).ToArray();
+            if (alternatives.Length == 0) return exact ?? ResolvePreviewFallback(resource, postId, attachment);
+
+            List<(ResolvedMediaAttachment Media, DateTime WriteTime)> complete = new();
+            Exception? failure = null;
+            foreach (var (snapshot, asset) in alternatives)
+            {
+                _token.ThrowIfCancellationRequested();
+                if (TryInspect(snapshot, asset, out DateTime writeTime))
+                    complete.Add((new(snapshot, asset, null, false) { IsDifferentSavedVersion = true }, writeTime));
+            }
+            if (complete.Count == 0)
+            {
+                ResolvedMediaAttachment? preview = exact ?? ResolvePreviewFallback(resource, postId, attachment);
+                if (preview == null && reportReadErrors && failure != null) throw failure;
+                return preview;
+            }
+
+            List<ResolvedMediaAttachment> versions = complete.OrderByDescending(item => item.WriteTime)
+                .ThenByDescending(item => item.Media.Asset.Length)
+                .ThenBy(item => item.Media.Snapshot.Directory, StringComparer.Ordinal)
+                .ThenBy(item => item.Media.Asset.AssetId, StringComparer.Ordinal)
+                .Select(item => item.Media).ToList();
+            if (exact != null && TryInspect(exact.Snapshot, exact.Asset, out _)) versions.Insert(0, exact);
+            return versions[0] with { SavedVersions = versions.AsReadOnly() };
+
+            bool TryInspect(MediaAssetSnapshot snapshot, MediaAssetReference asset, out DateTime writeTime)
+            {
+                writeTime = default;
+                try
+                {
+                    snapshot.RequireReadableOriginal(asset.Path);
+                    FileInfo info = new(asset.Path);
+                    if ((info.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0 || info.Length != asset.Length)
+                        throw new InvalidDataException("The saved file does not match its own manifest.");
+                    writeTime = info.LastWriteTimeUtc;
+                    return true;
+                }
+                catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return false; }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    failure ??= error;
+                    return false;
+                }
+            }
         }
 
         internal ResolvedMediaAttachment? ResolvePreviewFallback(ResourceId resource, string postId, CapturedAttachment attachment)

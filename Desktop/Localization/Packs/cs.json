@@ -2081,6 +2081,8 @@
     "archive.deletedPost": "U zdroje odstraněno",
     "archive.notSaved": "Pro tuto přílohu není k dispozici žádná uložená verze.",
     "archive.differentVersion": "Uložené verze existují, ale žádná neodpovídá kontrolnímu součtu zachycené přílohy.",
+    "archive.savedVersionMismatch": "Uložený soubor se liší od zachycené přílohy.",
+    "archive.savedVersionSelect": "Uložená verze souboru",
     "archive.displayLimit": "Zobrazení zkráceno; úplný text zůstává v archivu.",
     "archive.loading": "Načítá se archiv…",
     "archive.loadingMedia": "Načítají se uložená média… Příspěvky už lze číst.",

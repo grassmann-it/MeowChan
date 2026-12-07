@@ -740,7 +740,7 @@ public partial class ArchivePage : UserControl
         bool grid = ReaderMediaMultiRules.UseGrid(_readerDisplayPreferences.Media, shownImages, text, columnWidth);
         int tileWidth = grid ? ReaderMediaMultiRules.TileWidth(columnWidth) : textlessWidth;
         IReadOnlyList<ArchiveAttachmentRow> attachments = stub ? Array.Empty<ArchiveAttachmentRow>()
-            : Array.AsReadOnly((post.Attachments ?? Array.Empty<CapturedAttachment>()).Select(attachment => CreateAttachmentRow(threadId, attachment, post.PostId, context.Media, tileWidth)).ToArray());
+            : Array.AsReadOnly((post.Attachments ?? Array.Empty<CapturedAttachment>()).Select(attachment => CreateAttachmentRow(threadId, attachment, post, context.Media, tileWidth)).ToArray());
         ArchivePostRow row = new(post.PostId, stub ? string.Empty : post.Subject ?? string.Empty, text, attachments)
         {
             Author = post.Author ?? string.Empty,
@@ -901,28 +901,37 @@ public partial class ArchivePage : UserControl
         if (!_ended && request == _contentRequest && _selectedThread == id) await LoadThreadAsync(id, resetPage: false);
     }
 
-    private ArchiveAttachmentRow CreateAttachmentRow(ResourceId resource, CapturedAttachment attachment, string postId,
+    private ArchiveAttachmentRow CreateAttachmentRow(ResourceId resource, CapturedAttachment attachment, CapturedPost post,
         MediaRead read, int widthOverride = 0)
     {
+        string postId = post.PostId;
         bool large = _largeReader;
         int thumbnailWidth = widthOverride > 0 ? widthOverride : ReaderDisplayPreferences.EffectiveThumbnailWidth(ReaderThumbnailWidth, large);
         global::MeowChan.Desktop.ReaderDisplayPreferences.ThumbnailDecodeBounds bounds =
             global::MeowChan.Desktop.ReaderDisplayPreferences.DecodeBoundsForWidth(thumbnailWidth, large);
         ArchiveAttachmentRow row = new(attachment);
-        async Task<(ArchiveAssetRow? Match, MediaAttachmentBinding? Binding)> ResolveAsync(CancellationToken cancellationToken)
+        async Task<GalleryEntry?> ResolveAsync(CancellationToken cancellationToken)
         {
             MediaReadAttempt attempt = read.Attempt;
             IReadOnlyList<ArchiveAssetRow> assets = await attempt.Ready.Task.WaitAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (attempt.Parked.Any(occurrence => LegacyTrashSelection.MatchesAttachment(occurrence, postId, attachment)))
                 throw new ArchiveAttachmentNotSavedException("mediaTrash.inTrash");
-            ResolvedMediaAttachment? resolved = MediaAttachmentResolver.ResolveOrPreview(assets.Select(asset => asset.Manifest).Distinct(), resource, postId, attachment);
-            if (resolved != null)
-                return (assets.First(asset => ReferenceEquals(asset.Manifest, resolved.Snapshot) && asset.Asset == resolved.Asset), resolved.Binding);
-            if (attempt.Incomplete) throw new IOException(Texts.T("archive.previewMediaReadFailed"));
-            if (assets.Any(asset => asset.Asset.MediaIdentifier == attachment.MediaId && asset.Asset.Variant == attachment.Variant))
-                throw new ArchiveAttachmentNotSavedException("archive.differentVersion");
-            return (null, null);
+            GalleryEntry? entry = await Task.Run(() =>
+            {
+                var resolver = new MediaAttachmentResolver.SnapshotSet(assets.Select(asset => asset.Manifest).Distinct(), cancellationToken);
+                ResolvedMediaAttachment? resolved = resolver.ResolveForDisplay(resource, postId, attachment, indexVersions: false, reportReadErrors: true);
+                return resolved == null ? null : new GalleryEntry(new(resource, resolved.Snapshot.Directory, resolved.Asset.AssetId),
+                    resolved.Snapshot, resolved.Asset, post, attachment, !resolved.Asset.IsCurrent, false) { AttachmentResolution = resolved };
+            }, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (entry == null && attempt.Incomplete)
+                throw new ArchiveAttachmentNotSavedException("archive.previewMediaReadFailed");
+            if (row.PreferredSavedVersion is { } preferred && entry?.AttachmentResolution?.SavedVersions?.FirstOrDefault(version =>
+                version.Snapshot.Directory == preferred.Directory && version.Asset.AssetId == preferred.AssetId) is { } version)
+                entry = entry.WithSavedVersion(version);
+            row.SetDisplayEntry(entry);
+            return entry;
         }
 
         // One decode at explicit bounds serves the ordinary preview, the enlarged focused card and the hover preview. Only the ordinary
@@ -931,10 +940,8 @@ public partial class ArchivePage : UserControl
             ThumbnailDecodePriority priority = ThumbnailDecodePriority.Image)
         {
             using CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
-            (ArchiveAssetRow? match, MediaAttachmentBinding? binding) = await ResolveAsync(loading.Token);
-            row.Binding = binding;
-            row.IsPreviewOnly = match?.Asset.PreviewOnly == true;
-            if (match == null) throw new ArchiveAttachmentNotSavedException("archive.notSaved");
+            GalleryEntry entry = await ResolveAsync(loading.Token) ?? throw new ArchiveAttachmentNotSavedException("archive.notSaved");
+            ArchiveAssetRow match = new(entry.Manifest, entry.Asset);
             // The normal-size previews are kept by their bytes (the large ones are about 3 MiB each and are not), so scrolling the
             // reader back shows them at once. The image size is the tile default, so the media page and the archive tiles share it.
             bool video = !match.Asset.PreviewOnly && SavedMediaTypes.Classify(match.Asset.OriginalFileName ?? match.Asset.Path) == SavedMediaKind.Video;
@@ -949,6 +956,11 @@ public partial class ArchivePage : UserControl
                 return await MediaTileThumbnails.LoadPosterAsync(match.Manifest, match.Asset,
                     posterCacheDirectory: null,
                     maximumWidth, maximumHeight, key, loading.Token, _thumbnailGate, useFailureBackoff: false).ConfigureAwait(false);
+            if (entry.IsDifferentSavedVersion && key != null)
+            {
+                await using Stream verified = await match.Manifest.OpenSessionVerifiedReadAsync(match.Asset.AssetId,
+                    MediaTileThumbnails.Verified, loading.Token).ConfigureAwait(false);
+            }
             // P-063: views missing the same key share one decode, each with its own lease and cancellation.
             return await MediaTileThumbnails.KeepGatedAsync(_thumbnailGate, priority, key,
                 decodeToken => Task.Run(() => DecodeThumbnailAsync(match, decodeToken,
@@ -968,19 +980,14 @@ public partial class ArchivePage : UserControl
                 priority: ThumbnailDecodePriority.Prefetch),
             LoadSized = (maximumWidth, maximumHeight, cancellationToken) => Load(maximumWidth, maximumHeight, keep: false, cancellationToken),
             LoadStripThumbnail = (maximumWidth, maximumHeight, cancellationToken) => Load(maximumWidth, maximumHeight, keep: true, cancellationToken, small: true),
-            ResolveEntry = async cancellationToken =>
-            {
-                var (match, _) = await ResolveAsync(cancellationToken);
-                return match == null ? null : new GalleryEntry(new GalleryAssetKey(resource, match.Manifest.Directory, match.Asset.AssetId),
-                    match.Manifest, match.Asset, null, null, !match.Asset.IsCurrent, true);
-            },
+            ResolveEntry = ResolveAsync,
             OpenPreview = () => OpenActions.Start(async () =>
             {
                 if (_ended || _lifetime.IsCancellationRequested || IsReaderDialogOpen || _busy || !_available) return;
                 // While the local manifest scan still runs (a slow or sleeping drive), the click waits for it instead of doing nothing (audit 16.11.2026);
                 // a scan that is replaced (another thread) or fails opens nothing, and the state is checked again after the wait.
-                ArchiveAssetRow? match;
-                try { (match, _) = await ResolveAsync(_lifetime.Token); }
+                GalleryEntry? match;
+                try { match = await ResolveAsync(_lifetime.Token); }
                 catch (OperationCanceledException) { return; }
                 catch (IOException exception)
                 {
@@ -989,9 +996,7 @@ public partial class ArchivePage : UserControl
                 }
                 if (_ended || IsReaderDialogOpen || _busy || !_available || !ReferenceEquals(read, _mediaRead)) return;
                 if (match != null && OpenGallery != null)
-                    await OpenGallery(resource, new GalleryEntryKey(
-                        new GalleryAssetKey(resource, match.Manifest.Directory, match.Asset.AssetId),
-                        postId, attachment.Position), this);
+                    await OpenGallery(resource, new GalleryEntryKey(match.Key, postId, attachment.Position), this);
                 else if (match == null) Message(Texts.T("archive.notSaved"));
             }, "archive.attachment.preview")
         };

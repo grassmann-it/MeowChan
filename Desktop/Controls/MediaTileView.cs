@@ -34,7 +34,8 @@ internal sealed class MediaTileView : Grid
     protected override Type StyleKeyOverride => typeof(Grid);
 
     internal MediaTileView(Control placeholder, ToggleButton favorite, MediaBadgeView badges, string selectionName,
-        bool favoriteAtTopLeft = false, Func<bool>? canRevealBooruPreview = null, bool selectionRing = false)
+        bool favoriteAtTopLeft = false, Func<bool>? canRevealBooruPreview = null, bool selectionRing = false,
+        Control? titleBadge = null)
     {
         Badges = badges;
         _selectionCheck = WorkspaceChips.CreateSelectionCheck(selectionName);
@@ -61,8 +62,14 @@ internal sealed class MediaTileView : Grid
         _preview.PointerEntered += OnPreviewPointerEntered;
         _preview.PointerExited += OnPreviewPointerExited;
         Children.Add(_preview);
-        SetRow(Title, 1);
-        Children.Add(Title);
+        Control titleLine = Title;
+        if (titleBadge != null)
+        {
+            DockPanel.SetDock(titleBadge, Dock.Right);
+            titleLine = new DockPanel { Children = { titleBadge, Title } };
+        }
+        SetRow(titleLine, 1);
+        Children.Add(titleLine);
         if (_selectionRing != null)
         {
             Grid.SetRowSpan(_selectionRing, 5);

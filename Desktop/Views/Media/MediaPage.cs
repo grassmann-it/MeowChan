@@ -1026,12 +1026,18 @@ public sealed partial class MediaPage : UserControl
     internal Task OpenSelectedAsync() => SelectedRow is { } row ? OpenRowAsync(row) : Task.CompletedTask;
 
     // The gallery around one tile (Enter, double click, the media panel's "open in gallery"): a playing panel video pauses first.
-    private async Task OpenRowAsync(MediaLibraryTileRow row)
+    private async Task OpenRowAsync(MediaLibraryTileRow row, MediaLibraryEntry? version = null)
     {
         if (OpenGallery == null) return;
         (IReadOnlyList<MediaLibraryEntry> window, int start) = MediaLibraryView.GalleryWindow(_shown, PresentPositions, row.Index);
         // A tile whose file is not saved (shown with "missing files") has nothing to show: say so instead of a click or Enter that does nothing.
         if (start < 0) { ShowSelectionNote(MediaMenuReasons.NotSaved); return; }
+        if (version != null && version != window[start])
+        {
+            MediaLibraryEntry[] selected = window.ToArray();
+            selected[start] = version;
+            window = selected;
+        }
         _ = PausePanelVideo();
         await OpenGallery(window, start);
     }

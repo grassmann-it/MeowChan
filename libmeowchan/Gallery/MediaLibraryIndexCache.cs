@@ -26,7 +26,8 @@ namespace MeowChan.Gallery;
 /// </summary>
 internal static class MediaLibraryIndexCache
 {
-    internal const string FileName = "media-index-v1.json";
+    // The old projection cached an unmatched attachment as missing beside its loose saved file.
+    internal const string FileName = "media-index-v2.json";
     internal const string PackedFileName = FileName + ".gz";
     /// <summary>
     /// Fixed technical ceiling of the cache file: a larger file is never read, nothing larger is ever written. The user's
@@ -605,7 +606,7 @@ internal static class MediaLibraryIndexCache
             int? position = null, kind = null;
             DateTimeOffset first = default;
             DateTimeOffset? last = null, at = null;
-            bool missing = false, loose = false, old = false;
+            bool missing = false, loose = false, old = false, different = false, versions = false;
             Properties(ref json, (scoped ReadOnlySpan<char> name, ref Utf8JsonReader value) =>
             {
                 switch (name)
@@ -633,6 +634,8 @@ internal static class MediaLibraryIndexCache
                     case "Missing": missing = Boolean(ref value); break;
                     case "Loose": loose = Boolean(ref value); break;
                     case "Old": old = Boolean(ref value); break;
+                    case "Different": different = Boolean(ref value); break;
+                    case "Versions": versions = Boolean(ref value); break;
                     case "Slot": slot = ReadText(ref value); break;
                     case "Bp": providerPost = ReadText(ref value); break;
                     case "Im": importItem = ReadText(ref value); if (importItem != null) shared.SawImport = true; break;
@@ -648,7 +651,11 @@ internal static class MediaLibraryIndexCache
                 || slot != null && (missing || key != null || slot.Length == 0)) throw Damaged();
             return new MediaLibraryEntry(shared.Id(source, board, thread), title, revision, first, last, post, ordinal, at, position, key, dir,
                 asset, sha, length, mid, variant, fileName, mediaKind, missing ? MediaLibraryPresence.Missing : MediaLibraryPresence.Present,
-                loose, old, slot) { BooruPostId = providerPost, ImportItemId = importItem };
+                loose, old, slot)
+            {
+                BooruPostId = providerPost, ImportItemId = importItem,
+                IsDifferentSavedVersion = different, HasSavedVersionChoices = versions
+            };
         }
 
         public override void Write(Utf8JsonWriter writer, MediaLibraryEntry entry, JsonSerializerOptions options)
@@ -677,6 +684,8 @@ internal static class MediaLibraryIndexCache
             writer.WriteBoolean("Missing", entry.Presence == MediaLibraryPresence.Missing);
             writer.WriteBoolean("Loose", entry.Unassigned);
             writer.WriteBoolean("Old", entry.Historical);
+            if (entry.IsDifferentSavedVersion) writer.WriteBoolean("Different", true);
+            if (entry.HasSavedVersionChoices) writer.WriteBoolean("Versions", true);
             Optional(writer, "Slot", entry.LocalSlot);
             Optional(writer, "Bp", entry.BooruPostId);
             Optional(writer, "Im", entry.ImportItemId);

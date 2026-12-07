@@ -1196,9 +1196,9 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
 
     private static string Diagnosis(Exception? exception)
     {
-        string reason = exception is IOException or UnauthorizedAccessException
-            ? Texts.T("gallery.video.error.read")
-            : Texts.T("gallery.video.error.decode");
+        if (exception is IOException or InvalidDataException or UnauthorizedAccessException)
+            return Texts.T("gallery.video.error.read");
+        string reason = Texts.T("gallery.video.error.decode");
         return OperatingSystem.IsLinux() ? reason + " " + Texts.T("gallery.video.error.linuxRuntime") : reason;
     }
     private void UpdateTime(long position)

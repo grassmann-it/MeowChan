@@ -327,6 +327,15 @@ public partial class MainWindow
             int position = _galleryEntries.FindIndex(item => item.EntryKey == entry.EntryKey);
             if (position >= 0) { _galleryIndex = position; UpdateGalleryPosition(); RefreshGalleryMediaTags(); }
         };
+        _gallery.SavedVersionRequested += (previous, version) =>
+        {
+            if (!ReferenceEquals(_gallery, preferenceOwner) || _gallerySuspended
+                || _galleryIndex >= _galleryEntries.Count || _galleryEntries[_galleryIndex].EntryKey != previous.EntryKey
+                || !AllowsLocalGalleryEntry(version)) return;
+            _galleryEntries[_galleryIndex] = version;
+            ++_galleryAssociationsRevision;
+            OpenActions.Start(ShowGalleryEntryAsync, "gallery.saved-version");
+        };
         ContentControl host = GalleryHost;
         host.Content = _gallery;
         host.IsVisible = true;
@@ -427,7 +436,8 @@ public partial class MainWindow
                             errors.Add(directory + ": " + exception.Message);
                         }
                     }
-                    GalleryThreadResult built = GallerySelection.Build(thread, manifests, allVersions, includeOtherMedia: true);
+                    GalleryThreadResult built = GallerySelection.BuildCancellable(thread, manifests, allVersions,
+                        includeOtherMedia: true, token, displaySavedVersions: true);
                     List<GalleryEntry> verified = new();
                     foreach (GalleryEntry entry in built.Entries)
                     {
@@ -452,11 +462,20 @@ public partial class MainWindow
                         singleThread ? ThreadGalleryPositions.Create(thread.MediaPositions, verified) : null);
                 }, token);
                 if (!Current()) return;
-                if (_galleryStart != null)
+                if (_galleryStart is { } requestedStart)
                 {
                     int start = -1;
                     for (int i = 0; i < result.Entries.Count; i++)
-                        if (result.Entries[i].EntryKey == _galleryStart) { start = i; break; }
+                    {
+                        GalleryEntry entry = result.Entries[i];
+                        if (entry.EntryKey == requestedStart) { start = i; break; }
+                        if (entry.SavedVersionFor(requestedStart) is not { } selectedVersion) continue;
+                        GalleryEntry[] updated = result.Entries.ToArray();
+                        updated[i] = entry.WithSavedVersion(selectedVersion);
+                        result = result with { Entries = updated };
+                        start = i;
+                        break;
+                    }
                     if (start >= 0) requestedIndex = _galleryEntries.Count + start;
                     else _galleryStartMissing = true;
                     _galleryStart = null;

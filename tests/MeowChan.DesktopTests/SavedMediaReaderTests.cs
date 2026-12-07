@@ -47,6 +47,79 @@ public sealed class SavedMediaReaderTests
     ];
 
     [Fact]
+    public async Task SavedWebmWithDifferentCapturedChecksumOffersPlaybackAndShowsAnIntegrityBadge()
+    {
+        byte[] webm = await File.ReadAllBytesAsync(VideoFixturePath());
+        using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: true,
+            image: webm, fileName: "clip.webm");
+        MediaAssetSnapshot manifest = fixture.Snapshot.ForProfile(fixture.Directory);
+        // The real reader verifies the WebM and opens a cached poster without initializing a native player.
+        string posters = Path.Combine(fixture.Directory, "cache", VideoPosterCache.DirectoryName);
+        Directory.CreateDirectory(posters);
+        await File.WriteAllBytesAsync(Path.Combine(posters, fixture.Asset.Sha256 + ".png"),
+            Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAABEAAAALCAIAAAAWQvFQAAAAF0lEQVR4nGO8oxHAQCJgIlXDqJ5hqQcAEJEBagzqPS4AAAAASUVORK5CYII="));
+        CapturedPost post = new("42", 42, PostFieldPresence.All, Html: "Opening post", Attachments: [fixture.Attachment]);
+        ArchiveThreadSummary summary = new(ThreadId, "https://offline.invalid/g/thread/42", "Fixture", fixture.Directory,
+            ThreadSourceState.Archived, false, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, 1, 1);
+        ArchivedThreadView thread = new(summary, [post], [fixture.Directory]);
+        Assert.Null(MediaAttachmentResolver.Resolve(manifest, ThreadId, post.PostId, fixture.Attachment));
+        GalleryEntry gallery = Assert.Single(GallerySelection.BuildCancellable(thread, [manifest], false, true,
+            CancellationToken.None, displaySavedVersions: true).Entries);
+        Assert.True(gallery.IsDifferentSavedVersion);
+        Assert.Null(gallery.AttachmentResolution!.Binding);
+        await using (Stream saved = await gallery.Manifest.OpenVerifiedReadAsync(gallery.Asset.AssetId))
+            Assert.Equal((long)webm.Length, saved.Length);
+        MediaLibraryEntry indexed = Assert.Single(MediaLibraryIndexBuilder.EntriesOf(thread, [manifest]));
+        Assert.Equal(MediaLibraryPresence.Present, indexed.Presence);
+        Assert.True(indexed.IsDifferentSavedVersion);
+
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
+            ArchivePage page = new(_ => throw new InvalidOperationException("The prepared thread should be used"),
+                (_, _) => Task.CompletedTask, _ => { }, (_, _) => Task.FromResult(manifest)) { IsAvailable = true };
+            page.ApplyReaderMediaPreferences(ReaderMediaPreferences.Default with
+            {
+                Video = ReaderInlineVideoOptions.Default with { Enabled = true, InPost = true, SidebarAutoplay = false }
+            });
+            Window window = new() { Width = 1200, Height = 840 };
+            try
+            {
+                BooruComponentDispatcher.Wait(page.LoadThreadAsync(ThreadId, preparedThread: thread));
+                BooruComponentDispatcher.Wait(page.MediaLoadTask);
+                window.Content = page.DetachReader();
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                Layout(window);
+                SelectTab(window, ById<TabItem>(window, "ArchivePostsTab"));
+                ArchiveAttachmentView? view = null;
+                Border? badge = null;
+                WaitUntil(() =>
+                {
+                    view = window.GetVisualDescendants().OfType<ArchiveAttachmentView>().FirstOrDefault(candidate => candidate.IsEffectivelyVisible);
+                    badge = view?.GetVisualDescendants().OfType<Border>().FirstOrDefault(control => control.Name == "ArchiveAttachmentIntegrity");
+                    return badge?.IsVisible == true && view?.Thumbnail.IsVisible == true;
+                });
+                Assert.Equal(Texts.T("archive.savedVersionMismatch"), ToolTip.GetTip(badge!));
+                Assert.True(view!.InlineVideoForKeys()?.IsOffered == true);
+                Assert.Null(view.PreviewStatus);
+                Assert.Empty(view.InlineVideo!.ErrorText);
+                var row = Assert.IsType<ArchiveAttachmentRow>(view.DataContext);
+                Assert.Equal(gallery.Asset, row.DisplayEntry?.Asset);
+            }
+            finally
+            {
+                page.EndLifetime();
+                window.Close();
+            }
+        });
+    }
+
+    private static string VideoFixturePath([System.Runtime.CompilerServices.CallerFilePath] string source = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "../Fixtures/gallery-playback-vp8.webm"));
+
+    [Fact]
     public void TheShellAnnouncesTheCurrentTabAndNamesTheReaderThread() => RunWithShell(async (page, window, _, _) =>
     {
         var tabs = window.FindControl<WorkspaceNavigationTabs>("WorkspaceNavigationButtons")!;

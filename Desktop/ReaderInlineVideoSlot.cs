@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -493,9 +494,18 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             }, canCreate: Current);
         }
         catch (OperationCanceledException) { }
+        catch (ArchiveAttachmentNotSavedException error)
+        {
+            if (Current()) ShowError(Texts.T(error.Key));
+        }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            if (Current()) ShowError(Texts.T("reader.video.failed", UserFacingError.Report(error, "Starting an inline reader video")));
+            if (Current())
+            {
+                string cause = UserFacingError.Report(error, "Starting an inline reader video");
+                if (error is IOException or InvalidDataException) cause = Texts.T("gallery.video.error.read");
+                ShowError(Texts.T("reader.video.failed", cause));
+            }
         }
         finally
         {

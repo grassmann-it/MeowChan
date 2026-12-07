@@ -6,6 +6,7 @@ using MeowChan;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 
@@ -57,6 +58,42 @@ public sealed class ArchiveAttachmentMatchingTests
         ArchiveAssetRow? row = ArchivePage.FindMatchingAsset(Resource, "43", fixture.Attachment, [new(fixture.Snapshot, fixture.Asset)]);
         Assert.NotNull(row);
         await Assert.ThrowsAsync<InvalidDataException>(() => ArchivePage.DecodeThumbnailAsync(row!, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task DisplayVersionUsesNewestCompleteFileAndBreaksTimestampTiesByLength()
+    {
+        using Fixture fixture = await Fixture.CreateAsync(bound: false);
+        DateTime newest = new(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
+        MediaAssetReference older = Version('1', newest.AddDays(-1), 400);
+        MediaAssetReference smaller = Version('2', newest, 100);
+        MediaAssetReference largest = Version('3', newest, 200);
+        MediaAssetReference partial = Version('4', newest.AddDays(1), 500);
+        File.WriteAllBytes(partial.Path, [1]);
+        MediaAssetSnapshot manifest = new(fixture.Directory, MediaManifestStatus.Available, 1, "fixture",
+            [older, smaller, largest, partial]);
+        MediaAttachmentResolver.SnapshotSet resolver = new([manifest], CancellationToken.None);
+        ResolvedMediaAttachment resolved = Assert.IsType<ResolvedMediaAttachment>(resolver.ResolveForDisplay(Resource, "43", fixture.Attachment));
+        Assert.True(resolved.IsDifferentSavedVersion);
+        Assert.Equal(largest, resolved.Asset);
+        Assert.Equal(new[] { largest, smaller, older }, resolved.SavedVersions!.Select(version => version.Asset));
+        Assert.Null(resolver.Resolve(Resource, "43", fixture.Attachment));
+        Assert.Null(resolver.ResolveForDisplay(BooruMediaIdentity.Thread("43"), "43", fixture.Attachment));
+        Assert.Null(resolver.ResolveForDisplay(Resource, "43", fixture.Attachment with { IsDeleted = true }));
+
+        MediaAssetReference Version(char id, DateTime written, int length)
+        {
+            string path = Path.Combine(fixture.Directory, id + ".png");
+            byte[] bytes = new byte[length];
+            File.WriteAllBytes(path, bytes);
+            File.SetLastWriteTimeUtc(path, written);
+            return fixture.Asset with
+            {
+                AssetId = new(id, 64), Path = path, Length = length,
+                Sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
+                Md5 = Convert.ToBase64String(MD5.HashData(bytes))
+            };
+        }
     }
 
     [Theory]

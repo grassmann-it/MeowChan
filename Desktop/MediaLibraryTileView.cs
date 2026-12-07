@@ -103,6 +103,8 @@ internal sealed partial class MediaLibraryTileView : UserControl
     private readonly Button _duplicatesLink = new() { Name = "MediaTileDuplicates", Padding = new Thickness(0), Classes = { "link" }, IsVisible = false,
         Focusable = false, IsTabStop = false, HorizontalAlignment = HorizontalAlignment.Left, HorizontalContentAlignment = HorizontalAlignment.Left };
     private readonly MediaBadgeView _badges = new() { Name = "MediaTileBadges", Options = MediaBadgeOptions.MediaPage, IsTabStop = false };
+    private readonly SavedMediaIntegrityBadge _savedIntegrity = new("MediaTileSavedMediaIntegrity")
+        { Margin = new Thickness(WorkspaceMetrics.Space4, 0, 0, 0) };
     private readonly WrapPanel _footer;
     private readonly TagRow _tags;
     private string _sentence = string.Empty;
@@ -227,6 +229,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         _tile.Margin = new Thickness(a.Gap / 2);
         _tile.SetPreviewSize(a.PictureWidth, a.PreviewHeight, StretchToCell);
         _tile.Title.IsVisible = a.Shows(MediaTileCaption.Name);
+        _savedIntegrity.Describe(_tile.Title.IsVisible && (DataContext as MediaLibraryTileRow)?.Entry.IsDifferentSavedVersion == true);
         _threadLink.IsVisible = a.Shows(MediaTileCaption.Source);
         _footer.IsVisible = _tags.IsVisible = a.Shows(MediaTileCaption.Details);
         // A gap-only change is pure layout: the badge view replans from the new slot, but text, tooltips and the accessible sentence stay untouched.
@@ -249,7 +252,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         MediaTileView grid = _tile = new(_placeholder, _favoriteToggle, _badges, "MediaTileSelected",
             favoriteAtTopLeft: true, canRevealBooruPreview: () =>
                 DataContext is MediaLibraryTileRow row && _bitmap is not null && CurrentThumbnailTreatment == BooruPreviewTreatment.Blur
-                && (ThumbnailAllowed is not { } allowed || allowed(row.Tile, false) == true), selectionRing: true)
+                && (ThumbnailAllowed is not { } allowed || allowed(row.Tile, false) == true), selectionRing: true, titleBadge: _savedIntegrity)
         {
             Margin = new Thickness(_appearance.Gap / 2), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto"), RowSpacing = WorkspaceMetrics.Space2
         };
@@ -388,6 +391,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
     {
         MediaLibraryTileRow? row = DataContext as MediaLibraryTileRow;
         _tile.Title.Text = row?.Name;
+        _savedIntegrity.Describe(_tile.Title.IsVisible && row?.Entry.IsDifferentSavedVersion == true);
         string? thread = row?.ThreadLabel;
         _thread.Text = thread;
         string? threadHint = thread is null ? null : Texts.T("media.filter.threadHint", thread);

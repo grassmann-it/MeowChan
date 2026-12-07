@@ -2577,6 +2577,8 @@
     "archive.deletedPost": "Eliminado en la fuente",
     "archive.notSaved": "No hay ninguna versión guardada de este adjunto disponible.",
     "archive.differentVersion": "Existen versiones guardadas, pero ninguna coincide con la suma de comprobación del adjunto capturado.",
+    "archive.savedVersionMismatch": "El archivo guardado difiere del adjunto capturado.",
+    "archive.savedVersionSelect": "Versión guardada del archivo",
     "archive.displayLimit": "Visualización abreviada; el texto completo se conserva en el archivo.",
     "archive.loading": "Cargando archivo…",
     "archive.loadingMedia": "Cargando medios guardados… Las publicaciones ya se pueden leer.",

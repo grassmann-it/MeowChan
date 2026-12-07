@@ -21,6 +21,26 @@ public sealed record GalleryEntry(GalleryAssetKey Key, MediaAssetSnapshot Manife
     public string ThreadUrl { get; init; } = string.Empty;
     public ResolvedMediaAttachment? AttachmentResolution { get; init; }
 
+    internal bool IsDifferentSavedVersion => AttachmentResolution?.IsDifferentSavedVersion == true;
+    private bool OriginalLocalTagEligible { get; init; }
+
+    internal ResolvedMediaAttachment? SavedVersionFor(GalleryEntryKey requested) =>
+        Key.Thread == requested.Asset.Thread && Post?.PostId == requested.PostId && Attachment?.Position == requested.AttachmentPosition
+            ? AttachmentResolution?.SavedVersions?.FirstOrDefault(version =>
+                version.Snapshot.Directory == requested.Asset.Directory && version.Asset.AssetId == requested.Asset.AssetId)
+            : null;
+
+    internal GalleryEntry WithSavedVersion(ResolvedMediaAttachment version) => this with
+    {
+        Key = new(Key.Thread, version.Snapshot.Directory, version.Asset.AssetId),
+        Manifest = version.Snapshot,
+        Asset = version.Asset,
+        Historical = !version.Asset.IsCurrent,
+        AttachmentResolution = version with { SavedVersions = AttachmentResolution?.SavedVersions },
+        LocalTagEligible = !version.IsDifferentSavedVersion && (LocalTagEligible || OriginalLocalTagEligible),
+        OriginalLocalTagEligible = LocalTagEligible || OriginalLocalTagEligible
+    };
+
     /// <summary>
     /// True when this entry is a loose view of its file (unassigned, or associated with a post only by the legacy
     /// metadata match) and no entry of the same build shows the same manifest asset bound to a post version. Only
@@ -49,7 +69,7 @@ public static class GallerySelection
         => BuildCancellable(thread, manifests, allSavedVersions, includeOtherMedia, CancellationToken.None);
 
     internal static GalleryThreadResult BuildCancellable(ArchivedThreadView thread, IEnumerable<MediaAssetSnapshot> manifests,
-        bool allSavedVersions, bool includeOtherMedia, CancellationToken token)
+        bool allSavedVersions, bool includeOtherMedia, CancellationToken token, bool displaySavedVersions = false)
     {
         ArgumentNullException.ThrowIfNull(thread);
         ArgumentNullException.ThrowIfNull(manifests);
@@ -93,7 +113,7 @@ public static class GallerySelection
         // A file shown bound to a post version anywhere in this thread belongs to the bound tag namespace;
         // its other (legacy) views must not open a second, local namespace for the same manifest asset.
         // A damaged manifest hides bindings (the resolver refuses), so then nothing is offered as loose.
-        HashSet<GalleryAssetKey> bound = entries.Where(entry => entry.AttachmentResolution is { IsLegacy: false })
+        HashSet<GalleryAssetKey> bound = entries.Where(entry => entry.AttachmentResolution is { IsLegacy: false, IsDifferentSavedVersion: false })
             .Select(entry => entry.Key).ToHashSet();
         bool reliable = snapshots.All(snapshot => snapshot.Status != MediaManifestStatus.Corrupt);
         for (int index = 0; reliable && index < entries.Count; index++)
@@ -130,13 +150,16 @@ public static class GallerySelection
                 .OrderBy(value => value.Position))
             {
                 if (!ThreadMediaPositions.Includes(attachment)) continue;
-                ResolvedMediaAttachment? match = resolver.Resolve(thread.Summary.Id, post.PostId, attachment);
-                if (match != null)
+                ResolvedMediaAttachment? match = displaySavedVersions
+                    ? resolver.ResolveForDisplay(thread.Summary.Id, post.PostId, attachment)
+                    : resolver.Resolve(thread.Summary.Id, post.PostId, attachment);
+                if (match != null && (!displaySavedVersions || !match.Asset.PreviewOnly))
                 {
                     if (attachment.MediaId != null) resolvedOriginalMediaIds.Add(attachment.MediaId);
                     if (attachment.AttachmentRevisionKey != null) resolvedOriginalRevisionKeys.Add(attachment.AttachmentRevisionKey);
                 }
-                else match = resolver.ResolvePreviewFallback(thread.Summary.Id, post.PostId, attachment);
+                else if (match == null && !displaySavedVersions)
+                    match = resolver.ResolvePreviewFallback(thread.Summary.Id, post.PostId, attachment);
                 if (match == null || !includeOtherMedia && !IsImage(match.Asset)) continue;
                 GalleryAssetKey key = new(thread.Summary.Id, match.Snapshot.Directory, match.Asset.AssetId);
                 represented.Add(key);

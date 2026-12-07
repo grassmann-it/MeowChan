@@ -74,11 +74,12 @@ public partial class ArchivePage
             ? thread.MediaPositions : null;
 
     private static GalleryEntry[] BuildVisibleGalleryEntries(ArchivedThreadView thread,
-        ArchiveAssetRow[] assets, ArchiveAssetRow[] visible)
+        ArchiveAssetRow[] assets, ArchiveAssetRow[] visible, CancellationToken token = default, bool displaySavedVersions = false)
     {
         ResourceId threadId = thread.Summary.Id;
-        GalleryThreadResult associated = GallerySelection.Build(thread,
-            assets.Select(asset => asset.Manifest).DistinctBy(manifest => manifest.Directory), true, includeOtherMedia: true);
+        GalleryThreadResult associated = GallerySelection.BuildCancellable(thread,
+            assets.Select(asset => asset.Manifest).DistinctBy(manifest => manifest.Directory), true, includeOtherMedia: true,
+            token, displaySavedVersions);
         // Prefer a post-associated entry; otherwise keep the selection's own unassigned entry, which carries
         // the loose-file (local tag) eligibility a hand-made entry never has.
         Dictionary<GalleryAssetKey, GalleryEntry> postByAsset = associated.Entries
@@ -135,7 +136,7 @@ public partial class ArchivePage
         // Freeze the visible sequence on the UI thread; matching a large archive runs off it.
         try
         {
-            GalleryEntry[] entries = await Task.Run(() => BuildVisibleGalleryEntries(thread, assets, visible), token);
+            GalleryEntry[] entries = await Task.Run(() => BuildVisibleGalleryEntries(thread, assets, visible, token, displaySavedVersions: true), token);
             bool Current() => _available && !_ended && !_busy && !IsReaderDialogOpen
                 && !token.IsCancellationRequested && request == _gallerySelectionRequest && content == _contentRequest
                 && _selectedThread == threadId && ReferenceEquals(_thread, thread) && _showReader

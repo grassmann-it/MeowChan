@@ -2057,6 +2057,8 @@
     "archive.deletedPost": "Removida na fonte",
     "archive.notSaved": "Nenhuma versão salva deste anexo está disponível.",
     "archive.differentVersion": "Existem versões salvas, mas nenhuma corresponde à soma de verificação do anexo capturado.",
+    "archive.savedVersionMismatch": "O arquivo salvo difere do anexo capturado.",
+    "archive.savedVersionSelect": "Versão salva do arquivo",
     "archive.displayLimit": "Exibição abreviada; o texto completo é mantido no acervo.",
     "archive.loading": "Carregando acervo…",
     "archive.loadingMedia": "Carregando mídias salvas… As postagens já podem ser lidas.",

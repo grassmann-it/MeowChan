@@ -250,7 +250,8 @@ public partial class ArchivePage
     /// <summary>The sidebar shows this attachment (or none): a video offers inline playback; any other medium gives a player back.</summary>
     private void OfferSidebarVideo(ArchivePostRow? post, ArchiveAttachmentRow? row)
     {
-        bool offered = _mediaSidebarShown && post != null && ReaderInlineVideoRules.CanOffer(_inlineVideo.Options, row);
+        bool offered = _mediaSidebarShown && post != null && row?.IsPreviewOnly != true
+            && ReaderInlineVideoRules.CanOffer(_inlineVideo.Options, row);
         string? key = offered ? SidebarMediumKey(post!, row!) : null;
         OfferSidebarVideo(key, row?.ResolveEntry, row?.Attachment.OriginalFileName ?? row?.Attachment.MediaId ?? string.Empty, row?.OpenPreview);
     }
@@ -259,7 +260,7 @@ public partial class ArchivePage
     {
         if (_inlineVideoStopping || _sidebarVideo is not { } slot) return;
         bool offered = key != null;
-        slot.Offer(offered ? _inlineVideo : null, key, resolve, name, open);
+        slot.Offer(offered ? _inlineVideo : null, key, resolve, name, open, posterKey: _mediaSidebar?.DescribedMediumKey);
         if (_suppressSidebarTabAutoplay)
         {
             _suppressSidebarTabAutoplay = false;

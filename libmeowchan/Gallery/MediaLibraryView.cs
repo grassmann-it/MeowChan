@@ -279,8 +279,15 @@ internal static class MediaLibraryGallery
                 try { manifests.Add(await openManifest(directory, cancellationToken).ConfigureAwait(false)); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { }
             }
-            foreach (GalleryEntry entry in GallerySelection.Build(view, manifests, allSavedVersions: false, includeOtherMedia: true).Entries)
+            foreach (GalleryEntry entry in GallerySelection.BuildCancellable(view, manifests, allSavedVersions: false,
+                includeOtherMedia: true, cancellationToken, displaySavedVersions: true).Entries)
+            {
                 found.TryAdd((thread, entry.Manifest.Directory, entry.Asset.AssetId, entry.Post?.PostId, entry.Attachment?.Position), entry);
+                if (entry.AttachmentResolution?.SavedVersions is not { Count: > 1 } versions) continue;
+                foreach (ResolvedMediaAttachment version in versions)
+                    found.TryAdd((thread, version.Snapshot.Directory, version.Asset.AssetId, entry.Post?.PostId, entry.Attachment?.Position),
+                        entry.WithSavedVersion(version));
+            }
         }
         List<GalleryEntry> result = new();
         foreach (MediaLibraryEntry entry in entries)

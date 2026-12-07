@@ -846,7 +846,8 @@ public partial class ArchivePage
             || !ReferenceEquals(_thread, shown.Thread)) return;
         (ArchivedThreadView thread, ArchivePostRow post, ArchiveAttachmentRow row) = shown;
         ResourceId resource = thread.Summary.Id;
-        ResolvedMediaAttachment? resolved = MediaAttachmentResolver.ResolveOrPreview(_assets.Select(asset => asset.Manifest).Distinct(), resource, post.Id, row.Attachment);
+        ResolvedMediaAttachment? resolved = row.DisplayEntry?.AttachmentResolution
+            ?? MediaAttachmentResolver.ResolveOrPreview(_assets.Select(asset => asset.Manifest).Distinct(), resource, post.Id, row.Attachment);
         ArchiveAssetRow? saved = resolved == null ? null
             : _assets.FirstOrDefault(asset => ReferenceEquals(asset.Manifest, resolved.Snapshot) && asset.Asset == resolved.Asset);
         if (saved != null)
@@ -884,6 +885,14 @@ public partial class ArchivePage
             saved?.Asset.Length, row.Attachment.ExpectedSize, row.Attachment.ProviderSizeHint,
             MediaProvenanceText.Summary(resolved?.Binding, saved?.Asset), saved?.Asset.IsCurrent == false, hash: saved?.Asset.Sha256,
             previewOnly: saved?.Asset.PreviewOnly == true);
+        if (row.DisplayEntry is { } display)
+            sidebar.SetSavedVersion(display, selected =>
+            {
+                if (!IsSelectedSidebarMedium(shown) || _obscuredByGallery || !_mediaSidebarShown || _ended) return;
+                row.ChooseSavedVersion(selected);
+                InvalidateSidebarMediaMenu();
+                RefreshMediaSidebar();
+            });
     }
 
     private void RefreshMediaSidebar()
@@ -1073,7 +1082,7 @@ public partial class ArchivePage
 
     // The identity of a medium in the sidebar: the thread, the post and the attachment (as the inline video's slot keys it), stable across rebuilt rows.
     private string SidebarMediumKey(ArchivePostRow post, ArchiveAttachmentRow row) =>
-        _thread?.Summary.Id + "\n" + post.Id + "\n" + ReaderInlineVideoSlot.KeyOf(row.Attachment);
+        _thread?.Summary.Id + "\n" + post.Id + "\n" + row.PlaybackKey;
 
     // ---- the thumbnail strip of a post with several files (R11) ----------------------------------------------------------------------
 
@@ -1181,7 +1190,7 @@ public partial class ArchivePage
         {
             GalleryEntry? entry;
             try { entry = row.ResolveEntry == null ? null : await row.ResolveEntry(ct); }
-            catch (ArchiveAttachmentNotSavedException error) when (error.Key == "mediaTrash.inTrash")
+            catch (ArchiveAttachmentNotSavedException error)
             {
                 if (IsCurrentSidebarRequest(ticket.Request)) sidebar.SetImageVerification(false);
                 return new ReaderMediaSidebarContent.Unavailable(error.Key);
@@ -1191,6 +1200,11 @@ public partial class ArchivePage
             {
                 if (IsCurrentSidebarRequest(ticket.Request)) sidebar.SetImageVerification(false);
                 return new ReaderMediaSidebarContent.Unavailable("archive.notSaved");
+            }
+            if (IsCurrentSidebarRequest(ticket.Request))
+            {
+                RefreshPostMediaSidebarDecisions();
+                OfferSidebarVideo(post, row);
             }
             if (entry.Kind == SavedMediaKind.Image)
             {
@@ -1205,7 +1219,9 @@ public partial class ArchivePage
                 if (IsCurrentSidebarRequest(ticket.Request) && !ct.IsCancellationRequested) ScheduleSidebarVideoAutoplay();
                 if (bitmap != null) return new ReaderMediaSidebarContent.Picture(bitmap, MediaTileThumbnails.Release, Playable: true);
             }
-            return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
+            return entry.Kind == SavedMediaKind.Video && entry.IsDifferentSavedVersion && _sidebarVideo?.IsOffered == true
+                ? new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable", string.Empty)
+                : new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
         }, picture =>
         {
             _sidebarShownDetail = picture.Source is { } source

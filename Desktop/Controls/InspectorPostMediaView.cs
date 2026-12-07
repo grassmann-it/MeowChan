@@ -258,8 +258,8 @@ internal sealed class InspectorPostMediaView : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         double width = double.IsFinite(availableSize.Width) ? availableSize.Width : Config.DownloadsInspectorDockWidthDefault;
-        double height = double.IsFinite(availableSize.Height) ? availableSize.Height : 480;
-        _measuredSize = new Size(width, height);
+        double availableHeight = double.IsFinite(availableSize.Height) ? availableSize.Height : 480;
+        _measuredSize = new Size(width, availableHeight);
         MeasureSlots(_measuredSize);
         double height = 0;
         for (int i = 0; i < _cells.Count; i++)
@@ -311,6 +311,7 @@ internal sealed class InspectorPostMediaView : Panel
         private readonly InspectorPostMediaView _owner;
         private readonly bool _decodePreview;
         private readonly Border _field;
+        private readonly SavedMediaIntegrityBadge? _integrity;
         private readonly Image _image = new()
         {
             Stretch = Stretch.Uniform, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Center,
@@ -362,6 +363,11 @@ internal sealed class InspectorPostMediaView : Panel
             Entry = entry;
             Index = index;
             _decodePreview = decodePreview && entry.Kind == SavedMediaKind.Image;
+            if (entry.IsDifferentSavedVersion)
+            {
+                _integrity = new("InspectorPostSavedMediaIntegrity") { HorizontalAlignment = HorizontalAlignment.Right };
+                Children.Add(_integrity);
+            }
             _field = new Border
             {
                 ClipToBounds = true, Cursor = PointerCursors.Hand,
@@ -412,6 +418,7 @@ internal sealed class InspectorPostMediaView : Panel
         internal void Refresh(bool paused)
         {
             if (_disposed) return;
+            _integrity?.Describe(!paused && _owner._inViewport && _owner.PreviewAllowed?.Invoke(Entry) != false);
             if (_posterBrush != null)
             {
                 Video?.OfferSavedPreview(_owner.VideoController, Entry, CanPlayVideo, () => _owner.OpenRequested?.Invoke(Entry));
