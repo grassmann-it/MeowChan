@@ -9,12 +9,22 @@
       <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,*" Margin="{DynamicResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}" AutomationProperties.Name="{Binding #PluginsPageHeader.PageName}">
-    <StackPanel>
-      <TextBlock x:Name="PluginsAccessibleHeading" Classes="page-title" Height="0" Opacity="0" IsHitTestVisible="False"
-                 AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1"
-                 AutomationProperties.Name="{Binding #PluginsPageHeader.PageName}" Text="{Binding #PluginsPageHeader.PageName}" />
-      <controls:PageHeader x:Name="PluginsPageHeader" Classes="page-header-toolbar" MaxHeight="36">
+  <Grid RowDefinitions="Auto,Auto,*" Margin="{DynamicResource Workspace.Inset.Page}" AutomationProperties.Name="{Binding #PluginsPageHeader.PageName}">
+    <TextBlock x:Name="PluginsAccessibleHeading" Classes="page-title" Height="0" Opacity="0" IsHitTestVisible="False"
+               AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1"
+               AutomationProperties.Name="{Binding #PluginsPageHeader.PageName}" Text="{Binding #PluginsPageHeader.PageName}" />
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+      <WrapPanel x:Name="PluginListTools" VerticalAlignment="Center">
+        <Grid x:Name="PluginsShowGroup" ColumnSpacing="{StaticResource Workspace.Space.8}">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" MaxWidth="160" />
+          </Grid.ColumnDefinitions>
+          <TextBlock x:Name="SourcesShowLabel" Classes="workspace-field-label" VerticalAlignment="Center" />
+          <ComboBox x:Name="PluginCategory" Grid.Column="1" MinWidth="0" SelectionChanged="OnCategoryChanged" />
+        </Grid>
+      </WrapPanel>
+      <controls:PageHeader x:Name="PluginsPageHeader" Grid.Column="1" Classes="page-header-toolbar" MaxHeight="36" VerticalAlignment="Top">
         <StackPanel controls:PageHeader.Role="Actions" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}" VerticalAlignment="Center">
           <WrapPanel x:Name="PluginsHeaderActions">
             <Button x:Name="PluginsAdd" wv:WorkViewElement.Id="plugins.header.add" MaxHeight="36" Click="OnAddClick" />
@@ -24,6 +34,8 @@
         <Button x:Name="PluginsMoreButton" controls:PageHeader.Role="More" Classes="bar-flat icon-square"
                 MaxHeight="36" VerticalAlignment="Center" Click="OnPluginsMoreClick" />
       </controls:PageHeader>
+    </Grid>
+    <StackPanel Grid.Row="1">
       <StackPanel IsVisible="False">
         <Button x:Name="PluginsReviewRepairs" wv:WorkViewElement.Id="plugins.header.review-repairs" Click="OnReviewBundledRepairsClick" />
         <Button x:Name="PluginsMarketplace" Click="OnMarketplaceClick" IsVisible="False" />
@@ -33,11 +45,8 @@
         <Button x:Name="PluginsRefresh" wv:WorkViewElement.Id="plugins.header.refresh" Click="OnRefreshClick" />
         <Button x:Name="PluginsFolder" wv:WorkViewElement.Id="plugins.header.folder" Click="OnFolderClick" />
       </StackPanel>
-      <WrapPanel x:Name="PluginListTools" Classes="workspace-toolbar" Margin="{StaticResource Workspace.Inset.Top8}">
-          <StackPanel x:Name="PluginsShowGroup" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
-            <TextBlock x:Name="SourcesShowLabel" Classes="workspace-field-label" VerticalAlignment="Center" />
-            <ComboBox x:Name="PluginCategory" MinWidth="160" SelectionChanged="OnCategoryChanged" />
-          </StackPanel>
+      <WrapPanel Classes="workspace-toolbar" Margin="{StaticResource Workspace.Inset.Top8}"
+                 IsVisible="{Binding #PluginListTools.IsVisible}" IsEnabled="{Binding #PluginListTools.IsEnabled}">
         <controls:SearchBox x:Name="PluginListSearch" MinWidth="180" TextChanged="OnListSearchChanged" />
         <ComboBox x:Name="PluginListFilter" SelectionChanged="OnListFilterChanged" wv:WorkViewElement.Id="plugins.list.filter" />
         <Button x:Name="PluginListReset" Click="OnListReset" />
@@ -71,7 +80,7 @@
         <ScrollViewer MaxHeight="96"><TextBlock x:Name="PluginPageError" TextWrapping="Wrap" Classes="workspace-error" AutomationProperties.LiveSetting="Assertive" /></ScrollViewer>
       </controls:WorkspaceBanner>
     </StackPanel>
-    <Grid x:Name="PluginSplit" Grid.Row="1" ColumnSpacing="{StaticResource Workspace.Space.Card}">
+    <Grid x:Name="PluginSplit" Grid.Row="2" Margin="{StaticResource Workspace.Inset.Top8}" ColumnSpacing="{StaticResource Workspace.Space.Card}">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="360" />
         <ColumnDefinition Width="*" />
