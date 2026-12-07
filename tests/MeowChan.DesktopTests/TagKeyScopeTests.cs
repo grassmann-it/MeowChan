@@ -93,6 +93,8 @@ public sealed class TagKeyScopeTests
             TagKeyScope.Classify(true, TagKeyLayer.Picture, true, false, false, press, bindings).Action);
         Assert.Equal(TagKeyAction.Surface,
             TagKeyScope.Classify(true, TagKeyLayer.Field, true, false, false, press, bindings).Action);
+        Assert.Equal(TagKeyAction.FocusField, TagKeyScope.Classify(true, TagKeyLayer.Picture, true, false, false,
+            new KeyEventArgs { Key = Key.Tab }, bindings).Action);
         Assert.Equal(QuickTagKeyAction.LeaveToPicture,
             QuickTagKeys.Route(new KeyEventArgs { Key = Key.Escape }, QuickTagFocus.Field, false, true, true, bindings, hasPictureLayer: true).Action);
         Assert.Equal(QuickTagKeyAction.Close,

@@ -214,6 +214,7 @@ internal sealed class QuickTagPopover
         // A key nothing inside the popover took ends at its frame: it never travels on to the page behind it (↑/↓ moving the posts, M / U favouring the
         // medium under the popover). Tab stays with the keyboard navigation of the popover's root (the cycle), a lone modifier with the access keys.
         _frame.AddHandler(InputElement.KeyDownEvent, OnFrameKeyUnhandled, RoutingStrategies.Bubble);
+        _frame.AddHandler(InputElement.KeyUpEvent, OnFrameKeyUp, RoutingStrategies.Bubble);
         _flyout.FlyoutPresenterClasses.Add("quick-tag-popover");
         _flyout.Content = _frame;
         _flyout.Closed += OnFlyoutClosed;
@@ -274,6 +275,7 @@ internal sealed class QuickTagPopover
         {
             QuickTagSurface createdSurface = new(session, options.Quick, options.Name)
             {
+                HostRoutesCommands = true,
                 ShortcutContext = options.TooltipKeyContext ?? "gallery",
                 FormatTargetLabel = options.FormatTargetLabel,
                 TargetLabel = label ?? string.Empty,
@@ -308,6 +310,7 @@ internal sealed class QuickTagPopover
             if (options.Decision is { } decision)
             {
                 decisionRow = NewDecisionRow(options, decision);
+                decisionRow.UseTagLayerHints();
                 decisionRow.FieldFocused = () => createdSurface.Input.IsKeyboardFocusWithin;
                 decisionRow.ReturnFocus = () => createdSurface.FocusField(NavigationMethod.Pointer);
                 createdSurface.DecisionContent = decisionRow;
@@ -630,6 +633,7 @@ internal sealed class QuickTagPopover
     {
         if (Reason != null) return;
         Reason = reason;
+        GuardReleasedKeys();
         _decisionRead.Cancel();
         _tagsRead.Cancel();
         if (ReferenceEquals(s_latchOwner, this)) { s_latchOwner = null; s_swallowText = false; }
@@ -641,6 +645,7 @@ internal sealed class QuickTagPopover
         _anchor.DetachedFromVisualTree -= OnAnchorDetached;
         _frame.RemoveHandler(InputElement.KeyDownEvent, OnFrameKey);
         _frame.RemoveHandler(InputElement.KeyDownEvent, OnFrameKeyUnhandled);
+        _frame.RemoveHandler(InputElement.KeyUpEvent, OnFrameKeyUp);
         DetachKeyGuard();
         if (_session != null) _session.Updated -= OnSessionUpdated;
         if (ReferenceEquals(Current, this)) Current = null;
@@ -732,6 +737,11 @@ internal sealed class QuickTagPopover
         _keyGuardRoot = null;
     }
 
+    internal bool HasKeyScope(TopLevel window) => IsOpen && ReferenceEquals(_keyGuardRoot, window);
+
+    internal bool OwnsKeySource(object? source) => IsOpen && source is Visual visual
+        && (ReferenceEquals(visual, _frame) || _frame.IsVisualAncestorOf(visual));
+
     private void OnGuardedRootKey(object? sender, KeyEventArgs e)
     {
         CheckCurrent();
@@ -739,6 +749,7 @@ internal sealed class QuickTagPopover
         TopLevel root = _keyGuardRoot;
         if (GuardedRootKey(e, visual => ReferenceEquals(TopLevel.GetTopLevel(visual), root), _frame, Surface != null) is not { } action) return;
         e.Handled = true;
+        _ownedKeys.Add(e.Key);
         if (action == GuardedKeyAction.Close) Close(QuickTagPopoverCloseReason.Closed);
         else if (action == GuardedKeyAction.FocusInside) FocusInside(NavigationMethod.Tab);
         else if (action == GuardedKeyAction.TypeIntoField) Surface?.TypeIntoField(TextEntryKeys.TextOf(e)!);
@@ -812,6 +823,11 @@ internal sealed class QuickTagPopover
         }
     }
 
+    private static void OnFrameKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (!IsModifierKey(e.Key)) e.Handled = true;
+    }
+
     /// <summary>What the frame does with a key that bubbled out of the popover's content.</summary>
     internal enum UnhandledKeyAction { Pass, Consume, Close, TypeIntoField }
 
@@ -853,6 +869,8 @@ internal sealed class QuickTagPopover
     private static QuickTagPopover? s_latchOwner;
     private static bool s_swallowText;
     private readonly HashSet<Key> _openingKeys = new();
+    private readonly HashSet<Key> _ownedKeys = new();
+    private static readonly Dictionary<Key, WeakReference<TopLevel>> s_closedKeys = new();
 
     /// <summary>
     /// Starts following which keys are down, application-wide (idempotent). The shell calls it when its window is built, so the key that opens the
@@ -875,8 +893,10 @@ internal sealed class QuickTagPopover
         long now = Environment.TickCount64;
         bool held = s_down.TryGetValue(e.Key, out long last) && now - last <= (long)RepeatWindow.TotalMilliseconds;
         s_down[e.Key] = now;
-        if (s_latchOwner is { } owner && owner.SwallowsOpeningKey(e.Key, held)) { e.Handled = true; s_swallowText = true; }
-        else s_swallowText = false;
+        if (!held) s_closedKeys.Remove(e.Key);
+        bool repeatsAfterClose = held && s_closedKeys.TryGetValue(e.Key, out var root) && IsInGuardedRoot(e, root);
+        s_swallowText = repeatsAfterClose || s_latchOwner?.SwallowsOpeningKey(e.Key, held) == true;
+        if (s_swallowText) e.Handled = true;
     }
 
     private static void OnAnyKeyUp(KeyEventArgs e)
@@ -885,7 +905,21 @@ internal sealed class QuickTagPopover
         s_lastKey = e;
         s_down.Remove(e.Key);
         s_latchOwner?._openingKeys.Remove(e.Key);
+        Current?._ownedKeys.Remove(e.Key);
+        if (s_closedKeys.Remove(e.Key, out var root) && IsInGuardedRoot(e, root)) e.Handled = true;
         s_swallowText = false;
+    }
+
+    private static bool IsInGuardedRoot(KeyEventArgs e, WeakReference<TopLevel> reference) =>
+        reference.TryGetTarget(out var root) && e.Source is Visual visual && ReferenceEquals(TopLevel.GetTopLevel(visual), root);
+
+    private void GuardReleasedKeys()
+    {
+        if (!_shown || _keyGuardRoot == null) return;
+        var root = new WeakReference<TopLevel>(_keyGuardRoot);
+        foreach (Key key in _ownedKeys)
+            if (s_down.ContainsKey(key)) s_closedKeys[key] = root;
+        _ownedKeys.Clear();
     }
 
     private static void OnAnyTextInput(TextInputEventArgs e)
@@ -926,6 +960,7 @@ internal sealed class QuickTagPopover
     {
         _compositionKey = null;
         if (e.Handled) return;
+        if (!IsModifierKey(e.Key)) _ownedKeys.Add(e.Key);
         if (_options.ColorLabelEditor is { } editor && e.Source is Visual source
             && source.GetSelfAndVisualAncestors().Contains(editor))
         {
@@ -940,6 +975,14 @@ internal sealed class QuickTagPopover
         {
             _compositionKey = e;
             return;
+        }
+        // A separate native popup root does not tunnel keys through MainWindow.
+        if (TopLevel.GetTopLevel(_anchor) is MainWindow shell && e.Source is Visual popupSource
+            && !ReferenceEquals(TopLevel.GetTopLevel(popupSource), shell)
+            && TagKeyScope.AllowsShellChord(e, ShortcutService.Current.Platform, composing: false))
+        {
+            shell.RouteTagPopoverShellKey(e);
+            if (e.Handled || _closed) return;
         }
         // Left, Right, Home and End rove along a focused star group (never read as moving the caret or the list).
         if (_decisionRow is { IsRatingFocused: true } stars && stars.RouteStarKey(e)) { e.Handled = true; return; }
@@ -977,15 +1020,24 @@ internal sealed class QuickTagPopover
     }
 
     /// <summary>
-    /// Rating shortcuts act outside the tag field. The favourite shortcuts require focus on the decision row.
+    /// The empty field accepts Shift+0–5, and chips keep their own keys. Favourite shortcuts require focus on the decision row.
     /// </summary>
     internal bool TryRouteDecisionKey(KeyEventArgs e, EffectiveShortcutBindings bindings)
     {
         if (_decisionRow is not { } row || _options.Decision == null) return false;
-        if (Surface?.Input.IsKeyboardFocusWithin == true || TextEntryKeys.IsTextEditor(e.Source)) return false;
-        for (int value = 1; value <= 5; value++)
-            if (bindings.Matches(e, "media.rating.set-" + value)) return row.RequestRating(value);
-        if (bindings.Matches(e, "media.rating.clear")) return row.RequestRating(null);
+        QuickTagFocus focus = Surface?.FocusZone() ?? QuickTagFocus.Other;
+        if (focus is QuickTagFocus.Assigned or QuickTagFocus.Suggestions) return false;
+        bool inField = focus == QuickTagFocus.Field || TextEntryKeys.IsTextEditor(e.Source);
+        if (inField && Surface?.Input.IsKeyboardFocusWithin != true) return false;
+        var decision = TagKeyScope.Classify(true, inField ? TagKeyLayer.Field : TagKeyLayer.Picture,
+            string.IsNullOrEmpty(Surface?.Input.Text), Surface?.FieldHasComposition == true, Surface?.Input.HasSuggestionList == true,
+            e, bindings, _options.TooltipKeyContext ?? "gallery", navigation: false);
+        if (decision.Action == TagKeyAction.Rating)
+        {
+            row.RequestRating(decision.Stars == 0 ? null : decision.Stars);
+            return true;
+        }
+        if (inField) return false;
         if (!row.IsKeyboardFocusWithin) return false; // M, U and F are letters: they only mean "favourite" while the keyboard is on the row, never in the field
         FavoriteKeyAction action = FavoriteKeys.Classify(id => bindings.Matches(e, id));
         return action != FavoriteKeyAction.None && row.RequestFavorite(action);
@@ -1002,6 +1054,6 @@ internal sealed class QuickTagPopover
         if (surface.FieldHasComposition) return false;
         QuickTagFocus focus = TextEntryKeys.IsTextEditor(e.Source) ? QuickTagFocus.Field : surface.FocusZone();
         return surface.Execute(QuickTagKeys.RouteCommand(e, focus, surface.Input.IsDropDownOpen,
-            string.IsNullOrEmpty(surface.Input.Text), navigation: false, bindings));
+            string.IsNullOrEmpty(surface.Input.Text), navigation: false, bindings, surface.ShortcutContext));
     }
 }

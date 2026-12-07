@@ -74,6 +74,18 @@ public sealed class TaggingShortcutRegistryTests
     }
 
     [Fact]
+    public void TwoExplicitAssignmentsInThePictureScopeAreAConflict()
+    {
+        ShortcutGesture enter = ShortcutGesture.Parse("Alt+Enter");
+        var section = new ShortcutBindingsSection().Set(TagKeyScope.Skip, [enter]).Set("gallery.rotate", [enter]);
+        var bindings = EffectiveShortcutBindings.Build(section, ShortcutPlatform.Linux);
+        Assert.Contains(bindings.Issues, issue => issue.BlocksSave
+            && new[] { issue.CommandId, issue.OtherCommandId }.ToHashSet().SetEquals([TagKeyScope.Skip, "gallery.rotate"]));
+        Assert.Empty(bindings.For(TagKeyScope.Skip));
+        Assert.Empty(bindings.For("gallery.rotate"));
+    }
+
+    [Fact]
     public void MacOptionIsAnAdditionalPictureBindingAndYieldsToSavedAssignments()
     {
         const ShortcutPlatform platform = ShortcutPlatform.MacOS;

@@ -117,7 +117,7 @@ public sealed class RateAndTagPopoverCloseTests : IDisposable
     // ---- Esc: at most two presses, from any element ---------------------------------------------------------------------------
 
     [Fact]
-    public void EscWithTextInTheFieldEmptiesItAndTheNextEscClosesThePopover()
+    public void EscapeClosesTheListThenClearsTextThenClosesThePopover()
     {
         using Fixture fixture = new();
         using QuickTagSession session = fixture.Session();
@@ -126,15 +126,20 @@ public sealed class RateAndTagPopoverCloseTests : IDisposable
         QuickTagSurface surface = popover.Surface!;
         surface.Input.Text = "cat";
 
-        // First Esc with text: the route empties the field (the open list goes with it), the popover stays.
+        // With suggestions open the first Escape leaves the draft in the field.
         QuickTagKeyRoute first = QuickTagKeys.Route(Avalonia.Input.Key.Escape, KeyModifiers.None, QuickTagFocus.Field, listOpen: true, fieldEmpty: false,
             navigation: false, ShortcutPlatform.Linux);
-        Assert.Equal(QuickTagKeyAction.ClearField, first.Action);
+        Assert.Equal(QuickTagKeyAction.CloseList, first.Action);
         Assert.True(surface.Execute(first));
+        Assert.Equal("cat", surface.Input.Text);
+        var clear = QuickTagKeys.Route(Avalonia.Input.Key.Escape, KeyModifiers.None, QuickTagFocus.Field, listOpen: false, fieldEmpty: false,
+            navigation: false, ShortcutPlatform.Linux);
+        Assert.Equal(QuickTagKeyAction.ClearField, clear.Action);
+        Assert.True(surface.Execute(clear));
         Assert.True(string.IsNullOrEmpty(surface.Input.Text));
         Assert.False(popover.IsClosed);
 
-        // Second Esc on the now empty field: the popover closes.
+        // The empty field closes the popover.
         QuickTagKeyRoute second = QuickTagKeys.Route(Avalonia.Input.Key.Escape, KeyModifiers.None, QuickTagFocus.Field, listOpen: false, fieldEmpty: true,
             navigation: false, ShortcutPlatform.Linux);
         Assert.Equal(QuickTagKeyAction.Close, second.Action);

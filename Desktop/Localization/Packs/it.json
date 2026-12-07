@@ -5955,7 +5955,7 @@
     "tags.quick.scope.inactive": "Inattivo durante l’assegnazione dei tag",
     "tags.quick.help.heading": "Assegnazione dei tag",
     "tags.quick.help.write": "Invio applica il tag digitato. Esc chiude l’elenco, svuota il campo, quindi torna all’immagine.",
-    "tags.quick.help.chips": "Con il campo vuoto, freccia giù passa ai suggerimenti. Usa le frecce per spostarti e la lettera su un tag per attivarlo o disattivarlo.",
+    "tags.quick.help.chips": "Con il campo vuoto, Tab o freccia giù passa ai suggerimenti. Usa le frecce per spostarti e la lettera su un tag per attivarlo o disattivarlo.",
     "tags.quick.help.emptyField": "a campo vuoto",
     "tags.quick.help.cards": "Se è disponibile una scheda, il suo numero la seleziona prima di applicare la valutazione.",
     "tags.quick.help.macOption": "macOS può riservare Ctrl+cifra alle scrivanie. Opzione+cifra funziona sull’immagine e scrive caratteri nel campo.",

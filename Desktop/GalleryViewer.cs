@@ -2116,8 +2116,10 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             tagInput?.IsComposing == true, tagInput?.HasSuggestionList == true, e, ShortcutService.Current,
             _shortcutContext, walkActive: _tagging != null);
         if ((!TagScopeActive || tagLayer == TagKeyLayer.Picture) && RevealForKeyboard(e)) return;
-        if (CommandBindings.Matches(e, "window.fullscreen")) { FullscreenRequested?.Invoke(); e.Handled = true; return; }
-        if (CommandBindings.Matches(e, "viewer.shortcut-help"))
+        bool allowShellChord = !TagScopeActive || tagLayer == TagKeyLayer.Picture
+            || TagKeyScope.AllowsShellChord(e, ShortcutService.Current.Platform, composing: false);
+        if (allowShellChord && CommandBindings.Matches(e, "window.fullscreen")) { FullscreenRequested?.Invoke(); e.Handled = true; return; }
+        if (allowShellChord && CommandBindings.Matches(e, "viewer.shortcut-help"))
         { RequestShortcutHelp(); e.Handled = true; return; }
         if (_helpOpen) return;
         if (IsFavoriteConfirmOpen) { RouteFavoriteConfirmKey(e); return; }
@@ -2142,17 +2144,19 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (TagScopeActive && tagLayer != TagKeyLayer.Picture)
         {
             if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None) e.Handled = TryDismissTagScope();
-            else if (ShortcutService.Current.Matches(e, "media.tags.edit", _shortcutContext))
+            else if (!TagKeyScope.ChipOwnsCharacter(e, ShortcutService.Current.Platform)
+                && ShortcutService.Current.Matches(e, "media.tags.edit", _shortcutContext))
             { _tagSurface!.FocusFieldWithoutScrolling(); e.Handled = true; }
             else RouteTagScopeKey(e, tagKey);
             return;
         }
         if (TagScopeActive && tagKey.Action == TagKeyAction.FocusField && _filmstrip.IsKeyboardFocusWithin && HandleFilmstripKey(e)) return;
         if (TagScopeActive && tagKey.Action is TagKeyAction.FocusField or TagKeyAction.Blocked
+            && (tagKey.CommandId != null || ReferenceEquals(e.Source, routingOwner))
             && IsGalleryShortcutInput(e) && RouteTagScopeKey(e, tagKey)) return;
         if (RouteDecisionRowKey(e)) return; // the stars of the panel rove with the arrows and Esc returns to the picture
         // The tagging mode's card keys are the bare digits 1 to 5 while the cards are shown: they come before the rating's 1 to 5 (Lightroom keys).
-        if (_tagging != null && _cardsOn && _tagSurface?.IsKeyboardFocusWithin != true && RouteCardKey(e)) return;
+        if (_tagging != null && _cardsOn && RouteCardKey(e)) return;
         if ((ReferenceEquals(routingOwner, _nativeVideoOverlay) ? _nativeRatingRouter : _ratingRouter)?.Route(e) == true) return;
         if (_contextOpen && _sidePanel.RouteSegmentKey(e)) return;
         if (TagScopeActive && tagKey.Action is TagKeyAction.Walk or TagKeyAction.Playback

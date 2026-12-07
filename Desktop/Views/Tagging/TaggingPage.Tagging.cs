@@ -95,6 +95,7 @@ public sealed partial class TaggingPage
         string label = tiles.Count < selectedCount ? Texts.T("tagging.page.selection.editable", tiles.Count, selectedCount)
             : together ? Texts.T("media.selection.count", tiles.Count) : taggable[0].Name;
         _tagBusy = true;
+        _spaceRow = null;
         UpdateActions();
         QuickTagPopoverCloseReason reason = QuickTagPopoverCloseReason.Stale;
         QuickTagPopover? shown = null;
@@ -125,6 +126,7 @@ public sealed partial class TaggingPage
                 RestoreFocus = true,
                 FocusFallback = method => FocusListNow(focusAfterClose ?? lead.Key, method),
                 Name = "TaggingTagPopover",
+                TooltipKeyContext = "tagging",
                 Decision = decision
             };
             using QuickTagSession quick = options.NewSession(QuickTagTarget.For(session));

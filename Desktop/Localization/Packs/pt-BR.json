@@ -5955,7 +5955,7 @@
     "tags.quick.scope.inactive": "Inativo durante a etiquetagem",
     "tags.quick.help.heading": "Etiquetagem",
     "tags.quick.help.write": "Enter aplica a tag digitada. Esc fecha a lista, limpa o campo e volta para a imagem.",
-    "tags.quick.help.chips": "No campo vazio, seta para baixo abre as sugestões. Use as setas para navegar e a letra de um chip para alterná-lo.",
+    "tags.quick.help.chips": "No campo vazio, Tab ou seta para baixo abre as sugestões. Use as setas para navegar e a letra de um chip para alterná-lo.",
     "tags.quick.help.emptyField": "com o campo vazio",
     "tags.quick.help.cards": "Quando há um cartão disponível, a tecla numérica escolhe o cartão antes de avaliar.",
     "tags.quick.help.macOption": "O macOS pode reservar Control+número para os Spaces. Option+número funciona na imagem e digita caracteres no campo.",

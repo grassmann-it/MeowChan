@@ -70,6 +70,9 @@ internal sealed partial class GalleryViewer
         _taggingStrip[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
         _taggingStatus[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         _taggingActions.Children.AddRange([_taggingBack, _taggingSkip, _taggingFavorite, _taggingStamp, _taggingDone]);
+        QuickTagSurface.KeepFocusOnPointer(_taggingBack);
+        QuickTagSurface.KeepFocusOnPointer(_taggingFavorite);
+        QuickTagSurface.KeepFocusOnPointer(_taggingStamp);
         _taggingBack.Click += (_, _) => _ = TaggingBackAsync();
         _taggingSkip.Click += (_, _) => DecideFromTaggingStrip(TagQueueState.Skipped);
         _taggingFavorite.Click += (_, _) => OpenActions.Start(() => ApplyTaggingActionAsync(FavoriteAndNext), "gallery.tagging.favorite");
@@ -328,6 +331,12 @@ internal sealed partial class GalleryViewer
     {
         if (_tagging == null || e.Handled) return false;
         using var keyContext = EffectiveShortcutBindings.EnterKeyContext(TagKeyScope.WalkContext);
+        if (!TagScopeActive && ShortcutService.Current.Matches(e, QuickTagCommands.CommitNext, _shortcutContext))
+        {
+            e.Handled = true;
+            ExecuteTagWalkCommand(QuickTagCommands.CommitNext);
+            return true;
+        }
         foreach (string command in new[] { TagKeyScope.Done, TagKeyScope.Skip, TagKeyScope.Back, TagKeyScope.PlayPause })
         {
             if (!CommandBindings.Matches(e, command)) continue;

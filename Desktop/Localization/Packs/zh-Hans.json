@@ -5906,7 +5906,7 @@
     "tags.quick.scope.inactive": "在标签模式中不可用",
     "tags.quick.help.heading": "添加标签",
     "tags.quick.help.write": "Enter 应用输入的标签。Esc 关闭列表、清空输入框，然后回到图片。",
-    "tags.quick.help.chips": "输入框为空时，按向下键进入建议。方向键用于移动，建议上的字母用于切换。",
+    "tags.quick.help.chips": "输入框为空时，按 Tab 或向下键进入建议。方向键用于移动，建议上的字母用于切换。",
     "tags.quick.help.emptyField": "输入框为空时",
     "tags.quick.help.cards": "如果有对应的卡片，数字键优先选择卡片。",
     "tags.quick.help.macOption": "macOS 可能将 Control+数字保留给 Spaces。Option+数字在图片上选择建议，在输入框中输入字符。",

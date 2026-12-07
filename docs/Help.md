@@ -4865,7 +4865,8 @@ instead of writing to the previous medium.
 **Keys.** Alt+1 through Alt+9 (Control+1 through Control+9 on macOS) toggle the
 numbered suggestions by default. The suggestion heading shows the effective
 number shortcut, and any individually assigned shortcut appears on its chip.
-The letter shown on a chip also toggles it while focus is in the strip. On macOS,
+Tab or Down from an empty field focuses the suggestions. The letter on a chip
+toggles it while focus is in the strip. On macOS,
 Option+number in the tag field goes to text input. Use Option+number on the
 picture if Spaces uses Control+number. Some Linux window managers reserve
 Alt+number. Change the suggestion shortcuts in **Keyboard shortcuts** if needed.

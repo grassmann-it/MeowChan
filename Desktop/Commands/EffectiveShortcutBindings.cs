@@ -779,11 +779,18 @@ public sealed class EffectiveShortcutBindings
             // separate modal surfaces, where runtime context overlap is intentionally not required).
             bool bothExplicit = section.HasOverride(ids[a]) && section.HasOverride(ids[b]);
             bool editorConflict = bothExplicit && ShortcutMeaning.Compete(ids[a], ids[b]);
-            if (!ContextsOverlap(ids[a], ids[b]) && !editorConflict) continue;
+            bool tagPicturePair = ids[a] is QuickTagCommands.FocusField or TagKeyScope.Skip
+                || ids[b] is QuickTagCommands.FocusField or TagKeyScope.Skip;
+            if (!ContextsOverlap(ids[a], ids[b]) && !editorConflict && !tagPicturePair) continue;
             foreach (var first in values[ids[a]]) foreach (var second in values[ids[b]])
                 if (Equivalent(first, second, os) && !SharesFocusedOpen(ids[a], ids[b], first, os))
                 {
-                    bool runtimeConflict = ContextsOverlap(ContextsOf(ids[a], first), ContextsOf(ids[b], second));
+                    IReadOnlyList<string> firstContexts = ContextsOf(ids[a], first), secondContexts = ContextsOf(ids[b], second);
+                    bool runtimeConflict = ContextsOverlap(firstContexts, secondContexts) || tagPicturePair
+                        && (firstContexts.Contains(TagKeyScope.WalkContext) && secondContexts.Contains("gallery")
+                                && SharesTagPicture(ids[a], ids[b], first, os)
+                            || secondContexts.Contains(TagKeyScope.WalkContext) && firstContexts.Contains("gallery")
+                                && SharesTagPicture(ids[b], ids[a], second, os));
                     if (!runtimeConflict && !editorConflict) continue;
                     issues.Add(ShortcutIssue.FromReason(ids[a], new("conflictingActions", "Conflicting actions / Kollidierende Aktionen"), ids[b]));
                     // Keep legacy runtime fallback/migration behavior. Save must nevertheless explain

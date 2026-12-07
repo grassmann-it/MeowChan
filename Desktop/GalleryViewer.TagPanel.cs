@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -495,7 +496,7 @@ internal sealed partial class GalleryViewer
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "gallery.decision")) { /* Logged and shown. */ }
     }
 
-    private bool TagScopeActive => _contextOpen && _tagPanelOpen && _sidePanel.Segment == GallerySidePanelSegment.Tags
+    internal bool TagScopeActive => _contextOpen && _tagPanelOpen && _sidePanel.Segment == GallerySidePanelSegment.Tags
         && _tagSurface is { IsEffectivelyVisible: true };
 
     private IdentitySuggestionBox? FocusedTagInput => _tagSurface is { Input.IsKeyboardFocusWithin: true } surface ? surface.Input
@@ -509,6 +510,9 @@ internal sealed partial class GalleryViewer
             QuickTagFocus.Assigned => TagKeyLayer.Chip,
             _ => TagKeyLayer.Picture
         };
+
+    internal bool OwnsTagWritingKeys(object? source) => TagScopeActive && TagLayer != TagKeyLayer.Picture
+        && source is Visual visual && _tagSurface!.IsVisualAncestorOf(visual);
 
     private bool QuickTagFieldOwnsKey(KeyEventArgs e) => TagScopeActive && FocusedTagInput is { } input
         && TagKeyScope.FieldOwnsKey(e, string.IsNullOrEmpty(input.Text), input.IsComposing,
@@ -668,7 +672,7 @@ internal sealed partial class GalleryViewer
         if (!_tagPanelOpen || _tagSurface is not { } surface || e.Handled) return false;
         if (_detailsPending)
         {
-            if (CommandBindings.Matches(e, "media.tags.edit")) { CloseTagPanel(); e.Handled = true; }
+            if (CommandBindings.Matches(e, "media.tags.edit")) { surface.FocusFieldWithoutScrolling(); e.Handled = true; }
             else if (CommandBindings.Matches(e, QuickTagCommands.Next)) { Move(1); e.Handled = true; }
             else if (CommandBindings.Matches(e, QuickTagCommands.Previous)) { Move(-1); e.Handled = true; }
             return e.Handled;

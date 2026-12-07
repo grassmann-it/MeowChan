@@ -36,6 +36,9 @@ internal static class TagKeyScope
     internal static bool FieldOwnsKey(KeyEventArgs key, bool empty, bool composing, bool listOpen, ShortcutPlatform platform) =>
         composing || !FieldRatingOrPlaybackKey(key, empty, listOpen) && QuickTagKeys.FieldOwnsCharacter(key, platform);
 
+    internal static bool AllowsShellChord(KeyEventArgs key, ShortcutPlatform platform, bool composing) =>
+        !composing && CommandBindings.IsTextSafeChord(key) && !TextEntryKeys.TypesText(key, platform);
+
     internal static bool ChipOwnsCharacter(KeyEventArgs key, ShortcutPlatform platform) =>
         QuickTagKeys.FieldOwnsCharacter(key, platform);
 
@@ -52,13 +55,13 @@ internal static class TagKeyScope
         if (picture || fieldException)
         {
             if (Rating(key, bindings, context) is { } rating) return rating;
-            if (bindings.Matches(key, PlayPause, WalkContext) || picture && bindings.Matches(key, "video.play-pause", context))
-                return new(TagKeyAction.Playback);
+            if (bindings.Matches(key, PlayPause, WalkContext)) return new(TagKeyAction.Playback, PlayPause);
+            if (picture && bindings.Matches(key, "video.play-pause", context)) return new(TagKeyAction.Playback, "video.play-pause");
             if (fieldException) return new(TagKeyAction.Text);
         }
 
         // A queue decision requires a chord inside the writing layer, even if a saved binding is a single key.
-        bool chord = (key.KeyModifiers & (KeyModifiers.Alt | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        bool chord = key.KeyModifiers != KeyModifiers.None;
         if (walkActive && (picture || chord))
         {
             if (!listOpen && bindings.Matches(key, QuickTagCommands.CommitNext, context))
@@ -72,11 +75,13 @@ internal static class TagKeyScope
         }
 
         QuickTagFocus focus = inField ? QuickTagFocus.Field : QuickTagFocus.Other;
-        if (QuickTagKeys.RouteCommand(key, focus, listOpen, fieldEmpty, navigation, bindings, context, picture: picture && navigation) is { Action: not QuickTagKeyAction.None } route)
-            return new(TagKeyAction.QuickTag, Route: route);
+        var (commandId, route) = QuickTagKeys.ResolveCommand(key, focus, listOpen, fieldEmpty, navigation, bindings, context, picture: picture && navigation);
+        if (commandId != null) return new(TagKeyAction.QuickTag, commandId, route);
         if (!picture) return new(TagKeyAction.Surface);
         if (navigation && bindings.Matches(key, QuickTagCommands.FocusField, WalkContext))
             return new(TagKeyAction.FocusField, QuickTagCommands.FocusField);
+        if (navigation && key.Key == Key.Tab && key.KeyModifiers == KeyModifiers.None)
+            return new(TagKeyAction.FocusField);
         if (navigation)
             foreach (string command in BlockedInScope)
                 if (bindings.Matches(key, command, context)) return new(TagKeyAction.Blocked, command);

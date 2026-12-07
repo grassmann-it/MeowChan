@@ -130,20 +130,25 @@ internal static class QuickTagKeys
 
     /// <summary>All rebindable quick-tag actions resolve from the same snapshot as the shortcut table.</summary>
     internal static QuickTagKeyRoute RouteCommand(KeyEventArgs press, QuickTagFocus focus, bool listOpen,
-        bool fieldEmpty, bool navigation, EffectiveShortcutBindings bindings, string? context = null, bool commands = true, bool picture = false)
+        bool fieldEmpty, bool navigation, EffectiveShortcutBindings bindings, string? context = null, bool commands = true) =>
+        commands ? ResolveCommand(press, focus, listOpen, fieldEmpty, navigation, bindings, context).Route : QuickTagKeyRoute.None;
+
+    internal static (string? Id, QuickTagKeyRoute Route) ResolveCommand(KeyEventArgs press, QuickTagFocus focus, bool listOpen,
+        bool fieldEmpty, bool navigation, EffectiveShortcutBindings bindings, string? context = null, bool picture = false)
     {
-        if (!commands || focus == QuickTagFocus.Field && FieldOwnsCharacter(press, bindings.Platform)) return QuickTagKeyRoute.None;
+        if (focus == QuickTagFocus.Field && FieldOwnsCharacter(press, bindings.Platform)) return (null, QuickTagKeyRoute.None);
         foreach (string id in QuickTagCommands.All)
         {
-            if (id == QuickTagCommands.FocusField || !bindings.Matches(press, id, context ?? EffectiveShortcutBindings.CurrentKeyContext, tagPicture: picture) || GalleryTagPanelCommands.RouteOf(id) is not { } route) continue;
-            if (route.Action == QuickTagKeyAction.Undo && focus == QuickTagFocus.Field && !fieldEmpty) return QuickTagKeyRoute.None;
+            if (id == QuickTagCommands.FocusField || !bindings.Matches(press, id, context ?? EffectiveShortcutBindings.CurrentKeyContext, tagPicture: picture)
+                || GalleryTagPanelCommands.RouteOf(id) is not { } route) continue;
+            if (route.Action == QuickTagKeyAction.Undo && focus == QuickTagFocus.Field && !fieldEmpty) break;
             bool moves = route.Action is QuickTagKeyAction.Next or QuickTagKeyAction.Previous or QuickTagKeyAction.MarkNext
                 or QuickTagKeyAction.UnmarkPrevious or QuickTagKeyAction.CommitAndNext or QuickTagKeyAction.CopyPrevious
                 or QuickTagKeyAction.ThreadSection;
-            if (moves && (!navigation || focus == QuickTagFocus.Field && listOpen)) return QuickTagKeyRoute.None;
-            return route;
+            if (moves && (!navigation || focus == QuickTagFocus.Field && listOpen)) break;
+            return (id, route);
         }
-        return QuickTagKeyRoute.None;
+        return (null, QuickTagKeyRoute.None);
     }
 
     // Option-number can produce text even when the platform leaves KeySymbol empty.
@@ -382,7 +387,9 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     internal string? ShortcutContext { get; set; }
     private readonly TextBlock _suggestionLegend = new() { Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center };
     private IReadOnlyList<ShortcutGesture>[] _suggestionGestures = Array.Empty<IReadOnlyList<ShortcutGesture>>();
-    private string?[] _suggestionBadges = Array.Empty<string?>();
+    private (string? Legend, string?[] PerChip) _writingBadges = (null, []);
+    private (string? Legend, string?[] PerChip) _pictureBadges = (null, []);
+    private bool ShowsPictureBindings => HasPictureLayer && _layer == TagKeyLayer.Picture;
     private Window? _chordWindow;
     private KeyModifiers _previewChord;
     private readonly WrapPanel _strip = new() { ItemSpacing = StripItemSpacing, LineSpacing = 0, VerticalAlignment = VerticalAlignment.Top };
@@ -1147,7 +1154,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         if (index < _stripItems.Count) return _stripItems[index];
         QuickTagSuggestion suggestion = _candidates[index];
         IReadOnlyList<ShortcutGesture> gestures = index < _suggestionGestures.Length ? _suggestionGestures[index] : Array.Empty<ShortcutGesture>();
-        string? badge = index < _suggestionBadges.Length ? _suggestionBadges[index] : null;
+        string? badge = SuggestionBadge(index, ShowsPictureBindings) ?? SuggestionBadge(index, !ShowsPictureBindings);
         SuggestionChip chip = SuggestionChip.Create(_name + "Suggestion" + (index + 1), suggestion, index, _candidateLetters[index], badge, gestures, _platform, ShowPictureSuggestionNote(index, gestures));
         KeepFocusOnPointer(chip.Button);
         chip.Button.Click += OnSuggestionClick;
@@ -1320,9 +1327,11 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             .Select(id => (IReadOnlyList<ShortcutGesture>)bindings.For(id)
                 .Where(gesture => !bindings.IsYielded(id, gesture, ShortcutContext))
                 .Where(gesture => HasPictureLayer || !bindings.IsPictureOnlyTagSuggestion(id, gesture)).ToArray()).ToArray();
-        (_suggestionLegend.Text, _suggestionBadges) = QuickTagBadges.Legend(
-            _suggestionGestures.Select(gestures => gestures.FirstOrDefault()).ToArray(), _platform);
-        _suggestionLegend.IsVisible = _suggestionLegend.Text != null;
+        _writingBadges = QuickTagBadges.Legend(_suggestionGestures.Select((gestures, index) => gestures.FirstOrDefault(gesture =>
+            !bindings.IsPictureOnlyTagSuggestion(QuickTagCommands.Suggestion(index + 1), gesture))).ToArray(), _platform);
+        _pictureBadges = HasPictureLayer ? QuickTagBadges.Legend(_suggestionGestures.Select(gestures => gestures.FirstOrDefault()).ToArray(), _platform)
+            : _writingBadges;
+        PresentSuggestionLegend();
         PresentLayer();
         AutomationProperties.SetName(_strip, Texts.T("tags.quick.suggestions"));
         AutomationProperties.SetHelpText(_strip, Texts.T("tags.quick.suggestions.help"));
@@ -1690,8 +1699,14 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
     internal void PresentLayer(TagKeyLayer layer, bool canSkip)
     {
+        bool showedPictureBindings = ShowsPictureBindings;
         _layer = layer;
         _canSkip = canSkip;
+        if (showedPictureBindings != ShowsPictureBindings)
+        {
+            PresentSuggestionLegend();
+            ShowLetters(_strip.IsKeyboardFocusWithin);
+        }
         PresentLayer();
     }
 
@@ -1739,7 +1754,6 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     {
         if (e.Handled || ShortcutService.IsCapturing || FocusedEditorHasComposition()) return;
         if (_sidebarDock?.IsKeyboardFocusWithin == true) return;
-        if (_sidebarSections != null && e.Key == Key.Tab) return;
         QuickTagFocus focus = FocusZone();
         QuickTagKeyRoute route = QuickTagKeys.Route(e, focus, _input.HasSuggestionList,
             string.IsNullOrEmpty(_input.Text), NavigationEnabled, ShortcutService.Current, commands: !HostRoutesCommands, hasPictureLayer: HasPictureLayer);
@@ -1902,6 +1916,18 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         if (e.Property == IsKeyboardFocusWithinProperty) ShowLetters(_strip.IsKeyboardFocusWithin);
     }
 
+    private void PresentSuggestionLegend()
+    {
+        _suggestionLegend.Text = ShowsPictureBindings ? _pictureBadges.Legend : _writingBadges.Legend;
+        _suggestionLegend.IsVisible = _suggestionLegend.Text != null;
+    }
+
+    private string? SuggestionBadge(int index, bool picture)
+    {
+        var badges = picture ? _pictureBadges.PerChip : _writingBadges.PerChip;
+        return index < badges.Length ? badges[index] : null;
+    }
+
     private void ShowLetters(bool visible)
     {
         foreach (SuggestionChip chip in _suggestionChips)
@@ -1909,7 +1935,9 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             if (chip.LetterBadge != null) chip.LetterBadge.IsVisible = visible;
             if (chip.ShortcutBadge != null)
             {
-                chip.ShortcutBadge.IsVisible = !visible;
+                string? badge = SuggestionBadge(chip.Index, ShowsPictureBindings);
+                chip.ShortcutBadge.Text = badge;
+                chip.ShortcutBadge.IsVisible = !visible && badge != null;
                 chip.ShortcutBadge.SetChord(_previewChord != KeyModifiers.None && chip.PreviewModifiers.HasFlag(_previewChord));
             }
         }
@@ -1937,7 +1965,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             _ => KeyModifiers.None
         };
         SetChordPreview(IsEffectivelyVisible && (IsKeyboardFocusWithin || galleryFocused)
-            && !ShortcutService.IsCapturing && e.KeyModifiers == modifier ? modifier : KeyModifiers.None);
+            && !ShortcutService.IsCapturing && (e.KeyModifiers == KeyModifiers.None || e.KeyModifiers == modifier)
+            ? modifier : KeyModifiers.None);
     }
 
     private void OnChordUp(object? sender, KeyEventArgs e) => ClearChordPreview();
@@ -2059,6 +2088,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private sealed class ShortcutKeyBadge : Border
     {
         protected override Type StyleKeyOverride => typeof(Border);
+        internal string? Text { set => ((TextBlock)Child!).Text = value; }
         internal void SetChord(bool active) => PseudoClasses.Set(":chord", active);
     }
 
