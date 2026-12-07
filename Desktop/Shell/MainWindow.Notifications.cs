@@ -32,7 +32,7 @@ public partial class MainWindow
     private ICommand? _feedbackDismissGesture;
     private sealed record PendingFeedback(string Title, string Message, NotificationType Type, FeedbackCategory Category,
         string Operation, SessionFeedback? Entry, IReadOnlyList<FeedbackToastAction>? Actions, bool Essential);
-    private readonly Queue<PendingFeedback> _startupNotifications = new();
+    private readonly LinkedList<PendingFeedback> _startupNotifications = new();
 
     // CallerMemberName is a safe fallback for future callers: even an unclassified error is retained.
     private void ShowNotification(string title, string message, NotificationType type,
@@ -114,8 +114,22 @@ public partial class MainWindow
             ShellActionErrorBanner.IsVisible = true;
         }
         PendingFeedback feedback = new(title, message, type, category, operation, entry, actions, essential);
-        if (!_hasOpened) _startupNotifications.Enqueue(feedback);
+        if (!_hasOpened) QueueStartupNotification(feedback);
         else RenderNotification(feedback);
+    }
+
+    private void QueueStartupNotification(PendingFeedback feedback)
+    {
+        _startupNotifications.AddLast(feedback);
+        PendingFeedback[] ordinary = _startupNotifications.Where(notice => !notice.Essential).ToArray();
+        long bytes = ordinary.Sum(notice => ToastHost.EstimatedBytes(notice.Title, notice.Message));
+        long limit = _config.ToastPopupMiB * 1048576L;
+        for (int index = 0; index < ordinary.Length && (ordinary.Length - index > ToastHost.OrdinaryNoticeLimit || bytes > limit); index++)
+        {
+            PendingFeedback drop = ordinary[index];
+            bytes -= ToastHost.EstimatedBytes(drop.Title, drop.Message);
+            _startupNotifications.Remove(drop);
+        }
     }
 
     // Narrow adapter for verified fixed-copy shell callers, avoiding edits to unrelated shell

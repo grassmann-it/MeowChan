@@ -389,13 +389,16 @@ public partial class ArchivePage : UserControl
     // entryAnchor (AR-01): the place the embedded reader had before its pane moved to the large reader (OpenReaderOnThreadAsync); a pane that is
     // already moved can no longer tell it, so the anchor is taken from the page that was shown, not from the load.
     private async Task LoadThreadAsync(ResourceId id, bool resetPage, ArchivedThreadView? preparedThread,
-        ReaderFocusIntent? focusIntent, FilenameSearchOwner? filenameNavigation = null, ReaderAnchor? entryAnchor = null)
+        ReaderFocusIntent? focusIntent, FilenameSearchOwner? filenameNavigation = null, ReaderAnchor? entryAnchor = null,
+        bool restoreAnchorFocus = true)
     {
         if (!ReferenceEquals(_filenameSearchOwner, filenameNavigation)) InvalidateFilenameSearch();
         if (_ended || !CanRead || _openReader == null) return;
         if (resetPage || _unreadMark?.Thread != id) _unreadMark = null;
-        ReaderAnchor? retainedAnchor = !resetPage && _thread?.Summary.Id == id
-            ? entryAnchor is { } entered && entered.Thread == id ? entered : CaptureReaderAnchor() : null;
+        ReaderAnchor? retainedAnchor = resetPage ? null : entryAnchor is { } entered && entered.Thread == id ? entered
+            : _thread?.Summary.Id == id ? CaptureReaderAnchor() : null;
+        _readerProjectionParked = false;
+        _parkedReaderAnchor = null;
         // A new reader entry normally starts at the first post. If this thread has a saved reading
         // place, defer its exact target until the projection exists; hidden/stale posts then use the
         // same deterministic first-visible fallback as every other initial reader entry.
@@ -474,7 +477,8 @@ public partial class ArchivePage : UserControl
                 MediaLoadTask = LoadMediaAsync(thread);
                 if (filenameNavigation == null && _largeReader && DownloadReaderGate.OpensOnMedia(thread.PostCount, thread.Summary.LastCapturedAt))
                     ArchiveContentTabs.SelectedItem = ArchiveMediaTab; // DL-01: nothing to read, so the open lands on the saved media
-                if (retainedAnchor != null) await RestoreReaderAnchorAsync(retainedAnchor, focusIntent: focusIntent, preserveTab: true);
+                if (retainedAnchor != null) await RestoreReaderAnchorAsync(retainedAnchor, restoreFocus: restoreAnchorFocus,
+                    focusIntent: focusIntent, preserveTab: true);
                 else if (filenameNavigation == null && _largeReader && thread.PostCount > 0)
                 {
                     // The first post in the shown order; a view still being prepared is waited for (the identity is not).
@@ -639,6 +643,7 @@ public partial class ArchivePage : UserControl
 
     private void RenderThreadWithReplies(InlineRepliesSnapshot? replies)
     {
+        if (_readerProjectionParked) return;
         CloseQuotePreview();
         if (_thread == null) CancelProjectionBuild();
         ResourceId? threadId = _thread?.Summary.Id ?? _selectedThread;

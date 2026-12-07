@@ -167,6 +167,7 @@ public partial class MainWindow
             TryReadThumbnailBoundary = _session.TryReadLocalThumbnailBoundary,
             OccurrenceProfileDirectory = _session.ProfileDirectory,
             CacheLimitBytes = () => (long)_session.Config.MediaIndexCacheLimitMiB * 1024 * 1024,
+            InactiveProjectionBudget = () => _config.ReaderProjectionMiB * 1048576L,
             CacheCountLimits = () => (_session.Config.MediaIndexMaxEntries, _session.Config.MediaIndexMaxThreads),
             AudioCacheLimits = () => new((long)_session.Config.AudioProbeCacheLimitMiB * 1024 * 1024, _session.Config.AudioProbeCacheEntries),
             ShouldDeferAudioProbe = () => _config.BackgroundProfileEnabled && ShellHiddenNow,
@@ -256,6 +257,7 @@ public partial class MainWindow
             {
                 _mediaPage?.CloseSizeOverview();
                 _mediaPage?.SuspendHiddenPanel();
+                _mediaPage?.ReleaseInactiveProjection();
             }
             else if (e.NewValue is true)
             {

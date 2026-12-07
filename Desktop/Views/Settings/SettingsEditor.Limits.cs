@@ -114,6 +114,18 @@ public partial class SettingsEditor
             Config.ActivePreviewMiBDefault, Config.ActivePreviewMiBMinimum, Config.ActivePreviewMiBMaximum,
             config => config.ActivePreviewMiB, (config, value) => config.ActivePreviewMiB = value,
             "settings.unitMiB", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews);
+        AddCatalogLimitRow(nameof(Config.ReaderProjectionMiB), "budgets.readerProjectionMiB",
+            Config.ReaderProjectionMiBDefault, Config.ReaderProjectionMiBMinimum, Config.ReaderProjectionMiBMaximum,
+            config => config.ReaderProjectionMiB, (config, value) => config.ReaderProjectionMiB = value,
+            "settings.unitMiB", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews);
+        AddCatalogLimitRow(nameof(Config.PerfHistoryMiB), "budgets.perfHistoryMiB",
+            Config.PerfHistoryMiBDefault, Config.PerfHistoryMiBMinimum, Config.PerfHistoryMiBMaximum,
+            config => config.PerfHistoryMiB, (config, value) => config.PerfHistoryMiB = value,
+            "settings.unitMiB", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews);
+        AddCatalogLimitRow(nameof(Config.ToastPopupMiB), "budgets.toastPopupMiB",
+            Config.ToastPopupMiBDefault, Config.ToastPopupMiBMinimum, Config.ToastPopupMiBMaximum,
+            config => config.ToastPopupMiB, (config, value) => config.ToastPopupMiB = value,
+            "settings.unitMiB", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews);
         AddCatalogLimitRow(nameof(Config.GalleryImageFileMiB), "budgets.galleryImageFileMiB",
             Config.GalleryImageFileMiBDefault, Config.GalleryImageFileMiBMinimum, Config.GalleryImageFileMiBMaximum,
             config => config.GalleryImageFileMiB, (config, value) => config.GalleryImageFileMiB = value,

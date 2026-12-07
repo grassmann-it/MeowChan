@@ -80,7 +80,7 @@ public partial class ArchivePage
             .DefaultIfEmpty(0).Max();
     }
 
-    private MediaPosition? CaptureMediaPosition()
+    private MediaPosition? CaptureMediaPosition(bool compact = false)
     {
         if (_shownMedia.Count == 0)
             return _retainedMediaPosition?.Order.FirstOrDefault().Thread == _selectedThread ? _retainedMediaPosition : null;
@@ -107,7 +107,12 @@ public partial class ArchivePage
             }
         }
         MediaIdentity[] selection = SelectedMediaRows().Select(row => MediaKey(_shownMediaThread, row)).ToArray();
-        return new MediaPosition(_shownMedia.Select(row => MediaKey(_shownMediaThread, row)).ToArray(), Math.Max(0, index), offset, selection);
+        int first = compact ? Math.Max(0, index - 16) : 0;
+        int count = compact ? Math.Min(_shownMedia.Count - first, index - first + 17) : _shownMedia.Count;
+        MediaIdentity[] order = new MediaIdentity[count];
+        for (int position = 0; position < count; position++)
+            order[position] = MediaKey(_shownMediaThread, _shownMedia[position + first]);
+        return new MediaPosition(order, Math.Max(0, index - first), offset, selection);
     }
 
     private void RestoreMediaPosition(MediaPosition? position)

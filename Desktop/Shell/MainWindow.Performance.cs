@@ -81,7 +81,11 @@ public partial class MainWindow
             shellHidden: ShellHiddenNow);
         PerformanceMonitorMode previous = _perfClaim.Mode;
         if (previous == want) return;
-        if (previous == PerformanceMonitorMode.Visible) _perfMonitor.Sampled -= OnPerformanceSampled;
+        if (previous == PerformanceMonitorMode.Visible)
+        {
+            _perfMonitor.Sampled -= OnPerformanceSampled;
+            _performancePage?.ReleaseChartProjection();
+        }
         if (want == PerformanceMonitorMode.Visible) _perfMonitor.Sampled += OnPerformanceSampled;
         _perfClaim.Mode = want;
         RefreshPerformanceChrome();

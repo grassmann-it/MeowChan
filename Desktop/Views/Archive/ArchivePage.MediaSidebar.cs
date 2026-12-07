@@ -805,6 +805,7 @@ public partial class ArchivePage
         if (_mediaSidebarShown && hadSidebarMedia) _mediaSidebarDirty = true;
         ClosePreview();
         _ = ReleaseInlineVideos();
+        ParkReaderProjections();
     }
 
     /// <summary>
@@ -824,6 +825,7 @@ public partial class ArchivePage
     internal void ResumeAfterHidden()
     {
         if (_ended) return;
+        ResumeReaderProjections();
         ResumeMediaSidebar();
     }
 
@@ -888,7 +890,7 @@ public partial class ArchivePage
 
     private void RefreshMediaSidebar()
     {
-        if (_ended || !_mediaSidebarShown || _mediaSidebar is not { } sidebar) return;
+        if (_ended || _readerProjectionParked || !_mediaSidebarShown || _mediaSidebar is not { } sidebar) return;
         // Under the gallery nothing new is decoded; the reader catches up when it is uncovered.
         if (_obscuredByGallery) { _mediaSidebarDirty = true; return; }
         _mediaSidebarDirty = false;

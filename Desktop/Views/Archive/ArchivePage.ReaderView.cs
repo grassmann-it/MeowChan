@@ -208,7 +208,7 @@ public partial class ArchivePage
     internal void RequestProjectionRebuild()
     {
         // Without an open thread there is nothing to rebuild: the next thread resolves its view when it is shown.
-        if (_ended || _thread == null) return;
+        if (_ended || _readerProjectionParked || _thread == null) return;
         if (_readerSettingsApply == null && _projectionAnchor == null)
         {
             _projectionAnchor = CaptureReaderAnchor();
@@ -220,7 +220,7 @@ public partial class ArchivePage
         Dispatcher.UIThread.Post(() =>
         {
             _projectionRebuildQueued = false;
-            if (_ended || _thread == null)
+            if (_ended || _readerProjectionParked || _thread == null)
             {
                 _projectionAnchor = null;
                 _readerSettingsApply?.Completion.TrySetResult();

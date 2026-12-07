@@ -848,6 +848,10 @@ public sealed partial class MediaPage : UserControl
         // (MediaPage.ViewKeep.cs); the previews they show are taken right before the swap.
         ViewKeep? keep = input.KeepView ? CaptureView() : null;
         MediaLibraryTileKey? focusedTile = input.KeepView ? CaptureTileFocus() : null;
+        InactiveMediaPlace? inactive = _inactiveMediaPlace;
+        if (inactive != null && inactive.QueryVersion != _queryVersion) _inactiveMediaPlace = inactive = null;
+        if (result.Tiles.Count == 0) inactive = null;
+        else if (inactive != null) _inactiveMediaPlace = null;
         PresentCount++;
         CloseSelectionMenu();
         NoteRows(input, result);
@@ -871,9 +875,10 @@ public sealed partial class MediaPage : UserControl
         UpdateAudioNote();
         // The selection may have changed while the rows were made; then it is carried over from what is selected now.
         // Ctrl+A pressed meanwhile (and nothing changed the selection after it) meant every tile of the new list, not of the old one.
-        bool allRequested = _selectAllStamp == _selectionStamp;
+        bool allRequested = _selectAllStamp == _selectionStamp || inactive?.AllSelected == true;
         _selectAllStamp = -1;
         IReadOnlyList<int> restored = allRequested ? Array.Empty<int>()
+            : inactive != null ? MediaLibrarySelection.Restore(inactive.Selected, result.Tiles)
             : input.SelectionStamp == _selectionStamp ? result.Restored
             : MediaLibrarySelection.Restore(SelectedTiles.Select(MediaLibraryTileKey.Of).ToArray(), result.Tiles);
         _tiles = result.Tiles;
@@ -899,7 +904,15 @@ public sealed partial class MediaPage : UserControl
             _grid.ItemsSource = result.Rows;
             if (allRequested) _grid.Selection.SelectAll();
             else SelectIndexes(restored);
-            if (keep != null) { HoldListScroll(); RestoreView(keep); }
+            if (inactive != null)
+            {
+                HoldListScroll();
+                int index = inactive.Anchor is { } anchor
+                    ? MediaLibrarySelection.Restore([anchor], _tiles).FirstOrDefault(-1) : -1;
+                TilePanel()?.RestoreAnchor(index >= 0 ? index : Math.Min(inactive.Index, _tiles.Count - 1), inactive.Offset);
+                focusedTile ??= inactive.Focus;
+            }
+            else if (keep != null) { HoldListScroll(); RestoreView(keep); }
         }
         finally { _restoring = false; }
         RefreshWorkView(); // the shuffle button follows the random order (state) and the view (placement)

@@ -37,6 +37,7 @@ public partial class MainWindow
 
     private InspectorPostStamp? _inspectorPostStamp;
     private InspectorPostRead? _inspectorPostResult;
+    private (InspectorCaptureStamp Stamp, InspectorRecentPostList.PostPlacement Place)? _parkedInspectorPosts;
     private CancellationTokenSource? _inspectorPostRead;
     private CancellationTokenSource? _inspectorPostVisit;
     private CancellationTokenSource? _inspectorOpeningGalleryRequest;
@@ -313,12 +314,19 @@ public partial class MainWindow
         InspectorRecentList.SetExcerptLines(_config.InspectorExcerptLines);
         InspectorRecentList.SetMediaLimits(_config.InspectorMediaHeightPercent, _config.InspectorMediaStrip);
         InspectorRecentPosts.IsVisible = opening != null || result?.Projection.Recent.Count > 0;
+        InspectorRecentPostList.PostPlacement? restore = null;
+        if (_parkedInspectorPosts is { } parked && result is { } read)
+        {
+            if (parked.Stamp.Watch == read.Stamp.Capture.Watch && parked.Stamp.Thread == read.Stamp.Capture.Thread)
+                restore = parked.Place;
+            _parkedInspectorPosts = null;
+        }
         bool openFirstPost = InspectorPostBody.IsVisible
-            && _inspectorPostResult?.Stamp.Limit is null or 0;
+            && restore == null && (_inspectorPostResult?.Stamp.Limit is null or 0);
         IReadOnlyList<InspectorRecentPost>? posts = result?.Projection.DockPosts;
         if (opening != null && ShouldShowInspectorPostSubject(opening.Post.Subject, InspectorTitle.Text))
             posts = [opening.Row with { Subject = opening.Post.Subject }, .. result!.Projection.Recent];
-        InspectorRecentList.SetPosts(posts, openFirstPost && opening != null ? posts?.FirstOrDefault() : null);
+        InspectorRecentList.SetPosts(posts, openFirstPost && opening != null ? posts?.FirstOrDefault() : null, restore);
         if (_inspectorMediaJump?.PostId is { } target && (InspectorRecentList.SelectedItem as InspectorRecentPost)?.Id != target
             && !InspectorRecentList.TryRevealPost(target))
             _inspectorMediaJump = null;
@@ -377,6 +385,25 @@ public partial class MainWindow
         CancelInspectorPostMediaRead();
         InspectorRecentList.SetThumbnails(null);
         ClearInspectorSplitMedia();
+    }
+
+    private void SaveInspectorPostPlacement()
+    {
+        if (_inspectorPostResult is { } result)
+            _parkedInspectorPosts = (result.Stamp.Capture, InspectorRecentList.SavePostPlacement());
+    }
+
+    private void ReleaseLargeInspectorProjection()
+    {
+        long limit = _config.ReaderProjectionMiB * 1048576L;
+        if (_inspectorPostResult is { } result && ReaderProjectionMemory.Estimate(result.Thread) > limit)
+        {
+            SaveInspectorPostPlacement();
+            ClearInspectorPosts();
+        }
+        if (_inspectorMediaEntries.Length * 768L
+            + _inspectorMediaEntries.Select(entry => entry.Manifest).Distinct().Sum(manifest => manifest.Count * 384L) > limit)
+            ClearInspectorMedia();
     }
 
     private void ClearInspectorPosts()

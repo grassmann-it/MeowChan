@@ -253,6 +253,8 @@ internal sealed class PerformanceMonitorHub : IDisposable
             _ring?.Resize(options.HistoryCapacity);
             TrimExportHistoryLocked(_minuteHistory);
             TrimExportHistoryLocked(_partialHistory);
+            _minuteHistory?.TrimExcess();
+            _partialHistory?.TrimExcess();
             if (_mode != PerformanceMonitorMode.None && _sampleTimer != null && _sampleIntervalMs != options.SampleIntervalMs)
                 RestartTimerLocked(options.SampleIntervalMs);
         }
@@ -318,7 +320,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
 
     private PerformanceSeries ChartSeriesLocked(int columns)
     {
-        if (_ring is not { } ring) return PerformanceSeries.Empty;
+        if (_mode != PerformanceMonitorMode.Visible || _ring is not { } ring) return PerformanceSeries.Empty;
         if (columns == int.MaxValue) return ring.ToSeries(_options.GraphMinutes * 60.0);
         var key = (ring, ring.Version, _options.GraphMinutes, columns);
         if (_chartKey != key)
@@ -380,7 +382,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
     private void TrimExportHistoryLocked(Queue<PerformanceMinuteDelta>? history)
     {
         if (history == null) return;
-        while (history.Count > _options.ExportMinutes)
+        while (history.Count > _options.ExportCapacity)
             history.Dequeue();
     }
 
@@ -400,6 +402,11 @@ internal sealed class PerformanceMonitorHub : IDisposable
     private void ApplyStateLocked()
     {
         PerformanceMonitorMode wanted = WantedModeLocked();
+        if (wanted != PerformanceMonitorMode.Visible)
+        {
+            _chartKey = null;
+            _chartSeries = PerformanceSeries.Empty;
+        }
         if (wanted == PerformanceMonitorMode.None)
         {
             StopActiveLocked();
@@ -413,7 +420,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
         if (wasInactive)
         {
             _ring ??= new PerformanceRing(_options.HistoryCapacity);
-            _minuteHistory ??= new Queue<PerformanceMinuteDelta>(Math.Min(_options.ExportMinutes, 64));
+            _minuteHistory ??= new Queue<PerformanceMinuteDelta>(Math.Min(_options.ExportCapacity, 64));
             if (_activateGlobalCounters)
             {
                 _workCountersActivation ??= PerformanceWorkCounters.ActivateShared();
@@ -518,7 +525,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
             if (_disposed || generation != _sampleGeneration || recordingGeneration != _recordingGeneration
                 || _mode == PerformanceMonitorMode.None) return;
             _ring ??= new PerformanceRing(_options.HistoryCapacity);
-            _minuteHistory ??= new Queue<PerformanceMinuteDelta>(Math.Min(_options.ExportMinutes, 64));
+            _minuteHistory ??= new Queue<PerformanceMinuteDelta>(Math.Min(_options.ExportCapacity, 64));
 
             if (_previousReading is not { } previous)
             {

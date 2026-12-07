@@ -34,6 +34,8 @@ internal sealed class ToastHost : Panel
     private double _headerBottom;
     private double _bottomInset;
     private Notice? _selected;
+    private bool _presentationHidden;
+    private long _ordinaryBudget = Config.ToastPopupMiBDefault * 1048576L;
 
     internal const int OrdinaryNoticeLimit = 32;
     internal const int OverflowPageSize = 12;
@@ -85,12 +87,15 @@ internal sealed class ToastHost : Panel
 
     internal void Configure(Config config)
     {
-        if ((_position, _limit, _minimumWidth, _maximumWidth) ==
-            (config.ToastPosition, config.ToastVisibleCount, config.ToastMinimumWidth, config.ToastMaximumWidth)) return;
+        long budget = config.ToastPopupMiB * 1048576L;
+        if ((_position, _limit, _minimumWidth, _maximumWidth, _ordinaryBudget) ==
+            (config.ToastPosition, config.ToastVisibleCount, config.ToastMinimumWidth, config.ToastMaximumWidth, budget)) return;
         _position = config.ToastPosition;
         _limit = config.ToastVisibleCount;
         _minimumWidth = config.ToastMinimumWidth;
         _maximumWidth = config.ToastMaximumWidth;
+        _ordinaryBudget = budget;
+        TrimOrdinary();
         RefreshStack();
         InvalidateMeasure();
     }
@@ -121,16 +126,42 @@ internal sealed class ToastHost : Panel
         _active.Add(notice);
         if (duration is { } lifetime && lifetime > TimeSpan.Zero)
             notice.Expiry = DispatcherTimer.RunOnce(() => Remove(notice), lifetime);
-        if (!notice.Essential && _active.Count(other => !other.Essential) > OrdinaryNoticeLimit)
-        {
-            // Diagnostics retains the occurrence. Keep focused content and an invoked action alive.
-            Notice? oldest = _active.Find(other => !other.Essential && !ReferenceEquals(other, _selected)
-                && other.Card?.IsKeyboardFocusWithin != true && other.Content?.ActionInProgress != true);
-            if (oldest != null) Remove(oldest, refresh: false);
-        }
+        if (!notice.Essential) TrimOrdinary();
         RefreshStack();
         if (_position != ToastPosition.TopRight)
             Dispatcher.UIThread.Post(() => { if (_position != ToastPosition.TopRight) _scroll.ScrollToEnd(); }, DispatcherPriority.Loaded);
+    }
+
+    internal static long EstimatedBytes(string title, string message) => 1024L + (title.Length + (long)message.Length) * 2;
+
+    private void TrimOrdinary()
+    {
+        int count = 0;
+        long bytes = 0;
+        foreach (Notice notice in _active)
+        {
+            if (notice.Essential) continue;
+            count++;
+            bytes += EstimatedBytes(notice.Title, notice.Message);
+        }
+        // Diagnostics retains the occurrence. Keep focused content and an invoked action alive.
+        while (count > OrdinaryNoticeLimit || bytes > _ordinaryBudget)
+        {
+            Notice? oldest = _active.Find(other => !other.Essential && !ReferenceEquals(other, _selected)
+                && other.Card?.IsKeyboardFocusWithin != true && other.Content?.ActionInProgress != true);
+            if (oldest == null) break;
+            bytes -= EstimatedBytes(oldest.Title, oldest.Message);
+            count--;
+            Remove(oldest, refresh: false);
+        }
+    }
+
+    internal void SetPresentationHidden(bool hidden)
+    {
+        if (_presentationHidden == hidden) return;
+        _presentationHidden = hidden;
+        if (hidden) _overflowMenu.Hide();
+        RefreshStack();
     }
 
     internal void Close(FeedbackToastContent content)
@@ -190,7 +221,7 @@ internal sealed class ToastHost : Panel
 
     private void RefreshStack()
     {
-        var visible = _active.AsEnumerable().Reverse()
+        Notice[] visible = _presentationHidden ? [] : _active.AsEnumerable().Reverse()
             .OrderByDescending(notice => ReferenceEquals(notice, _selected))
             .ThenByDescending(notice => notice.Card?.IsKeyboardFocusWithin == true)
             .ThenByDescending(notice => notice.Essential)
@@ -205,11 +236,12 @@ internal sealed class ToastHost : Panel
             if (current < 0) _cards.Children.Insert(i, card);
             else if (current != i) _cards.Children.Move(current, i);
         }
-        _overflow.IsVisible = _active.Count > visible.Length;
+        _overflow.IsVisible = !_presentationHidden && _active.Count > visible.Length;
         if (!_overflow.IsVisible) _overflowMenu.Hide();
         RefreshOverflowLabel();
-        if (IsVisible == HasNotices) return;
-        IsVisible = HasNotices;
+        bool show = !_presentationHidden && HasNotices;
+        if (IsVisible == show) return;
+        IsVisible = show;
         StackVisibilityChanged?.Invoke();
     }
 
