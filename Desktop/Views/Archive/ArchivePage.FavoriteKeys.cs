@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -44,12 +45,14 @@ public partial class ArchivePage
         _favoriteKeyLatch.Observe(this);
         // A held key repeats KeyDown: only its first press acts. The latch is taken even while the last write runs, so the key does not act when it ends.
         if (_favoriteKeyLatch.IsRepeat(e.Key) || !FavoriteKeyTask.IsCompleted) return true;
-        FavoriteKeyTask = WriteFavoriteKeyAsync(action, targets, source);
+        FavoriteKeyTask = ReferenceEquals(owner, ArchivePosts) && ArchivePosts.SelectedItem is ArchivePostRow post
+            ? WritePostFavoriteKeyAsync(action, owner, source, post)
+            : WriteFavoriteKeyAsync(action, targets, source);
         return true;
     }
 
     /// <summary>The media a favourite key pressed with the focus on <paramref name="source"/> acts on (empty: nothing to act on).</summary>
-    private IReadOnlyList<GalleryEntry> FavoriteKeyTargets(Control owner, Control source)
+    private IReadOnlyList<GalleryEntry> FavoriteKeyTargets(Control owner, Control source, IReadOnlySet<ArchiveAttachmentRow>? available = null)
     {
         if (_thread == null) return Array.Empty<GalleryEntry>();
         ResourceId threadId = _thread.Summary.Id;
@@ -73,10 +76,33 @@ public partial class ArchivePage
         if (ArchivePosts.SelectedItem is not ArchivePostRow post || !ancestors.Contains(ArchivePosts)) return Array.Empty<GalleryEntry>();
         ArchivePostRow? sourcePost = ancestors.Select(control => control.DataContext).OfType<ArchivePostRow>().FirstOrDefault();
         if (sourcePost != null && !ReferenceEquals(sourcePost, post)) return Array.Empty<GalleryEntry>(); // a stale realized row never acts for the selected one
-        PostMediaSnapshot? snapshot = SnapshotPostMedia(post, source, videosOnly: false);
-        if (snapshot == null || ReaderMediaActivation.Choose(snapshot.Media, snapshot.SidebarIndex, snapshot.SidebarLive, snapshot.SidebarPlaying, snapshot.FocusedIndex) is not { } choice)
-            return Array.Empty<GalleryEntry>();
+        PostMediaSnapshot? snapshot = SnapshotPostMedia(post, source, videosOnly: false, available);
+        if (snapshot?.Choose() is not { } choice) return Array.Empty<GalleryEntry>();
         return AttachmentEntry(threadId, post.Id, snapshot.Rows[choice.Index]) is { } chosen ? new[] { chosen } : Array.Empty<GalleryEntry>();
+    }
+
+    private async Task WritePostFavoriteKeyAsync(FavoriteKeyAction action, Control owner, Control source, ArchivePostRow post)
+    {
+        if (_thread is not { } thread) return;
+        MediaReadAttempt attempt = _mediaRead.Attempt;
+        int content = _contentRequest, focus = _readerFocusRequest;
+        long shortcuts = ShortcutService.Revision;
+        CancellationToken token = _lifetime.Token;
+        bool Current() => !token.IsCancellationRequested && !_ended && _available && !_busy && !_obscuredByGallery
+            && !IsReaderDialogOpen && content == _contentRequest && focus == _readerFocusRequest
+            && shortcuts == ShortcutService.Revision && ReferenceEquals(thread, _thread)
+            && ReferenceEquals(attempt, _mediaRead.Attempt) && ReferenceEquals(post, ArchivePosts.SelectedItem)
+            && CommandRouter.IsRoutingContextActive(owner, source);
+        try
+        {
+            IReadOnlyList<ArchiveAssetRow> assets = await attempt.Ready.Task.WaitAsync(token);
+            if (!Current()) return;
+            var available = await Task.Run(() => CheckPostMediaAvailability(thread.Summary.Id, post, assets, token), token);
+            if (!Current()) return;
+            IReadOnlyList<GalleryEntry> targets = FavoriteKeyTargets(owner, source, available);
+            if (targets.Count > 0) await WriteFavoriteKeyAsync(action, targets, source);
+        }
+        catch (OperationCanceledException) { }
     }
 
     private GalleryEntry AssetEntry(ResourceId threadId, ArchiveAssetRow row) =>

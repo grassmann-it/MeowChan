@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -10,7 +11,9 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Diagnostics;
 using MeowChan.Interfaces;
+using MeowChan.Storage;
 
 namespace MeowChan;
 
@@ -18,6 +21,52 @@ public partial class ArchivePage
 {
     private readonly record struct MediaIdentity(ResourceId? Thread, string Directory, string Asset);
     private sealed record MediaPosition(MediaIdentity[] Order, int Index, double Offset, MediaIdentity[] Selection, bool FocusSelection = false);
+
+    private sealed class MediaOrder : IReadOnlyList<ArchiveAssetRow>, IList
+    {
+        private readonly ArchiveAssetRow[] _rows;
+        private readonly Dictionary<ArchiveAssetRow, int> _rowIndices;
+        private readonly Dictionary<MediaIdentity, int> _identityIndices;
+        internal static readonly MediaOrder Empty = new([], null, new Dictionary<MediaAssetSnapshot, string>());
+
+        internal MediaOrder(ArchiveAssetRow[] rows, ResourceId? thread, IReadOnlyDictionary<MediaAssetSnapshot, string> directories)
+        {
+            _rows = rows;
+            Order = new MediaIdentity[rows.Length];
+            _rowIndices = new(rows.Length, ReferenceEqualityComparer.Instance);
+            _identityIndices = new(rows.Length);
+            for (int i = 0; i < rows.Length; i++)
+            {
+                Order[i] = new(thread, directories[rows[i].Manifest], rows[i].Asset.AssetId);
+                _identityIndices.TryAdd(Order[i], i);
+                _rowIndices.TryAdd(rows[i], i);
+            }
+        }
+
+        internal MediaIdentity[] Order { get; }
+        internal int IndexOf(ArchiveAssetRow row) => _rowIndices.GetValueOrDefault(row, -1);
+        internal int IndexOf(MediaIdentity key) => _identityIndices.GetValueOrDefault(key, -1);
+        public int Count => _rows.Length;
+        public ArchiveAssetRow this[int index] => _rows[index];
+        public IEnumerator<ArchiveAssetRow> GetEnumerator() => ((IEnumerable<ArchiveAssetRow>)_rows).GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => _rows.GetEnumerator();
+        object? IList.this[int index] { get => _rows[index]; set => throw new NotSupportedException(); }
+        int IList.IndexOf(object? item) => item is ArchiveAssetRow row ? IndexOf(row) : -1;
+        bool IList.Contains(object? item) => ((IList)this).IndexOf(item) >= 0;
+        bool IList.IsReadOnly => true;
+        bool IList.IsFixedSize => true;
+        bool ICollection.IsSynchronized => false;
+        object ICollection.SyncRoot => this;
+        void ICollection.CopyTo(Array array, int index) => _rows.CopyTo(array, index);
+        int IList.Add(object? value) => throw new NotSupportedException();
+        void IList.Clear() => throw new NotSupportedException();
+        void IList.Insert(int index, object? value) => throw new NotSupportedException();
+        void IList.Remove(object? value) => throw new NotSupportedException();
+        void IList.RemoveAt(int index) => throw new NotSupportedException();
+    }
+
+    private sealed record MediaAnchorTransition(MediaIdentity[] Previous, int[] Successors);
+    private MediaOrder CurrentMediaOrder => _shownMedia as MediaOrder ?? MediaOrder.Empty;
     private IReadOnlyList<ArchiveAssetRow> _shownMedia = Array.Empty<ArchiveAssetRow>();
     private ResourceId? _shownMediaThread;
     private MediaPosition? _retainedMediaPosition;
@@ -34,8 +83,16 @@ public partial class ArchivePage
     {
         if (_pendingMediaSelectionRequest != _mediaPositionRequest) return false;
         System.Collections.IList? selected = sender is DataGrid ? ArchiveMediaGrid.SelectedItems : ArchiveMediaTiles.SelectedItems;
-        HashSet<MediaIdentity> keys = selected?.OfType<ArchiveAssetRow>().Select(row => MediaKey(_shownMediaThread, row)).ToHashSet() ?? new();
+        HashSet<MediaIdentity> keys = MediaSelectionKeys(selected).ToHashSet();
         return keys.SetEquals(_pendingMediaSelection);
+    }
+
+    private IEnumerable<MediaIdentity> MediaSelectionKeys(IList? items)
+    {
+        if (items == null) yield break;
+        MediaOrder order = CurrentMediaOrder;
+        foreach (ArchiveAssetRow row in items.OfType<ArchiveAssetRow>())
+            if (order.IndexOf(row) is >= 0 and var index) yield return order.Order[index];
     }
 
     private void InitializeMediaPositionInput()
@@ -65,9 +122,6 @@ public partial class ArchivePage
         return OperatingSystem.IsWindows() ? directory.ToUpperInvariant() : directory;
     }
 
-    private static MediaIdentity MediaKey(ResourceId? thread, ArchiveAssetRow row)
-        => new(thread, CanonicalMediaDirectory(row.Manifest.Directory), row.Asset.AssetId);
-
     private MediaTilePanel? TilePanel() => ArchiveMediaTiles
         .GetVisualDescendants().OfType<MediaTilePanel>().FirstOrDefault();
 
@@ -85,6 +139,8 @@ public partial class ArchivePage
         if (_shownMedia.Count == 0)
             return _retainedMediaPosition?.Order.FirstOrDefault().Thread == _selectedThread ? _retainedMediaPosition : null;
         if (_shownMediaThread != _selectedThread) return null;
+        MediaOrder order = CurrentMediaOrder;
+        if (order.Count == 0) return null;
         int index = 0;
         double offset = 0;
         if (_mediaTiles && TilePanel()?.CaptureAnchor() is { } tile)
@@ -95,57 +151,74 @@ public partial class ArchivePage
         else if (!_mediaTiles)
         {
             DataGrid grid = ArchiveMediaGrid;
+            double header = MediaHeaderHeight(grid);
             var firstVisible = grid.GetVisualDescendants().OfType<DataGridRow>()
                 .Where(row => row.IsVisible && row.DataContext is ArchiveAssetRow)
                 .Select(row => (Row: row, Point: row.TranslatePoint(default, grid)))
-                .Where(row => row.Point.HasValue && row.Point.Value.Y + row.Row.Bounds.Height > MediaHeaderHeight(grid))
+                .Where(row => row.Point.HasValue && row.Point.Value.Y + row.Row.Bounds.Height > header)
                 .OrderBy(row => row.Point!.Value.Y).FirstOrDefault();
             if (firstVisible.Row?.DataContext is ArchiveAssetRow asset)
             {
-                index = _shownMedia.ToList().IndexOf(asset);
-                offset = Math.Max(0, MediaHeaderHeight(grid) - firstVisible.Point!.Value.Y);
+                index = Math.Max(0, order.IndexOf(asset));
+                offset = Math.Max(0, header - firstVisible.Point!.Value.Y);
             }
         }
-        MediaIdentity[] selection = SelectedMediaRows().Select(row => MediaKey(_shownMediaThread, row)).ToArray();
-        int first = compact ? Math.Max(0, index - 16) : 0;
-        int count = compact ? Math.Min(_shownMedia.Count - first, index - first + 17) : _shownMedia.Count;
-        MediaIdentity[] order = new MediaIdentity[count];
-        for (int position = 0; position < count; position++)
-            order[position] = MediaKey(_shownMediaThread, _shownMedia[position + first]);
-        return new MediaPosition(order, Math.Max(0, index - first), offset, selection);
+        MediaIdentity[] selection = MediaSelectionKeys(_mediaTiles ? ArchiveMediaTiles.SelectedItems : ArchiveMediaGrid.SelectedItems).ToArray();
+        if (!compact) return new MediaPosition(order.Order, index, offset, selection);
+        int first = Math.Max(0, index - 16);
+        int end = Math.Min(order.Count, index + 17);
+        return new MediaPosition(order.Order[first..end], index - first, offset, selection);
     }
 
-    private void RestoreMediaPosition(MediaPosition? position)
+    private void RestoreMediaPosition(MediaPosition? position, MediaAnchorTransition? transition = null)
     {
         int request = ++_mediaPositionRequest;
-        if (position == null || _shownMedia.Count == 0) return;
-        Dictionary<MediaIdentity, int> indices = new();
-        for (int index = 0; index < _shownMedia.Count; index++)
-            indices.TryAdd(MediaKey(_shownMediaThread, _shownMedia[index]), index);
-        int target = 0;
-        bool retained = false;
-        for (int old = position.Index; old < position.Order.Length; old++)
-            if (indices.TryGetValue(position.Order[old], out target)) { retained = true; break; }
-        double retainedOffset = retained ? position.Offset : 0;
+        if (position == null || position.Order.FirstOrDefault().Thread != _selectedThread) return;
+        if (_mediaViewRequested != _mediaViewPublished && !ReferenceEquals(_mediaViewPublished?.Rows, _assets))
+        {
+            _retainedMediaPosition = position;
+            return;
+        }
+        MediaOrder order = CurrentMediaOrder;
+        if (order.Count == 0) return;
+        int target = -1;
+        if (ReferenceEquals(position.Order, order.Order)) target = position.Index;
+        else if (ReferenceEquals(position.Order, transition?.Previous)) target = transition!.Successors[position.Index];
+        else
+            for (int old = position.Index; old < position.Order.Length && target < 0; old++)
+                target = order.IndexOf(position.Order[old]);
+        double retainedOffset = target >= 0 ? position.Offset : 0;
         target = Math.Clamp(target, 0, _shownMedia.Count - 1);
         // Every selected file that is still shown stays selected (found by its bytes' identity); the others drop out.
-        ArchiveAssetRow[] selected = position.Selection.Where(indices.ContainsKey).Select(key => _shownMedia[indices[key]]).ToArray();
-        _pendingMediaSelection = selected.Select(row => MediaKey(_shownMediaThread, row)).ToHashSet();
+        int[] selected = position.Selection.Select(order.IndexOf).Where(index => index >= 0).Distinct().Order().ToArray();
+        _pendingMediaSelection = selected.Select(index => order.Order[index]).ToHashSet();
         _pendingMediaSelectionRequest = request;
         // The list that is not shown keeps no selection of its own: a switch between list and tiles restores it from here.
         bool rebinding = _rebindingMedia;
         _rebindingMedia = true;
         try
         {
-            if (_mediaTiles) ArchiveMediaGrid.SelectedItems.Clear(); else ArchiveMediaTiles.Selection.Clear();
+            ArchiveMediaTiles.Selection.Clear();
+            ArchiveMediaGrid.SelectedItems.Clear();
+            if (_mediaTiles)
+            {
+                for (int i = 0; i < selected.Length; i++)
+                {
+                    int start = selected[i];
+                    while (i + 1 < selected.Length && selected[i + 1] == selected[i] + 1) i++;
+                    ArchiveMediaTiles.Selection.SelectRange(start, selected[i]);
+                }
+            }
+            else if (selected.Length == order.Count) ArchiveMediaGrid.SelectAll();
+            else foreach (int index in selected) ArchiveMediaGrid.SelectedItems.Add(order[index]);
         }
         finally { _rebindingMedia = rebinding; }
-        SetMediaSelection(selected);
         if (position.FocusSelection && ArchiveMediaTab.IsSelected && !_obscuredByGallery)
             FocusSelectedMedia();
         Dispatcher.UIThread.Post(() =>
         {
             if (_ended || request != _mediaPositionRequest || _shownMedia.Count == 0) return;
+            using var measurement = PerformanceDiagnostics.Measure("archive.media.restore-position", request: request);
             _applyingMediaRestore = true;
             try
             {
@@ -154,10 +227,10 @@ public partial class ArchivePage
                 {
                     DataGrid grid = ArchiveMediaGrid;
                     grid.ScrollIntoView(_shownMedia[target], null);
-                    grid.UpdateLayout();
                     Dispatcher.UIThread.Post(() =>
                     {
                         if (_ended || request != _mediaPositionRequest) return;
+                        using var insetMeasurement = PerformanceDiagnostics.Measure("archive.media.restore-inset", request: request);
                         _applyingMediaRestore = true;
                         try
                         {
@@ -177,7 +250,6 @@ public partial class ArchivePage
                                 if (delta > 0) scroll.PageDown(); else if (delta < 0) scroll.PageUp();
                             }
                             finally { scroll.SetCurrentValue(ScrollBar.LargeChangeProperty, page); }
-                            grid.UpdateLayout();
                         }
                         finally { _applyingMediaRestore = false; }
                     }, DispatcherPriority.Loaded);

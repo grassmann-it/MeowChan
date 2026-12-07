@@ -132,12 +132,9 @@ public partial class ArchivePage
     /// The video the reader's video keys (mute, repeat, seek step, speed, next frame) act on for the selected post: the same medium Space and Enter act on (one resolver,
     /// <see cref="ReaderMediaActivation.Choose"/>), restricted to the videos that can play inline. Null when nothing can play inline, so the keys keep their old meaning.
     /// </summary>
-    private ReaderInlineVideoSlot? ReaderVideoTarget(ArchivePostRow post, Control? source = null)
+    private ReaderInlineVideoSlot? ReaderVideoTarget(PostMediaSnapshot snapshot, ReaderMediumChoice choice)
     {
         if (!_inlineVideo.Options.Enabled) return null;
-        PostMediaSnapshot? snapshot = SnapshotPostMedia(post, source, videosOnly: true);
-        if (snapshot == null || ReaderMediaActivation.Choose(snapshot.Media, snapshot.SidebarIndex, snapshot.SidebarLive, snapshot.SidebarPlaying, snapshot.FocusedIndex) is not { } choice)
-            return null;
         if (choice.Live == ReaderMediumPlace.Sidebar || choice.Live == ReaderMediumPlace.None && snapshot.SidebarIndex == choice.Index)
             return _sidebarVideo is { IsOffered: true } sidebar ? sidebar : null;
         return snapshot.Views[choice.Index]?.InlineVideoForKeys();
@@ -159,9 +156,14 @@ public partial class ArchivePage
         if (ReaderMediaActivation.IsMediaKey(e.Key, e.KeyModifiers, ShortcutService.Current.Matches(e, ActivateMediumCommandId), ClaimedByOtherReaderCommand(e))
             || action == ReaderVideoAction.PlayPause)
             return TryActivatePostMedium(e, post, source, largeReaderOnly);
-        if (action == ReaderVideoAction.None || ReaderVideoTarget(post, source) is not { } slot) return false;
+        if (action == ReaderVideoAction.None || !_inlineVideo.Options.Enabled) return false;
+        PostMediaSnapshot? snapshot = SnapshotPostMedia(post, source, videosOnly: true);
+        if (snapshot?.Choose() is not { } choice) return false;
+        bool sidebar = choice.Live == ReaderMediumPlace.Sidebar || choice.Live == ReaderMediumPlace.None && snapshot.SidebarIndex == choice.Index;
+        if (sidebar ? _sidebarVideo is not { IsOffered: true } : snapshot.Views[choice.Index] == null) return false;
         e.Handled = true;
-        _ = slot.ExecuteAsync(action);
+        if (_readerMediaActivationCancellation == null)
+            ReaderMediaActivationTask = StartReaderPostMediaAction(source, post, gallery: false, largeReaderOnly, action);
         return true;
     }
 

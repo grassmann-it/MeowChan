@@ -382,9 +382,18 @@ internal sealed record ArchiveAssetRow(MediaAssetSnapshot Manifest, MediaAssetRe
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     private int? _rating;
     private bool _ratingUnavailable;
-    public int? Rating { get => _rating; set { _rating = value; PropertyChanged?.Invoke(this, new(nameof(RatingLabel))); } }
-    public bool RatingUnavailable { get => _ratingUnavailable; set { _ratingUnavailable = value; PropertyChanged?.Invoke(this, new(nameof(RatingLabel))); } }
+    internal ArchiveAssetRatings? Ratings { get; init; }
+    public int? Rating => Ratings is { } ratings ? ratings.Snapshot.For(this) : _rating;
+    public bool RatingUnavailable => Ratings is { } ratings ? ratings.Snapshot.Error != null : _ratingUnavailable;
+    internal void UpdateRating(int? value, bool unavailable)
+    {
+        _rating = value;
+        _ratingUnavailable = unavailable;
+        NotifyRatingChanged();
+    }
+    internal void NotifyRatingChanged() => PropertyChanged?.Invoke(this, new(nameof(RatingLabel)));
     public string RatingLabel => RatingUnavailable ? MediaRatingText.LocalizedUnavailable : MediaRatingText.LocalizedValue(Rating);
+    internal Gallery.GalleryEntry? FavoriteEntry { get; set; }
     public Func<bool>? FavoriteAvailable { get; set; }
     public Func<bool>? IsFavorite { get; set; }
     public Func<Task>? ToggleFavoriteAsync { get; set; }
@@ -400,6 +409,65 @@ internal sealed record ArchiveAssetRow(MediaAssetSnapshot Manifest, MediaAssetRe
     public string VersionDetail => string.IsNullOrEmpty(Asset.Sha256) ? Revision
         : Revision + Environment.NewLine + Texts.T("archive.media.sha256", Asset.Sha256);
     public string Path => Asset.Path;
+}
+
+internal sealed class ArchiveAssetRatings
+{
+    // The dispatcher publishes one replacement; off-screen rows read it when they are realized.
+    private ArchiveRatingSnapshot _snapshot = ArchiveRatingSnapshot.Empty;
+    internal ArchiveRatingSnapshot Snapshot { get => Volatile.Read(ref _snapshot); set => Volatile.Write(ref _snapshot, value); }
+}
+
+internal sealed record ArchiveRatingSnapshot(IReadOnlyDictionary<ArchiveAssetRow, int> Values, string? Error)
+{
+    internal static ArchiveRatingSnapshot Empty { get; } = new(new Dictionary<ArchiveAssetRow, int>(), null);
+    internal int? For(ArchiveAssetRow row) => Values.TryGetValue(row, out int value) ? value : null;
+}
+
+internal sealed class ArchiveAssetInventory : System.Collections.ObjectModel.ReadOnlyCollection<ArchiveAssetRow>
+{
+    private readonly Dictionary<(MediaAssetSnapshot Manifest, string AssetId), ArchiveAssetRow> _byAsset;
+    private readonly Dictionary<(string Post, CapturedAttachment Attachment), ArchiveAssetRow?> _byAttachment = new();
+    private readonly ResourceId _thread;
+    internal MediaAttachmentResolver.SnapshotSet Resolver { get; }
+    internal ArchiveAssetRatings Ratings { get; }
+    internal string? ThumbnailsNoticeKey { get; }
+
+    internal ArchiveAssetInventory(ArchivedThreadView thread, IList<ArchiveAssetRow> rows, ArchiveAssetRatings ratings,
+        CancellationToken token) : base(rows)
+    {
+        _thread = thread.Summary.Id;
+        Ratings = ratings;
+        _byAsset = new(rows.Count);
+        HashSet<MediaAssetSnapshot> manifests = new();
+        foreach (ArchiveAssetRow row in rows)
+        {
+            token.ThrowIfCancellationRequested();
+            _byAsset.TryAdd((row.Manifest, row.Asset.AssetId), row);
+            manifests.Add(row.Manifest);
+        }
+        Resolver = new(manifests, token, prepareIndex: true);
+        ThumbnailsNoticeKey = ArchivePage.ArchiveThumbnailsNoticeKey(thread.Summary.SourceState, rows.Select(row => row.Asset));
+        foreach (CapturedPost post in thread.Posts)
+        {
+            token.ThrowIfCancellationRequested();
+            if (post.Attachments == null) continue;
+            foreach (CapturedAttachment attachment in post.Attachments)
+                _byAttachment.TryAdd((post.PostId, attachment), ResolveAttachment(_thread, post.PostId, attachment));
+        }
+    }
+
+    internal ArchiveAssetRow? FindAttachment(ResourceId resource, string postId, CapturedAttachment attachment) =>
+        resource == _thread && _byAttachment.TryGetValue((postId, attachment), out ArchiveAssetRow? row)
+            ? row : ResolveAttachment(resource, postId, attachment);
+
+    private ArchiveAssetRow? ResolveAttachment(ResourceId resource, string postId, CapturedAttachment attachment)
+    {
+        ResolvedMediaAttachment? match;
+        try { match = Resolver.Resolve(resource, postId, attachment) ?? Resolver.ResolvePreviewFallback(resource, postId, attachment); }
+        catch (ArgumentException) { return null; }
+        return match == null ? null : _byAsset.GetValueOrDefault((match.Snapshot, match.Asset.AssetId));
+    }
 }
 
 internal static class ArchivePresentation
