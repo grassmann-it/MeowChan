@@ -257,9 +257,8 @@ public sealed class PageHeaderContractTests
     }
 
     [Theory]
-    [InlineData("Desktop/Views/Plugins/PluginsPage.axaml", "PluginsPageHeader", "Context,Actions,More")]
-    [InlineData("Desktop/Views/Status/StatusPage.axaml", "StatusPageHeader", "LeadingTabs,Context,More")]
-    [InlineData("Desktop/Shell/MainWindow.axaml", "DownloadsPageHeader", "Context,More")]
+    [InlineData("Desktop/Views/Plugins/PluginsPage.axaml", "PluginsPageHeader", "Actions,More")]
+    [InlineData("Desktop/Views/Status/StatusPage.axaml", "StatusPageHeader", "LeadingTabs,More")]
     public void WorkspaceToolbarHeadersOwnPlacementAndHaveOneMoreSlot(string file, string name, string roles)
     {
         XElement header = Assert.Single(XDocument.Load(Root(file)).Descendants(), e => (string?)e.Attribute(X + "Name") == name);
@@ -284,7 +283,7 @@ public sealed class PageHeaderContractTests
         XElement split = Named("ArchiveSplit");
         Assert.Same(root, split.Parent);
         Assert.Null(split.Attribute("Grid.Row"));
-        Assert.DoesNotContain(root.Descendants(), child => child.Name == XName.Get("PageHeader", ControlsNs));
+        Assert.DoesNotContain(root.Elements(), child => child.Name == XName.Get("PageHeader", ControlsNs));
         Assert.Contains(Named("ArchiveListPane"), Named("ArchivePageMenu").Ancestors());
         XElement toolbar = Named("ReaderToolbar");
         foreach (string action in new[] { "ArchivePostLinkOpen", "RefreshArchiveButton", "ReaderCopyPostLink", "ArchiveReaderPageMenu" })
@@ -415,7 +414,7 @@ public sealed class PageHeaderContractTests
         });
 
     [Fact]
-    public void TaggingShowsProgressForALoadedEmptyQueueButNotBeforeLoading() =>
+    public void TaggingShowsTheEmptyStateWithoutAZeroProgressLine() =>
         WithTaggingPage(640, async (_, page, window) =>
         {
             DockPanel progress = Assert.IsAssignableFrom<DockPanel>(page.ProgressText.Parent);
@@ -431,8 +430,7 @@ public sealed class PageHeaderContractTests
             Assert.False(page.ErrorPanel.IsEffectivelyVisible);
             Assert.True(page.EmptyText.IsEffectivelyVisible);
             Assert.Equal(Texts.T("tagging.page.empty.queue"), page.EmptyText.Text);
-            Assert.True(progress.IsEffectivelyVisible);
-            Assert.Equal(Texts.T("tagging.page.progress.reviewed", 0, 0), page.ProgressText.Text);
+            Assert.False(progress.IsEffectivelyVisible);
         });
 
     private static void WithTaggingPage(double width, Func<DesktopSessionHost, TaggingPage, Window, Task> exercise) => BooruComponentDispatcher.Run(async () =>
@@ -513,19 +511,14 @@ public sealed class PageHeaderContractTests
                 window.Show();
                 LayoutAtWidth(window, page, width);
                 var header = page.FindControl<PageHeader>("PluginsPageHeader")!;
-                var context = page.FindControl<TrimTipTextBlock>("PluginsCount")!;
                 var search = page.FindControl<TextBox>("PluginListSearch")!;
                 var more = page.FindControl<Button>("PluginsMoreButton")!;
-                string full = string.Join(" · ", Enumerable.Repeat("812 results", 80));
-                context.IsVisible = true;
-                context.Text = full;
-                LayoutAtWidth(window, page, width);
 
                 Assert.False(header.IsStacked);
                 Assert.InRange(header.Bounds.Height, 1, 36);
                 Assert.Equal(header.Bounds.Width, BoundsWithin(more, header).Right, precision: 0);
-                Assert.True(context.IsTrimmed);
-                Assert.Equal(full, ToolTip.GetTip(context));
+                Assert.DoesNotContain(header.Children, child => PageHeader.GetRole(child) == PageHeaderRole.Context);
+                Assert.Null(Assert.IsType<SearchBox>(search).ResultText);
                 Assert.True(BoundsWithin(search, page).Top >= BoundsWithin(header, page).Bottom + 7);
                 Assert.Contains(Texts.T("nav.sources"), AutomationProperties.GetName(more));
                 Assert.DoesNotContain(header.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("nav.sources"));

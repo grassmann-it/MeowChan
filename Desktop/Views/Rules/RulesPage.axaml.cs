@@ -684,7 +684,6 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
         double width = Math.Min(880, Math.Max(0, e.NewSize.Width - 60));
         RulesContent.Width = width;
         RulesHeader.Width = width;
-        RulesHeaderRow.Width = width;
         // The footer content shares the 880 dip column of the body: status starts and the buttons end on its edges.
         RulesFooter.Width = width;
         bool narrowChanged = _narrowRules != width < 700;

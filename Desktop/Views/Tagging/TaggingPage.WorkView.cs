@@ -71,7 +71,7 @@ public sealed partial class TaggingPage
         _actions.RefreshOverflowLabel();
         RefreshQueueOverflowName();
         WorkViewGate.Apply(_selectionBar, _workView, stateVisible: SelectedCount > 0);
-        WorkViewGate.Apply(_progress, _workView, stateVisible: _queueWork.Queue.Count > 0 || _queueWork.Loaded && _queueWork.ErrorText == null);
+        WorkViewGate.Apply(_progress, _workView, stateVisible: _queueWork.Queue.Count > 0);
         WorkViewGate.Apply(_error, _workView, stateVisible: !string.IsNullOrEmpty(_errorText.Text));
         WorkViewGate.Apply(_clearConfirm, _workView, stateVisible: _clearConfirm.IsVisible);
         WorkViewGate.Apply(_stampButton, _workView);

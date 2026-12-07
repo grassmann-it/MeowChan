@@ -225,10 +225,14 @@ internal sealed partial class BooruWorkbenchView
     private void RenderBottomStatus(BooruSearchView view)
     {
         bool below = view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty && !_retry.IsVisible;
-        bool compact = below && view.Status == BooruSearchStatus.Results && _pager.IsVisible
-            && _resultView == BooruResultView.Gallery;
-        string? filterSummary = compact ? LoadFilterSummary(view, view.VisibleRows.Length) : null;
         bool empty = below && view.VisibleRows.IsEmpty;
+        bool paged = below && !empty && _position.IsVisible;
+        string? resultNotice = paged ? LoadFilterSummary(view, view.VisibleRows.Length) : null;
+        if (paged && view.HiddenCount > 0)
+        {
+            string hidden = Texts.T("booru.content.hidden", view.HiddenCount);
+            resultNotice = resultNotice == null ? hidden : hidden + Environment.NewLine + resultNotice;
+        }
         _emptySearchResults.IsVisible = empty;
         if (empty)
         {
@@ -236,16 +240,16 @@ internal sealed partial class BooruWorkbenchView
             _resetLoadFilter.IsVisible = LoadFilterSummary(view, 0) is not null;
             _resetLoadFilter.Content = Texts.T("booru.ui.loadFilter.all");
         }
-        _bottomStatusHost.IsVisible = below && !empty && (!compact || filterSummary is not null);
+        _bottomStatusHost.IsVisible = below && !empty && (!paged || resultNotice is not null);
         _bottomBar.IsVisible = _bottomStatusHost.IsVisible
             || !SelectionInGallery(view) && _resultSelection.IsVisible;
         WorkViewElement.SetStateVisible(_statusHost, !below && !_disabledSourceHost.IsVisible);
         string? executed = ExecutedSearchText(view);
-        _positionStatus = compact ? string.Join(Environment.NewLine, _statusText.Text, executed) : executed;
-        AutomationProperties.SetLiveSetting(_position, compact ? AutomationLiveSetting.Polite : AutomationLiveSetting.Off);
+        _positionStatus = paged ? string.Join(Environment.NewLine, _statusText.Text, executed) : executed;
+        AutomationProperties.SetLiveSetting(_position, paged ? AutomationLiveSetting.Polite : AutomationLiveSetting.Off);
         RenderResultPosition(view, _compactResults);
         if (!below) return;
-        _bottomStatusText.Text = compact ? filterSummary : _statusText.Text;
+        _bottomStatusText.Text = paged ? resultNotice : _statusText.Text;
         AutomationProperties.SetName(_bottomStatusText, _bottomStatusText.Text);
         ApplyTone(_bottomStatusHost, ToneOf(view.Status));
     }

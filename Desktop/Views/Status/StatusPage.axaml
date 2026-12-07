@@ -23,8 +23,6 @@
                 <TabItem x:Name="DiagnosticsSegmentTab" Header="Diagnostics" />
                 <TabItem x:Name="PerformanceSegmentTab" Header="Performance" />
             </TabControl>
-            <controls:TrimTipTextBlock x:Name="StatusStrip" wv:WorkViewElement.Id="status.strip" controls:PageHeader.Role="Context"
-                                       Classes="workspace-meta tnum" VerticalAlignment="Center" />
             <Button x:Name="StatusMoreButton" controls:PageHeader.Role="More" Classes="bar-flat icon-square"
                     MaxHeight="36" VerticalAlignment="Center" />
         </controls:PageHeader>

@@ -234,7 +234,8 @@ public sealed class StatusNavigationTests : IDisposable
         Assert.Equal("True", (string?)diagnosticsHost.Attribute("ClipToBounds"));
         XElement performanceHost = Assert.Single(markup.Descendants(), e => Name(e) == "PerformancePageHost");
         Assert.Equal("True", (string?)performanceHost.Attribute("ClipToBounds"));
-        Assert.Contains(markup.Descendants(), e => Name(e) == "StatusStrip");
+        Assert.Contains(markup.Descendants(), e => Name(e) == "StatusMoreButton");
+        Assert.DoesNotContain(markup.Descendants(), e => Name(e) == "StatusStrip");
     }
 
     [Fact]

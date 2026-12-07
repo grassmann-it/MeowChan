@@ -34,7 +34,7 @@ internal sealed partial class GalleryViewer
     };
     private readonly WrapPanel _taggingActions = new() { Name = "GalleryTaggingActions", ItemSpacing = 8, LineSpacing = 8, Orientation = Orientation.Horizontal };
     private readonly TextBlock _taggingProgress = new() { Name = "GalleryTaggingProgress", Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _taggingStatus = new() { Name = "GalleryTaggingStatus", Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _taggingStatus = new() { Name = "GalleryTaggingStatus", Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly Button _taggingBack = new() { Name = "GalleryTaggingBack", Classes = { "gallery-toolbar-action" } };
     private readonly Button _taggingSkip = new() { Name = "GalleryTaggingSkip", Classes = { "gallery-toolbar-action" } };
     private readonly Button _taggingFavorite = new() { Name = "GalleryTaggingFavorite", Classes = { "gallery-toolbar-action" } };
@@ -161,7 +161,7 @@ internal sealed partial class GalleryViewer
         RefreshFocusTagTransfer();
         CloseTagPanel();
         ReleaseClosedTaggingController();
-        _taggingStatus.Text = string.Empty;
+        SetTaggingStripStatus(string.Empty);
         RefreshPanelCounter();
         RefreshPlaybackControls(); // the slideshow line may speak again
         UpdateHelp();
@@ -179,7 +179,7 @@ internal sealed partial class GalleryViewer
         _taggingSurface = surface;
         RefreshTaggingBack();
         // QW2: the panel's status line says every sentence once, so the strip's line is neither shown nor read.
-        _taggingStatus.IsVisible = GalleryChromePlan.StripStatusVisible(panelCoupled: true);
+        UpdateTaggingStripStatusVisibility();
         AutomationProperties.SetLiveSetting(_taggingStatus, AutomationLiveSetting.Off);
     }
 
@@ -211,7 +211,7 @@ internal sealed partial class GalleryViewer
         if (!keepUndo) BindTaggingUndo(null);
         _taggingSurface = null;
         RefreshTaggingBack();
-        _taggingStatus.IsVisible = GalleryChromePlan.StripStatusVisible(panelCoupled: false); // without the panel the strip shows the last sentence
+        UpdateTaggingStripStatusVisibility();
         AutomationProperties.SetLiveSetting(_taggingStatus, AutomationLiveSetting.Polite); // ... and speaks
     }
 
@@ -310,9 +310,18 @@ internal sealed partial class GalleryViewer
     // polite status line while it is open (the strip's line is hidden then, so it is never shown or read twice).
     private void SayTagging(string text)
     {
-        _taggingStatus.Text = text;
+        SetTaggingStripStatus(text);
         _taggingSurface?.Announce(text);
     }
+
+    private void SetTaggingStripStatus(string text)
+    {
+        _taggingStatus.Text = text;
+        UpdateTaggingStripStatusVisibility();
+    }
+
+    private void UpdateTaggingStripStatusVisibility() => _taggingStatus.IsVisible =
+        GalleryChromePlan.StripStatusVisible(panelCoupled: _taggingSurface != null) && !string.IsNullOrEmpty(_taggingStatus.Text);
 
     /// <summary>
     /// Routes the keys of the tagging mode ahead of the gallery's own: Primary+Enter, S and Backspace on the picture and the controls, the
@@ -473,7 +482,7 @@ internal sealed partial class GalleryViewer
     private void ReturnToUndone(TaggingUndoResult undone)
     {
         if (_tagging is not { } walk || _entry is not { } entry) return;
-        _taggingStatus.Text = TaggingModeText.Undone(undone);
+        SetTaggingStripStatus(TaggingModeText.Undone(undone));
         int index = walk.IndexOf(entry.EntryKey);
         if (index >= 0 && undone.Index != index) Move(undone.Index - index);
         RefreshTaggingStrip();

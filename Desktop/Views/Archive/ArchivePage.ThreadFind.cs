@@ -84,7 +84,6 @@ public partial class ArchivePage
         if (_ended) return;
         bool find = ReaderFindBar.IsVisible, tags = ReaderTagBar.IsVisible;
         ReaderToolsRow.IsVisible = find || tags;
-        ReaderFindDetails.IsVisible = find;
         ReaderTagDetails.IsVisible = tags;
         // The toolbar toggles tint the active button and keep its icon. The accessible name and tip also report the open state.
         ReaderFindOpen.IsChecked = find;
@@ -344,7 +343,7 @@ public partial class ArchivePage
             finally { _threadFindSyncingSelection = syncing; }
         }
         ReaderFindResults.IsVisible = show;
-        ReaderFindExcerpt.IsVisible = !show;
+        ReaderFindExcerpt.IsVisible = !show && ReaderFindExcerpt.Inlines?.Count > 0;
         if (returnFocus && ReaderFindBar.IsVisible && ReaderScope == SearchScope.Text) ReaderFindQuery.Focus();
     }
 

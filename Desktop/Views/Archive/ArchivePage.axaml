@@ -319,7 +319,6 @@
                         <!-- Same pattern as the empty Downloads list: centred, one sentence, one primary next step. -->
                         <controls:WorkspaceEmptyState x:Name="ArchiveEmptyState" Grid.Row="1" IsVisible="False">
                             <TextBlock x:Name="ArchiveEmpty" Classes="workspace-empty-text" />
-                            <TextBlock x:Name="ArchiveEmptyDescription" Tag="archive.description" Classes="workspace-empty-text localized" />
                             <Button x:Name="ArchiveGoDownloads" HorizontalAlignment="Center" Click="OnGoDownloadsClick" />
                             <Button x:Name="ArchiveResetFilters" HorizontalAlignment="Center" Click="OnResetArchiveFiltersClick" />
                             <Button x:Name="ArchiveEmptySearchInMedia" HorizontalAlignment="Center" IsVisible="False" Click="OnEmptySearchInMediaClick" />
@@ -1013,14 +1012,22 @@
                                         <TextBox x:Name="ReaderFindAuthor" AutomationProperties.AutomationId="ReaderFindAuthor" MinWidth="130" MaxWidth="200" MaxLength="64" VerticalAlignment="Center" />
                                         <Button x:Name="ReaderFindFilterReset" Classes="link" AutomationProperties.AutomationId="ReaderFindFilterReset" IsVisible="False" Click="OnThreadFindResetFilters" VerticalAlignment="Center" />
                                     </WrapPanel>
-                                </StackPanel>
-                                <StackPanel x:Name="ReaderFindDetails" IsVisible="False" Spacing="{StaticResource Workspace.Space.4}">
-                                    <TextBlock x:Name="ReaderFindStatus" Classes="workspace-meta" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                                    <controls:SearchCarryOffer x:Name="ReaderFindCarryOffer" />
-                                    <ListBox x:Name="ReaderFindResults" AutomationProperties.AutomationId="ReaderFindResults"
-                                             MaxHeight="180" IsVisible="False" Focusable="True" IsTabStop="False"
-                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
-                                    <TextBlock x:Name="ReaderFindExcerpt" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="ReaderFindDetails" Spacing="{StaticResource Workspace.Space.4}">
+                                        <StackPanel.IsVisible>
+                                            <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                                                <Binding Path="IsVisible" ElementName="ReaderFindStatus" />
+                                                <Binding Path="IsVisible" ElementName="ReaderFindCarryOffer" />
+                                                <Binding Path="IsVisible" ElementName="ReaderFindResults" />
+                                                <Binding Path="IsVisible" ElementName="ReaderFindExcerpt" />
+                                            </MultiBinding>
+                                        </StackPanel.IsVisible>
+                                        <TextBlock x:Name="ReaderFindStatus" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+                                        <controls:SearchCarryOffer x:Name="ReaderFindCarryOffer" />
+                                        <ListBox x:Name="ReaderFindResults" AutomationProperties.AutomationId="ReaderFindResults"
+                                                 MaxHeight="180" IsVisible="False" Focusable="True" IsTabStop="False"
+                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                                        <TextBlock x:Name="ReaderFindExcerpt" TextWrapping="Wrap" IsVisible="False" />
+                                    </StackPanel>
                                 </StackPanel>
                             </StackPanel>
                             <controls:PanelCloseButton x:Name="ReaderFindClose" Grid.Column="1" VerticalAlignment="Top"

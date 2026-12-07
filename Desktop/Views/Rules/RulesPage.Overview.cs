@@ -111,8 +111,11 @@ public partial class RulesPage
         RulesOverviewDrafts.IsVisible = overview.Drafts.Count > 0;
         if (overview.Drafts.Count > 0)
         {
-            RulesOverviewDrafts.Children.Add(SectionTitle(Texts.Count("rules.overview.draftsCount", overview.Drafts.Count)));
-            RulesOverviewDrafts.Children.Add(Help(Texts.T("rules.overview.draftsHint")));
+            TextBlock heading = SectionTitle(Texts.Count("rules.overview.draftsCount", overview.Drafts.Count));
+            string hint = Texts.T("rules.overview.draftsHint");
+            ToolTip.SetTip(heading, hint);
+            AutomationProperties.SetHelpText(heading, hint);
+            RulesOverviewDrafts.Children.Add(heading);
             foreach (RuleOverviewRow row in overview.Drafts) RulesOverviewDrafts.Children.Add(OverviewCard(row, draftRow: true));
         }
 
@@ -133,9 +136,10 @@ public partial class RulesPage
         // The baseline is read only: its chips are static badges (no hover, no focus, no menu), the card has no action of its own.
         RulesOverviewDefaultsTitle.Text = Texts.T("rules.overview.defaults");
         RulesOverviewDefaultsChips.Content = Chips(overview.Defaults);
-        RulesOverviewDefaultsHint.Text = Texts.T("rules.overview.defaultsHint");
+        string defaultsHint = Texts.T("rules.overview.defaultsHint");
+        ToolTip.SetTip(RulesOverviewDefaults, defaultsHint);
         AutomationProperties.SetName(RulesOverviewDefaults, Texts.T("rules.overview.defaults") + ": " + string.Join(", ", overview.Defaults.Select(chip => chip.Text)));
-        AutomationProperties.SetHelpText(RulesOverviewDefaults, RulesOverviewDefaultsHint.Text);
+        AutomationProperties.SetHelpText(RulesOverviewDefaults, defaultsHint);
 
         ApplyOverviewEmptyLayout();
         if (focused is { } target) FocusOverviewRow(target.Scope, target.Action);
@@ -272,13 +276,6 @@ public partial class RulesPage
         TextBlock title = new() { Text = text, TextWrapping = TextWrapping.Wrap };
         title.Classes.Add("section-title");
         return title;
-    }
-
-    private static TextBlock Help(string text)
-    {
-        TextBlock help = new() { Text = text, TextWrapping = TextWrapping.Wrap };
-        help.Classes.Add("workspace-help");
-        return help;
     }
 
     private (MediaRuleScope Scope, string Action)? FocusedOverviewAction()

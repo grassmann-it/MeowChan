@@ -34,7 +34,6 @@ internal static class CountCatalog
         ("admission.status.duplicate.one", "{0} already watched", "{0} bereits beobachtet"),
         ("admission.status.rejected.one", "{0} rejected", "{0} abgelehnt"),
         ("downloads.searchCount.one", "{0} result", "{0} Treffer"),
-        ("downloads.searchActive.one", "{0} result · {1}", "{0} Treffer · {1}"),
         ("downloads.searchShowBoards.one", "Show {0} matching board", "{0} passendes Board anzeigen"),
         ("downloads.searchShowThreads.one", "Show {0} matching thread", "{0} passenden Thread anzeigen"),
         ("search.count.one", "{0} result", "{0} Treffer"),

@@ -48,7 +48,7 @@ public partial class SettingsEditor
     private SearchBox? _searchBox;
     private Border? _searchPanel;
     private ListBox? _searchList;
-    private TextBlock? _searchNone, _searchKeys, _searchCurrent;
+    private TextBlock? _searchNone, _searchCurrent;
     private SettingsSearchIndex? _searchIndex;
     private string? _searchIndexLanguage;
     private bool _searchIndexPrepareQueued;
@@ -136,15 +136,11 @@ public partial class SettingsEditor
         _searchCurrent[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
         AutomationProperties.SetLiveSetting(_searchCurrent, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_searchNone, AutomationLiveSetting.Polite);
-        _searchKeys = new TextBlock { Name = "SettingsSearchKeys", Margin = new Thickness(Space(8), Space(4), Space(8), Space(2)), TextWrapping = TextWrapping.Wrap };
-        _searchKeys[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Meta");
-        _searchKeys[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
 
         var content = new StackPanel { Spacing = Space(2) };
         content.Children.Add(_searchList);
         content.Children.Add(_searchNone);
         content.Children.Add(_searchCurrent);
-        content.Children.Add(_searchKeys);
         // The one in-window overlay look (surface, edge, radius); it lies over the page right under the search field and is as wide as the field.
         _searchPanel = new Border
         {
@@ -332,9 +328,10 @@ public partial class SettingsEditor
     {
         if (_searchBox == null) return;
         _searchBox.PlaceholderText = Texts.T("settings.search.placeholder");
-        ToolTip.SetTip(_searchBox, CommandBindings.Tooltip("input.focus-settings-search"));
         if (_searchList != null) AutomationProperties.SetName(_searchList, Texts.T("settings.search.results"));
-        if (_searchKeys != null) _searchKeys.Text = Texts.T("settings.search.keys");
+        string help = CommandBindings.Tooltip("input.focus-settings-search") + Environment.NewLine + Texts.T("settings.search.keys");
+        ToolTip.SetTip(_searchBox, help);
+        AutomationProperties.SetHelpText(_searchBox, string.IsNullOrEmpty(_searchCurrent?.Text) ? help : _searchCurrent.Text + Environment.NewLine + help);
     }
 
     // The list follows the typed text (after the field's pause): no jump, no page switch, no group opened. That is Enter's job.
@@ -358,7 +355,6 @@ public partial class SettingsEditor
         _searchNone.IsVisible = hits.Count == 0;
         _searchNone.Text = Texts.T("settings.search.none", query.Trim()) + " " + Texts.T("settings.search.noneHint");
         _searchList.IsVisible = hits.Count > 0;
-        _searchKeys!.IsVisible = hits.Count > 0;
         _searchBox.ResultText = hits.Count > 0 ? Texts.Count("search.count", hits.Count) : null;
         SetSearchItems(hits);
         ShowSearchPanel();
@@ -391,7 +387,8 @@ public partial class SettingsEditor
         string value = text ?? string.Empty;
         if (!string.Equals(_searchCurrent.Text, value, StringComparison.Ordinal)) _searchCurrent.Text = value;
         _searchCurrent.IsVisible = _searchHits.Count > 0 && value.Length > 0;
-        AutomationProperties.SetHelpText(_searchBox, value.Length > 0 ? value : null);
+        string? help = ToolTip.GetTip(_searchBox) as string;
+        AutomationProperties.SetHelpText(_searchBox, value.Length > 0 ? value + Environment.NewLine + help : help);
         if (_searchList != null) AutomationProperties.SetHelpText(_searchList, _searchHits.Count > 0 && value.Length > 0 ? value : null);
     }
 

@@ -132,7 +132,8 @@ public partial class StatisticsPage : UserControl, IDisposable
     private void ApplyLanguage()
     {
         StatisticsTitle.Text = Texts.T("nav.statistics");
-        StatisticsSubtitle.Text = Texts.T("stats.subtitle");
+        ToolTip.SetTip(StatisticsTitle, Texts.T("stats.subtitle"));
+        AutomationProperties.SetHelpText(StatisticsTitle, Texts.T("stats.subtitle"));
         foreach (TextBlock end in new[] { HistoryEnd, WriteHistoryEnd, ReadHistoryEnd }) end.Text = Texts.T("stats.now");
         HistoryEmpty.Text = Texts.T("stats.sources.empty");
         if (_resetStatusKey != null) StatisticsStatus.Text = Texts.T(_resetStatusKey);

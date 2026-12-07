@@ -367,7 +367,6 @@ public sealed class PageHeaderToolbarTests
     [Theory]
     [InlineData("Desktop/Views/Plugins/PluginsPage.axaml", "PluginsPageHeader")]
     [InlineData("Desktop/Views/Status/StatusPage.axaml", "StatusPageHeader")]
-    [InlineData("Desktop/Shell/MainWindow.axaml", "DownloadsPageHeader")]
     public void WorkspacePagesUseTheToolbarHeaderPattern(string file, string name)
     {
         XElement header = Assert.Single(XDocument.Load(Root(file)).Descendants(), e => (string?)e.Attribute(X + "Name") == name);
@@ -435,22 +434,20 @@ public sealed class PageHeaderToolbarTests
         {
             string? copied = null;
             page.CopySummaryRequested += text => copied = text;
-            page.ApplyCounts(12, 812, 3);
+            page.ApplyCounts(0, 0, 0);
             window.Show();
             BooruReviewTestPlatform.Resize(window, width);
 
             PageHeader header = page.FindControl<PageHeader>("StatusPageHeader")!;
-            TrimTipTextBlock strip = page.FindControl<TrimTipTextBlock>("StatusStrip")!;
             Button more = page.FindControl<Button>("StatusMoreButton")!;
-            Assert.Equal(PageHeaderRole.Context, PageHeader.GetRole(strip));
+            Assert.DoesNotContain(header.Children, child => PageHeader.GetRole(child) == PageHeaderRole.Context);
             Assert.Equal(PageHeaderRole.LeadingTabs, PageHeader.GetRole(page.Segments));
             Assert.Equal(PageHeaderRole.More, PageHeader.GetRole(more));
             Assert.False(header.IsStacked);
             Assert.InRange(header.Bounds.Height, 1, 36);
             Assert.Equal(header.Bounds.Width, more.Bounds.Right, precision: 0);
             Assert.Equal(0, page.Segments.Bounds.Left, precision: 1);
-            Assert.True(page.Segments.Bounds.Right <= strip.Bounds.Left && strip.Bounds.Width > 0);
-            Assert.True(strip.Bounds.Right <= more.Bounds.Left);
+            Assert.True(page.Segments.Bounds.Right <= more.Bounds.Left);
             if (width >= 1280)
             {
                 foreach (TabItem tab in new[] { page.StatisticsTab, page.DiagnosticsTab, page.PerformanceTab })
@@ -464,7 +461,10 @@ public sealed class PageHeaderToolbarTests
             Assert.Contains(Texts.T("nav.status"), AutomationProperties.GetName(more));
             Assert.True(more.Focusable && more.IsTabStop);
             Assert.DoesNotContain(header.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("nav.status"));
-            Assert.Equal(page.StripText, ToolTip.GetTip(strip));
+            Assert.Equal(StatusPage.ComposeStrip(0, 0, 0, null), AutomationProperties.GetHelpText(more));
+            Assert.Contains(page.StripText, Assert.IsType<string>(ToolTip.GetTip(more)));
+            page.ApplyCounts(12, 812, 3);
+            Assert.Equal(StatusPage.ComposeStrip(12, 812, 3, null), AutomationProperties.GetHelpText(more));
             MenuFlyout menu = Assert.IsType<MenuFlyout>(more.Flyout);
             MenuItem copy = Assert.Single(menu.Items.OfType<MenuItem>());
             Assert.Equal(Texts.T("status.copySummary"), copy.Header);

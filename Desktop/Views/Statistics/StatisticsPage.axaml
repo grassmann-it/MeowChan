@@ -14,7 +14,6 @@
         <StackPanel x:Name="StatisticsContent" Margin="{DynamicResource Workspace.Inset.Page}" Spacing="{StaticResource Workspace.Space.8}">
             <StackPanel x:Name="StatisticsHeader" Classes="workspace-page-header">
                 <TextBlock x:Name="StatisticsTitle" Classes="page-title" Text="Statistics" />
-                <TextBlock x:Name="StatisticsSubtitle" Classes="muted" TextWrapping="Wrap" />
             </StackPanel>
             <Border x:Name="LoadNoticePanel" wv:WorkViewElement.Id="statistics.load-notice" Classes="workspace-warning" IsVisible="False">
                 <TextBlock x:Name="LoadNoticeText" TextWrapping="Wrap" />

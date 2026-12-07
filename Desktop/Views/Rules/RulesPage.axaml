@@ -44,21 +44,20 @@
     </UserControl.Styles>
     <Grid RowDefinitions="*,Auto">
       <!-- The page area carries the shared page inset; the footer below it runs to the window edges. -->
-      <Grid Margin="{DynamicResource Workspace.Inset.Page}" RowDefinitions="Auto,Auto,*" RowSpacing="{StaticResource Workspace.Space.8}"
+      <Grid Margin="{DynamicResource Workspace.Inset.Page}" RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.8}"
             AutomationProperties.Name="{Binding Title}">
-        <StackPanel x:Name="RulesHeader" MaxWidth="880" HorizontalAlignment="Center">
+        <controls:PageHeader x:Name="RulesHeader" MaxWidth="880" HorizontalAlignment="Center">
             <TextBlock x:Name="RulesTitle" Text="{Binding Title}" Classes="page-title workspace-plain-page-title"
-                       ToolTip.Tip="{Binding PrecedenceHint}" AutomationProperties.HelpText="{Binding PrecedenceHint}" />
-        </StackPanel>
-        <StackPanel x:Name="RulesHeaderRow" Grid.Row="1" MaxWidth="880" HorizontalAlignment="Center">
-            <StackPanel x:Name="RulesHeaderActions" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{StaticResource Workspace.Space.8}">
+                       VerticalAlignment="Center" ToolTip.Tip="{Binding PrecedenceHint}" AutomationProperties.HelpText="{Binding PrecedenceHint}" />
+            <StackPanel x:Name="RulesHeaderRow" controls:PageHeader.Role="Actions" Orientation="Horizontal"
+                        HorizontalAlignment="Right" Spacing="{StaticResource Workspace.Space.8}">
                 <!-- While the empty state is shown its Create button is the primary action. -->
                 <Button x:Name="CreateRuleButton" wv:WorkViewElement.Id="rules.overview.create" Classes="primary"
                         IsVisible="{Binding IsHeaderCreateVisible}" IsEnabled="{Binding IsEditable}" Click="OnCreateRule" />
                 <controls:HelpButton x:Name="RulesHelpButton" HelpKey="help.rules" />
             </StackPanel>
-        </StackPanel>
-        <ScrollViewer x:Name="RulesScroll" Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+        </controls:PageHeader>
+        <ScrollViewer x:Name="RulesScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="RulesContent" MaxWidth="880" HorizontalAlignment="Center" Spacing="{StaticResource Workspace.Space.12}">
                 <!-- Overview (default): saved rules by scope, unsaved drafts and the built-in baseline; rows are built in RulesPage.Overview.cs.
                      A filled overview is top-aligned (rows 0 and 2 have no height). Only the empty state is placed in the free height:
@@ -81,12 +80,11 @@
                     </controls:WorkspaceEmptyState>
                     <StackPanel x:Name="RulesOverviewDrafts" wv:WorkViewElement.Id="rules.overview.drafts" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False" />
                     <StackPanel x:Name="RulesOverviewSaved" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False" />
-                    <!-- The read-only baseline: one quiet card with its own small heading, static chips (no hover, no focus) and the hint. -->
+                    <!-- The read-only baseline uses static chips and offers its explanation on the card. -->
                     <Border x:Name="RulesOverviewDefaults" wv:WorkViewElement.Id="rules.overview.defaults" Classes="workspace-card">
                         <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                             <TextBlock x:Name="RulesOverviewDefaultsTitle" Classes="workspace-field-label" TextWrapping="Wrap" />
                             <ContentControl x:Name="RulesOverviewDefaultsChips" Focusable="False" IsTabStop="False" />
-                            <TextBlock x:Name="RulesOverviewDefaultsHint" Classes="workspace-help" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
                 </StackPanel>

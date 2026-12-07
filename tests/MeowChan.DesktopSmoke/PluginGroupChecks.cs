@@ -4,6 +4,7 @@ using Avalonia.VisualTree;
 using Ursa.Controls;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using SearchBox = MeowChan.Desktop.Controls.SearchBox;
 using MeowChan.Desktop.Plugins;
 
 namespace MeowChan.DesktopSmoke;
@@ -37,8 +38,9 @@ internal static class PluginGroupChecks
                 "Candidates of one plugin did not share a row, or an unknown candidate disappeared.");
             Require(list.Items.OfType<PluginListRow>().Where(row => row.IsGroup).Select(row => row.Group)
                 .SequenceEqual([PluginListGroup.Chans, PluginListGroup.Other]), "The grouped plugin order is incorrect.");
-            Require(page.FindControl<TextBlock>("PluginsCount")!.Text == Texts.T("plugins.list.results", expectedRowCount, expectedRowCount),
-                "The header did not count plugin and candidate rows.");
+            SearchBox search = page.FindControl<SearchBox>("PluginListSearch")!;
+            Require(search.ResultText == null && Equals(ToolTip.GetTip(search), Texts.T("plugins.list.results", expectedRowCount, expectedRowCount)),
+                "The unfiltered count is missing from the search tooltip or duplicated in the field.");
             page.Select(PluginUxFixture.SourceKey);
             string? sourceRow = list.Current?.Id;
             // The detail lists both files; choosing the other one shows its entry while the card stays the same.

@@ -147,7 +147,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         MenuItem lastResults = Assert.Single(menu.Items.OfType<MenuItem>(), item =>
             AutomationProperties.GetAutomationId(item) == "DownloadsLastAdmissionResults");
         Assert.False(lastResults.IsVisible);
-        Assert.Single(menu.Items.OfType<Separator>(), separator => separator.IsVisible);
+        Assert.Equal(2, menu.Items.OfType<Separator>().Count(separator => separator.IsVisible));
         MenuItem archiveOnce = Assert.Single(menu.Items.OfType<MenuItem>(), item =>
             AutomationProperties.GetAutomationId(item) == "DownloadsArchiveThreadOnce");
         Assert.Equal(Texts.T("downloads.archiveOnce.menu"), archiveOnce.Header);
@@ -210,7 +210,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
 
         menu.ShowAt(menuButton);
         Assert.True(lastResults.IsVisible && lastResults.IsEnabled);
-        Assert.Equal(2, menu.Items.OfType<Separator>().Count(separator => separator.IsVisible));
+        Assert.Equal(3, menu.Items.OfType<Separator>().Count(separator => separator.IsVisible));
         Assert.Null(ToolTip.GetTip(lastResults));
         lastResults.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         menu.Hide();
@@ -277,60 +277,61 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     });
 
     [Theory]
-    [InlineData(800)]
-    [InlineData(1280)]
-    [InlineData(1920)]
-    public void DownloadsShowResultContextAndOnePageMenu(double width) => RunWithGrid(fixture =>
+    [InlineData(800, "en")]
+    [InlineData(1280, "de")]
+    [InlineData(1920, "fr")]
+    public void DownloadsStartWithOneIntakeRowAndKeepTheCountInTheTab(double width, string language) => RunWithGrid(fixture =>
     {
         fixture.ShowThreads([Thread(1)]);
         BooruReviewTestPlatform.Resize(fixture.Window, width);
         fixture.Layout();
-        PageHeader header = fixture.Find<PageHeader>("DownloadsPageHeader");
-        TrimTipTextBlock context = fixture.Find<TrimTipTextBlock>("DownloadsHeaderContext");
+        Grid body = fixture.Find<Grid>("WorkspaceBody");
+        Grid intake = fixture.Find<Grid>("DownloadsIntake");
+        TextBox input = fixture.Find<TextBox>("UrlInput");
         TextBlock heading = fixture.Find<TextBlock>("DownloadsAccessibleHeading");
-        Button more = fixture.Find<Button>("DownloadsPageMenuButton");
+        Button more = fixture.Find<Button>("DownloadsIntakeMenuButton");
         string pageName = Texts.T("nav.downloads");
 
-        Assert.False(header.IsStacked);
-        Assert.InRange(header.Bounds.Height, 1, 36);
-        Assert.Same(more, Assert.Single(header.Children.OfType<Button>()));
-        Assert.Equal(header.Bounds.Width, more.Bounds.Right, precision: 0);
-        Assert.Equal(Texts.Count("downloads.searchCount", 1), context.Text);
-        Assert.Contains(pageName, AutomationProperties.GetName(more));
-        Assert.DoesNotContain(header.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == pageName);
+        Assert.Null(fixture.Window.FindControl<Control>("DownloadsPageHeader"));
+        Assert.InRange(intake.TranslatePoint(default, body)!.Value.Y, 0, 1);
+        Assert.Equal(input.Bounds.Height, intake.Bounds.Height, precision: 0);
+        Assert.Same(more, Assert.Single(intake.Children.OfType<Button>(), button => button.Flyout is MenuFlyout));
+        Assert.Equal(intake.Bounds.Width, more.Bounds.Right, precision: 0);
+        Assert.InRange(Math.Abs(CenterY(more, fixture.Window) - CenterY(input, fixture.Window)), 0, 1);
+        Assert.Equal(Texts.T("downloads.threadsCount", 1), fixture.Find<TabItem>("ThreadsTab").Header);
+        Assert.Equal(Texts.T("workview.pageActions", pageName), AutomationProperties.GetName(more));
+        Assert.Equal(AutomationProperties.GetName(more), ToolTip.GetTip(more));
+        Assert.Equal(pageName, AutomationProperties.GetName(body));
         Assert.Equal(pageName, ControlAutomationPeer.CreatePeerForElement(heading).GetName());
         Assert.Equal(1, AutomationProperties.GetHeadingLevel(heading));
+        Assert.Equal(0, heading.Opacity);
         Assert.Equal(0, heading.Bounds.Height);
 
-        string full = string.Join(" · ", Enumerable.Repeat("812 results", 80));
-        context.Text = full;
-        fixture.Layout();
-        Assert.True(context.IsTrimmed);
-        Assert.Equal(full, ToolTip.GetTip(context));
         return Task.CompletedTask;
-    });
+    }, language: language);
 
     [Fact]
-    public void DownloadsPageManagementAndIntakeHaveSeparateMenuOwners() => RunWithGrid(fixture =>
+    public void DownloadsMoreGroupsIntakeAndPageActionsAndRestoresFocus() => RunWithGrid(fixture =>
     {
         Button intake = fixture.Find<Button>("DownloadsIntakeMenuButton");
-        Button page = fixture.Find<Button>("DownloadsPageMenuButton");
-        Assert.True(page.IsEffectivelyVisible && page.Focusable);
-        Assert.NotEqual(AutomationProperties.GetName(intake), AutomationProperties.GetName(page));
-        var management = Assert.IsType<MenuFlyout>(page.Flyout);
+        Assert.True(intake.IsEffectivelyVisible && intake.Focusable);
+        Assert.Null(fixture.Window.FindControl<Button>("DownloadsPageMenuButton"));
+        var menu = Assert.IsType<MenuFlyout>(intake.Flyout);
+        Control[] managementGroup = menu.Items.OfType<Control>().TakeLast(4).ToArray();
+        Assert.True(Assert.IsType<Separator>(managementGroup[0]).IsVisible);
         Assert.Equal(new[] { "DownloadsRecheckSettings", "DownloadsManageStorage", "DownloadsConfirmStorage" },
-            management.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId));
-        var inputOptions = Assert.IsType<MenuFlyout>(intake.Flyout);
-        Assert.Contains(inputOptions.Items.OfType<MenuItem>(),
+            managementGroup.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId));
+        Assert.Contains(menu.Items.OfType<MenuItem>(),
             item => AutomationProperties.GetAutomationId(item) == "DownloadsCollectLinks");
-        Assert.Contains(inputOptions.Items.OfType<MenuItem>(),
+        Assert.Contains(menu.Items.OfType<MenuItem>(),
             item => AutomationProperties.GetAutomationId(item) == "DownloadsLastAdmissionResults");
-        Assert.Empty(inputOptions.Items.OfType<MenuItem>().Intersect(management.Items.OfType<MenuItem>()));
-        Click(fixture, page);
-        Assert.True(management.IsOpen && !inputOptions.IsOpen);
-        Press(fixture, TopLevel.GetTopLevel(management.Items.OfType<MenuItem>().First())!, new KeyGesture(Key.Escape));
-        Assert.False(management.IsOpen);
-        Assert.True(page.IsKeyboardFocusWithin);
+        Click(fixture, intake);
+        Assert.True(menu.IsOpen);
+        MenuItem recheck = Assert.IsType<MenuItem>(managementGroup[1]);
+        Assert.True(recheck.IsEnabled && recheck.Focus(NavigationMethod.Tab));
+        Press(fixture, TopLevel.GetTopLevel(recheck)!, new KeyGesture(Key.Escape));
+        Assert.False(menu.IsOpen);
+        Assert.True(intake.IsKeyboardFocusWithin);
 
         return Task.CompletedTask;
     });

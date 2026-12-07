@@ -37,6 +37,7 @@ public partial class ArchivePage
         {
             ArchiveReaderStatus.Text = string.Empty;
         }
+        ReaderHeaderMetadataLine.IsVisible = detail != null;
         ToolTip.SetTip(ArchiveReaderStatus, detail == null ? null : detail + Environment.NewLine + Texts.T("archive.partial"));
         AutomationProperties.SetHelpText(ArchiveReaderStatus, detail ?? string.Empty);
         RefreshReaderWindowThreadTitle();

@@ -31,11 +31,13 @@ public sealed class AboutQuickWinTests : IDisposable
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
 
-            TextBlock tagline = window.FindControl<TextBlock>("TaglineText")!;
+            TextBlock description = window.FindControl<TextBlock>("DescriptionText")!;
             SelectableTextBlock version = window.FindControl<SelectableTextBlock>("VersionText")!;
             Button openLogFolder = window.FindControl<Button>("OpenLogFolderButton")!;
             TextBox licenseText = window.FindControl<TextBox>("LicenseFullText")!;
-            Assert.Equal(FontStyle.Normal, tagline.FontStyle);
+            Assert.Equal(FontStyle.Normal, description.FontStyle);
+            Assert.Equal(Texts.T("shell.subtitle"), ToolTip.GetTip(description));
+            Assert.Null(window.FindControl<TextBlock>("TaglineText"));
             Assert.Contains("tnum", version.Classes);
             Assert.Equal("folder", IconButtons.KeyOf(openLogFolder));
             Assert.Contains("mono", licenseText.Classes);

@@ -488,24 +488,19 @@ public sealed class PerformancePageTests
             Assert.Equal(VerticalAlignment.Center, half.VerticalAlignment);
         }
 
-        Assert.Contains("workspace-meta", page.FindControl<TextBlock>("RecordingTrayHintText")!.Classes);
+        Assert.Equal(Texts.T("perf.recording.trayNote"), ToolTip.GetTip(page.FindControl<TextBlock>("RecordingSummaryText")!));
         Assert.Contains("workspace-meta", page.FindControl<TextBlock>("VerificationStateText")!.Classes);
         Assert.Equal(TextWrapping.Wrap, page.FindControl<TextBlock>("RecheckRoundValue")!.TextWrapping);
         Assert.Equal(TextWrapping.Wrap, page.FindControl<TextBlock>("RecheckBudgetValue")!.TextWrapping);
     });
 
     [Fact]
-    public void StatusStripCentersInHeaderAndDiagnosticsBadgeUsesWarningColorsInLightAndDark() => Run(() =>
+    public void DiagnosticsBadgeUsesWarningColorsInLightAndDark() => Run(() =>
     {
         StatusPage status = new();
         using PageHostWindow window = new(status);
         try
         {
-            TextBlock strip = status.FindControl<TextBlock>("StatusStrip")!;
-            Assert.Equal(PageHeaderRole.Context, PageHeader.GetRole(strip));
-            Assert.Equal(VerticalAlignment.Center, strip.VerticalAlignment);
-            Assert.Equal(default, strip.Margin);
-
             StackPanel diagnosticsHeader = Assert.IsType<StackPanel>(status.DiagnosticsTab.Header);
             Assert.Equal(WorkspaceMetrics.Space8, diagnosticsHeader.Spacing);
             Border badge = Assert.IsType<Border>(diagnosticsHeader.Children[1]);
@@ -558,7 +553,8 @@ public sealed class PerformancePageTests
 
             status.SetPerformanceAvailable(true);
             Assert.True(status.PerformanceTab.IsEnabled);
-            Assert.Null(ToolTip.GetTip(status.PerformanceTab));
+            Assert.Equal(Texts.T("perf.subtitle"), ToolTip.GetTip(status.PerformanceTab));
+            Assert.Equal(Texts.T("perf.subtitle"), AutomationProperties.GetHelpText(status.PerformanceTab));
 
             Assert.Equal("performance", MainWindow.ShellKeyContext(null, MainWindow.WorkspacePage.Status, false, false, StatusSegment.Performance));
         }

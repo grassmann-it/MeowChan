@@ -139,7 +139,7 @@ public partial class ArchivePage
     private void UpdateArchiveResultsCount()
     {
         ArchiveResultsCount.Text = Texts.Count("downloads.searchCount", _listTotal);
-        ArchiveResultsCount.IsVisible = _listLoaded;
+        ArchiveResultsCount.IsVisible = _listLoaded && _listTotal > 0;
     }
 
     private void OnArchivePageMenuClick(object? sender, RoutedEventArgs e)
