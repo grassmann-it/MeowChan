@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -233,13 +234,15 @@ public partial class ArchivePage
                 run();
             }
             bool CanRun() => Ready() && enabled();
-            Button button;
-            if (label == null) button = CommandBindings.CreateButton(commandId, Execute, CanRun, why, iconWithLabel: true);
-            else
+            Button button = new()
             {
-                button = new Button { Command = new DelegateCommand(Execute, CanRun) };
-                CommandBindings.ApplyLabeled(button, commandId, label);
-            }
+                Command = new DelegateCommand(Execute, CanRun),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Center
+            };
+            CommandBindings.ApplyLabeled(button, commandId, label ?? CommandCatalog.Label(commandId),
+                tip => why?.Invoke() is { } reason ? tip + " · " + reason : tip, wrapLabel: true);
             button.Classes.Add("subtle");
             return button;
         }
@@ -265,7 +268,7 @@ public partial class ArchivePage
     {
         private const double Inset = WorkspaceMetrics.SectionInset;
         private readonly bool _daysOnly;
-        private readonly ThreeWayToggle _tabs = new() { IsEnabled = false };
+        private readonly ThreeWayToggle _tabs = new(equalWidth: true) { IsEnabled = false };
         private readonly Panel _body = new();
         private readonly TextBlock _status = new() { Classes = { "workspace-meta" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         private readonly StackPanel _loaded = new() { Spacing = WorkspaceMetrics.Space12, IsVisible = false };
@@ -310,9 +313,9 @@ public partial class ArchivePage
 
             if (!daysOnly)
             {
-                _tabs.First.Content = Texts.T("readerThreadInfo.tab.overview");
-                _tabs.Second.Content = Texts.T("readerThreadInfo.tile.media");
-                _tabs.Third.Content = Texts.T("readerThreadInfo.tile.links");
+                SetTabLabel(_tabs.First, Texts.T("readerThreadInfo.tab.overview"));
+                SetTabLabel(_tabs.Second, Texts.T("readerThreadInfo.tile.media"));
+                SetTabLabel(_tabs.Third, Texts.T("readerThreadInfo.tile.links"));
                 _tabs.HorizontalAlignment = HorizontalAlignment.Stretch;
                 _tabs.Margin = new Thickness(Inset, 0, Inset, WorkspaceMetrics.Space8);
                 AutomationProperties.SetName(_tabs, Texts.T("readerThreadInfo.tabs"));
@@ -363,8 +366,8 @@ public partial class ArchivePage
             Control linksView = BuildLinksView(info);
             _views = [overviewView, mediaView, linksView];
             foreach (Control view in _views) _loaded.Children.Add(view);
-            _tabs.Second.Content = Texts.T("readerThreadInfo.media", info.Media.Count);
-            _tabs.Third.Content = Texts.T("readerThreadInfo.links", info.Links.Count);
+            SetTabLabel(_tabs.Second, Texts.T("readerThreadInfo.media", info.Media.Count));
+            SetTabLabel(_tabs.Third, Texts.T("readerThreadInfo.links", info.Links.Count));
             _tabs.IsEnabled = true;
             _loaded.IsVisible = true;
             ShowTab(_tabs.SelectedIndex);
@@ -387,6 +390,14 @@ public partial class ArchivePage
         private void ShowTab(int index)
         {
             for (int position = 0; position < _views.Length; position++) _views[position].IsVisible = position == index;
+        }
+
+        private static void SetTabLabel(ToggleButton tab, string label)
+        {
+            tab.HorizontalContentAlignment = HorizontalAlignment.Center;
+            tab.Content = new TextBlock { Text = label, TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                TextAlignment = Avalonia.Media.TextAlignment.Center };
+            AutomationProperties.SetName(tab, label);
         }
 
         private ThreadInfoListPane NewList(string listId, string name, string jumpId)
@@ -443,7 +454,8 @@ public partial class ArchivePage
 
             if (_actions.Length > 0)
             {
-                WrapPanel actions = new() { ItemSpacing = WorkspaceMetrics.Space4, LineSpacing = WorkspaceMetrics.Space4 };
+                UniformGrid actions = new() { Columns = 2,
+                    ColumnSpacing = WorkspaceMetrics.Space8, RowSpacing = WorkspaceMetrics.Space4 };
                 foreach (Button action in _actions) actions.Children.Add(action);
                 AutomationProperties.SetAutomationId(actions, "ReaderThreadInfoActions");
                 view.Children.Add(actions);

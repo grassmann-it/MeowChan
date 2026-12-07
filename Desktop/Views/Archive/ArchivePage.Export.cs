@@ -337,8 +337,12 @@ public partial class ArchivePage
         Control<Button>("ArchiveExportBrowse").IsEnabled = ready && !UpdatingExport;
         Control<Button>("ArchiveExportAssociate").IsEnabled = ready && HasSelectedExportHistory;
         Control<Button>("ArchiveExportLegacyFind").IsEnabled = ready;
-        Control<Button>("ArchiveExportLegacyAssociate").IsEnabled = ready && Control<ComboBox>("ArchiveExportLegacy").SelectedItem != null && ExportHistory != null;
-        Control<ComboBox>("ArchiveExportLegacy").IsEnabled = ready;
+        ComboBox legacy = Control<ComboBox>("ArchiveExportLegacy");
+        legacy.IsEnabled = ready;
+        legacy.IsVisible = legacy.ItemCount > 0;
+        Button legacyAssociate = Control<Button>("ArchiveExportLegacyAssociate");
+        legacyAssociate.IsVisible = legacy.IsVisible;
+        legacyAssociate.IsEnabled = ready && legacy.SelectedItem != null && ExportHistory != null;
         Control<Button>("ArchiveExportPrevious").IsEnabled = ready && HasSelectedExportInspection;
         bool known = SelectedExportDestination != null;
         Control<ComboBox>("ArchiveExportHistory").IsVisible = known;
@@ -354,7 +358,6 @@ public partial class ArchivePage
         Control<CheckBox>("ArchiveExportMedia").IsEnabled = ready;
         Control<CheckBox>("ArchiveExportBackup").IsEnabled = ready;
         Control<CheckBox>("ArchiveExportBackup").IsVisible = UpdatingExport;
-        Control<TextBlock>("ArchiveExportBackupHint").IsVisible = UpdatingExport;
         Control<Button>("ArchiveExportOpen").IsEnabled = ready && PublishedExportDirectory != null;
         Control<Button>("ArchiveExportClose").IsEnabled = !_exportFinalizing;
         Control<Button>("ArchiveExportHeaderClose").IsEnabled = !_exportFinalizing;

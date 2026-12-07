@@ -5,12 +5,12 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
 
-// AP7: one "Export…" dialog for threads. Its header chooses the format (HTML page or link list) and
+// AP7: one "Export…" dialog for threads. Its first section chooses the format (HTML page or link list) and
 // the scope (this thread, the selected threads or every match of the applied search); every entry
 // point opens it preselected. The HTML work itself is unchanged; the link list keeps its own review
 // window (consent text, create-only writer), reached from here.
@@ -49,7 +49,9 @@ public partial class ArchivePage
         _exportScopeField = RegisterExportChoice(new ExportChoiceField("ArchiveExportScope"));
         _exportFormatField.Chosen += async value => await OnExportFormatChosenAsync((ExportFormat)value);
         _exportScopeField.Chosen += async value => await OnExportScopeChosenAsync((ExportScope)value);
-        WrapPanel row = ExportName(new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 16, LineSpacing = 8 }, "ArchiveExportChoices");
+        Grid row = ExportName(new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"),
+            ColumnSpacing = WorkspaceMetrics.Space12 }, "ArchiveExportChoices");
+        Grid.SetColumn(_exportScopeField, 1);
         row.Children.Add(_exportFormatField);
         row.Children.Add(_exportScopeField);
         return row;
@@ -123,23 +125,24 @@ public partial class ArchivePage
 
     private static readonly string[] HtmlOnlyExportControls =
     {
-        "ArchiveExportTargetLabel", "ArchiveExportDestination", "ArchiveExportBrowse", "ArchiveExportMedia", "ArchiveExportOpen", "ArchiveExportWebCopy"
+        "ArchiveExportTargetSection", "ArchiveExportOptionsSection", "ArchiveExportDestination", "ArchiveExportBrowse",
+        "ArchiveExportMedia", "ArchiveExportOpen"
     };
     private static readonly string[] ConditionalHtmlExportControls =
     {
         "ArchiveExportHistoryLabel", "ArchiveExportHistory", "ArchiveExportNew", "ArchiveExportUpdate", "ArchiveExportPrevious",
-        "ArchiveExportAssociate", "ArchiveExportLegacySection", "ArchiveExportBackup", "ArchiveExportBackupHint"
+        "ArchiveExportAssociate", "ArchiveExportLegacySection", "ArchiveExportBackup"
     };
 
-    // Runs at the end of UpdateExportActions: the link list shows only its explanation and the review action.
+    // The link list hands off destination and consent to the review dialog.
     private void ApplyExportFormat()
     {
         bool html = _exportFormat == ExportFormat.Html;
         foreach (string name in HtmlOnlyExportControls) Control<Control>(name).IsVisible = html;
         if (!html) foreach (string name in ConditionalHtmlExportControls) Control<Control>(name).IsVisible = false;
-        // The extras section is on the dialog only while one of its parts is (a link list or a collection can leave none).
+        // The history section is only useful when this scope has a previous export.
         Expander options = Control<Expander>("ArchiveExportMoreOptions");
-        options.IsVisible = html && ((Panel)options.Content!).Children.Any(child => child.IsVisible);
+        options.IsVisible = html && Control<ComboBox>("ArchiveExportHistory").IsVisible;
         OpenExportOptionsForUpdate();
         Button start = Control<Button>("ArchiveExportStart");
         Button close = Control<Button>("ArchiveExportClose");

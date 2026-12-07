@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -152,6 +153,105 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         {
             Texts.Initialize();
             Texts.SetLanguage(previousLanguage);
+        }
+    }, timeout: CaseDeadline);
+
+    [Theory]
+    [InlineData(640, "ru")]
+    [InlineData(1280, "de")]
+    public void ThreadOverviewAndExportSectionsFitTheirSurfaces(int width, string language) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        try
+        {
+            await WithSeededShellAsync(width, language, async (window, thread, _) =>
+            {
+                Click(Find<Button>(window, "ArchiveNavigationButton"));
+                ArchivePage page = window.ArchivePage;
+                await BooruTestSupport.WaitAsync(() => !page.IsBusy, "the populated archive");
+                await page.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline);
+                await page.MediaLoadTask.WaitAsync(Deadline);
+                Layout(window);
+                page.OpenReaderThreadInfo(Find<Button>(page, "ReaderThreadInfoOpen"), ArchivePage.ThreadInfoPage.Overview);
+                Control surface = Assert.IsAssignableFrom<Control>(page.ReaderThreadInfoContent);
+                ThreeWayToggle tabs = Part<ThreeWayToggle>(surface, "ReaderThreadInfoTabs");
+                await BooruTestSupport.WaitAsync(() => tabs.IsEffectivelyEnabled && tabs.Bounds.Width > 0, "the loaded thread overview");
+                TopLevel popup = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(surface));
+                popup.UpdateLayout();
+                ToggleButton[] segments = [tabs.First, tabs.Second, tabs.Third];
+                Assert.All(segments, tab => Assert.InRange(tab.Bounds.Width + tab.Margin.Left,
+                    tabs.Bounds.Width / 3 - 1, tabs.Bounds.Width / 3 + 1));
+                Assert.InRange(tabs.First.Bounds.Left, -1, 1);
+                Assert.InRange(tabs.Third.Bounds.Right, tabs.Bounds.Width - 1, tabs.Bounds.Width + 1);
+                Assert.Equal(tabs.Margin.Left + tabs.Margin.Right, surface.Bounds.Width - tabs.Bounds.Width, precision: 0);
+
+                UniformGrid actions = Part<UniformGrid>(surface, "ReaderThreadInfoActions");
+                Button[] buttons = actions.Children.OfType<Button>().ToArray();
+                Assert.Equal(4, buttons.Length);
+                for (int i = 0; i < buttons.Length; i++)
+                {
+                    Assert.True(buttons[i].IsEffectivelyVisible && buttons[i].Bounds.Width > 0);
+                    Assert.InRange(buttons[i].Bounds.Width, buttons[0].Bounds.Width - 1, buttons[0].Bounds.Width + 1);
+                    Assert.Equal(buttons[i % 2].Bounds.Left, buttons[i].Bounds.Left, precision: 0);
+                    Assert.Equal(buttons[i / 2 * 2].Bounds.Top, buttons[i].Bounds.Top, precision: 0);
+                }
+                CheckClips(popup, "/ReaderThreadInfo/", "Thread-Übersicht");
+                Click(tabs.Third);
+                Assert.Equal(2, tabs.SelectedIndex);
+                Assert.False(actions.IsEffectivelyVisible);
+                Assert.True(page.TryDismissOverlay());
+
+                await page.OpenExportForThreadAsync(thread.Summary.Id, null).WaitAsync(Deadline);
+                Layout(window);
+                Control exportDialog = Find<Control>(page, "ArchiveExportDialog");
+                Assert.True(exportDialog.IsEffectivelyVisible);
+                Expander legacy = Assert.IsType<Expander>(page.FindControl<Control>("ArchiveExportLegacySection"));
+                Assert.True(legacy.IsEffectivelyVisible);
+                Assert.False(legacy.IsExpanded);
+                Assert.False(page.FindControl<ComboBox>("ArchiveExportLegacy")!.IsVisible);
+                Assert.False(page.FindControl<Button>("ArchiveExportLegacyAssociate")!.IsVisible);
+                Control destination = page.FindControl<TextBox>("ArchiveExportDestination")!;
+                Button browse = page.FindControl<Button>("ArchiveExportBrowse")!;
+                Button open = page.FindControl<Button>("ArchiveExportOpen")!;
+                Button close = page.FindControl<Button>("ArchiveExportClose")!;
+                Button export = page.FindControl<Button>("ArchiveExportStart")!;
+                Rect path = InDialog(destination), picker = InDialog(browse);
+                Assert.InRange(Math.Abs(path.Center.Y - picker.Center.Y), 0, 1);
+                Assert.True(path.Width > 0 && picker.Width > 0 && path.Right < picker.Left);
+                Rect openFolder = InDialog(open);
+                Assert.True(openFolder.Right < Math.Min(InDialog(close).Left, InDialog(export).Left));
+                Assert.True(export.Classes.Contains("primary"));
+                CheckClips(window, "/ArchiveExportDialog/", "Export");
+                Assert.True(page.TryDismissOverlay());
+
+                Rect InDialog(Control control)
+                {
+                    Assert.True(control.IsEffectivelyVisible && control.Bounds.Width > 0 && control.Bounds.Height > 0, control.Name);
+                    var bounds = new Rect(control.TranslatePoint(default, exportDialog)!.Value, control.Bounds.Size);
+                    Assert.True(new Rect(exportDialog.Bounds.Size).Inflate(1).Contains(bounds), control.Name);
+                    return bounds;
+                }
+            });
+        }
+        finally
+        {
+            Texts.Initialize();
+            Texts.SetLanguage(previousLanguage);
+        }
+
+        static T Part<T>(Control parent, string id) where T : Control => Assert.Single(parent.GetVisualDescendants()
+            .OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
+
+        void CheckClips(TopLevel root, string path, string state)
+        {
+            List<string> findings = [];
+            VisualClipGuard.Inspect(root, clip =>
+            {
+                if (clip.Path.Contains(path, StringComparison.Ordinal))
+                    findings.Add(VisualClipGuard.TableRow("Archiv", state, width, language, clip));
+            });
+            Assert.True(findings.Count == 0, TableHeader + "\n" + string.Join("\n", findings));
         }
     }, timeout: CaseDeadline);
 

@@ -159,7 +159,10 @@ public partial class ArchivePage
     private void RenderExportStatusText()
     {
         if (_exportCard == null) return;
-        Control<TextBlock>("ArchiveExportStatus").Text = _exportStatusText.Render();
+        string rendered = _exportStatusText.Render();
+        Control<ScrollViewer>("ArchiveExportFooterStatus").IsVisible = !string.IsNullOrEmpty(rendered)
+            || Control<Ursa.Controls.LoadingIcon>("ArchiveExportLoading").IsVisible;
+        Control<TextBlock>("ArchiveExportStatus").Text = rendered;
     }
 
     private void RenderExportErrorText()

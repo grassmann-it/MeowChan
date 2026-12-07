@@ -3,17 +3,21 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan;
 
 /// <summary>
-/// One labelled choice in the header of the shared "Export…" dialog: the format or the scope.
+/// One labelled choice in the shared "Export…" dialog: the format or the scope.
 /// Several options show a drop-down; a single option is plain text, so a fixed choice never looks
-/// like an input and the header grows no controls the user cannot use (progressive disclosure).
+/// like an input.
 /// </summary>
-internal sealed class ExportChoiceField : DockPanel
+internal sealed class ExportChoiceField : StackPanel
 {
     internal sealed record Option(object Value, string Label)
     {
@@ -26,14 +30,15 @@ internal sealed class ExportChoiceField : DockPanel
     internal ExportChoiceField(string name)
     {
         Name = name + "Field";
-        HorizontalSpacing = 8;
+        Classes.Add("workspace-field");
         _label.Name = name + "Label";
-        Box = new ComboBox { Name = name, MinWidth = 160, MaxWidth = 320, VerticalAlignment = VerticalAlignment.Center };
-        // The label docks left; the value fills the rest, so a long fixed scope wraps instead of clipping.
-        Fixed = new TextBlock { Name = name + "Fixed", VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold,
-            TextWrapping = TextWrapping.Wrap };
-        SetDock(_label, Dock.Left);
-        _label.Classes.Add("workspace-meta");
+        Box = new ComboBox { Name = name, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
+        Box.SelectionBoxItemTemplate = new FuncDataTemplate<Option>((option, _) =>
+            new TrimTipTextBlock { Text = option?.Label });
+        Fixed = new TextBlock { Name = name + "Fixed", FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap,
+            Padding = new Thickness(0, WorkspaceMetrics.Space8),
+            [!MinHeightProperty] = new DynamicResourceExtension("Workspace.Layout.ControlHeight.Active") };
+        _label.Classes.Add("workspace-field-label");
         AutomationProperties.SetLabeledBy(Box, _label);
         AutomationProperties.SetLabeledBy(Fixed, _label);
         Children.Add(_label);
