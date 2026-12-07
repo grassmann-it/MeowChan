@@ -5155,6 +5155,7 @@
     "booru.media.tags.search.copied": "Okno Danbooru teď není k dispozici. Místo toho byl zkopírován dotaz: {0}",
     "media.menu.reason.notSaved": "Žádná uložená verze tohoto mediálního souboru není k dispozici.",
     "media.menu.reason.unavailable": "Zde teď není k dispozici.",
+    "media.menu.reason.contentBlocked": "Přístup k tomuto médiu je zablokován.",
     "media.menu.reason.notInSequence": "Tento soubor je skryt aktuálním filtrem, takže na něm galerii nelze otevřít.",
     "media.menu.reason.severalSelected": "Je vybráno několik položek. Pro tuto akci vyberte jedinou položku.",
     "media.menu.reason.severalPosts": "Tento uložený soubor patří k několika příspěvkům. Použijte tuto akci z příspěvku, který máte na mysli.",

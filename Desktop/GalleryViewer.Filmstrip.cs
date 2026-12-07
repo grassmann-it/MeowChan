@@ -79,7 +79,6 @@ internal sealed partial class GalleryViewer
         {
             if (_terminalRetirement || _viewerInteractionStopped || !_interactionAvailable
                 || _filmstrip.CurrentIndex < 0 || !_next.IsEnabled) return;
-            CancelFilmstripContextRequest();
             _browseQueue.Clear();
             _navigationPending = true;
             LoadMoreRequested?.Invoke();
@@ -307,26 +306,6 @@ internal sealed partial class GalleryViewer
     private bool CanPeekFilmstrip => IsGalleryWindowActive && _interactionAvailable && !HasGalleryDialog && !HasGalleryPopup
         && !_dragging && _pressedPointers.Count == 0 && _lastPointer?.Captured == null && !_helpOpen && FilmstripPeeksAtTop;
 
-    private GalleryEntry? _filmstripContextTarget;
-    private int _filmstripContextRequest;
-    private bool _preserveFilmstripContextRequest;
-
-    private void CancelFilmstripContextRequest()
-    {
-        _filmstripContextTarget = null;
-        ++_filmstripContextRequest;
-    }
-
-    private void CompleteFilmstripContextRequest(GalleryEntry entry, int request)
-    {
-        if (request != _filmstripContextRequest || _filmstripContextTarget is not { } target
-            || target.Key != entry.Key || _entry?.Key != entry.Key || _mediaFailed
-            || _terminalRetirement || _viewerInteractionStopped || !_interactionAvailable
-            || _sessionCancellation.IsCancellationRequested) return;
-        _filmstripContextTarget = null;
-        ShowMediaMenu(anchor: _filmstrip);
-    }
-
     // ---- keyboard and commands ----
 
     // Called from the gallery's key routing after the check that the key is not typed into a text field.
@@ -352,37 +331,35 @@ internal sealed partial class GalleryViewer
         UpdateFilmstripPlacement();
     }
 
+    private GalleryEntry? _filmstripActivationTarget;
+
     // A click or Home/End on a tile asks the shell for the same relative move the arrows use, so the list, the preload and the
     // favourite state keep one owner.
     private void OnFilmstripTileActivated(int index)
     {
-        if (!_preserveFilmstripContextRequest) CancelFilmstripContextRequest();
-        if (_terminalRetirement || _viewerInteractionStopped || !_interactionAvailable || _filmstrip.CurrentIndex < 0) return;
+        if (_terminalRetirement || _viewerInteractionStopped || !_interactionAvailable || _filmstrip.CurrentIndex < 0
+            || _filmstrip.EntryAt(index) is not { } entry || entry.Attachment?.IsDeleted == true || AllowsMedia?.Invoke(entry) == false) return;
         int delta = index - _filmstrip.CurrentIndex;
         if (delta == 0) { FocusGallerySurface(); return; }
         if (!(delta < 0 ? _galleryPreviousAvailable : _galleryNextAvailable)) return;
+        if (_navigationPending && ReferenceEquals(_filmstripActivationTarget, entry)) return;
+        _filmstripActivationTarget = entry;
         _navigationPending = true; // No old-media timer while the shell resolves the entry.
         MoveRequested?.Invoke(delta);
     }
 
-    // A right-click on a tile: the media menu of that tile's medium (the shown one's own menu when it is the shown tile). The menu belongs to the
-    // medium that is shown now; another navigation retires it.
-    private void OnFilmstripTileContextRequested(int index)
+    // The menu owns the clicked or focused tile without changing the displayed medium.
+    private void OnFilmstripTileContextRequested(int index, bool keyboard)
     {
         if (_terminalRetirement || _viewerInteractionStopped || !_interactionAvailable || _filmstrip.EntryAt(index) is not { } entry) return;
-        CancelFilmstripContextRequest();
-        if (index == _filmstrip.CurrentIndex) { ShowMediaMenu(anchor: _filmstrip); return; }
-        _filmstripContextTarget = entry;
-        _preserveFilmstripContextRequest = true;
-        try { OnFilmstripTileActivated(index); }
-        finally { _preserveFilmstripContextRequest = false; }
+        ShowMediaMenu(entry, _filmstrip, keyboard, stripIndex: index);
     }
 
     private void RetireFilmstrip()
     {
-        CancelFilmstripContextRequest();
         GalleryControlTransfer.Cancel(_filmstrip);
         _filmstripPeek = false;
+        _filmstripActivationTarget = null;
         _filmstrip.IsVisible = false;
         _filmstrip.Retire();
     }

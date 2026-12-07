@@ -308,10 +308,14 @@ public sealed class DownloadsInspectorUx5Tests
 
             window.UpdateLayout();
             ListBoxItem localRow = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(1));
+            ContentControl gallery = window.FindControl<ContentControl>("GalleryHost")!;
+            bool ShowsLocalFinding() => gallery.IsVisible && gallery.Content is GalleryViewer viewer
+                && viewer.CurrentEntry?.Key.Thread == BooruMediaIdentity.Thread(localKey);
+            void CloseGallery() => Assert.Single(Assert.IsType<GalleryViewer>(gallery.Content).GetGalleryVisualDescendants().OfType<Button>(),
+                button => button.Name == "GalleryClose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             localRow.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-            await BooruTestSupport.WaitAsync(() => window.MediaPageForTests is { IsEffectivelyVisible: true } media
-                && media.CurrentFilter().Thread == BooruMediaIdentity.Thread(localKey),
-                "Enter on a local finding opened its original in Media");
+            await BooruTestSupport.WaitAsync(ShowsLocalFinding, "Enter opened the local finding’s original in the gallery");
+            CloseGallery();
             Assert.Equal(0, search.Requests);
 
             window.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -321,8 +325,9 @@ public sealed class DownloadsInspectorUx5Tests
             ListBoxItem remoteRow = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(0));
             remoteRow.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             await BooruTestSupport.WaitAsync(() => window.BooruPageForTests is { IsEffectivelyVisible: true } booru
-                && booru.Model.Search.View.ExecutedPostIdentity == remoteKey,
-                "Enter on a remote-only finding opened the post in Booru");
+                && booru.Model.Search.View.ExecutedPostIdentity == remoteKey
+                && booru.View.ResultView == BooruResultView.Gallery && booru.View.Gallery.CurrentPostId == remoteKey.PostId,
+                "Enter opened the exact remote finding in Booru’s gallery");
             Assert.Equal(["42"], search.PostReads);
 
             window.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -337,9 +342,8 @@ public sealed class DownloadsInspectorUx5Tests
                     new PointerEventArgs(InputElement.PointerReleasedEvent, localRowAgain, pointer, localRowAgain, default, 0,
                         PointerPointProperties.None, KeyModifiers.None)));
             }
-            await BooruTestSupport.WaitAsync(() => window.MediaPageForTests is { IsEffectivelyVisible: true } media
-                && media.CurrentFilter().Thread == BooruMediaIdentity.Thread(localKey),
-                "Double-clicking a local finding opened its original in Media");
+            await BooruTestSupport.WaitAsync(ShowsLocalFinding, "Double-clicking opened the local finding’s original in the gallery");
+            CloseGallery();
             Assert.Equal(["42"], search.PostReads);
         }
         finally { Texts.SetLanguage(previousLanguage); }

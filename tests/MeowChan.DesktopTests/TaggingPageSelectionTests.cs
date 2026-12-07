@@ -77,8 +77,8 @@ public sealed class TaggingPageSelectionTests
     [Fact]
     public void BothViewsShareTheSelectionTheMenuTheKeysAndTheDoubleClick() => WithPage((page, window) =>
     {
-        TagQueueKey? continuedAt = null;
-        page.StartTagging = walk => { continuedAt = walk.Start; return Task.CompletedTask; };
+        TagQueueKey? openedAt = null;
+        page.OpenGallery = (items, start) => { openedAt = items[start].Key; return Task.CompletedTask; };
         string[]? menuItems = null;
         foreach (TaggingViewMode view in new[] { TaggingViewMode.List, TaggingViewMode.Grid })
         {
@@ -109,15 +109,19 @@ public sealed class TaggingPageSelectionTests
             Assert.False(page.SelectionBar.IsEffectivelyVisible);
 
             list.SelectedIndex = 0;
-            continuedAt = null;
+            openedAt = null;
             using (Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true))
             {
                 first.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
                     new PointerEventArgs(InputElement.PointerReleasedEvent, first, pointer, first, default, 0,
                         PointerPointProperties.None, KeyModifiers.None)));
             }
-            BooruComponentDispatcher.WaitUntil(() => continuedAt.HasValue, "the selected entry is passed to the gallery after the cursor write");
-            Assert.Equal(page.Rows[0].Key, continuedAt);
+            BooruComponentDispatcher.WaitUntil(() => openedAt.HasValue, "the double-clicked entry opens in the gallery");
+            Assert.Equal(page.Rows[0].Key, openedAt);
+            openedAt = null;
+            first.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            BooruComponentDispatcher.WaitUntil(() => openedAt.HasValue, "Enter opens the same entry in the gallery");
+            Assert.Equal(page.Rows[0].Key, openedAt);
             page.ClearSelection();
         }
     });
@@ -141,7 +145,7 @@ public sealed class TaggingPageSelectionTests
         Assert.Equal(1, page.SelectedCount);
         if (finished)
         {
-            ContextGestures.KeyStroke(entry, Key.Enter, PhysicalKey.Enter);
+            ContextGestures.KeyStroke(entry, Key.Enter, PhysicalKey.Enter, RawInputModifiers.Control);
             Assert.Equal(Texts.T("tagging.page.continue.notOpen"), Find<TextBlock>(window, "TaggingStatus").Text);
         }
 

@@ -5118,6 +5118,7 @@
     "booru.media.tags.search.copied": "La finestra Danbooru non è disponibile al momento. La query di ricerca è stata invece copiata: {0}",
     "media.menu.reason.notSaved": "Non è disponibile alcuna versione salvata di questo file multimediale.",
     "media.menu.reason.unavailable": "Al momento non disponibile qui.",
+    "media.menu.reason.contentBlocked": "L’accesso a questo contenuto multimediale è bloccato.",
     "media.menu.reason.notInSequence": "Questo file è nascosto dal filtro attuale, quindi la galleria non può aprirsi su di esso.",
     "media.menu.reason.severalSelected": "Sono selezionati più elementi. Seleziona un solo elemento per usare questa azione.",
     "media.menu.reason.severalPosts": "Questo file salvato appartiene a diversi post. Usa questa azione dal post che intendi.",

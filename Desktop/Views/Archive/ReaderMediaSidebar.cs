@@ -1530,7 +1530,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     }
 
     // ← → move to the neighbouring file of the whole post (also beyond the window), Home and End to its ends; Enter and Space choose
-    // the focused thumbnail. A single selection model, so the list's own arrow handling steps aside.
+    // the focused thumbnail or open it in the gallery. A single selection model, so the list's own arrow handling steps aside.
     private void OnStripKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.KeyModifiers != KeyModifiers.None || !_stripRow.IsVisible) return;
@@ -1544,7 +1544,9 @@ internal sealed partial class ReaderMediaSidebar : Border
         else if (e.Key is Key.Enter or Key.Space && e.Source is ListBoxItem { Tag: StripTarget origin })
         {
             e.Handled = true;
-            if (origin.Index != _stripCurrent && StripTargetIsCurrent?.Invoke(origin) == true) StripSelected?.Invoke(this, origin.Index);
+            if (StripTargetIsCurrent?.Invoke(origin) != true) return;
+            if (e.Key == Key.Enter) StripActivated?.Invoke(this, origin.Index);
+            else if (origin.Index != _stripCurrent) StripSelected?.Invoke(this, origin.Index);
         }
     }
 

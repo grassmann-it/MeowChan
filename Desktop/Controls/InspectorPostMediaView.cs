@@ -56,6 +56,8 @@ internal sealed class InspectorPostMediaView : Panel
 
     /// <summary>A click on an image: the owner opens the gallery at exactly this image.</summary>
     internal event Action<GalleryEntry>? OpenRequested;
+    internal Action<InspectorPreviewAction, GalleryEntry>? MediaAction { get; set; }
+    internal Func<GalleryEntry, bool>? CanCopyPostLink { get; set; }
     /// <summary>The current image changed (Left and Right).</summary>
     internal event Action? CurrentChanged;
 
@@ -74,12 +76,29 @@ internal sealed class InspectorPostMediaView : Panel
         return _slots.FirstOrDefault(slot => slot.Index == _current)?.TryToggleVideo() == true;
     }
 
-    internal IEnumerable<Control> VideoTabStops() => _slots
-        .Where(slot => slot.Video is { IsLive: true }).SelectMany(slot =>
-            slot.Video!.Below.GetVisualDescendants().OfType<Control>().Where(control =>
-                (control is Button or Slider) && control.IsEffectivelyVisible && control.IsEffectivelyEnabled && control.Focusable));
+    internal IEnumerable<Control> MediaTabStops() => _slots.SelectMany(slot => slot.TabStops());
 
-    public InspectorPostMediaView() => AddHandler(TappedEvent, OnImageTapped, RoutingStrategies.Tunnel);
+    private void OpenTappedSlot(Slot slot)
+    {
+        if (!slot.CanInteract()) return;
+        GalleryEntry entry = slot.Entry;
+        SetCurrent(slot.Index);
+        OpenRequested?.Invoke(entry);
+    }
+
+    public InspectorPostMediaView()
+    {
+        AddHandler(TappedEvent, OnImageTapped, RoutingStrategies.Tunnel);
+        AddHandler(DoubleTappedEvent, OnMediaDoubleTapped, RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+
+    private void OnMediaDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Handled || e.Source is not Visual source || source.FindAncestorOfType<Slot>(includeSelf: true) is not { } slot
+            || !slot.IsPictureSource(source)) return;
+        e.Handled = true;
+        slot.OpenGallery();
+    }
 
     internal void Configure(ThumbnailDecodeGate? previewGate,
         Func<(double MaxHeight, int Strip)> limits, Func<GalleryEntry, Size, double, InspectorPostMediaPreload?>? takePreload)
@@ -198,9 +217,7 @@ internal sealed class InspectorPostMediaView : Panel
         if (e.Source is not Visual source || source.FindAncestorOfType<Slot>(includeSelf: true) is not { } slot) return;
         if (slot.CanOfferVideo) return;
         e.Handled = true;
-        GalleryEntry entry = slot.Entry;
-        SetCurrent(slot.Index);
-        OpenRequested?.Invoke(entry);
+        OpenTappedSlot(slot);
     }
 
     private void ClearSlots()
@@ -317,6 +334,7 @@ internal sealed class InspectorPostMediaView : Panel
         private readonly InspectorPostMediaView _owner;
         private readonly bool _decodePreview;
         private readonly Border _field;
+        private readonly ContextMenuHost _mediaMenu;
         private readonly SavedMediaIntegrityBadge? _integrity;
         private readonly Image _image = new()
         {
@@ -385,7 +403,7 @@ internal sealed class InspectorPostMediaView : Panel
             }
             _field = new Border
             {
-                ClipToBounds = true, Cursor = PointerCursors.Hand,
+                Name = "InspectorPostMediaPicture", ClipToBounds = true, Focusable = true, Cursor = PointerCursors.Hand,
                 [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0"),
                 [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control")
             };
@@ -417,15 +435,10 @@ internal sealed class InspectorPostMediaView : Panel
                     Children.Add(_transport);
                     Button play = _play = ReaderInlineVideoSlot.CreateActivator();
                     ReaderInlineVideoSlot.AddPlayMark(frame, play);
-                    MenuItem open = new();
-                    open.Click += (_, _) => OpenVideoGallery();
-                    frame.ContextMenu = new ContextMenu { Items = { open } };
-                    frame.ContextMenu.Opening += (_, e) => e.Cancel = !CanOfferVideo;
                     void RefreshPlayLabel()
                     {
                         string name = Entry.Asset.OriginalFileName ?? Entry.Asset.RequestedFileName;
                         AutomationProperties.SetName(play, Texts.T("reader.video.play", name.Length > 0 ? name : Texts.T("reader.video.unnamed")));
-                        open.Header = CommandCatalog.Label("gallery.open");
                     }
                     void RefreshPlayHelp()
                     {
@@ -450,6 +463,12 @@ internal sealed class InspectorPostMediaView : Panel
                         Texts.Changed -= OnLanguageChanged;
                         ShortcutService.Changed -= RefreshPlayHelp;
                     };
+                    play.AddHandler(KeyDownEvent, (_, e) =>
+                    {
+                        if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None) return;
+                        e.Handled = true;
+                        OpenGallery();
+                    }, RoutingStrategies.Tunnel);
                     play.Click += (_, e) =>
                     {
                         e.Handled = true;
@@ -463,8 +482,21 @@ internal sealed class InspectorPostMediaView : Panel
             frame.Children.Add(_more);
             frame.Children.Add(_mark);
             _field.Child = frame;
-            AutomationProperties.SetName(this, entry.Kind == SavedMediaKind.Video ? Texts.T("reader.video")
-                : Texts.T("detail.postImage", index + 1, total));
+            _field.KeyDown += (_, e) =>
+            {
+                if (!ReferenceEquals(e.Source, _field) || !ItemActivation.IsPrimaryKey(e)) return;
+                e.Handled = true;
+                OpenGallery();
+            };
+            _mediaMenu = ContextMenuHost.ForMedia(this, () => InspectorPreviewActions.MediaMenu(Entry, _field, CanInteract,
+                blocked: !CanInteract(), OpenGallery,
+                _owner.MediaAction is { } action ? command => action(command, Entry) : null,
+                _owner.CanCopyPostLink?.Invoke(Entry) == true),
+                resolveOrigin: () => _field, acceptSource: IsPictureSource);
+            string label = entry.Kind == SavedMediaKind.Video ? Texts.T("reader.video")
+                : Texts.T("detail.postImage", index + 1, total);
+            AutomationProperties.SetName(this, label);
+            AutomationProperties.SetName(_field, label + " · " + CommandCatalog.Label("gallery.open"));
             AutomationProperties.SetHelpText(this, InspectorPostKeys.ImageHelp(total));
         }
 
@@ -477,7 +509,7 @@ internal sealed class InspectorPostMediaView : Panel
             _integrity?.Describe(!paused && _owner._inViewport && _owner.PreviewAllowed?.Invoke(Entry) != false);
             if (_posterBrush != null)
             {
-                if (Video is { } video) video.OfferSavedPreview(_owner.VideoController, Entry, CanPlayVideo, OpenVideoGallery);
+                if (Video is { } video) video.OfferSavedPreview(_owner.VideoController, Entry, CanPlayVideo, OpenGallery);
                 else if (_play != null) _play.IsVisible = CanOfferVideo;
                 RefreshPoster();
                 return;
@@ -529,7 +561,26 @@ internal sealed class InspectorPostMediaView : Panel
 
         private bool CanPlayVideo() => !_disposed && !_owner._paused && _owner._inViewport && _owner.PreviewAllowed?.Invoke(Entry) != false;
 
-        private void OpenVideoGallery() => _owner.OpenRequested?.Invoke(Entry);
+        internal bool CanInteract() => !_disposed && !_owner._paused && IsAttachedToVisualTree()
+            && IsEffectivelyVisible && _owner.PreviewAllowed?.Invoke(Entry) != false;
+
+        internal IEnumerable<Control> TabStops()
+        {
+            if (!CanInteract()) yield break;
+            yield return _field;
+            if (Video is not { IsLive: true } video) yield break;
+            foreach (Control control in video.Below.GetVisualDescendants().OfType<Control>())
+                if ((control is Button or Slider) && control.IsEffectivelyVisible && control.IsEffectivelyEnabled && control.Focusable)
+                    yield return control;
+        }
+
+        internal bool IsPictureSource(object? source) =>
+            source is Visual visual && (ReferenceEquals(visual, _field) || _field.IsVisualAncestorOf(visual));
+
+        internal void OpenGallery()
+        {
+            if (CanInteract()) _owner.OpenRequested?.Invoke(Entry);
+        }
 
         internal bool TryToggleVideo()
         {
@@ -544,7 +595,6 @@ internal sealed class InspectorPostMediaView : Panel
             if (Video != null) return Video;
             if (_videoFrame is not { } frame || _transport is not { } transport) return null;
             using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.VideoSlot);
-            frame.ContextMenu?.Close();
             frame.Children.Remove(_play!);
             Video = new ReaderInlineVideoSlot(frame, activatorWhenIdle: true, trackViewport: true, showPlayMark: true,
                 initialViewport: _videoViewport)
@@ -553,7 +603,7 @@ internal sealed class InspectorPostMediaView : Panel
                 PointerPlayFocus = () => this.FindAncestorOfType<ListBoxItem>()?.Focus(NavigationMethod.Pointer)
             };
             transport.Children.Add(Video.Below);
-            Video.OfferSavedPreview(_owner.VideoController, Entry, CanPlayVideo, OpenVideoGallery);
+            Video.OfferSavedPreview(_owner.VideoController, Entry, CanPlayVideo, OpenGallery);
             return Video;
         }
 
@@ -802,6 +852,7 @@ internal sealed class InspectorPostMediaView : Panel
         public void Dispose()
         {
             _disposed = true;
+            _mediaMenu.Dispose();
             Video?.WithdrawPreview();
             ClearPoster();
             ReleasePicture();

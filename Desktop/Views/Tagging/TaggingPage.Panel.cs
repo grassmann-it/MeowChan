@@ -298,7 +298,7 @@ public sealed partial class TaggingPage
         {
             if (e.TryGetPosition(frame, out Point _) && press.TryConsume()) e.Handled = true;
         }, RoutingStrategies.Tunnel);
-        ContextMenuHost menu = _panelPictureMenu = new(frame, () =>
+        ContextMenuHost menu = _panelPictureMenu = ContextMenuHost.ForMedia(frame, () =>
         {
             if (!IsPanelShown || _tagBusy || panel.IsShowingStalePicture
                 || RowForPanel(_panelRow?.Key) is not { } row || !Queue.Contains(row.Key)
@@ -307,7 +307,7 @@ public sealed partial class TaggingPage
 
             SetContextLead(ActiveList, row);
             FocusContent(row.Key);
-            return ComposeRowMenu();
+            return BuildRowMediaMenu(row, panel);
         }, fallbackFocus: () => FocusContent(_panelRow?.Key),
             acceptSource: source => panel.IsMediaSurfaceSource(source, _panelVideo));
         panel.AddHandler(PointerPressedEvent, (_, e) =>

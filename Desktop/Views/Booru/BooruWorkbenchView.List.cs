@@ -106,11 +106,7 @@ internal sealed partial class BooruWorkbenchView
         BooruListTagFlow tags = CreateTags(post, result, card);
         card.Child = new BooruListCardLayout(card, ListLayout, picture, preview, frame, new BooruListFacts(postId, title, facts),
             CreateListActionRow(row, result, gallery, card), tags, notices, selectionBar);
-        ConfigureHitCard(card, row, result, menu =>
-        {
-            menu.Section().Command("gallery.open", () => { if (result.IsCurrent()) OpenGallery(postId); }, showShortcut: false);
-            tags.AddFoldAction(menu);
-        });
+        ConfigureHitCard(card, row, result, tags.AddFoldAction);
         return card;
     }
 

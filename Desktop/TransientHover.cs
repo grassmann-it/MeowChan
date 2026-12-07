@@ -37,15 +37,19 @@ internal sealed class TransientHover : IDisposable
     private readonly Func<bool>? _extraPointer;
     private readonly Func<bool>? _allowsPreview;
     private readonly bool _keyboard;
+    private readonly Control? _interactivePreview;
+    private readonly Func<bool>? _keepWhilePopup;
     private readonly TransientHoverState _state = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(80) };
     private Window? _window;
     private bool _disposed;
 
-    internal TransientHover(Control anchor, Action<bool> changed, Func<bool>? extraPointer = null, Func<bool>? allowsPreview = null, bool keyboard = false)
+    internal TransientHover(Control anchor, Action<bool> changed, Func<bool>? extraPointer = null, Func<bool>? allowsPreview = null, bool keyboard = false, Control? interactivePreview = null, Func<bool>? keepWhilePopup = null)
     {
         _allowsPreview = allowsPreview;
         _keyboard = keyboard;
+        _interactivePreview = interactivePreview;
+        _keepWhilePopup = keepWhilePopup;
         _anchor = anchor; _changed = changed; _extraPointer = extraPointer;
         anchor.AttachedToVisualTree += Attached;
         anchor.DetachedFromVisualTree += Detached;
@@ -73,10 +77,10 @@ internal sealed class TransientHover : IDisposable
     }
 
     /// <summary>Starts the single replaceable lease of <paramref name="owner"/>; the previous one is disposed.</summary>
-    internal static void Replace(object owner, Control anchor, Action<bool> changed, Func<bool>? extraPointer = null, Func<bool>? allowsPreview = null, bool keyboard = false)
+    internal static void Replace(object owner, Control anchor, Action<bool> changed, Func<bool>? extraPointer = null, Func<bool>? allowsPreview = null, bool keyboard = false, Control? interactivePreview = null, Func<bool>? keepWhilePopup = null)
     {
         Release(owner);
-        TransientHover lease = new(anchor, changed, extraPointer, allowsPreview, keyboard);
+        TransientHover lease = new(anchor, changed, extraPointer, allowsPreview, keyboard, interactivePreview, keepWhilePopup);
         Slots.GetOrCreateValue(owner).Add(lease);
         lease.Reconcile(moved: true);
     }
@@ -96,12 +100,12 @@ internal sealed class TransientHover : IDisposable
         && TopLevel.GetTopLevel(anchor) is Window { IsActive: true, IsVisible: true, WindowState: not WindowState.Minimized } window
         && !Commands.CommandRouter.HasOpenPopup(window);
 
-    internal bool IsCurrent => _state.Hovered && InputCurrent && WindowUsable(_anchor);
+    internal bool IsCurrent => _state.Hovered && (_keepWhilePopup?.Invoke() == true || InputCurrent && WindowUsable(_anchor));
     private bool InputCurrent => (_keyboard || _anchor.IsPointerOver || _extraPointer?.Invoke() == true)
         && _allowsPreview?.Invoke() != false;
     internal void Reconcile(bool moved = false)
     {
-        Reconcile(InputCurrent, WindowUsable(_anchor), moved);
+        if (_keepWhilePopup?.Invoke() != true) Reconcile(InputCurrent, WindowUsable(_anchor), moved);
     }
     // Deterministic state-machine seam: production always samples IsPointerOver above.
     internal void Reconcile(bool pointerOver, bool usable, bool moved)
@@ -123,7 +127,8 @@ internal sealed class TransientHover : IDisposable
     private void Replaced(object? s, EventArgs e) => Release();
     private void AnchorChanged(object? s, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property == InputElement.IsPointerOverProperty || e.Property == Visual.IsVisibleProperty || e.Property == InputElement.IsEnabledProperty)
+        if (e.Property == InputElement.IsPointerOverProperty && _interactivePreview == null
+            || e.Property == Visual.IsVisibleProperty || e.Property == InputElement.IsEnabledProperty)
             Reconcile();
     }
     private void WindowChanged(object? s, AvaloniaPropertyChangedEventArgs e)
@@ -133,11 +138,14 @@ internal sealed class TransientHover : IDisposable
     private void Interrupt(object? s, RoutedEventArgs e)
     {
         // The focused tile handles Escape before the shell dismisses its inspector.
-        if (e is KeyEventArgs && _keyboard) return;
+        if (_keepWhilePopup?.Invoke() == true) return;
+        if (e is KeyEventArgs && (_keyboard || e.Source is Visual keySource
+            && (ReferenceEquals(keySource, _interactivePreview) || _interactivePreview?.IsVisualAncestorOf(keySource) == true))) return;
         // A click on this surface is not a different interaction. Never withdraw a
         // chevron/star under its own press before the button can receive its release.
         if (e is PointerPressedEventArgs && e.Source is Visual source
-            && (ReferenceEquals(source, _anchor) || _anchor.IsVisualAncestorOf(source))) return;
+            && (ReferenceEquals(source, _anchor) || _anchor.IsVisualAncestorOf(source)
+                || ReferenceEquals(source, _interactivePreview) || _interactivePreview?.IsVisualAncestorOf(source) == true)) return;
         Release();
     }
     private void WindowLeft(object? s, PointerEventArgs e) { if (!_keyboard && _window?.IsPointerOver != true && _extraPointer?.Invoke() != true) Release(); }

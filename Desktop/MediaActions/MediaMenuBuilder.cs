@@ -38,6 +38,11 @@ internal static class MediaMenuBuilder
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(handlers);
         ArgumentNullException.ThrowIfNull(run);
+        if (model.ContentBlocked)
+        {
+            leadingItems = sourceItems = contextItems = null;
+            explain = null;
+        }
         List<Control> items = new();
         if (leadingItems is { Count: > 0 })
         {
@@ -123,7 +128,7 @@ internal static class MediaMenuBuilder
         if (entry.Available && !executable) MediaMenuHandlers.NoOp?.Invoke(session.Surface, entry.Action);
         void Execute()
         {
-            if (!session.IsCurrent || !handlers.TryGetValue(entry.Action, out Func<Task>? handler)) return;
+            if (!CanExecute() || !handlers.TryGetValue(entry.Action, out Func<Task>? handler)) return;
             _ = run(handler);
         }
         bool CanExecute() => executable && session.IsCurrent && liveBlockedReason?.Invoke() == null;

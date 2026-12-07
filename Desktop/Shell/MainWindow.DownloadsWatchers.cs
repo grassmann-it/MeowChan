@@ -23,6 +23,7 @@ using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 
 namespace MeowChan;
 
@@ -280,6 +281,22 @@ public partial class MainWindow
             if (!_rebindingDownloadsWatcherFindings) ++_downloadsWatcherNavigationRevision;
             UpdateDownloadsWatcherFindingActions();
         };
+        ContextMenuTarget findingMenuTarget = new(DownloadsWatcherFindingsList);
+        ContextMenuHost.ForMedia(DownloadsWatcherFindingsList, () =>
+        {
+            if (findingMenuTarget.Find<ListBoxItem>() is not { DataContext: DownloadsWatcherFinding finding } item
+                || SelectedDownloadsWatcher is not { } watcher) return null;
+            bool Current() => DownloadsWatcherTabShowing && item.IsAttachedToVisualTree()
+                && Equals(item.DataContext, finding) && CanOpenWatcherFindingMedia(watcher, finding);
+            bool blocked = !Current();
+            Dictionary<MediaMenuAction, Func<Task>> handlers = new()
+            {
+                [MediaMenuAction.Open] = MediaSurfaceMenu.Action(() => OpenDownloadsWatcherFinding(finding))
+            };
+            MediaMenuTarget? target = blocked ? null : new(BooruMediaIdentity.Thread(finding.Post), null, null,
+                finding.Post.PostId, null, null, null, null);
+            return MediaSurfaceMenu.Build(MediaMenuSurface.Watcher, target, Current, blocked, handlers, hasProviderPost: true);
+        }, resolveOrigin: () => (Control?)findingMenuTarget.Find<ListBoxItem>() ?? DownloadsWatcherFindingsList);
         DownloadsWatcherFindingsList.DoubleTapped += (_, e) =>
         {
             if (!DownloadsWatcherTabShowing || !ItemActivation.IsItemDoubleClick(e, DownloadsWatcherFindingsList)
@@ -1169,12 +1186,19 @@ public partial class MainWindow
         RunDownloadsWatcherAction(target, action, SelectedDownloadsWatcherFinding(target));
     }
 
+    private bool CanOpenWatcherFindingMedia(WatcherRow target, DownloadsWatcherFinding finding) =>
+        CanUseDownloadsWatchers && CanOpenBooru && !target.Owner.Model.SourceWithheld && Equals(SelectedDownloadsWatcher, target)
+        && CurrentDownloadsWatcherFinding(target, finding) && _downloadsWatcherDetails is { } details
+        && ReferenceEquals(details.Filter, _session.BooruContent?.Snapshot.Filter)
+        && details.FindingsRevision == target.Owner.Model.FindingsRevision
+        && finding.State != DownloadsWatcherFindingState.LocalUnavailable;
+
     private void OpenDownloadsWatcherFinding(DownloadsWatcherFinding finding)
     {
-        WatcherRow? target = SelectedDownloadsWatcher;
-        if (target is null || !CurrentDownloadsWatcherFinding(target, finding)) return;
-        RunDownloadsWatcherAction(target, finding.State == DownloadsWatcherFindingState.Local
-            ? WatcherAction.OpenOriginal : WatcherAction.OpenPost, finding);
+        if (SelectedDownloadsWatcher is not { } target || !CanOpenWatcherFindingMedia(target, finding)) return;
+        OpenActions.Start(() => finding.State == DownloadsWatcherFindingState.Local
+            ? OpenDownloadsWatcherOriginalAsync(target, finding, openGallery: true)
+            : OpenDownloadsWatcherInBooruAsync(target, finding, openGallery: true), "downloads.watcher.gallery");
     }
 
     private void ChangeDownloadsWatcherFindingsPage(int step)
@@ -1472,7 +1496,7 @@ public partial class MainWindow
             page.View.ShowSearchForWatcherSetup();
     }
 
-    private async Task OpenDownloadsWatcherInBooruAsync(WatcherRow target, DownloadsWatcherFinding? finding = null)
+    private async Task OpenDownloadsWatcherInBooruAsync(WatcherRow target, DownloadsWatcherFinding? finding = null, bool openGallery = false)
     {
         WatcherSource source = target.Owner;
         DesktopSessionHost session = _session;
@@ -1500,7 +1524,8 @@ public partial class MainWindow
         if (finding is not null)
         {
             if (await source.Model.CanOpenFindingAsync(target.Key.WatcherId, finding.Post) && Current())
-                await page.View.OpenExactInputAsync(source.Services.Search, BooruInputMode.Post, finding.Post.PostId);
+                await page.View.OpenExactInputAsync(source.Services.Search, BooruInputMode.Post, finding.Post.PostId,
+                    openGallery ? Current : null);
             return;
         }
         if (!await page.View.ShowWatcherAsync(source.Services.Search, target.Key.WatcherId, Current) && Current())
@@ -1552,7 +1577,7 @@ public partial class MainWindow
             await OpenMediaLibraryGalleryAsync([entry], 0, Current, useThreadCount: false, continuesBooruHandoff: true);
     }
 
-    private async Task OpenDownloadsWatcherOriginalAsync(WatcherRow target, DownloadsWatcherFinding original)
+    private async Task OpenDownloadsWatcherOriginalAsync(WatcherRow target, DownloadsWatcherFinding original, bool openGallery = false)
     {
         if (!HasDownloadsWatcherDetails(target) || _downloadsWatcherDetails is not { } details
             || !CurrentDownloadsWatcherFinding(target, original) || original.State != DownloadsWatcherFindingState.Local) return;
@@ -1569,7 +1594,12 @@ public partial class MainWindow
             && IsDownloadsWatcherCurrent(target) && ReferenceEquals(details.Filter, session.BooruContent?.Snapshot.Filter)
             && details.FindingsRevision == target.Owner.Model.FindingsRevision;
         await page.ActivateAsync();
-        if (Current() && interaction() && await target.Owner.Model.CanOpenFindingAsync(target.Key.WatcherId, original.Post)
-            && Current() && interaction()) await page.ShowBooruPostAsync(original.Post, Current);
+        bool HandoffCurrent() => Current() && interaction();
+        if (!HandoffCurrent() || !await target.Owner.Model.CanOpenFindingAsync(target.Key.WatcherId, original.Post)
+            || !HandoffCurrent() || !await page.ShowBooruPostAsync(original.Post, HandoffCurrent) || !openGallery
+            || !HandoffCurrent() || !await target.Owner.Model.CanOpenFindingAsync(target.Key.WatcherId, original.Post)
+            || !HandoffCurrent()) return;
+        if (page.ShownEntries.FirstOrDefault(entry => MediaPage.IsSavedBooruEntry(entry, original.Post)) is { } entry)
+            await OpenMediaLibraryGalleryAsync([entry], 0, HandoffCurrent, useThreadCount: false, continuesBooruHandoff: true);
     }
 }

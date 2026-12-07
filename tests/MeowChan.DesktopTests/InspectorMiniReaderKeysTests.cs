@@ -298,9 +298,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Border panel = downloads.Find<Border>("WorkspaceInspector");
         ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
         await OpenByKeyboardAsync(window, downloads, recent, panel);
-        // Tab leaves a closed row toward the tabs of the panel, not toward the button below the list.
+        // Tab passes the closed row’s thumbnail when it has one and then leaves for the tabs.
         Press(window, Key.Down);
         Press(window, Key.Tab);
+        if (!DetailsTabFocused(downloads))
+        {
+            Assert.Contains(CommandCatalog.Label("gallery.open"),
+                AutomationProperties.GetName(Assert.IsAssignableFrom<Control>(window.FocusManager?.GetFocusedElement())));
+            Press(window, Key.Tab);
+        }
         Assert.True(DetailsTabFocused(downloads));
         AssertInspectorMenuKeepsNoFocus(downloads);
         Assert.True(panel.IsVisible);
@@ -354,6 +360,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await UntilAsync(downloads, () => Details(row).IsEffectivelyVisible && media.ImageCount == 3, "the reply opened again");
         Assert.Equal(first, media.Current!.EntryKey);   // a reopened reply starts at its first image
 
+        foreach (Control picture in media.GetVisualDescendants().OfType<Control>().Where(control => control.Name == "InspectorPostMediaPicture"))
+        {
+            Press(window, Key.Tab);
+            Assert.True(picture.IsFocused);
+        }
         // Tab follows the post actions before leaving for the tabs.
         foreach (string name in new[] { "RecentPostRead", "RecentPostGallery", "RecentPostQueue", "RecentPostMore" })
         {
@@ -653,7 +664,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     }
 
     [Fact]
-    public void MediaGridEnterJumpsToTheAttachmentInTheBottomDetailsPanel() => RunAsync(async (window, downloads, recent) =>
+    public void MediaGridEnterOpensTheExactAttachmentInTheGallery() => RunAsync(async (window, downloads, recent) =>
     {
         window.PlatformImpl!.Resize(new Size(1000, 730), WindowResizeReason.User);
         downloads.CallWindow("OpenWorkspaceDetails");
@@ -671,11 +682,51 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
         Press(window, Key.Enter);
 
-        await UntilAsync(downloads, () => recent.SplitMode && recent.OpenPostId == "104"
-            && window.InspectorSplitCurrent?.EntryKey == expected.EntryKey, "the post and its second attachment");
-        Assert.Same(downloads.Find<TabItem>("InspectorPostTab"), downloads.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
-        Assert.Equal(2, window.InspectorSplitPosition);
-        Assert.False(downloads.Find<ContentControl>("GalleryHost").IsVisible);
+        ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+        await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == expected.EntryKey,
+            "the gallery at the post’s second attachment");
+        Assert.True(gallery.IsVisible);
+    });
+
+    [Fact]
+    public void TheMiniReaderPictureMenuAndDoubleClickOpenTheSameAttachment() => RunAsync(async (window, downloads, recent) =>
+    {
+        Border panel = downloads.Find<Border>("WorkspaceInspector");
+        await OpenByKeyboardAsync(window, downloads, recent, panel);
+        Press(window, Key.Down);
+        Press(window, Key.Down);
+        ListBoxItem reply = Row(recent, "104");
+        Press(window, Key.Space);
+        InspectorPostMediaView media = Media(reply);
+        await UntilAsync(downloads, () => media.ImageCount == 3, "the three attachments of the expanded post");
+        ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+        GalleryEntryKey expected = media.Current!.EntryKey;
+        Control Picture() => media.GetVisualDescendants().OfType<Control>().First(control => control.Name == "InspectorPostMediaPicture");
+        bool AtExpected() => gallery.IsVisible && gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == expected;
+
+        using Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+        Control picture = Picture();
+        Point position = picture.TranslatePoint(new Point(picture.Bounds.Width / 2, picture.Bounds.Height / 2), window)!.Value;
+        var press = new PointerPressedEventArgs(picture, pointer, window, position, 0,
+            new PointerPointProperties(RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed), KeyModifiers.None);
+        picture.RaiseEvent(new ContextRequestedEventArgs(press) { RoutedEvent = InputElement.ContextRequestedEvent });
+        ContextMenu menu = Assert.IsType<ContextMenu>(picture.ContextMenu);
+        Assert.True(menu.IsOpen);
+        string[] expectedIds = MeowChan.Desktop.MediaActions.MediaMenuComposition.Compose(new(
+            MeowChan.Desktop.MediaActions.MediaMenuSurface.Inspector, null)).Items.Select(item => item.Id).ToArray();
+        Assert.Equal(expectedIds, menu.Items.OfType<MenuItem>().Take(expectedIds.Length).Select(item => Assert.IsType<string>(item.Tag)));
+        MenuItem open = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "gallery.open"));
+        Assert.True(open.Command!.CanExecute(null));
+        open.Command.Execute(null);
+        await UntilAsync(downloads, AtExpected, "the gallery at the right-clicked attachment");
+        Press(window, Key.Escape);
+        await UntilAsync(downloads, () => !gallery.IsVisible && media.ImageCount == 3, "restored Mini-Reader images");
+
+        picture = Picture();
+        picture.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
+            new PointerEventArgs(InputElement.PointerReleasedEvent, picture, pointer, picture, default, 0,
+                PointerPointProperties.None, KeyModifiers.None)));
+        await UntilAsync(downloads, AtExpected, "the gallery at the double-clicked attachment");
     });
 
     [Fact]

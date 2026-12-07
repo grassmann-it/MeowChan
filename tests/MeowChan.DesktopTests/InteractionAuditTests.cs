@@ -225,10 +225,9 @@ public sealed class InteractionAuditTests
         // Shortcuts window: a double click on a command row records like Enter. The Enter half is a behaviour test now
         // (ListItemEnterParityTests: Enter raised on the row's own container starts the recording); here only the double click wiring.
         Assert.Contains("_actions.DoubleTapped += (_, e) =>", Read("Desktop/Views/Shortcuts/ShortcutBindingsEditor.cs"));
-        // Tagging list and grid: continue here, the Enter command of the list.
-        Assert.Equal("Enter", CommandCatalog.Get("tagging.continue-here").Shortcut);
-        Assert.Contains("ExecuteRowCommandAsync(TaggingCommands.ContinueHere, explain: true)", Read("Desktop/Views/Tagging/TaggingPage.Grid.cs"));
-        Assert.Contains("ExecuteRowCommandAsync(\"tagging.continue-here\", explain: true)", Read("Desktop/Views/Tagging/TaggingPage.Commands.cs"));
+        Assert.Equal("Primary+Enter", CommandCatalog.Get("tagging.continue-here").Shortcut);
+        Assert.Contains("_grid.DoubleTapped += OnRowGalleryDoubleTapped;", Read("Desktop/Views/Tagging/TaggingPage.Grid.cs"));
+        Assert.Contains("_list.DoubleTapped += OnRowGalleryDoubleTapped;", Read("Desktop/Views/Tagging/TaggingPage.Commands.cs"));
         // Archive media list and tiles: the gallery at the asset, from both gestures.
         Assert.Equal(2, Count(Read("Desktop/Views/Archive/ArchivePage.Gallery.cs"), "OpenAssetGalleryAsync(row, e.Source as Control), \"archive.media.open\""));
         // Sources watch list and Downloads boards: only on a row, never on empty space.

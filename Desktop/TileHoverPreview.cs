@@ -10,10 +10,11 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.MediaActions;
 
 namespace MeowChan.Desktop;
 
-/// <summary>One passive overlay per tile surface. The owner clears it before replacing or releasing its thumbnail.</summary>
+/// <summary>One hover overlay per tile surface. The owner clears it before replacing or releasing its thumbnail.</summary>
 internal sealed class TileHoverPreview
 {
     internal const int DelayMilliseconds = 400;
@@ -27,6 +28,7 @@ internal sealed class TileHoverPreview
     private Canvas? _canvas;
     private Border? _frame;
     private Image? _image;
+    private MediaHoverInput? _input;
     private OverlayLayer? _layer;
     private Control? _anchor;
     private Func<Bitmap?>? _readThumbnail;
@@ -89,11 +91,16 @@ internal sealed class TileHoverPreview
 
     private void Begin(Control anchor, Func<Bitmap?> readThumbnail, Func<bool>? allowsPreview)
     {
+        EnsureOverlay();
         _anchor = anchor;
         _readThumbnail = readThumbnail;
         anchor.AddHandler(InputElement.PointerPressedEvent, OnAnchorPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         anchor.SizeChanged += OnSizeChanged;
-        TransientHover.Replace(this, anchor, over => { if (!over) Clear(); }, allowsPreview: allowsPreview, keyboard: _keyboard);
+        anchor.PointerExited += OnAnchorExited;
+        TransientHover.Replace(this, anchor, over => { if (!over) Clear(); },
+            extraPointer: () => IsShowing && _input!.PointerOverOrTransferring,
+            allowsPreview: () => allowsPreview?.Invoke() != false && _readThumbnail?.Invoke() != null,
+            keyboard: _keyboard, interactivePreview: _frame);
     }
 
     internal void Clear(Control anchor)
@@ -109,6 +116,7 @@ internal sealed class TileHoverPreview
         {
             anchor.RemoveHandler(InputElement.PointerPressedEvent, OnAnchorPressed);
             anchor.SizeChanged -= OnSizeChanged;
+            anchor.PointerExited -= OnAnchorExited;
         }
         _anchor = null;
         _readThumbnail = null;
@@ -123,6 +131,8 @@ internal sealed class TileHoverPreview
     }
 
     private void OnAnchorPressed(object? sender, PointerPressedEventArgs args) => Clear();
+
+    private void OnAnchorExited(object? sender, PointerEventArgs args) => _input?.AllowPointerTransfer();
 
     private void OnSizeChanged(object? sender, SizeChangedEventArgs args) => Clear();
 
@@ -154,29 +164,32 @@ internal sealed class TileHoverPreview
             return;
         }
 
-        if (_canvas == null)
-        {
-            _image = new Image { Stretch = Stretch.Uniform };
-            _frame = new Border
-            {
-                Padding = new Thickness(FramePadding), BorderThickness = new Thickness(FrameBorderThickness), Child = _image,
-                [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card"),
-                [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge"),
-                [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
-            };
-            _canvas = new Canvas { Name = "TileHoverPreviewOverlay", IsHitTestVisible = false, Children = { _frame } };
-            AutomationProperties.SetAccessibilityView(_canvas, AccessibilityView.Raw);
-        }
         _image!.Source = bitmap;
         _frame!.Width = area.Width;
         _frame.Height = area.Height;
         Canvas.SetLeft(_frame, area.X);
         Canvas.SetTop(_frame, area.Y);
-        _canvas.Width = layer.Bounds.Width;
+        _canvas!.Width = layer.Bounds.Width;
         _canvas.Height = layer.Bounds.Height;
         layer.Children.Add(_canvas);
         _layer = layer;
         layer.SizeChanged += OnSizeChanged;
+    }
+
+    private void EnsureOverlay()
+    {
+        if (_canvas != null) return;
+        _image = new Image { Stretch = Stretch.Uniform };
+        _frame = new Border
+        {
+            Padding = new Thickness(FramePadding), BorderThickness = new Thickness(FrameBorderThickness), Child = _image,
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card"),
+            [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge"),
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
+        };
+        _canvas = new Canvas { Name = "TileHoverPreviewOverlay", Children = { _frame } };
+        AutomationProperties.SetAccessibilityView(_canvas, AccessibilityView.Raw);
+        _input = new MediaHoverInput(_frame, () => _readThumbnail?.Invoke() != null ? _anchor : null, Clear);
     }
 
     internal static Rect? Placement(Rect anchor, Size window, Size picture) => Placement(anchor, window, picture, MaximumEdge);

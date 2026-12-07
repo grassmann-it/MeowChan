@@ -59,7 +59,7 @@ public sealed class GalleryR15FeaturesTests : IDisposable
     });
 
     [Fact]
-    public void CopyFileAppearsInTheGalleryMenuOnly()
+    public void CopyFileKeepsItsIdAndIsDisabledWithoutAHost()
     {
         var gallery = MediaMenuComposition.Compose(new MediaMenuFacts(MediaMenuSurface.Gallery, Target()) { CopyFileWired = true });
         MediaMenuItemModel copy = Assert.Single(gallery.Items, item => item.Action == MediaMenuAction.CopyFile);
@@ -67,8 +67,8 @@ public sealed class GalleryR15FeaturesTests : IDisposable
         Assert.Equal(1, copy.Group);
         Assert.True(copy.Available);
 
-        var mediaPage = MediaMenuComposition.Compose(new MediaMenuFacts(MediaMenuSurface.MediaPage, Target()) { CopyFileWired = true });
-        Assert.DoesNotContain(mediaPage.Items, item => item.Action == MediaMenuAction.CopyFile);
+        var mediaPage = MediaMenuComposition.Compose(new MediaMenuFacts(MediaMenuSurface.MediaPage, Target()) { CopyFileWired = false });
+        Assert.False(Assert.Single(mediaPage.Items, item => item.Id == copy.Id).Available);
 
         CommandDefinition command = CommandCatalog.Get("media.copy-file");
         Assert.Equal(CommandScope.Gallery, command.Scope);

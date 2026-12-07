@@ -67,6 +67,16 @@ public partial class MainWindow
         InspectorRecentList.PostOpened += post => OpenActions.Start(() => LoadInspectorRepliesAsync(post), "inspector.replies");
         InspectorRecentList.QuoteHovered += OnInspectorQuoteHovered;
         InspectorRecentList.ReplyHovered += OnInspectorReplyHovered;
+        InspectorQuotePreview.Media.AllowsMedia = entry => !InspectorHidesMedia && AllowsInspectorPixels(entry.Key.Thread)
+            && _inspectorPostStamp is { } stamp && CanActivateInspectorPost(stamp);
+        InspectorQuotePreview.Media.OpenGalleryAsync = async (entry, origin) =>
+        {
+            if (_inspectorPostStamp is not { } stamp) return;
+            bool Current() => _inspectorPostStamp == stamp && InspectorQuotePreview.Media.AllowsMedia?.Invoke(entry) == true;
+            if (!Current()) return;
+            InspectorQuotePreview.Hide();
+            await OpenMediaGalleryAsync([entry], entry.EntryKey, origin, stillRequested: Current);
+        };
         InspectorRecentList.QuotePreviewDismissed += InspectorQuotePreview.Hide;
         InspectorRecentList.LinkInvoked += OnInspectorReplyLinkInvoked;
     }

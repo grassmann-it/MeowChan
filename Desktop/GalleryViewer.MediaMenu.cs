@@ -93,35 +93,53 @@ internal sealed partial class GalleryViewer
             ShowInThreadWired = ReadPostRequested != null,
             ProviderMedia = provider,
             ProviderPostKnown = provider && ProviderPostUrl?.Invoke(entry) != null,
-            ProviderWired = ProviderPostOpenRequested != null
+            ProviderWired = ProviderPostOpenRequested != null,
+            ProviderCopyWired = ProviderPostCopyRequested != null
         };
     }
 
-    /// <summary>
-    /// Opens the media menu. Without <paramref name="tile"/> it is the shown medium's; with one (a right-click on a filmstrip tile) it is that tile's: the
-    /// same composed actions on its entry, without the favorite (it reads the shown medium's own state) and without a playback group; its
-    /// "Rate and tag…" opens the popover on the filmstrip for that tile's medium. It stays valid until the next navigation, like the shown medium's.
-    /// </summary>
-    private void ShowMediaMenu(GalleryEntry? tile = null, Control? anchor = null, bool keyboard = false)
+    /// <summary>Opens the shared menu for the viewport or a frozen filmstrip entry.</summary>
+    private void ShowMediaMenu(GalleryEntry? tile = null, Control? anchor = null, bool keyboard = false, int? stripIndex = null)
     {
         HoldSlideshowAdvance();
         RevealOverlayControls();
         if ((tile ?? _entry) is not { } entry) return;
-        bool shown = tile == null;
+        bool shown = tile == null || ReferenceEquals(entry, _entry);
         long navigation = _navigationId;
-        MediaMenuModel model = MediaMenuComposition.Compose(MediaMenuFactsFor(entry));
-        if (!shown)
-            model = model with { Items = model.Items.Where(item => item.Action != MediaMenuAction.Favorite).Select(item => item.Action != MediaMenuAction.RateAndTag ? item
-                : item with { Available = RateAndTagTileRequested != null, Reason = RateAndTagTileRequested != null ? null : MediaMenuReasons.Unavailable }).ToArray() };
-        // The content boundary is part of the menu's lifetime: a post held, withdrawn or re-filtered while the menu
-        // is open (including a filmstrip context menu) refuses every action, like navigation away does.
-        MediaMenuSession session = new(model.Surface, model.Target, () => !_terminalRetirement && navigation == _navigationId
-            && AllowsMedia?.Invoke(entry) != false
-            && (!shown || _entry is { } current && MediaMenuTarget.Of(current) == model.Target));
-        Control owner = anchor ?? (!shown ? _filmstrip : _nativeOverlayActive ? _nativeVideoOverlay : _viewport);
+        Control owner = anchor ?? (_nativeOverlayActive ? _nativeVideoOverlay : _viewport);
+        bool Allowed() => AllowsMedia?.Invoke(entry) != false && entry.Attachment?.IsDeleted != true;
+        if (!Allowed())
+        {
+            MediaMenuSurface surface = stripIndex != null ? MediaMenuSurface.GalleryFilmstrip
+                : _nativeOverlayActive ? MediaMenuSurface.NativeVideoOverlay : MediaMenuSurface.Gallery;
+            ContextMenu blocked = MediaSurfaceMenu.Build(surface, null, () => owner.IsAttachedToVisualTree(), blocked: true,
+                new Dictionary<MediaMenuAction, Func<Task>>(), out MediaMenuSession blockedSession);
+            if (keyboard) blocked.Placement = PlacementMode.BottomEdgeAlignedLeft;
+            _mediaMenuPresenter.Show(blocked, blockedSession, owner, attachToOrigin: true, fallbackFocus: FocusGallerySurface);
+            return;
+        }
+        MediaMenuFacts facts = MediaMenuFactsFor(entry);
+        bool Current() => !_terminalRetirement && navigation == _navigationId && Allowed()
+            && (stripIndex is int index ? _filmstrip.IsEffectivelyVisible && ReferenceEquals(_filmstrip.EntryAt(index), entry)
+                : _entry is { } current && MediaMenuTarget.Of(current) == facts.Target);
+        if (stripIndex is int tileIndex)
+            facts = facts with
+            {
+                Surface = MediaMenuSurface.GalleryFilmstrip,
+                GalleryWired = tileIndex == _filmstrip.CurrentIndex
+                    || (tileIndex < _filmstrip.CurrentIndex ? _galleryPreviousAvailable : _galleryNextAvailable),
+                FavoriteWired = shown && facts.FavoriteWired,
+                Favorite = shown ? facts.Favorite : MediaMenuFavorite.Unknown,
+                RatingWired = shown ? facts.RatingWired : RateAndTagTileRequested != null,
+                RatingKnown = !shown || facts.RatingKnown,
+                TagsWired = shown && facts.TagsWired
+            };
+        MediaMenuModel model = MediaMenuComposition.Compose(facts);
+        MediaMenuSession session = new(model.Surface, model.Target, Current);
         string? fileName = MediaFileActions.FileName(entry.Asset.OriginalFileName, entry.Asset.Path);
         Dictionary<MediaMenuAction, Func<Task>> handlers = new()
         {
+            [MediaMenuAction.Open] = Sync(() => { if (stripIndex is int index) OnFilmstripTileActivated(index); }),
             [MediaMenuAction.Favorite] = Sync(() => FavoriteToggleRequested?.Invoke(entry)),
             [MediaMenuAction.RateAndTag] = shown ? Sync(RequestRateAndTag) : Sync(() => RateAndTagTileRequested?.Invoke(entry, _filmstrip)),
             [MediaMenuAction.Queue] = Sync(() => QueueRequested?.Invoke(entry)),

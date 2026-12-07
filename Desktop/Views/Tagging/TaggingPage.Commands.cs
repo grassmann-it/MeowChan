@@ -112,19 +112,13 @@ public sealed partial class TaggingPage
         _clearNo.Click += (_, _) => CloseClearQuestion(focusClear: true);
         _clearConfirm.KeyDown += (_, e) => { if (e.Key == Key.Escape) e.Handled = TryDismissClearQuestion(); };
 
-        _menuHost = new ContextMenuHost(_list, ComposeFocusedRowMenu, fallbackFocus: () => FocusContent());
+        _menuHost = ContextMenuHost.ForMedia(_list, ComposeFocusedRowMenu, fallbackFocus: () => FocusContent());
         InstallRowContext(_list);
         _list.AddHandler(KeyDownEvent, OnListKeyDown, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, OnResultSpaceUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(LostFocusEvent, (_, e) => { if (ReferenceEquals(e.Source, _spaceRow)) _spaceRow = null; },
             RoutingStrategies.Bubble, handledEventsToo: true);
-        // A double-click on an entry runs "Continue here" like Enter; one that cannot (a finished entry, a busy queue) says why in the status line
-        // instead of doing nothing (the gate used to sit here, so the sentence of ExecuteRowCommandAsync was never reached).
-        _list.DoubleTapped += (_, e) =>
-        {
-            if (e.Source is Visual visual && visual.FindAncestorOfType<ListBoxItem>(includeSelf: true) != null)
-                OpenActions.Start(() => ExecuteRowCommandAsync("tagging.continue-here", explain: true), "tagging.list.doubleClick");
-        };
+        _list.DoubleTapped += OnRowGalleryDoubleTapped;
         _list.SelectionChanged += OnSelectionChanged;
         InstallMiddleClick(_list);
     }
@@ -220,14 +214,66 @@ public sealed partial class TaggingPage
     }
 
     /// <summary>The context menu of the selected entries (null without a selection); composed fresh at every opening.</summary>
-    private ContextMenuBuilder? ComposeFocusedRowMenu()
+    private ContextMenu? ComposeFocusedRowMenu()
     {
         _selectionMenuHost?.Close();
         ListBox surface = ActiveList;
         if (!_openingPointerMenu && ItemActivation.ItemAt<TaggingQueueRow>(TopLevel.GetTopLevel(surface)?.FocusManager?.GetFocusedElement(), surface) is { } row)
             SetContextLead(surface, row);
-        return ComposeRowMenu();
+        return Lead is { } lead ? BuildRowMediaMenu(lead) : null;
     }
+
+    private ContextMenu BuildRowMediaMenu(TaggingQueueRow row, ReaderMediaSidebar? panel = null)
+    {
+        MediaLibraryEntry entry = EntryOf(row.Item);
+        TaggingQueueRow[] selection = Selected.ToArray();
+        bool Allowed() => !_queueWork.Ended && RowsAllowed([row]) && RowsAllowed(selection);
+        bool Current() => Allowed() && IsEffectivelyVisible && ReferenceEquals(RowForPanel(row.Key), row)
+            && selection.SequenceEqual(Selected) && Lead?.Key == row.Key
+            && (panel == null || IsPanelShown && _panelRow?.Key == row.Key && !panel.IsShowingStalePicture);
+        bool blocked = !Allowed();
+        Dictionary<MediaMenuAction, Func<Task>> handlers = new();
+        IReadOnlyList<Control>? extra = null;
+        if (!blocked)
+        {
+            TaggingCommandContext context = CommandContext();
+            if (OpenGallery != null && (panel == null || _panelFileAvailable == true && !_tagBusy))
+                handlers[MediaMenuAction.Open] = panel == null ? () => OpenRowGalleryAsync(row) : OpenPanelGalleryAsync;
+            void Add(MediaMenuAction action, string id)
+            {
+                if (Lead?.Key == row.Key && TaggingRowCommands.Evaluate(id, context).Available)
+                    handlers[action] = () => ExecuteRowCommandAsync(id);
+            }
+            if (TaggingRowCommands.Evaluate(context.Selected.Count > 1 ? TaggingCommands.TagTogether : TaggingCommands.Tag, context).Available)
+                handlers[MediaMenuAction.RateAndTag] = () => RateAndTagByKeyAsync(panel?.Frame ?? ActiveList.ContainerFromItem(row) as Control);
+            Add(MediaMenuAction.ShowInThread, TaggingCommands.ShowInThread);
+            Add(MediaMenuAction.ShowInFolder, TaggingCommands.ShowInFolder);
+            Add(MediaMenuAction.CopyPath, TaggingCommands.CopyPath);
+            Add(MediaMenuAction.CopyFileName, TaggingCommands.CopyFileName);
+            if (ComposeRowMenu()?.ToModel() is { } queue)
+            {
+                string[] common = [TaggingCommands.OpenGallery, TaggingCommands.ShowInThread, TaggingCommands.ShowInFolder,
+                    TaggingCommands.CopyPath, TaggingCommands.CopyFileName];
+                extra = ContextMenuBuilder.BuildItems(new(queue.Sections.Select(section => (IReadOnlyList<ContextMenuEntry>)section
+                    .Where(item => !common.Contains(item.Id)).ToArray()).Where(section => section.Count > 0).ToArray()));
+            }
+        }
+        return MediaSurfaceMenu.Build(MediaMenuSurface.Tagging, blocked ? null : MediaMenuTarget.Of(entry),
+            Current, blocked, handlers, present: panel == null || _panelFileAvailable == true,
+            hasPost: entry.PostId != null, extraItems: extra);
+    }
+
+    private void OnRowGalleryDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is not ListBox list || !ItemActivation.IsItemDoubleClick(e, list)
+            || ItemActivation.ItemAt<TaggingQueueRow>(e.Source, list) is not { } row) return;
+        e.Handled = true;
+        OpenActions.Start(() => OpenRowGalleryAsync(row), "tagging.row.gallery");
+    }
+
+    private Task OpenRowGalleryAsync(TaggingQueueRow row) =>
+        _queueWork.Ended || !ReferenceEquals(RowForPanel(row.Key), row) || !RowsAllowed([row])
+            ? Task.CompletedTask : OpenGalleryAsync([row], row);
 
     private ContextMenuBuilder? ComposeRowMenu()
     {
@@ -389,7 +435,7 @@ public sealed partial class TaggingPage
     internal Task ExecuteRowCommandAsync(string id, bool explain = false)
     {
         if (!RowsAllowed(Selected)) return Task.CompletedTask;
-        // T1: a double-click or Enter on a finished or skipped row says why nothing starts (only open entries can be continued from).
+        // Continue here still explains why a finished or skipped row cannot be resumed.
         if (id == TaggingCommands.ContinueHere && StartTagging != null && CanChange && Lead is { Item.State: not TagQueueState.Open })
         {
             ShowStatus(Texts.T("tagging.page.continue.notOpen"));
@@ -492,8 +538,8 @@ public sealed partial class TaggingPage
     private Task OpenGalleryAsync(IReadOnlyList<TaggingQueueRow> selected, TaggingQueueRow lead)
     {
         if (OpenGallery is not { } open) return Task.CompletedTask;
-        TagQueueItem[] window = (selected.Count > 1 ? selected : _rows).Select(row => row.Item).ToArray();
-        int start = Array.FindIndex(window, item => item.Key == lead.Key);
+        TagQueueItem[] window = (selected.Count > 1 ? selected : _rows).Select(row => Effective(row.Item)).ToArray();
+        int start = Array.FindIndex(window, item => item.Key == Effective(lead.Item).Key);
         return start < 0 ? Task.CompletedTask : open(window, start);
     }
 
@@ -531,6 +577,14 @@ public sealed partial class TaggingPage
             ListBoxItem? item = ResultItem(e.Source);
             if (item?.DataContext is TaggingQueueRow row && !ActiveList.Selection.SelectedItems.Contains(row)) ActiveList.SelectedItem = row;
             OpenActions.Start(() => RateAndTagByKeyAsync(item), "tagging.list.rateAndTag");
+            return;
+        }
+        if ((ItemActivation.IsPrimaryKey(e) || ShortcutService.Current.Matches(e, TaggingCommands.OpenGallery, "tagging"))
+            && !ShortcutService.Current.Matches(e, TaggingCommands.ContinueHere, "tagging")
+            && ItemActivation.ItemAt<TaggingQueueRow>(e.Source, ActiveList) is { } galleryRow)
+        {
+            e.Handled = true;
+            OpenActions.Start(() => OpenRowGalleryAsync(galleryRow), "tagging.row.gallery");
             return;
         }
         foreach (string id in TaggingCommands.All)
@@ -698,7 +752,8 @@ public sealed partial class TaggingPage
 
     private async Task OpenPanelGalleryAsync()
     {
-        if (_tagBusy || _panelOpening || _panelFileAvailable != true || _panelRow is not { } row || OpenGallery is not { } open) return;
+        if (_tagBusy || _panelOpening || _panelFileAvailable != true || _panelRow is not { } row || !RowsAllowed([row])
+            || OpenGallery is not { } open) return;
         int index = PanelIndex(row.Key);
         if (index < 0) return;
         _panelOpening = true;

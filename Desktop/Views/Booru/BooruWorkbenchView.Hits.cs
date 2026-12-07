@@ -115,20 +115,12 @@ internal sealed partial class BooruWorkbenchView
         {
             if (e.TryGetPosition(card, out _) && result.IsCurrent()) card.Focus(NavigationMethod.Pointer);
         });
-        AttachCardMenu(card, () =>
-        {
-            ContextMenuBuilder? menu = ComposeResultMenu(result);
-            if (menu == null) return null;
-            AddOtherSourceMenu(menu, result);
-            extendMenu?.Invoke(menu);
-            return menu;
-        }, () =>
+        bool OwnsTarget() => card.IsAttachedToVisualTree() && card.IsEffectivelyVisible;
+        bool Activate() => OwnsTarget() && result.IsCurrent() && CanOpenResultMedia(result) && OpenGallery(postId);
+        ContextMenuHost.ForMedia(card, () => BuildResultMediaMenu(result, OwnsTarget, Activate, otherSources: true, extendMenu: extendMenu), () =>
         {
             if (result.IsCurrent()) FocusHit(postId);
         });
-        // Saved originals keep their Show in Media route. Unsaved hits open the inline gallery
-        // (preview and sample only); neither Enter nor double-click implicitly downloads an original.
-        bool Activate() => result.IsCurrent() && (result.Run(ResultAction.ShowInMedia) || OpenGallery(postId));
         card.DoubleTapped += (_, e) =>
         {
             if (ItemActivation.IsCardDoubleClick(e, card)) e.Handled = Activate();
@@ -166,7 +158,7 @@ internal sealed partial class BooruWorkbenchView
         };
     }
 
-    private void AddOtherSourceMenu(ContextMenuBuilder menu, ResultActions result)
+    private void AddOtherSourceMenu(ContextMenuBuilder menu, ResultActions result, Func<bool> current)
     {
         if (result.Target.Query is not { } query) return;
         BooruPostView post = result.Target.Post;
@@ -177,8 +169,8 @@ internal sealed partial class BooruWorkbenchView
             if (source.ProviderId == post.SourceId && source.InstanceId == post.Identity.InstanceId) continue;
             destinations.Item(OtherSourceMenuId(source), source.ProviderName, () =>
             {
-                if (result.IsCurrent()) SearchOtherSource(query, source);
-            }, availableWhen: result.IsCurrent, icon: CommandCatalog.Get("booru.open").Icon);
+                if (current()) SearchOtherSource(query, source);
+            }, availableWhen: current, icon: CommandCatalog.Get("booru.open").Icon);
         }
         foreach (BooruDisabledSourceInfo disabled in _model.DisabledSources)
         {
@@ -187,8 +179,8 @@ internal sealed partial class BooruWorkbenchView
             destinations.Item($"{MenuSearchOtherSource}:{disabled.Source.SourceId}:{MeowChan.Booru.BooruPostKey.DefaultInstance}",
                 label, () =>
                 {
-                    if (result.IsCurrent()) SearchOtherDisabledSource(query, disabled);
-                }, availableWhen: result.IsCurrent, icon: CommandCatalog.Get("booru.open").Icon);
+                    if (current()) SearchOtherDisabledSource(query, disabled);
+                }, availableWhen: current, icon: CommandCatalog.Get("booru.open").Icon);
         }
         ContextMenuModel choices = destinations.ToModel();
         if (choices.Entries.Any())

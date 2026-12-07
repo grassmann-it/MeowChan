@@ -67,14 +67,18 @@ internal sealed class InspectorMediaGrid : ListBox
             if (_pendingFocus is { } key && (uint)e.Index < (uint)_entries.Count && _entries[e.Index].EntryKey == key)
                 Dispatcher.UIThread.Post(() => FinishTileFocus(e.Index, key), DispatcherPriority.Loaded);
         };
-        _menuTarget = new ContextMenuTarget(this);
-        _tileMenu = new ContextMenuHost(this, BuildTileMenu, resolveOrigin: () => (Control?)_menuTarget.Find<ListBoxItem>() ?? this);
+        _menuTarget = new ContextMenuTarget(this, preferRequestSource: true);
+        _tileMenu = ContextMenuHost.ForMedia(this, BuildTileMenu, resolveOrigin: () => (Control?)_menuTarget.Find<ListBoxItem>() ?? this,
+            acceptSource: source => !ItemActivation.IsOwnedByInteractivePart(source, this)
+                || source is Visual visual && _realized.Any(tile => tile.IsVideoSource(visual)),
+            allowItemControls: true);
         ContainerClearing += (_, e) =>
         {
             if (_tileMenu.OpenMenu is { } menu && ReferenceEquals(e.Container.ContextMenu, menu)) _tileMenu.Close();
         };
         AddHandler(KeyDownEvent, OnTileKey, RoutingStrategies.Tunnel);
         AddHandler(TappedEvent, OnTileTapped, RoutingStrategies.Bubble);
+        AddHandler(DoubleTappedEvent, OnTileDoubleTapped, RoutingStrategies.Bubble, handledEventsToo: true);
         SelectionChanged += (_, _) => _largePreview.Clear();
         LostFocus += (_, _) =>
         {
@@ -291,13 +295,14 @@ internal sealed class InspectorMediaGrid : ListBox
             if (index >= 0) FocusItem(index);
             e.Handled = true;
         }
-        else if (e.Key is Key.Enter or Key.Space && SelectedItem is GalleryEntry entry
-            && ContainerFromIndex(SelectedIndex) is ListBoxItem origin)
+        else if (e.Key is Key.Enter or Key.Space
+            && (ItemActivation.ContainerAt(e.Source, this) ?? ContainerFromIndex(SelectedIndex)) is ListBoxItem { DataContext: GalleryEntry entry } origin
+            && !ItemActivation.IsOwnedByInteractivePart(e.Source, origin))
         {
             e.Handled = true;
             if (e.Key == Key.Space && _realized.FirstOrDefault(tile => origin.IsVisualAncestorOf(tile))?.TryToggleVideo() == true)
                 return;
-            if (e.Key != Key.Enter || InspectPostRequested?.Invoke(entry) != true) OpenRequested?.Invoke(entry, origin);
+            OpenTile(entry, origin);
         }
     }
 
@@ -330,19 +335,38 @@ internal sealed class InspectorMediaGrid : ListBox
             if (!tile.IsVideoSource(visual)) tile.TryToggleVideo();
             return;
         }
-        OpenRequested?.Invoke(_entries[index], origin);
+        OpenTile(_entries[index], origin);
     }
 
-    private ContextMenuBuilder? BuildTileMenu()
+    private void OnTileDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Handled || e.Source is not Visual source || source.FindAncestorOfType<ListBoxItem>(includeSelf: true) is not { DataContext: GalleryEntry entry } origin
+            || source.FindAncestorOfType<Button>(includeSelf: true) is { Name: "InspectorMediaTileMore" }) return;
+        e.Handled = true;
+        OpenTile(entry, origin);
+    }
+
+    private bool TileIsCurrent(GalleryEntry entry, ListBoxItem origin) =>
+        !_paused && IsEffectivelyVisible && ReferenceEquals(origin.DataContext, entry)
+        && origin.IsAttachedToVisualTree() && this.IsVisualAncestorOf(origin) && PreviewAllowed?.Invoke(entry) != false;
+
+    private void OpenTile(GalleryEntry entry, ListBoxItem origin)
+    {
+        if (TileIsCurrent(entry, origin)) OpenRequested?.Invoke(entry, origin);
+    }
+
+    private ContextMenu? BuildTileMenu()
     {
         if (_menuTarget.Find<ListBoxItem>() is not { DataContext: GalleryEntry entry } origin) return null;
-        bool Current() => !_paused && IsEffectivelyVisible && ReferenceEquals(origin.DataContext, entry)
-            && origin.IsAttachedToVisualTree() && this.IsVisualAncestorOf(origin) && PreviewAllowed?.Invoke(entry) != false;
-        if (!Current()) return null;
         _largePreview.Clear();
-        string? postId = entry.Post?.PostId;
-        return InspectorPreviewActions.Menu(primary: true, postId != null, postId != null && CanCopyPostLink?.Invoke(postId) == true,
-            entry, action => ActionRequested?.Invoke(action, entry, origin), Current);
+        bool Current() => TileIsCurrent(entry, origin);
+        return InspectorPreviewActions.MediaMenu(entry, origin, Current, blocked: !Current(), () => OpenTile(entry, origin),
+            action =>
+            {
+                if (action != InspectorPreviewAction.Reader || InspectPostRequested?.Invoke(entry) != true)
+                    ActionRequested?.Invoke(action, entry, origin);
+            },
+            entry.Post is { } post && CanCopyPostLink?.Invoke(post.PostId) == true);
     }
 
     private sealed class Tile : Border, IDisposable

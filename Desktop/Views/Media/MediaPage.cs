@@ -1164,7 +1164,7 @@ public sealed partial class MediaPage : UserControl
     // The gallery around one tile (Enter, double click, the media panel's "open in gallery"): a playing panel video pauses first.
     private async Task OpenRowAsync(MediaLibraryTileRow row, MediaLibraryEntry? version = null)
     {
-        if (OpenGallery == null) return;
+        if (OpenGallery == null || AllowsThumbnail(row.Tile, waitForProfile: false) != true) return;
         (IReadOnlyList<MediaLibraryEntry> window, int start) = MediaLibraryView.GalleryWindow(_shown, PresentPositions, row.Index);
         // A tile whose file is not saved (shown with "missing files") has nothing to show: say so instead of a click or Enter that does nothing.
         if (start < 0) { ShowSelectionNote(MediaMenuReasons.NotSaved); return; }
@@ -1761,9 +1761,11 @@ public sealed partial class MediaPage : UserControl
         object? originData = origin.DataContext;
         ReaderMediaSidebar? menuSidebar = ReferenceEquals(origin, _panel?.Frame) ? _panel : null;
         bool panel = menuSidebar != null;
+        MediaLibraryEntry? panelEntry = panel && row != null ? PanelEntry(row) : null;
         bool Current() => !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible
             && revision == _mediaMenuRevision && serial == _mediaMenuSerial
-            && (panel ? _panelShown && SamePanelTagTarget(row?.Entry, _panelRow?.Entry)
+            && (row == null || AllowsThumbnail(row.Tile, waitForProfile: false) == true)
+            && (panel ? _panelShown && _panelRow != null && SamePanelTagTarget(panelEntry, PanelEntry(_panelRow))
                 : selection == _selectionStamp && ReferenceEquals(rows, _grid.ItemsSource))
             && origin.IsAttachedToVisualTree() && origin.IsEffectivelyVisible
             && ReferenceEquals(originData, origin.DataContext);
@@ -1791,11 +1793,26 @@ public sealed partial class MediaPage : UserControl
             _mediaMenuPresenter.Show(blankMenu, blank, origin, attachToOrigin: true, fallbackFocus: () => FocusGrid(Current));
             return;
         }
-        MediaLibraryEntry entry = row.Entry;
+        if (AllowsThumbnail(row.Tile, waitForProfile: false) != true)
+        {
+            ContextMenu blocked = MediaSurfaceMenu.Build(MediaMenuSurface.MediaPage, null, () => origin.IsAttachedToVisualTree(), blocked: true,
+                new Dictionary<MediaMenuAction, Func<Task>>(), out MediaMenuSession blockedSession);
+            if (keyboard) blocked.Placement = PlacementMode.BottomEdgeAlignedLeft;
+            _mediaMenuPresenter.Show(blocked, blockedSession, origin, attachToOrigin: true);
+            return;
+        }
+        MediaLibraryEntry entry = panelEntry ?? row.Entry;
         MediaLibraryTile tile = row.Tile;
         // The page replaces its lists, never changes them in place: no copy, and the saved positions were found once per presentation.
         (IReadOnlyList<MediaLibraryEntry> galleryWindow, int galleryStart) = MediaLibraryView.GalleryWindow(_shown, PresentPositions, row.Index);
-        MediaLibraryEntryState? state = row.State;
+        if (galleryStart >= 0 && panelEntry != null && galleryWindow[galleryStart] != panelEntry)
+        {
+            MediaLibraryEntry[] versions = galleryWindow.ToArray();
+            versions[galleryStart] = panelEntry;
+            galleryWindow = versions;
+        }
+        bool alternateVersion = panel && PanelShowsAlternateVersion(row);
+        MediaLibraryEntryState? state = alternateVersion ? null : row.State;
         int selectedCount = _grid.Selection.Count;
         // Several: the clicked tile is one of several selected (a tile outside the selection was made the selection, TargetForMenu); every entry then
         // acts on the selection frozen now, and the one-file entries (details, folder, path, gallery, thread) say why they are off.
@@ -1823,10 +1840,10 @@ public sealed partial class MediaPage : UserControl
                     MediaLibraryFlag.No => MediaMenuFavorite.Off,
                     _ => MediaMenuFavorite.Unknown
                 },
-            FavoriteWired = hostActions,
-            RatingWired = hostActions,
+            FavoriteWired = hostActions && !alternateVersion,
+            RatingWired = hostActions && !alternateVersion,
             RatingKnown = state?.RatingKnown == true,
-            TagsWired = TagServices != null || EditTagsForMenuAsync != null || TagPopoverAsync != null || hostActions,
+            TagsWired = !alternateVersion && (TagServices != null || EditTagsForMenuAsync != null || TagPopoverAsync != null || hostActions),
             TagsBlocked = TagsBlockedReason(entry, state),
             TagsBlockedExplained = true,
             QueueWired = AddToTagQueue != null,

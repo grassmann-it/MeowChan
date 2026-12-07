@@ -106,9 +106,8 @@ public sealed class QuickWinMenusDeleteTests : IDisposable
         string viewer = Read("Desktop/GalleryViewer.Filmstrip.cs");
         Assert.Contains("OnFilmstripTileContextRequested", viewer);
         string menu = Read("Desktop/GalleryViewer.MediaMenu.cs");
-        // A tile that is not the shown medium gets the menu without the favourite (it reads the shown medium's own state); its "Rate and tag…" opens
-        // the popover on the filmstrip for that tile's medium.
-        Assert.Contains("item.Action != MediaMenuAction.Favorite", menu);
+        Assert.Contains("FavoriteWired = shown && facts.FavoriteWired", menu);
+        Assert.Contains("ReferenceEquals(_filmstrip.EntryAt(index), entry)", menu);
         Assert.Contains("RateAndTagTileRequested?.Invoke(entry, _filmstrip)", menu);
     }
 
@@ -118,6 +117,7 @@ public sealed class QuickWinMenusDeleteTests : IDisposable
         // A held, withdrawn or re-filtered provider medium must refuse menu actions and the filmstrip context menu,
         // exactly like a navigation change does (the menu guard is the only gate for these handlers).
         string menu = Read("Desktop/GalleryViewer.MediaMenu.cs");
-        Assert.Contains("&& AllowsMedia?.Invoke(entry) != false", menu);
+        Assert.Contains("bool Allowed() => AllowsMedia?.Invoke(entry) != false", menu);
+        Assert.Contains("navigation == _navigationId && Allowed()", menu);
     }
 }

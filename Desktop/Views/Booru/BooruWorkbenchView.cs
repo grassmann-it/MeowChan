@@ -24,7 +24,9 @@ using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
 using MeowChan.PluginHost.Secrets;
 using MeowChan.PluginSdk;
 using Serilog;
@@ -1829,7 +1831,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 Classes = { "workspace-meta" } });
         if (findingsCurrent && watcher.LatestPostId is { } latest)
         {
-            panel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.latest", latest), Classes = { "workspace-meta" } });
+            TextBlock latestFinding = new() { Text = Texts.T("booru.ui.watcher.latest", latest),
+                Classes = { "workspace-meta" }, Focusable = true };
+            panel.Children.Add(latestFinding);
             BooruPostKey identity = new(binding.Source.ProviderId, binding.Source.InstanceId, latest);
             bool CurrentFinding() => !_closed && IsEffectivelyVisible && ReferenceEquals(_tabs.SelectedItem, _watchersTab)
                 && ReferenceEquals(DisplayedWatcherBinding, binding) && WatcherFindingsCurrent(binding, watcher)
@@ -1838,6 +1842,32 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 && current.Rows.Any(item => item.WatcherId == watcher.WatcherId && item.Watcher.LatestPostId == latest);
             async Task<bool> AuthorizeFindingAsync() =>
                 CurrentFinding() && await model.CanOpenFindingAsync(watcher.WatcherId, identity) && CurrentFinding();
+            bool MayOpenFinding() => CurrentFinding() && !model.SourceWithheld;
+            async Task OpenFindingGalleryAsync()
+            {
+                if (!MayOpenFinding() || !await AuthorizeFindingAsync()) return;
+                long revision = model.FindingsRevision;
+                await OpenExactInputAsync(binding.Source, BooruInputMode.Post, latest,
+                    () => !_closed && model.FindingsRevision == revision && !model.SourceWithheld);
+            }
+            ContextMenuHost.ForMedia(latestFinding, () =>
+            {
+                bool blocked = !MayOpenFinding();
+                Dictionary<MediaMenuAction, Func<Task>> handlers = new() { [MediaMenuAction.Open] = OpenFindingGalleryAsync };
+                MediaMenuTarget? target = blocked ? null : new(BooruMediaIdentity.Thread(identity), null, null, latest, null, null, null, null);
+                return MediaSurfaceMenu.Build(MediaMenuSurface.Watcher, target, MayOpenFinding, blocked, handlers, hasProviderPost: true);
+            });
+            latestFinding.DoubleTapped += (_, e) =>
+            {
+                e.Handled = true;
+                OpenActions.Start(OpenFindingGalleryAsync, "booru.watcher.gallery");
+            };
+            latestFinding.KeyDown += (_, e) =>
+            {
+                if (!ItemActivation.IsPrimaryKey(e)) return;
+                e.Handled = true;
+                OpenActions.Start(OpenFindingGalleryAsync, "booru.watcher.gallery");
+            };
             if (ShowWatcherFindings is null && _showInMedia != null
                 && (watcher.LatestPostSaved ?? _isPostSavedInMedia?.Invoke(identity) ?? false))
                 panel.Children.Add(CreateShowInMediaAction(WatcherShowInMediaPrefix + watcher.WatcherId,

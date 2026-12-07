@@ -1180,13 +1180,15 @@ public partial class ArchivePage : UserControl
             ResolveEntry = ResolveAsync,
             OpenPreview = () => OpenActions.Start(async () =>
             {
-                if (_ended || _lifetime.IsCancellationRequested || IsReaderDialogOpen || _busy || !_available) return;
+                if (_ended || _lifetime.IsCancellationRequested || IsReaderDialogOpen || _busy || !_available
+                    || attachment.IsDeleted || AllowsArchiveMenuMedia?.Invoke(resource) == false) return;
                 MediaReadAttempt attempt = read.Attempt;
                 int content = _contentRequest, focus = _readerFocusRequest;
                 object? selected = ArchivePosts.SelectedItem;
                 bool Current() => !_ended && !IsReaderDialogOpen && !_busy && _available && !_obscuredByGallery
                     && content == _contentRequest && focus == _readerFocusRequest && ReferenceEquals(selected, ArchivePosts.SelectedItem)
-                    && ReferenceEquals(read, _mediaRead) && ReferenceEquals(attempt, read.Attempt);
+                    && ReferenceEquals(read, _mediaRead) && ReferenceEquals(attempt, read.Attempt)
+                    && AllowsArchiveMenuMedia?.Invoke(resource) != false;
                 // While the local manifest scan still runs (a slow or sleeping drive), the click waits for it instead of doing nothing (audit 16.11.2026);
                 // a scan that is replaced (another thread) or fails opens nothing, and the state is checked again after the wait.
                 GalleryEntry? match;
@@ -1219,17 +1221,18 @@ public partial class ArchivePage : UserControl
         row = row with
         {
             Compact = true,
-            LoadSized = (width, height, token) => LoadListThumbnailAsync(summary, postId, candidates, new PixelSize(width, height), (shown, binding, previewOnly) =>
+            LoadSized = (width, height, token) => LoadListThumbnailAsync(summary, postId, candidates, new PixelSize(width, height), entry =>
             {
-                row.ShownAttachment = shown; row.Binding = binding; row.IsPreviewOnly = previewOnly;
+                row.ShownAttachment = entry?.Attachment;
+                row.SetDisplayEntry(entry);
             }, token),
-            OpenPreview = () => OpenActions.Start(() => OpenThreadGalleryAsync(summary.Id, null, this), "archive.attachment.preview")
+            OpenListPreview = origin => OpenActions.Start(() => OpenThreadListMediumAsync(row, origin), "archive.attachment.preview")
         };
         return row;
     }
 
     private Task<Bitmap?> LoadListThumbnailAsync(ArchiveThreadSummary summary, string? postId,
-        IReadOnlyList<CapturedAttachment> candidates, PixelSize size, Action<CapturedAttachment, MediaAttachmentBinding?, bool> setShown,
+        IReadOnlyList<CapturedAttachment> candidates, PixelSize size, Action<GalleryEntry?> setShown,
         CancellationToken cancellationToken) => Task.Run(async () =>
     {
         var openReader = _openReader;
@@ -1240,11 +1243,31 @@ public partial class ArchivePage : UserControl
         if (thread == null) return null;
         var chosen = await ReadListPreviewAsync(thread, postId, candidates, loading.Token);
         loading.Token.ThrowIfCancellationRequested();
-        setShown(chosen?.Attachment ?? candidates[0], chosen?.Resolved.Binding, chosen?.Resolved.Asset.PreviewOnly == true);
-        if (chosen is not { } selected) return null;
-        ResolvedMediaAttachment resolved = selected.Resolved;
-        return await ArchiveListThumbnails.LoadAsync(new(resolved.Snapshot, resolved.Asset),
-            posterCacheDirectory: null, loading.Token, _thumbnailGate, target: size);
+        GalleryEntry? entry = null;
+        Bitmap? bitmap = null;
+        if (chosen is { } selected && thread.Posts.FirstOrDefault(post => post.PostId == postId) is { } post)
+        {
+            ResolvedMediaAttachment resolved = selected.Resolved;
+            entry = new GalleryEntry(new(summary.Id, resolved.Snapshot.Directory, resolved.Asset.AssetId),
+                resolved.Snapshot, resolved.Asset, post, selected.Attachment, !resolved.Asset.IsCurrent, false)
+            { AttachmentResolution = resolved };
+            bitmap = await ArchiveListThumbnails.LoadAsync(new(resolved.Snapshot, resolved.Asset),
+                posterCacheDirectory: null, loading.Token, _thumbnailGate, target: size);
+        }
+        try
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                loading.Token.ThrowIfCancellationRequested();
+                setShown(entry);
+            }, DispatcherPriority.Normal, loading.Token);
+            return bitmap;
+        }
+        catch
+        {
+            if (bitmap != null) MediaTileThumbnails.Release(bitmap);
+            throw;
+        }
     }, cancellationToken);
 
     internal static async Task<(CapturedAttachment Attachment, ResolvedMediaAttachment Resolved)?> ReadListPreviewAsync(

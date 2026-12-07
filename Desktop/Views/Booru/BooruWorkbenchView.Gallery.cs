@@ -47,6 +47,27 @@ internal sealed partial class BooruWorkbenchView
     /// <summary>Called once from <see cref="InitializeHitList"/>: wires the panel to this page's selection, links, original and popup.</summary>
     private void InitializeGallery()
     {
+        Control stage = _gallery.Stage;
+        bool OpenStageMedia()
+        {
+            return _gallery.CurrentPostId is { } id && CurrentGalleryTarget(id) is { } target
+                && CanOpenResultMedia(new ResultActions(this, target)) && OpenResultViewer(target);
+        }
+        ContextMenuHost.ForMedia(stage, () =>
+        {
+            if (_gallery.CurrentPostId is not { } id || _gallery.TargetFor(id) is not { } target) return null;
+            ResultActions result = new(this, target);
+            return BuildResultMediaMenu(result, () => _gallery.CurrentPostId == id && CurrentGalleryTarget(id) != null,
+                () => OpenResultViewer(target));
+        }, acceptSource: source => !ItemActivation.IsOwnedByInteractivePart(source, stage));
+        stage.DoubleTapped += (_, e) =>
+        {
+            if (!ItemActivation.IsOwnedByInteractivePart(e.Source, stage)) e.Handled = OpenStageMedia();
+        };
+        stage.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (ReferenceEquals(e.Source, stage) && ItemActivation.IsPrimaryKey(e)) e.Handled = OpenStageMedia();
+        }, RoutingStrategies.Tunnel);
         _gallery.AllowsMedia = _model.Search.IsMediaAllowed;
         _gallery.Treatment = PreviewTreatment;
         _gallery.BlurReason = PreviewBlurReason;
@@ -177,7 +198,9 @@ internal sealed partial class BooruWorkbenchView
     /// </summary>
     internal bool OpenGallery(string postId)
     {
-        if (_closed || !_model.Search.View.VisibleRows.Any(row => row.Post.PostId == postId)) return false;
+        if (_closed || !_model.Search.View.VisibleRows.Any(row => row.Post.PostId == postId && !row.Post.IsDeleted
+            && !row.Post.IsBanned && _model.Search.IsMediaAllowed(row.Post))) return false;
+        if (_resultView == BooruResultView.Gallery && _gallery.CurrentPostId == postId) return true;
         _cursorPostId = postId;
         SetResultView(BooruResultView.Gallery, save: false);
         ShowInGallery(_model.Search.View, requestSample: true);

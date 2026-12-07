@@ -73,7 +73,8 @@ public sealed partial class MediaPage
     /// </summary>
     internal async Task OpenTileAsync(MediaLibraryTileRow row)
     {
-        if (_lifetime.IsCancellationRequested || OpenGallery == null) return;
+        if (_lifetime.IsCancellationRequested || OpenGallery == null || AllowsThumbnail(row.Tile, waitForProfile: false) != true
+            || (uint)row.Index >= (uint)_shown.Count || !ReferenceEquals(_shown[row.Index], row.Entry)) return;
         if (!ReferenceEquals(SelectedRow, row) || _grid.Selection.Count != 1) _grid.SelectedItem = row;
         (IReadOnlyList<MediaLibraryEntry> window, int start) = MediaLibraryView.GalleryWindow(_shown, PresentPositions, row.Index);
         if (start < 0) { ShowSelectionNote(MediaMenuReasons.NotSaved); return; } // a missing file has nothing to show: say so

@@ -120,7 +120,7 @@ public partial class ArchivePage
         IReadOnlyList<ArchiveAssetRow>? allowed = null, Func<bool>? stillAllowed = null)
     {
         if (!_available || _ended || _lifetime.IsCancellationRequested || _busy || IsReaderDialogOpen
-            || _selectedThread == null || OpenMediaGallery == null || _thread == null) return;
+            || _selectedThread == null || AllowsArchiveMenuMedia?.Invoke(_selectedThread) == false || OpenMediaGallery == null || _thread == null) return;
         CancelPendingGalleryOpen();
         int request = _gallerySelectionRequest;
         using CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -140,6 +140,7 @@ public partial class ArchivePage
             bool Current() => _available && !_ended && !_busy && !IsReaderDialogOpen
                 && !token.IsCancellationRequested && request == _gallerySelectionRequest && content == _contentRequest
                 && _selectedThread == threadId && ReferenceEquals(_thread, thread) && _showReader
+                && AllowsArchiveMenuMedia?.Invoke(threadId) != false
                 && ReferenceEquals(open, OpenMediaGallery) && stillAllowed?.Invoke() != false;
             if (!Current()) return;
             GalleryEntry? selected = entries.FirstOrDefault(entry => entry.Key == key);

@@ -168,10 +168,9 @@ internal sealed partial class BooruWorkbenchView
             SetMediaSidebarOpen(open: false, returnFocus: true);
         };
         Button picture = _mediaSidebar.OpenGallery;
-        picture.Click += (_, _) =>
-        {
-            if (CurrentSidebarResult() is { } result) OpenGallery(result.PostId);
-        };
+        bool OpenSidebarGallery() => CurrentSidebarResult() is { } result && CanOpenResultMedia(result) && OpenGallery(result.PostId);
+        picture.Click += (_, _) => OpenSidebarGallery();
+        picture.DoubleTapped += (_, e) => e.Handled = OpenSidebarGallery();
         picture.AddHandler(ContextRequestedEvent, (_, e) =>
         {
             if (e.TryGetPosition(picture, out Point _) && _sidebarContextPress.TryConsume()) e.Handled = true;
@@ -186,11 +185,13 @@ internal sealed partial class BooruWorkbenchView
         }, RoutingStrategies.Tunnel);
         picture.AddHandler(PointerReleasedEvent, (_, e) => _sidebarContextPress.Released(e.InitialPressMouseButton),
             RoutingStrategies.Tunnel, handledEventsToo: true);
-        _sidebarPictureMenu = new ContextMenuHost(picture, () =>
+        _sidebarPictureMenu = ContextMenuHost.ForMedia(picture, () =>
         {
-            if (CurrentSidebarResult() is not { } result || ComposeResultMenu(result, () => SidebarResultIsCurrent(result)) is not { } menu) return null;
-            FocusSidebarHit(result.PostId);
-            return menu;
+            if (_sidebarContent is not { } content) return null;
+            ResultActions result = new(this, BooruResultTarget.From(_model.Search.View, content.Row));
+            bool Current() => _sidebarContent == content && SidebarResultIsCurrent(result);
+            if (Current() && CanOpenResultMedia(result)) FocusSidebarHit(result.PostId);
+            return BuildResultMediaMenu(result, Current, () => OpenGallery(result.PostId));
         }, fallbackFocus: () =>
         {
             if (CurrentSidebarResult() is { } result) FocusSidebarHit(result.PostId);

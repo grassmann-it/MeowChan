@@ -5148,6 +5148,7 @@
     "booru.media.gallery.scope": "Danbooru · 投稿{0}件",
     "media.menu.reason.notSaved": "このメディアファイルの保存済みバージョンはありません。",
     "media.menu.reason.unavailable": "現在ここでは利用できません。",
+    "media.menu.reason.contentBlocked": "このメディアへのアクセスはブロックされています。",
     "media.menu.reason.notInSequence": "このファイルは現在のフィルターで非表示になっているため、ギャラリーで開けません。",
     "media.menu.reason.severalSelected": "複数の項目が選択されています。この操作を使うには項目を1つだけ選択してください。",
     "media.menu.reason.severalPosts": "この保存済みファイルは複数の投稿に属しています。目的の投稿からこの操作を使ってください。",

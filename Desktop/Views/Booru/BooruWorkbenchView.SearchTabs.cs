@@ -341,14 +341,19 @@ internal sealed partial class BooruWorkbenchView
     }
 
     // Both watcher entry points use the ordinary search/lookup tab and its provider and content gates.
-    internal async Task<bool> OpenExactInputAsync(IBooruSearchPort source, BooruInputMode mode, string input)
+    internal async Task<bool> OpenExactInputAsync(IBooruSearchPort source, BooruInputMode mode, string input,
+        Func<bool>? openGalleryWhen = null)
     {
         if (!TryPrepareExactInput(source, mode, input)) return false;
+        var tab = SearchTabs.ActiveId;
         BooruSearchView view = _model.Search.View;
         BooruInputKind kind = mode == BooruInputMode.Tags ? BooruInputKind.Tags : BooruInputKind.Post;
         if (view.Parsed.Kind == kind && view.Status is not (BooruSearchStatus.Results or BooruSearchStatus.Empty or BooruSearchStatus.Searching))
             await _model.Search.SubmitAsync();
-        return true;
+        if (openGalleryWhen == null) return true;
+        BooruSearchView current = _model.Search.View;
+        return tab == SearchTabs.ActiveId && current.ProviderId == source.ProviderId && current.InstanceId == source.InstanceId
+            && current.Parsed.Kind == BooruInputKind.Post && current.Input == input && openGalleryWhen() && OpenGallery(input);
     }
 
     private bool TryPrepareExactInput(IBooruSearchPort source, BooruInputMode mode, string input)

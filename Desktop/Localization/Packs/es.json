@@ -5362,6 +5362,7 @@
     "booru.media.gallery.scope": "Danbooru · {0} publicaciones",
     "media.menu.reason.notSaved": "No hay ninguna versión guardada de este archivo multimedia.",
     "media.menu.reason.unavailable": "No disponible aquí en este momento.",
+    "media.menu.reason.contentBlocked": "El acceso a este archivo multimedia está bloqueado.",
     "media.menu.reason.notInSequence": "Este archivo está oculto por el filtro actual, por lo que la galería no puede abrirse en él.",
     "media.menu.reason.severalSelected": "Hay varios elementos seleccionados. Seleccione un solo elemento para usar esta acción.",
     "media.menu.reason.severalPosts": "Este archivo guardado pertenece a varias publicaciones. Use esta acción desde la publicación que corresponda.",

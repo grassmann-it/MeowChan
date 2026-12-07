@@ -5151,6 +5151,7 @@
     "booru.media.gallery.scope": "Danbooru · {0} 个帖子",
     "media.menu.reason.notSaved": "此媒体文件没有可用的已保存版本。",
     "media.menu.reason.unavailable": "此处当前不可用。",
+    "media.menu.reason.contentBlocked": "此媒体的访问已被阻止。",
     "media.menu.reason.notInSequence": "此文件被当前过滤条件隐藏，因此图库无法在它上面打开。",
     "media.menu.reason.severalSelected": "选择了多个项目。请只选择一个项目以使用此操作。",
     "media.menu.reason.severalPosts": "此已保存的文件属于多个帖子。请从你所指的帖子中使用此操作。",

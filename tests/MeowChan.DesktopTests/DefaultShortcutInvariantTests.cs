@@ -199,8 +199,8 @@ public sealed class DefaultShortcutInvariantTests
         var press = new KeyEventArgs { Key = key.Key, KeyModifiers = key.KeyModifiers };
         Assert.True(bindings.Matches(press, "tags.queue.done-next", "gallery-tagging"));
         Assert.True(bindings.Matches(press, "tags.quick.commit-next", "gallery"));
-        // UX-LEDGER-16 owns open/activate behavior. Pin only their existing Enter defaults here.
-        foreach (string id in new[] { "tagging.continue-here", "thread.read", "media.open", "reader.media.activate" })
+        Assert.True(bindings.Matches(press, "tagging.continue-here", "tagging"));
+        foreach (string id in new[] { "thread.read", "media.open", "reader.media.activate" })
             Assert.Equal("Enter", CommandCatalog.Get(id).Shortcut);
     }
 
@@ -242,8 +242,8 @@ public sealed class DefaultShortcutInvariantTests
         foreach ((string gesture, string[] owners) in new[]
         {
             ("S", new[] { "tagging.mark-skipped", "tags.queue.skip" }),
-            ("Primary+Enter", new[] { "tags.queue.done-next", "tags.quick.commit-next" }),
-            ("Enter", new[] { "booru.search.submit", "gallery.open", "reader.media.activate", "tagging.continue-here", "thread.read" }),
+            ("Primary+Enter", new[] { "tagging.continue-here", "tags.queue.done-next", "tags.quick.commit-next" }),
+            ("Enter", new[] { "booru.search.submit", "gallery.open", "reader.media.activate", "thread.read" }),
             ("Shift+Enter", new[] { "booru.search.alternate", "gallery.open" })
         })
         {

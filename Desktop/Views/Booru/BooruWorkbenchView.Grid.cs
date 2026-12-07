@@ -401,8 +401,7 @@ internal sealed partial class BooruWorkbenchView
         tile.ShowSelection(_selectedResults.Contains(postId));
         string providerFacts = BooruText.ProviderRatingAndScore(post);
         ViewportToolTip.SetLazyText(tile, BooruText.LocalLoad(row) is { } load ? providerFacts + " · " + load : providerFacts);
-        ConfigureHitCard(tile, row, result,
-            menu => menu.Section().Command("gallery.open", () => { if (result.IsCurrent()) OpenGallery(postId); }, showShortcut: false));
+        ConfigureHitCard(tile, row, result);
         return tile;
     }
 

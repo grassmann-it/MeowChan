@@ -350,6 +350,7 @@ public sealed class ArchiveAttachmentView : UserControl
     internal void ActivateMedium()
     {
         if (DataContext is not ArchiveAttachmentRow row) return;
+        if (row.OpenListPreview is { } openList) { openList(this); return; }
         if (_galleryKeyActivation) { row.OpenPreview?.Invoke(); return; }
         ReaderInlineVideoOptions options = GetValue(InlineVideoProperty)?.Options ?? default;
         // The sidebar is assumed to be shown here; whether it took the tile is answered by the page (TileActivation), else the gallery opens.
@@ -468,10 +469,11 @@ public sealed class ArchiveAttachmentView : UserControl
         // A double click always opens the gallery, whatever "Clicking a medium" is set to.
         _button.DoubleTapped += (_, e) =>
         {
-            if (DataContext is not ArchiveAttachmentRow { OpenPreview: { } open }) return;
+            if (DataContext is not ArchiveAttachmentRow row) return;
             e.Handled = true;
             if (_expanded) SetExpanded(false);
-            open();
+            if (row.OpenListPreview is { } openList) openList(this);
+            else row.OpenPreview?.Invoke();
         };
         // The file name is a click target of the same medium: it does what a click on the thumbnail does (a double click opens the gallery).
         ConfigureFileNameClick();
@@ -493,7 +495,6 @@ public sealed class ArchiveAttachmentView : UserControl
         {
             if (DataContext is ArchiveAttachmentRow row && FocusFactor() <= 1 && !_expanded) GetValue(HoverEnlargeProperty)?.Enter(this, row, _button);
         };
-        _button.PointerExited += (_, _) => GetValue(HoverEnlargeProperty)?.Leave(this);
         _button.AddHandler(PointerPressedEvent, (_, _) => GetValue(HoverEnlargeProperty)?.Leave(this), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         _button.AddHandler(PointerWheelChangedEvent, (_, _) => GetValue(HoverEnlargeProperty)?.Leave(this), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         // The file line and the star share one row above the thumbnail (the star used to take a row of its own and

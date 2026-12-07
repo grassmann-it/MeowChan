@@ -85,15 +85,10 @@ public sealed partial class TaggingPage
                 AutomationProperties.SetName(item, AutomationProperties.GetName(tile));
         };
         _grid.ContainerClearing += (_, e) => e.Container.ClearValue(AutomationProperties.NameProperty);
-        _gridMenuHost = new ContextMenuHost(_grid, ComposeFocusedRowMenu, fallbackFocus: () => FocusContent());
+        _gridMenuHost = ContextMenuHost.ForMedia(_grid, ComposeFocusedRowMenu, fallbackFocus: () => FocusContent());
         InstallRowContext(_grid);
         _grid.AddHandler(KeyDownEvent, OnListKeyDown, RoutingStrategies.Tunnel);
-        // Like the list: a double-click that cannot continue says why (ExecuteRowCommandAsync explains) instead of doing nothing.
-        _grid.DoubleTapped += (_, e) =>
-        {
-            if (e.Source is Visual visual && visual.FindAncestorOfType<ListBoxItem>(includeSelf: true) != null)
-                OpenActions.Start(() => ExecuteRowCommandAsync(TaggingCommands.ContinueHere, explain: true), "tagging.grid.doubleClick");
-        };
+        _grid.DoubleTapped += OnRowGalleryDoubleTapped;
         _grid.SelectionChanged += OnSelectionChanged;
         InstallMiddleClick(_grid);
         _tileSizeInput = TileSizeInput.Install(_grid, TileSizeCommands.Media, () => ReadMediaTileSize?.Invoke() ?? _currentTileSize,

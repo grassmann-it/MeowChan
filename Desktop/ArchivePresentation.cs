@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -152,6 +153,7 @@ internal sealed record ArchiveAttachmentRow(CapturedAttachment Attachment)
     public Func<int, int, CancellationToken, Task<Bitmap?>>? LoadStripThumbnail { get; init; }
     public Func<CancellationToken, Task<Bitmap?>>? LoadThumbnail { get; init; }
     public Action? OpenPreview { get; init; }
+    internal Action<Control>? OpenListPreview { get; init; }
     public MediaAttachmentBinding? Binding { get; set; }
     internal bool IsDifferentSavedVersion => DisplayEntry?.IsDifferentSavedVersion == true;
     internal Gallery.GalleryEntry? DisplayEntry { get; private set; }

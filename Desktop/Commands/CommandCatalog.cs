@@ -49,7 +49,7 @@ public static class CommandCatalog
         // footer buttons the person chose (MainPageOrder.Numbering, EffectiveShortcutBindings.Defaults).
         new("navigation.tagging", "command.navigation.tagging", "Tagging", "Taggen", "tag", null, CommandScope.Application, new[] { "footer", "tools-menu" }),
         new("tagging.start", "command.tagging.start", "Start tagging", "Taggen starten", "play", "Primary+P", CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
-        new("tagging.continue-here", "command.tagging.continue-here", "Continue here", "Hier fortsetzen", "play", "Enter", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
+        new("tagging.continue-here", "command.tagging.continue-here", "Continue here", "Hier fortsetzen", "play", "Primary+Enter", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         // Revision 19 (decision #125) / revision 38 (K1): D marks the selected entries done, O open, S skipped, Alt+M shows them in Media;
         // single letters only act in the queue list, never in a text field (TaggingPage.OnListKeyDown, MainWindow.IsListCommandSource).
         new("tagging.mark-done", "command.tagging.mark-done", "Mark as finished", "Als erledigt markieren", "check", "D", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
@@ -173,7 +173,7 @@ public static class CommandCatalog
         new("watch.import-clipboard", "command.watch.import-clipboard", "Add URLs from clipboard", "URLs aus Zwischenablage hinzufügen", "clipboard", "Primary+V", CommandScope.Downloads, new[] { "tray", "downloads-list-keyboard", "empty-add" }),
         new("selection.select-all", "command.selection.select-all", "Select all", "Alle auswählen", "check-square", "Primary+A", CommandScope.Downloads, new[] { "downloads-thread-list", "downloads-board-list" }),
         new("thread.read", "command.thread.read", "Read posts", "Posts lesen", "eye", "Enter", CommandScope.Archive | CommandScope.Reader | CommandScope.Gallery | CommandScope.Downloads, new[] { "downloads-thread-menu", "archive-card-menu", "archive-table-menu", "reader-toolbar", "gallery-empty-state", "thread-double-click" }),
-        new("gallery.open", "command.gallery.open", "Open in gallery", "In der Galerie öffnen", "image", "Enter", CommandScope.Archive | CommandScope.Reader | CommandScope.Media | CommandScope.Downloads | CommandScope.Gallery, new[] { "downloads-thread-menu", "archive-card-menu", "archive-table-menu", "reader-toolbar", "media-list", "media-tiles", "inline-attachment" }),
+        new("gallery.open", "command.gallery.open", "Open in gallery", "In der Galerie öffnen", "image", "Enter", CommandScope.Archive | CommandScope.Reader | CommandScope.Media | CommandScope.Downloads | CommandScope.Gallery, new[] { "downloads-thread-menu", "archive-card-menu", "archive-table-menu", "reader-toolbar", "media-list", "media-tiles", "inline-attachment", "tagging-list-menu" }, new[] { "archive", "reader", "media", "downloads", "gallery", "tagging" }),
         new(MoveMediaToTrash, "media.managed.park", "Move to trash", "In den Papierkorb", "trash-2", "Delete",
             CommandScope.Media | CommandScope.Gallery | CommandScope.Reader, new[] { "media-selection-bar", "media-context-menu", "gallery-toolbar", "gallery-menu", "reader-attachment-menu" },
             new[] { "media", "gallery", "gallery-tagging" }),
