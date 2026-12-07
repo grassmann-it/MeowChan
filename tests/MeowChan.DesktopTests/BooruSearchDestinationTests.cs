@@ -332,7 +332,8 @@ public sealed class BooruSearchDestinationTests
             Button shield = FindVisual<Button>(toolbar, "BooruContentSettings");
             HelpButton help = Named<HelpButton>(BooruWorkbenchView.SearchHelpName);
             Control search = FindVisual<Control>(page.View.Header, "BooruSearchToolbar");
-            Panel resultTools = Named<Panel>("BooruResultTools");
+            // booru-design-final 3.1: the result tools are the trailing slots of toolbar row 2.
+            Panel resultTools = Named<Panel>("BooruResultSlots");
             Grid pager = Named<Grid>("BooruResultNavigation");
             ScrollViewer viewport = Named<ScrollViewer>("BooruResultScroll");
             Border resultLine = Named<Border>("BooruResultsLine");
@@ -353,7 +354,7 @@ public sealed class BooruSearchDestinationTests
                     Assert.Equal(Texts.Own("booru.tabs.searchTabs"), AutomationProperties.GetName(tabs));
                     Assert.True(((TabItem)tabs.SelectedItem!).IsSelected);
                     AssertAligned(tabs.Bounds.Height * 2 + gap, toolbar.Bounds.Height);
-                    AssertAligned(InPage(tabs).Left, InPage(resultTools).Left);
+                    AssertAligned(InPage(toolbar).Right, InPage(resultTools).Right);
                     AssertAligned(InPage(toolbar).Right, InPage(help).Right);
                     AssertAligned(InPage(resultTools).Left, InPage(pager).Left);
                     Assert.False(resultLine.IsEffectivelyVisible);
@@ -362,7 +363,8 @@ public sealed class BooruSearchDestinationTests
                     Assert.Contains(BooruText.SearchStatus(page.Model.Search.View, false),
                         Assert.IsType<string>(ToolTip.GetTip(position)));
                     AssertAligned(gap, InPage(search).Top - InPage(tabs).Bottom);
-                    AssertAligned(gap, InPage(resultTools).Top - InPage(search).Bottom);
+                    AssertAligned(InPage(search).Top, InPage(resultTools).Top);
+                    Assert.True(InPage(search).Right <= InPage(resultTools).Left);
                     AssertAligned(gap, InPage(viewport).Top - InPage(resultTools).Bottom);
 
                     Control previous = tabs;

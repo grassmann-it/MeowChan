@@ -71,7 +71,6 @@ internal sealed partial class BooruWorkbenchView
     {
         _mediaLayout = layout;
         Grid.SetColumn(_mediaSidebar, 2);
-        Grid.SetRow(_mediaSidebar, 1);
         AutomationProperties.SetAutomationId(_mediaToggle, _mediaToggle.Name);
         _mediaToggle[!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl);
         _mediaToggle.MinHeight = _mediaToggle.MinWidth = 0;
@@ -456,7 +455,6 @@ internal sealed partial class BooruWorkbenchView
         GridSplitter handle = _mediaHandle = new() { Name = "BooruMediaHandle", Width = MediaPage.HandleWidth, IsVisible = false };
         AutomationProperties.SetAutomationId(handle, handle.Name);
         Grid.SetColumn(handle, 1);
-        Grid.SetRow(handle, 1);
         handle.AttachedToVisualTree += (_, _) =>
         {
             handle.ResizeDirection = GridResizeDirection.Columns;

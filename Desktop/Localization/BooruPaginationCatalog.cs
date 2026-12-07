@@ -5,8 +5,8 @@ internal static class BooruPaginationCatalog
     internal static readonly (string Key, string English, string German)[] Entries =
     [
         ("booru.toolbar.page", "Page {0}", "Seite {0}"),
-        ("booru.toolbar.postPage", "Post {0}/{1} · Page {2}", "Beitrag {0}/{1} · Seite {2}"),
-        ("booru.toolbar.postPageShort", "{0}/{1} · P. {2}", "{0}/{1} · S. {2}"),
+        ("booru.toolbar.pageShort", "P. {0}", "S. {0}"),
+        ("booru.toolbar.postCounter", "{0}/{1}", "{0}/{1}"),
         ("booru.toolbar.changePage", "Change page", "Seite wechseln"),
         ("booru.selection.download", "Download {0} selected originals", "{0} ausgewählte Originale herunterladen"),
         ("booru.selection.download.one", "Download {0} selected original", "{0} ausgewähltes Original herunterladen"),

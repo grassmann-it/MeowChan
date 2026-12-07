@@ -663,7 +663,8 @@ internal sealed partial class BooruWorkbenchView
             DismissSearchPopups();
             _inputIssue.IsVisible = false;
         }
-        SearchContent.IsVisible = _searchHead.IsVisible = !showWatchers;
+        // The result slots of row 2 leave the focus and reading order with the search on the watcher tab.
+        SearchContent.IsVisible = _searchHead.IsVisible = _resultSlots.IsVisible = !showWatchers;
         _watchersContent.IsVisible = showWatchers;
         WatchersTabChanged?.Invoke();
     }

@@ -108,5 +108,6 @@
   "gallery.quality.dimensions": {"text": "{0} × {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "gallery.quality.segment": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "mediaTrash.deleteKey": {"text": "Delete", "reason": "Name printed on the Delete key."},
-  "mediaTrash.pendingRow": {"text": "{0} · {1} /{2}/ {3}", "reason": "Formatting template consisting of placeholders and punctuation."}
+  "mediaTrash.pendingRow": {"text": "{0} · {1} /{2}/ {3}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "booru.toolbar.postCounter": {"text": "{0}/{1}", "reason": "Numeric counter template made of placeholders and a slash."}
 }

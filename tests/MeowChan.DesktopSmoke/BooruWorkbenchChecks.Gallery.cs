@@ -198,11 +198,13 @@ internal static partial class BooruWorkbenchChecks
         Button next = FindById<Button>(page, BooruWorkbenchView.NextName);
         Button more = FindById<Button>(page, "BooruGalleryActions");
         string result = BooruText.SearchStatus(page.Model.Search.View, false);
+        // booru-design-final 3.2: in the gallery only the stage announces; the page menu keeps the status as help text.
         Require(!resultLine.IsVisible && position.IsEffectivelyVisible
-            && AutomationProperties.GetLiveSetting(position) == AutomationLiveSetting.Polite
+            && AutomationProperties.GetLiveSetting(position) == AutomationLiveSetting.Off
             && AutomationProperties.GetHelpText(position)?.Contains(result) == true,
-            "The gallery pager must keep the result status as accessible help and a polite announcement.");
-        bool At(int index) => AutomationProperties.GetName(position)?.Contains(Texts.T("booru.toolbar.postPage", index, 3, 1)) == true;
+            "The gallery page menu must keep the result status as accessible help without a second announcement.");
+        TextBlock counter = FindById<TextBlock>(page, "BooruGalleryPostCounter");
+        bool At(int index) => counter.Text == Texts.T("booru.toolbar.postCounter", index, 3);
         Require(At(1) && !previous.IsEnabled, "The gallery must start at the first result.");
         gallery.Stage.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
         await SettleAsync(owner);
@@ -211,7 +213,7 @@ internal static partial class BooruWorkbenchChecks
         // booru-design-final 3.4: with the Details panel closed, the download and the post menu sit at the top right of the stage.
         if (page.View.MediaSidebarForTests.IsVisible) Click(FindById<ToggleButton>(page, "BooruMediaToggle"));
         await SettleAsync(owner);
-        Rect left = SearchLayoutBounds(previous, owner), count = SearchLayoutBounds(position, owner);
+        Rect left = SearchLayoutBounds(previous, owner), count = SearchLayoutBounds(counter, owner);
         Rect right = SearchLayoutBounds(next, owner);
         Rect download = SearchLayoutBounds(gallery.DownloadButton, owner), split = SearchLayoutBounds(more, owner);
         Rect stage = SearchLayoutBounds(gallery.Stage, owner);

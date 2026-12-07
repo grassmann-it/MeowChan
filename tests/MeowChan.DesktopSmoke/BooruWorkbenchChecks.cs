@@ -929,14 +929,17 @@ internal static partial class BooruWorkbenchChecks
         Button info = FindById<Button>(page, "BooruResultPosition");
         Rect left = SearchLayoutBounds(previous, owner), right = SearchLayoutBounds(next, owner), label = SearchLayoutBounds(info, owner);
         Rect footer = SearchLayoutBounds(FindById<Control>(page, "BooruResultsFooter"), owner);
-        Rect tools = SearchLayoutBounds(Find<Control>(page, "BooruResultTools"), owner);
+        // booru-design-final 3.1: the navigation is a slot of toolbar row 2, beside the search; the results start right under it.
+        Rect search = SearchLayoutBounds(Find<Control>(page, "BooruSearchToolbar"), owner);
+        Rect tools = SearchLayoutBounds(Find<Control>(page, "BooruResultSlots"), owner);
         Rect viewport = SearchLayoutBounds(Find<ScrollViewer>(page, "BooruResultScroll"), owner);
         Require(left.Size == new Size(WorkspaceMetrics.InputHeight, WorkspaceMetrics.InputHeight) && right.Size == left.Size
             && Math.Abs(left.Center.Y - right.Center.Y) <= 1 && Math.Abs(label.Center.Y - left.Center.Y) <= 1
             && Math.Abs(label.Left - left.Right - 6) <= 1 && Math.Abs(right.Left - label.Right - 6) <= 1
-            && Math.Abs(left.Left - viewport.Left) <= 1 && Math.Abs(footer.Right - viewport.Right) <= 1
-            && Math.Abs(viewport.Top - tools.Bottom - 8) <= 1 && Math.Abs(footer.Top - viewport.Bottom - 8) <= 1,
-            $"The pager or result line is misaligned: previous={left}, label={label}, next={right}, tools={tools}, viewport={viewport}, footer={footer}");
+            && Math.Abs(tools.Center.Y - search.Center.Y) <= 1 && tools.Left >= search.Right && Math.Abs(left.Left - tools.Left) <= 1
+            && Math.Abs(viewport.Top - search.Bottom - 8) <= 2 && Math.Abs(footer.Right - viewport.Right) <= 1
+            && Math.Abs(footer.Top - viewport.Bottom - 8) <= 1,
+            $"The pager or result line is misaligned: previous={left}, label={label}, next={right}, search={search}, tools={tools}, viewport={viewport}, footer={footer}");
     }
 
     private static Rect SearchLayoutBounds(Control control, Window owner)

@@ -508,7 +508,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _noticeHost.Child = _noticeText;
         AutomationProperties.SetLiveSetting(_noticeText, AutomationLiveSetting.Polite);
 
-        Control resultTools = BuildResultTools();
+        BuildResultSlots();
         StackPanel statusLines = new()
         {
             Spacing = WorkspaceTokens.Space(4),
@@ -522,13 +522,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         statusLines.Children.Add(footer);
         Grid.SetRow(statusLines, 1);
         hits.Children.Add(statusLines);
-        Grid layout = new()
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,0,0"), RowDefinitions = new RowDefinitions("Auto,*"),
-            RowSpacing = WorkspaceTokens.Space(8), Children = { resultTools, hits }
-        };
-        Grid.SetColumnSpan(resultTools, 3);
-        Grid.SetRow(hits, 1);
+        // The result tools live in row 2 of the toolbar now: the hits and the Details panel start right under it.
+        Grid layout = new() { ColumnDefinitions = new ColumnDefinitions("*,0,0"), Children = { hits } };
         InstallMediaSidebar(layout);
         return layout;
     }

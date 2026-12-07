@@ -238,7 +238,7 @@ public sealed class BooruSearchOverflowTests
         BooruComponentDispatcher.WaitUntil(() => harness.Previews.Requests == 1, "the pending preview request");
         Assert.True(card.Focus(NavigationMethod.Tab));
         Assert.Same(card, window.FocusManager?.GetFocusedElement());
-        Control toolbar = page.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "BooruResultTools");
+        Control toolbar = page.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "BooruResultSlots");
         ToggleButton[] segments = [page.View.ViewToggle.First, page.View.ViewToggle.Second, page.View.ViewToggle.Third];
         Control[] labels = segments.Select(segment => Assert.IsAssignableFrom<Control>(segment.Content)).ToArray();
         Rect[] original = Snapshot();

@@ -272,7 +272,8 @@ internal sealed partial class BooruWorkbenchView
         Describe(_sizeSmall, "S", "media.layout.size.small");
         Describe(_sizeMedium, "M", "media.layout.size.medium");
         Describe(_sizeLarge, "L", "media.layout.size.large");
-        _sizeGroup.IsVisible = _resultView == BooruResultView.Grid && !_compactTileSizes;
+        // Row 2 has no budget for the tile size: it is chosen in the view segments' context menu (booru-design-final 3.1).
+        _sizeGroup.IsVisible = false;
         _resultScroll.VerticalScrollBarVisibility = _resultView == BooruResultView.Gallery
             ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
         SyncViewBar();

@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
@@ -17,6 +18,9 @@ namespace MeowChan.DesktopTests;
 public sealed class BooruSearchTabsViewToggleTests
 {
     [Theory]
+    [InlineData(800, false, "en", 1.25, 10)]
+    [InlineData(1280, true, "en", 1.0, 30)]
+    [InlineData(1920, false, "en", 1.5, 1)]
     [InlineData(800, false, "de", 1.0, 1)]
     [InlineData(800, true, "ru", 1.5, 10)]
     [InlineData(800, false, "de", 1.25, 30)]
@@ -64,9 +68,11 @@ public sealed class BooruSearchTabsViewToggleTests
             var toggle = Find<ToggleButton>("BooruMediaToggle");
             var previous = Find<Button>(BooruWorkbenchView.PreviousName);
             var next = Find<Button>(BooruWorkbenchView.NextName);
-            var split = Find<Control>("BooruGallerySplit");
+            var counter = Find<TextBlock>("BooruGalleryPostCounter");
+            var navigationSlot = Find<Control>("BooruNavigationSlot");
+            var chipSlot = Find<Control>("BooruSelectionSlot");
             var source = Find<ComboBox>("BooruSourcePicker");
-            var resultTools = Find<Control>("BooruResultTools");
+            var resultTools = Find<Control>("BooruResultSlots");
             var searchToolbar = Find<Control>("BooruSearchToolbar");
             var tabRow = Find<Control>("BooruHeaderTabs");
             var actions = Find<Control>("BooruPageActions");
@@ -142,31 +148,36 @@ public sealed class BooruSearchTabsViewToggleTests
 
             void CheckGeometry()
             {
+                // booru-design-final 3.1: two chrome rows; row 2 carries the search and the result slots, the content starts at
+                // 84 DIP (76 compact) under the page's top edge.
                 Near(12, Bounds(Find<Control>("BooruPageToolbar")).Left);
-                Near(12, Bounds(resultTools).Left);
+                Near(page.Bounds.Width - 12, Bounds(resultTools).Right);
                 Near(12, Bounds(view.Gallery.Stage).Left);
                 Near(4 + height / 2, Bounds(tabRow).Center.Y);
                 Near(Bounds(tabRow).Center.Y, Bounds(actions).Center.Y);
                 Assert.True(Bounds(tabRow).Right < Bounds(actions).Left);
                 Near(4 + height + 8 + height / 2, Bounds(input).Center.Y);
-                Near(4 + 2 * (height + 8) + height / 2, Bounds(position).Center.Y);
-                Near(4 + 3 * (height + 8), Bounds(view.Gallery.Stage).Top);
+                Near(4 + height + 8 + height / 2, Bounds(position).Center.Y);
+                Near(4 + height + 8 + height / 2, Bounds(counter).Center.Y);
+                Near(4 + 2 * (height + 8), Bounds(view.Gallery.Stage).Top);
                 Near(page.Bounds.Width - 12, Bounds(toggle).Right);
-                Assert.True(input.Bounds.Width >= 160);
-                Assert.True(mode.IsEffectivelyVisible);
-                Near(6, Bounds(input).Left - Bounds(mode).Right);
+                Assert.True(input.Bounds.Width >= (width < 1000 ? 160 : 320) - tolerance, $"Field width: {input.Bounds.Width} DIP");
+                // The mode is the first to move into the filter menu; only the widest page can keep it beside a long source name.
+                if (width < 1920) Assert.False(mode.IsEffectivelyVisible);
+                Near(6, Bounds(input).Left - (mode.IsEffectivelyVisible ? Bounds(mode) : Bounds(source)).Right);
                 Near(6, Bounds(submit).Left - Bounds(input).Right);
                 Near(6, Bounds(filter).Left - Bounds(submit).Right);
                 Near(Bounds(searchToolbar).Right, Bounds(filter).Right);
                 TrimTipTextBlock sourceLabel = Assert.Single(source.GetVisualDescendants().OfType<TrimTipTextBlock>(),
                     label => label.Text == search.ProviderName);
-                if (width == 1920)
+                if (width == 1920 && mode.IsEffectivelyVisible)
                 {
                     Assert.True(source.Bounds.Width > 168, $"Source width: {source.Bounds.Width} DIP");
                     Assert.False(sourceLabel.IsTrimmed, $"Source '{sourceLabel.Text}' is trimmed at {source.Bounds.Width} DIP");
                 }
                 else
                 {
+                    // Shortened only as the sixth step (96 DIP); before that the source keeps 144 DIP.
                     Near(width == 800 ? 96 : 144, source.Bounds.Width);
                     Assert.True(sourceLabel.IsTrimmed);
                 }
@@ -174,10 +185,15 @@ public sealed class BooruSearchTabsViewToggleTests
                 Assert.True(Bounds(source).Right < Bounds(input).Left);
                 Assert.True(Bounds(view.Tabs).Bottom < Bounds(searchToolbar).Top);
                 Near(Bounds(view.Tabs).Left, Bounds(searchToolbar).Left);
-                Assert.True(Bounds(previous).Right < Bounds(position).Left && Bounds(position).Right < Bounds(next).Left);
-                Near(16, Bounds(split).Left - Bounds(next).Right);
-                Assert.True(Bounds(split).Right < Bounds(view.ViewToggle).Left);
-                AssertLabels(width >= 1280);
+                // Gallery: ‹ 13/20 › for the posts, the page menu apart without arrows; the slots keep fixed widths.
+                Assert.True(Bounds(previous).Right < Bounds(counter).Left && Bounds(counter).Right < Bounds(next).Left
+                    && Bounds(next).Right < Bounds(position).Left && Bounds(position).Right <= Bounds(navigationSlot).Right + tolerance);
+                double groupGap = width < 900 ? 8 : 16;
+                Near(groupGap, Bounds(navigationSlot).Left - Bounds(filter).Right);
+                Near(groupGap, Bounds(chipSlot).Left - Bounds(navigationSlot).Right);
+                Near(width < 900 ? 196 : 256, Bounds(navigationSlot).Width);
+                Assert.True(Bounds(chipSlot).Right < Bounds(view.ViewToggle).Left);
+                AssertLabels(width >= 1920);
             }
 
             void AssertLabels(bool visible)
@@ -190,7 +206,7 @@ public sealed class BooruSearchTabsViewToggleTests
                 }
             }
 
-            Rect[] Snapshot() => [Bounds(source), Bounds(input), Bounds(position), Bounds(split), Bounds(toggle), Bounds(view.Gallery.Stage)];
+            Rect[] Snapshot() => [Bounds(source), Bounds(input), Bounds(position), Bounds(chipSlot), Bounds(toggle), Bounds(view.Gallery.Stage)];
             Rect Bounds(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
             T Find<T>(string name) where T : Control => page.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
             void Near(double expected, double actual) => Assert.InRange(Math.Abs(expected - actual), 0, tolerance);
@@ -207,6 +223,84 @@ public sealed class BooruSearchTabsViewToggleTests
         {
             window.Close();
             Texts.SetLanguage(previousLanguage);
+        }
+    });
+
+    // booru-design-final 3.1 (commit 4): row 2 keeps the search field, Search and Filter where they are before and after the first result
+    // and the first mark; a view switch does not move the navigation slot; 1920 → 1280 → 800 → back lands on the same layout.
+    [Theory]
+    [InlineData("en", 1920, false)]
+    [InlineData("de", 1280, true)]
+    [InlineData("ru", 800, false)]
+    [InlineData("ru", 1280, false)]
+    public void RowTwoKeepsTheSearchStillAcrossResultsMarksViewsAndWidths(string language, int width, bool compactDensity) =>
+        BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        Texts.SetLanguage(language);
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 2, perPage: 3);
+        using BooruPage page = new(harness.Services);
+        page.View.ApplyListProfile(new Config { CompactDensity = compactDensity });
+        Window window = new() { Content = page, Width = width, Height = 720 };
+        try
+        {
+            window.Show();
+            Assert.True(page.View.TryShowQueryInNewTab("cat"));
+            Settle();
+            Rect[] before = Search();
+            Assert.Empty(harness.Search.Searches);
+
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            Settle();
+            Assert.Equal(before, Search());
+            Control navigation = Find<Control>("BooruNavigationSlot");
+            Rect slot = Bounds(navigation);
+
+            ContextGestures.KeyStroke(Find<Border>("BooruResult:101"), Key.Space, PhysicalKey.Space);
+            Settle();
+            Assert.True(Find<Button>("BooruSelectionBar").IsEffectivelyVisible);
+            Assert.Equal(before, Search());
+
+            foreach (BooruResultView mode in new[] { BooruResultView.Grid, BooruResultView.Gallery, BooruResultView.List })
+            {
+                page.View.SetResultView(mode, save: false);
+                Settle();
+                Assert.Equal(slot, Bounds(navigation));
+                Assert.Equal(before, Search());
+            }
+
+            Rect[] row = Row();
+            foreach (int other in new[] { 1920, 1280, 800, width })
+            {
+                BooruReviewTestPlatform.Resize(window, other);
+                Settle();
+            }
+            Assert.Equal(row, Row());
+            Settle();
+            Assert.Equal(row, Row());
+            Assert.Single(harness.Search.Searches);
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previousLanguage);
+        }
+
+        Rect[] Search() => [Bounds(Find<TextBox>(BooruWorkbenchView.InputName)), Bounds(Find<Button>(BooruWorkbenchView.SubmitName)),
+            Bounds(Find<Button>(BooruWorkbenchView.SearchOverflowName))];
+        Rect[] Row() => [.. Search(), Bounds(Find<ComboBox>("BooruSourcePicker")), Bounds(Find<Control>("BooruNavigationSlot")),
+            Bounds(Find<Control>("BooruSelectionSlot")), Bounds(page.View.ViewToggle), Bounds(Find<ToggleButton>("BooruMediaToggle"))];
+        Rect Bounds(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
+        T Find<T>(string name) where T : Control => page.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+        void Settle()
+        {
+            for (int pass = 0; pass < 3; pass++)
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
         }
     });
 }

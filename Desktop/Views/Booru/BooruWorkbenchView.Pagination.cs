@@ -41,6 +41,18 @@ internal sealed partial class BooruWorkbenchView
 
     private readonly StackPanel _pagerRow = new() { Name = "BooruPagerRow", Spacing = WorkspaceMetrics.Space8 };
     private readonly Button _position = new() { Name = "BooruResultPosition" };
+    // Gallery: the arrows page through the posts and the counter between them names their range ("13/20"); the page menu stands
+    // apart without arrows. List and grid: the arrows turn pages around the page menu (booru-design-final 3.2).
+    private readonly TextBlock _postCounter = new()
+    {
+        Name = "BooruGalleryPostCounter", Classes = { "workspace-meta", "tnum" }, TextAlignment = TextAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center, IsVisible = false
+    };
+    // Row 2 of the toolbar (booru-design-final 3.1): navigation, selection chip, view and Details keep fixed slots beside the search
+    // on every search tab, so the search field, Search and Filter keep their bounds before and after the first result or mark.
+    private readonly Border _navigationSlot = new() { Name = "BooruNavigationSlot" };
+    private readonly Border _viewSlot = new() { Name = "BooruViewSlot" };
+    private readonly StackPanel _resultSlots = new() { Name = "BooruResultSlots", Orientation = Orientation.Horizontal };
     private readonly TextBlock _singlePostPosition = new() { Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly ToolbarLabel _positionLabel = new(WorkspaceIcons.ChevronDown, iconAfterLabel: true);
     private readonly Button _previousResultPage = new() { Name = "BooruPreviousPageInFlyout" };
@@ -84,7 +96,7 @@ internal sealed partial class BooruWorkbenchView
         Name = "BooruSelectionCount", Classes = { "tnum" }, VerticalAlignment = VerticalAlignment.Center
     };
     private readonly Button _resultSelection = new() { Name = "BooruSelectionBar", IsVisible = false };
-    private readonly Border _selectionSlot = new() { Name = "BooruSelectionSlot", IsVisible = false };
+    private readonly Border _selectionSlot = new() { Name = "BooruSelectionSlot" };
     private ContextMenuHost _selectionMenu = null!;
     private SearchMenuTarget? _selectionMenuTarget;
     private (int? Tab, long Result, int Page, string Source, string Instance) _selectionPage;
@@ -92,21 +104,24 @@ internal sealed partial class BooruWorkbenchView
     private static (int?, long, int, string, string) SelectionPage(BooruSearchView view) =>
         (view.ResultRevision.TabId, view.ResultId, view.Page, view.ProviderId, view.InstanceId);
 
-    private Control BuildResultTools()
+    /// <summary>Fills the result slots of row 2 (the header lays them out); the results start right under the toolbar.</summary>
+    private void BuildResultSlots()
     {
         BuildResultViewBar();
         BuildGalleryActions();
-
         BuildSelectionChip();
-
-        WrapPanel leading = new()
-        {
-            Name = "BooruResultActions", Orientation = Orientation.Horizontal,
-            ItemSpacing = ToolbarGroupGap, LineSpacing = WorkspaceTokens.Space(8),
-            Children = { _pager, _selectionSlot }
-        };
-        _inlineToolbarFocus = PointerFocusReclaim.Attach(leading, FocusGalleryStage);
-        return new ResultsToolbarLayout(this, leading);
+        AutomationProperties.SetAutomationId(_resultSlots, _resultSlots.Name);
+        AutomationProperties.SetAutomationId(_navigationSlot, _navigationSlot.Name);
+        AutomationProperties.SetAutomationId(_viewSlot, _viewSlot.Name);
+        AutomationProperties.SetAutomationId(_postCounter, _postCounter.Name);
+        _pager.HorizontalAlignment = HorizontalAlignment.Left;
+        _pager.VerticalAlignment = VerticalAlignment.Center;
+        _navigationSlot.Child = _pager;
+        _viewBar.HorizontalAlignment = HorizontalAlignment.Right;
+        _viewBar.VerticalAlignment = VerticalAlignment.Center;
+        _viewSlot.Child = _viewBar;
+        _resultSlots.Children.AddRange([_navigationSlot, _selectionSlot, _viewSlot]);
+        _inlineToolbarFocus = PointerFocusReclaim.Attach(_resultSlots, FocusGalleryStage);
     }
 
     private void BuildSelectionChip()
@@ -157,8 +172,7 @@ internal sealed partial class BooruWorkbenchView
             _selectionMenu.Close();
         }
         int count = _selectedResults.Count;
-        // The slot is reserved while the page has hits or a page to turn; the chip shows only while something is marked.
-        _selectionSlot.IsVisible = !IsWatchersTabSelected && (CanPage(view) || !view.VisibleRows.IsEmpty);
+        // The slot keeps its width on every search tab (the row lays it out); the chip shows only while something is marked.
         _resultSelection.IsVisible = count > 0;
         string name = MediaLibraryCatalog.SelectionCount(count);
         _resultSelectionCount.Text = count.ToString("N0", Texts.Culture);
@@ -364,11 +378,12 @@ internal sealed partial class BooruWorkbenchView
             button.MinHeight = button.MinWidth = 0;
             button.Padding = default;
         }
-        _pager.ColumnDefinitions = new("Auto,Auto,Auto");
+        _pager.ColumnDefinitions = new("Auto,Auto,Auto,Auto");
         Grid.SetColumn(_position, 1);
+        Grid.SetColumn(_postCounter, 1);
         Grid.SetColumn(_singlePostPosition, 1);
         Grid.SetColumn(_next, 2);
-        _pager.Children.AddRange([_previous, _position, _singlePostPosition, _next]);
+        _pager.Children.AddRange([_previous, _position, _postCounter, _singlePostPosition, _next]);
 
         _jumpPage.TextChanged += (_, _) =>
         {
@@ -507,10 +522,13 @@ internal sealed partial class BooruWorkbenchView
         if (_pageMenuTarget is { } target && !IsCurrentSearchMenuTarget(target)) _pageFlyout.Hide();
         _canPage = CanPage(view);
         bool gallery = GalleryResult(view);
+        // The slot stays reserved on a search tab without hits (the row lays it out); only its content comes and goes.
         _pager.IsVisible = _canPage || gallery;
         _position.IsVisible = _canPage;
+        _postCounter.IsVisible = _canPage && gallery;
         _singlePostPosition.IsVisible = !_canPage && gallery;
         _previous.IsVisible = _next.IsVisible = _canPage;
+        PlacePageMenu(gallery && _canPage);
         bool previousPage = CanGoToPage(view, -1), nextPage = CanGoToPage(view, 1);
         bool focusedPrevious = _previous.IsFocused, focusedNext = _next.IsFocused;
         _previous.IsEnabled = gallery ? _gallery.PreviousButton.IsEnabled : previousPage;
@@ -520,6 +538,7 @@ internal sealed partial class BooruWorkbenchView
         _nextResultPage.IsEnabled = nextPage;
         PresentNavigation(_previous, _next, gallery);
         PresentNavigation(_previousResultPage, _nextResultPage, gallery: false);
+        if (gallery) PresentPageEnds();
         RenderResultPosition(view, _compactResults);
         if (_jumpRevision != view.ResultRevision)
         {
@@ -545,20 +564,46 @@ internal sealed partial class BooruWorkbenchView
 
     private void RenderResultPosition(BooruSearchView view, bool compact)
     {
-        string position = GalleryResult(view)
-            ? Texts.T(compact ? "booru.toolbar.postPageShort" : "booru.toolbar.postPage",
-                _gallery.CurrentIndex + 1, _gallery.VisiblePostCount, view.Page)
-            : Texts.T("booru.toolbar.page", view.Page);
-        _singlePostPosition.Text = Texts.T("booru.gallery.position", _gallery.CurrentIndex + 1, _gallery.VisiblePostCount);
-        _positionLabel.Text = position;
-        string fullPosition = compact && GalleryResult(view)
-            ? Texts.T("booru.toolbar.postPage", _gallery.CurrentIndex + 1, _gallery.VisiblePostCount, view.Page) : position;
-        string name = Texts.T("booru.toolbar.changePage");
-        string label = fullPosition + " · " + name;
+        bool gallery = GalleryResult(view);
+        int index = _gallery.CurrentIndex + 1, count = _gallery.VisiblePostCount;
+        string page = Texts.T("booru.toolbar.page", view.Page);
+        _positionLabel.Text = compact ? Texts.T("booru.toolbar.pageShort", view.Page) : page;
+        _postCounter.Text = Texts.T("booru.toolbar.postCounter", index, count);
+        string postName = Texts.T("booru.gallery.position", index, count);
+        AutomationProperties.SetName(_postCounter, postName);
+        ToolTip.SetTip(_postCounter, postName);
+        _singlePostPosition.Text = Texts.T("booru.toolbar.postCounter", index, count);
+        AutomationProperties.SetName(_singlePostPosition, postName);
+        string label = page + " · " + Texts.T("booru.toolbar.changePage");
         string tip = _positionStatus is null ? label : label + Environment.NewLine + _positionStatus;
         ToolTip.SetTip(_position, tip);
         AutomationProperties.SetName(_position, label);
         AutomationProperties.SetHelpText(_position, tip);
+        // In the gallery only the stage announces (one announcement per post); the page menu stays quiet there.
+        if (gallery) AutomationProperties.SetLiveSetting(_position, AutomationLiveSetting.Off);
+    }
+
+    /// <summary>Gallery: the page menu stands after the post arrows (tab order ‹, counter, ›, page); else it sits between the page arrows.</summary>
+    private void PlacePageMenu(bool apart)
+    {
+        Grid.SetColumn(_position, apart ? 3 : 1);
+        int wanted = apart ? _pager.Children.Count - 1 : 1;
+        int current = _pager.Children.IndexOf(_position);
+        if (current >= 0 && current != wanted) _pager.Children.Move(current, wanted);
+    }
+
+    /// <summary>At the first or last post the disabled arrow says how to reach the other page (no arrow turns into a page change).</summary>
+    private void PresentPageEnds()
+    {
+        foreach ((Button button, string command, string key) in new[]
+                 { (_previous, "pagination.previous", "booru.gallery.pageEnd.previous"), (_next, "pagination.next", "booru.gallery.pageEnd.next") })
+        {
+            if (button.IsEnabled) continue;
+            string? shortcut = CommandCatalog.ShortcutTooltipDisplay(command, "booru");
+            string tip = shortcut is null ? Texts.T(key + "NoKey") : Texts.T(key, shortcut);
+            ToolTip.SetTip(button, tip);
+            AutomationProperties.SetHelpText(button, tip);
+        }
     }
 
     private static void PresentNavigation(Button previous, Button next, bool gallery)
