@@ -54,6 +54,48 @@ public sealed class ActionToolBarOverflowContractTests
         Assert.Equal(MeowChan.Desktop.Controls.WorkspaceIcons.More, MeowChan.Desktop.Controls.WorkspaceIcons.KeyOf(fixture.More.Content));
     });
 
+    [Fact]
+    public void AnItemUnderMoreIsJudgedByItsInlineWidthEvenWhenItChangesUnderMore() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ActionToolBar bar = new() { Width = 400 };
+        Button leading = new() { Width = 160 };
+        Button entry = new() { Content = "Action", Classes = { "width-probe" } };
+        bar.Styles.Add(new Style(s => s.OfType<Button>().Class("width-probe"))
+        {
+            Setters = { new Setter(Button.MinWidthProperty, 300d) }
+        });
+        bar.Styles.Add(new Style(s => s.OfType<Button>().Class("width-probe").Class(ActionToolBarPanel.ReducedPseudoClass))
+        {
+            Setters = { new Setter(Button.MinWidthProperty, 70d) }
+        });
+        ToolBar.SetOverflowMode(leading, OverflowMode.Never);
+        ToolBar.SetOverflowMode(entry, OverflowMode.AsNeeded);
+        bar.Items.Add(leading);
+        bar.Items.Add(entry);
+        Window window = new() { Width = 640, Height = 240, Content = bar };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            Assert.Same(entry, Assert.Single(bar.OverflowHost!.Children));
+            Assert.Equal(70, entry.MinWidth);
+            Assert.True(bar.More!.IsVisible);
+
+            entry.MinWidth = 350;
+            bar.Width = 500;
+            ContextGestures.Settle(window);
+            Assert.Same(entry, Assert.Single(bar.OverflowHost.Children));
+
+            bar.Width = 560;
+            ContextGestures.Settle(window);
+            Assert.Empty(bar.OverflowHost.Children);
+            Assert.Equal(new[] { leading, entry }, bar.DirectHost!.Children.OfType<Button>());
+            Assert.True(entry.Bounds.Width >= 350);
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -71,8 +113,9 @@ public sealed class ActionToolBarOverflowContractTests
             bar.Items.Add(action);
         }
         if (labelTiers) bar.UseLabelTiers((actions[0], 1));
-        Grid split = new() { ColumnDefinitions = new("440,*"), Children = { bar } };
-        Grid.SetColumn(bar, 1);
+        WideMeasureProbe probe = new() { Child = bar };
+        Grid split = new() { ColumnDefinitions = new("440,*"), Children = { probe } };
+        Grid.SetColumn(probe, 1);
         Window window = new() { Width = 1280, Height = 240, Content = split };
         try
         {
@@ -305,6 +348,15 @@ public sealed class ActionToolBarOverflowContractTests
         using Fixture fixture = new(app);
         test(fixture);
     });
+
+    private sealed class WideMeasureProbe : Decorator
+    {
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            Child!.Measure(availableSize.WithWidth(1280));
+            return Child.DesiredSize;
+        }
+    }
 
     private sealed class Fixture : IDisposable
     {

@@ -1,18 +1,22 @@
+using System.Collections.Concurrent;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Logging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
 using MeowChan.Gallery;
+using MeowChan.Storage;
 using MeowChan.Tags;
 using MeowChan.Tests.Shared;
 using Xunit.Abstractions;
@@ -51,6 +55,95 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
     [MemberData(nameof(Viewports))]
     public void WorkspaceControlsFitInRussian(int width) => AuditViewport(width, "ru");
 
+    [Theory]
+    [InlineData(640)]
+    [InlineData(800)]
+    [InlineData(1000)]
+    [InlineData(1280)]
+    [InlineData(1920)]
+    public void WorkspaceToolbarsRenderWithoutLayoutCycles(int width) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        ILogSink? previousSink = Logger.Sink;
+        LayoutCycleLog log = new(previousSink);
+        Logger.Sink = log;
+        try
+        {
+            await WithSeededShellAsync(width, "de", async (window, thread, _) =>
+            {
+                Navigate(WorkspacePage.Archive);
+                ArchivePage archive = window.ArchivePage;
+                archive.ArchiveLayoutPreference = "List";
+                ListBox threads = Find<ListBox>(archive, "ArchiveThreads");
+                await BooruTestSupport.WaitAsync(() => !archive.IsBusy && threads.Items.Count > 0, "the populated archive list");
+                RenderToolbar(Find<ActionToolBar>(archive, "ArchiveResultActions"));
+                ToggleButton filters = Find<ToggleButton>(archive, "ArchiveFilters");
+                filters.IsChecked = true;
+                RenderToolbar(Find<Control>(archive, "ArchiveFilterSurfaceHeader"));
+                filters.IsChecked = false;
+
+                await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline);
+                await archive.MediaLoadTask.WaitAsync(Deadline);
+                RenderToolbar(Find<ActionToolBar>(archive, "ReaderToolbar"));
+
+                Navigate(WorkspacePage.Media);
+                MediaPage library = Assert.IsType<MediaPage>(window.MediaPageForTests);
+                await library.BuildTask.WaitAsync(Deadline);
+                await BooruTestSupport.WaitAsync(() => library.Grid.ItemCount > 0, "the archived image in the library");
+                RenderToolbar(library.ToolbarRow);
+
+                await window.OpenGalleryAsync(thread.Summary.Id).WaitAsync(Deadline);
+                ContentControl galleryHost = Find<ContentControl>(window, "GalleryHost");
+                await BooruTestSupport.WaitAsync(() => galleryHost.Content is GalleryViewer, "the populated gallery");
+                GalleryViewer viewer = Assert.IsType<GalleryViewer>(galleryHost.Content);
+                RenderToolbar(Assert.Single(viewer.GetVisualDescendants().OfType<GalleryToolbarPanel>()));
+
+                void Navigate(WorkspacePage page)
+                {
+                    Click(Find<Button>(window, page + "NavigationButton"));
+                    Assert.Equal(page, window.SelectedPage);
+                }
+
+                void RenderToolbar(Control toolbar)
+                {
+                    Layout(window);
+                    Assert.Equal(width, window.ClientSize.Width, precision: 1);
+                    Assert.True(toolbar.IsEffectivelyVisible, toolbar.Name);
+                    Assert.True(toolbar.Bounds.Width > 0 && toolbar.Bounds.Height > 0, toolbar.Name);
+                }
+            });
+        }
+        finally
+        {
+            Logger.Sink = previousSink;
+            Texts.Initialize();
+            Texts.SetLanguage(previousLanguage);
+        }
+        Assert.True(log.Cycles.IsEmpty, string.Join("\n", log.Cycles));
+    }, timeout: CaseDeadline);
+
+    private sealed class LayoutCycleLog(ILogSink? previous) : ILogSink
+    {
+        internal ConcurrentQueue<string> Cycles { get; } = new();
+
+        public bool IsEnabled(LogEventLevel level, string area) =>
+            (area == "Layout" && level >= LogEventLevel.Warning) || previous?.IsEnabled(level, area) == true;
+
+        public void Log(LogEventLevel level, string area, object? source, string messageTemplate) =>
+            Log(level, area, source, messageTemplate, []);
+
+        public void Log(LogEventLevel level, string area, object? source, string messageTemplate, params object?[] propertyValues)
+        {
+            if (area == "Layout" && level >= LogEventLevel.Warning
+                && (messageTemplate.Contains("cycle", StringComparison.OrdinalIgnoreCase)
+                    || messageTemplate.Contains("loop", StringComparison.OrdinalIgnoreCase)))
+                Cycles.Enqueue(messageTemplate + " " + string.Join(", ", propertyValues));
+            if (previous?.IsEnabled(level, area) == true)
+                previous.Log(level, area, source, messageTemplate, propertyValues);
+        }
+    }
+
     private void AuditViewport(int width, string language) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -85,7 +178,8 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         }
     }, timeout: CaseDeadline);
 
-    private static async Task AuditShellAsync(int width, string language, Action<Window, string, string> audit)
+    private static async Task WithSeededShellAsync(int width, string language,
+        Func<MainWindow, ArchivedThreadView, MediaAssetSnapshot, Task> exercise)
     {
         using TempDirectory temp = new();
         string root = Path.GetFullPath(temp.Path);
@@ -116,7 +210,13 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         Assert.Equal(DesktopSessionState.Ready, host.State);
         BooruReviewTestPlatform.Resize(window, width);
         await HiddenShellAndPreferenceFlushTests.WaitIdleRowsAsync(window);
+        await exercise(window, thread, media.Snapshot);
+    }
 
+    private static Task AuditShellAsync(int width, string language, Action<Window, string, string> audit) =>
+        WithSeededShellAsync(width, language, async (window, thread, snapshot) =>
+    {
+        DesktopSessionHost host = window.SessionHost;
         Navigate(WorkspacePage.Downloads);
         DownloadWindowFixture downloads = new(window, host);
         downloads.ShowThreads([DownloadWindowFixture.Thread(1)]);
@@ -237,7 +337,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         audit(window, "Medien", "Auswahl");
 
         TagQueueItem queueItem = Assert.IsType<TagQueueItem>(
-            TagQueueItem.From(Assert.Single(GallerySelection.Build(thread, [media.Snapshot]).Entries), DateTimeOffset.UnixEpoch));
+            TagQueueItem.From(Assert.Single(GallerySelection.Build(thread, [snapshot]).Entries), DateTimeOffset.UnixEpoch));
         await host.EnqueueTagQueueAsync([queueItem]).WaitAsync(Deadline);
         Assert.True(window.ShowTaggingPage());
         TaggingPage tagging = Assert.IsType<TaggingPage>(window.TaggingPage);
@@ -267,7 +367,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         }
 
         bool DetailsOpen() => Find<Control>(window, "WorkspaceInspector").IsEffectivelyVisible;
-    }
+    });
 
     private static async Task AuditBooruAsync(int width, Action<Window, string, string> audit)
     {
