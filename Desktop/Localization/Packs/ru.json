@@ -710,6 +710,8 @@
     "booru.facts.shown": "Показано",
     "booru.facts.original": "Оригинал",
     "booru.facts.credit": "Источник",
+    "booru.facts.size": "Размер файла",
+    "booru.facts.source": "Поставщик",
     "booru.facts.providerRating": "Рейтинг от {0}",
     "booru.panel.select": "Выбрать публикацию #{0}",
     "booru.gallery.pageEnd.next": "Последняя публикация на этой странице. Следующая страница: меню страниц или {0}",

@@ -685,6 +685,8 @@
     "booru.facts.shown": "표시됨",
     "booru.facts.original": "원본",
     "booru.facts.credit": "출처",
+    "booru.facts.size": "파일 크기",
+    "booru.facts.source": "출처",
     "booru.facts.providerRating": "{0} 등급",
     "booru.panel.select": "게시물 #{0} 선택",
     "booru.gallery.pageEnd.next": "이 페이지의 마지막 게시물입니다. 다음 페이지: 페이지 메뉴 또는 {0}",

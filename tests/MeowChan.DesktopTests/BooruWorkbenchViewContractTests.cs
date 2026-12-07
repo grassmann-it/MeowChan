@@ -100,8 +100,9 @@ public sealed class BooruWorkbenchViewContractTests
             Button stale = BooruMediaSidebarTests.ById<Button>(sidebar, loadId);
             Assert.True(page.View.TryShowQueryInNewTab("cat", other));
             BooruMediaSidebarTests.Search(page.Model, page.View);
-            TextBlock summary = BooruMediaSidebarTests.ById<TextBlock>(sidebar, "BooruMediaSummary");
-            Assert.Contains(other.ProviderName, AutomationProperties.GetName(summary));
+            BooruMediaSidebarTests.Settle(window);
+            Control source = BooruMediaSidebarTests.ById<Control>(sidebar, "BooruMediaSource");
+            Assert.Contains(other.ProviderName, AutomationProperties.GetName(source));
 
             Click(stale);
             Click(BooruMediaSidebarTests.ById<Button>(sidebar, loadId));

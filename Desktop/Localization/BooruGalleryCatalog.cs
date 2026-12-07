@@ -17,6 +17,8 @@ internal static class BooruGalleryCatalog
         ("booru.facts.shown", "Shown", "Angezeigt"),
         ("booru.facts.original", "Original", "Original"),
         ("booru.facts.credit", "Credit", "Herkunft"),
+        ("booru.facts.size", "Size", "Größe"),
+        ("booru.facts.source", "Source", "Quelle"),
         ("booru.facts.providerRating", "Rating by {0}", "Bewertung von {0}"),
         ("booru.panel.select", "Select post #{0}", "Beitrag #{0} auswählen"),
         ("booru.gallery.pageEnd.next", "Last post on this page. Next page: page menu or {0}", "Letzter Beitrag dieser Seite. Nächste Seite: Seitenmenü oder {0}"),

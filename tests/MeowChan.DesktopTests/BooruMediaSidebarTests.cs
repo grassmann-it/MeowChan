@@ -977,13 +977,10 @@ public sealed class BooruMediaSidebarTests
         Control media = ById<Control>(sidebar, "BooruMediaOpenGallery");
         Control close = ById<Control>(sidebar, "BooruMediaClose");
         TextBlock position = ById<TextBlock>(sidebar, "BooruMediaPosition");
-        Assert.Equal("1 / 2", position.Text);
-        Assert.Contains("101.png", ById<TextBlock>(sidebar, "BooruMediaSummary").Text);
-        Assert.Contains(SizeText.Format(1_234_567), ById<TextBlock>(sidebar, "BooruMediaSummary").Text);
-        // Tom, 25.11. 14:55: “Kopf mit Post-ID und Provider”. With the provider the meta line may take the header's second
-        // row (as in Tom's screenshot); the position stays on that line, inside the header and above the media.
-        Assert.Equal(In(ById<TextBlock>(sidebar, "BooruMediaSummary"), sidebar).Center.Y, In(position, sidebar).Center.Y, precision: 0);
-        Assert.True(In(position, sidebar).Top >= In(info, sidebar).Top);
+        Assert.Equal("1/2", position.Text);
+        Assert.Contains("101.png", AutomationProperties.GetName(ById<Control>(sidebar, "BooruMediaFile")));
+        Assert.Contains(SizeText.Format(1_234_567), AutomationProperties.GetName(ById<Control>(sidebar, "BooruMediaSize")));
+        Assert.Equal(In(ById<TextBlock>(sidebar, "BooruMediaTitle"), sidebar).Center.Y, In(position, sidebar).Center.Y, precision: 0);
         Assert.True(In(position, sidebar).Bottom <= In(media, sidebar).Top);
         Assert.True(In(media, sidebar).Height > 0);
         Assert.True(In(media, sidebar).Bottom <= In(actions, sidebar).Top);
@@ -1064,6 +1061,38 @@ public sealed class BooruMediaSidebarTests
             && AutomationProperties.GetAutomationId(control) is { } id
             && (local.Contains(id) || id.StartsWith("BooruMediaDecision", StringComparison.Ordinal)));
     }
+
+    [Fact]
+    public void SidebarHeaderHasOneRowAndTabsFromSelectionThroughCloseToActions() => InWindow((harness, model, view, window) =>
+    {
+        harness.Serve(pages: 1, perPage: 2);
+        Search(model, view);
+        view.SetResultView(BooruResultView.Gallery, save: false);
+        window.Activate();
+        Settle(window);
+        BooruMediaSidebar sidebar = Sidebar(view);
+        Grid header = ById<Grid>(sidebar, "BooruMediaHeader");
+        TextBlock title = ById<TextBlock>(header, "BooruMediaTitle");
+        TextBlock position = ById<TextBlock>(header, "BooruMediaPosition");
+        foreach (int width in new[] { 240, 320, 400, 560, 900 })
+        {
+            view.ApplyMediaSidebarWidthForTests(width);
+            Settle(window);
+            Assert.Equal(32, header.Bounds.Height);
+            Assert.Equal("1/2", position.Text);
+            double center = In(sidebar.Select, header).Center.Y;
+            Assert.All(new Control[] { title, position, sidebar.Close },
+                control => Assert.Equal(center, In(control, header).Center.Y, precision: 0));
+            Assert.True(In(sidebar.Select, header).Right < In(title, header).Left);
+            Assert.True(In(title, header).Right < In(position, header).Left);
+            Assert.Equal(header.Bounds.Width, In(sidebar.Close, header).Right, precision: 0);
+        }
+        Assert.True(sidebar.Select.Focus(NavigationMethod.Tab));
+        window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+        Assert.True(sidebar.Close.IsFocused);
+        window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+        Assert.True(ById<Button>(sidebar, "BooruPanelBooruLoad:101").IsFocused);
+    });
 
     internal static void InWindow(Action<BooruUiHarness, BooruWorkbenchModel, BooruWorkbenchView, Window> test) =>
         BooruComponentDispatcher.Run(() =>

@@ -698,6 +698,8 @@
     "booru.facts.shown": "Visualizzato",
     "booru.facts.original": "Originale",
     "booru.facts.credit": "Provenienza",
+    "booru.facts.size": "Dimensione",
+    "booru.facts.source": "Fonte",
     "booru.facts.providerRating": "Classificazione di {0}",
     "booru.panel.select": "Seleziona il post #{0}",
     "booru.gallery.pageEnd.next": "Ultimo post di questa pagina. Pagina successiva: menu delle pagine o {0}",

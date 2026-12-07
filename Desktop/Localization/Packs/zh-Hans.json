@@ -685,6 +685,8 @@
     "booru.facts.shown": "当前显示",
     "booru.facts.original": "原图",
     "booru.facts.credit": "来源",
+    "booru.facts.size": "大小",
+    "booru.facts.source": "来源",
     "booru.facts.providerRating": "{0} 的分级",
     "booru.panel.select": "选择帖子 #{0}",
     "booru.gallery.pageEnd.next": "这是本页最后一个帖子。下一页：页面菜单或 {0}",

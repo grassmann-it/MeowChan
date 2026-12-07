@@ -709,6 +709,8 @@
     "booru.facts.shown": "Zobrazeno",
     "booru.facts.original": "Originál",
     "booru.facts.credit": "Původ",
+    "booru.facts.size": "Velikost",
+    "booru.facts.source": "Zdroj",
     "booru.facts.providerRating": "Hodnocení od {0}",
     "booru.panel.select": "Vybrat příspěvek #{0}",
     "booru.gallery.pageEnd.next": "Poslední příspěvek na této stránce. Další stránka: nabídka stránek nebo {0}",

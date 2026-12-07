@@ -699,6 +699,8 @@
     "booru.facts.shown": "Affiché",
     "booru.facts.original": "Original",
     "booru.facts.credit": "Provenance",
+    "booru.facts.size": "Taille",
+    "booru.facts.source": "Source",
     "booru.facts.providerRating": "Classification par {0}",
     "booru.panel.select": "Sélectionner la publication #{0}",
     "booru.gallery.pageEnd.next": "Dernière publication de cette page. Page suivante : menu des pages ou {0}",

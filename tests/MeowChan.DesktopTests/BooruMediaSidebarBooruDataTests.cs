@@ -35,9 +35,9 @@ public sealed class BooruMediaSidebarBooruDataTests
         BooruMediaSidebar sidebar = Sidebar(view);
 
         // Plan review §2: “Je Wert eine sichtbare Darstellung … und die bestehende Kopierfunktion der Fakten erhalten.”
+        Assert.Contains("Danbooru", AutomationProperties.GetName(ById<SelectableTextBlock>(sidebar, "BooruMediaSource")));
         ContextGestures.Click(ById<ToggleButton>(sidebar, "BooruMediaInfo"));
         Assert.Contains("101", ById<TextBlock>(sidebar, "BooruMediaTitle").Text);
-        Assert.Contains("Danbooru", AutomationProperties.GetName(ById<TextBlock>(sidebar, "BooruMediaSummary")));
         Assert.True(ById<Control>(sidebar, "BooruMediaStats").IsEffectivelyVisible);
         TextBlock rating = ById<TextBlock>(sidebar, "BooruMediaStatRating");
         Assert.True(rating.IsEffectivelyVisible);
