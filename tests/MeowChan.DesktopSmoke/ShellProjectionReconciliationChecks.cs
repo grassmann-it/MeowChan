@@ -117,7 +117,7 @@ internal static class ShellProjectionReconciliationChecks
             MethodInfo runSelection = typeof(MainWindow).GetMethods(PrivateInstance)
                 .Single(method => method.Name == "RunSelectionCommandAsync" && method.IsGenericMethodDefinition);
             Task rejected = (Task)runSelection.MakeGenericMethod(typeof(long)).Invoke(shell,
-                new object[] { new[] { retained.WatchId }, (Func<long, Task>)(_ => { rowCommands++; return Task.CompletedTask; }) })!;
+                new object?[] { new[] { retained.WatchId }, (Func<long, Task>)(_ => { rowCommands++; return Task.CompletedTask; }), null })!;
             Require(rejected.IsCompletedSuccessfully && rowCommands == 0 && !Get<bool>(shell, "_selectionCommandRunning"),
                 "The actual selection command guard admitted work during partial application.");
 

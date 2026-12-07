@@ -6,7 +6,6 @@ using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
-using MeowChan.Diagnostics;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Testing;
@@ -28,7 +27,6 @@ internal static class ShellPreferenceCoalescingChecks
         SemaphoreSlim? gate = null;
         bool gateHeld = false;
         Task? close = null;
-        PerformanceDiagnostics.DiagnosticRun? diagnostics = null;
         try
         {
             new Config { DownloadPath = Path.Combine(directory, "media"), SaveUrlsOnExit = false,
@@ -47,8 +45,12 @@ internal static class ShellPreferenceCoalescingChecks
             await FlushWindow(shell).WaitAsync(Deadline);
             await host.FlushPreferencesAsync().WaitAsync(Deadline);
             await Program.WaitUntilAsync(() => host.PreferenceWriteCounts.Active == 0 && host.PreferenceWriteCounts.Pending == 0);
-            if (!PerformanceDiagnostics.Enabled)
-                diagnostics = PerformanceDiagnostics.BeginRun("pf01-shell-preferences", "integration-root", "held-128-burst");
+            int viewWrites = 0, readingWrites = 0;
+            host.BeforeFinalWriteIoForTests = unit =>
+            {
+                if (unit == "view") Interlocked.Increment(ref viewWrites);
+                else if (unit == "reading") Interlocked.Increment(ref readingWrites);
+            };
             gate = Get<SemaphoreSlim>(host, "_commands");
             await gate.WaitAsync().WaitAsync(Deadline); gateHeld = true;
             Set(shell, "_lastNormalClient", new Size(1000, 700));
@@ -96,13 +98,9 @@ internal static class ShellPreferenceCoalescingChecks
             await Task.WhenAll(windowTasks.Concat(galleryTasks).Concat(readingTasks)).WaitAsync(Deadline);
             await host.FlushPreferencesAsync().WaitAsync(Deadline);
             await Program.WaitUntilAsync(() => host.PreferenceWriteCounts.Active == 0 && host.PreferenceWriteCounts.Pending == 0);
-            if (diagnostics != null)
-            {
-                var events = diagnostics.Snapshot().Events;
-                Require(events.Count(item => item.Phase == "host.preferences.view" && item.Outcome == "begin") == 2
-                    && events.Count(item => item.Phase == "host.preferences.reading" && item.Outcome == "begin") == 2,
-                    "Releasing the held burst replayed stale shell snapshots instead of two writes per save unit.");
-            }
+            host.BeforeFinalWriteIoForTests = null;
+            Require(viewWrites == 2 && readingWrites == 2,
+                $"Releasing the held burst must write twice per save unit; view={viewWrites}, reading={readingWrites}.");
             Config saved = Config.LoadConfig(directory);
             // Last input is index 127: 127 % 101 is 26.
             Require(saved.WindowWidth == 1127 && saved.WindowPositionX == 127 && saved.WindowPositionY == 137
@@ -195,7 +193,6 @@ internal static class ShellPreferenceCoalescingChecks
                 close ??= (Task)Call(shell, "CloseApplicationAsync")!;
                 await close.WaitAsync(Deadline);
             }
-            diagnostics?.Dispose();
                 }
             }
         }
