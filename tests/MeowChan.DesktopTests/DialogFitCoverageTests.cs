@@ -106,7 +106,9 @@ public sealed class DialogFitCoverageTests
     {
         // Modals plan MD2: the import dialog sits in the dialog frame, whose body scrolls between the title bar and the footer.
         string source = File.ReadAllText(Source("Desktop/Views/Media/ManualImportDialog.cs"));
-        Assert.Contains("DialogFrame.Build(DialogSections.Subtitle(_intro), DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error))", source);
+        Assert.Contains("Border bodyInset = DialogFrame.Body(_body);", source);
+        Assert.Contains("DialogFrame.Build(header, bodyInset, footer, DialogFrame.ErrorStrip(_error), fillBody: true)", source);
+        Assert.Contains("bodyScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;", source);
         Assert.Contains("DialogFooter.Build(_import, [_cancel, _close], _status, statusAbove: true, leading: [_showBatch])", source);
         Assert.DoesNotContain("Children.Add(body)", source);
     }

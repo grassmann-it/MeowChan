@@ -5,6 +5,15 @@ internal static class ReaderGroupsCatalog
     internal static readonly (string Key, string English, string German)[] Entries =
     {
         ("readerGroups.title", "Reader groups", "Readergruppen"),
+        ("readerGroups.empty.title", "No reader groups yet", "Noch keine Readergruppen"),
+        ("readerGroups.empty.text", "A group lines up local threads so you can read them one after another.", "Eine Gruppe reiht lokale Threads auf, damit du sie nacheinander lesen kannst."),
+        ("readerGroups.members.empty.title", "No threads yet", "Noch keine Threads"),
+        ("readerGroups.members.empty.text", "Search below and add threads to this group.", "Suche unten und füge dieser Gruppe Threads hinzu."),
+        ("readerGroups.search.placeholder", "Title or source/board/thread", "Titel oder Quelle/Board/Thread"),
+        ("readerGroups.search.none", "No local thread matches.", "Kein lokaler Thread passt."),
+        ("readerGroups.candidate.add", "Add", "Hinzufügen"),
+        ("readerGroups.candidate.added", "In group", "In der Gruppe"),
+        ("readerGroups.unsaved", "Unsaved changes", "Ungespeicherte Änderungen"),
         ("readerGroups.nameLabel", "Name (1–120 characters)", "Name (1–120 Zeichen)"),
         ("readerGroups.membersLabel", "Members · reading order", "Mitglieder · Lesereihenfolge"),
         ("readerGroups.searchLabel", "Add local threads: title or source/board/thread", "Lokale Threads hinzufügen: Titel oder Quelle/Board/Thread"),

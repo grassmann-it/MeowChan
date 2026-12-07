@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Threading;
+using MeowChan.Desktop.Controls;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Interfaces;
@@ -35,7 +36,12 @@ internal static class ReaderGroupChecks
                 ReaderGroupsDialog dialog = new(host);
                 Task<ReaderGroupReadRequest?> completion = dialog.ShowDialog<ReaderGroupReadRequest?>(owner);
                 await Program.WaitUntilAsync(() => dialog.CanExecute("reader-groups.create"));
-                await dialog.ExecuteCommandAsync("reader-groups.create");
+                WorkspaceEmptyState empty = dialog.FindControl<WorkspaceEmptyState>("GroupEmptyState")!;
+                Require(empty.IsEffectivelyVisible && !dialog.FindControl<ScrollViewer>("GroupEditorScroll")!.IsVisible,
+                    "The empty manager exposed its editor without a group.");
+                await Dispatcher.UIThread.InvokeAsync(dialog.UpdateLayout, DispatcherPriority.Background);
+                Program.CaptureWindow(dialog, "smoke-reader-groups-empty.png");
+                SmokeActionClick.Execute(empty.Action!);
                 dialog.FindControl<TextBox>("GroupName")!.Text = "Ordered fixture";
                 dialog.FindControl<TextBox>("GroupSearch")!.Text = "Group fixture";
                 ListBox candidates = dialog.FindControl<ListBox>("GroupCandidates")!;

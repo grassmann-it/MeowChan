@@ -199,7 +199,6 @@ discarded-task	Desktop/Views/Archive/PostFilterDialog.cs	4
 discarded-task	Desktop/Views/Archive/UrlTextExportDialog.cs	1
 discarded-task	Desktop/Views/Collections/MediaTagDialog.cs	1
 discarded-task	Desktop/Views/Collections/PostBookmarksDialog.axaml.cs	4
-discarded-task	Desktop/Views/Collections/ReaderGroupsDialog.axaml.cs	8
 discarded-task	Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml.cs	2
 discarded-task	Desktop/Views/Diagnostics/DiagnosticsPage.ContextMenus.cs	3
 discarded-task	Desktop/Views/Media/FolderVersionNotice.cs	1

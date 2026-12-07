@@ -145,7 +145,7 @@ internal sealed class ManualImportSession
     /// <summary>Stops the running check or, during the copy, stops after the current file. Finished files stay.</summary>
     internal void Cancel() => _work?.Cancel();
 
-    private void Recheck()
+    internal void Recheck()
     {
         _work?.Cancel();
         int generation = ++_generation;

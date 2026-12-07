@@ -15,6 +15,7 @@ public static class CommandCatalog
     public const string PurgeTrashSelection = "trash.purge";
     public const string EmptyTrash = "trash.empty";
     internal const string RetiredArchiveDelete = "archive.delete-permanently";
+    internal const string ReaderGroupsMembersContext = "dialog:reader-groups-members";
     internal const string TrashContext = "dialog:trash";
     internal const string BooruSelectResult = "booru.result.select";
     internal const string BooruRevealPreview = "booru.preview.reveal";
@@ -33,8 +34,8 @@ public static class CommandCatalog
         new("reader-groups.delete", "command.reader-groups.delete", "Delete group", "Gruppe löschen", "x-circle", null, CommandScope.Dialog, new[] { "reader-groups-dialog" }),
         new("reader-groups.add-members", "command.reader-groups.add-members", "Add threads", "Threads hinzufügen", "plus-circle", null, CommandScope.Dialog, new[] { "reader-groups-dialog" }),
         new("reader-groups.remove-member", "command.reader-groups.remove-member", "Remove thread", "Thread entfernen", "minus", null, CommandScope.Dialog, new[] { "reader-groups-dialog" }),
-        new("reader-groups.move-up", "command.reader-groups.move-up", "Move thread up", "Thread nach oben", "arrow-up", null, CommandScope.Dialog, new[] { "reader-groups-dialog" }),
-        new("reader-groups.move-down", "command.reader-groups.move-down", "Move thread down", "Thread nach unten", "arrow-down", null, CommandScope.Dialog, new[] { "reader-groups-dialog" }),
+        new("reader-groups.move-up", "command.reader-groups.move-up", "Move thread up", "Thread nach oben", "arrow-up", "Alt+Up", CommandScope.Dialog, new[] { "reader-groups-dialog" }, new[] { ReaderGroupsMembersContext }),
+        new("reader-groups.move-down", "command.reader-groups.move-down", "Move thread down", "Thread nach unten", "arrow-down", "Alt+Down", CommandScope.Dialog, new[] { "reader-groups-dialog" }, new[] { ReaderGroupsMembersContext }),
         new("reader-groups.save", "command.reader-groups.save", "Save group", "Gruppe speichern", "save", null, CommandScope.Dialog, new[] { "reader-groups-dialog" }),
         new("reader-groups.read", "command.reader-groups.read", "Read group", "Gruppe lesen", "book-open", null, CommandScope.Dialog, new[] { "reader-groups-dialog" }),
         new("media.tags.edit", "media.tags.edit", "Edit tags…", "Tags bearbeiten…", "edit-2", "Primary+Shift+T", CommandScope.Media | CommandScope.Reader | CommandScope.Gallery, new[] { "media-context-menu", "reader-attachment-menu" }, new[] { "media", "reader", "gallery" }),

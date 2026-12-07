@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Interactivity;
 using MeowChan.Desktop;
@@ -43,6 +44,7 @@ public partial class MainWindow
         if (_manualImportDialog is { } open)
         {
             open.Session.AddRoots(roots);
+            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
             open.Activate();
             return;
         }
@@ -80,6 +82,7 @@ public partial class MainWindow
         if (_manualImportDialog is { } open)
         {
             open.Session.AddRoots(roots);
+            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
             open.Activate();
             return;
         }
@@ -105,8 +108,8 @@ public partial class MainWindow
             },
             DateTimeOffset.Now);
         session.MaximumTags = _session.Config.ImportMaxTagsPerBatch;
-        using ManualImportDialog dialog = new(session, _session.ManualImportFolder, () => _session.GetPublishedPrivateTagSnapshot().Snapshot,
-            _session.ReadBooruCatalog)
+        using ManualImportDialog dialog = new(session, () => _session.ManualImportFolder, () => _session.GetPublishedPrivateTagSnapshot().Snapshot,
+            _session.ReadBooruCatalog, changeTarget: ShowManualImportDestinationSettings)
         {
             ShowBatch = ShowManualImportBatch,
             MaximumDropRoots = _session.Config.ImportMaxFilesPerBatch
@@ -145,6 +148,15 @@ public partial class MainWindow
             if (ReferenceEquals(_manualImportDialog, dialog)) _manualImportDialog = null;
             if (dialog.IsVisible) dialog.CloseForLifetime();
         }
+    }
+
+    private void ShowManualImportDestinationSettings()
+    {
+        ShowSettingsAt(SettingsFieldId.DownloadPath);
+        if (_selectedPage != WorkspacePage.Settings || _manualImportDialog is not { } dialog) return;
+        // An owned window can stay above its owner even after the owner is activated.
+        dialog.WindowState = WindowState.Minimized;
+        Activate();
     }
 
     /// <summary>What one dialog session keeps between index builds: its own manifest cache, the last index and whether the saved one was tried.</summary>

@@ -267,7 +267,7 @@ internal static partial class DialogGalleryChecks
             await Program.WaitUntilAsync(() => owner.ManualImportWindow is { IsVisible: true } dialog && dialog.Session.Stage == ManualImportStage.Ready,
                 () => "import dialog not ready: " + owner.ManualImportWindow?.Session.Stage);
             ManualImportDialog import = owner.ManualImportWindow!;
-            await RecordWindowAsync(import, "manual-import-dialog", "checked fixture folder, nothing copied");
+            await RecordWindowAsync(import, "manual-import-dialog", "destination, selected fixture folder and checked files");
             import.Close();
             await Program.WaitUntilAsync(() => owner.ManualImportWindow == null);
         }

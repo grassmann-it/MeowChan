@@ -3620,6 +3620,82 @@
         <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Group}" />
         <Setter Property="Padding" Value="12" />
     </Style>
+    <Style Selector="Border.dialog-drop-zone">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
+        <Setter Property="CornerRadius" Value="6" />
+    </Style>
+    <Style Selector="Border.dialog-drop-zone:not(.has-roots)">
+        <Setter Property="MinHeight" Value="160" />
+    </Style>
+    <Style Selector="Border.dialog-drop-zone.has-roots">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
+    </Style>
+    <Style Selector="Rectangle.dialog-drop-outline, Rectangle.dialog-drop-tint">
+        <Setter Property="RadiusX" Value="6" /><Setter Property="RadiusY" Value="6" />
+    </Style>
+    <Style Selector="Rectangle.dialog-drop-outline">
+        <Setter Property="Stroke" Value="{DynamicResource Workspace.Border}" /><Setter Property="StrokeThickness" Value="1" />
+    </Style>
+    <Style Selector="Border.dialog-drop-zone:not(.has-roots) Rectangle.dialog-drop-outline">
+        <Setter Property="StrokeDashArray" Value="5,4" />
+    </Style>
+    <Style Selector="Border.dialog-drop-zone.dragover Rectangle.dialog-drop-outline">
+        <Setter Property="Stroke" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="Rectangle.dialog-drop-tint">
+        <Setter Property="Fill" Value="{DynamicResource Workspace.Accent}" /><Setter Property="Opacity" Value="0.16" />
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Border.dialog-drop-zone.dragover Rectangle.dialog-drop-tint">
+        <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="TextBox.inline-title-edit">
+        <Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.LineHeight.Subtitle}" />
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="TextBox.inline-title-edit:not(:pointerover):not(:focus-within) /template/ Border#PART_ContentPresenterBorder">
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="TextBox.inline-title-edit:pointerover /template/ Border#PART_ContentPresenterBorder">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+    </Style>
+    <Style Selector="TextBox.inline-title-edit:focus-within /template/ Border#PART_ContentPresenterBorder">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="Grid#GroupMembersHost, ListBox#GroupCandidates">
+        <Setter Property="MinHeight" Value="96" />
+    </Style>
+    <Style Selector="Grid#GroupCandidateHeader">
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" />
+    </Style>
+    <Style Selector="Button#GroupCommand_delete.ghost">
+        <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox#Groups TextBlock.caption, ListBox#GroupMembers TextBlock.caption, ListBox#GroupCandidates TextBlock.caption">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
+    </Style>
+    <Style Selector="ListBox#Groups > ListBoxItem">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="BorderThickness" Value="2,0,0,0" />
+    </Style>
+    <Style Selector="ListBox#Groups > ListBoxItem:selected">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="ListBox#GroupMembers > ListBoxItem, ListBox#GroupCandidates > ListBoxItem">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="Padding" Value="4,2,6,2" />
+    </Style>
+    <Style Selector="controls|WorkspaceEmptyState.group-members-empty">
+        <Setter Property="HorizontalAlignment" Value="Center" /><Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="controls|WorkspaceEmptyState.group-members-empty > StackPanel.workspace-empty-compact-content">
+        <Setter Property="MaxWidth" Value="260" />
+    </Style>
+    <Style Selector="StackPanel.list-row-actions">
+        <Setter Property="Opacity" Value="0" /><Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover StackPanel.list-row-actions, ListBoxItem:focus-within StackPanel.list-row-actions, ListBoxItem:selected StackPanel.list-row-actions">
+        <Setter Property="Opacity" Value="1" /><Setter Property="IsHitTestVisible" Value="True" />
+    </Style>
     <Style Selector="Border.dialog-banner">
         <Setter Property="Padding" Value="12" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Group}" />
     </Style>

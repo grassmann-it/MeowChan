@@ -32,14 +32,15 @@ internal static class ReaderGroupVisualChecks
     internal static Task CaptureManagerMatrixAsync(MainWindow owner, DesktopSessionHost host, ReaderGroupsDialogOrigin origin) =>
         MatrixAsync(owner, async scenario =>
         {
-            ReaderGroupsDialog dialog = new(host, origin)
-            { Width = scenario.Wide ? 1040 : 720, Height = scenario.Wide ? 720 : 620 };
+            Size size = scenario.Wide ? new Size(800, 600) : WorkspaceMetrics.DialogMinimumSize(DialogSize.L);
+            ReaderGroupsDialog dialog = new(host, origin) { Width = size.Width, Height = size.Height };
             Task<ReaderGroupReadRequest?> result = dialog.ShowDialog<ReaderGroupReadRequest?>(owner);
             bool failed = false;
             try
             {
-                await Program.WaitUntilAsync(() => dialog.CanExecute("reader-groups.read"));
-                Require(dialog.Title == (scenario.Language == "de" ? "Readergruppen" : "Reader groups"), "Manager title is not localized.");
+                await Program.WaitUntilAsync(() => dialog.CanExecute("reader-groups.read")
+                    && PresentationChecks.MatchesRequestedSize(dialog, size.Width, size.Height));
+                Require(dialog.Title == Texts.T("readerGroups.title"), "Manager title is not localized.");
                 Require(dialog.ActualThemeVariant.ToString() == scenario.Theme, "Manager theme did not follow the actual application setting.");
                 await SettleAsync(dialog);
                 TraceManager(dialog, "ready");
@@ -54,12 +55,14 @@ internal static class ReaderGroupVisualChecks
                 WrapPanel leading = groupsInFooter.Single(panel => panel.Name == DialogFooter.LeadingName);
                 WrapPanel primary = groupsInFooter.Single(panel => panel.Name == DialogFooter.ActionsName);
                 Button[] footer = leading.Children.Concat(primary.Children).OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
-                Require(footer.Length == 4 && leading.Children.OfType<Button>().Any(button => button is { Name: "GroupCommand_read", IsEffectivelyVisible: true })
+                Button read = dialog.FindControl<WrapPanel>("GroupDetailActions")!.Children.OfType<Button>()
+                    .Single(button => button is { Name: "GroupCommand_read", IsEffectivelyVisible: true });
+                Require(footer.Length == 3 && !footer.Contains(read)
                     && leading.Children.OfType<Button>().Any(button => button.IsEffectivelyVisible && Equals(button.Content, Texts.T("readerGroups.reload")))
                     && primary.Children.OfType<Button>().Any(button => button is { Name: "GroupCommand_save", IsEffectivelyVisible: true })
                     && primary.Children.OfType<Button>().Any(button => button.IsEffectivelyVisible && Equals(button.Content, Texts.T("readerGroups.close"))),
-                    "Manager did not keep Read and Reload in the leading footer group and Save and Close in the primary group.");
-                Capture(dialog, scenario, "manager", new Control[] { groups, dialog.FindControl<TextBlock>("GroupMessage")! }.Concat(footer).ToArray());
+                    "Manager did not place Read in the detail header, Reload in the leading footer group and Save and Close in the action group.");
+                Capture(dialog, scenario, "manager", new Control[] { groups, read }.Concat(footer).ToArray());
 
                 ListBox members = dialog.FindControl<ListBox>("GroupMembers")!;
                 Require(members.ItemCount == 2 && members.SelectedIndex == 1, "Visual setup lost the saved membership order/selection.");
@@ -68,9 +71,12 @@ internal static class ReaderGroupVisualChecks
                 Require(!string.IsNullOrWhiteSpace(AutomationProperties.GetName(members)), "Members list lacks an accessible name.");
                 Capture(dialog, scenario, "members", new Control[] { members }.Concat(footer).ToArray());
 
-                // The list itself can fit while its editing actions are below the scroll fold.
-                // Keyboard focus must bring the real actions into the viewport without changing membership or order.
-                Button[] memberActions = dialog.FindControl<WrapPanel>("MemberActions")!.Children.OfType<Button>().ToArray();
+                // Focus the actions in the selected member's row, including when the editor uses its own scroll viewport.
+                Control selectedMember = members.ContainerFromItem(members.SelectedItem!)!;
+                selectedMember.BringIntoView();
+                await SettleAsync(dialog);
+                Button[] memberActions = selectedMember.GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.Name is "GroupMemberUp" or "GroupMemberDown" or "GroupMemberRemove").ToArray();
                 Require(memberActions.Length == 3, "Member editing actions are incomplete.");
                 if (!HasNativeKeyboardFocus(dialog)) dialog.Activate();
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
@@ -110,8 +116,8 @@ internal static class ReaderGroupVisualChecks
                     + string.Join(", ", confirmation.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible).Select(button => button.Content?.ToString() ?? button.Name ?? "?")));
                 Button cancel = choices.Single(button => Equals(button.Content, cancelLabel));
                 Require(ReferenceEquals(confirmation.FocusManager?.GetFocusedElement(), cancel), "Confirmation did not initially focus its safe cancel action.");
-                TextBlock message = confirmation.GetVisualDescendants().OfType<TextBlock>().First(text =>
-                    text.Text?.Contains(scenario.Language == "de" ? "Zuordnungen" : "memberships", StringComparison.Ordinal) == true);
+                TextBlock message = confirmation.GetVisualDescendants().OfType<TextBlock>()
+                    .First(text => text.Text == Texts.T("readerGroups.deletePrompt"));
                 Capture(confirmation, scenario, "confirmation", new Control[] { message }.Concat(choices).ToArray());
                 Click(cancel);
                 await Program.WaitUntilAsync(() => !confirmation.IsVisible && dialog.CanExecute("reader-groups.read"));
@@ -182,7 +188,7 @@ internal static class ReaderGroupVisualChecks
             {
                 await PresentationChecks.SwitchModeAsync(owner, mode);
                 foreach (string theme in new[] { "Light", "Dark" })
-                foreach (string language in new[] { "en", "de" })
+                foreach (string language in new[] { "en", "de", "ru" })
                 {
                     await SetPresentationAsync(owner, language, theme);
                     foreach (bool wide in mode == "Advanced" ? new[] { false, true } : new[] { false })
@@ -284,7 +290,7 @@ internal static class ReaderGroupVisualChecks
 
     private static void AssertCommandButtons(ReaderGroupsDialog dialog)
     {
-        foreach (Button button in dialog.GetVisualDescendants().OfType<Button>().Where(button => button.Command != null))
+        foreach (Button button in dialog.GetVisualDescendants().OfType<Button>().Where(button => button is { Command: not null, IsEffectivelyVisible: true }))
             Require(button.IsEffectivelyEnabled == button.Command!.CanExecute(button.CommandParameter),
                 "Group command enabled state is stale: " + button.Name);
     }
@@ -344,7 +350,7 @@ internal static class ReaderGroupVisualChecks
         }
     }
 
-    private static bool FullyVisible(Window window, Control control)
+    internal static bool FullyVisible(Window window, Control control)
     {
         if (!control.IsEffectivelyVisible || control.Bounds.Width <= 0 || control.Bounds.Height <= 0) return false;
         Rect bounds = BoundsIn(window, control);

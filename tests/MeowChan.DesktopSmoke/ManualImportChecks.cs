@@ -1,7 +1,11 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Import;
@@ -59,12 +63,26 @@ internal static class ManualImportChecks
                 try
                 {
                     await UntilAsync(() => host.State == DesktopSessionState.Ready && shell.FindControl<Button>("AddUrlButton")!.IsEnabled);
-                    shell.OpenManualImportDialog(new[] { source });
-                    await UntilAsync(() => shell.ManualImportWindow is { IsVisible: true } dialog && dialog.Session.Stage == ManualImportStage.Ready);
+                    shell.OpenManualImportDialog([]);
+                    await UntilAsync(() => shell.ManualImportWindow is { IsVisible: true });
                     ManualImportDialog import = shell.ManualImportWindow!;
+                    Require(!import.ImportButton.IsEnabled && Equals(import.ImportButton.Content, Texts.T("import.start.idle")),
+                        "The empty selection must offer a disabled Import action.");
+                    await CaptureMatrixAsync(import, "empty");
+
+                    Button change = import.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ManualImportChangeTarget");
+                    change.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await UntilAsync(() => shell.SettingsPageVisible && import.WindowState == WindowState.Minimized);
+                    Require(ReferenceEquals(shell.ManualImportWindow, import), "Changing the destination closed the import dialog.");
+                    shell.OpenManualImportDialog([source]);
+                    await UntilAsync(() => import.WindowState != WindowState.Minimized && import.Session.Stage == ManualImportStage.Ready);
+                    await CaptureMatrixAsync(import, "selection");
                     Require((import.Session.NewCount, import.Session.LinkedCount, import.Session.UnsupportedCount) == (2, 1, 1),
                         "The check did not find 2 new, 1 linked and 1 unsupported file: " + import.Counts.Text);
                     Require(import.ImportButton.IsEnabled && Equals(import.ImportButton.Content, Texts.Count("import.start", 2)), "The import button does not name 2 files.");
+                    Expander batch = import.GetVisualDescendants().OfType<Expander>().Single(expander => expander.Name == "ManualImportBatchSection");
+                    Require(!batch.IsExpanded, "Batch options should start collapsed.");
+                    batch.IsExpanded = true;
                     import.TagInput.Text = "imported_fixture";
                     import.TagAddButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Require(import.Session.Tags.SequenceEqual(new[] { "imported_fixture" }), "The batch tag was not taken.");
@@ -102,6 +120,50 @@ internal static class ManualImportChecks
         finally
         {
             if (!host.IsProfileReleased) await host.DisposeAsync().AsTask().WaitAsync(Deadline);
+        }
+    }
+
+    private static async Task CaptureMatrixAsync(ManualImportDialog import, string scene)
+    {
+        Size minimum = WorkspaceMetrics.DialogMinimumSize(DialogSize.L);
+        double width = import.Width, height = import.Height;
+        string originalLanguage = Texts.Language;
+        ThemeVariant? originalTheme = import.RequestedThemeVariant;
+        try
+        {
+            foreach (string language in new[] { "en", "de", "ru" })
+            foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+            foreach (Size size in new[] { new Size(800, 600), minimum })
+            {
+                Texts.SetLanguage(language);
+                import.RequestedThemeVariant = theme;
+                import.Width = size.Width;
+                import.Height = size.Height;
+                await UntilAsync(() => PresentationChecks.MatchesRequestedSize(import, size.Width, size.Height));
+                await Dispatcher.UIThread.InvokeAsync(import.UpdateLayout, DispatcherPriority.Background);
+                string file = $"smoke-manual-import-{scene}-{language}-{theme.ToString().ToLowerInvariant()}-{size.Width}x{size.Height}.png";
+                Program.CaptureWindow(import, file);
+                Require(import.ActualThemeVariant == theme && Texts.Language == language, file + ": wrong actual theme or language.");
+                WrapPanel actions = import.GetVisualDescendants().OfType<WrapPanel>().Single(panel => panel.Name == DialogFooter.ActionsName);
+                Button[] buttons = actions.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
+                Require(buttons.Length == 2, file + ": expected Import and Close.");
+                foreach (Button button in buttons)
+                {
+                    Require(ReaderGroupVisualChecks.FullyVisible(import, button), file + ": clipped footer button.");
+                    TextBlock label = button.GetVisualDescendants().OfType<TextBlock>()
+                        .Single(text => text.IsEffectivelyVisible && !string.IsNullOrEmpty(text.Text));
+                    Require(label.TextLayout.WidthIncludingTrailingWhitespace <= label.Bounds.Width + 1
+                        && label.TextLayout.Height <= label.Bounds.Height + 1, file + ": clipped footer label.");
+                }
+            }
+        }
+        finally
+        {
+            Texts.SetLanguage(originalLanguage);
+            import.RequestedThemeVariant = originalTheme;
+            import.Width = width;
+            import.Height = height;
+            await Dispatcher.UIThread.InvokeAsync(import.UpdateLayout, DispatcherPriority.Background);
         }
     }
 

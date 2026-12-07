@@ -1,8 +1,11 @@
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Platform.Storage;
@@ -11,6 +14,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Interfaces;
@@ -232,7 +236,7 @@ public sealed class ManualImportDesktopTests : IDisposable
             return new ManualImportOutcome(SummaryBatch(true, SummaryItem(ManualImportItemState.Committed),
                 SummaryItem(ManualImportItemState.Committed)), false, false, null);
         }, DateTimeOffset.UnixEpoch);
-        using ManualImportDialog dialog = new(session, fixture.Path, () => null);
+        using ManualImportDialog dialog = new(session, () => fixture.Path, () => null);
         session.AddRoots([fixture.Path]);
         await session.WorkTask;
         Dispatcher.UIThread.RunJobs();
@@ -281,6 +285,181 @@ public sealed class ManualImportDesktopTests : IDisposable
         Assert.Same(previewItems, firstItems);
         Assert.Same(previewItems, secondItems);
     });
+
+    [Fact]
+    public void EmptyDropZoneAndLinkedPreviewShareTheImportActions() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory fixture = new();
+        string mascotMode = MascotStore.Mode;
+        ManualImportSession session = new(
+            (_, _, _) => Task.FromResult(Plan(Candidate("linked.png", ManualImportDisposition.AlreadyInLibrary))),
+            (_, _, _, _) => throw new InvalidOperationException("The test only previews."),
+            DateTimeOffset.UnixEpoch);
+        using ManualImportDialog dialog = new(session, () => fixture.Path, () => null);
+        try
+        {
+            MascotStore.SetMode(Config.MascotModeHidden);
+            dialog.Show();
+            dialog.PlatformImpl?.Activated?.Invoke();
+            dialog.UpdateLayout();
+
+            Border zone = FindNamed<Border>(dialog, "ManualImportDropZone");
+            WorkspaceEmptyState empty = FindNamed<WorkspaceEmptyState>(dialog, "ManualImportDropEmpty");
+            Button files = FindNamed<Button>(dialog, "ManualImportAddFiles");
+            Button folder = FindNamed<Button>(dialog, "ManualImportAddFolder");
+            Assert.True(empty.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("import.drop.title"), empty.Title);
+            Assert.Equal(Texts.T("import.drop.text"), empty.Sentence!.Text);
+            Assert.False(empty.Mascot!.IsEffectivelyVisible);
+            Assert.Null(empty.Mascot.Source);
+            Assert.True(files.IsEffectivelyVisible && folder.IsEffectivelyVisible);
+            Assert.Same(files, dialog.FocusManager?.GetFocusedElement());
+            Assert.Equal(Texts.T("import.start.idle"), dialog.ImportButton.Content);
+            Assert.False(dialog.ImportButton.IsEnabled);
+            Assert.True(ToolTip.GetShowOnDisabled(dialog.ImportButton));
+            Assert.Equal(Texts.T("import.start.idle.tip"), ToolTip.GetTip(dialog.ImportButton));
+
+            session.AddRoots([fixture.Path]);
+            await session.WorkTask;
+            Dispatcher.UIThread.RunJobs();
+            dialog.UpdateLayout();
+            Assert.Contains("has-roots", zone.Classes);
+            Assert.DoesNotContain(empty, dialog.GetLogicalDescendants());
+            Assert.Same(files, FindNamed<Button>(dialog, "ManualImportAddFiles"));
+            Assert.Same(folder, FindNamed<Button>(dialog, "ManualImportAddFolder"));
+            Assert.Contains(zone.GetLogicalDescendants().OfType<TextBlock>(), label => label.Text == Texts.T("import.roots", 1));
+            Assert.Equal(Texts.T("import.start.linkOnly"), dialog.ImportButton.Content);
+            Assert.True(dialog.ImportButton.IsEnabled);
+
+            StackPanel roots = FindNamed<StackPanel>(dialog, "ManualImportRoots");
+            Assert.Single(roots.GetLogicalDescendants().OfType<Button>()).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(session.Roots);
+            Assert.True(empty.IsEffectivelyVisible);
+            Assert.DoesNotContain("has-roots", zone.Classes);
+            Assert.Equal(Texts.T("import.start.idle"), dialog.ImportButton.Content);
+            Assert.False(dialog.ImportButton.IsEnabled);
+        }
+        finally
+        {
+            dialog.CloseForLifetime();
+            MascotStore.SetMode(mascotMode);
+        }
+    });
+
+    [Fact]
+    public void ImportDropFeedbackFollowsAdmissionAndClearsOnLeaveAndDrop() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory fixture = new();
+        using FixtureFolder folder = new(new Uri(fixture.Path));
+        using DataTransfer valid = new();
+        valid.Add(DataTransferItem.CreateFile(folder));
+        using DataTransfer invalid = new();
+        invalid.Add(DataTransferItem.CreateText("https://example.invalid/"));
+        ManualImportSession session = new((_, _, _) => Task.FromResult(Plan()),
+            (_, _, _, _) => throw new InvalidOperationException("The test only drops files."), DateTimeOffset.UnixEpoch);
+        using ManualImportDialog dialog = new(session, () => fixture.Path, () => null);
+        try
+        {
+            dialog.Show();
+            dialog.UpdateLayout();
+            Border zone = FindNamed<Border>(dialog, "ManualImportDropZone");
+            WorkspaceEmptyState empty = FindNamed<WorkspaceEmptyState>(dialog, "ManualImportDropEmpty");
+            Point location = zone.TranslatePoint(new Point(zone.Bounds.Width / 2, 8), dialog)!.Value;
+            IInputRoot root = (IInputRoot)typeof(TopLevel).GetProperty("InputRoot", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(dialog)!;
+            DragDropEffects Raise(RawDragEventType type, IDataTransfer transfer)
+            {
+                RawDragEvent drag = new(DragDropDevice.Instance, type, root, location, transfer, DragDropEffects.Copy, RawInputModifiers.None);
+                DragDropDevice.Instance.ProcessRawEvent(drag);
+                return drag.Effects;
+            }
+
+            Raise(RawDragEventType.DragEnter, invalid);
+            Assert.Equal(DragDropEffects.None, Raise(RawDragEventType.DragOver, invalid));
+            Assert.DoesNotContain("dragover", zone.Classes);
+            Assert.Equal(Texts.T("import.drop.title"), empty.Title);
+            Raise(RawDragEventType.DragLeave, invalid);
+
+            Raise(RawDragEventType.DragEnter, valid);
+            Assert.Equal(DragDropEffects.Copy, Raise(RawDragEventType.DragOver, valid));
+            Assert.Contains("dragover", zone.Classes);
+            Assert.Equal(Texts.T("import.drop.active"), empty.Title);
+            Raise(RawDragEventType.DragLeave, valid);
+            Assert.DoesNotContain("dragover", zone.Classes);
+            Assert.Equal(Texts.T("import.drop.title"), empty.Title);
+
+            Raise(RawDragEventType.DragEnter, valid);
+            Raise(RawDragEventType.DragOver, valid);
+            Assert.Equal(DragDropEffects.Copy, Raise(RawDragEventType.Drop, valid));
+            Assert.DoesNotContain("dragover", zone.Classes);
+            Assert.Equal(fixture.Path, Assert.Single(session.Roots));
+        }
+        finally { dialog.CloseForLifetime(); }
+    });
+
+    [Fact]
+    public void BatchSummaryTracksTheDraftAndDestinationIsReadAgainOnActivation() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory fixture = new();
+        string target = Path.Combine(fixture.Path, "first", "meowchan-import");
+        int changes = 0;
+        List<string> checkedTargets = new();
+        ManualImportSession session = new((_, _, _) =>
+        {
+            checkedTargets.Add(target);
+            return Task.FromResult(Plan());
+        }, (_, _, _, _) => throw new InvalidOperationException("The test only edits presentation."), DateTimeOffset.UnixEpoch);
+        using ManualImportDialog dialog = new(session, () => target, () => null, changeTarget: () => changes++);
+        try
+        {
+            dialog.Show();
+            dialog.UpdateLayout();
+            Expander batch = FindNamed<Expander>(dialog, "ManualImportBatchSection");
+            TextBlock summary = FindNamed<TextBlock>(dialog, "ManualImportBatchSummary");
+            Assert.False(batch.IsExpanded);
+            Assert.Equal(session.BatchName + " · " + Texts.T("import.tags.none"), summary.Text);
+
+            dialog.BatchNameBox.Text = "";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(batch.IsExpanded);
+            dialog.BatchNameBox.Text = "Edited batch";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Edited batch · " + Texts.T("import.tags.none"), summary.Text);
+            batch.IsExpanded = false;
+            Assert.True(session.AddTag("cat"));
+            Assert.True(session.AddTag("beach"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(batch.IsExpanded);
+            Assert.Equal("Edited batch · cat, beach", summary.Text);
+
+            Button change = FindNamed<Button>(dialog, "ManualImportChangeTarget");
+            SelectableTextBlock path = FindNamed<SelectableTextBlock>(dialog, "ManualImportTarget");
+            Assert.True(change.IsVisible);
+            Assert.Equal(target, path.Text);
+            change.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(1, changes);
+            session.AddRoots([fixture.Path]);
+            await session.WorkTask;
+            Assert.Equal(target, Assert.Single(checkedTargets));
+            string previousTarget = target;
+            target = Path.Combine(fixture.Path, "second", "meowchan-import");
+            dialog.PlatformImpl!.Deactivated?.Invoke();
+            dialog.PlatformImpl.Activated?.Invoke();
+            await session.WorkTask;
+            Assert.Equal(target, path.Text);
+            Assert.Equal(target, ToolTip.GetTip(path));
+            Assert.Equal(new[] { previousTarget, target }, checkedTargets);
+            Assert.Equal("Edited batch", session.BatchName);
+            Assert.Equal(new[] { "cat", "beach" }, session.Tags);
+        }
+        finally { dialog.CloseForLifetime(); }
+    });
+
+    private static T FindNamed<T>(Control root, string name) where T : Control =>
+        Assert.Single(root.GetLogicalDescendants().OfType<T>(), control => control.Name == name);
 
     private static T FindByAutomationId<T>(Control root, string id) where T : Control =>
         Assert.Single(root.GetLogicalDescendants().OfType<T>(), control => ControlAutomationPeer.CreatePeerForElement(control)?.GetAutomationId() == id);
