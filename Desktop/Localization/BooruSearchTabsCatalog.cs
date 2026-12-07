@@ -34,6 +34,7 @@ internal static class BooruSearchTabsCatalog
         ("booru.tabs.watchers", "Watchers", "Suchbeobachtungen"),
         ("booru.tabs.watchersTip", "Open the Watchers tab. {0} active watchers.", "Tab für Suchbeobachtungen öffnen. {0} aktive Suchbeobachtungen."),
         ("booru.tabs.watchersTip.one", "Open the Watchers tab. {0} active watcher.", "Tab für Suchbeobachtungen öffnen. {0} aktive Suchbeobachtung."),
+        ("booru.tabs.watchersSummary", "{0} · {1} total, {2} active", "{0} · {1} gesamt, {2} aktiv"),
         ("booru.tabs.searchNew", "Search in new tab", "In neuem Tab suchen"),
         ("booru.tabs.searchCurrent", "Search in current tab", "Im aktuellen Tab suchen"),
         ("booru.tabs.searchNewShort", "In new tab", "In neuem Tab"),

@@ -695,9 +695,12 @@ public sealed class BooruMediaSidebarTests
         // Inline down to 728 DIP of page width (480 hits + 8 + the smallest panel of 240).
         Resize(window, 800);
         Assert.True(Sidebar(view).IsVisible);
+        // Below 728 DIP the panel opens as an overlay over the results (booru-design-final 3.3, commit 7).
         Resize(window, 700);
-        Assert.False(Sidebar(view).IsVisible);
+        Assert.True(Sidebar(view).IsVisible);
+        Assert.True(view.MediaSidebarIsOverlayForTests);
         Resize(window, 1152);
+        Assert.False(view.MediaSidebarIsOverlayForTests);
         Assert.True(Sidebar(view).IsVisible);
         view.SetResultView(BooruResultView.Gallery, save: false);
         Settle(window);
@@ -775,10 +778,14 @@ public sealed class BooruMediaSidebarTests
         Settle(window);
         Assert.Empty(saved);
 
+        // Below 728 DIP: an overlay at the right over the full-width hits; the handle goes and gives the focus back to the hit.
         Resize(window, 700);
-        Assert.False(sidebar.IsVisible);
+        Assert.True(sidebar.IsVisible);
+        Assert.True(view.MediaSidebarIsOverlayForTests);
         Assert.False(handle.IsVisible);
         Assert.True(Hit(view, "101").IsFocused);
+        Assert.InRange(sidebar.Bounds.Width, 0, layout.Bounds.Width - 48 + 0.5);
+        Assert.True(ById<Control>(view, "BooruResultScroll").Bounds.Width >= layout.Bounds.Width - 1);
         Assert.True(ById<ToggleButton>(view, "BooruMediaToggle").IsChecked);
 
         Resize(window, 1840);

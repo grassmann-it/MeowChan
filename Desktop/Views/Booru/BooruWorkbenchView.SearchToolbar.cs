@@ -377,6 +377,14 @@ internal sealed partial class BooruWorkbenchView
         return new HelpContent(view.ProviderName, paragraphs, []);
     }
 
+    /// <summary>The help of the watcher tab speaks about watchers (their source and how a check works), not about the search.</summary>
+    private HelpContent BuildWatcherHelp()
+    {
+        string source = DisplayedWatcherBinding.Source.ProviderName;
+        List<string> paragraphs = [Texts.T("booru.ui.provider", source), Texts.T("booru.ui.watchers.intro", source)];
+        return new HelpContent(Texts.T("downloads.watcher.tab"), paragraphs, []);
+    }
+
     private string QueryHint(BooruSearchView view)
     {
         string key = view.ProviderId == DerpibooruRules.SourceId ? "booru.ui.query.hint.philomena" : "booru.ui.query.hint.tagLimit";

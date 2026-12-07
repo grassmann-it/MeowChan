@@ -195,9 +195,23 @@ internal sealed partial class BooruWorkbenchView
     };
     private WorkspaceEmptyState _emptySearchResults = null!;
 
+    // When the content rules hide every hit, the empty state's one action opens them (the shield's command).
+    private readonly Button _emptyOpenRules = new()
+    {
+        Name = "BooruEmptyOpenRules", Classes = { "primary" }, HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false
+    };
+
     private WorkspaceEmptyState BuildEmptySearchResults()
     {
-        _emptySearchResults = WorkspaceEmptyState.Create("BooruEmptySearchResults", string.Empty, _resetLoadFilter);
+        AutomationProperties.SetAutomationId(_emptyOpenRules, _emptyOpenRules.Name);
+        CommandBindings.EnsureIconBeforeText(_emptyOpenRules, "shield", wrapLabel: true);
+        _emptyOpenRules.Click += (_, _) =>
+        {
+            if (!_closed && _contentRules.IsEffectivelyVisible && _contentRules.IsEffectivelyEnabled
+                && _model.Services.Content is not null) EditContent?.Invoke();
+        };
+        StackPanel actions = new() { HorizontalAlignment = HorizontalAlignment.Center, Children = { _resetLoadFilter, _emptyOpenRules } };
+        _emptySearchResults = WorkspaceEmptyState.Create("BooruEmptySearchResults", string.Empty, actions);
         _emptySearchResults.IsVisible = false;
         AutomationProperties.SetLiveSetting(_emptySearchResults.Sentence!, AutomationLiveSetting.Polite);
         CommandBindings.EnsureIconBeforeText(_resetLoadFilter, "filter", wrapLabel: true);
@@ -224,6 +238,10 @@ internal sealed partial class BooruWorkbenchView
             _emptySearchResults.Sentence!.Text = _statusText.Text;
             _resetLoadFilter.IsVisible = LoadFilterSummary(view, 0) is not null;
             _resetLoadFilter.Content = Texts.T("booru.ui.loadFilter.all");
+            // One action: the load filter when it hides the hits, else the content rules when they hide them all.
+            _emptyOpenRules.IsVisible = !_resetLoadFilter.IsVisible && view.Rows.IsEmpty && view.HiddenCount > 0
+                && _model.Services.Content is not null && EditContent is not null;
+            _emptyOpenRules.Content = Texts.T("booru.preview.openRules");
         }
         string? summary = below && !empty ? ResultSummary(view) : null;
         _pageSummary.Text = summary;
@@ -233,7 +251,10 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetName(_pausedText, _pausedText.Text);
         _pausedHost.IsVisible = paused;
         if (paused) ApplyTone(_pausedHost, BooruNoticeKind.Warning);
-        WorkViewElement.SetStateVisible(_statusHost, !below && !_disabledSourceHost.IsVisible);
+        // A running search shows Cancel in the Search slot and no extra sentence; a new tab shows its own centred state.
+        bool searching = view.Status == BooruSearchStatus.Searching;
+        bool newTab = RenderNewTabState(view, below || searching || _disabledSourceHost.IsVisible);
+        WorkViewElement.SetStateVisible(_statusHost, !below && !searching && !newTab && !_disabledSourceHost.IsVisible);
         string? executed = ExecutedSearchText(view);
         _positionStatus = paged ? string.Join(Environment.NewLine, _statusText.Text, executed) : executed;
         AutomationProperties.SetLiveSetting(_position, paged ? AutomationLiveSetting.Polite : AutomationLiveSetting.Off);
@@ -919,15 +940,18 @@ internal sealed partial class BooruWorkbenchView
                 : Texts.T("downloads.watcher.tab");
             RenderTabHeader(_watchersTab, header, title);
         }
-        // The header button opens the search's source unless it is closing the visible watcher tab.
+        // The header button counts what the tab counts (every watcher that is not removed) and names how many of them are active
+        // (booru-design-final 3.6); on the watcher tab it shows that tab's source.
         BooruWatcherListView buttonWatchers = IsWatchersTabSelected ? watchers : _model.WatchersFor(view).List.View;
+        int totalWatchers = buttonWatchers.Rows.Count(row => row.Watcher.Status != BooruWatcherStatus.Removed);
         int activeWatchers = buttonWatchers.Rows.Count(row => row.Watcher.Status is not (BooruWatcherStatus.Paused or BooruWatcherStatus.Removed));
-        string watchersLabel = Texts.Count("booru.ui.tab.watchers", activeWatchers);
-        string watchersTip = Texts.Count("booru.tabs.watchersTip", activeWatchers);
+        string watcherSource = IsWatchersTabSelected ? DisplayedWatcherBinding.Source.ProviderName : view.ProviderName;
+        string watchersLabel = Texts.Count("booru.ui.tab.watchers", totalWatchers);
+        string watchersTip = Texts.T("booru.tabs.watchersSummary", watcherSource, totalWatchers, activeWatchers);
         _openWatchers.IsVisible = IsWatchersTabSelected || _model.Search.SupportsWatchers(view);
         _watcherLabel.Text = watchersLabel;
         AutomationProperties.SetName(_openWatchers, watchersLabel);
-        AutomationProperties.SetHelpText(_openWatchers, watchersTip);
+        AutomationProperties.SetHelpText(_openWatchers, watchersTip + Environment.NewLine + Texts.Count("booru.tabs.watchersTip", activeWatchers));
         ToolTip.SetTip(_openWatchers, watchersTip);
         RenderTabLimitNotice();
         RenderTabScrollButtons();

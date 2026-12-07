@@ -158,6 +158,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal const string NoticeBandName = "BooruNoticeBand";
     internal const string PausedNoticeName = "BooruPausedNotice";
     private readonly StackPanel _noticeBand = new() { Name = NoticeBandName, Spacing = 4, IsVisible = false };
+    internal const string StateHostName = "BooruStateHost";
+    private readonly StackPanel _stateHost = new()
+    {
+        Name = StateHostName, Spacing = 8, MaxWidth = 560, Margin = new Thickness(24),
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+    };
     private readonly Border _pausedHost = new() { IsVisible = false };
     private readonly TextBlock _pausedText = new() { TextWrapping = TextWrapping.Wrap };
     private object? _toastedNotice;
@@ -432,11 +438,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private Control BuildHeader(bool workspaceHeader)
     {
-        _searchHelp.Source = () => BuildSearchHelp(_model.Search.View);
+        _searchHelp.Source = () => IsWatchersTabSelected ? BuildWatcherHelp() : BuildSearchHelp(_model.Search.View);
+        // The button activates the watcher tab, also when it is already open; closing is the tab's ×.
         _openWatchers.Click += (_, _) =>
         {
-            if (ReferenceEquals(_tabs.SelectedItem, _watchersTab)) CloseWatchers();
-            else ShowWatchers();
+            if (!ReferenceEquals(_tabs.SelectedItem, _watchersTab)) ShowWatchers();
         };
         _tabLimitHost.Child = _tabLimitText;
         AutomationProperties.SetLiveSetting(_tabLimitText, AutomationLiveSetting.Polite);
@@ -534,14 +540,18 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _pausedHost.Child = _pausedText;
         AutomationProperties.SetAutomationId(_pausedText, PausedNoticeName);
         AutomationProperties.SetLiveSetting(_pausedText, AutomationLiveSetting.Polite);
-        _noticeBand.Children.AddRange([_inputIssue, _noticeHost, _pausedHost, BuildBulkStatus(), BuildDisabledSourcePanel(), _statusHost]);
+        _noticeBand.Children.AddRange([_inputIssue, _noticeHost, _pausedHost, BuildBulkStatus()]);
+        // The states of the search (a new tab, an error, a disabled source or a plugin repair) stand centred in the results area as one
+        // sentence with one action (booru-design-final 3.5); toolbar row 2 keeps its slots meanwhile.
+        _stateHost.Children.AddRange([BuildDisabledSourcePanel(), _statusHost, BuildNewTabState()]);
+        AutomationProperties.SetAutomationId(_stateHost, _stateHost.Name);
         foreach (Control line in _noticeBand.Children)
             line.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateNoticeBand(); };
         AutomationProperties.SetAutomationId(_noticeBand, _noticeBand.Name);
         Grid.SetIsSharedSizeScope(_results, true);
         AutomationProperties.SetAutomationId(_resultScroll, _resultScroll.Name);
         _resultScroll.Content = _results;
-        Grid hits = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _resultScroll, BuildEmptySearchResults() } };
+        Grid hits = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _resultScroll, BuildEmptySearchResults(), _stateHost } };
         Grid.SetRow(_noticeBand, 1);
         hits.Children.Add(_noticeBand);
         UpdateNoticeBand();

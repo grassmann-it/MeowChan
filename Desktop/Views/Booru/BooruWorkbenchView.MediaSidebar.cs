@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -32,6 +33,17 @@ internal sealed partial class BooruWorkbenchView
     private readonly ToolbarLabel _detailsLabel = new("panel-right");
     private bool _sidebarRefreshQueued;
     private bool _sidebarRefreshing;
+    // Below 728 DIP the panel opens as an overlay over the results, at the right (booru-design-final 3.3): E4 with a shadow, no light
+    // dismiss (a click on a hit moves the cursor and the panel follows), closed by ×, Esc or the Details switch.
+    private const double OverlayMargin = 48;
+    private readonly Border _overlayShadow = new()
+    {
+        Name = "BooruMediaOverlayShadow", IsVisible = false, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Right,
+        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E4"),
+        [!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay")
+    };
+    private bool _sidebarOverlay;
+    private IInputElement? _overlayTrigger;
     private readonly List<Button> _sidebarWorkViewButtons = new();
     private readonly List<ContextMenuHost> _sidebarTagMenus = new();
     private readonly List<(Button Button, ChipOutline Outline, BooruTag Tag, string Category)> _sidebarTags = new();
@@ -84,7 +96,7 @@ internal sealed partial class BooruWorkbenchView
         {
             RefreshSidebarFacts();
             RefreshSidebarStage();
-            if (!_closed) ApplyMediaSidebarColumns(_mediaSidebar.IsVisible);
+            if (!_closed) ApplyMediaSidebarColumns(_mediaSidebar.IsVisible && !_sidebarOverlay);
         };
         // The header's check box toggles the same mark as Space on the stage, a tile or a list row.
         _mediaSidebar.SelectionToggled = postId =>
@@ -127,6 +139,9 @@ internal sealed partial class BooruWorkbenchView
                 }
             }, "booru.saveSidebarFacts");
         };
+        Grid.SetColumn(_overlayShadow, 0);
+        AutomationProperties.SetAccessibilityView(_overlayShadow, AccessibilityView.Raw);
+        layout.Children.Add(_overlayShadow);
         layout.Children.Add(_mediaSidebar);
         layout.SizeChanged += (_, e) =>
         {
@@ -275,15 +290,51 @@ internal sealed partial class BooruWorkbenchView
         if (_mediaToggle.IsEffectivelyVisible) SetMediaSidebarOpen(!_mediaSidebarOpen, _mediaSidebar.IsKeyboardFocusWithin);
     }
 
+    private bool OverlayWidth => _mediaSidebarPageWidth > 0 && _mediaSidebarPageWidth < SidebarPageMinimum;
+
     private void SetMediaSidebarOpen(bool open, bool returnFocus)
     {
         if (_closed || open == _mediaSidebarOpen) return;
-        string? focusedPost = _sidebarContent?.Row.Post.PostId;
+        string? focusedPost = _sidebarContent?.Row.Post.PostId ?? _cursorPostId;
+        bool overlay = OverlayWidth;
+        IInputElement? trigger = _overlayTrigger;
+        if (open && overlay) _overlayTrigger = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
         _mediaSidebarOpen = open;
         RenderMediaSidebar(_model.Search.View);
         SaveMediaSidebar?.Invoke(open);
+        // The overlay takes the focus to its header when it opens and gives it back to what opened it when it closes.
+        if (open && overlay && _mediaSidebar.IsEffectivelyVisible)
+        {
+            _mediaSidebar.Close.Focus(NavigationMethod.Tab);
+            return;
+        }
+        if (!open) _overlayTrigger = null;
+        if (!open && overlay && returnFocus && trigger is Control { IsEffectivelyVisible: true } origin
+            && !_mediaSidebar.IsVisualAncestorOf(origin) && origin.Focus(NavigationMethod.Tab)) return;
         if (returnFocus && focusedPost != null) FocusSidebarHit(focusedPost);
     }
+
+    /// <summary>Inline in the third column, or (below 728 DIP) an overlay over the results at the right with E4, a shadow and a z-index.</summary>
+    private void PlaceMediaSidebar(bool overlay)
+    {
+        double width = Math.Max(0, Math.Min(SavedMediaSidebarWidth, _mediaSidebarPageWidth - OverlayMargin));
+        _overlayShadow.IsVisible = overlay;
+        if (overlay) _overlayShadow.Width = _mediaSidebar.Width = width;
+        if (overlay == _sidebarOverlay) return;
+        _sidebarOverlay = overlay;
+        Grid.SetColumn(_mediaSidebar, overlay ? 0 : 2);
+        _mediaSidebar.HorizontalAlignment = overlay ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        _mediaSidebar.ZIndex = _overlayShadow.ZIndex = overlay ? 10 : 0;
+        if (overlay) _mediaSidebar[!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E4");
+        else
+        {
+            _mediaSidebar.ClearValue(Panel.BackgroundProperty);
+            _mediaSidebar.Width = double.NaN;
+        }
+        _mediaSidebar.Margin = overlay ? default : new Thickness(BooruMediaSidebar.HandleMargin, 0, 0, 0);
+    }
+
+    internal bool MediaSidebarIsOverlayForTests => _sidebarOverlay;
 
     private void FocusSidebarHit(string postId)
     {
@@ -298,20 +349,22 @@ internal sealed partial class BooruWorkbenchView
         bool supported = !_closed && IsSearchItem(_tabs.SelectedItem) && !view.Rows.IsEmpty;
         _mediaToggle.IsVisible = supported;
         _mediaToggle.IsChecked = _mediaSidebarOpen;
-        bool widthAllows = _mediaSidebarPageWidth >= SidebarPageMinimum;
+        // Below 728 DIP the panel is an overlay instead of a disabled switch: the switch works at every width.
+        bool overlay = OverlayWidth;
         if (supported)
         {
             string label = Texts.T("action.details");
             _detailsLabel.Text = label;
-            string? reason = widthAllows ? null : Texts.T("media.layout.panel.collapsed", SidebarPageMinimum);
             string state = Texts.T(_mediaSidebarOpen ? "booru.toolbar.hideDetails" : "booru.toolbar.showDetails");
-            string tip = CommandBindings.Tooltip("media.panel.toggle", reason, state, keyContext: "booru");
+            string tip = CommandBindings.Tooltip("media.panel.toggle", null, state, keyContext: "booru");
             _panelSlot.Describe(_mediaToggle, label, tip);
         }
 
-        bool visible = supported && _mediaSidebarOpen && widthAllows;
+        bool visible = supported && _mediaSidebarOpen;
         // Gone while the handle or the sidebar has the focus (the window got narrower, the shortcut): the focus goes back to the hit.
-        string? reclaimFocus = !visible && supported && (_mediaSidebar.IsKeyboardFocusWithin || _mediaHandle?.IsKeyboardFocusWithin == true)
+        // The handle also goes when the panel becomes an overlay.
+        string? reclaimFocus = supported && (!visible && _mediaSidebar.IsKeyboardFocusWithin
+            || (!visible || overlay) && _mediaHandle?.IsKeyboardFocusWithin == true)
             ? _sidebarContent?.Row.Post.PostId ?? _cursorPostId : null;
         bool wasVisible = _mediaSidebar.IsVisible;
         _mediaSidebar.IsVisible = visible;
@@ -326,13 +379,15 @@ internal sealed partial class BooruWorkbenchView
             MeowChan.Desktop.Motion.CompositionMotion.RevealDock(_mediaSidebar, MeowChan.Desktop.Motion.DockEdge.Right);
         else if (!visible && wasVisible)
             MeowChan.Desktop.Motion.CompositionMotion.ResetDock(_mediaSidebar);
-        ApplyMediaSidebarColumns(visible);
+        PlaceMediaSidebar(visible && overlay);
+        ApplyMediaSidebarColumns(visible && !overlay);
         if (!visible)
         {
             ReleaseMediaSidebar();
             if (reclaimFocus != null) FocusSidebarHit(reclaimFocus);
             return;
         }
+        if (reclaimFocus != null) FocusSidebarHit(reclaimFocus);
         if (_bitmapsHidden) return;
 
         RefreshSidebarFacts();
@@ -481,7 +536,7 @@ internal sealed partial class BooruWorkbenchView
     {
         _mediaSidebarWidth = width;
         SaveMediaSidebarWidth?.Invoke(width);
-        ApplyMediaSidebarColumns(_mediaSidebar.IsVisible);
+        ApplyMediaSidebarColumns(_mediaSidebar.IsVisible && !_sidebarOverlay);
     }
 
     /// <summary>The same path as a save after dragging, for tests that need a given sidebar width.</summary>

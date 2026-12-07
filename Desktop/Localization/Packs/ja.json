@@ -480,6 +480,8 @@
     "booru.suggest.local": "自分のカタログから",
     "booru.suggest.posts": "ローカル投稿数：{0:N0}",
     "booru.content.title": "コンテンツルール",
+    "booru.empty.newTab.title": "{0} を検索",
+    "booru.empty.newTab.example": "例: {0}",
     "booru.content.prompt": "このプロファイルで表示とダウンロードを許可するレーティングの上限を選択してください。",
     "booru.content.general": "全年齢のみ (g)",
     "booru.content.sensitive": "全年齢とセンシティブ (g/s)",
@@ -8167,6 +8169,7 @@
     "settings.platform.systemAccent.source.macos": "macOS のシステム設定",
     "settings.platform.systemAccent.source.portal": "デスクトップの設定（ポータル）",
     "settings.platform.systemFont": "システムフォントを使う",
-    "settings.platform.systemFont.hint": "同梱の Inter の代わりに、お使いのシステムのインターフェースフォントを使います。足りない文字は Inter で補い、読み取りテキストは Noto Sans のままです。"
+    "settings.platform.systemFont.hint": "同梱の Inter の代わりに、お使いのシステムのインターフェースフォントを使います。足りない文字は Inter で補い、読み取りテキストは Noto Sans のままです。",
+    "booru.tabs.watchersSummary": "{0} · 合計 {1}、有効 {2}"
   }
 }

@@ -1,12 +1,17 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Threading;
 using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.PluginSdk;
 using Serilog;
 
 namespace MeowChan.Desktop.Booru;
@@ -147,6 +152,101 @@ internal sealed partial class BooruWorkbenchView
             SetLinkNote(("booru.searchMemory.failed", string.Empty, true), revision, linkScope);
         }
     }
+
+    // ---- the new tab: "{Source} durchsuchen", an example and up to eight search chips (booru-design-final 3.5) --------------------
+
+    private const int NewTabChipLimit = 8;
+    private WorkspaceEmptyState _newTabState = null!;
+    private readonly WrapPanel _newTabChips = new()
+    {
+        Name = "BooruNewTabChips", ItemSpacing = WorkspaceMetrics.Space4, LineSpacing = WorkspaceMetrics.Space4,
+        HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 520
+    };
+    private (BooruSearchMemoryScope Scope, bool Private, BooruSearchMemoryStore Store)? _newTabChipScope;
+    private long _newTabChipRevision;
+
+    private Control BuildNewTabState()
+    {
+        _newTabState = WorkspaceEmptyState.Create("BooruNewTabState", string.Empty, _newTabChips);
+        _newTabState.IsVisible = false;
+        AutomationProperties.SetAutomationId(_newTabChips, _newTabChips.Name);
+        return _newTabState;
+    }
+
+    /// <summary>Shows the new tab's state for an idle tag search that has not run yet; false when another state applies.</summary>
+    private bool RenderNewTabState(BooruSearchView view, bool otherState)
+    {
+        bool show = !otherState && !IsWatchersTabSelected && view.Status == BooruSearchStatus.Idle && view.Mode == BooruInputMode.Tags
+            && view.ExecutedQuery is null && view.ExecutedPostId is null && !BooruText.SearchShowsRepair(view, _repair);
+        _newTabState.IsVisible = show;
+        if (!show) return false;
+        string example = view.ProviderId == DerpibooruRules.SourceId ? "safe, pony" : "cat blue_eyes";
+        _newTabState.Show(Texts.T("booru.empty.newTab.example", example), _newTabChips, Texts.T("booru.empty.newTab.title", view.ProviderName));
+        RefreshNewTabChips(view);
+        return true;
+    }
+
+    /// <summary>
+    /// Pinned searches first, then the history, up to eight; with search memory private only the pinned ones. Read once per scope off the
+    /// dispatcher (the store's own queue) and kept until the scope or the privacy changes.
+    /// </summary>
+    private void RefreshNewTabChips(BooruSearchView view)
+    {
+        if (_searchMemory is not { } store)
+        {
+            _newTabChips.Children.Clear();
+            _newTabChips.IsVisible = false;
+            return;
+        }
+        BooruSearchMemoryScope scope = new(view.ProviderId, view.InstanceId);
+        var key = (scope, SearchMemoryIsPrivate, store);
+        if (_newTabChipScope == key) return;
+        _newTabChipScope = key;
+        long revision = ++_newTabChipRevision;
+        bool historyAllowed = !key.Item2;
+        OpenActions.Start(async () =>
+        {
+            string[] pins = [], history = [];
+            try
+            {
+                pins = await store.ReadAsync(scope, pins: true);
+                if (historyAllowed) history = await store.ReadAsync(scope, pins: false);
+            }
+            catch (Exception error) when (BooruSearchMemoryStore.IsStoreError(error)) { Log.Warning("Could not read the local Booru search chips"); }
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_closed || revision != _newTabChipRevision) return;
+                ShowNewTabChips(pins, history);
+            });
+        }, "booru.newTab.chips");
+    }
+
+    private void ShowNewTabChips(string[] pins, string[] history)
+    {
+        _newTabChips.Children.Clear();
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        int index = 0;
+        foreach ((string entry, bool pin) in pins.Select(entry => (entry, true)).Concat(history.Select(entry => (entry, false))))
+        {
+            if (index >= NewTabChipLimit) break;
+            if (string.IsNullOrWhiteSpace(entry) || !seen.Add(entry)) continue;
+            Button chip = new() { Name = "BooruNewTabChip:" + index++, Content = entry, Classes = { "subtle" } };
+            AutomationProperties.SetAutomationId(chip, chip.Name);
+            ToolTip.SetTip(chip, Texts.T(pin ? "booru.searchMemory.pins" : "booru.searchMemory.history"));
+            // A pinned tag joins the draft; a remembered search becomes the draft. Nothing is requested until Search.
+            chip.Click += (_, _) =>
+            {
+                if (_closed || !IsCurrentSearchSurface()) return;
+                if (pin) AddTagToSearch(entry);
+                else ShowQuery(entry);
+                FocusSearchInput();
+            };
+            _newTabChips.Children.Add(chip);
+        }
+        _newTabChips.IsVisible = _newTabChips.Children.Count > 0;
+    }
+
+    internal IReadOnlyList<string> NewTabChipsForTests => _newTabChips.Children.OfType<Button>().Select(chip => chip.Content as string ?? "").ToArray();
 
     private void CloseSearchMemory()
     {
