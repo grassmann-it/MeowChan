@@ -89,13 +89,13 @@ public sealed partial class TaggingPage
 
         // Keep tab order local to the header across its wrapped lines.
         KeyboardNavigation.SetTabNavigation(_header, KeyboardNavigationMode.Local);
-        Control[] stops = [_start, _add, _help, _stampButton, _group, _filter,
+        Control[] stops = [_start, _add, _help, _stampButton, _group, _filter, _groupManage, _clearDone, _clear,
             ListViewAction, GridViewAction, _columnsButton, _panelToggle];
         for (int i = 0; i < stops.Length; i++) stops[i].TabIndex = 2 * i;
         _actions.TemplateApplied += (_, _) =>
         {
             if (_actions.More is not { } more) return;
-            more.TabIndex = _filter.TabIndex + 1;
+            more.TabIndex = ListViewAction.TabIndex - 1;
             AutomationProperties.SetAutomationId(more, "tagging.actions.more");
             if (!ReferenceEquals(_trackedQueueMore, more))
             {
@@ -334,7 +334,9 @@ public sealed partial class TaggingPage
 
     private void LocalizeCommands()
     {
-        ApplyToolbarIcons();
+        CommandBindings.Apply(_add, "tagging.add", iconWithLabel: true);
+        CommandBindings.Apply(_clearDone, "tagging.clear-done", iconWithLabel: true);
+        CommandBindings.Apply(_clear, "tagging.clear", iconWithLabel: true);
         _clearNo.Content = Texts.T("queue.ask.no");
         _help.Source = () =>
         {
@@ -347,22 +349,6 @@ public sealed partial class TaggingPage
         };
         _actions.RefreshOverflowLabel();
         RefreshQueueOverflowName();
-    }
-
-    // "Add…" and "Remove finished" always show their icon with their word (U06: removing the finished entries is a named action, not a
-    // bare icon; the bar already moves it under "More" when room runs out). "Clear queue…" is rare and destructive: icon-only at the end
-    // of the bar (label and key in tooltip and accessible name); a work view that moves it under "More" gives it its icon with the label.
-    private void ApplyToolbarIcons()
-    {
-        CommandBindings.Apply(_add, "tagging.add", iconWithLabel: true);
-        CommandBindings.Apply(_clearDone, "tagging.clear-done", iconWithLabel: true);
-        _clearDone.Classes.Set(WorkspaceIcons.SquareClass, false);
-        {
-            bool reduced = ToolBar.GetOverflowMode(_clear) == OverflowMode.Always;
-            CommandBindings.Apply(_clear, "tagging.clear", iconOnly: !reduced, iconWithLabel: reduced);
-            // Geometry is local to this page; labelled overflow presentations must not retain an icon-only width.
-            _clear.Classes.Set(WorkspaceIcons.SquareClass, !reduced);
-        }
     }
 
     private static string Shortcut(string id) => CommandCatalog.ShortcutDisplay(id) ?? CommandCatalog.Label(id);

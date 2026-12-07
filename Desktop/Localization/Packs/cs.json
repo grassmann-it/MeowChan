@@ -6640,6 +6640,7 @@
     "command.tagging.clear": "Vyprázdnit frontu…",
     "tagging.page.title": "Štítkování",
     "tagging.page.progress": "Otevřené: {0} · Hotové: {1} · Přeskočené: {2}",
+    "tagging.page.progress.compact": "{0:N0}/{1:N0}",
     "tagging.page.progress.reviewed": "Zkontrolováno: {0:N0} z {1:N0}",
     "tagging.page.filter.untagged": "Bez štítků",
     "tagging.page.tags.unknown": "neznámé",

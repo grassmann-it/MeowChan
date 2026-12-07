@@ -34,16 +34,15 @@ public sealed partial class TaggingPage : UserControl, IDisposable
 {
     private readonly DesktopSessionHost _host;
     private readonly TaggingQueueController _queueWork;
-    private readonly TextBlock _title = new() { Name = "TaggingTitle", Classes = { "page-title", "workspace-plain-page-title" } };
     private readonly ActionToolBar _addAndHelp = new() { Name = "TaggingAddAndHelp" };
-    private readonly ActionToolBar _actions = new() { Name = "TaggingActions" };
+    private readonly ActionToolBar _actions = new() { Name = "TaggingActions", PrioritizedOverflow = true };
     private readonly TaggingHeader _header;
     private readonly ActionToolBar _listPresentation = new() { Name = "TaggingListPresentation" };
     private readonly Border _error = new() { Name = "TaggingError", Classes = { "workspace-error" }, IsVisible = false };
     private readonly TextBlock _errorText = new() { Name = "TaggingErrorText", Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _errorSource = new() { Name = "TaggingErrorSource", Classes = { "muted" }, TextWrapping = TextWrapping.Wrap };
     private readonly Button _retryLoad = new() { Name = "TaggingRetryLoad", HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly TaggingProgressDock _progress = new() { Name = "TaggingProgress",
+    private readonly TaggingProgressDock _progress = new() { Name = "TaggingProgress", Width = TaggingHeaderSettings.ProgressWidth,
         [!DockPanel.HorizontalSpacingProperty] = new DynamicResourceExtension("Workspace.Space.4") };
     private readonly TextBlock _progressText = (new TextBlock { Name = "TaggingProgressText", Classes = { "tnum" },
         VerticalAlignment = VerticalAlignment.Center }).MetaText();
@@ -159,19 +158,15 @@ public sealed partial class TaggingPage : UserControl, IDisposable
 
     private TaggingHeader BuildHeader()
     {
-        AutomationProperties.SetHeadingLevel(_title, 1);
         AutomationProperties.SetAutomationId(_bar, "TaggingProgressBar");
-        // Reserve the translated count at its measured width before the track takes the remaining space.
+        // Give the count its natural width inside the fixed progress slot.
         DockPanel.SetDock(_progressText, Dock.Right);
         _progress.Children.Add(_progressText);
         _progress.Children.Add(_bar);
-        Grid walk = new() { Name = "TaggingWalk", ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"),
+        Grid walk = new() { Name = "TaggingWalk", ColumnDefinitions = new ColumnDefinitions("Auto,Auto"),
             [!Grid.ColumnSpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"),
-            [!Grid.RowSpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"),
-            Children = { _title, _start, _progress } };
-        _title.VerticalAlignment = VerticalAlignment.Top;
-        Grid.SetColumn(_start, 1);
-        Grid.SetColumn(_progress, 2);
+            Children = { _start, _progress } };
+        Grid.SetColumn(_progress, 1);
 
         _filter.SelectionBoxItemTemplate = new FuncDataTemplate<string>((value, _) => new TrimTipTextBlock { Text = value });
         ColumnDefinition groupColumn = new(1, GridUnitType.Star) { MinWidth = TaggingHeaderSettings.GroupMinWidth, MaxWidth = TaggingHeaderSettings.GroupMaxWidth };
@@ -185,19 +180,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         filters.MinWidth = groupColumn.MinWidth + filterColumn.MinWidth + WorkspaceMetrics.Space8;
         Grid.SetColumn(_filter, 1);
         return new TaggingHeader(walk, _addAndHelp, BuildStamp(), filters, _actions, _listPresentation,
-            SetStampCompact, SetViewCompact, TrimStartLabel, SetWalkStacked) { Name = "TaggingHeader" };
-
-        void SetWalkStacked(bool stacked)
-        {
-            if ((Grid.GetRow(_start) == 1) == stacked) return;
-            walk.RowDefinitions = stacked ? new RowDefinitions("Auto,Auto") : new RowDefinitions();
-            walk.ColumnDefinitions = new ColumnDefinitions(stacked ? "Auto,*" : "Auto,Auto,*");
-            Grid.SetColumnSpan(_title, stacked ? 2 : 1);
-            Grid.SetRow(_start, stacked ? 1 : 0);
-            Grid.SetRow(_progress, stacked ? 1 : 0);
-            Grid.SetColumn(_start, stacked ? 0 : 1);
-            Grid.SetColumn(_progress, stacked ? 1 : 2);
-        }
+            SetStampCompact, SetViewCompact, TrimStartLabel) { Name = "TaggingHeader" };
     }
 
     // At fallback widths the resume label yields space to the track and counter.
@@ -597,16 +580,16 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             }
         }
         finally { _rendering = false; }
-        string count = TaggingQueueView.ProgressCount(queue, _selectedGroupId, _ungroupedSelected, Scope);
+        TaggingQueueCounts counts = TaggingQueueView.Counts(queue, _selectedGroupId, _ungroupedSelected, Scope);
+        string count = TaggingQueueView.ProgressCount(counts);
         string progressName = Texts.T("tagging.page.progressName");
-        _progressText.Text = count;
+        _progressText.Text = Texts.T("tagging.page.progress.compact", counts.Reviewed, counts.Count);
         AutomationProperties.SetName(_progressText, progressName + " · " + count);
-        // The short sentence says how far the queue is; the open / finished / skipped breakdown is its tooltip and help text.
-        string breakdown = TaggingQueueView.ProgressText(queue, _selectedGroupId, _ungroupedSelected, Scope);
+        string breakdown = TaggingQueueView.ProgressText(counts);
         ToolTip.SetTip(_progressText, breakdown);
         AutomationProperties.SetHelpText(_progressText, breakdown);
-        _bar.Value = TaggingQueueView.Share(queue, _selectedGroupId, _ungroupedSelected, Scope) * 100;
-        string percent = TaggingQueueView.PercentText(queue, _selectedGroupId, _ungroupedSelected, Scope);
+        _bar.Value = counts.Share * 100;
+        string percent = TaggingQueueView.PercentText(counts);
         ToolTip.SetTip(_bar, percent + " · " + breakdown);
         AutomationProperties.SetName(_bar, progressName);
         AutomationProperties.SetHelpText(_bar, count + " · " + percent + " · " + breakdown);
@@ -713,7 +696,6 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _localizing = true;
         try
         {
-            _title.Text = Texts.T("tagging.page.title");
             int filter = Math.Max(0, _filter.SelectedIndex);
             _filter.ItemsSource = Enum.GetValues<TaggingQueueFilter>().Select(TaggingQueueView.FilterText).ToArray();
             _filter.SelectedIndex = filter;

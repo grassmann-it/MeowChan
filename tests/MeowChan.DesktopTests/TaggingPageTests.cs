@@ -240,7 +240,7 @@ public sealed class TaggingPageTests : IDisposable
             Assert.Equal(Presence.Required, WorkViewPolicy.Resolve("tagging.help", view));
         }
         Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve("tagging.toolbar.clear-done", WorkView.Barebones));
-        // TQ2: the destructive queue actions stand under "More" in every view, not beside "Add…".
+        // The work views prefer overflow. The header uses spare space for these actions.
         foreach (WorkView view in WorkViewSetting.All)
         {
             Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve("tagging.toolbar.clear-done", view));
@@ -664,9 +664,10 @@ public sealed class TaggingPageTests : IDisposable
     });
 
     [Theory]
-    [InlineData("en", 1.0, "Cancel", "Clear tagging queue")]
-    [InlineData("de", 1.5, "Abbrechen", "Tagging-Warteschlange leeren")]
-    public void ClearConfirmationStartsOnCancelAndOnlyClearsTheQueue(string language, double scale, string safeLabel, string clearLabel) =>
+    [InlineData("en", 1.0, "Cancel", "Clear tagging queue", true)]
+    [InlineData("de", 1.5, "Abbrechen", "Tagging-Warteschlange leeren", true)]
+    [InlineData("en", 1.0, "Cancel", "Clear tagging queue", false)]
+    public void ClearConfirmationStartsOnCancelAndOnlyClearsTheQueue(string language, double scale, string safeLabel, string clearLabel, bool overflow) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -682,9 +683,16 @@ public sealed class TaggingPageTests : IDisposable
                 File.WriteAllText(media, "keep the media");
                 await host.EnqueueTagQueueAsync([item]);
                 TaggingPage page = new(host);
-                Window window = new() { Content = page, Width = 760, Height = 640 };
+                Window window = new() { Content = page, Width = overflow ? 760 : 1920, Height = 640 };
+                ToolbarLayoutSet originalLayouts = ToolbarCustomization.Current;
                 try
                 {
+                    // Exercise the overflow route even when the responsive header has room for Clear.
+                    ToolbarLayout layout = overflow ? ToolbarLayout.Default with
+                    {
+                        Items = [new("tagging.toolbar.clear", ToolbarPlacement.Menu, false)]
+                    } : ToolbarLayout.Default;
+                    ToolbarCustomization.Load(originalLayouts.With("TaggingActions", layout).Format());
                     window.Show();
                     window.PlatformImpl!.Activated?.Invoke();
                     window.SetRenderScaling(scale);
@@ -703,7 +711,7 @@ public sealed class TaggingPageTests : IDisposable
                         await AskAsync();
                         Press(key, physical);
                         Assert.False(page.ClearQuestionOpen);
-                        Assert.True(list.IsKeyboardFocusWithin);
+                        Assert.True(overflow ? list.IsKeyboardFocusWithin : page.ClearButton.IsFocused);
                         Assert.Equal(revision, host.GetTagQueue()!.Revision);
                     }
                     await AskAsync();
@@ -726,11 +734,12 @@ public sealed class TaggingPageTests : IDisposable
 
                     async Task AskAsync()
                     {
-                        Assert.True(more.IsEffectivelyVisible);
-                        more.IsChecked = true;
-                        Button action = FindByAutomationId<Button>(page.Actions.OverflowHost!, "tagging.clear");
+                        Assert.Equal(overflow, more.IsEffectivelyVisible);
+                        if (overflow) more.IsChecked = true;
+                        Panel actionHost = (overflow ? page.Actions.OverflowHost : page.Actions.DirectHost)!;
+                        Button action = FindByAutomationId<Button>(actionHost, "tagging.clear");
                         await BooruTestSupport.WaitAsync(() => action.IsEffectivelyVisible && action.IsEffectivelyEnabled,
-                            "the clear action in More");
+                            "the clear action");
                         ((IInvokeProvider)new ButtonAutomationPeer(action)).Invoke();
                         window.UpdateLayout();
                         Assert.False(more.IsChecked);
@@ -758,6 +767,7 @@ public sealed class TaggingPageTests : IDisposable
                 {
                     page.End();
                     window.Close();
+                    ToolbarCustomization.Load(originalLayouts.Format());
                 }
             }
         });

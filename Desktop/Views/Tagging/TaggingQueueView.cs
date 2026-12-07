@@ -66,6 +66,8 @@ internal sealed record TaggingGroupChoice(string? Id, bool Ungrouped, string Lab
 internal readonly record struct TaggingQueueCounts(int Open, int Done, int Skipped)
 {
     internal int Count => Open + Done + Skipped;
+    internal int Reviewed => Done + Skipped;
+    internal double Share => Count == 0 ? 0 : (double)Reviewed / Count;
 }
 
 internal static class TaggingQueueView
@@ -144,37 +146,32 @@ internal static class TaggingQueueView
     /// <summary>The share of entries already decided (finished or skipped), 0 to 1; an empty queue has none.</summary>
     internal static double Share(TagQueueSnapshot queue) => Share(queue, null, false);
 
-    internal static double Share(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null)
-    {
-        TaggingQueueCounts counts = Counts(queue, groupId, ungrouped, scope);
-        return counts.Count == 0 ? 0 : (double)(counts.Done + counts.Skipped) / counts.Count;
-    }
+    internal static double Share(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null) =>
+        Counts(queue, groupId, ungrouped, scope).Share;
 
     internal static string ProgressText(TagQueueSnapshot queue) => ProgressText(queue, null, false);
 
     /// <summary>Decisions out of the active queue scope, including entries hidden by the status filter.</summary>
-    internal static string ProgressCount(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null)
-    {
-        TaggingQueueCounts counts = Counts(queue, groupId, ungrouped, scope);
-        int decided = counts.Done + counts.Skipped;
-        return Texts.T("tagging.page.progress.reviewed", decided, counts.Count);
-    }
+    internal static string ProgressCount(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null) =>
+        ProgressCount(Counts(queue, groupId, ungrouped, scope));
 
-    internal static string ProgressText(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null)
-    {
-        TaggingQueueCounts counts = Counts(queue, groupId, ungrouped, scope);
-        return Texts.T("tagging.page.progress", counts.Open, counts.Done, counts.Skipped);
-    }
+    internal static string ProgressCount(TaggingQueueCounts counts) =>
+        Texts.T("tagging.page.progress.reviewed", counts.Reviewed, counts.Count);
+
+    internal static string ProgressText(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null) =>
+        ProgressText(Counts(queue, groupId, ungrouped, scope));
+
+    internal static string ProgressText(TaggingQueueCounts counts) =>
+        Texts.T("tagging.page.progress", counts.Open, counts.Done, counts.Skipped);
 
     /// <summary>The percentage for the bar's tooltip (the culture writes the percent sign); never rounds a rest up to 100 %.</summary>
     internal static string PercentText(TagQueueSnapshot queue) => PercentText(queue, null, false);
 
-    internal static string PercentText(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null)
-    {
-        double share = Share(queue, groupId, ungrouped, scope);
-        double shown = Math.Floor(share * 100) / 100;
-        return Texts.T("tagging.page.percent", shown);
-    }
+    internal static string PercentText(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null) =>
+        PercentText(Counts(queue, groupId, ungrouped, scope));
+
+    internal static string PercentText(TaggingQueueCounts counts) =>
+        Texts.T("tagging.page.percent", Math.Floor(counts.Share * 100) / 100);
 
     /// <summary>
     /// The start button: "Start tagging" while nothing is decided and the walk stands at the first open entry, else "Continue tagging

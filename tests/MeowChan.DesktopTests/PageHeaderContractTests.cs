@@ -394,9 +394,11 @@ public sealed class PageHeaderContractTests
 
     [Theory]
     [InlineData(1920, false)]
+    [InlineData(1280, false)]
+    [InlineData(800, true)]
     [InlineData(760, true)]
     [InlineData(640, true)]
-    public void TheTaggingTitlePrecedesStartAndProgressAndTheToolbarWrapsWhenNarrow(double width, bool wraps) =>
+    public void TaggingStartsWithThePrimaryActionAndCompactProgressAndWrapsWhenNarrow(double width, bool wraps) =>
         WithTaggingPage(width, async (host, page, window) =>
         {
             TagQueueItem reviewed = Item(1), pending = Item(2);
@@ -411,29 +413,29 @@ public sealed class PageHeaderContractTests
             Assert.Equal(1, page.Queue.Done);
             Assert.Equal(1, page.Queue.Open);
             Assert.True(page.StartButton.IsEffectivelyEnabled);
+            Assert.Contains("primary", page.StartButton.Classes);
 
             Assert.DoesNotContain(page.GetVisualDescendants().OfType<Control>(), child => child.IsSet(PageHeader.RoleProperty));
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<Control>(), child => child.Name == "TaggingTitle");
             TaggingHeader header = page.Header;
             BoundsWithin(header, page);
             Grid walk = Assert.IsType<Grid>(header.Children[0]);
-            Assert.Equal(new[] { "TaggingTitle", "TaggingStart", "TaggingProgress" }, walk.Children.Select(child => child.Name));
-            TextBlock title = Assert.IsType<TextBlock>(walk.Children[0]);
-            Assert.Equal(Texts.T("tagging.page.title"), title.Text);
-            Assert.Same(page.StartButton, walk.Children[1]);
+            Assert.Equal(new[] { "TaggingStart", "TaggingProgress" }, walk.Children.Select(child => child.Name));
+            Assert.Same(page.StartButton, walk.Children[0]);
             string startText = Texts.T("tagging.page.continue", 2);
             Assert.Equal(startText, AutomationProperties.GetName(page.StartButton));
             TextBlock startLabel = Assert.Single(page.StartButton.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == startText);
-            DockPanel progress = Assert.IsAssignableFrom<DockPanel>(walk.Children[2]);
-            Rect titleBounds = BoundsWithin(title, walk);
-            Rect startBounds = BoundsWithin(page.StartButton, walk), progressBounds = BoundsWithin(progress, walk);
-            AssertTextFits(title, titleBounds);
+            DockPanel progress = Assert.IsAssignableFrom<DockPanel>(walk.Children[1]);
+            Rect startBounds = BoundsWithin(page.StartButton, header), progressBounds = BoundsWithin(progress, header);
             AssertTextFits(startLabel, BoundsWithin(startLabel, page.StartButton));
-            Assert.True(titleBounds.Right <= startBounds.Left + 0.5 && startBounds.Right <= progressBounds.Left + 0.5);
+            Assert.InRange(startBounds.Left, 0, 0.5);
+            Assert.True(startBounds.Right <= progressBounds.Left + 0.5);
+            Assert.InRange(progressBounds.Width, TaggingHeaderSettings.ProgressWidth - 1, TaggingHeaderSettings.ProgressWidth + 1);
 
             ProgressBar track = Assert.Single(progress.Children.OfType<ProgressBar>(),
                 control => AutomationProperties.GetAutomationId(control) == "TaggingProgressBar");
             Assert.Equal(50d, track.Value);
-            Assert.Equal(Texts.T("tagging.page.progress.reviewed", 1, 2), page.ProgressText.Text);
+            Assert.Equal("1/2", page.ProgressText.Text);
             Rect trackBounds = BoundsWithin(track, progress), countBounds = BoundsWithin(page.ProgressText, progress);
             Assert.True(trackBounds.Width >= TaggingHeaderSettings.ProgressMinWidth - 1 && trackBounds.Right <= countBounds.Left + 0.5);
             AssertTextFits(page.ProgressText, countBounds);
@@ -441,6 +443,7 @@ public sealed class PageHeaderContractTests
             Control presentation = Assert.Single(header.Children, group => group.Name == "TaggingListPresentation");
             Rect last = BoundsWithin(presentation, header);
             Assert.Equal(wraps, last.Top >= walk.Bounds.Bottom - 0.5);
+            Assert.InRange(BoundsWithin(page.PanelToggle, header).Right, header.Bounds.Width - 1, header.Bounds.Width + 1);
             Rect[] groups = header.Children.Select(group => BoundsWithin(group, header)).ToArray();
             foreach ((Rect before, Rect after) in groups.Zip(groups.Skip(1)))
                 Assert.True(after.Top >= before.Bottom - 0.5 || (after.Bottom > before.Top && after.Left >= before.Right - 0.5),

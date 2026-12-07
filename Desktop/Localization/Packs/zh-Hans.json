@@ -6458,6 +6458,7 @@
     "command.tagging.clear": "清空队列…",
     "tagging.page.title": "打标签",
     "tagging.page.progress": "待处理：{0} · 已完成：{1} · 已跳过：{2}",
+    "tagging.page.progress.compact": "{0:N0}/{1:N0}",
     "tagging.page.progress.reviewed": "已处理 {0:N0}/{1:N0}",
     "tagging.page.filter.untagged": "无标签",
     "tagging.page.tags.unknown": "未知",

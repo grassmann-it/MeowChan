@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.FolderSources;
 using MeowChan.Gallery;
 using MeowChan.Tags;
@@ -71,7 +72,10 @@ public sealed class InlineConfirmationFullscreenTests
         Assert.Equal(WindowState.FullScreen, window.WindowState);
         Assert.Equal(before, await File.ReadAllBytesAsync(path));
         Assert.Single(host.GetTagQueue()!.Items);
-    });
+    }, toolbarLayouts: ToolbarLayoutSet.Empty.With("TaggingActions", ToolbarLayout.Default with
+    {
+        Items = [new("tagging.toolbar.clear", ToolbarPlacement.Menu, false)]
+    }).Format());
 
     [Fact]
     public void EscapeCancelsFolderSourceRemovalAndKeepsFullscreenAndTheSource() => WithFullscreenShell(async (window, host) =>
@@ -112,10 +116,12 @@ public sealed class InlineConfirmationFullscreenTests
         window.UpdateLayout();
     }
 
-    private static void WithFullscreenShell(Func<MainWindow, DesktopSessionHost, Task> test) => BooruComponentDispatcher.Run(() =>
+    private static void WithFullscreenShell(Func<MainWindow, DesktopSessionHost, Task> test, string toolbarLayouts = "") => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        BooruComponentDispatcher.Wait(ExerciseAsync());
+        ToolbarLayoutSet originalLayouts = ToolbarCustomization.Current;
+        try { BooruComponentDispatcher.Wait(ExerciseAsync()); }
+        finally { ToolbarCustomization.Load(originalLayouts.Format()); }
 
         async Task ExerciseAsync()
         {
@@ -123,7 +129,7 @@ public sealed class InlineConfirmationFullscreenTests
             new Config
             {
                 DownloadPath = Path.Combine(profile.Path, "Downloads"), DownloadsPaused = true, FolderSourceBackgroundHashing = false,
-                FirstRunSetupVersion = 1, WorkspaceMode = "Advanced", Language = "en"
+                FirstRunSetupVersion = 1, WorkspaceMode = "Advanced", Language = "en", ToolbarLayouts = toolbarLayouts
             }.SaveConfig(profile.Path);
             await using DesktopSessionHost host = new(profile.Path, [],
                 updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
