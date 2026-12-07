@@ -16,10 +16,12 @@ public partial class Config
     internal const int BackgroundOriginalMiBDefault = 16, BackgroundOriginalMiBMinimum = 0, BackgroundOriginalMiBMaximum = 64;
     internal const int BackgroundDecodeMiBDefault = 64, BackgroundDecodeMiBMinimum = 8, BackgroundDecodeMiBMaximum = 256;
     internal const int ThumbnailCacheMiBDefault = 64, ThumbnailCacheMiBMinimum = 8, ThumbnailCacheMiBMaximum = 256;
+    internal const int InspectorPosterCacheMiBDefault = 32, InspectorPosterCacheMiBMinimum = 8, InspectorPosterCacheMiBMaximum = 256;
 
     public int BackgroundOriginalMiB { get; set; } = BackgroundOriginalMiBDefault;
     public int BackgroundDecodeMiB { get; set; } = BackgroundDecodeMiBDefault;
     public int ThumbnailCacheMiB { get; set; } = ThumbnailCacheMiBDefault;
+    public int InspectorPosterCacheMiB { get; set; } = InspectorPosterCacheMiBDefault;
 
     public int GalleryImageFileMiB { get; set; } = GalleryImageFileMiBDefault;
     public int GalleryImageMegapixels { get; set; } = GalleryImageMegapixelsDefault;
@@ -30,7 +32,7 @@ public partial class Config
 
     internal MediaDecoderOptions GetMediaDecoderOptions() => new(GalleryImageFileMiB, GalleryImageMegapixels,
         GalleryAnimationFileMiB, GalleryAnimationMegapixels, GalleryAnimationFrames, VideoPreviewFileMiB,
-        BackgroundOriginalMiB, BackgroundDecodeMiB, ThumbnailCacheMiB);
+        BackgroundOriginalMiB, BackgroundDecodeMiB, ThumbnailCacheMiB, InspectorPosterCacheMiB);
 
     internal void SetMediaDecoderOptions(MediaDecoderOptions options)
     {
@@ -43,12 +45,13 @@ public partial class Config
         BackgroundOriginalMiB = options.BackgroundOriginalMiB;
         BackgroundDecodeMiB = options.BackgroundDecodeMiB;
         ThumbnailCacheMiB = options.ThumbnailCacheMiB;
+        InspectorPosterCacheMiB = options.InspectorPosterCacheMiB;
     }
 
     internal sealed record MediaDecoderOptions(int ImageMiB, int ImageMP, int AnimationMiB, int AnimationMP,
         int AnimationFrames, int VideoMiB,
         int BackgroundOriginalMiB = BackgroundOriginalMiBDefault, int BackgroundDecodeMiB = BackgroundDecodeMiBDefault,
-        int ThumbnailCacheMiB = ThumbnailCacheMiBDefault)
+        int ThumbnailCacheMiB = ThumbnailCacheMiBDefault, int InspectorPosterCacheMiB = InspectorPosterCacheMiBDefault)
     {
         internal static MediaDecoderOptions Default { get; } = new(GalleryImageFileMiBDefault, GalleryImageMegapixelsDefault,
             GalleryAnimationFileMiBDefault, GalleryAnimationMegapixelsDefault, GalleryAnimationFramesDefault, VideoPreviewFileMiBDefault);
@@ -73,7 +76,8 @@ public partial class Config
             Math.Clamp(VideoMiB, VideoPreviewFileMiBMinimum, VideoPreviewFileMiBMaximum),
             Math.Clamp(BackgroundOriginalMiB, BackgroundOriginalMiBMinimum, BackgroundOriginalMiBMaximum),
             Math.Clamp(BackgroundDecodeMiB, BackgroundDecodeMiBMinimum, BackgroundDecodeMiBMaximum),
-            Math.Clamp(ThumbnailCacheMiB, ThumbnailCacheMiBMinimum, ThumbnailCacheMiBMaximum));
+            Math.Clamp(ThumbnailCacheMiB, ThumbnailCacheMiBMinimum, ThumbnailCacheMiBMaximum),
+            Math.Clamp(InspectorPosterCacheMiB, InspectorPosterCacheMiBMinimum, InspectorPosterCacheMiBMaximum));
 
         internal long ImageBytes => ImageMiB * 1048576L;
         internal long ImagePixels => ImageMP * 1_000_000L;

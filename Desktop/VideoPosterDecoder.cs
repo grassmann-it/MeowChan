@@ -28,9 +28,9 @@ internal static class VideoPosterDecoder
 
     /// <summary>Decode a poster while retaining the verified media suffix for LibVLC's file demuxer.</summary>
     internal static Task<byte[]> DecodeAsync(Stream verifiedVideo, string? sourceName,
-        VideoPosterAttemptDiagnostics? diagnostics, CancellationToken token) =>
+        VideoPosterAttemptDiagnostics? diagnostics, CancellationToken token, Action<long>? durationObserved = null) =>
         DecodeCoreAsync(verifiedVideo, sourceName, TimeSpan.Zero, PosterMaximumWidth, PosterMaximumHeight,
-            "video.poster.decode", diagnostics, token);
+            "video.poster.decode", diagnostics, token, durationObserved: durationObserved);
 
     /// <summary>
     /// One scrub-preview frame near <paramref name="start"/> (LibVLC <c>:start-time</c>), scaled to fit the given bounds. Like
@@ -56,13 +56,14 @@ internal static class VideoPosterDecoder
 
     private static async Task<byte[]> DecodeCoreAsync(Stream verifiedVideo, string? sourceName, TimeSpan start,
         int maximumWidth, int maximumHeight, string phase, VideoPosterAttemptDiagnostics? diagnostics, CancellationToken token,
-        VideoDecodeContext? context = null)
+        VideoDecodeContext? context = null, Action<long>? durationObserved = null)
     {
         // The context stays alive (engine, file copy) until this decode, including its native release, has really returned.
         if (context != null && !context.TryEnter()) context = null;
         try
         {
-            return await DecodeWithAsync(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, phase, diagnostics, token, context)
+            return await DecodeWithAsync(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, phase, diagnostics, token, context,
+                durationObserved)
                 .ConfigureAwait(false);
         }
         finally { context?.Exit(); }
@@ -70,11 +71,11 @@ internal static class VideoPosterDecoder
 
     private static async Task<byte[]> DecodeWithAsync(Stream verifiedVideo, string? sourceName, TimeSpan start,
         int maximumWidth, int maximumHeight, string phase, VideoPosterAttemptDiagnostics? diagnostics, CancellationToken token,
-        VideoDecodeContext? context)
+        VideoDecodeContext? context, Action<long>? durationObserved)
     {
         await using var decoder = new DecodeSession(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, diagnostics, context);
         using var measurement = PerformanceDiagnostics.Measure(phase, decoder.Id);
-        await decoder.InitializeAsync(token).ConfigureAwait(false);
+        await decoder.InitializeAsync(token, durationObserved).ConfigureAwait(false);
         Frame frame = await decoder.ReadAsync(token).ConfigureAwait(false);
         decoder.MarkPhase("encode PNG");
         token.ThrowIfCancellationRequested();
@@ -142,7 +143,7 @@ internal static class VideoPosterDecoder
             _unlock = Unlock;
             _display = (_, _) => { };
         }
-        internal async Task InitializeAsync(CancellationToken token)
+        internal async Task InitializeAsync(CancellationToken token, Action<long>? durationObserved)
         {
             MarkPhase("initialize native runtime");
             if (Volatile.Read(ref _nativeReleaseFailed) != 0)
@@ -191,6 +192,8 @@ internal static class VideoPosterDecoder
             NativeVideoRuntime.SetMemoryVideoCallbacks(_player, _format, _cleanup, _lock, _unlock, _display);
             _player.EncounteredError += OnError;
             _player.EndReached += OnEnd;
+            if (durationObserved != null)
+                _player.LengthChanged += (_, e) => { if (e.Length > 0) durationObserved(e.Length); };
         }
         internal async Task<Frame> ReadAsync(CancellationToken token)
         {

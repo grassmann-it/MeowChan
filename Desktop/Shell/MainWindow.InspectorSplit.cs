@@ -32,7 +32,6 @@ public partial class MainWindow
     internal ReaderInlineVideoSlot InspectorSplitVideo { get; private set; } = null!;
     internal ThumbnailDecodeGate InspectorSplitPreviewGate => InspectorRecentList.PreviewGate;
     private readonly ReaderInlineVideoController _inspectorSplitVideoController = new();
-    private ThumbnailDecodeGate _inspectorSplitThumbnailGate = null!;
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The field tracks the active picture request; its async operation disposes the source in finally.")]
     private CancellationTokenSource? _inspectorSplitLoad;
     private IReadOnlyList<GalleryEntry> _shownInspectorSplitEntries = Array.Empty<GalleryEntry>();
@@ -47,7 +46,7 @@ public partial class MainWindow
     private InspectorSplitMode InspectorReadingLayout =>
         _config.GetLayoutProfile(_config.WorkspaceMode).InspectorSplitModeOverride ?? _config.InspectorSplitMode;
 
-    private void InitializeInspectorSplit(ThumbnailDecodeGate gate)
+    private void InitializeInspectorSplit()
     {
         InspectorSplitShare.Minimum = Config.InspectorSplitPostsPercentMinimum;
         InspectorSplitShare.Maximum = Config.InspectorSplitPostsPercentMaximum;
@@ -65,14 +64,13 @@ public partial class MainWindow
                     + " · " + InspectorSplitFileName(entry));
         };
 
-        InspectorSplitMedia = new ReaderMediaSidebar(keyboardActions: true)
+        InspectorSplitMedia = new ReaderMediaSidebar(keyboardActions: true, fitVideoFrame: true)
         {
             Name = "InspectorSplitMedia", TitleKey = "detail.mediaPane", EmptyKey = "detail.mediaPaneEmpty",
             Focusable = true, UseGalleryCursor = true, DecisionKeyContext = "downloads"
         };
         InspectorSplitMedia.Close.IsVisible = false;
         InspectorSplitPane.Children.Add(InspectorSplitMedia);
-        _inspectorSplitThumbnailGate = gate;
         _inspectorSplitVideoController.PlaybackGate = _playbackGate;
         InspectorSplitVideo = new ReaderInlineVideoSlot(InspectorSplitMedia.FrameArea, activatorWhenIdle: true)
         {
@@ -330,6 +328,9 @@ public partial class MainWindow
 
     private void DescribeInspectorSplitMedia(GalleryEntry entry)
     {
+        InspectorSplitMedia.SetVideoFrameAspect(entry.Kind == SavedMediaKind.Video
+            ? InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height) ?? InspectorPostMediaLayout.DefaultVideoAspect
+            : null);
         string key = InspectorSplitKey(entry);
         string file = InspectorSplitFileName(entry);
         string post = entry.Post == null ? string.Empty : Texts.T("reader.postNumber", entry.Post.PostId);
@@ -422,12 +423,11 @@ public partial class MainWindow
                         }
                         return await load.ReadImageAsync(entry, new(target.Width, target.Height), ct, gate: InspectorSplitPreviewGate);
                     }
-                    int width = (int)target.Width, height = (int)target.Height;
-                    Bitmap? poster = await MediaTileThumbnails.LoadPosterAsync(entry.Manifest, entry.Asset, MediaAccentPosterCacheDirectory,
-                        width, height, MediaTileThumbnails.PosterKey(entry.Asset, width, height), ct, InspectorSplitPreviewGate,
-                        allowsMedia: () => InspectorRecentList.PreviewAllowed?.Invoke(entry) != false);
-                    return poster != null ? new ReaderMediaSidebarContent.Picture(poster, MediaTileThumbnails.Release, Playable: true)
-                        : new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
+                    InspectorVideoPoster poster = await InspectorRecentList.VideoPosters.LoadAsync(entry,
+                        InspectorVideoPosters.Target(box, scale), ThumbnailDecodePriority.Image, ct);
+                    return poster.Bitmap is { } bitmap
+                        ? new ReaderMediaSidebarContent.Picture(bitmap, InspectorVideoPosters.Release, Playable: true)
+                        : new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable", InspectorVideoPoster.PlaceholderText(entry, poster.Duration));
                 }
             }
             finally
@@ -469,11 +469,16 @@ public partial class MainWindow
             GalleryEntry entry = entries[index];
             if (!AllowsInspectorSplitMedia(entry)) return;
             CancellationToken token = request.Token;
-            Bitmap? bitmap = await Task.Run(() => ArchiveListThumbnails.LoadAsync(new(entry.Manifest, entry.Asset),
-                MediaAccentPosterCacheDirectory, token, _inspectorSplitThumbnailGate), token);
+            bool video = entry.Kind == SavedMediaKind.Video;
+            Action<Bitmap> release = video ? InspectorVideoPosters.Release : MediaTileThumbnails.Release;
+            PixelSize size = InspectorVideoPosters.Target(new Size(ReaderMediaMultiRules.ThumbnailWidth, ReaderMediaMultiRules.ThumbnailHeight), RenderScaling);
+            Bitmap? bitmap = video
+                ? (await InspectorRecentList.VideoPosters.LoadAsync(entry, size, ThumbnailDecodePriority.Poster, token)).Bitmap
+                : await Task.Run(() => ArchiveListThumbnails.LoadAsync(new(entry.Manifest, entry.Asset),
+                    MediaAccentPosterCacheDirectory, token, InspectorSplitPreviewGate), token);
             if (bitmap == null) return;
-            if (token.IsCancellationRequested || !AllowsInspectorSplitMedia(entry)) MediaTileThumbnails.Release(bitmap);
-            else InspectorSplitMedia.SetStripPicture(index, bitmap, MediaTileThumbnails.Release);
+            if (token.IsCancellationRequested || !AllowsInspectorSplitMedia(entry)) release(bitmap);
+            else InspectorSplitMedia.SetStripPicture(index, bitmap, release);
         }
     }
 
@@ -509,6 +514,7 @@ public partial class MainWindow
         _inspectorSplitStripLoad?.Cancel();
         _inspectorSplitStripLoad = null;
         InspectorSplitVideo.Offer(null, null, null, string.Empty);
+        InspectorSplitMedia.SetVideoFrameAspect(null);
         InspectorSplitMedia.ShowEmpty();
     }
 

@@ -7947,6 +7947,8 @@
     "budgets.backgroundDecodeMiBHint": "Přednačítání a náhledy podobných fotografií přeskočí obrázky nad limitem. Obrázky v popředí se mohou dekódovat samostatně. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
     "budgets.thumbnailCacheMiB": "Pixely v mezipaměti náhledů (MiB)",
     "budgets.thumbnailCacheMiBHint": "Limit paměti pro dekódované pixely v archivu, čtečce, filmovém pásu a dlaždicích médií. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
+    "budgets.inspectorPosterCacheMiB": "Seznam příspěvků ve Stahování: náhledy videí v paměti (MiB)",
+    "budgets.inspectorPosterCacheMiBHint": "Limit paměti pro dekódované náhledy videí v seznamu příspěvků ve Stahování. Výchozí hodnota: {0} MiB. Rozsah: {1}–{2} MiB.",
     "budgets.photoHashWarmCacheMiB": "Podobnost fotografií: nedávné hashe v paměti (MiB)",
     "budgets.photoHashWarmCacheMiBHint": "Odhadovaný limit paměti pro nedávno použité přesné hashe. Při hodnotě 0 se používá přímo SQLite. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
     "budgets.photoHashPosterBufferMiB": "Podobnost fotografií: vyrovnávací paměť plakátů videí (MiB)",

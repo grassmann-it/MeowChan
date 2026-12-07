@@ -42,11 +42,10 @@ public partial class MainWindow
     private CancellationTokenSource? _inspectorOpeningGalleryRequest;
     private string? _inspectorPostNoticeKey;
 
-    private void InitializeInspectorPosts(ThumbnailDecodeGate gate)
+    private void InitializeInspectorPosts()
     {
         InspectorPostCount.Minimum = Config.InspectorPostLimitMinimum;
         InspectorPostCount.Maximum = Config.InspectorPostLimitMaximum;
-        InspectorRecentList.UseDecodeGate(gate);
         InspectorRecentList.OpenRequested += (post, origin) =>
             OpenActions.Start(() => OpenInspectorPostAsync(post.Id, origin), "inspector.read-post");
         // MR-04: an image of an opened post opens the thread's gallery at exactly this image.

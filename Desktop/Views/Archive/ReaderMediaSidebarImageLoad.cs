@@ -15,7 +15,7 @@ internal abstract record ReaderMediaSidebarContent
 {
     internal sealed record Picture(Bitmap Bitmap, Action<Bitmap> Release, bool Playable, PixelSize? Source = null,
         GalleryEntry? Gif = null) : ReaderMediaSidebarContent;
-    internal sealed record Unavailable(string TextKey) : ReaderMediaSidebarContent;
+    internal sealed record Unavailable(string TextKey, string? Message = null) : ReaderMediaSidebarContent;
 }
 
 /// <summary>
@@ -61,13 +61,13 @@ internal sealed class ReaderMediaSidebarImageLoad
         _view.Load.Finished(_ticket.Request);
     }
 
-    private void Unavailable(string textKey, bool keepPicture = true)
+    private void Unavailable(string textKey, bool keepPicture = true, string? message = null)
     {
         if (!Current) return;
         Finish();
         // Resolution, decoding and poster failures all obey the same rule: keep a valid preview of THIS medium, never another post's.
         if (!keepPicture || !string.Equals(_view.Load.ShownKey, _key, StringComparison.Ordinal))
-            _view.ShowPlaceholder(Texts.T(textKey));
+            _view.ShowPlaceholder(message ?? Texts.T(textKey));
     }
 
     internal async Task<ReaderMediaSidebarContent.Picture> ReadImageAsync(GalleryEntry entry, GalleryDecodeRequest.Fit target,
@@ -152,7 +152,7 @@ internal sealed class ReaderMediaSidebarImageLoad
                 }
                 finally { if (!handedOff) picture.Release(picture.Bitmap); }
             }
-            else if (content is ReaderMediaSidebarContent.Unavailable missing) Unavailable(missing.TextKey);
+            else if (content is ReaderMediaSidebarContent.Unavailable missing) Unavailable(missing.TextKey, message: missing.Message);
         }
         catch (GalleryPreviewTooLargeException) { Unavailable("archive.tooLarge", keepPicture: false); }
         catch (OperationCanceledException) { Unavailable("reader.sidebar.unavailable", keepPicture); }

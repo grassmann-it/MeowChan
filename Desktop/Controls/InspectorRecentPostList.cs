@@ -32,8 +32,7 @@ internal sealed class InspectorRecentPostList : ListBox
     private IReadOnlyList<InspectorRecentPost>? _posts;
     private IReadOnlyDictionary<string, IReadOnlyList<GalleryEntry>>? _thumbnails;
     private int _mediaHeightPercent = Config.InspectorMediaHeightPercentDefault, _mediaStrip = Config.InspectorMediaStripDefault;
-    private ThumbnailDecodeGate? _gate;
-    // MR-03: panel-sized previews have their own two-slot gate, shared by the opened post and its next-post preload.
+    // Visible post media and the next-post preload share two decode slots.
     private readonly ThumbnailDecodeGate _previewGate = new(ThumbnailDecodeGate.InspectorPostMediaSlots);
     private CancellationTokenSource? _preload;
     private InspectorPostMediaPreload? _preloaded;
@@ -65,6 +64,7 @@ internal sealed class InspectorRecentPostList : ListBox
     internal event Action<GalleryEntry, ListBoxItem>? MediaOpenRequested;
     internal event Action<InspectorRecentPost?, IReadOnlyList<GalleryEntry>>? CurrentPostChanged;
     internal ThumbnailDecodeGate PreviewGate => _previewGate;
+    internal InspectorVideoPosters VideoPosters { get; set; }
     internal Func<int, bool>? SplitMediaStep { get; set; }
     internal Func<GalleryEntry?>? SplitMediaCurrent { get; set; }
     internal Func<Size>? SplitMediaViewport { get; set; }
@@ -193,6 +193,7 @@ internal sealed class InspectorRecentPostList : ListBox
 
     public InspectorRecentPostList()
     {
+        VideoPosters = new(_previewGate);
         AutoScrollToSelectedItem = false;
         ItemsPanel = ReaderPostList.NewPanelTemplate();
         ItemsSource = _items;
@@ -246,8 +247,6 @@ internal sealed class InspectorRecentPostList : ListBox
         CurrentPostChanged?.Invoke(post, post != null && _thumbnails?.GetValueOrDefault(post.Id) is { } entries
             ? entries : Array.Empty<GalleryEntry>());
     }
-
-    internal void UseDecodeGate(ThumbnailDecodeGate gate) => _gate = gate;
 
     internal void SetPosts(IReadOnlyList<InspectorRecentPost>? posts, InspectorRecentPost? openFirst = null)
     {
@@ -410,7 +409,8 @@ internal sealed class InspectorRecentPostList : ListBox
         double width = Bounds.Width > 0 && double.IsFinite(Bounds.Width) ? Bounds.Width : Config.DownloadsInspectorDockWidthDefault;
         if (MediaBesideText(width, hasText)) width = (width - WorkspaceMetrics.Space12) / 2;
         double?[] aspects = entries.Select(entry => InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height)).ToArray();
-        IReadOnlyList<InspectorMediaCell> cells = InspectorPostMediaLayout.Arrange(aspects, width, maxHeight, strip);
+        IReadOnlyList<InspectorMediaCell> cells = InspectorPostMediaLayout.Arrange(aspects, width, maxHeight, strip,
+            index => entries[index].Kind == SavedMediaKind.Video);
         Size box = cells.Count > 0 ? cells[0].Bounds.Size : new Size(width, maxHeight);
         return (box, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
     }
@@ -421,8 +421,9 @@ internal sealed class InspectorRecentPostList : ListBox
         try
         {
             GalleryDecodeRequest.Fit fit = InspectorPostMedia.Request(box, scaling);
+            int maximumPixels = _maximumPreviewPixels;
             (Bitmap bitmap, GalleryImageInfo info) = await _previewGate.RunAsync(ThumbnailDecodePriority.Prefetch,
-                () => GalleryImageDecoder.DecodeBackgroundPreviewAsync(entry, fit, _maximumPreviewPixels, token), token);
+                () => Task.Run(() => GalleryImageDecoder.DecodeBackgroundPreviewAsync(entry, fit, maximumPixels, token), token), token);
             if (token.IsCancellationRequested || !ReferenceEquals(_preload, request) || PreviewAllowed?.Invoke(entry) == false)
             {
                 GalleryImageCache.Shared.Release(bitmap);
@@ -755,10 +756,7 @@ internal sealed class InspectorRecentPostList : ListBox
             Width = ThumbnailSize, Height = ThumbnailSize, Margin = new Thickness(0, 0, WorkspaceMetrics.Space8, 0),
             ClipToBounds = true, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, IsVisible = false
         };
-        private readonly Image _thumbnail = new()
-        {
-            Width = ThumbnailSize, Height = ThumbnailSize, Stretch = Stretch.UniformToFill, IsHitTestVisible = false
-        };
+        private readonly ImageBrush _thumbnail = new() { Stretch = Stretch.UniformToFill };
         private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
         private readonly Panel _disclosure = new()
         {
@@ -791,9 +789,10 @@ internal sealed class InspectorRecentPostList : ListBox
         private InspectorQuotePreview? _preview;
         private readonly StackPanel _details;
         private readonly Grid _mediaAndBody;
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "LoadThumbnailAsync disposes the request after the decode has left its gate.")]
         private CancellationTokenSource? _pending;
         private GalleryEntry? _entry;
-        private Bitmap? _lease;
+        private bool _inViewport, _thumbnailRequested;
 
         internal Row(InspectorRecentPostList owner)
         {
@@ -803,7 +802,7 @@ internal sealed class InspectorRecentPostList : ListBox
             _disclosure.Children.Add(_chevron);
             _thumbnailFrame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
             _thumbnailFrame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
-            _thumbnailFrame.Child = _thumbnail;
+            _thumbnailFrame.Child = new Border { Background = _thumbnail, IsHitTestVisible = false };
             var header = new Grid
             {
                 Name = "RecentPostSummary", ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brushes.Transparent,
@@ -814,10 +813,16 @@ internal sealed class InspectorRecentPostList : ListBox
             SetColumn(_disclosure, 2);
             header.Tapped += OnSummaryTapped;
             header.DoubleTapped += OnSummaryDoubleTapped;
-            AutomationProperties.SetAccessibilityView(_thumbnail, AccessibilityView.Raw);
             AutomationProperties.SetAccessibilityView(_thumbnailFrame, AccessibilityView.Raw);
             AutomationProperties.SetAccessibilityView(_disclosure, AccessibilityView.Raw);
             AutomationProperties.SetLabeledBy(_body, _metadata);
+            ThumbnailViewport.Track(this, visible =>
+            {
+                if (_inViewport == visible) return;
+                _inViewport = visible;
+                _media.SetVideoInViewport(visible);
+                RefreshThumbnail();
+            });
 
             ReaderBodyTextBlock.SetFoldThresholdLines(_body, ReaderDisplayLimits.FoldLinesMaximum);
             _body.QuoteInvoked += (_, e) =>
@@ -907,7 +912,8 @@ internal sealed class InspectorRecentPostList : ListBox
         {
             _owner._realized.Remove(this);
             HidePreview();
-            ReleaseImage();
+            ReleaseThumbnail();
+            _entry = null;
             _media.Release();
             base.OnDetachedFromVisualTree(e);
         }
@@ -945,7 +951,6 @@ internal sealed class InspectorRecentPostList : ListBox
             RefreshExcerptLines();
             _subject.Text = post?.Subject;
             RefreshExpansion();
-            RefreshImage();
         }
 
         internal void RefreshExpansion()
@@ -1080,38 +1085,56 @@ internal sealed class InspectorRecentPostList : ListBox
             IReadOnlyList<GalleryEntry>? images = post == null ? null : _owner._thumbnails?.GetValueOrDefault(post.Id);
             // An opened post shows its images in the media area; only a closed row keeps the 44 px thumbnail of its first image.
             _media.PreviewAllowed = _owner.PreviewAllowed;
+            _media.VideoPosters = _owner.VideoPosters;
             _media.SetMaximumPreviewPixels(_owner._maximumPreviewPixels);
-            _media.Configure(_owner._gate, _owner._previewGate, _owner.MediaLimits, _owner.TakePreloaded);
+            _media.Configure(_owner._previewGate, _owner.MediaLimits, _owner.TakePreloaded);
             _media.SetDecodePaused(_owner._paused);
             if (!_owner.SplitMode) _media.SetEntries(expanded && !_owner._paused ? images : null);
             else if (_media.ImageCount > 0) _media.Release();
             // The help text of the opened reply names Space for its images; they can arrive after the reply opened.
             if (expanded && post != null && Item is { } item) _owner.SetRowAutomation(item, post);
-            GalleryEntry? next = !_owner._paused && !expanded ? images?.FirstOrDefault() : null;
-            if (next?.EntryKey == _entry?.EntryKey && next?.Asset == _entry?.Asset) return;
-            ReleaseImage();
-            if (next == null || _owner._gate is not { } gate || _owner.PreviewAllowed?.Invoke(next) == false) return;
-            _entry = next;
-            _thumbnailFrame.IsVisible = true;
-            _pending = new CancellationTokenSource();
-            CancellationToken token = _pending.Token;
-            OpenActions.Start(() => LoadImageAsync(next, gate, token), "inspector.recent-thumbnail");
+            GalleryEntry? next = expanded ? null : images?.FirstOrDefault();
+            if (next != null && _owner.PreviewAllowed?.Invoke(next) == false) next = null;
+            if (next?.EntryKey != _entry?.EntryKey || next?.Asset != _entry?.Asset)
+            {
+                ReleaseThumbnail();
+                _entry = next;
+            }
+            _thumbnailFrame.IsVisible = next != null;
+            RefreshThumbnail();
         }
 
-        private async Task LoadImageAsync(GalleryEntry entry, ThumbnailDecodeGate gate, CancellationToken token)
+        private void RefreshThumbnail()
         {
+            if (!_inViewport || _owner._paused || _entry is not { } entry)
+            {
+                ReleaseThumbnail();
+                return;
+            }
+            if (_thumbnailRequested) return;
+            _thumbnailRequested = true;
+            CancellationTokenSource request = _pending = new();
+            double scaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+            PixelSize size = InspectorVideoPosters.Target(new Size(ThumbnailSize, ThumbnailSize), scaling);
+            OpenActions.Start(() => LoadThumbnailAsync(entry, size, request), "inspector.recent-thumbnail");
+        }
+
+        private async Task LoadThumbnailAsync(GalleryEntry entry, PixelSize size, CancellationTokenSource request)
+        {
+            CancellationToken token = request.Token;
             try
             {
-                Bitmap? bitmap = await Task.Run(() => ArchiveListThumbnails.LoadAsync(new(entry.Manifest, entry.Asset),
-                    posterCacheDirectory: null, token, gate), token);
+                Bitmap? bitmap = entry.Kind == SavedMediaKind.Video
+                    ? (await _owner.VideoPosters.LoadAsync(entry, size, ThumbnailDecodePriority.Poster, token)).Bitmap
+                    : await Task.Run(() => ArchiveListThumbnails.LoadAsync(new(entry.Manifest, entry.Asset),
+                        posterCacheDirectory: null, token, _owner._previewGate), token);
                 if (bitmap == null) return;
                 if (token.IsCancellationRequested || _owner.PreviewAllowed?.Invoke(entry) == false)
                 {
-                    MediaTileThumbnails.Release(bitmap);
+                    ReturnThumbnail(entry, bitmap);
                     return;
                 }
-                _lease = bitmap;
-                _thumbnail.Source = bitmap;
+                _thumbnail.ImageSource = bitmap;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception error)
@@ -1121,30 +1144,33 @@ internal sealed class InspectorRecentPostList : ListBox
             }
             finally
             {
-                if (!token.IsCancellationRequested)
-                {
-                    _pending?.Dispose();
-                    _pending = null;
-                }
+                if (ReferenceEquals(_pending, request)) _pending = null;
+                request.Dispose();
             }
         }
 
         public void Dispose()
         {
-            ReleaseImage();
+            ReleaseThumbnail();
             _media.Release();
         }
 
-        private void ReleaseImage()
+        private void ReleaseThumbnail()
         {
             _pending?.Cancel();
-            _pending?.Dispose();
             _pending = null;
-            _entry = null;
-            _thumbnail.Source = null;
-            _thumbnailFrame.IsVisible = false;
-            if (_lease != null) MediaTileThumbnails.Release(_lease);
-            _lease = null;
+            _thumbnailRequested = false;
+            if (_thumbnail.ImageSource is Bitmap bitmap && _entry is { } entry)
+            {
+                _thumbnail.ImageSource = null;
+                ReturnThumbnail(entry, bitmap);
+            }
+        }
+
+        private static void ReturnThumbnail(GalleryEntry entry, Bitmap bitmap)
+        {
+            if (entry.Kind == SavedMediaKind.Video) InspectorVideoPosters.Release(bitmap);
+            else MediaTileThumbnails.Release(bitmap);
         }
     }
 }

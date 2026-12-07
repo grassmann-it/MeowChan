@@ -12,6 +12,7 @@ public sealed class MediaDecoderSettingsTests
     [InlineData(nameof(Config.GalleryAnimationMegapixels), 16, 1, 24)]
     [InlineData(nameof(Config.GalleryAnimationFrames), 1024, 1, 2048)]
     [InlineData(nameof(Config.VideoPreviewFileMiB), 512, 1, 2048)]
+    [InlineData(nameof(Config.InspectorPosterCacheMiB), 32, 8, 256)]
     public void DecoderLimitDefaultsBoundsAndSettingsTransfer(string key, int defaultValue, int min, int max)
     {
         var property = typeof(Config).GetProperty(key)!;

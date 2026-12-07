@@ -7878,6 +7878,8 @@
     "budgets.backgroundDecodeMiBHint": "Il precaricamento e le miniature delle foto simili saltano le immagini oltre il limite. Le immagini in primo piano possono essere decodificate da sole. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.thumbnailCacheMiB": "Pixel nella cache delle miniature (MiB)",
     "budgets.thumbnailCacheMiBHint": "Memoria massima per i pixel decodificati di archivio, lettore, pellicola e riquadri multimediali. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "budgets.inspectorPosterCacheMiB": "Elenco dei post in Download: copertine video in memoria (MiB)",
+    "budgets.inspectorPosterCacheMiBHint": "Limite di memoria per le copertine video decodificate nell’elenco dei post in Download. Valore predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.photoHashWarmCacheMiB": "Somiglianza foto: cache degli hash in RAM (MiB)",
     "budgets.photoHashWarmCacheMiBHint": "Memoria stimata massima per gli hash esatti utilizzati di recente. A 0 si consulta direttamente SQLite. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.photoHashPosterBufferMiB": "Somiglianza foto: buffer delle locandine video (MiB)",

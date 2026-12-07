@@ -277,6 +277,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     private string _postLine = string.Empty, _fileName = string.Empty, _detail = string.Empty;
     // The media canvas (E0): the letterbox around a picture is the canvas, not the page behind it.
     private readonly Grid _frame = new() { ClipToBounds = true };
+    private readonly VideoFrame? _videoFrame;
     private readonly Image _image = new() { Stretch = Stretch.Uniform, IsVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly SidebarGifPlayback _gif;
     private readonly Border _placeholder = new() { IsHitTestVisible = false };
@@ -498,7 +499,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     internal MediaColorLabelEditor? ColorLabelEditor { get; }
 
-    internal ReaderMediaSidebar(bool keyboardActions = false, bool colorLabelActions = false)
+    internal ReaderMediaSidebar(bool keyboardActions = false, bool colorLabelActions = false, bool fitVideoFrame = false)
     {
         _decision = new("ReaderMediaSidebarDecision", compact: true, favorite: false, sidebar: true, keyboardInSidebar: keyboardActions);
         _gif = new(_image, () => !PictureIsStale);
@@ -626,7 +627,12 @@ internal sealed partial class ReaderMediaSidebar : Border
         _stripCounter.IsVisible = false;
         _stripRow.Children.Add(_stripCounter);
 
-        _card.Children.Add(_frame);
+        if (fitVideoFrame)
+        {
+            _videoFrame = new VideoFrame { Child = _frame, Margin = _frame.Margin };
+            _frame.Margin = default;
+        }
+        _card.Children.Add((Control?)_videoFrame ?? _frame);
         Grid.SetRow(_stripRow, 2); _card.Children.Add(_stripRow);
         Grid.SetRow(_videoRow, 1); _card.Children.Add(_videoRow);
         Grid.SetRowSpan(_edge, 3); _edge.ZIndex = 1; _card.Children.Add(_edge);
@@ -655,6 +661,37 @@ internal sealed partial class ReaderMediaSidebar : Border
         };
         Localize();
         ShowEmpty();
+    }
+
+    internal void SetVideoFrameAspect(double? aspect)
+    {
+        if (_videoFrame == null || _videoFrame.Aspect == aspect) return;
+        _videoFrame.Aspect = aspect;
+        _image.HorizontalAlignment = aspect.HasValue ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
+        _image.VerticalAlignment = aspect.HasValue ? VerticalAlignment.Stretch : VerticalAlignment.Center;
+        _videoFrame.InvalidateMeasure();
+    }
+
+    private sealed class VideoFrame : Decorator
+    {
+        internal double? Aspect { get; set; }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            if (Aspect is not { } ratio || Child == null || !double.IsFinite(availableSize.Width))
+                return base.MeasureOverride(availableSize);
+            Size field = InspectorPostMediaLayout.FitVideo(new Rect(availableSize), ratio).Size;
+            Child.Measure(field);
+            return field;
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            if (Aspect is not { } ratio || Child == null) return base.ArrangeOverride(finalSize);
+            Rect field = InspectorPostMediaLayout.FitVideo(new Rect(finalSize), ratio);
+            Child.Arrange(new Rect(field.X, (finalSize.Height - field.Height) / 2, field.Width, field.Height));
+            return finalSize;
+        }
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)

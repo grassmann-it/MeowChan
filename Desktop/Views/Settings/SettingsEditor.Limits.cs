@@ -106,6 +106,10 @@ public partial class SettingsEditor
             Config.ThumbnailCacheMiBDefault, Config.ThumbnailCacheMiBMinimum, Config.ThumbnailCacheMiBMaximum,
             config => config.ThumbnailCacheMiB, (config, value) => config.ThumbnailCacheMiB = value,
             "settings.unitMiB", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews);
+        AddCatalogLimitRow(nameof(Config.InspectorPosterCacheMiB), "budgets.inspectorPosterCacheMiB",
+            Config.InspectorPosterCacheMiBDefault, Config.InspectorPosterCacheMiBMinimum, Config.InspectorPosterCacheMiBMaximum,
+            config => config.InspectorPosterCacheMiB, (config, value) => config.InspectorPosterCacheMiB = value,
+            "settings.unitMiB", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews);
         AddCatalogLimitRow(nameof(Config.GalleryImageFileMiB), "budgets.galleryImageFileMiB",
             Config.GalleryImageFileMiBDefault, Config.GalleryImageFileMiBMinimum, Config.GalleryImageFileMiBMaximum,
             config => config.GalleryImageFileMiB, (config, value) => config.GalleryImageFileMiB = value,
