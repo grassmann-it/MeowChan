@@ -202,6 +202,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
         _canReuseMeasure = false;
         if (MountedOwner is { } owner)
         {
+            if (_keyedUpdate) { _keyedItemsChanged = true; return; }
             ResetMountedViewport(owner);
             InvalidateMeasure();
             return;
