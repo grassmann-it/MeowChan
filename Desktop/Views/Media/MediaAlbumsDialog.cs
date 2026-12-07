@@ -55,6 +55,8 @@ internal sealed class MediaAlbumsDialog : Window
     private readonly TextBlock _error = new() { TextWrapping = TextWrapping.Wrap, Name = "MediaAlbumsError" };
     private readonly TextBlock _albumsHeading = new() { Classes = { "section-title" }, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _membersHeading = new() { Classes = { "section-title" }, TextWrapping = TextWrapping.Wrap };
+    private readonly Grid _listPanes = new() { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = WorkspaceMetrics.Space12 };
+    private readonly WrapPanel _albumActions;
     private bool _languageSubscribed;
     private readonly Button _create = IconButtons.WithText(Action("Create", "media.albums.create"), "plus");
     private readonly Button _add = IconButtons.WithText(Action("Add", "media.albums.addSelection"), "plus-circle");
@@ -92,6 +94,7 @@ internal sealed class MediaAlbumsDialog : Window
     {
         (_store, _selection, _resolve, _lifetime) = (store, selection.ToArray(), resolve, lifetime);
         _membershipOnly = membershipOnly;
+        _albumActions = Actions(_create, _add, _albumMore);
         Title = Texts.T("media.albums.title");
         Identify(this, "Dialog", Title);
         DialogWindow.Configure(this, DialogSize.L, modal: true);
@@ -176,7 +179,7 @@ internal sealed class MediaAlbumsDialog : Window
         AutomationProperties.SetName(_members, _membersHeading.Text);
         _name.Watermark = Texts.T("media.albums.name");
         AutomationProperties.SetName(_name, _name.Watermark);
-        _albumsEmpty.Show(Texts.T("media.albums.empty"));
+        _albumsEmpty.Show(Texts.T("media.albums.empty"), _albumsEmpty.Action);
         Relabel(_create, "media.albums.create");
         Relabel(_add, "media.albums.addSelection");
         Relabel(_up, "command.tagging.move-up");
@@ -213,14 +216,18 @@ internal sealed class MediaAlbumsDialog : Window
         _editorCard.Child = _editor;
         _albumsHeading.Text = Texts.T("media.albums.list");
         _membersHeading.Text = Texts.T("media.albums.members");
-        Grid lists = new() { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = WorkspaceMetrics.Space12 };
-        Border albumPane = Card(Pane(_albumsHeading, _albums, Actions(_create, _add, _albumMore), empty: _albumsEmpty));
+        Border albumPane = Card(Pane(_albumsHeading, _albums, _albumActions));
         Border memberPane = Card(Pane(_membersHeading, _members, Actions(_up, _down, _remove), _memberStatus));
-        lists.Children.Add(albumPane);
+        _listPanes.Children.Add(albumPane);
         Grid.SetColumn(memberPane, 1);
-        lists.Children.Add(memberPane);
-        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
-        body.Children.Add(lists);
+        _listPanes.Children.Add(memberPane);
+        _albumsEmpty.IsVisible = false;
+        Grid body = new()
+        {
+            RowDefinitions = new RowDefinitions("*,Auto"),
+            RowSpacing = WorkspaceMetrics.Space8,
+            Children = { _listPanes, _albumsEmpty }
+        };
         Grid.SetRow(_editorCard, 1);
         body.Children.Add(_editorCard);
         return body;
@@ -233,19 +240,13 @@ internal sealed class MediaAlbumsDialog : Window
         return card;
     }
 
-    private static Grid Pane(TextBlock heading, ListBox list, Control actions, TextBlock? status = null, Control? empty = null)
+    private static Grid Pane(TextBlock heading, ListBox list, Control actions, TextBlock? status = null)
     {
         Grid pane = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
         AutomationProperties.SetHeadingLevel(heading, 2);
         pane.Children.Add(heading);
         Grid.SetRow(list, 1);
         pane.Children.Add(list);
-        if (empty is not null)
-        {
-            empty.IsVisible = false;
-            Grid.SetRow(empty, 1);
-            pane.Children.Add(empty);
-        }
         Grid.SetRow(actions, 3);
         pane.Children.Add(actions);
         if (status is not null)
@@ -592,7 +593,15 @@ internal sealed class MediaAlbumsDialog : Window
         bool member = album && _resolution is null && SelectedMember is not null;
         bool empty = _snapshot is not null && _snapshot.Albums.Count == 0;
         bool showReload = browsing && _readFailed && _snapshot is null && !_lifetime.IsCancellationRequested;
-        _albumsEmpty.IsVisible = empty;
+        if (_albumsEmpty.IsVisible != empty)
+        {
+            _albumsEmpty.Show(Texts.T("media.albums.empty"), empty ? _create : null);
+            if (!empty) _albumActions.Children.Insert(0, _create);
+            _create.HorizontalAlignment = empty ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+            _create.Classes.Set("primary", empty);
+            _albumsEmpty.IsVisible = empty;
+            _listPanes.IsVisible = !empty;
+        }
         _albums.IsVisible = !empty;
         _albums.IsEnabled = ready && browsing;
         _members.IsEnabled = album && _resolution is null;
@@ -600,6 +609,7 @@ internal sealed class MediaAlbumsDialog : Window
         _name.IsVisible = _edit is Edit.Create or Edit.Rename;
         _name.IsEnabled = ready;
         _create.IsEnabled = ready && browsing;
+        _create.IsVisible = !empty || browsing;
         _add.IsVisible = _selection.Count > 0;
         _add.IsEnabled = album && _resolution is null && _appendMembers.Count > 0;
         string? addReason = !_add.IsVisible || _add.IsEnabled ? null
@@ -618,7 +628,7 @@ internal sealed class MediaAlbumsDialog : Window
         _down.IsEnabled = member && _members.SelectedIndex < _shown.Count - 1;
         _remove.IsEnabled = member;
         _close.IsVisible = browsing;
-        _open.IsVisible = _filterInMedia.IsVisible = browsing && !_membershipOnly;
+        _open.IsVisible = _filterInMedia.IsVisible = browsing && !empty && !_membershipOnly;
         _filterInMedia.IsEnabled = album && !_membershipOnly;
         _open.IsEnabled = album && _resolution is null && _canOpen && !_membershipOnly;
         _reload.IsVisible = showReload;
