@@ -761,9 +761,16 @@ public partial class MainWindow
                 statusReserve, minimumNavigation);
             FooterFitResult fit = FooterFitPlanner.Plan(available, panel.Spacing, separatorWidth, fitPages, "navigation.downloads",
                 settingsFit, toolsFit, separatorCount, _config.FooterIconsOnly);
-            // Centered navigation (*,Auto,*) only while both wings have room; otherwise the status column takes what the navigation leaves.
-            layoutGrid.ColumnDefinitions[2].Width = FooterBandLayout.ShouldCenter(bandInner, fit.RequiredWidth, modeWidth,
-                layoutGrid.ColumnSpacing, statusVisible, statusReserve) ? GridLength.Star : GridLength.Auto;
+            int columns = statusVisible ? 3 : 2;
+            if (layoutGrid.ColumnDefinitions.Count != columns)
+            {
+                layoutGrid.ColumnDefinitions = new ColumnDefinitions(statusVisible ? "*,Auto,Auto" : "*,Auto");
+                Grid.SetColumn(panel, columns - 2);
+                Grid.SetColumn(modes, columns - 1);
+            }
+            if (statusVisible)
+                layoutGrid.ColumnDefinitions[2].Width = FooterBandLayout.ShouldCenter(bandInner, fit.RequiredWidth, modeWidth,
+                    layoutGrid.ColumnSpacing, statusVisible, statusReserve) ? GridLength.Star : GridLength.Auto;
             for (int index = 0; index < destinations.Length; index++)
                 if (fit.MovedToMore.Contains(destinations[index].Id)) direct[index] = false;
             foreach (var destination in destinations.Where(destination => !destination.IsDownloads))

@@ -148,11 +148,7 @@ public partial class MainWindow
         if (!_titleBarRevealed) _titleBarReturnFocus = null;
         bool visibilityChanged = frame.IsVisible != visible;
         frame.IsVisible = frame.IsHitTestVisible = visible;
-        if (visibilityChanged)
-        {
-            RefreshFooterRatePlacement();
-            UpdateSpeedSamplingState();
-        }
+        if (visibilityChanged) ApplyHeaderMonitorVisibility();
         MediaFocusHeaderStrip.IsVisible = !visible && !GalleryPictureOnly;
     }
 

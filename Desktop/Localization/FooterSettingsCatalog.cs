@@ -1,12 +1,14 @@
 namespace MeowChan.Desktop.Localization;
 
-// Settings › Appearance › Footer, and the activity summary in the footer itself.
+// Settings › Appearance › Footer, and the shell's activity summary.
 internal static class FooterSettingsCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
         ("settings.footer.title", "Footer", "Fußleiste"),
         ("settings.footer.displays", "Footer displays", "Fußleistenanzeigen"),
+        ("settings.titleBar.status", "Status in the title bar", "Status in der Titelleiste"),
+        ("settings.titleBar.status.hint", "Shows active downloads, storage check progress, and problems. The footer setting applies when the title bar display is off or there is too little space.", "Zeigt aktive Downloads, den Fortschritt der Speicherprüfung und Probleme. Bei ausgeschalteter Titelleisten-Anzeige oder zu wenig Platz gilt die Fußleisten-Einstellung."),
         ("settings.footer.io", "Network and disk in the footer", "Netz/Disk in der Fußleiste"),
         ("settings.footer.io.hint", "Auto shows the selected rates when the title bar monitor is hidden.", "Auto zeigt die ausgewählten Raten, wenn die Titelleisten-Anzeige ausgeblendet ist."),
         ("settings.footer.io.auto", "Auto", "Auto"),

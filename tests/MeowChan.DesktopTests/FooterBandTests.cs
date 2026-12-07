@@ -183,8 +183,8 @@ public sealed class FooterBandTests : IDisposable
     {
         double without = FooterBandLayout.AvailableNavigationWidth(1000, 140, 12, false, 144, 117);
         double with = FooterBandLayout.AvailableNavigationWidth(1000, 140, 12, true, 144, 117);
-        Assert.Equal(1000 - 140 - 24, without);
-        Assert.Equal(without - 144, with);
+        Assert.Equal(1000 - 140 - 12, without);
+        Assert.Equal(without - 12 - 144, with);
         // The planner input depends only on width, visibility and the setting: asking again gives the same answer (no jitter from ticking counters).
         Assert.Equal(with, FooterBandLayout.AvailableNavigationWidth(1000, 140, 12, true, 144, 117));
     }

@@ -838,6 +838,8 @@
     "settings.footer.disk.hint": "Affiche les débits de lecture et d’écriture du disque dans le pied de page.",
     "settings.footer.network.hint": "Affiche les débits de téléchargement et d’envoi dans le pied de page.",
     "settings.footer.displays": "Indicateurs de la barre inférieure",
+    "settings.titleBar.status": "État dans la barre de titre",
+    "settings.titleBar.status.hint": "Affiche les téléchargements actifs, la progression de la vérification du stockage et les problèmes. Si cet affichage est désactivé ou manque de place dans la barre de titre, le réglage de la barre inférieure s’applique.",
     "settings.footer.io": "Réseau et disque dans le pied de page",
     "settings.footer.io.hint": "Le mode Auto affiche les débits sélectionnés lorsque le moniteur de la barre de titre est masqué.",
     "settings.footer.io.auto": "Auto",

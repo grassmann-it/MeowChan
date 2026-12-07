@@ -35,6 +35,8 @@ public sealed class StatusStripTooltipPolishTests : IDisposable
         DownloadWindowFixture.Run(fixture =>
         {
             MainWindow window = fixture.Window;
+            window.SessionHost.Config.ShowTitleBarStatus = false;
+            window.ApplyFooterDisplayPreferences();
             DesktopSessionHost session = fixture.WindowField<DesktopSessionHost>("_session");
             TextBlock status = fixture.Find<TextBlock>("WorkspaceStatus");
             Button statistics = fixture.Find<Button>("WorkspaceStatisticsButton");

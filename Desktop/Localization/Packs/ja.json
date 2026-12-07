@@ -826,6 +826,8 @@
     "settings.footer.disk.hint": "ディスクの読み取りと書き込みの速度をフッターに表示します。",
     "settings.footer.network.hint": "ダウンロードとアップロードの速度をフッターに表示します。",
     "settings.footer.displays": "フッターの表示項目",
+    "settings.titleBar.status": "タイトルバーに状態を表示",
+    "settings.titleBar.status.hint": "進行中のダウンロード、ストレージ確認の進捗、問題を表示します。タイトルバーでの表示がオフの場合や表示スペースが足りない場合は、下部バーの設定が適用されます。",
     "settings.footer.io": "フッターのネットワークとディスク",
     "settings.footer.io.hint": "「自動」では、タイトルバーのモニターが非表示のときに選択した速度を表示します。",
     "settings.footer.io.auto": "自動",

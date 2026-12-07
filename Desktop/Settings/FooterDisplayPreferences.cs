@@ -25,11 +25,11 @@ internal static class FooterIoPlacementCatalog
 }
 
 internal readonly record struct FooterDisplayPreferences(bool Network, bool Disk, bool Status, bool IconsOnly = false, bool Detailed = false,
-    FooterIoPlacement IoPlacement = FooterIoPlacement.Auto)
+    FooterIoPlacement IoPlacement = FooterIoPlacement.Auto, bool TitleBarStatus = true)
 {
     internal static FooterDisplayPreferences FromConfig(Config config) =>
         new(config.ShowFooterNetwork, config.ShowFooterDisk, config.ShowFooterStatus, config.FooterIconsOnly, config.FooterStatisticsDetailed,
-            FooterIoPlacementCatalog.Parse(config.FooterIoMode));
+            FooterIoPlacementCatalog.Parse(config.FooterIoMode), config.ShowTitleBarStatus);
 
     internal bool ShowRates(bool headerVisible) =>
         IoPlacement == FooterIoPlacement.Always || IoPlacement == FooterIoPlacement.Auto && !headerVisible;
@@ -44,6 +44,7 @@ internal readonly record struct FooterDisplayPreferences(bool Network, bool Disk
         if (Network != baseline?.Network) config.ShowFooterNetwork = Network;
         if (Disk != baseline?.Disk) config.ShowFooterDisk = Disk;
         if (IoPlacement != baseline?.IoPlacement) config.FooterIoMode = IoPlacement.ToString();
+        if (TitleBarStatus != baseline?.TitleBarStatus) config.ShowTitleBarStatus = TitleBarStatus;
         if (StatisticsMode != baseline?.StatisticsMode)
         {
             config.ShowFooterStatus = Status;

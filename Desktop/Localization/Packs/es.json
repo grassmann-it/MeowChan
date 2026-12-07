@@ -838,6 +838,8 @@
     "settings.footer.disk.hint": "Muestra las velocidades de lectura y escritura del disco en el pie.",
     "settings.footer.network.hint": "Muestra las velocidades de descarga y subida en el pie.",
     "settings.footer.displays": "Indicadores de la barra inferior",
+    "settings.titleBar.status": "Estado en la barra de título",
+    "settings.titleBar.status.hint": "Muestra las descargas activas, el progreso de la comprobación del almacenamiento y los problemas. Si la indicación está desactivada o no hay espacio en la barra de título, se aplica el ajuste de la barra inferior.",
     "settings.footer.io": "Red y disco en el pie de página",
     "settings.footer.io.hint": "Auto muestra las velocidades seleccionadas cuando el monitor de la barra de título está oculto.",
     "settings.footer.io.auto": "Auto",

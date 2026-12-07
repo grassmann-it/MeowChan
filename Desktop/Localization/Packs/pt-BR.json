@@ -838,6 +838,8 @@
     "settings.footer.disk.hint": "Mostra as taxas de leitura e gravação do disco no rodapé.",
     "settings.footer.network.hint": "Mostra as taxas de download e upload no rodapé.",
     "settings.footer.displays": "Indicadores da barra inferior",
+    "settings.titleBar.status": "Status na barra de título",
+    "settings.titleBar.status.hint": "Mostra os downloads ativos, o progresso da verificação do armazenamento e os problemas. Se a exibição estiver desativada ou faltar espaço na barra de título, vale a configuração da barra inferior.",
     "settings.footer.io": "Rede e disco no rodapé",
     "settings.footer.io.hint": "O modo Auto mostra as taxas selecionadas quando o monitor da barra de título está oculto.",
     "settings.footer.io.auto": "Auto",

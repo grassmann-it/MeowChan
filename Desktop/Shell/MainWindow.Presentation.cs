@@ -425,7 +425,7 @@ public partial class MainWindow
     private void RefreshWorkspaceStatusText()
     {
         ApplyFooterDisplayPreferences(); // a retried view-preference write also publishes a confirmed configuration
-        RefreshFooterStatistics();
+        RefreshStatusDisplays();
         RefreshStoreLimitWarning();
     }
 

@@ -20,11 +20,12 @@ public partial class MainWindow
     private string? _footerOperationIcon;
     private (Button Button, TextBlock Value, TextBlock Label, string LabelKey)[]? _footerMetrics;
 
-    private void RefreshFooterStatistics(bool replan = true)
+    private void RefreshStatusDisplays(bool replanFooter = true)
     {
-        if (!_config.ShowFooterStatus)
+        if (!_config.ShowTitleBarStatus && !_config.ShowFooterStatus)
         {
             _footerStatisticsProjection = null;
+            ApplyHeaderMonitorVisibility(replanFooter);
             return;
         }
         DesktopSessionProjection projection = _session.Projection;
@@ -44,15 +45,72 @@ public partial class MainWindow
         };
         (int Done, int Total)? progress = StorageProgress;
         bool checking = (stateKey is "shell.ready" or "shell.paused") && (progress != null || _storageCheck != null);
-        string progressText = checking && progress is { } storageProgress
+        string progressText = checking && progress is { Done: > 0, Total: > 0 } storageProgress
             ? Texts.T("footer.statistics.progress", storageProgress.Done, storageProgress.Total) : string.Empty;
-        string state = checking ? Texts.T("footer.statistics.storage") : Texts.T(stateKey);
+        string? startupError = _session.StartupError;
+        if (_config.ShowTitleBarStatus) RefreshTitleBarStatus(projection, progressText, startupError);
+        if (_config.ShowFooterStatus)
+        {
+            string state = checking ? Texts.T("footer.statistics.storage") : Texts.T(stateKey);
+            RefreshFooterStatistics(projection, stateKey, state, checking, progressText, startupError);
+        }
+        ApplyHeaderMonitorVisibility(replanFooter);
+    }
+
+    private void RefreshTitleBarStatus(DesktopSessionProjection projection, string progress, string? startupError)
+    {
+        bool ready = projection.View.State == DesktopSessionState.Ready;
+        long active = ready ? _footerActivity.Active : 0;
+        bool hasStartupError = !string.IsNullOrWhiteSpace(startupError);
+        long problems = (ready ? _footerActivity.Problems : 0) + (hasStartupError ? 1 : 0);
+        string? activeTip = active > 0 ? Texts.Count("footer.statistics.active.count", active) : null;
+        if (activeTip != null)
+        {
+            if (_footerActivity.Queued > 0)
+                activeTip += Environment.NewLine + Texts.Count("footer.statistics.queued.count", _footerActivity.Queued);
+            var concurrency = projection.MediaConcurrency;
+            if (concurrency.DeferredSlots > 0)
+                activeTip += Environment.NewLine + Texts.T("downloads.protectionDetails", concurrency.Configured, concurrency.Effective);
+        }
+        string? problemsTip = problems > 0 ? Texts.Count("footer.statistics.problems.count", problems) : null;
+        if (hasStartupError) problemsTip += Environment.NewLine + startupError;
+        SetTitleBarBadge(TitleBarActiveDownloads, "download", active > 0 ? active.ToString("N0", Texts.Culture) : string.Empty, activeTip);
+        SetTitleBarBadge(TitleBarStorageProgress, "hard-drive", progress,
+            progress.Length > 0 ? Texts.T("footer.statistics.storage") + " " + progress : null);
+        SetTitleBarBadge(TitleBarProblems, "x-circle", problems > 0 ? problems.ToString("N0", Texts.Culture) : string.Empty, problemsTip);
+    }
+
+    private static void SetTitleBarBadge(Button button, string icon, string value, string? tip)
+    {
+        button.IsVisible = tip != null;
+        if (tip == null) return;
+        if (button.Content is not IconLabel content)
+        {
+            var label = new TextBlock { Classes = { "tnum" } }.CaptionText();
+            Control glyph = CommandBindings.FollowLabel(CommandBindings.NamedIcon(icon, (int)WorkspaceMetrics.IconCompact), label);
+            content = new IconLabel(glyph, label)
+            {
+                LabelGap = WorkspaceMetrics.IconTextGapCompact, IsHitTestVisible = false
+            };
+            AutomationProperties.SetAccessibilityView(content, AccessibilityView.Raw);
+            button.Content = content;
+        }
+        content.Text = value;
+        ToolTip.SetTip(button, tip);
+        AutomationProperties.SetName(button, tip);
+    }
+
+    private void OnTitleBarProblemsClick(object? sender, RoutedEventArgs e) => ShowStatus(StatusSegment.Diagnostics);
+
+    private void RefreshFooterStatistics(DesktopSessionProjection projection, string stateKey, string state, bool checking,
+        string progressText, string? startupError)
+    {
+        DesktopSessionView view = projection.View;
         WorkspaceStatus.Text = state;
         WorkspaceStatusProgress.Text = progressText;
         WorkspaceStatusProgress.IsVisible = progressText.Length > 0;
         WorkspaceOperation.IsVisible = checking || stateKey != "shell.ready";
 
-        string? startupError = _session.StartupError;
         string icon = checking ? "hard-drive" : string.IsNullOrWhiteSpace(startupError) ? "activity" : "x-circle";
         if (_footerOperationIcon != icon)
         {
@@ -105,7 +163,6 @@ public partial class MainWindow
         ToolTip.SetTip(WorkspaceStatisticsButton, label);
         ToolTip.SetTip(WorkspaceOperation, label);
         AutomationProperties.SetName(WorkspaceStatisticsButton, Texts.T("footer.statistics.open", Texts.T("nav.status")) + Environment.NewLine + label);
-        if (replan) UpdateFooterStatusStrip();
     }
 
     private (Button Button, TextBlock Value, TextBlock Label, string LabelKey) CreateFooterMetric(string icon, string labelKey,

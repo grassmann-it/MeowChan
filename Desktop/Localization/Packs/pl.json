@@ -847,6 +847,8 @@
     "settings.footer.disk.hint": "Pokazuje szybkość odczytu i zapisu na dysku w stopce.",
     "settings.footer.network.hint": "Pokazuje szybkość pobierania i wysyłania w stopce.",
     "settings.footer.displays": "Wskaźniki na dolnym pasku",
+    "settings.titleBar.status": "Stan na pasku tytułu",
+    "settings.titleBar.status.hint": "Pokazuje aktywne pobierania, postęp sprawdzania pamięci masowej i problemy. Gdy wyświetlanie na pasku tytułu jest wyłączone lub brakuje miejsca, obowiązuje ustawienie dolnego paska.",
     "settings.footer.io": "Sieć i dysk na dolnym pasku",
     "settings.footer.io.hint": "Tryb automatyczny pokazuje wybrane prędkości, gdy monitor na pasku tytułu jest ukryty.",
     "settings.footer.io.auto": "Automatycznie",

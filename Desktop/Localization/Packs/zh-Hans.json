@@ -826,6 +826,8 @@
     "settings.footer.disk.hint": "在底栏显示磁盘读取和写入速率。",
     "settings.footer.network.hint": "在底栏显示下载和上传速率。",
     "settings.footer.displays": "底栏显示项",
+    "settings.titleBar.status": "在标题栏显示状态",
+    "settings.titleBar.status.hint": "显示正在进行的下载、存储检查进度和问题。如果标题栏状态显示已关闭或空间不足，则使用底部栏设置。",
     "settings.footer.io": "底栏中的网络和磁盘",
     "settings.footer.io.hint": "在自动模式下，标题栏监视器隐藏时会显示所选的速率。",
     "settings.footer.io.auto": "自动",

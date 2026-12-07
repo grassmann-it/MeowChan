@@ -381,6 +381,8 @@ public partial class MainWindow : Window
         StatusNavigationButton.IsEnabled = diagnosticsReady;
         WorkspaceStatisticsButton.IsEnabled = diagnosticsReady;
         WorkspaceCounts.IsEnabled = diagnosticsReady;
+        TitleBarProblems.IsEnabled = diagnosticsReady;
+        TitleBarActiveDownloads.IsEnabled = TitleBarStorageProgress.IsEnabled = earlyPages;
         ToolsNavigationButton.IsEnabled = diagnosticsReady;
         SetMoreMenuItemEnabled("nav.status", diagnosticsReady);
         _statusPage?.SetStatisticsAvailable(StatisticsSegmentAvailable);

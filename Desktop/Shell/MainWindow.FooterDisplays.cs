@@ -143,14 +143,7 @@ public partial class MainWindow
         if (_appliedFooterDisplays == displays && _appliedFooterStatusMinWidth == statusMinWidth) return;
         _appliedFooterDisplays = displays;
         _appliedFooterStatusMinWidth = statusMinWidth;
-        WorkspaceStatisticsGroup.IsVisible = displays.Status;
-        WorkspaceStatisticsButton.IsVisible = displays.Status;
-        ApplyFooterRateVisibility(displays);
-        WorkspaceStatusRow.FillFirst = displays.Status;
-        RefreshFooterStatistics(replan: false);
-        // Review of 6.12.2026 (UIX-12): the strip's visibility, the icons-only choice and the reserved width all feed one plan.
-        // The strip only updates its visibility here; the next line plans once for the whole change (each plan measures the localized buttons).
-        UpdateFooterStatusStrip(replan: false);
+        RefreshStatusDisplays(replanFooter: false);
         UpdatePageNavigation();
         ApplyIoSnapshot(force: true);
         _settingsEditor?.RefreshConfirmedFooterDisplays();
@@ -193,13 +186,6 @@ public partial class MainWindow
         FooterNetworkRate.IsVisible = network;
         FooterDiskRate.IsVisible = disk;
         return changed;
-    }
-
-    private void RefreshFooterRatePlacement()
-    {
-        if (!ApplyFooterRateVisibility(FooterDisplayPreferences.FromConfig(_config))) return;
-        UpdateFooterStatusStrip();
-        _ioUpdate?.RequestImmediate();
     }
 
     private void OnFooterCoverChanged(object? sender, AvaloniaPropertyChangedEventArgs e)

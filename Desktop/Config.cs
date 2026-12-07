@@ -247,6 +247,8 @@ namespace MeowChan
             set => _footerIoMode = FooterIoPlacementCatalog.Parse(value).ToString();
         }
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool ShowTitleBarStatus { get; set; } = true;
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool ShowFooterStatus { get; set; } = true;
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool FooterStatisticsDetailed { get; set; }
@@ -2828,6 +2830,7 @@ namespace MeowChan
                 ShowFooterNetwork = ShowFooterNetwork,
                 ShowFooterDisk = ShowFooterDisk,
                 FooterIoMode = FooterIoMode,
+                ShowTitleBarStatus = ShowTitleBarStatus,
                 ShowFooterStatus = ShowFooterStatus,
                 FooterStatisticsDetailed = FooterStatisticsDetailed,
                 FooterIconsOnly = FooterIconsOnly,
@@ -3372,6 +3375,7 @@ namespace MeowChan
             ShowFooterNetwork = source.ShowFooterNetwork;
             ShowFooterDisk = source.ShowFooterDisk;
             FooterIoMode = source.FooterIoMode;
+            ShowTitleBarStatus = source.ShowTitleBarStatus;
             ShowFooterStatus = source.ShowFooterStatus;
             FooterStatisticsDetailed = source.FooterStatisticsDetailed;
             FooterIconsOnly = source.FooterIconsOnly;

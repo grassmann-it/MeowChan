@@ -115,7 +115,7 @@ internal static class FooterBandLayout
         bool statusVisible, double configuredStatusMinWidth, double minimumNavigationWidth)
     {
         if (!statusVisible) return 0;
-        double contentRoom = ContentRoom(bandInnerWidth, modeWidth, columnSpacing);
+        double contentRoom = ContentRoom(bandInnerWidth, modeWidth, columnSpacing, statusVisible: true);
         double clamped = ReservedStatusWidth(configuredStatusMinWidth);
         double minNav = double.IsFinite(minimumNavigationWidth) && minimumNavigationWidth > 0 ? minimumNavigationWidth : 0;
         return Math.Min(clamped, Math.Max(0, contentRoom - minNav));
@@ -125,7 +125,7 @@ internal static class FooterBandLayout
     internal static double AvailableNavigationWidth(double bandInnerWidth, double modeWidth, double columnSpacing,
         bool statusVisible, double configuredStatusMinWidth, double minimumNavigationWidth)
     {
-        double contentRoom = ContentRoom(bandInnerWidth, modeWidth, columnSpacing);
+        double contentRoom = ContentRoom(bandInnerWidth, modeWidth, columnSpacing, statusVisible);
         double reserve = EffectiveStatusReserve(bandInnerWidth, modeWidth, columnSpacing, statusVisible, configuredStatusMinWidth, minimumNavigationWidth);
         return Math.Max(0, contentRoom - reserve);
     }
@@ -161,8 +161,8 @@ internal static class FooterBandLayout
             ? Math.Clamp(configuredStatusMinWidth, Config.FooterStatusMinWidthMinimum, Config.FooterStatusMinWidthMaximum)
             : Config.FooterStatusMinWidthDefault;
 
-    private static double ContentRoom(double bandInnerWidth, double modeWidth, double columnSpacing) =>
-        Math.Max(0, FiniteNonNegative(bandInnerWidth) - FiniteNonNegative(modeWidth) - 2 * FiniteNonNegative(columnSpacing));
+    private static double ContentRoom(double bandInnerWidth, double modeWidth, double columnSpacing, bool statusVisible) =>
+        Math.Max(0, FiniteNonNegative(bandInnerWidth) - FiniteNonNegative(modeWidth) - (statusVisible ? 2 : 1) * FiniteNonNegative(columnSpacing));
 
     private static double FiniteNonNegative(double value) => double.IsFinite(value) && value > 0 ? value : 0;
 }

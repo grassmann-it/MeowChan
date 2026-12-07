@@ -305,7 +305,8 @@ public sealed class NarrowShellLayoutTests : IDisposable
     public void TheWindowCombinesTheBreakpointWithTheMeasuredFit()
     {
         string transfer = Source("Desktop/Shell/MainWindow.Transfer.cs");
-        Assert.Contains("&& HeaderMonitorFitsMeasured();", transfer);
+        Assert.Contains("&& HeaderMonitorFitsMeasured(room, fixedParts, gap);", transfer);
+        Assert.Contains("fixedParts += statusWidth + gap", transfer);
         Assert.Contains("ApplyHeaderMonitorVisibility(); // the words of another language", transfer);
         XDocument main = XDocument.Parse(Source("Desktop/Shell/MainWindow.axaml"));
         XElement header = Named(main, "WorkspaceHeader");

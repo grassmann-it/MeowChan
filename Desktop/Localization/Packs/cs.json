@@ -848,6 +848,8 @@
     "settings.footer.disk.hint": "Zobrazí rychlost čtení a zápisu na disk v zápatí.",
     "settings.footer.network.hint": "Zobrazí rychlost stahování a odesílání v zápatí.",
     "settings.footer.displays": "Údaje v dolní liště",
+    "settings.titleBar.status": "Stav v záhlaví okna",
+    "settings.titleBar.status.hint": "Zobrazuje aktivní stahování, průběh kontroly úložiště a problémy. Pokud je zobrazení v záhlaví vypnuté nebo se do něj stav nevejde, použije se nastavení spodní lišty.",
     "settings.footer.io": "Síť a disk v dolní liště",
     "settings.footer.io.hint": "Automaticky zobrazuje vybrané rychlosti, když je ukazatel v záhlaví skrytý.",
     "settings.footer.io.auto": "Automaticky",
