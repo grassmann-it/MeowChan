@@ -20,7 +20,7 @@ internal readonly record struct InspectorVideoPoster(Bitmap? Bitmap, TimeSpan? D
 /// <summary>Verified video stills for the Downloads post list and its split preview.</summary>
 internal sealed class InspectorVideoPosters
 {
-    private static readonly MediaThumbnailCache<Bitmap> Cache = new(MediaTileThumbnails.BitmapBytes,
+    internal static readonly MediaThumbnailCache<Bitmap> Cache = new(MediaTileThumbnails.BitmapBytes,
         budgetBytes: Config.InspectorPosterCacheMiBDefault * 1048576L);
     private readonly ThumbnailDecodeGate _gate;
     private readonly Func<GalleryEntry, PixelSize, CancellationToken, Task<InspectorVideoPoster>> _read;
