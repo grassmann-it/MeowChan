@@ -34,7 +34,7 @@ public sealed partial class PluginSourceContentAdmissionTests
         Assert.Equal(MediaWorkStatus.Succeeded, before.Status);
         Assert.NotNull(before.CommittedAssetId);
         string path = before.DestinationPath;
-        bool hasNativeProof = HasNativeFileVersions(path);
+        bool hasNativeProof = CanProveReceipt(before);
         before = SeedMeasuredReceipt(store, before, clock.GetUtcNow(),
             OperatingSystem.IsLinux() ? clock.GetUtcNow().AddHours(24) : null);
         object? oldReceipt = Property(before, "VerificationReceipt");
@@ -49,6 +49,8 @@ public sealed partial class PluginSourceContentAdmissionTests
 
         clock.Advance(TimeSpan.FromHours(72));
         WorkStateStore reopened = new(fixture.Lease.ProfileDirectory, fixture.Lease);
+        Assert.Equal(removeReceipt ? null : oldReceipt,
+            Property(Assert.Single(reopened.LoadMedia(Url, generation)), "VerificationReceipt"));
         using IDisposable run = BeginDiagnostics("expired-receipt-on-restart");
         var restored = fixture.NewRegistry(session: session, workStore: reopened, clock: clock);
         DownloadQueue queue = fixture.Queues[1];
