@@ -127,6 +127,13 @@ internal sealed class FakeBooruQueuePort : IBooruQueuePort
     internal List<string?> LoadQueries { get; } = new();
     internal int StateReads { get; private set; }
 
+    internal Action? BeforeFindingOutcomes { get; set; }
+    public IReadOnlyDictionary<string, BooruOriginalDownloadOutcome> GetFindingOutcomes(IEnumerable<string> postIds)
+    {
+        BeforeFindingOutcomes?.Invoke();
+        return new Dictionary<string, BooruOriginalDownloadOutcome>();
+    }
+
     public event Action? LocalStatesChanged;
 
     public BooruPostView? ResolveContent(BooruPostView post) => OnResolveContent is null ? post : OnResolveContent(post);
@@ -260,9 +267,12 @@ internal sealed class FakeBooruWatcherPort : IBooruWatcherPort
 
     internal void RaiseChanged() => Changed?.Invoke();
 
-    internal void RaiseFindingsChanged()
+    public event Action<WatcherFindingInvalidation>? FindingInvalidated;
+
+    internal void RaiseFindingsChanged(BooruPostKey? key = null, bool contentChanged = false)
     {
-        Interlocked.Increment(ref _findingsRevision);
+        long revision = Interlocked.Increment(ref _findingsRevision);
+        if (key is { } post) FindingInvalidated?.Invoke(new(post, contentChanged, revision));
         FindingsChanged?.Invoke();
     }
 
