@@ -55,6 +55,8 @@ public partial class MainWindow : IAsyncDisposable
         _tagQueueRegistration?.Dispose();
         _experimentalAdmissionFocusReturn?.Dispose();
         _workspaceRefresh?.Dispose();
+        _toastPlacementUpdate?.Dispose();
+        StopObservingToastChrome();
         _downloadsWatcherMenu?.Dispose();
         _downloadsWatcherDetailsMenu?.Dispose();
         _downloadsWatcherUpdate?.Dispose();
@@ -62,6 +64,7 @@ public partial class MainWindow : IAsyncDisposable
         _admissionStatusTimeout?.Dispose();
         _storageProgressDelay?.Dispose();
         _storageProgressDelay = null;
+        CancelInspectorBooruDecision();
         _inspectorMediaRead?.Dispose();
         _inspectorPostRead?.Dispose();
         CancelInspectorQuoteHover();

@@ -5,6 +5,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
@@ -233,9 +234,9 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         if (e.Property == ContentControl.ContentProperty || e.Property == ContentControl.ContentTemplateProperty)
             InvalidateLabelItems();
         else if (e.Property == IsVisibleProperty || e.Property == ToggleButton.IsCheckedProperty
-            || e.Property == TemplatedControl.FontFamilyProperty || e.Property == TemplatedControl.FontSizeProperty
-            || e.Property == TemplatedControl.FontWeightProperty || e.Property == TemplatedControl.FontStretchProperty
-            || e.Property == TemplatedControl.FontStyleProperty)
+            || e.Property == TextElement.FontFamilyProperty || e.Property == TextElement.FontSizeProperty
+            || e.Property == TextElement.FontWeightProperty || e.Property == TextElement.FontStretchProperty
+            || e.Property == TextElement.FontStyleProperty)
             InvalidateLabelWidths();
         if (sender is Control item && item.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass)
             && (e.Property == ContentControl.ContentProperty || e.Property == ContentControl.ContentTemplateProperty))

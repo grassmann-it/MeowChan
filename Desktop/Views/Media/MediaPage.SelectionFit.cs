@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -53,7 +54,8 @@ public sealed partial class MediaPage
         bool usePrimary = primary ?? button.Classes.Contains("primary");
         string? text = button.Content is IconLabel label ? label.Text : button == _selClear ? _clearLabel.Text : button.Content as string;
         ToolWidthKey key = new(button.Content, text, button.ContentTemplate, IconButtons.KeyOf(button),
-            TopLevel.GetTopLevel(this)?.RenderScaling ?? 1, button.FontFamily, button.FontSize, button.FontWeight, button.FontStyle, button.FontStretch);
+            TopLevel.GetTopLevel(this)?.RenderScaling ?? 1, button.FontFamily, button.FontSize, button.FontWeight, button.FontStyle,
+            button.GetValue(TextElement.FontStretchProperty));
         if (_toolbarActionWidths.TryGetValue((button, usePrimary), out var previous) && previous.Key == key)
             return (previous.Labelled, previous.Compact);
 
