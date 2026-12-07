@@ -28,7 +28,7 @@ internal static class SettingsFooterOverlapChecks
     // UpdateLayout. This observer never measures, arranges, focuses or navigates.
     internal static void AssertCurrentScene(MainWindow window, string stage = "before-layout",
         string expectedLanguage = "de", double expectedWidth = 640, double expectedHeight = 480,
-        bool requireFullLabels = false)
+        bool requireFullLabels = false, bool requireCompactDownloads = false)
     {
         double expectedScale = double.TryParse(Environment.GetEnvironmentVariable("AVALONIA_GLOBAL_SCALE_FACTOR"),
             System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double requestedScale)
@@ -110,6 +110,13 @@ internal static class SettingsFooterOverlapChecks
             + string.Join("; ", overlaps.Where(overlap => !overlap.disjoint).Select(overlap => $"{overlap.first}/{overlap.second} {overlap.intersection}")));
         Require(!panel.Children.OfType<Button>().Any(button => button.Name?.Contains("ContinueReading") == true),
             "Continue reading remains duplicated in the footer.");
+        if (requireCompactDownloads)
+        {
+            Button downloads = window.FindControl<Button>("DownloadsNavigationButton")!;
+            Require(downloads.Content is Border { OpacityMask: not null }
+                && AutomationProperties.GetName(downloads) == CommandCatalog.Label("navigation.downloads") && CenterHits(downloads),
+                "Compact Downloads lost its icon, accessible name or hit target.");
+        }
         foreach (string name in new[] { "DownloadsNavigationButton", "SettingsNavigationButton", "ToolsNavigationButton", "WorkspaceModeComboBox" })
         {
             Control control = window.FindControl<Control>(name)!;

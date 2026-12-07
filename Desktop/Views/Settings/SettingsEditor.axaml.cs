@@ -302,7 +302,7 @@ namespace MeowChan
             CommandBindings.EnsureIconBeforeText(ThemeColorsButton, "droplet", wrapLabel: true);
             CommandBindings.EnsureIconBeforeText(SettingsReaderReturn, "arrow-left");
             CommandBindings.ShowIconBeforeText(CreateThemeButton, "plus", wrapLabel: true);
-            CommandBindings.ShowIconBeforeText(ImportThemeButton, "download-cloud", wrapLabel: true);
+            CommandBindings.ShowIconBeforeText(ImportThemeButton, "download-cloud");
             CommandBindings.ShowIconBeforeText(ExportThemeButton, "upload", wrapLabel: true);
             CommandBindings.ShowIconBeforeText(ExportThemePackButton, "upload", wrapLabel: true);
             CommandBindings.ShowIconBeforeText(RemoveThemeButton, "minus", wrapLabel: true);

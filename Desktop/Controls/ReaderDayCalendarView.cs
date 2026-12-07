@@ -293,7 +293,7 @@ internal sealed class ReaderDayCalendarView : StackPanel
     private Control BuildCell(ReaderCalendarCell cell)
     {
         double cellGap = WorkspaceTokens.Space(2);
-        Grid root = new() { Margin = new Thickness(cellGap) };
+        Grid root = new() { Margin = new Thickness(cellGap), RowDefinitions = new RowDefinitions("Auto,Auto") };
         bool active = cell.InMonth && cell.PostCount > 0;
         Border? highIntensityHover = null;
 
@@ -308,7 +308,7 @@ internal sealed class ReaderDayCalendarView : StackPanel
                 hover.BorderThickness = new Thickness(1);
                 hover[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
             }
-            root.Children.Add(hover);
+            AddLayer(hover);
         }
 
         Border? fill = null;
@@ -330,15 +330,15 @@ internal sealed class ReaderDayCalendarView : StackPanel
             fill = new Border { Opacity = IntensityOpacity[cell.Intensity - 1], IsHitTestVisible = false };
             fill[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             fill[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Accent");
-            root.Children.Add(fill);
+            AddLayer(fill);
         }
 
-        StackPanel content = new() { Spacing = 0, Margin = new Thickness(cellGap, WorkspaceMetrics.Space4),
-            HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false };
-        TextBlock number = new() { Text = cell.Date.Day.ToString(_culture), HorizontalAlignment = HorizontalAlignment.Center };
+        TextBlock number = new() { Text = cell.Date.Day.ToString(_culture), TextAlignment = TextAlignment.Center,
+            Margin = new Thickness(cellGap, WorkspaceMetrics.Space4, cellGap, 0), IsHitTestVisible = false };
         number.Classes.Add("tnum");
-        TextBlock count = new() { Text = active ? cell.PostCount.ToString("N0", _culture) : "0", HorizontalAlignment = HorizontalAlignment.Center,
-            Opacity = active ? 1 : 0 };
+        TextBlock count = new() { Text = active ? cell.PostCount.ToString("N0", _culture) : "0", TextAlignment = TextAlignment.Center,
+            Margin = new Thickness(cellGap, 0, cellGap, WorkspaceMetrics.Space4), Opacity = active ? 1 : 0, IsHitTestVisible = false };
+        Grid.SetRow(count, 1);
         count.Classes.Add("workspace-meta");
         count.Classes.Add("tnum");
         if (!active) number.Classes.Add("workspace-meta");
@@ -352,9 +352,8 @@ internal sealed class ReaderDayCalendarView : StackPanel
         {
             count[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         }
-        content.Children.Add(number);
-        content.Children.Add(count);
-        root.Children.Add(content);
+        root.Children.Add(number);
+        root.Children.Add(count);
 
         if (cell.InMonth && cell.IsActiveDay)
         {
@@ -362,10 +361,10 @@ internal sealed class ReaderDayCalendarView : StackPanel
             outline[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             outline[!Border.BorderBrushProperty] = new DynamicResourceExtension(active && cell.Intensity == 4
                 ? "Workspace.OnAccent" : "Workspace.Accent");
-            root.Children.Add(outline);
+            AddLayer(outline);
         }
 
-        if (highIntensityHover != null) root.Children.Add(highIntensityHover);
+        if (highIntensityHover != null) AddLayer(highIntensityHover);
 
         if (cell.InMonth)
         {
@@ -383,7 +382,7 @@ internal sealed class ReaderDayCalendarView : StackPanel
             };
             ring[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             ring[!Border.BorderBrushProperty] = new DynamicResourceExtension(cell.IsActiveDay ? "Workspace.Text" : "Workspace.Accent");
-            root.Children.Add(ring);
+            AddLayer(ring);
             _rings[cell.Date] = ring;
 
             string label = cell.Date.ToString("D", _culture);
@@ -417,6 +416,12 @@ internal sealed class ReaderDayCalendarView : StackPanel
             };
         }
         return root;
+
+        void AddLayer(Border layer)
+        {
+            Grid.SetRowSpan(layer, 2);
+            root.Children.Add(layer);
+        }
     }
 
     // ---- Cursor -----------------------------------------------------------------------------------------------------------------------

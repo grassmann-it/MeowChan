@@ -118,7 +118,15 @@ internal static class DownloadsBooruWatcherChecks
                 await Program.WaitUntilAsync(() => !inspector.IsVisible);
                 ListBoxItem target = await RowAsync(watchers, 1);
                 Require(watchers.SelectedIndex == 0 && !target.IsSelected, "The pointer target was already selected.");
-                await native.RightClickAsync(target);
+                // Closing the inspector rearranges the list. Wait for the actual window hit route at the row's leading edge.
+                Point point = default;
+                await Program.WaitUntilAsync(() =>
+                {
+                    point = new Point(20, target.Bounds.Height / 2);
+                    return target.TranslatePoint(point, window) is { } at && window.InputHitTest(at) is Visual hit
+                        && hit.GetSelfAndVisualAncestors().Contains(target);
+                }, () => $"Unselected watcher is not hittable after closing details: {target.Bounds}.");
+                await native.RightClickAsync(target, point);
                 ContextMenu menu = await OpenMenuAsync(target);
                 Require(!inspector.IsVisible && watchers.SelectedIndex == 0,
                     "Right-click on an unselected row opened the wide inspector or changed selection.");

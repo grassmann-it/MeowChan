@@ -340,8 +340,8 @@ public sealed class ReaderDayCalendarTests
         Avalonia.Controls.Grid outOfMonth = grid.Children.OfType<Avalonia.Controls.Grid>()
             .Single(cell => Avalonia.Controls.Grid.GetRow(cell) == 1 && Avalonia.Controls.Grid.GetColumn(cell) == 0);
         Assert.Null(outOfMonth.Cursor);
-        Avalonia.Controls.TextBlock outNumber = outOfMonth.Children.OfType<Avalonia.Controls.StackPanel>().Single()
-            .Children.OfType<Avalonia.Controls.TextBlock>().First();
+        Avalonia.Controls.TextBlock outNumber = outOfMonth.Children.OfType<Avalonia.Controls.TextBlock>()
+            .Single(text => Avalonia.Controls.Grid.GetRow(text) == 0);
         Assert.Equal(0.55, outNumber.Opacity);
 
         // 1 December 2026 is Tuesday -> 2026-12-03 is Thursday (row 1 col 3, intensity 4) and 2026-12-05 is Saturday (row 1 col 5, empty).
@@ -353,6 +353,14 @@ public sealed class ReaderDayCalendarTests
         Assert.NotNull(activeCell.Cursor);
         Assert.Same(MeowChan.Desktop.Controls.PointerCursors.Hand, activeCell.Cursor);
         Assert.Null(emptyCell.Cursor);
+
+        Avalonia.Size available = new(360, 500);
+        view.Measure(available);
+        view.Arrange(new Avalonia.Rect(available));
+        Avalonia.Controls.TextBlock[] activeLabels = activeCell.Children.OfType<Avalonia.Controls.TextBlock>().ToArray();
+        Assert.Equal(2, activeLabels.Length);
+        Assert.All(activeLabels, label => Assert.True(label.Bounds.Width > 0 && label.Bounds.Height > 0));
+        Assert.True(activeLabels[0].Bounds.Bottom <= activeLabels[1].Bounds.Top);
 
         Avalonia.Controls.Border hoverLayer = Assert.IsType<Avalonia.Controls.Border>(activeCell.Children[0]);
         Assert.False(hoverLayer.IsVisible);

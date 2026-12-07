@@ -133,14 +133,14 @@ internal static class DownloadsInspectorChecks
             // A real click focuses the row before Tapped. Pin that same virtualized row while its bitmap and layout settle.
             Require(imageReply.Focus(), "The image-only reply could not take focus before its tap.");
             Grid imageSummary = Part<Grid>(imageReply, "RecentPostSummary");
-            Image recentImage = imageSummary.GetVisualDescendants().OfType<Image>().Single();
+            Border recentImage = Part<Border>(imageSummary, "RecentPostThumbnail");
             StackPanel imageDetails = Part<StackPanel>(imageReply, "RecentPostDetails");
             Require(!imageDetails.IsVisible, "The image reply was already expanded before its tap.");
             await Program.WaitUntilAsync(() => ReadyImageRow() && ProbeRecentHeader(imageReply).Hit
-                && recentImage.Source is Bitmap && recentImage.Bounds.Width > 0,
+                && recentImage.Background is Avalonia.Media.ImageBrush { Source: Bitmap } && recentImage.Bounds.Width > 0,
                 () => $"image reply={(imageReply.DataContext as InspectorRecentPost)?.Id}, focused={imageReply.IsFocused}, "
                     + $"visible={imageReply.IsEffectivelyVisible}, header hit={ProbeRecentHeader(imageReply).Hit}, "
-                    + $"bitmap={recentImage.Source is Bitmap}, arranged={recentImage.Bounds.Width}; {Details()}");
+                    + $"bitmap={recentImage.Background is Avalonia.Media.ImageBrush { Source: Bitmap }}, arranged={recentImage.Bounds.Width}; {Details()}");
             Tap(imageSummary);
             Require(!reader.IsVisible && recent.SelectedItem is InspectorRecentPost { Id: ShowcaseData.InspectorImageReply },
                 "Tapping the image reply did not select that reply without leaving the inspector.");
@@ -518,7 +518,8 @@ internal static class DownloadsInspectorChecks
     private static bool Loaded(InspectorMediaGrid grid) => HasBitmap(grid);
 
     private static bool HasBitmap(Control control) =>
-        control.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap);
+        control.GetVisualDescendants().Any(visual => visual is Image { Source: Bitmap }
+            or Border { Name: "RecentPostThumbnail", Background: Avalonia.Media.ImageBrush { Source: Bitmap } });
 
     private static void Require(bool condition, string failure)
     {

@@ -454,8 +454,8 @@ public partial class ArchivePage
         private void AddTile(Grid tiles, int column, int row, int value, string labelKey, string? detail, bool daysButton = false)
         {
             TextBlock number = new() { Text = value.ToString("N0", Texts.Culture), Classes = { "section-title", "tnum" } };
-            StackPanel content = new();
-            content[!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.2");
+            Grid content = new() { RowDefinitions = new RowDefinitions(detail == null ? "Auto,Auto" : "Auto,Auto,Auto") };
+            content[!Grid.RowSpacingProperty] = new DynamicResourceExtension("Workspace.Space.2");
             if (daysButton)
             {
                 var chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
@@ -470,9 +470,15 @@ public partial class ArchivePage
             {
                 content.Children.Add(number);
             }
-            content.Children.Add(new TextBlock { Text = Texts.T(labelKey), Classes = { "workspace-meta" }, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis });
+            TextBlock label = new() { Text = Texts.T(labelKey), Classes = { "workspace-meta" }, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
+            Grid.SetRow(label, 1);
+            content.Children.Add(label);
             if (detail != null)
-                content.Children.Add(new TextBlock { Text = detail, Classes = { "workspace-meta", "tnum" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+            {
+                TextBlock caption = new() { Text = detail, Classes = { "workspace-meta", "tnum" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+                Grid.SetRow(caption, 2);
+                content.Children.Add(caption);
+            }
             Border card = new();
             card[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
             card[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");

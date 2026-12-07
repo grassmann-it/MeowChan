@@ -47,7 +47,7 @@ public sealed class SettingsUiH5Tests
                 Assert.Equal(340, row.ColumnDefinitions[1].Width.Value);
             }
 
-            // The paired theme action buttons fill their column and keep both labels visible.
+            // Both library actions fill the same column as the colour editor.
             Button colors = editor.FindControl<Button>("ThemeColorsButton")!;
             Button create = editor.FindControl<Button>("CreateThemeButton")!;
             Button import = editor.FindControl<Button>("ImportThemeButton")!;
@@ -56,13 +56,18 @@ public sealed class SettingsUiH5Tests
             Assert.True(import.IsEffectivelyVisible);
 
             Rect colorsBox = Box(colors, window), createBox = Box(create, window), importBox = Box(import, window);
-            Assert.Equal(colorsBox.Right, createBox.Right, precision: 1);
-            Assert.Equal(colorsBox.Right, importBox.Right, precision: 1);
+            foreach (Rect action in new[] { createBox, importBox })
+            {
+                Assert.Equal(colorsBox.Left, action.Left, precision: 1);
+                Assert.Equal(colorsBox.Right, action.Right, precision: 1);
+            }
+            Assert.Equal(8d, importBox.Top - createBox.Bottom, precision: 1);
 
             // Import label is fully inside the button (no wrap).
             TextBlock importLabel = Assert.Single(import.GetVisualDescendants().OfType<TextBlock>(),
                 text => text.IsEffectivelyVisible && text.Text == editor.ImportThemeLabel);
             Point importOrigin = importLabel.TranslatePoint(default, import)!.Value;
+            Assert.False(Assert.Single(importLabel.TextLayout.TextLines).HasCollapsed);
             Assert.InRange(importOrigin.X + importLabel.TextLayout.Width, 0, import.Bounds.Width + 1);
             Assert.InRange(importOrigin.Y + importLabel.TextLayout.Height, 0, import.Bounds.Height + 1);
         }

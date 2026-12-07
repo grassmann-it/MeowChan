@@ -110,18 +110,19 @@ internal static partial class QuickTagNativeTypingChecks
         MediaTagSubject subjectB = MediaTagSubjects.Of(savedB)!;
         var open = page.TagPopoverAsync!;
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource retired = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource returned = new(TaskCreationOptions.RunContinuationsAsynchronously);
         List<GalleryEntry> captured = [];
         page.TagPopoverAsync = async (entry, anchor, context, current, request) =>
         {
             captured.Add(entry);
+            request.SidebarToken.Register(() => retired.TrySetResult());
             await release.Task;
             try { await open(entry, anchor, context, current, request); }
             finally { returned.TrySetResult(); }
         };
         try
         {
-            // Re-showing the sidebar resets its follow throttle. A is admitted synchronously, B follows at the next tick.
             posts.SelectedItem = b;
             page.ToggleMediaSidebar();
             page.ToggleMediaSidebar();
@@ -129,14 +130,18 @@ internal static partial class QuickTagNativeTypingChecks
             Button edit = EditTags(page.MediaSidebar!);
             posts.SelectedItem = a;
             page.SelectMediaSidebarIndex(1);
+            await Program.WaitUntilAsync(() => page.MediaSidebar is { CanUseMediaActions: true } sidebar
+                && sidebar.HeaderLine.Contains("picture-482-second.jpg", StringComparison.Ordinal));
             edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Program.WaitUntilAsync(() => captured.Count > 0);
             Check(captured.Count == 1 && Equals(MediaTagSubjects.Of(captured[0]), subjectA),
                 $"Opening tags on selected post {a.Id} did not capture {savedA.EntryKey}.");
             posts.SelectedItem = b;
-            // Fable: "Sidebar zeigt das Medium des ausgewählten Posts". No new edit of A during follow.
+            Check(retired.Task.IsCompletedSuccessfully, "Changing the Reader selection did not retire the previous attachment request.");
             edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(captured.Count == 1, $"A fresh click while following selected post {b.Id} opened {captured.Last().EntryKey}.");
-            await Program.WaitUntilAsync(() => page.MediaSidebar.HeaderLine.Contains("picture-481.jpg", StringComparison.Ordinal));
+            await Program.WaitUntilAsync(() => page.MediaSidebar is { CanUseMediaActions: true } sidebar
+                && sidebar.HeaderLine.Contains("picture-481.jpg", StringComparison.Ordinal));
             page.TagPopoverAsync = open;
             await Settle(window);
             Control frame = page.MediaSidebar.FrameArea;
@@ -177,14 +182,14 @@ internal static partial class QuickTagNativeTypingChecks
         try
         {
             page.Grid.SelectedItem = a;
-            await Program.WaitUntilAsync(() => page.PanelRow?.Entry == a.Entry);
+            await Program.WaitUntilAsync(() => page.PanelRow?.Entry == a.Entry && page.Panel?.CanUseMediaActions == true);
             Button edit = EditTags(page.Panel!);
             Control frame = page.Panel!.FrameArea;
             Check(frame.Focus(), "The selected Media sidebar frame could not take focus.");
             await input.ClickButtonAsync(edit);
             await resolved.Task.WaitAsync(TimeSpan.FromSeconds(10));
             page.Grid.SelectedItem = b;
-            await Program.WaitUntilAsync(() => page.PanelRow?.Entry == b.Entry);
+            await Program.WaitUntilAsync(() => page.PanelRow?.Entry == b.Entry && page.Panel?.CanUseMediaActions == true);
             Check(frame.Focus(), "The new Media sidebar frame could not take focus.");
             await input.KeyAsync('t', modified: true);
             await Program.WaitUntilAsync(() => QuickTagPopover.Current is { IsOpen: true, Surface: not null });
@@ -197,7 +202,7 @@ internal static partial class QuickTagNativeTypingChecks
             resolved = new(TaskCreationOptions.RunContinuationsAsynchronously);
             release = new(TaskCreationOptions.RunContinuationsAsynchronously);
             page.Grid.SelectedItem = page.Grid.Items.OfType<MediaLibraryTileRow>().Single(row => row.Entry.Name == a.Entry.Name);
-            await Program.WaitUntilAsync(() => page.PanelRow?.Entry.Name == a.Entry.Name);
+            await Program.WaitUntilAsync(() => page.PanelRow?.Entry.Name == a.Entry.Name && page.Panel?.CanUseMediaActions == true);
             Check(frame.Focus(), "The Media sidebar frame could not take focus before the pending request.");
             await input.ClickButtonAsync(edit);
             await resolved.Task.WaitAsync(TimeSpan.FromSeconds(10));

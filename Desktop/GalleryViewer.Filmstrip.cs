@@ -38,7 +38,7 @@ internal sealed partial class GalleryViewer
     /// <summary>Below this viewer height the filmstrip stays away altogether (owned by <see cref="GalleryChromePlan"/>).</summary>
     internal const double FilmstripMinimumHeight = GalleryChromePlan.FilmstripMinimumHeight;
 
-    private readonly GalleryFilmstrip _filmstrip = new();
+    private readonly GalleryFilmstrip _filmstrip = new() { IsVisible = false };
     private readonly ToggleButton _filmstripToggle = new() { Name = "GalleryFilmstripToggle" };
     // The old profile setting (GalleryFilmstrip): the View set's filmstrip choice where that has none. The layout choice is the owner (GL4).
     private bool _filmstripSetting = true;
@@ -62,7 +62,6 @@ internal sealed partial class GalleryViewer
         _filmstrip.HorizontalAlignment = HorizontalAlignment.Stretch;
         _filmstrip.VerticalAlignment = VerticalAlignment.Top;
         _filmstrip.Margin = new Thickness(WorkspaceMetrics.GalleryFloatingInset, TopRowClearance, WorkspaceMetrics.GalleryFloatingInset, 0);
-        _filmstrip.IsVisible = false;
         WorkViewElement.SetId(_filmstrip, "gallery.filmstrip"); Mark(_filmstrip);
         WorkViewElement.SetId(_filmstripToggle, "gallery.menu.filmstrip-toggle"); Mark(_filmstripToggle);
         GalleryControlTransfer.Track(_filmstrip, () => !_terminalRetirement);

@@ -337,7 +337,7 @@ internal static partial class QuickTagNativeTypingChecks
             if (e.Key == Key.Escape) presenter.PreeditText = null;
         }
 
-        // The suggestion list of the field is a popup inside the popover's popup: typing opens it, a real click on its row takes the tag.
+        // The suggestion list is inline inside the editor. Typing opens it and a real click on its row commits the tag.
         await TypeAsync(input, "inn");
         string listState = "";
         try
@@ -347,7 +347,7 @@ internal static partial class QuickTagNativeTypingChecks
             Control suggestion = SuggestionRow(surface.Input, "innocent")!;
             listState = $"root={TopLevel.GetTopLevel(suggestion)?.GetType().Name} visible={TopLevel.GetTopLevel(suggestion)?.IsVisible} at={suggestion.PointToScreen(default)}";
             await input.ClickAsync(suggestion);
-            await WaitQuietly(() => surface.Session.UndoSteps.Count == steps + 1 || surface.Input.Text == "innocent");
+            await WaitQuietly(() => surface.Session.UndoSteps.Count == steps + 1);
             if (surface.Session.UndoSteps.Count == steps + 1)
             {
                 await WaitQuietly(() => !surface.Session.Busy && string.IsNullOrEmpty(surface.Input.Text));
@@ -356,7 +356,7 @@ internal static partial class QuickTagNativeTypingChecks
                 await WaitQuietly(() => surface.Session.UndoSteps.Count == steps);
                 if (surface.Session.UndoSteps.Count != steps) problems.Add("Ctrl+Z did not undo the clicked suggestion");
             }
-            else if (surface.Input.Text != "innocent") problems.Add("a click on the suggestion row took nothing (" + listState + ", field '" + surface.Input.Text + "')");
+            else problems.Add("a click on the suggestion row did not commit the tag (" + listState + ", field '" + surface.Input.Text + "')");
         }
         catch (TimeoutException) { problems.Add("typing 'inn' showed no suggestion row (open=" + surface.Input.IsDropDownOpen + ")"); }
         catch (ArgumentException error) { problems.Add("the suggestion row cannot be clicked: " + error.Message + " " + listState); }
@@ -648,8 +648,8 @@ internal static partial class QuickTagNativeTypingChecks
     // ---- helpers ------------------------------------------------------------------------------------------------------------------
 
     private static Control? SuggestionRow(IdentitySuggestionBox field, string text) =>
-        field.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.Popup>().FirstOrDefault()?.Child?.GetVisualDescendants().OfType<ListBoxItem>()
-            .FirstOrDefault(item => item.IsEffectivelyVisible && item.DataContext?.ToString()?.Contains(text, StringComparison.Ordinal) == true);
+        field.GetVisualDescendants().OfType<ListBoxItem>()
+            .SingleOrDefault(item => item.IsEffectivelyVisible && item.DataContext is IdentitySuggestion candidate && candidate.Value == text);
 
     private static Case Fail(string surface, string entry, string medium, string reason) => new(surface, entry, medium, "", "", "", "", false, "", 0, reason);
 

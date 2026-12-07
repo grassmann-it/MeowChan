@@ -844,7 +844,7 @@ internal sealed class InspectorRecentPostList : ListBox
             _disclosure.Children.Add(_chevron);
             _thumbnailFrame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
             _thumbnailFrame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
-            _thumbnailFrame.Child = new Border { Background = _thumbnail, IsHitTestVisible = false };
+            _thumbnailFrame.Child = new Border { Name = "RecentPostThumbnail", Background = _thumbnail, IsHitTestVisible = false };
             var header = new Grid
             {
                 Name = "RecentPostSummary", ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brushes.Transparent,

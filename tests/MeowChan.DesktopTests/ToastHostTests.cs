@@ -62,6 +62,7 @@ public sealed class ToastHostTests
                 host.Configure(session.Config);
                 Settle(window);
                 NotificationCard card = Assert.Single(host.GetVisualDescendants().OfType<NotificationCard>());
+                Assert.Equal(1d, card.Opacity);
                 Rect bounds = InWindow(card);
                 Assert.InRange(bounds.Width, Config.ToastMinimumWidthDefault - 1, Config.ToastMaximumWidthDefault + 1);
                 double right = panelOpen ? InWindow(inspector).Left : window.ClientSize.Width;
