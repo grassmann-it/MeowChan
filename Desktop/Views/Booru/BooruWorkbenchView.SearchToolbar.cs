@@ -315,7 +315,7 @@ internal sealed partial class BooruWorkbenchView
             || maximum is not (null or BooruPostClaimRating.Explicit);
         string label = Texts.T("booru.toolbar.filter");
         string name = active ? Texts.T("booru.toolbar.filterActive") : label;
-        _filterLabel.Text = label;
+        SetSearchCaption(_filterLabel, label);
         _filterMark.IsVisible = active;
         string tip = string.Join(Environment.NewLine, new[] { name, _ratingSummary, Texts.T(loadKeys[(int)view.LoadFilter]) }
             .Where(part => !string.IsNullOrEmpty(part)));

@@ -990,7 +990,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         RenderSearchActions(view);
         RenderSearchToolbar(view);
         string cancel = Texts.T("booru.ui.cancel");
-        _cancelLabel.Text = cancel;
+        SetSearchCaption(_cancelLabel, cancel);
         AutomationProperties.SetName(_cancel, cancel);
         ToolTip.SetTip(_cancel, cancel);
         _submit.Classes.Set("primary", view.ExecutedQuery is null && view.ExecutedPostId is null && view.Status == BooruSearchStatus.Idle);

@@ -797,7 +797,8 @@ internal static partial class BooruWorkbenchChecks
                     Rect submitBounds = SearchLayoutBounds(submit, window);
                     Rect filterBounds = SearchLayoutBounds(overflow, window);
                     Rect rowBounds = SearchLayoutBounds(row, window).Inflate(1);
-                    string measured = $"{nextLanguage}/{requestedWidth}: input={inputBounds}, search={submitBounds}, filter={filterBounds}";
+                    string measured = $"{nextLanguage}/{requestedWidth} (pass {pass}, first wide input={wideWidth}): "
+                        + $"row={rowBounds}, input={inputBounds}, search={submitBounds}, filter={filterBounds}";
                     Require(input.IsEffectivelyVisible && inputBounds.Width >= 160
                         && submit.IsEffectivelyEnabled && AutomationProperties.GetName(submit) == Texts.T(submitKey)
                         && mode.IsEffectivelyVisible == showMode && !alternate.IsEffectivelyVisible, measured);

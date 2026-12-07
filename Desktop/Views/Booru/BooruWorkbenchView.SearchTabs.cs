@@ -290,7 +290,7 @@ internal sealed partial class BooruWorkbenchView
     {
         BooruSearchModel model = _model.Search;
         string label = Texts.T(view.Mode == BooruInputMode.Post ? "booru.ui.lookup" : "booru.ui.search");
-        _submitLabel.Text = label;
+        SetSearchCaption(_submitLabel, label);
         AutomationProperties.SetName(_submit, label);
         _submit.IsEnabled = model.CanSubmit;
         string? tip = view.Parsed.Kind == BooruInputKind.Invalid ? BooruText.Issue(view.Parsed.Issue)
