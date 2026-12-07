@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -15,6 +16,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Diagnostics;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
 
@@ -30,12 +32,29 @@ public partial class ArchivePage
     private MediaSelectionTagDialog? _mediaSelectionTagDialog;
     private QuickTagStamp? _archiveStamp;
     private ArchiveStampRun? _archiveStampRun;
-    private ThreadMediaTarget? _threadMediaTarget;
+    private MediaSelectionProjection? _mediaSelectionProjection;
+    private int _mediaSelectionViewRevision;
+    private int _mediaSelectionActionRevision;
 
     private sealed record ArchiveStampRun(ResourceId Thread, MediaStampRun Stamp);
 
-    private sealed record ThreadMediaTarget(ArchivedThreadView Thread, IReadOnlyList<ArchiveAssetRow> ShownRows,
-        ArchiveAssetRow[] Rows, GalleryEntry[] Entries, ArchiveMediaSelection.MediaCount Count);
+    private sealed record MediaSelectionProjection(ArchivedThreadView Thread, IReadOnlyList<ArchiveAssetRow> Assets,
+        int MediaRequest, CancellationTokenSource Cancellation, Task<IReadOnlyList<GalleryEntry>> Entries) : IDisposable
+    {
+        internal (IReadOnlyList<ArchiveAssetRow> Rows, Task<ArchiveMediaSelection.MediaCount> Count)? ThreadCount { get; set; }
+
+        public void Dispose()
+        {
+            Cancellation.Cancel();
+            Cancellation.Dispose();
+        }
+    }
+
+    private sealed record FrozenMediaSelection(ArchivedThreadView Thread, IReadOnlyList<ArchiveAssetRow> ShownRows,
+        ArchiveAssetRow[] SelectedRows, Func<bool> ViewCurrent);
+
+    private sealed record ArchiveTagSelection(TagContext Context, IReadOnlyList<MediaTagCandidate> Candidates,
+        int TileCount, GalleryEntry[] DecisionEntries);
 
     /// <summary>Own-tag access for "Tag together" in the Media tab; set when the private tags are attached, null disables the action.</summary>
     internal MediaSelectionTagServices? MediaTagServices { get; set; }
@@ -68,8 +87,21 @@ public partial class ArchivePage
         ArchiveContentTabs.SelectionChanged += (_, e) =>
         {
             if (!ReferenceEquals(e.Source, ArchiveContentTabs)) return;
+            ++_mediaSelectionViewRevision;
             UpdateMediaRatingAction();
             UpdateMediaSelectionBar();
+        };
+        ArchiveReaderPane.DetachedFromVisualTree += (_, _) => InvalidateMediaSelectionView();
+        ArchiveReaderPane.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Visual.IsVisibleProperty) InvalidateMediaSelectionView();
+        };
+        ArchiveMediaTiles.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Visual.IsVisibleProperty) ++_mediaSelectionViewRevision;
+            // Parking the reader drops its ItemsSource even when only an ancestor was hidden.
+            if (e.Property == ItemsControl.ItemsSourceProperty && ArchiveMediaTiles.ItemsSource == null)
+                InvalidateMediaSelectionView();
         };
         CommandBindings.ObservePresentation(ArchiveMediaSelectionTag, UpdateMediaSelectionBar);
         CommandBindings.ObservePresentation(ArchiveMediaTiles, () => { if (!_ended) RefreshMediaSelectionHelp(); });
@@ -266,7 +298,8 @@ public partial class ArchivePage
     {
         ObserveArchiveStamp();
         if (_archiveStampRun is { } run && (_ended || run.Thread != _selectedThread)) ClearArchiveStampRun();
-        if (_threadMediaTarget is { } target && !ReferenceEquals(target.Thread, _thread)) _threadMediaTarget = null;
+        if (_mediaSelectionProjection is { } projection && !MediaSelectionProjectionIsCurrent(projection))
+            CancelMediaSelectionProjection();
         int count = _ended ? 0 : SelectedMediaCount;
         bool showActions = ArchiveMediaTab.IsSelected && count > 0;
         bool ready = MediaSelectionReady;
@@ -294,7 +327,8 @@ public partial class ArchivePage
     }
 
     private bool MediaSelectionReady => _available && !_busy && !_ended && !IsReaderDialogOpen && !_mediaSelectionBusy
-        && ArchiveMediaTab.IsSelected && _thread != null && _selectedThread == _thread.Summary.Id;
+        && !IsFilenameSearchOpen && !_mediaLoading && !_mediaProjectionPending && ArchiveMediaTab.IsSelected
+        && _thread != null && _selectedThread == _thread.Summary.Id;
 
     private void ObserveArchiveStamp()
     {
@@ -313,7 +347,7 @@ public partial class ArchivePage
 
     private string? ThreadMediaBlocked(ResourceId? id)
     {
-        if (_ended || !_available || _busy || _mediaSelectionBusy || IsReaderDialogOpen || IsFilenameSearchOpen)
+        if (_ended || !_available || _busy || _mediaSelectionBusy || _readerProjectionParked || IsReaderDialogOpen || IsFilenameSearchOpen)
             return Texts.T("archive.command.busy");
         if (id == null || _thread?.Summary.Id != id || _selectedThread != id)
             return Texts.T("tags.quick.archive.threadNotLoaded");
@@ -329,25 +363,84 @@ public partial class ArchivePage
 
     private string? SelectionStampBlocked() => ThreadMediaBlocked(_selectedThread) ?? StampBlocked();
 
-    private ThreadMediaTarget FreezeThreadMedia(ArchivedThreadView thread)
+    private bool MediaSelectionProjectionIsCurrent(MediaSelectionProjection projection) =>
+        !_ended && _available && !_readerProjectionParked && ReferenceEquals(projection.Thread, _thread)
+        && _selectedThread == projection.Thread.Summary.Id && projection.MediaRequest == _mediaRequest
+        && ReferenceEquals(projection.Assets, _assets);
+
+    private void InvalidateMediaSelectionView()
     {
-        if (_threadMediaTarget is { } frozen && ReferenceEquals(frozen.Thread, thread)
-            && ReferenceEquals(frozen.ShownRows, _shownMedia)) return frozen;
-        ArchiveAssetRow[] rows = _shownMedia.ToArray();
-        GalleryEntry[] entries = MediaSelectionEntries(thread);
-        return _threadMediaTarget = new(thread, _shownMedia, rows, entries, ArchiveMediaSelection.CountThreadMedia(thread, rows, entries));
+        ++_mediaSelectionViewRevision;
+        CancelMediaSelectionProjection();
     }
 
-    private GalleryEntry[] MediaSelectionEntries(ArchivedThreadView thread) =>
-        GallerySelection.Build(thread, _assets.Select(row => row.Manifest).DistinctBy(manifest => manifest.Directory),
-            true, includeOtherMedia: true).Entries.ToArray();
+    private void CancelMediaSelectionProjection()
+    {
+        if (_mediaSelectionProjection is not { } projection) return;
+        _mediaSelectionProjection = null;
+        projection.Dispose();
+    }
+
+    private MediaSelectionProjection GetMediaSelectionProjection(ArchivedThreadView thread, bool retryFailure = false)
+    {
+        if (_mediaSelectionProjection is { } cached && MediaSelectionProjectionIsCurrent(cached)
+            && !(retryFailure && cached.Entries.IsFaulted)) return cached;
+        CancelMediaSelectionProjection();
+        IReadOnlyList<ArchiveAssetRow> assets = _assets;
+        CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        CancellationToken token = cancellation.Token;
+        // The published row list is replaced wholesale. The worker reads only its manifest references.
+        Task<IReadOnlyList<GalleryEntry>> entries = Task.Run(() =>
+        {
+            using var measurement = PerformanceDiagnostics.Measure("archive.thread-media.projection");
+            return GallerySelection.BuildCancellable(thread, assets.Select(row => row.Manifest).DistinctBy(manifest => manifest.Directory),
+                allSavedVersions: true, includeOtherMedia: true, token: token).Entries;
+        }, token);
+        return _mediaSelectionProjection = new(thread, assets, _mediaRequest, cancellation, entries);
+    }
+
+    private Task<ArchiveMediaSelection.MediaCount> GetThreadMediaCount(MediaSelectionProjection projection,
+        IReadOnlyList<ArchiveAssetRow> shown)
+    {
+        if (projection.ThreadCount is { } cached && ReferenceEquals(cached.Rows, shown)) return cached.Count;
+        CancellationToken token = projection.Cancellation.Token;
+        Task<ArchiveMediaSelection.MediaCount> count = Task.Run(async () =>
+        {
+            IReadOnlyList<GalleryEntry> entries = await projection.Entries.ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            using var measurement = PerformanceDiagnostics.Measure("archive.thread-media.count");
+            return ArchiveMediaSelection.CountThreadMedia(projection.Thread, shown, entries);
+        });
+        // A menu can close without invoking a command. An invoked command still observes the original error.
+        _ = count.ContinueWith(static failed => { _ = failed.Exception; }, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        projection.ThreadCount = (shown, count);
+        return count;
+    }
+
+    private Func<bool> CaptureMediaSelectionAction()
+    {
+        ArchivedThreadView? thread = _thread;
+        IReadOnlyList<ArchiveAssetRow> assets = _assets, shown = _shownMedia;
+        int content = _contentRequest, media = _mediaRequest, view = _mediaSelectionViewRevision, gallery = _gallerySelectionRequest;
+        int action = ++_mediaSelectionActionRevision;
+        long coverage = _readerCoverageRevision;
+        bool reader = _showReader, tiles = _mediaTiles;
+        return () => !_ended && _available && !_busy && !_obscuredByGallery && !_readerProjectionParked
+            && !IsReaderDialogOpen && !IsFilenameSearchOpen && _selectedThread == thread?.Summary.Id && ReferenceEquals(_thread, thread)
+            && ReferenceEquals(_assets, assets) && ReferenceEquals(_shownMedia, shown) && content == _contentRequest
+            && media == _mediaRequest && view == _mediaSelectionViewRevision && action == _mediaSelectionActionRevision
+            && gallery == _gallerySelectionRequest
+            && coverage == _readerCoverageRevision && reader == _showReader && tiles == _mediaTiles;
+    }
 
     private void OnMediaSelectionStampClick(object? sender, RoutedEventArgs e) => StartSelectionStamp();
 
     private void StartSelectionStamp()
     {
         if (SelectionStampBlocked() != null || FreezeMediaSelection() is not { } frozen) return;
-        OpenActions.Start(() => ApplyArchiveStampAsync(frozen.Thread, frozen.Rows, frozen.Entries, new(frozen.Rows.Length)), QuickTagCommands.StampApply);
+        OpenActions.Start(() => RunFrozenMediaSelectionAsync(frozen, (rows, entries, current, token) =>
+            ApplyArchiveStampAsync(frozen.Thread, rows, entries, new(rows.Count), current, token)), QuickTagCommands.StampApply);
     }
 
     private void UpdateArchiveStampResult()
@@ -358,13 +451,14 @@ public partial class ArchivePage
         ArchiveMediaStampUndo.IsEnabled = _available && !_busy && !_mediaSelectionBusy && !IsReaderDialogOpen && run.CanUndo;
     }
 
-    private async Task ApplyArchiveStampAsync(ArchivedThreadView thread, ArchiveAssetRow[] rows, GalleryEntry[] entries,
-        ArchiveMediaSelection.MediaCount count)
+    private async Task ApplyArchiveStampAsync(ArchivedThreadView thread, IReadOnlyList<ArchiveAssetRow> rows,
+        IReadOnlyList<GalleryEntry> entries, ArchiveMediaSelection.MediaCount count, Func<bool> current, CancellationToken token)
     {
-        if (SelectionStampBlocked() != null || thread.Summary.Id != _selectedThread
-            || MediaTagServices is not { } services || SelectionTagContext(thread, rows, entries) is not { } context) return;
-        QuickTagPopoverOptions options = TagPopoverOptions?.Invoke(context) ?? QuickTagPopoverOptions.Defaults(context);
-        MediaSelectionTagSession target = NewMediaSelectionTagSession(thread, rows, entries, services);
+        if (rows.Count == 0) return;
+        ArchiveTagSelection selection = await Task.Run(() => PrepareArchiveTags(thread, rows, entries, includeDecisions: false), token);
+        if (token.IsCancellationRequested || !current() || SelectionStampBlocked() != null || MediaTagServices is not { } services) return;
+        QuickTagPopoverOptions options = TagPopoverOptions?.Invoke(selection.Context) ?? QuickTagPopoverOptions.Defaults(selection.Context);
+        MediaSelectionTagSession target = new(selection.Candidates, services);
         ResourceId threadId = thread.Summary.Id;
         if (_archiveStampRun is { } previous && previous.Thread != threadId) ClearArchiveStampRun();
         MediaStampRun? created = new(options, QuickTagTarget.For(target), () => count.Text, _archiveStampRun?.Stamp);
@@ -425,27 +519,50 @@ public partial class ArchivePage
         AutomationProperties.SetHelpText(button, hint);
     }
 
-    /// <summary>The current selection frozen with everything the actions need, or null when nothing can be acted on right now.</summary>
-    private (ArchivedThreadView Thread, ArchiveAssetRow[] Rows, GalleryEntry[] Entries)? FreezeMediaSelection()
+    private FrozenMediaSelection? FreezeMediaSelection()
     {
-        if (_ended || !_available || _busy || _thread == null || _selectedThread == null) return null;
-        ArchiveAssetRow[] rows = SelectedMediaRows().ToArray();
-        if (rows.Length == 0) return null;
-        ArchivedThreadView thread = _thread;
-        return (thread, rows, MediaSelectionEntries(thread));
+        if (!MediaSelectionReady || _thread is not { } thread) return null;
+        using var measurement = PerformanceDiagnostics.Measure("archive.thread-media.selection-capture");
+        System.Collections.IList? selected = _mediaTiles ? ArchiveMediaTiles.SelectedItems : ArchiveMediaGrid.SelectedItems;
+        return selected is { Count: > 0 }
+            ? new(thread, _shownMedia, selected.OfType<ArchiveAssetRow>().ToArray(), CaptureMediaSelectionAction()) : null;
+    }
+
+    private async Task RunFrozenMediaSelectionAsync(FrozenMediaSelection selection,
+        Func<IReadOnlyList<ArchiveAssetRow>, IReadOnlyList<GalleryEntry>, Func<bool>, CancellationToken, Task> action,
+        bool needsEntries = true)
+    {
+        bool Current() => selection.ViewCurrent() && ArchiveMediaTab.IsSelected;
+        if (!Current()) return;
+        MediaSelectionProjection? projection = needsEntries ? GetMediaSelectionProjection(selection.Thread, retryFailure: true) : null;
+        CancellationToken token = projection?.Cancellation.Token ?? _lifetime.Token;
+        try
+        {
+            IReadOnlyList<GalleryEntry> entries = projection == null ? [] : await projection.Entries;
+            if (!Current() || !MediaSelectionReady) return;
+            IReadOnlyList<ArchiveAssetRow> rows = await Task.Run(() =>
+                ArchiveMediaSelection.InShownOrder(selection.ShownRows, selection.SelectedRows), token);
+            if (rows.Count > 0 && Current() && MediaSelectionReady && !token.IsCancellationRequested)
+                await action(rows, entries, Current, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
     private async void OnMediaSelectionTagClick(object? sender, RoutedEventArgs e) =>
-        await RunMediaSelectionButtonAsync(ArchiveMediaSelectionTag, sender as Control, (thread, rows, entries, origin) => TagMediaSelectionAsync(thread, rows, entries, origin));
+        await RunMediaSelectionButtonAsync(ArchiveMediaSelectionTag, sender as Control,
+            (thread, rows, entries, origin, current, token) => TagMediaSelectionAsync(thread, rows, entries, origin, current: current, token: token));
 
     private async void OnMediaSelectionQueueClick(object? sender, RoutedEventArgs e) =>
-        await RunMediaSelectionButtonAsync(ArchiveMediaSelectionQueue, sender as Control, (thread, rows, entries, origin) => AddMediaSelectionToQueueAsync(thread, rows, entries));
+        await RunMediaSelectionButtonAsync(ArchiveMediaSelectionQueue, sender as Control,
+            (thread, rows, entries, origin, current, token) => AddMediaSelectionToQueueAsync(thread, rows, entries));
 
     private async void OnMediaSelectionGalleryClick(object? sender, RoutedEventArgs e) =>
-        await RunMediaSelectionButtonAsync(ArchiveMediaSelectionGallery, sender as Control, (thread, rows, entries, origin) => OpenMediaSelectionGalleryAsync(thread, rows, entries, origin));
+        await RunMediaSelectionButtonAsync(ArchiveMediaSelectionGallery, sender as Control,
+            (thread, rows, entries, origin, current, token) => OpenMediaSelectionGalleryAsync(thread, rows, entries, origin));
 
     private async void OnMediaSelectionExportClick(object? sender, RoutedEventArgs e) =>
-        await RunMediaSelectionButtonAsync(ArchiveMediaSelectionExport, sender as Control, (thread, rows, _, origin) => ExportMediaSelectionAsync(thread, rows, origin));
+        await RunMediaSelectionButtonAsync(ArchiveMediaSelectionExport, sender as Control,
+            (thread, rows, entries, origin, current, token) => ExportMediaSelectionAsync(thread, rows, origin), needsEntries: false);
 
     private void OnMediaSelectionClearClick(object? sender, RoutedEventArgs e)
     {
@@ -454,14 +571,20 @@ public partial class ArchivePage
         VisibleMediaList.Focus();
     }
 
-    private async Task RunMediaSelectionButtonAsync(Button button, Control? origin, Func<ArchivedThreadView, ArchiveAssetRow[], GalleryEntry[], Control, Task> action)
+    private async Task RunMediaSelectionButtonAsync(Button button, Control? origin,
+        Func<ArchivedThreadView, IReadOnlyList<ArchiveAssetRow>, IReadOnlyList<GalleryEntry>, Control, Func<bool>, CancellationToken, Task> action,
+        bool needsEntries = true)
     {
-        if (!MediaSelectionReady || !button.IsEnabled || FreezeMediaSelection() is not { } frozen) return;
+        if (!button.IsEnabled || FreezeMediaSelection() is not { } frozen) return;
         Control target = origin == null ? button : ToolbarPopupAnchor(button, ReaderMediaActions, VisibleMediaList);
         CloseMediaSelectionOverflow();
         if (origin != null) target.Focus();
         Action<string> reportError = CaptureActionErrorReporter();
-        try { await action(frozen.Thread, frozen.Rows, frozen.Entries, target); }
+        try
+        {
+            await RunFrozenMediaSelectionAsync(frozen, (rows, entries, current, token) =>
+                action(frozen.Thread, rows, entries, target, current, token), needsEntries);
+        }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception error) { reportError(error.Message); }
     }
@@ -473,15 +596,20 @@ public partial class ArchivePage
     /// Tags the selected files in the quick tag popover on the button that asked (tri-state chips over every occurrence, one write per
     /// change). "Advanced…" opens the dialog that lists the occurrences (<see cref="TagMediaSelectionDialogAsync"/>).
     /// </summary>
-    private async Task TagMediaSelectionAsync(ArchivedThreadView thread, ArchiveAssetRow[] rows, GalleryEntry[] entries, Control origin,
-        QuickTagInitialFocus initialFocus = QuickTagInitialFocus.TagInput, ArchiveMediaSelection.MediaCount? threadCount = null)
+    private async Task TagMediaSelectionAsync(ArchivedThreadView thread, IReadOnlyList<ArchiveAssetRow> rows,
+        IReadOnlyList<GalleryEntry> entries, Control origin, QuickTagInitialFocus initialFocus = QuickTagInitialFocus.TagInput,
+        ArchiveMediaSelection.MediaCount? threadCount = null, Func<bool>? current = null, CancellationToken token = default)
     {
-        if (_mediaSelectionBusy || MediaTagServices is not { } services
-            || SelectionTagContext(thread, rows, entries) is not { } selectionContext) return;
-        MediaSelectionTagSession session = NewMediaSelectionTagSession(thread, rows, entries, services);
         ResourceId threadId = thread.Summary.Id;
+        if (_mediaSelectionBusy || rows.Count == 0) return;
+        current ??= CaptureMediaSelectionAction();
+        if (!current()) return;
+        ArchiveTagSelection selection = await Task.Run(() => PrepareArchiveTags(thread, rows, entries, includeDecisions: true), token);
+        if (!current() || token.IsCancellationRequested || _mediaSelectionBusy || MediaTagServices is not { } services) return;
+        bool PopoverCurrent() => !_ended && _available && ReferenceEquals(_thread, thread) && _selectedThread == threadId;
+        MediaSelectionTagSession session = new(selection.Candidates, services);
         // The shell's saved limits, ranking and shared stamp (unbound: the defaults); the session takes the undo depth and the stamp.
-        QuickTagPopoverOptions options = TagPopoverOptions?.Invoke(selectionContext) ?? QuickTagPopoverOptions.Defaults(selectionContext);
+        QuickTagPopoverOptions options = TagPopoverOptions?.Invoke(selection.Context) ?? QuickTagPopoverOptions.Defaults(selection.Context);
         using QuickTagSession quick = options.NewSession(QuickTagTarget.For(session));
         _mediaSelectionBusy = true;
         UpdateActions();
@@ -499,18 +627,15 @@ public partial class ArchivePage
         }
         try
         {
-            // Favourite and rating of every selected file ride on top (the shell's decision session over the same entries).
-            HashSet<GalleryAssetKey> selectedKeys = rows.Select(row => new GalleryAssetKey(threadId, row.Manifest.Directory, row.Asset.AssetId)).ToHashSet();
-            GalleryEntry[] decided = entries.Where(entry => selectedKeys.Contains(entry.Key)).DistinctBy(entry => entry.Key).ToArray();
-            QuickTagPopover popover = QuickTagPopover.Open(origin, quick, threadCount?.Text ?? Texts.T("media.selection.count", rows.Length), options with
+            QuickTagPopover popover = QuickTagPopover.Open(origin, quick, threadCount?.Text ?? Texts.T("media.selection.count", rows.Count), options with
             {
                 ReadSourceTags = _sourceTagSuggestions.Read,
-                IsCurrent = () => !_ended && _available && ReferenceEquals(_thread, thread) && _selectedThread == threadId,
+                IsCurrent = PopoverCurrent,
                 Name = "ArchiveSelectionTagPopover",
                 TooltipKeyContext = "reader",
                 FocusFallback = method => ((threadCount != null || ReferenceEquals(origin, ReaderMediaActions.More))
                     && origin.Focus(method)) || FocusAfterRateAndTag(method),
-                Decision = DecisionFor?.Invoke(decided, initialFocus)
+                Decision = DecisionFor?.Invoke(selection.DecisionEntries, initialFocus)
             });
             shown = popover;
             _mediaSelectionTagPopover = popover;
@@ -518,30 +643,35 @@ public partial class ArchivePage
             reason = await popover.Result;
         }
         finally { Release(); }
-        if (reason == QuickTagPopoverCloseReason.Advanced && !_ended) await TagMediaSelectionDialogAsync(thread, rows, entries, origin);
+        if (reason == QuickTagPopoverCloseReason.Advanced && PopoverCurrent()) await TagMediaSelectionDialogAsync(selection, origin);
     }
 
-    private static TagContext? SelectionTagContext(ArchivedThreadView thread, ArchiveAssetRow[] rows, GalleryEntry[] entries)
+    private static ArchiveTagSelection PrepareArchiveTags(ArchivedThreadView thread, IReadOnlyList<ArchiveAssetRow> rows,
+        IReadOnlyList<GalleryEntry> entries, bool includeDecisions)
     {
-        if (rows.Length == 0) return null;
+        using var measurement = PerformanceDiagnostics.Measure("archive.thread-media.targets");
         GalleryAssetKey leadKey = ArchiveMediaSelection.KeyOf(thread.Summary, rows[0]);
         GalleryEntry lead = entries.FirstOrDefault(entry => entry.Key == leadKey)
-            ?? ArchiveMediaSelection.GalleryEntries(thread.Summary, rows, entries)[0];
-        return QuickTagPopoverContext.ContextOf(thread, lead, entries) with { Sha256 = null };
+            ?? ArchiveMediaSelection.GalleryEntries(thread.Summary, [rows[0]], [])[0];
+        TagContext context = QuickTagPopoverContext.ContextOf(thread, lead, entries) with { Sha256 = null };
+        IReadOnlyList<MediaLibraryTile> tiles = ArchiveMediaSelection.Tiles(thread.Summary, rows, entries);
+        GalleryEntry[] decisions = [];
+        if (includeDecisions)
+        {
+            // The shell's favorite and rating session uses these same files, once each.
+            HashSet<GalleryAssetKey> keys = rows.Select(row => ArchiveMediaSelection.KeyOf(thread.Summary, row)).ToHashSet();
+            decisions = entries.Where(entry => keys.Contains(entry.Key)).DistinctBy(entry => entry.Key).ToArray();
+        }
+        return new(context, MediaLibraryTagging.Candidates(tiles), tiles.Count, decisions);
     }
 
-    private static MediaSelectionTagSession NewMediaSelectionTagSession(ArchivedThreadView thread, ArchiveAssetRow[] rows,
-        GalleryEntry[] entries, MediaSelectionTagServices services) =>
-        new(MediaLibraryTagging.Candidates(ArchiveMediaSelection.Tiles(thread.Summary, rows, entries)), services);
-
     /// <summary>Adds or removes one own tag on every occurrence of the selected files; the dialog lists them and tags all by default.</summary>
-    private async Task TagMediaSelectionDialogAsync(ArchivedThreadView thread, ArchiveAssetRow[] rows, GalleryEntry[] entries, Control origin)
+    private async Task TagMediaSelectionDialogAsync(ArchiveTagSelection selection, Control origin)
     {
         if (_mediaSelectionBusy || MediaTagServices is not { } services) return;
         if ((TopLevel.GetTopLevel(origin) ?? TopLevel.GetTopLevel(this)) is not Window owner) return;
-        IReadOnlyList<MediaLibraryTile> tiles = ArchiveMediaSelection.Tiles(thread.Summary, rows, entries);
-        MediaSelectionTagSession session = new(MediaLibraryTagging.Candidates(tiles), services);
-        MediaSelectionTagDialog dialog = new(session, tiles.Count, _sourceTagSuggestions.Read);
+        MediaSelectionTagSession session = new(selection.Candidates, services);
+        MediaSelectionTagDialog dialog = new(session, selection.TileCount, _sourceTagSuggestions.Read);
         _mediaSelectionTagDialog = dialog;
         _mediaSelectionBusy = true;
         UpdateActions();
@@ -558,19 +688,23 @@ public partial class ArchivePage
     private void QueueSelectionByKey()
     {
         if (AddToTagQueue == null) { Message(MediaMenuReasons.Unavailable); return; }
-        if (_mediaSelectionBusy || FreezeMediaSelection() is not { } frozen) return;
+        if (FreezeMediaSelection() is not { } frozen) return;
         Action<string> reportError = CaptureActionErrorReporter();
         OpenActions.Start(QueueAsync, "archive.media-selection.queue");
         async Task QueueAsync()
         {
-            try { await AddMediaSelectionToQueueAsync(frozen.Thread, frozen.Rows, frozen.Entries); }
+            try
+            {
+                await RunFrozenMediaSelectionAsync(frozen, (rows, entries, _, _) =>
+                    AddMediaSelectionToQueueAsync(frozen.Thread, rows, entries));
+            }
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
             catch (Exception error) { reportError(error.Message); }
         }
     }
 
     /// <summary>Adds the selected files (one per file, in the tab's order) to the tagging queue and says what happened.</summary>
-    private async Task AddMediaSelectionToQueueAsync(ArchivedThreadView thread, ArchiveAssetRow[] rows, GalleryEntry[] entries)
+    private async Task AddMediaSelectionToQueueAsync(ArchivedThreadView thread, IReadOnlyList<ArchiveAssetRow> rows, IReadOnlyList<GalleryEntry> entries)
     {
         if (AddToTagQueue is not { } add) return;
         IReadOnlyList<GalleryEntry> selected = ArchiveMediaSelection.GalleryEntries(thread.Summary, rows, entries);
@@ -579,7 +713,8 @@ public partial class ArchivePage
     }
 
     /// <summary>Opens the gallery with exactly the selected files in the tab's order, starting at the first.</summary>
-    private async Task OpenMediaSelectionGalleryAsync(ArchivedThreadView thread, ArchiveAssetRow[] rows, GalleryEntry[] entries, Control origin)
+    private async Task OpenMediaSelectionGalleryAsync(ArchivedThreadView thread, IReadOnlyList<ArchiveAssetRow> rows,
+        IReadOnlyList<GalleryEntry> entries, Control origin)
     {
         if (OpenMediaGallery is not { } open) return;
         IReadOnlyList<GalleryEntry> selected = ArchiveMediaSelection.GalleryEntries(thread.Summary, rows, entries);
@@ -588,7 +723,7 @@ public partial class ArchivePage
     }
 
     /// <summary>Exports the originals of the selected files: one per file, never one per post that shows it.</summary>
-    private Task ExportMediaSelectionAsync(ArchivedThreadView thread, ArchiveAssetRow[] rows, Control origin) =>
+    private Task ExportMediaSelectionAsync(ArchivedThreadView thread, IReadOnlyList<ArchiveAssetRow> rows, Control origin) =>
         OpenOriginalExportAsync(rows.Select(row => FavoriteExportAsset.From(thread.Summary.Id, row.Manifest, row.Asset)).ToArray(), origin,
             0, Texts.T("media.selection.exportScope"));
 
@@ -598,7 +733,8 @@ public partial class ArchivePage
         if (_archiveStamp != null) _archiveStamp.Changed -= UpdateMediaSelectionBar;
         _archiveStamp = null;
         ClearArchiveStampRun();
-        _threadMediaTarget = null;
+        CancelMediaSelectionProjection();
+        foreach (ContextMenu menu in _archiveMenuRefreshTimers.Keys.ToArray()) StopArchiveMenuRefresh(menu);
         _mediaSelectionTagDialog?.CloseForLifetime();
         _mediaSelectionTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
         _mediaSelectionBusy = false;
