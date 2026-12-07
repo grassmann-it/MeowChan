@@ -4947,6 +4947,7 @@
     "booru.previewPrivacy.hidden": "Предпросмотр скрыт",
     "booru.previewPrivacy.reveal": "Переместите сюда указатель или удерживайте клавишу {0}, чтобы открыть предпросмотр",
     "booru.previewPrivacy.revealPointer": "Переместите сюда указатель, чтобы открыть предпросмотр",
+    "booru.preview.openRules": "Открыть правила содержимого",
     "booru.shortcuts.select": "Выбрать результат или снять выделение",
     "booru.shortcuts.reveal": "Показать размытый предпросмотр (удерживать)",
     "booru.ui.command.open": "Поиск и наблюдения Booru…",

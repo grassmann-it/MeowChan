@@ -182,7 +182,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _kind.Margin = new Thickness(0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0);
         _sample.AllowsMedia = post => AllowsMedia?.Invoke(post) != false && Treatment?.Invoke(post) != BooruPreviewTreatment.Hide;
         _presentation = new(_image, () => _target is { } target && AllowsMedia?.Invoke(target.Post) != false
-            && Treatment?.Invoke(target.Post) != BooruPreviewTreatment.Hide);
+            && Treatment?.Invoke(target.Post) != BooruPreviewTreatment.Hide, hint: BooruPreviewHint.Badge);
         OpenGallery.Content = new Border
         {
             ClipToBounds = true,

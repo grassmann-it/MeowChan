@@ -4548,6 +4548,7 @@
     "booru.previewPrivacy.hidden": "Anteprima nascosta",
     "booru.previewPrivacy.reveal": "Sposta qui il puntatore o tieni premuto {0} per mostrare l’anteprima",
     "booru.previewPrivacy.revealPointer": "Sposta qui il puntatore per mostrare l’anteprima",
+    "booru.preview.openRules": "Apri le regole dei contenuti",
     "booru.shortcuts.select": "Attiva o disattiva la selezione del risultato",
     "booru.shortcuts.reveal": "Mostra l’anteprima sfocata (tieni premuto)",
     "booru.ui.command.open": "Ricerche e monitoraggi Booru…",

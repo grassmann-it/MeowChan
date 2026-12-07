@@ -142,6 +142,24 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         Margin = new Thickness(WorkspaceMetrics.Space8), IsVisible = false
     };
     private bool _stageOverlays;
+    // Pointer zones at the stage's edges (56 DIP, full height): a click or tap moves to the neighbouring post of this page. They are not
+    // keyboard stops and not in the automation tree (Left/Right and the toolbar reach the same), and they turn no page.
+    internal const double EdgeZoneWidth = 56;
+    private readonly Border _previousZone = EdgeZone("BooruGalleryEdgePrevious", HorizontalAlignment.Left, WorkspaceIcons.ChevronLeft);
+    private readonly Border _nextZone = EdgeZone("BooruGalleryEdgeNext", HorizontalAlignment.Right, WorkspaceIcons.ChevronRight);
+    // The larger version loading: a 2 DIP line at the stage's bottom edge (still under reduced motion); a failure leaves the preview and
+    // shows a warning mark with the reason in its tooltip (the full text is the Details panel's "Shown" fact).
+    private readonly ProgressBar _sampleProgress = new()
+    {
+        Name = "BooruGallerySampleProgress", Height = 2, MinHeight = 0, MinWidth = 0, VerticalAlignment = VerticalAlignment.Bottom,
+        HorizontalAlignment = HorizontalAlignment.Stretch, IsHitTestVisible = false, IsVisible = false, Minimum = 0, Maximum = 1, Value = 1
+    };
+    private readonly Border _sampleWarning = new()
+    {
+        Name = "BooruGallerySampleWarning", HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+        Margin = new Thickness(WorkspaceMetrics.Space8), Padding = new Thickness(WorkspaceMetrics.Space4), IsVisible = false,
+        Background = Brushes.Transparent
+    };
     private BooruSearchView? _resultView;
     private ImmutableArray<BooruResultRowView> _rows = ImmutableArray<BooruResultRowView>.Empty;
     private BooruPostKey? _currentPost;
@@ -169,12 +187,30 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         AutomationProperties.SetAccessibilityView(focusRing, AccessibilityView.Raw);
         _sample.AllowsMedia = post => AllowsMedia?.Invoke(post) != false && Treatment?.Invoke(post) != BooruPreviewTreatment.Hide;
         _presentation = new(_image, () => CurrentRow is { } row && AllowsMedia?.Invoke(row.Post) != false
-            && Treatment?.Invoke(row.Post) != BooruPreviewTreatment.Hide, shortcutContext: CommandCatalog.BooruInlineGallery);
+            && Treatment?.Invoke(row.Post) != BooruPreviewTreatment.Hide, shortcutContext: CommandCatalog.BooruInlineGallery,
+            hint: inline ? BooruPreviewHint.Full : BooruPreviewHint.Pill)
+        {
+            BlurReason = () => CurrentRow is { } row ? this.BlurReason?.Invoke(row.Post) : null,
+            OpenContentRules = () => this.OpenContentRules?.Invoke()
+        };
         _stageActionsHost.Children.AddRange([StageOverlaySurface(), _stageActions]);
         AutomationProperties.SetAutomationId(_stageActionsHost, _stageActionsHost.Name);
         AutomationProperties.SetAutomationId(_stageSelectHost, _stageSelectHost.Name);
         // Focus order on the stage: the stage itself, the selection, the download, the post menu.
         Panel stageContent = new() { Children = { _presentation, _placeholder } };
+        if (inline)
+        {
+            // Siblings above the presentation: moving the pointer into a zone leaves the picture, so a revealed preview blurs again.
+            _previousZone.PointerPressed += (_, e) => MoveByZone(e, -1, _previousZone);
+            _nextZone.PointerPressed += (_, e) => MoveByZone(e, 1, _nextZone);
+            ApplyOverlaySurface(_sampleWarning);
+            _sampleWarning.Child = new TextBlock { Text = "!", FontWeight = FontWeight.Bold, Classes = { "workspace-warning" },
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Width = 16, TextAlignment = TextAlignment.Center };
+            AutomationProperties.SetAutomationId(_sampleWarning, _sampleWarning.Name);
+            AutomationProperties.SetAutomationId(_sampleProgress, _sampleProgress.Name);
+            AutomationProperties.SetAccessibilityView(_sampleProgress, AccessibilityView.Raw);
+            stageContent.Children.AddRange([_previousZone, _nextZone, _sampleProgress, _sampleWarning]);
+        }
         if (inline)
         {
             _toolbar.Select.Margin = new Thickness(WorkspaceMetrics.Space8, 0);
@@ -267,6 +303,48 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         if (returnFocus) FocusStage(WorkspaceFocusInput.Current);
     }
 
+    private static Border EdgeZone(string name, HorizontalAlignment side, string chevron)
+    {
+        IconGlyph icon = new() { Role = chevron, SlotSize = WorkspaceMetrics.ChevronNormal, IsVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        Border zone = new()
+        {
+            Name = name, Width = EdgeZoneWidth, HorizontalAlignment = side, VerticalAlignment = VerticalAlignment.Stretch,
+            Background = Brushes.Transparent, Focusable = false, IsTabStop = false, Child = icon
+        };
+        AutomationProperties.SetAccessibilityView(zone, AccessibilityView.Raw);
+        AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+        // The chevron shows only while the pointer is in the zone (the cursor is made then: it needs the platform's cursor factory).
+        zone.PointerEntered += (_, _) =>
+        {
+            icon.IsVisible = true;
+            zone.Cursor ??= new Cursor(StandardCursorType.Hand);
+        };
+        zone.PointerExited += (_, _) => icon.IsVisible = false;
+        return zone;
+    }
+
+    private void MoveByZone(PointerPressedEventArgs e, int delta, Border zone)
+    {
+        PointerPointProperties point = e.GetCurrentPoint(zone).Properties;
+        if (e.Pointer.Type == PointerType.Mouse && !point.IsLeftButtonPressed) return;
+        e.Handled = true;
+        Move(delta);
+    }
+
+    internal Control PreviousEdgeZone => _previousZone;
+    internal Control NextEdgeZone => _nextZone;
+    internal Control SampleProgress => _sampleProgress;
+    internal Control SampleWarning => _sampleWarning;
+    internal BooruPreviewPresentation Presentation => _presentation;
+
+    /// <summary>An opaque E4 surface with the control radius, for a small overlay that carries its own icon (the tiles' eye badge).</summary>
+    internal static void ApplyOverlaySurface(Border border)
+    {
+        border[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E4");
+        border[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
+    }
+
     /// <summary>E4 at 92 % behind the stage overlays, so their contrast holds on any picture.</summary>
     internal static Border StageOverlaySurface() => new()
     {
@@ -304,6 +382,10 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal Func<string, bool>? IsSelected { get; set; }
     internal Action<string>? SelectionToggled { get; set; }
     internal Action<string>? DownloadRequested { get; set; }
+    /// <summary>Why the post on the stage is blurred (its rating in the warning tone, or preview privacy); named on the stage's chip.</summary>
+    internal Func<BooruPostView, (string Text, bool Warning)?>? BlurReason { get; set; }
+    /// <summary>The shield's command, offered on a hidden preview.</summary>
+    internal Action? OpenContentRules { get; set; }
     internal Action? OpenPostRequested { get; set; }
     internal Action<string>? OpenWindowRequested { get; set; }
     /// <summary>The person moved to another post (the cursor follows).</summary>
@@ -573,10 +655,27 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
             limits.Bytes / (1024 * 1024), limits.MaximumPixels, limits.TimeoutSeconds);
         AutomationProperties.SetHelpText(_stage, line);
         Announce(row, IndexOf(id), _rows.Length, IsSelected?.Invoke(id) == true, limits);
+        PresentStageHints(row, IndexOf(id), limits);
         AutomationProperties.SetName(this, Texts.T("booru.gallery.listName"));
         // A button that became disabled (the first or last post) must not take the keyboard focus with it.
         if (focusedNavigation is { IsEnabled: false }) FocusStage(method);
         StageChanged?.Invoke();
+    }
+
+    /// <summary>The edge zones at the page's ends, the loading line and the failure mark of the larger version.</summary>
+    private void PresentStageHints(BooruResultRowView row, int index, BooruGallerySampleLimits limits)
+    {
+        // At the first or last post the zone is gone: no page change happens through the stage.
+        _previousZone.IsVisible = index > 0;
+        _nextZone.IsVisible = index >= 0 && index < _rows.Length - 1;
+        bool loading = _sample.State == BooruGallerySampleState.Loading;
+        _sampleProgress.IsVisible = loading;
+        _sampleProgress.IsIndeterminate = loading && MeowChan.Desktop.Motion.MotionPolicy.IsFull;
+        bool failed = _sample.State is BooruGallerySampleState.Failed or BooruGallerySampleState.PixelLimit or BooruGallerySampleState.TimedOut;
+        _sampleWarning.IsVisible = failed;
+        string? reason = failed ? BooruGalleryStatus.Shown(row, _picture, _sample.State, limits).Text : null;
+        ToolTip.SetTip(_sampleWarning, reason);
+        AutomationProperties.SetName(_sampleWarning, reason);
     }
 
     /// <summary>One polite sentence per post, selection or failure change; a new preview or sample alone says nothing.</summary>

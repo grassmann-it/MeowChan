@@ -105,4 +105,13 @@ internal sealed partial class BooruWorkbenchView
     }
 
     private BooruPreviewTreatment PreviewTreatment(BooruPostView post) => _model.Search.PreviewTreatment(post);
+
+    /// <summary>The reason the stage's chip names: the rating (questionable and explicit in the warning tone) or preview privacy.</summary>
+    private (string Text, bool Warning)? PreviewBlurReason(BooruPostView post) => _model.Search.PreviewReason(post) switch
+    {
+        BooruPreviewReason.Rating => (BooruText.Rating(post.Rating),
+            post.Rating is MeowChan.PluginSdk.BooruRating.Questionable or MeowChan.PluginSdk.BooruRating.Explicit),
+        BooruPreviewReason.Privacy => (Texts.T("booru.previewPrivacy.toggle"), false),
+        _ => null
+    };
 }

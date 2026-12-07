@@ -1522,9 +1522,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8)
         };
         AutomationProperties.SetAccessibilityView(placeholder, AccessibilityView.Raw);
+        // booru-design-final 3.4: a masked tile or row shows only the eye badge; its sentence is the tooltip and the name.
         BooruPreviewPresentation presentation = new(image, () =>
             _resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? current) && current.Row is { } bound
-            && PreviewTreatment(bound.Post) != BooruPreviewTreatment.Hide);
+            && PreviewTreatment(bound.Post) != BooruPreviewTreatment.Hide, hint: BooruPreviewHint.Badge);
         TileLoadingSkeleton skeleton = new();
         Panel placeholderHost = new() { Children = { skeleton, placeholder } };
         ResultPreview preview = new(frame, image, presentation, placeholderHost, skeleton, placeholder, decodeWidth);

@@ -4712,6 +4712,7 @@
     "booru.previewPrivacy.hidden": "预览已隐藏",
     "booru.previewPrivacy.reveal": "将指针移到此处或按住 {0} 以显示预览",
     "booru.previewPrivacy.revealPointer": "将指针移到此处以显示预览",
+    "booru.preview.openRules": "打开内容规则",
     "booru.shortcuts.select": "切换结果选中状态",
     "booru.shortcuts.reveal": "显示模糊预览（按住）",
     "booru.ui.command.open": "Booru 搜索和监视…",

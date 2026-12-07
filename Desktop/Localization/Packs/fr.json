@@ -4921,6 +4921,7 @@
     "booru.previewPrivacy.hidden": "Aperçu masqué",
     "booru.previewPrivacy.reveal": "Déplacez le pointeur ici ou maintenez {0} enfoncée pour dévoiler l’aperçu",
     "booru.previewPrivacy.revealPointer": "Déplacez le pointeur ici pour dévoiler l’aperçu",
+    "booru.preview.openRules": "Ouvrir les règles de contenu",
     "booru.shortcuts.select": "Basculer la sélection du résultat",
     "booru.shortcuts.reveal": "Dévoiler l’aperçu flouté (maintenir enfoncé)",
     "booru.ui.command.open": "Recherches et suivis Booru…",

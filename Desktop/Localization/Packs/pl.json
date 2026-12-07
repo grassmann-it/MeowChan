@@ -4580,6 +4580,7 @@
     "booru.previewPrivacy.hidden": "Podgląd ukryty",
     "booru.previewPrivacy.reveal": "Przesuń tutaj wskaźnik lub przytrzymaj {0}, aby odsłonić podgląd",
     "booru.previewPrivacy.revealPointer": "Przesuń tutaj wskaźnik, aby odsłonić podgląd",
+    "booru.preview.openRules": "Otwórz reguły treści",
     "booru.shortcuts.select": "Przełącz zaznaczenie wyniku",
     "booru.shortcuts.reveal": "Odsłoń rozmyty podgląd (przytrzymaj)",
     "booru.ui.command.open": "Wyszukiwanie i obserwacje Booru…",

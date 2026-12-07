@@ -49,6 +49,12 @@ internal sealed partial class BooruWorkbenchView
     {
         _gallery.AllowsMedia = _model.Search.IsMediaAllowed;
         _gallery.Treatment = PreviewTreatment;
+        _gallery.BlurReason = PreviewBlurReason;
+        _gallery.OpenContentRules = () =>
+        {
+            if (!_closed && _contentRules.IsEffectivelyVisible && _contentRules.IsEffectivelyEnabled
+                && _model.Services.Content is not null) EditContent?.Invoke();
+        };
         _gallery.Samples = () => _model.Search.Samples;
         _gallery.SampleSettings = ReadGallerySampleSettings;
         _gallery.IsSelected = postId => _selectedResults.Contains(postId);

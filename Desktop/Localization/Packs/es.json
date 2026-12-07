@@ -4921,6 +4921,7 @@
     "booru.previewPrivacy.hidden": "Vista previa oculta",
     "booru.previewPrivacy.reveal": "Mueve el puntero aquí o mantén pulsada la tecla {0} para revelar la vista previa",
     "booru.previewPrivacy.revealPointer": "Mueve el puntero aquí para revelar la vista previa",
+    "booru.preview.openRules": "Abrir reglas de contenido",
     "booru.shortcuts.select": "Alternar la selección del resultado",
     "booru.shortcuts.reveal": "Revelar la vista previa borrosa (mantener pulsado)",
     "booru.ui.command.open": "Búsqueda y seguimientos de Booru…",

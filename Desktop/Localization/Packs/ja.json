@@ -4712,6 +4712,7 @@
     "booru.previewPrivacy.hidden": "プレビューは非表示です",
     "booru.previewPrivacy.reveal": "ここにポインターを移動するか、{0} を押し続けてプレビューを表示",
     "booru.previewPrivacy.revealPointer": "ここにポインターを移動してプレビューを表示",
+    "booru.preview.openRules": "コンテンツルールを開く",
     "booru.shortcuts.select": "検索結果の選択を切り替える",
     "booru.shortcuts.reveal": "ぼかしたプレビューを表示（長押し）",
     "booru.ui.command.open": "Booru の検索と監視…",

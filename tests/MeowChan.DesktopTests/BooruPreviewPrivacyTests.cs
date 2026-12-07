@@ -14,6 +14,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 
@@ -249,6 +250,146 @@ public sealed class BooruPreviewPrivacyTests
             }
             finally { owner.Close(); }
         });
+
+    // booru-design-final 3.4 (commit 6): the stage's chip names reason and key; the edge zones move posts with the pointer only, leave
+    // the automation tree alone, and both entering a zone and a move under a standing pointer leave the shown preview blurred.
+    [Fact]
+    public void StageEdgeZonesMovePostsKeepTheBlurAndStayOutOfTheAutomationTree() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 1, perPage: 3);
+        using BooruPage page = new(MaskedServices(harness));
+        Window window = new() { Content = page, Width = 1280, Height = 720 };
+        window.Show();
+        try
+        {
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            Assert.True(page.View.OpenGallery("101"));
+            ContextGestures.Settle(window);
+            BooruGalleryPanel gallery = page.View.Gallery;
+            BooruPreviewPresentation stage = gallery.Presentation;
+            Border picture = Assert.IsType<Border>(stage.Children[0]);
+            Assert.Equal(BooruPreviewHint.Full, stage.Hint);
+            Assert.IsType<BlurEffect>(picture.Effect);
+            Control chip = Assert.Single(stage.GetVisualDescendants().OfType<Control>(), control => control.Name == "BooruPreviewChip");
+            Assert.True(chip.IsEffectivelyVisible);
+            Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(chip));
+            Assert.StartsWith(Texts.T("booru.previewPrivacy.toggle") + " · ", stage.HintText);
+
+            Control previous = gallery.PreviousEdgeZone, next = gallery.NextEdgeZone;
+            Assert.False(previous.IsVisible);
+            Assert.True(next.IsVisible);
+            foreach (Control zone in new[] { previous, next })
+            {
+                Assert.False(zone.Focusable);
+                Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(zone));
+            }
+
+            Point center = stage.TranslatePoint(new Point(stage.Bounds.Width / 2, stage.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(center);
+            window.MouseMove(center + new Point(10, 0));
+            Assert.Null(picture.Effect);
+            Assert.False(chip.IsEffectivelyVisible);
+            Point inNext = next.TranslatePoint(new Point(next.Bounds.Width / 2, next.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(inNext);
+            Assert.IsType<BlurEffect>(picture.Effect);
+
+            window.MouseDown(inNext, MouseButton.Left);
+            window.MouseUp(inNext, MouseButton.Left);
+            ContextGestures.Settle(window);
+            Assert.Equal("102", gallery.CurrentPostId);
+            Assert.IsType<BlurEffect>(picture.Effect);
+            Assert.True(previous.IsVisible);
+            Assert.Single(harness.Search.Searches);
+
+            // Reveal on the picture, then move by key with the pointer standing still: the next post stays blurred.
+            window.MouseMove(center);
+            window.MouseMove(center + new Point(10, 0));
+            Assert.Null(picture.Effect);
+            Assert.True(gallery.Stage.Focus());
+            gallery.Stage.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right, Source = gallery.Stage });
+            ContextGestures.Settle(window);
+            Assert.Equal("103", gallery.CurrentPostId);
+            Assert.IsType<BlurEffect>(picture.Effect);
+            // The last post: no zone forwards, so the stage never turns a page.
+            Assert.False(next.IsVisible);
+            Assert.Single(harness.Search.Searches);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void AHiddenStagePreviewShowsNoPictureAndOffersTheContentRules() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Search.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, number, true, BooruUiFixtures.Post("101", rating: MeowChan.PluginSdk.BooruRating.Questionable))));
+        BooruContentSettings rules = new BooruContentSettings(BooruPostClaimRating.Explicit, string.Empty, [])
+            { SensitivePreviewTreatment = BooruPreviewTreatment.Hide };
+        BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, rules, new BooruContentFilter(1, rules)));
+        using BooruPage page = new(new BooruWorkbenchServices(harness.Search, harness.Queue, harness.Watchers, harness.Previews,
+            harness.Clock) { Content = content });
+        int opened = 0;
+        page.View.EditContent = () => opened++;
+        Window window = new() { Content = page, Width = 1280, Height = 720 };
+        window.Show();
+        try
+        {
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            Assert.True(page.View.OpenGallery("101"));
+            ContextGestures.Settle(window);
+            BooruPreviewPresentation stage = page.View.Gallery.Presentation;
+            Assert.Equal(BooruPreviewTreatment.Hide, stage.Treatment);
+            Assert.False(Assert.IsType<Border>(stage.Children[0]).IsVisible);
+            Control hidden = Assert.Single(stage.GetVisualDescendants().OfType<Control>(), control => control.Name == "BooruPreviewHidden");
+            Assert.True(hidden.IsEffectivelyVisible);
+            Assert.Contains(hidden.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("booru.previewPrivacy.hidden"));
+            Button rulesButton = Assert.Single(stage.GetVisualDescendants().OfType<Button>(), button => button.Name == "BooruPreviewOpenRules");
+            Assert.True(rulesButton.IsEffectivelyVisible);
+            ContextGestures.Click(rulesButton);
+            Assert.Equal(1, opened);
+            Assert.False(page.View.Gallery.HasDecodedPictureForTests);
+        }
+        finally { window.Close(); }
+    });
+
+    // booru-design-final 3.4: a masked tile shows the eye badge only; its sentence is the tooltip and the name, never text on the picture.
+    [Fact]
+    public void TwentyBlurredTilesShowNoHintTextOnTheirPictures() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 1, perPage: 20);
+        using BooruPage page = new(MaskedServices(harness));
+        Window window = new() { Content = page, Width = 1600, Height = 900 };
+        window.Show();
+        try
+        {
+            page.View.SetResultView(BooruResultView.Grid, save: false);
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            BooruComponentDispatcher.WaitUntil(() =>
+            {
+                ContextGestures.Settle(window);
+                return page.GetVisualDescendants().OfType<BooruPreviewPresentation>().Count(p => p.Treatment == BooruPreviewTreatment.Blur) == 20;
+            }, "twenty masked tiles");
+            BooruPreviewPresentation[] tiles = page.GetVisualDescendants().OfType<BooruPreviewPresentation>()
+                .Where(preview => preview.Treatment == BooruPreviewTreatment.Blur).ToArray();
+            Assert.All(tiles, tile =>
+            {
+                Assert.Equal(BooruPreviewHint.Badge, tile.Hint);
+                Assert.DoesNotContain(tile.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && !string.IsNullOrEmpty(text.Text));
+                Assert.True(Assert.Single(tile.GetVisualDescendants().OfType<Control>(), control => control.Name == "BooruPreviewBadge").IsEffectivelyVisible);
+                Assert.False(string.IsNullOrEmpty(Assert.IsType<string>(ToolTip.GetTip(tile))));
+                Assert.Equal(ToolTip.GetTip(tile), AutomationProperties.GetName(tile));
+            });
+        }
+        finally { window.Close(); }
+    });
 
     private static BooruWorkbenchServices MaskedServices(BooruUiHarness harness)
     {
