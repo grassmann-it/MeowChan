@@ -75,9 +75,9 @@ internal static class QuickTagKeys
             navigation, bindings ?? EffectiveShortcutBindings.Build(platform: platform));
 
     internal static QuickTagKeyRoute Route(KeyEventArgs press, QuickTagFocus focus, bool listOpen, bool fieldEmpty,
-        bool navigation, EffectiveShortcutBindings bindings)
+        bool navigation, EffectiveShortcutBindings bindings, bool commands = true)
     {
-        QuickTagKeyRoute command = RouteCommand(press, focus, listOpen, fieldEmpty, navigation, bindings);
+        QuickTagKeyRoute command = RouteCommand(press, focus, listOpen, fieldEmpty, navigation, bindings, commands: commands);
         if (command.Action != QuickTagKeyAction.None) return command;
         Key key = press.Key;
         KeyModifiers modifiers = press.KeyModifiers;
@@ -129,12 +129,12 @@ internal static class QuickTagKeys
 
     /// <summary>All rebindable quick-tag actions resolve from the same snapshot as the shortcut table.</summary>
     internal static QuickTagKeyRoute RouteCommand(KeyEventArgs press, QuickTagFocus focus, bool listOpen,
-        bool fieldEmpty, bool navigation, EffectiveShortcutBindings bindings)
+        bool fieldEmpty, bool navigation, EffectiveShortcutBindings bindings, string? context = null, bool commands = true)
     {
-        if (focus == QuickTagFocus.Field && FieldOwnsCharacter(press, bindings.Platform)) return QuickTagKeyRoute.None;
+        if (!commands || focus == QuickTagFocus.Field && FieldOwnsCharacter(press, bindings.Platform)) return QuickTagKeyRoute.None;
         foreach (string id in QuickTagCommands.All)
         {
-            if (!bindings.Matches(press, id) || GalleryTagPanelCommands.RouteOf(id) is not { } route) continue;
+            if (!bindings.Matches(press, id, context ?? EffectiveShortcutBindings.CurrentKeyContext) || GalleryTagPanelCommands.RouteOf(id) is not { } route) continue;
             if (route.Action == QuickTagKeyAction.Undo && focus == QuickTagFocus.Field && !fieldEmpty) return QuickTagKeyRoute.None;
             bool moves = route.Action is QuickTagKeyAction.Next or QuickTagKeyAction.Previous or QuickTagKeyAction.MarkNext
                 or QuickTagKeyAction.UnmarkPrevious or QuickTagKeyAction.CommitAndNext or QuickTagKeyAction.CopyPrevious
@@ -147,7 +147,8 @@ internal static class QuickTagKeys
 
     // Option-number can produce text even when the platform leaves KeySymbol empty.
     internal static bool FieldOwnsCharacter(KeyEventArgs press, ShortcutPlatform platform) =>
-        TextEntryKeys.TypesText(press)
+        TextEntryKeys.TypesText(press, platform)
+        || press.Key == Key.Space && press.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift
         || EffectiveShortcutBindings.IsSingleCharacterKey(new ShortcutGesture(press.Key.ToString(), ModifierNames(press.KeyModifiers)))
         || platform == ShortcutPlatform.MacOS && press.Key is >= Key.D0 and <= Key.D9
             && press.KeyModifiers is KeyModifiers.Alt or (KeyModifiers.Alt | KeyModifiers.Shift);
@@ -1652,14 +1653,18 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             && this.IsVisualAncestorOf(focused)
             && focused.GetSelfAndVisualDescendants().OfType<TextPresenter>().Any(presenter => !string.IsNullOrEmpty(presenter.PreeditText));
 
+    internal bool HostRoutesCommands { get; set; }
+
     private void OnKey(object? sender, KeyEventArgs e)
     {
         if (e.Handled || ShortcutService.IsCapturing || FocusedEditorHasComposition()) return;
         if (_sidebarDock?.IsKeyboardFocusWithin == true) return;
         if (_sidebarSections != null && e.Key == Key.Tab) return;
-        QuickTagKeyRoute route = QuickTagKeys.Route(e, FocusZone(), _input.HasSuggestionList,
-            string.IsNullOrEmpty(_input.Text), NavigationEnabled, ShortcutService.Current);
-        if (Execute(route)) e.Handled = true;
+        QuickTagFocus focus = FocusZone();
+        QuickTagKeyRoute route = QuickTagKeys.Route(e, focus, _input.HasSuggestionList,
+            string.IsNullOrEmpty(_input.Text), NavigationEnabled, ShortcutService.Current, commands: !HostRoutesCommands);
+        if (Execute(route) || focus is QuickTagFocus.Suggestions or QuickTagFocus.Assigned && TagKeyScope.ChipOwnsCharacter(e, _platform))
+            e.Handled = true;
     }
 
     /// <summary>Carries out a routed key; false when the key is not the surface's (it then goes on to the focused control).</summary>

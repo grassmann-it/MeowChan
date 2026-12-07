@@ -104,6 +104,7 @@ internal sealed partial class GalleryViewer
         else controller = GalleryTagPanelController.Create(owner, entry, _marks, AllowsMedia);
         QuickTagSurface surface = new(controller.Session, owner.Options, TagPanelName)
         {
+            HostRoutesCommands = true,
             NavigationEnabled = true,
             FillSuggestions = true,
             ReadSourceTags = owner.ReadSourceTags,
@@ -484,12 +485,46 @@ internal sealed partial class GalleryViewer
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "gallery.decision")) { /* Logged and shown. */ }
     }
 
-    private bool QuickTagFieldOwnsKey(KeyEventArgs e)
+    private bool TagScopeActive => _contextOpen && _tagPanelOpen && _sidePanel.Segment == GallerySidePanelSegment.Tags
+        && _tagSurface is { IsEffectivelyVisible: true };
+
+    private IdentitySuggestionBox? FocusedTagInput => _tagSurface is { Input.IsKeyboardFocusWithin: true } surface ? surface.Input
+        : _threadSection?.Input is { IsKeyboardFocusWithin: true } thread ? thread : null;
+
+    private TagKeyLayer TagLayer => FocusedTagInput != null ? TagKeyLayer.Field
+        : _tagSurface?.FocusZone() switch
+        {
+            QuickTagFocus.Suggestions => TagKeyLayer.Strip,
+            QuickTagFocus.Assigned => TagKeyLayer.Chip,
+            _ => TagKeyLayer.Picture
+        };
+
+    private bool QuickTagFieldOwnsKey(KeyEventArgs e) => TagScopeActive && FocusedTagInput is { } input
+        && TagKeyScope.FieldOwnsKey(e, string.IsNullOrEmpty(input.Text), input.IsComposing,
+            input.HasSuggestionList, ShortcutService.Current.Platform);
+
+    private bool RouteWritingLayerKey(KeyEventArgs e, TagKeyDecision decision)
     {
-        IdentitySuggestionBox? input = _tagSurface is { Input.IsKeyboardFocusWithin: true } surface
-            ? surface.Input : _threadSection?.Input;
-        return input is { IsKeyboardFocusWithin: true }
-            && (input.IsComposing || QuickTagKeys.FieldOwnsCharacter(e, ShortcutService.Current.Platform));
+        switch (decision.Action)
+        {
+            case TagKeyAction.Rating:
+                if (_ratingAvailable) RequestRating(decision.Stars == 0 ? null : decision.Stars);
+                break;
+            case TagKeyAction.Playback:
+                ToggleTaggingPlayback();
+                break;
+            case TagKeyAction.Walk:
+                ExecuteTagWalkCommand(decision.CommandId!);
+                break;
+            case TagKeyAction.QuickTag:
+                if (decision.Route.Action != QuickTagKeyAction.ApplyStamp || !RouteGalleryStampKey(e))
+                    _tagSurface!.Execute(decision.Route);
+                break;
+            default:
+                return false;
+        }
+        e.Handled = true;
+        return true;
     }
 
     // The button and the effective shortcut toggle the section independently of which field has focus.

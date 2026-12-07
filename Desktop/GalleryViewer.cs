@@ -2102,7 +2102,12 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         // The panel handle owns its arrow keys: the gallery must not page while the splitter resizes the panel.
         if ((_panelSplitter.IsFocused || _overlayGrip.IsFocused) && e.KeyModifiers == KeyModifiers.None && (e.Key == Key.Left || e.Key == Key.Right)) return;
         if (QuickTagFieldOwnsKey(e)) return;
-        if (RevealForKeyboard(e)) return;
+        TagKeyLayer tagLayer = TagLayer;
+        IdentitySuggestionBox? tagInput = FocusedTagInput;
+        TagKeyDecision tagKey = TagKeyScope.Classify(TagScopeActive, tagLayer, string.IsNullOrEmpty(tagInput?.Text),
+            tagInput?.IsComposing == true, tagInput?.HasSuggestionList == true, e, ShortcutService.Current,
+            _shortcutContext, walkActive: _tagging != null);
+        if ((!TagScopeActive || tagLayer == TagKeyLayer.Picture) && RevealForKeyboard(e)) return;
         if (CommandBindings.Matches(e, "window.fullscreen")) { FullscreenRequested?.Invoke(); e.Handled = true; return; }
         if (CommandBindings.Matches(e, "viewer.shortcut-help"))
         { RequestShortcutHelp(); e.Handled = true; return; }
@@ -2124,12 +2129,20 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             ConsumeContextKey(e, _mediaMenuPresenter.Menu);
             return;
         }
+        if (TagScopeActive && tagLayer != TagKeyLayer.Picture)
+        {
+            if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && TryDismissThreadTagSection()) e.Handled = true;
+            else RouteWritingLayerKey(e, tagKey);
+            return;
+        }
         if (RouteDecisionRowKey(e)) return; // the stars of the panel rove with the arrows and Esc returns to the picture
         // The tagging mode's card keys are the bare digits 1 to 5 while the cards are shown: they come before the rating's 1 to 5 (Lightroom keys).
         if (_tagging != null && _cardsOn && _tagSurface?.IsKeyboardFocusWithin != true && RouteCardKey(e)) return;
-        if (_tagSurface?.Input.IsKeyboardFocusWithin != true
-            && (ReferenceEquals(routingOwner, _nativeVideoOverlay) ? _nativeRatingRouter : _ratingRouter)?.Route(e) == true) return;
+        if ((ReferenceEquals(routingOwner, _nativeVideoOverlay) ? _nativeRatingRouter : _ratingRouter)?.Route(e) == true) return;
         if (_contextOpen && _sidePanel.RouteSegmentKey(e)) return;
+        if (TagScopeActive && tagKey.Action is TagKeyAction.Walk or TagKeyAction.Playback
+            && (IsGalleryShortcutInput(e) || tagKey.Action == TagKeyAction.Walk && e.KeyModifiers != KeyModifiers.None)
+            && RouteWritingLayerKey(e, tagKey)) return;
         if (_tagging != null && RouteTaggingKey(e)) return; // the tagging mode's keys come first (PT3)
         if (_tagPanelOpen && RouteTagPanelKey(e)) return;
         if (TryMoveToTrashKey(e)) return;
