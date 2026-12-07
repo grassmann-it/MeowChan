@@ -83,7 +83,9 @@ public sealed class DownloadsInspectorCopyTests
             Assert.False(oldWrite.IsCompleted);
             fixture.Select(2);
             Assert.False(copyFolder.IsEnabled);
-            Assert.Equal("No download folder", fixture.Find<SelectableTextBlock>("InspectorDirectory").Text);
+            Assert.False(copyFolder.IsEffectivelyVisible);
+            Assert.False(fixture.Find<TextBlock>("InspectorDirectoryLabel").IsEffectivelyVisible);
+            Assert.False(fixture.Find<SelectableTextBlock>("InspectorDirectory").IsEffectivelyVisible);
             Assert.False(folderStatus.IsVisible);
             pending.SetResult();
             await oldWrite;
@@ -102,6 +104,16 @@ public sealed class DownloadsInspectorCopyTests
                 Assert.Equal(Texts.T("action.copyUrl"), AutomationProperties.GetName(copyUrl));
                 Assert.Equal(Texts.T("detail.copyDirectory"), AutomationProperties.GetName(copyFolder));
                 Assert.Equal(Texts.T("detail.urlCopied"), urlStatus.Text);
+                Point rightEdge = copyUrl.TranslatePoint(new Point(copyUrl.Bounds.Width, 0), panel)!.Value;
+                Assert.InRange(rightEdge.X, copyUrl.Bounds.Width, panel.Bounds.Width + 1);
+                Assert.False(copyFolder.IsEffectivelyVisible);
+            }
+            fixture.Select(1);
+            foreach (string language in Texts.BundledPackCodes().Concat(new[] { "de", "en" }))
+            {
+                Texts.SetLanguage(language);
+                fixture.Layout();
+                Assert.True(copyFolder.IsEffectivelyVisible);
                 Point rightEdge = copyFolder.TranslatePoint(new Point(copyFolder.Bounds.Width, 0), panel)!.Value;
                 Assert.InRange(rightEdge.X, copyFolder.Bounds.Width, panel.Bounds.Width + 1);
             }

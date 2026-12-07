@@ -119,9 +119,12 @@ public partial class MainWindow
         IconButtons.WithText(InspectorMediaShowAll, CommandCatalog.Get("thread.show-in-media").Icon);
         InspectorInfoTabLabel.Text = Texts.T("detail.infoTab");
         AutomationProperties.SetName(InspectorInfoTab, InspectorInfoTabLabel.Text);
-        CommandBindings.ApplyLabeled(InspectorInfoRules, "rules.edit-scope", CommandCatalog.Label("rules.edit-scope"));
+        CommandBindings.ApplyLabeled(InspectorInfoRules, "rules.edit-scope", CommandCatalog.Label("rules.edit-scope"),
+            describe: null, wrapLabel: true);
         IconButtons.WithText(InspectorInfoWatchSettings, "sliders");
         InspectorInfoWatchSettings.Content = Texts.T("detail.watchSettings");
+        ToolTip.SetTip(InspectorInfoWatchSettings, InspectorInfoWatchSettings.Content);
+        AutomationProperties.SetName(InspectorInfoWatchSettings, Texts.T("detail.watchSettings"));
         AutomationProperties.SetName(InspectorPreviewTabs, Texts.T("detail.previewTabs"));
         InspectorMediaShowAll.Content = Texts.T("detail.showAll");
         ToolTip.SetTip(InspectorMediaShowAll, Texts.T("detail.showAll"));

@@ -62,6 +62,7 @@ public partial class MainWindow
         InitializeInspectorMedia();
         InitializeInspectorActions();
         InspectorSourceStatusRow.SizeChanged += OnInspectorStatusRowSizeChanged;
+        InspectorLayout.SizeChanged += OnInspectorInfoSizeChanged;
         ApplyWorkspacePreferences();
         InitializeWindowPreferences();
         InstallMacMenu();
@@ -91,6 +92,7 @@ public partial class MainWindow
         ClearInspectorPreviews();
         WorkspaceHeader.SizeChanged -= OnWorkspaceHeaderSizeChanged;
         InspectorSourceStatusRow.SizeChanged -= OnInspectorStatusRowSizeChanged;
+        InspectorLayout.SizeChanged -= OnInspectorInfoSizeChanged;
         DisposeFooterDisplays();
         StopSpeedSampling();
         DisposeWorkspacePages();
@@ -540,7 +542,6 @@ public partial class MainWindow
         InspectorActionRow.IsVisible = true;
         bool isThread = selected is ThreadRow;
         RefreshInspectorLocalActions(single ? selected as ThreadRow : null);
-        WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (_inspectorSourceDetailsOpen || !isThread));
         InspectorMediaSection.IsVisible = isThread || problems.Length > 0;
         InspectorProgress.IsVisible = InspectorProgressBar.IsVisible = isThread;
         InspectorStatusSlot.IsVisible = single;
@@ -576,15 +577,17 @@ public partial class MainWindow
         InspectorSource.IsVisible = single;
         SetInspectorTip(InspectorSource, source);
         SetInspectorText(InspectorStatus, status);
-        InspectorInfoStatusHeading.IsVisible = InspectorInfoStatus.IsVisible = single && isThread;
-        SetInspectorText(InspectorInfoStatus, status);
         SetInspectorTip(InspectorStatusChip, string.IsNullOrWhiteSpace(context) ? status : status + Environment.NewLine + context);
         SetInspectorStatusTone(error.Length > 0, single ? selected as ThreadRow : null);
         BindInspectorCopyValues(single ? selected : null, single ? url : null, single ? directory : null);
+        SetInspectorInfoFact(InspectorInfoBoard, single && selected is ThreadRow boardSource ? boardSource.SourceBoard : null);
+        WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (_inspectorSourceDetailsOpen || !isThread)
+            && (isThread || InspectorUrlRow.IsVisible || InspectorDirectoryRow.IsVisible));
 
         SetInspectorText(InspectorContext, context);
         SetInspectorTip(InspectorContext, context.Length > 0 ? context : null);
         InspectorContext.IsVisible = !string.IsNullOrWhiteSpace(context);
+        UpdateInspectorInfoSectionsLayout();
         RefreshInspectorOptions(threads, boards.Length, problems.Length > 0 && problemThread?.CanRetryMedia == true);
 
         bool canCheck = isThread
