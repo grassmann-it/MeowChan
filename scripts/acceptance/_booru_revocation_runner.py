@@ -277,8 +277,7 @@ def _run_app(
         str(min(45.0, max(20.0, timeout_s - 20.0))),
         "--dwell",
         str(dwell_s),
-        "--app-arg",
-        "--accept-bundled-plugins",
+        "--app-arg=--accept-bundled-plugins",
     ]
     if screenshot_dir is not None:
         cmd.extend(["--screenshot-dir", str(screenshot_dir)])
@@ -347,6 +346,7 @@ def run_acceptance(args: argparse.Namespace) -> int:
             DownloadsPaused=True,
             LastExportDirectory=str(export_out),
         )
+        h.write_ready_profile_manifest(profile, downloads)
         r_boot = _run_app(app_bin, profile, logs_dir / "00-bootstrap.log", timeout_s=args.timeout, dwell_s=4.5)
         artifacts.append(str(logs_dir / "00-bootstrap.log"))
 

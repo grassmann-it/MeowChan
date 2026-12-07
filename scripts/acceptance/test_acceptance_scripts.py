@@ -213,6 +213,26 @@ print(json.dumps({
         self.assertEqual(len(data["tok_a1"]), 67)
         self.assertEqual(data["tok_a1"], data["tok_a2"])
 
+    def test_relocation_token_uses_pal_device_and_inode(self) -> None:
+        status = self.tmp.stat()
+        token = h.capture_relocation_token(self.tmp)
+        self.assertEqual([status.st_dev, status.st_ino, 0, 0], [int(field, 16) for field in token.split("-")])
+        link = self.tmp / "linked-directory"
+        link.symlink_to(self.tmp, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            h.capture_relocation_token(link)
+
+    def test_ready_profile_manifest_names_the_real_profile_and_download_root(self) -> None:
+        downloads = self.tmp / "downloads"
+        h.write_settings_json(self.tmp, downloads)
+        identity_path, manifest_path = h.write_ready_profile_manifest(self.tmp, downloads)
+        identity = json.loads(identity_path.read_text(encoding="utf-8"))
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(identity["id"], manifest["profileId"])
+        self.assertEqual("ready", manifest["state"])
+        self.assertEqual([str(downloads)], manifest["externalMediaRoots"])
+        self.assertEqual(13, manifest["parts"]["archive.db"]["version"])
+
     def test_drive_switch_and_booru_json_schemas(self) -> None:
         # 1. Relocation journal schema & DownloadRootBinding key
         profile = self.tmp / "prof"
