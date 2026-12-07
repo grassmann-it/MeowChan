@@ -787,6 +787,7 @@ public partial class MainWindow
     private void RenderDownloadsWatcherInspector()
     {
         if (!DownloadsWatcherTabShowing || !WorkspaceInspector.IsVisible) return;
+        RefreshDownloadsDetailsNavigation();
         if (SelectedDownloadsWatcher is not { } selected || FindDownloadsWatcher(selected, selected.Owner.Model.View) is not { } row)
         {
             _downloadsWatcherDetailsMenu?.Close();
@@ -806,7 +807,9 @@ public partial class MainWindow
         InspectorEmptyState.IsVisible = false;
         InspectorHeading.IsVisible = false;
         DownloadsWatcherHeading.IsVisible = true;
-        DownloadsWatcherActions.IsVisible = InspectorPreviewHeader.IsVisible = true;
+        DownloadsWatcherActions.IsVisible = !_downloadsDetailsBar
+            && !ReferenceEquals(DownloadsWatcherPrimaryActions.Parent, DownloadsWatcherHeaderActions);
+        InspectorPreviewHeader.IsVisible = !_downloadsDetailsBar;
         RenderDownloadsWatcherDetails(selected, row);
     }
 
@@ -817,7 +820,7 @@ public partial class MainWindow
         if (DownloadsWatcherQuery.Text != watcher.Query)
         {
             DownloadsWatcherQuery.Text = watcher.Query;
-            ToolTip.SetTip(DownloadsWatcherQuery, watcher.Query);
+            ToolTip.SetTip(DownloadsWatcherQuery, watcher.Query + Environment.NewLine + selected.Source);
         }
         if (DownloadsWatcherStatus.Text != selected.Status)
         {
@@ -857,7 +860,7 @@ public partial class MainWindow
                 finding.Name, finding.Detail, finding.Attempts, finding.FailedAt, finding.Source, Finding: finding)).ToArray() ?? []
             : [];
         ShowInspectorProblems(problems, watcherDetailsCurrent: HasDownloadsWatcherDetails(selected));
-        DownloadsWatcherInspector.IsVisible = ActiveInspectorTab != InspectorDetailTab.Problems;
+        DownloadsWatcherInspector.IsVisible = !_downloadsDetailsBar && ActiveInspectorTab != InspectorDetailTab.Problems;
         DownloadsWatcherInfoBody.IsVisible = ActiveInspectorTab == InspectorDetailTab.Info;
         DownloadsWatcherResultsBody.IsVisible = ActiveInspectorTab is InspectorDetailTab.Posts or InspectorDetailTab.Media;
         SetInspectorText(DownloadsWatcherReason, string.Join(Environment.NewLine, reasons));
@@ -1301,14 +1304,20 @@ public partial class MainWindow
             if (DownloadsWatcherActionProblem(source, row, WatcherAction.PauseUntilTomorrow) is null)
                 yield return WatcherAction.PauseUntilTomorrow;
         }
-        if (!row.ConfirmingRemoval && DownloadsWatcherActionProblem(source, row, WatcherAction.Remove) is null)
+        if (ReferenceEquals(DownloadsWatcherPrimaryActions.Parent, DownloadsWatcherHeaderActions))
+        {
+            if (DownloadsWatcherActionProblem(source, row, WatcherAction.OpenBooru) is null) yield return WatcherAction.OpenBooru;
+            if (DownloadsWatcherActionProblem(source, row, WatcherAction.OpenLatestLocal) is null) yield return WatcherAction.OpenLatestLocal;
+        }
+        if (!_downloadsDetailsBar && ActiveInspectorTab != InspectorDetailTab.Problems && !row.ConfirmingRemoval
+            && DownloadsWatcherActionProblem(source, row, WatcherAction.Remove) is null)
             yield return WatcherAction.Remove;
     }
 
     private ContextMenuBuilder? ComposeDownloadsWatcherDetailsMenu(WatcherRow target)
     {
         BooruWatcherListView view = target.Owner.Model.View;
-        if (!DownloadsWatcherInspector.IsEffectivelyVisible || DownloadsWatcherUnavailable(target, view) is not null
+        if (!DownloadsWatcherMore.IsEffectivelyVisible || DownloadsWatcherUnavailable(target, view) is not null
             || FindDownloadsWatcher(target, view) is not { } row) return null;
 
         long revision = _downloadsWatcherNavigationRevision;
@@ -1317,7 +1326,7 @@ public partial class MainWindow
         {
             void Run()
             {
-                if (revision == _downloadsWatcherNavigationRevision && DownloadsWatcherInspector.IsEffectivelyVisible
+                if (revision == _downloadsWatcherNavigationRevision && DownloadsWatcherMore.IsEffectivelyVisible
                     && SelectedDownloadsWatcher is { } selected && selected.Key == target.Key && ReferenceEquals(selected.Owner, target.Owner)
                     && FindDownloadsWatcher(target, target.Owner.Model.View) is { } current
                     && DownloadsWatcherDetailActions(target.Owner, current).Contains(action))

@@ -157,8 +157,9 @@ internal sealed class InspectorRecentPostList : ListBox
     }
 
     /// <summary>The height an opened post's large image may take (a share of the visible list) and the thumbnails in its strip.</summary>
-    private (double MaxHeight, int Strip) MediaLimits() =>
-        (InspectorPostMediaLayout.MaximumHeight(ScrollViewport, _mediaHeightPercent), _mediaStrip);
+    private (double MaxHeight, int Strip) MediaLimits(double headerHeight) =>
+        (InspectorPostMediaLayout.InlineHeight(ScrollViewport > 0 ? ScrollViewport : Bounds.Height,
+            headerHeight, _mediaHeightPercent), _mediaStrip);
 
     internal Func<GalleryEntry, bool>? PreviewAllowed { get; set; }
     private int _maximumPreviewPixels = Config.SidebarPreviewMaximumPixelsDefault;
@@ -494,6 +495,8 @@ internal sealed class InspectorRecentPostList : ListBox
         OpenActions.Start(() => PreloadNextAsync(entries[0], box, scaling, request), "inspector.post-media-preload");
     }
 
+    private const double MinimumPostTextWidth = 160;
+
     private static bool MediaBesideText(double width, bool hasBoth) => hasBoth && width >= 440 && double.IsFinite(width);
 
     private (Size Box, double Scaling) PreloadBox(IReadOnlyList<GalleryEntry> entries, bool hasText)
@@ -503,11 +506,11 @@ internal sealed class InspectorRecentPostList : ListBox
             Size paneCell = InspectorPostMediaLayout.ArrangeInPane(entries.Count, viewport, _mediaStrip)[0].Bounds.Size;
             return (paneCell, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
         }
-        (double maxHeight, int strip) = MediaLimits();
+        (double maxHeight, int strip) = MediaLimits(WorkspaceMetrics.InputHeight);
         double width = Bounds.Width > 0 && double.IsFinite(Bounds.Width) ? Bounds.Width : Config.DownloadsInspectorDockWidthDefault;
-        if (MediaBesideText(width, hasText)) width = (width - WorkspaceMetrics.Space12) / 2;
+        if (MediaBesideText(width, hasText)) width -= MinimumPostTextWidth + WorkspaceMetrics.Space12;
         double?[] aspects = entries.Select(entry => InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height)).ToArray();
-        IReadOnlyList<InspectorMediaCell> cells = InspectorPostMediaLayout.Arrange(aspects, width, maxHeight, strip,
+        IReadOnlyList<InspectorMediaCell> cells = InspectorPostMediaLayout.ArrangeInline(aspects, width, maxHeight, strip,
             index => entries[index].Kind == SavedMediaKind.Video);
         Size box = cells.Count > 0 ? cells[0].Bounds.Size : new Size(width, maxHeight);
         return (box, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
@@ -885,7 +888,10 @@ internal sealed class InspectorRecentPostList : ListBox
             Name = "RecentPostSubject", Classes = { "card-title" }, TextWrapping = TextWrapping.Wrap, IsVisible = false
         };
         private readonly ReaderBodyTextBlock _body = new() { Name = "RecentPostText", TextWrapping = TextWrapping.Wrap, Focusable = false };
-        private readonly InspectorPostMediaView _media = new() { Name = "RecentPostMedia", IsVisible = false };
+        private readonly InspectorPostMediaView _media = new()
+        {
+            Name = "RecentPostMedia", IsVisible = false, FitInlineWidth = true, HorizontalAlignment = HorizontalAlignment.Left
+        };
         private readonly Grid _summary;
         private readonly Button _read, _gallery, _queue;
         private readonly Button _more = new() { Name = "RecentPostMore", Classes = { "panel-action" } };
@@ -1062,13 +1068,20 @@ internal sealed class InspectorRecentPostList : ListBox
             bool sideBySide = !opening && MediaBesideText(availableSize.Width, _media.IsVisible && _body.IsVisible);
             if (sideBySide != (GetColumn(_body) == 1))
             {
-                _mediaAndBody.ColumnDefinitions = new ColumnDefinitions(sideBySide ? "*,*" : "*");
+                _mediaAndBody.ColumnDefinitions = new ColumnDefinitions(sideBySide ? "Auto,*" : "*");
                 _mediaAndBody.ColumnSpacing = sideBySide ? WorkspaceMetrics.Space12 : 0;
                 SetRow(_body, sideBySide ? 0 : 1);
                 SetColumn(_body, sideBySide ? 1 : 0);
             }
+            double maxWidth = sideBySide
+                ? Math.Max(0, availableSize.Width - MinimumPostTextWidth - WorkspaceMetrics.Space12) : double.PositiveInfinity;
+            if (_media.MaxWidth != maxWidth) _media.MaxWidth = maxWidth;
             return base.MeasureOverride(availableSize);
         }
+
+        private (double MaxHeight, int Strip) MediaLimits() =>
+            _owner.MediaLimits(Math.Max(_summary.Bounds.Height, _summary.DesiredSize.Height) + _details.Margin.Top
+                + (Item?.Padding.Top ?? 0) + (Item?.Padding.Bottom ?? 0));
 
         private ListBoxItem? Item => this.FindAncestorOfType<ListBoxItem>();
         internal InspectorPostMediaView Media => _media;
@@ -1275,7 +1288,7 @@ internal sealed class InspectorRecentPostList : ListBox
             _media.VideoPosters = _owner.VideoPosters;
             _media.VideoController = _owner.VideoController;
             _media.SetMaximumPreviewPixels(_owner._maximumPreviewPixels);
-            _media.Configure(_owner._previewGate, _owner.MediaLimits, _owner.TakePreloaded);
+            _media.Configure(_owner._previewGate, MediaLimits, _owner.TakePreloaded);
             _media.SetDecodePaused(_owner._paused);
             if (!_owner.SplitMode || (post != null && post.Id == _owner._openingPostId))
                 _media.SetEntries(expanded && !_owner._paused ? images : null);

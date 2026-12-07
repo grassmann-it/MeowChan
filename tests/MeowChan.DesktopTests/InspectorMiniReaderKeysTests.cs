@@ -593,7 +593,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     [Fact]
     public void MediaGridEnterJumpsToTheAttachmentInTheBottomDetailsPanel() => RunAsync(async (window, downloads, recent) =>
     {
-        BooruReviewTestPlatform.Resize(window, 800);
+        window.PlatformImpl!.Resize(new Size(1000, 730), WindowResizeReason.User);
         downloads.CallWindow("OpenWorkspaceDetails");
         downloads.SelectInspectorTab("InspectorMediaTab");
         InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
@@ -614,6 +614,68 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Same(downloads.Find<TabItem>("InspectorPostTab"), downloads.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
         Assert.Equal(2, window.InspectorSplitPosition);
         Assert.False(downloads.Find<ContentControl>("GalleryHost").IsVisible);
+    });
+
+    [Fact]
+    public Task CompactBottomMediaUsesOneHorizontalRowAndPutsShowAllBesideTheTabs() =>
+        RunAsync(async (window, downloads, _) =>
+        {
+            window.PlatformImpl!.Resize(new Size(800, 600), WindowResizeReason.User);
+            downloads.CallWindow("OpenWorkspaceDetails");
+            downloads.SelectInspectorTab("InspectorMediaTab");
+            InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+            await UntilAsync(downloads, () => media.ItemCount == 6 && media.GetRealizedContainers().Count() == 6, "the compact filmstrip");
+            var filmstrip = Assert.Single(media.GetVisualDescendants().OfType<VirtualizingStackPanel>());
+            Assert.Equal(Avalonia.Layout.Orientation.Horizontal, filmstrip.Orientation);
+            Assert.Equal(ScrollBarVisibility.Disabled, ScrollViewer.GetVerticalScrollBarVisibility(media));
+            Assert.All(media.GetRealizedContainers(), item => Assert.Equal(0, item.Bounds.Y, 1));
+            var showAll = downloads.Find<Button>("InspectorMediaShowAll");
+            Assert.True(showAll.IsEffectivelyVisible);
+            Assert.True(downloads.Find<Border>("InspectorPreviewHeader").IsVisualAncestorOf(showAll));
+        }, configure: config => config.DownloadsDetailsDockSize = DetailsDockSize.Compact);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task BottomPostUsesTheVisibleHeightAndPutsTextNextToTheMedia(bool video) =>
+        RunAsync(async (window, downloads, recent) =>
+        {
+            window.PlatformImpl!.Resize(new Size(1000, 730), WindowResizeReason.User);
+            downloads.CallWindow("OpenWorkspaceDetails");
+            await UntilAsync(downloads, () => !recent.SplitMode && recent.ItemCount == 6, "the inline posts");
+            Assert.True(recent.TryRevealPost("105"));
+            await UntilAsync(downloads, () => recent.ContainerFromIndex(Index(recent, "105")) is ListBoxItem row
+                && Media(row).Cells.Count == 1, "the opened post media cell");
+            ListBoxItem post = Row(recent, "105");
+            InspectorPostMediaView media = Media(post);
+            double frameHeight = Assert.Single(media.Cells).Bounds.Height;
+            var text = Part<Control>(post, "RecentPostText");
+            double mediaRight = media.TranslatePoint(new Point(media.Bounds.Width, 0), post)!.Value.X;
+            double textLeft = text.TranslatePoint(default, post)!.Value.X;
+            Assert.InRange(textLeft - mediaRight, 0, 16);
+            Assert.InRange(frameHeight, recent.ScrollViewport - 54, recent.ScrollViewport);
+            Assert.True(text.Bounds.Width > 160);
+        }, videoOnNewestPost: video, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
+
+    [Fact]
+    public Task BottomSplitFillsTheAvailableFrameAndReleasesItOnCollapse() => RunAsync(async (window, downloads, recent) =>
+    {
+        window.PlatformImpl!.Resize(new Size(1000, 730), WindowResizeReason.User);
+        downloads.CallWindow("OpenWorkspaceDetails");
+        await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the wide Posts split");
+        Assert.True(recent.TryRevealPost("105"));
+        await UntilAsync(downloads, () => window.InspectorSplitMedia.Shown != null, "the split image");
+        var pane = downloads.Find<Grid>("InspectorSplitPane");
+        Assert.InRange(pane.Bounds.Height - window.InspectorSplitMedia.Frame.Bounds.Height, 0, 2);
+        Assert.True(pane.Bounds.Right <= recent.Bounds.Left);
+        var collapse = downloads.Find<Button>("DownloadsDetailsCollapse");
+        collapse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        downloads.Layout();
+        Assert.False(downloads.Find<Control>("InspectorPreviewSlot").IsEffectivelyVisible);
+        Assert.Null(window.InspectorSplitMedia.Shown);
+        Assert.Equal(0, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.DownloadsSplit).Leases);
+        collapse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await UntilAsync(downloads, () => recent.SplitMode && window.InspectorSplitMedia.Shown != null, "the restored split media");
     });
 
     [Theory]

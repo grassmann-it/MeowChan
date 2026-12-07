@@ -84,7 +84,7 @@ internal static class DownloadsBottomDockScaleChecks
 
     internal static async Task RunAsync(MainWindow window)
     {
-        await WorkViewCaptures.ResizeAsync(window, 800, 600);
+        await WorkViewCaptures.ResizeAsync(window, 1000, 730);
         var body = window.FindControl<Grid>("WorkspaceBody")!;
         var inspector = window.FindControl<Border>("WorkspaceInspector")!;
         var toggle = window.FindControl<Button>("DetailsToggleButton")!;
@@ -126,21 +126,31 @@ internal static class DownloadsBottomDockScaleChecks
         await Program.WaitUntilAsync(() => ReferenceEquals(inspector.GetVisualParent(), window.FindControl<Grid>("WorkspaceContentGrid"))
             && inspector.IsEffectivelyVisible && posts.IsEffectivelyVisible);
         window.SessionHost.Config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
-        foreach ((int width, int height) in new[] { (1920, 1080), (1280, 720), (800, 600) })
+        foreach ((int width, int height) in new[] { (1920, 1080), (1280, 720), (1000, 730), (800, 600) })
         {
+            bool compact = width <= 1000;
+            window.SessionHost.Config.DownloadsDetailsDockSize = compact ? DetailsDockSize.Compact : DetailsDockSize.Half;
             await WorkViewCaptures.ResizeAsync(window, width, height);
-            await Program.WaitUntilAsync(() => ReferenceEquals(inspector.GetVisualParent(), body) && posts.IsEffectivelyVisible
-                && window.InspectorSplitMedia.IsEffectivelyVisible && window.InspectorSplitMedia.Frame.Bounds.Width > 0);
-            Rect list = BoundsIn(threads, body);
-            Rect media = BoundsIn(window.InspectorSplitMedia, body);
-            Require(list.Bottom <= media.Top + 1 && media.Right <= body.Bounds.Width + 1
-                && media.Bottom <= body.Bounds.Height + 1, $"The preview overlaps the list or overflows at {width} DIP.");
+            var grip = window.FindControl<Control>("DownloadsDetailsGrip")!;
             var header = window.FindControl<Border>("InspectorPreviewHeader")!;
             var progress = window.FindControl<Control>("InspectorProgressBar")!;
             var slot = window.FindControl<Grid>("InspectorPreviewSlot")!;
+            await Program.WaitUntilAsync(() => ReferenceEquals(inspector.GetVisualParent(), body)
+                && posts.IsEffectivelyVisible && grip.IsEffectivelyVisible && (compact
+                    ? !window.InspectorSplitMedia.IsEffectivelyVisible
+                    : window.InspectorSplitMedia.IsEffectivelyVisible && window.InspectorSplitMedia.Frame.Bounds.Width > 0));
+            Rect list = BoundsIn(threads, body);
+            Rect media = BoundsIn(compact ? posts : window.InspectorSplitMedia, body);
+            Require(list.Bottom <= media.Top + 1 && media.Right <= body.Bounds.Width + 1
+                && media.Bottom <= body.Bounds.Height + 1, $"The preview overlaps the list or overflows at {width} DIP.");
             Require(BoundsIn(header, inspector).Top - BoundsIn(progress, inspector).Bottom <= 9
                 && Math.Abs(BoundsIn(slot, inspector).Bottom - inspector.Bounds.Height) <= 1,
                 $"Details left extra space at {width} DIP.");
+            var title = window.FindControl<Control>("InspectorTitle")!;
+            var close = window.FindControl<Control>("InspectorCloseButton")!;
+            Require(grip.Bounds.Height >= 7.5 && Math.Abs(BoundsIn(title, inspector).Center.Y - BoundsIn(close, inspector).Center.Y) <= 3,
+                $"The bottom grip or single-line header is missing at {width} DIP.");
+            if (compact) Require(slot.Bounds.Height >= 80, $"Compact details leave too little content at {width} DIP.");
             Require(!body.GetVisualDescendants().OfType<BottomDockHost>().Any(),
                 $"The Downloads detail panel still uses a bottom dock at {width} DIP.");
             Program.CaptureWindow(window, $"downloads-bottom-dock-{width}x{height}.png");

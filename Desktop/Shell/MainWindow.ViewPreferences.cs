@@ -17,6 +17,7 @@ public partial class MainWindow
     private DispatcherTimer? _windowPreferenceTimer;
     private bool _windowPreferencesReady;
     private double? _pendingInspectorDockWidth;
+    private (DetailsDockSize Size, double Height, int Rows)? _pendingDownloadsDetailsDock;
     private readonly Dictionary<string, Dictionary<string, double>> _pendingColumnWidths = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, int>> _pendingColumnOrder = new(StringComparer.Ordinal);
     private bool _applyingColumnProfile;
@@ -156,6 +157,8 @@ public partial class MainWindow
             pair => new Dictionary<string, int>(pair.Value, StringComparer.Ordinal), StringComparer.Ordinal);
         double? inspectorDockWidth = _pendingInspectorDockWidth;
         _pendingInspectorDockWidth = null;
+        var detailsDock = _pendingDownloadsDetailsDock;
+        _pendingDownloadsDetailsDock = null;
         _pendingColumnWidths.Clear();
         _pendingColumnOrder.Clear();
         Task write;
@@ -169,6 +172,12 @@ public partial class MainWindow
                 current.WindowPositionX = position.X; current.WindowPositionY = position.Y;
                 current.WindowMaximized = maximized;
                 if (inspectorDockWidth is double dockWidth) current.DownloadsInspectorDockWidth = dockWidth;
+                if (detailsDock is { } dock)
+                {
+                    current.DownloadsDetailsDockSize = dock.Size;
+                    current.DownloadsDetailsDockHeight = dock.Height;
+                    current.DownloadsDetailsListRows = dock.Rows;
+                }
                 if (booruViewerBounds is { } bounds) current.WriteBooruViewerBounds(bounds);
                 foreach (var mode in columns)
                     foreach (var pair in mode.Value) current.GetLayoutProfile(mode.Key).ColumnWidths[pair.Key] = pair.Value;

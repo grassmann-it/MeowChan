@@ -206,7 +206,7 @@ public sealed class DownloadsWatcherPolishTests
         fixture.Layout();
         string[] names =
         [
-            "InspectorTitle", "InspectorSource", "InspectorStatusSlot", "InspectorActionRow",
+            "InspectorTitle", "InspectorActionRow",
             "InspectorReadPosts", "InspectorPauseButton", "InspectorCheckButton", "InspectorFolderAction",
             "InspectorBrowserAction", "InspectorMoreActions", "InspectorProgress", "InspectorProgressBar",
             "InspectorPreviewHeader", "InspectorInfoTab", "InspectorPostTab", "InspectorMediaSettings"
@@ -255,7 +255,10 @@ public sealed class DownloadsWatcherPolishTests
         {
             double outerWidth = pill.Padding.Left + pill.Padding.Right + pill.BorderThickness.Left + pill.BorderThickness.Right;
             Assert.InRange(pill.Bounds.Width - outerWidth - label.TextLayout.Width, -1, 1);
-            Assert.True(pill.Bounds.Width < fixture.Find<Panel>("InspectorStatusSlot").Bounds.Width);
+            Rect source = BoundsIn(fixture.Find<TextBlock>("InspectorSource"), fixture.Window);
+            Rect badge = BoundsIn(pill, fixture.Window);
+            Assert.InRange(Math.Abs(source.Center.Y - badge.Center.Y), 0, 1);
+            Assert.InRange(badge.Left - source.Right, 0, 8);
             AssertCenteredStatusText(pill, label);
             return pill.Bounds.Width;
         }

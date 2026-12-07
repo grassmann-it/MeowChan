@@ -27,6 +27,7 @@ public sealed class InspectorMiniReaderHeaderTests
 {
     [Theory]
     [InlineData(800, 600)]
+    [InlineData(1000, 730)]
     [InlineData(1280, 720)]
     [InlineData(1920, 1080)]
     public void TheTabsFollowTheHeaderAndEachBodyFillsTheAvailableHeight(int width, int height) => RunWithGrid(fixture =>
@@ -270,6 +271,15 @@ public sealed class InspectorMiniReaderHeaderTests
             AssertMissing("InspectorInfoNextCheck");
             Assert.Equal("Opening post …", fixture.Find<SelectableTextBlock>("InspectorInfoExcerpt").Text);
             Assert.True(fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
+            fixture.Window.PlatformImpl!.Resize(new Size(800, 600), WindowResizeReason.User);
+            fixture.Layout();
+            fixture.Layout();
+            Border watchCard = fixture.Find<Border>("InspectorInfoWatchCard");
+            Border sourceCard = fixture.Find<Border>("InspectorInfoSourceCard");
+            Assert.True(watchCard.IsEffectivelyVisible && sourceCard.IsEffectivelyVisible);
+            Assert.Equal(Grid.GetRow(watchCard), Grid.GetRow(sourceCard));
+            Assert.Equal(Grid.GetColumn(watchCard) + 1, Grid.GetColumn(sourceCard));
+
             Assert.False(fixture.Find<Control>("InspectorPostBody").IsEffectivelyVisible);
             Assert.False(fixture.Find<TabItem>("InspectorProblemsTab").IsEffectivelyVisible);
             await AssertOpeningPostLink(fixture, thread);

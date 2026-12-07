@@ -18,7 +18,7 @@ public partial class MainWindow
     private void UpdateInspectorInfoMetricsLayout()
     {
         double width = InspectorLayout.Bounds.Width;
-        bool wide = width >= InspectorInfoWideWidth;
+        bool wide = width >= InspectorInfoWideWidth || _downloadsDetailsAtBottom && InspectorCompactContent;
         bool medium = width >= InspectorInfoMediumWidth && !wide;
         InspectorInfoBody.Classes.Set("inspector-info-wide", width >= InspectorInfoMediumWidth);
 
@@ -61,7 +61,8 @@ public partial class MainWindow
         InspectorInfoSourceCard.IsVisible = source;
         InspectorInfoSections.IsVisible = watch || source;
         bool pair = watch && source;
-        bool sideBySide = pair && InspectorLayout.Bounds.Width >= InspectorInfoWideWidth;
+        double columnsWidth = _downloadsDetailsAtBottom ? DetailsDockRules.InfoColumnsWidth : InspectorInfoWideWidth;
+        bool sideBySide = pair && InspectorLayout.Bounds.Width >= columnsWidth;
         SetInspectorInfoGridSize(InspectorInfoSections, sideBySide ? 2 : 1, pair && !sideBySide ? 2 : 1);
         Grid.SetColumn(InspectorInfoSourceCard, sideBySide ? 1 : 0);
         Grid.SetRow(InspectorInfoSourceCard, pair && !sideBySide ? 1 : 0);

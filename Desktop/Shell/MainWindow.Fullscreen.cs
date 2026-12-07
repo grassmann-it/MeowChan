@@ -757,6 +757,7 @@ public partial class MainWindow
                 if (target.Retriable.Length > 0) ids.Insert(0, "watch.retry-media");
             }
         }
+        if (CanSizeDownloadsDetails) ids.InsertRange(0, DownloadsDetailsSizeCommands);
         if (_selectedPage == WorkspacePage.Media && !_largeReaderOpen) ids.Insert(0, "input.focus-media-search");
         if (DiagnosticsSegmentShown && !_largeReaderOpen) ids.Insert(0, "input.focus-diagnostics-search");
         if (_selectedPage == WorkspacePage.Archive && !_largeReaderOpen)
@@ -775,6 +776,7 @@ public partial class MainWindow
             "rules.edit-scope", "watch.remove", "gallery.open", "export.open-html-dialog", "board.filters",
             "watch.check", "watch.retry-media"
         };
+        downloadSelectionCommands.UnionWith(DownloadsDetailsSizeCommands);
         ids.AddRange(CommandCatalog.All.Where(command => command.IsImplemented
             && command.Id != "archive.delete-permanently"
             && (command.ExecutionContexts.Contains(activeContext) || command.ExecutionContexts.Contains("shell"))
@@ -887,7 +889,18 @@ public partial class MainWindow
             if (_selectedPage == WorkspacePage.Downloads && _gallery == null && !_largeReaderOpen)
             {
                 if (InspectorSplitMedia?.InvalidateTagEditor() == true || InspectorLayout.IsKeyboardFocusWithin
-                    && (InspectorMediaGrid.TryDismissKeyboardPreview(e.Source) || InspectorRecentList.FoldOpenPost()))
+                    && InspectorMediaGrid.TryDismissKeyboardPreview(e.Source))
+                {
+                    e.Handled = true;
+                    return;
+                }
+                if (_downloadsDetailsFullHeight && InspectorLayout.IsKeyboardFocusWithin && _downloadsWatcherRemovalTarget is null)
+                {
+                    ToggleDownloadsDetailsFull();
+                    e.Handled = true;
+                    return;
+                }
+                if (InspectorLayout.IsKeyboardFocusWithin && InspectorRecentList.FoldOpenPost())
                 {
                     e.Handled = true;
                     return;
@@ -921,6 +934,7 @@ public partial class MainWindow
             return;
         }
         if (HasBlockingPageDecision()) return;
+        if (RouteDownloadsDetailsSizeKey(e)) return;
         if (CommandBindings.Matches(e, "window.fullscreen"))
         {
             if (_archivePage?.IsReaderDialogOpen == true) return;
