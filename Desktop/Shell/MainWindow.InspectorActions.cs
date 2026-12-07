@@ -236,8 +236,13 @@ public partial class MainWindow
         menu.Icon ??= CommandBindings.NamedIcon(icon);
     }
 
-    private void OnInspectorSizeChanged(object? sender, SizeChangedEventArgs e) =>
-        InspectorStatusChip.Width = Math.Max(80, e.NewSize.Width * .43);
+    private void OnInspectorStatusRowSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        double width = e.NewSize.Width;
+        double available = Math.Max(0, width - InspectorSourceStatusRow.ColumnSpacing - ShrinkRowPanel.MinimumShrunkWidth);
+        InspectorStatusSlot.MinWidth = Math.Min(available, Math.Max(80, (width + InspectorSelection.Margin.Left + InspectorSelection.Margin.Right) * .43));
+        InspectorStatusSlot.MaxWidth = available;
+    }
 
     private void PresentInspectorPause()
     {
@@ -288,8 +293,9 @@ public partial class MainWindow
         InspectorRulesMenu.IsVisible = single;
         InspectorWatchSettingsMenu.IsVisible = single || threads.Length > 0;
         InspectorSourceDetailsMenu.IsVisible = singleThread && WorkViewGate.Visible(InspectorSourceDetails, view);
-        InspectorCopyUrlMenu.IsVisible = InspectorCopyDirectoryMenu.IsVisible = single
-            && (!InspectorInfoBody.IsVisible || !InspectorSourceDetails.IsVisible);
+        bool inlineSource = InspectorInfoBody.IsVisible && InspectorSourceDetails.IsVisible;
+        InspectorCopyUrlMenu.IsVisible = single && !(inlineSource && InspectorUrlRow.IsVisible);
+        InspectorCopyDirectoryMenu.IsVisible = single && !(inlineSource && InspectorDirectoryRow.IsVisible);
         bool remove = count > 0 && Allowed(InspectorRemoveButton);
         InspectorRemoveAction.IsVisible = remove && boardCount > 1;
         InspectorRemoveButton.IsVisible = remove && !InspectorRemoveAction.IsVisible;

@@ -61,7 +61,8 @@ public partial class MainWindow
         WorkspaceHeader.SizeChanged += OnWorkspaceHeaderSizeChanged;
         InitializeInspectorMedia();
         InitializeInspectorActions();
-        InspectorLayout.SizeChanged += OnInspectorSizeChanged;
+        InspectorSourceStatusRow.SizeChanged += OnInspectorStatusRowSizeChanged;
+        InspectorLayout.SizeChanged += OnInspectorInfoSizeChanged;
         ApplyWorkspacePreferences();
         InitializeWindowPreferences();
         InstallMacMenu();
@@ -90,7 +91,8 @@ public partial class MainWindow
         ClearInspectorThreadInfo();
         ClearInspectorPreviews();
         WorkspaceHeader.SizeChanged -= OnWorkspaceHeaderSizeChanged;
-        InspectorLayout.SizeChanged -= OnInspectorSizeChanged;
+        InspectorSourceStatusRow.SizeChanged -= OnInspectorStatusRowSizeChanged;
+        InspectorLayout.SizeChanged -= OnInspectorInfoSizeChanged;
         DisposeFooterDisplays();
         StopSpeedSampling();
         DisposeWorkspacePages();
@@ -528,7 +530,12 @@ public partial class MainWindow
         if (selected == null) LocalizeInspectorEmptyState();
         InspectorSelection.IsVisible = selected != null;
         RefreshInspectorPreviews(selected, single);
-        RefreshInspectorThreadInfo(single && InspectorInfoBody.IsVisible ? selected as ThreadRow : null);
+        // Keep the link available for focus restoration when the reader returns to the same selection.
+        bool keepOpeningPostInfo = _largeReaderOpen && ReferenceEquals(_readerOriginFocus, InspectorInfoOpenPost)
+            && single && selected is ThreadRow origin && _inspectorThreadInfoKey is { } info
+            && origin.WatchId == info.Thread.Watch && origin.Snapshot.Id == info.Thread.Thread;
+        if (!keepOpeningPostInfo)
+            RefreshInspectorThreadInfo(single && InspectorInfoBody.IsVisible ? selected as ThreadRow : null);
         if (selected == null)
         {
             InspectorActionRow.IsVisible = false;
@@ -540,10 +547,9 @@ public partial class MainWindow
         InspectorActionRow.IsVisible = true;
         bool isThread = selected is ThreadRow;
         RefreshInspectorLocalActions(single ? selected as ThreadRow : null);
-        WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (_inspectorSourceDetailsOpen || !isThread));
         InspectorMediaSection.IsVisible = isThread || problems.Length > 0;
         InspectorProgress.IsVisible = InspectorProgressBar.IsVisible = isThread;
-        InspectorStatusChip.IsVisible = single;
+        InspectorStatusSlot.IsVisible = single;
         InspectorBrowserAction.IsEnabled = InspectorOpenBrowserButton.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy;
 
         string title, source, status, error, context, url, directory;
@@ -576,15 +582,17 @@ public partial class MainWindow
         InspectorSource.IsVisible = single;
         SetInspectorTip(InspectorSource, source);
         SetInspectorText(InspectorStatus, status);
-        InspectorInfoStatusHeading.IsVisible = InspectorInfoStatus.IsVisible = single && isThread;
-        SetInspectorText(InspectorInfoStatus, status);
         SetInspectorTip(InspectorStatusChip, string.IsNullOrWhiteSpace(context) ? status : status + Environment.NewLine + context);
         SetInspectorStatusTone(error.Length > 0, single ? selected as ThreadRow : null);
         BindInspectorCopyValues(single ? selected : null, single ? url : null, single ? directory : null);
+        SetInspectorInfoFact(InspectorInfoBoard, single && selected is ThreadRow boardSource ? boardSource.SourceBoard : null);
+        WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (_inspectorSourceDetailsOpen || !isThread)
+            && (isThread || InspectorUrlRow.IsVisible || InspectorDirectoryRow.IsVisible));
 
         SetInspectorText(InspectorContext, context);
         SetInspectorTip(InspectorContext, context.Length > 0 ? context : null);
         InspectorContext.IsVisible = !string.IsNullOrWhiteSpace(context);
+        UpdateInspectorInfoSectionsLayout();
         RefreshInspectorOptions(threads, boards.Length, problems.Length > 0 && problemThread?.CanRetryMedia == true);
 
         bool canCheck = isThread

@@ -1786,6 +1786,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             VerticalAlignment = VerticalAlignment.Top
         };
         chip.Classes.Add("workspace-status");
+        chip.Classes.Add("status-pill");
         chip.Classes.Add(status switch
         {
             BooruWatcherStatus.Active or BooruWatcherStatus.Checking => "workspace-status-active",

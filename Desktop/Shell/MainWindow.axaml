@@ -555,7 +555,7 @@
                                 <SelectableTextBlock x:Name="DownloadsWatcherQuery" Classes="section-title" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                 <Border x:Name="DownloadsWatcherStatusChip" Classes="workspace-status-chip" VerticalAlignment="Center">
                                     <controls:TrimTipTextBlock x:Name="DownloadsWatcherStatus" FontSize="{DynamicResource Workspace.Text.Meta}"
-                                                               Height="{DynamicResource Workspace.LineHeight.Small}" TextAlignment="Center" />
+                                                               Height="{DynamicResource Workspace.LineHeight.Small}" />
                                 </Border>
                             </controls:ShrinkRowPanel>
                             <Button x:Name="InspectorCloseButton" Classes="subtle icon-square" controls:HeaderBar.IsEnd="True" Click="OnDetailsToggleClick" />
@@ -570,15 +570,17 @@
                                                          MaxLines="2" TextTrimming="CharacterEllipsis"
                                                          LineHeight="{DynamicResource Workspace.LineHeight.Body}"
                                                          Height="{DynamicResource Workspace.LineHeight.BodyTwoLines}" />
-                                <controls:ShrinkRowPanel FillFirst="True" Spacing="{StaticResource Workspace.Space.4}">
+                                <Grid x:Name="InspectorSourceStatusRow" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
                                     <TextBlock x:Name="InspectorSource" Classes="workspace-meta" TextWrapping="NoWrap"
                                                    TextTrimming="CharacterEllipsis" Height="{DynamicResource Workspace.LineHeight.Small}"
                                                    VerticalAlignment="Center" />
-                                    <Border x:Name="InspectorStatusChip" Classes="workspace-status-chip">
-                                        <SelectableTextBlock x:Name="InspectorStatus" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                                                 Height="{DynamicResource Workspace.LineHeight.Small}" />
-                                    </Border>
-                                </controls:ShrinkRowPanel>
+                                    <Panel x:Name="InspectorStatusSlot" Grid.Column="1">
+                                        <Border x:Name="InspectorStatusChip" Classes="workspace-status-chip" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <SelectableTextBlock x:Name="InspectorStatus" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                                     Height="{DynamicResource Workspace.LineHeight.Small}" />
+                                        </Border>
+                                    </Panel>
+                                </Grid>
                             </StackPanel>
                             <controls:ActionLabelRow x:Name="InspectorActionRow"
                                                      AutomationProperties.AutomationId="InspectorActionRow">
@@ -639,9 +641,14 @@
                                 CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" IsVisible="False">
                             <Grid ColumnDefinitions="*,Auto">
                                 <TabControl x:Name="InspectorPreviewTabs" Classes="workspace-tab-headers" Padding="0"
-                                            HorizontalAlignment="Stretch" SelectedIndex="0">
+                                            HorizontalAlignment="Left" SelectedIndex="0">
+                                    <TabControl.Template>
+                                        <ControlTemplate TargetType="TabControl">
+                                            <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
+                                        </ControlTemplate>
+                                    </TabControl.Template>
                                     <TabControl.ItemsPanel>
-                                        <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+                                        <ItemsPanelTemplate><controls:MinLineWrapPanel ItemSpacing="0" LineSpacing="0" /></ItemsPanelTemplate>
                                     </TabControl.ItemsPanel>
                                     <TabItem x:Name="InspectorInfoTab" Padding="4,2">
                                         <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorInfoTabLabel" /></TabItem.Header>
@@ -714,96 +721,169 @@
                             <Grid x:Name="InspectorPreviewContent">
                                 <ScrollViewer x:Name="InspectorInfoBody" HorizontalScrollBarVisibility="Disabled"
                                               VerticalScrollBarVisibility="Auto" IsVisible="False">
-                                    <StackPanel x:Name="InspectorInfoContent" Margin="12,4,12,8" Spacing="{StaticResource Workspace.Space.8}">
-                                        <StackPanel x:Name="InspectorThreadInfo" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
-                                            <StackPanel Spacing="{StaticResource Workspace.Space.4}">
-                                                <TextBlock Classes="localized card-title" Tag="detail.infoThread" TextWrapping="Wrap" />
-                                                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                                                    <StackPanel Grid.Row="0" Grid.Column="0">
-                                                        <TextBlock x:Name="InspectorInfoBoardLabel" Classes="localized workspace-meta" Tag="detail.infoBoardSource" TextWrapping="Wrap" />
-                                                        <controls:TrimTipTextBlock x:Name="InspectorInfoBoard" Classes="tnum"
-                                                            AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoBoardLabel}" />
+                                    <ScrollViewer.Styles>
+                                        <Style Selector="Border.inspector-info-metric">
+                                            <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
+                                            <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Card}" />
+                                            <Setter Property="Padding" Value="12,8" />
+                                        </Style>
+                                        <Style Selector="Grid.inspector-info-fact">
+                                            <Setter Property="ColumnSpacing" Value="{StaticResource Workspace.Space.8}" />
+                                        </Style>
+                                        <Style Selector="TextBlock.inspector-info-label, Grid.inspector-info-source-label">
+                                            <Setter Property="Width" Value="88" />
+                                        </Style>
+                                        <Style Selector="ScrollViewer.inspector-info-wide Grid.inspector-info-fact">
+                                            <Setter Property="ColumnSpacing" Value="{StaticResource Workspace.Space.12}" />
+                                        </Style>
+                                        <Style Selector="ScrollViewer.inspector-info-wide TextBlock.inspector-info-label, ScrollViewer.inspector-info-wide Grid.inspector-info-source-label">
+                                            <Setter Property="Width" Value="120" />
+                                        </Style>
+                                    </ScrollViewer.Styles>
+                                    <StackPanel x:Name="InspectorInfoContent" Margin="12,4,12,8" Spacing="{StaticResource Workspace.Space.12}">
+                                        <Grid x:Name="InspectorThreadInfo" ColumnSpacing="{StaticResource Workspace.Space.8}"
+                                              RowSpacing="{StaticResource Workspace.Space.8}" IsVisible="False">
+                                            <Border Classes="inspector-info-metric" IsVisible="False">
+                                                <StackPanel>
+                                                    <TextBlock x:Name="InspectorInfoPosts" Classes="stats-value" TextWrapping="Wrap" MaxLines="2"
+                                                               AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoPostsLabel}" />
+                                                    <TextBlock x:Name="InspectorInfoPostsLabel" Classes="localized workspace-meta" Tag="readerThreadInfo.tile.posts" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Classes="inspector-info-metric" IsVisible="False">
+                                                <StackPanel>
+                                                    <TextBlock x:Name="InspectorInfoMedia" Classes="stats-value" TextWrapping="Wrap" MaxLines="2"
+                                                               AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoMediaLabel}" />
+                                                    <TextBlock x:Name="InspectorInfoMediaLabel" Classes="localized workspace-meta" Tag="readerThreadInfo.tile.media" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Classes="inspector-info-metric" IsVisible="False">
+                                                <StackPanel>
+                                                    <TextBlock x:Name="InspectorInfoReplies" Classes="stats-value" TextWrapping="Wrap" MaxLines="2"
+                                                               AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoRepliesLabel}" />
+                                                    <TextBlock x:Name="InspectorInfoRepliesLabel" Classes="localized workspace-meta" Tag="detail.repliesLabel" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Classes="inspector-info-metric" IsVisible="False">
+                                                <StackPanel>
+                                                    <TextBlock x:Name="InspectorInfoStorage" Classes="stats-value" TextWrapping="Wrap" MaxLines="2"
+                                                               AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoStorageLabel}" />
+                                                    <TextBlock x:Name="InspectorInfoStorageLabel" Classes="localized workspace-meta" Tag="detail.infoStorage" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Classes="inspector-info-metric inspector-info-check" IsVisible="False">
+                                                <StackPanel>
+                                                    <TextBlock x:Name="InspectorInfoLastCheck" Classes="tnum" TextWrapping="Wrap" MaxLines="2"
+                                                               AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoLastCheckLabel}" />
+                                                    <TextBlock x:Name="InspectorInfoLastCheckLabel" Classes="localized workspace-meta" Tag="detail.infoLastCheck" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Classes="inspector-info-metric inspector-info-check" IsVisible="False">
+                                                <StackPanel>
+                                                    <TextBlock x:Name="InspectorInfoNextCheck" Classes="tnum" TextWrapping="Wrap" MaxLines="2"
+                                                               AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoNextCheckLabel}" />
+                                                    <TextBlock x:Name="InspectorInfoNextCheckLabel" Classes="localized workspace-meta" Tag="detail.infoNextCheck" />
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+                                        <Grid x:Name="InspectorInfoSections" ColumnSpacing="{StaticResource Workspace.Space.12}"
+                                              RowSpacing="{StaticResource Workspace.Space.12}" IsVisible="False">
+                                            <Border x:Name="InspectorInfoWatchCard" Classes="dialog-section-card" IsVisible="False">
+                                                <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                                                    <controls:MinLineWrapPanel AlignPairToEdges="True" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
+                                                        <TextBlock x:Name="InspectorInfoWatchHeading" Classes="localized card-title" Tag="detail.infoWatchRules" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                        <controls:MinLineWrapPanel ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}">
+                                                            <Button x:Name="InspectorInfoRules" Classes="subtle" Padding="8,2" MinHeight="24" Click="OnInspectorInfoRulesClick" />
+                                                            <Button x:Name="InspectorInfoWatchSettings" Classes="subtle" Padding="8,2" MinHeight="24" Click="OnInspectorInfoWatchSettingsClick" />
+                                                        </controls:MinLineWrapPanel>
+                                                    </controls:MinLineWrapPanel>
+                                                    <StackPanel Spacing="{StaticResource Workspace.Space.4}">
+                                                        <Grid Classes="inspector-info-fact" ColumnDefinitions="Auto,*" IsVisible="False">
+                                                            <TextBlock x:Name="InspectorInfoIntervalLabel" Classes="localized workspace-meta inspector-info-label" Tag="detail.infoCheckInterval" />
+                                                            <SelectableTextBlock x:Name="InspectorInfoInterval" Grid.Column="1" Classes="media-fact-value tnum"
+                                                                                 TextWrapping="Wrap" AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoIntervalLabel}" />
+                                                        </Grid>
+                                                        <Grid Classes="inspector-info-fact" ColumnDefinitions="Auto,*" IsVisible="False">
+                                                            <TextBlock x:Name="InspectorInfoCaptureLabel" Classes="localized workspace-meta inspector-info-label" Tag="readerThreadInfo.fact.capture" />
+                                                            <SelectableTextBlock x:Name="InspectorInfoCapture" Grid.Column="1" Classes="media-fact-value"
+                                                                                 TextWrapping="Wrap" AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoCaptureLabel}" />
+                                                        </Grid>
+                                                        <Grid Classes="inspector-info-fact" ColumnDefinitions="Auto,*" IsVisible="False">
+                                                            <TextBlock x:Name="InspectorInfoRulesSummaryLabel" Classes="localized workspace-meta inspector-info-label" Tag="detail.infoMediaRule" />
+                                                            <SelectableTextBlock x:Name="InspectorInfoRulesSummary" Grid.Column="1" Classes="media-fact-value"
+                                                                                 TextWrapping="Wrap" AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoRulesSummaryLabel}" />
+                                                        </Grid>
                                                     </StackPanel>
-                                                    <StackPanel Grid.Row="0" Grid.Column="1">
-                                                        <TextBlock x:Name="InspectorInfoCreatedLabel" Classes="localized workspace-meta" Tag="detail.infoCreated" TextWrapping="Wrap" />
-                                                        <controls:TrimTipTextBlock x:Name="InspectorInfoCreated" Classes="tnum"
-                                                            AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoCreatedLabel}" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border x:Name="InspectorInfoSourceCard" Classes="dialog-section-card" IsVisible="False">
+                                                <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                                                    <TextBlock Classes="localized card-title" Tag="detail.infoSourceTimes" TextWrapping="Wrap" />
+                                                    <StackPanel Spacing="{StaticResource Workspace.Space.4}">
+                                                        <Grid Classes="inspector-info-fact" ColumnDefinitions="Auto,*" IsVisible="False">
+                                                            <TextBlock x:Name="InspectorInfoCreatedLabel" Classes="localized workspace-meta inspector-info-label" Tag="detail.infoCreated" />
+                                                            <SelectableTextBlock x:Name="InspectorInfoCreated" Grid.Column="1" Classes="media-fact-value tnum"
+                                                                                 TextWrapping="Wrap" AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoCreatedLabel}" />
+                                                        </Grid>
+                                                        <Grid Classes="inspector-info-fact" ColumnDefinitions="Auto,*" IsVisible="False">
+                                                            <TextBlock x:Name="InspectorInfoLastPostLabel" Classes="localized workspace-meta inspector-info-label" Tag="detail.infoLastPost" />
+                                                            <SelectableTextBlock x:Name="InspectorInfoLastPost" Grid.Column="1" Classes="media-fact-value tnum"
+                                                                                 TextWrapping="Wrap" AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoLastPostLabel}" />
+                                                        </Grid>
+                                                        <SelectableTextBlock x:Name="InspectorContext" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
+                                                        <StackPanel x:Name="InspectorSourceDetails" wv:WorkViewElement.Id="downloads.inspector.source-details"
+                                                                    Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
+                                                            <Grid Classes="inspector-info-fact" ColumnDefinitions="Auto,*" IsVisible="False">
+                                                                <TextBlock x:Name="InspectorInfoBoardLabel" Classes="localized workspace-meta inspector-info-label" Tag="detail.infoBoardSource" />
+                                                                <SelectableTextBlock x:Name="InspectorInfoBoard" Grid.Column="1" Classes="media-fact-value"
+                                                                                     TextWrapping="Wrap" AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoBoardLabel}" />
+                                                            </Grid>
+                                                            <Grid x:Name="InspectorUrlRow" Classes="inspector-info-fact" ColumnDefinitions="Auto,*" IsVisible="False">
+                                                                <Grid Classes="inspector-info-source-label" ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.4}">
+                                                                    <ContentControl x:Name="InspectorUrlIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+                                                                    <TextBlock x:Name="InspectorUrlLabel" Grid.Column="1" Classes="localized workspace-meta" Tag="detail.url" VerticalAlignment="Center" />
+                                                                </Grid>
+                                                                <Grid Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
+                                                                    <SelectableTextBlock x:Name="InspectorUrl" Classes="media-fact-value"
+                                                                                         TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                                                                         AutomationProperties.LabeledBy="{Binding ElementName=InspectorUrlLabel}" />
+                                                                    <Button x:Name="InspectorCopyUrlButton" Grid.Column="1" Classes="ghost icon-square" Click="OnInspectorCopyUrlClick" />
+                                                                </Grid>
+                                                            </Grid>
+                                                            <Grid x:Name="InspectorDirectoryRow" Classes="inspector-info-fact" ColumnDefinitions="Auto,*" IsVisible="False">
+                                                                <Grid Classes="inspector-info-source-label" ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.4}">
+                                                                    <ContentControl x:Name="InspectorDirectoryIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+                                                                    <TextBlock x:Name="InspectorDirectoryLabel" Grid.Column="1" Classes="localized workspace-meta" Tag="detail.directory" VerticalAlignment="Center" />
+                                                                </Grid>
+                                                                <Grid Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
+                                                                    <SelectableTextBlock x:Name="InspectorDirectory" Classes="media-fact-value"
+                                                                                         TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                                                                         AutomationProperties.LabeledBy="{Binding ElementName=InspectorDirectoryLabel}" />
+                                                                    <Button x:Name="InspectorCopyDirectoryButton" Grid.Column="1" Classes="ghost icon-square" Click="OnInspectorCopyDirectoryClick" />
+                                                                </Grid>
+                                                            </Grid>
+                                                        </StackPanel>
+                                                        <TextBlock x:Name="InspectorCopyUrlStatus" Classes="localized workspace-meta"
+                                                                   IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                                        <TextBlock x:Name="InspectorCopyDirectoryStatus" Classes="localized workspace-meta"
+                                                                   IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                                     </StackPanel>
-                                                    <StackPanel Grid.Row="1" Grid.Column="0">
-                                                        <TextBlock x:Name="InspectorInfoLastPostLabel" Classes="localized workspace-meta" Tag="detail.infoLastPost" TextWrapping="Wrap" />
-                                                        <controls:TrimTipTextBlock x:Name="InspectorInfoLastPost" Classes="tnum"
-                                                            AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoLastPostLabel}" />
-                                                    </StackPanel>
-                                                    <StackPanel Grid.Row="1" Grid.Column="1">
-                                                        <TextBlock x:Name="InspectorInfoCountsLabel" Classes="localized workspace-meta" Tag="detail.infoCounts" TextWrapping="Wrap" />
-                                                        <controls:TrimTipTextBlock x:Name="InspectorInfoCounts" Classes="tnum"
-                                                            AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoCountsLabel}" />
-                                                    </StackPanel>
-                                                    <StackPanel Grid.Row="2" Grid.Column="0">
-                                                        <TextBlock x:Name="InspectorInfoStorageLabel" Classes="localized workspace-meta" Tag="detail.infoStorage" TextWrapping="Wrap" />
-                                                        <controls:TrimTipTextBlock x:Name="InspectorInfoStorage" Classes="tnum"
-                                                            AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoStorageLabel}" />
-                                                    </StackPanel>
-                                                </Grid>
-                                            </StackPanel>
-                                            <StackPanel Spacing="{StaticResource Workspace.Space.4}">
-                                                <TextBlock Classes="localized card-title" Tag="detail.infoWatch" TextWrapping="Wrap" />
-                                                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                                                    <StackPanel Grid.Row="0" Grid.Column="0">
-                                                        <TextBlock x:Name="InspectorInfoLastCheckLabel" Classes="localized workspace-meta" Tag="detail.infoLastCheck" TextWrapping="Wrap" />
-                                                        <controls:TrimTipTextBlock x:Name="InspectorInfoLastCheck" Classes="tnum"
-                                                            AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoLastCheckLabel}" />
-                                                    </StackPanel>
-                                                    <StackPanel Grid.Row="0" Grid.Column="1">
-                                                        <TextBlock x:Name="InspectorInfoNextCheckLabel" Classes="localized workspace-meta" Tag="detail.infoNextCheck" TextWrapping="Wrap" />
-                                                        <controls:TrimTipTextBlock x:Name="InspectorInfoNextCheck" Classes="tnum"
-                                                            AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoNextCheckLabel}" />
-                                                    </StackPanel>
-                                                    <StackPanel Grid.Row="1" Grid.Column="0">
-                                                        <TextBlock x:Name="InspectorInfoIntervalLabel" Classes="localized workspace-meta" Tag="detail.infoCheckInterval" TextWrapping="Wrap" />
-                                                        <controls:TrimTipTextBlock x:Name="InspectorInfoInterval" Classes="tnum"
-                                                            AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoIntervalLabel}" />
-                                                    </StackPanel>
-                                                    <StackPanel Grid.Row="1" Grid.Column="1">
-                                                        <TextBlock x:Name="InspectorInfoCaptureLabel" Classes="localized workspace-meta" Tag="readerThreadInfo.fact.capture" TextWrapping="Wrap" />
-                                                        <controls:TrimTipTextBlock x:Name="InspectorInfoCapture"
-                                                            AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoCaptureLabel}" />
-                                                    </StackPanel>
-                                                </Grid>
-                                                <controls:TrimTipTextBlock x:Name="InspectorInfoRulesSummary" Classes="workspace-meta" />
-                                                <controls:MinLineWrapPanel ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}">
-                                                    <Button x:Name="InspectorInfoRules" Classes="subtle" Click="OnInspectorInfoRulesClick" />
-                                                    <Button x:Name="InspectorInfoWatchSettings" Classes="subtle" Click="OnInspectorInfoWatchSettingsClick" />
-                                                </controls:MinLineWrapPanel>
-                                            </StackPanel>
-                                        </StackPanel>
-                                        <TextBlock x:Name="InspectorInfoStatusHeading" Classes="localized card-title" Tag="detail.infoDownloadStatus" IsVisible="False" />
-                                        <SelectableTextBlock x:Name="InspectorInfoStatus" TextWrapping="Wrap" IsVisible="False" />
-                                        <SelectableTextBlock x:Name="InspectorContext" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
-                                        <TextBlock x:Name="InspectorCopyUrlStatus" Classes="localized workspace-meta"
-                                                   IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                                        <TextBlock x:Name="InspectorCopyDirectoryStatus" Classes="localized workspace-meta"
-                                                   IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                                        <!-- MR-01: URL and folder are reached through the "..." menu (copy, or "Show URL and folder" for this block). -->
-                                        <StackPanel x:Name="InspectorSourceDetails" wv:WorkViewElement.Id="downloads.inspector.source-details" IsVisible="False">
-                                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
-                                                <ContentControl x:Name="InspectorUrlIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
-                                                <SelectableTextBlock x:Name="InspectorUrl" Grid.Column="1" Classes="workspace-meta"
-                                                                     TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                                <Button x:Name="InspectorCopyUrlButton" Grid.Column="2" Classes="ghost icon-square" Click="OnInspectorCopyUrlClick" />
-                                            </Grid>
-                                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
-                                                <ContentControl x:Name="InspectorDirectoryIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
-                                                <SelectableTextBlock x:Name="InspectorDirectory" Grid.Column="1" Classes="workspace-meta"
-                                                                     TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                                <Button x:Name="InspectorCopyDirectoryButton" Grid.Column="2" Classes="ghost icon-square" Click="OnInspectorCopyDirectoryClick" />
-                                            </Grid>
-                                        </StackPanel>
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
 
-                                        <StackPanel x:Name="InspectorInfoExcerptSection" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
-                                            <TextBlock Classes="localized card-title" Tag="detail.infoOpeningPost" TextWrapping="Wrap" />
-                                            <SelectableTextBlock x:Name="InspectorInfoExcerpt" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
+                                        <Border x:Name="InspectorInfoExcerptSection" Classes="dialog-section-card" IsVisible="False">
+                                            <StackPanel Spacing="{StaticResource Workspace.Space.4}">
+                                                <controls:MinLineWrapPanel AlignPairToEdges="True" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
+                                                    <TextBlock x:Name="InspectorInfoExcerptHeading" Classes="localized card-title" Tag="detail.infoOpeningPost"
+                                                               TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                    <Button x:Name="InspectorInfoOpenPost" Classes="link" MinHeight="24" Padding="0,2"
+                                                            Click="OnInspectorInfoOpenPostClick" />
+                                                </controls:MinLineWrapPanel>
+                                                <SelectableTextBlock x:Name="InspectorInfoExcerpt" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis"
+                                                                     AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoExcerptHeading}" />
+                                            </StackPanel>
+                                        </Border>
                                     </StackPanel>
                                 </ScrollViewer>
                                 <Grid x:Name="InspectorPostBody" RowDefinitions="Auto,*"
