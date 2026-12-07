@@ -72,6 +72,7 @@ DEFAULT_PROJECT_TIMEOUT_SECONDS = 1800.0
 DEFAULT_LIGHT_PROJECT_TIMEOUT_SECONDS = 900.0
 DEFAULT_CLEANUP_GRACE_SECONDS = 30.0
 MAX_DIAGNOSTIC_BYTES = 16 * 1024 * 1024
+MAX_TRX_DIAGNOSTIC_BYTES = 32 * 1024 * 1024  # Full Core reports exceed 16 MiB.
 MAX_FAILURE_NAMES = 10
 IDENTIFIER = r"[A-Za-z_][A-Za-z_0-9]*"
 QUALIFIED_METHOD = re.compile(rf"{IDENTIFIER}(?:[.+]{IDENTIFIER})*\.{IDENTIFIER}")
@@ -574,18 +575,20 @@ def _local_stat(path):
     return info
 
 
-def _current_diagnostic_file(path, started_ns):
+def _current_diagnostic_file(path, started_ns, max_bytes):
     try:
         info = _local_stat(path)
         return (stat.S_ISREG(info.st_mode) and info.st_mtime_ns >= started_ns
-                and 0 < info.st_size <= MAX_DIAGNOSTIC_BYTES)
+                and 0 < info.st_size <= max_bytes)
     except (OSError, ValueError):
         return False
 
 
-def _diagnostic_xml(path, started_ns):
+def _diagnostic_xml(path, started_ns, *, max_bytes=None):
+    if max_bytes is None:
+        max_bytes = MAX_DIAGNOSTIC_BYTES
     try:
-        if _current_diagnostic_file(path, started_ns):
+        if _current_diagnostic_file(path, started_ns, max_bytes):
             return ET.parse(path, parser=ET.XMLParser(target=_DiagnosticTree())).getroot()
     except (OSError, ValueError, LookupError, ET.ParseError):
         pass
@@ -627,7 +630,7 @@ def _last_observed(directory, started_ns):
                     return None
                 path = Path(entry.path)
                 if entry.name.startswith("Sequence_") and entry.name.endswith(".xml"):
-                    if not _current_diagnostic_file(path, started_ns):
+                    if not _current_diagnostic_file(path, started_ns, MAX_DIAGNOSTIC_BYTES):
                         continue
                     if sequence is not None:
                         return None
@@ -654,7 +657,8 @@ def _failure_detail(project, name, started_ns):
     trx_names = [arg[len(prefix):] for arg in project.get("command", ()) if arg.startswith(prefix)]
     names = []
     if len(trx_names) == 1 and re.fullmatch(rf"{re.escape(name)}(?:-[0-9a-f]{{32}})?\.trx", trx_names[0]):
-        names = _failed_methods(_diagnostic_xml(directory / trx_names[0], started_ns))
+        trx = _diagnostic_xml(directory / trx_names[0], started_ns, max_bytes=MAX_TRX_DIAGNOSTIC_BYTES)
+        names = _failed_methods(trx)
     if names:
         shown = names[:MAX_FAILURE_NAMES]
         if len(names) > len(shown):
@@ -674,6 +678,9 @@ def _print_project_failures(shards, started_ns):
             line = f"{shard['shard']} {name}: {status}"
             if project.get("exit_code") is not None:
                 line += f" exit={project['exit_code']}"
+            phase = project.get("failed_phase")
+            if phase in ("setup", "discovery", "planning", "execution", "coverage"):
+                line += f" phase={phase}"
             try:
                 line += _failure_detail(project, name, started_ns)
             except Exception:

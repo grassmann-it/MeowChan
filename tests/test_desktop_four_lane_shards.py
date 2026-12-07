@@ -4,11 +4,14 @@ import importlib.util
 import io
 import json
 from contextlib import redirect_stdout
+from functools import partial
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 import xml.etree.ElementTree as ET
@@ -257,43 +260,88 @@ class DesktopFourLaneTests(unittest.TestCase):
         fake.run_project.assert_called_once()
 
     def test_failed_desktop_run_reports_last_observed_and_keeps_coverage_failed(self):
-        assembly = self.root / 'tests/MeowChan.DesktopTests/bin/Release/net10.0/MeowChan.DesktopTests.dll'
+        repo = self.root.resolve()
+        assembly = repo / 'tests/MeowChan.DesktopTests/bin/Release/net10.0/MeowChan.DesktopTests.dll'
         assembly.parent.mkdir(parents=True)
         assembly.touch()
-        def project(path, **kwargs):
-            discovery = '--ListTests' in kwargs['command_override']
-            directory = kwargs['shard_directory'] / Path(path).stem
-            if not discovery:
-                attachment = directory / 'blame-attachment'
-                attachment.mkdir(parents=True)
-                (attachment / 'Sequence_attempt.xml').write_text(
-                    '<TestSequence><Test Name="Example.Earlier" Completed="True"/>'
-                    '<Test Name="Example.UiTests.Last" DisplayName="private(34.56)" '
-                    'Source="private-path" Completed="False"/></TestSequence>')
-            return runner.ProjectResult(path, Path(path).stem, 'passed' if discovery else 'timed_out',
-                0 if discovery else 124, 1, kwargs['timeout_seconds'], str(directory), '', kwargs['command_override'])
-        fake = mock.Mock(wraps=runner, run_project=project)
-        results = self.root / 'results'
+
+        def launch(command, **kwargs):
+            if '--ListTests' in command:
+                return mock.Mock(returncode=0)
+            directory = Path(command[command.index('--results-directory') + 1])
+            attachment = directory / 'blame-attachment'
+            attachment.mkdir()
+            (attachment / 'Sequence_attempt.xml').write_text(
+                '<TestSequence><Test Name="Example.Earlier" Completed="True"/>'
+                '<Test Name="Example.UiTests.Last" DisplayName="private(34.56)" '
+                'Source="private-path" Completed="False"/></TestSequence>', encoding='utf-8')
+            process = mock.Mock()
+            process.wait.side_effect = subprocess.TimeoutExpired(command, 1)
+            return process
+
+        fake = SimpleNamespace(ShardResult=runner.ShardResult, build_test_command=runner.build_test_command,
+                               run_project=partial(runner.run_project, popen_factory=launch))
+        system, target = ('Windows', 'windows-2022') if sys.platform == 'win32' else ('Linux', 'ubuntu-24.04')
+        results = repo / 'results'
         with mock.patch.object(cells, 'architecture', return_value='x64'), \
-             mock.patch.object(cells.platform, 'system', return_value='Linux'), \
+             mock.patch.object(cells.platform, 'system', return_value=system), \
              mock.patch.object(cells.subprocess, 'check_output', return_value=SOURCE), \
              mock.patch.object(cells.planner, 'discovery_inventory', return_value=CASES), \
              mock.patch.object(runner.time, 'time_ns', return_value=1), \
+             mock.patch.object(runner, 'terminate_process_tree') as cleanup, \
              redirect_stdout(io.StringIO()) as output:
             code = runner.run_all(lane='lane-b', repo_root=ROOT, results_root=results, dotnet='dotnet',
                 shard_timeout_seconds=1800, light_shard_timeout_seconds=900, project_timeout_seconds=1800,
                 light_project_timeout_seconds=900, cleanup_grace_seconds=30,
-                desktop_task=lambda budget: cells.run_cell(fake, 'lane-b', 'ubuntu-24.04', SOURCE,
-                    results / 'desktop-cells', self.root, 'dotnet', budget, 30),
+                desktop_task=lambda budget: cells.run_cell(fake, 'lane-b', target, SOURCE,
+                    results / 'desktop-cells', repo, 'dotnet', budget, 30),
                 shard_runner=lambda name, projects, **kw: runner.ShardResult(name, 'passed', 0, 0, 900))
         self.assertEqual(1, code)
         self.assertIn('desktop-cell MeowChan.DesktopTests: timed_out exit=124 last observed: '
                       'Example.UiTests.Last (hang cause unknown)', output.getvalue())
+        cleanup.assert_called_once()
         self.assertNotIn('private', output.getvalue())
+        self.assertNotIn(str(repo), output.getvalue())
         manifest = json.loads((results / 'desktop-cells/lane-b/desktop-manifest.json').read_text())
         self.assertFalse(manifest['passed'])
         self.assertNotIn('coverage', manifest)
+        self.assertEqual('execution', manifest['failed_phase'])
         self.assertEqual(124, manifest['run']['exit_code'])
+
+    def test_desktop_setup_failure_reports_phase_before_any_process_exit(self):
+        fake = mock.Mock(ShardResult=runner.ShardResult)
+        with mock.patch.object(cells, 'architecture', return_value='x64'), \
+             mock.patch.object(cells.platform, 'system', return_value='Windows'), \
+             mock.patch.object(cells.subprocess, 'check_output', return_value=SOURCE):
+            shard = cells.run_cell(fake, 'lane-a', 'windows-2022', SOURCE,
+                                   self.root / 'out', self.root, 'dotnet', 1800, 30)
+        fake.run_project.assert_not_called()
+        self.assertEqual('Missing built Desktop assembly', shard.error)
+        with redirect_stdout(io.StringIO()) as output:
+            runner._print_project_failures([dict(shard=shard.shard, projects=shard.projects)], 0)
+        self.assertEqual('desktop-cell MeowChan.DesktopTests: failed phase=setup\n', output.getvalue())
+
+    def test_core_failure_reports_methods_from_large_trx_without_assertion_payload(self):
+        project = runner.SHARDS['shard-01'][0]
+        directory = self.root / 'core'
+        directory.mkdir()
+        name = f'{Path(project).stem}-{"a" * 32}.trx'
+        command = runner.build_test_command('dotnet', project, directory, trx_name=name)
+        with (directory / name).open('wb') as stream:
+            stream.write(b'<TestRun><Results><UnitTestResult testId="failed" outcome="Failed">'
+                         b'<Output><ErrorInfo><Message>private assertion payload')
+            stream.write(b' ' * runner.MAX_DIAGNOSTIC_BYTES)
+            stream.write(b'</Message></ErrorInfo></Output></UnitTestResult></Results>'
+                         b'<TestDefinitions><UnitTest id="failed">'
+                         b'<TestMethod className="Example.CoreTests" name="FailedTest" />'
+                         b'</UnitTest></TestDefinitions></TestRun>')
+
+        shards = [dict(shard='shard-01', projects=[dict(project=project, status='failed', exit_code=1,
+                       results_directory=str(directory), command=command)])]
+        with redirect_stdout(io.StringIO()) as output:
+            runner._print_project_failures(shards, 0)
+        self.assertEqual('shard-01 MeowChan.Tests: failed exit=1 failed tests: Example.CoreTests.FailedTest\n',
+                         output.getvalue())
 
     def test_workflow_full_gate_and_focused_subset_artifacts(self):
         text = (ROOT / '.github/workflows/dotnet-desktop.yml').read_text()
