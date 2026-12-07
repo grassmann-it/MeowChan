@@ -111,6 +111,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private readonly Button _rotate;
     private readonly Button _exportOriginal;
     private readonly Button _importSidecar = new() { Name = "GalleryImportSidecar", IsEnabled = false };
+    private LatestUiWork<SidecarCheck>? _sidecarChecks;
+    private SidecarCheck? _sidecarCheck;
+    private bool _sidecarAvailable;
     // "Save frame as image" (⋯ and Shift+S): the shown video frame as a PNG; only while a video is shown.
     private readonly Button _saveFrame;
     private readonly ToggleButton _favorite;
@@ -520,17 +523,13 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         AddOverflowSeparator();
         _exportOriginal = Command(_overflowPanel, "GalleryExportOriginal", Texts.T("viewer.menu.exportOriginal"), () =>
         { if (_entry != null) ExportOriginalRequested?.Invoke(_entry); }, overflow: true);
-        AddOverflowItem(_importSidecar, "media.sidecar.import",
+        // Keep the menu open for the recheck so dismissing it can cancel the import.
+        AddOverflowItem(_importSidecar, "media.sidecar.import", keepOpen: true,
             label: () => Texts.T("media.sidecar.import"), iconKey: "download-cloud");
         _importSidecar.Click += (_, _) =>
         {
-            if (_entry is not { } entry || !CanImportSidecar)
-            {
-                _importSidecar.IsEnabled = false;
-                return;
-            }
-            PauseSlideshow();
-            ImportSidecarRequested?.Invoke(entry);
+            RefreshSidecarButton();
+            if (_importSidecar.IsEnabled) StartSidecarCheck(import: true);
         };
         _saveFrame = Command(_overflowPanel, "GallerySaveFrame", CommandCatalog.Label("video.snapshot"), RequestSaveFrame, overflow: true);
         _saveFrame.IsEnabled = false; // Only a shown video has a frame to save.
@@ -710,6 +709,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             _scaleOwner = null;
             DetachBlurredBackdropEnvironment();
             SuspendMediaDetails();
+            ResetSidecarCheck();
             StopViewerInteraction();
         };
         // The star keeps its place beside the way back, and the panels start below the top row, whatever width the label gives it.
@@ -818,10 +818,52 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _ => null
     };
 
-    private bool CanImportSidecar => CanRequestFavorite && ImportSidecarRequested != null
-        && _entry is { Asset.Variant: "original", Post: not null, Attachment: not null } entry
-        && MeowChan.Tags.MediaTagSubjects.Of(entry) is MeowChan.Tags.MediaTagSubject.Bound
-        && CanReadSidecarOriginal(entry);
+    private sealed record SidecarCheck(GalleryEntry Entry, int MediaRequest, bool Import);
+
+    private bool IsCurrentSidecarEntry(SidecarCheck check) => check.MediaRequest == _request && ReferenceEquals(check.Entry, _entry);
+
+    private void RefreshSidecarButton() => _importSidecar.IsEnabled = IsOverflowOpen && _sidecarAvailable
+        && _sidecarCheck is { } check && IsCurrentSidecarEntry(check) && CanRequestFavorite && ImportSidecarRequested != null;
+
+    private void ResetSidecarCheck()
+    {
+        _sidecarCheck = null;
+        _sidecarAvailable = false;
+        _importSidecar.IsEnabled = false;
+        _sidecarChecks?.Cancel();
+    }
+
+    private void StartSidecarCheck(bool import = false)
+    {
+        ResetSidecarCheck();
+        if (!IsOverflowOpen || !CanRequestFavorite || ImportSidecarRequested == null
+            || _entry is not { Asset.Variant: "original", Post: not null, Attachment: not null } entry
+            || MeowChan.Tags.MediaTagSubjects.Of(entry) is not MeowChan.Tags.MediaTagSubject.Bound) return;
+
+        SidecarCheck check = new(entry, _request, import);
+        _sidecarCheck = check;
+        var checks = _sidecarChecks ??= new(CheckSidecarAsync);
+        OpenActions.Start(() => checks.Request(check), "gallery.sidecarAvailability");
+    }
+
+    private async Task CheckSidecarAsync(SidecarCheck check, CancellationToken token)
+    {
+        bool available = await Task.Run(() => CanReadSidecarOriginal(check.Entry), token);
+        if (token.IsCancellationRequested || !ReferenceEquals(_sidecarCheck, check)
+            || !IsCurrentSidecarEntry(check) || !IsOverflowOpen) return;
+
+        if (!check.Import)
+        {
+            _sidecarAvailable = available;
+            RefreshSidecarButton();
+            return;
+        }
+
+        _overflowFlyout.Hide();
+        if (!available || !IsCurrentSidecarEntry(check) || !CanRequestFavorite) return;
+        PauseSlideshow();
+        ImportSidecarRequested?.Invoke(check.Entry);
+    }
 
     private static bool CanReadSidecarOriginal(GalleryEntry entry)
     {
@@ -1123,7 +1165,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         if (_viewerInteractionStopped || _sessionCancellation.IsCancellationRequested) return Task.CompletedTask;
         Task cleanup = SetMediaUnavailable(message);
-        _readPosts.IsVisible = canReadPosts; _exportOriginal.IsEnabled = _importSidecar.IsEnabled = false;
+        ResetSidecarCheck();
+        _readPosts.IsVisible = canReadPosts; _exportOriginal.IsEnabled = false;
         UpdateFindSimilarButton();
         SetPosition(string.Empty, false, false);
         return cleanup;
@@ -1149,7 +1192,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         UpdatePictureBackground();
         _imageReadyRequest = _videoReadyRequest = -1;
         SetImageCommands(false); _exportOriginal.IsEnabled = _saveFrame.IsEnabled = false;
-        _importSidecar.IsEnabled = CanImportSidecar;
+        StartSidecarCheck();
         UpdateFindSimilarButton();
         _info = null; ClearBitmaps();
         UpdateBlurredBackdropForCurrentImage();
@@ -1552,7 +1595,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         UpdatePictureBackground();
         RefreshPanelCounter();
         _exportOriginal.IsEnabled = true;
-        _importSidecar.IsEnabled = CanImportSidecar;
+        StartSidecarCheck();
         UpdateFindSimilarButton();
         _saveFrame.IsEnabled = false; // a frame can be saved once the video is ready (RefreshFrameCommands)
         RefreshTaggingStrip(); // the decisions follow the shown medium (PT3)
@@ -1912,6 +1955,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             {
                 if (generation != _contextGeneration || !_contextOpen || selector.SelectedIndex < 0 || selector.SelectedIndex >= associations.Count) return;
                 InvalidateMediaMenu(); _entry = associations[selector.SelectedIndex];
+                StartSidecarCheck();
                 if (ReadMediaDetails != null)
                 {
                     BeginMediaDetailsSwitch();
@@ -2375,7 +2419,14 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         ShellKeyRequested?.Invoke(this, e);
     }
     private double DisplayScale => TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
-    private void CancelLoads() { ++_decodeGeneration; _decodeQueue.Cancel(); _desiredDecode = null; _pendingOriginalGeneration = null; }
+    private void CancelLoads()
+    {
+        ++_decodeGeneration;
+        _decodeQueue.Cancel();
+        _desiredDecode = null;
+        _pendingOriginalGeneration = null;
+        ResetSidecarCheck();
+    }
     private void DisposeBitmap(Bitmap? bitmap, GalleryAssetKey? key, long request, long revision, bool published = false)
     {
         if (bitmap == null) return;
@@ -2411,6 +2462,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal async Task SuspendMediaAsync()
     {
         SuspendMediaDetails();
+        ResetSidecarCheck();
         PauseSlideshow();
         CloseFavoriteConfirm();
         NotifyAccentCleared();

@@ -196,6 +196,7 @@ internal sealed partial class GalleryViewer
         };
         _overflowFlyout.Opened += (_, _) =>
         {
+            StartSidecarCheck();
             RevealOverlayControls();
             RefreshPlaybackControls();
             NavigationMethod method = WorkspaceFocusInput.ForTransfer(_overflowButton);
@@ -207,6 +208,7 @@ internal sealed partial class GalleryViewer
         };
         _overflowFlyout.Closed += (_, _) =>
         {
+            ResetSidecarCheck();
             RefreshPlaybackControls();
             RevealOverlayControls();
             if (!_overflowHadFocus || _terminalRetirement || _viewerInteractionStopped || !IsGalleryWindowActive || _overflowFlyout.IsOpen) return;
@@ -381,7 +383,7 @@ internal sealed partial class GalleryViewer
             // A command presenter (shortcut or language change) may have replaced the row with plain text.
             if (!ReferenceEquals(button.Content, item.Root)) button.Content = item.Root;
         }
-        _importSidecar.IsEnabled = CanImportSidecar;
+        RefreshSidecarButton();
         UpdateFindSimilarButton();
         RefreshFrameCommands(); // the moment-dependent rows are enabled exactly while they can act
         RefreshSavedRotationMenu();
