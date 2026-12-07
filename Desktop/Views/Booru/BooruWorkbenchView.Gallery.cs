@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Feedback;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -22,7 +23,8 @@ internal sealed partial class BooruWorkbenchView
     private readonly ScrollViewer _resultScroll = new()
     {
         Name = "BooruResultScroll", HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-        VerticalScrollBarVisibility = ScrollBarVisibility.Auto, IsTabStop = false
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto, IsTabStop = false,
+        Classes = { ToastHost.ContentViewportClass }
     };
     private readonly StackPanel _bottomBar = new() { Spacing = 8 };
     private string? _cursorPostId;

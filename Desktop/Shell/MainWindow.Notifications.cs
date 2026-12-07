@@ -265,8 +265,8 @@ public partial class MainWindow
                 if (bottomBar) bottomInset = Math.Max(bottomInset, WorkspaceNavigation.Bounds.Top - origin.Y);
                 return;
             }
-            // Skip realized rows and picker items when looking for page chrome.
-            if (control is DataGrid or ListBox or ComboBox or TreeView) return;
+            // Stop at content viewports, including manually built result grids.
+            if (control is DataGrid or ListBox or ComboBox or TreeView || control.Classes.Contains(ToastHost.ContentViewportClass)) return;
         }
         foreach (Visual child in visual.GetVisualChildren()) FindToastObstructions(child, ref right, ref top, ref bottomInset);
     }

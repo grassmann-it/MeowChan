@@ -130,7 +130,8 @@ public sealed class TileLoadingSkeletonTests
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using IDisposable motion = EnterMotionScope(MotionPolicy.On);
         TileLoadingSkeleton skeleton = new() { Width = 160, Height = 120, Delay = TimeSpan.FromMilliseconds(150) };
-        StackPanel content = new() { Children = { skeleton, new Border { Height = 4000 } } };
+        Border tail = new() { Height = 4000 };
+        StackPanel content = new() { Children = { skeleton, tail } };
         ScrollViewer viewer = new() { Content = content };
         Window window = new() { Width = 320, Height = 240, Content = viewer, RequestedThemeVariant = ThemeVariant.Dark };
         try
@@ -155,6 +156,13 @@ public sealed class TileLoadingSkeletonTests
 
             // Scroll rest: shimmer starts only after the quiet period.
             BooruComponentDispatcher.WaitUntil(() => skeleton.IsShimmerActive, "shimmer after scroll rest");
+
+            // A new extent at the same offset does not restart the quiet period.
+            tail.Height += 100;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(offset, viewer.Offset.Y);
+            Assert.True(skeleton.IsShimmerActive);
 
             // Scrolling again stops it immediately.
             viewer.Offset = new Avalonia.Vector(0, offset + 40);

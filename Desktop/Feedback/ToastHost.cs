@@ -19,6 +19,7 @@ internal sealed class ToastHost : Panel
     internal const string RightPaneClass = "toast-right-pane";
     internal const string TopBarClass = "toast-top-bar";
     internal const string BottomBarClass = "toast-bottom-bar";
+    internal const string ContentViewportClass = "toast-content-viewport";
     private readonly StackPanel _cards = new() { Spacing = WorkspaceMetrics.Space8 };
     private readonly ScrollViewer _scroll;
     private readonly Button _overflow = new() { Name = "ToastOverflow", IsVisible = false };
