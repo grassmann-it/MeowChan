@@ -344,7 +344,8 @@ internal static class ThemeRuntime
             s_host = host;
             if (application.PlatformSettings is { } platform)
                 platform.ColorValuesChanged += (_, _) => Dispatcher.UIThread.Post(RefreshSystemSignals);
-            MotionPolicy.Changed += (_, _) => RefreshSystemSignals();
+            MotionPolicy.Changed -= OnMotionPolicyChanged;
+            MotionPolicy.Changed += OnMotionPolicyChanged;
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException)
         {
@@ -352,6 +353,8 @@ internal static class ThemeRuntime
             Log.Warning(error, "The runtime theme palette could not be installed; the built-in theme dictionaries stay in use.");
         }
     }
+
+    private static void OnMotionPolicyChanged(object? sender, EventArgs args) => RefreshSystemSignals();
 
     /// <summary>
     /// Test seam (N9): applies raw <paramref name="overrides"/> (seed key → colour) on top of the built-in <paramref name="baseVariant"/>

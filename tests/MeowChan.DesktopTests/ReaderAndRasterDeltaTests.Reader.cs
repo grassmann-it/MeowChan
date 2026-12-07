@@ -17,6 +17,32 @@ public partial class ReaderAndRasterDeltaTests
     private static readonly ResourceId ReaderLiveThread = new("4chan", "g", "43000");
 
     [Fact]
+    public void ReaderTimerFollowsItsWindowAttachment() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ArchivePage page = new();
+        DispatcherTimer timer = ReaderTimer(page);
+        Window window = new() { Content = page };
+        try
+        {
+            Assert.False(timer.IsEnabled);
+            window.Show();
+            Assert.True(timer.IsEnabled);
+            window.Hide();
+            Assert.False(timer.IsEnabled);
+            window.Show();
+            Assert.True(timer.IsEnabled);
+            window.Content = null;
+            Assert.False(timer.IsEnabled);
+        }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
+        }
+    });
+
+    [Fact]
     public void ReaderPollsOnlyTheRevisionWhileVisibleAndNothingWhileMinimizedOrInTheTray()
     {
         using TempDirectory profile = new();
@@ -181,6 +207,9 @@ public partial class ReaderAndRasterDeltaTests
     private static void ReaderLiveCapture(ArchiveCatalog catalog, CapturedThreadSnapshot snapshot) =>
         BooruComponentDispatcher.Wait(catalog.CaptureAsync(snapshot));
 
+    private static DispatcherTimer ReaderTimer(ArchivePage page) =>
+        (DispatcherTimer)typeof(ArchivePage).GetField("_readerUpdateTimer", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(page)!;
+
     // A shown window hosting the embedded reader; the test owns the clock (the two-second timer is stopped).
     private static void ReaderLiveRun(string profile, Action<ArchivePage, Window, ArchiveCatalog> test) => BooruComponentDispatcher.Run(() =>
     {
@@ -194,11 +223,10 @@ public partial class ReaderAndRasterDeltaTests
         Window window = new() { Width = 1500, Height = 900, Content = page };
         try
         {
-            (typeof(ArchivePage).GetField("_readerUpdateTimer", BindingFlags.NonPublic | BindingFlags.Instance)!
-                .GetValue(page) as DispatcherTimer)!.Stop();
             page.IsReadable = true;
             page.IsAvailable = true;
             window.Show();
+            ReaderTimer(page).Stop();
             test(page, window, catalog);
         }
         finally

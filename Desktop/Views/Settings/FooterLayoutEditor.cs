@@ -50,9 +50,8 @@ internal sealed class FooterLayoutEditor : UserControl
         // Audit V15: Alt+Up / Alt+Down on any control of a row move that row, like its up and down buttons.
         _rows.AddHandler(KeyDownEvent, OnRowsKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Content = new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { _rows, _reset, _status } };
-        Texts.Changed += OnLanguageChanged;
         DetachedFromVisualTree += (_, _) => Texts.Changed -= OnLanguageChanged;
-        AttachedToVisualTree += (_, _) => { Texts.Changed -= OnLanguageChanged; Texts.Changed += OnLanguageChanged; Render(null, null); };
+        AttachedToVisualTree += (_, _) => { Texts.Changed += OnLanguageChanged; Render(null, null); };
         Render(null, null);
     }
 
@@ -94,7 +93,10 @@ internal sealed class FooterLayoutEditor : UserControl
     internal Button? MoveButtonOf(string commandId, bool up) => _rows.Children.OfType<Grid>().FirstOrDefault(row => row.Tag as string == commandId)
         ?.Children.OfType<Button>().FirstOrDefault(button => button.Name == (up ? "FooterMoveUp" : "FooterMoveDown"));
 
-    private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() => Render(null, null));
+    private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.Post(() =>
+    {
+        if (this.IsAttachedToVisualTree()) Render(null, null);
+    });
 
     /// <summary>The way Alt+Up (-1) or Alt+Down (+1) moves a row; 0 for any other key, and for Alt with another modifier.</summary>
     internal static int MoveDirection(Key key, KeyModifiers modifiers) =>

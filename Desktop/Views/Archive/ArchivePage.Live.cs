@@ -51,7 +51,7 @@ public partial class ArchivePage
     {
         _readerUpdateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _readerUpdateTimer.Tick += async (_, _) => await CheckReaderUpdatesAsync();
-        _readerUpdateTimer.Start();
+        _readerUpdateTimerParked = true; // An unattached reader has no visible window to poll for.
         // R3: following live is "Show new posts automatically" of the settings popover (the command keeps its id and its Ctrl+Shift+L,
         // which the shell routes to ToggleFollowLiveByShortcut); the shortcut must not also toggle through the menu's key handler.
         RegisterViewOption("watch.follow-live", () => _followReader, () => _ = SetFollowLiveAsync(!_followReader),
@@ -165,12 +165,13 @@ public partial class ArchivePage
 
     // P-043: only a reader that can be seen polls. The pane moves between the archive page and the large reader,
     // so the window is the pane's current top level; minimised or hidden (tray) means no poll at all.
-    private bool ReaderWindowShown => TopLevel.GetTopLevel(ArchiveReaderPane) is Window { IsVisible: true } window
+    private bool ReaderWindowShown => _readerVisibilityWindow is { IsVisible: true } window
         && window.WindowState != WindowState.Minimized;
     private bool ReaderPaneShown => ArchiveReaderPane.IsEffectivelyVisible && ReaderWindowShown;
 
     private void WatchReaderVisibilityWindow(Window? window)
     {
+        if (_ended) window = null;
         if (!ReferenceEquals(window, _readerVisibilityWindow))
         {
             if (_readerVisibilityWindow != null) _readerVisibilityWindow.PropertyChanged -= OnReaderVisibilityWindowPropertyChanged;

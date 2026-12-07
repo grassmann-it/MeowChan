@@ -91,13 +91,15 @@ internal sealed class FolderSourcesPanel : UserControl
             catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException) { }
             Refresh();
         };
-        Texts.Changed += OnLanguageChanged;
         DetachedFromVisualTree += (_, _) => Texts.Changed -= OnLanguageChanged;
-        AttachedToVisualTree += (_, _) => { Texts.Changed -= OnLanguageChanged; Texts.Changed += OnLanguageChanged; Refresh(); };
+        AttachedToVisualTree += (_, _) => { Texts.Changed += OnLanguageChanged; Render(); Refresh(); };
         Render();
     }
 
-    private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() => Render());
+    private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.Post(() =>
+    {
+        if (this.IsAttachedToVisualTree()) Render();
+    });
 
     /// <summary>Reads the folder sources and their activity off the UI thread, then shows them.</summary>
     internal async void Refresh()

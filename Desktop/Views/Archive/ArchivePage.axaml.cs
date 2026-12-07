@@ -1489,6 +1489,7 @@ public partial class ArchivePage : UserControl
         InvalidateSuggestions();
         ArchiveSourceFilter.EndSuggestions();
         ArchiveBoardFilter.EndSuggestions();
+        WatchReaderVisibilityWindow(null);
         _readerUpdateTimer?.Stop();
         CancelInlineReplies();
         CancelPreviewWork();
