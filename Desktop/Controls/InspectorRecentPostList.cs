@@ -25,7 +25,7 @@ using MeowChan.Gallery;
 
 namespace MeowChan.Desktop.Controls;
 
-internal sealed class InspectorRecentPostList : ListBox
+internal sealed class InspectorRecentPostList : MountedListBox
 {
     private readonly HashSet<Row> _realized = new();
     private readonly ObservableCollection<InspectorRecentPost> _items = new();
@@ -208,9 +208,10 @@ internal sealed class InspectorRecentPostList : ListBox
     {
         VideoPosters = new(_previewGate);
         AutoScrollToSelectedItem = false;
-        ItemsPanel = ReaderPostList.NewPanelTemplate();
+        ItemsPanel = new FuncTemplate<Panel?>(static () => new MountedStackPanel(56));
         ItemsSource = _items;
         ItemTemplate = new FuncDataTemplate<InspectorRecentPost>((_, _) => new Row(this), supportsRecycling: true);
+        RecycledListContent.Install(this);
         ContainerPrepared += (_, e) =>
         {
             if (e.Container.DataContext is InspectorRecentPost post) SetRowAutomation(e.Container, post);
@@ -300,6 +301,12 @@ internal sealed class InspectorRecentPostList : ListBox
         _replies = null;
         _nested = null;
         HideQuotePreview();
+        // Keep measured heights by post ID through inserts and replacements, including rows above the viewport.
+        var panel = ItemsPanelRoot as MountedStackPanel;
+        double[]? heights = panel?.CaptureRowHeights();
+        Dictionary<string, int>? oldIndexes = heights == null ? null : new(_items.Count, StringComparer.Ordinal);
+        if (oldIndexes != null)
+            for (int i = 0; i < _items.Count; i++) oldIndexes[_items[i].Id] = i;
         _settingPosts = true;
         try
         {
@@ -318,6 +325,9 @@ internal sealed class InspectorRecentPostList : ListBox
                 if (_items[i] != next) _items[i] = next;
             }
             SelectedIndex = FindIndex(selected);
+            if (panel != null && heights != null && oldIndexes != null)
+                panel.RestoreRowHeights(_items.Select(post => oldIndexes.TryGetValue(post.Id, out int oldIndex)
+                    ? heights[oldIndex] : 0));
         }
         finally { _settingPosts = false; }
 
@@ -394,22 +404,8 @@ internal sealed class InspectorRecentPostList : ListBox
         int index = FindIndex(anchor.Id);
         if (index < 0) return;
         double? top = ContainerFromIndex(index)?.TranslatePoint(default, viewport)?.Y;
-        if (top == null)
-        {
-            // After a large insertion the old row can fall outside the newly realized range.
-            Control? first = null, last = null;
-            int firstIndex = int.MaxValue, lastIndex = -1;
-            foreach (Control row in GetRealizedContainers())
-            {
-                int rowIndex = IndexFromContainer(row);
-                if (rowIndex < 0) continue;
-                if (rowIndex < firstIndex) { first = row; firstIndex = rowIndex; }
-                if (rowIndex > lastIndex) { last = row; lastIndex = rowIndex; }
-            }
-            if (first?.TranslatePoint(default, viewport) is { } start && last?.TranslatePoint(default, viewport) is { } end)
-                top = start.Y + (index - firstIndex) * (end.Y + last.Bounds.Height - start.Y) / (lastIndex - firstIndex + 1);
-        }
-
+        if (top == null && ItemsPanelRoot is MountedStackPanel panel && panel.GetRowTop(index) is { } y)
+            top = panel.TranslatePoint(new Point(0, y), viewport)?.Y;
         if (top is { } actual && Math.Abs(actual - anchor.Top) > 0.5)
         {
             AnchorCorrections++;
@@ -580,7 +576,7 @@ internal sealed class InspectorRecentPostList : ListBox
 
     private InspectorRecentPost? Find(string? id) => FindIndex(id) is int index && index >= 0 ? _items[index] : null;
 
-    private static Row? RowOf(ListBoxItem item) => item.GetVisualDescendants().OfType<Row>().FirstOrDefault();
+    private static Row? RowOf(ListBoxItem item) => item.Content as Row;
 
     /// <summary>
     /// The one opened reply (null folds it). An opened reply is selected too, the rows of the previous and of the new reply are refreshed,
@@ -837,7 +833,7 @@ internal sealed class InspectorRecentPostList : ListBox
         private const int ThumbnailSize = 44;
         private const double Space2 = 2;
         private readonly InspectorRecentPostList _owner;
-        private readonly TextBlock _metadata = new() { Classes = { "workspace-meta", "inspector-recent-meta" }, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly TextBlock _metadata = new() { Classes = { "workspace-meta", "inspector-recent-meta" }, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly TextBlock _excerpt = new() { TextWrapping = TextWrapping.Wrap, MaxLines = Config.InspectorExcerptLinesDefault, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly Border _thumbnailFrame = new()
         {
@@ -875,8 +871,10 @@ internal sealed class InspectorRecentPostList : ListBox
         internal Button NestedOpen { get; } = new() { Name = "RecentPostNestedOpen", Classes = { "ghost", "icon-only" }, Content = CommandBindings.NamedIcon("external-link", 14) };
         internal Button NestedClose { get; } = new() { Name = "RecentPostNestedClose", Classes = { "ghost", "icon-only" }, Content = CommandBindings.NamedIcon("x", 14) };
         private InspectorQuotePreview? _preview;
+        private readonly Grid _summary;
         private readonly StackPanel _details;
         private readonly Grid _mediaAndBody;
+        private readonly Action _resetThumbnailViewport;
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "LoadThumbnailAsync disposes the request after the decode has left its gate.")]
         private CancellationTokenSource? _pending;
         private GalleryEntry? _entry;
@@ -891,7 +889,7 @@ internal sealed class InspectorRecentPostList : ListBox
             _thumbnailFrame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
             _thumbnailFrame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             _thumbnailFrame.Child = new Border { Name = "RecentPostThumbnail", Background = _thumbnail, IsHitTestVisible = false };
-            var header = new Grid
+            _summary = new Grid
             {
                 Name = "RecentPostSummary", ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brushes.Transparent,
                 ColumnSpacing = WorkspaceMetrics.IconTextGap, Cursor = PointerCursors.Hand,
@@ -899,13 +897,17 @@ internal sealed class InspectorRecentPostList : ListBox
             };
             SetColumn(summaryText, 1);
             SetColumn(_disclosure, 2);
-            header.Tapped += OnSummaryTapped;
-            header.DoubleTapped += OnSummaryDoubleTapped;
+            _summary.Tapped += OnSummaryTapped;
+            _summary.DoubleTapped += OnSummaryDoubleTapped;
+            _metadata[!TextBlock.LineHeightProperty] = new DynamicResourceExtension("Workspace.LineHeight.Small");
+            _excerpt[!TextBlock.LineHeightProperty] = new DynamicResourceExtension("Workspace.LineHeight.Body");
+            _metadata.PropertyChanged += (_, e) => { if (e.Property == TextBlock.LineHeightProperty) RefreshSummaryHeight(); };
+            _excerpt.PropertyChanged += (_, e) => { if (e.Property == TextBlock.LineHeightProperty) RefreshSummaryHeight(); };
             AutomationProperties.SetAccessibilityView(_thumbnailFrame, AccessibilityView.Raw);
             AutomationProperties.SetAccessibilityView(_disclosure, AccessibilityView.Raw);
             AutomationProperties.SetLabeledBy(_body, _metadata);
             _media.SetInViewport(false);
-            ThumbnailViewport.Track(this, visible =>
+            _resetThumbnailViewport = ThumbnailViewport.Track(this, visible =>
             {
                 if (_inViewport == visible) return;
                 _inViewport = visible;
@@ -986,7 +988,7 @@ internal sealed class InspectorRecentPostList : ListBox
             CommandBindings.EnsureIconBeforeText(ReadButton, CommandCatalog.Get("thread.read").Icon);
             ReadButton.Click += OnReadClicked;
             SetRow(_details, 1);
-            Children.Add(header);
+            Children.Add(_summary);
             Children.Add(_details);
         }
 
@@ -1010,11 +1012,15 @@ internal sealed class InspectorRecentPostList : ListBox
         protected override void OnDataContextChanged(EventArgs e)
         {
             base.OnDataContextChanged(e);
-            if (_owner._realized.Contains(this)) RefreshPost();
+            if (!_owner._realized.Contains(this)) return;
+            HidePreview();
+            _resetThumbnailViewport();
+            RefreshPost();
         }
 
         protected override Size MeasureOverride(Size availableSize)
         {
+            using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.PostRowMeasure);
             bool sideBySide = MediaBesideText(availableSize.Width, _media.IsVisible && _body.IsVisible);
             if (sideBySide != (GetColumn(_body) == 1))
             {
@@ -1029,7 +1035,20 @@ internal sealed class InspectorRecentPostList : ListBox
         private ListBoxItem? Item => this.FindAncestorOfType<ListBoxItem>();
         internal InspectorPostMediaView Media => _media;
         internal void RelayoutMedia() => _media.Relayout();
-        internal void RefreshExcerptLines() => _excerpt.MaxLines = _owner._excerptLines;
+        internal void RefreshExcerptLines()
+        {
+            _excerpt.MaxLines = _owner._excerptLines;
+            RefreshSummaryHeight();
+        }
+
+        private void RefreshSummaryHeight()
+        {
+            // Reserve the configured lines once. A poster, a wrap or a late decode cannot resize a video summary.
+            _summary.Height = _entry?.Kind == SavedMediaKind.Video
+                ? Math.Max(ThumbnailSize, (double.IsFinite(_metadata.LineHeight) ? _metadata.LineHeight : 16)
+                    + (_excerpt.IsVisible ? _excerpt.MaxLines * (double.IsFinite(_excerpt.LineHeight) ? _excerpt.LineHeight : 18) : 0))
+                : double.NaN;
+        }
 
         private void RefreshPost()
         {
@@ -1039,31 +1058,34 @@ internal sealed class InspectorRecentPostList : ListBox
             _excerpt.Text = post?.Excerpt;
             RefreshExcerptLines();
             _subject.Text = post?.Subject;
-            RefreshExpansion();
+            RefreshExpansion(updateAutomation: false);
         }
 
-        internal void RefreshExpansion()
+        internal void RefreshExpansion(bool updateAutomation = true)
         {
             InspectorRecentPost? post = DataContext as InspectorRecentPost;
             bool expanded = post != null && _owner._expandedPost == post.Id;
+            bool wasExpanded = _details.IsVisible;
             _details.IsVisible = expanded;
             _chevron.Role = expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
             _disclosure.IsVisible = !_owner.SplitMode;
-            _subject.IsVisible = expanded && !string.IsNullOrEmpty(_subject.Text);
             _disclosure.VerticalAlignment = expanded ? VerticalAlignment.Top : VerticalAlignment.Center;
             _excerpt.IsVisible = !expanded && post?.Excerpt.Length > 0;
-            bool hasText = expanded && post!.ExpandedText.Length > 0;
-            _body.IsVisible = hasText;
-            _body.Expanded = _owner.SplitMode;
-            ReaderBodyTextBlock.SetSpoilerMode(_body, _owner._spoilers);
-            if (!hasText) { _body.Document = null; _body.Text = null; }
-            else if (_owner._posts?.FirstOrDefault(latest => latest.Id == post!.Id)?.Body is { } document)
-                _body.Document = document.Value;
-            else { _body.Document = null; _body.Text = post.ExpandedText; }
-            RefreshNested(expanded && _owner._nested is { } nested && nested.HostId == post!.Id ? nested.Post : null);
-            RefreshReplies(expanded && _owner._replies is { } replies && replies.PostId == post!.Id ? replies.Replies : null);
-            if (post != null && Item is { } item) _owner.SetRowAutomation(item, post);
-            RefreshImage();
+            if (expanded || wasExpanded)
+            {
+                _subject.IsVisible = expanded && !string.IsNullOrEmpty(_subject.Text);
+                bool hasText = expanded && post!.ExpandedText.Length > 0;
+                _body.IsVisible = hasText;
+                _body.Expanded = _owner.SplitMode;
+                ReaderBodyTextBlock.SetSpoilerMode(_body, _owner._spoilers);
+                if (!hasText) { _body.Document = null; _body.Text = null; }
+                else if (_owner._posts?.FirstOrDefault(latest => latest.Id == post!.Id)?.Body is { } document)
+                    _body.Document = document.Value;
+                else { _body.Document = null; _body.Text = post!.ExpandedText; }
+                RefreshNested(expanded && _owner._nested is { } nested && nested.HostId == post!.Id ? nested.Post : null);
+                RefreshReplies(expanded && _owner._replies is { } replies && replies.PostId == post!.Id ? replies.Replies : null);
+            }
+            RefreshImage(updateAutomation);
         }
 
         private void RefreshNested(InspectorNestedPost? post)
@@ -1168,30 +1190,33 @@ internal sealed class InspectorRecentPostList : ListBox
             _owner.OpenPost(post, item);
         }
 
-        internal void RefreshImage()
+        internal void RefreshImage(bool updateAutomation = true)
         {
             InspectorRecentPost? post = DataContext as InspectorRecentPost;
             bool expanded = post != null && _owner._expandedPost == post.Id;
             IReadOnlyList<GalleryEntry>? images = post == null ? null : _owner._thumbnails?.GetValueOrDefault(post.Id);
             // An opened post shows its images in the media area; only a closed row keeps the 44 px thumbnail of its first image.
-            _media.PreviewAllowed = _owner.PreviewAllowed;
-            _media.VideoPosters = _owner.VideoPosters;
-            _media.VideoController = _owner.VideoController;
-            _media.SetMaximumPreviewPixels(_owner._maximumPreviewPixels);
-            _media.Configure(_owner._previewGate, _owner.MediaLimits, _owner.TakePreloaded);
-            _media.SetDecodePaused(_owner._paused);
-            if (!_owner.SplitMode) _media.SetEntries(expanded && !_owner._paused ? images : null);
+            if (expanded && !_owner.SplitMode)
+            {
+                _media.PreviewAllowed = _owner.PreviewAllowed;
+                _media.VideoPosters = _owner.VideoPosters;
+                _media.VideoController = _owner.VideoController;
+                _media.SetMaximumPreviewPixels(_owner._maximumPreviewPixels);
+                _media.Configure(_owner._previewGate, _owner.MediaLimits, _owner.TakePreloaded);
+                _media.SetDecodePaused(_owner._paused);
+                _media.SetEntries(_owner._paused ? null : images);
+            }
             else if (_media.ImageCount > 0) _media.Release();
-            // The help text of the opened reply names Space for its images; they can arrive after the reply opened.
-            if (expanded && post != null && Item is { } item) _owner.SetRowAutomation(item, post);
+            if (updateAutomation && post != null && Item is { } item) _owner.SetRowAutomation(item, post);
             GalleryEntry? next = expanded ? null : images?.FirstOrDefault();
             if (next != null && _owner.PreviewAllowed?.Invoke(next) == false) next = null;
-            if (next?.EntryKey != _entry?.EntryKey || next?.Asset != _entry?.Asset)
+            if (!ReferenceEquals(next, _entry) && (next?.EntryKey != _entry?.EntryKey || next?.Asset != _entry?.Asset))
             {
                 ReleaseThumbnail();
                 _entry = next;
             }
             _thumbnailFrame.IsVisible = next != null;
+            RefreshSummaryHeight();
             RefreshThumbnail();
         }
 
@@ -1203,6 +1228,7 @@ internal sealed class InspectorRecentPostList : ListBox
                 return;
             }
             if (_thumbnailRequested) return;
+            using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailRequest);
             _thumbnailRequested = true;
             CancellationTokenSource request = _pending = new();
             double scaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
@@ -1220,6 +1246,7 @@ internal sealed class InspectorRecentPostList : ListBox
                     : await Task.Run(() => ArchiveListThumbnails.LoadAsync(new(entry.Manifest, entry.Asset),
                         posterCacheDirectory: null, token, _owner._previewGate), token);
                 if (bitmap == null) return;
+                using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailPresent);
                 if (token.IsCancellationRequested || _owner.PreviewAllowed?.Invoke(entry) == false
                     || !PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.InspectorInline, direct: PreviewPixelBudget.IsDirect(bitmap)))
                 {

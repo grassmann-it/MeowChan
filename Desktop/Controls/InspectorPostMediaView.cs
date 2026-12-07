@@ -15,6 +15,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -69,9 +70,7 @@ internal sealed class InspectorPostMediaView : Panel
 
     internal bool TryToggleCurrentVideo()
     {
-        if (_slots.FirstOrDefault(slot => slot.Index == _current)?.Video is not { IsOffered: true } video) return false;
-        OpenActions.Start(video.ToggleAsync, "reader.video.toggle");
-        return true;
+        return _slots.FirstOrDefault(slot => slot.Index == _current)?.TryToggleVideo() == true;
     }
 
     internal IEnumerable<Control> VideoTabStops() => _slots
@@ -196,7 +195,7 @@ internal sealed class InspectorPostMediaView : Panel
     private void OnImageTapped(object? sender, TappedEventArgs e)
     {
         if (e.Source is not Visual source || source.FindAncestorOfType<Slot>(includeSelf: true) is not { } slot) return;
-        if (slot.Video?.IsOffered == true) return;
+        if (slot.CanOfferVideo) return;
         e.Handled = true;
         GalleryEntry entry = slot.Entry;
         SetCurrent(slot.Index);
@@ -340,6 +339,10 @@ internal sealed class InspectorPostMediaView : Panel
         private readonly InspectorPostMediaLease<Bitmap> _preview = new(bitmap => ReleaseShown(bitmap, GalleryImageCache.Shared.Release));
         private readonly ImageBrush? _posterBrush;
         private readonly TextBlock? _videoFacts;
+        private readonly Panel? _videoFrame;
+        private readonly Panel? _transport;
+        private readonly Button? _play;
+        private Rect? _videoViewport;
         private PixelSize? _posterTarget;
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "LoadPosterAsync disposes the request after the decode has left its gate.")]
         private CancellationTokenSource? _posterPending;
@@ -355,7 +358,8 @@ internal sealed class InspectorPostMediaView : Panel
         private bool _disposed;
 
         internal GalleryEntry Entry { get; }
-        internal ReaderInlineVideoSlot? Video { get; }
+        internal ReaderInlineVideoSlot? Video { get; private set; }
+        internal bool CanOfferVideo => _play != null && _owner.VideoController is { Options.Enabled: true } && CanPlayVideo();
         /// <summary>The place of the image in its post (the large cell shows another one after Left and Right).</summary>
         internal int Index { get; }
 
@@ -397,12 +401,53 @@ internal sealed class InspectorPostMediaView : Panel
                 frame.Children.Add(_videoFacts);
                 if (!entry.Asset.PreviewOnly && owner.VideoController != null)
                 {
-                    Video = new ReaderInlineVideoSlot(frame, activatorWhenIdle: true, trackViewport: true, showPlayMark: true)
+                    _videoFrame = frame;
+                    frame.EffectiveViewportChanged += (_, e) => _videoViewport = e.EffectiveViewport;
+                    frame.DetachedFromVisualTree += (_, _) => _videoViewport = null;
+                    _transport = new Panel { MinHeight = ReaderInlineVideoSlot.ReservedTransportHeight };
+                    Children.Add(_transport);
+                    Button play = _play = ReaderInlineVideoSlot.CreateActivator();
+                    ReaderInlineVideoSlot.AddPlayMark(frame, play);
+                    MenuItem open = new();
+                    open.Click += (_, _) => OpenVideoGallery();
+                    frame.ContextMenu = new ContextMenu { Items = { open } };
+                    frame.ContextMenu.Opening += (_, e) => e.Cancel = !CanOfferVideo;
+                    void RefreshPlayLabel()
                     {
-                        ShortcutContext = "downloads",
-                        PointerPlayFocus = () => this.FindAncestorOfType<ListBoxItem>()?.Focus(NavigationMethod.Pointer)
+                        string name = Entry.Asset.OriginalFileName ?? Entry.Asset.RequestedFileName;
+                        AutomationProperties.SetName(play, Texts.T("reader.video.play", name.Length > 0 ? name : Texts.T("reader.video.unnamed")));
+                        open.Header = CommandCatalog.Label("gallery.open");
+                    }
+                    void RefreshPlayHelp()
+                    {
+                        string hint = ReaderShortcutHelp.PlayHint("downloads");
+                        AutomationProperties.SetHelpText(play, hint);
+                        ToolTip.SetTip(play, hint);
+                    }
+                    void OnLanguageChanged(object? sender, EventArgs e)
+                    {
+                        if (Dispatcher.UIThread.CheckAccess()) RefreshPlayLabel();
+                        else Dispatcher.UIThread.Post(RefreshPlayLabel);
+                    }
+                    play.AttachedToVisualTree += (_, _) =>
+                    {
+                        Texts.Changed += OnLanguageChanged;
+                        ShortcutService.Changed += RefreshPlayHelp;
+                        RefreshPlayLabel();
+                        RefreshPlayHelp();
                     };
-                    Children.Add(new Panel { MinHeight = ReaderInlineVideoSlot.ReservedTransportHeight, Children = { Video.Below } });
+                    play.DetachedFromVisualTree += (_, _) =>
+                    {
+                        Texts.Changed -= OnLanguageChanged;
+                        ShortcutService.Changed -= RefreshPlayHelp;
+                    };
+                    play.Click += (_, e) =>
+                    {
+                        e.Handled = true;
+                        if (GetVideoForActivation() is { } video)
+                            OpenActions.Start(() => video.PlayAsync(muted: false, pointer: true), "reader.video.play");
+                    };
+                    frame.Children.Add(play);
                 }
             }
             else frame.Children.Add(_image);
@@ -423,7 +468,8 @@ internal sealed class InspectorPostMediaView : Panel
             _integrity?.Describe(!paused && _owner._inViewport && _owner.PreviewAllowed?.Invoke(Entry) != false);
             if (_posterBrush != null)
             {
-                Video?.OfferSavedPreview(_owner.VideoController, Entry, CanPlayVideo, () => _owner.OpenRequested?.Invoke(Entry));
+                if (Video is { } video) video.OfferSavedPreview(_owner.VideoController, Entry, CanPlayVideo, OpenVideoGallery);
+                else if (_play != null) _play.IsVisible = CanOfferVideo;
                 RefreshPoster();
                 return;
             }
@@ -474,6 +520,34 @@ internal sealed class InspectorPostMediaView : Panel
 
         private bool CanPlayVideo() => !_disposed && !_owner._paused && _owner._inViewport && _owner.PreviewAllowed?.Invoke(Entry) != false;
 
+        private void OpenVideoGallery() => _owner.OpenRequested?.Invoke(Entry);
+
+        internal bool TryToggleVideo()
+        {
+            if (GetVideoForActivation() is not { } video) return false;
+            OpenActions.Start(video.ToggleAsync, "reader.video.toggle");
+            return true;
+        }
+
+        private ReaderInlineVideoSlot? GetVideoForActivation()
+        {
+            if (!CanOfferVideo) return null;
+            if (Video != null) return Video;
+            if (_videoFrame is not { } frame || _transport is not { } transport) return null;
+            using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.VideoSlot);
+            frame.ContextMenu?.Close();
+            frame.Children.Remove(_play!);
+            Video = new ReaderInlineVideoSlot(frame, activatorWhenIdle: true, trackViewport: true, showPlayMark: true,
+                initialViewport: _videoViewport)
+            {
+                ShortcutContext = "downloads",
+                PointerPlayFocus = () => this.FindAncestorOfType<ListBoxItem>()?.Focus(NavigationMethod.Pointer)
+            };
+            transport.Children.Add(Video.Below);
+            Video.OfferSavedPreview(_owner.VideoController, Entry, CanPlayVideo, OpenVideoGallery);
+            return Video;
+        }
+
         private void RefreshPoster(bool resized = false)
         {
             if (_owner._paused || !_owner._inViewport || _owner.PreviewAllowed?.Invoke(Entry) == false
@@ -513,6 +587,7 @@ internal sealed class InspectorPostMediaView : Panel
                     return;
                 }
                 Bitmap? bitmap = poster.Bitmap;
+                using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailPresent);
                 Bitmap? previous = _posterBrush!.Source as Bitmap;
                 if (bitmap != null && !TryShow(bitmap))
                 {

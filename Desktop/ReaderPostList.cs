@@ -25,9 +25,6 @@ public sealed class ReaderPostList : MountedListBox
         RecycledListContent.Install(this);
     }
 
-    /// <summary>The post list panel used by the inspector.</summary>
-    internal static FuncTemplate<Panel?> NewPanelTemplate() => new(() => new ReaderPostsPanel());
-
     // Semi's list template does not forward the attached property to the scroll parts.
     internal static void DisableFocusScrolling(ScrollViewer scroll)
     {
