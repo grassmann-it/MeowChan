@@ -212,7 +212,7 @@ internal static class SettingsReaderDisplayChecks
             await page.WaitForReaderViewAsync();
             ListBox list = page.FindControl<ListBox>("ArchivePosts")!;
             TabControl tabs = page.FindControl<TabControl>("ArchiveContentTabs")!;
-            Button sentinel = page.FindControl<Button>("ArchiveOpenGallery")!;
+            Button sentinel = page.FindControl<Button>("ReaderThreadOpen")!;
             await SettingsSectionChecks.OpenAsync(editor, "settings.reading-media");
             SetNumber(editor, nameof(SettingsEditor.ReaderThumbnailWidth), 240);
             SetNumber(editor, nameof(SettingsEditor.ReaderThreadingDepth), 6);
@@ -226,7 +226,7 @@ internal static class SettingsReaderDisplayChecks
             {
                 var before = VisibleAnchor(list);
                 string? selection = (list.SelectedItem as ArchivePostRow)?.Id;
-                sentinel.Focus();
+                Require(sentinel.Focus() && sentinel.IsFocused, "The reader Thread button did not take focus before date-only apply.");
                 int renders = 0;
                 void Changed(object? sender, AvaloniaPropertyChangedEventArgs e)
                 {
@@ -273,7 +273,7 @@ internal static class SettingsReaderDisplayChecks
             await page.FocusPostAsync("970132");
             await SmokeDispatcher.SettleAsync();
             var originalAnchor = VisibleAnchor(list);
-            sentinel.Focus();
+            Require(sentinel.Focus() && sentinel.IsFocused, "The reader Thread button did not take focus before the combined apply.");
             int combinedRenders = 0;
             void CombinedChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
             {
@@ -335,7 +335,7 @@ internal static class SettingsReaderDisplayChecks
             foreach (int tab in new[] { 1, 2 })
             {
                 tabs.SelectedIndex = tab;
-                sentinel.Focus();
+                Require(sentinel.Focus() && sentinel.IsFocused, "The reader Thread button did not take focus before applying from another tab.");
                 Select(editor.ReaderDateStyleChoices, tab == 1 ? "Long" : "SinceOp", item => editor.SelectedReaderDateStyle = item);
                 await SaveAsync(editor);
                 await page.WaitForReaderViewAsync();

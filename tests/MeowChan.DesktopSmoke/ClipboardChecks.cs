@@ -29,9 +29,14 @@ internal static class ClipboardChecks
             return;
 
         _clipboard = new FixtureClipboard();
-        AvaloniaLocator.CurrentMutable.Bind<IClipboard>().ToConstant(_clipboard);
+        BindFixture(_clipboard);
+    }
+
+    internal static void BindFixture(IClipboard clipboard)
+    {
+        AvaloniaLocator.CurrentMutable.Bind<IClipboard>().ToConstant(clipboard);
         AvaloniaLocator.CurrentMutable.Bind<IPlatformClipboardManagerImpl>()
-            .ToConstant(new FixtureClipboardManager(_clipboard));
+            .ToConstant(new FixtureClipboardManager(clipboard));
     }
 
     internal static async Task<bool> PasteFixtureTextAsync(TextBox input, string text)

@@ -532,41 +532,37 @@ internal static class ReaderUxChecks
         double? originalSplit = page.ArchiveSplitPreference;
         try
         {
-            foreach ((double width, bool overflow) in new[] { (1000d, false), (270d, true) })
+            foreach (double width in new[] { 1000d, 270d })
             {
                 page.ArchiveSplitPreference = width;
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                bool underMore = resultActions.OverflowHost?.Children.Contains(resultsGallery) == true;
-                Require(underMore == overflow, $"The {width}-DIP results pane did not exercise the expected gallery presentation.");
+                Require(ActionToolBar.IsOmitted(resultsGallery) && resultActions.OverflowHost?.Children.Contains(resultsGallery) != true,
+                    $"The {width}-DIP results pane duplicated the gallery action outside the Archive menu.");
 
                 var selected = (ArchiveThreadRow)results.Items[0]!;
                 results.SelectedItem = selected;
                 await Program.WaitUntilAsync(() => !page.IsBusy);
                 await page.MediaLoadTask;
-                ToggleButton? more = resultActions.GetVisualDescendants().OfType<ToggleButton>()
-                    .SingleOrDefault(button => AutomationProperties.GetAutomationId(button) == "ArchiveResultActionsMore");
-                if (overflow)
-                {
-                    Require(more is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, "The list-origin gallery overflow is not reachable.");
-                    more!.IsChecked = true;
-                }
-
-                await Program.WaitUntilAsync(() => GalleryActionIsReachable(resultsGallery),
-                    () => $"gallery action at {width} DIP: bounds={resultsGallery.Bounds}, root={TopLevel.GetTopLevel(resultsGallery)}");
-                Require(resultsGallery.Focus(), "The list-origin gallery action could not receive focus.");
-                await Program.WaitUntilAsync(() => ReferenceEquals(TopLevel.GetTopLevel(resultsGallery)?.FocusManager?.GetFocusedElement(), resultsGallery));
-                // Enter runs both ICommand and the actual Click used to close the overflow.
+                Button trigger = SmokeActionClick.ArchiveMenu(page);
+                await Program.WaitUntilAsync(() => GalleryActionIsReachable(trigger));
+                SmokeActionClick.Execute(trigger);
+                await Program.WaitUntilAsync(() => trigger.ContextMenu is { IsOpen: true });
+                ContextMenu menu = trigger.ContextMenu!;
+                MenuItem action = menu.Items.OfType<MenuItem>()
+                    .Single(item => AutomationProperties.GetAutomationId(item) == "gallery.open-results");
+                await Program.WaitUntilAsync(() => GalleryActionIsReachable(action),
+                    () => $"Gallery entry at {width} DIP: bounds={action.Bounds}, root={TopLevel.GetTopLevel(action)}");
+                Require(action.Focus(NavigationMethod.Tab) && action.IsFocused, "The list-origin gallery entry could not receive focus.");
                 int galleryClicks = 0;
                 void ObserveGalleryClick(object? sender, RoutedEventArgs args) => galleryClicks++;
-                resultsGallery.Click += ObserveGalleryClick;
+                action.Click += ObserveGalleryClick;
                 try
                 {
-                    resultsGallery.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-                    resultsGallery.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Enter });
+                    RawKeyboardInput.Press(TopLevel.GetTopLevel(action)!, Key.Enter);
+                    await Program.WaitUntilAsync(() => !menu.IsOpen);
                 }
-                finally { resultsGallery.Click -= ObserveGalleryClick; }
-                Require(galleryClicks == 1, "The list-origin gallery Enter did not invoke exactly one actual button click.");
-                if (overflow) await Program.WaitUntilAsync(() => more!.IsChecked != true);
+                finally { action.Click -= ObserveGalleryClick; }
+                Require(galleryClicks == 1, "Enter did not activate exactly one list-origin gallery menu entry.");
 
                 await Program.WaitUntilAsync(() => gallery.IsVisible && gallery.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap));
                 GalleryViewer viewer = (GalleryViewer)gallery.Content!;
@@ -585,7 +581,7 @@ internal static class ReaderUxChecks
                     "List-origin gallery close lost the search or page.");
                 Require(results.SelectedItems!.OfType<ArchiveThreadRow>().Select(row => row.Summary.Id).SequenceEqual([selected.Summary.Id]),
                     "List-origin gallery close changed the selected result.");
-                Require(more?.IsChecked != true, "Returning from the list-origin gallery reopened its overflow popup.");
+                Require(trigger.ContextMenu?.IsOpen != true, "Returning from the list-origin gallery reopened the Archive menu.");
                 Control? focus = window.FocusManager?.GetFocusedElement() as Control;
                 string focusState = $"type={focus?.GetType().Name}; id={focus?.Name}; bounds={focus?.Bounds}; "
                     + $"visible={focus?.IsEffectivelyVisible}; focusable={focus?.Focusable}; inResults={focus != null && results.IsVisualAncestorOf(focus)}";
@@ -598,13 +594,13 @@ internal static class ReaderUxChecks
                 RawKeyboardInput.Press(window, Key.Down);
                 await Program.WaitUntilAsync(() => results.SelectedItem is ArchiveThreadRow row && row.Summary.Id == next,
                     () => $"Down did not move the restored results selection at {width} DIP.");
-                Console.WriteLine($"SMOKE list-origin round trip: width={width}, overflow={overflow}, focus={focus?.GetType().Name}, preserved search/page/selection and moved to the next result.");
+                Console.WriteLine($"SMOKE list-origin round trip: width={width}, Archive menu, focus={focus?.GetType().Name}, preserved search/page/selection and moved to the next result.");
             }
         }
         finally { page.ArchiveSplitPreference = originalSplit; }
     }
 
-    private static bool GalleryActionIsReachable(Button action)
+    private static bool GalleryActionIsReachable(Control action)
     {
         if (!action.IsEffectivelyVisible || !action.IsEffectivelyEnabled
             || TopLevel.GetTopLevel(action) is not { IsVisible: true } root) return false;
@@ -762,7 +758,8 @@ internal static class ReaderUxChecks
         var mediaBefore = window.SessionHost.GetFavorites().ToArray();
         var bookmarksBefore = await window.SessionHost.ReadPostBookmarksAsync();
         ResourceId id = page.CurrentThread!.Summary.Id;
-        Button star = page.FindControl<ArchiveThreadFavoriteButton>("ArchiveCurrentThreadFavorite")!;
+        Button threadMenu = page.FindControl<Button>("ReaderThreadOpen")!;
+        ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderToolbar")!;
         bool Marked() => window.SessionHost.GetThreadFavorites().Contains(id);
         Require(!Marked(), "Thread-favorite reader fixture must start unmarked.");
         Exception? failureBeforeCleanup = null;
@@ -772,19 +769,10 @@ internal static class ReaderUxChecks
             {
                 Texts.SetLanguage(language);
                 await page.ReaderLocalizationTask;
-                string add = Texts.T("archive.threadFavorite.add");
-                Require(Avalonia.Automation.AutomationProperties.GetName(star) == add && MeowChan.Desktop.Controls.FavoriteStar.MarkOf(star.Content) == false,
-                    $"Expected the unmarked {language} label '{add}', got '{Avalonia.Automation.AutomationProperties.GetName(star)}'.");
-                star.Focus(); Click(star);
-                await Program.WaitUntilAsync(() => Marked() && MeowChan.Desktop.Controls.FavoriteStar.MarkOf(star.Content) == true,
-                    () => "star: marked " + Marked() + ", shown mark " + MeowChan.Desktop.Controls.FavoriteStar.MarkOf(star.Content) + ", attached " + star.IsAttachedToVisualTree()
-                        + ", enabled " + star.IsEnabled + ", visible " + star.IsEffectivelyVisible + ", bounds " + star.Bounds + ", row " + (star.DataContext as ArchiveThreadRow)?.Summary.Id
-                        + ", current " + id);
-                string remove = Texts.T("archive.threadFavorite.remove");
-                Require(Avalonia.Automation.AutomationProperties.GetName(star) == remove,
-                    "Reader thread star lost its localized remove label.");
-                Click(star);
-                await Program.WaitUntilAsync(() => !Marked() && MeowChan.Desktop.Controls.FavoriteStar.MarkOf(star.Content) == false);
+                await ToggleFromMenuAsync("archive.threadFavorite.add");
+                await Program.WaitUntilAsync(Marked);
+                await ToggleFromMenuAsync("archive.threadFavorite.remove");
+                await Program.WaitUntilAsync(() => !Marked());
             }
             Config customized = original.Clone();
             customized.ShortcutBindings = customized.ShortcutBindings.Set("thread.favorite-toggle",
@@ -799,7 +787,7 @@ internal static class ReaderUxChecks
                 toolbarOrigin.Focus();
                 toolbarOrigin.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F9, KeyModifiers = modifiers });
                 bool expected = attempt == 0;
-                await Program.WaitUntilAsync(() => Marked() == expected && MeowChan.Desktop.Controls.FavoriteStar.MarkOf(star.Content) == expected);
+                await Program.WaitUntilAsync(() => Marked() == expected);
             }
             var bookmarksAfter = await window.SessionHost.ReadPostBookmarksAsync();
             Require(mediaBefore.SequenceEqual(window.SessionHost.GetFavorites()) && bookmarksBefore.Revision == bookmarksAfter.Revision
@@ -819,6 +807,24 @@ internal static class ReaderUxChecks
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in ReaderUxChecks: " + exception));
         }
         Console.WriteLine("SMOKE thread favorites: reader commit/unmark, EN/DE, toolbar custom shortcut and independent media/bookmarks passed.");
+
+        async Task ToggleFromMenuAsync(string labelKey)
+        {
+            bool underMore = bar.OverflowHost?.Children.Contains(threadMenu) == true;
+            if (underMore) bar.More!.IsChecked = true;
+            await Program.WaitUntilAsync(() => GalleryActionIsReachable(threadMenu));
+            SmokeActionClick.Execute(threadMenu);
+            Button anchor = underMore ? bar.More! : threadMenu;
+            await Program.WaitUntilAsync(() => anchor.ContextMenu is { IsOpen: true });
+            ContextMenu menu = anchor.ContextMenu!;
+            MenuItem entry = menu.Items.OfType<MenuItem>()
+                .Single(item => AutomationProperties.GetAutomationId(item) == "thread.favorite-toggle");
+            string label = Texts.T(labelKey);
+            Require(Equals(entry.Header, label) && AutomationProperties.GetName(entry) == label && entry.IsEffectivelyEnabled,
+                $"The Thread menu favorite entry must offer '{label}' in {Texts.Language}.");
+            SmokeActionClick.Execute(entry);
+            menu.Close();
+        }
     }
 
     private static async Task CheckEmbeddedArchiveFooterAsync(MainWindow window, ArchivePage page)

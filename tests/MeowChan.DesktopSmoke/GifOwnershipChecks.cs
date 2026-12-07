@@ -167,7 +167,8 @@ internal static partial class GalleryPlaybackFeatureChecks
             {
                 Require(shown.Success && !shown.Cancelled && decoder.DisposeSucceeded && decoder.DisposeCalls == 1
                     && paints == 0 && image.Source == null && fixture.Viewer.GifPlayback == null
-                    && Find<TextBlock>(fixture.Viewer, "GalleryStatus").IsEffectivelyVisible
+                    && fixture.Viewer.FileOnlyShown && fixture.Viewer.RetryMediaButton.IsEffectivelyVisible
+                    && fixture.Viewer.RetryMediaButton.IsEffectivelyEnabled && !string.IsNullOrWhiteSpace(fixture.Viewer.FileOnlyTextValue)
                     && reports.Any(report => report.MediaUnavailable && report.Entry?.Key == gif.Key),
                     "Ordinary decode failure with successful cleanup was not a neutral recoverable unavailable state.");
                 Task next = fixture.Viewer.ShowAsync(png, CancellationToken.None);

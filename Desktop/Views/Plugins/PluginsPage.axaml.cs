@@ -93,6 +93,7 @@ public partial class PluginsPage : UserControl, IDisposable
         // yield) stays active here (EffectiveShortcutBindings.EnterKeyContext). Inside the Sources page this host is the nearer one and wins.
         _keyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "plugins");
         InitializeComponent();
+        _discardConfirmation = CreatePluginConfirmation(C<Button>("PluginDiscard"));
         InitializePluginDetails();
         InitializePluginActions();
         WorkViewGate.Apply(C<Button>("PluginsRefresh"), _workView);

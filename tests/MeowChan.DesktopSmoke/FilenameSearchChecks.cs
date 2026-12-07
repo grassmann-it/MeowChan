@@ -61,7 +61,7 @@ internal static class FilenameSearchChecks
         Require(OperatingSystem.IsLinux(), "Isolated Paste fixture requires Linux/X11 smoke host.");
         using IDisposable scope = AvaloniaLocator.EnterScope();
         var clipboard = new UnicodeClipboard();
-        AvaloniaLocator.CurrentMutable.Bind<IClipboard>().ToConstant(clipboard);
+        ClipboardChecks.BindFixture(clipboard);
         int factories = 0;
         var dialog = new FilenameSearchDialog(token =>
         {

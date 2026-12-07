@@ -30,6 +30,15 @@ internal sealed partial class BooruWorkbenchView
         host.TryFindResource(WorkspaceTokens.SizeControl, out object? token) && token is double height
             ? height : WorkspaceMetrics.InputHeight;
 
+    private void SetSearchCaption(ToolbarLabel label, string text)
+    {
+        if (label.Text == text) return;
+        label.Text = text;
+        // A fixed-width column can absorb a label change without changing the grid's
+        // desired size. Remeasure the header that determines those column widths.
+        if (_searchHead.Parent is SearchHeaderLayout header) header.InvalidateMeasure();
+    }
+
     private Control BuildToolbarHeader()
     {
         _tabs.Classes.Add("booru-page-tabs");

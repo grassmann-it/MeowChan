@@ -315,7 +315,7 @@ internal sealed partial class BooruWorkbenchView
             || maximum is not (null or BooruPostClaimRating.Explicit);
         string label = Texts.T("booru.toolbar.filter");
         string name = active ? Texts.T("booru.toolbar.filterActive") : label;
-        _filterLabel.Text = label;
+        SetSearchCaption(_filterLabel, label);
         _filterMark.IsVisible = active;
         // An active load filter also says how many results it shows (the summary that used to stand under the results).
         string tip = string.Join(Environment.NewLine, new[] { name, _ratingSummary, Texts.T(loadKeys[(int)view.LoadFilter]),

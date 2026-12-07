@@ -49,20 +49,27 @@ internal static class PluginPageScaleChecks
                 if (count == 500) await CheckSearchAndBackAsync(window, sources, page, sourcesList);
 
                 page.Deactivate();
+                Require(page.CatalogWatcherCount == 0, "Hidden Sources kept its catalog watchers.");
+                int readsBeforeReopen = fixture.InventoryReads;
                 opening.Restart();
                 await page.ActivateAsync();
                 await NextFrame(window);
                 double warm = opening.Elapsed.TotalMilliseconds;
-                Require(fixture.InventoryReads == 1, "Warm open scanned the catalog.");
+                Require(fixture.InventoryReads == readsBeforeReopen + 1 && page.CatalogWatcherCount > 0,
+                    "Reopening Sources must resume watching and reconcile changes made while hidden with exactly one scan.");
                 Console.WriteLine("PLUGIN_PAGE_OPEN " + JsonSerializer.Serialize(new { view = "sources", count, phase = "warm", openingMs = warm }));
                 opening.Restart();
                 MergedSourcesSmoke.Filter(page, SourcesPluginsFilter.AllPlugins);
                 await NextFrame(window);
                 await MeasureAsync(window, pluginsList, count, "plugins", "first-projection", opening.Elapsed.TotalMilliseconds);
                 page.Deactivate();
+                Require(page.CatalogWatcherCount == 0, "Hidden Plugins kept its catalog watchers.");
+                readsBeforeReopen = fixture.InventoryReads;
                 opening.Restart();
                 await page.ActivateAsync();
                 await NextFrame(window);
+                Require(fixture.InventoryReads == readsBeforeReopen + 1 && page.CatalogWatcherCount > 0,
+                    "Reopening Plugins must resume watching and reconcile changes made while hidden with exactly one scan.");
                 Console.WriteLine("PLUGIN_PAGE_OPEN " + JsonSerializer.Serialize(new { view = "plugins", count, phase = "warm", openingMs = opening.Elapsed.TotalMilliseconds }));
                 await CheckIdleAsync(fixture, count, "plugins");
                 int reads = fixture.InventoryReads;

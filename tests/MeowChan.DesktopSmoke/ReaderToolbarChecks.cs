@@ -180,12 +180,16 @@ internal static class ReaderToolbarChecks
             await Program.WaitUntilAsync(() =>
             {
                 window.UpdateLayout();
-                return bar.Bounds.Width is > 0 and <= 180 && bar.More?.IsEffectivelyVisible == true;
+                return bar.Bounds.Width is > 0 and <= 180 && bar.More?.IsEffectivelyVisible == true
+                    && bar.OverflowHost?.Children.Count > 0;
             });
             ToggleButton more = bar.More ?? throw new InvalidOperationException("The media selection toolbar has no overflow control.");
             Require(more.IsEffectivelyVisible && bar.OverflowHost?.Children.Count > 0, "Actions must fit under More in the constrained toolbar.");
             more.IsChecked = true;
-            if (bar.OverflowHost!.Children.Contains(queue)) Require(queue.IsEffectivelyVisible, "Queue cannot be reached in the overflow.");
+            await Program.WaitUntilAsync(() => bar.OverflowHost!.Children.OfType<Control>()
+                .All(action => action.IsEffectivelyVisible && action.IsAttachedToVisualTree() && action.Bounds.Width > 0 && action.Bounds.Height > 0));
+            Require(queue.IsEffectivelyVisible && queue.IsAttachedToVisualTree() && queue.Bounds.Width > 0,
+                "Queue cannot be reached on the constrained selection bar.");
             SmokeActionClick.Execute(queue);
             Require(queued.SequenceEqual(new[] { 2 }), "The queue action did not use both selected files.");
 

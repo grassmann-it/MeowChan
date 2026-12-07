@@ -192,6 +192,8 @@ public partial class ArchivePage
                 _sidebarPlayRequested = false;
             }
         };
+        slot.Activator.Focusable = true;
+        slot.Activator.IsTabStop = true;
         sidebar.VideoRow.Children.Add(slot.Below);
     }
 

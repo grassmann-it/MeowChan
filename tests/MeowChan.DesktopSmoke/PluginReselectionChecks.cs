@@ -417,14 +417,19 @@ internal static class PluginReselectionChecks
         StackPanel repairs = modal.GetVisualDescendants().OfType<StackPanel>()
             .Single(p => AutomationProperties.GetAutomationId(p) == "BundledProvenRepairs");
         modal.UpdateLayout();
-        // UX103 P7: the fixed title sits above the scrolling rows, so the scroll origin is the frame body.
+        // The review's help text comes before both sections in the scrolling body.
         ScrollViewer body = modal.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Name == "DialogFrameBody");
+        TextBlock help = modal.GetVisualDescendants().OfType<TextBlock>()
+            .Single(text => AutomationProperties.GetAutomationId(text) == "BundledApprovalHelp");
         Point selectionOrigin = selections.TranslatePoint(default, body)!.Value;
         Point repairOrigin = repairs.TranslatePoint(default, body)!.Value;
+        double helpBottom = help.TranslatePoint(default, body)!.Value.Y + help.Bounds.Height;
+        double firstSection = newFirst ? selectionOrigin.Y : repairOrigin.Y;
         Require(newFirst ? selectionOrigin.Y < repairOrigin.Y : repairOrigin.Y < selectionOrigin.Y,
             "The usable section was buried below the legacy repair rows.");
-        Require((newFirst ? selectionOrigin.Y : repairOrigin.Y) >= 0 && (newFirst ? selectionOrigin.Y : repairOrigin.Y) < 40,
-            "The first review section is not at the initial scroll origin.");
+        Require(body.Offset.Y <= 1 && help.IsEffectivelyVisible && Math.Abs(firstSection - helpBottom - 16) <= 1
+            && firstSection < body.Viewport.Height,
+            "The review did not start at the top with the first section below its introduction.");
     }
     private static IEnumerable<Button> Buttons(Window modal) => modal.GetVisualDescendants().OfType<Button>();
     private static Button NewConfirm(Window modal, string id) => Buttons(modal).Single(b => AutomationProperties.GetName(b) == Texts.T("plugins.reselection.confirmNamed", id));

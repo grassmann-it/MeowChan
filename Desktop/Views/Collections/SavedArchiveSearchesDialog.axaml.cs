@@ -170,7 +170,7 @@ public partial class SavedArchiveSearchesDialog : Window
     private void OnInitialFocusChanged(object? sender, FocusChangedEventArgs args)
     {
         if (FocusManager?.GetFocusedElement() is Control focused
-            && ReferenceEquals(TopLevel.GetTopLevel(focused), this)
+            && !ReferenceEquals(focused, this) && ReferenceEquals(TopLevel.GetTopLevel(focused), this)
             && (_initialFocusTarget == null || !_initialFocusTarget.IsKeyboardFocusWithin))
             CancelInitialFocus();
     }
@@ -197,9 +197,10 @@ public partial class SavedArchiveSearchesDialog : Window
             CancelInitialFocus(); return false;
         }
         if (target.IsKeyboardFocusWithin) { CancelInitialFocus(); return false; }
-        // A newer focus selection in our dialog wins even if a later layout clears it.
+        // Native activation may focus the window itself. A focus selection on a
+        // control inside the dialog takes precedence over the pending initial target.
         if (FocusManager?.GetFocusedElement() is Control focused
-            && ReferenceEquals(TopLevel.GetTopLevel(focused), this))
+            && !ReferenceEquals(focused, this) && ReferenceEquals(TopLevel.GetTopLevel(focused), this))
         {
             CancelInitialFocus(); return false;
         }

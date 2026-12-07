@@ -60,6 +60,7 @@ internal static class ReaderQuickSettingsChecks
     {
         string profile = Path.Combine(TemporaryWorkspacePaths.TempRoot, "meowchan-reader-quick-settings-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(profile);
+        new Config { ReadingFontSize = "Normal", PersonalAppearance = new() { ReaderFontDip = 24 } }.SaveConfig(profile);
         ProfileLease lease = ProfileLease.Acquire(profile);
         ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
         ResourceId id = new("4chan", "g", ThreadId);
@@ -80,7 +81,7 @@ internal static class ReaderQuickSettingsChecks
             ListBox list = page.FindControl<ListBox>("ArchivePosts")!;
             await Program.WaitUntilAsync(() => !page.IsBusy && list.ItemCount > 0);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            await CheckAsync(page, window, profile);
+            await CheckAsync(page, window, profile, lease);
         }
         finally
         {
@@ -93,10 +94,9 @@ internal static class ReaderQuickSettingsChecks
         Console.WriteLine("SMOKE reader quick settings: settings gear, live color schemes in light and dark, live display edits, Escape and focus return, all-settings request and failed save passed.");
     }
 
-    private static async Task CheckAsync(ArchivePage page, Window window, string profile)
+    private static async Task CheckAsync(ArchivePage page, Window window, string profile, ProfileLease lease)
     {
-        new Config { ReadingFontSize = "Normal", PersonalAppearance = new() { ReaderFontDip = 24 } }.SaveConfig(profile);
-        Config config = Config.LoadConfig(profile);
+        Config config = Config.LoadConfig(profile, lease);
         ReaderSettingsPreferences.Apply(page, config);
         List<string?> allSettings = new();
         Exception? fail = null;
@@ -120,7 +120,8 @@ internal static class ReaderQuickSettingsChecks
 
         // RL1: the gear "Settings" is the entry; it carries the popover, and "Reader settings…" stays reachable as a command (shortcut, "More").
         Button view = page.FindControl<Button>("ReaderSettingsOpen")!;
-        Require(view.IsEffectivelyVisible && view.Content as string == Texts.T("reader.settings.button"), "The settings gear is missing or unlabeled.");
+        Require(view.IsEffectivelyVisible && view.Content as string == Texts.T("settings.reader.display"),
+            "The settings gear is missing or has the wrong label.");
         Require(page.ReaderViewOptionIds.Last() == "reader.quick-settings", "The option list does not end with the reader settings entry: " + string.Join(", ", page.ReaderViewOptionIds));
         view.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Program.WaitUntilAsync(() => page.IsQuickSettingsOpen, () => "the popover did not open from the gear");

@@ -499,8 +499,9 @@ internal static partial class GalleryPlaybackFeatureChecks
         var stopped = await player.InspectPlaybackAsync();
         Require(!stopped.HasPlayback && stopped.State != "Playing" && ErrorField<bool>(viewer, "_mediaFailed"),
             "Actual shell load failure left the prior video active or falsely ready.");
-        Require(Find<TextBlock>(viewer, "GalleryStatus").IsEffectivelyVisible && !player.IsVisible,
-            "Actual failure did not show the neutral viewer status after native cleanup.");
+        Require(viewer.FileOnlyShown && viewer.RetryMediaButton.IsEffectivelyVisible && viewer.RetryMediaButton.IsEffectivelyEnabled
+            && viewer.FileOnlyTextValue.StartsWith(Texts.T("gallery.mediaUnavailable"), StringComparison.Ordinal) && !player.IsVisible,
+            "Actual failure did not offer retry with the neutral error message after native cleanup.");
         await HoldAsync(TimeSpan.FromMilliseconds(900), () => Require(moves == 0 && !Running(viewer),
             "Actual shell load failure replayed/advanced stale media."));
     }

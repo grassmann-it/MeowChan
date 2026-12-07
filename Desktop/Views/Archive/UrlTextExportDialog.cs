@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -131,6 +132,7 @@ internal sealed class UrlTextExportDialog : Window, IAsyncDisposable
     private readonly TextBlock _board = new() { Name = "UrlTextExportBoard", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _thread = new() { Name = "UrlTextExportThread", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _url = new() { Name = "UrlTextExportUrl", TextWrapping = TextWrapping.Wrap };
+    private readonly Dictionary<string, TextBlock> _notes = new(StringComparer.Ordinal);
     private readonly Button _save = new() { Name = "UrlTextExportSave" };
     private readonly Button _close = new() { Name = "UrlTextExportClose" };
     private readonly TextBlock _status = new() { Name = "UrlTextExportStatus", TextWrapping = TextWrapping.Wrap };
@@ -155,6 +157,16 @@ internal sealed class UrlTextExportDialog : Window, IAsyncDisposable
         _save.Classes.Add("primary");
         var footer = DialogFooter.Build(_save, [_close], _status);
         _labels.Spacing = WorkspaceMetrics.Space12;
+        var identity = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _source, _board, _thread, _url } };
+        _labels.Children.Add(DialogSections.Section(null, identity));
+        var notes = new StackPanel { Spacing = WorkspaceMetrics.Space8 };
+        foreach (string key in new[] { "scope", "excluded", "privacy", "noClient", "availability" })
+        {
+            var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
+            notes.Children.Add(note);
+            _notes.Add(key, note);
+        }
+        _labels.Children.Add(notes);
         // Consent labels scroll (the title is in the title bar), failures in the local strip, actions and status in the footer.
         var frame = DialogFrame.Build(header: null, DialogFrame.Body(_labels), footer, DialogFrame.ErrorStrip(_error));
         DialogWindow.Frame(this, frame, modal: true, captionName: "UrlTextExportChrome");
@@ -177,22 +189,11 @@ internal sealed class UrlTextExportDialog : Window, IAsyncDisposable
     {
         if (_terminated) return;
         Title = Texts.T("urltext.export.title");
-        _labels.Children.Clear();
-        // The identity (what is exported) is one quiet card, the statements about scope and privacy follow as calm help text. The localized
-        // sentences carry their own labels ("Source: {0}"), so they stay one text each; the controls stay stable across language refreshes.
-        static TextBlock Line(TextBlock label, string key, params object?[] args)
-        {
-            label.Text = Texts.T("urltext.export." + key, args);
-            return label;
-        }
-        StackPanel identity = new() { Spacing = WorkspaceMetrics.Space4 };
-        identity.Children.Add(Line(_source, "source", _plan.Id.Source)); identity.Children.Add(Line(_board, "board", _plan.Id.Board));
-        identity.Children.Add(Line(_thread, "thread", _plan.Id.Thread)); identity.Children.Add(Line(_url, "url", _plan.Url));
-        _labels.Children.Add(DialogSections.Section(null, identity));
-        StackPanel notes = new() { Spacing = WorkspaceMetrics.Space8 };
-        foreach (string key in new[] { "scope", "excluded", "privacy", "noClient", "availability" })
-            notes.Children.Add(new TextBlock { Text = Texts.T("urltext.export." + key), TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } });
-        _labels.Children.Add(notes);
+        _source.Text = Texts.T("urltext.export.source", _plan.Id.Source);
+        _board.Text = Texts.T("urltext.export.board", _plan.Id.Board);
+        _thread.Text = Texts.T("urltext.export.thread", _plan.Id.Thread);
+        _url.Text = Texts.T("urltext.export.url", _plan.Url);
+        foreach (var (key, note) in _notes) note.Text = Texts.T("urltext.export." + key);
         _save.Content = Texts.T("urltext.export.save");
         _save.IsEnabled = !_operation.Started && !_operation.Ended;
         bool cancelAction = !_operation.Started || _operation.IsCanceling

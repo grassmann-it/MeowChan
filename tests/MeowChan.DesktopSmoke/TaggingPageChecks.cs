@@ -109,15 +109,15 @@ internal static class TaggingPageChecks
 
             // The menu exposes the stored suggestions for a single queue entry alongside the existing tagging commands.
             const string suggestionsId = "tagging.suggestions";
-            Button suggestionsButton = tagging.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "TaggingSelectionSuggestions");
-            Require(!suggestionsButton.IsVisible && tagging.ListMenuModel() is { } emptyMenu && emptyMenu.Entries.All(entry => entry.Id != suggestionsId),
+            bool SelectionOffersSuggestions() => tagging.SelectionMenuModel()?.Entries.Any(entry => entry.Id == suggestionsId) == true;
+            Require(!SelectionOffersSuggestions() && tagging.ListMenuModel() is { } emptyMenu && emptyMenu.Entries.All(entry => entry.Id != suggestionsId),
                 "A queue item without stored proposals offered model suggestions.");
             TagQueueItem suggested = tagging.List.SelectedItems!.OfType<TaggingQueueRow>().Single().Item;
             TagSuggestionStore suggestions = new(window.SessionHost.ProfileLeaseForTests);
             await Task.Run(() => suggestions.CommitRuns([new(suggested.Sha256, suggested.Length,
                 new("test-adapter", "test-tagger", "1.2", "test-model", "r1"), TagSuggestionStore.TaggedOutcome,
                 [new("smoke-suggestion", "General", 1)])]));
-            await Program.WaitUntilAsync(() => suggestionsButton.IsEffectivelyVisible);
+            await Program.WaitUntilAsync(SelectionOffersSuggestions);
             MeowChan.Desktop.Controls.ContextMenuModel model = tagging.ListMenuModel() ?? throw new InvalidOperationException("No menu model for a selected entry.");
             bool expectsMd5Lookup = MainWindow.Md5LookupFor(tagging) != null;
             static (string Id, string Label) CommandLabel(string id) => (id, CommandCatalog.Label(id));
@@ -174,7 +174,7 @@ internal static class TaggingPageChecks
             SelectOnly(tagging, tagging.Rows.First(other => other.Key != suggested.Key));
             openSuggestions();
             await SettleAsync(window);
-            Require(!suggestionsButton.IsVisible && SuggestionsDialog() == null && tagging.ListMenuModel()!.Entries.All(entry => entry.Id != suggestionsId),
+            Require(!SelectionOffersSuggestions() && SuggestionsDialog() == null && tagging.ListMenuModel()!.Entries.All(entry => entry.Id != suggestionsId),
                 "A stale action opened suggestions for the previous selection.");
             SelectOnly(tagging, tagging.Rows.Single(matching => matching.Key == suggested.Key));
             openSuggestions();

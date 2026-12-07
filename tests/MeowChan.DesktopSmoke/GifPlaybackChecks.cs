@@ -471,14 +471,15 @@ internal static partial class GalleryPlaybackFeatureChecks
         await viewer.ShowAsync(failed, CancellationToken.None).WaitAsync(Deadline);
         await UntilAsync(() => reports.Any(report => report.MediaUnavailable && report.Entry?.Key == failed.Key),
             "Actual GIF failure did not reach the central diagnostic bridge for its exact asset.");
-        Require(Find<TextBlock>(viewer, "GalleryStatus").IsEffectivelyVisible
+        Require(viewer.FileOnlyShown && viewer.RetryMediaButton.IsEffectivelyVisible && viewer.RetryMediaButton.IsEffectivelyEnabled
             && (!Find<Image>(viewer, "GalleryImage").IsEffectivelyVisible || Find<Image>(viewer, "GalleryImage").Source == null)
             && viewer.GifEvidence is not { IsRunning: true } && !Find<ToggleButton>(viewer, "GallerySlideshowToggle").IsEnabled,
             "Corrupt/unverified GIF displayed a false-ready image/transport.");
         Require(retired.Evidence.Disposed, "GIF failure left its prior animation owner alive.");
         long stopped = retired.Evidence.FramesPresented;
-        string status = Find<TextBlock>(viewer, "GalleryStatus").Text ?? "";
-        Require(!status.Contains(failed.Manifest.Directory, StringComparison.Ordinal) && !status.Contains("Exception", StringComparison.OrdinalIgnoreCase)
+        string status = viewer.FileOnlyTextValue;
+        Require(!string.IsNullOrWhiteSpace(status)
+            && !status.Contains(failed.Manifest.Directory, StringComparison.Ordinal) && !status.Contains("Exception", StringComparison.OrdinalIgnoreCase)
             && string.IsNullOrEmpty(Find<TextBlock>(viewer, "GalleryWarnings").Text)
             && !Find<Control>(viewer, "GalleryFavoriteError").IsEffectivelyVisible,
             "Technical GIF error leaked into a gallery banner instead of central diagnostics.");

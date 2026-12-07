@@ -281,6 +281,7 @@ internal static partial class MediaPageChecks
             Control row = page.ToolbarRow;
             Control header = row.GetVisualAncestors().OfType<StackPanel>().First(panel => panel.Classes.Contains("workspace-page-header"));
             Control search = C<Control>(page, "MediaNameFilter"), filters = C<Control>(page, "MediaFilters"), direction = C<Control>(page, "MediaSortDirection");
+            Control sort = C<Control>(page, "MediaSort");
             Control more = C<Control>(page, "MediaMore");
             Panel order = C<Panel>(page, "MediaToolbarSort");
             Button[] buttons = HeaderProbeButtons(page);
@@ -464,8 +465,12 @@ internal static partial class MediaPageChecks
                     string cell = "matches-" + code + "-" + level.ToString().ToLowerInvariant();
                     Require(page.TagSidebar.IsEffectivelyVisible && page.IsPanelShown && page.ToolbarLevel == level,
                         cell + ": the stage must follow the actual center width with both sidebars open.");
-                    Require(Same(X(direction, page) + direction.Bounds.Width, X(gridCard, page) + gridCard.Bounds.Width),
-                        cell + ": the sort direction must end at the actual raster edge.");
+                    double rasterRight = X(gridCard, page) + gridCard.Bounds.Width;
+                    double orderRight = X(direction, page) + direction.Bounds.Width;
+                    Require(Same(X(row, page) + row.Bounds.Width, rasterRight)
+                        && direction.IsEffectivelyVisible && X(direction, page) >= X(row, page)
+                        && orderRight <= rasterRight && Same(X(direction, page), X(sort, page) + sort.Bounds.Width + ActionToolBarPanel.ItemGap),
+                        cell + ": the sort direction must follow Sort inside the toolbar aligned to the raster.");
                     foreach (int count in new[] { 0, 1, 12 })
                     {
                         await SelectAsync(count);

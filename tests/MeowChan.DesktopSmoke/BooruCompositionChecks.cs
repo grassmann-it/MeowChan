@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
@@ -224,15 +225,24 @@ internal static class BooruCompositionChecks
 
             // ---- copy link through the shell's own top-level clipboard (the harness fixture; opening would start a browser: covered with fakes in booru-workbench) ----
             const string copiedPostUrl = "https://danbooru.donmai.us/posts/8004";
-            Button copyLink = Find<Button>(page, BooruWorkbenchView.CopyLinkPrefix + "8004");
-            bool copiedLink = await ClipboardChecks.CheckIsolatedCopyAsync(shell, () =>
+            bool copiedLink = await ClipboardChecks.CheckIsolatedCopyAsync(shell, async () =>
             {
-                Click(copyLink);
-                return Task.CompletedTask;
+                Border card = Cards(page).Single(card => card.Name == "BooruResult:8004");
+                Require(card.IsEffectivelyVisible && card.Focus(NavigationMethod.Tab), "Result 8004 could not take keyboard focus.");
+                card.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+                await Program.WaitUntilAsync(() => card.ContextMenu is { IsOpen: true });
+                ContextMenu menu = card.ContextMenu!;
+                MenuItem Entry(string id) => menu.Items.OfType<MenuItem>()
+                    .Single(item => AutomationProperties.GetAutomationId(item) == id);
+                MenuItem copy = Entry(BooruWorkbenchView.MenuCopyLink);
+                await Program.WaitUntilAsync(() => copy.IsEffectivelyVisible && copy.Bounds.Width > 0);
+                Require(copy.IsEffectivelyEnabled && Entry(BooruWorkbenchView.MenuOpenPost).IsEffectivelyEnabled,
+                    "Result 8004 did not offer Copy link and Open post in its menu.");
+                SmokeActionClick.Execute(copy);
+                menu.Close();
             }, new[] { copiedPostUrl }, new[] { "cat_ears", "draft_kept_across_hide", "draft_discarded_on_service_replacement", "draft_discarded_on_service_loss" }, exactText: copiedPostUrl);
             if (copiedLink)
                 await Program.WaitUntilAsync(() => Text(page).Contains("Link copied: " + copiedPostUrl), () => "copy note missing: " + Text(page));
-            Require(Find<Button>(page, BooruWorkbenchView.OpenPostPrefix + "8004").IsEffectivelyEnabled, "Open post in browser is missing on the result card.");
             Require(stub.Requests.Count(url => url.StartsWith("https://danbooru.donmai.us/", StringComparison.Ordinal)) == 1, "Copying a link sent a request.");
             Capture(shell, shots, "composition-link-copied-light");
 

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -12,7 +13,7 @@ namespace MeowChan.DesktopSmoke;
 
 /// <summary>
 /// INT-R10 native acceptance for the Downloads inspector action row (<see cref="ActionLabelRow"/>):
-/// primary action labels beside icons while room allows, strict left-to-right label prefix,
+/// primary action labels spend the remaining width from left to right, skipping labels that do not fit,
 /// and the actions available in More for single and multiple selections.
 /// Passive synthetic snapshots only; no network or provider activity.
 /// </summary>
@@ -102,8 +103,9 @@ internal static class DetailsActionRowChecks
                     && folderButton.IsEffectivelyVisible && browserButton.IsEffectivelyVisible && !retryOption.IsEffectivelyVisible,
                     "The captured thread did not keep its five primary actions visible.");
                 IReadOnlyList<bool> wideLabels = row.ShownLabels;
-                Require(wideLabels.Count == 5 && wideLabels[0], $"The five wide actions or the primary Read label did not fit ({language}).");
-                RequireMonotonicPrefix(wideLabels, $"wide single thread ({language})");
+                Require(wideLabels.Count == 5 && wideLabels[0] && wideLabels.Count(shown => shown) >= 3,
+                    $"The five wide actions did not retain Read and at least three labels ({language}).");
+                RequireLabelFit(row, $"wide single thread ({language})");
                 await CheckMenuAsync(exportExpected: true, retryExpected: false, context: $"wide single ({language})");
                 if (language == "en")
                     Program.CaptureWindow(window, "smoke-details-action-row-wide-en.png");
@@ -114,7 +116,7 @@ internal static class DetailsActionRowChecks
 
                 IReadOnlyList<bool> narrowLabels = row.ShownLabels;
                 Require(narrowLabels.Count == wideLabels.Count, "Narrowing the inspector changed which primary action is offered.");
-                RequireMonotonicPrefix(narrowLabels, $"narrow single thread ({language})");
+                RequireLabelFit(row, $"narrow single thread ({language})");
                 Require(narrowLabels.Count(shown => shown) <= wideLabels.Count(shown => shown),
                     $"Narrow inspector ({language}) showed more labels than wide inspector.");
                 Require(readButton.IsEffectivelyVisible && moreButton.IsEffectivelyVisible,
@@ -224,14 +226,22 @@ internal static class DetailsActionRowChecks
         }, () => $"requestedInspectorWidth={width}, actual={inspector.Bounds.Width}, window={window.Bounds}");
     }
 
-    private static void RequireMonotonicPrefix(IReadOnlyList<bool> shown, string context)
+    private static void RequireLabelFit(ActionLabelRow row, string context)
     {
-        bool seenHidden = false;
-        foreach (bool visible in shown)
+        Control[] actions = row.Children.Where(child => child.IsVisible).ToArray();
+        GalleryToolbarActionContent[] labels = actions.SelectMany(action => action.GetVisualDescendants())
+            .OfType<GalleryToolbarActionContent>().ToArray();
+        Require(labels.Select(label => label.ShowLabel).SequenceEqual(row.ShownLabels),
+            $"The measured labels do not match the hosted action row ({context}).");
+        double used = actions.Sum(action => action.DesiredSize.Width) + ActionLabelRow.ItemGap * (actions.Length - 1);
+        Require(used <= row.Bounds.Width + 1, $"The actions exceed their row ({context}): {used} > {row.Bounds.Width}.");
+        double remaining = row.Bounds.Width - used + labels.Where(label => label.ShowLabel).Sum(label => label.LabelWidth);
+        foreach (GalleryToolbarActionContent label in labels)
         {
-            if (!visible) seenHidden = true;
-            else if (seenHidden)
-                throw new InvalidOperationException($"ActionLabelRow broke strict left-to-right label order ({context}): [{string.Join(", ", shown)}].");
+            double cost = label.LabelWidth;
+            Require(label.ShowLabel ? cost <= remaining + 1 : cost >= remaining - 1,
+                $"Wrong label fit for '{label.Text}' ({context}): shown={label.ShowLabel}, cost={cost}, remaining={remaining}.");
+            if (label.ShowLabel) remaining -= cost;
         }
     }
 

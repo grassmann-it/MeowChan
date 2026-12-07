@@ -748,6 +748,7 @@ internal sealed partial class GalleryViewer
         ClearSpread();
         _gif?.SetActive(false);
         _interactionTimer.Stop();
+        _indicatorExpiryTimer?.Stop();
         PauseSlideshow();
         StopSlideshow();
         _pressedPointers.Clear();

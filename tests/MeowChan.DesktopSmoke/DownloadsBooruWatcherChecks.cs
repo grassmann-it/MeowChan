@@ -348,7 +348,11 @@ internal static class DownloadsBooruWatcherChecks
                 && Find<Button>("DownloadsWatcherOpenMedia") is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true });
             await ClickAsync(Find<Button>("DownloadsWatcherOpenMedia"));
             await Program.WaitUntilAsync(() => window.MediaPageForTests is { IsEffectivelyVisible: true } mediaPage
-                && mediaPage.CurrentFilter().Thread == MeowChan.Gallery.BooruMediaIdentity.Thread(first.Post));
+                && mediaPage.CurrentFilter().Thread == MeowChan.Gallery.BooruMediaIdentity.Thread(first.Post)
+                && mediaPage.Grid.IsKeyboardFocusWithin
+                && window.FocusManager?.GetFocusedElement() is Control { DataContext: MediaLibraryTileRow tile }
+                && tile.Tile.Occurrences.Any(entry => MediaPage.IsSavedBooruEntry(entry, first.Post)),
+                () => "The saved watcher original did not receive focus on its exact media tile.");
             Require(search.Requests == 2, "Opening the saved original contacted the provider.");
 
             SmokeActionClick.Execute(Find<Button>("DownloadsNavigationButton"));
