@@ -88,7 +88,7 @@ internal sealed class TaggingThumbnail : Border
             [!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Micro"),
             Child = _presentation
         };
-        Child = new Grid { Children = { _loadingSkeleton, pictureMask, _placeholder } };
+        Child = new Panel { Children = { _loadingSkeleton, pictureMask, _placeholder } };
         AttachedToVisualTree += (_, _) =>
         {
             if (_source is { } source) source.PreviewPresentationChanged += OnPreviewPresentationChanged;

@@ -262,11 +262,12 @@ internal static class WorkspaceChips
             Name = name, Classes = { FavoriteToggleClass }, IsVisible = false, BorderThickness = new Thickness(0),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom
         };
+        Border? selected = null, unselected = null;
         void ShowMark()
         {
-            bool marked = toggle.IsChecked == true;
-            // The original 16-DIP drawing has balanced margins. Uniform stretch anchors its shorter dimension to the top.
-            if (FavoriteStar.MarkOf(toggle.Content) != marked) toggle.Content = FavoriteStar.Create(marked);
+            // A recycled tile can alternate between both states without rebuilding the icon.
+            toggle.Content = toggle.IsChecked == true
+                ? selected ??= FavoriteStar.Create(true) : unselected ??= FavoriteStar.Create(false);
         }
         toggle.IsCheckedChanged += (_, _) => ShowMark();
         ShowMark();
