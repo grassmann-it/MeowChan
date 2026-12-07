@@ -2,6 +2,7 @@ using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -10,19 +11,20 @@ using Avalonia.VisualTree;
 namespace MeowChan.Desktop.Controls;
 
 /// <summary>
-/// Where a tooltip opens (rule 2.11, polish plan 04.12.2026): never over the control it describes or over its direct neighbour.
-/// Inside a scrolled viewport (tiles, rows) <see cref="Place"/> keeps the tip in the visible part, below the control or above it
-/// when there is no room; a control in a row of neighbours (a footer, a bar) opens its tip above (<see cref="OpenAbove"/>, and every
-/// control in a <c>workspace-dialog-footer</c> through the style). Menu items open their tip beside the menu (WorkspaceStyles.axaml).
+/// Keeps tooltips clear of their anchors and inside the available window or scroll viewport.
 /// </summary>
 internal static class ViewportToolTip
 {
-    public static readonly CustomPopupPlacementCallback Place = PlaceInViewport;
+    private const double Gap = 8;
+    public static readonly CustomPopupPlacementCallback Place = placement => Position(placement);
+    public static readonly CustomPopupPlacementCallback PlaceAbove = placement => Position(placement, preferAbove: true);
+    public static readonly CustomPopupPlacementCallback PlaceBeside = placement => Position(placement, preferBeside: true);
+    public static readonly CustomPopupPlacementCallback PlaceInViewport = placement => Position(placement, limitToViewport: true);
 
-    /// <summary>The style class that opens a control's tip above it, 8 dip clear of its top edge.</summary>
+    /// <summary>The style class that prefers placing the tip above its anchor.</summary>
     internal const string AboveClass = "tip-above";
 
-    /// <summary>Opens the tooltip of <paramref name="target"/> above it (the class <see cref="AboveClass"/>); a local placement still wins.</summary>
+    /// <summary>Prefers opening the tooltip of <paramref name="target"/> above it when there is room.</summary>
     internal static T OpenAbove<T>(T target) where T : Control
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -62,30 +64,63 @@ internal static class ViewportToolTip
         tip.MaxWidth = width;
     }
 
-    private static void PlaceInViewport(CustomPopupPlacement placement)
+    private static void Position(CustomPopupPlacement placement, bool preferAbove = false, bool preferBeside = false, bool limitToViewport = false)
     {
         if (placement.Target is not Control target
-            || target.FindAncestorOfType<ScrollContentPresenter>() is not { } viewport
-            || viewport.TranslatePoint(default, target) is not { } origin)
+            || TopLevel.GetTopLevel(target) is not { } root)
             return;
 
-        Rect area = new(origin, viewport.Bounds.Size);
-        Rect visibleTarget = area.Intersect(new Rect(target.Bounds.Size));
+        Rect area = AvailableArea(target, root);
+        if (limitToViewport && target.FindAncestorOfType<ScrollContentPresenter>() is { } viewport
+            && viewport.TransformToVisual(root) is { } transform)
+            area = area.Intersect(new Rect(viewport.Bounds.Size).TransformToAABB(transform));
+
+        Rect anchor = placement.AnchorRectangle;
+        Rect visibleAnchor = area.Intersect(anchor);
         Size size = placement.PopupSize;
-        if (visibleTarget.Width <= 0 || visibleTarget.Height <= 0 || size.Width > area.Width || size.Height > area.Height)
+        if (size.Width <= 0 || size.Height <= 0) return; // The host will position again after measuring its child.
+
+        double x = Math.Clamp(visibleAnchor.Center.X - size.Width / 2, area.Left, Math.Max(area.Left, area.Right - size.Width));
+        double below = anchor.Bottom + Gap;
+        double above = anchor.Top - Gap - size.Height;
+        bool fitsBelow = below + size.Height <= area.Bottom;
+        bool fitsAbove = above >= area.Top;
+        double y = fitsAbove && (preferAbove || !fitsBelow) ? above : below;
+        bool fits = fitsAbove || fitsBelow;
+        if (preferBeside && size.Height <= area.Height && anchor.Right + Gap + size.Width <= area.Right)
+        {
+            x = anchor.Right + Gap;
+            y = Math.Clamp(visibleAnchor.Center.Y - size.Height / 2, area.Top, Math.Max(area.Top, area.Bottom - size.Height));
+            fits = true;
+        }
+
+        // Position the whole popup, including its margin. Vertical sliding could put it back over the anchor.
+        placement.Anchor = PopupAnchor.Top;
+        placement.Gravity = PopupGravity.Bottom;
+        placement.ConstraintAdjustment = PopupPositionerConstraintAdjustment.None;
+        placement.Offset = new Point(x - anchor.Center.X + placement.Deflate.Left + size.Deflate(placement.Deflate).Width / 2,
+            y - anchor.Top + placement.Deflate.Top);
+
+        if (!fits || visibleAnchor.Width <= 0 || visibleAnchor.Height <= 0 || (limitToViewport && size.Width > area.Width))
         {
             // The popup is in the middle of positioning. Close it after that call returns.
             Dispatcher.UIThread.Post(() => ToolTip.SetIsOpen(target, false), DispatcherPriority.Render);
-            return;
+        }
+    }
+
+    private static Rect AvailableArea(Control target, TopLevel root)
+    {
+        if (root is PopupRoot nativeRoot && !ToolTip.GetShouldUseOverlayLayer(target))
+        {
+            TopLevel owner = nativeRoot.ParentTopLevel;
+            while (owner is PopupRoot popup) owner = popup.ParentTopLevel;
+            if (owner.Screens?.ScreenFromPoint(target.PointToScreen(new Rect(target.Bounds.Size).Center)) is { } screen)
+            {
+                PixelRect area = screen.WorkingArea is { Width: > 0, Height: > 0 } workingArea ? workingArea : screen.Bounds;
+                return new Rect(root.PointToClient(area.TopLeft), root.PointToClient(area.BottomRight));
+            }
         }
 
-        double x = Math.Clamp(visibleTarget.Center.X - size.Width / 2, area.Left, area.Right - size.Width);
-        double y = visibleTarget.Bottom + size.Height <= area.Bottom ? visibleTarget.Bottom : visibleTarget.Top - size.Height;
-        // Avalonia has already translated the anchor rectangle into the popup parent's coordinates.
-        double popupCenter = x + placement.Deflate.Left + size.Deflate(placement.Deflate).Width / 2;
-        placement.Anchor = PopupAnchor.Top;
-        placement.Gravity = PopupGravity.Bottom;
-        placement.Offset = new Point(popupCenter - placement.AnchorRectangle.Width / 2,
-            Math.Clamp(y, area.Top, area.Bottom - size.Height) + placement.Deflate.Top);
+        return new Rect(root.ClientSize).Deflate(root.InsetsManager?.SafeAreaPadding ?? default);
     }
 }
