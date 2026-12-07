@@ -33,6 +33,8 @@ public partial class PerformancePage : UserControl, IDisposable
     private PerformanceMonitorHub? _hub;
     private Func<bool>? _canApplySnapshot;
     private PerformanceMonitorSnapshot? _last;
+    private int _graphColumns;
+    private bool _resizeChartsQueued;
     private Func<string>? _formatStatus;
     private bool _exporting;
     private bool _ended;
@@ -56,6 +58,27 @@ public partial class PerformancePage : UserControl, IDisposable
         ApplyEmptyValues();
         AttachedToVisualTree += (_, _) => Texts.Changed += OnLanguageChanged;
         DetachedFromVisualTree += (_, _) => Texts.Changed -= OnLanguageChanged;
+        CpuGraph.SizeChanged += (_, e) =>
+        {
+            if (!e.WidthChanged || _resizeChartsQueued) return;
+            _resizeChartsQueued = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                _resizeChartsQueued = false;
+                if (_ended || _hub is not { } hub || _canApplySnapshot?.Invoke() == false
+                    || !IsEffectivelyVisible || _graphColumns == AvailableGraphColumns) return;
+                Apply(TakeSnapshot(hub));
+            }, DispatcherPriority.Background);
+        };
+    }
+
+    private int AvailableGraphColumns => Math.Clamp(
+        (int)Math.Ceiling((CpuGraph.Bounds.Width - 4) * (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1)), 1, 8192);
+
+    internal PerformanceMonitorSnapshot TakeSnapshot(PerformanceMonitorHub hub)
+    {
+        _graphColumns = AvailableGraphColumns;
+        return hub.Snapshot(_graphColumns);
     }
 
     internal Button ExportButton => ExportTsvButton;
@@ -574,7 +597,7 @@ public partial class PerformancePage : UserControl, IDisposable
             _exporting = false;
             if (!_ended)
             {
-                PerformanceMonitorSnapshot latest = hub.Snapshot();
+                PerformanceMonitorSnapshot latest = TakeSnapshot(hub);
                 if (_canApplySnapshot?.Invoke() != false) Apply(latest);
                 else
                 {
@@ -626,7 +649,7 @@ public partial class PerformancePage : UserControl, IDisposable
         if (_ended || hub == null || _exporting) return;
         hub.Clear();
         ShowTransientStatus(static () => Texts.T("perf.clear.done"));
-        if (_canApplySnapshot?.Invoke() != false) Apply(hub.Snapshot());
+        if (_canApplySnapshot?.Invoke() != false) Apply(TakeSnapshot(hub));
     }
 
     private void ShowTransientStatus(Func<string> format)

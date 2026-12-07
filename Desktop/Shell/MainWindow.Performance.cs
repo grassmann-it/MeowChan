@@ -56,7 +56,7 @@ public partial class MainWindow
     private void ShowPerformancePage(bool focusContent = true)
     {
         if (!SpeedSamplingWanted || _performancePage == null || _perfMonitor == null) return;
-        _performancePage.Apply(_perfMonitor.Snapshot());
+        _performancePage.Apply(_performancePage.TakeSnapshot(_perfMonitor));
         if (focusContent)
             Dispatcher.UIThread.Post(() => { if (!_isClosing && PerformanceSegmentShown) _performancePage?.FocusContent(); }, DispatcherPriority.Input);
     }
@@ -102,7 +102,7 @@ public partial class MainWindow
         if (!SpeedSamplingWanted || !PerformanceSegmentShown || _performancePage == null || monitor == null
             || PerformanceMonitorClaim != PerformanceMonitorMode.Visible) return;
         RefreshPerformanceChrome();
-        _performancePage.Apply(monitor.Snapshot());
+        _performancePage.Apply(_performancePage.TakeSnapshot(monitor));
     }
 
     private string? PerformanceCpuStatus() =>

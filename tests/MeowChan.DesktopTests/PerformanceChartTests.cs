@@ -64,6 +64,34 @@ public sealed class PerformanceChartTests
     }
 
     [Theory]
+    [InlineData(181, 2, 360)]
+    [InlineData(7201, 0.5, 3600)]
+    public void PixelProjectionPreservesExtremaGapsAndSinglePoints(int count, double interval, double window)
+    {
+        PerformanceRing ring = new(count);
+        for (int i = 0; i < count; i++)
+            ring.Add(new PerformanceLiveSample
+            {
+                UptimeExactSeconds = i * interval + (i >= count / 2 ? 10 : 0),
+                RecordingGeneration = i < count / 2 ? 0 : i < count - 1 ? 1 : 2,
+                CpuPct = i == count / 4 ? 500 : i == count / 4 + 1 ? 0 : 10,
+                ActiveDownloads = i == count * 3 / 4 ? 20 : 2
+            });
+
+        PerformanceSeries full = ring.ToSeries(window);
+        PerformanceSeries chart = ring.ToSeries(window, pixelColumns: 32);
+        Assert.True(chart.Count < full.Count);
+        Assert.Equal(500, chart.PeakOf(chart.CpuPct));
+        Assert.Contains(0f, chart.CpuPct);
+        Assert.Equal(20, chart.PeakOf(chart.ActiveDownloads));
+        Assert.Equal(full.SpanSeconds, chart.SpanSeconds);
+        Assert.Equal(full.Positions.Where((_, index) => full.SegmentStarts[index]),
+            chart.Positions.Where((_, index) => chart.SegmentStarts[index]));
+        Assert.True(chart.SegmentStarts[^1]);
+        Assert.Equal(1d, chart.Positions[^1]);
+    }
+
+    [Theory]
     [InlineData(0, 1, 0.2, false, 1)]
     [InlineData(0, 21, 0.2, false, 40)]
     [InlineData(40, 19, 0.2, false, 40)]

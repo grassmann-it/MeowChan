@@ -111,6 +111,9 @@ internal sealed class PerformanceMonitorHub : IDisposable
 
     private PerformanceMonitorOptions _options;
     private PerformanceRing? _ring;
+    private int _chartColumns;
+    private (PerformanceRing Ring, long Version, int Minutes, int Columns)? _chartKey;
+    private PerformanceSeries _chartSeries = PerformanceSeries.Empty;
     private Queue<PerformanceMinuteDelta>? _minuteHistory;
     // Separate budget: short visits must not evict the configured number of full minutes.
     private Queue<PerformanceMinuteDelta>? _partialHistory;
@@ -284,10 +287,11 @@ internal sealed class PerformanceMonitorHub : IDisposable
         }
     }
 
-    internal PerformanceMonitorSnapshot Snapshot()
+    internal PerformanceMonitorSnapshot Snapshot(int pixelColumns = int.MaxValue)
     {
         lock (_gate)
         {
+            if (pixelColumns != int.MaxValue) _chartColumns = pixelColumns;
             return new PerformanceMonitorSnapshot
             {
                 HasBaseline = _hasBaseline,
@@ -301,7 +305,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 CanExport = CanExportLocked(),
                 RecordingStartedUtc = _recordingStartedUtc,
                 Latest = _latestSample,
-                Series = _ring?.ToSeries(_options.GraphMinutes * 60.0) ?? PerformanceSeries.Empty,
+                Series = ChartSeriesLocked(pixelColumns),
                 PeakCpuPct = _peakCpuPct,
                 PeakRssBytes = _peakRssBytes,
                 PeakDiskReadBytesPerMinute = _peakDiskReadPerMin,
@@ -310,6 +314,19 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 HasSustainedWindowMaterialLoad = _windowMaterialLoad?.HasSustainedLoad == true
             };
         }
+    }
+
+    private PerformanceSeries ChartSeriesLocked(int columns)
+    {
+        if (_ring is not { } ring) return PerformanceSeries.Empty;
+        if (columns == int.MaxValue) return ring.ToSeries(_options.GraphMinutes * 60.0);
+        var key = (ring, ring.Version, _options.GraphMinutes, columns);
+        if (_chartKey != key)
+        {
+            _chartSeries = ring.ToSeries(_options.GraphMinutes * 60.0, columns);
+            _chartKey = key;
+        }
+        return _chartSeries;
     }
 
     /// <summary>
@@ -616,7 +633,11 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 }
             }
 
-            if (_mode == PerformanceMonitorMode.Visible) notifyVisible = true;
+            if (_mode == PerformanceMonitorMode.Visible)
+            {
+                if (_chartColumns > 0) ChartSeriesLocked(_chartColumns);
+                notifyVisible = true;
+            }
             else if (_mode == PerformanceMonitorMode.Hidden) Interlocked.Increment(ref _hiddenSamples);
         }
 

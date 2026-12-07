@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using MeowChan.Downloader;
 using MeowChan.PluginHost.Runtime;
 
@@ -112,6 +113,36 @@ internal sealed class PerformanceSeries
         WorkerRssMiB = workerRssMiB;
         ActiveDownloads = activeDownloads;
         ProcessThreads = processThreads;
+        _peaks = [
+            MaxOf(cpuPct), MaxOf(rssMiB), MaxOf(managedHeapMiB), MaxOf(diskReadMiBPerMin),
+            MaxOf(diskWriteMiBPerMin), MaxOf(recheckMiBPerMin), MaxOf(workerRssMiB),
+            MaxOf(activeDownloads), MaxOf(processThreads)
+        ];
+    }
+
+    private readonly float[] _peaks;
+
+    internal double PeakOf(float[] values)
+    {
+        if (values.Length == 0) return 0;
+        if (ReferenceEquals(values, CpuPct)) return _peaks[0];
+        if (ReferenceEquals(values, RssMiB)) return _peaks[1];
+        if (ReferenceEquals(values, ManagedHeapMiB)) return _peaks[2];
+        if (ReferenceEquals(values, DiskReadMiBPerMin)) return _peaks[3];
+        if (ReferenceEquals(values, DiskWriteMiBPerMin)) return _peaks[4];
+        if (ReferenceEquals(values, RecheckMiBPerMin)) return _peaks[5];
+        if (ReferenceEquals(values, WorkerRssMiB)) return _peaks[6];
+        if (ReferenceEquals(values, ActiveDownloads)) return _peaks[7];
+        if (ReferenceEquals(values, ProcessThreads)) return _peaks[8];
+        return MaxOf(values);
+    }
+
+    private static float MaxOf(float[] values)
+    {
+        float maximum = 0;
+        foreach (float value in values)
+            if (value > maximum) maximum = value;
+        return maximum;
     }
 
     internal int Capacity { get; }
@@ -149,6 +180,8 @@ internal sealed class PerformanceRing
         if (capacity < 1) throw new ArgumentOutOfRangeException(nameof(capacity));
         _items = new PerformanceLiveSample[capacity];
     }
+
+    internal long Version { get; private set; }
 
     internal int Capacity => _items.Length;
     internal int Count => _count;
@@ -199,6 +232,7 @@ internal sealed class PerformanceRing
         _items[_head] = sample;
         _head = (_head + 1) % _items.Length;
         if (_count < _items.Length) _count++;
+        Version++;
     }
 
     /// <summary>Resizes the ring buffer. Growing keeps everything; shrinking retains the newest samples.</summary>
@@ -213,6 +247,7 @@ internal sealed class PerformanceRing
         Array.Copy(ordered, skip, _items, 0, keep);
         _count = keep;
         _head = keep % capacity;
+        Version++;
     }
 
     internal void Clear()
@@ -233,7 +268,7 @@ internal sealed class PerformanceRing
         return result;
     }
 
-    internal PerformanceSeries ToSeries(double windowSeconds)
+    internal PerformanceSeries ToSeries(double windowSeconds, int pixelColumns = int.MaxValue)
     {
         if (_count == 0)
             return new PerformanceSeries(_items.Length, 0, [], [], [], [], [], [], [], [], []);
@@ -267,57 +302,119 @@ internal sealed class PerformanceRing
         }
         double span = endTime - startTime;
 
-        double[] positions = new double[count];
-        bool[] segmentStarts = new bool[count];
-        float[] cpu = new float[count];
-        float[] rss = new float[count];
-        float[] heap = new float[count];
-        float[] diskRead = new float[count];
-        float[] diskWrite = new float[count];
-        float[] recheck = new float[count];
-        float[] workerRss = new float[count];
-        float[] activeDl = new float[count];
-        float[] threads = new float[count];
-
-        for (int i = 0; i < count; i++)
+        List<int>? retained = count > pixelColumns && span > 0
+            ? SelectChartSamples(start, count, startTime, span, Math.Clamp(pixelColumns, 1, 8192), interpolateStart, boundaryFraction)
+            : null;
+        int length = retained?.Count ?? count;
+        double[] positions = new double[length];
+        bool[] segmentStarts = new bool[length];
+        float[][] metrics = new float[MetricCount][];
+        for (int metric = 0; metric < MetricCount; metric++) metrics[metric] = new float[length];
+        Span<float> values = stackalloc float[MetricCount];
+        int? previousGeneration = null;
+        for (int i = 0; i < length; i++)
         {
-            PerformanceLiveSample s = _items[(start + i) % capacity];
-            positions[i] = span > 0 ? (s.UptimeExactSeconds - startTime) / span : 0.5;
-            segmentStarts[i] = i == 0 || s.RecordingGeneration != _items[(start + i - 1) % capacity].RecordingGeneration;
-            cpu[i] = (float)Math.Max(0.0, s.CpuPct);
-            rss[i] = (float)(Math.Max(0L, s.RssBytes) / BytesPerMiB);
-            heap[i] = (float)(Math.Max(0L, s.ManagedHeapBytes) / BytesPerMiB);
-            diskRead[i] = (float)(Math.Max(0.0, s.DiskReadBytesPerMinute) / BytesPerMiB);
-            diskWrite[i] = (float)(Math.Max(0.0, s.DiskWriteBytesPerMinute) / BytesPerMiB);
-            recheck[i] = (float)(Math.Max(0.0, s.RecheckBytesPerMinute) / BytesPerMiB);
-            workerRss[i] = (float)(Math.Max(0L, s.WorkerRssBytes) / BytesPerMiB);
-            activeDl[i] = Math.Max(0, s.ActiveDownloads);
-            threads[i] = Math.Max(0, s.ProcessThreads);
-        }
-
-        if (interpolateStart)
-        {
-            positions[0] = 0;
-            foreach (float[] values in new[] { cpu, rss, heap, diskRead, diskWrite, recheck, workerRss, activeDl, threads })
-                values[0] = (float)(values[0] + (values[1] - values[0]) * boundaryFraction);
+            int index = retained?[i] ?? i;
+            PerformanceLiveSample sample = _items[(start + index) % capacity];
+            positions[i] = index == 0 && interpolateStart ? 0
+                : span > 0 ? (sample.UptimeExactSeconds - startTime) / span : 0.5;
+            segmentStarts[i] = previousGeneration != sample.RecordingGeneration;
+            previousGeneration = sample.RecordingGeneration;
+            ReadChartMetrics(start, index, boundaryFraction, interpolateStart, values);
+            for (int metric = 0; metric < MetricCount; metric++) metrics[metric][i] = values[metric];
         }
 
         return new PerformanceSeries(
             capacity: capacity,
-            count: count,
-            cpuPct: cpu,
-            rssMiB: rss,
-            managedHeapMiB: heap,
-            diskReadMiBPerMin: diskRead,
-            diskWriteMiBPerMin: diskWrite,
-            recheckMiBPerMin: recheck,
-            workerRssMiB: workerRss,
-            activeDownloads: activeDl,
-            processThreads: threads)
+            count: length,
+            cpuPct: metrics[0],
+            rssMiB: metrics[1],
+            managedHeapMiB: metrics[2],
+            diskReadMiBPerMin: metrics[3],
+            diskWriteMiBPerMin: metrics[4],
+            recheckMiBPerMin: metrics[5],
+            workerRssMiB: metrics[6],
+            activeDownloads: metrics[7],
+            processThreads: metrics[8])
         {
             SpanSeconds = span,
             Positions = positions,
             SegmentStarts = segmentStarts
         };
+    }
+
+    private const int MetricCount = 9;
+
+    // Share absolute time across the charts. For each pixel column within a segment retain its
+    // endpoints and each metric's minimum and maximum, in original time order.
+    private List<int> SelectChartSamples(int start, int count, double startTime, double span, int columns,
+        bool interpolateStart, double boundaryFraction)
+    {
+        List<int> keep = new(Math.Min(count, columns * 2));
+        Span<float> values = stackalloc float[MetricCount];
+        Span<float> minima = stackalloc float[MetricCount];
+        Span<float> maxima = stackalloc float[MetricCount];
+        Span<int> extrema = stackalloc int[2 * MetricCount + 2];
+        int index = 0;
+        while (index < count)
+        {
+            int first = index;
+            PerformanceLiveSample sample = _items[(start + index) % _items.Length];
+            int column = Column(sample);
+            int generation = sample.RecordingGeneration;
+            ReadChartMetrics(start, index, boundaryFraction, interpolateStart, values);
+            values.CopyTo(minima);
+            values.CopyTo(maxima);
+            extrema.Fill(index);
+            while (++index < count)
+            {
+                sample = _items[(start + index) % _items.Length];
+                if (sample.RecordingGeneration != generation || Column(sample) != column) break;
+                ReadChartMetrics(start, index, boundaryFraction, interpolateStart, values);
+                for (int metric = 0; metric < MetricCount; metric++)
+                {
+                    float value = values[metric];
+                    if (value < minima[metric]) { minima[metric] = value; extrema[2 * metric] = index; }
+                    if (value > maxima[metric]) { maxima[metric] = value; extrema[2 * metric + 1] = index; }
+                }
+            }
+
+            extrema[^1] = index - 1;
+            extrema.Sort();
+            int previous = first - 1;
+            foreach (int candidate in extrema)
+            {
+                if (candidate == previous) continue;
+                keep.Add(candidate);
+                previous = candidate;
+            }
+        }
+        return keep;
+
+        int Column(PerformanceLiveSample reading) => Math.Clamp(
+            (int)((reading.UptimeExactSeconds - startTime) / span * columns), 0, columns - 1);
+    }
+
+    private void ReadChartMetrics(int start, int index, double fraction, bool interpolate, Span<float> values)
+    {
+        SetMetrics(_items[(start + index) % _items.Length], values);
+        if (!interpolate || index != 0) return;
+        Span<float> next = stackalloc float[MetricCount];
+        SetMetrics(_items[(start + 1) % _items.Length], next);
+        for (int i = 0; i < values.Length; i++)
+            values[i] = (float)(values[i] + (next[i] - values[i]) * fraction);
+    }
+
+    private static void SetMetrics(in PerformanceLiveSample sample, Span<float> values)
+    {
+        values[0] = (float)Math.Max(0.0, sample.CpuPct);
+        values[1] = (float)(Math.Max(0L, sample.RssBytes) / BytesPerMiB);
+        values[2] = (float)(Math.Max(0L, sample.ManagedHeapBytes) / BytesPerMiB);
+        values[3] = (float)(Math.Max(0.0, sample.DiskReadBytesPerMinute) / BytesPerMiB);
+        values[4] = (float)(Math.Max(0.0, sample.DiskWriteBytesPerMinute) / BytesPerMiB);
+        values[5] = (float)(Math.Max(0.0, sample.RecheckBytesPerMinute) / BytesPerMiB);
+        values[6] = (float)(Math.Max(0L, sample.WorkerRssBytes) / BytesPerMiB);
+        values[7] = Math.Max(0, sample.ActiveDownloads);
+        values[8] = Math.Max(0, sample.ProcessThreads);
     }
 }
