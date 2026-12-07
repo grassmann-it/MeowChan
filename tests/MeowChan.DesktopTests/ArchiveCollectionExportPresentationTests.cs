@@ -72,9 +72,9 @@ public sealed class ArchiveCollectionExportPresentationTests
         ArchiveCollectionHtmlExportResult result = new("/published", "/published/index.html", 3, 6, 1, omissions)
         {
             Metadata = new ArchiveCollectionExportMetadata(1, Guid.NewGuid(), 3,
-                new[] { new ArchiveCollectionMember(a, "https://a.test", "threads/a.html", null, 1, 2),
-                    new ArchiveCollectionMember(b, "https://b.test", "threads/b.html", null, 2, 1),
-                    new ArchiveCollectionMember(c, "https://c.test", "threads/c.html", null, 3, 1) },
+                new[] { new ArchiveCollectionMember(a, "https://a.test", "threads/a.html", null, CaptureRevision: 11, PostCount: 1),
+                    new ArchiveCollectionMember(b, "https://b.test", "threads/b.html", null, CaptureRevision: 12, PostCount: 2),
+                    new ArchiveCollectionMember(c, "https://c.test", "threads/c.html", null, CaptureRevision: 13, PostCount: 3) },
                 DateTimeOffset.UtcNow, new ArchiveHtmlExportOptions(), Array.Empty<ArchiveExportFile>())
         };
         string[] lines = ArchivePage.CollectionExportResultText(result).Split('\n');

@@ -2201,6 +2201,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (RouteDecisionRowKey(e)) return; // the stars of the panel rove with the arrows and Esc returns to the picture
         // The tagging mode's card keys are the bare digits 1 to 5 while the cards are shown: they come before the rating's 1 to 5 (Lightroom keys).
         if (_tagging != null && _cardsOn && RouteCardKey(e)) return;
+        if (TagScopeActive && tagKey.Action == TagKeyAction.Rating && IsGalleryShortcutInput(e) && RouteTagScopeKey(e, tagKey)) return;
         if ((ReferenceEquals(routingOwner, _nativeVideoOverlay) ? _nativeRatingRouter : _ratingRouter)?.Route(e) == true) return;
         if (_contextOpen && _sidePanel.RouteSegmentKey(e)) return;
         if (TagScopeActive && tagKey.Action is TagKeyAction.Walk or TagKeyAction.Playback

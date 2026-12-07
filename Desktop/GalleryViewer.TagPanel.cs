@@ -543,7 +543,7 @@ internal sealed partial class GalleryViewer
                 }
                 break;
             case TagKeyAction.Rating:
-                if (_ratingAvailable) RequestRating(decision.Stars == 0 ? null : decision.Stars);
+                if (_ratingAvailable || _decisionRow?.View.Available == true) RequestRating(decision.Stars == 0 ? null : decision.Stars);
                 break;
             case TagKeyAction.Playback:
                 ToggleTaggingPlayback();

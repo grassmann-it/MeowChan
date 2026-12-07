@@ -245,23 +245,25 @@ internal sealed partial class BooruWorkbenchView
         bool focusMoved = false;
         topLevel?.AddHandler(GotFocusEvent, TrackFocus, handledEventsToo: true);
         _galleryEntryFromEnd = delta < 0 && _resultView == BooruResultView.Gallery;
-        try { await search.GoToPageAsync(page); }
+        try
+        {
+            await search.GoToPageAsync(page);
+            BooruSearchView after = search.View;
+            if (_closed || SearchTabs.ActiveId != tab || after.Page != page
+                || after.ProviderId != before.ProviderId || after.InstanceId != before.InstanceId || after.ExecutedQuery != before.ExecutedQuery
+                || _resultView != BooruResultView.Gallery || after.VisibleRows.IsEmpty) return;
+            // The queued render must see the direction before it picks a cursor on the new page.
+            Render(force: false);
+            // Restore the stage after a pager click or stage shortcut while the user is still there.
+            if (focusMoved || !fromPagerButton && !fromStage || topLevel is Window { IsActive: false }) return;
+            IInputElement? focused = focus?.GetFocusedElement();
+            if (focused == null || ReferenceEquals(focused, topLevel) || ReferenceEquals(focused, origin)) FocusGalleryStage();
+        }
         finally
         {
             _galleryEntryFromEnd = false;
             topLevel?.RemoveHandler(GotFocusEvent, TrackFocus);
         }
-        BooruSearchView after = search.View;
-        if (_closed || focusMoved || SearchTabs.ActiveId != tab || after.Page != page
-            || after.ProviderId != before.ProviderId || after.InstanceId != before.InstanceId || after.ExecutedQuery != before.ExecutedQuery
-            || _resultView != BooruResultView.Gallery || after.VisibleRows.IsEmpty) return;
-        // Clicking a non-focusable pager can leave focus on the window. Restore the stage
-        // after that click, or after paging from the stage itself, unless the user moved on.
-        if (!fromPagerButton && !fromStage || topLevel is Window { IsActive: false }) return;
-        IInputElement? focused = focus?.GetFocusedElement();
-        if (focused != null && !ReferenceEquals(focused, topLevel) && !ReferenceEquals(focused, origin)) return;
-        Render(force: false);
-        FocusGalleryStage();
 
         void TrackFocus(object? sender, FocusChangedEventArgs e)
         {

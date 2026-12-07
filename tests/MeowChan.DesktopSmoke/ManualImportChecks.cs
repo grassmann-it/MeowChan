@@ -72,10 +72,11 @@ internal static class ManualImportChecks
 
                     Button change = import.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ManualImportChangeTarget");
                     change.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    await UntilAsync(() => shell.SettingsPageVisible && import.WindowState == WindowState.Minimized);
+                    await Program.WaitUntilAsync(() => shell.SettingsPageVisible && !import.IsVisible,
+                        state: () => $"settings={shell.SettingsPageVisible}, import visible={import.IsVisible}, stage={import.Session.Stage}");
                     Require(ReferenceEquals(shell.ManualImportWindow, import), "Changing the destination closed the import dialog.");
                     shell.OpenManualImportDialog([source]);
-                    await UntilAsync(() => import.WindowState != WindowState.Minimized && import.Session.Stage == ManualImportStage.Ready);
+                    await UntilAsync(() => import.IsVisible && import.Session.Stage == ManualImportStage.Ready);
                     await CaptureMatrixAsync(import, "selection");
                     Require((import.Session.NewCount, import.Session.LinkedCount, import.Session.UnsupportedCount) == (2, 1, 1),
                         "The check did not find 2 new, 1 linked and 1 unsupported file: " + import.Counts.Text);

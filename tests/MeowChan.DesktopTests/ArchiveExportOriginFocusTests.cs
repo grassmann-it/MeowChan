@@ -47,28 +47,32 @@ public sealed class ArchiveExportOriginFocusTests
                 IsAvailable = true, ArchiveColumnModePreference = WorkViewSetting.AdvancedName,
                 LastExportDirectoryPreference = profile.Path
             };
-            Window window = new() { Width = 1440, Height = 840, Content = page };
+            Window window = new() { Width = 1920, Height = 840, Content = page };
+            string barId = results ? "ArchiveResultActions" : "ReaderToolbar";
+            string workViewId = results ? "archive.results.export" : "reader.toolbar.export";
+            ToolbarLayoutSet originalLayouts = ToolbarCustomization.Current;
+            ToolbarLayout layout = overflow ? ToolbarLayout.Default : new(ToolbarLabels.Text, [], [new(workViewId, ToolbarPlacement.Bar, true)]);
             try
             {
+                ToolbarCustomization.Load(originalLayouts.With(barId, layout).Format());
+                page.ApplyToolbarLayouts();
                 window.Show();
                 window.PlatformImpl!.Activated?.Invoke();
                 if (results) await page.ApplySearchAsync();
                 else await page.LoadThreadAsync(thread.Summary.Id, preparedThread: thread);
                 window.UpdateLayout();
 
-                string barId = results ? "ArchiveResultActions" : "ReaderToolbar";
                 var bar = Assert.Single(window.GetVisualDescendants().OfType<ActionToolBar>(), item => Id(item) == barId);
                 string actionId = results ? "ArchiveResultsExport" : "ExportArchiveButton";
-                var origin = Assert.Single(bar.Items.OfType<Button>(), item => Id(item) == actionId);
-                bar.Width = overflow ? 100 : 3000;
-                window.UpdateLayout();
+                Button action = Assert.Single(bar.Items.OfType<Button>(), item => Id(item) == actionId);
+                Button origin = action;
                 if (overflow)
                 {
-                    Assert.Contains(origin, bar.OverflowHost!.Children);
-                    Assert.True(bar.More!.IsEffectivelyVisible);
-                    Assert.False(bar.More.IsChecked == true);
+                    Button pageMenu = Assert.IsType<Button>(page.FindControl<Button>(results ? "ArchivePageMenu" : "ArchiveReaderPageMenu"));
+                    origin = pageMenu.IsEffectivelyVisible ? pageMenu : Assert.IsAssignableFrom<Button>(bar.More);
                 }
-                else Assert.Contains(bar, origin.GetVisualAncestors());
+                else Assert.Contains(bar, action.GetVisualAncestors());
+                Assert.True(origin.IsEffectivelyVisible);
 
                 string listId = results ? "ArchiveThreads" : "ArchivePosts";
                 var list = Assert.Single(window.GetVisualDescendants().OfType<ListBox>(), item => Id(item) == listId);
@@ -112,7 +116,7 @@ public sealed class ArchiveExportOriginFocusTests
                     if (close == "Escape") RateAndTagWindowFixture.Escape(window);
                     else
                     {
-                        Button button = Assert.IsType<Button>(page.FindControl<Button>(close));
+                        Button button = Assert.Single(window.GetVisualDescendants().OfType<Button>(), item => Id(item) == close);
                         window.UpdateLayout();
                         Assert.True(button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
                         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
@@ -134,6 +138,7 @@ public sealed class ArchiveExportOriginFocusTests
             {
                 page.EndLifetime();
                 window.Close();
+                ToolbarCustomization.Load(originalLayouts.Format());
             }
         });
 

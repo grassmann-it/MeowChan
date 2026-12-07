@@ -43,9 +43,7 @@ public partial class MainWindow
         if (_isClosing || _session.State != DesktopSessionState.Ready) return;
         if (_manualImportDialog is { } open)
         {
-            open.Session.AddRoots(roots);
-            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
-            open.Activate();
+            PresentOpenManualImport(open, roots);
             return;
         }
         if (_manualImportOpening)
@@ -81,9 +79,7 @@ public partial class MainWindow
         }
         if (_manualImportDialog is { } open)
         {
-            open.Session.AddRoots(roots);
-            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
-            open.Activate();
+            PresentOpenManualImport(open, roots);
             return;
         }
         if (blocked is { } error)
@@ -92,6 +88,14 @@ public partial class MainWindow
             return;
         }
         await ShowManualImportDialogAsync(roots);
+    }
+
+    private void PresentOpenManualImport(ManualImportDialog dialog, IReadOnlyList<string> roots)
+    {
+        dialog.Session.AddRoots(roots);
+        if (!dialog.IsVisible) dialog.Show(this);
+        else if (dialog.WindowState == WindowState.Minimized) dialog.WindowState = WindowState.Normal;
+        dialog.Activate();
     }
 
     private async Task ShowManualImportDialogAsync(IReadOnlyList<string> roots)
@@ -154,8 +158,8 @@ public partial class MainWindow
     {
         ShowSettingsAt(SettingsFieldId.DownloadPath);
         if (_selectedPage != WorkspacePage.Settings || _manualImportDialog is not { } dialog) return;
-        // An owned window can stay above its owner even after the owner is activated.
-        dialog.WindowState = WindowState.Minimized;
+        // Some window managers keep an owned dialog above its owner or ignore a minimize request on it.
+        dialog.Hide();
         Activate();
     }
 

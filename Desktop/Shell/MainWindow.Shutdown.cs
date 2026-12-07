@@ -167,6 +167,7 @@ public partial class MainWindow
         {
             if (import.Session.Busy) Log.Information("Shutdown: cancelling the running manual import (stage {Stage}).", import.Session.Stage);
             import.Session.Cancel();
+            if (!import.IsVisible) import.CloseForLifetime();
         }
         _archivePage?.CancelLongOperations();
         _localFileCheckDialog?.Dispose();

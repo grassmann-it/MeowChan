@@ -60,7 +60,7 @@ public sealed class ReaderGroupsDialogInteractionTests
                 TextBox name = dialog.FindControl<TextBox>("GroupName")!;
                 Assert.False(empty.IsVisible);
                 Assert.True(editor.IsEffectivelyVisible);
-                Assert.Same(name, dialog.FocusManager?.GetFocusedElement());
+                await BooruTestSupport.WaitAsync(() => ReferenceEquals(name, dialog.FocusManager?.GetFocusedElement()), "the new group's name field to receive focus");
                 Assert.Equal(Texts.T("readerGroups.nameAccessible"), name.PlaceholderText);
                 Assert.Equal(Texts.T("readerGroups.nameRequired"), dialog.FindControl<TextBlock>("GroupNameError")!.Text);
                 Assert.Equal(Texts.T("readerGroups.unsaved"), dialog.FindControl<TextBlock>("GroupMessage")!.Text);

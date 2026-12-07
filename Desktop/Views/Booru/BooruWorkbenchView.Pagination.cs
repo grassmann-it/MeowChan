@@ -13,6 +13,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -729,8 +730,12 @@ internal sealed partial class BooruWorkbenchView
     {
         if (e.Handled || _closed || ShortcutServiceCapturing() || !_pager.IsEffectivelyVisible || !_canPage || _pageFlyout.IsOpen
             || !IsSearchItem(_tabs.SelectedItem) || _mode.IsDropDownOpen) return;
-        if (CommandRouter.IsNativeInput(e.Source, e.Key) || !IsCurrentSearchSurface()
-            || !CommandRouter.IsRoutingContextActive(this, e.Source)) return;
+        if (!IsCurrentSearchSurface() || !CommandRouter.IsRoutingContextActive(this, e.Source)) return;
+        bool pageChord = e.KeyModifiers == KeyModifiers.Alt && (e.Key is Key.PageUp or Key.PageDown)
+            || e.KeyModifiers == (KeyModifiers.Meta | KeyModifiers.Alt) && (e.Key is Key.Left or Key.Right)
+                && ShortcutService.Current.Platform == ShortcutPlatform.MacOS;
+        bool searchOwnsChord = pageChord && e.Source is Visual source && source.GetSelfAndVisualAncestors().Contains(_input);
+        if (CommandRouter.IsNativeInput(e.Source, e.Key) && !searchOwnsChord) return;
         bool previous = ShortcutService.Current.Matches(e, "pagination.previous", "booru");
         if (!previous && !ShortcutService.Current.Matches(e, "pagination.next", "booru")) return;
         if (!CanGoToPage(_model.Search.View, previous ? -1 : 1)) return;

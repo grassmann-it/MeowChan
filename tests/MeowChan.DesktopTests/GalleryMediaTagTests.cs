@@ -70,16 +70,18 @@ public sealed class GalleryMediaTagTests
             Button import = Assert.Single(viewer.OverflowItems, button => button.Name == "GalleryImportSidecar");
             Flyout overflow = viewer.OverflowFlyout;
             overflow.ShowAt(viewer.OverflowButton);
-            Assert.True(import.IsEnabled);
+            BooruComponentDispatcher.WaitUntil(() => import.IsEnabled, "the worker to verify the original");
             import.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            BooruComponentDispatcher.WaitUntil(() => !overflow.IsOpen, "the import check to finish");
             Assert.Equal(entry, Assert.Single(requests));
 
             // The source can disappear after opening More. Activating its old row must check again.
             overflow.Hide();
             overflow.ShowAt(viewer.OverflowButton);
-            Assert.True(import.IsEnabled);
+            BooruComponentDispatcher.WaitUntil(() => import.IsEnabled, "the reopened menu to verify the original");
             File.Delete(fixture.Asset.Path);
             import.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            BooruComponentDispatcher.WaitUntil(() => !overflow.IsOpen, "the import check to observe the missing original");
             Assert.Single(requests);
             Assert.False(import.IsEnabled);
 

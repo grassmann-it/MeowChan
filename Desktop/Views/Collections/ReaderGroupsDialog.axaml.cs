@@ -398,7 +398,15 @@ public partial class ReaderGroupsDialog : Window
         {
             case "reader-groups.create":
                 if (!await DiscardAsync()) return;
-                _selected = _draft!.Create().Id; DraftChanged(); Render(); C<TextBox>("GroupName").Focus(); break;
+                Guid created = _draft!.Create().Id;
+                _selected = created;
+                DraftChanged();
+                Render();
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!_closed && _selected == created && Editable) C<TextBox>("GroupName").Focus();
+                }, DispatcherPriority.Loaded);
+                break;
             case "reader-groups.rename": C<TextBox>("GroupName").Focus(); C<TextBox>("GroupName").SelectAll(); break;
             case "reader-groups.delete":
                 if (!await ConfirmAsync(PresentationText.Localized("readerGroups.deletePrompt"), PresentationText.Localized("readerGroups.delete"))) return;

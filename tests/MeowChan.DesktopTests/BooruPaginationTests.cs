@@ -429,7 +429,7 @@ public sealed class BooruPaginationTests
                 PressEnter(number);
                 Layout();
                 Assert.True(number.Classes.Contains("workspace-invalid"));
-                Assert.True(number.TryFindResource("Workspace.Error", out object? errorBrush));
+                Assert.True(number.TryFindResource("Workspace.Error", number.ActualThemeVariant, out object? errorBrush));
                 Assert.Same(errorBrush, number.BorderBrush);
                 Border outline = Assert.Single(number.GetVisualDescendants().OfType<Border>(),
                     border => border.Name == "PART_ContentPresenterBorder");

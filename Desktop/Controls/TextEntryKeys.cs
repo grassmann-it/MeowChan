@@ -29,7 +29,7 @@ internal static class TextEntryKeys
         KeyModifiers modifiers = e.KeyModifiers;
         bool control = (modifiers & KeyModifiers.Control) != 0, alt = (modifiers & KeyModifiers.Alt) != 0;
         if ((modifiers & KeyModifiers.Meta) != 0) return null;
-        if (control && !(alt && OperatingSystem.IsWindows())) return null;
+        if (control && !(alt && platform == ShortcutPlatform.Windows)) return null;
         if (alt && !control && platform != ShortcutPlatform.MacOS) return null;
         string? symbol = e.KeySymbol;
         return string.IsNullOrEmpty(symbol) || symbol.Any(char.IsControl) ? null : symbol;

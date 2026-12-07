@@ -160,7 +160,7 @@ internal static class ReaderGroupVisualChecks
             Require(page.CurrentThread?.Summary.Id == origin && page.CanSkipUnavailableGroupMember,
                 "Missing-target visual scenario changed the reader origin or lost explicit skip.");
             TextBlock message = page.FindControl<TextBlock>("ReaderGroupAvailabilityMessage")!;
-            Require(message.Text?.Contains(scenario.Language == "de" ? "nicht verfügbar" : "unavailable", StringComparison.Ordinal) == true,
+            Require(message.Text?.StartsWith(Texts.T("readerGroups.memberUnavailableLocally"), StringComparison.Ordinal) == true,
                 "Missing-target explanation did not use the current language.");
             Button skip = page.FindControl<Button>("ReaderSkipUnavailableGroupMember")!;
             reader.Activate(); skip.Focus(NavigationMethod.Tab);
