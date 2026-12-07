@@ -185,7 +185,7 @@ internal sealed class TaggingThumbnail : Border
         {
             treatment = CurrentTreatment;
             _presentation.SetTreatment(treatment);
-            if (treatment == BooruPreviewTreatment.Hide)
+            if (treatment == BooruPreviewTreatment.Hide || !PreviewPixelBudget.Shared.TryShow(cached, PreviewOwner.TaggingGrid))
             {
                 MediaTileThumbnails.Release(cached);
                 return;
@@ -212,6 +212,12 @@ internal sealed class TaggingThumbnail : Border
                 if (bitmap != null) MediaTileThumbnails.Release(bitmap);
                 _placeholder.IsVisible = false;
                 return;
+            }
+            if (bitmap != null && !PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.TaggingGrid,
+                direct: PreviewPixelBudget.IsDirect(bitmap)))
+            {
+                MediaTileThumbnails.Release(bitmap);
+                bitmap = null;
             }
             _bitmap = bitmap;
             _image.Source = bitmap;
@@ -248,7 +254,11 @@ internal sealed class TaggingThumbnail : Border
         _loading = null;
         _loadingSkeleton.IsLoading = false;
         _image.Source = null;
-        if (_bitmap != null) MediaTileThumbnails.Release(_bitmap);
+        if (_bitmap != null)
+        {
+            PreviewPixelBudget.Shared.Withdraw(_bitmap, PreviewOwner.TaggingGrid);
+            MediaTileThumbnails.Release(_bitmap);
+        }
         _bitmap = null;
         _placeholder.IsVisible = false;
         PictureChanged?.Invoke();

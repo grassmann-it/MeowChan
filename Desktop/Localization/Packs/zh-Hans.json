@@ -7774,6 +7774,8 @@
     "budgets.backgroundDecodeMiB": "后台解码像素 (MiB)",
     "budgets.backgroundDecodeMiBHint": "预加载和相似照片预览会跳过超过像素上限的图片。前台图片可以单独解码。 默认：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.thumbnailCacheMiB": "缩略图缓存像素 (MiB)",
+    "budgets.activePreviewMiB": "已显示的预览像素 (MiB)",
+    "budgets.activePreviewMiBHint": "网格与缩略图栏的共享上限。默认值：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.thumbnailCacheMiBHint": "归档、阅读器、胶片条和媒体图块保留的已解码像素上限。 默认：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.inspectorPosterCacheMiB": "下载页面帖子列表中的视频封面内存（MiB）",
     "budgets.inspectorPosterCacheMiBHint": "下载页面帖子列表中已解码视频封面的内存上限。默认值：{0} MiB。范围：{1}–{2} MiB。",

@@ -110,6 +110,10 @@ public partial class SettingsEditor
             Config.InspectorPosterCacheMiBDefault, Config.InspectorPosterCacheMiBMinimum, Config.InspectorPosterCacheMiBMaximum,
             config => config.InspectorPosterCacheMiB, (config, value) => config.InspectorPosterCacheMiB = value,
             "settings.unitMiB", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews);
+        AddCatalogLimitRow(nameof(Config.ActivePreviewMiB), "budgets.activePreviewMiB",
+            Config.ActivePreviewMiBDefault, Config.ActivePreviewMiBMinimum, Config.ActivePreviewMiBMaximum,
+            config => config.ActivePreviewMiB, (config, value) => config.ActivePreviewMiB = value,
+            "settings.unitMiB", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews);
         AddCatalogLimitRow(nameof(Config.GalleryImageFileMiB), "budgets.galleryImageFileMiB",
             Config.GalleryImageFileMiBDefault, Config.GalleryImageFileMiBMinimum, Config.GalleryImageFileMiBMaximum,
             config => config.GalleryImageFileMiB, (config, value) => config.GalleryImageFileMiB = value,

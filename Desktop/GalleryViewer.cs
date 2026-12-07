@@ -1731,6 +1731,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                     return;
                 }
                 using var adoption = PerformanceDiagnostics.Measure("gallery.bitmap.adopt", decodeId, asset: entry.Asset.AssetId, epoch: _diagnosticEpoch, revision: mappingRevision);
+                PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.GalleryMain, primary: true, direct: !GalleryImageCache.Shared.Owns(bitmap));
                 Bitmap? previous = decode is GalleryDecodeRequest.Original ? _highBitmap : _fitBitmap;
                 if (decode is GalleryDecodeRequest.Original) _highBitmap = bitmap;
                 else _fitBitmap = bitmap;
@@ -1742,7 +1743,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                     _imageSwitchTransitionRequest = -1;
                     Motion.CompositionMotion.AnimateImageSwitch(_image, isVideo: false, isSpreadVisible: _spreadStage.IsVisible, hasSource: _image.Source != null);
                 }
-                DisposeBitmap(previous, entry.Key, decodeId, mappingRevision); // Switch Source before releasing its old backing pixels.
+                DisposeBitmap(previous, entry.Key, decodeId, mappingRevision, published: true); // Switch Source before releasing its old backing pixels.
                 _status.Text = string.Empty;
                 _mediaFailed = false;
                 AdoptVerifiedImageRotation();
@@ -2328,9 +2329,10 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     }
     private double DisplayScale => TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
     private void CancelLoads() { ++_decodeGeneration; _decodeQueue.Cancel(); _desiredDecode = null; _pendingOriginalGeneration = null; }
-    private void DisposeBitmap(Bitmap? bitmap, GalleryAssetKey? key, long request, long revision)
+    private void DisposeBitmap(Bitmap? bitmap, GalleryAssetKey? key, long request, long revision, bool published = false)
     {
         if (bitmap == null) return;
+        if (published) PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.GalleryMain, primary: true);
         using var measurement = PerformanceDiagnostics.Measure("gallery.bitmap.dispose", request, asset: key?.AssetId, epoch: _diagnosticEpoch, revision: revision);
         GalleryImageCache.Shared.Release(bitmap); // Kept display-size images stay in the cache; any other bitmap is disposed.
     }
@@ -2340,8 +2342,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         ClearBlurredBackdrop();
         Motion.CompositionMotion.ClearImageSwitch(_image, preserveOpacity: _spreadStage.IsVisible);
         _image.Source = null;
-        DisposeBitmap(_highBitmap, _entry?.Key, _navigationId, AssociationRevision); _highBitmap = null;
-        DisposeBitmap(_fitBitmap, _entry?.Key, _navigationId, AssociationRevision); _fitBitmap = null;
+        DisposeBitmap(_highBitmap, _entry?.Key, _navigationId, AssociationRevision, published: true); _highBitmap = null;
+        DisposeBitmap(_fitBitmap, _entry?.Key, _navigationId, AssociationRevision, published: true); _fitBitmap = null;
     }
     private void OnPlaybackHostVisibilityChanged(bool visible)
     {

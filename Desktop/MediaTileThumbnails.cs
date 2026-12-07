@@ -23,7 +23,7 @@ internal static class MediaTileThumbnails
 
     /// <summary>Decoded previews of this session, shared by every media page (see <see cref="MediaThumbnailCache"/>).</summary>
     internal static MediaThumbnailCache<Bitmap> Cache { get; } = new(BitmapBytes,
-        MediaThumbnailCache.DefaultCapacity, MediaThumbnailCache.DefaultBudgetBytes);
+        MediaThumbnailCache.DefaultCapacity, MediaThumbnailCache.DefaultBudgetBytes, boundLiveBytes: true);
     /// <summary>Files fully verified for a preview in this session and unchanged since (see <see cref="VerifiedFileMemo"/>).</summary>
     internal static VerifiedFileMemo Verified { get; } = new(MediaThumbnailCache.DefaultCapacity * VerifiedFilesPerPreview);
 
@@ -74,7 +74,7 @@ internal static class MediaTileThumbnails
     {
         if (key != null && Cache.TryAcquire(key) is { } hit) return hit;
         Bitmap? bitmap = await decode().ConfigureAwait(false);
-        return bitmap != null && key != null ? Cache.Add(key, bitmap) : bitmap;
+        return bitmap != null && key != null ? Cache.Keep(key, bitmap) : bitmap;
     }
 
     /// <summary>
@@ -90,7 +90,7 @@ internal static class MediaTileThumbnails
         {
             if (key != null && cache.TryAcquire(key) is { } stored) return stored;
             T? decoded = await decode().ConfigureAwait(false);
-            return decoded != null && key != null ? cache.Add(key, decoded) : decoded;
+            return decoded != null && key != null ? cache.Keep(key, decoded) : decoded;
         }, token).ConfigureAwait(false);
     }
 
@@ -122,7 +122,7 @@ internal static class MediaTileThumbnails
                 if (cache.TryAcquire(key) is { } stored) return stored;
                 T? decoded = await decode(decodeToken).ConfigureAwait(false);
                 if (decoded != null && decodeToken.IsCancellationRequested) { decoded.Dispose(); decodeToken.ThrowIfCancellationRequested(); }
-                return decoded == null ? null : cache.Add(key, decoded);
+                return decoded == null ? null : cache.Keep(key, decoded);
             }
             return gate == null ? await Produce().ConfigureAwait(false)
                 : await gate.RunAsync(ticket.Priority, Produce, decodeToken, ticket).ConfigureAwait(false);
@@ -175,7 +175,7 @@ internal static class MediaTileThumbnails
             ? await decode(png, token).ConfigureAwait(false)
             : await gate.RunAsync(ThumbnailDecodePriority.Poster, () => decode(png, token), token).ConfigureAwait(false);
         if (token.IsCancellationRequested) { preview?.Dispose(); token.ThrowIfCancellationRequested(); }
-        return preview != null && key != null ? cache.Add(key, preview) : preview;
+        return preview != null && key != null ? cache.Keep(key, preview) : preview;
     }
 
     /// <summary>Gives back a preview from <see cref="TryGetCached"/>, <see cref="LoadPosterAsync"/> or <see cref="LoadAsync"/>.</summary>

@@ -97,7 +97,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             Cancellation.Cancel();
             Cancellation.Dispose();
-            Bitmap?.Dispose();
+            if (Bitmap is { } bitmap)
+            {
+                PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.BooruGrid);
+                bitmap.Dispose();
+            }
         }
     }
 
@@ -1558,10 +1562,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                     WithdrawResultPreview(live);
                     return false;
                 }
-                pending.Bitmap = bitmap;
+                bool accepted = bitmap == null || PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.BooruGrid, direct: true);
+                pending.Bitmap = accepted ? bitmap : null;
                 pending.Completed = true;
-                ShowPreview(live, bitmap, latest.Preview);
-                return true;
+                ShowPreview(live, pending.Bitmap, latest.Preview);
+                return accepted;
             }, bitmap => bitmap?.Dispose(), pending.Cancellation.Token), "booru.thumbnail.decode");
     }
 

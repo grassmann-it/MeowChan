@@ -7914,6 +7914,8 @@
     "budgets.backgroundDecodeMiB": "Píxeles de decodificación en segundo plano (MiB)",
     "budgets.backgroundDecodeMiBHint": "La precarga y las miniaturas de fotos similares omiten imágenes que excedan el presupuesto. Las imágenes en primer plano pueden decodificarse solas. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.thumbnailCacheMiB": "Píxeles en la caché de miniaturas (MiB)",
+    "budgets.activePreviewMiB": "Píxeles de vista previa mostrados (MiB)",
+    "budgets.activePreviewMiBHint": "Límite compartido por cuadrículas y tiras de miniaturas. Valor predeterminado: {0} MiB. Intervalo: {1}–{2} MiB.",
     "budgets.thumbnailCacheMiBHint": "Memoria máxima de píxeles decodificados para el archivo, el lector, la tira y los mosaicos multimedia. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.inspectorPosterCacheMiB": "Lista de publicaciones de Descargas: portadas de vídeo en memoria (MiB)",
     "budgets.inspectorPosterCacheMiBHint": "Límite de memoria para las portadas de vídeo decodificadas en la lista de publicaciones de Descargas. Valor predeterminado: {0} MiB. Intervalo: {1}–{2} MiB.",

@@ -7914,6 +7914,8 @@
     "budgets.backgroundDecodeMiB": "Pixels de décodage en arrière-plan (MiB)",
     "budgets.backgroundDecodeMiBHint": "Le préchargement et les miniatures des photos similaires ignorent les images qui dépassent ce budget. Une image au premier plan peut être décodée seule. Par défaut : {0} MiB. Plage : {1}–{2} MiB.",
     "budgets.thumbnailCacheMiB": "Pixels en cache des miniatures (MiB)",
+    "budgets.activePreviewMiB": "Pixels d’aperçu affichés (MiB)",
+    "budgets.activePreviewMiBHint": "Limite commune aux grilles et aux bandes de miniatures. Par défaut : {0} MiB. Plage : {1}–{2} MiB.",
     "budgets.thumbnailCacheMiBHint": "Mémoire maximale des pixels décodés pour les archives, le lecteur, la pellicule et les tuiles média. Par défaut : {0} MiB. Plage : {1}–{2} MiB.",
     "budgets.inspectorPosterCacheMiB": "Publications des téléchargements : aperçus vidéo en mémoire (Mio)",
     "budgets.inspectorPosterCacheMiBHint": "Limite de mémoire des aperçus vidéo décodés dans la liste des publications des téléchargements. Valeur par défaut : {0} Mio. Plage : {1}–{2} Mio.",

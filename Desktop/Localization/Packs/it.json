@@ -7920,6 +7920,8 @@
     "budgets.backgroundDecodeMiB": "Pixel di decodifica in background (MiB)",
     "budgets.backgroundDecodeMiBHint": "Il precaricamento e le miniature delle foto simili saltano le immagini oltre il limite. Le immagini in primo piano possono essere decodificate da sole. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.thumbnailCacheMiB": "Pixel nella cache delle miniature (MiB)",
+    "budgets.activePreviewMiB": "Pixel delle anteprime visualizzate (MiB)",
+    "budgets.activePreviewMiBHint": "Limite condiviso tra griglie e strisce di miniature. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.thumbnailCacheMiBHint": "Memoria massima per i pixel decodificati di archivio, lettore, pellicola e riquadri multimediali. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.inspectorPosterCacheMiB": "Elenco dei post in Download: copertine video in memoria (MiB)",
     "budgets.inspectorPosterCacheMiBHint": "Limite di memoria per le copertine video decodificate nell’elenco dei post in Download. Valore predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",

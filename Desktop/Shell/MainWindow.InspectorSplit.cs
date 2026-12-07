@@ -67,7 +67,7 @@ public partial class MainWindow
         InspectorSplitMedia = new ReaderMediaSidebar(keyboardActions: true, fitVideoFrame: true)
         {
             Name = "InspectorSplitMedia", TitleKey = "detail.mediaPane", EmptyKey = "detail.mediaPaneEmpty",
-            Focusable = true, UseGalleryCursor = true, DecisionKeyContext = "downloads"
+            Focusable = true, UseGalleryCursor = true, DecisionKeyContext = "downloads", PixelOwner = PreviewOwner.DownloadsSplit
         };
         InspectorSplitMedia.Close.IsVisible = false;
         InspectorSplitPane.Children.Add(InspectorSplitMedia);

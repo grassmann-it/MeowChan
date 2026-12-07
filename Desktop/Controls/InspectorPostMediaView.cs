@@ -307,8 +307,8 @@ internal sealed class InspectorPostMediaView : Panel
             VerticalAlignment = VerticalAlignment.Bottom,
             IsVisible = false, IsHitTestVisible = false
         };
-        private readonly InspectorPostMediaLease<Bitmap> _placeholder = new(MediaTileThumbnails.Release);
-        private readonly InspectorPostMediaLease<Bitmap> _preview = new(GalleryImageCache.Shared.Release);
+        private readonly InspectorPostMediaLease<Bitmap> _placeholder = new(bitmap => ReleaseShown(bitmap, MediaTileThumbnails.Release));
+        private readonly InspectorPostMediaLease<Bitmap> _preview = new(bitmap => ReleaseShown(bitmap, GalleryImageCache.Shared.Release));
         private readonly ImageBrush? _posterBrush;
         private readonly TextBlock? _videoFacts;
         private PixelSize? _posterTarget;
@@ -468,11 +468,17 @@ internal sealed class InspectorPostMediaView : Panel
                     if (poster.Bitmap is { } dropped) InspectorVideoPosters.Release(dropped);
                     return;
                 }
+                Bitmap? bitmap = poster.Bitmap;
                 Bitmap? previous = _posterBrush!.Source as Bitmap;
-                _posterBrush.Source = poster.Bitmap;
-                if (previous != null) InspectorVideoPosters.Release(previous);
-                _videoFacts!.Opacity = poster.Bitmap == null ? 1 : 0;
-                if (poster.Duration is { } duration && poster.Bitmap == null)
+                if (bitmap != null && !TryShow(bitmap))
+                {
+                    InspectorVideoPosters.Release(bitmap);
+                    return;
+                }
+                _posterBrush.Source = bitmap;
+                if (previous != null) ReleaseShown(previous, InspectorVideoPosters.Release);
+                _videoFacts!.Opacity = bitmap == null ? 1 : 0;
+                if (poster.Duration is { } duration && bitmap == null)
                     _videoFacts.Text = InspectorVideoPoster.PlaceholderText(Entry, duration);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -498,7 +504,7 @@ internal sealed class InspectorPostMediaView : Panel
             if (_posterBrush?.Source is Bitmap previous)
             {
                 _posterBrush.Source = null;
-                InspectorVideoPosters.Release(previous);
+                ReleaseShown(previous, InspectorVideoPosters.Release);
                 _videoFacts!.Opacity = 1;
             }
         }
@@ -541,8 +547,8 @@ internal sealed class InspectorPostMediaView : Panel
                 Bitmap? bitmap = await Task.Run(() => ArchiveListThumbnails.LoadAsync(new(Entry.Manifest, Entry.Asset),
                     posterCacheDirectory: null, token, gate), token);
                 if (bitmap == null) return;
-                handled = true;
-                if (token.IsCancellationRequested || _disposed || !_owner._inViewport || _preview.Value != null || _owner.PreviewAllowed?.Invoke(Entry) == false)
+                if (token.IsCancellationRequested || _disposed || !_owner._inViewport || _preview.Value != null
+                    || _owner.PreviewAllowed?.Invoke(Entry) == false || !TryShow(bitmap))
                 {
                     MediaTileThumbnails.Release(bitmap);
                     return;
@@ -551,6 +557,7 @@ internal sealed class InspectorPostMediaView : Panel
                 _placeholder.Set(bitmap);
                 _image.Source = bitmap;
                 ApplyImageSize();
+                handled = true;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception error)
@@ -585,8 +592,7 @@ internal sealed class InspectorPostMediaView : Panel
                     GalleryImageCache.Shared.Release(bitmap);
                     return;
                 }
-                AcceptPreview(bitmap, info);
-                decoded = true;
+                decoded = AcceptPreview(bitmap, info);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception error)
@@ -605,13 +611,29 @@ internal sealed class InspectorPostMediaView : Panel
             }
         }
 
-        private void AcceptPreview(Bitmap bitmap, GalleryImageInfo info)
+        private bool AcceptPreview(Bitmap bitmap, GalleryImageInfo info)
         {
+            if (ReferenceEquals(_preview.Value, bitmap) || !TryShow(bitmap))
+            {
+                GalleryImageCache.Shared.Release(bitmap);
+                return false;
+            }
             _image.Source = null;
             _previewInfo = info;
             _preview.Set(bitmap);
+            _placeholder.Clear();
             _image.Source = bitmap;
             ApplyImageSize();
+            return true;
+        }
+
+        private static bool TryShow(Bitmap bitmap) => PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.InspectorInline,
+            direct: PreviewPixelBudget.IsDirect(bitmap));
+
+        private static void ReleaseShown(Bitmap bitmap, Action<Bitmap> release)
+        {
+            PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.InspectorInline);
+            release(bitmap);
         }
 
         private void ApplyImageSize()

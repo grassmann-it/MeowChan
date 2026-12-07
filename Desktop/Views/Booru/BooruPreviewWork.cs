@@ -9,25 +9,29 @@ namespace MeowChan.Desktop.Booru;
 internal static class BooruPreviewWork
 {
     private static readonly SemaphoreSlim DecodeSlot = new(1, 1);
+    private static int _pending, _inFlight;
+    internal static (int Waiting, int InFlight) Usage => (Volatile.Read(ref _pending), Volatile.Read(ref _inFlight));
 
     internal static async Task RunAsync<T>(Dispatcher dispatcher,
         Func<T> decode, Func<T, bool> publish, Action<T> release, CancellationToken token)
     {
         try
         {
-            await DecodeSlot.WaitAsync(token).ConfigureAwait(false);
-            T decoded;
-            try { decoded = await Task.Run(decode, token).ConfigureAwait(false); }
-            finally { DecodeSlot.Release(); }
-
-            bool adopted = false;
+            Interlocked.Increment(ref _pending);
+            try { await DecodeSlot.WaitAsync(token).ConfigureAwait(false); }
+            finally { Interlocked.Decrement(ref _pending); }
+            Interlocked.Increment(ref _inFlight);
             try
             {
-                await dispatcher.InvokeAsync(() => adopted = publish(decoded), DispatcherPriority.Background, token);
+                T decoded = await Task.Run(decode, token).ConfigureAwait(false);
+                bool adopted = false;
+                try { await dispatcher.InvokeAsync(() => adopted = publish(decoded), DispatcherPriority.Background, token); }
+                finally { if (!adopted) release(decoded); }
             }
             finally
             {
-                if (!adopted) release(decoded);
+                Interlocked.Decrement(ref _inFlight);
+                DecodeSlot.Release();
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

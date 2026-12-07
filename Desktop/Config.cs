@@ -3121,6 +3121,7 @@ namespace MeowChan
                 BackgroundDecodeMiB = BackgroundDecodeMiB,
                 ThumbnailCacheMiB = ThumbnailCacheMiB,
                 InspectorPosterCacheMiB = InspectorPosterCacheMiB,
+                ActivePreviewMiB = ActivePreviewMiB,
                 GalleryImageMegapixels = GalleryImageMegapixels,
                 GalleryAnimationFileMiB = GalleryAnimationFileMiB,
                 GalleryAnimationMegapixels = GalleryAnimationMegapixels,

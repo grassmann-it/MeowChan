@@ -78,17 +78,25 @@ internal sealed class GalleryImageCache<T> where T : class, IDisposable
     /// <summary>Unique leased and unleased pixels, including active images evicted from the LRU.</summary>
     internal (long Active, long Warm) PixelBytes
     {
+        get { var usage = Usage; return (usage.Active, usage.Warm); }
+    }
+
+    internal (int Entries, long Active, long Warm, long EvictedActive, int Leases) Usage
+    {
         get
         {
             lock (_gate)
             {
-                long active = 0, warm = 0;
+                long active = 0, warm = 0, evicted = 0;
+                int leases = 0;
                 foreach (Slot slot in _byBitmap.Values)
                 {
+                    leases += slot.Leases;
                     if (slot.Leases > 0) active += slot.Bytes;
                     else warm += slot.Bytes;
+                    if (slot.Evicted) evicted += slot.Bytes;
                 }
-                return (active, warm);
+                return (_byKey.Count, active, warm, evicted, leases);
             }
         }
     }
@@ -104,6 +112,8 @@ internal sealed class GalleryImageCache<T> where T : class, IDisposable
 
     /// <summary>The memory a decoded image of this bitmap uses in bytes.</summary>
     internal long BytesOf(T bitmap) => GalleryImageCache.BytesOf(_sizeOf(bitmap));
+
+    internal bool Owns(T bitmap) { lock (_gate) return _byBitmap.ContainsKey(bitmap); }
 
     /// <summary>Images in the set.</summary>
     internal int Count { get { lock (_gate) return _byKey.Count; } }

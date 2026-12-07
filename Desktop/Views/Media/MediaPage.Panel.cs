@@ -123,7 +123,7 @@ public sealed partial class MediaPage
             Name = "MediaPanel", IsVisible = false, UseGalleryCursor = true, TitleKey = "media.layout.panel", EmptyKey = "emptyState.media.description",
             EmptyActionKey = "emptyState.media.selectFirst", EmptyActionEnabled = true,
             CloseKey = "media.panel.close", ToggleCommandId = "media.panel.toggle",
-            ShowEmptyTitle = true, DecisionKeyContext = "media", BuildTagMenu = BuildPanelTagMenu
+            ShowEmptyTitle = true, DecisionKeyContext = "media", BuildTagMenu = BuildPanelTagMenu, PixelOwner = PreviewOwner.MediaSidebar
         };
         // The sidebar's border faces the grid (set once; the side comes with the layout).
         panel[!Border.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.CardEdge");
@@ -274,6 +274,7 @@ public sealed partial class MediaPage
     {
         if (_lifetime.IsCancellationRequested) return;
         _panelHidden = true;
+        ReleaseHandover();
         StopHiddenPanel();
     }
 

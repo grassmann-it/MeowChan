@@ -151,22 +151,28 @@ internal static class VideoPosterCache
         return await DecodeBitmapAsync(png, asset.AssetId, maximumWidth, maximumHeight, token).ConfigureAwait(false);
     }
 
-    internal static Task<Bitmap?> DecodeBitmapAsync(byte[] png, string assetId, int maximumWidth, int maximumHeight, CancellationToken token) =>
-        Task.Run(() =>
+    internal static async Task<Bitmap?> DecodeBitmapAsync(byte[] png, string assetId, int maximumWidth, int maximumHeight, CancellationToken token)
+    {
+        long reservation = png.LongLength + 2 * MediaTileThumbnails.BitmapBytes(
+            VideoPosterDecoder.PosterMaximumWidth, VideoPosterDecoder.PosterMaximumHeight);
+        using IDisposable lease = await PixelDecodeAdmission.Shared.AcquireAsync(reservation, token).ConfigureAwait(false);
+        return await Task.Run(() =>
         {
             using var measurement = PerformanceDiagnostics.Measure("gallery.poster.bitmap-decode", asset: assetId);
             token.ThrowIfCancellationRequested();
             using MemoryStream stream = new(png, writable: false);
             using SKManagedStream managed = new(stream, disposeManagedStream: false);
             using SKCodec? codec = SKCodec.Create(managed);
-            if (codec == null || codec.Info.Width <= 0 || codec.Info.Height <= 0) return null;
+            if (codec == null || codec.Info.Width is <= 0 or > VideoPosterDecoder.PosterMaximumWidth
+                || codec.Info.Height is <= 0 or > VideoPosterDecoder.PosterMaximumHeight) return null;
             double ratio = Math.Min(1, Math.Min((double)Math.Max(1, maximumWidth) / codec.Info.Width,
                 (double)Math.Max(1, maximumHeight) / codec.Info.Height));
             // P-064: the codec that read the header also decodes the pixels (one PNG parse instead of two).
             Bitmap bitmap = ImageOrientation.DecodeToWidth(codec, Math.Max(1, (int)(codec.Info.Width * ratio)));
             if (token.IsCancellationRequested) { bitmap.Dispose(); token.ThrowIfCancellationRequested(); }
             return bitmap;
-        }, token);
+        }, token).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Returns a verified cached video poster PNG if already present on disk, without ever launching a native LibVLC decode.

@@ -215,6 +215,7 @@ internal sealed partial class GalleryViewer
                 return;
             }
             _spreadNeighborSlot.LayoutTransform = rotation == 0 ? null : new RotateTransform(rotation);
+            PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.GalleryMain, primary: true, direct: !GalleryImageCache.Shared.Owns(bitmap));
             _spreadBitmap = bitmap;
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
@@ -257,7 +258,11 @@ internal sealed partial class GalleryViewer
         _spreadBitmap = null;
         _spreadNeighborUnavailable = false;
         PresentSpreadStage();
-        if (bitmap != null) GalleryImageCache.Shared.Release(bitmap);
+        if (bitmap != null)
+        {
+            PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.GalleryMain, primary: true);
+            GalleryImageCache.Shared.Release(bitmap);
+        }
     }
 
     private int SpreadTurnDelta(int steps, bool allowContinuation = true)
