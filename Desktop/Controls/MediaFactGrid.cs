@@ -47,7 +47,8 @@ internal sealed class MediaFactGrid : Grid
         AddControl(label, CreateValue(label, value, name, fileName), shortFact);
     }
 
-    internal static SelectableTextBlock CreateValue(string label, string value, string? name = null, bool fileName = false)
+    internal static SelectableTextBlock CreateValue(string label, string value, string? name = null, bool fileName = false,
+        string? fullValue = null)
     {
         SelectableTextBlock text = fileName ? new FileNameValue(value) : new SelectableTextBlock
         {
@@ -59,11 +60,12 @@ internal sealed class MediaFactGrid : Grid
         text.TextAlignment = TextAlignment.Left;
         text.Focusable = true;
         text.IsTabStop = true;
-        AutomationProperties.SetName(text, value);
-        ToolTip.SetTip(text, value);
+        string copyValue = fullValue ?? value;
+        AutomationProperties.SetName(text, copyValue);
+        ToolTip.SetTip(text, copyValue);
         ContextMenu menu = new ContextMenuBuilder().Named(label)
             .Item("panel.copy-value", Texts.T("diagnostics.copy"),
-                () => OpenActions.Start(() => MenuClipboard.CopyAsync(text, value), "panel.copy-value"), icon: "copy").Build()!;
+                () => OpenActions.Start(() => MenuClipboard.CopyAsync(text, copyValue), "panel.copy-value"), icon: "copy").Build()!;
         if (menu.Items[0] is MenuItem item) item.Name = "MediaFactCopy";
         text.ContextMenu = menu;
         text.DetachedFromVisualTree += (_, _) => menu.Close();

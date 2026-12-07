@@ -41,17 +41,47 @@ public sealed class BooruMediaSidebarBooruDataTests
         Assert.Contains("Danbooru", AutomationProperties.GetName(ById<SelectableTextBlock>(sidebar, "BooruMediaSource")));
 
         TextBlock summary = ById<TextBlock>(sidebar, "BooruMediaInfoSummary");
+        TextBlock size = ById<TextBlock>(sidebar, "BooruMediaInfoSize");
         Assert.False(summary.IsEffectivelyVisible);
+        Assert.False(size.IsEffectivelyVisible);
         ContextGestures.Click(sidebar.Info);
         Settle(window);
         Assert.True(summary.IsEffectivelyVisible);
+        Assert.True(size.IsEffectivelyVisible);
         Assert.Equal(string.Join(" · ", rating.Text, Texts.T("booru.ui.result.short.score", "12"),
-            MediaFactGrid.FormatDimensions(1920, 1080), SizeText.Format(1_234_567)), summary.Text);
+            MediaFactGrid.FormatDimensions(1920, 1080)), summary.Text);
+        Assert.Equal(SizeText.Format(1_234_567), size.Text);
         Assert.True(In(sidebar.Actions, sidebar).Bottom < In(sidebar.Info, sidebar).Top);
         Assert.True(In(sidebar.Info, sidebar).Bottom < In(sidebar.TagsHeader, sidebar).Top);
         Assert.InRange(In(summary, sidebar).Right, 1, sidebar.Bounds.Width);
         AssertNoLocalEditing(sidebar);
     });
+
+    [Theory]
+    [InlineData("DANBOORU - 101 cat.png", "cat.png")]
+    [InlineData("danbooru.donmai.us - 101 cat.png", "cat.png")]
+    [InlineData("Danbooru - 1012 cat.png", "Danbooru - 1012 cat.png")]
+    [InlineData("Other - 101 cat.png", "Other - 101 cat.png")]
+    public void FilePrefixMustMatchTheCurrentSourceAndPost(string fileName, string displayedName) =>
+        InWindow((harness, model, view, window) =>
+        {
+            BooruPostView template = BooruUiFixtures.Post("101");
+            BooruMediaVariant original = template.Original! with
+            {
+                Url = new Uri("https://cdn.donmai.us/original/" + Uri.EscapeDataString(fileName))
+            };
+            BooruPostView post = BooruPostView.From(template.Post with
+            {
+                Media = template.Post.Media!.Select(media => media.Role == BooruMediaRole.Original ? original : media).ToArray()
+            });
+            harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, page, true, post)));
+            Search(model, view);
+            Settle(window);
+            SelectableTextBlock file = ById<SelectableTextBlock>(Sidebar(view), "BooruMediaFile");
+            Assert.Equal(displayedName, file.Text);
+            AssertDescription(file, fileName);
+        });
 
     [Theory]
     [InlineData(false, false, false)]
@@ -361,6 +391,10 @@ public sealed class BooruMediaSidebarBooruDataTests
         FakeBooruSearchPort konachan = new() { ProviderId = "konachan", ProviderName = "Konachan (konachan.com)" };
         const string postId = "411153";
         const string canonical = "https://konachan.com/post/show/411153";
+        const string displayedFile = "animal animal_ears bell black_hair blush cat catgirl fang gray_eyes kneehighs "
+            + "nakamasa_ichika school_uniform shirt shirt_lift shj1998z skirt tail wings.png";
+        const string fullFile = "Konachan.com - " + postId + " " + displayedFile;
+        const long expectedBytes = 25_794_970;
         BooruPostView[] posts = Enumerable.Range(0, 20).Select(index =>
         {
             string id = (411158 - index).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -368,7 +402,14 @@ public sealed class BooruMediaSidebarBooruDataTests
             return BooruPostView.From(template with
             {
                 Id = new BooruPostId(konachan.ProviderId, id),
-                PostUrl = new Uri("https://konachan.com/post/show/" + id)
+                PostUrl = new Uri("https://konachan.com/post/show/" + id),
+                Media = template.Media!.Select(media => media.Role == BooruMediaRole.Original && id == postId
+                    ? media with
+                    {
+                        Url = new Uri("https://konachan.com/image/" + Uri.EscapeDataString(fullFile)),
+                        ExpectedSize = expectedBytes
+                    }
+                    : media).ToArray()
             });
         }).ToArray();
         konachan.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
@@ -405,6 +446,34 @@ public sealed class BooruMediaSidebarBooruDataTests
             ContextGestures.Click(open);
             Assert.Equal(canonical, Assert.Single(harness.Links.Copied));
             Assert.Equal(canonical, Assert.Single(harness.Links.Opened));
+
+            view.ApplyMediaSidebarWidthForTests(240);
+            Settle(window);
+            Assert.Equal(240, sidebar.Bounds.Width);
+            TextBlock size = ById<TextBlock>(sidebar, "BooruMediaInfoSize");
+            Assert.True(size.IsEffectivelyVisible);
+            Assert.Equal(SizeText.Format(expectedBytes), size.Text);
+            Assert.False(Assert.Single(size.TextLayout.TextLines).HasCollapsed);
+            Assert.InRange(size.TextLayout.WidthIncludingTrailingWhitespace, 1, size.Bounds.Width + 1);
+            Assert.InRange(In(size, sidebar).Right, 1, sidebar.Bounds.Width);
+
+            ContextGestures.Click(sidebar.Info);
+            Settle(window);
+            Assert.False(size.IsEffectivelyVisible);
+            Assert.Equal(SizeText.Format(expectedBytes), ById<SelectableTextBlock>(sidebar, "BooruMediaSize").Text);
+            SelectableTextBlock source = ById<SelectableTextBlock>(sidebar, "BooruMediaSource");
+            Assert.Equal("Konachan", source.Text);
+            SelectableTextBlock file = ById<SelectableTextBlock>(sidebar, "BooruMediaFile");
+            Assert.Equal(displayedFile, file.Text);
+            AssertDescription(file, fullFile);
+            Assert.True(file.TextLayout.TextLines.Count > 2);
+            Assert.DoesNotContain(file.TextLayout.TextLines, line => line.HasCollapsed);
+            ContextGestures.ShiftF10(file);
+            ContextMenu menu = Assert.IsType<ContextMenu>(file.ContextMenu);
+            Assert.True(menu.IsOpen);
+            Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == "panel.copy-value").Activate();
+            Assert.Equal(fullFile, BooruComponentDispatcher.Wait(window.Clipboard!.TryGetTextAsync()));
+            menu.Close();
         }
         finally { window.Close(); }
     });
