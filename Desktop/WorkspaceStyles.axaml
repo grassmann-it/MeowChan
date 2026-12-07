@@ -3206,6 +3206,10 @@
         <Setter Property="Padding" Value="0" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Badge}" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
+    <Style Selector="Border.chip-badge.chip-key:chord">
+        <Setter Property="Opacity" Value="1" />
+        <Setter Property="BoxShadow" Value="0 0 0 2 #807F7F7F" />
+    </Style>
     <Style Selector="Border.chip-badge.chip-key TextBlock.chip-label">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.OnAccent}" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="FontFeatures" Value="tnum" />
