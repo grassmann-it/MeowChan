@@ -181,7 +181,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 ThreeWayToggle tabs = Part<ThreeWayToggle>(surface, "ReaderThreadInfoTabs");
                 await BooruTestSupport.WaitAsync(() => tabs.IsEffectivelyEnabled && tabs.Bounds.Width > 0, "the loaded thread overview");
                 TopLevel popup = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(surface));
-                popup.UpdateLayout();
+                PopupContentAssertions.Rendered(surface, "Reader thread information");
                 ToggleButton[] segments = [tabs.First, tabs.Second, tabs.Third];
                 Assert.All(segments, tab => Assert.InRange(tab.Bounds.Width + tab.Margin.Left,
                     tabs.Bounds.Width / 3 - 1, tabs.Bounds.Width / 3 + 1));

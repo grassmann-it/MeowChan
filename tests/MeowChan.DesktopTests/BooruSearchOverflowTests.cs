@@ -71,6 +71,42 @@ public sealed class BooruSearchOverflowTests
     });
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void KonachanFilterRendersOnTheFirstClickAndReopens(bool overlayPopups) => WithPage(1280, (window, page, _) =>
+    {
+        ComboBox source = Find<ComboBox>(page, "BooruSourcePicker");
+        ComboBoxItem konachan = Assert.Single(source.Items.OfType<ComboBoxItem>(), item => Equals(item.Content, "Konachan"));
+        var port = Assert.IsType<FakeBooruSearchPort>(konachan.Tag);
+        BooruPostView post = BooruPostView.From(new BooruPost(new("konachan", "101"), BooruFieldPresence.All,
+            new Uri("https://konachan.com/post/show/101"), Rating: BooruRating.General));
+        port.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, number, true, post)));
+        source.SelectedItem = konachan;
+        Assert.Equal("konachan", page.Model.Search.View.ProviderId);
+        Find<TextBox>(page, BooruWorkbenchView.InputName).Text = "cat animal_ears";
+        BooruComponentDispatcher.Wait(page.View.SubmitSearchAsync());
+        Assert.Equal(BooruSearchStatus.Results, page.Model.Search.View.Status);
+        Settle(window);
+
+        Button filter = Find<Button>(page, BooruWorkbenchView.SearchOverflowName);
+        Control firstPresenter = OpenAndCheck();
+        Assert.Same(firstPresenter, OpenAndCheck());
+
+        Control OpenAndCheck()
+        {
+            MenuFlyout menu = Open(window, filter);
+            Control presenter = PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, filter);
+            PopupContentAssertions.ContainsText(presenter, Texts.T("booru.ui.loadFilter.all"));
+            PopupContentAssertions.ContainsText(presenter, Texts.T("booru.ui.loadFilter.toLoad"));
+            MenuItem all = Entry(menu, "BooruLoadFilter:All");
+            Assert.Contains(all, presenter.GetVisualDescendants());
+            menu.Hide();
+            return presenter;
+        }
+    }, sixSources: true, overlayPopups: overlayPopups);
+
+    [Theory]
     [InlineData("konachan", null, false)]
     [InlineData("danbooru", "old-instance", true)]
     public void RestoredDraftCanChooseItsOnlyReplacementSource(string source, string? instance, bool keyboard) =>
@@ -583,9 +619,10 @@ public sealed class BooruSearchOverflowTests
         Settle(window);
     }
 
-    private static void WithPage(int width, Action<Window, BooruPage, BooruUiHarness> test, bool sixSources = false) => BooruComponentDispatcher.Run(() =>
+    private static void WithPage(int width, Action<Window, BooruPage, BooruUiHarness> test,
+        bool sixSources = false, bool overlayPopups = true) => BooruComponentDispatcher.Run(() =>
     {
-        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using IDisposable platform = BooruReviewTestPlatform.Enter(overlayPopups);
         Texts.SetLanguage("en");
         BooruUiHarness harness = new();
         harness.Search.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(

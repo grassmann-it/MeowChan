@@ -47,6 +47,7 @@ public sealed class MediaPanelColorLabelTests
             window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
             MenuFlyout menu = Assert.IsType<MenuFlyout>(editor.Flyout);
             await BooruTestSupport.WaitAsync(() => menu.IsOpen, "the keyboard-opened color label menu");
+            PopupContentAssertions.Rendered(menu.Popup, "Media color label");
 
             MenuItem Choice(string suffix) => Assert.Single(menu.Items.OfType<MenuItem>(), item =>
                 AutomationProperties.GetAutomationId(item) == "MediaPanelColorLabel" + suffix);

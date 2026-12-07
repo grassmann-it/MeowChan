@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
@@ -73,6 +74,8 @@ public sealed class GalleryVideoPlayerMenuTests
                 Assert.True(rows[0].Focus(NavigationMethod.Directional));
                 SendKey(rows[0], Key.Right);
                 Assert.True(rows[0].IsSubMenuOpen);
+                Popup submenu = Assert.Single(rows[0].GetVisualDescendants().OfType<Popup>(), candidate => candidate.Name == "PART_Popup");
+                PopupContentAssertions.Rendered(submenu, "Gallery video playback rates");
                 var rates = AssertChoices(rows[0], VideoRates.Choices.Select(GalleryVideoPlayer.RateLabel), "1×");
                 foreach (MenuItem rate in rates)
                 {
@@ -202,6 +205,7 @@ public sealed class GalleryVideoPlayerMenuTests
         Assert.True(anchor.Focus(NavigationMethod.Tab));
         Press(anchor, Key.Enter);
         Assert.True(player.PlayerMenu.IsOpen);
+        PopupContentAssertions.Rendered(player.PlayerMenu.Popup, "Gallery video options");
         return player.PlayerMenu.Items.Cast<MenuItem>().ToArray();
     }
 

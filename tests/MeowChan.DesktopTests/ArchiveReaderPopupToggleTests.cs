@@ -82,6 +82,42 @@ public sealed class ArchiveReaderPopupToggleTests
         }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FindHistoryRendersRememberedQueryOnFirstOpen(bool large) => WithArchive(async fixture =>
+    {
+        await OpenReader(fixture, large);
+        MainWindow window = fixture.Window;
+        Press(fixture, CommandBindings.Gesture("reader.find")!);
+        Find<SearchBox>(window, "ReaderFindQuery").Text = "fixture";
+        Press(fixture, new KeyGesture(Key.Escape));
+        Press(fixture, CommandBindings.Gesture("reader.find")!);
+        Button history = Find<Button>(window, "ReaderFindHistoryFlyout");
+        Assert.True(history.IsEffectivelyVisible);
+        Click(fixture, history);
+        Control presenter = PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, history);
+        PopupContentAssertions.ContainsText(presenter, "fixture");
+        PopupContentAssertions.ContainsText(presenter, Texts.T("readerFind.historyClear"));
+    });
+
+    [Fact]
+    public void SavedSearchSplitButtonRendersBothActions() => WithArchive(async fixture =>
+    {
+        MainWindow window = fixture.Window;
+        var savedSearches = window.ArchivePage.FindControl<SplitButton>("ArchiveSavedSearches")!;
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            fixture.Layout();
+            return savedSearches.IsEffectivelyVisible && savedSearches.IsEffectivelyEnabled;
+        }, "the Archive saved-search split button");
+        Assert.True(savedSearches.Focus());
+        Press(fixture, new KeyGesture(Key.F4));
+        Control presenter = PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, savedSearches);
+        PopupContentAssertions.ContainsText(presenter, CommandCatalog.Label("archive.saved-searches.save-current"));
+        PopupContentAssertions.ContainsText(presenter, CommandCatalog.Label("archive.saved-searches.open-manager"));
+    });
+
     [Fact]
     public void ArchiveFilterOpenerAndShortcutCloseTheSurfaceAndFocusTheResults() => WithArchive(fixture =>
     {
@@ -519,6 +555,7 @@ public sealed class ArchiveReaderPopupToggleTests
         Assert.Equal(focusable, opener.Focusable);
         Click(fixture, opener);
         Assert.True(isOpen());
+        PopupContentAssertions.Opened<Control>(fixture.Window, opener);
         Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(opener));
         Click(fixture, opener);
         Assert.False(isOpen());

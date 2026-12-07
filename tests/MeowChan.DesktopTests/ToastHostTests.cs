@@ -124,6 +124,7 @@ public sealed class ToastHostTests
             Assert.Equal(Texts.T("toast.overflow", ToastHost.OrdinaryNoticeLimit), overflow.Content);
             MenuFlyout menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
             menu.ShowAt(overflow);
+            PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, overflow);
             Assert.Equal(ToastHost.OverflowPageSize + 1, menu.Items.Count);
             Assert.Equal(0, created);
         }
@@ -161,6 +162,7 @@ public sealed class ToastHostTests
             Assert.Equal(Texts.T("toast.overflow", 7 - limit), overflow.Content);
             MenuFlyout menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
             menu.ShowAt(overflow);
+            PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, overflow);
             Assert.Equal(7 - limit, menu.Items.Count);
             MenuItem oldest = Assert.IsType<MenuItem>(menu.Items.Last());
             Assert.StartsWith("1.", Assert.IsType<TextBlock>(oldest.Header).Text);

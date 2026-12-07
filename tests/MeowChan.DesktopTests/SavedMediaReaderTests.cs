@@ -162,6 +162,9 @@ public sealed class SavedMediaReaderTests
         Assert.Equal(AutomationControlType.TabItem, proxy.GetAutomationControlType());
         Assert.True(Assert.IsAssignableFrom<ISelectionItemProvider>(proxy).IsSelected);
         Assert.Contains("Archive", proxy.GetName());
+        ContextGestures.Click(more);
+        Control presenter = PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, more);
+        PopupContentAssertions.ContainsText(presenter, Texts.T("nav.archive"));
     });
 
     [Fact]

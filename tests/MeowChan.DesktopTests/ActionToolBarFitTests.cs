@@ -62,6 +62,7 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
             Layout(german - 1);
             bar.More.IsChecked = true;
             Layout(german - 1);
+            PopupContentAssertions.Opened<Control>(window, bar.More);
             Assert.Same(columns, window.FocusManager.GetFocusedElement());
             Localize("en");
             Layout(german - 1);

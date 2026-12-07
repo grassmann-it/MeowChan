@@ -93,6 +93,7 @@ public sealed class FooterDisplayInteractionTests
         AssertNavigationOnly(window);
         Assert.Equal(IoStatsVisibility.None, window.IoStatsClaim);
         Click(window, FreeSpace(navigation, window), MouseButton.Right);
+        PopupContentAssertions.Opened<ContextMenu>(window, navigation);
         AssertIconChoice(navigation, false);
         navigation.ContextMenu!.Close();
 

@@ -434,6 +434,7 @@ public sealed class BooruResultActionsTests
         Dispatcher.UIThread.RunJobs();
         ContextMenu menu = Assert.IsType<ContextMenu>(hit.ContextMenu);
         Assert.True(menu.IsOpen);
+        PopupContentAssertions.Rendered(menu, "Booru result context menu");
         return menu;
     }
 
@@ -531,6 +532,7 @@ public sealed class BooruResultActionsTests
             Click(more);
             ContextMenu menu = Assert.IsType<ContextMenu>(more.ContextMenu);
             Assert.True(menu.IsOpen);
+            PopupContentAssertions.Rendered(menu, "Booru page actions");
             return menu;
         }
 

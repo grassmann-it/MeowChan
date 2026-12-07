@@ -272,6 +272,8 @@ public sealed class StatisticsCompactAndShortcutTests
             }
             ContextGestures.Settle(window);
             Assert.True(page.IsResetConfirmationOpen);
+            var resetConfirmation = Assert.IsType<Flyout>(FlyoutBase.GetAttachedFlyout(page.ResetButton));
+            PopupContentAssertions.Rendered(resetConfirmation.Popup, "Statistics reset");
 
             page.CancelButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ContextGestures.Settle(window);

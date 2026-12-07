@@ -136,8 +136,10 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         fixture.SelectInspectorTab("InspectorMediaTab");
 
         Button settings = fixture.Find<Button>("InspectorMediaSettings");
-        settings.Flyout!.ShowAt(settings);
+        var settingsFlyout = Assert.IsType<Flyout>(settings.Flyout);
+        settingsFlyout.ShowAt(settings);
         fixture.Layout();
+        PopupContentAssertions.Rendered(settingsFlyout.Popup, "Downloads inspector settings");
         ComboBox policy = fixture.Find<ComboBox>("InspectorStartupTabChoice");
         Assert.Equal(new[] { "Info", "Posts", "Media", "Last used" }, policy.Items.OfType<string>());
         Assert.Equal("Info", policy.SelectedItem);

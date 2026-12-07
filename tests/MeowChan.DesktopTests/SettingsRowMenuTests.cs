@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -162,6 +163,7 @@ public sealed class SettingsRowMenuTests : IDisposable
             ContextGestures.Settle(window);
             downloadsReset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ContextGestures.Settle(window);
+            PopupContentAssertions.Opened<FlyoutPresenter>(window, downloadsReset);
             Button cancel = Assert.Single(window.OpenedPopups.SelectMany(popup => popup.Child?.GetVisualDescendants().OfType<Button>() ?? []),
                 button => AutomationProperties.GetAutomationId(button) == "settings.reset.cancel");
             cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

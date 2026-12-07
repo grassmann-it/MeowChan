@@ -401,6 +401,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.False(preview.IsOpen);
         Assert.Null(ToolTip.GetTip(body));
         await UntilAsync(downloads, () => preview.IsOpen, "the missing post preview");
+        PopupContentAssertions.Rendered(preview, "Inspector quote preview");
         Assert.Equal(Texts.T("archive.quoteMissingPost"), Text("MiniReaderQuoteBody").Text);
         Assert.False(preview.Media.ShowsMedium);
 

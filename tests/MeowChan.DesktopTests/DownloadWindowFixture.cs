@@ -27,6 +27,7 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
         menu.ShowAt(more);
         Layout();
         Assert.True(menu.IsOpen);
+        PopupContentAssertions.Opened<MenuFlyoutPresenter>(Window, more);
         return menu;
     }
 

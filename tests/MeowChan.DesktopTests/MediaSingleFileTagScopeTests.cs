@@ -107,6 +107,7 @@ public sealed class MediaSingleFileTagScopeTests
                     MenuFlyout flyout = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
                     flyout.ShowAt(more);
                     Assert.True(flyout.IsOpen);
+                    PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, more);
                     MenuItem item = Assert.Single(flyout.Items.OfType<MenuItem>(), item => Equals(item.Tag, selectionTagId));
                     Assert.True(item.IsEnabled && item.Command!.CanExecute(item.CommandParameter));
                     flyout.Hide();

@@ -177,6 +177,8 @@ public sealed class HeaderIoMenuTests : IDisposable
             ReadingHistoryFlyout history = window.ReadingHistoryList!;
             Control popupControl = popup == "history" ? history.Panel : Assert.IsType<ContextMenu>(host!.OpenMenu);
             Assert.True(popup == "history" ? history.IsOpen : host!.OpenMenu is not null);
+            if (popup == "history") PopupContentAssertions.Rendered(history.Flyout.Popup, "Reading history");
+            else PopupContentAssertions.Rendered(popupControl, popup);
             if (popup == "history")
                 Assert.True(Assert.Single(history.Panel.PlaceButtons).Focus(NavigationMethod.Tab));
             else

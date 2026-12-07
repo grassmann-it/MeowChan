@@ -88,6 +88,7 @@ public sealed class BooruLocalTagSuggestionTests(ITestOutputHelper output)
         fixture.Type("c");
         await fixture.WaitForTag("cat");
         Assert.Equal("From your catalog", AutomationProperties.GetName(fixture.Popup!));
+        PopupContentAssertions.Rendered(fixture.Popup!, "Booru local tag suggestions");
         AutomationPeer live = ControlAutomationPeer.CreatePeerForElement(fixture.LocalTagStatus);
         Assert.Equal(AutomationLiveSetting.Polite, live.GetLiveSetting());
         Assert.False(live.IsOffscreen());
