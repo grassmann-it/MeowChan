@@ -198,7 +198,12 @@ public sealed class ArchiveAttachmentView : UserControl
             RefreshInlineVideo(); UpdateButtonName(DataContext as ArchiveAttachmentRow);
             RestoreExpanded();
         }
-        if (change.Property == ReaderPostLayout.FocusedProperty && _column != null) ScheduleInlineAutoplay();
+        if (change.Property == ReaderPostLayout.FocusedProperty && _column != null)
+        {
+            if (change.NewValue is false && _inlineVideo is { } slot)
+                OpenActions.Start(slot.RetireForHostAsync, "reader.video.selection-left");
+            ScheduleInlineAutoplay();
+        }
     }
 
     // The choice "Clicking a medium" changed: a post that no longer opens media in place puts its image back and offers no video.
@@ -612,9 +617,12 @@ public sealed class ArchiveAttachmentView : UserControl
     private ReaderInlineVideoSlot EnsureInlineVideo()
     {
         if (_inlineVideo != null) return _inlineVideo;
-        // Posts keep their own thumbnail button as the idle click target (hover preview, media menu); the slot's activator appears
-        // only over a paused older video, whose picture covers that button.
-        ReaderInlineVideoSlot slot = _inlineVideo = new ReaderInlineVideoSlot(_slot, activatorWhenIdle: false);
+        // Posts use their thumbnail button as the initial click target (hover preview and media menu).
+        // After playback is retired, the slot offers Play over the poster.
+        ReaderInlineVideoSlot slot = _inlineVideo = new ReaderInlineVideoSlot(_slot, activatorWhenIdle: false)
+        {
+            HostHidden = () => _autoplay?.Stop()
+        };
         _column.Video = slot.Row;
         _column.Children.Add(slot.Row);
         slot.Row.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) _column.InvalidateMeasure(); };
@@ -650,6 +658,7 @@ public sealed class ArchiveAttachmentView : UserControl
         if (!GetValue(ReaderPostLayout.FocusedProperty) || GetValue(InlineVideoProperty) is not { AutoplayInPosts: true } controller
             || !ReaderInlineVideoRules.ShouldAutoplay(controller.Options, _visible, presentedElsewhere: false) || !InlineVideoOffered
             || !IsFirstVideoOfPost()) return;
+        if (!EnsureInlineVideo().CanAutoplay) return;
         _autoplay ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ReaderInlineVideoRules.AutoplayDelayMs) };
         _autoplay.Tick -= OnAutoplayTick;
         _autoplay.Tick += OnAutoplayTick;
@@ -661,7 +670,7 @@ public sealed class ArchiveAttachmentView : UserControl
         _autoplay?.Stop();
         if (GetValue(ReaderPostLayout.FocusedProperty) && _visible && InlineVideoOffered && _inlineVideo?.IsLive != true
             && GetValue(InlineVideoProperty) is { AutoplayInPosts: true })
-            _ = EnsureInlineVideo().PlayAsync(muted: true);
+            _ = EnsureInlineVideo().AutoplayAsync(muted: true);
     }
 
     private bool IsFirstVideoOfPost() =>

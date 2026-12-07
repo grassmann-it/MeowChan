@@ -336,6 +336,8 @@ public partial class ArchivePage
         {
             if (!ReferenceEquals(e.Source, ArchiveContentTabs)) return;
             CancelReaderMediaActivation();
+            _sidebarPlayRequested = false;
+            _suppressSidebarTabAutoplay = _mediaSidebarShown;
             AlignPostsOnShow();
             UpdateReaderNavigation();
             OnMediaSidebarSelectionChanged();

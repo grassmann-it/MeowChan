@@ -25,6 +25,7 @@ public partial class ArchivePage
     private ReaderInlineVideoSlot? _sidebarVideo;
     private DispatcherTimer? _sidebarVideoAutoplay;
     private string? _sidebarVideoAutoplayKey;
+    private bool _suppressSidebarTabAutoplay;
     private Window? _inlineVideoWindow;
     private bool _inlineVideoStopping;
 
@@ -73,9 +74,11 @@ public partial class ArchivePage
         CloseQuotePreview(); // its own player and GIF go with it
         _sidebarVideoAutoplay?.Stop();
         _sidebarVideoAutoplayKey = null;
+        _sidebarPlayRequested = false;
         // The quote preview's player is disposed like the reader's own (shutdown and media deletion wait for its native cleanup too).
         Task preview = _quotePreviewMedia?.Videos.WhenReleasedAsync() ?? Task.CompletedTask;
         Task previewGif = _quotePreviewMedia?.WhenGifReleasedAsync() ?? Task.CompletedTask;
+        _sidebarVideo?.SuppressAutoplay();
         Task sidebar = _sidebarVideo?.ReleaseAsync() ?? Task.CompletedTask;
         return Task.WhenAll(_inlineVideo.ReleaseAllAsync(), preview, previewGif, sidebar);
     }
@@ -179,7 +182,16 @@ public partial class ArchivePage
     private void CreateSidebarVideo(ReaderMediaSidebar sidebar)
     {
         // In the sidebar the slot's activator covers the poster while idle: Space plays, while Enter opens the medium in the gallery.
-        ReaderInlineVideoSlot slot = _sidebarVideo = new ReaderInlineVideoSlot(sidebar.FrameArea, activatorWhenIdle: true) { PointerPlayFocus = FocusPostsAfterPointerPlay };
+        ReaderInlineVideoSlot slot = _sidebarVideo = new ReaderInlineVideoSlot(sidebar.FrameArea, activatorWhenIdle: true)
+        {
+            PointerPlayFocus = FocusPostsAfterPointerPlay,
+            HostHidden = () =>
+            {
+                _sidebarVideoAutoplay?.Stop();
+                _sidebarVideoAutoplayKey = null;
+                _sidebarPlayRequested = false;
+            }
+        };
         sidebar.VideoRow.Children.Add(slot.Below);
     }
 
@@ -248,6 +260,11 @@ public partial class ArchivePage
         if (_inlineVideoStopping || _sidebarVideo is not { } slot) return;
         bool offered = key != null;
         slot.Offer(offered ? _inlineVideo : null, key, resolve, name, open);
+        if (_suppressSidebarTabAutoplay)
+        {
+            _suppressSidebarTabAutoplay = false;
+            slot.SuppressAutoplay();
+        }
         // MD-03: the hand over the picture only where a single click acts (OnMediaSidebarPictureActivated); a double click opens the gallery anyway.
         if (_mediaSidebar is { } sidebar) sidebar.SingleClickActs = slot.IsOffered;
         if (!offered) { _sidebarVideoAutoplay?.Stop(); _sidebarVideoAutoplayKey = null; }
@@ -266,7 +283,7 @@ public partial class ArchivePage
     {
         _sidebarVideoAutoplay?.Stop();
         if (_inlineVideoStopping || _inlineVideoWindow?.WindowState == WindowState.Minimized
-            || _sidebarVideo is not { IsOffered: true, IsLive: false }
+            || _sidebarVideo is not { CanAutoplay: true, IsLive: false }
             || !ReaderInlineVideoRules.ShouldAutoplayViewer(_inlineVideo.Options, _mediaSidebarShown && !_obscuredByGallery)) return;
         _sidebarVideoAutoplayKey = SidebarVideoAutoplayTarget();
         DispatcherTimer timer = _sidebarVideoAutoplay ??= CreateSidebarTimer(() =>
@@ -274,8 +291,8 @@ public partial class ArchivePage
             string? key = SidebarVideoAutoplayTarget();
             if (!_ended && !_inlineVideoStopping && _inlineVideoWindow?.WindowState != WindowState.Minimized
                 && _mediaSidebarShown && !_obscuredByGallery && key != null && key == _sidebarVideoAutoplayKey
-                && _sidebarVideo is { IsOffered: true, IsLive: false } video)
-                _ = video.PlayAsync(); // the sidebar's own autoplay is not muted by force: its "start muted" decides
+                && _sidebarVideo is { CanAutoplay: true, IsLive: false } video)
+                _ = video.AutoplayAsync(); // the sidebar's own autoplay is not muted by force: its "start muted" decides
         });
         timer.Interval = TimeSpan.FromMilliseconds(ReaderInlineVideoRules.AutoplayDelayMs);
         timer.Start();

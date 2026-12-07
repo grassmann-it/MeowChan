@@ -2,7 +2,6 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Platform;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
@@ -587,34 +586,112 @@ public sealed class ReaderInlineVideoTests : IDisposable
     [Fact]
     public void SlotAndControllerShutdownCancelsAndJoinsPendingManifestActivation() => BooruComponentDispatcher.Run(() =>
     {
-        using IDisposable scope = AvaloniaLocator.EnterScope();
-        AvaloniaLocator.CurrentMutable.Bind<ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
+        using IDisposable scope = BooruReviewTestPlatform.Enter();
         ReaderInlineVideoController controller = new();
         BooruComponentDispatcher.Wait(controller.ConfigureAsync(On()));
-        ReaderInlineVideoSlot slot = new(new Grid(), activatorWhenIdle: true);
-        TaskCompletionSource<MeowChan.Gallery.GalleryEntry?> resolve = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        CancellationToken activationToken = default;
+        Grid frame = new();
+        ReaderInlineVideoSlot slot = new(frame, activatorWhenIdle: true);
+        Window window = new() { Content = frame };
+        window.Show();
+        try
+        {
+            TaskCompletionSource<MeowChan.Gallery.GalleryEntry?> resolve = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            CancellationToken activationToken = default;
 
-        slot.Offer(controller, "video-1", token => { activationToken = token; return resolve.Task; }, "clip.webm");
-        Assert.True(slot.IsOffered);
-        Task playing = slot.PlayAsync();
-        Assert.False(slot.ActivationTask.IsCompleted);
-        Assert.False(activationToken.IsCancellationRequested);
+            slot.Offer(controller, "video-1", token => { activationToken = token; return resolve.Task; }, "clip.webm");
+            Assert.True(slot.IsOffered);
+            Task playing = slot.PlayAsync();
+            Assert.False(slot.ActivationTask.IsCompleted);
+            Assert.False(activationToken.IsCancellationRequested);
 
-        Task shutdown = Task.WhenAll(slot.CloseForShutdownAsync(), controller.CloseForShutdownAsync());
-        Assert.True(activationToken.IsCancellationRequested);
-        Assert.False(slot.IsOffered);
-        Assert.False(shutdown.IsCompleted);
+            Task shutdown = Task.WhenAll(slot.CloseForShutdownAsync(), controller.CloseForShutdownAsync());
+            Assert.True(activationToken.IsCancellationRequested);
+            Assert.False(slot.IsOffered);
+            Assert.False(shutdown.IsCompleted);
 
-        resolve.SetCanceled(activationToken);
-        BooruComponentDispatcher.Wait(shutdown);
-        BooruComponentDispatcher.Wait(playing);
-        Assert.Equal(0, controller.Created);
-        Assert.Equal(0, controller.LiveCount);
+            resolve.SetCanceled(activationToken);
+            BooruComponentDispatcher.Wait(shutdown);
+            BooruComponentDispatcher.Wait(playing);
+            Assert.Equal(0, controller.Created);
+            Assert.Equal(0, controller.LiveCount);
 
-        slot.Offer(controller, "video-2", _ => Task.FromResult<MeowChan.Gallery.GalleryEntry?>(null), "next.webm");
-        Assert.False(slot.IsOffered);
+            slot.Offer(controller, "video-2", _ => Task.FromResult<MeowChan.Gallery.GalleryEntry?>(null), "next.webm");
+            Assert.False(slot.IsOffered);
+        }
+        finally { window.Close(); }
     });
+
+    [Theory]
+    [InlineData("navigation")]
+    [InlineData("panel")]
+    [InlineData("minimize")]
+    [InlineData("tray")]
+    [InlineData("detach")]
+    public void HidingPlaybackHostRetiresItsPlayerAndSuppressesAutoplayOnReturn(string transition) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable scope = BooruReviewTestPlatform.Enter();
+            Grid frame = new();
+            Grid panel = new() { Children = { frame } };
+            Grid page = new() { Children = { panel } };
+            ReaderInlineVideoSlot slot = new(frame, activatorWhenIdle: true);
+            panel.Children.Add(slot.Below);
+            Window window = new() { Content = page };
+            window.Show();
+            try
+            {
+                ReaderInlineVideoController controller = new();
+                BooruComponentDispatcher.Wait(controller.ConfigureAsync(On()));
+                int resolutions = 0;
+                Task<MeowChan.Gallery.GalleryEntry?> Resolve(CancellationToken token)
+                {
+                    resolutions++;
+                    return Task.FromResult<MeowChan.Gallery.GalleryEntry?>(null);
+                }
+
+                slot.Offer(controller, "clip", Resolve, "clip.webm");
+                Assert.True(slot.CanAutoplay);
+                FakePlayer player = new();
+                Assert.True(BooruComponentDispatcher.Wait(controller.PlayAsync(slot, () => player)));
+                Assert.True(player.IsPlaying);
+                Assert.Equal(1, controller.LiveCount);
+                switch (transition)
+                {
+                    case "navigation": page.IsVisible = false; break;
+                    case "panel": panel.IsVisible = false; break;
+                    case "minimize": window.WindowState = WindowState.Minimized; break;
+                    case "tray": window.Hide(); break;
+                    case "detach": panel.Children.Remove(frame); break;
+                }
+                BooruComponentDispatcher.Wait(controller.WhenReleasedAsync());
+                Assert.False(player.IsPlaying);
+                Assert.True(player.Disposed);
+                Assert.Equal(0, controller.LiveCount);
+                Assert.Equal(1L, controller.Released);
+                Assert.Equal(Texts.T("reader.video.paused", "clip.webm"), slot.LiveText);
+
+                // The shell can discard and reoffer the same selection when it rebuilds the preview.
+                slot.Offer(null, null, null, string.Empty);
+                switch (transition)
+                {
+                    case "navigation": page.IsVisible = true; break;
+                    case "panel": panel.IsVisible = true; break;
+                    case "minimize": window.WindowState = WindowState.Normal; break;
+                    case "tray": window.Show(); break;
+                    case "detach": panel.Children.Insert(0, frame); break;
+                }
+                slot.Offer(controller, "clip", Resolve, "clip.webm");
+                Assert.True(VideoPlaybackHost.CanPlay(frame));
+                Assert.False(slot.CanAutoplay);
+                BooruComponentDispatcher.Wait(slot.AutoplayAsync());
+                Assert.Equal(0, resolutions);
+                BooruComponentDispatcher.Wait(slot.PlayAsync());
+                Assert.Equal(1, resolutions);
+                slot.Offer(controller, "other-clip", Resolve, "next.webm");
+                Assert.True(slot.CanAutoplay);
+            }
+            finally { window.Close(); }
+        });
 
     [Fact]
     public void ShellShutdownSealsArchiveMediaAndTaggingInlineVideosAndGuardsHiddenAutoplay()

@@ -391,6 +391,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal GalleryViewer(bool externalChrome)
     {
         _externalChrome = externalChrome;
+        _ = new VideoPlaybackHost(this, OnPlaybackHostVisibilityChanged);
         // The "where am I" line goes through the work-view gate (ApplyChrome), which needs its id from the first frame.
         WorkViewElement.SetId(_scope, "gallery.info.scope");
         // Subscribe before any of these subtrees can enter a presentation root.
@@ -1556,6 +1557,17 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _readPosts.IsVisible = false;
         if (entry.Kind == SavedMediaKind.Video)
         {
+            if (!this.IsAttachedToVisualTree())
+            {
+                // A newly opened ContentControl can attach its viewer on the next layout turn.
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+                if (request != _request || cancellationToken.IsCancellationRequested || AllowsMedia?.Invoke(entry) == false) return;
+            }
+            if (!VideoPlaybackHost.CanPlay(this) || _videoSuspended)
+            {
+                _videoSuspended = true;
+                return;
+            }
             if (_video == null)
             {
                 _video = new GalleryVideoPlayer { VideoDecoding = VideoDecoding ?? new() };
@@ -2331,12 +2343,24 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         DisposeBitmap(_highBitmap, _entry?.Key, _navigationId, AssociationRevision); _highBitmap = null;
         DisposeBitmap(_fitBitmap, _entry?.Key, _navigationId, AssociationRevision); _fitBitmap = null;
     }
-    private VideoPlaybackMode? _suspendedPlaybackMode;
+    private void OnPlaybackHostVisibilityChanged(bool visible)
+    {
+        if (_terminalRetirement) return;
+        if (!visible)
+        {
+            OpenActions.Start(SuspendMediaAsync, "gallery.host-hidden");
+            return;
+        }
+        // The shell can restore its reader return state during the same visibility change.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_terminalRetirement && VideoPlaybackHost.CanPlay(this))
+                OpenActions.Start(ResumeMediaAsync, "gallery.host-visible");
+        }, DispatcherPriority.Loaded);
+    }
+
     internal async Task SuspendMediaAsync()
     {
-        // Reader suspension retires the drawable/input, not the user's play/pause choice.
-        // Returning must not turn a paused video into autoplay because config still says On.
-        if (!_videoSuspended) _suspendedPlaybackMode = _video?.PlaybackMode;
         PauseSlideshow();
         CloseFavoriteConfirm();
         NotifyAccentCleared();
@@ -2356,9 +2380,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal Task ResumeMediaAsync()
     {
         UpdateGifPresentation();
-        if (!_videoSuspended || _entry == null || _video == null) return Task.CompletedTask;
+        if (!_videoSuspended || _entry == null || !VideoPlaybackHost.CanPlay(this)) return Task.CompletedTask;
         _videoSuspended = false;
-        return ShowMediaAsync(_entry, _sessionCancellation, _suspendedPlaybackMode == VideoPlaybackMode.Playing);
+        return ShowMediaAsync(_entry, _sessionCancellation, resumeAutoplay: false);
     }
     public ValueTask DisposeAsync() => new(StopAsync());
 

@@ -153,7 +153,8 @@ public sealed partial class MediaPage
         // In the panel the play button covers the poster while idle. Playback keys stay with the working grid.
         ReaderInlineVideoSlot slot = _panelVideo = new ReaderInlineVideoSlot(panel.FrameArea, activatorWhenIdle: true)
         {
-            ShortcutContext = "media", OwnerClaims = MediaPanelKeys.PageClaims, PointerPlayFocus = FocusGridAfterPointerPlay
+            ShortcutContext = "media", OwnerClaims = MediaPanelKeys.PageClaims, PointerPlayFocus = FocusGridAfterPointerPlay,
+            HostHidden = () => _panelAutoplay?.Stop()
         };
         _panelVideoController.NavigationKeys = TryNavigateGridFromPanel;
         panel.VideoRow.Children.Add(slot.Below);
@@ -404,7 +405,11 @@ public sealed partial class MediaPage
     private void RequestPanel(MediaLibraryTileRow? row)
     {
         if (!ReferenceEquals(_panelWanted, row)) CancelPanelLoad();
-        if (!SamePanelTagTarget(_panelWanted?.Entry, row?.Entry)) _panel?.InvalidateDecisionTarget();
+        if (!SamePanelTagTarget(_panelWanted?.Entry, row?.Entry))
+        {
+            _panel?.InvalidateDecisionTarget();
+            OfferPanelVideo(null);
+        }
         _panelWanted = row;
         if (!CanRunPanel || _panelObscured) { _panelDirty = true; return; }
         _panel?.ColorLabelEditor?.Refresh();
@@ -689,7 +694,7 @@ public sealed partial class MediaPage
         _panelAutoplayKey = key;
         if (key == null) { _panelAutoplayDone = null; return; }
         if (_panelVideoStopping || !CanRunPanel
-            || key == _panelAutoplayDone || _panelVideo is not { IsOffered: true, IsLive: false }
+            || key == _panelAutoplayDone || _panelVideo is not { CanAutoplay: true, IsLive: false }
             || !ReaderInlineVideoRules.ShouldAutoplayViewer(_panelVideoController.Options, _panelShown && !_panelObscured)) return;
         DispatcherTimer timer = _panelAutoplay ??= new DispatcherTimer();
         timer.Interval = TimeSpan.FromMilliseconds(ReaderInlineVideoRules.AutoplayDelayMs);
@@ -702,10 +707,10 @@ public sealed partial class MediaPage
     {
         _panelAutoplay?.Stop();
         if (_panelVideoStopping || !CanRunPanel || _panelObscured || _panelAutoplayKey == null
-            || _panelVideo is not { IsOffered: true, IsLive: false } video
+            || _panelVideo is not { CanAutoplay: true, IsLive: false } video
             || !ReaderInlineVideoRules.ShouldAutoplayViewer(_panelVideoController.Options, shown: true)) return;
         _panelAutoplayDone = _panelAutoplayKey;
-        _ = video.PlayAsync();
+        _ = video.AutoplayAsync();
     }
 
     /// <summary>Every panel player pauses (e.g. the gallery opens over the page); pending starts are cancelled.</summary>
@@ -721,6 +726,7 @@ public sealed partial class MediaPage
     internal Task ReleasePanelVideos()
     {
         _panelAutoplay?.Stop();
+        _panelVideo?.SuppressAutoplay();
         Task slot = _panelVideo?.ReleaseAsync() ?? Task.CompletedTask;
         return Task.WhenAll(slot, _panelVideoController.ReleaseAllAsync());
     }

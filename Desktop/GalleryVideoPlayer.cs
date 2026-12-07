@@ -58,6 +58,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     private Window? _transportWindow;
     private static bool UsesSoftwareVideo => OperatingSystem.IsMacOS() || OperatingSystem.IsLinux();
     private readonly VideoOperationGate _operations = new();
+    private long _claimGeneration;
+    internal Func<Task>? ReleaseInlineHost { get; set; }
     private readonly VideoPlaybackLifetime _lifetime;
     private GCHandle _failedCleanupRoot;
     private (MediaPlayer? Player, Media? Media, MediaInput? Input, Stream? Stream,
@@ -680,6 +682,11 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             else SetExternalTransportHost(null);
             Texts.Changed -= OnLanguageChanged; ShortcutService.Changed -= RefreshTransportPresentation; await StopAfterDetachAsync(StopAsync);
         };
+        _ = new VideoPlaybackHost(this, visible =>
+        {
+            if (!visible && !IsDisposed)
+                OpenActions.Start(() => StopAfterDetachAsync(RetireForHandoffAsync), "video.host-hidden");
+        });
     }
 
     private void OnMaterialAncestorVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
@@ -708,7 +715,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     {
         try { await stop(); }
         catch (Exception error) when (error is not OutOfMemoryException)
-        { Serilog.Log.Warning(error, "Video stop after leaving the visual tree failed; cleanup ownership stays retained."); }
+        { Serilog.Log.Warning(error, "Video stop after hiding the host failed; cleanup ownership stays retained."); }
     }
 
     private void EndPointerSeek() { _seekPointer = null; _timeline.EndGesture(pointer: true); RenderTime(); }
@@ -782,25 +789,44 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         CommandBindings.Icon(command, size, state);
     internal async Task ShowAsync(GalleryEntry entry, CancellationToken cancellationToken)
     {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => ShowAsync(entry, cancellationToken)).ConfigureAwait(false);
+            return;
+        }
+        if (!VideoPlaybackHost.CanPlay(this)) return;
         VideoPlaybackLifetime.ShowRequest? request = _lifetime.AcceptShow(cancellationToken);
         if (request == null) return;
         // Capture selection policy once. Later config changes are not transport commands;
         // explicit transport intent accepted while loading must survive backend construction.
         _intent.Set(request.Generation, _autoplay ? VideoPlaybackMode.Playing : VideoPlaybackMode.Stopped);
         _transportIntent.Request(request.Generation, _intent.Current.Mode);
+        _claimGeneration = request.Generation;
+        bool opened = false;
         try
         {
+            Task admission = VideoPlaybackCoordinator.Shared.Claim(this, RetireForHandoffAsync);
+            await admission.WaitAsync(request.Token);
             await request.PreviousCleanup.WaitAsync(request.Token).ConfigureAwait(true);
-            if (!IsCurrent(request.Generation)) return;
-            if (Dispatcher.UIThread.CheckAccess()) await ShowCoreAsync(entry, request).ConfigureAwait(true);
-            else
+            if (IsCurrent(request.Generation))
             {
-                await Dispatcher.UIThread.InvokeAsync(() => IsCurrent(request.Generation)
-                    ? ShowCoreAsync(entry, request) : Task.CompletedTask).ConfigureAwait(false);
+                await ShowCoreAsync(entry, request).ConfigureAwait(true);
+                opened = true;
             }
         }
         catch (OperationCanceledException) when (request.Token.IsCancellationRequested) { }
-        finally { _lifetime.FinishShow(request); }
+        finally
+        {
+            _lifetime.FinishShow(request);
+            if (_claimGeneration == request.Generation && (!opened || !IsCurrent(request.Generation)))
+                VideoPlaybackCoordinator.Shared.Release(this, _lifetime.StopAsync());
+        }
+    }
+
+    private Task RetireForHandoffAsync()
+    {
+        Task stopped = StopAsync();
+        return ReleaseInlineHost is { } release ? Task.WhenAll(stopped, release()) : stopped;
     }
 
     private async Task ShowCoreAsync(GalleryEntry entry, VideoPlaybackLifetime.ShowRequest request)
@@ -1125,6 +1151,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     {
         Task? stopping = _lifetime.StopCurrent(generation, out long stoppedGeneration);
         if (stopping == null) return;
+        VideoPlaybackCoordinator.Shared.Release(this, stopping);
         // Report current failure before slow native cleanup, but never into a newer Show.
         if (stoppedGeneration == _generation && !IsDisposed)
         {
@@ -1466,11 +1493,17 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
 
     internal Task StopAsync()
     {
+        if (!Dispatcher.UIThread.CheckAccess()) return StopOnUiAsync();
+        _claimGeneration = 0;
         _intent.Set(_generation, VideoPlaybackMode.Stopped);
         CancelScrubPreviewRequest();
         CancelSeekGesture();
-        return _lifetime.StopAsync();
+        Task cleanup = _lifetime.StopAsync();
+        VideoPlaybackCoordinator.Shared.Release(this, cleanup);
+        return cleanup;
     }
+
+    private async Task StopOnUiAsync() => await Dispatcher.UIThread.InvokeAsync(StopAsync).ConfigureAwait(false);
 
     private async Task CleanupAsync(long generation)
     {
@@ -1597,20 +1630,22 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
 
     public ValueTask DisposeAsync()
     {
+        if (!Dispatcher.UIThread.CheckAccess()) return new(DisposeOnUiAsync());
+        _claimGeneration = 0;
+        ReleaseInlineHost = null;
         _intent.Set(_generation, VideoPlaybackMode.Stopped);
         CancelSeekGesture();
         Task cleanup = _lifetime.DisposeAsync();
+        VideoPlaybackCoordinator.Shared.Release(this, cleanup);
         Task scrubCleanup = DisposeScrubPreviewAsync();
         cleanup = Task.WhenAll(cleanup, scrubCleanup);
-        void RetireInput()
-        {
-            _pointerFocusReclaim.Dispose();
-            RetireTransportPlacement();
-        }
-        if (Dispatcher.UIThread.CheckAccess()) RetireInput();
-        else Dispatcher.UIThread.Post(RetireInput);
+        _pointerFocusReclaim.Dispose();
+        RetireTransportPlacement();
         return new(DetachTransportAfterCleanupAsync(cleanup));
     }
+
+    private async Task DisposeOnUiAsync() =>
+        await Dispatcher.UIThread.InvokeAsync(() => DisposeAsync().AsTask()).ConfigureAwait(false);
     private async Task DetachTransportAfterCleanupAsync(Task cleanup)
     {
         // Keep the drawable and its overlay root alive until native cleanup succeeds.

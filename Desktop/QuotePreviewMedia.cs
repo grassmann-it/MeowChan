@@ -275,6 +275,7 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
         _frame.Children.Add(_status);
         _frame.Children.Add(_count);
         View = new StackPanel { Name = "QuotePreviewMedia", Spacing = 4, Children = { _frame, _note } };
+        _ = new VideoPlaybackHost(View, visible => { if (!visible) Clear(); });
     }
 
     /// <summary>The frame and the note line; the page puts it above the preview's text.</summary>
@@ -412,6 +413,7 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
     {
         GalleryInlineVideoPlayer player = new(_frame, _status, _transport, entry, options, muted,
             name.Length > 0 ? name : Texts.T("reader.video.unnamed"), videoDecoding: PlaybackGate?.VideoDecoding);
+        player.Player.ReleaseInlineHost = () => _videos.ReleaseAsync(this);
         player.Failed += message => Dispatcher.UIThread.Post(() => { if (_videos.IsLive(this)) SetNote(message); });
         player.Clicked += () => OpenActions.Start(() => _videos.ToggleAsync(this), "reader.quotePreview.video");
         return player;

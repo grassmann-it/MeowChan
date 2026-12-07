@@ -149,8 +149,8 @@ internal static class InlineVideoDisposal
 /// One place in the reader where a video can play inline: a post's attachment or the media sidebar. It owns the activator button over
 /// the poster (named for the video, a click plays), the row under the frame with the moved transport, a visible error line and a
 /// polite live region that announces play and pause. Only the reader's current video shows its transport (one set of video controls
-/// in the reader at a time); a paused older one keeps its picture and shows the activator again to continue. Nothing is created until
-/// the video is asked to play; the player is given back to the controller when the medium changes or the owner leaves the tree.
+/// in the reader at a time). Nothing is created until the video is asked to play. A hidden host or a playback handoff
+/// returns the player and leaves the poster available to play again.
 /// </summary>
 internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
 {
@@ -164,6 +164,8 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     private GalleryInlineVideoPlayer? _player;
     private CancellationTokenSource? _activation;
     private string? _key;
+    private string? _lastOfferedKey;
+    private string? _autoplaySuppressedKey;
     private string? _posterKey;
     private Func<CancellationToken, Task<GalleryEntry?>>? _resolve;
     private string _name = string.Empty;
@@ -172,6 +174,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     private (IPointer Pointer, string? Key)? _pointerPlay;
     private bool _current;
     private bool _startsBlocked;
+    private bool _showRetiredActivator;
 
     /// <summary>
     /// Whether one of the owner's own commands has a key (the argument says whether the key is a command's gesture): the video key then gives way to it.
@@ -238,6 +241,13 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Assertive);
         AutomationProperties.SetLiveSetting(_live, AutomationLiveSetting.Polite);
         Row = new ReaderInlineVideoRow(_transportHost, _error, _live) { IsVisible = false };
+        _ = new VideoPlaybackHost(area, visible =>
+        {
+            if (visible) return;
+            _autoplaySuppressedKey = _lastOfferedKey;
+            HostHidden?.Invoke();
+            OpenActions.Start(RetireForHostAsync, "reader.video.host-hidden");
+        });
         // Keys on the video's own surface (not its buttons, which handle Enter and Space themselves): Enter and Space play or pause, the
         // reader's video keys act on it (bubble). The reader's navigation keys come first (tunnel): the timeline never keeps the arrows.
         foreach (Control target in new Control[] { area, Row })
@@ -263,11 +273,13 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     internal Control Below => Row;
     internal bool IsLive => _player != null;
     internal bool IsOffered => !_startsBlocked && _key != null && _controller?.Options.Enabled == true;
+    internal bool CanAutoplay => IsOffered && VideoPlaybackHost.CanPlay(_area) && _key != _autoplaySuppressedKey;
     internal bool IsPlaying => _player?.IsPlaying == true;
     internal string LiveText => _live.Text ?? string.Empty;
     internal string ErrorText => _error.IsVisible ? _error.Text ?? string.Empty : string.Empty;
     internal GalleryVideoPlayer? Player => _player?.Player;
     internal Task ActivationTask { get; private set; } = Task.CompletedTask;
+    internal Action? HostHidden { get; set; }
 
     internal bool IsPlayerFor(GalleryVideoPlayer player, string? key) => ReferenceEquals(Player, player) && _playerKey == key;
 
@@ -281,7 +293,18 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         if (_startsBlocked) return;
         bool usable = controller is { Options.Enabled: true } && key != null && resolve != null;
         if (!usable) { key = null; resolve = null; name = string.Empty; }
-        if (!ReferenceEquals(controller, _controller) || !string.Equals(key, _key, StringComparison.Ordinal)) _ = ReleaseAsync();
+        if (!ReferenceEquals(controller, _controller) || !string.Equals(key, _key, StringComparison.Ordinal))
+        {
+            _ = ReleaseAsync();
+            _showRetiredActivator = false;
+        }
+        if (key != null)
+        {
+            bool visible = VideoPlaybackHost.CanPlay(_area);
+            if (key != _lastOfferedKey && visible) _autoplaySuppressedKey = null;
+            _lastOfferedKey = key;
+            if (!visible && _autoplaySuppressedKey != null) _autoplaySuppressedKey = key;
+        }
         _controller = controller;
         _key = key;
         _posterKey = posterKey ?? key;
@@ -298,9 +321,13 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     /// <summary>Click, Enter or autoplay: plays the offered video here (creating its player if the bound allows), or resumes it.</summary>
     internal Task PlayAsync(bool muted = false) => PlayAsync(muted, pointer: false);
 
+    internal Task AutoplayAsync(bool muted = false) => CanAutoplay ? PlayAsync(muted) : Task.CompletedTask;
+    internal void SuppressAutoplay() => _autoplaySuppressedKey = _lastOfferedKey;
+
     private Task PlayAsync(bool muted, bool pointer)
     {
-        if (_controller is not { } controller || !IsOffered) return Task.CompletedTask;
+        if (_controller is not { } controller || controller.PlaybackGate?.GalleryOwnsPlayback == true
+            || !IsOffered || !VideoPlaybackHost.CanPlay(_area)) return Task.CompletedTask;
         bool focus = Activator.IsKeyboardFocusWithin && !pointer;
         Task task;
         if (_player != null) task = ActivationTask = ResumeAsync(controller, focus);
@@ -343,8 +370,10 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     private async Task CreateAsync(ReaderInlineVideoController controller, CancellationTokenSource activation, bool muted, bool focus)
     {
         string? key = _key;
+        long? galleryClaim = controller.PlaybackGate?.GalleryClaimVersion;
         bool Current() => ReferenceEquals(_activation, activation) && !activation.IsCancellationRequested
-            && ReferenceEquals(_controller, controller) && _key == key && IsOffered;
+            && controller.PlaybackGate?.GalleryClaimVersion == galleryClaim && controller.PlaybackGate?.GalleryOwnsPlayback != true
+            && ReferenceEquals(_controller, controller) && _key == key && IsOffered && VideoPlaybackHost.CanPlay(_area);
         try
         {
             ShowError(null);
@@ -363,6 +392,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
                         : ReaderInlineVideoRules.StartMuted(options, controller.SessionMuted, autoplay: muted),
                     _name.Length > 0 ? _name : Texts.T("reader.video.unnamed"), _openGallery, viewer: _activatorWhenIdle, scrubCache: controller.ScrubCache,
                     shortcutContext: ShortcutContext, videoDecoding: controller.PlaybackGate?.VideoDecoding);
+                player.Player.ReleaseInlineHost = () => ReferenceEquals(_player, player) ? RetireForHostAsync() : Task.CompletedTask;
                 player.MuteChosen += muted => controller.SessionMuted = muted;
                 player.Failed += message => Dispatcher.UIThread.Post(() => { if (ReferenceEquals(_player, player)) ShowError(message); });
                 player.UserPlayback += playing => { if (ReferenceEquals(_player, player)) controller.OnUserPlayback(this, playing); };
@@ -391,13 +421,23 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
 
     internal Task PauseAsync() => _player != null && _controller != null ? _controller.PauseAsync(this) : Task.CompletedTask;
 
+    internal Task RetireForHostAsync()
+    {
+        if (_controller?.IsLive(this) == true)
+        {
+            _showRetiredActivator = true;
+            ((IReaderInlineVideoOwner)this).PlaybackChanged(false);
+        }
+        return ReleaseAsync();
+    }
+
     /// <summary>Gives the player back (no-op without one); an activation still resolving its file is cancelled.</summary>
     internal Task ReleaseAsync()
     {
         CancellationTokenSource? activation = _activation;
         _activation = null;
         try { activation?.Cancel(); } catch (ObjectDisposedException) { }
-        return _player != null && _controller != null ? _controller.ReleaseAsync(this) : Task.CompletedTask;
+        return _controller?.ReleaseAsync(this) ?? Task.CompletedTask;
     }
 
     internal Task CloseForShutdownAsync()
@@ -412,8 +452,16 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     /// <summary>The page applies the viewport rule (scrolled out pauses; on a native surface, partly out releases).</summary>
     internal void ApplyViewport(bool intersects, bool fullyVisible)
     {
+        ReaderInlineVideoRules.ViewportAction action = ReaderInlineVideoRules.OnViewport(intersects, fullyVisible, ReaderInlineVideoRules.NativeSurface);
+        if (action == ReaderInlineVideoRules.ViewportAction.Keep) return;
+        if (_activation != null)
+        {
+            SuppressAutoplay();
+            OpenActions.Start(ReleaseAsync, "reader.video.out-of-viewport");
+            return;
+        }
         if (_player == null) return;
-        switch (ReaderInlineVideoRules.OnViewport(intersects, fullyVisible, ReaderInlineVideoRules.NativeSurface))
+        switch (action)
         {
             case ReaderInlineVideoRules.ViewportAction.Pause: _ = PauseAsync(); break;
             case ReaderInlineVideoRules.ViewportAction.Release: _ = ReleaseAsync(); break;
@@ -516,7 +564,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     {
         bool live = _player != null;
         _transportHost.IsVisible = live && _current;
-        Activator.IsVisible = IsOffered && (live ? !_current : _activatorWhenIdle);
+        Activator.IsVisible = IsOffered && (live ? !_current : _activatorWhenIdle || _showRetiredActivator);
         Row.IsVisible = _transportHost.IsVisible || _error.IsVisible || !string.IsNullOrEmpty(_live.Text);
     }
 
@@ -525,6 +573,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
 
     void IReaderInlineVideoOwner.PlayerReleased()
     {
+        SuppressAutoplay();
         _player = null;
         _playerKey = null;
         _current = false;
