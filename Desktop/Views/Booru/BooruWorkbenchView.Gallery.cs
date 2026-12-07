@@ -53,7 +53,7 @@ internal sealed partial class BooruWorkbenchView
             return _gallery.CurrentPostId is { } id && CurrentGalleryTarget(id) is { } target
                 && CanOpenResultMedia(new ResultActions(this, target)) && OpenResultViewer(target);
         }
-        ContextMenuHost.ForMedia(stage, () =>
+        ContextMenuHost.InstallForMedia(stage, () =>
         {
             if (_gallery.CurrentPostId is not { } id || _gallery.TargetFor(id) is not { } target) return null;
             ResultActions result = new(this, target);

@@ -426,7 +426,7 @@ internal sealed class GalleryFilmstrip : Border
     internal bool TryRequestTileContext(object? source)
     {
         if (source is not Visual visual || visual.FindAncestorOfType<FilmstripTile>(includeSelf: true) is not { } tile
-            || !IsVisualAncestorOf(tile)) return false;
+            || !this.IsVisualAncestorOf(tile)) return false;
         TileContextRequested?.Invoke(tile.Index, true);
         return true;
     }

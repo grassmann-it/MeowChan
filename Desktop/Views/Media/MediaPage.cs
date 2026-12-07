@@ -151,7 +151,7 @@ public sealed partial class MediaPage : UserControl
     internal MediaMenuSession? MediaMenuSession => _mediaMenuPresenter.Session;
     internal Task BuildTask { get; private set; } = Task.CompletedTask;
     internal ArchiveIndexSession? ArchiveIndex { get; init; }
-    private MediaLibrarySnapshot? _archiveIndexShown;
+    private WeakReference<MediaLibrarySnapshot>? _archiveIndexShown;
     private bool _archiveIndexPending;
     /// <summary>At most this often (5 times a second) does a running build update the status line (the build reports once per thread).</summary>
     internal static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(200);
@@ -366,7 +366,7 @@ public sealed partial class MediaPage : UserControl
             SetSnapshot(MediaLibrarySnapshot.Empty, providerEntries: 0);
             Present(keepView: true, boundaryChanged: true);
         }
-        else if (visible && !ReferenceEquals(snapshot, _archiveIndexShown))
+        else if (visible && (_archiveIndexShown?.TryGetTarget(out var shown) != true || !ReferenceEquals(snapshot, shown)))
         {
             if (_building != null) _archiveIndexPending = true;
             else BuildTask = BuildAsync(force: false, refresh: true);
@@ -479,7 +479,7 @@ public sealed partial class MediaPage : UserControl
             _progress = null;
             if (archive != null)
             {
-                _archiveIndexShown = usedArchive;
+                _archiveIndexShown = usedArchive == null ? null : new(usedArchive);
                 _cacheWrite = archive.CacheWrite;
             }
             if (changed) SetSnapshot(built, providers);

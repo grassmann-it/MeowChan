@@ -12,14 +12,37 @@ namespace MeowChan.Archive;
 internal sealed record MediaIndexPage(IReadOnlyList<ArchiveThreadSummary> Items, IReadOnlyList<ArchiveThreadCursor> Cursors,
     IReadOnlyList<string>[]? Directories);
 
+internal readonly record struct ArchiveIndexRevision(ResourceId Id, long Revision, DateTimeOffset FirstSeenAt);
+
 public sealed partial class ArchiveReader
 {
     internal const int MediaIndexPageSize = 200;
 
-    internal Task<IReadOnlyList<(ArchiveThreadSummary Summary, IReadOnlyList<string> Directories)>> ReadMediaIndexPageByIdAsync(
-        ResourceId? after, CancellationToken token) =>
-        ReadAsync((connection, transaction) => ReadMediaIndexInputs(connection, transaction,
-            ArchiveSql.ReadMediaIndexPageById(connection, transaction, after, MediaIndexPageSize, token), token), token);
+    // The full index reads each thread's media view, which already carries its directories.
+    internal Task<IReadOnlyList<(ArchiveThreadSummary Summary, ArchiveThreadCursor Cursor)>> ReadArchiveIndexBuildPageAsync(
+        ArchiveThreadCursor? after, string? newerThan, CancellationToken token) =>
+        ReadAsync((connection, transaction) => ArchiveSql.ReadPageAfter(connection, transaction, after, newerThan, MediaIndexPageSize), token);
+
+    // Reconcile catalog membership and revisions without loading summaries, counting posts or touching manifests.
+    internal Task<List<ArchiveIndexRevision>> ReadArchiveIndexRevisionsAsync(ResourceId? after, CancellationToken token) =>
+        ReadAsync((connection, transaction) =>
+        {
+            string where = after == null ? "" : "WHERE (source,board,thread)>($source,$board,$thread)";
+            using SqliteCommand command = ArchiveSql.Command(connection, transaction, $"""
+                SELECT source,board,thread,revision,first_seen_at FROM archive_threads
+                {where} ORDER BY source,board,thread LIMIT {MediaIndexPageSize}
+                """);
+            if (after != null) ArchiveSql.AddId(command, after);
+            using SqliteDataReader rows = command.ExecuteReader();
+            List<ArchiveIndexRevision> result = new(MediaIndexPageSize);
+            while (rows.Read())
+            {
+                token.ThrowIfCancellationRequested();
+                result.Add(new(new(rows.GetString(0), rows.GetString(1), rows.GetString(2)), rows.GetInt64(3),
+                    DateTimeOffset.ParseExact(rows.GetString(4), "O", CultureInfo.InvariantCulture)));
+            }
+            return result;
+        }, token);
 
     internal Task<IReadOnlyList<(ArchiveThreadSummary Summary, IReadOnlyList<string> Directories)>> ReadMediaIndexThreadsAsync(
         IReadOnlyCollection<ResourceId> ids, CancellationToken token) =>

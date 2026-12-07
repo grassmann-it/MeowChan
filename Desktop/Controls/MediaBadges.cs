@@ -489,7 +489,7 @@ internal static class MediaBadgeText
         List<string>? parts = null;
         void Add(string text) => (parts ??= new List<string>(6)).Add(text);
 
-        if (state.Finding is { } finding) Add(finding);
+        if (state.Finding is { Label: { Length: > 0 } finding }) Add(finding);
         if (state.Missing) Add(Texts.T("media.badge.missing"));
         if (state.Rejected) Add(Texts.T("mediaTrash.inTrash"));
         if (state.PreviewOnly) Add(Texts.T("media.badge.previewOnly"));

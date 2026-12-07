@@ -117,7 +117,7 @@ internal sealed partial class BooruWorkbenchView
         });
         bool OwnsTarget() => card.IsAttachedToVisualTree() && card.IsEffectivelyVisible;
         bool Activate() => OwnsTarget() && result.IsCurrent() && CanOpenResultMedia(result) && OpenGallery(postId);
-        ContextMenuHost.ForMedia(card, () => BuildResultMediaMenu(result, OwnsTarget, Activate, otherSources: true, extendMenu: extendMenu), () =>
+        ContextMenuHost.InstallForMedia(card, () => BuildResultMediaMenu(result, OwnsTarget, Activate, otherSources: true, extendMenu: extendMenu), () =>
         {
             if (result.IsCurrent()) FocusHit(postId);
         });

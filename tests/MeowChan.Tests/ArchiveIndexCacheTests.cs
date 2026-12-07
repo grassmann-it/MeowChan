@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using MeowChan.Archive;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
@@ -33,11 +34,15 @@ public sealed class ArchiveIndexCacheTests
         Assert.Equal(MediaLibraryIndexCacheWriteStatus.Unchanged, restarted.CacheWrite?.Status);
 
         // A new receipt can change the raster independently of the catalog revision.
+        ArchiveIndexWork beforeReceipt = restarted.Work;
         await WriteManifestAsync(Path.Combine(temp.Path, "media", "a"), A, new File_("later.png", "new", [4, 5, 6]));
         MediaLibrarySnapshot receiptDelta = await restarted.ReconcileAsync();
-        Assert.Equal(1L, restarted.Work.DeltaThreads);
-        Assert.Equal(1L, restarted.Work.PointThreads);
+        ArchiveIndexWork receiptWork = restarted.Work.Since(beforeReceipt);
+        Assert.Equal(0L, receiptWork.FullBuilds);
+        Assert.Equal(1L, receiptWork.DeltaThreads);
+        Assert.Equal(1L, receiptWork.PointThreads);
         Assert.Same(saved.Threads.Single(row => row.Thread == B), receiptDelta.Threads.Single(row => row.Thread == B));
+        Assert.Same(saved.Entries.Single(entry => entry.Thread == B), receiptDelta.Entries.Single(entry => entry.Thread == B));
         Assert.Contains(receiptDelta.Entries, entry => entry.Thread == A && entry.Name == "later.png");
 
         ResourceId added = new("src", "g", "300");
@@ -102,6 +107,69 @@ public sealed class ArchiveIndexCacheTests
         Assert.Equal(new ArchiveIndexWork(0, 1, 2, 2, 1, 1), index.Work.Since(before));
         Assert.Contains(delta.ArchiveThreads, row => row.Id == A && row.Title == "WAL only");
         Assert.Same(original.Entries.Single(entry => entry.Thread == B), delta.Entries.Single(entry => entry.Thread == B));
+    }
+
+    [Fact]
+    public async Task IdlePollingWaitsForDemandAndKeepsTheValidatedProjection()
+    {
+        using TempDirectory temp = new();
+        await SeedAsync(temp.Path);
+        if (!HasFileIdentity(temp.Path)) return;
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease);
+        ArchiveIndexSession index = Start(temp.Path);
+
+        await index.ReconcileAsync();
+        Assert.Null(index.Current);
+        Assert.Equal(default(ArchiveIndexWork), index.Work);
+
+        MediaLibrarySnapshot snapshot = await index.RefreshAsync();
+        ArchiveIndexWork settled = index.Work;
+        for (int i = 0; i < 4; i++) await index.ReconcileAsync();
+        Assert.Same(snapshot, index.Current);
+        Assert.Equal(new ArchiveIndexWork(0, 0, 0, 8, 0, 0), index.Work.Since(settled));
+    }
+
+    [Fact]
+    public async Task WarmStartAndRepeatedRebuildsReleaseReplacedEntries()
+    {
+        using TempDirectory temp = new();
+        await SeedAsync(temp.Path);
+        if (!HasFileIdentity(temp.Path)) return;
+        ResourceId large = new("src", "g", "300");
+        CapturedPost[] posts = Enumerable.Range(300, 8).Select(post => new CapturedPost(post.ToString(), post,
+            PostFieldPresence.All, Attachments: Enumerable.Range(0, 64).Select(position =>
+                Attachment(position, $"{post}-{position}", $"{post}-{position}.png")).ToArray())).ToArray();
+        await CaptureAsync(temp.Path, large, "Large thread", Path.Combine(temp.Path, "media", "large"), posts);
+        await Start(temp.Path).RefreshAsync();
+        ArchiveIndexSession restarted = Start(temp.Path);
+        await restarted.ReadAsync(CancellationToken.None);
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease);
+        for (int round = 0; round < 3; round++)
+        {
+            var (snapshot, entry) = ObserveGeneration(restarted, large);
+            string title = "Replaced " + round;
+            await catalog.UpdateObservedTitleAsync(large, title);
+            if (round == 0) await restarted.RefreshAsync(force: true);
+            else await restarted.ReconcileAsync();
+            await restarted.DrainAsync();
+            Assert.Contains(restarted.Current!.Entries, row => row.Thread == large && row.ThreadTitle == title);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            Assert.False(snapshot.TryGetTarget(out _));
+            Assert.False(entry.TryGetTarget(out _));
+        }
+        GC.KeepAlive(restarted);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WeakReference<MediaLibrarySnapshot>, WeakReference<MediaLibraryEntry>) ObserveGeneration(
+        ArchiveIndexSession index, ResourceId thread)
+    {
+        var snapshot = Assert.IsType<MediaLibrarySnapshot>(index.Current);
+        return (new(snapshot), new(snapshot.Entries.First(entry => entry.Thread == thread)));
     }
 
     [Fact]

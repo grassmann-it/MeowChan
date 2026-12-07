@@ -59,6 +59,20 @@ internal sealed class ContextMenuHost : IDisposable
         Func<Control>? resolveOrigin = null, Func<object?, bool>? acceptSource = null, bool allowItemControls = false) =>
         new(origin, compose, fallbackFocus, resolveOrigin, acceptSource, false, false, null, PlacementMode.BottomEdgeAlignedLeft, allowItemControls);
 
+    internal static void InstallForMedia(Control origin, Func<ContextMenu?> compose, Action? fallbackFocus = null,
+        Func<Control>? resolveOrigin = null, Func<object?, bool>? acceptSource = null)
+    {
+        origin.AttachedToVisualTree += (_, _) => Install();
+        if (origin.IsAttachedToVisualTree()) Install();
+
+        void Install()
+        {
+            Uninstall(origin);
+            Installed.GetValue(origin, control => ForMedia(control, compose, fallbackFocus, resolveOrigin, acceptSource));
+            origin.DetachedFromVisualTree += UninstallOnDetach;
+        }
+    }
+
     private ContextMenuHost(Control origin, Func<ContextMenu?> compose, Action? fallbackFocus, Func<Control>? resolveOrigin,
         Func<object?, bool>? acceptSource, bool toggle, bool allowNativeContextKey, Button? toggleAnchor, PlacementMode placement, bool allowItemControls)
     {

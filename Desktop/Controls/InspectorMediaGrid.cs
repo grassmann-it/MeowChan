@@ -162,7 +162,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     {
         if (VideoTransportHost is { } host)
             host.MinHeight = !_singleRow && VideoController != null
-                && _entries.Any(entry => entry is { Kind: SavedMediaKind.Video, Asset.PreviewOnly: false })
+                && _entries.Any(entry => entry is GalleryEntry { Kind: SavedMediaKind.Video, Asset.PreviewOnly: false })
                 ? ReaderInlineVideoSlot.ReservedTransportHeight : 0;
     }
 

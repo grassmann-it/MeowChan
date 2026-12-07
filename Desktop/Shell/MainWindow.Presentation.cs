@@ -94,6 +94,7 @@ public partial class MainWindow
         foreach (var services in _downloadsWatcherSources.Keys.ToArray()) RemoveDownloadsWatcherSource(services);
         _downloadsWatcherMenu?.Dispose();
         _downloadsWatcherDetailsMenu?.Dispose();
+        _findingOtherMenu?.Dispose();
         _downloadsWatcherUpdate?.Dispose();
         _workspaceInitialized = false;
         ClearInspectorThreadInfo();

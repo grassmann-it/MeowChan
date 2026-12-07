@@ -966,7 +966,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 e.Handled = true;
                 OpenThumbnail(entry);
             };
-            ContextMenuHost.ForMedia(_thumbnailFrame, () => _entry is { } entry
+            ContextMenuHost.InstallForMedia(_thumbnailFrame, () => _entry is { } entry
                 ? InspectorPreviewActions.MediaMenu(entry, _thumbnailFrame, () => ThumbnailCurrent(entry),
                     () => OpenThumbnail(entry))
                 : null);

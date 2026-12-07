@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,6 +19,7 @@ internal readonly record struct ArchiveIndexWork(long FullBuilds, long CatalogPa
 internal sealed partial class ArchiveIndexSession
 {
     private const int BatchSize = ArchiveReader.MediaIndexPageSize;
+    private const int ManifestChecksPerPoll = 64;
     private const int MinProbeSeconds = 2;
     private const int MaxProbeSeconds = 30;
 
@@ -113,7 +113,7 @@ internal sealed partial class ArchiveIndexSession
         }
 
         // A window that has never needed the index does not build it on a timer or on a download event.
-        if (_current is not { } current || _projection is not { } projection || !context.DatabaseExists)
+        if (_projection is not { } projection || !context.DatabaseExists)
         {
             if (external) BackOffProbe();
             return;
@@ -124,46 +124,49 @@ internal sealed partial class ArchiveIndexSession
             if (external || affected.Count != 0) _manifests.Invalidate();
             if (external)
             {
-                AddManifestChanges(current, projection, affected);
+                AddManifestChanges(projection, affected);
                 // File timestamps can lag on some filesystems. Recheck a bounded page even
                 // when the database and WAL have reported the same identity for a long time.
                 if (_catalogSweep != null || !version.CanVerify || version != _checkedVersion
                     || Stopwatch.GetElapsedTime(_lastCatalogCheck) >= TimeSpan.FromMinutes(10))
-                    await ReadCatalogChangesAsync(current, projection, version, affected).ConfigureAwait(false);
+                    await ReadCatalogChangesAsync(projection, version, affected).ConfigureAwait(false);
             }
 
-            MediaLibrarySnapshot next = current;
+            ArchiveIndexProjection next = projection;
             if (affected.Count != 0)
             {
                 await using ArchiveReader reader = await _openReader(_lifetime).ConfigureAwait(false);
-                List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)> rebuild = new();
-                HashSet<ResourceId> deleting = new(affected);
+                var blocks = projection.ById.ToBuilder();
                 foreach (ResourceId[] ids in affected.Chunk(BatchSize))
                 {
                     var inputs = await reader.ReadMediaIndexThreadsAsync(ids, _lifetime).ConfigureAwait(false);
                     Interlocked.Add(ref _pointThreads, ids.Length);
+                    HashSet<ResourceId> missing = new(ids);
                     foreach (var (summary, directories) in inputs)
                     {
-                        deleting.Remove(summary.Id);
-                        if (projection.NeedsUpdate(summary, directories) || projection.NeedsManifestCheck(summary.Id, _manifests))
-                            rebuild.Add((summary, directories));
+                        missing.Remove(summary.Id);
+                        ArchiveThreadBlock? prior = projection.ById.GetValueOrDefault(summary.Id);
+                        if (prior is { State: { } state } && prior.Summary == summary
+                            && state.Manifests.Select(manifest => manifest.Directory).SequenceEqual(directories, StringComparer.Ordinal)
+                            && MediaLibraryIndexBuilder.ManifestsUnchanged(state, _manifests, _lifetime)) continue;
+
+                        Interlocked.Increment(ref _deltaThreads);
+                        var updated = await ReadBlockAsync(reader, summary, prior).ConfigureAwait(false);
+                        if (updated != null) blocks[summary.Id] = updated;
+                        else missing.Add(summary.Id);
                     }
+                    foreach (ResourceId id in missing) blocks.Remove(id);
                 }
-                deleting.RemoveWhere(id => !projection.Contains(id));
-                if (rebuild.Count != 0 || deleting.Count != 0)
-                {
-                    Interlocked.Add(ref _deltaThreads, rebuild.Count);
-                    var delta = rebuild.Count == 0 ? MediaLibrarySnapshot.Empty
-                        : await MediaLibraryIndexBuilder.BuildArchiveThreadsAsync(reader, _manifests, rebuild, _lifetime).ConfigureAwait(false);
-                    next = projection.Apply(delta, rebuild.Select(item => item.Summary.Id).Concat(deleting), _lifetime);
-                }
+
+                var updatedBlocks = blocks.ToImmutable();
+                if (!ReferenceEquals(updatedBlocks, projection.ById)) next = new(updatedBlocks);
             }
 
             _lifetime.ThrowIfCancellationRequested();
             IndexContext after = ReadContext(out _);
             if (after != context) { Reset(after); return; }
             Publish(next, context);
-            if (_catalogSweep != null || !ReferenceEquals(next, current)) _probeSeconds = MinProbeSeconds;
+            if (_catalogSweep != null || !ReferenceEquals(next, projection)) _probeSeconds = MinProbeSeconds;
             else if (external) BackOffProbe();
         }
         catch (Exception error) when (ArchiveIndexCache.IsCacheError(error))
@@ -174,36 +177,38 @@ internal sealed partial class ArchiveIndexSession
         }
     }
 
-    private void AddManifestChanges(MediaLibrarySnapshot current, ArchiveIndexDelta projection, HashSet<ResourceId> affected)
+    private void AddManifestChanges(ArchiveIndexProjection projection, HashSet<ResourceId> affected)
     {
-        var threads = current.ArchiveThreads;
+        var threads = projection.Blocks;
         if (_manifestOffset >= threads.Count) _manifestOffset = 0;
-        int end = Math.Min(threads.Count, _manifestOffset + BatchSize);
+        int end = Math.Min(threads.Count, _manifestOffset + ManifestChecksPerPoll);
         Interlocked.Add(ref _manifestThreads, end - _manifestOffset);
         for (; _manifestOffset < end; _manifestOffset++)
         {
             _lifetime.ThrowIfCancellationRequested();
-            ResourceId id = threads[_manifestOffset].Id;
-            if (projection.NeedsManifestCheck(id, _manifests)) affected.Add(id);
+            ArchiveThreadBlock block = threads[_manifestOffset];
+            if (block.State is not { } state || !MediaLibraryIndexBuilder.ManifestsUnchanged(state, _manifests, _lifetime))
+                affected.Add(block.Summary.Id);
         }
     }
 
-    private async Task ReadCatalogChangesAsync(MediaLibrarySnapshot current, ArchiveIndexDelta projection,
+    private async Task ReadCatalogChangesAsync(ArchiveIndexProjection projection,
         CatalogVersion version, HashSet<ResourceId> affected)
     {
-        CatalogSweep sweep = _catalogSweep ??= new(version, current.ArchiveThreads);
+        CatalogSweep sweep = _catalogSweep ??= new(version, projection.Snapshot.ArchiveThreads);
         if (sweep.ReadingCatalog)
         {
             await using ArchiveReader reader = await _openReader(_lifetime).ConfigureAwait(false);
-            var page = await reader.ReadMediaIndexPageByIdAsync(sweep.After, _lifetime).ConfigureAwait(false);
+            var page = await reader.ReadArchiveIndexRevisionsAsync(sweep.After, _lifetime).ConfigureAwait(false);
             Interlocked.Increment(ref _catalogPages);
             Interlocked.Add(ref _catalogThreads, page.Count);
-            foreach (var (summary, directories) in page)
+            foreach (ArchiveIndexRevision row in page)
             {
-                sweep.Seen.Add(summary.Id);
-                if (projection.NeedsUpdate(summary, directories)) affected.Add(summary.Id);
+                sweep.Seen.Add(row.Id);
+                if (!projection.ById.TryGetValue(row.Id, out ArchiveThreadBlock? block) || block.Summary.Revision != row.Revision
+                    || block.Summary.FirstSeenAt != row.FirstSeenAt) affected.Add(row.Id);
             }
-            if (page.Count != 0) sweep.After = page[^1].Summary.Id;
+            if (page.Count != 0) sweep.After = page[^1].Id;
             if (page.Count == BatchSize) return;
             sweep.ReadingCatalog = false;
         }
@@ -213,7 +218,7 @@ internal sealed partial class ArchiveIndexSession
         for (; sweep.KnownOffset < end; sweep.KnownOffset++)
         {
             ResourceId id = sweep.Known[sweep.KnownOffset].Id;
-            if (!sweep.Seen.Contains(id) && projection.Contains(id)) affected.Add(id);
+            if (!sweep.Seen.Contains(id) && projection.ById.ContainsKey(id)) affected.Add(id);
         }
         if (sweep.KnownOffset < sweep.Known.Count) return;
         _checkedVersion = sweep.Version;

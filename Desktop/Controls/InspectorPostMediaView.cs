@@ -561,7 +561,7 @@ internal sealed class InspectorPostMediaView : Panel
 
         private bool CanPlayVideo() => !_disposed && !_owner._paused && _owner._inViewport && _owner.PreviewAllowed?.Invoke(Entry) != false;
 
-        private bool IsCurrent() => !_disposed && !_owner._paused && IsAttachedToVisualTree() && IsEffectivelyVisible;
+        private bool IsCurrent() => !_disposed && !_owner._paused && this.IsAttachedToVisualTree() && IsEffectivelyVisible;
 
         internal bool CanInteract() => IsCurrent() && _owner.PreviewAllowed?.Invoke(Entry) != false;
 

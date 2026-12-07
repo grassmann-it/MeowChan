@@ -1873,7 +1873,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 await OpenExactInputAsync(binding.Source, BooruInputMode.Post, latest,
                     () => !_closed && model.FindingsRevision == revision && !model.SourceWithheld);
             }
-            ContextMenuHost.ForMedia(latestFinding, () =>
+            ContextMenuHost.InstallForMedia(latestFinding, () =>
             {
                 Dictionary<MediaMenuAction, Func<Task>> handlers = new() { [MediaMenuAction.Open] = OpenFindingGalleryAsync };
                 MediaMenuTarget target = new(BooruMediaIdentity.Thread(identity), null, null, latest, null, null, null, null);

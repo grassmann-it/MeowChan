@@ -59,6 +59,10 @@ public partial class MainWindow : IAsyncDisposable
         StopObservingToastChrome();
         _downloadsWatcherMenu?.Dispose();
         _downloadsWatcherDetailsMenu?.Dispose();
+        _findingOtherMenu?.Dispose();
+        _watcherPreviewRead?.Cancel();
+        _watcherPreviewRead?.Dispose();
+        _watcherPreviewRead = null;
         _downloadsWatcherUpdate?.Dispose();
         _downloadsWatcherVisit?.Dispose();
         _admissionStatusTimeout?.Dispose();

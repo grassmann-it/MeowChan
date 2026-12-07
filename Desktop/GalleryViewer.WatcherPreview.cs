@@ -22,6 +22,8 @@ internal sealed partial class GalleryViewer
     private GalleryEntryKey? _watcherGalleryRevealed;
     private Panel? _watcherGalleryCover;
     private Bitmap? _watcherGalleryBitmap;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
+        Justification = "The field tracks the active decode for cancellation. ShowWatcherGalleryPreviewAsync disposes the source in finally.")]
     private CancellationTokenSource? _watcherGalleryRead;
     private ThumbnailDecodeGate? _watcherGalleryDecodeGate;
 
@@ -58,14 +60,6 @@ internal sealed partial class GalleryViewer
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(12)
         };
-        reveal.Click += (_, _) =>
-        {
-            if (previewToken.IsCancellationRequested || !Current() || WatcherGalleryTreatment(entry) != BooruPreviewTreatment.Blur || AllowsMedia?.Invoke(entry) == false)
-                return;
-            _watcherGalleryRevealed = entry.EntryKey;
-            FocusGallerySurface();
-            OpenActions.Start(() => ShowMediaAsync(entry, token), "gallery.open");
-        };
         _watcherGalleryCover = new Grid { Children = { preview, reveal } };
         _viewport.Children.Add(_watcherGalleryCover);
         if (!canReveal)
@@ -80,6 +74,14 @@ internal sealed partial class GalleryViewer
         var read = CancellationTokenSource.CreateLinkedTokenSource(token);
         _watcherGalleryRead = read;
         CancellationToken previewToken = read.Token;
+        reveal.Click += (_, _) =>
+        {
+            if (previewToken.IsCancellationRequested || !Current() || WatcherGalleryTreatment(entry) != BooruPreviewTreatment.Blur || AllowsMedia?.Invoke(entry) == false)
+                return;
+            _watcherGalleryRevealed = entry.EntryKey;
+            FocusGallerySurface();
+            OpenActions.Start(() => ShowMediaAsync(entry, token), "gallery.open");
+        };
         Bitmap? bitmap;
         try
         {

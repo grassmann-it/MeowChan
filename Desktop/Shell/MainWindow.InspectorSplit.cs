@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -596,7 +597,7 @@ public partial class MainWindow
     private void InstallInspectorSplitMediaMenus()
     {
         ReaderMediaSidebar sidebar = InspectorSplitMedia;
-        ContextMenuHost.ForMedia(sidebar, () =>
+        ContextMenuHost.InstallForMedia(sidebar, () =>
         {
             if (InspectorSplitCurrent is not { } entry || sidebar.IsShowingStalePicture) return null;
             bool Current() => !_inspectorSplitPaused && ReferenceEquals(InspectorSplitCurrent, entry) && !sidebar.IsShowingStalePicture;
@@ -605,7 +606,7 @@ public partial class MainWindow
             acceptSource: source => ReferenceEquals(source, sidebar) || ReferenceEquals(source, sidebar.Frame)
                 || sidebar.IsMediaSurfaceSource(source, InspectorSplitVideo));
         ContextMenuTarget stripTarget = new(sidebar.Strip);
-        ContextMenuHost.ForMedia(sidebar.Strip, () =>
+        ContextMenuHost.InstallForMedia(sidebar.Strip, () =>
         {
             if (stripTarget.Find<ListBoxItem>() is not { Tag: ReaderMediaSidebar.StripTarget target } item
                 || InspectorSplitEntryFor(target) is not { } entry) return null;

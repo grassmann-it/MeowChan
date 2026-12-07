@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -24,16 +26,15 @@ internal sealed partial class ArchiveIndexSession
     private readonly MediaManifestCache _manifests;
     private ProfileDatabaseGate? _databaseGate;
     private IndexContext? _context;
-    private volatile MediaLibrarySnapshot? _current;
     private volatile MediaLibrarySnapshot? _firstTiles;
-    private ArchiveIndexDelta? _projection;
+    private volatile ArchiveIndexProjection? _projection;
     private Task<MediaLibrarySnapshot>? _refresh;
     private Request _refreshRequest;
     private bool _indexRequested;
     private volatile MediaLibraryIndexCacheWrite? _write;
-    private MediaLibrarySnapshot? _refused;
+    private ArchiveIndexProjection? _refused;
     private (long Bytes, int Entries, int Threads) _refusedLimits;
-    private MediaLibrarySnapshot? _saved;
+    private ArchiveIndexProjection? _saved;
     private (long Bytes, int Entries, int Threads) _savedLimits;
 
     private enum Request { Dirty, External, Ensure, Force }
@@ -61,7 +62,7 @@ internal sealed partial class ArchiveIndexSession
 
     internal string DatabasePath => _database;
     private Task Initial { get; }
-    internal MediaLibrarySnapshot? Current => _current;
+    internal MediaLibrarySnapshot? Current => _projection?.Snapshot;
     internal MediaLibrarySnapshot? FirstTiles => _firstTiles;
     internal MediaLibraryIndexCacheWrite? CacheWrite => _write;
     internal event Action? Changed;
@@ -70,10 +71,10 @@ internal sealed partial class ArchiveIndexSession
     internal async Task<MediaLibrarySnapshot?> ReadAsync(CancellationToken token)
     {
         await Initial.WaitAsync(token).ConfigureAwait(false);
-        if (_current == null) return null;
+        if (_projection == null) return null;
         IndexContext? context = Volatile.Read(ref _context);
         return await Task.Run(() => context == ReadContext(out _) && ReferenceEquals(context, Volatile.Read(ref _context))
-            ? _current : null, token).ConfigureAwait(false);
+            ? Current : null, token).ConfigureAwait(false);
     }
 
     private void Load()
@@ -85,11 +86,12 @@ internal sealed partial class ArchiveIndexSession
             _context = ReadContext(out _);
             if (_context.Scope is not { } scope) return;
             var limits = _limits();
-            MediaLibrarySnapshot? cached = _cache.Load(scope, limits.Bytes, _lifetime);
+            ArchiveIndexProjection? cached = _cache.Load(scope, limits.Bytes, _lifetime);
             if (cached == null || _context != ReadContext(out _)) return;
-            SetCurrent(cached);
+            _projection = cached;
+            _indexRequested = true;
             _write = _cache.LoadedWrite(limits.Bytes);
-            if (cached.Entries.Count <= limits.Entries && cached.ArchiveThreads.Count <= limits.Threads)
+            if (cached.Snapshot.Entries.Count <= limits.Entries && cached.Blocks.Count <= limits.Threads)
                 (_saved, _savedLimits) = (cached, limits);
         }
         catch (Exception error) when (ArchiveIndexCache.IsCacheError(error)) { }
@@ -131,19 +133,17 @@ internal sealed partial class ArchiveIndexSession
         IndexContext context = ReadContext(out CatalogVersion version);
         if (_context != context) Reset(context);
 
-        if (request == Request.Force || _current == null && (request == Request.Ensure || _indexRequested))
+        if (request == Request.Force || _projection == null && (request == Request.Ensure || _indexRequested))
         {
             _indexRequested = true;
             _manifests.Invalidate();
-            MediaLibrarySnapshot built = MediaLibrarySnapshot.Empty;
+            ArchiveIndexProjection? built = null;
             if (context.DatabaseExists)
             {
                 Interlocked.Increment(ref _fullBuilds);
                 try
                 {
-                    built = await MediaLibraryIndexBuilder.BuildAsync(_openReader, _manifests,
-                        cancellationToken: _lifetime, publishFirstTiles: _current == null ? PublishFirstTiles : null)
-                        .ConfigureAwait(false);
+                    built = await BuildAllAsync(_projection, context).ConfigureAwait(false);
                 }
                 catch (FileNotFoundException) { }
             }
@@ -152,19 +152,98 @@ internal sealed partial class ArchiveIndexSession
             IndexContext after = ReadContext(out CatalogVersion afterVersion);
             if (after != context) { Reset(after); return MediaLibrarySnapshot.Empty; }
 
+            built ??= new(ImmutableDictionary<ResourceId, ArchiveThreadBlock>.Empty);
             _catalogSweep = null;
-            _checkedVersion = built.Complete && version.CanVerify && version == afterVersion ? version : null;
+            _checkedVersion = built.Snapshot.Complete && version.CanVerify && version == afterVersion ? version : null;
             _lastCatalogCheck = Stopwatch.GetTimestamp();
-            bool changed = _current is not { } previous || previous.Complete != built.Complete
-                || !MediaLibrarySnapshot.SameContent(previous, built)
-                || !previous.ArchiveThreads.SequenceEqual(built.ArchiveThreads) || !previous.Warnings.SequenceEqual(built.Warnings);
-            Publish(changed ? built : _current!, context);
+            Publish(built, context);
         }
         else if (request <= Request.External)
             await ReconcileCoreAsync(request == Request.External, context, version).ConfigureAwait(false);
-        else if (_current != null) PersistAndNotify(_current, context.Scope, changed: false);
+        else if (_projection is { } current) PersistAndNotify(current, context.Scope, changed: false);
 
-        return _current ?? MediaLibrarySnapshot.Empty;
+        return Current ?? MediaLibrarySnapshot.Empty;
+    }
+
+    private async Task<ArchiveIndexProjection> BuildAllAsync(ArchiveIndexProjection? previous, IndexContext context)
+    {
+        await using ArchiveReader reader = await _openReader(_lifetime).ConfigureAwait(false);
+        var blocks = ImmutableDictionary.CreateBuilder<ResourceId, ArchiveThreadBlock>();
+        Queue<MediaLibraryEntry>? first = previous == null ? new(128) : null;
+        int firstPresent = 0;
+        string? cutoff = await ReadPagesAsync(null).ConfigureAwait(false);
+        if (cutoff != null) await ReadPagesAsync(cutoff).ConfigureAwait(false);
+
+        if (previous != null && previous.ById.Count == blocks.Count
+            && blocks.All(pair => previous.ById.TryGetValue(pair.Key, out var block)
+                && ReferenceEquals(pair.Value, block))) return previous;
+        return new(blocks.ToImmutable());
+
+        async Task<string?> ReadPagesAsync(string? newerThan)
+        {
+            ArchiveThreadCursor? cursor = null;
+            string? firstOrderKey = null;
+            while (true)
+            {
+                var page = await reader.ReadArchiveIndexBuildPageAsync(cursor, newerThan, _lifetime).ConfigureAwait(false);
+                if (page.Count == 0) return firstOrderKey;
+                firstOrderKey ??= page[0].Cursor.OrderKey;
+                foreach (var (summary, _) in page)
+                {
+                    ArchiveThreadBlock? prior = previous?.ById.GetValueOrDefault(summary.Id);
+                    var block = await ReadBlockAsync(reader, summary, prior, first != null ? ObserveFirst : null).ConfigureAwait(false);
+                    if (block != null) blocks[summary.Id] = block;
+                    else blocks.Remove(summary.Id);
+                }
+                if (page.Count < ArchiveReader.MediaIndexPageSize) return firstOrderKey;
+                cursor = page[^1].Cursor;
+            }
+        }
+
+        void ObserveFirst(MediaLibraryEntry entry)
+        {
+            if (first == null || BooruMediaIdentity.IsProviderNamespace(entry.Thread)) return;
+            if (first.Count == 128) first.Dequeue();
+            first.Enqueue(entry);
+            if (entry.Presence != MediaLibraryPresence.Present || ++firstPresent != 64) return;
+            if (context == ReadContext(out _))
+            {
+                MediaLibrarySnapshot snapshot = new(first, [], [], complete: false);
+                _firstTiles = snapshot;
+                FirstTilesReady?.Invoke(snapshot);
+            }
+            first = null;
+        }
+    }
+
+    private async Task<ArchiveThreadBlock?> ReadBlockAsync(ArchiveReader reader, ArchiveThreadSummary summary,
+        ArchiveThreadBlock? previous, Action<MediaLibraryEntry>? observe = null)
+    {
+        try
+        {
+            ArchivedThreadView? view = await reader.ReadThreadMediaAsync(summary.Id, _lifetime).ConfigureAwait(false);
+            if (view == null) return null;
+            List<string> warnings = new();
+            var (state, manifests) = await MediaLibraryIndexBuilder.ReadThreadManifestsAsync(view.Summary, view.MediaDirectories,
+                _manifests, warnings.Add, _lifetime).ConfigureAwait(false);
+            List<MediaLibraryEntry> entries = new();
+            foreach (var entry in MediaLibraryIndexBuilder.EntriesOf(view, manifests, _lifetime))
+            {
+                entries.Add(entry);
+                observe?.Invoke(entry);
+            }
+            return new ArchiveThreadBlock(view.Summary, state, entries.ToArray())
+            {
+                Warnings = warnings.AsReadOnly()
+            }.ReuseIfEqual(previous);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            return new ArchiveThreadBlock(summary, null, [])
+            {
+                Warnings = [MediaLibraryIndexBuilder.Describe(summary.Id) + ": thread could not be read."]
+            }.ReuseIfEqual(previous);
+        }
     }
 
     private void Reset(IndexContext context)
@@ -178,28 +257,20 @@ internal sealed partial class ArchiveIndexSession
         _refused = null;
         _saved = null;
         _write = null;
-        if (_current == null) return;
+        if (_projection == null) return;
         _projection = null;
-        _current = null;
         Changed?.Invoke();
     }
 
-    private void SetCurrent(MediaLibrarySnapshot current)
+    private void Publish(ArchiveIndexProjection current, IndexContext context)
     {
-        _indexRequested = true;
-        _projection = new(current);
-        _current = current;
-    }
-
-    private void Publish(MediaLibrarySnapshot current, IndexContext context)
-    {
-        bool changed = !ReferenceEquals(current, _current);
-        if (changed) SetCurrent(current);
+        bool changed = !ReferenceEquals(current, _projection);
+        _projection = current;
         _firstTiles = null;
         PersistAndNotify(current, context.Scope, changed);
     }
 
-    private void PersistAndNotify(MediaLibrarySnapshot current, ArchiveIndexScope? scope, bool changed)
+    private void PersistAndNotify(ArchiveIndexProjection current, ArchiveIndexScope? scope, bool changed)
     {
         var limits = _limits();
         MediaLibraryIndexCacheWrite? previous = _write;
@@ -222,13 +293,6 @@ internal sealed partial class ArchiveIndexSession
         bool warningChanged = (previous?.NearOrOverLimit, previous?.LimitBytes)
             != (_write?.NearOrOverLimit, _write?.LimitBytes);
         if (changed || warningChanged) Changed?.Invoke();
-    }
-
-    private Task PublishFirstTiles(MediaLibrarySnapshot first)
-    {
-        _firstTiles = first;
-        FirstTilesReady?.Invoke(first);
-        return Task.CompletedTask;
     }
 
     private IndexContext ReadContext(out CatalogVersion version)

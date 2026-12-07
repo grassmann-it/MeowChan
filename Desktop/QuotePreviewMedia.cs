@@ -284,7 +284,7 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
         _frame.Children.Add(_count);
         View = new StackPanel { Name = "QuotePreviewMedia", Spacing = 4, Children = { _frame, _note } };
         _frame.Focusable = true;
-        ContextMenuHost.ForMedia(_frame, BuildMediaMenu);
+        ContextMenuHost.InstallForMedia(_frame, BuildMediaMenu);
         _frame.PointerPressed += (_, e) =>
         {
             if (e.GetCurrentPoint(_frame).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed)
