@@ -2,7 +2,9 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using MeowChan.Archive;
 using MeowChan.Booru;
@@ -261,14 +263,14 @@ public sealed class HelpDocumentationTests
         Assert.Contains("gallery-tag-panel", HeadingAnchors(Read(Help)));
 
         var pluginDetails = Assert.Single(SourcesPluginsCatalog.Entries, entry => entry.Key == "sources.pluginDetails");
-        Assert.Contains(pluginDetails.English, workViews, StringComparison.Ordinal);
-        Assert.Contains(pluginDetails.German, workViews, StringComparison.Ordinal);
-        var showPlugin = Assert.Single(PluginCatalog.Entries, entry => entry.Key == "plugins.manageSource");
+        var backToSource = Assert.Single(SourcesPluginsCatalog.Entries, entry => entry.Key == "sources.backToSource");
         var showSources = Assert.Single(PluginCatalog.Entries, entry => entry.Key == "plugins.watches");
-        Assert.Contains(showPlugin.English, workViews, StringComparison.Ordinal);
-        Assert.Contains(showSources.English, workViews, StringComparison.Ordinal);
-        Assert.Contains("German: " + showPlugin.German, workViews, StringComparison.Ordinal);
-        Assert.Contains("German: " + showSources.German, workViews, StringComparison.Ordinal);
+        Assert.Contains($"{pluginDetails.English} (German: {pluginDetails.German}) opens the second level", workViews, StringComparison.Ordinal);
+        Assert.Contains($"{backToSource.English} ({backToSource.German}) returns to the source without changing pages", workViews, StringComparison.Ordinal);
+        Assert.Contains($"{showSources.English} (German: {showSources.German}) routes refer to this same shared page", workViews, StringComparison.Ordinal);
+        Assert.Contains("Texts.T(\"sources.pluginDetails\")", Read("Desktop/Views/Sources/SourcesPage.Plugins.cs"), StringComparison.Ordinal);
+        Assert.Contains("Texts.T(\"sources.backToSource\")", Read("Desktop/Views/Plugins/PluginsPage.axaml.cs"), StringComparison.Ordinal);
+        Assert.Contains("OpenSourceWatches = SelectSource", Read("Desktop/Views/Sources/SourcesPage.Plugins.cs"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -451,7 +453,18 @@ public sealed class HelpDocumentationTests
         Assert.Contains("Stamp = QuickTagStampSet", host, StringComparison.Ordinal);
         Assert.Contains("_gallery.StartTaggingMode(walk,", Read("Desktop/Shell/MainWindow.TagQueue.cs"), StringComparison.Ordinal);
         string mode = Read("Desktop/GalleryViewer.TaggingMode.cs");
-        Assert.Contains("inField && !listOpen && string.IsNullOrEmpty(surface.Input.Text)", mode, StringComparison.Ordinal);
+        var bindings = EffectiveShortcutBindings.Build(platform: ShortcutPlatform.Linux);
+        KeyEventArgs commit = new() { Key = Key.Enter, KeyModifiers = KeyModifiers.Control };
+        KeyEventArgs stamp = new() { Key = Key.Enter, KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift };
+        TagKeyDecision commitRoute = TagKeyScope.Classify(true, TagKeyLayer.Field, false, false, false, commit, bindings, walkActive: true);
+        Assert.Equal(TagKeyAction.Walk, commitRoute.Action);
+        Assert.Equal(QuickTagCommands.CommitNext, commitRoute.CommandId);
+        TagKeyDecision stampRoute = TagKeyScope.Classify(true, TagKeyLayer.Field, true, false, false, stamp, bindings, walkActive: true);
+        Assert.Equal(TagKeyAction.Walk, stampRoute.Action);
+        Assert.Equal(QuickTagCommands.StampApply, stampRoute.CommandId);
+        Assert.Contains("TagKeyScope.Classify(TagScopeActive, tagLayer", Read("Desktop/GalleryViewer.cs"), StringComparison.Ordinal);
+        Assert.Contains("ExecuteTagWalkCommand(decision.CommandId!);", Read("Desktop/GalleryViewer.TagPanel.cs"), StringComparison.Ordinal);
+        Assert.Contains("case QuickTagCommands.StampApply: _ = StampFromTaggingStripAsync();", mode, StringComparison.Ordinal);
         Assert.Contains("surface.StampApplied += OnTaggingStampApplied;", mode, StringComparison.Ordinal);
         Assert.Contains("return RouteCardKey(e);", mode, StringComparison.Ordinal);
         Assert.Contains("if (!_cardsOn) return false;", Read("Desktop/GalleryViewer.Cards.cs"), StringComparison.Ordinal);
@@ -752,7 +765,14 @@ public sealed class HelpDocumentationTests
         Assert.Contains("Cancel saves nothing", frames);
         Assert.Contains("Existing files are never overwritten", frames);
         Assert.Contains("it is not remembered as the frames folder", frames);
-        Assert.Contains("There is no separate Settings control", frames);
+        Assert.Contains("Settings → Reading and media (German: Einstellungen → Lesen und Medien) with Browse… and Reset", frames);
+        Assert.Contains("Einstellungen → Lesen und Medien mit Durchsuchen… wählen oder mit Zurücksetzen leeren", frames);
+        XElement settings = XElement.Parse(Read("Desktop/Views/Settings/SettingsEditor.axaml"));
+        XElement section = Named(settings, "SettingsReadingMediaPage");
+        var input = Named(section, "GalleryFrameDirectoryInput");
+        Assert.Equal("{Binding GalleryFrameDirectory, Mode=TwoWay}", (string?)input.Attribute("Text"));
+        Assert.Equal("OnBrowseGalleryFrameDirectoryClick", (string?)Named(section, "GalleryFrameDirectoryBrowseButton").Attribute("Click"));
+        Assert.Equal("OnResetGalleryFrameDirectoryClick", (string?)Named(section, "GalleryFrameDirectoryResetButton").Attribute("Click"));
         string export = Path.Combine(Path.GetTempPath(), "help-export");
         Assert.False(GalleryFrameFile.IsDedicatedFolder(export, export));
         Assert.True(GalleryFrameFile.IsDedicatedFolder(Path.Combine(Path.GetTempPath(), "help-frames"), export));
@@ -863,23 +883,14 @@ public sealed class HelpDocumentationTests
         Assert.Contains("if (discard && !Editor.IsBusy) CloseWithoutAsking();", settings, StringComparison.Ordinal);
         Assert.True(HeaderBar.BackGap > 0 && HeaderBar.BackSpacing > 0);
 
-        // Every button the Help names is declared in a HeaderBar: the ways back of pages in the back slot, the inline tool rows' closes in
-        // the end slot (static XAML check; layout and tab order are covered by HeaderBarContractTests).
-        string main = Read("Desktop/Shell/MainWindow.axaml");
+        HeaderBarContractTests.AssertDownloadsInspectorCloseOrder();
+
+        // The Archive declares its ways back and preview close in the corresponding HeaderBar slots.
         string archive = Read("Desktop/Views/Archive/ArchivePage.axaml");
-        (string Xaml, string Name)[] backs =
-        [
-            (archive, "ArchiveBackButton"), (archive, "ArchiveGalleryReturn"), (archive, "ArchiveMediaReturn"), (archive, "ArchiveCloseReader")
-        ];
-        foreach ((string xaml, string name) in backs)
-            Assert.Matches("<Button\\s+x:Name=\"" + name + "\"[^>]*controls:HeaderBar\\.IsBack=\"True\"", xaml);
-        (string Xaml, string Name)[] ends =
-        [
-            (main, "InspectorCloseButton"),
-            (archive, "ClosePreviewButton")
-        ];
-        foreach ((string xaml, string name) in ends)
-            Assert.Matches("<Button\\s+x:Name=\"" + name + "\"[^>]*controls:HeaderBar\\.IsEnd=\"True\"", xaml);
+        string[] backs = ["ArchiveGalleryReturn", "ArchiveMediaReturn", "ArchiveBackButton", "ArchiveCloseReader"];
+        foreach (string name in backs)
+            Assert.Matches("<Button\\s+x:Name=\"" + name + "\"[^>]*controls:HeaderBar\\.IsBack=\"True\"", archive);
+        Assert.Matches("<Button\\s+x:Name=\"ClosePreviewButton\"[^>]*controls:HeaderBar\\.IsEnd=\"True\"", archive);
 
         // The reader header declares its ways back before its own title, so they are first in reading and Tab order.
         int start = archive.IndexOf("<controls:HeaderBar x:Name=\"ReaderHeaderBar\"", StringComparison.Ordinal);
@@ -887,7 +898,7 @@ public sealed class HelpDocumentationTests
         string header = archive[start..archive.IndexOf("</controls:HeaderBar>", start, StringComparison.Ordinal)];
         int title = header.IndexOf("ArchiveReaderTitle", StringComparison.Ordinal);
         Assert.True(title >= 0);
-        foreach (string name in new[] { "ArchiveGalleryReturn", "ArchiveMediaReturn", "ArchiveBackButton", "ArchiveCloseReader" })
+        foreach (string name in backs)
         {
             int at = header.IndexOf(name, StringComparison.Ordinal);
             Assert.True(at >= 0 && at < title, name);
@@ -2132,28 +2143,33 @@ public sealed class HelpDocumentationTests
         return matches[0];
     }
 
-    // MR-04: the keys of the mini-reader (Space ladder, arrows, Esc one step back, Tab toward the tabs) in English and German. The keys
-    // themselves run in InspectorMiniReaderKeysTests.
+    // The mini-reader interaction and focus paths are exercised by InspectorMiniReaderKeysTests.
     [Fact]
     public void RepliesInTheDetailsPanelHelpNamesTheKeysAndTheLadderInBothLanguages()
     {
-        string text = Plain(Section(Read(Help), "Replies in the details panel"));
+        string help = Read(Help);
+        string replies = Plain(Section(help, "Replies in the details panel"));
+        Assert.Contains("Open Posts in Downloads Details. The separate Replies tab is gone.", replies, StringComparison.Ordinal);
+        Assert.Contains("[mini reader keys](#downloads-mini-reader)", replies, StringComparison.Ordinal);
+        Assert.Contains("[Tasten für den Mini-Reader](#downloads-mini-reader)", replies, StringComparison.Ordinal);
+        string text = Plain(Section(help, "Downloads mini reader"));
         foreach (string phrase in new[]
         {
-            "Opened by keyboard, the focus moves into Recent posts as soon as the replies are loaded",
-            "Space never closes the panel", "Space again shows the current image in the gallery, limited to this thread",
-            "While a reply is open, the opening moves with the selection", "One step back: the gallery, then the opened reply, then the details panel",
-            "Never to Stop watching", "Rows carry no tooltip; screen readers read the keys and the full date of a reply as its help text",
-            "Die Leertaste schließt die Leiste nie", "Esc geht eine Stufe zurück: Galerie, offener Post, Details-Leiste", "nie zu Beobachtung beenden"
+            "↑/↓, Home and End select a post. ←/→ switch media and Space opens the gallery at the current medium, including videos",
+            "In the stacked layout, Space first opens a closed post. Enter or a double-click opens the post in the Reader",
+            "Esc first closes a displayed preview or compact answer. In the stacked layout, the next Esc closes the open post. Esc closes Details once no inner step remains",
+            "↑/↓, Pos1 und Ende den Post. ←/→ wechseln das Medium, und Leertaste öffnet die Galerie beim aktuellen Medium, auch bei Videos",
+            "Im gestapelten Aufbau öffnet Leertaste zuerst einen geschlossenen Post. Enter oder Doppelklick öffnet den Post im Reader",
+            "Esc schließt zuerst eine Vorschau oder eine kompakte Antwort. Im gestapelten Aufbau schließt das nächste Esc den geöffneten Post. Sind diese Schritte erledigt, schließt Esc die Details"
         })
             Assert.Contains(phrase, text, StringComparison.Ordinal);
-        foreach (string key in new[] { "detail.recentPosts", "detail.openRecentPost", "command.thread.details", "command.watch.remove", "detail.post", "detail.media" })
-        {
-            Assert.Contains(BuiltInCatalog.English[key], text);
-            Assert.Contains(BuiltInCatalog.German[key], text);
-        }
-        Assert.Contains("press Space on a reply to open it in place with its images",
-            Plain(Section(Read(Help), "From a package to an offline picture")), StringComparison.Ordinal);
+        var en = BuiltInCatalog.English;
+        var de = BuiltInCatalog.German;
+        Assert.Contains($"with {en["detail.infoTab"]}, {en["detail.infoProblems"]}, {en["detail.postsTab"]} and {en["detail.mediaTab"]} tabs", text, StringComparison.Ordinal);
+        Assert.Contains($"die Reiter {de["detail.infoTab"]}, {de["detail.infoProblems"]}, {de["detail.postsTab"]} und {de["detail.mediaTab"]}", text, StringComparison.Ordinal);
+        Assert.Contains("Open Posts in Downloads Details to preview a captured post and its media. Double-click a post or press Enter to open it in the Reader",
+            Plain(Section(help, "From a package to an offline picture")), StringComparison.Ordinal);
+        Assert.Contains("[Downloads mini reader](#downloads-mini-reader)", Section(help, "From a package to an offline picture"), StringComparison.Ordinal);
         Assert.Contains("In the Downloads details panel, Esc closes the gallery, then folds the opened reply, and closes the panel only when no reply is open",
             Plain(Section(Read(Help), "Back and Close")), StringComparison.Ordinal);
     }
@@ -2190,6 +2206,9 @@ public sealed class HelpDocumentationTests
     }
 
     private static string Plain(string text) => Regex.Replace(text.Replace("**", "").Replace("`", ""), @"\s+", " ").Trim();
+
+    private static XElement Named(XElement root, string name) => Assert.Single(root.Descendants(),
+        element => (string?)element.Attribute(XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml")) == name);
 
     private static string Section(string markdown, string heading)
     {

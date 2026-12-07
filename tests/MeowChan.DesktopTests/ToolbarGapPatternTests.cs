@@ -192,15 +192,15 @@ public sealed class ToolbarGapPatternTests
             Assert.Equal(Token("Workspace.ControlBorder"), ColorOf(Presenter(segment).BorderBrush));
             segment.IsChecked = true;
             Assert.Equal(Token("Workspace.SegmentPressed"), ColorOf(Presenter(segment).Background));
-            Assert.Equal(Token("Workspace.Accent"), ColorOf(Presenter(segment).BorderBrush));
+            Assert.Equal(Token("Workspace.ControlBorder"), ColorOf(Presenter(segment).BorderBrush));
             Assert.Equal(Token("Workspace.Text"), ColorOf(segmentLabel.Foreground));
             segmentState.Set(":pressed", false);
-            Assert.Equal(Token("Workspace.ToolbarToggleSurface"), ColorOf(Presenter(segment).Background));
-            Assert.Equal(Colors.White, ColorOf(segmentLabel.Foreground));
+            Assert.Equal(Token("Workspace.AccentSurface"), ColorOf(Presenter(segment).Background));
+            Assert.Equal(Token("Workspace.Text"), ColorOf(segmentLabel.Foreground));
             segment.IsChecked = false;
             segmentState.Set(":pressed", true);
             segment.IsEnabled = false;
-            Assert.Equal(Colors.Transparent, ColorOf(Presenter(segment).Background));
+            Assert.Equal(Token("Workspace.Raised"), ColorOf(Presenter(segment).Background));
             Assert.Equal(Token("Workspace.Muted"), ColorOf(Presenter(segment).Foreground));
             segment.IsChecked = true;
             Assert.Equal(Token("Workspace.AccentSurface"), ColorOf(Presenter(segment).Background));
@@ -320,11 +320,13 @@ public sealed class ToolbarGapPatternTests
     public void BothMediaMoreButtonsHideInsteadOfOpeningAnEmptyMenu()
     {
         string workView = File.ReadAllText(Root("Desktop/Views/Media/MediaPage.WorkView.cs"));
-        foreach (string more in new[] { "_more", "_selMore" })
-        {
-            Assert.Contains($"UpdateMore({more}, items);", workView);
-            Assert.Contains($"{more}.IsVisible = false;", workView);
-        }
+        string selection = File.ReadAllText(Root("Desktop/Views/Media/MediaPage.SelectionFit.cs"));
+        Assert.Contains("List<Control> headerItems = HeaderOverflow();\n        UpdateMore(_more, headerItems);", workView);
+        Assert.Contains("FillMore((MenuFlyout)_more.Flyout!, HeaderOverflow());", workView);
+        Assert.Contains("_selectionOverflow = overflow;", selection);
+        Assert.Contains("UpdateMore(_selMore, overflow);", selection);
+        Assert.Contains("FillMore((MenuFlyout)_selMore.Flyout!, _selectionOverflow);", workView);
+        Assert.Contains("more.IsVisible = items.Count > 0;", workView);
     }
 
     [Fact]

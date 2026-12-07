@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -29,8 +28,6 @@ public sealed class QuickTagPopoverTests : IDisposable
 
     public QuickTagPopoverTests() { Texts.Initialize(); Texts.SetLanguage("en"); }
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage("en"); }
-
-    private static string ThisFile([CallerFilePath] string path = "") => path;
 
     private static MediaLibraryEntry Entry(string thread, char hash) =>
         new(new ResourceId("s", "b", thread), "T" + thread, 1, Day, Day, "1", 1, null, 0,
@@ -253,20 +250,34 @@ public sealed class QuickTagPopoverTests : IDisposable
         }
     });
 
-    [Fact]
-    public void TheFrameIsFittedToTheWindowWhenTheFlyoutOpensAndTheSurfaceHostsAreNotTouched()
+    [Theory]
+    [InlineData(320, 288)]
+    [InlineData(720, 440)]
+    public void TheFrameIsFittedToTheWindowWhenTheFlyoutOpensAndTheSurfaceHostsAreNotTouched(int hostWidth, double expectedWidth) => BooruComponentDispatcher.Run(() =>
     {
-        string popover = File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "../../Desktop/Controls/QuickTagPopover.cs")));
-        Assert.Contains("_flyout.Opening += OnFlyoutOpening;", popover);
-        Assert.Contains("_frame.Width = WidthFor(TopLevel.GetTopLevel(_anchor)?.ClientSize.Width ?? 0);", popover);
-        // The presenter's ceiling stays above the widest popover.
-        string styles = File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "../../Desktop/WorkspaceStyles.axaml")));
-        int at = styles.IndexOf("<Style Selector=\"FlyoutPresenter.quick-tag-popover\">", StringComparison.Ordinal);
-        Assert.True(at >= 0);
-        string block = styles[at..styles.IndexOf("</Style>", at, StringComparison.Ordinal)];
-        Assert.Contains("Property=\"MaxWidth\" Value=\"480\"", block);
-        Assert.True(480 >= QuickTagPopover.Width + 2);
-    }
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using Fixture fixture = new();
+        Button anchor = new() { Content = "Edit tags", HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        Window window = new() { Width = hostWidth, Height = 700, Content = anchor };
+        window.Show();
+        try
+        {
+            ContextGestures.Settle(window);
+            Assert.Equal(hostWidth, window.ClientSize.Width);
+            QuickTagPopover popover = QuickTagPopover.Open(anchor, fixture.Session(), "photo", new QuickTagPopoverOptions { RestoreFocus = false });
+            try
+            {
+                ContextGestures.Settle(window);
+                Assert.True(popover.IsOpen);
+                Assert.Equal(expectedWidth, popover.Frame.Width);
+                Assert.Equal(expectedWidth, popover.Frame.Bounds.Width);
+                Assert.Same(anchor, window.Content);
+                Assert.Equal(hostWidth, window.ClientSize.Width);
+            }
+            finally { popover.Close(); }
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
     public void ThePopoverSaysTheRatingCaptionPolitelyAndTheBlockedOneToo()

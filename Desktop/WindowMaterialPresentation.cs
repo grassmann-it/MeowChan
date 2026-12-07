@@ -48,6 +48,7 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
     private SolidColorBrush? _tint;
     private SolidColorBrush? _opaqueTint;
     private DrawingBrush? _grain;
+    private ImageBrush? _grainTile;
     private IBrush? _brush;
     private byte _alpha;
     private List<IDisposable>? _surfaceOverrides;
@@ -379,12 +380,17 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         window.TryFindResource(key, window.ActualThemeVariant, out object? value) && value is ISolidColorBrush brush
             ? brush.Color : fallback;
 
-    private static DrawingBrush CreateGrain(IBrush tint)
+    private DrawingBrush CreateGrain(IBrush tint)
     {
         var rectangle = new RectangleGeometry(new Rect(0, 0, GrainTile.Size, GrainTile.Size));
         var drawing = new DrawingGroup();
         drawing.Children.Add(new GeometryDrawing { Geometry = rectangle, Brush = tint });
-        drawing.Children.Add(new GeometryDrawing { Geometry = rectangle, Brush = GrainTile.Brush });
+        // ImageBrush belongs to the window's Avalonia dispatcher.
+        _grainTile ??= new ImageBrush(GrainTile.Create())
+        {
+            Stretch = Stretch.None, Opacity = WindowMaterialPolicy.GrainOpacity,
+        };
+        drawing.Children.Add(new GeometryDrawing { Geometry = rectangle, Brush = _grainTile });
         return new DrawingBrush
         {
             Drawing = drawing, TileMode = TileMode.Tile, Stretch = Stretch.None,
@@ -395,12 +401,8 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
     private static class GrainTile
     {
         internal const int Size = 128;
-        internal static readonly IBrush Brush = new ImageBrush(Create())
-        {
-            Stretch = Stretch.None, Opacity = WindowMaterialPolicy.GrainOpacity,
-        };
 
-        private static WriteableBitmap Create()
+        internal static WriteableBitmap Create()
         {
             var bitmap = new WriteableBitmap(new PixelSize(Size, Size), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
             var pixels = new int[Size];
