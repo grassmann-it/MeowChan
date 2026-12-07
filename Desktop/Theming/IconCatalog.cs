@@ -2,6 +2,7 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
+using Serilog;
 using static MeowChan.Desktop.Controls.WorkspaceIcons;
 
 namespace MeowChan.Desktop.Theming;
@@ -34,6 +35,10 @@ internal static class IconCatalog
 
     private static readonly Dictionary<string, Definition> Glyphs = new()
     {
+        // Feather paths scaled from the 24-unit viewBox into the centered 16 DIP raster.
+        ["activity"] = new("M14.67,8 L12,8 L10,14 L6,2 L4,8 L1.33,8"),
+        ["hard-drive"] = new("M14.67,8 H1.33 M3.63,3.41 L1.33,8 V12 A1.33,1.33 0 0 0 2.67,13.33 H13.33 A1.33,1.33 0 0 0 14.67,12 V8 "
+            + "L12.37,3.41 A1.33,1.33 0 0 0 11.17,2.67 H4.83 A1.33,1.33 0 0 0 3.63,3.41 Z M4,10.67 L4.01,10.67 M6.67,10.67 L6.68,10.67"),
         [Close] = new("M4,4 L12,12 M12,4 L4,12"),
         [CloseSmall] = new("M1.5,1.5 L8.5,8.5 M8.5,1.5 L1.5,8.5", SmallClass),
         // Three dots as very short round-capped strokes, so they scale with the stroke weight like every other icon.
@@ -82,8 +87,14 @@ internal static class IconCatalog
         ["filter-add"] = ("plus", "M 8,3 L 8,13 M 3,8 L 13,8")
     };
 
+    internal static (string Role, string Data)? FindInlineGlyph(string key)
+    {
+        if (Inline.TryGetValue(key, out var glyph)) return glyph;
+        return FindGlyph(key) is { } definition ? (key, definition.Data) : null;
+    }
+
     internal static (string Role, string Data) InlineGlyph(string key) =>
-        Inline.TryGetValue(key, out var glyph) ? glyph : (key, Glyph(key).Data);
+        FindInlineGlyph(key) ?? throw new ArgumentOutOfRangeException(nameof(key), key, "Unknown icon role.");
 
     internal static IReadOnlyCollection<string> GlyphRoles => Glyphs.Keys;
     internal static IEnumerable<string> Roles => FeatherRoles.Concat(Glyphs.Keys.Where(role => !FeatherRoles.Contains(role)))
@@ -91,8 +102,12 @@ internal static class IconCatalog
     internal static bool Contains(string role) => FeatherRoles.Contains(role) || Glyphs.ContainsKey(role)
         || role is ChevronsLeft or ChevronsRight;
     internal static bool HasFeatherMask(string role) => FeatherRoles.Contains(role);
-    internal static Definition Glyph(string role) => Glyphs.TryGetValue(role, out Definition? definition)
-        ? definition : throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown icon role.");
+    internal static Definition? FindGlyph(string role) => Glyphs.GetValueOrDefault(role);
+    internal static Definition Glyph(string role) => FindGlyph(role)
+        ?? throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown icon role.");
+
+    internal static void WarnUnknownRole(string role, string presentation) =>
+        Log.Warning("Unknown icon role {Role} for {Presentation}.", role, presentation);
 
     internal static string Role(string key) => key switch
     {

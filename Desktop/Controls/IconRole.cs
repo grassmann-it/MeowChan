@@ -28,7 +28,12 @@ internal sealed class IconRole : AvaloniaObject
         {
             if (GetGlyph(path) is { } glyph) FollowGlyph(path, glyph);
         });
-        NameProperty.Changed.AddClassHandler<PathIcon>((icon, _) => Follow(icon, null));
+        NameProperty.Changed.AddClassHandler<PathIcon>((icon, _) =>
+        {
+            if (GetName(icon) is { } role && !IconCatalog.Contains(role))
+                IconCatalog.WarnUnknownRole(role, "path icon");
+            Follow(icon, null);
+        });
     }
 
     public static string? GetName(Control control) => control.GetValue(NameProperty);
@@ -38,13 +43,19 @@ internal sealed class IconRole : AvaloniaObject
 
     internal static void FollowGlyph(Path path, string glyph)
     {
-        var definition = IconCatalog.InlineGlyph(glyph);
+        if (IconCatalog.FindInlineGlyph(glyph) is not { } definition)
+        {
+            IconCatalog.WarnUnknownRole(glyph, "inline vector");
+            return;
+        }
         Follow(path, definition.Role, () => GeometryFor(glyph, definition.Data));
     }
 
     internal static Geometry GeometryFor(string glyph)
     {
-        return GeometryFor(glyph, IconCatalog.InlineGlyph(glyph).Data);
+        if (IconCatalog.FindInlineGlyph(glyph) is { } definition) return GeometryFor(glyph, definition.Data);
+        IconCatalog.WarnUnknownRole(glyph, "inline vector");
+        return new StreamGeometry();
     }
 
     private static Geometry GeometryFor(string glyph, string data)

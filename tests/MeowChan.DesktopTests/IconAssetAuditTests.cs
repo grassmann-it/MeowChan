@@ -13,6 +13,15 @@ public sealed class IconAssetAuditTests
     {
         string[] roles = IconCatalog.GlyphRoles.Where(WorkspaceIcons.IsChevron).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(["chevron-down", "chevron-left", "chevron-right", "chevron-up"], roles);
+        AssertCentered(roles);
+    }
+
+    [Fact]
+    public void TransferAndStorageRolesAreCenteredInTheirSourceRaster() =>
+        AssertCentered(["activity", "hard-drive"]);
+
+    private static void AssertCentered(IEnumerable<string> roles)
+    {
         const int scale = 16;
         const int size = 16;
         using SKPaint paint = new()
