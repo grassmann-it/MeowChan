@@ -63,6 +63,8 @@ public partial class MainWindow
             if (bottom)
             {
                 WorkspaceContentGrid.Children.Remove(WorkspaceInspector);
+                WorkspaceBody.RowDefinitions.Add(new RowDefinition(new GridLength(0)));
+                WorkspaceBody.RowDefinitions.Add(new RowDefinition(new GridLength(0)));
                 Grid.SetRow(WorkspaceInspector, 3);
                 Grid.SetColumn(WorkspaceInspector, 0);
                 Grid.SetColumnSpan(WorkspaceInspector, 1);
@@ -73,6 +75,8 @@ public partial class MainWindow
                 _downloadsDetailsFullHeight = false;
                 _downloadsDetailsDrag = null;
                 WorkspaceBody.Children.Remove(WorkspaceInspector);
+                WorkspaceBody.RowDefinitions.RemoveAt(3);
+                WorkspaceBody.RowDefinitions.RemoveAt(2);
                 Grid.SetRow(WorkspaceInspector, 0);
                 WorkspaceContentGrid.Children.Add(WorkspaceInspector);
             }
@@ -93,16 +97,21 @@ public partial class MainWindow
         DataGrid list = DownloadList(DownloadsTabs.SelectedIndex == 1);
         _downloadsDetailsAvailable = Math.Max(0, WorkspaceBody.Bounds.Height - DownloadsIntakeSection.Bounds.Height
             - DownloadsIntakeSection.Margin.Bottom);
+        double rowHeight = list.RowHeight;
+        if (IsDownloadsWatcherTab && DownloadsWatcherList.ContainerFromIndex(0) is Control { Bounds.Height: > 0 } watcher)
+            rowHeight = watcher.Bounds.Height;
+        if (!double.IsFinite(rowHeight) || rowHeight <= 0) rowHeight = tableHeaderHeight;
         _downloadsDetailsListMinimum = DetailsDockRules.ListMinimum(
             Math.Max(DownloadsListHeader.Bounds.Height, DownloadsResultsHeader.Bounds.Height),
-            IsDownloadsWatcherTab ? 0 : tableHeaderHeight, list.RowHeight, _config.DownloadsDetailsListRows);
+            IsDownloadsWatcherTab ? 0 : tableHeaderHeight, rowHeight, _config.DownloadsDetailsListRows);
         var wish = _downloadsDetailsDrag ?? (_config.DownloadsDetailsDockSize, _config.DownloadsDetailsDockHeight);
         DetailsDockFit fit = bottom
             ? DetailsDockRules.Fit(wish.Item1, wish.Item2, _downloadsDetailsFullHeight, _downloadsDetailsAvailable, _downloadsDetailsListMinimum)
             : default;
         bool bar = bottom && !fit.ListHidden && fit.Effective == DetailsDockSize.Bar;
         bool focusContent = bar && !_downloadsDetailsBar && (InspectorPreviewSlot.IsKeyboardFocusWithin
-            || InspectorPreviewHeader.IsKeyboardFocusWithin || DownloadsWatcherInspector.IsKeyboardFocusWithin
+            || InspectorPreviewHeader.IsKeyboardFocusWithin || InspectorProblemsBody.IsKeyboardFocusWithin
+            || DownloadsWatcherInspector.IsKeyboardFocusWithin
             || DownloadsWatcherActions.IsKeyboardFocusWithin);
         bool focusList = fit.ListHidden && WorkspaceContentGrid.IsKeyboardFocusWithin && !WorkspaceInspector.IsKeyboardFocusWithin;
         bool barChanged = _downloadsDetailsBar != bar;
@@ -115,7 +124,7 @@ public partial class MainWindow
             if (bar)
             {
                 InspectorMediaSettings.Flyout?.Hide();
-                InspectorPreviewHeader.IsVisible = InspectorPreviewSlot.IsVisible = false;
+                InspectorPreviewHeader.IsVisible = InspectorPreviewSlot.IsVisible = InspectorProblemsBody.IsVisible = false;
                 DownloadsWatcherInspector.IsVisible = DownloadsWatcherActions.IsVisible = false;
             }
             UpdateInspectorPreviewVisibility();
@@ -128,8 +137,11 @@ public partial class MainWindow
         rows[1].Height = fit.ListHidden ? new GridLength(0) : GridLength.Star;
         WorkspaceContentGrid.IsVisible = !fit.ListHidden;
         double grip = bottom && !fit.ListHidden ? Math.Min(DetailsDockRules.Grip, fit.Height) : 0;
-        rows[2].Height = new GridLength(grip);
-        rows[3].Height = new GridLength(Math.Max(0, fit.Height - grip));
+        if (bottom)
+        {
+            rows[2].Height = new GridLength(grip);
+            rows[3].Height = new GridLength(Math.Max(0, fit.Height - grip));
+        }
         DownloadsDetailsGrip.IsVisible = grip > 0;
         DownloadsDetailsControls.IsVisible = bottom;
         DownloadsDetailsCollapse.IsVisible = bottom && !fit.ListHidden;
@@ -176,6 +188,41 @@ public partial class MainWindow
             return;
         }
         SetDownloadsDetailsSize(DetailsDockRules.Next(_downloadsDetailsFit.Effective, _downloadsDetailsAvailable, _downloadsDetailsListMinimum));
+    }
+
+    private static readonly string[] DownloadsDetailsSizeCommands =
+        ["details.size.larger", "details.size.smaller", "details.size.full"];
+
+    private bool CanSizeDownloadsDetails => _selectedPage == WorkspacePage.Downloads && _downloadsDetailsAtBottom
+        && WorkspaceInspector.IsEffectivelyVisible && !_largeReaderOpen && (_gallery == null || _gallerySuspended);
+
+    private bool RunDownloadsDetailsSizeCommand(string command)
+    {
+        if (!CanSizeDownloadsDetails) return false;
+        if (command == "details.size.full" || _downloadsDetailsFullHeight && command == "details.size.smaller")
+            ToggleDownloadsDetailsFull();
+        else if (!_downloadsDetailsFullHeight)
+        {
+            bool larger = command == "details.size.larger";
+            DetailsDockSize next = DetailsDockRules.Step(_downloadsDetailsFit.Effective, larger, _downloadsDetailsAvailable,
+                _downloadsDetailsListMinimum, out bool full);
+            if (full) ToggleDownloadsDetailsFull();
+            else SetDownloadsDetailsSize(next);
+        }
+        return true;
+    }
+
+    private bool RouteDownloadsDetailsSizeKey(KeyEventArgs e)
+    {
+        if (!CanSizeDownloadsDetails || CommandRouter.HasOpenPopup(this)
+            || CommandRouter.IsNativeInput(e.Source, e.Key)) return false;
+        foreach (string command in DownloadsDetailsSizeCommands)
+        {
+            if (!DownloadsMatches(e, command)) continue;
+            e.Handled = RunDownloadsDetailsSizeCommand(command);
+            return e.Handled;
+        }
+        return false;
     }
 
     private bool ResizeDownloadsDetailsByKey(Key key)

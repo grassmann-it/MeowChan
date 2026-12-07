@@ -163,7 +163,7 @@ public sealed class EffectiveShortcutBindings
     private static long _nextVersion;
     /// <summary>Revision of the default table. Raise it, and list the command in
     /// <see cref="DefaultChangedInRevision"/>, whenever a default gesture is added to or changed on a command.</summary>
-    public const int DefaultsRevision = 43;
+    public const int DefaultsRevision = 44;
     /// <summary>Command ids that existed in an earlier build and were removed on purpose.
     /// A saved binding for one is dead data, not a typo: <see cref="Build"/> skips it without an issue and the next save drops it
     /// (<see cref="ShortcutBindingsSection.WithoutRetired"/>). A truly unknown id is still reported and kept. The defaults revision does not change.</summary>
@@ -178,6 +178,7 @@ public sealed class EffectiveShortcutBindings
     /// saved binding can date from any earlier revision (including frozen "add another shortcut" lists).</summary>
     private static readonly IReadOnlyDictionary<string, int> DefaultChangedInRevision = new Dictionary<string, int>(StringComparer.Ordinal)
     {
+        ["details.size.larger"] = 44, ["details.size.smaller"] = 44, ["details.size.full"] = 44,
         [CommandCatalog.BooruSelectResult] = 43, [CommandCatalog.BooruRevealPreview] = 43,
         ["post-bookmarks.open-manager"] = 42,
         ["archive.refresh"] = 41, ["archive.post-link"] = 41,

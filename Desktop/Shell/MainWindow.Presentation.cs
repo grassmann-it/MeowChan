@@ -63,6 +63,12 @@ public partial class MainWindow
         InitializeInspectorActions();
         InitializeDownloadsDetailsDock();
         InspectorLayout.SizeChanged += OnInspectorSizeChanged;
+        InspectorTabStatistics.SizeChanged += (_, e) => { if (e.WidthChanged) RefreshInspectorCondensedStatistics(); };
+        InspectorProblemsChip.SizeChanged += (_, e) => { if (e.WidthChanged) RefreshInspectorCondensedStatistics(); };
+        InspectorInfoStorage.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBlock.TextProperty) RefreshInspectorCondensedStatistics();
+        };
         ApplyWorkspacePreferences();
         InitializeWindowPreferences();
         InstallMacMenu();
@@ -490,6 +496,8 @@ public partial class MainWindow
         if (IsDownloadsWatcherTab)
         {
             RefreshInspectorThreadInfo(null);
+            InspectorMediaShowAll.IsVisible = false;
+            InspectorMediaSection.IsVisible = false;
             InspectorSelection.IsVisible = false;
             InspectorInfoBody.IsVisible = InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible =
                 InspectorPreviewSlot.IsVisible = _inspectorPostsWanted = false;
@@ -536,9 +544,14 @@ public partial class MainWindow
         if (selected == null) LocalizeInspectorEmptyState();
         InspectorSelection.IsVisible = selected != null;
         RefreshInspectorPreviews(selected, single);
-        RefreshInspectorThreadInfo(single && InspectorInfoBody.IsVisible ? selected as ThreadRow : null);
+        if (single && InspectorInfoBody.IsVisible && selected is ThreadRow infoThread)
+            RefreshInspectorThreadInfo(infoThread);
+        else if (!single || selected is not ThreadRow threadWithFacts || _inspectorThreadInfoKey?.Thread.Watch != threadWithFacts.WatchId
+            || _inspectorThreadInfoKey?.Thread.Thread != threadWithFacts.Snapshot.Id)
+            RefreshInspectorThreadInfo(null);
         if (selected == null)
         {
+            InspectorMediaSection.IsVisible = false;
             InspectorActionRow.IsVisible = false;
             BindInspectorCopyValues(null, null, null);
             RefreshInspectorOptions([], 0, false);
@@ -550,7 +563,8 @@ public partial class MainWindow
         RefreshInspectorLocalActions(single ? selected as ThreadRow : null);
         WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (_inspectorSourceDetailsOpen || !isThread));
         InspectorMediaSection.IsVisible = isThread || problems.Length > 0;
-        InspectorProgress.IsVisible = InspectorProgressBar.IsVisible = isThread;
+        InspectorProgressBar.IsVisible = isThread;
+        if (!isThread) _inspectorStatsParts = [];
         InspectorStatusChip.IsVisible = single;
         InspectorBrowserAction.IsEnabled = InspectorOpenBrowserButton.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy;
 
@@ -614,6 +628,7 @@ public partial class MainWindow
         string stats = Texts.T("detail.statistics", saved, selected, Math.Max(0, selected - saved), queued, active);
         string availability = excluded > 0 ? Texts.T("detail.knownMedia", known, excluded) : Texts.T("detail.knownOnly", known);
         SetInspectorText(InspectorProgress, stats);
+        _inspectorStatsParts = stats.Split(" · ", StringSplitOptions.RemoveEmptyEntries);
         InspectorProgressBar.Value = selected == 0 ? 0 : Math.Min(100, 100d * saved / selected);
         if (AutomationProperties.GetName(InspectorProgressBar) != stats) AutomationProperties.SetName(InspectorProgressBar, stats);
         SetInspectorTip(InspectorProgressBar, availability + Environment.NewLine + Texts.T("detail.knownHint"));

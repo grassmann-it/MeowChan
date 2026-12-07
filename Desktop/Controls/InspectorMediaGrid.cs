@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Collections;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -33,6 +34,8 @@ internal sealed class InspectorMediaGrid : ListBox
     private ThumbnailDecodeGate? _gate;
     private bool _paused = true;
     private GalleryEntryKey? _pendingFocus;
+    private bool _singleRow;
+    private double _stripCellSize;
 
     protected override Type StyleKeyOverride => typeof(ListBox);
     internal event Action<GalleryEntry, ListBoxItem>? OpenRequested;
@@ -46,9 +49,16 @@ internal sealed class InspectorMediaGrid : ListBox
         ItemsSource = _entries;
         ItemsPanel = new FuncTemplate<Panel?>(() => _panel);
         ItemTemplate = new FuncDataTemplate<GalleryEntry>((_, _) => new Tile(this), supportsRecycling: true);
+        AddHandler(PointerWheelChangedEvent, (_, e) =>
+        {
+            if (_singleRow && !e.Handled && e.KeyModifiers == KeyModifiers.None
+                && this.FindDescendantOfType<ScrollViewer>() is { } viewer
+                && StripWheel.TryScroll(viewer, e.Delta, _stripCellSize)) e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         ContainerPrepared += (_, e) =>
         {
             SetTileName(e.Container, e.Index);
+            SizeStripCell(e.Container);
             if (_pendingFocus is { } key && (uint)e.Index < (uint)_entries.Count && _entries[e.Index].EntryKey == key)
                 Dispatcher.UIThread.Post(() => FinishTileFocus(e.Index, key), DispatcherPriority.Loaded);
         };
@@ -94,6 +104,50 @@ internal sealed class InspectorMediaGrid : ListBox
 
     internal void FitSquareCellsToViewport() => _panel.FitSquareCells = true;
 
+    internal void SetFilmstrip(bool singleRow, double contentHeight)
+    {
+        double cellSize = Math.Clamp(contentHeight - 22, 32, _panel.ColumnWidth);
+        if (_singleRow == singleRow && (!singleRow || _stripCellSize == cellSize)) return;
+        bool switchPanel = _singleRow != singleRow;
+        bool hadFocus = IsKeyboardFocusWithin;
+        int previous = SelectedIndex;
+        _stripCellSize = cellSize;
+        _singleRow = singleRow;
+        if (switchPanel)
+        {
+            ItemsPanel = singleRow
+                ? new FuncTemplate<Panel?>(() => new VirtualizingStackPanel { Orientation = Orientation.Horizontal })
+                : new FuncTemplate<Panel?>(() => _panel);
+            ScrollViewer.SetHorizontalScrollBarVisibility(this, singleRow ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
+            ScrollViewer.SetVerticalScrollBarVisibility(this, singleRow ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Visible);
+            ScrollViewer.SetAllowAutoHide(this, singleRow);
+        }
+        foreach (Control container in GetRealizedContainers()) SizeStripCell(container);
+        UpdateVideoTransportHeight();
+        if (switchPanel && previous >= 0)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_singleRow != singleRow || SelectedIndex != previous || !IsEffectivelyVisible) return;
+                ScrollIntoView(previous);
+                if (hadFocus && (IsKeyboardFocusWithin || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is null))
+                    FocusItem(previous);
+            }, DispatcherPriority.Loaded);
+    }
+
+    private void SizeStripCell(Control container)
+    {
+        container.Width = _singleRow ? _stripCellSize : double.NaN;
+        container.Height = _singleRow ? _stripCellSize : double.NaN;
+    }
+
+    private void UpdateVideoTransportHeight()
+    {
+        if (VideoTransportHost is { } host)
+            host.MinHeight = !_singleRow && VideoController != null
+                && _entries.Any(entry => entry is { Kind: SavedMediaKind.Video, Asset.PreviewOnly: false })
+                ? ReaderInlineVideoSlot.ReservedTransportHeight : 0;
+    }
+
     internal void SetTileSize(int size)
     {
         _panel.ColumnWidth = size + 4;
@@ -119,9 +173,7 @@ internal sealed class InspectorMediaGrid : ListBox
         }
         else if (prefix < count)
             _entries.AddRange(entries.Skip(prefix).Take(count - prefix));
-        if (VideoTransportHost is { } host)
-            host.MinHeight = VideoController != null && _entries.Any(entry => entry is { Kind: SavedMediaKind.Video, Asset.PreviewOnly: false })
-                ? ReaderInlineVideoSlot.ReservedTransportHeight : 0;
+        UpdateVideoTransportHeight();
         RefreshTileNames();
     }
 
@@ -169,7 +221,8 @@ internal sealed class InspectorMediaGrid : ListBox
     {
         if ((uint)index >= (uint)_entries.Count) return;
         SelectedIndex = index;
-        _panel.RequestCellInView(index);
+        if (_singleRow) ScrollIntoView(index);
+        else _panel.RequestCellInView(index);
         if (ContainerFromIndex(index) is { } known)
         {
             _pendingFocus = null;
@@ -217,7 +270,7 @@ internal sealed class InspectorMediaGrid : ListBox
         };
         if (direction is { } target)
         {
-            int index = _panel.NavigationIndex(target, Math.Max(0, SelectedIndex));
+            int index = _singleRow ? FilmstripIndex(target) : _panel.NavigationIndex(target, Math.Max(0, SelectedIndex));
             if (index >= 0) FocusItem(index);
             e.Handled = true;
         }
@@ -229,6 +282,23 @@ internal sealed class InspectorMediaGrid : ListBox
                 return;
             if (e.Key != Key.Enter || InspectPostRequested?.Invoke(entry) != true) OpenRequested?.Invoke(entry, origin);
         }
+    }
+
+    private int FilmstripIndex(NavigationDirection direction)
+    {
+        if (_entries.Count == 0) return -1;
+        int current = Math.Max(0, SelectedIndex);
+        int page = Math.Max(1, (int)(Bounds.Width / _stripCellSize));
+        return Math.Clamp(direction switch
+        {
+            NavigationDirection.First => 0,
+            NavigationDirection.Last => _entries.Count - 1,
+            NavigationDirection.Left => current - 1,
+            NavigationDirection.Right => current + 1,
+            NavigationDirection.PageUp => current - page,
+            NavigationDirection.PageDown => current + page,
+            _ => current
+        }, 0, _entries.Count - 1);
     }
 
     private void OnTileTapped(object? sender, TappedEventArgs e)

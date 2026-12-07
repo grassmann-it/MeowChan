@@ -60,6 +60,35 @@ internal static class InspectorPostMediaLayout
             : new Rect(0, 0, width, FitHeight(width, aspects[0], maxHeight));
     }
 
+    internal static IReadOnlyList<InspectorMediaCell> ArrangeInline(IReadOnlyList<double?> aspects, double width, double height,
+        int stripLimit, Func<int, bool> isVideo)
+    {
+        if (aspects.Count == 0 || width <= 0 || height <= 0) return Array.Empty<InspectorMediaCell>();
+        List<InspectorMediaCell> cells = new();
+        int largeCount = aspects.Count == 2 ? 2 : 1;
+        double columnWidth = Math.Max(0, (width - Gap * (largeCount - 1)) / largeCount);
+        double x = 0;
+        for (int i = 0; i < largeCount; i++)
+        {
+            double aspect = aspects[i] ?? (isVideo(i) ? DefaultVideoAspect : DefaultAspect);
+            double fittedWidth = Math.Min(columnWidth, height * aspect);
+            cells.Add(new(i, new Rect(x, 0, fittedWidth, fittedWidth / aspect), 0));
+            x += fittedWidth + Gap;
+        }
+        if (aspects.Count > 2)
+        {
+            Rect large = cells[0].Bounds;
+            AddStrip(cells, aspects.Count, Math.Min(width, Math.Max(large.Width, StripTileMaximum)),
+                StripTileMaximum, stripLimit, large.Height);
+            for (int i = 1; i < cells.Count; i++)
+                if (isVideo(i)) cells[i] = cells[i] with { Bounds = FitVideo(cells[i].Bounds, aspects[i]) };
+        }
+        return cells;
+    }
+
+    internal static double InlineHeight(double viewport, double header, int percent) =>
+        Math.Max(0, viewport - header) * percent / 100;
+
     internal static IReadOnlyList<InspectorMediaCell> ArrangeInPane(int count, Size available, int stripLimit)
     {
         if (count == 0 || available.Width <= 0 || available.Height <= 0) return Array.Empty<InspectorMediaCell>();

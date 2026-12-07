@@ -315,7 +315,7 @@ public partial class MainWindow
         InspectorOpeningPost? opening = result?.Projection.Opening;
         InspectorRecentList.SetSpoilerMode(spoilers);
         InspectorRecentList.SetQuoteLines(_config.InspectorQuoteLines);
-        InspectorRecentList.SetExcerptLines(_config.InspectorExcerptLines);
+        InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);
         InspectorRecentList.SetMediaLimits(_config.InspectorMediaHeightPercent, _config.InspectorMediaStrip);
         InspectorRecentPosts.IsVisible = opening != null || result?.Projection.Recent.Count > 0;
         InspectorRecentPostList.PostPlacement? restore = null;

@@ -314,11 +314,32 @@ public partial class MainWindow
         RefreshWorkspaceInspector();
     }
 
+    private bool InspectorCompactContent => DetailsDockRules.Density(InspectorPreviewSlot.Bounds.Height) == DetailsDockDensity.Line;
+    private int InspectorExcerptLineCount => InspectorCompactContent ? 1 : _config.InspectorExcerptLines;
+
+    private void ApplyInspectorContentDensity()
+    {
+        bool compact = InspectorCompactContent;
+        InspectorMediaGrid.SetFilmstrip(compact, InspectorPreviewSlot.Bounds.Height);
+        InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);
+        InspectorProblemsBody.Classes.Set("compact-contents", compact);
+        Panel retryHost = compact ? InspectorTabProblemActions : InspectorProblemBodyActions;
+        MoveInspectorControl(InspectorMediaRetryButton, retryHost);
+        InspectorTabProblemActions.IsVisible = compact && InspectorProblemsBody.IsVisible;
+        InspectorNextStep.IsVisible = !compact;
+    }
+
     private void UpdateInspectorPreviewVisibility()
     {
         if (!_workspaceInitialized) return;
         if (CanShowInspectorPreviews()) _workspaceRefresh?.Request();
         else PauseInspectorPreviews();
+    }
+
+    private void OnInspectorDockPlacementChoiceChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (InspectorDockSizeSettings != null)
+            InspectorDockSizeSettings.IsVisible = InspectorPreviewPlacementChoice.SelectedIndex != (int)ThreadPreviewPlacement.Right;
     }
 
     private void OnInspectorMediaSettingsOpening(object? sender, EventArgs e)
@@ -330,6 +351,14 @@ public partial class MainWindow
             Texts.T("detail.previewPlacementAuto"), Texts.T("detail.previewPlacementRight"), Texts.T("detail.previewPlacementBottom")
         };
         InspectorPreviewPlacementChoice.SelectedIndex = (int)_config.ThreadPreviewPlacement;
+        InspectorDockSizeSettings.IsVisible = _config.ThreadPreviewPlacement != ThreadPreviewPlacement.Right;
+        InspectorDockSizeLabel.Text = Texts.T("detail.dock.sizeSetting");
+        InspectorDockSizeChoice.ItemsSource = Enum.GetValues<DetailsDockSize>().Select(DownloadsDetailsSizeLabel).ToArray();
+        InspectorDockSizeChoice.SelectedIndex = (int)_config.DownloadsDetailsDockSize;
+        InspectorDockRowsLabel.Text = Texts.T("detail.dock.listRows");
+        InspectorDockRows.Minimum = Config.DownloadsDetailsListRowsMinimum;
+        InspectorDockRows.Maximum = Config.DownloadsDetailsListRowsMaximum;
+        InspectorDockRows.Value = _config.DownloadsDetailsListRows;
         InspectorStartupTabLabel.Text = Texts.T("detail.startupTab");
         InspectorStartupTabChoice.ItemsSource = new[]
         {
@@ -381,6 +410,10 @@ public partial class MainWindow
             || quoteLines != decimal.Truncate(quoteLines) || replyRefs != decimal.Truncate(replyRefs)
             || InspectorTileSize.Value is not decimal size || posts != decimal.Truncate(posts) || count != decimal.Truncate(count)
             || size != decimal.Truncate(size) || !InspectorMediaApply.IsEnabled) return;
+        if (InspectorDockSizeChoice.SelectedIndex is < 0 or > (int)DetailsDockSize.Custom
+            || InspectorDockRows.Value is not decimal listRows || listRows != decimal.Truncate(listRows)) return;
+        DetailsDockSize dockSize = (DetailsDockSize)InspectorDockSizeChoice.SelectedIndex;
+        bool dockSizeChanged = dockSize != _config.DownloadsDetailsDockSize;
         InspectorSplitMode splitMode = (InspectorSplitMode)InspectorSplitModeChoice.SelectedIndex;
         ThreadPreviewPlacement oldPlacement = _config.ThreadPreviewPlacement;
         ThreadPreviewPlacement placement = (ThreadPreviewPlacement)InspectorPreviewPlacementChoice.SelectedIndex;
@@ -393,8 +426,14 @@ public partial class MainWindow
         InspectorMediaApply.IsEnabled = false;
         try
         {
+            if (_pendingDownloadsDetailsDock != null) await FlushWindowPreferencesAsync();
             await _session.SaveViewPreferencesAsync(config =>
             {
+                if (placement != ThreadPreviewPlacement.Right)
+                {
+                    config.DownloadsDetailsDockSize = dockSize;
+                    config.DownloadsDetailsListRows = (int)listRows;
+                }
                 PresentationProfile layout = config.GetLayoutProfile(profile);
                 layout.InspectorSplitModeOverride = splitMode;
                 if (oldStartup != startup && startup == InspectorDetailTab.Last && currentTab != InspectorDetailTab.Problems)
@@ -428,8 +467,13 @@ public partial class MainWindow
                     if (UseNarrowInspectorVisibility) _workspaceNarrowInspectorVisible = wasOpen;
                     else _workspaceInspectorVisible = wasOpen;
                 }
-                UpdateWorkspaceLayout();
             }
+            if (placement != ThreadPreviewPlacement.Right && dockSizeChanged)
+            {
+                _downloadsDetailsFullHeight = false;
+                if (dockSize != DetailsDockSize.Bar) _downloadsDetailsLastExpanded = dockSize;
+            }
+            UpdateWorkspaceLayout();
             ConfigureInspectorSplitMedia();
             RefreshWorkspaceInspector();
             if (!InspectorMediaSettings.IsEffectivelyVisible || !InspectorMediaSettings.Focus(NavigationMethod.Tab))
@@ -538,6 +582,7 @@ public partial class MainWindow
     private void RefreshInspectorMedia(InspectorThreadStamp stamp, CompiledPostFilters filters)
     {
         InspectorMediaGrid.SetTileSize(_config.InspectorTileSize);
+        ApplyInspectorContentDensity();
         if (_inspectorMediaStamp == stamp && !_inspectorMediaNeedsRead && _inspectorMediaOnly == InspectorMediaOnly)
         {
             if (_inspectorMediaRead == null) ApplyInspectorMediaEntries();
