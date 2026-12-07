@@ -378,9 +378,15 @@ internal sealed class InspectorRecentPostList : ListBox
             AnchorCorrections++;
             scroll.Offset = new Vector(scroll.Offset.X, scroll.Offset.Y + actual - anchor.Top);
         }
-        if (anchor.Focused != null && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() == null
-            && ContainerFromIndex(FindIndex(anchor.Focused)) is { } focused && IsInViewport(focused, viewport))
-            focused.Focus();
+        if (anchor.Focused is not { } focusId) return;
+        var posts = _posts;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(posts, _posts) || !viewport.IsEffectivelyVisible
+                || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() != null) return;
+            if (ContainerFromIndex(FindIndex(focusId)) is { } focused && IsInViewport(focused, viewport))
+                focused.Focus();
+        }, DispatcherPriority.Loaded);
     }
 
     internal bool TryRevealPost(string id)

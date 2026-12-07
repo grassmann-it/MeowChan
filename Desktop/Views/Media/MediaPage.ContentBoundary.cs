@@ -130,6 +130,7 @@ namespace MeowChan.Desktop
                     return BooruPreviewTreatment.Hide;
 
                 BooruContentProfileSnapshot profile = ReadLocalMediaContentProfile();
+                Interlocked.Increment(ref _booruCatalogReads);
                 BooruCatalogSnapshot catalog = store.Read();
                 if (catalog.TryGetPost(post)?.Post is not { } claim
                     || !catalog.CheckContent(claim, profile.Filter).IsAllowed

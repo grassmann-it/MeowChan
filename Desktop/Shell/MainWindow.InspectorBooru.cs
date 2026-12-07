@@ -14,7 +14,7 @@ namespace MeowChan;
 public partial class MainWindow
 {
     internal readonly record struct InspectorBooruStamp(BooruContentProfileSnapshot Profile, bool Privacy,
-        long ProfileWrite, long Rating, long Observations, long ExternalRevision);
+        long ProfileWrite, long Rating, long Observations, long ObservationSignal, long ExternalRevision);
 
     internal sealed class InspectorBooruDecision(ResourceId thread, InspectorBooruStamp stamp)
     {
@@ -26,7 +26,7 @@ public partial class MainWindow
     }
 
     private BooruWorkspaceContent _inspectorBooruContent = null!;
-    private InspectorBooruDecision? _inspectorBooruDecision;
+    private volatile InspectorBooruDecision? _inspectorBooruDecision;
     private CancellationTokenSource? _inspectorBooruRead;
     private long _inspectorObservationGeneration;
     private int _inspectorObservationRefreshPending;
@@ -36,7 +36,8 @@ public partial class MainWindow
         var content = _inspectorBooruContent;
         var catalog = _session.LocalMediaCatalog;
         return new(content.Snapshot, content.PreviewPrivacyEnabled, _session.InspectorProfileGeneration,
-            catalog?.LocalRatingRevision ?? 0, Interlocked.Read(ref _inspectorObservationGeneration),
+            catalog?.LocalRatingRevision ?? 0, catalog?.ObservationsInProgressRevision ?? 0,
+            Interlocked.Read(ref _inspectorObservationGeneration),
             _session.PhotoHashContentGeneration);
     }
 
@@ -100,7 +101,7 @@ public partial class MainWindow
     private void OnInspectorBooruObservationChanged()
     {
         Interlocked.Increment(ref _inspectorObservationGeneration);
-        if (Volatile.Read(ref _inspectorBooruDecision) == null
+        if (_inspectorBooruDecision == null
             || Interlocked.Exchange(ref _inspectorObservationRefreshPending, 1) != 0) return;
         Dispatcher.UIThread.Post(() =>
         {

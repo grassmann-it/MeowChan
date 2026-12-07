@@ -31,6 +31,32 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaPageContentBoundaryTests
 {
     [Fact]
+    public void InspectorWorkerChecksCurrentRulesEvenWhenTheCatalogIsWarm() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temporary = new();
+        ConfigureWindow(temporary.Path);
+        GalleryEntry[] entries = await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Explicit, BooruPostClaimRating.Explicit);
+        await using DesktopSessionHost session = CreateSession(temporary.Path);
+        await using MainWindow window = await ShowWindowAsync(session);
+        ResourceId thread = entries[1].Key.Thread;
+        BooruContentProfileSnapshot published = session.LocalMediaContent.Snapshot;
+
+        Assert.Equal(BooruPreviewTreatment.Show, await Read());
+        Assert.Equal(BooruPreviewTreatment.Show, await Read());
+        long written = session.InspectorProfileGeneration;
+        await Task.Run(() => SetCeiling(new BooruContentProfileStore(session.ProfileLeaseForTests),
+            session.ProfileLeaseForTests, BooruPostClaimRating.General));
+        Assert.NotEqual(written, session.InspectorProfileGeneration);
+        // Keep the published rules deliberately old, as they can be between the atomic write and notification.
+        Assert.Same(published, session.LocalMediaContent.Snapshot);
+        Assert.Equal(BooruPreviewTreatment.Hide, await Read());
+
+        Task<BooruPreviewTreatment> Read() => Task.Run(() => session.ReadInspectorBooruTreatment(
+            thread, published, privacy: false, BooruComponentDispatcher.Cancellation));
+    });
+
+    [Fact]
     public void LocalBooruPrivacyDismissesVisibleAndPendingMediaHoverBeforeMasking() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
