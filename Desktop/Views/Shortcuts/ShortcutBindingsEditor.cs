@@ -61,7 +61,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     private readonly CheckBox _grouped = new() { Name = "ShortcutsGrouped", IsChecked = true };
     private readonly ToggleButton _conflicts = new() { Name = "ShortcutsConflicts" };
     // The conflict count as a status badge (the toggle around it only carries the "conflicts only" filter and its keyboard focus).
-    private readonly Border _conflictBadge = new() { Classes = { "workspace-status" } };
+    private readonly Border _conflictBadge = new() { Classes = { "workspace-status", "status-pill" } };
     private readonly TextBlock _conflictText = new() { Classes = { "workspace-status" }, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap };
     // The context hints as one secondary-text strip: a plain line each, a leading key ("Esc  ...") as a keycap plus its text.
     private readonly StackPanel _notes = new() { Name = "ShortcutsNotes", Spacing = 4 };

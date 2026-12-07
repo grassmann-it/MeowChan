@@ -59,6 +59,11 @@ internal sealed class CapCenteredText : AvaloniaObject
             if (ReferenceEquals(layout, _layout) && height == _height) return;
             _layout = layout;
             _height = height;
+            if (layout.TextLines.Count != 1)
+            {
+                _offset.Y = 0;
+                return;
+            }
             var typeface = new Typeface(_text.FontFamily, _text.FontStyle, _text.FontWeight, _text.FontStretch);
             _offset.Y = (Math.Max(height, layout.Height) + TitleBarMonitorPanel.CapHeight(typeface, _text.FontSize)) / 2
                 - layout.Baseline;

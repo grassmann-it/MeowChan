@@ -618,7 +618,7 @@ public partial class PluginsPage
         TextBlock text = RepairText(Texts.T(BundledRepairPresentation.StatusKey(status)));
         AutomationProperties.SetAutomationId(text, automationId);
         Border badge = new() { Child = text, HorizontalAlignment = HorizontalAlignment.Left,
-            Classes = { "workspace-status" },
+            Classes = { "workspace-status", "status-pill" },
             [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.Chip"), [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control") };
         string? tone = status switch
         {

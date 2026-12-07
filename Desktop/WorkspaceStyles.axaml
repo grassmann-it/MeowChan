@@ -1772,7 +1772,7 @@
     <Style Selector="Border.workspace-status-chip SelectableTextBlock">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" />
     </Style>
-    <Style Selector="Border.workspace-status-chip > :is(TextBlock), Border.workspace-status > :is(TextBlock), Border.chip-badge TextBlock.chip-label, Border.chip-position TextBlock">
+    <Style Selector="Border.workspace-status-chip > :is(TextBlock), Border.status-pill > :is(TextBlock), Border.chip-badge TextBlock.chip-label, Border.chip-position TextBlock">
         <Setter Property="TextAlignment" Value="Center" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="controls:CapCenteredText.Enabled" Value="True" />

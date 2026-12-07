@@ -196,6 +196,10 @@ public sealed class DownloadsWatcherPolishTests
     public void ThreadHeaderBoundsStayFixedThroughCheckAndDownload() => DownloadWindowFixture.Run(fixture =>
     {
         DesktopThreadEntry entry = DownloadWindowFixture.Thread(1);
+        entry = entry with { Snapshot = entry.Snapshot with
+        {
+            Work = new ThreadWorkSnapshot(entry.Snapshot.Url, WorkIntent.Watching, ThreadSourceStateValue.Active, null, false, [])
+        } };
         fixture.ShowThreads([entry], 1);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
@@ -213,7 +217,8 @@ public sealed class DownloadsWatcherPolishTests
         Border pill = fixture.Find<Border>("InspectorStatusChip");
         TextBlock label = fixture.Find<TextBlock>("InspectorStatus");
         double initialWidth = AssertPill();
-        string? initialStatus = fixture.Find<TextBlock>("InspectorStatus").Text;
+        string? initialStatus = label.Text;
+        Assert.Equal(Texts.T("work.watching"), initialStatus);
         string? initialProgress = fixture.Find<TextBlock>("InspectorProgress").Text;
 
         fixture.ShowThreads([entry with
@@ -221,18 +226,21 @@ public sealed class DownloadsWatcherPolishTests
             Snapshot = entry.Snapshot with
             {
                 Activity = ThreadActivity.Checking,
+                Work = null,
                 Title = string.Join(" ", Enumerable.Repeat("Long thread title", 10))
             }
         }]);
         Assert.False(fixture.Find<Button>("InspectorCheckButton").IsEnabled);
         Assert.NotEqual(initialStatus, fixture.Find<TextBlock>("InspectorStatus").Text);
+        Assert.Equal(Texts.T("status.checking"), label.Text);
         AssertBounds(initial, Measure(), names);
         AssertPill();
 
         fixture.ShowThreads([entry with
         {
-            Snapshot = entry.Snapshot with { Activity = ThreadActivity.Downloading, KnownMedia = 123456789, CompletedMedia = 12345678 }
+            Snapshot = entry.Snapshot with { Activity = ThreadActivity.Downloading, Work = null, KnownMedia = 123456789, CompletedMedia = 12345678 }
         }], 1);
+        Assert.Equal(Texts.T("status.downloading"), label.Text);
         Assert.NotEqual(initialProgress, fixture.Find<TextBlock>("InspectorProgress").Text);
         AssertBounds(initial, Measure(), names);
         Assert.NotEqual(initialWidth, AssertPill());
@@ -248,16 +256,51 @@ public sealed class DownloadsWatcherPolishTests
             double outerWidth = pill.Padding.Left + pill.Padding.Right + pill.BorderThickness.Left + pill.BorderThickness.Right;
             Assert.InRange(pill.Bounds.Width - outerWidth - label.TextLayout.Width, -1, 1);
             Assert.True(pill.Bounds.Width < fixture.Find<Panel>("InspectorStatusSlot").Bounds.Width);
-            Assert.Equal(pill.Padding.Left, pill.Padding.Right);
-            Assert.Equal(TextAlignment.Center, label.TextAlignment);
-            var typeface = new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch);
-            double capCenter = label.TranslatePoint(default, pill)!.Value.Y + label.TextLayout.Baseline
-                + Math.Min(0, label.Bounds.Height - label.TextLayout.Height) / 2
-                - TitleBarMonitorPanel.CapHeight(typeface, label.FontSize) / 2;
-            Assert.InRange(capCenter - pill.Bounds.Height / 2, -.5, .5);
+            AssertCenteredStatusText(pill, label);
             return pill.Bounds.Width;
         }
     });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SharedStatusBadgesCenterTheirLabelsInBothThemes(bool dark) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Border[] pills =
+        [
+            new() { Classes = { "workspace-status-chip", "workspace-status-warning" }, Child = new SelectableTextBlock { Text = "Watching" } },
+            new() { Classes = { "workspace-status", "status-pill" }, Child = new TextBlock { Text = "Checking" } },
+            WorkspaceChips.CreateBadge("StatusBadge", "Downloading", compact: true)
+        ];
+        StackPanel content = new();
+        foreach (Border pill in pills)
+        {
+            pill.Width = 160;
+            content.Children.Add(pill);
+        }
+        Window window = new() { RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light, Content = content };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            foreach (Border pill in pills)
+                AssertCenteredStatusText(pill, Assert.IsAssignableFrom<TextBlock>(pill.Child));
+        }
+        finally { window.Close(); }
+    });
+
+    private static void AssertCenteredStatusText(Border pill, TextBlock label)
+    {
+        Assert.Equal(pill.Padding.Left, pill.Padding.Right);
+        Assert.Equal(TextAlignment.Center, label.TextAlignment);
+        var typeface = new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch);
+        double capCenter = label.TranslatePoint(default, pill)!.Value.Y + label.TextLayout.Baseline
+            + Math.Min(0, label.Bounds.Height - label.TextLayout.Height) / 2
+            - TitleBarMonitorPanel.CapHeight(typeface, label.FontSize) / 2;
+        Assert.InRange(capCenter - pill.Bounds.Height / 2, -.5, .5);
+    }
 
     private static Rect BoundsIn(Control control, MainWindow window)
     {
