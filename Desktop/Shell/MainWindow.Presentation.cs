@@ -568,7 +568,11 @@ public partial class MainWindow
         RefreshInspectorLocalActions(single ? selected as ThreadRow : null);
         InspectorMediaSection.IsVisible = isThread || problems.Length > 0;
         InspectorProgressBar.IsVisible = isThread;
-        if (!isThread) (_inspectorStatsParts, _inspectorStatsShort) = ([], null);
+        if (!isThread)
+        {
+            _inspectorStatsParts = [];
+            _inspectorStatsShort = null;
+        }
         InspectorStatusChip.IsVisible = single;
         InspectorBrowserAction.IsEnabled = InspectorOpenBrowserButton.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy;
 
