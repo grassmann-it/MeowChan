@@ -34,7 +34,7 @@ public sealed partial class TaggingPage
         Name = "TaggingPanelHandle", Width = MediaPage.HandleWidth, IsVisible = false,
         ResizeDirection = GridResizeDirection.Columns, ResizeBehavior = GridResizeBehavior.PreviousAndNext
     };
-    private readonly ContentControl _leadingPanelSlot = new() { IsVisible = false, Margin = new Thickness(0, 0, WorkspaceMetrics.Space8, 0) };
+    private readonly SidebarToggleGroup _panelSlot = new() { Name = "TaggingSidebarToggles" };
     private readonly ToggleButton _panelToggle = new() { Name = "TaggingPanelToggle" };
     private readonly ReaderMediaFollowThrottle _panelThrottle = new();
     private readonly HeldKeyLatch _panelFavoriteKey = new();
@@ -169,24 +169,6 @@ public sealed partial class TaggingPage
     private void UpdatePanelToggle(MediaPageLayout layout)
     {
         _panelToggle.IsChecked = _panelEnabled;
-        bool left = layout.PanelSide == MediaPanelSide.Left;
-        if (left != _leadingPanelSlot.IsVisible)
-        {
-            bool focused = _panelToggle.IsKeyboardFocusWithin;
-            if (left)
-            {
-                _listPresentation.Items.Remove(_panelToggle);
-                _leadingPanelSlot.Content = _panelToggle;
-            }
-            else
-            {
-                _leadingPanelSlot.Content = null;
-                _listPresentation.Items.Add(_panelToggle);
-            }
-            _leadingPanelSlot.IsVisible = left;
-            _panelToggle.TabIndex = left ? _group.TabIndex - 1 : _columnsButton.TabIndex + 2;
-            if (focused && _panelToggle.IsEffectivelyVisible) _panelToggle.Focus();
-        }
         if (_panelIconSide != layout.PanelSide)
         {
             _panelIconSide = layout.PanelSide;
@@ -199,9 +181,7 @@ public sealed partial class TaggingPage
         string? gesture = CommandCatalog.ShortcutTooltipDisplay(PanelCommand, "tagging");
         string tip = ReaderMediaSidebarRules.HeaderText(name, gesture ?? string.Empty,
             _panelTooNarrow ? Texts.T("media.layout.panel.collapsed", PanelMinimumWidth) : string.Empty);
-        AutomationProperties.SetName(_panelToggle, name);
-        AutomationProperties.SetHelpText(_panelToggle, tip);
-        ToolTip.SetTip(_panelToggle, tip);
+        _panelSlot.Describe(_panelToggle, name, tip);
     }
 
     private double PanelMinimumWidth => Math.Max(_host.Config.MediaPanelMinimumPageWidth,

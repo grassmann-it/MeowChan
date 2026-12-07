@@ -19,6 +19,7 @@ internal sealed class SidebarToggleGroup : StackPanel
     public SidebarToggleGroup()
     {
         Orientation = Orientation.Horizontal;
+        HorizontalAlignment = HorizontalAlignment.Right;
         IsVisible = false;
         VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetControlTypeOverride(this, AutomationControlType.Group);
@@ -51,17 +52,18 @@ internal sealed class SidebarToggleGroup : StackPanel
 
     private void OnSegmentsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (e.OldItems != null)
+        if (e.Action != NotifyCollectionChangedAction.Move && e.OldItems != null)
             foreach (ToggleButton segment in e.OldItems)
             {
                 segment.PropertyChanged -= OnSegmentPropertyChanged;
                 _descriptions.Remove(segment);
             }
-        if (e.NewItems != null)
+        if (e.Action != NotifyCollectionChangedAction.Move && e.NewItems != null)
             foreach (ToggleButton segment in e.NewItems)
             {
                 segment.Classes.Add("segment");
                 segment.Classes.Add("toolbar-toggle");
+                segment.Classes.Add("sidebar-toggle");
                 segment.PropertyChanged += OnSegmentPropertyChanged;
             }
         UpdateJoints();
@@ -73,19 +75,23 @@ internal sealed class SidebarToggleGroup : StackPanel
         if (e.Property == ToggleButton.IsCheckedProperty && sender is ToggleButton segment
             && _descriptions.TryGetValue(segment, out var description)) UpdateDescription(segment, description);
     }
-    // The segment edges match the earlier shared SidebarToggleGroup treatment.
     private void UpdateJoints()
     {
-        bool joined = Children.Count == 2 && Children[0].IsVisible && Children[1].IsVisible;
-        bool visible = false;
+        int first = -1, last = -1;
         for (int i = 0; i < Children.Count; i++)
         {
-            visible |= Children[i].IsVisible;
-            Classes classes = Children[i].Classes;
-            classes.Set("segment-first", joined && i == 0);
-            classes.Set("segment-last", joined && i == 1);
-            classes.Set("segment-single", !joined);
+            if (!Children[i].IsVisible) continue;
+            if (first < 0) first = i;
+            last = i;
         }
-        IsVisible = visible;
+        for (int i = 0; i < Children.Count; i++)
+        {
+            Classes classes = Children[i].Classes;
+            classes.Set("segment-first", first != last && i == first);
+            classes.Set("segment-middle", Children[i].IsVisible && i > first && i < last);
+            classes.Set("segment-last", first != last && i == last);
+            classes.Set("segment-single", first == last && i == first);
+        }
+        IsVisible = first >= 0;
     }
 }

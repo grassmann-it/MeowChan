@@ -50,8 +50,12 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         Assert.Equal(3, groups["ReaderSettingsOpen"]); Assert.Equal(3, groups["ReaderThreadOpen"]); Assert.Equal(3, groups["ReaderThreadInfoOpen"]);
         Assert.All(items.Skip(11), item => Assert.Equal(4, Group(item)));
         Assert.Equal(4, GroupsOf(all, groups).Zip(GroupsOf(all, groups).Skip(1)).Count(pair => pair.First != pair.Second));
-        Assert.Equal(["ArchiveThreadListToggle", "ReaderMediaSidebarToggle"], items[^1].Elements().Select(Name));
-        Assert.Equal("Right", items[^1].Attributes().Single(att => att.Name.LocalName == "ActionToolBar.PanelSlot").Value);
+        XElement slot = Assert.Single(items.Where(item => item.Attributes().Any(att => att.Name.LocalName == "ActionToolBar.PanelSlot")));
+        Assert.Same(items[^1], slot);
+        Assert.Equal("SidebarToggleGroup", slot.Name.LocalName);
+        Assert.Equal(["ArchiveThreadListToggle", "ReaderMediaSidebarToggle"], slot.Elements().Select(Name));
+        Assert.Equal("Right", slot.Attributes().Single(att => att.Name.LocalName == "ActionToolBar.PanelSlot").Value);
+        Assert.Equal("Never", slot.Attributes().Single(att => att.Name.LocalName == "ToolBar.OverflowMode").Value);
     }
 
     private static int[] GroupsOf(string[] names, Dictionary<string, int> groups) => names.Select(name => groups[name]).ToArray();

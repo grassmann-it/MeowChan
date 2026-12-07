@@ -35,9 +35,13 @@ public sealed class BooruMediaSidebarTests
         Resize(window, 1280);
         ToggleButton media = ById<ToggleButton>(view, "BooruMediaToggle");
         ToggleButton tags = ById<ToggleButton>(view, "BooruGalleryTagsToggle");
+        var slot = Assert.IsType<SidebarToggleGroup>(media.Parent);
+        Assert.Equal(new Control[] { tags, media }, slot.Children);
+        Assert.Same(slot, Assert.IsType<StackPanel>(slot.Parent).Children[^1]);
         Assert.True(media.IsEffectivelyVisible && media.IsChecked == true);
         Assert.True(Sidebar(view).IsEffectivelyVisible);
         Assert.False(tags.IsEffectivelyVisible);
+        ToolbarGapPatternTests.AssertJoinedToggleClasses(media.Classes, "segment-single");
         double right = In(media, view).Right;
 
         view.SetResultView(BooruResultView.Grid, save: false);
@@ -48,6 +52,8 @@ public sealed class BooruMediaSidebarTests
         Assert.False(media.IsEffectivelyVisible);
         Assert.False(Sidebar(view).IsEffectivelyVisible);
         Assert.True(tags.IsEffectivelyVisible && tags.IsChecked == true);
+        Assert.Same(slot, tags.Parent);
+        ToolbarGapPatternTests.AssertJoinedToggleClasses(tags.Classes, "segment-single");
         Assert.InRange(Math.Abs(In(tags, view).Right - right), 0, 1);
         ContextGestures.Click(tags);
         Assert.False(tags.IsChecked);

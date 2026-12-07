@@ -103,6 +103,8 @@ public sealed class MediaBooruModeTests : IDisposable
             const string walk = "media.toolbar.queue-walk", tagging = "media.toolbar.tagging-page";
             var group = Assert.IsType<SidebarToggleGroup>(page.BooruModeButton.Parent);
             Assert.Same(group, page.PanelToggleButton.Parent);
+            Assert.Same(group, page.ToolbarRow.Children[^1]);
+            Assert.Equal(new Control[] { page.BooruModeButton, page.PanelToggleButton }, group.Children);
             foreach (WorkView view in WorkViewSetting.All)
             {
                 page.ApplyWorkView(view, viewChanged: true);
@@ -118,6 +120,14 @@ public sealed class MediaBooruModeTests : IDisposable
                 Assert.Contains(walk, overflow);
                 Assert.Equal(Array.IndexOf(overflow, walk) + 1, Array.IndexOf(overflow, tagging));
             }
+
+            page.ApplyLayout(page.PageLayout with { PanelSide = MediaPanelSide.Left, TagListSide = MediaTagListSide.Right }, save: false);
+            Assert.Same(group, page.ToolbarRow.Children[^1]);
+            Assert.Equal(new Control[] { page.PanelToggleButton, page.BooruModeButton }, group.Children);
+            Assert.Equal("panel-left", page.PanelToggleIconKey);
+            Assert.Equal("panel-right", IconButtons.KeyOf(page.BooruModeButton));
+            ToolbarGapPatternTests.AssertJoinedToggleClasses(page.PanelToggleButton.Classes, "segment-first");
+            ToolbarGapPatternTests.AssertJoinedToggleClasses(page.BooruModeButton.Classes, "segment-last");
 
             Assert.True(WorkViewPolicy.Get("media.selection.queue").OverflowOrder < WorkViewPolicy.Get("media.selection.tag").OverflowOrder);
             Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve("media.selection.queue", WorkView.Simple));

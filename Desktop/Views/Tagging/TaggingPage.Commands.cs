@@ -86,8 +86,9 @@ public sealed partial class TaggingPage
             ActionToolBar.SetGroup(item, 1);
             _actions.Items.Add(item);
         }
-        ActionToolBar.SetPanelSlot(_panelToggle, ToolBarPanelSlot.Right);
-        _listPresentation.Items.Add(_panelToggle);
+        _panelSlot.Children.Add(_panelToggle);
+        ActionToolBar.SetPanelSlot(_panelSlot, ToolBarPanelSlot.Right);
+        _listPresentation.Items.Add(_panelSlot);
         InitializePanel();
 
         // Keep tab order local to the header across its wrapped lines.

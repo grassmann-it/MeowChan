@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -18,7 +19,7 @@ namespace MeowChan.Desktop;
 // and no queue write exists in this path.
 internal sealed partial class GalleryViewer
 {
-    private readonly Button _tagInputButton = new() { Name = "GalleryTagInputOpen", Classes = { "command-icon", "gallery-toolbar-action" }, IsVisible = false };
+    private readonly ToggleButton _tagInputButton = new() { Name = "GalleryTagInputOpen", Classes = { "command-icon", "gallery-toolbar-action" }, IsVisible = false };
 
     /// <summary>The way back to the tag input (tests and smokes).</summary>
     internal Button TagInputButton => _tagInputButton;
@@ -36,11 +37,15 @@ internal sealed partial class GalleryViewer
     /// </summary>
     internal bool CanOpenTagInputNow => CanReopenTagInput && _tagNames != null && CanRequestFavorite;
 
-    private void InitializeTagInputButton(Panel group)
+    private void InitializeTagInputButton()
     {
         ToolTip.SetShowOnDisabled(_tagInputButton, true);
-        group.Children.Add(_tagInputButton);
-        _tagInputButton.Click += (_, _) => ReopenTagInput();
+        _panelSlot.Children.Add(_tagInputButton);
+        _tagInputButton.Click += (_, _) =>
+        {
+            ReopenTagInput();
+            _tagInputButton.IsChecked = _tagPanelOpen;
+        };
     }
 
     /// <summary>
@@ -70,9 +75,7 @@ internal sealed partial class GalleryViewer
         content.AllowLabel = !_compactToolbar;
         _tagInputButton.Classes.Set("icon-only", _compactToolbar);
         string tip = CommandBindings.Tooltip("media.tags.edit", null, label);
-        AutomationProperties.SetName(_tagInputButton, label);
-        AutomationProperties.SetHelpText(_tagInputButton, tip);
         AutomationProperties.SetAcceleratorKey(_tagInputButton, CommandCatalog.ShortcutDisplay("media.tags.edit") ?? string.Empty);
-        ToolTip.SetTip(_tagInputButton, tip);
+        _panelSlot.Describe(_tagInputButton, label, tip);
     }
 }

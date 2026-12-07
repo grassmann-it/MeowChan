@@ -315,7 +315,10 @@
                                             desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.copy-urls"
                                             FontSize="{DynamicResource Workspace.Text.Meta}" ursa:ToolBar.OverflowMode="AsNeeded" ToolTip.ShowOnDisabled="True" />
                                     <ToggleButton x:Name="DownloadsColumnsButton" AutomationProperties.AutomationId="DownloadsColumnsButton" Classes="toolbar-toggle surface-toggle" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.columns" Content="Columns" ursa:ToolBar.OverflowMode="AsNeeded" FontSize="{DynamicResource Workspace.Text.Meta}" />
-                                    <ToggleButton x:Name="DetailsToggleButton" AutomationProperties.AutomationId="DetailsToggleButton" Classes="toolbar-toggle surface-toggle details-toggle" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.PanelSlot="Right" wv:WorkViewElement.Id="downloads.toolbar.details" Click="OnDetailsToggleClick" ursa:ToolBar.OverflowMode="Never" FontSize="{DynamicResource Workspace.Text.Meta}" />
+                                    <controls:SidebarToggleGroup x:Name="DownloadsSidebarToggles" desktop:ActionToolBar.Group="2"
+                                                                 desktop:ActionToolBar.PanelSlot="Right" ursa:ToolBar.OverflowMode="Never">
+                                        <ToggleButton x:Name="DetailsToggleButton" AutomationProperties.AutomationId="DetailsToggleButton" Classes="details-toggle" wv:WorkViewElement.Id="downloads.toolbar.details" Click="OnDetailsToggleClick" FontSize="{DynamicResource Workspace.Text.Meta}" />
+                                    </controls:SidebarToggleGroup>
                                 </desktop:ActionToolBar>
                             </Grid>
                         </Border>

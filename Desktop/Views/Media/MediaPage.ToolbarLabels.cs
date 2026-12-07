@@ -61,7 +61,7 @@ public sealed partial class MediaPage
             ApplyToolbarLabelTier(tier);
             // The optional sidebar words use surplus room after the search field has reached its preferred width.
             double search = tier == 0 ? MediaToolbarLayout.SearchMaxWidth : MediaToolbarLayout.SearchMinWidth;
-            _toolbarLabelNeeds[tier] = Math.Ceiling(search + MediaToolbarLayout.GroupGap + NaturalWidth(query) + NaturalWidth(order) + NaturalWidth(view) + NaturalWidth(_leadingSidebarToggles));
+            _toolbarLabelNeeds[tier] = Math.Ceiling(search + MediaToolbarLayout.GroupGap + NaturalWidth(query) + NaturalWidth(order) + NaturalWidth(view) + NaturalWidth(_sidebarToggles));
         }
         (_layoutButton.IsVisible, _layoutLabel.IsVisible) = layout;
         (_sort.ShowsPrefix, _sort.MinWidth, _sort.MaxWidth, _shuffle.IsVisible, _sortDirection.IsVisible) = sort;
@@ -69,7 +69,7 @@ public sealed partial class MediaPage
 
     private void ApplyToolbarLabelTier(int tier)
     {
-        _sidebarToggles.ShowLabels = _leadingSidebarToggles.ShowLabels = tier == 0;
+        _sidebarToggles.ShowLabels = tier == 0;
         _filters.LabelVisible = tier <= 1;
     }
 
@@ -82,19 +82,20 @@ public sealed partial class MediaPage
     private void ReapplyToolbarLabels(bool force = true)
     {
         UpdateSidebarTogglePlacement();
-        ((SidebarToggleGroup)_booruMode.Parent!).Describe(_booruMode, Texts.T("media.tagList"), Texts.T("media.tagList.tip", PlatformKeyNames.Alt()));
-        ((SidebarToggleGroup)_panelToggle.Parent!).Describe(_panelToggle, CommandCatalog.Label(MediaPanelKeys.ToggleCommandId),
+        _sidebarToggles.Describe(_booruMode, Texts.T("media.tagList"), Texts.T("media.tagList.tip", PlatformKeyNames.Alt()));
+        _sidebarToggles.Describe(_panelToggle, CommandCatalog.Label(MediaPanelKeys.ToggleCommandId),
             CommandBindings.Tooltip(MediaPanelKeys.ToggleCommandId, PanelHint()));
         string key = Texts.Language + _layout.PanelSide + _layout.TagListSide;
         if (!force && key == _labelsKey) return;
         _labelsKey = key;
-        // The tag list is a tag icon (the media panel keeps its half-frame icon), so the two switches differ even when their labels are hidden.
-        const string tagsIcon = "tag";
+        string tagsIcon = _layout.TagListSide == MediaTagListSide.Left ? "panel-left" : "panel-right";
         if (IconButtons.KeyOf(_booruMode) != tagsIcon)
         {
             IconButtons.Record(_booruMode, tagsIcon);
             _tagsLabelContent.SetIcon(CommandBindings.NamedIcon(tagsIcon));
         }
+        _tagsLabelContent.TextFirst = _layout.TagListSide == MediaTagListSide.Right;
+        _mediaLabelContent.TextFirst = _layout.PanelSide == MediaPanelSide.Right;
         _tagsLabelContent.Apply(Texts.T("media.toolbar.tagsLabel"));
         _mediaLabelContent.Apply(Texts.T("media.toolbar.mediaLabel"));
         InvalidateToolbarLabelNeeds();
