@@ -18,13 +18,16 @@ namespace MeowChan;
 
 public sealed partial class MediaPage
 {
-    private async Task<string?> ReadMediaMenuMd5Async(MediaLibraryEntry entry)
+    private Task<string?> ReadMediaMenuMd5Async(MediaLibraryEntry entry) => Task.Run(async () =>
     {
-        MediaAssetReference? asset = await MediaSourceMenu.ReadAssetAsync(entry, OpenManifestAsync, _lifetime);
+        MediaAssetReference? asset = await MediaSourceMenu.ReadAssetAsync(entry, OpenManifestAsync, _lifetime).ConfigureAwait(false);
         if (MediaSourceMenu.Md5(asset) is { } digest) return digest;
         return entry.Presence == MediaLibraryPresence.Missing
-            ? MediaSourceMenu.Md5(null, await ReadMediaAttachmentAsync(entry, _lifetime)) : null;
-    }
+            ? MediaSourceMenu.Md5(null, await ReadMediaAttachmentAsync(entry, _lifetime).ConfigureAwait(false)) : null;
+    }, _lifetime);
+
+    private static bool IsMd5Original(MediaLibraryEntry entry) =>
+        entry is { Presence: MediaLibraryPresence.Present, Variant: "original", Directory: not null, AssetId: not null };
 
     private async Task<string?> ReadBatchMd5Async(MediaLibraryEntry entry, CancellationToken token)
     {
@@ -76,19 +79,23 @@ public sealed partial class MediaPage
     private void AddMd5BatchItems(List<Control> items, MediaMenuSession session, IReadOnlyList<MediaLibraryEntry> selection,
         Func<Func<Task>, Task> run)
     {
-        if (TopLevel.GetTopLevel(this) is not MainWindow { CanOfferMd5Batch: true } window) return;
-        static bool IsOriginal(MediaLibraryEntry entry) =>
-            entry is { Presence: MediaLibraryPresence.Present, Variant: "original", Directory: not null, AssetId: not null };
-        void Add(string key, Func<IEnumerable<MediaLibraryEntry>> entries)
+        if (TopLevel.GetTopLevel(this) is not MainWindow { CanOfferMd5Batch: true } window || _filterOptions is not { } options) return;
+        long revision = _filterOptionsRevision;
+        bool Current() => _filterOptions != null && revision == _filterOptionsRevision && window.CanOfferMd5Batch;
+        void Add(string key, Func<Task<IReadOnlyList<MediaLibraryEntry>>> originals)
         {
-            items.Add(MediaMenuBuilder.ContextItem(session, key, () => window.OpenMd5BatchAsync(entries()
-                .Where(IsOriginal)
-                .ToArray(), ReadBatchMd5Async, _lifetime),
-                () => window.CanOfferMd5Batch, run, icon: "search"));
+            items.Add(MediaMenuBuilder.ContextItem(session, key, async () =>
+            {
+                if (!Current()) return;
+                IReadOnlyList<MediaLibraryEntry> entries = await originals();
+                if (Current() && session.IsCurrent) await window.OpenMd5BatchAsync(entries, ReadBatchMd5Async, _lifetime);
+            }, Current, run, icon: "search"));
         }
 
-        if (selection.Any(IsOriginal)) Add("booru.md5.batch.selected", () => selection);
-        if (_snapshot is { } snapshot && BoundaryVisibleEntries(snapshot.Entries).Any(IsOriginal))
-            Add("booru.md5.batch.all", () => _snapshot is { } current ? BoundaryVisibleEntries(current.Entries) : []);
+        if (selection.Any(IsMd5Original))
+            Add("booru.md5.batch.selected", () => Task.Run<IReadOnlyList<MediaLibraryEntry>>(
+                () => selection.Where(IsMd5Original).ToArray(), _lifetime));
+        if (options.Md5Originals.Count > 0)
+            Add("booru.md5.batch.all", () => Task.FromResult(_filterOptions!.Md5Originals));
     }
 }

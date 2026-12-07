@@ -331,19 +331,23 @@ public sealed partial class MediaPage : UserControl
     /// </summary>
     internal Task ActivateAsync(bool rebuild = false)
     {
+        bool restoreFilterOptions = _filterOptionsHidden;
+        _filterOptionsHidden = false;
         RefreshContentBoundary();
         RefreshUserData();
         UpdateSearchTip();
         RefreshTagQueue(load: true);
         // A known change may have happened after the in-flight build read its inputs.
-        if (_building != null && !rebuild) return BuildTask;
-        return BuildTask = BuildAsync(force: false, refresh: !rebuild);
+        Task build = _building != null && !rebuild ? BuildTask : (BuildTask = BuildAsync(force: false, refresh: !rebuild));
+        return restoreFilterOptions ? Task.WhenAll(build, RestoreFilterOptionsAsync()) : build;
     }
 
     private void SetSnapshot(MediaLibrarySnapshot snapshot, int? providerEntries = null)
     {
+        bool changed = !ReferenceEquals(_snapshot, snapshot);
         _snapshot = snapshot;
         _providerEntries = providerEntries ?? CountProviderEntries(snapshot);
+        if (changed) InvalidateFilterOptions();
         if (_providerEntries > 0 && _booruPreviewPolicy == null) WarmBooruCatalog();
         else PrepareBooruPreviews();
     }
@@ -569,29 +573,22 @@ public sealed partial class MediaPage : UserControl
         private readonly Lazy<(IReadOnlyList<MediaLibraryEntry> Entries, int Hidden)> _visible;
         private readonly Lazy<MediaLibraryPresentIndex> _index;
         private readonly Lazy<ILookup<ResourceId, MediaLibraryEntry>> _byThread;
-        private readonly Lazy<SourceFacet[]> _sourceFacets;
-        private readonly bool _hasBoundary;
         private readonly MediaContentBoundary? _boundary;
 
         internal PresentIndexHolder(MediaLibrarySnapshot snapshot, MediaContentBoundary? boundary)
         {
             Snapshot = snapshot;
-            _hasBoundary = boundary != null;
             _boundary = boundary;
             _visible = new(() => boundary?.Apply(snapshot.Entries) ?? (snapshot.Entries, 0));
             _index = new(() => new MediaLibraryPresentIndex(Visible.Entries));
             _byThread = new(() => Visible.Entries.ToLookup(entry => entry.Thread));
-            _sourceFacets = new(() => BuildSourceFacets(Visible.Entries));
         }
 
         internal MediaLibrarySnapshot Snapshot { get; }
         internal MediaContentBoundary? Boundary => _boundary;
         internal (IReadOnlyList<MediaLibraryEntry> Entries, int Hidden) Visible => _visible.Value;
-        internal bool NeedsBoundaryRead => _hasBoundary && !_visible.IsValueCreated;
+        internal bool NeedsBoundaryRead => _boundary != null && !_visible.IsValueCreated;
         internal MediaLibraryPresentIndex Index => _index.Value;
-        internal void PrepareSourceFacets() => _ = _sourceFacets.Value;
-        internal bool HasSourceFacets => _sourceFacets.IsValueCreated;
-        internal IReadOnlyList<SourceFacet> SourceFacets => HasSourceFacets ? _sourceFacets.Value : [];
         /// <summary>P-058: the admitted occurrences by thread, made once per index when a tag delta first needs them (MediaPage.RasterRows.cs).</summary>
         internal ILookup<ResourceId, MediaLibraryEntry> ByThread => _byThread.Value;
     }
@@ -657,6 +654,7 @@ public sealed partial class MediaPage : UserControl
         long revision = NextFilterRevision();
         PresentInputs inputs = CapturePresentInputs() with { KeepView = keepView };
         inputs = inputs with { TagBase = CaptureTagBase(inputs) };
+        Lazy<FilterOptions>? filterOptions = CaptureFilterOptions(inputs.Holder);
         RefreshThreadMedia(inputs.CollectionMembers is null ? inputs.Filter : null);
         // Even a warm Booru catalog read probes the filesystem.
         if (!background && inputs.ResolveAlbum is null && (long)inputs.All.Count + (inputs.ManagedSource?.Count ?? 0) < BackgroundPresentEntries && inputs.Holder?.NeedsBoundaryRead != true
@@ -665,7 +663,11 @@ public sealed partial class MediaPage : UserControl
         {
             _presentPending = false;
             PresentTask = Task.CompletedTask;
-            ApplyPresent(inputs, ComputePresent(inputs, CancellationToken.None));
+            PresentResult result = ComputePresent(inputs, CancellationToken.None);
+            // A small synchronous presentation must not wait on a worker that is restoring its options.
+            if (filterOptions != null)
+                PublishFilterOptions(filterOptions, filterOptions.IsValueCreated ? filterOptions.Value : new FilterOptions(inputs.Holder!.Visible.Entries));
+            ApplyPresent(inputs, result);
             NotePublished(revision);
             return;
         }
@@ -681,19 +683,24 @@ public sealed partial class MediaPage : UserControl
         if ((boundaryChanged || newCollectionCheck) && _tiles.Count != 0)
         {
             // Retire the old rows and sidebar before the worker reads the newly restricted catalog or album.
-            PresentInputs cleared = inputs with { All = [], Holder = null, KeepView = false, TagBase = null };
+            PresentInputs cleared = inputs with
+            {
+                All = [], Holder = null, KeepView = false, TagBase = null, ManagedSource = null,
+                SourceTags = null, PageTerms = null, OrientationMatches = null, SelectedPositions = []
+            };
             ApplyPresent(cleared, ComputePresent(cleared, CancellationToken.None,
                 cleared.ResolveAlbum is null ? null : new ScopedAlbumMembers([], 0)));
         }
-        PresentTask = PresentInBackgroundAsync(inputs, presenting, ++PresentRunCount, revision);
+        PresentTask = PresentInBackgroundAsync(inputs, presenting, ++PresentRunCount, revision, filterOptions);
     }
 
-    private async Task PresentInBackgroundAsync(PresentInputs inputs, CancellationTokenSource presenting, int run, long revision)
+    private async Task PresentInBackgroundAsync(PresentInputs inputs, CancellationTokenSource presenting, int run, long revision,
+        Lazy<FilterOptions>? filterOptions)
     {
         try
         {
             Func<int, CancellationToken, Task>? gate = PresentGate;
-            PresentResult result = await Task.Run(async () =>
+            var (result, options) = await Task.Run(async () =>
             {
                 ScopedAlbumMembers? album = null;
                 if (inputs.ResolveAlbum is { } resolve)
@@ -702,8 +709,10 @@ public sealed partial class MediaPage : UserControl
                     album = await resolve(admitted, hidden, presenting.Token).ConfigureAwait(false);
                 }
                 PresentResult computed = ComputePresent(inputs, presenting.Token, album);
+                presenting.Token.ThrowIfCancellationRequested();
+                FilterOptions? prepared = filterOptions?.Value;
                 if (gate != null) await gate(run, presenting.Token).ConfigureAwait(false);
-                return computed;
+                return (computed, prepared);
             }, presenting.Token);
             if (presenting.IsCancellationRequested || _lifetime.IsCancellationRequested || !ReferenceEquals(_presenting, presenting)
                 || !IsCurrentFilterRevision(revision))
@@ -712,6 +721,7 @@ public sealed partial class MediaPage : UserControl
                 return;
             }
             _presentPending = false;
+            PublishFilterOptions(filterOptions, options);
             ApplyPresent(inputs, result);
             NotePublished(revision);
         }
@@ -719,7 +729,12 @@ public sealed partial class MediaPage : UserControl
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "media.present"))
         {
             // Logged and shown; the grid keeps what it had.
-            if (ReferenceEquals(_presenting, presenting)) { _presentPending = false; UpdateStatus(); }
+            if (ReferenceEquals(_presenting, presenting))
+            {
+                if (ReferenceEquals(_filterOptionsWork, filterOptions)) _filterOptionsWork = null;
+                _presentPending = false;
+                UpdateStatus();
+            }
         }
         finally
         {
@@ -774,7 +789,6 @@ public sealed partial class MediaPage : UserControl
     private static PresentResult ComputePresent(PresentInputs input, CancellationToken token,
         ScopedAlbumMembers? album = null)
     {
-        input.Holder?.PrepareSourceFacets();
         // P-058: a change of the own tags alone is patched onto the published presentation when that is exact (MediaPage.RasterRows.cs).
         if (album is null && TryPatchTagDelta(input, input.RowStates, token) is { } patched) return patched;
         (IReadOnlyList<MediaLibraryEntry> all, int boundaryHidden) = input.Holder?.Visible ?? (input.All, 0);
@@ -960,8 +974,7 @@ public sealed partial class MediaPage : UserControl
         ViewKeep? keep = input.KeepView ? CaptureView() : null;
         MediaLibraryTileKey? focusedTile = input.KeepView ? CaptureTileFocus() : null;
         PresentCount++;
-        if (!ReferenceEquals(_optionsFor, _snapshot) && (input.Holder != null || _providerEntries == 0))
-            RenderSourceOptions();
+        RenderSourceOptions();
         CloseSelectionMenu();
         NoteRows(input, result);
         NoteTagDelta(input, result);
@@ -1678,7 +1691,7 @@ public sealed partial class MediaPage : UserControl
         Control origin = ResolveMenuOrigin(e.Source, row);
         if (row is not null)
         {
-            if (!_grid.Selection.SelectedItems.Contains(row)) _grid.SelectedItem = row;
+            if (!_grid.Selection.IsSelected(row.Index)) _grid.SelectedItem = row;
             (_grid.ContainerFromItem(row) as Control ?? origin).Focus(NavigationMethod.Pointer);
         }
         // MP5: a right click on empty grid space (no tile under the pointer) opens the layout menu, also while a tile is selected.
@@ -1743,7 +1756,7 @@ public sealed partial class MediaPage : UserControl
         if (_lifetime.IsCancellationRequested || !IsEffectivelyVisible) return;
         long revision = _mediaMenuRevision;
         long serial = ++_mediaMenuSerial;
-        HashSet<int> selection = _grid.Selection.SelectedIndexes.ToHashSet();
+        long selection = _selectionStamp;
         object? rows = _grid.ItemsSource;
         object? originData = origin.DataContext;
         ReaderMediaSidebar? menuSidebar = ReferenceEquals(origin, _panel?.Frame) ? _panel : null;
@@ -1751,7 +1764,7 @@ public sealed partial class MediaPage : UserControl
         bool Current() => !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible
             && revision == _mediaMenuRevision && serial == _mediaMenuSerial
             && (panel ? _panelShown && SamePanelTagTarget(row?.Entry, _panelRow?.Entry)
-                : selection.SetEquals(_grid.Selection.SelectedIndexes) && ReferenceEquals(rows, _grid.ItemsSource))
+                : selection == _selectionStamp && ReferenceEquals(rows, _grid.ItemsSource))
             && origin.IsAttachedToVisualTree() && origin.IsEffectivelyVisible
             && ReferenceEquals(originData, origin.DataContext);
 
@@ -1771,7 +1784,7 @@ public sealed partial class MediaPage : UserControl
             });
             AddMd5BatchItems(blankItems, blank, [], RunBlank);
             blankItems.AddRange(LayoutMenuItems());
-            if (QueueGroupMenu(blank, _tiles.Select(tile => tile.Entry).ToArray(), RunBlank) is { } blankGroups) blankItems.Add(blankGroups);
+            if (QueueGroupMenu(blank, _shown, RunBlank) is { } blankGroups) blankItems.Add(blankGroups);
             ContextMenu blankMenu = new() { ItemsSource = blankItems };
             if (keyboard) blankMenu.Placement = PlacementMode.BottomEdgeAlignedLeft;
             blank.Invalidated += () => blankMenu.Close();
@@ -1992,13 +2005,12 @@ public sealed partial class MediaPage : UserControl
         try { queue = read(); }
         catch (Exception error) when (error is InvalidDataException or IOException or ObjectDisposedException) { return null; }
         if (queue is not { Groups.Count: > 0 }) return null;
-        MediaLibraryEntry[] frozen = entries.ToArray();
         List<Control> choices = new();
         foreach (TagQueueGroup group in queue.Groups.OrderBy(item => item.Order))
         {
             string groupId = group.Id;
             choices.Add(MediaMenuBuilder.ContextItem(session, "media.queue.group:" + groupId, group.Name,
-                () => AddEntriesToQueueInGroupAsync(frozen, groupId),
+                () => AddEntriesToQueueInGroupAsync(entries, groupId),
                 () => AddToTagQueueInGroup != null && !_selectionBusy,
                 run, MediaMenuReasons.Unavailable, MenuIcon("media.queue.add")));
         }
@@ -2113,10 +2125,14 @@ public sealed partial class MediaPage : UserControl
         _lifetimeSource.Dispose();
         _pageKeyContext.Dispose();
         InvalidateSharedMediaMenu();
+        _filterOptionsWork = null;
+        _filterOptions = null;
+        _optionsFor = null;
         _filterChipRowMenu?.Dispose();
         EndMediaStamp();
         _nameFilter.CancelPendingQuery();
         _building?.Cancel();
+        _presenting?.Cancel();
         EndBooruModeLifetime();
         Texts.Changed -= OnLanguageChanged;
         _occurrences?.Close();

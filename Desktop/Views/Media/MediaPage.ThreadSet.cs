@@ -22,9 +22,6 @@ public sealed partial class MediaPage
     /// </summary>
     internal const int ThreadSetTipTitles = 10;
 
-    // The title of every thread of the index, built once per snapshot when a tip first asks for it.
-    private MediaLibrarySnapshot? _threadTitlesFor;
-    private Dictionary<ResourceId, string>? _threadTitles;
     private ResourceId? _mediaCountThread;
     private MediaLibrarySnapshot? _mediaCountIndex;
     private ThreadMediaPositions? _threadMedia;
@@ -59,9 +56,12 @@ public sealed partial class MediaPage
         ThreadMediaPositions? media;
         try
         {
-            await using ArchiveReader reader = await _openReader(token);
-            ArchivedThreadView? view = await reader.ReadThreadAsync(thread, token);
-            media = view?.MediaPositions;
+            media = await Task.Run(async () =>
+            {
+                await using ArchiveReader reader = await _openReader(token).ConfigureAwait(false);
+                ArchivedThreadView? view = await reader.ReadThreadAsync(thread, token).ConfigureAwait(false);
+                return view?.MediaPositions;
+            }, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
@@ -139,18 +139,16 @@ public sealed partial class MediaPage
     internal string? ThreadSetTip(MediaThreadSet threads)
     {
         if (threads.Count == 0) return null;
-        MediaLibrarySnapshot? snapshot = _snapshot;
-        if (!ReferenceEquals(_threadTitlesFor, snapshot) || _threadTitles == null)
+        List<string> lines = new(ThreadSetTipTitles + 1);
+        int more = 0;
+        foreach (ResourceId thread in threads.Ordered)
         {
-            Dictionary<ResourceId, string> titles = new();
-            foreach (MediaLibraryEntry entry in snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>())
-                if (!string.IsNullOrWhiteSpace(entry.ThreadTitle)) titles.TryAdd(entry.Thread, entry.ThreadTitle);
-            _threadTitles = titles;
-            _threadTitlesFor = snapshot;
+            if (BooruMediaIdentity.IsProviderNamespace(thread) && _filterOptions?.ThreadIds.Contains(thread) != true) continue;
+            if (lines.Count < ThreadSetTipTitles)
+                lines.Add(_filterOptions?.ThreadTitles.GetValueOrDefault(thread) ?? "#" + thread.Thread);
+            else more++;
         }
-        string[] lines = [.. threads.Ordered.Take(ThreadSetTipTitles)
-            .Select(thread => _threadTitles.TryGetValue(thread, out string? title) ? title : "#" + thread.Thread)];
-        int more = threads.Count - lines.Length;
-        return string.Join('\n', more > 0 ? lines.Append(Texts.T("media.filter.threadsMore", more)) : lines);
+        if (more > 0) lines.Add(Texts.T("media.filter.threadsMore", more));
+        return lines.Count == 0 ? null : string.Join('\n', lines);
     }
 }
