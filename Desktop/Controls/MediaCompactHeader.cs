@@ -36,7 +36,7 @@ internal sealed class MediaCompactHeader : Grid
     internal double FileNameReserve { get; init; } = 112;
     internal TextBlock Position { get; } = new()
     {
-        FontWeight = FontWeight.SemiBold, MinHeight = WorkspaceMetrics.Space16, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center,
+        FontWeight = FontWeight.SemiBold, LineHeight = WorkspaceMetrics.Space16, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center,
         TextWrapping = TextWrapping.NoWrap,
         Classes = { "workspace-meta", "tnum" },
         [!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Text")
@@ -44,7 +44,7 @@ internal sealed class MediaCompactHeader : Grid
 
     internal TextBlock Meta { get; } = new()
     {
-        Name = "ReaderMediaSidebarMeta", Classes = { "workspace-meta", "tnum" }, MaxLines = 1, MinHeight = WorkspaceMetrics.Space16,
+        Name = "ReaderMediaSidebarMeta", Classes = { "workspace-meta", "tnum" }, MaxLines = 1, LineHeight = WorkspaceMetrics.Space16,
         TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center
     };
 
