@@ -48,6 +48,8 @@ internal sealed partial class DesktopSessionHost
                 ?? new PerformancePhaseSnapshot(Stopwatch.Frequency, 0, 0, Array.Empty<PerformancePhaseTotal>());
             PerformanceMinuteDelta delta = PerformanceMinuteDelta.Between(previous, current, phaseDelta, isFinal);
             _logger.Information("{PerformanceMinute}", PerformanceMinuteFormatter.FormatMinuteLine(in delta));
+            _logger.Information("{PerformancePreview}",
+                PreviewMemorySnapshot.Capture().FormatLogLine(delta.UptimeSeconds, Plugins?.BooruCachedPreviewBytes ?? 0));
             if (tsvEnabled && options.TsvPath is { } tsvPath
                 && !PerformanceMinuteFileWriter.TryAppendTsvRow(tsvPath, PerformanceMinuteFormatter.FormatTsvRow(in delta), out Exception? writeError))
             {

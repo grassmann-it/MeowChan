@@ -35,6 +35,15 @@ internal sealed partial class PluginSession
 
     internal BooruAccountBinding? LocalBooruAccounts => _booruAccounts;
     internal DanbooruUserAgentPreference DanbooruUserAgent { get; }
+    internal long BooruCachedPreviewBytes
+    {
+        get
+        {
+            BooruPreviewBodies? bodies;
+            lock (_state) bodies = _booruPreviewBodies;
+            return bodies?.Bytes ?? 0;
+        }
+    }
 
     internal void ConfigureBooruAccounts(ProfileLease lease, Func<IBooruSecretStore>? secretStoreFactory = null)
     {

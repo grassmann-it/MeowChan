@@ -23,7 +23,7 @@ When neither `MEOWCHAN_PERF_MINUTES` nor `MEOWCHAN_PERF_MINUTES_FILE` is enabled
 
 | Variable | Default | Range / Values | Purpose |
 | --- | --- | --- | --- |
-| `MEOWCHAN_PERF_MINUTES` | unset (off) | `1` / `true` to enable, `0` / `false` to force off | Enables one `PERF_MINUTE v=1` log line per interval and one `PERF_SESSION v=1` summary on graceful shutdown. |
+| `MEOWCHAN_PERF_MINUTES` | unset (off) | `1` / `true` to enable, `0` / `false` to force off | Enables `PERF_MINUTE v=1` and `PERF_PREVIEW v=1` log lines per interval and one `PERF_SESSION v=1` summary on graceful shutdown. |
 | `MEOWCHAN_PERF_MINUTES_FILE` | unset | Fully qualified path (no symlinks) | Appends one tab-separated row per interval (writing the 78-column header once on a new/empty file). Automatically uses a sibling file for the previous 63- and 66-column schemas. Also activates reporting unless `MEOWCHAN_PERF_MINUTES` is explicitly `0`/`false`. |
 | `MEOWCHAN_PERF_MINUTES_INTERVAL_S` | `60` | `5` .. `3600` seconds (clamped) | Sampling cadence; default `60` aligns directly with 1-minute `/proc` samplers. |
 
@@ -42,6 +42,8 @@ PERF_MINUTE v=1 kind=minute ts=2026-12-05T12:04:00Z uptime_s=240 elapsed_s=60.0 
 ```
 
 On graceful shutdown, if at least 1 second elapsed since the last tick, a final partial row with `kind=final` is emitted, followed by one `PERF_SESSION v=1 ...` line containing cumulative session totals.
+
+A companion `PERF_PREVIEW v=1` line uses the same `uptime_s` and reports byte counts as integers. Each `owner_*` value gives bitmap count, preview bytes, primary bytes, direct bytes and leases. Each cache value gives entry count, uniquely active bytes, warm bytes, active bytes evicted from the cache and leases. The line also records image and poster inputs, decode and native buffers, Booru's encoded cache and Booru decode queue occupancy.
 
 ## Direct TSV Schema (`MEOWCHAN_PERF_MINUTES_FILE`, 78 Columns)
 
