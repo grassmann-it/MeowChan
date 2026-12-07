@@ -201,7 +201,7 @@ internal static class WorkspaceChips
     {
         Avalonia.Controls.Shapes.Path mark = new() { Classes = { ThreadMark }, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
-        mark.AttachedToVisualTree += (_, _) => mark.Data ??= Geometry.Parse("M1,6 L6,1 L11,6 M2.5,4.8 L2.5,11 L9.5,11 L9.5,4.8");
+        mark.AttachedToVisualTree += (_, _) => mark.Data ??= WorkspaceIcons.SharedGeometry("M1,6 L6,1 L11,6 M2.5,4.8 L2.5,11 L9.5,11 L9.5,4.8");
         return mark;
     }
 
@@ -284,9 +284,7 @@ internal static class WorkspaceChips
     /// </summary>
     internal static Border CreateSelectionCheck(string name)
     {
-        Avalonia.Controls.Shapes.Path glyph = new() { Classes = { "tile-selection-glyph" }, Stretch = Stretch.Uniform, IsHitTestVisible = false };
-        glyph.AttachedToVisualTree += (_, _) => glyph.Data ??= Geometry.Parse(CheckGeometry);
-        Border mark = new() { Name = name, Child = glyph, Classes = { "tile-selection-check" }, IsVisible = false, VerticalAlignment = VerticalAlignment.Top };
+        Border mark = new() { Name = name, Classes = { "tile-selection-check" }, IsVisible = false, VerticalAlignment = VerticalAlignment.Top };
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
         return mark;
     }
@@ -294,6 +292,12 @@ internal static class WorkspaceChips
     /// <summary>Shows or hides the selection check and the optional square selection ring with the check's tooltip ("Selected").</summary>
     internal static void ShowSelection(Border check, bool selected, Border? ring = null)
     {
+        if (selected && check.Child is null)
+        {
+            Avalonia.Controls.Shapes.Path glyph = new() { Classes = { "tile-selection-glyph" }, Stretch = Stretch.Uniform, IsHitTestVisible = false };
+            glyph.AttachedToVisualTree += (_, _) => glyph.Data ??= WorkspaceIcons.SharedGeometry(CheckGeometry);
+            check.Child = glyph;
+        }
         check.IsVisible = selected;
         if (ring != null) ring.IsVisible = selected;
         ToolTip.SetTip(check, selected ? Texts.T("media.tile.selected") : null);

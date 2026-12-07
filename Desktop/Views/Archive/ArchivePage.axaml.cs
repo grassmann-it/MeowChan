@@ -152,6 +152,8 @@ public partial class ArchivePage : UserControl
     public ArchivePage()
     {
         InitializeComponent(); InitializeThreadFind(); InitializeReaderThreadInfo(); InitializeUnifiedSearch(); InitializeReferencePageKeys(); InitializeArchiveHeaderCommands(); InitializeArchiveResultActions(); InitializeSuggestions(); InitializeSearchEditors(); InitializeArchiveSelection(); InitializeArchiveMediaCommands(); InitializeRatingCommands(); InitializeMediaPositionInput(); InitializeMediaSelection(); InitializeThreadFavoriteCommands(); InitializePrivateTags(); InitializeArchiveColumnMenus(); InitializeStatusOverlay(); InitializeReaderToolbarIcons(); InitializeThreadListToggle(); InitializeToolbarCustomization();
+        MeowChan.Desktop.Controls.RecycledListContent.Install(ArchiveThreads);
+        MeowChan.Desktop.Controls.RecycledListContent.Install(ArchiveMediaTiles);
         // GridSplitter handles the pointer release internally and raises DragCompleted at the end of a drag.
         ArchiveSplitter.DragCompleted += async (_, _) => await SaveArchiveSplitAsync();
         // Navigation scrolls explicitly; selection must not re-anchor while media is loading.

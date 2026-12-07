@@ -99,11 +99,25 @@ public partial class ArchivePage
 
     private void OpenArchiveSelectionMenu(Control owner, Point anchor)
     {
-        if (owner.ContextMenu is not ContextMenu menu) return;
+        ContextMenu? menu = owner is ListBoxItem ? new ContextMenu() : owner.ContextMenu;
+        if (menu is null) return;
         // Explicit Open(control) bypasses Opening in Avalonia 12. Populate before
         // the native popup measures, including on the first pointer/key request.
         BuildArchiveSelectionMenu(menu);
-        if (menu.ItemCount == 0) { menu.Close(); return; }
+        if (menu.ItemCount == 0) { owner.ContextMenu?.Close(); return; }
+        if (owner is ListBoxItem row)
+        {
+            row.ContextMenu?.Close();
+            row.ContextMenu = menu;
+            row.DetachedFromVisualTree += CloseOnDetach;
+            menu.Closed += (_, _) =>
+            {
+                row.DetachedFromVisualTree -= CloseOnDetach;
+                if (ReferenceEquals(row.ContextMenu, menu)) row.ContextMenu = null;
+            };
+
+            void CloseOnDetach(object? sender, VisualTreeAttachmentEventArgs args) => menu.Close();
+        }
         // Avalonia 12 freezes both position and native size for Pointer popups.
         // Retain this opening point while allowing live labels to resize in place.
         menu.Placement = PlacementMode.AnchorAndGravity;

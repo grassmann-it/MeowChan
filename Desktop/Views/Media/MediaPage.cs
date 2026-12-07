@@ -222,16 +222,16 @@ public sealed partial class MediaPage : UserControl
             ItemHeight = _tileAppearance.CellHeight, ColumnWidth = _tileAppearance.CellWidth, FillColumns = true,
             NavigateAcrossRowEdges = true
         });
-        _grid.ItemTemplate = new FuncDataTemplate<MediaLibraryTileRow>((_, _) =>
+        _grid.ItemTemplate = new FuncDataTemplate<MediaLibraryTileRow>((_, _) => new MediaLibraryTileView
         {
-            using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Template);
-            return new MediaLibraryTileView { ThumbnailLoader = LoadThumbnailAsync, ThumbnailCached = MediaTileThumbnails.TryGetCached, ThumbnailAllowed = AllowsThumbnail,
-            ThumbnailTreatment = BooruPreviewTreatmentForTile,
-            HoverPreview = _tileHoverPreview, ThumbnailRelease = MediaTileThumbnails.Release, ThumbnailHandover = TakeHandedOverThumbnail, ThreadFilter = FilterToThread,
-            TagFilter = FilterToTag, TagExclude = ExcludeTag, ShowOccurrences = ShowOccurrences, FavoriteToggle = ToggleTileFavoriteAsync,
-            CanToggleFavorite = () => ExecuteMediaMenuActionAsync != null, InTagQueue = IsInTagQueue, Appearance = _tileAppearance,
-            StretchToCell = true, EditTags = EditTagsOfTile, OpenTagging = () => OpenTaggingPage?.Invoke(), CanOpenTagging = () => OpenTaggingPage != null };
+            ThumbnailLoader = LoadThumbnailAsync, ThumbnailCached = MediaTileThumbnails.TryGetCached, ThumbnailAllowed = AllowsThumbnail,
+            ThumbnailTreatment = BooruPreviewTreatmentForTile, HoverPreview = _tileHoverPreview, ThumbnailRelease = MediaTileThumbnails.Release,
+            ThumbnailHandover = TakeHandedOverThumbnail, ThreadFilter = FilterToThread, TagFilter = FilterToTag, TagExclude = ExcludeTag,
+            ShowOccurrences = ShowOccurrences, FavoriteToggle = ToggleTileFavoriteAsync, CanToggleFavorite = () => ExecuteMediaMenuActionAsync != null,
+            InTagQueue = IsInTagQueue, Appearance = _tileAppearance, StretchToCell = true, EditTags = EditTagsOfTile,
+            OpenTagging = () => OpenTaggingPage?.Invoke(), CanOpenTagging = () => OpenTaggingPage != null
         });
+        RecycledListContent.Install(_grid);
         ScrollViewer.SetHorizontalScrollBarVisibility(_grid, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
         // UIX-13: each ListBoxItem fills its cell flush (no container padding or margin) so the tile's own symmetric
         // TileGap / 2 margin produces equal horizontal and vertical gaps between tiles, while _grid.Padding (Space4)

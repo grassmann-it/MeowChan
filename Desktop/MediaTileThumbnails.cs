@@ -51,7 +51,12 @@ internal static class MediaTileThumbnails
     /// shortcut: even a warm poster must pass the current local-original check in <see cref="LoadAsync"/> first.
     /// </summary>
     internal static Bitmap? TryGetCached(MediaLibraryTile tile) =>
-        tile.Entry.Kind == SavedMediaKind.Image && MediaLibraryGrouping.ByteKey(tile.Entry) is { } key ? Cache.TryAcquire(key) : null;
+        tile.Entry.Presence == MediaLibraryPresence.Present
+            ? TryGetCached(tile.Entry.Kind, tile.Entry.Sha256, tile.Entry.Length) : null;
+
+    internal static Bitmap? TryGetCached(SavedMediaKind kind, string? sha256, long? length) =>
+        kind == SavedMediaKind.Image && !string.IsNullOrEmpty(sha256) && length is long bytes
+            ? Cache.TryAcquire(sha256.ToLowerInvariant() + ":" + bytes) : null;
 
     /// <summary>
     /// The key of a preview of a saved file in <see cref="Cache"/>: the same bytes identity as <see cref="MediaLibraryGrouping"/> (hash and

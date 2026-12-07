@@ -389,8 +389,9 @@ internal sealed partial class MediaLibraryTileView : UserControl
     {
         MediaLibraryTileRow? row = DataContext as MediaLibraryTileRow;
         _tile.Title.Text = row?.Name;
-        _thread.Text = row?.ThreadLabel;
-        string threadHint = row == null ? string.Empty : Texts.T("media.filter.threadHint", row.ThreadLabel);
+        string? thread = row?.ThreadLabel;
+        _thread.Text = thread;
+        string? threadHint = thread is null ? null : Texts.T("media.filter.threadHint", thread);
         ToolTip.SetTip(_threadLink, threadHint);
         AutomationProperties.SetName(_threadLink, threadHint);
         _detail.Text = row?.DetailWithState;
@@ -413,9 +414,10 @@ internal sealed partial class MediaLibraryTileView : UserControl
     // only "file" (neither a picture nor a video) is added here.
     private void UpdateName(MediaLibraryTileRow? row)
     {
-        string description = row == null ? string.Empty : string.Join(Environment.NewLine, new[] { row.Name,
+        string? description = row == null ? null : string.Join(Environment.NewLine, new[] { row.Name,
             MediaLibraryFilterEngine.KindOf(row.Entry) == MediaLibraryKindFilter.Other ? Texts.T("media.tile.kind.other") : string.Empty,
-            _sentence, row.ThreadLabel, row.Duplicates, row.FavoriteLabel, row.Detail, row.StateDescription }.Where(part => part.Length > 0));
+            _sentence, _thread.Text ?? string.Empty, _duplicates.Text ?? string.Empty, row.FavoriteLabel, row.Detail, row.StateDescription }
+            .Where(static part => part.Length > 0));
         ToolTip.SetTip(this, description);
         AutomationProperties.SetName(this, description);
         AutomationProperties.SetHelpText(this, _sentence);
@@ -538,29 +540,40 @@ internal sealed partial class MediaLibraryTileView : UserControl
 
         protected override Size MeasureOverride(Size availableSize)
         {
-            Control[] visible = Children.Where(child => child.IsVisible).ToArray();
-            double left = Math.Max(0, availableSize.Width - Spacing * Math.Max(0, visible.Length - 1)), height = 0;
-            foreach (Control child in visible.Where(child => !IsChip(child)))
+            int visible = 0, chips = 0;
+            foreach (Control child in Children)
             {
+                if (!child.IsVisible) continue;
+                visible++;
+                if (IsChip(child)) chips++;
+            }
+            double gaps = Spacing * Math.Max(0, visible - 1);
+            double left = Math.Max(0, availableSize.Width - gaps), height = 0, width = gaps;
+            foreach (Control child in Children)
+            {
+                if (!child.IsVisible || IsChip(child)) continue;
                 child.Measure(new Size(left, availableSize.Height));
                 left = Math.Max(0, left - child.DesiredSize.Width);
+                width += child.DesiredSize.Width;
+                height = Math.Max(height, child.DesiredSize.Height);
             }
-            Button[] chips = visible.Where(IsChip).Cast<Button>().ToArray();
-            for (int index = 0; index < chips.Length; index++)
+            foreach (Control child in Children)
             {
-                chips[index].Measure(new Size(left / (chips.Length - index), availableSize.Height));
-                left = Math.Max(0, left - chips[index].DesiredSize.Width);
+                if (!child.IsVisible || !IsChip(child)) continue;
+                child.Measure(new Size(left / chips--, availableSize.Height));
+                left = Math.Max(0, left - child.DesiredSize.Width);
+                width += child.DesiredSize.Width;
+                height = Math.Max(height, child.DesiredSize.Height);
             }
-            foreach (Control child in visible) height = Math.Max(height, child.DesiredSize.Height);
-            double width = visible.Sum(child => child.DesiredSize.Width) + Spacing * Math.Max(0, visible.Length - 1);
             return new Size(double.IsInfinity(availableSize.Width) ? width : Math.Min(width, availableSize.Width), height);
         }
 
         protected override Size ArrangeOverride(Size finalSize)
         {
             double x = 0;
-            foreach (Control child in Children.Where(child => child.IsVisible))
+            foreach (Control child in Children)
             {
+                if (!child.IsVisible) continue;
                 child.Arrange(new Rect(x, 0, child.DesiredSize.Width, finalSize.Height));
                 x += child.DesiredSize.Width + Spacing;
             }
