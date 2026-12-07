@@ -241,8 +241,7 @@ internal sealed partial class BooruWorkbenchView
             _resetLoadFilter.Content = Texts.T("booru.ui.loadFilter.all");
         }
         _bottomStatusHost.IsVisible = below && !empty && (!paged || resultNotice is not null);
-        _bottomBar.IsVisible = _bottomStatusHost.IsVisible
-            || !SelectionInGallery(view) && _resultSelection.IsVisible;
+        _bottomBar.IsVisible = _bottomStatusHost.IsVisible;
         WorkViewElement.SetStateVisible(_statusHost, !below && !_disabledSourceHost.IsVisible);
         string? executed = ExecutedSearchText(view);
         _positionStatus = paged ? string.Join(Environment.NewLine, _statusText.Text, executed) : executed;

@@ -130,6 +130,9 @@ internal sealed partial class BooruWorkbenchView
         _pageFlyout?.Hide();
         _galleryMenuTarget = null;
         _galleryMenu?.Close();
+        _selectionMenuTarget = null;
+        _selectionMenu?.Close();
+        _sidebarPostMenu?.Close();
         _pageMenu?.Close();
         CloseObjectMenus();
     }

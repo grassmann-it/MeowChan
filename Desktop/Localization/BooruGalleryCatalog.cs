@@ -19,6 +19,7 @@ internal static class BooruGalleryCatalog
         ("booru.facts.original", "Original", "Original"),
         ("booru.facts.credit", "Credit", "Herkunft"),
         ("booru.facts.providerRating", "Rating by {0}", "Bewertung von {0}"),
+        ("booru.panel.select", "Select post #{0}", "Beitrag #{0} auswählen"),
         ("booru.gallery.name", "Gallery", "Galerie"),
         ("booru.gallery.hint", "Show the results of this page one large image at a time. Esc goes back to the list or grid.", "Zeigt die Treffer dieser Seite als einzelnes großes Bild. Mit Esc geht es zurück zu Liste oder Raster."),
         ("booru.gallery.listName", "Gallery of the results on this page", "Galerie der Treffer dieser Seite"),

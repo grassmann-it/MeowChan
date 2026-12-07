@@ -40,8 +40,16 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis
     };
     private readonly MediaPositionPill _position = new("BooruMediaPosition");
-    // Required by the shared header, but a local favorite has no meaning for a provider hit in 1.1.2 (Tom, 25.11. 14:48).
-    private readonly ArchiveFavoriteButton _favorite = new() { Name = "BooruMediaFavorite", IsVisible = false };
+    // A local favorite has no meaning for a provider hit (Tom, 25.11. 14:48); the header's first slot selects the post instead
+    // (Tom, 07.12.: the check box sits next to "Post #…", the target it names).
+    internal CheckBox Select { get; } = new()
+    {
+        Name = "BooruMediaSelect", Width = SelectSlot, Height = SelectSlot, MinWidth = 0, MinHeight = 0, Padding = default,
+        Focusable = true, IsTabStop = true, HorizontalAlignment = HorizontalAlignment.Center
+    };
+    private const double SelectSlot = 24;
+    /// <summary>The person toggled the selection of the shown post with the header's check box.</summary>
+    internal Action<string>? SelectionToggled { get; set; }
     private readonly MediaCompactHeader _header;
     private readonly TextBlock _ratingStat = StatText("BooruMediaStatRating");
     private readonly TextBlock _scoreStat = StatText("BooruMediaStatScore");
@@ -148,7 +156,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,Auto,*");
         RowSpacing = Inset;
         ClipToBounds = true;
-        _header = new MediaCompactHeader(_title, _position, _favorite, Info, open: null, settings: null, close: Close,
+        _header = new MediaCompactHeader(_title, _position, Select, Info, open: null, settings: null, close: Close,
             keyboardActions: true, infoKeyContext: "booru")
         {
             Margin = new Thickness(Inset, WorkspaceMetrics.Space4), FileNameReserve = 40
@@ -157,6 +165,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _tagStat.Children.AddRange([CommandBindings.FollowLabel(CommandBindings.IconFromKey("tag", 16), _tagCount), _tagCount]);
         _stats.Children.AddRange([_ratingStat, _scoreStat, _tagStat]);
         Info.Click += (_, _) => ToggleFacts();
+        Select.Click += (_, _) => { if (_target is { } shown) SelectionToggled?.Invoke(shown.Post.PostId); };
         TagsHeader.Content = _tagsHeading;
         TagsHeader.Margin = new Thickness(Inset, 0);
         TagsHeader.IsVisible = false;
@@ -182,7 +191,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             Child = new Panel { Children = { _presentation, _placeholder, _kind } }
         };
         AutomationProperties.SetAccessibilityView(_image, AccessibilityView.Raw);
-        foreach (Control control in new Control[] { this, _title, _header.Meta, _favorite, Info, Close, OpenGallery, _image, Actions, _stats, _ratingStat, _scoreStat, _tagStat, _tagCount, TagsHeader, Tags, _facts })
+        foreach (Control control in new Control[] { this, _title, _header.Meta, Select, Info, Close, OpenGallery, _image, Actions, _stats, _ratingStat, _scoreStat, _tagStat, _tagCount, TagsHeader, Tags, _facts })
             AutomationProperties.SetAutomationId(control, control.Name);
         AutomationProperties.SetAutomationId(_header.Position, _position.Name);
         SetRow(OpenGallery, 1);
@@ -197,9 +206,20 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         DetachedFromVisualTree += (_, _) => StopObservingVisibility();
     }
 
-    internal void PresentPosition(int index, int count, bool marked)
+    internal void PresentPosition(int index, int count, bool marked, string? postId = null)
     {
         _position.Show(new GalleryTagPanelPosition(index + 1, count, false), marked);
+        Select.IsChecked = marked;
+        if (postId is not null)
+        {
+            string name = Texts.T("booru.panel.select", postId);
+            string label = Texts.T("media.tile.selected");
+            string? key = CommandCatalog.ShortcutTooltipDisplay(CommandCatalog.BooruSelectResult, "booru")
+                ?.Replace("␣", Texts.T("key.space"), StringComparison.Ordinal);
+            AutomationProperties.SetName(Select, name);
+            AutomationProperties.SetAcceleratorKey(Select, key ?? string.Empty);
+            ToolTip.SetTip(Select, key is null ? label : label + " · " + key);
+        }
         string? description = AutomationProperties.GetName(_position);
         AutomationProperties.SetName(_header.Position, description);
         ToolTip.SetTip(_header.Position, description);

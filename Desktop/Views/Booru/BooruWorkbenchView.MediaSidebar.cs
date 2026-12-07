@@ -87,6 +87,13 @@ internal sealed partial class BooruWorkbenchView
             RefreshSidebarStage();
             if (!_closed) ApplyMediaSidebarColumns(_mediaSidebar.IsVisible);
         };
+        // The header's check box toggles the same mark as Space on the stage, a tile or a list row.
+        _mediaSidebar.SelectionToggled = postId =>
+        {
+            if (_closed || CurrentSidebarResult()?.PostId != postId) return;
+            if (_resultView == BooruResultView.Gallery) _gallery.SelectionToggled?.Invoke(postId);
+            else ToggleHitSelection(postId);
+        };
         _mediaSidebar.TagsToggled = () =>
         {
             if (!_closed) RenderMediaSidebar(_model.Search.View);
@@ -344,7 +351,7 @@ internal sealed partial class BooruWorkbenchView
         }
         BooruResultTarget target = BooruResultTarget.From(view, row);
         ResultActions result = new(this, target);
-        _mediaSidebar.PresentPosition(index, view.Rows.Length, _selectedResults.Contains(result.PostId));
+        _mediaSidebar.PresentPosition(index, view.Rows.Length, _selectedResults.Contains(result.PostId), result.PostId);
         int maximumPixels = ReadGallerySampleSettings().MaximumPixels;
         bool saved = result.IsAvailable(ResultAction.ShowInMedia, row);
         bool canSimilar = result.IsAvailable(ResultAction.FindSimilar, row);

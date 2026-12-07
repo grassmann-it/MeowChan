@@ -99,7 +99,8 @@ public sealed class BooruGalleryAccessibilityTests : IDisposable
     });
 
     [Fact]
-    public void InlineSelectionIsOneCheckboxBelowTheStageAndSpaceTogglesItOnce() => BooruComponentDispatcher.Run(() =>
+    // booru-design-final 3.4: with the Details panel closed, the selection is one check box at the top left of the stage.
+    public void InlineSelectionIsOneCheckboxOnTheStageAndSpaceTogglesItOnce() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
@@ -115,9 +116,11 @@ public sealed class BooruGalleryAccessibilityTests : IDisposable
             ContextGestures.Settle(host);
 
             BooruGalleryPanel gallery = page.View.Gallery;
-            CheckBox selection = Assert.Single(gallery.GetVisualDescendants().OfType<CheckBox>(), control => control.IsEffectivelyVisible);
-            Assert.True(selection.TranslatePoint(default, gallery)!.Value.Y >=
-                gallery.Stage.TranslatePoint(default, gallery)!.Value.Y + gallery.Stage.Bounds.Height);
+            CheckBox selection = Assert.Single(page.GetVisualDescendants().OfType<CheckBox>(), control => control.IsEffectivelyVisible);
+            Assert.Same(gallery.SelectBox, selection);
+            Point inStage = selection.TranslatePoint(default, gallery.Stage)!.Value;
+            Assert.InRange(inStage.X, 0, 24);
+            Assert.InRange(inStage.Y, 0, 24);
             Assert.False(selection.IsChecked);
             Assert.Equal(Texts.T("key.space"), AutomationProperties.GetAcceleratorKey(selection));
             Assert.True(gallery.Stage.Focus());

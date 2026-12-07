@@ -76,16 +76,17 @@ internal sealed partial class BooruWorkbenchView
         && ReferenceEquals(target.Tab, _tabs.SelectedItem) && ReferenceEquals(target.View, _model.Search.View)
         && ReferenceEquals(target.Content, _model.Search.PreviewContent?.Snapshot);
 
-    private readonly Button _clearResultSelection = new() { Name = "BooruClearSelection" };
+    // The selection chip of row 2 ([✓ n ⌄], booru-design-final 3.1): its slot is kept as soon as there are hits, so the search field,
+    // Search and Filter do not move with the first mark; the chip itself shows while something is marked. Its menu gives the marks a
+    // purpose: download the selected originals, or clear the selection.
     private readonly TextBlock _resultSelectionCount = new()
     {
-        Name = "BooruSelectionCount", Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center
+        Name = "BooruSelectionCount", Classes = { "tnum" }, VerticalAlignment = VerticalAlignment.Center
     };
-    private readonly StackPanel _resultSelection = new()
-    {
-        Name = "BooruSelectionBar", Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8,
-        HorizontalAlignment = HorizontalAlignment.Right, IsVisible = false
-    };
+    private readonly Button _resultSelection = new() { Name = "BooruSelectionBar", IsVisible = false };
+    private readonly Border _selectionSlot = new() { Name = "BooruSelectionSlot", IsVisible = false };
+    private ContextMenuHost _selectionMenu = null!;
+    private SearchMenuTarget? _selectionMenuTarget;
     private (int? Tab, long Result, int Page, string Source, string Instance) _selectionPage;
 
     private static (int?, long, int, string, string) SelectionPage(BooruSearchView view) =>
@@ -96,39 +97,49 @@ internal sealed partial class BooruWorkbenchView
         BuildResultViewBar();
         BuildGalleryActions();
 
-        AutomationProperties.SetAutomationId(_resultSelection, _resultSelection.Name);
-        AutomationProperties.SetAutomationId(_resultSelectionCount, _resultSelectionCount.Name);
-        AutomationProperties.SetAutomationId(_clearResultSelection, _clearResultSelection.Name);
-        AutomationProperties.SetLiveSetting(_resultSelectionCount, AutomationLiveSetting.Polite);
-        _clearResultSelection.Click += (_, _) =>
-        {
-            if (!IsCurrentSearchSurface() || _selectionPage != SelectionPage(_model.Search.View)) return;
-            _selectedResults.Clear();
-            if (_tiles is { } tiles)
-            {
-                foreach (Control child in tiles.Children)
-                    if (child is ResultTile tile) tile.ShowSelection(false);
-                RenderResultSelection(_model.Search.View);
-            }
-            else Render(force: true);
-            if (_cursorPostId is { } cursor) FocusHit(cursor);
-            else FocusSearchInput();
-        };
-        _resultSelection.Children.AddRange([_resultSelectionCount, _clearResultSelection]);
-        _gallery.AddSelectionStatus(_resultSelection);
+        BuildSelectionChip();
 
         WrapPanel leading = new()
         {
             Name = "BooruResultActions", Orientation = Orientation.Horizontal,
             ItemSpacing = ToolbarGroupGap, LineSpacing = WorkspaceTokens.Space(8),
-            Children = { _pager }
+            Children = { _pager, _selectionSlot }
         };
         _inlineToolbarFocus = PointerFocusReclaim.Attach(leading, FocusGalleryStage);
         return new ResultsToolbarLayout(this, leading);
     }
 
-    private bool SelectionInGallery(BooruSearchView view) =>
-        _resultView == BooruResultView.Gallery && !view.VisibleRows.IsEmpty;
+    private void BuildSelectionChip()
+    {
+        AutomationProperties.SetAutomationId(_resultSelection, _resultSelection.Name);
+        AutomationProperties.SetAutomationId(_resultSelectionCount, _resultSelectionCount.Name);
+        AutomationProperties.SetAutomationId(_selectionSlot, _selectionSlot.Name);
+        // The existing live region: a changed count is announced politely.
+        AutomationProperties.SetLiveSetting(_resultSelectionCount, AutomationLiveSetting.Polite);
+        _resultSelection[!HeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(WorkspaceTokens.SizeControl);
+        _resultSelection.MinHeight = _resultSelection.MinWidth = 0;
+        _resultSelection.Padding = new Thickness(WorkspaceMetrics.Space8, 0);
+        _resultSelection.HorizontalAlignment = HorizontalAlignment.Left;
+        _resultSelection.HorizontalContentAlignment = HorizontalAlignment.Center;
+        _resultSelection.VerticalContentAlignment = VerticalAlignment.Center;
+        _resultSelection.Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                CommandBindings.IconFromKey("check", 14, deferMask: true), _resultSelectionCount,
+                CommandBindings.IconFromKey(WorkspaceIcons.ChevronDown, 14, deferMask: true)
+            }
+        };
+        PopupToggle.Prepare(_resultSelection);
+        _resultSelection.Focusable = true;
+        _selectionMenu = new ContextMenuHost(_resultSelection, ComposeSelectionMenu, () =>
+        {
+            if (_resultSelection.IsEffectivelyVisible) _resultSelection.Focus();
+        }, toggle: true);
+        _resultSelection.Click += (_, _) => _selectionMenu.Activate();
+        _selectionSlot.Child = _resultSelection;
+    }
 
     private void RenderResultSelection(BooruSearchView view)
     {
@@ -140,19 +151,82 @@ internal sealed partial class BooruWorkbenchView
         }
         // The local load filter can hide a marked hit. Only the current content-authorized page owns marks.
         _selectedResults.IntersectWith(view.Rows.Select(row => row.Post.PostId));
-        _resultSelection.IsVisible = _selectedResults.Count > 0;
-        if (SelectionInGallery(view) && ReferenceEquals(_resultSelection.Parent, _bottomBar))
+        if (_selectionMenuTarget is { } menuTarget && !IsCurrentSearchMenuTarget(menuTarget))
         {
-            _bottomBar.Children.Remove(_resultSelection);
-            _gallery.AddSelectionStatus(_resultSelection);
+            _selectionMenuTarget = null;
+            _selectionMenu.Close();
         }
-        else if (!SelectionInGallery(view) && !ReferenceEquals(_resultSelection.Parent, _bottomBar))
+        int count = _selectedResults.Count;
+        // The slot is reserved while the page has hits or a page to turn; the chip shows only while something is marked.
+        _selectionSlot.IsVisible = !IsWatchersTabSelected && (CanPage(view) || !view.VisibleRows.IsEmpty);
+        _resultSelection.IsVisible = count > 0;
+        string name = MediaLibraryCatalog.SelectionCount(count);
+        _resultSelectionCount.Text = count.ToString("N0", Texts.Culture);
+        AutomationProperties.SetName(_resultSelectionCount, name);
+        AutomationProperties.SetName(_resultSelection, name);
+        ToolTip.SetTip(_resultSelection, name);
+    }
+
+    /// <summary>
+    /// The chip's menu: download the marked originals of this page that can be loaded (each through the single download, with its guards;
+    /// no new bulk download), say how many marks the load filter hides, and clear the selection.
+    /// </summary>
+    private ContextMenuBuilder? ComposeSelectionMenu()
+    {
+        if (!IsCurrentSearchSurface() || _selectedResults.Count == 0) return null;
+        SearchMenuTarget target = CaptureSearchMenuTarget();
+        _selectionMenuTarget = target;
+        bool Current() => ReferenceEquals(_selectionMenuTarget, target) && IsCurrentSearchMenuTarget(target);
+        BooruSearchView view = target.View;
+        BooruResultRowView[] marked = SelectedRows(view);
+        int loadable = marked.Count(CanLoadSelected);
+        ContextMenuBuilder menu = new ContextMenuBuilder().Named(MediaLibraryCatalog.SelectionCount(_selectedResults.Count));
+        string? blocked = _model.Search.IsPaused ? BooruText.SearchStatus(view, paused: true)
+            : loadable == 0 ? Texts.T("booru.selection.downloadNone") : null;
+        menu.Item("booru.selection.download", Texts.Count("booru.selection.download", loadable),
+            () => OpenActions.Start(() => DownloadSelectedOriginalsAsync(target), "booru.selection.download"),
+            availableWhen: () => Current() && !_model.Search.IsPaused && SelectedRows(target.View).Any(CanLoadSelected),
+            reason: blocked, icon: "download-cloud");
+        int hidden = marked.Count(row => !view.VisibleRows.Any(visible => ReferenceEquals(visible.Post, row.Post)));
+        if (hidden > 0) menu.Note(Texts.T("booru.selection.hidden", hidden));
+        menu.Section().Item("booru.selection.clear", Texts.T("media.selection.clear"), ClearResultSelection,
+            availableWhen: Current, icon: "x");
+        return menu;
+    }
+
+    private BooruResultRowView[] SelectedRows(BooruSearchView view) =>
+        view.Rows.Where(row => _selectedResults.Contains(row.Post.PostId)).ToArray();
+
+    private static bool CanLoadSelected(BooruResultRowView row) => row.CanLoad && !row.CanRetry;
+
+    /// <summary>One single-post download per loadable marked row; the target is checked again when the action runs.</summary>
+    private async Task DownloadSelectedOriginalsAsync(SearchMenuTarget target)
+    {
+        if (!IsCurrentSearchMenuTarget(target) || _model.Search.IsPaused) return;
+        BooruSearchView view = target.View;
+        foreach (BooruResultRowView row in SelectedRows(view).Where(CanLoadSelected))
         {
-            _gallery.RemoveSelectionStatus(_resultSelection);
-            _bottomBar.Children.Insert(0, _resultSelection);
+            if (_closed || !IsCurrentSearchSurface() || _model.Search.IsPaused) return;
+            BooruResultTarget result = BooruResultTarget.From(view, row);
+            if (_model.Search.ResultRow(result) is not { } current || !CanLoadSelected(current)) continue;
+            await _model.Search.LoadOriginalAsync(current.Post.PostId, result);
         }
-        _resultSelectionCount.Text = MediaLibraryCatalog.SelectionCount(_selectedResults.Count);
-        IconButtons.Apply(_clearResultSelection, "x", Texts.T("media.selection.clear"));
+    }
+
+    private void ClearResultSelection()
+    {
+        if (!IsCurrentSearchSurface() || _selectionPage != SelectionPage(_model.Search.View)) return;
+        _selectedResults.Clear();
+        if (_tiles is { } tiles)
+        {
+            foreach (Control child in tiles.Children)
+                if (child is ResultTile tile) tile.ShowSelection(false);
+            RenderResultSelection(_model.Search.View);
+            RenderMediaSidebar(_model.Search.View);
+        }
+        else Render(force: true);
+        if (_cursorPostId is { } cursor) FocusHit(cursor);
+        else FocusSearchInput();
     }
 
     private void ComposeSearchScopeActions(ContextMenuBuilder menu, SearchMenuTarget target)
@@ -396,6 +470,9 @@ internal sealed partial class BooruWorkbenchView
         return ChangePageAsync(delta, fromPagerButton: true);
     }
 
+    private static bool CanPage(BooruSearchView view) => view.ExecutedQuery is not null && !view.IsPostResult
+        && (view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty || view.HasPreviousPage);
+
     private bool CanGoToPage(BooruSearchView view, int delta) =>
         !_model.Search.IsPaused && (delta < 0 ? view.HasPreviousPage : view.HasNextPage);
 
@@ -428,8 +505,7 @@ internal sealed partial class BooruWorkbenchView
     private void RenderPager(BooruSearchView view)
     {
         if (_pageMenuTarget is { } target && !IsCurrentSearchMenuTarget(target)) _pageFlyout.Hide();
-        _canPage = view.ExecutedQuery is not null && !view.IsPostResult
-            && (view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty || view.HasPreviousPage);
+        _canPage = CanPage(view);
         bool gallery = GalleryResult(view);
         _pager.IsVisible = _canPage || gallery;
         _position.IsVisible = _canPage;

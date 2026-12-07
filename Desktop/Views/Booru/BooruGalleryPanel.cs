@@ -112,7 +112,6 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal const string StageBackground = "Workspace.Elevation.E0";
     private readonly BooruGalleryToolbar _toolbar;
     private readonly PointerFocusReclaim? _toolbarFocus;
-    private readonly StackPanel _selection = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8 };
     private readonly Grid _statusRow = new() { ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
     private readonly TextBlock _status = new() { Name = "BooruGalleryStatus", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta", "tnum" } };
     private readonly ContentControl _left = new() { Name = "BooruGalleryDockLeft", IsVisible = false };
@@ -127,6 +126,12 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     private readonly Panel _stageActionsHost = new()
     {
         Name = "BooruGalleryStageActions", HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+        Margin = new Thickness(WorkspaceMetrics.Space8), IsVisible = false
+    };
+    // The selection check box of the post at the top left of the stage, in the tiles' style (only while the Details panel is closed).
+    private readonly Panel _stageSelectHost = new()
+    {
+        Name = "BooruGalleryStageSelect", HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
         Margin = new Thickness(WorkspaceMetrics.Space8), IsVisible = false
     };
     private bool _stageOverlays;
@@ -160,7 +165,17 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
             && Treatment?.Invoke(row.Post) != BooruPreviewTreatment.Hide, shortcutContext: CommandCatalog.BooruInlineGallery);
         _stageActionsHost.Children.AddRange([StageOverlaySurface(), _stageActions]);
         AutomationProperties.SetAutomationId(_stageActionsHost, _stageActionsHost.Name);
-        _stage.Child = new Panel { Children = { _presentation, _placeholder, _stageActionsHost, focusRing } };
+        AutomationProperties.SetAutomationId(_stageSelectHost, _stageSelectHost.Name);
+        // Focus order on the stage: the stage itself, the selection, the download, the post menu.
+        Panel stageContent = new() { Children = { _presentation, _placeholder } };
+        if (inline)
+        {
+            _toolbar.Select.Margin = new Thickness(WorkspaceMetrics.Space8, 0);
+            _stageSelectHost.Children.AddRange([StageOverlaySurface(), _toolbar.Select]);
+            stageContent.Children.Add(_stageSelectHost);
+        }
+        stageContent.Children.AddRange([_stageActionsHost, focusRing]);
+        _stage.Child = stageContent;
         _stage[!BackgroundProperty] = new DynamicResourceExtension(StageBackground);
         _stage[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
         AddHandler(KeyDownEvent, (_, e) => RouteKey(e), RoutingStrategies.Tunnel);
@@ -192,19 +207,9 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _right.VerticalContentAlignment = VerticalAlignment.Stretch;
 
         StackPanel frame = new() { Spacing = WorkspaceTokens.Space(8) };
-        if (inline)
-        {
-            _selection.Children.Add(_toolbar.Select);
-            _status.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(_status, 1);
-            _statusRow.Children.AddRange([_selection, _status]);
-        }
-        else
-        {
-            frame.Children.Add(_toolbar);
-            Grid.SetColumnSpan(_status, 2);
-            _statusRow.Children.Add(_status);
-        }
+        if (!inline) frame.Children.Add(_toolbar);
+        Grid.SetColumnSpan(_status, 2);
+        _statusRow.Children.Add(_status);
         // The source tags and the credit moved into the Details panel beside the results (one panel for list, grid and gallery).
         frame.Children.AddRange([middle, _statusRow, _bottom]);
         Child = frame;
@@ -228,9 +233,6 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal int VisiblePostCount => _rows.Length;
     internal void ToggleFullscreen() => _toolbar.ToggleFullscreen();
 
-    internal void AddSelectionStatus(Control status) => _selection.Children.Add(status);
-    internal void RemoveSelectionStatus(Control status) => _selection.Children.Remove(status);
-
     /// <summary>The overlay row at the top right of the stage; the page puts the download and the post menu here.</summary>
     internal StackPanel StageActions => _stageActions;
 
@@ -249,8 +251,9 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     private void UpdateStageOverlays()
     {
         bool shown = _stageOverlays && _currentPost is not null;
-        bool returnFocus = !shown && _stageActionsHost.IsKeyboardFocusWithin;
+        bool returnFocus = !shown && (_stageActionsHost.IsKeyboardFocusWithin || _stageSelectHost.IsKeyboardFocusWithin);
         _stageActionsHost.IsVisible = shown;
+        _stageSelectHost.IsVisible = shown;
         if (returnFocus) FocusStage(WorkspaceFocusInput.Current);
     }
 
