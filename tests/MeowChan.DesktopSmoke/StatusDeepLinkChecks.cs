@@ -53,8 +53,11 @@ internal static class StatusDeepLinkChecks
         SmokeActionClick.Execute(more);
         if (!window.DiagnosticsSegmentShown)
         {
-            await Program.WaitUntilAsync(() => more.ContextMenu is { IsOpen: true });
-            MenuItem diagnostics = more.ContextMenu!.Items.OfType<MenuItem>().Single(item =>
+            ContextMenu? menu = null;
+            await Program.WaitUntilAsync(() => (menu = window.OpenedPopups
+                .Where(popup => ReferenceEquals(popup.PlacementTarget, more))
+                .Select(popup => popup.Child).OfType<ContextMenu>().SingleOrDefault(candidate => candidate.IsOpen)) != null);
+            MenuItem diagnostics = menu!.Items.OfType<MenuItem>().Single(item =>
                 Equals(item.Tag, "navigation.diagnostics") || AutomationProperties.GetAutomationId(item) == "navigation.diagnostics");
             Require(diagnostics.IsEffectivelyEnabled, "The Diagnostics entry in the source actions is disabled.");
             SmokeActionClick.Execute(diagnostics);
