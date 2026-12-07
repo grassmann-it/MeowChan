@@ -1814,7 +1814,6 @@
     "detail.postsError": "No se pudieron cargar las publicaciones.",
     "detail.media": "Archivos multimedia",
     "detail.mediaCount": "Archivos multimedia ({0})",
-    "detail.showAll": "Ver todos",
     "detail.previewSettings": "Ajustes del panel de detalles",
     "detail.split": "Lectura + medios",
     "detail.splitMode": "Diseño de lectura",

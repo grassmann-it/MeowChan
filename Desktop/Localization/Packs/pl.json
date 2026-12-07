@@ -1558,7 +1558,6 @@
     "detail.postsError": "Nie udało się wczytać wpisów.",
     "detail.media": "Multimedia",
     "detail.mediaCount": "Multimedia ({0})",
-    "detail.showAll": "Pokaż wszystkie",
     "detail.previewSettings": "Ustawienia panelu szczegółów",
     "detail.split": "Czytanie + multimedia",
     "detail.splitMode": "Układ czytania",

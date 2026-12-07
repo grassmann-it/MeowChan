@@ -1834,7 +1834,6 @@
     "detail.postsError": "Не удалось загрузить публикации.",
     "detail.media": "Медиафайлы",
     "detail.mediaCount": "Медиафайлы ({0})",
-    "detail.showAll": "Показать всё",
     "detail.previewSettings": "Настройки панели сведений",
     "detail.split": "Чтение + медиа",
     "detail.splitMode": "Вид чтения",

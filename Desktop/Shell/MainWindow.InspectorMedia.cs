@@ -125,7 +125,6 @@ public partial class MainWindow
     private void LocalizeInspectorMedia()
     {
         SetInspectorIcon(InspectorMediaSettings, "sliders", "detail.previewSettings", opensMenu: true);
-        IconButtons.WithText(InspectorMediaShowAll, CommandCatalog.Get("thread.show-in-media").Icon);
         InspectorInfoTabLabel.Text = Texts.T("detail.infoTab");
         AutomationProperties.SetName(InspectorInfoTab, InspectorInfoTabLabel.Text);
         CommandBindings.ApplyLabeled(InspectorInfoRules, "rules.edit-scope", CommandCatalog.Label("rules.edit-scope"),
@@ -154,8 +153,6 @@ public partial class MainWindow
             AutomationProperties.SetHelpText(tile, Texts.T(label.Tag as string ?? string.Empty));
         }
         AutomationProperties.SetName(InspectorPreviewTabs, Texts.T("detail.previewTabs"));
-        InspectorMediaShowAll.Content = Texts.T("detail.showAll");
-        ToolTip.SetTip(InspectorMediaShowAll, Texts.T("detail.showAll"));
         AutomationProperties.SetName(InspectorMediaGrid, Texts.T("detail.media"));
         InspectorMediaNotice.Text = _inspectorMediaNoticeKey == null ? string.Empty : Texts.T(_inspectorMediaNoticeKey);
         InspectorMediaGrid.RefreshTileNames();
@@ -532,14 +529,12 @@ public partial class MainWindow
             _inspectorSelectionThread = row?.Snapshot.Id;
         }
 
-        InspectorMediaShowAll.IsVisible = false;
         bool showPreview = selection != null && CanShowInspectorPreviews();
         InspectorDetailTab tab = ActiveInspectorTab;
         InspectorPreviewHeader.IsVisible = showPreview;
         InspectorPreviewSlot.IsVisible = showPreview;
         InspectorInfoBody.IsVisible = showPreview && tab == InspectorDetailTab.Info;
         InspectorMediaBody.IsVisible = showPreview && tab == InspectorDetailTab.Media;
-        InspectorMediaShowAll.IsVisible = InspectorMediaBody.IsVisible && _inspectorMediaEntries.Length > 0;
         InspectorPostBody.IsVisible = showPreview && tab == InspectorDetailTab.Posts;
         _inspectorPostsWanted = InspectorPostBody.IsVisible;
         ApplyInspectorSplit();
@@ -572,8 +567,6 @@ public partial class MainWindow
             SetInspectorMediaNotice(key);
             return;
         }
-
-        InspectorMediaShowAll.IsEnabled = _restoreCompleted && !RowCommandBusy;
 
         if (!InspectorPostFiltersReady)
         {
@@ -694,7 +687,6 @@ public partial class MainWindow
     {
         _inspectorMediaNoticeKey = key;
         InspectorMediaGrid.IsVisible = _inspectorMediaEntries.Length > 0;
-        InspectorMediaShowAll.IsVisible = InspectorMediaBody.IsVisible && _inspectorMediaEntries.Length > 0;
         bool loading = key == "detail.previewLoading";
         InspectorMediaSkeleton.IsVisible = loading;
         InspectorMediaSkeleton.ItemsSource = loading ? Enumerable.Repeat(_config.InspectorTileSize, ComputeInspectorMediaSkeletonCount()).ToArray() : null;
@@ -819,12 +811,6 @@ public partial class MainWindow
         return result.Entries.Where(entry => entry.Kind is SavedMediaKind.Image or SavedMediaKind.Video
             && (!concealed || entry.Post is { } post && InspectorPostProjection.IsShown(verdicts, thread.FindPostIndex(post.PostId))))
             .ToArray();
-    }
-
-    private void OnInspectorShowAllMedia(object? sender, RoutedEventArgs e)
-    {
-        if (_inspectorMediaEntries.FirstOrDefault() is { } first && sender is Control origin)
-            OpenInspectorMediaTile(first, origin);
     }
 
     private void OpenInspectorMediaTile(GalleryEntry entry, Control origin) =>

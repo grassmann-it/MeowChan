@@ -1537,7 +1537,6 @@
     "detail.postsError": "Impossibile caricare i messaggi.",
     "detail.media": "Contenuti multimediali",
     "detail.mediaCount": "Contenuti multimediali ({0})",
-    "detail.showAll": "Mostra tutto",
     "detail.previewSettings": "Impostazioni del pannello dei dettagli",
     "detail.split": "Lettura + media",
     "detail.splitMode": "Layout di lettura",

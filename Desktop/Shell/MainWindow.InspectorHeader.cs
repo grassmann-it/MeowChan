@@ -22,38 +22,35 @@ public partial class MainWindow
     private void ArrangeInspectorHeader()
     {
         double width = InspectorLayout.Bounds.Width;
-        bool singleLine = width >= DetailsDockRules.SingleLineHeadWidth || _downloadsDetailsBar;
+        bool singleLine = _downloadsDetailsBar || (_downloadsDetailsAtBottom && width >= DetailsDockRules.SingleLineHeadWidth);
         bool formChanged = _inspectorSingleLineHead != singleLine;
         _inspectorSingleLineHead = singleLine;
         InspectorHeader.Height = singleLine ? DetailsDockRules.Head - 2 : double.NaN;
-        // Stacked head: the title shares its line with the close button, the lines below use the whole width.
+        // The second row can also use the space beneath the close button.
         Size buttons = InspectorHeaderButtons.Bounds.Size;
         double buttonsWidth = buttons.Width > 0 ? buttons.Width : WorkspaceMetrics.InputHeight;
         Grid.SetColumnSpan(InspectorSelection, singleLine ? 1 : 2);
         InspectorSelection.Margin = singleLine ? default : new Thickness(0, 0, InspectorHeadEndInset, WorkspaceMetrics.Space4);
-        InspectorTitle.Margin = singleLine ? default
+        InspectorTitleRow.Margin = singleLine ? new Thickness(0, 0, WorkspaceMetrics.Space4, 0)
             : new Thickness(0, 0, Math.Max(0, buttonsWidth - InspectorHeadEndInset) + WorkspaceMetrics.Space4, 0);
         InspectorSelectionHeader.RowDefinitions[0].MinHeight = singleLine ? 0 : Math.Max(buttons.Height, WorkspaceMetrics.InputHeight);
-        Grid.SetColumnSpan(InspectorTitle, singleLine ? 1 : 5);
-        Grid.SetRow(InspectorSource, singleLine ? 0 : 1);
-        Grid.SetColumn(InspectorSource, singleLine ? 1 : 0);
-        Grid.SetRow(InspectorStatusChip, singleLine ? 0 : 1);
-        Grid.SetColumn(InspectorStatusChip, singleLine ? 2 : 1);
-        Grid.SetRow(InspectorActionRow, singleLine ? 0 : 2);
-        Grid.SetColumn(InspectorActionRow, singleLine ? 4 : 0);
-        Grid.SetColumnSpan(InspectorActionRow, singleLine ? 1 : 5);
+        Grid.SetColumnSpan(InspectorTitleRow, singleLine ? 1 : 3);
+        Grid.SetRow(InspectorActionRow, singleLine ? 0 : 1);
+        Grid.SetColumn(InspectorActionRow, singleLine ? 2 : 0);
+        Grid.SetColumnSpan(InspectorActionRow, singleLine ? 1 : 2);
         InspectorSelectionHeader.RowSpacing = singleLine ? 0 : WorkspaceMetrics.Space4;
         Grid.SetRow(InspectorBarStatistics, singleLine ? 0 : 1);
-        Grid.SetColumn(InspectorBarStatistics, singleLine ? 3 : 2);
-        InspectorBarStatistics.MaxWidth = singleLine ? 100 : Math.Clamp(width * 0.45, 96, 320);
-        InspectorSource.IsVisible = InspectorSource.Text?.Length > 0 && (!singleLine || width >= 920) && !_downloadsDetailsBar;
-        InspectorSource.MaxWidth = singleLine ? 146 : double.PositiveInfinity;
-        InspectorTitle.MinWidth = singleLine ? 120 : 0;
+        Grid.SetColumn(InspectorBarStatistics, singleLine ? 1 : 2);
+        // Leave space for the actions, even when the progress summary or Problems label is long.
+        double progressWidth = Math.Clamp(width - 420, InspectorProblemsChip.IsVisible ? 144 : 72, 320);
+        InspectorBarStatistics.MaxWidth = singleLine ? 100 : progressWidth;
+        InspectorBarStatistics.Width = singleLine ? double.NaN : progressWidth;
+        InspectorSource.IsVisible = InspectorSource.Text?.Length > 0 && !_downloadsDetailsBar;
 
         double chrome = _downloadsDetailsAtBottom ? (_downloadsDetailsFullHeight ? 170 : 96) : 32;
-        double source = singleLine && InspectorSource.IsVisible ? 152 : 0;
+        double source = singleLine && InspectorSource.IsVisible ? InspectorSource.MaxWidth + 6 : 0;
         double barSummary = _downloadsDetailsBar && InspectorSelection.IsVisible ? 106 : 0;
-        double actionBudget = Math.Max(170, width - chrome - source - barSummary - 20 - 120 - 160 - 24);
+        double actionBudget = Math.Max(170, width - chrome - source - barSummary - 20 - 120 - InspectorStatusChip.MaxWidth - 24);
         if (_downloadsDetailsAtBottom && width < 850) actionBudget = Math.Min(actionBudget, 310);
         InspectorActionRow.MaxWidth = singleLine ? actionBudget : double.PositiveInfinity;
         InspectorActionRow.PreferOptionalLabels = singleLine;
@@ -73,7 +70,7 @@ public partial class MainWindow
             PresentInspectorPause();
         }
 
-        // The compact progress stands beside the status in the stacked head and in the collapsed bar; the one-line head
+        // The compact progress stands beside the actions in the stacked head and in the collapsed bar; the one-line head
         // leaves it to the tab row. The collapsed bar shows the text alone, the other two also the problems chip.
         if (_downloadsDetailsBar)
         {
@@ -85,7 +82,8 @@ public partial class MainWindow
             MoveInspectorControl(InspectorCondensedStatistics, InspectorStatistics);
             MoveInspectorControl(InspectorStatistics, singleLine ? InspectorTabStatistics : InspectorBarStatistics);
         }
-        InspectorBarStatistics.IsVisible = _downloadsDetailsBar ? _inspectorStatsParts.Length > 0 : !singleLine;
+        InspectorBarStatistics.IsVisible = _downloadsDetailsBar ? _inspectorStatsParts.Length > 0
+            : !singleLine && (_inspectorStatsParts.Length > 0 || InspectorProblemsChip.IsVisible);
         ArrangeInspectorTabs();
         RefreshInspectorCondensedStatistics();
     }
