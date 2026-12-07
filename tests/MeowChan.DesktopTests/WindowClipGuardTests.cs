@@ -136,8 +136,11 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         Navigate(WorkspacePage.Archive);
         ArchivePage archive = window.ArchivePage;
         archive.ArchiveLayoutPreference = "List";
-        await BooruTestSupport.WaitAsync(() => !archive.IsBusy, "the archive list");
+        ListBox threadsList = Find<ListBox>(archive, "ArchiveThreads");
+        await BooruTestSupport.WaitAsync(() => !archive.IsBusy && threadsList.Items.Count > 0, "the populated archive list");
         audit(window, "Archiv", "Threadliste");
+        Control results = Find<Control>(archive, "ArchiveResultsSurface");
+        Assert.InRange(threadsList.TranslatePoint(default, results)!.Value.Y, 0, 1);
         await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline);
         await archive.MediaLoadTask.WaitAsync(Deadline);
         Assert.Equal(thread.Summary.Id, archive.CurrentThread?.Summary.Id);
@@ -162,6 +165,36 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         if (archive.CanToggleThreadList)
             Assert.False(archive.IsMediaSidebarShown);
         audit(window, "Archiv", "Posts · breite Threadliste · Medienleiste " + (archive.IsMediaSidebarShown ? "offen" : "eingeklappt"));
+        if (width == 1280)
+        {
+            ActionToolBar toolbar = Find<ActionToolBar>(archive, "ReaderToolbar");
+            // Exercise width-driven overflow even when compact labels in this locale would all fit.
+            Button gallery = Find<Button>(archive, "ArchiveOpenGallery"), reader = Find<Button>(archive, "ArchiveReadPosts");
+            gallery.MinWidth = reader.MinWidth = 240;
+            Layout(window);
+            ToggleButton more = Assert.IsType<ToggleButton>(toolbar.More);
+            Panel overflow = Assert.IsAssignableFrom<Panel>(toolbar.OverflowHost);
+            Popup popup = Assert.IsAssignableFrom<Panel>(more.Parent).Children.OfType<Popup>().Single();
+            Control[] inline = toolbar.DirectHost!.Children.Where(item => item.IsEffectivelyVisible).ToArray();
+            Control[] entries = overflow.Children.Where(item => item.IsVisible).ToArray();
+            Assert.NotEmpty(inline);
+            Assert.NotEmpty(entries);
+            ContextGestures.Click(more);
+            try
+            {
+                audit(window, "Archiv", "Posts · breite Threadliste · Werkzeugleistenmenü offen");
+                Assert.True(popup.IsOpen);
+                Assert.True(overflow.IsEffectivelyVisible);
+                Assert.Equal(inline, toolbar.DirectHost.Children.Where(item => item.IsEffectivelyVisible));
+                Assert.Equal(entries, overflow.Children.Where(item => item.IsEffectivelyVisible));
+            }
+            finally
+            {
+                more.IsChecked = false;
+                gallery.ClearValue(Layoutable.MinWidthProperty);
+                reader.ClearValue(Layoutable.MinWidthProperty);
+            }
+        }
         if (archive.CanToggleThreadList)
         {
             archive.ArchiveThreadListHiddenPreference = true;

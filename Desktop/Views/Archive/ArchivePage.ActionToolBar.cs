@@ -136,12 +136,6 @@ public partial class ArchivePage
         AutomationProperties.SetHelpText(ArchiveReaderPageMenu, label);
     }
 
-    private void UpdateArchiveResultsCount()
-    {
-        ArchiveResultsCount.Text = Texts.Count("downloads.searchCount", _listTotal);
-        ArchiveResultsCount.IsVisible = _listLoaded && _listTotal > 0;
-    }
-
     private void OnArchivePageMenuClick(object? sender, RoutedEventArgs e)
     {
         if (_ended || sender is not Button button) return;
@@ -406,7 +400,6 @@ public partial class ArchivePage
         ToolBar.SetOverflowMode(ArchiveThreadColumnsButton, OverflowMode.Never);
         ActionToolBar.SetOmitted(ArchiveThreadColumnsButton, false);
         toolbar.IsVisible = toolbar.Items.OfType<Control>().Any(item => item.IsVisible && !ActionToolBar.IsOmitted(item));
-        UpdateArchiveResultsCount();
         AutomationProperties.SetName(toolbar, Texts.T("nav.archive"));
         toolbar.RefreshOverflowLabel();
         if (placementChanged) toolbar.InvalidateMeasure();
