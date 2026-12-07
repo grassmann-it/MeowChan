@@ -28,6 +28,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     internal const double HandleMargin = 2;
     private const double TagRoom = 96;
     private const double FactsHeight = 112;
+    private const double WideSectionWidth = 480;
     /// <summary>Below this panel height the facts start folded (a display state, never saved) and are capped when opened.</summary>
     internal const double ShortPanelHeight = 480;
     private const int PreviewEdge = 512;
@@ -380,7 +381,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         ToolTip.SetTip(_infoSummary, _infoSummary.Text);
         UpdateInfoHeader();
 
-        MediaFactGrid facts = new("BooruMediaFactGrid");
+        MediaFactGrid facts = new("BooruMediaFactGrid") { StackBelowWidth = 0 };
         if (rating is not null)
         {
             string label = Texts.T("booru.facts.rating");
@@ -405,17 +406,18 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             {
                 ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.IconTextGap,
                 Children = { dot, value }
-            });
+            }, shortFact: true);
         }
         AddFact(Texts.T("booru.facts.score"), score, scoreName, "BooruMediaScore");
-        facts.Add(Texts.T("booru.ui.post.field.favorites"), favorites);
-        facts.Add(Texts.T("media.fact.dimensions"), dimensions);
-        facts.Add(Texts.T("booru.facts.size"), sizeText, "BooruMediaSize");
+        facts.Add(Texts.T("booru.ui.post.field.favorites"), favorites, "BooruMediaFavorites", shortFact: true);
+        facts.Add(Texts.T("media.fact.dimensions"), dimensions, "BooruMediaDimensions", shortFact: true);
+        facts.Add(Texts.T("booru.facts.size"), sizeText, "BooruMediaSize", shortFact: true);
         string? file = post.Original?.Url is { IsAbsoluteUri: true } url
             ? Uri.UnescapeDataString(Path.GetFileName(url.AbsolutePath)) : null;
         facts.Add(Texts.T("media.fact.file"), file, "BooruMediaFile", fileName: true);
         facts.Add(Texts.T("booru.facts.source"), _provider, "BooruMediaSource");
-        facts.Add(Texts.T("booru.ui.post.field.created"), post.CreatedAt is { } created ? TimestampText.Date(created) : null);
+        facts.Add(Texts.T("booru.ui.post.field.created"), post.CreatedAt is { } created ? TimestampText.Date(created) : null,
+            "BooruMediaCreated", shortFact: true);
         BooruGalleryShown shown = BooruGalleryStatus.Shown(row, picture, sampleState, limits);
         if (shown.Failed)
         {
@@ -451,7 +453,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         void AddFact(string label, string? value, string? description, string id)
         {
             if (string.IsNullOrWhiteSpace(value)) return;
-            facts.Add(label, value, id);
+            facts.Add(label, value, id, shortFact: true);
             Control fact = facts.Children[^1];
             AutomationProperties.SetAutomationId(fact, id);
             AutomationProperties.SetName(fact, description);
@@ -650,6 +652,9 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         double width = double.IsFinite(Width) ? Math.Min(Width, availableSize.Width) : availableSize.Width;
         if (!double.IsFinite(width)) width = Config.MediaPanelWidthDefault;
         Size row = new(width, double.PositiveInfinity);
+        bool paired = width - 2 * Inset >= WideSectionWidth;
+        if (_facts.Content is MediaFactGrid facts) facts.PairShortFacts = paired;
+        if (Tags.Content is BooruSidebarTagGroups groups) groups.PairGroups = paired;
         _position.Measure(Size.Infinity);
         double titleRoom = Math.Max(0, width - 2 * Inset - SelectSlot - PanelCloseButton.Size
             - _position.DesiredSize.Width - _title.Margin.Left);

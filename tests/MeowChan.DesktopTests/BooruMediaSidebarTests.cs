@@ -873,6 +873,15 @@ public sealed class BooruMediaSidebarTests
         Assert.True(load.IsEffectivelyVisible);
         Assert.False(open.IsEffectivelyVisible);
         Assert.False(copy.IsEffectivelyVisible);
+        Button search = ById<Button>(sidebar, "BooruPanelPostActions:101");
+        Assert.Equal("search", IconButtons.KeyOf(search));
+        Assert.Equal(ActionLabelRow.ItemGap, In(search, sidebar).Left - In(load, sidebar).Right, precision: 0);
+        Click(search);
+        ContextMenu directSearch = Assert.IsType<ContextMenu>(search.ContextMenu);
+        Assert.True(directSearch.Items.OfType<MenuItem>().Count() >= 2);
+        Assert.DoesNotContain(directSearch.Items.OfType<MenuItem>(), item =>
+            AutomationProperties.GetAutomationId(item) is BooruWorkbenchView.MenuCopyLink or BooruWorkbenchView.MenuOpenPost);
+        directSearch.Close();
 
         view.ApplyWorkView(WorkView.Advanced, viewChanged: true);
         Settle(window);

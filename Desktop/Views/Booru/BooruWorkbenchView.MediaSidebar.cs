@@ -623,7 +623,13 @@ internal sealed partial class BooruWorkbenchView
             ContextMenuEntry[] entries = ComposeMenu().ToModel().Entries.ToArray();
             single = entries.Length == 1 ? entries[0] : null;
             string label = single?.Label ?? title;
-            IconButtons.Apply(more, single?.Icon ?? "more-horizontal", label);
+            string icon = single?.Icon ?? "more-horizontal";
+            if (IconButtons.KeyOf(more) != icon)
+            {
+                IconButtons.Record(more, icon);
+                more.Content = CommandBindings.IconFromKey(icon, deferMask: true);
+            }
+            AutomationProperties.SetName(more, label);
             ToolTip.SetTip(more, single?.Reason ?? single?.Tooltip ?? label);
             ToolTip.SetShowOnDisabled(more, true);
             more.IsEnabled = single?.Available != false;
@@ -733,12 +739,12 @@ internal sealed partial class BooruWorkbenchView
     private Control BuildSidebarTags(BooruResultRowView row, ResultActions result)
     {
         // The section heading (a fold button in the panel) names the tags; the groups start right under it.
-        StackPanel groups = new() { Spacing = WorkspaceMetrics.Space12 };
         if (row.Post.Tags.IsEmpty)
-            groups.Children.Add(new TextBlock
+            return new TextBlock
             {
                 Text = Texts.T("media.tags.none"), Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap
-            });
+            };
+        BooruSidebarTagGroups groups = new();
         foreach (BooruTagCategory category in ListTagOrder)
         {
             BooruTag[] tags = row.Post.Tags.Where(tag => tag.Category == category).ToArray();
@@ -785,7 +791,7 @@ internal sealed partial class BooruWorkbenchView
                 _sidebarTags.Add((chip, outline, tag, label));
                 chips.Children.Add(chip);
             }
-            groups.Children.Add(new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { heading, chips } });
+            groups.Add(heading, chips);
         }
         return groups;
     }
@@ -843,5 +849,61 @@ internal sealed partial class BooruWorkbenchView
         _sidebarPictureMenu?.Dispose();
         _sidebarViewMenu?.Dispose();
         _mediaSidebar.Dispose();
+    }
+}
+
+/// <summary>Source-tag groups share a heading column when the sidebar can give the chips enough room.</summary>
+internal sealed class BooruSidebarTagGroups : Grid
+{
+    private bool _pairGroups;
+
+    internal bool PairGroups
+    {
+        get => _pairGroups;
+        set
+        {
+            if (_pairGroups == value) return;
+            _pairGroups = value;
+            InvalidateMeasure();
+        }
+    }
+
+    internal BooruSidebarTagGroups()
+    {
+        ColumnDefinitions = new("Auto,*");
+        ColumnDefinitions[0].MaxWidth = 96;
+        ColumnSpacing = WorkspaceMetrics.Space8;
+    }
+
+    internal void Add(Control heading, WrapPanel chips)
+    {
+        Children.Add(heading);
+        Children.Add(chips);
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        int rows = PairGroups ? Children.Count / 2 : Children.Count;
+        if (RowDefinitions.Count != rows)
+        {
+            RowDefinitions.Clear();
+            for (int row = 0; row < rows; row++) RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        }
+        for (int i = 0; i < Children.Count; i += 2)
+        {
+            Control heading = Children[i];
+            Control chips = Children[i + 1];
+            double gap = i == 0 ? 0 : WorkspaceMetrics.Space12;
+            heading.Margin = new Thickness(0, gap, 0, 0);
+            chips.Margin = new Thickness(0, PairGroups ? gap : WorkspaceMetrics.Space4, 0, 0);
+            heading.MinHeight = PairGroups ? 22 : 0;
+            heading.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
+            SetRow(heading, PairGroups ? i / 2 : i);
+            SetRow(chips, PairGroups ? i / 2 : i + 1);
+            SetColumnSpan(heading, PairGroups ? 1 : 2);
+            SetColumnSpan(chips, PairGroups ? 1 : 2);
+            SetColumn(chips, PairGroups ? 1 : 0);
+        }
+        return base.MeasureOverride(availableSize);
     }
 }
