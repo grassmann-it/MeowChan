@@ -1,5 +1,13 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:MeowChan.Desktop.Controls">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://MeowChan/Desktop/Theming/Controls/FlyoutButtons.axaml" />
+        <ResourceDictionary>
+            <ControlTheme x:Key="{x:Type DropDownButton}" TargetType="DropDownButton"
+                          BasedOn="{StaticResource {x:Type Button}}" />
+        </ResourceDictionary>
+    </ResourceDictionary.MergedDictionaries>
     <!-- Adapted from Semi.Avalonia 12.1.0.2 (MIT, Copyright (c) 2022 IRIHI Technology).
          https://github.com/irihitech/Semi.Avalonia/blob/b9b91a69778afb2ea152a8a9da45a83c4f63fc66/src/Semi.Avalonia/Controls/Button.axaml
          See THIRD-PARTY-NOTICES.md for the MIT notice. -->
@@ -21,21 +29,21 @@
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <ControlTemplate TargetType="Button">
-                <ContentPresenter Name="PART_ContentPresenter"
-                                  Padding="{TemplateBinding Padding}"
-                                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
-                                  BackgroundSizing="{TemplateBinding BackgroundSizing}"
-                                  Background="{TemplateBinding Background}"
-                                  BorderBrush="{TemplateBinding BorderBrush}"
-                                  BorderThickness="{TemplateBinding BorderThickness}"
-                                  CornerRadius="{TemplateBinding CornerRadius}"
-                                  Content="{TemplateBinding Content}"
-                                  ContentTemplate="{TemplateBinding ContentTemplate}"
-                                  TextElement.FontSize="{TemplateBinding FontSize}"
-                                  TextElement.FontWeight="{TemplateBinding FontWeight}"
-                                  Foreground="{TemplateBinding Foreground}"
-                                  RecognizesAccessKey="True" UseLayoutRounding="False" />
+                <controls:FlyoutButtonPresenter Name="PART_ContentPresenter"
+                                               Padding="{TemplateBinding Padding}"
+                                               HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                               VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                               BackgroundSizing="{TemplateBinding BackgroundSizing}"
+                                               Background="{TemplateBinding Background}"
+                                               BorderBrush="{TemplateBinding BorderBrush}"
+                                               BorderThickness="{TemplateBinding BorderThickness}"
+                                               CornerRadius="{TemplateBinding CornerRadius}"
+                                               Content="{TemplateBinding Content}"
+                                               ContentTemplate="{TemplateBinding ContentTemplate}"
+                                               TextElement.FontSize="{TemplateBinding FontSize}"
+                                               TextElement.FontWeight="{TemplateBinding FontWeight}"
+                                               Foreground="{TemplateBinding Foreground}"
+                                               RecognizesAccessKey="True" UseLayoutRounding="False" />
             </ControlTemplate>
         </Setter>
         <Style Selector="^.Large">

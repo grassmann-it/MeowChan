@@ -83,6 +83,11 @@ public partial class ArchivePage
     // R15: "Customize toolbar…" on every bar of the page (the menu on the bar and on its "More" popup).
     private void InitializeToolbarCustomization()
     {
+        // These commands construct their popups when activated.
+        ActionToolBar.SetOpensFlyout(ArchiveThreadMediaMenuButton, true);
+        ActionToolBar.SetOpensFlyout(ArchiveEditRatingButton, true);
+        ActionToolBar.SetOpensFlyout(ArchiveMediaSelectionTag, true);
+        ActionToolBar.SetOpensFlyout(ArchiveReaderPageMenu, true);
         foreach (ActionToolBar toolbar in new[] { ReaderToolbar, ReaderMediaTools, ReaderMediaActions, ArchiveResultActions })
             ToolbarCustomizer.Attach(toolbar, () => ArchiveWorkView);
     }
