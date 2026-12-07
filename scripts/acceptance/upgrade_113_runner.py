@@ -1691,6 +1691,69 @@ def _extract_reference_plugin_info(reference_state_path: Path, plugin_id: str) -
     }
 
 
+def _prepare_only_fourchan_description(sdk_version: str) -> dict[str, object]:
+    # Keep the alpha's 4chan declaration in SdkJson property order, including serialized defaults.
+    # V2 provenance hashes the reserialized description when the host compares the old and new builds.
+    def route(kind: str, host: str, path: str, canonical: bool = False) -> dict[str, object]:
+        return {
+            "kind": kind,
+            "host": host,
+            "pathTemplate": path,
+            "isCanonical": canonical,
+            "allowTrailingSlash": True,
+            "allowTitleSegment": kind == "Thread",
+            "lowercaseBoardId": True,
+            "boardIdentifierKind": "AsciiWord",
+            "threadIdentifierKind": "Decimal" if kind == "Thread" else "PortableSegment",
+        }
+
+    canonical = "boards.4chan.org"
+    alias = "boards.4channel.org"
+    return {
+        "pluginId": FOURCHAN_PLUGIN_ID,
+        "name": "4chan",
+        "pluginVersion": "1.0.0",
+        "sdkVersion": sdk_version,
+        "description": "Official 4chan source: catalog, captured posts and original media metadata.",
+        "sources": [
+            {
+                "sourceId": "4chan",
+                "name": "4chan",
+                "baseUri": f"https://{canonical}/",
+                "capabilities": "ThreadRead, BoardCatalog, PostCapture, OriginalMedia",
+                "routes": [
+                    route("Board", canonical, "/{board}/", True),
+                    route("Board", canonical, "/{board}/catalog"),
+                    route("Board", alias, "/{board}/"),
+                    route("Board", alias, "/{board}/catalog"),
+                    route("BoardArchive", canonical, "/{board}/archive", True),
+                    route("BoardArchive", alias, "/{board}/archive"),
+                    route("Thread", canonical, "/{board}/thread/{thread}", True),
+                    route("Thread", alias, "/{board}/thread/{thread}"),
+                ],
+                "httpHosts": [{"host": "a.4cdn.org", "purpose": "Metadata"}, {"host": "i.4cdn.org", "purpose": "OriginalMedia"}],
+                "settings": {"version": "1", "fields": []},
+                "postOrder": "DecimalPostId",
+                "maturity": "Unspecified",
+            }
+        ],
+        "filters": [],
+        "settings": {"version": "1", "fields": []},
+        "information": [{
+            "key": "capture",
+            "label": "Captured content",
+            "kind": "Text",
+            "value": "Post text is HTML. Missing fields preserve earlier captures. Media acquisition and watch state belong to MeowChan.",
+            "items": None,
+            "asOf": None,
+            "sourceId": None,
+        }],
+        "author": "MeowChan",
+        "authorUrl": None,
+        "documentationUrl": "https://github.com/grassmann-it/MeowChan",
+    }
+
+
 def build_v113_v1_plugin_state(
     profile_dir: Path,
     work_root: Path,
@@ -1737,45 +1800,11 @@ def build_v113_v1_plugin_state(
             "marketplacePackageId": None,
         }
         base_art_endchan = copy.deepcopy(base_art_4chan)
-        desc_4chan = {
-            "pluginId": FOURCHAN_PLUGIN_ID,
-            "name": "4chan",
-            "pluginVersion": "1.0.0",
-            "sdkVersion": "1.1.0",
-            "description": "4chan v1.1.3 fixture",
-            "sources": [
-                {
-                    "sourceId": "4chan",
-                    "name": "4chan",
-                    "baseUri": "https://boards.4chan.org/",
-                    "capabilities": "ThreadRead, BoardCatalog, PostCapture, OriginalMedia",
-                    "routes": [
-                        {
-                            "kind": "Thread",
-                            "host": "boards.4chan.org",
-                            "pathTemplate": "/{board}/thread/{thread}",
-                            "isCanonical": True,
-                            "allowTrailingSlash": True,
-                            "boardIdentifierKind": "AsciiWord",
-                            "threadIdentifierKind": "Decimal",
-                            "normalizeDecimalThreadId": False,
-                        }
-                    ],
-                    "httpHosts": [{"host": "a.4cdn.org", "purpose": "Metadata"}],
-                    "settings": {"version": "1", "definitions": []},
-                    "postOrder": "DecimalPostId",
-                    "maturity": "Stable",
-                }
-            ],
-            "filters": [],
-            "settings": {"version": "1", "definitions": []},
-            "information": [],
-            "declarationStatus": "Available",
-        }
+        desc_4chan = _prepare_only_fourchan_description("1.1.0")
         cfg_4chan = {
             "revision": "11111111111111111111111111111111",
-            "pluginSettings": {"schemaVersion": "1", "values": {}},
-            "sourceSettings": {"4chan": {"schemaVersion": "1", "values": {}}},
+            "pluginSettings": {"schemaVersion": "1", "values": []},
+            "sourceSettings": {"4chan": {"schemaVersion": "1", "values": []}},
         }
         desc_endchan = {
             "pluginId": ENDCHAN_PLUGIN_ID,
@@ -1797,7 +1826,7 @@ def build_v113_v1_plugin_state(
                             "isCanonical": True,
                             "allowTrailingSlash": True,
                             "boardIdentifierKind": "AsciiWord",
-                            "threadIdentifierKind": "Default",
+                            "threadIdentifierKind": "PortableSegment",
                             "normalizeDecimalThreadId": False,
                         },
                         {
@@ -1812,20 +1841,20 @@ def build_v113_v1_plugin_state(
                         },
                     ],
                     "httpHosts": [{"host": "endchan.net", "purpose": "Metadata, OriginalMedia"}],
-                    "settings": {"version": "1", "definitions": []},
+                    "settings": {"version": "1", "fields": []},
                     "postOrder": "DecimalPostId",
                     "maturity": "Experimental",
                 }
             ],
             "filters": [],
-            "settings": {"version": "1", "definitions": []},
+            "settings": {"version": "1", "fields": []},
             "information": [],
             "declarationStatus": "Available",
         }
         cfg_endchan = {
             "revision": "22222222222222222222222222222222",
-            "pluginSettings": {"schemaVersion": "1", "values": {}},
-            "sourceSettings": {"endchan": {"schemaVersion": "1", "values": {}}},
+            "pluginSettings": {"schemaVersion": "1", "values": []},
+            "sourceSettings": {"endchan": {"schemaVersion": "1", "values": []}},
         }
 
     old_4chan_path = str((work_root / "v113-old-install" / "plugins" / fourchan_manifest).resolve(strict=False))
@@ -1974,23 +2003,12 @@ def build_early12_v2_plugin_state(
             "marketplacePackageId": None,
         }
         endchan_art = copy.deepcopy(fourchan_art)
-        fourchan_desc = {
-            "pluginId": FOURCHAN_PLUGIN_ID,
-            "name": "4chan",
-            "pluginVersion": "1.2.0",
-            "sdkVersion": "1.2.0",
-            "description": "4chan prepare-only",
-            "sources": [],
-            "filters": [],
-            "settings": {"version": "1", "definitions": []},
-            "information": [],
-            "declarationStatus": "Available",
-        }
+        fourchan_desc = _prepare_only_fourchan_description("1.2.0")
         fourchan_desc_sha = compiler_wire_hash(sdk_json_bytes(fourchan_desc))
         fourchan_cfg = {
             "revision": "33333333333333333333333333333333",
-            "pluginSettings": {"schemaVersion": "1", "values": {}},
-            "sourceSettings": {},
+            "pluginSettings": {"schemaVersion": "1", "values": []},
+            "sourceSettings": {"4chan": {"schemaVersion": "1", "values": []}},
         }
         endchan_target_desc = None
         endchan_cfg = None

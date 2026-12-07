@@ -71,6 +71,10 @@ Materialisiert beide Testprofile (v1.1.3 und frühes 1.2) in einem privaten Verz
 scripts/acceptance/upgrade-113.sh --prepare-only --output /tmp/mc120-upgrade-prep
 ```
 
+Bereits vorbereitete Profile mit `"definitions":[]` in `plugin-state/state.json` aus einem früheren Trockenlauf in einem frischen Ausgabeverzeichnis neu erzeugen. Das Feld steht im Base64-kodierten Payload. Seit Einführung des Plugin-SDK und auch in `v1.2.0-alpha1` schreibt der Profilstore für leere Einstellungsschemata `"fields":[]` und für leere Einstellungswerte `"values":[]`. Die Schema-Version bleibt `"1"`.
+
+Der Trockenlauf verwendet synthetische Plugin-Artefakte. Die vollständige frühe 1.2-Abnahme mit `--mode early12` übernimmt die ausgelieferten Deskriptoren aus dem Reference Probe und prüft Start und Neustart einschließlich Endchan und Magrathea.
+
 ---
 
 ## Ablauf & zwei abgedeckte Profilformen
