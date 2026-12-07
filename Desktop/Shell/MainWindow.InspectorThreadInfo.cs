@@ -94,13 +94,14 @@ public partial class MainWindow
             Serilog.Log.Debug("Could not read the Downloads thread info ({FailureType}).", error.GetType().Name);
         }
         if (token.IsCancellationRequested || _isClosing || _inspectorThreadInfoKey != key
-            || GetWorkspaceSelection() is not ThreadRow row || row.WatchId != key.Thread.Watch || row.Snapshot.Id != key.Thread.Thread
             || key.IncludePosts != CanIncludeInspectorInfoPosts(key.Thread.Thread)
             || key.Spoilers != ReaderSettingsPreferences.Spoilers(_config)) return;
         _inspectorThreadFacts = facts;
         _inspectorStoredBytes = bytes;
         _inspectorOpeningExcerpt = excerpt;
-        ApplyInspectorThreadFacts(row.KnownMedia);
+        // A sliced Downloads row update can temporarily withhold the selection. Its final refresh will apply the same facts.
+        if (GetWorkspaceSelection() is ThreadRow row && row.WatchId == key.Thread.Watch && row.Snapshot.Id == key.Thread.Thread)
+            ApplyInspectorThreadFacts(row.KnownMedia);
     }
 
     private static async Task<double?> ReadInspectorStoredBytesAsync(string[] directories, int saved, CancellationToken token)
