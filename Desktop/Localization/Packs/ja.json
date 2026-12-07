@@ -7776,6 +7776,8 @@
     "budgets.thumbnailCacheMiB": "サムネイルキャッシュの画素 (MiB)",
     "budgets.activePreviewMiB": "表示中のプレビュー画素 (MiB)",
     "budgets.activePreviewMiBHint": "グリッドとサムネイル縦横列の共通上限です。既定値: {0} MiB。範囲: {1}～{2} MiB。",
+    "budgets.posterPreviewInputMiB": "動画ポスターの入力バッファー (MiB)",
+    "budgets.posterPreviewInputMiBHint": "ポスター PNG の読み込みやデコードに予約するメモリです。既定値: {0} MiB。範囲: {1}～{2} MiB。",
     "budgets.readerProjectionMiB": "非アクティブなリーダーとメディアの表示 (MiB)",
     "budgets.readerProjectionMiBHint": "保持するスレッドとメディアのデータに使う、ページごとの推定メモリ量です。 既定値: {0} MiB。範囲: {1}～{2} MiB。",
     "budgets.perfHistoryMiB": "パフォーマンス履歴 (MiB)",

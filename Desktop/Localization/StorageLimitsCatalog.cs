@@ -56,6 +56,8 @@ internal static class StorageLimitsCatalog
         ("budgets.thumbnailCacheMiB", "Thumbnail cache pixels (MiB)", "Pixel im Vorschaucache (MiB)"),
         ("budgets.activePreviewMiB", "Displayed preview pixels (MiB)", "Angezeigte Vorschaupixel (MiB)"),
         ("budgets.activePreviewMiBHint", "Shared limit for grids and thumbnail strips. Default: {0} MiB. Range: {1}–{2} MiB.", "Gemeinsame Grenze für Raster und Vorschaustreifen. Standard: {0} MiB. Bereich: {1}–{2} MiB."),
+        ("budgets.posterPreviewInputMiB", "Video poster input buffers (MiB)", "Eingabepuffer für Videoposter (MiB)"),
+        ("budgets.posterPreviewInputMiBHint", "Reserved memory for poster PNGs being read or decoded. Default: {0} MiB. Range: {1}–{2} MiB.", "Reservierter Speicher für Poster-PNGs beim Lesen und Dekodieren. Standard: {0} MiB. Bereich: {1}–{2} MiB."),
         ("budgets.readerProjectionMiB", "Inactive reader and media views (MiB)", "Inaktive Reader- und Medienansichten (MiB)"),
         ("budgets.readerProjectionMiBHint", "Estimated memory per page for retained thread and media data. Default: {0} MiB. Range: {1}–{2} MiB.", "Geschätzter Speicher je Seite für vorgehaltene Thread- und Mediendaten. Standard: {0} MiB. Bereich: {1}–{2} MiB."),
         ("budgets.perfHistoryMiB", "Performance history (MiB)", "Performance-Verlauf (MiB)"),

@@ -66,6 +66,15 @@ internal static class VideoPosterCache
 {
     internal const string DirectoryName = "video-posters-v1";
     internal const int MaximumPngBytes = 4 * 1024 * 1024;
+    internal static PixelDecodeAdmission PreviewInputs { get; } = new(Config.PosterPreviewInputMiBDefault * 1048576L);
+
+    internal static async Task<IDisposable?> ReservePreviewInputAsync(bool prioritized, bool speculative, CancellationToken token)
+    {
+        if (speculative) return PreviewInputs.TryAcquireWithinBudget(MaximumPngBytes);
+        if (prioritized) return await PreviewInputs.AcquireAsync(MaximumPngBytes, token, foreground: true).ConfigureAwait(false);
+        return await PreviewInputs.AcquireWithinBudgetAsync(MaximumPngBytes, token).ConfigureAwait(false);
+    }
+
     /// <summary>Default size of the cache (the limit is a setting, Settings, Storage and limits).</summary>
     internal const long DefaultCacheBytes = 512L * 1024 * 1024;
     /// <summary>Default number of files in the cache (the limit is a setting).</summary>
@@ -146,6 +155,7 @@ internal static class VideoPosterCache
     internal static async Task<Bitmap?> LoadAsync(MediaAssetSnapshot manifest, MediaAssetReference asset,
         string cacheDirectory, int maximumWidth, int maximumHeight, CancellationToken token)
     {
+        using IDisposable input = await PreviewInputs.AcquireAsync(MaximumPngBytes, token, foreground: true).ConfigureAwait(false);
         byte[]? png = await GetPngAsync(manifest, asset, cacheDirectory, token).ConfigureAwait(false);
         if (png == null) return null;
         return await DecodeBitmapAsync(png, asset.AssetId, maximumWidth, maximumHeight, token).ConfigureAwait(false);
@@ -153,7 +163,7 @@ internal static class VideoPosterCache
 
     internal static async Task<Bitmap?> DecodeBitmapAsync(byte[] png, string assetId, int maximumWidth, int maximumHeight, CancellationToken token)
     {
-        long reservation = png.LongLength + 2 * MediaTileThumbnails.BitmapBytes(
+        long reservation = 2 * MediaTileThumbnails.BitmapBytes(
             VideoPosterDecoder.PosterMaximumWidth, VideoPosterDecoder.PosterMaximumHeight);
         using IDisposable lease = await PixelDecodeAdmission.Shared.AcquireAsync(reservation, token).ConfigureAwait(false);
         return await Task.Run(() =>

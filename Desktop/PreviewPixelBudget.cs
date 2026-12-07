@@ -7,7 +7,7 @@ namespace MeowChan.Desktop;
 
 internal enum PreviewOwner
 {
-    MediaGrid, ArchiveGrid, TaggingGrid, InspectorGrid, InspectorInline, DownloadsSplit, ReaderSidebar, MediaSidebar,
+    MediaGrid, ArchiveGrid, TaggingGrid, InspectorGrid, InspectorInline, DownloadsSplit, ReaderInline, ReaderSidebar, MediaSidebar,
     TaggingSidebar, GalleryStrip, GalleryMain, BooruGrid, BooruSidebar, BooruGallery
 }
 

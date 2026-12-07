@@ -7993,6 +7993,8 @@
     "budgets.thumbnailCacheMiB": "Pixely v mezipaměti náhledů (MiB)",
     "budgets.activePreviewMiB": "Zobrazené pixely náhledů (MiB)",
     "budgets.activePreviewMiBHint": "Společný limit pro mřížky a pruhy náhledů. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
+    "budgets.posterPreviewInputMiB": "Vstupní vyrovnávací paměti plakátů videí (MiB)",
+    "budgets.posterPreviewInputMiBHint": "Paměť vyhrazená pro čtení nebo dekódování PNG s plakáty. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
     "budgets.readerProjectionMiB": "Neaktivní zobrazení čtečky a médií (MiB)",
     "budgets.readerProjectionMiBHint": "Odhad paměti na stránku pro uchovaná data vláken a médií. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
     "budgets.perfHistoryMiB": "Historie výkonu (MiB)",

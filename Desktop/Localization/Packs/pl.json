@@ -7993,6 +7993,8 @@
     "budgets.thumbnailCacheMiB": "Piksele w pamięci podręcznej miniatur (MiB)",
     "budgets.activePreviewMiB": "Wyświetlane piksele podglądu (MiB)",
     "budgets.activePreviewMiBHint": "Wspólny limit dla siatek i pasków miniatur. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
+    "budgets.posterPreviewInputMiB": "Bufory wejściowe miniatur filmów (MiB)",
+    "budgets.posterPreviewInputMiBHint": "Pamięć zarezerwowana na odczyt lub dekodowanie miniatur PNG. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
     "budgets.readerProjectionMiB": "Nieaktywne widoki czytnika i multimediów (MiB)",
     "budgets.readerProjectionMiBHint": "Szacowana pamięć na stronę dla zachowanych danych wątków i multimediów. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
     "budgets.perfHistoryMiB": "Historia wydajności (MiB)",

@@ -597,7 +597,7 @@ public sealed partial class TaggingPage
                 {
                     int width = (int)target.Width, height = (int)target.Height;
                     poster = await MediaTileThumbnails.LoadPosterAsync(manifest, asset, _thumbnails.PosterCacheDirectory, width, height,
-                        MediaTileThumbnails.PosterKey(asset, width, height), token);
+                        MediaTileThumbnails.PosterKey(asset, width, height), token, prioritizeInput: true);
                 }
                 return poster == null ? new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable")
                     : new ReaderMediaSidebarContent.Picture(poster, MediaTileThumbnails.Release, Playable: treatment == BooruPreviewTreatment.Show);

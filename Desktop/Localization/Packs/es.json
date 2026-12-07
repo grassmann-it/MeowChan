@@ -7916,6 +7916,8 @@
     "budgets.thumbnailCacheMiB": "Píxeles en la caché de miniaturas (MiB)",
     "budgets.activePreviewMiB": "Píxeles de vista previa mostrados (MiB)",
     "budgets.activePreviewMiBHint": "Límite compartido por cuadrículas y tiras de miniaturas. Valor predeterminado: {0} MiB. Intervalo: {1}–{2} MiB.",
+    "budgets.posterPreviewInputMiB": "Búferes de entrada de carteles de vídeo (MiB)",
+    "budgets.posterPreviewInputMiBHint": "Memoria reservada para leer o decodificar los PNG de los carteles. Valor predeterminado: {0} MiB. Intervalo: {1}–{2} MiB.",
     "budgets.readerProjectionMiB": "Vistas inactivas de lectura y medios (MiB)",
     "budgets.readerProjectionMiBHint": "Memoria estimada por página para conservar datos de hilos y medios. Valor predeterminado: {0} MiB. Intervalo: {1}–{2} MiB.",
     "budgets.perfHistoryMiB": "Historial de rendimiento (MiB)",

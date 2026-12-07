@@ -7922,6 +7922,8 @@
     "budgets.thumbnailCacheMiB": "Pixel nella cache delle miniature (MiB)",
     "budgets.activePreviewMiB": "Pixel delle anteprime visualizzate (MiB)",
     "budgets.activePreviewMiBHint": "Limite condiviso tra griglie e strisce di miniature. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "budgets.posterPreviewInputMiB": "Buffer di ingresso delle anteprime video (MiB)",
+    "budgets.posterPreviewInputMiBHint": "Memoria riservata alla lettura o decodifica dei PNG delle anteprime. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.readerProjectionMiB": "Viste inattive del lettore e dei media (MiB)",
     "budgets.readerProjectionMiBHint": "Memoria stimata per pagina per i dati di discussioni e media conservati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.perfHistoryMiB": "Cronologia delle prestazioni (MiB)",

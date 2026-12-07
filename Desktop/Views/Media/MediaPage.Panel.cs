@@ -611,7 +611,7 @@ public sealed partial class MediaPage
                     return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
                 int width = (int)target.Width, height = (int)target.Height;
                 Bitmap? bitmap = await MediaTileThumbnails.LoadPosterAsync(entry.Manifest, entry.Asset, PosterCacheDirectory, width, height,
-                    MediaTileThumbnails.PosterKey(entry.Asset, width, height), ct);
+                    MediaTileThumbnails.PosterKey(entry.Asset, width, height), ct, prioritizeInput: true);
                 if (bitmap != null) return new ReaderMediaSidebarContent.Picture(bitmap, MediaTileThumbnails.Release, Playable: true);
             }
             return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");

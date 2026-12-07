@@ -114,6 +114,10 @@ public partial class SettingsEditor
             Config.ActivePreviewMiBDefault, Config.ActivePreviewMiBMinimum, Config.ActivePreviewMiBMaximum,
             config => config.ActivePreviewMiB, (config, value) => config.ActivePreviewMiB = value,
             "settings.unitMiB", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews);
+        AddCatalogLimitRow(nameof(Config.PosterPreviewInputMiB), "budgets.posterPreviewInputMiB",
+            Config.PosterPreviewInputMiBDefault, Config.PosterPreviewInputMiBMinimum, Config.PosterPreviewInputMiBMaximum,
+            config => config.PosterPreviewInputMiB, (config, value) => config.PosterPreviewInputMiB = value,
+            "settings.unitMiB", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews);
         AddCatalogLimitRow(nameof(Config.ReaderProjectionMiB), "budgets.readerProjectionMiB",
             Config.ReaderProjectionMiBDefault, Config.ReaderProjectionMiBMinimum, Config.ReaderProjectionMiBMaximum,
             config => config.ReaderProjectionMiB, (config, value) => config.ReaderProjectionMiB = value,

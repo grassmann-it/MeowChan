@@ -501,12 +501,13 @@ internal sealed class InspectorRecentPostList : ListBox
             int maximumPixels = _maximumPreviewPixels;
             (Bitmap bitmap, GalleryImageInfo info) = await _previewGate.RunAsync(ThumbnailDecodePriority.Prefetch,
                 () => Task.Run(() => GalleryImageDecoder.DecodeBackgroundPreviewAsync(entry, fit, maximumPixels, token), token), token);
-            if (token.IsCancellationRequested || !ReferenceEquals(_preload, request) || PreviewAllowed?.Invoke(entry) == false)
+            if (token.IsCancellationRequested || !ReferenceEquals(_preload, request) || PreviewAllowed?.Invoke(entry) == false
+                || !PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.InspectorInline, direct: PreviewPixelBudget.IsDirect(bitmap)))
             {
                 GalleryImageCache.Shared.Release(bitmap);
                 return;
             }
-            if (_preloaded is { } previous) GalleryImageCache.Shared.Release(previous.Bitmap);
+            if (_preloaded is { } previous) ReleasePreloaded(previous);
             _preloaded = new(entry.EntryKey, bitmap, info);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -530,10 +531,11 @@ internal sealed class InspectorRecentPostList : ListBox
         if (_preloaded is not { } preloaded || preloaded.Entry != entry.EntryKey) return null;
         if (!preloaded.Covers(box, scaling))
         {
-            GalleryImageCache.Shared.Release(preloaded.Bitmap);
+            ReleasePreloaded(preloaded);
             _preloaded = null;
             return null;
         }
+        PreviewPixelBudget.Shared.Withdraw(preloaded.Bitmap, PreviewOwner.InspectorInline);
         _preloaded = null;
         return preloaded;
     }
@@ -544,8 +546,14 @@ internal sealed class InspectorRecentPostList : ListBox
         _preload?.Dispose();
         _preload = null;
         if (keepReady || _preloaded == null) return;
-        GalleryImageCache.Shared.Release(_preloaded.Bitmap);
+        ReleasePreloaded(_preloaded);
         _preloaded = null;
+    }
+
+    private static void ReleasePreloaded(InspectorPostMediaPreload preload)
+    {
+        PreviewPixelBudget.Shared.Withdraw(preload.Bitmap, PreviewOwner.InspectorInline);
+        GalleryImageCache.Shared.Release(preload.Bitmap);
     }
 
     private int ImageCount(InspectorRecentPost post) => _thumbnails?.GetValueOrDefault(post.Id)?.Count ?? 0;
@@ -1207,7 +1215,8 @@ internal sealed class InspectorRecentPostList : ListBox
                     : await Task.Run(() => ArchiveListThumbnails.LoadAsync(new(entry.Manifest, entry.Asset),
                         posterCacheDirectory: null, token, _owner._previewGate), token);
                 if (bitmap == null) return;
-                if (token.IsCancellationRequested || _owner.PreviewAllowed?.Invoke(entry) == false)
+                if (token.IsCancellationRequested || _owner.PreviewAllowed?.Invoke(entry) == false
+                    || !PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.InspectorInline, direct: PreviewPixelBudget.IsDirect(bitmap)))
                 {
                     ReturnThumbnail(entry, bitmap);
                     return;
@@ -1241,6 +1250,7 @@ internal sealed class InspectorRecentPostList : ListBox
             if (_thumbnail.Source is Bitmap bitmap && _entry is { } entry)
             {
                 _thumbnail.Source = null;
+                PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.InspectorInline);
                 ReturnThumbnail(entry, bitmap);
             }
         }

@@ -7972,6 +7972,8 @@
     "budgets.thumbnailCacheMiB": "Пиксели в кэше миниатюр (МиБ)",
     "budgets.activePreviewMiB": "Пиксели отображаемых превью (МиБ)",
     "budgets.activePreviewMiBHint": "Общий предел для сеток и лент миниатюр. По умолчанию: {0} МиБ. Диапазон: {1}–{2} МиБ.",
+    "budgets.posterPreviewInputMiB": "Входные буферы видеопостеров (МиБ)",
+    "budgets.posterPreviewInputMiBHint": "Память, зарезервированная для чтения и декодирования постеров PNG. По умолчанию: {0} МиБ. Диапазон: {1}–{2} МиБ.",
     "budgets.readerProjectionMiB": "Неактивные представления читалки и медиа (МиБ)",
     "budgets.readerProjectionMiBHint": "Оценка памяти на страницу для сохранённых данных веток и медиа. По умолчанию: {0} МиБ. Диапазон: {1}–{2} МиБ.",
     "budgets.perfHistoryMiB": "История производительности (МиБ)",

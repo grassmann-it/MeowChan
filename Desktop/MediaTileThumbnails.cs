@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
@@ -139,14 +140,15 @@ internal static class MediaTileThumbnails
     /// <summary>Every local video surface checks the original before leasing a decoded poster, even on a memory-cache hit.</summary>
     internal static Task<Bitmap?> LoadPosterAsync(MediaAssetSnapshot manifest, MediaAssetReference asset, string? posterCacheDirectory,
         int maximumWidth, int maximumHeight, string? key, CancellationToken token, ThumbnailDecodeGate? gate = null,
-        bool useFailureBackoff = true, Func<bool>? allowsMedia = null) =>
+        bool useFailureBackoff = true, Func<bool>? allowsMedia = null, bool prioritizeInput = false, bool speculativeInput = false) =>
         KeepVerifiedPosterAsync(Cache, key,
             cancellation => allowsMedia?.Invoke() == false ? Task.FromResult<byte[]?>(null)
                 : VideoPosterCache.GetPngAsync(manifest, asset, posterCacheDirectory, cancellation, Verified, useFailureBackoff: useFailureBackoff),
             (png, cancellation) => allowsMedia?.Invoke() == false ? Task.FromResult<Bitmap?>(null)
                 : VideoPosterCache.DecodeBitmapAsync(png, asset.AssetId, maximumWidth, maximumHeight, cancellation), token, gate,
             verifiedOriginal: cancellation => allowsMedia?.Invoke() == false ? Task.FromResult(false)
-                : VideoPosterCache.VerifyOriginalForWarmHitAsync(manifest, asset, Verified, cancellation));
+                : VideoPosterCache.VerifyOriginalForWarmHitAsync(manifest, asset, Verified, cancellation),
+            boundInput: true, prioritizeInput: prioritizeInput, speculativeInput: speculativeInput);
 
     // The lease ordering is independent of Avalonia so warm-cache/integrity/cancellation cases can be exercised without a GUI.
     // The identity check (verifiedPoster) always comes first and is bounded by the poster cache itself; a page gate, when given,
@@ -157,7 +159,8 @@ internal static class MediaTileThumbnails
     // the meantime, the regular path (poster PNG, then decode) runs.
     internal static async Task<T?> KeepVerifiedPosterAsync<T>(MediaThumbnailCache<T> cache, string? key,
         Func<CancellationToken, Task<byte[]?>> verifiedPoster, Func<byte[], CancellationToken, Task<T?>> decode,
-        CancellationToken token, ThumbnailDecodeGate? gate = null, Func<CancellationToken, Task<bool>>? verifiedOriginal = null)
+        CancellationToken token, ThumbnailDecodeGate? gate = null, Func<CancellationToken, Task<bool>>? verifiedOriginal = null,
+        bool boundInput = false, bool prioritizeInput = false, bool speculativeInput = false)
         where T : class, IDisposable
     {
         token.ThrowIfCancellationRequested();
@@ -167,6 +170,12 @@ internal static class MediaTileThumbnails
             token.ThrowIfCancellationRequested();
             if (cache.TryAcquire(key) is { } warm) return warm;
         }
+        // Prefetch may already own a slot of the same view that a foreground decode needs.
+        // A speculative request with no input space returns its placeholder without blocking that slot.
+        using IDisposable? input = boundInput
+            ? await VideoPosterCache.ReservePreviewInputAsync(prioritizeInput, speculativeInput, token).ConfigureAwait(false)
+            : null;
+        if (boundInput && input == null) return null;
         byte[]? png = await verifiedPoster(token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         if (png == null) return null;
@@ -223,12 +232,30 @@ internal static class MediaTileThumbnails
             if (poster == null) return null;
             assetId = poster.Value.AssetId;
             return poster.Value.Png;
-        }, (png, cancellation) => VideoPosterCache.DecodeBitmapAsync(png, assetId, PosterWidth * 2, PosterHeight * 2, cancellation), token).ConfigureAwait(false);
+        }, (png, cancellation) => VideoPosterCache.DecodeBitmapAsync(png, assetId, PosterWidth * 2, PosterHeight * 2, cancellation),
+            token, verifiedOriginal: async cancellation =>
+            {
+                await foreach (var (manifest, asset) in PosterSources(tile, openManifest, cancellation).ConfigureAwait(false))
+                    if (await VideoPosterCache.VerifyOriginalForWarmHitAsync(manifest, asset, Verified, cancellation).ConfigureAwait(false))
+                        return true;
+                return false;
+            }, boundInput: true).ConfigureAwait(false);
     }
 
     /// <summary>The verified local poster of the first occurrence that can supply one, or null.</summary>
     internal static async Task<(byte[] Png, string AssetId)?> PosterPngAsync(MediaLibraryTile tile, ManifestOpener openManifest,
         string? posterCacheDirectory, CancellationToken token)
+    {
+        await foreach (var (manifest, asset) in PosterSources(tile, openManifest, token).ConfigureAwait(false))
+        {
+            byte[]? png = await VideoPosterCache.GetPngAsync(manifest, asset, posterCacheDirectory, token, Verified).ConfigureAwait(false);
+            if (png != null) return (png, asset.AssetId);
+        }
+        return null;
+    }
+
+    private static async IAsyncEnumerable<(MediaAssetSnapshot Manifest, MediaAssetReference Asset)> PosterSources(
+        MediaLibraryTile tile, ManifestOpener openManifest, [EnumeratorCancellation] CancellationToken token)
     {
         foreach (MediaLibraryEntry entry in Candidates(tile))
         {
@@ -236,11 +263,8 @@ internal static class MediaTileThumbnails
             MediaAssetSnapshot manifest;
             try { manifest = await openManifest(entry.Directory!, token).ConfigureAwait(false); }
             catch (Exception exception) when (exception is not OperationCanceledException) { continue; }
-            if (Matching(manifest, entry) is not { } asset) continue;
-            byte[]? png = await VideoPosterCache.GetPngAsync(manifest, asset, posterCacheDirectory, token, Verified).ConfigureAwait(false);
-            if (png != null) return (png, asset.AssetId);
+            if (Matching(manifest, entry) is { } asset) yield return (manifest, asset);
         }
-        return null;
     }
 
     // The index is derived data: only bytes that still match it are shown. A folder source file indexed before it was hashed

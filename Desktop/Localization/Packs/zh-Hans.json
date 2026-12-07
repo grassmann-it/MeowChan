@@ -7776,6 +7776,8 @@
     "budgets.thumbnailCacheMiB": "缩略图缓存像素 (MiB)",
     "budgets.activePreviewMiB": "已显示的预览像素 (MiB)",
     "budgets.activePreviewMiBHint": "网格与缩略图栏的共享上限。默认值：{0} MiB。范围：{1}–{2} MiB。",
+    "budgets.posterPreviewInputMiB": "视频封面输入缓冲区 (MiB)",
+    "budgets.posterPreviewInputMiBHint": "为读取或解码 PNG 封面预留的内存。默认值：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.readerProjectionMiB": "非活动的阅读器和媒体视图 (MiB)",
     "budgets.readerProjectionMiBHint": "每页保留主题和媒体数据的估计内存用量。 默认值：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.perfHistoryMiB": "性能历史记录 (MiB)",

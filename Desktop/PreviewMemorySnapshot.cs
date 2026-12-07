@@ -11,7 +11,7 @@ internal sealed record PreviewMemorySnapshot(
     (int Entries, long Active, long Warm, long EvictedActive, int Leases) Thumbnails,
     (int Entries, long Active, long Warm, long EvictedActive, int Leases) InspectorPosters,
     (int Entries, long Active, long Warm, long EvictedActive, int Leases) Gallery,
-    long DecodeBytes, long OriginalInputBytes, long PosterDecodeBytes, long PosterNativeBufferBytes,
+    long DecodeBytes, long OriginalInputBytes, long PosterInputBytes, long PosterDecodeBytes, long PosterNativeBufferBytes,
     (int Waiting, int InFlight) BooruDecodes)
 {
     internal static PreviewMemorySnapshot Capture() => new(
@@ -19,5 +19,5 @@ internal sealed record PreviewMemorySnapshot(
         PreviewPixelBudget.Shared.PreviewBytes,
         MediaTileThumbnails.Cache.Usage, InspectorVideoPosters.Cache.Usage, GalleryImageCache.Shared.Usage,
         PixelDecodeAdmission.Shared.BytesInUse, GalleryImageDecoder.BackgroundOriginals.BytesInUse,
-        VideoPosterDecoder.DecodeBytes, VideoPosterDecoder.NativeBufferBytes, BooruPreviewWork.Usage);
+        VideoPosterCache.PreviewInputs.BytesInUse, VideoPosterDecoder.DecodeBytes, VideoPosterDecoder.NativeBufferBytes, BooruPreviewWork.Usage);
 }

@@ -32,7 +32,7 @@ internal static class ArchiveListThumbnails
         if (Kind(row) == SavedMediaKind.Video)
         {
             Task<Bitmap?> Poster(ThumbnailDecodeGate? decodeGate) => MediaTileThumbnails.LoadPosterAsync(row.Manifest, row.Asset, posterCacheDirectory,
-                MaximumWidth, MaximumHeight, CacheKey(row), token, decodeGate, allowsMedia: allowsMedia);
+                MaximumWidth, MaximumHeight, CacheKey(row), token, decodeGate, allowsMedia: allowsMedia, speculativeInput: lowPriority);
             return await (lowPriority && gate != null
                 ? gate.RunAsync(ThumbnailDecodePriority.Prefetch, () => Poster(null), token)
                 : Poster(gate)).ConfigureAwait(false);

@@ -7922,6 +7922,8 @@
     "budgets.thumbnailCacheMiB": "Pixels no cache de miniaturas (MiB)",
     "budgets.activePreviewMiB": "Pixels de prévia exibidos (MiB)",
     "budgets.activePreviewMiBHint": "Limite compartilhado entre grades e faixas de miniaturas. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
+    "budgets.posterPreviewInputMiB": "Buffers de entrada de capas de vídeo (MiB)",
+    "budgets.posterPreviewInputMiBHint": "Memória reservada para leitura ou decodificação de capas PNG. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
     "budgets.readerProjectionMiB": "Visualizações inativas do leitor e de mídia (MiB)",
     "budgets.readerProjectionMiBHint": "Memória estimada por página para dados de tópicos e mídias mantidos. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
     "budgets.perfHistoryMiB": "Histórico de desempenho (MiB)",
