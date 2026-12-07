@@ -1,6 +1,9 @@
 using System.Reflection;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Rendering;
 using Avalonia.Threading;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -11,6 +14,57 @@ namespace MeowChan.DesktopTests;
 [Collection("Booru exact navigation")]
 public sealed class BooruComponentDispatcherTests
 {
+    [Fact]
+    public void HeadlessScopeClosesHiddenAndVetoedWindowsAndRestoresTheOuterRenderer() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable outer = BooruReviewTestPlatform.Enter();
+        Window owner = new();
+        owner.Show();
+        var compositor = owner.PlatformImpl!.Compositor;
+        var timerField = typeof(AvaloniaHeadlessPlatform).GetField("s_renderTimer", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Window hidden = null!, vetoed = null!;
+        IRenderTimer timer = null!;
+
+        Assert.Throws<InvalidOperationException>(() =>
+        {
+            using IDisposable inner = BooruReviewTestPlatform.Enter();
+            timer = (IRenderTimer)timerField.GetValue(null)!;
+            hidden = new Window();
+            hidden.Show();
+            hidden.Hide();
+            vetoed = new Window();
+            vetoed.Closing += (_, e) => e.Cancel = true;
+            vetoed.Show();
+            throw new InvalidOperationException("synthetic setup failure");
+        });
+
+        Assert.Null(hidden.PlatformImpl);
+        Assert.Null(vetoed.PlatformImpl);
+        Assert.Null(timer.Tick);
+        Assert.True(owner.IsVisible);
+        Assert.Same(compositor, owner.PlatformImpl!.Compositor);
+        owner.Close();
+    });
+
+    [Fact]
+    public void FooterLanguageObserverFollowsAttachmentLifetime() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var editor = new FooterLayoutEditor();
+        bool Observed() => BooruComponentDispatcher.LanguageSubscribers().Any(handler => ReferenceEquals(handler.Target, editor));
+        Assert.False(Observed());
+        Window window = new() { Content = editor };
+        window.Show();
+        Assert.True(Observed());
+        window.Content = null;
+        Assert.False(Observed());
+        Texts.SetLanguage("de");
+        window.Content = editor;
+        Assert.True(Observed());
+        window.Close();
+        Assert.False(Observed());
+    });
+
     [Fact]
     public void WaitPumpsOnlyTheOwnedDispatcherForAsyncComponentWork() => BooruComponentDispatcher.Run(() =>
     {

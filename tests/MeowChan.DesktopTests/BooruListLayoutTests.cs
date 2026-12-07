@@ -805,36 +805,44 @@ public sealed class BooruListLayoutTests
                 Harness.Queue.States["102"] = BooruLocalState.DownloadFailed;
             }
             if (refusalPending) Harness.Queue.States["102"] = BooruLocalState.RefusalPending;
-            if (separate)
+            try
             {
-                BooruWorkbenchWindow workbench = new(Harness.Services);
-                workbench.ApplyListProfile(config);
-                Window = workbench;
-                Model = workbench.Model;
-                Window.Classes.Add(MotionPolicy.OffClass);
-                Window.RequestedThemeVariant = ThemeVariant.Dark;
-                Window.Show();
-                View = Assert.Single(Window.GetVisualDescendants().OfType<BooruWorkbenchView>());
-            }
-            else
-            {
-                _page = new(Harness.Services);
-                View = _page.View;
-                Model = _page.Model;
-                View.ApplyListProfile(config);
-                Window = new Window { Content = _page, Classes = { MotionPolicy.OffClass }, RequestedThemeVariant = ThemeVariant.Dark };
-                Window.Show();
-            }
+                if (separate)
+                {
+                    BooruWorkbenchWindow workbench = new(Harness.Services);
+                    Window = workbench;
+                    workbench.ApplyListProfile(config);
+                    Model = workbench.Model;
+                    Window.Classes.Add(MotionPolicy.OffClass);
+                    Window.RequestedThemeVariant = ThemeVariant.Dark;
+                    Window.Show();
+                    View = Assert.Single(Window.GetVisualDescendants().OfType<BooruWorkbenchView>());
+                }
+                else
+                {
+                    _page = new(Harness.Services);
+                    View = _page.View;
+                    Model = _page.Model;
+                    View.ApplyListProfile(config);
+                    Window = new Window { Content = _page, Classes = { MotionPolicy.OffClass }, RequestedThemeVariant = ThemeVariant.Dark };
+                    Window.Show();
+                }
 
-            Window.Activate();
-            View.ShowInMedia = (identity, _) => { ShownLocally.Add(identity.PostId); return Task.FromResult(true); };
-            View.Gallery.SampleDelay = TimeSpan.Zero;
-            ResizeViewport(1152);
-            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(Model.Search, "1boy"));
-            BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(() => Model.Search.View.Rows.Length == 4
-                && Model.Search.View.Rows.All(row => row.Preview != BooruPreviewState.Loading)
-                && Results.Children.Count == 4, "four result cards and completed previews"));
-            Settle();
+                Window.Activate();
+                View.ShowInMedia = (identity, _) => { ShownLocally.Add(identity.PostId); return Task.FromResult(true); };
+                View.Gallery.SampleDelay = TimeSpan.Zero;
+                ResizeViewport(1152);
+                BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(Model.Search, "1boy"));
+                BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(() => Model.Search.View.Rows.Length == 4
+                    && Model.Search.View.Rows.All(row => row.Preview != BooruPreviewState.Loading)
+                    && Results.Children.Count == 4, "four result cards and completed previews"));
+                Settle();
+            }
+            catch
+            {
+                Close();
+                throw;
+            }
         }
 
         internal Border Card(string id) => FindById<Border>(Results, "BooruResult:" + id);
@@ -866,9 +874,14 @@ public sealed class BooruListLayoutTests
 
         public void Dispose()
         {
-            Window.Close();
-            _page?.Dispose();
+            Close();
             Settle();
+        }
+
+        private void Close()
+        {
+            try { Window?.Close(); }
+            finally { _page?.Dispose(); }
         }
 
         private static BooruPostView Post(int id, int tagCount, bool states, bool singleCategory)
