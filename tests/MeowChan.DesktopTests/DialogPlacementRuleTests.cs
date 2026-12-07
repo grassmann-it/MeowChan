@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Threading;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -56,6 +57,7 @@ public sealed class DialogPlacementRuleTests
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
+            TransientPopupPolicy.Install();
             Button discard = new() { Name = "Discard", Content = "Discard draft" };
             Button save = new() { Name = "Save", Content = "Save" };
             ToolTip tip = new() { Content = "Discard the unsaved changes of this section and keep the saved settings." };
@@ -68,24 +70,20 @@ public sealed class DialogPlacementRuleTests
             try
             {
                 window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
                 window.UpdateLayout();
-                Assert.Equal(PlacementMode.Top, ToolTip.GetPlacement(discard));
-                Assert.Equal(PlacementMode.Top, ToolTip.GetPlacement(save));
-                Assert.True(ToolTip.GetVerticalOffset(discard) < 0);
-                Assert.Equal(PlacementMode.Top, ToolTip.GetPlacement(elsewhere));
+                Assert.Same(ViewportToolTip.PlaceAbove, ToolTip.GetCustomPopupPlacementCallback(discard));
+                Assert.Same(ViewportToolTip.PlaceAbove, ToolTip.GetCustomPopupPlacementCallback(save));
+                Assert.Same(ViewportToolTip.PlaceAbove, ToolTip.GetCustomPopupPlacementCallback(elsewhere));
                 Assert.Contains(ViewportToolTip.AboveClass, elsewhere.Classes);
-                Assert.NotEqual(PlacementMode.Top, ToolTip.GetPlacement(plain));
+                Assert.Same(ViewportToolTip.Place, ToolTip.GetCustomPopupPlacementCallback(plain));
 
-                ToolTip.SetIsOpen(discard, true);
-                Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout();
-                Assert.True(tip.IsAttachedToVisualTree());
-                Point top = tip.TranslatePoint(default, window)!.Value;
-                double bottom = top.Y + tip.Bounds.Height;
-                double barTop = discard.TranslatePoint(default, window)!.Value.Y;
-                Assert.True(bottom <= barTop, $"tip bottom {bottom} overlaps the footer buttons at {barTop}");
-                Assert.True(bottom <= save.TranslatePoint(default, window)!.Value.Y);
-                ToolTip.SetIsOpen(discard, false);
+                WorkspaceToolTipTests.CheckHover(window, discard, bounds =>
+                {
+                    Assert.True(tip.IsAttachedToVisualTree());
+                    Assert.True(bounds.Bottom <= WorkspaceToolTipTests.Bounds(discard, window).Top - 6);
+                    Assert.True(bounds.Bottom <= WorkspaceToolTipTests.Bounds(save, window).Top - 6);
+                });
             }
             finally { window.Close(); }
         });
@@ -95,19 +93,33 @@ public sealed class DialogPlacementRuleTests
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
+            TransientPopupPolicy.Install();
             MenuItem entry = new() { Header = "Show last results", IsEnabled = false };
             MenuItem topLevel = new() { Header = "Downloads", Items = { entry } };
             ToolTip.SetTip(entry, "No results yet in this session.");
-            Window window = new() { Width = 400, Height = 300, Content = new Menu { Items = { topLevel } }, Classes = { MotionPolicy.OffClass } };
+            ToolTip.SetShowOnDisabled(entry, true);
+            ToolTip.SetShowDelay(entry, 0);
+            Window window = new() { Width = 720, Height = 300, Content = new Menu { Items = { topLevel } }, Classes = { MotionPolicy.OffClass } };
             try
             {
                 window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
                 window.UpdateLayout();
                 topLevel.IsSubMenuOpen = true;
-                window.UpdateLayout();
-                Assert.Equal(PlacementMode.Right, ToolTip.GetPlacement(entry));
-                Assert.True(ToolTip.GetHorizontalOffset(entry) > 0);
-                Assert.NotEqual(PlacementMode.Right, ToolTip.GetPlacement(topLevel));
+                ContextGestures.Settle(window);
+                Assert.Equal(PlacementMode.Custom, ToolTip.GetPlacement(entry));
+                Assert.Same(ViewportToolTip.PlaceBeside, ToolTip.GetCustomPopupPlacementCallback(entry));
+                Assert.Same(ViewportToolTip.Place, ToolTip.GetCustomPopupPlacementCallback(topLevel));
+
+                Rect row = WorkspaceToolTipTests.Bounds(entry, window);
+                window.MouseMove(row.Center);
+                ContextGestures.Settle(window);
+                Assert.True(ToolTip.GetIsOpen(entry));
+                Popup submenu = Assert.Single(window.OpenedPopups);
+                Popup popup = Assert.Single(submenu.OpenedPopups, item => item.PlacementTarget == entry);
+                ToolTip tip = Assert.IsType<ToolTip>(popup.Child);
+                Rect bounds = WorkspaceToolTipTests.Bounds(tip, window);
+                Assert.True(bounds.Left >= row.Right + 6);
             }
             finally { window.Close(); }
         });

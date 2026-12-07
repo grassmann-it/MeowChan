@@ -293,7 +293,12 @@ public sealed class GalleryFooterInteractionTests
         Popup popup = Assert.Single(host.OpenedPopups, p => p.Child is ToolTip);
         Assert.True(popup.IsUsingOverlayLayer);
         Assert.False(popup.IsHitTestVisible);
-        Assert.Equal(PlacementMode.Top, popup.Placement);
+        ContextGestures.Settle(host);
+        OverlayPopupHost tipHost = Assert.IsType<OverlayPopupHost>(popup.Child!.FindAncestorOfType<OverlayPopupHost>());
+        Assert.False(tipHost.IsHitTestVisible);
+        Rect popupBounds = WorkspaceToolTipTests.Bounds(tipHost, host);
+        Assert.True(popupBounds.Height > 0);
+        Assert.True(popupBounds.Bottom <= WorkspaceToolTipTests.Bounds(button, host).Top - 6);
         Assert.Same(viewer, host.FocusManager!.GetFocusedElement());
 
         Button slideshow = Assert.IsAssignableFrom<Button>(viewer.SlideshowSplit.Children[0]);

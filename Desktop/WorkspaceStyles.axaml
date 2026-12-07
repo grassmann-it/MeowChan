@@ -1513,10 +1513,6 @@
     <Style Selector="ListBox.workspace-selection-bar ListBoxItem:selected /template/ ContentPresenter">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="3,0,0,0" />
     </Style>
-    <!-- A disabled menu entry's reason opens beside the menu so adjacent entries stay readable. -->
-    <Style Selector="ContextMenu MenuItem, MenuFlyoutPresenter MenuItem, Menu MenuItem MenuItem">
-        <Setter Property="ToolTip.Placement" Value="Right" /><Setter Property="ToolTip.HorizontalOffset" Value="8" />
-    </Style>
     <Style Selector="ContextMenu Separator, MenuFlyoutPresenter Separator, Menu MenuItem Separator">
         <Setter Property="Height" Value="1" />
         <Setter Property="Margin" Value="{StaticResource Workspace.Inset.MenuSeparator}" />
@@ -2756,23 +2752,19 @@
     </Style>
     <!-- HB1 tooltips: a long text wraps inside the 360 dip tooltip (ToolTipMaxWidth above) instead of running off as one line; a text
          may carry line breaks (CommandBindings.Tooltip: "Label · shortcut" on the first line, hint or reason on the second). -->
-    <!-- A tip never takes the pointer from the control it describes: a tip that sits under the pointer (footer: it opens above the bar and
-         the pointer enters from above) made the control lose hover, closed itself and opened again (flicker, Tom's video 21.11.). -->
+    <!-- Anchor every tooltip with a gap. TransientPopupPolicy makes the popup host passive before it opens. -->
     <Style Selector="ToolTip"><Setter Property="MaxWidth" Value="360" /></Style>
     <Style Selector="ToolTip"><Setter Property="IsHitTestVisible" Value="False" /></Style>
-    <Style Selector="Button.nav"><Setter Property="ToolTip.Placement" Value="Top" /><Setter Property="ToolTip.VerticalOffset" Value="-6" /></Style>
-    <!-- Rule 2.11 (polish plan 04.12.2026, E2): a tip covers neither its control nor the next one. In a dialog or settings footer the
-         tips open above the bar (the buttons stand side by side, so a tip below the pointer lay over "Save"); a control elsewhere that
-         sits in a row of neighbours takes the class tip-above (ViewportToolTip.OpenAbove). Menu items: see the MenuItem style. A local
-         placement still wins. -->
-    <Style Selector="Border.workspace-dialog-footer :is(Control), :is(Control).tip-above">
-        <Setter Property="ToolTip.Placement" Value="Top" />
-        <Setter Property="ToolTip.VerticalOffset" Value="-8" />
+    <Style Selector=":is(Control)">
+        <Setter Property="ToolTip.Placement" Value="Custom" />
+        <Setter Property="ToolTip.CustomPopupPlacementCallback" Value="{x:Static controls:ViewportToolTip.Place}" />
     </Style>
-    <Style Selector="StackPanel.gallery-footer-tips :is(Control)">
-        <Setter Property="ToolTip.Placement" Value="Top" />
-        <Setter Property="ToolTip.VerticalOffset" Value="-8" />
-        <Setter Property="ToolTip.ShouldUseOverlayLayer" Value="True" />
+    <Style Selector="Border.footer-band :is(Control), Border.workspace-dialog-footer :is(Control), StackPanel.gallery-footer-tips :is(Control), :is(Control).tip-above">
+        <Setter Property="ToolTip.CustomPopupPlacementCallback" Value="{x:Static controls:ViewportToolTip.PlaceAbove}" />
+    </Style>
+    <!-- A disabled menu entry's reason prefers the side so adjacent entries stay readable. -->
+    <Style Selector="ContextMenu MenuItem, MenuFlyoutPresenter MenuItem, Menu MenuItem MenuItem">
+        <Setter Property="ToolTip.CustomPopupPlacementCallback" Value="{x:Static controls:ViewportToolTip.PlaceBeside}" />
     </Style>
     <!-- F3: unified gallery dock button class (32 dip high, 8,0 padding) across toolbar actions, mode switch, layout, overflow, and tagging strip. -->
     <Style Selector="Button.gallery-toolbar-action, ToggleButton.gallery-toolbar-action">
@@ -3668,8 +3660,7 @@
     <Style Selector="Border.booru-tile">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="0" />
-        <Setter Property="ToolTip.Placement" Value="Custom" />
-        <Setter Property="ToolTip.CustomPopupPlacementCallback" Value="{x:Static controls:ViewportToolTip.Place}" />
+        <Setter Property="ToolTip.CustomPopupPlacementCallback" Value="{x:Static controls:ViewportToolTip.PlaceInViewport}" />
     </Style>
     <Style Selector="Border.booru-tile:pointerover, Border.booru-tile:focus-within">
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />

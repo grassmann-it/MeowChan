@@ -555,6 +555,8 @@ public sealed class ViewportFrameClipTests
         Point bottomRight = window.PointToClient(tip.PointToScreen(new Point(tip.Bounds.Width, tip.Bounds.Height)));
         Rect bounds = new(topLeft, bottomRight);
         Assert.True(area.Contains(bounds), $"The Booru rating tooltip {bounds} covered neighboring UI outside {area}.");
+        Rect anchor = Bounds(tile, window);
+        Assert.True(bounds.Bottom <= anchor.Top - 6 || bounds.Top >= anchor.Bottom + 6, $"Tooltip {bounds}, tile {anchor}");
     }
 
     private static void CheckRatingTipTooTall(Window window, ScrollViewer scroll, Control viewport, Control tile)

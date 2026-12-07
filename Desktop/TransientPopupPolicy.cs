@@ -33,10 +33,23 @@ internal static class TransientPopupPolicy
     {
         if (_installed) return;
         _installed = true;
+        ToolTip.ToolTipOpeningEvent.AddClassHandler<Control>((anchor, _) =>
+        {
+            // A native popup's overlay is limited to that popup's client area.
+            anchor.SetCurrentValue(ToolTip.ShouldUseOverlayLayerProperty, TopLevel.GetTopLevel(anchor) is not PopupRoot);
+        });
+        Popup.ChildProperty.Changed.AddClassHandler<Popup>((popup, change) =>
+        {
+            // Set this before Avalonia creates and shows the popup host.
+            if (change.GetNewValue<Control?>() is ToolTip) popup.IsHitTestVisible = false;
+        });
         ToolTip.IsOpenProperty.Changed.AddClassHandler<Control>((anchor, change) =>
         {
             if (Tips.TryGetValue(anchor, out var previous)) { Tips.Remove(anchor); previous.Dispose(); }
             if (!change.GetNewValue<bool>() || !ToolTip.GetIsOpen(anchor)) return;
+            // These anchors can use Avalonia's tooltip service, but cannot take a TransientHover lease.
+            if (!anchor.IsEffectivelyEnabled || TopLevel.GetTopLevel(anchor) is PopupRoot
+                || anchor.FindAncestorOfType<OverlayPopupHost>() != null) return;
             var lease = new TransientHover(anchor, over => { if (!over) ToolTip.SetIsOpen(anchor, false); });
             Tips.Add(anchor, lease);
             lease.Reconcile(moved: true);
@@ -51,7 +64,6 @@ internal static class TransientPopupPolicy
         {
             if (Popups.TryGetValue(popup, out var previous)) { Popups.Remove(popup); previous.Dispose(); }
             if (!change.GetNewValue<bool>()) return;
-            if ((popup.ShouldUseOverlayLayer || popup.IsUsingOverlayLayer) && popup.Child is ToolTip) popup.IsHitTestVisible = false;
             if (popup.PlacementTarget is Control anchor) Popups.Add(popup, new PopupLease(popup, anchor));
         });
     }
