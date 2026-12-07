@@ -44,7 +44,7 @@ internal sealed class TaggingThumbnails
     }
 
     /// <summary>A kept image preview leased to the caller (give it back with <see cref="MediaTileThumbnails.Release"/>), or null.</summary>
-    internal Bitmap? Cached(TagQueueItem item) => MediaTileThumbnails.TryGetCached(TileOf(item));
+    internal Bitmap? Cached(TagQueueItem item) => MediaTileThumbnails.TryGetCached(item.Kind, item.Sha256, item.Length);
 
     /// <summary>Loads and leases a verified preview or a video poster; null when none can be shown. The caller releases it once.</summary>
     internal Task<Bitmap?> LoadAsync(TagQueueItem item, CancellationToken token) =>
@@ -88,7 +88,7 @@ internal sealed class TaggingThumbnail : Border
             [!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Micro"),
             Child = _presentation
         };
-        Child = new Grid { Children = { _loadingSkeleton, pictureMask, _placeholder } };
+        Child = new Panel { Children = { _loadingSkeleton, pictureMask, _placeholder } };
         AttachedToVisualTree += (_, _) =>
         {
             if (_source is { } source) source.PreviewPresentationChanged += OnPreviewPresentationChanged;
@@ -190,16 +190,14 @@ internal sealed class TaggingThumbnail : Border
                 MediaTileThumbnails.Release(cached);
                 return;
             }
+            ScrollWorkProbe.Count(ScrollWorkProbe.Phase.ThumbnailCacheHit);
             _bitmap = cached;
             _image.Source = cached;
             _placeholder.IsVisible = false;
             PictureChanged?.Invoke();
             return;
         }
-        using CancellationTokenSource loading = new();
-        _loading = loading;
-        _loadingSkeleton.IsLoading = true;
-        if (_showText) { _placeholder.Text = Texts.T("archive.loadingThumbnail"); _placeholder.IsVisible = true; }
+        using CancellationTokenSource loading = BeginThumbnailRequest();
         try
         {
             await Gate.WaitAsync(loading.Token);
@@ -231,6 +229,16 @@ internal sealed class TaggingThumbnail : Border
                 _loadingSkeleton.IsLoading = false;
             }
         }
+    }
+
+    private CancellationTokenSource BeginThumbnailRequest()
+    {
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailRequest);
+        CancellationTokenSource loading = new();
+        _loading = loading;
+        _loadingSkeleton.IsLoading = true;
+        if (_showText) { _placeholder.Text = Texts.T("archive.loadingThumbnail"); _placeholder.IsVisible = true; }
+        return loading;
     }
 
     private void Reset()

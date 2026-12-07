@@ -1501,6 +1501,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private void UpdatePreview(BooruResultRowView row, ResultPreview preview, BooruGallerySampleLimits limits)
     {
+        using var bind = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Bind);
         BooruResultRowView? previous = preview.Row;
         preview.Row = row;
         BooruPreviewTreatment treatment = PreviewTreatment(row.Post);
@@ -1527,10 +1528,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         if (_bitmaps.TryGetValue(key, out CachedBitmap? cached) && ReferenceEquals(cached.Bytes, bytes)
             && cached.MaximumPixels == limits.MaximumPixels)
         {
+            if (cached.Completed && cached.Bitmap is not null) ScrollWorkProbe.Count(ScrollWorkProbe.Phase.ThumbnailCacheHit);
             ShowPreview(preview, cached.Bitmap, cached.Completed ? row.Preview : BooruPreviewState.Loading);
             return;
         }
 
+        using var request = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailRequest);
         ShowPreview(preview, null, BooruPreviewState.Loading);
         cached?.Dispose();
         CachedBitmap pending = _bitmaps[key] = new(bytes, limits.MaximumPixels);

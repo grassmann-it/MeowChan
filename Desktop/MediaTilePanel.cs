@@ -34,6 +34,9 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
     private bool _resizeRestorePosted;
     private int? _heldIndex;
     private ItemsControl? _inputOwner;
+    private Size _measuredCell, _measureConstraint, _measuredExtent;
+    private (int Rows, double Height) _snapPoints;
+    private bool _canReuseMeasure;
 
     public MediaTilePanel()
     {
@@ -97,6 +100,7 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Measure);
         _inLayout = true;
         try
         {
@@ -118,30 +122,54 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
                 if (ItemWidth != cellWidth) SetCurrentValue(ItemWidthProperty, cellWidth);
                 if (FitSquareCells && ItemHeight != cellWidth) SetCurrentValue(ItemHeightProperty, cellWidth);
             }
-            return base.MeasureOverride(availableSize);
+            Size cell = new(ItemWidth, ItemHeight);
+            if (_canReuseMeasure && availableSize == _measureConstraint && cell == _measuredCell
+                && HasMeasuredViewport()) return _measuredExtent;
+
+            _measureConstraint = availableSize;
+            _measuredCell = cell;
+            _measuredExtent = base.MeasureOverride(availableSize);
+            _canReuseMeasure = ItemsControl is not null && UniformItemHeight;
+            return _measuredExtent;
         }
         finally { _inLayout = false; }
     }
 
+    private bool HasMeasuredViewport()
+    {
+        if (!UniformItemHeight || Items.Count == 0) return false;
+        Rect viewport = _viewport.Intersect(new Rect(Bounds.Size));
+        double buffer = viewport.Height * Math.Max(0, CacheLength);
+        int first = Math.Max(0, (int)((viewport.Top - buffer) / ItemHeight)) * Columns;
+        int lastRow = Math.Min((Items.Count - 1) / Columns, (int)((viewport.Bottom + buffer) / ItemHeight));
+        int last = Math.Min(Items.Count - 1, (lastRow + 1) * Columns - 1);
+        if (FirstRealizedIndex != first || LastRealizedIndex != last) return false;
+        // Invalidated content (text, image, layout tokens) still needs Measure.
+        for (int index = first; index <= last; index++)
+            if (ContainerFromIndex(index) is not { IsMeasureValid: true }) return false;
+        return true;
+    }
+
     protected override Size ArrangeOverride(Size finalSize)
     {
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Arrange);
         _inLayout = true;
         try
         {
             IScrollAnchorProvider? anchors = this.FindAncestorOfType<IScrollAnchorProvider>();
+            double layoutScale = CellLayoutScale();
             if (ItemsControl is null)
             {
-                for (int i = 0; i < Children.Count; i++) Children[i].Arrange(CellRect(i));
+                for (int i = 0; i < Children.Count; i++) Children[i].Arrange(CellRect(i, layoutScale));
             }
             else if (FirstRealizedIndex >= 0)
             {
                 // Only enumerate realized containers; absolute index arithmetic
                 // keeps arrange independent of the number of preceding rows.
-                foreach (Control child in GetRealizedContainers())
+                for (int index = FirstRealizedIndex; index <= LastRealizedIndex; index++)
                 {
-                    int index = IndexFromContainer(child);
-                    if (index < 0) continue;
-                    Rect rect = CellRect(index);
+                    if (ContainerFromIndex(index) is not { } child) continue;
+                    Rect rect = CellRect(index, layoutScale);
                     child.Arrange(rect);
                     if (child.IsVisible && _viewport.Intersects(rect)) anchors?.RegisterAnchorCandidate(child);
                 }
@@ -151,7 +179,13 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
         finally
         {
             _inLayout = false;
-            RaiseEvent(new RoutedEventArgs(VerticalSnapPointsChangedEvent));
+            int count = ItemsControl is null ? Children.Count : Items.Count;
+            var snapPoints = ((count + Columns - 1) / Columns, ItemHeight);
+            if (_snapPoints != snapPoints)
+            {
+                _snapPoints = snapPoints;
+                RaiseEvent(new RoutedEventArgs(VerticalSnapPointsChangedEvent));
+            }
         }
     }
 
@@ -160,6 +194,7 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
         // Ursa's incremental bookkeeping does not shift its realized first index.
         // Reset preserves the owning ListBox selection while recycling containers.
         CancelResizeRestore();
+        _canReuseMeasure = false;
         bool append = AppendWithoutReset && e.Action == NotifyCollectionChangedAction.Add
             && e.NewItems != null && e.NewStartingIndex == items.Count - e.NewItems.Count;
         base.OnItemsChanged(items, append ? e : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
@@ -233,20 +268,25 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
         _inputOwner?.RemoveHandler(PointerWheelChangedEvent, OnUserInput);
         _inputOwner?.RemoveHandler(KeyDownEvent, OnUserInput);
         _inputOwner = null;
+        _canReuseMeasure = false;
         CancelResizeRestore();
         base.OnDetachedFromVisualTree(e);
     }
 
-    private Rect CellRect(int index)
+    private double CellLayoutScale() => (FillColumns || FitSquareCells) && UseLayoutRounding && VisualRoot is not null
+        ? LayoutHelper.GetLayoutScale(this) : 0;
+
+    private Rect CellRect(int index) => CellRect(index, CellLayoutScale());
+
+    private Rect CellRect(int index, double scale)
     {
         int column = index % Columns;
         int row = index / Columns;
         double left = column * ItemWidth, width = ItemWidth;
         double top = row * ItemHeight, height = ItemHeight;
-        if ((FillColumns || FitSquareCells) && UseLayoutRounding && VisualRoot is not null)
+        if (scale > 0)
         {
             // Round shared edges before Avalonia rounds each container's origin and size.
-            double scale = LayoutHelper.GetLayoutScale(this);
             double leftPixel = Math.Round(left * scale);
             double rightPixel = Math.Round((column + 1) * ItemWidth * scale);
             left = leftPixel / scale;

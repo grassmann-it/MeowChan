@@ -124,8 +124,7 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
         select.Click += (_, _) =>
         {
             if (!result.IsCurrent()) return;
-            if (!_selectedResults.Add(postId)) _selectedResults.Remove(postId);
-            Render(force: true);
+            ToggleHitSelection(postId);
         };
         actions.Children.Add(open);
         actions.Children.Add(select);

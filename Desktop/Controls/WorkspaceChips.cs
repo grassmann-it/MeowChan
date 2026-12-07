@@ -201,7 +201,7 @@ internal static class WorkspaceChips
     {
         Avalonia.Controls.Shapes.Path mark = new() { Classes = { ThreadMark }, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
-        mark.AttachedToVisualTree += (_, _) => mark.Data ??= Geometry.Parse("M1,6 L6,1 L11,6 M2.5,4.8 L2.5,11 L9.5,11 L9.5,4.8");
+        mark.AttachedToVisualTree += (_, _) => mark.Data ??= WorkspaceIcons.SharedGeometry("M1,6 L6,1 L11,6 M2.5,4.8 L2.5,11 L9.5,11 L9.5,4.8");
         return mark;
     }
 
@@ -249,7 +249,7 @@ internal static class WorkspaceChips
     private static void ApplyMark(Avalonia.Controls.Shapes.Path glyph)
     {
         if (!glyph.IsAttachedToVisualTree() || glyph.Parent is not Border { Tag: string geometry }) return;
-        if (!Equals(glyph.Tag, geometry)) { glyph.Data = Geometry.Parse(geometry); glyph.Tag = geometry; }
+        if (!Equals(glyph.Tag, geometry)) { glyph.Data = WorkspaceIcons.SharedGeometry(geometry); glyph.Tag = geometry; }
     }
 
     /// <summary>
@@ -262,11 +262,12 @@ internal static class WorkspaceChips
             Name = name, Classes = { FavoriteToggleClass }, IsVisible = false, BorderThickness = new Thickness(0),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom
         };
+        Border? selected = null, unselected = null;
         void ShowMark()
         {
-            bool marked = toggle.IsChecked == true;
-            // The original 16-DIP drawing has balanced margins. Uniform stretch anchors its shorter dimension to the top.
-            if (FavoriteStar.MarkOf(toggle.Content) != marked) toggle.Content = FavoriteStar.Create(marked);
+            // A recycled tile can alternate between both states without rebuilding the icon.
+            toggle.Content = toggle.IsChecked == true
+                ? selected ??= FavoriteStar.Create(true) : unselected ??= FavoriteStar.Create(false);
         }
         toggle.IsCheckedChanged += (_, _) => ShowMark();
         ShowMark();
@@ -284,9 +285,7 @@ internal static class WorkspaceChips
     /// </summary>
     internal static Border CreateSelectionCheck(string name)
     {
-        Avalonia.Controls.Shapes.Path glyph = new() { Classes = { "tile-selection-glyph" }, Stretch = Stretch.Uniform, IsHitTestVisible = false };
-        glyph.AttachedToVisualTree += (_, _) => glyph.Data ??= Geometry.Parse(CheckGeometry);
-        Border mark = new() { Name = name, Child = glyph, Classes = { "tile-selection-check" }, IsVisible = false, VerticalAlignment = VerticalAlignment.Top };
+        Border mark = new() { Name = name, Classes = { "tile-selection-check" }, IsVisible = false, VerticalAlignment = VerticalAlignment.Top };
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
         return mark;
     }
@@ -294,6 +293,12 @@ internal static class WorkspaceChips
     /// <summary>Shows or hides the selection check and the optional square selection ring with the check's tooltip ("Selected").</summary>
     internal static void ShowSelection(Border check, bool selected, Border? ring = null)
     {
+        if (selected && check.Child is null)
+        {
+            Avalonia.Controls.Shapes.Path glyph = new() { Classes = { "tile-selection-glyph" }, Stretch = Stretch.Uniform, IsHitTestVisible = false };
+            glyph.AttachedToVisualTree += (_, _) => glyph.Data ??= WorkspaceIcons.SharedGeometry(CheckGeometry);
+            check.Child = glyph;
+        }
         check.IsVisible = selected;
         if (ring != null) ring.IsVisible = selected;
         ToolTip.SetTip(check, selected ? Texts.T("media.tile.selected") : null);

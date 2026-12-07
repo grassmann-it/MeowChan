@@ -52,23 +52,20 @@ internal sealed class TaggingQueueTileView : Border
         _selected.Margin = new Thickness(0, WorkspaceMetrics.Space4, CheckInset, 0);
         AutomationProperties.SetAccessibilityView(_number, AccessibilityView.Raw);
         // The badge view lies over the whole slot (the picture is letterboxed inside it): its corners are the slot's, so every tile carries them at one height.
-        Grid picture = new() { Children = { _preview, _badges.View, _selected } };
+        Panel picture = new() { Children = { _preview, _badges.View, _selected } };
         _badges.View.PlanRefreshed += PlaceCheck; // other badge limits can move the badges, and the check keeps clear of them
         _preview.PictureChanged += PlaceBadges;
         // The slot's size is known only after the first layout and changes with the column width: the badges follow it (they hang on the slot, not on the picture).
         _preview.SizeChanged += (_, _) => PlaceBadges();
-        Grid cell = new() { Margin = new Thickness(WorkspaceMetrics.Space8), RowDefinitions = new RowDefinitions("Auto,Auto,Auto"), RowSpacing = WorkspaceMetrics.Space4 };
-        cell.Children.Add(picture);
-        Grid caption = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
-        Grid.SetColumn(_name, 1);
-        caption.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { _next, _number } });
-        caption.Children.Add(_name);
-        Grid.SetRow(caption, 1);
-        cell.Children.Add(caption);
-        Grid.SetRow(_group, 2);
+        StackPanel ordinal = new() { Orientation = Orientation.Horizontal, Children = { _next, _number } };
+        DockPanel.SetDock(ordinal, Dock.Left);
+        DockPanel caption = new() { Children = { ordinal, _name } };
         AutomationProperties.SetAutomationId(_group, "TaggingTileGroup");
-        cell.Children.Add(_group);
-        Child = cell;
+        Child = new StackPanel
+        {
+            Margin = new Thickness(WorkspaceMetrics.Space8), Spacing = WorkspaceMetrics.Space4,
+            Children = { picture, caption, _group }
+        };
         AttachedToVisualTree += (_, _) => { _selection?.Dispose(); _selection = WorkspaceChips.ObserveSelection(this, _selected); };
         DetachedFromVisualTree += (_, _) => { _selection?.Dispose(); _selection = null; };
     }

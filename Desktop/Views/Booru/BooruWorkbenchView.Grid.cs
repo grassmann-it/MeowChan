@@ -100,6 +100,7 @@ internal sealed class BooruTilePanel : Panel
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Measure);
         Columns = BooruTileMetrics.Columns(availableSize.Width, ColumnWidth);
         double childWidth = ChildWidth(availableSize.Width, Columns);
         double total = 0, row = 0;
@@ -119,6 +120,7 @@ internal sealed class BooruTilePanel : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Arrange);
         Columns = BooruTileMetrics.Columns(finalSize.Width, ColumnWidth);
         double childWidth = ChildWidth(finalSize.Width, Columns);
         double top = 0;
@@ -333,6 +335,7 @@ internal sealed partial class BooruWorkbenchView
 
     private Control CreateResultTile(BooruResultRowView row, ResultActions result)
     {
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Template);
         BooruPostView post = row.Post;
         string postId = post.PostId;
         double picture = BooruTileMetrics.PictureSize(_tileSize);
@@ -366,45 +369,67 @@ internal sealed partial class BooruWorkbenchView
 
         // As on the media page: a selected tile shows the accent check on its picture and the 3-px accent bar at its start edge (never the tint
         // alone). The CheckBox stays the one control that changes the selection; the marks only show it.
-        bool selected = _selectedResults.Contains(postId);
         Border check = WorkspaceChips.CreateSelectionCheck("BooruTileSelected:" + postId);
         check.HorizontalAlignment = HorizontalAlignment.Right;
         check.Margin = new Thickness(0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0);
-        WorkspaceChips.ShowSelection(check, selected);
         frame.Children.Add(check);
 
-        // The actions are shown on hover, focus or selection. The tile owns keyboard navigation, selection and its context menu.
-        Control actions = CreateResultViewerActions(result);
+        // The actions keep their space while their visibility follows hover, focus and selection.
+        WrapPanel actions = CreateResultViewerActions(result);
         actions.Classes.Add("booru-tile-actions");
         actions.HorizontalAlignment = HorizontalAlignment.Center;
 
-        StackPanel footer = new() { Spacing = WorkspaceMetrics.Space4 };
-        footer.Children.Add(line);
-        if (CreateAttribution(post, result) is { } attribution) footer.Children.Add(attribution);
-        footer.Children.Add(actions);
-
-        StackPanel body = new() { Spacing = WorkspaceMetrics.Space8 };
-        body.Children.Add(frame);
-        body.Children.Add(footer);
+        frame.Margin = new Thickness(0, 0, 0, WorkspaceMetrics.Space4);
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space4, Children = { frame, line } };
+        if (CreateAttribution(post, result) is { } attribution) body.Children.Add(attribution);
+        body.Children.Add(actions);
 
         Border bar = new()
         {
-            Name = "BooruTileBar:" + postId, Classes = { "booru-tile-bar" }, Width = BooruTileMetrics.SelectionBar, IsVisible = selected,
+            Name = "BooruTileBar:" + postId, Classes = { "booru-tile-bar" }, Width = BooruTileMetrics.SelectionBar,
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Stretch, IsHitTestVisible = false,
             Margin = new Thickness(-(BooruTileMetrics.Padding + BooruTileMetrics.Border), -(BooruTileMetrics.Padding + BooruTileMetrics.Border), 0, -(BooruTileMetrics.Padding + BooruTileMetrics.Border))
         };
         AutomationProperties.SetAccessibilityView(bar, AccessibilityView.Raw);
-        Panel content = new();
-        content.Children.Add(body);
-        content.Children.Add(bar);
-
-        Border tile = new() { Name = "BooruResult:" + postId, Child = content, Padding = new Thickness(BooruTileMetrics.Padding), ClipToBounds = true };
-        tile.Classes.Add("booru-tile");
-        tile.Classes.Set("booru-tile-selected", selected);
+        Panel content = new() { Children = { body, bar } };
+        ResultTile tile = new(postId, check, bar, actions.Children.OfType<CheckBox>().Single())
+        {
+            Name = "BooruResult:" + postId, Child = content, Padding = new Thickness(BooruTileMetrics.Padding), ClipToBounds = true,
+            Classes = { "booru-tile" }
+        };
+        tile.ShowSelection(_selectedResults.Contains(postId));
         string providerFacts = BooruText.ProviderRatingAndScore(post);
-        ViewportToolTip.SetText(tile, BooruText.LocalLoad(row) is { } load ? providerFacts + " · " + load : providerFacts);
+        ViewportToolTip.SetLazyText(tile, BooruText.LocalLoad(row) is { } load ? providerFacts + " · " + load : providerFacts);
         ConfigureHitCard(tile, row, result,
             menu => menu.Section().Command("gallery.open", () => { if (result.IsCurrent()) OpenGallery(postId); }, showShortcut: false));
         return tile;
     }
+
+    private sealed class ResultTile(string postId, Border check, Border bar, CheckBox select) : Border
+    {
+        protected override Type StyleKeyOverride => typeof(Border);
+        internal string PostId { get; } = postId;
+
+        internal void ShowSelection(bool selected)
+        {
+            select.IsChecked = selected;
+            Classes.Set("booru-tile-selected", selected);
+            WorkspaceChips.ShowSelection(check, selected);
+            bar.IsVisible = selected;
+        }
+    }
+
+    private void ToggleHitSelection(string postId)
+    {
+        bool selected = _selectedResults.Add(postId);
+        if (!selected) _selectedResults.Remove(postId);
+        if (_tiles is { } tiles)
+        {
+            foreach (Control child in tiles.Children)
+                if (child is ResultTile tile && tile.PostId == postId) { tile.ShowSelection(selected); break; }
+            RenderResultSelection(_model.Search.View);
+        }
+        else Render(force: true);
+    }
+
 }

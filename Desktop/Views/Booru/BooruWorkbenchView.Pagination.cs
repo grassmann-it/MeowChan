@@ -104,7 +104,13 @@ internal sealed partial class BooruWorkbenchView
         {
             if (!IsCurrentSearchSurface() || _selectionPage != SelectionPage(_model.Search.View)) return;
             _selectedResults.Clear();
-            Render(force: true);
+            if (_tiles is { } tiles)
+            {
+                foreach (Control child in tiles.Children)
+                    if (child is ResultTile tile) tile.ShowSelection(false);
+                RenderResultSelection(_model.Search.View);
+            }
+            else Render(force: true);
             if (_cursorPostId is { } cursor) FocusHit(cursor);
             else FocusSearchInput();
         };

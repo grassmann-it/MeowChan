@@ -78,6 +78,7 @@ public sealed partial class TaggingPage
                 new Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Stretch)
             }
         });
+        RecycledListContent.Install(_grid);
         _grid.ContainerPrepared += (_, e) =>
         {
             TaggingQueueRow? row = e.Container.DataContext as TaggingQueueRow ?? (e.Index >= 0 && e.Index < _rows.Count ? _rows[e.Index] : null);
@@ -121,7 +122,8 @@ public sealed partial class TaggingPage
             ItemHeight = _tileAppearance.CellHeight,
             NavigateAcrossRowEdges = true
         });
-        _grid.ItemTemplate = new FuncDataTemplate<TaggingQueueRow>((_, _) => new TaggingQueueTileView(_thumbnails, TagCountOf, next, DecisionOf, captionLineHeight));
+        _grid.ItemTemplate = new FuncDataTemplate<TaggingQueueRow>((_, _) =>
+            new TaggingQueueTileView(_thumbnails, TagCountOf, next, DecisionOf, captionLineHeight));
         _grid.InvalidateMeasure();
         if (anchor is { } kept)
             Dispatcher.UIThread.Post(() =>

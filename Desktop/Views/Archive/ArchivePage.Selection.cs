@@ -240,7 +240,7 @@ public partial class ArchivePage
                 ?? hit?.GetVisualDescendants().OfType<DataGridCell>().FirstOrDefault(candidate => candidate.IsEffectivelyVisible);
             if (cell != null) cell.Focusable = true;
             if (cell?.Focus(NavigationMethod.Pointer) != true && hit?.Focus() != true) list.Focus();
-            Control? owner = list.ContextMenu != null ? list : hit?.GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.ContextMenu != null);
+            Control? owner = list.ContextMenu != null ? list : hit;
             if (owner != null) OpenArchiveSelectionMenu(owner, e.GetPosition(owner));
         }
         e.Handled = true;
@@ -267,12 +267,11 @@ public partial class ArchivePage
     private void OpenArchiveKeyboardMenu(Control list, Key? openingKey = null)
     {
         if (ArchiveLead is not ArchiveThreadRow lead) return;
-        Control? owner = list.ContextMenu != null ? list : list.GetVisualDescendants().OfType<Control>()
-            .FirstOrDefault(control => control.ContextMenu != null && control.DataContext is ArchiveThreadRow row && row.Summary.Id == lead.Summary.Id);
-        if (owner == null) return;
         Control? leadRow = list.GetVisualDescendants().OfType<Control>()
             .FirstOrDefault(control => control is DataGridRow or ListBoxItem
                 && control.DataContext is ArchiveThreadRow row && row.Summary.Id == lead.Summary.Id);
+        Control? owner = list.ContextMenu != null ? list : leadRow;
+        if (owner == null) return;
         Point anchor = leadRow?.TranslatePoint(new Point(0, leadRow.Bounds.Height), owner) ?? default;
         OpenArchiveSelectionMenu(owner, anchor);
         if (openingKey is { } key) ContextClick.ConsumeOpeningKeyRelease(owner.ContextMenu, key);

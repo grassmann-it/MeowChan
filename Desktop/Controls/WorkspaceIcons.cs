@@ -77,6 +77,14 @@ internal static class WorkspaceIcons
         return geometry;
     }
 
+    internal static Geometry SharedGeometry(string pathData)
+    {
+        Dictionary<string, Geometry> icons = Built.GetOrCreateValue(Dispatcher.CurrentDispatcher);
+        if (!icons.TryGetValue(pathData, out Geometry? geometry))
+            icons.Add(pathData, geometry = Geometry.Parse(pathData));
+        return geometry;
+    }
+
     internal static bool IsChevron(string? key) => key is ChevronDown or ChevronUp or ChevronLeft or ChevronRight
         or ChevronsDown or ChevronsUp or ChevronsLeft or ChevronsRight;
 

@@ -91,6 +91,8 @@ public sealed class BooruTileGridTests
             Border tile = Assert.Single(view.TilePanel!.Children.OfType<Border>(), child => child.Name == automationId);
             TextBlock label = Assert.Single(tile.GetLogicalDescendants().OfType<TextBlock>(), text => text.Name == "BooruTileLine:" + id);
             Assert.Equal(line, label.Text);
+            Assert.Equal(providerFacts, Assert.IsType<string>(ToolTip.GetTip(tile)));
+            tile.RaiseEvent(new CancelRoutedEventArgs(ToolTip.ToolTipOpeningEvent));
             ToolTip tip = Assert.IsType<ToolTip>(ToolTip.GetTip(tile));
             Assert.Equal(providerFacts, tip.Content);
             Assert.True(tile.Focusable);
@@ -354,7 +356,7 @@ public sealed class BooruTileGridTests
         box.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await BooruTestSupport.WaitAsync(() => view.TilePanel?.Children.OfType<Border>().FirstOrDefault(b => b.Name == "BooruResult:101")?.Classes.Contains("booru-tile-selected") == true, "the selected tile");
 
-        tile = view.TilePanel!.Children.OfType<Border>().First(border => border.Name == "BooruResult:101");
+        Assert.Same(tile, view.TilePanel!.Children.OfType<Border>().First(border => border.Name == "BooruResult:101"));
         Assert.True(tile.GetLogicalDescendants().OfType<Border>().Single(b => b.Name == "BooruTileSelected:101").IsVisible);
         Assert.True(tile.GetLogicalDescendants().OfType<Border>().Single(b => b.Name == "BooruTileBar:101").IsVisible);
         Assert.True(tile.GetLogicalDescendants().OfType<CheckBox>().Single(b => b.Name == "BooruSelect:101").IsChecked);
