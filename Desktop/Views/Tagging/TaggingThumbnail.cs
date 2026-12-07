@@ -81,7 +81,7 @@ internal sealed class TaggingThumbnail : Border
         _showText = showText;
         Classes.Add("tagging-thumbnail");
         this[!CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Micro");
-        _presentation = new(_image, () => CurrentTreatment == BooruPreviewTreatment.Blur);
+        _presentation = new(_image, () => CurrentTreatment == BooruPreviewTreatment.Blur, shortcutContext: "tagging");
         var pictureMask = new Border
         {
             ClipToBounds = true,

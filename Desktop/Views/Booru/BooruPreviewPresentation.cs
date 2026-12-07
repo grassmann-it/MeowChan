@@ -8,6 +8,7 @@ using Avalonia.VisualTree;
 using Avalonia.Layout;
 using Avalonia.Media;
 using MeowChan.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Booru;
@@ -20,17 +21,22 @@ internal sealed class BooruPreviewPresentation : Panel
     private Border? _noticePill;
     private readonly Func<bool>? _canReveal;
     private readonly Func<Task<bool>>? _authorizeReveal;
+    private readonly string _shortcutContext;
     private long _revealRevision;
+    private long _shortcutRevision;
     private bool? _revealApproved;
+    private Key? _revealKey;
     private bool _keyboard, _hover;
     private Point? _lastPointer;
     private Window? _window;
     private string? _language;
 
-    internal BooruPreviewPresentation(Control preview, Func<bool>? canReveal = null, Func<Task<bool>>? authorizeReveal = null)
+    internal BooruPreviewPresentation(Control preview, Func<bool>? canReveal = null, Func<Task<bool>>? authorizeReveal = null,
+        string shortcutContext = "booru")
     {
         _canReveal = canReveal;
         _authorizeReveal = authorizeReveal;
+        _shortcutContext = shortcutContext;
         Classes.Add("booru-preview-blur");
         ClipToBounds = true;
         Background = Brushes.Transparent;
@@ -44,9 +50,10 @@ internal sealed class BooruPreviewPresentation : Panel
     internal void SetTreatment(BooruPreviewTreatment treatment, bool resetReveal = false)
     {
         bool unchanged = Treatment == treatment && !resetReveal;
-        if (unchanged && string.Equals(_language, Texts.Language, StringComparison.Ordinal)) return;
+        if (unchanged && _shortcutRevision == ShortcutService.Revision && string.Equals(_language, Texts.Language, StringComparison.Ordinal)) return;
         if (!unchanged)
         {
+            // A held key must be released before it can reveal a different preview.
             _keyboard = _hover = false;
             _lastPointer = null;
             Treatment = treatment;
@@ -80,31 +87,49 @@ internal sealed class BooruPreviewPresentation : Panel
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (IsFocused && Treatment == BooruPreviewTreatment.Blur && e.Key == Key.Space && e.KeyModifiers == KeyModifiers.None)
-        {
-            _keyboard = true;
-            e.Handled = true;
-            Apply();
-        }
+        if (IsFocused) TryRevealKeyDown(e);
         base.OnKeyDown(e);
     }
 
     protected override void OnKeyUp(KeyEventArgs e)
     {
-        if (_keyboard && e.Key == Key.Space)
-        {
-            _keyboard = false;
-            Apply();
-            e.Handled = true;
-        }
+        RevealKeyUp(e);
         base.OnKeyUp(e);
+    }
+
+    internal bool TryRevealKeyDown(KeyEventArgs e)
+    {
+        if (e.Handled || ShortcutService.IsCapturing || Treatment != BooruPreviewTreatment.Blur
+            || !ShortcutService.Current.Matches(e, CommandCatalog.BooruRevealPreview, _shortcutContext)) return false;
+        e.Handled = true;
+        if (_revealKey is null)
+        {
+            _revealKey = e.Key;
+            _keyboard = true;
+            Apply();
+        }
+        return true;
+    }
+
+    internal void RevealKeyUp(KeyEventArgs e)
+    {
+        if (_revealKey != e.Key) return;
+        EndKeyboardReveal();
+        e.Handled = true;
+    }
+
+    internal void EndKeyboardReveal()
+    {
+        _revealKey = null;
+        if (!_keyboard) return;
+        _keyboard = false;
+        Apply();
     }
 
     protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         base.OnLostFocus(e);
-        _keyboard = false;
-        Apply();
+        EndKeyboardReveal();
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -114,13 +139,19 @@ internal sealed class BooruPreviewPresentation : Panel
         if (_window is not null) _window.Deactivated += OnWindowDeactivated;
     }
 
-    private void OnWindowDeactivated(object? sender, EventArgs e) => SetTreatment(Treatment, resetReveal: true);
+    private void OnWindowDeactivated(object? sender, EventArgs e) => ResetReveal();
+
+    private void ResetReveal()
+    {
+        _revealKey = null;
+        SetTreatment(Treatment, resetReveal: true);
+    }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         if (_window is not null) _window.Deactivated -= OnWindowDeactivated;
         _window = null;
-        SetTreatment(Treatment, resetReveal: true);
+        ResetReveal();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -156,8 +187,9 @@ internal sealed class BooruPreviewPresentation : Panel
         Focusable = Treatment == BooruPreviewTreatment.Blur;
         IsTabStop = Focusable;
         _language = Texts.Language;
+        _shortcutRevision = ShortcutService.Revision;
         string? hint = hidden ? Texts.T("booru.previewPrivacy.hidden")
-            : Treatment == BooruPreviewTreatment.Blur ? Texts.T("booru.previewPrivacy.reveal") : null;
+            : Treatment == BooruPreviewTreatment.Blur ? RevealHint() : null;
         if ((hidden || blurred) && _noticePill is null)
         {
             _noticePill = new Border
@@ -180,5 +212,10 @@ internal sealed class BooruPreviewPresentation : Panel
             ((TextBlock)pill.Child!).Text = hint;
         }
         AutomationProperties.SetName(this, hint);
+        ToolTip.SetTip(this, blurred ? hint : null);
     }
+
+    private string RevealHint() => CommandCatalog.ShortcutTooltipDisplay(CommandCatalog.BooruRevealPreview, _shortcutContext) is { } keys
+        ? Texts.T("booru.previewPrivacy.reveal", keys)
+        : Texts.T("booru.previewPrivacy.revealPointer");
 }

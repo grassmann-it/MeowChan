@@ -17,7 +17,7 @@ internal sealed partial class ReaderMediaSidebar
         {
             int index = _frame.Children.IndexOf(_image);
             _frame.Children.RemoveAt(index);
-            _booruPicturePresentation = new(_image, () => _canRevealBooruPicture?.Invoke() != false);
+            _booruPicturePresentation = new(_image, () => _canRevealBooruPicture?.Invoke() != false, shortcutContext: "reader");
             _frame.Children.Insert(index, _booruPicturePresentation);
         }
         _booruPicturePresentation?.SetTreatment(treatment, resetReveal);

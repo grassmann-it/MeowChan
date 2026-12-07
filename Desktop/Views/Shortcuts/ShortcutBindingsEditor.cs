@@ -556,6 +556,13 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     private void RefreshNotes()
     {
         List<string> notes = (_context.NoteKeys ?? Array.Empty<string>()).Select(ReaderShortcutHelp.Note).ToList();
+        if (_context.Area is null or "booru")
+        {
+            ShortcutPlatform platform = _session.Snapshot().Platform;
+            string DefaultKey(string id) => EffectiveShortcutBindings.Defaults(CommandCatalog.Get(id), platform)[0].Display(platform);
+            notes.Add(Texts.T("shortcuts.window.booruDefaults",
+                DefaultKey(CommandCatalog.BooruSelectResult), DefaultKey(CommandCatalog.BooruRevealPreview)));
+        }
         if (!ShortcutService.Current.SingleKeyShortcuts || !_session.Draft.SingleKeyShortcuts) notes.Add(Texts.T("help.singleKeysOff"));
         _noteLines = notes.Distinct().ToArray();
         _notes.Children.Clear();

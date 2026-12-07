@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 
@@ -154,11 +155,12 @@ internal sealed partial class BooruWorkbenchView
         card.Classes.Set("booru-cursor", _cursorPostId == postId);
     }
 
-    /// <summary>Space on a focused hit marks or unmarks it like its check box (a button, a link or text inside the card keeps its own keys).</summary>
+    /// <summary>The hit and its preview share selection. Buttons, links and text inside the card keep their own keys.</summary>
     private bool TryToggleSelectionKey(KeyEventArgs e, Border card, string postId)
     {
-        if (e.Handled || e.Key != Key.Space || e.KeyModifiers != KeyModifiers.None || ShortcutServiceCapturing()
-            || !ReferenceEquals(e.Source, card)) return false;
+        if (e.Handled || ShortcutServiceCapturing()
+            || !ReferenceEquals(e.Source, card) && e.Source is not BooruPreviewPresentation
+            || !ShortcutService.Current.Matches(e, CommandCatalog.BooruSelectResult, "booru")) return false;
         ToggleHitSelection(postId);
         return true;
     }

@@ -100,6 +100,7 @@ internal sealed partial class BooruWorkbenchView
     private void ConfigureHitCard(Border card, BooruResultRowView row, ResultActions result, Action<ContextMenuBuilder>? extendMenu = null)
     {
         string postId = row.Post.PostId;
+        ResultPreview preview = _resultPreviews[row.Post.Identity];
         card.Classes.Add("workspace-card-focusable");
         card.Focusable = true;
         card.IsTabStop = true;
@@ -134,6 +135,8 @@ internal sealed partial class BooruWorkbenchView
         };
         ConfigureMiddleClick(card, result);
         ConfigureHitCursor(card, result);
+        card.LostFocus += (_, _) => preview.Presentation.EndKeyboardReveal();
+        card.KeyUp += (_, e) => preview.Presentation.RevealKeyUp(e);
         card.KeyDown += (_, e) =>
         {
             if (!result.IsCurrent()) return;
@@ -144,6 +147,8 @@ internal sealed partial class BooruWorkbenchView
                 TryRunFindSimilar(result);
                 return;
             }
+            if (ReferenceEquals(e.Source, card) && ReferenceEquals(preview.Frame.Child, preview.Presentation)
+                && preview.Presentation.TryRevealKeyDown(e)) return;
             if (TryToggleSelectionKey(e, card, postId)) { e.Handled = true; return; }
             BooruHitKey key = BooruHitKeys.Route(e, card, ShortcutServiceCapturing(), tiles: card.Parent is BooruTilePanel);
             switch (key)

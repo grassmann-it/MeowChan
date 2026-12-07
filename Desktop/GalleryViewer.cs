@@ -384,13 +384,15 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     }
 
     private readonly bool _externalChrome;
+    private readonly string _shortcutContext;
 
     internal GalleryViewer() : this(externalChrome: false) { }
 
     // Preview hosts can supply their own actions and context while reusing the image surface.
-    internal GalleryViewer(bool externalChrome)
+    internal GalleryViewer(bool externalChrome, string shortcutContext = "gallery")
     {
         _externalChrome = externalChrome;
+        _shortcutContext = shortcutContext;
         _ = new VideoPlaybackHost(this, OnPlaybackHostVisibilityChanged);
         // The "where am I" line goes through the work-view gate (ApplyChrome), which needs its id from the first frame.
         WorkViewElement.SetId(_scope, "gallery.info.scope");
@@ -2018,7 +2020,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         // Every key here is handled in the gallery's context: a default that a saved binding of another page took away (a saved archive command on F, say)
         // stays active in the gallery, where nothing else has it (EffectiveShortcutBindings.YieldedContexts).
-        using var keyContext = EffectiveShortcutBindings.EnterKeyContext("gallery");
+        using var keyContext = EffectiveShortcutBindings.EnterKeyContext(_shortcutContext);
         ForgetContextKeyUp(e);
         RouteKeyDown(sender, e);
     }
@@ -2036,7 +2038,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     /// </summary>
     internal void RouteKeyForTests(KeyEventArgs e)
     {
-        using var keyContext = EffectiveShortcutBindings.EnterKeyContext("gallery");
+        using var keyContext = EffectiveShortcutBindings.EnterKeyContext(_shortcutContext);
         ForgetContextKeyUp(e);
         if (!e.Handled && !ShortcutService.IsCapturing) RouteAdmittedKey(this, e);
     }

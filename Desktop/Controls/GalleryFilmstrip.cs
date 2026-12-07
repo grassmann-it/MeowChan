@@ -834,7 +834,7 @@ internal sealed class GalleryFilmstrip : Border
             Grid content = new();
             content.Children.Add(_loadingSkeleton);
             content.Children.Add(_extension);
-            _booruPreview = new(_image, () => HasPicture && CanReveal?.Invoke() == true);
+            _booruPreview = new(_image, () => HasPicture && CanReveal?.Invoke() == true, shortcutContext: "gallery");
             content.Children.Add(_booruPreview);
             content.Children.Add(_badges);
             content.Children.Add(_frame);

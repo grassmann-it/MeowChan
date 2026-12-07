@@ -16,6 +16,10 @@ public static class CommandCatalog
     public const string EmptyTrash = "trash.empty";
     internal const string RetiredArchiveDelete = "archive.delete-permanently";
     internal const string TrashContext = "dialog:trash";
+    internal const string BooruSelectResult = "booru.result.select";
+    internal const string BooruRevealPreview = "booru.preview.reveal";
+    internal const string BooruInlineGallery = "booru-inline-gallery";
+    internal const string BooruViewer = "booru-viewer";
 
     private static readonly CommandDefinition[] Entries =
     {
@@ -142,6 +146,8 @@ public static class CommandCatalog
         new("booru.tabs.previous", "booru.tabs.previous", "Previous Booru tab", "Voriger Booru-Tab", "chevron-left", "Primary+PageUp", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
         new("booru.tabs.next", "booru.tabs.next", "Next Booru tab", "Nächster Booru-Tab", "chevron-right", "Primary+PageDown", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
         new("booru.preview-privacy", "booru.previewPrivacy.toggle", "Preview privacy", "Privatmodus für Vorschauen", "image", "Primary+Shift+F9", CommandScope.None, new[] { "booru-toolbar" }, new[] { "booru" }),
+        new(BooruSelectResult, "booru.shortcuts.select", "Toggle result selection", "Ergebnisauswahl umschalten", "check", "Space", CommandScope.None, new[] { "booru-hit", "booru-gallery" }, new[] { "booru", BooruInlineGallery, BooruViewer }),
+        new(BooruRevealPreview, "booru.shortcuts.reveal", "Reveal blurred preview (hold)", "Unscharfe Vorschau aufdecken (halten)", "eye", "V", CommandScope.None, new[] { "booru-preview" }, new[] { "booru", BooruInlineGallery, BooruViewer, "media", "reader", "gallery", "tagging", "dialog:similar-photos" }),
         new("booru.open", "booru.ui.command.open", "Booru search and watchers…", "Booru-Suche und Suchbeobachtungen…", "search", null, CommandScope.Application, new[] { "app-menu", "tools-menu" }),
         new("workspace.command-palette", "command.workspace.command-palette", "Command palette", "Befehlspalette", "search", "Primary+K", CommandScope.Application, new[] { "app-menu" }),
         new("navigation.settings", "command.navigation.settings", "Settings", "Einstellungen", "settings", "Primary+,", CommandScope.Application, new[] { "footer", "app-menu" }),
@@ -604,6 +610,7 @@ public static class CommandCatalog
         {
             "booru.search.submit" or "booru.search.alternate" or "booru.search.watch" or "booru.search.download-all" => Texts.T("booru.ui.input.label"),
             "booru.tabs.reopen" or "booru.tabs.new" or "booru.tabs.close" or "booru.tabs.previous" or "booru.tabs.next" => Texts.T("command.navigation.booru"),
+            BooruSelectResult => Texts.T("command.navigation.booru"),
             "archive.select-page" => Texts.T("command.scope.archive.select-page"),
             "archive.previous-page" or "archive.next-page" => Texts.T("command.scope.archive.page-navigation"),
             "selection.select-all" => Texts.T("command.scope.selection.select-all"),

@@ -37,7 +37,7 @@ internal static class ShortcutHelp
 
     internal static bool ActsHere(string id, ShortcutGesture gesture, string context, EffectiveShortcutBindings bindings)
     {
-        if (bindings.YieldedContexts(id, gesture).Contains(context, StringComparer.Ordinal)) return false;
+        if (bindings.IsYielded(id, gesture, context)) return false;
         if (!id.StartsWith("video.", StringComparison.Ordinal) || context is not ("reader" or "media")) return true;
         // These surfaces deliberately route video after their own commands, not through
         // the catalogue's conflict map. Ask those very ownership policies as routing does.

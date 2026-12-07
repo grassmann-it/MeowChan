@@ -39,6 +39,7 @@ internal static class ShortcutsWindowCatalog
         ("shortcuts.window.discard", "Discard", "Verwerfen"),
         ("shortcuts.window.save", "Save", "Speichern"),
         ("shortcuts.window.saved", "Shortcuts saved.", "Tastenkürzel gespeichert."),
+        ("shortcuts.window.booruDefaults", "Booru defaults changed. Use {0} to select results and hold {1} to reveal blurred previews. Custom bindings are kept.", "Die Booru-Standardkürzel wurden geändert. Mit {0} wechselst du die Auswahl. Halte {1} gedrückt, um unscharfe Vorschauen aufzudecken. Eigene Belegungen bleiben erhalten."),
         ("shortcuts.window.savedPending", "Shortcuts saved. Changes made while saving are still unsaved.", "Tastenkürzel gespeichert. Änderungen, die während des Speicherns erfolgten, sind noch nicht gespeichert."),
         ("shortcuts.window.saveFailed", "The shortcuts could not be saved: {0}", "Die Tastenkürzel konnten nicht gespeichert werden: {0}"),
         ("shortcuts.window.recording", "Recording: press the new shortcut. Esc cancels.", "Aufnahme läuft: Drücke das neue Kürzel. Esc bricht ab."),

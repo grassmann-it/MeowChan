@@ -37,6 +37,18 @@ public sealed class ShortcutsWindowTests : IDisposable
     }
 
     [Fact]
+    public void BooruAndSettingsShowTheDefaultKeyChange()
+    {
+        using var editor = new ShortcutBindingsEditor();
+        ShortcutPlatform platform = EffectiveShortcutBindings.CurrentPlatform;
+        string notice = Texts.T("shortcuts.window.booruDefaults", ShortcutGesture.Parse("Space").Display(platform), "V");
+        editor.ApplyContext(new("booru", [CommandCatalog.BooruSelectResult, CommandCatalog.BooruRevealPreview]));
+        Assert.Contains(notice, editor.NoteLines);
+        editor.ApplyContext(ShortcutHelpContext.Settings);
+        Assert.Contains(notice, editor.NoteLines);
+    }
+
+    [Fact]
     public void TheF1ContextOpensItsAreaExpandedOnTopAndTheSettingsContextEverything()
     {
         using var editor = new ShortcutBindingsEditor();
