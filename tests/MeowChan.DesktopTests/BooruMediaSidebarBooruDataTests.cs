@@ -270,13 +270,13 @@ public sealed class BooruMediaSidebarBooruDataTests
         Assert.True(ById<TextBlock>(sidebar, "BooruMediaInfoSummary").IsEffectivelyVisible);
 
         Assert.True(sidebar.Info.Focus(NavigationMethod.Tab));
-        window.KeyPress(Key.I, Avalonia.Input.Raw.RawInputModifiers.Shift, PhysicalKey.I, null);
+        window.KeyPress(Key.I, RawInputModifiers.Shift, PhysicalKey.I, null);
         Settle(window);
         Assert.True(sidebar.Info.IsChecked);
         Assert.Equal(1, saves);
         Assert.True(config.MediaSidebarFacts);
         Assert.False(ById<TextBlock>(sidebar, "BooruMediaInfoSummary").IsEffectivelyVisible);
-        window.KeyPress(Key.I, Avalonia.Input.Raw.RawInputModifiers.Shift, PhysicalKey.I, null);
+        window.KeyPress(Key.I, RawInputModifiers.Shift, PhysicalKey.I, null);
         Settle(window);
         Assert.False(sidebar.Info.IsChecked);
         Assert.Equal(2, saves);

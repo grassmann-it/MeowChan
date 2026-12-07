@@ -477,7 +477,7 @@ internal static class MediaScaleBenchmark
         });
         using CancellationTokenSource lifetime = new();
         using ProfileLease lease = ProfileLease.Acquire(profile);
-        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease, lifetime.Token);
+        await using var catalog = await MeowChan.Archive.ArchiveCatalog.OpenAsync(profile, lease, lifetime.Token);
         Task<ArchiveReader> Open(CancellationToken token) => ArchiveReader.OpenAsync(profile, token);
         ArchiveIndexSession cold = BenchmarkIndex(profile, Open, lifetime.Token);
         MediaLibrarySnapshot? baseline = null;
