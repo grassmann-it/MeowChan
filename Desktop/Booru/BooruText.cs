@@ -13,6 +13,13 @@ namespace MeowChan.Desktop.Booru;
 /// </summary>
 internal static class BooruText
 {
+    internal static string PreviewPlaceholder(BooruPreviewState state) => Texts.T(state switch
+    {
+        BooruPreviewState.None => "booru.ui.post.noPreview",
+        BooruPreviewState.Unavailable => "booru.ui.post.previewUnavailable",
+        _ => "booru.ui.post.previewLoading"
+    });
+
     internal const string Prefix = "booru.ui.";
 
     /// <summary>

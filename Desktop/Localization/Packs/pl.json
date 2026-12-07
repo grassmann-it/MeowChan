@@ -4770,6 +4770,7 @@
     "booru.ui.status.httpUnexpected": "Nieoczekiwany status od dostawcy: HTTP {0}.",
     "booru.ui.status.httpUnexpectedNamed": "Nieoczekiwany status od usługi {1}: HTTP {0}.",
     "booru.ui.status.retry": "Szukaj ponownie",
+    "booru.ui.search.refresh": "Odśwież",
     "booru.ui.post.title": "Post #{0}",
     "booru.ui.post.providerRating": "Ocena {1}: {0}",
     "booru.ui.post.score": "Wynik {1}: {0}",

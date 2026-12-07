@@ -6,6 +6,9 @@ using MeowChan.PluginSdk;
 
 namespace MeowChan.PluginHost.Http;
 
+/// <summary>Preview delivery. An empty result without failure can be requested again when shown.</summary>
+internal readonly record struct BooruPreviewResult(byte[]? Bytes, bool Failed = false);
+
 /// <summary>
 /// Preview bytes of a booru post-search source (the small provider thumbnail shown next to a search result).
 /// MeowChan has no other remote preview path: chan thumbnails are generated from local media. This is the
@@ -169,21 +172,39 @@ public sealed partial class BooruPreviewHttp : IDisposable
     /// The preview bytes, or null when the URL is not allowed or the provider did not deliver a small image.
     /// Only the caller's cancellation is thrown.
     /// </summary>
-    public async Task<byte[]?> LoadAsync(Uri? url, CancellationToken cancellationToken = default)
+    public async Task<byte[]?> LoadAsync(Uri? url, CancellationToken cancellationToken = default) =>
+        (await LoadPreviewResultAsync(url, refresh: false, cancellationToken).ConfigureAwait(false)).Bytes;
+
+    internal async Task<BooruPreviewResult> LoadPreviewResultAsync(Uri? url, bool refresh, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_disposed || !IsAllowed(url) || HasForbiddenTransportDefaults()) return null;
+        if (_disposed || !IsAllowed(url) || HasForbiddenTransportDefaults()) return default;
         string key = url!.AbsoluteUri;
         long revision;
         lock (_cacheSync)
         {
             revision = AccessRevision;
-            if (TryGetCached(key, revision, out byte[]? cached)) return cached;
+            if (refresh) ForgetPreview(key);
+            else if (TryGetCached(key, revision, out byte[]? cached)) return new(cached);
         }
         object? result = await JoinAsync("p\0" + revision + "\0" + key, revision, cancellationToken,
             token => LoadPreviewAsync(url, key, revision, token)).ConfigureAwait(false);
         lock (_cacheSync)
-            return IsCurrentAccess(revision) ? result as byte[] : null;
+            return IsCurrentAccess(revision) && result is BooruPreviewResult preview ? preview : default;
+    }
+
+    internal void ForgetPreview(Uri url, byte[] bytes)
+    {
+        lock (_cacheSync)
+            if (_cache.TryGetValue(url.AbsoluteUri, out var node) && ReferenceEquals(node.Value.Body.Read(), bytes))
+                ForgetPreview(url.AbsoluteUri);
+    }
+
+    private void ForgetPreview(string key)
+    {
+        if (!_cache.Remove(key, out var node)) return;
+        _order.Remove(node);
+        node.Value.Body.Forget();
     }
 
     private async Task<object?> LoadPreviewAsync(Uri url, string key, long revision, CancellationToken token)
@@ -193,15 +214,17 @@ public sealed partial class BooruPreviewHttp : IDisposable
         {
             // A preview queued behind the gate may have waited across disposal: it must not start a request.
             if (!IsCurrentAccess(revision)) return null;
-            if (TryGetCached(key, revision, out byte[]? cached)) return cached;
+            if (TryGetCached(key, revision, out byte[]? cached)) return new BooruPreviewResult(cached);
             using CancellationTokenSource deadline = new(ResponseTimeout, _clock);
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
             (byte[]? bytes, DateTimeOffset freshUntil) = await FetchAsync(url, MaximumPreviewBytes, linked.Token).ConfigureAwait(false);
             if (bytes != null) Remember(key, bytes, freshUntil, revision);
-            return bytes;
+            return new BooruPreviewResult(bytes, Failed: bytes is null);
         }
+        catch (RequestPolicyDeferredException) { return null; }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return null; }
         catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or IOException
-            or InvalidOperationException or ObjectDisposedException) { return null; }
+            or InvalidOperationException or ObjectDisposedException) { return new BooruPreviewResult(null, Failed: true); }
         finally { _gate.Release(); }
     }
 
@@ -413,14 +436,8 @@ public sealed partial class BooruPreviewHttp : IDisposable
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("image/gif"));
         request.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("identity"));
         request.Options.Set(MeteringHandler.SourceKey, _source.SourceId);
-        HttpResponseMessage received;
-        try
-        {
-            received = await (_provider is null ? Send() : _provider.SendMediaAsync(_source, url, Send, waitForCooldown: false, token))
-                .ConfigureAwait(false);
-        }
-        catch (RequestPolicyDeferredException) { return default; }
-        using HttpResponseMessage response = received;
+        using HttpResponseMessage response = await (_provider is null
+            ? Send() : _provider.SendMediaAsync(_source, url, Send, waitForCooldown: false, token)).ConfigureAwait(false);
         if ((response.RequestMessage?.RequestUri ?? url) != url) return default; // the transport followed a redirect
         if (response.StatusCode != HttpStatusCode.OK || BrowserChallengeException.IsChallenge(response)) return default;
         DateTimeOffset freshUntil = _providerFreshness

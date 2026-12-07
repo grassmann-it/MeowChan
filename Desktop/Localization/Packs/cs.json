@@ -4770,6 +4770,7 @@
     "booru.ui.status.httpUnexpected": "Neočekávaný stav od poskytovatele: HTTP {0}.",
     "booru.ui.status.httpUnexpectedNamed": "Neočekávaný stav od služby {1}: HTTP {0}.",
     "booru.ui.status.retry": "Hledat znovu",
+    "booru.ui.search.refresh": "Obnovit",
     "booru.ui.post.title": "Příspěvek #{0}",
     "booru.ui.post.providerRating": "Hodnocení na {1}: {0}",
     "booru.ui.post.score": "Skóre na {1}: {0}",

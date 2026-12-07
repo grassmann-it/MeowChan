@@ -5138,6 +5138,7 @@
     "booru.ui.status.httpUnexpected": "Неожиданный статус от поставщика: HTTP {0}.",
     "booru.ui.status.httpUnexpectedNamed": "Неожиданный статус от сервиса {1}: HTTP {0}.",
     "booru.ui.status.retry": "Искать снова",
+    "booru.ui.search.refresh": "Обновить",
     "booru.ui.post.title": "Публикация #{0}",
     "booru.ui.post.providerRating": "Рейтинг {1}: {0}",
     "booru.ui.post.score": "Баллы {1}: {0}",

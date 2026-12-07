@@ -114,7 +114,7 @@ public sealed class BooruSearchTabsAndBulkTests : IDisposable
     }
 
     [Fact]
-    public async Task SwitchingTabsRestoresExistingPreviewsAndDoesNotRestartPendingPreviews()
+    public async Task SwitchingTabSnapshotsKeepsExistingPreviewsAndDefersCancelledPreviewsUntilVisible()
     {
         BooruSearchTabs tabs = new(_model, () => _limit);
         _h.Serve(perPage: 2);
@@ -141,7 +141,7 @@ public sealed class BooruSearchTabsAndBulkTests : IDisposable
         await BooruTestSupport.WaitAsync(() => _model.View.Rows[0].Load == BooruRowLoad.AlreadyLoaded, "the restored queue state");
         Assert.Equal("cat", _model.View.ExecutedQuery);
         Assert.Same(ready, _model.View.Rows[0].PreviewBytes);
-        Assert.Equal(BooruPreviewState.Unavailable, _model.View.Rows[1].Preview);
+        Assert.Equal(BooruPreviewState.Pending, _model.View.Rows[1].Preview);
         Assert.Equal(requests, _h.Search.Requests);
         Assert.Equal(previews, _h.Previews.Requests);
         Assert.Empty(_h.Previews.SampleRequests);

@@ -163,7 +163,7 @@ public sealed class EffectiveShortcutBindings
     private static long _nextVersion;
     /// <summary>Revision of the default table. Raise it, and list the command in
     /// <see cref="DefaultChangedInRevision"/>, whenever a default gesture is added to or changed on a command.</summary>
-    public const int DefaultsRevision = 46;
+    public const int DefaultsRevision = 47;
     /// <summary>Command ids that existed in an earlier build and were removed on purpose.
     /// A saved binding for one is dead data, not a typo: <see cref="Build"/> skips it without an issue and the next save drops it
     /// (<see cref="ShortcutBindingsSection.WithoutRetired"/>). A truly unknown id is still reported and kept. The defaults revision does not change.</summary>
@@ -364,6 +364,7 @@ public sealed class EffectiveShortcutBindings
         // Changed entries above carry 22; explicit saved bindings remain untouched and new defaults yield to them.
         // Revision 46: Enter opens Tagging media in the gallery. The continue action keeps an independent shortcut.
         ["tagging.continue-here"] = 46,
+        ["booru.search.refresh"] = 47,
     };
     public static IReadOnlyCollection<string> YieldingDefaultCommandIds => DefaultChangedInRevision.Keys.ToArray();
     // Commands whose default changed only in the macOS table: on Windows and Linux their gesture is the old stable one
@@ -492,6 +493,7 @@ public sealed class EffectiveShortcutBindings
         else if (command.Shortcut is not null && command.Shortcut != "Escape") list.Add(ShortcutGesture.Parse(command.Shortcut));
         switch (command.Id)
         {
+            case "booru.search.refresh": list.Add(ShortcutGesture.Parse("F5")); break;
             case TagKeyScope.Skip: list.Add(ShortcutGesture.Parse("Alt+Enter")); break;
             case "gallery.open": list.Add(ShortcutGesture.Parse("Shift+Enter")); break;
             case "gallery.fit": list.Add(ShortcutGesture.Parse("NumPad0")); break;
@@ -707,7 +709,7 @@ public sealed class EffectiveShortcutBindings
                     {
                         var gesture = new ShortcutGesture(g.GetProperty("Key").GetString()!, Array.AsReadOnly(g.GetProperty("Modifiers").EnumerateArray().Select(m => m.GetString()!).ToArray()), g.TryGetProperty("Symbol", out var symbol) ? symbol.GetString() : null);
                         if (InvalidIssueReason(gesture, os) is { } reason) throw reason.ToException();
-                        if (entry.Name is "booru.search.submit" or "booru.search.alternate" or "booru.search.watch" or "booru.search.download-all"
+                        if (entry.Name is "booru.search.submit" or "booru.search.alternate" or "booru.search.refresh" or "booru.search.watch" or "booru.search.download-all"
                             or "booru.tabs.reopen" or "booru.tabs.new" or "booru.tabs.close" or "booru.tabs.previous" or "booru.tabs.next"
                             && !IsBooruSearchInputGesture(gesture.Resolve(os)))
                             throw new ShortcutIssueReason("booruTextInput", "Use Enter, a function key or a Ctrl/Cmd shortcut in the Booru search field.") { Platform = os }.ToException();

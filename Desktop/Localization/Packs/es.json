@@ -5110,6 +5110,7 @@
     "booru.ui.status.httpUnexpected": "Estado inesperado del proveedor: HTTP {0}.",
     "booru.ui.status.httpUnexpectedNamed": "Estado inesperado de {1}: HTTP {0}.",
     "booru.ui.status.retry": "Buscar de nuevo",
+    "booru.ui.search.refresh": "Actualizar",
     "booru.ui.post.title": "Publicación #{0}",
     "booru.ui.post.providerRating": "Clasificación de {1}: {0}",
     "booru.ui.post.score": "Puntuación de {1}: {0}",

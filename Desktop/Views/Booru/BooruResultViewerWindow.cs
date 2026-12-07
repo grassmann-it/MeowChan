@@ -306,6 +306,8 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
             && (_shownPreview != row.Preview || !ReferenceEquals(_shownBytes, row.PreviewBytes)))
             ShowPreview(row);
 
+        if (IsVisible && !hidden && (postChanged || wasHidden))
+            _search.RequestVisiblePreview(view.ResultRevision, row.Post.Identity);
         if (!hidden && IsVisible)
             _sample.Start(_search.Samples, row.Post, _sampleSettings, BooruGallerySampleLoader.DefaultDelay,
                 (bytes, width, pixels) => BooruGalleryPanel.DecodeBitmap(bytes, width, pixels), image => ApplySample(row, image),
@@ -347,8 +349,8 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         if (row.Preview != BooruPreviewState.Ready || _shownBytes is not { Length: > 0 } bytes || bytes.Length > _appliedLimits.Bytes)
         {
             _shownEntry = null;
-            OpenActions.Start(() => _viewer.SetEmpty(Texts.T(row.Preview == BooruPreviewState.Loading ? "booru.ui.post.previewLoading"
-                : row.Preview == BooruPreviewState.None ? "booru.ui.post.noPreview" : "booru.ui.post.previewUnavailable"), false),
+            OpenActions.Start(() => _viewer.SetEmpty(BooruText.PreviewPlaceholder(
+                row.Preview == BooruPreviewState.Ready ? BooruPreviewState.None : row.Preview), false),
                 "booru.viewer.empty");
             return;
         }

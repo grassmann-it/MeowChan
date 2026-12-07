@@ -4899,6 +4899,7 @@
     "booru.ui.status.httpUnexpected": "제공업체가 예상치 못한 상태를 반환했습니다: HTTP {0}.",
     "booru.ui.status.httpUnexpectedNamed": "{1}에서 예상치 못한 상태를 반환했습니다: HTTP {0}.",
     "booru.ui.status.retry": "다시 검색",
+    "booru.ui.search.refresh": "새로 고침",
     "booru.ui.post.title": "게시물 #{0}",
     "booru.ui.post.providerRating": "{1} 등급: {0}",
     "booru.ui.post.score": "{1} 점수: {0}",

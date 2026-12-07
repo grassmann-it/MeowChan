@@ -4899,6 +4899,7 @@
     "booru.ui.status.httpUnexpected": "提供方返回了意外的状态：HTTP {0}。",
     "booru.ui.status.httpUnexpectedNamed": "{1} 返回了意外的状态：HTTP {0}。",
     "booru.ui.status.retry": "再次搜索",
+    "booru.ui.search.refresh": "刷新",
     "booru.ui.post.title": "帖子 #{0}",
     "booru.ui.post.providerRating": "{1} 评级：{0}",
     "booru.ui.post.score": "{1} 评分：{0}",

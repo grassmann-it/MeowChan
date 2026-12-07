@@ -4736,6 +4736,7 @@
     "booru.ui.status.httpUnexpected": "Stato imprevisto restituito dal provider: HTTP {0}.",
     "booru.ui.status.httpUnexpectedNamed": "Stato imprevisto restituito da {1}: HTTP {0}.",
     "booru.ui.status.retry": "Cerca di nuovo",
+    "booru.ui.search.refresh": "Aggiorna",
     "booru.ui.post.title": "Post #{0}",
     "booru.ui.post.providerRating": "Classificazione {1}: {0}",
     "booru.ui.post.score": "Punteggio {1}: {0}",

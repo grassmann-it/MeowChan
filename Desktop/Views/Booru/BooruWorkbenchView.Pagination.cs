@@ -40,6 +40,8 @@ internal readonly record struct BooruPageJumpEvaluation(
 
 internal sealed partial class BooruWorkbenchView
 {
+    internal const string RefreshSearchCommand = "booru.search.refresh";
+    private readonly Button _refresh = new() { Name = "BooruRefresh", Classes = { "icon-square" } };
     private readonly StackPanel _pagerRow = new() { Name = "BooruPagerRow", MinWidth = 216, Spacing = WorkspaceMetrics.Space4 };
     // The page menu button. List and grid: "⋯" after the inline page controls (results per page, the summary, compact: the first page).
     // Gallery: "Page 3/20 ⌄" apart from the post arrows; its menu holds the page controls.
@@ -355,8 +357,20 @@ internal sealed partial class BooruWorkbenchView
     private void OnResultToolsKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || ShortcutServiceCapturing() || IsModeDropDownOpen || !IsCurrentSearchSurface()
-            || CommandRouter.IsNativeInput(e.Source, e.Key) || !CommandRouter.IsRoutingContextActive(this, e.Source)) return;
+            || !CommandRouter.IsRoutingContextActive(this, e.Source)) return;
         EffectiveShortcutBindings bindings = ShortcutService.Current;
+        bool native = CommandRouter.IsNativeInput(e.Source, e.Key);
+        bool searchInput = e.Source is Visual source && source.GetSelfAndVisualAncestors().Contains(_input);
+        string context = e.Source is Visual visual && visual.GetSelfAndVisualAncestors().Contains(_gallery)
+            ? CommandCatalog.BooruInlineGallery : "booru";
+        if ((!native || searchInput && !_input.IsComposing) && CanRefreshSearch(_model.Search.View)
+            && bindings.Matches(e, RefreshSearchCommand, context))
+        {
+            e.Handled = true;
+            OpenActions.Start(RefreshSearchAsync, RefreshSearchCommand);
+            return;
+        }
+        if (native) return;
         if (MatchesSearchShortcut(e, WatchSearchCommand, bindings))
         {
             e.Handled = true;
@@ -368,6 +382,16 @@ internal sealed partial class BooruWorkbenchView
             if (!CancelCurrentBulk(pageOnly: false))
                 OpenActions.Start(() => DownloadCurrentResultsAsync(pageOnly: false), DownloadAllCommand);
         }
+    }
+
+    private bool CanRefreshSearch(BooruSearchView view) =>
+        _model.Search.CanRefresh(view) && !BooruText.SearchShowsRepair(view, _repair);
+
+    private Task RefreshSearchAsync()
+    {
+        if (!IsCurrentSearchSurface() || !CanRefreshSearch(_model.Search.View)) return Task.CompletedTask;
+        DismissLocalTags();
+        return _model.Search.RefreshAsync();
     }
 
     private string WatchSearchHint(BooruSearchView view) => Texts.T(_model.Watchers.View.Creating ? "booru.ui.watcher.creating"
@@ -447,11 +471,16 @@ internal sealed partial class BooruWorkbenchView
         };
         _previous.Click += async (_, _) => await MoveResultAsync(-1);
         _next.Click += async (_, _) => await MoveResultAsync(1);
+        _refresh.Click += (_, _) => OpenActions.Start(RefreshSearchAsync, RefreshSearchCommand);
+        string refreshIcon = CommandCatalog.Get(RefreshSearchCommand).Icon;
+        _refresh.Content = CommandBindings.ButtonIcon(refreshIcon, 16, byKey: true);
+        IconButtons.Record(_refresh, refreshIcon);
+        AutomationProperties.SetAutomationId(_refresh, _refresh.Name);
         _inlineSteps.First.Click += (_, _) => OpenActions.Start(() => GoToPageAsync(1, fromMenu: false), "booru.page.first");
         _menuSteps.First.Click += (_, _) => OpenActions.Start(() => GoToPageAsync(1, fromMenu: true), "booru.page.first");
         _menuSteps.Previous.Click += (_, _) => OpenActions.Start(() => StepPageAsync(-1), "pagination.previous");
         _menuSteps.Next.Click += (_, _) => OpenActions.Start(() => StepPageAsync(1), "pagination.next");
-        foreach (Button button in new[] { _previous, _next, _position, _inlineSteps.First, _menuSteps.First, _menuSteps.Previous, _menuSteps.Next })
+        foreach (Button button in new[] { _refresh, _previous, _next, _position, _inlineSteps.First, _menuSteps.First, _menuSteps.Previous, _menuSteps.Next })
         {
             button[!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl);
             button.MinHeight = button.MinWidth = 0;
@@ -464,7 +493,7 @@ internal sealed partial class BooruWorkbenchView
         }
         _inlineSteps.First.IsVisible = _inlineSteps.Number.IsVisible = _inlineSteps.Total.IsVisible = false;
         // One row in tab order: ⏮ ‹ [n] of N › ⋯ in list and grid, ‹ 13/20 › Page 3/20 ⌄ in the gallery (hidden parts take no gap).
-        _pager.Children.AddRange([_inlineSteps.First, _previous, _inlineSteps.Number, _postCounter, _singlePostPosition, _inlineSteps.Total,
+        _pager.Children.AddRange([_refresh, _inlineSteps.First, _previous, _inlineSteps.Number, _postCounter, _singlePostPosition, _inlineSteps.Total,
             _next, _position]);
 
         WirePageField(_inlineSteps.Number, fromMenu: false);
@@ -749,8 +778,12 @@ internal sealed partial class BooruWorkbenchView
         if (_pageMenuTarget is { } target && (!_canPage || !IsCurrentSearchMenuTarget(target))) _pageFlyout.Hide();
         bool gallery = GalleryResult(view);
         bool inline = _canPage && !gallery;
-        // The slot stays reserved on a search tab without hits (the row lays it out); only its content comes and goes.
-        _pager.IsVisible = _canPage || gallery;
+        _refresh.IsEnabled = CanRefreshSearch(view);
+        string refresh = CommandCatalog.Label(RefreshSearchCommand);
+        ToolTip.SetTip(_refresh, refresh);
+        ToolTip.SetShowOnDisabled(_refresh, true);
+        AutomationProperties.SetName(_refresh, refresh);
+        AutomationProperties.SetAcceleratorKey(_refresh, CommandCatalog.ShortcutTooltipDisplay(RefreshSearchCommand, "booru") ?? string.Empty);
         _position.IsVisible = _canPage;
         _postCounter.IsVisible = _canPage && gallery;
         _singlePostPosition.IsVisible = !_canPage && gallery;

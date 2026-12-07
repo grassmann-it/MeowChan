@@ -11,7 +11,7 @@ using MeowChan.PluginSdk;
 namespace MeowChan.Desktop.Booru;
 
 // Search-tab support of the search model: a tab keeps the immutable BooruSearchView it showed last, and switching puts that view back
-// WITHOUT sending a request (a restored page is the page as it was; "Search again" stays the explicit way to repeat it).
+// without repeating the search. Only the visible surfaces request missing or failed previews.
 internal sealed partial class BooruSearchModel
 {
     private readonly BooruPreviewBodies _localPreviewBodies = new(() => BooruPreviewHttp.DefaultPreviewCacheBytes);
@@ -46,7 +46,12 @@ internal sealed partial class BooruSearchModel
             {
                 if (row.Preview != BooruPreviewState.Ready || row.PreviewBytes != null) return row;
                 byte[]? body = row.StoredPreview.Read() ?? port?.ReadCachedPreview(row.Post);
-                return row with { PreviewBytes = body, Preview = body == null ? BooruPreviewState.Unavailable : row.Preview };
+                return row with
+                {
+                    PreviewBytes = body,
+                    Preview = body != null ? BooruPreviewState.Ready
+                        : row.Post.PreviewUrl is null ? BooruPreviewState.None : BooruPreviewState.Pending
+                };
             }).ToImmutableArray()
         };
     }
@@ -167,7 +172,7 @@ internal sealed partial class BooruSearchModel
                     return Array.Empty<BooruResultRowView>();
                 }
                 BooruPreviewState preview = row.Preview is not null || row.StoredPreview.Owner != null ? BooruPreviewState.Ready
-                    : post.PreviewUrl is not null ? BooruPreviewState.Unavailable : BooruPreviewState.None;
+                    : post.PreviewUrl is not null ? BooruPreviewState.Pending : BooruPreviewState.None;
                 return new[] { new BooruResultRowView(post, Preview: preview, PreviewBytes: row.Preview) { StoredPreview = row.StoredPreview } };
             }).ToImmutableArray()
             : ImmutableArray<BooruResultRowView>.Empty;
@@ -273,7 +278,7 @@ internal sealed partial class BooruSearchModel
                 .Select(row => row with
                 {
                     Load = BooruRowLoad.Idle, LoadCode = null, Local = default,
-                    Preview = row.Preview == BooruPreviewState.Loading ? BooruPreviewState.Unavailable : row.Preview
+                    Preview = row.Preview == BooruPreviewState.Loading ? BooruPreviewState.Pending : row.Preview
                 })
                 .ToImmutableArray();
             // A search that was still running when the tab was left has no rows; it is offered again, never resumed.

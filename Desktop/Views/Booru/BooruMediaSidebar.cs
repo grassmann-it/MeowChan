@@ -121,6 +121,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     };
     internal Action? FactsToggled { get; set; }
     internal Action? FactsRefreshRequested { get; set; }
+    internal Action<BooruResultTarget, byte[]>? PreviewDecodeFailed { get; set; }
     internal Button OpenGallery { get; } = new()
     {
         Name = "BooruMediaOpenGallery", Focusable = true, IsTabStop = true, Classes = { "ghost" },
@@ -323,12 +324,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         AutomationProperties.SetName(OpenGallery, CommandCatalog.Label("gallery.open") + " · " + _postTitle);
         ToolTip.SetTip(OpenGallery, AutomationProperties.GetName(OpenGallery));
         Close.Localize(Texts.T("media.panel.close"));
-        _placeholder.Text = Texts.T(row.Preview switch
-        {
-            BooruPreviewState.Loading => "booru.ui.post.previewLoading",
-            BooruPreviewState.None => "booru.ui.post.noPreview",
-            _ => "booru.ui.post.previewUnavailable"
-        });
+        _placeholder.Text = BooruText.PreviewPlaceholder(row.Preview);
 
         string? extension = post.Original?.Extension?.TrimStart('.');
         string? kind = extension?.ToLowerInvariant() switch
@@ -633,11 +629,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     {
         _previewDecode = new CancellationTokenSource();
         PreviewReady = OpenActions.StartObserved(() => BooruPreviewWork.RunAsync(Dispatcher,
-            () =>
-            {
-                Bitmap? bitmap = DecodePreview(bytes, maximumPixels, out bool animated);
-                return (Bitmap: bitmap, Animated: animated);
-            }, decoded =>
+            () => DecodePreview(bytes, maximumPixels), decoded =>
             {
                 if (_disposed || _target != target || !ReferenceEquals(_previewBytes, bytes)
                     || _picture == BooruGalleryPicture.Sample) return false;
@@ -647,29 +639,29 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
                 _presentation.SetTreatment(treatment);
                 ReplacePicture(decoded.Bitmap, decoded.Bitmap is null ? BooruGalleryPicture.None : BooruGalleryPicture.Preview,
                     _previewAnimated ? bytes : null, maximumPixels);
+                if (decoded.Bitmap is null && !decoded.PixelLimit) PreviewDecodeFailed?.Invoke(target, bytes);
                 return true;
             }, decoded => decoded.Bitmap?.Dispose(), _previewDecode.Token), "booru.sidebar.preview");
     }
 
-    private static Bitmap? DecodePreview(byte[] bytes, int maximumPixels, out bool animated)
+    private static (Bitmap? Bitmap, bool Animated, bool PixelLimit) DecodePreview(byte[] bytes, int maximumPixels)
     {
-        animated = false;
         try
         {
             using MemoryStream stream = new(bytes, writable: false);
             using SKManagedStream managed = new(stream, disposeManagedStream: false);
             using SKCodec? codec = SKCodec.Create(managed);
-            if (codec is null || codec.Info.Width <= 0 || codec.Info.Height <= 0
-                || (long)codec.Info.Width * codec.Info.Height > maximumPixels) return null;
+            if (codec is null || codec.Info.Width <= 0 || codec.Info.Height <= 0) return default;
+            if ((long)codec.Info.Width * codec.Info.Height > maximumPixels) return (null, false, true);
             PixelSize display = ImageOrientation.DisplaySize(codec);
             double scale = Math.Min(1, (double)PreviewEdge / Math.Max(display.Width, display.Height));
             PixelSize scaled = new(Math.Max(1, (int)Math.Floor(display.Width * scale)),
                 Math.Max(1, (int)Math.Floor(display.Height * scale)));
-            animated = codec.EncodedFormat == SKEncodedImageFormat.Gif && (long)display.Width * display.Height <= GifFrameDecoder.MaximumPixels
+            bool animated = codec.EncodedFormat == SKEncodedImageFormat.Gif && (long)display.Width * display.Height <= GifFrameDecoder.MaximumPixels
                 && codec.FrameCount is > 1 and <= GifFrameDecoder.MaximumFrames;
-            return ImageOrientation.DecodeScaled(codec, scaled);
+            return (ImageOrientation.DecodeScaled(codec, scaled), animated, false);
         }
-        catch (Exception error) when (error is not OutOfMemoryException) { return null; }
+        catch (Exception error) when (error is not OutOfMemoryException) { return default; }
     }
 
     private void ReplacePicture(IImage? image, BooruGalleryPicture picture, byte[]? gif = null, int maximumPixels = 0)

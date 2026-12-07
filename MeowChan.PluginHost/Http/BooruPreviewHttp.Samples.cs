@@ -1,3 +1,5 @@
+using MeowChan.Http;
+
 namespace MeowChan.PluginHost.Http;
 
 /// <summary>Result of a gallery sample request, including whether its response deadline expired.</summary>
@@ -91,6 +93,7 @@ public sealed partial class BooruPreviewHttp
                 return new BooruSampleResult(null, TimedOut: deadline.IsCancellationRequested);
             }
         }
+        catch (RequestPolicyDeferredException) { return null; }
         catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or IOException
             or InvalidOperationException or ObjectDisposedException) { return null; }
         finally { _gate.Release(); }
