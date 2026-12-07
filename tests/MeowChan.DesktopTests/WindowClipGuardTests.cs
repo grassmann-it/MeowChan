@@ -136,8 +136,11 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         Navigate(WorkspacePage.Archive);
         ArchivePage archive = window.ArchivePage;
         archive.ArchiveLayoutPreference = "List";
-        await BooruTestSupport.WaitAsync(() => !archive.IsBusy, "the archive list");
+        ListBox threadsList = Find<ListBox>(archive, "ArchiveThreads");
+        await BooruTestSupport.WaitAsync(() => !archive.IsBusy && threadsList.Items.Count > 0, "the populated archive list");
         audit(window, "Archiv", "Threadliste");
+        Control results = Find<Control>(archive, "ArchiveResultsSurface");
+        Assert.InRange(threadsList.TranslatePoint(default, results)!.Value.Y, 0, 1);
         await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline);
         await archive.MediaLoadTask.WaitAsync(Deadline);
         Assert.Equal(thread.Summary.Id, archive.CurrentThread?.Summary.Id);

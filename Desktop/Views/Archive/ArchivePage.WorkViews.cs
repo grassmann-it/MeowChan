@@ -39,8 +39,7 @@ public partial class ArchivePage
         };
         _appliedWorkView = ArchiveWorkView;
         ApplyArchiveWorkView(viewChanged: false);
-        // A-AR: the page/hits menus, the view selector and the hit counter start in their default state
-        // (after the dynamically installed bookmarks button exists).
+        // Initialize the page menus and result actions after the dynamically installed bookmarks button exists.
         RefreshArchiveResultActions();
     }
 

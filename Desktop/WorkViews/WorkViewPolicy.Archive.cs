@@ -42,9 +42,8 @@ public static partial class WorkViewPolicy
         new("archive.filters.zone", WorkViewPage.Archive, WorkViewKind.Element, Overflow, Overflow, Direct),
         // The "More filters" section itself: closed whenever a view is entered; shown only while a field sits in it.
         Same("archive.filters.more", WorkViewPage.Archive, WorkViewKind.Section, Collapsed),
-        // Results bar: the "Hits …" menu and the view selector stay direct in every view; the pager and range line are data (P).
+        // The results footer contains the pager and selection summary.
         Same("archive.results.bar", WorkViewPage.Archive, WorkViewKind.Element, Required),
-        Same("archive.results.count", WorkViewPage.Archive, WorkViewKind.Element, Required),
         Same("archive.results.gallery", WorkViewPage.Archive, WorkViewKind.Action, Direct, "gallery.open-results"),
         new("archive.results.open-in-media", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Direct, Direct, "archive.open-results-in-media", OverflowOrder: 25),
         new("archive.results.favorites", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Direct, Direct, "favorites.open", OverflowOrder: 30),
