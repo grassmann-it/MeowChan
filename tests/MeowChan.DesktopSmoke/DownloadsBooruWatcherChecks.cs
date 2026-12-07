@@ -346,3 +346,328 @@ internal static class DownloadsBooruWatcherChecks
             await Program.WaitUntilAsync(() => findings.ItemCount == 2
                 && findings.Items.OfType<DownloadsWatcherFinding>().All(row => row.State == DownloadsWatcherFindingState.Local)
                 && Find<Button>("DownloadsWatcherOpenMedia") is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true });
+            await ClickAsync(Find<Button>("DownloadsWatcherOpenMedia"));
+            await Program.WaitUntilAsync(() => window.MediaPageForTests is { IsEffectivelyVisible: true } mediaPage
+                && mediaPage.CurrentFilter().Thread == MeowChan.Gallery.BooruMediaIdentity.Thread(first.Post));
+            Require(search.Requests == 2, "Opening the saved original contacted the provider.");
+
+            SmokeActionClick.Execute(Find<Button>("DownloadsNavigationButton"));
+            await Program.WaitUntilAsync(() => watchers.IsEffectivelyVisible && watchers.SelectedItem is not null);
+            detailTabs.SelectedItem = Find<TabItem>("InspectorPostTab");
+            await Program.WaitUntilAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 8);
+            findings.SelectedIndex = 1;
+            Require(findings.SelectedItem is DownloadsWatcherFinding
+                { State: DownloadsWatcherFindingState.Pending }, "The pending finding was not selected for the watcher-wide action.");
+            int priorProviderRequests = fixture.ProviderRequests;
+            await ClickAsync(Find<Button>("DownloadsWatcherOpenLatestLocal"));
+            ContentControl galleryHost = Find<ContentControl>("GalleryHost");
+            await Program.WaitUntilAsync(() => galleryHost.IsEffectivelyVisible && galleryHost.Content is GalleryViewer gallery
+                && gallery.CurrentEntry?.Asset.OriginalFileName == latest + ".png",
+                () => $"Latest watcher original {latest}: gallery visible={galleryHost.IsEffectivelyVisible}, "
+                    + $"actual file={(galleryHost.Content as GalleryViewer)?.CurrentEntry?.Asset.OriginalFileName ?? "(none)"}.");
+            Require(search.Requests == 2 && fixture.ProviderRequests == priorProviderRequests,
+                "The watcher-wide local shortcut contacted the provider.");
+            await GalleryViewerChecksAccess.WaitForLayoutAsync(window);
+            GalleryViewerChecksAccess.Click((GalleryViewer)galleryHost.Content!, "GalleryClose");
+            await Program.WaitUntilAsync(() => !galleryHost.IsVisible);
+            SmokeActionClick.Execute(Find<Button>("DownloadsNavigationButton"));
+            await Program.WaitUntilAsync(() => watchers.IsEffectivelyVisible && watchers.SelectedItem is not null);
+            SelectFilter("All");
+            SmokeActionClick.Execute(Find<Button>("DownloadsWatcherPause"));
+            await Program.WaitUntilAsync(() => fixture.Watchers.Calls.Contains("resume:w-target")
+                && Equals(Find<Button>("DownloadsWatcherPause").Content, Texts.T("booru.ui.watcher.pause")));
+            SmokeActionClick.Execute(Find<Button>("DownloadsWatcherPause"));
+            await Program.WaitUntilAsync(() => fixture.Watchers.Calls.Contains("pause:w-target")
+                && Equals(Find<Button>("DownloadsWatcherPause").Content, Texts.T("booru.ui.watcher.resume")));
+            if (native is not null)
+            {
+                Button more = Find<Button>("DownloadsWatcherMore");
+                Require(more.Focus(), "Could not focus the details menu button.");
+                await native.KeyAsync(MediaNativeInput.Space);
+                ContextMenu detailsMenu = await OpenMenuAsync(more);
+                Require(Item(detailsMenu, "booru.ui.watcher.remove").IsEnabled, "Remove was missing from the details menu.");
+                await native.KeyAsync(MediaNativeInput.Escape);
+                await Program.WaitUntilAsync(() => !detailsMenu.IsOpen && more.IsFocused);
+
+                await native.KeyAsync(MediaNativeInput.Space);
+                detailsMenu = await OpenMenuAsync(more);
+                await native.ClickAsync(Item(detailsMenu, "booru.ui.watcher.remove"));
+                Button cancelRemoval = Find<Button>("DownloadsWatcherRemoveCancel");
+                await Program.WaitUntilAsync(() => cancelRemoval.IsFocused);
+                Require(!fixture.Watchers.Calls.Contains("remove:w-target"), "Remove skipped the safe confirmation.");
+                await native.KeyAsync(MediaNativeInput.Space);
+                await Program.WaitUntilAsync(() => !cancelRemoval.IsEffectivelyVisible && more.IsFocused);
+
+                int removedIndex = watchers.SelectedIndex;
+                ListBoxItem target = await RowAsync(watchers, removedIndex);
+                object? neighbor = watchers.Items[removedIndex + 1];
+                await native.RightClickAsync(target);
+                ContextMenu rowMenu = await OpenMenuAsync(target);
+                await native.ClickAsync(Item(rowMenu, "booru.ui.watcher.remove"));
+                await Program.WaitUntilAsync(() => cancelRemoval.IsFocused);
+                await native.KeyAsync(MediaNativeInput.Space);
+                await Program.WaitUntilAsync(() => !cancelRemoval.IsEffectivelyVisible && target.IsFocused);
+                await native.KeyAsync(Delete);
+                await Program.WaitUntilAsync(() => cancelRemoval.IsFocused);
+                Require(!fixture.Watchers.Calls.Contains("remove:w-target"), "Delete skipped the safe confirmation.");
+                await native.KeyAsync(MediaNativeInput.Tab);
+                await Program.WaitUntilAsync(() => Find<Button>("DownloadsWatcherRemoveConfirm").IsFocused);
+                await native.KeyAsync(MediaNativeInput.Space);
+                await Program.WaitUntilAsync(() => Equals(watchersTab.Header, Texts.T("downloads.watcher.tabCount", 3))
+                    && Equals(watchers.SelectedItem, neighbor) && watchers.ContainerFromIndex(removedIndex) is { IsFocused: true });
+                Require(fixture.Watchers.Calls.Count(call => call == "remove:w-target") == 1, "The confirmed removal targeted another watcher.");
+            }
+            tabs.SelectedItem = Find<TabItem>("ThreadsTab");
+            Require(threads.IsEffectivelyVisible && ReferenceEquals(threads.SelectedItem, rows.Threads[0]), "Returning to Threads lost its selection.");
+            int priorCount = fixture.Watchers.Snapshot.Count;
+            fixture.Watchers.Seed(BooruUiFixtures.Watcher("w-count", "count", clock: fixture.Clock));
+            fixture.Watchers.RaiseChanged();
+            await Program.WaitUntilAsync(() => Equals(watchersTab.Header, Texts.T("downloads.watcher.tabCount", priorCount + 1)));
+            await fixture.Watchers.RemoveAsync("w-count", CancellationToken.None);
+            fixture.Watchers.RaiseChanged();
+            await Program.WaitUntilAsync(() => Equals(watchersTab.Header, Texts.T("downloads.watcher.tabCount", priorCount)));
+        }
+        finally
+        {
+            Texts.SetLanguage(language);
+            window.SessionHost.BooruServices = originalService;
+            reconcile.Invoke(window, null);
+        }
+
+        async Task CheckSessionPauseAsync(TabControl tabs, TabItem watchersTab, ListBox watchers, Border inspector)
+        {
+            object? previousTab = tabs.SelectedItem;
+            bool wasSessionPaused = window.SessionHost.Projection.IsPaused;
+            tabs.SelectedItem = watchersTab;
+            await Program.WaitUntilAsync(() => watchers.ItemCount == 4);
+            SelectFilter("Waiting");
+            Require(watchers.ItemCount == 1, "The waiting watcher was missing before pausing the session.");
+            watchers.SelectedIndex = 0;
+            if (!inspector.IsEffectivelyVisible) SmokeActionClick.Execute(Find<Button>("DetailsToggleButton"));
+            TextBlock reason = Find<TextBlock>("DownloadsWatcherReason");
+            Button check = Find<Button>("DownloadsWatcherCheck");
+            string sessionPause = BooruText.CodeText(BooruCodes.SessionPaused);
+            string paused = Texts.T("downloads.watcher.state.Paused");
+            string waiting = Texts.T("downloads.watcher.state.Waiting");
+            DateTimeOffset firstNextCheck = fixture.Watchers.Snapshot.Single(watcher => watcher.WatcherId == "w-first").NextCheckAt!.Value;
+            string nextCheck = Texts.T("booru.ui.watcher.nextCheck",
+                BooruText.Time(firstNextCheck, "booru.ui.watcher.notScheduled"));
+            string exactCardNextCheck = Texts.T("booru.ui.watcher.nextCheck", DisplayTime.Exact(firstNextCheck));
+            bool RowDisplays(string text) => watchers.GetVisualDescendants().OfType<TextBlock>()
+                .Any(block => block.IsEffectivelyVisible && block.Text?.EndsWith(text, StringComparison.Ordinal) == true);
+            string PauseState() => $"Host paused={window.SessionHost.Projection.IsPaused}, rows={watchers.ItemCount}, "
+                + $"selected={watchers.SelectedIndex}, inspector visible={inspector.IsEffectivelyVisible}, "
+                + $"reason visible={reason.IsEffectivelyVisible}, check enabled={check.IsEffectivelyEnabled}, reason={reason.Text}";
+            try
+            {
+                await Program.WaitUntilAsync(() => inspector.IsEffectivelyVisible && reason.IsEffectivelyVisible, PauseState);
+                TextBlock firstVisit = Find<TextBlock>("DownloadsWatcherVisitNotice");
+                await Program.WaitUntilAsync(() => firstVisit.IsEffectivelyVisible
+                    && firstVisit.Text == Texts.T("downloads.watcher.visit.first"));
+                await window.SessionHost.SetPausedAsync(true);
+                Require(window.SessionHost.Projection.IsPaused, "The host did not publish the real pause. " + PauseState());
+                await Program.WaitUntilAsync(() => watchers.ItemCount == 0 && !reason.IsEffectivelyVisible, PauseState);
+                SelectFilter("Paused");
+                await Program.WaitUntilAsync(() => watchers.ItemCount == 3 && watchers.SelectedIndex == 0
+                    && inspector.IsEffectivelyVisible && reason.IsEffectivelyVisible
+                    && reason.Text?.Contains(sessionPause, StringComparison.Ordinal) == true
+                    && RowDisplays(" · " + paused) && !RowDisplays(nextCheck), PauseState);
+                await Program.WaitUntilAsync(() => check.IsEffectivelyEnabled, PauseState);
+                await ClickAsync(Find<Button>("DownloadsWatcherOpenBooru"));
+                bool CardDisplays(string text) => window.BooruPageForTests is { IsEffectivelyVisible: true } page
+                    && page.GetVisualDescendants().OfType<Border>().FirstOrDefault(card => card.Name == "BooruWatcher:w-first")
+                        ?.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(block => block.IsEffectivelyVisible && block.Text?.Contains(text, StringComparison.Ordinal) == true) == true;
+                bool CardScheduleHasExact(string text) => window.BooruPageForTests is { IsEffectivelyVisible: true } page
+                    && page.GetVisualDescendants().OfType<Border>().FirstOrDefault(card => card.Name == "BooruWatcher:w-first")
+                        ?.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(block => block.IsEffectivelyVisible
+                            && AutomationProperties.GetHelpText(block)?.Contains(text, StringComparison.Ordinal) == true) == true;
+                await Program.WaitUntilAsync(() => CardDisplays(Texts.T("booru.ui.watcher.status.Paused"))
+                    && !CardScheduleHasExact(exactCardNextCheck)
+                    && window.BooruPageForTests!.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(block => block.IsEffectivelyVisible && block.Text == sessionPause));
+                Require(window.BooruPageForTests!.GetVisualDescendants().OfType<Button>().Single(button =>
+                    button.Name == BooruWorkbenchView.CheckPrefix + "w-first").IsEffectivelyEnabled,
+                    "Session pause disabled a manual check on the Booru page.");
+                await window.SessionHost.SetPausedAsync(false);
+                await Program.WaitUntilAsync(() => CardDisplays(Texts.T("booru.ui.watcher.status.Active"))
+                    && CardScheduleHasExact(exactCardNextCheck));
+                await ClickAsync(Find<Button>("DownloadsNavigationButton"));
+                SelectFilter("Waiting");
+                await Program.WaitUntilAsync(() => watchers.ItemCount == 1 && watchers.SelectedIndex == 0
+                    && RowDisplays(" · " + waiting) && RowDisplays(nextCheck)
+                    && Find<TextBlock>("DownloadsWatcherTiming").Text?.Contains(nextCheck, StringComparison.Ordinal) == true
+                    && reason.Text?.Contains(sessionPause, StringComparison.Ordinal) != true, PauseState);
+                await window.SessionHost.SetPausedAsync(true);
+                SelectFilter("Paused");
+                await Program.WaitUntilAsync(() => watchers.ItemCount == 3);
+                watchers.SelectedIndex = 1;
+                await Program.WaitUntilAsync(() => inspector.IsEffectivelyVisible && reason.IsEffectivelyVisible
+                    && reason.Text is { } text && text.Contains(sessionPause, StringComparison.Ordinal)
+                    && text.Contains(Texts.T("downloads.watcher.pausedHelp"), StringComparison.Ordinal), PauseState);
+            }
+            finally
+            {
+                await window.SessionHost.SetPausedAsync(wasSessionPaused);
+                if (inspector.IsEffectivelyVisible) SmokeActionClick.Execute(Find<Button>("InspectorCloseButton"));
+                SelectFilter("All");
+                watchers.SelectedIndex = -1;
+                tabs.SelectedItem = previousTab;
+            }
+        }
+
+        async Task<BooruWatcherCheckReportView> SeedFindingsAsync()
+        {
+            string profile = window.SessionHost.ProfileDirectory;
+            var lease = window.SessionHost.ProfileLeaseForTests;
+            BooruCatalogStore catalog = new(profile, lease);
+            DateTimeOffset now = fixture.Clock.GetUtcNow();
+            BooruPostClaim Claim(string id) =>
+                new("e926", id, BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "s");
+            for (int n = 1; n <= 10; n++)
+            {
+                string id = (940000000 + n).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                catalog.RecordObservation(Claim(id), now.AddMinutes(n), BooruFindingKind.Watcher, "w-target", query,
+                    n switch
+                    {
+                        9 => _ => BooruOriginalIntent.Requested,
+                        8 => _ => BooruOriginalIntent.Unavailable,
+                        _ => null
+                    });
+            }
+            catalog.RecordObservation(Claim("940000011"), now.AddMinutes(11), BooruFindingKind.Watcher, "w-first", query);
+            catalog.RecordObservation(Claim("940000012"), now.AddMinutes(12), BooruFindingKind.Search, null, query);
+            catalog.RecordObservation(Claim(staleLatest), now.AddMinutes(13), BooruFindingKind.Watcher, "w-error", "sky");
+            foreach (string id in new[] { latest, saved })
+            {
+                BooruPostKey key = BooruPostKey.FromLegacy("e926", id);
+                string directory = Path.Combine(profile, "watcher-fixture", id);
+                string fileName = id + ".png";
+                await BooruMediaChecks.WriteOriginalAsync(directory, fileName, BooruMediaKey.Original(key).StorageId, BooruUiFixtures.Png(10));
+                string assetId = (await MediaAssetReader.OpenAsync(directory)).GetPage().Single().AssetId;
+                catalog.LinkLocalAsset(key.SourceId, key.PostId, assetId, Path.Combine(directory, fileName));
+            }
+            BooruWatcherRecord watcher = new("w-target", "e926", query, "Paused", now)
+            {
+                LastCheckReport = new(now, DanbooruWatcherCheckKind.Completed,
+                [
+                    new(latest, DanbooruWatcherAdmissionResult.AlreadyLinked),
+                    new(pending, DanbooruWatcherAdmissionResult.Queued),
+                    new(unavailable, DanbooruWatcherAdmissionResult.Unavailable),
+                    new(saved, DanbooruWatcherAdmissionResult.Queued)
+                ])
+            };
+            return BooruWatcherCheckReportProjection.Read(catalog.Read(), watcher, content.Snapshot.Filter)
+                ?? throw new InvalidOperationException("The selected watcher report was not projected.");
+        }
+
+        async Task CheckReportAsync(Control root, string name)
+        {
+            BooruWatcherCheckReportExpander? report = null;
+            await Program.WaitUntilAsync(() => (report = root.GetVisualDescendants().OfType<BooruWatcherCheckReportExpander>()
+                .FirstOrDefault(candidate => candidate.Name == name && candidate.IsEffectivelyVisible)) is not null,
+                () => "Missing last check report " + name);
+            BooruWatcherCheckReportExpander expander = report!;
+            Require(!expander.IsExpanded && expander.Content is null, "A collapsed report allocated visible rows.");
+            expander.IsExpanded = true;
+            Require(expander.Content is StackPanel details && details.Children.OfType<TextBlock>().Skip(1)
+                .Select(label => label.Text).SequenceEqual(
+                [
+                    ReportLabel(latest, "AlreadyLocal"),
+                    ReportLabel(pending, "Queued"),
+                    ReportLabel(unavailable, "OriginalUnavailable"),
+                    ReportLabel(saved, "Saved")
+                ]), "The watcher report did not display the observed per-post outcomes.");
+            expander.IsExpanded = false;
+            Require(expander.Content is null, "Collapsing the report retained the old row controls.");
+        }
+
+        static string ReportLabel(string id, string state) => Texts.T("booru.ui.watcher.checkReport.row", id,
+            Texts.T("booru.ui.watcher.checkReport.state" + state));
+
+        async Task<Button> WatcherActionAsync(string prefix)
+        {
+            Button? action = null;
+            await Program.WaitUntilAsync(() =>
+            {
+                action = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button =>
+                    button.Name == prefix + "w-target" && button.IsEffectivelyVisible);
+                return action is not null;
+            });
+            return action!;
+        }
+
+        async Task CheckWatcherBrowserActionAsync(BooruPage page, string watcherId, bool canOpen)
+        {
+            Border? card = null;
+            await Program.WaitUntilAsync(() => (card = page.View.GetVisualDescendants().OfType<Border>().FirstOrDefault(candidate =>
+                candidate.Name == "BooruWatcher:" + watcherId && candidate.IsEffectivelyVisible)) is not null,
+                () => "No visible watcher card for " + watcherId);
+            Border target = card!;
+            Button? open = target.GetVisualDescendants().OfType<Button>().SingleOrDefault(button =>
+                button.Name == BooruWorkbenchView.WatcherOpenPrefix + watcherId);
+            Require((open is not null) == canOpen, "The watcher browser control did not match the current findings revision for " + watcherId);
+            if (open is not null && WorkViewPolicy.Resolve("booru.result.open", page.View.CurrentWorkView) != Presence.Overflow)
+            {
+                Require(open.IsEffectivelyVisible && open.IsEffectivelyEnabled, "The watcher browser control was not available inline.");
+                await ClickAsync(open);
+                return;
+            }
+            Require(open is null || !open.IsEffectivelyVisible, "The overflow browser action was visible inline.");
+
+            target.BringIntoView();
+            if (native is null) target.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+            else await native.RightClickAsync(target, new Point(12, 12));
+            ContextMenu menu = await OpenMenuAsync(target);
+            try
+            {
+                MenuItem? entry = menu.Items.OfType<MenuItem>().SingleOrDefault(item => Equals(item.Tag, BooruWorkbenchView.MenuOpenPost));
+                Require((entry is not null) == canOpen, "The watcher menu did not match the current findings revision for " + watcherId);
+                if (entry is null) return;
+                Require(entry.IsEffectivelyVisible && entry.IsEffectivelyEnabled, "The watcher browser entry was unavailable.");
+                if (native is null) SmokeActionClick.Execute(entry);
+                else await native.ClickAsync(entry);
+            }
+            finally { menu.Close(); }
+        }
+
+        async Task ClickAsync(Button button)
+        {
+            if (native is null) { SmokeActionClick.Execute(button); return; }
+            button.BringIntoView();
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            await native.ClickButtonAsync(button);
+        }
+
+        T Find<T>(string name) where T : Control => window.FindControl<T>(name) ?? throw new InvalidOperationException("Missing control " + name);
+        void SelectFilter(string state)
+        {
+            var picker = Find<ComboBox>("DownloadsWatcherFilterPicker");
+            picker.SelectedItem = picker.Items.OfType<CountedPopupOption>().Single(item => item.Label == FilterLabel(state)
+                && Enumerable.Range(0, fixture.Watchers.Snapshot.Count + 1).Any(count => item.Count == count.ToString("N0", Texts.Culture)));
+        }
+
+        static string FilterLabel(string state) => Texts.T("downloads.watcher.state." + state);
+    }
+
+    private static async Task<ListBoxItem> RowAsync(ListBox list, int index)
+    {
+        await Program.WaitUntilAsync(() => list.ContainerFromIndex(index) is ListBoxItem { IsArrangeValid: true, IsEffectivelyVisible: true });
+        return (ListBoxItem)list.ContainerFromIndex(index)!;
+    }
+
+    private static async Task<ContextMenu> OpenMenuAsync(Control origin)
+    {
+        await Program.WaitUntilAsync(() => origin.ContextMenu is { IsOpen: true } menu && menu.Bounds.Width > 0,
+            () => "No context menu opened for " + (origin.Name ?? "the watcher row") + ".");
+        return origin.ContextMenu!;
+    }
+
+    private static MenuItem Item(ContextMenu menu, string id) => menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, id));
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}

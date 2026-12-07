@@ -48,13 +48,14 @@ internal sealed class MediaTagSession
 
     internal MediaTagSession(MediaTagSubject subject, Func<PrivateTagLoadSnapshot> load,
         Func<string, MediaTagSubject, CancellationToken, Task<PrivateTagCommit>> defineAndSet,
-        Func<TagId, MediaTagSubject, bool, CancellationToken, Task<PrivateTagCommit>> set)
+        Func<TagId, MediaTagSubject, bool, CancellationToken, Task<PrivateTagCommit>> set, PreparedTags? prepared = null)
     {
         Subject = subject ?? throw new ArgumentNullException(nameof(subject));
         _load = load ?? throw new ArgumentNullException(nameof(load));
         _defineAndSet = defineAndSet ?? throw new ArgumentNullException(nameof(defineAndSet));
         _set = set ?? throw new ArgumentNullException(nameof(set));
-        Reload();
+        if (prepared == null) Reload();
+        else AdoptPrepared(prepared);
     }
 
     internal MediaTagSubject Subject { get; private set; }
@@ -66,7 +67,9 @@ internal sealed class MediaTagSession
     /// <summary>Tags on exactly this media file, in vocabulary order.</summary>
     internal IReadOnlyList<PrivateTagDefinition> Assigned { get; private set; } = Array.Empty<PrivateTagDefinition>();
     /// <summary>Existing tags not yet on this media file, offered for one-click assignment.</summary>
-    internal IReadOnlyList<PrivateTagDefinition> Available { get; private set; } = Array.Empty<PrivateTagDefinition>();
+    internal IReadOnlyList<PrivateTagDefinition> Available => _available ??= Snapshot is { } snapshot
+        ? snapshot.Tags.Where(tag => !AssignedIds.Contains(tag.Id)).ToArray() : Array.Empty<PrivateTagDefinition>();
+    private IReadOnlyList<PrivateTagDefinition>? _available;
     /// <summary>Ids of <see cref="Assigned"/>.</summary>
     internal IReadOnlySet<TagId> AssignedIds { get; private set; } = new HashSet<TagId>();
     /// <summary>The last accepted change in this dialog, until it is undone or another change is made.</summary>
@@ -88,14 +91,35 @@ internal sealed class MediaTagSession
     {
         // An older acknowledgement must not hide a newer committed state.
         if (snapshot != null && Snapshot != null && snapshot.Revision < Snapshot.Revision) return;
-        Snapshot = snapshot;
-        if (snapshot == null) { Assigned = Available = Array.Empty<PrivateTagDefinition>(); AssignedIds = new HashSet<TagId>(); return; }
-        // A loose file freezes the first registration it is seen with; later writes must hit exactly that one.
-        Subject = MediaTagSubjects.Freeze(Subject, snapshot);
-        HashSet<TagId> on = snapshot.TagsOf(Subject).Select(tag => tag.Id).ToHashSet();
-        Assigned = snapshot.Tags.Where(tag => on.Contains(tag.Id)).ToArray();
-        Available = snapshot.Tags.Where(tag => !on.Contains(tag.Id)).ToArray();
-        AssignedIds = on;
+        if (snapshot != null)
+        {
+            AdoptPrepared(Prepare(Subject, snapshot));
+            return;
+        }
+        Snapshot = null;
+        Assigned = Array.Empty<PrivateTagDefinition>();
+        _available = null;
+        AssignedIds = new HashSet<TagId>();
+    }
+
+    internal sealed record PreparedTags(PrivateTagStoreSnapshot Snapshot, MediaTagSubject Subject,
+        IReadOnlyList<PrivateTagDefinition> Assigned, IReadOnlySet<TagId> AssignedIds);
+
+    internal static PreparedTags Prepare(MediaTagSubject subject, PrivateTagStoreSnapshot snapshot)
+    {
+        // Keep a loose file's first observed registration so later writes hit exactly that revision.
+        MediaTagSubject frozen = MediaTagSubjects.Freeze(subject, snapshot);
+        IReadOnlyList<PrivateTagDefinition> assigned = snapshot.TagsOf(frozen);
+        return new(snapshot, frozen, assigned, assigned.Select(tag => tag.Id).ToHashSet());
+    }
+
+    private void AdoptPrepared(PreparedTags prepared)
+    {
+        Snapshot = prepared.Snapshot;
+        Subject = prepared.Subject;
+        Assigned = prepared.Assigned;
+        AssignedIds = prepared.AssignedIds;
+        _available = null;
     }
 
     /// <summary>The tags of this file as the dialog's list shows them: one file, each tag on it or not.</summary>

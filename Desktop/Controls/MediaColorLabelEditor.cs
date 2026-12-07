@@ -142,10 +142,10 @@ internal sealed class MediaColorLabelEditor : Button
         Localize();
     }
 
-    internal void InvalidateTarget()
+    internal void InvalidateTarget(bool preserveAppearance = false)
     {
         DismissMenu();
-        IsEnabled = false;
+        if (!preserveAppearance) IsEnabled = false;
     }
 
     internal void Refresh()

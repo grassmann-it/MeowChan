@@ -1,11 +1,11 @@
 using System;
-using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Threading.Tasks;
 
 namespace MeowChan.Desktop;
 
 /// <summary>
-/// UI-owner-only pending intents, not a second favorites store. Coalesce repeats and
+/// The UI owner queues writes. Worker reads can inspect the pending intents. Coalesce repeats and
 /// serialize writes per exact key; an opposite intent during a save is not dropped.
 /// The saved-state display always reads the session's persisted index, never this queue.
 /// </summary>
@@ -13,10 +13,10 @@ internal sealed class GalleryFavoriteCommandQueue<TKey> where TKey : notnull
 {
     private sealed class Pending(bool desired)
     {
-        internal bool Desired = desired;
+        internal volatile bool Desired = desired;
         internal readonly TaskCompletionSource Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
-    private readonly Dictionary<TKey, Pending> _pending = new();
+    private readonly ConcurrentDictionary<TKey, Pending> _pending = new();
     internal bool IsPending(TKey key) => _pending.ContainsKey(key);
     internal bool Target(TKey key, bool saved) => _pending.TryGetValue(key, out Pending? pending) ? pending.Desired : saved;
 
@@ -28,7 +28,7 @@ internal sealed class GalleryFavoriteCommandQueue<TKey> where TKey : notnull
             return existing.Completion.Task;
         }
         var pending = new Pending(selected);
-        _pending.Add(key, pending);
+        _pending[key] = pending;
         _ = DrainAsync(key, pending, save, changed);
         return pending.Completion.Task;
     }
@@ -50,7 +50,7 @@ internal sealed class GalleryFavoriteCommandQueue<TKey> where TKey : notnull
         catch (Exception error) { failure = error; }
         finally
         {
-            _pending.Remove(key);
+            _pending.TryRemove(key, out _);
             try { changed(); }
             catch (Exception error) { failure ??= error; }
         }

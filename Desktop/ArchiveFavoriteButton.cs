@@ -45,6 +45,8 @@ internal sealed class ArchiveFavoriteButton : ToggleButton
     private Func<bool>? _marked;
     private Func<Task>? _toggle;
     private bool _running;
+    private bool _displayedMarked;
+    internal Func<bool>? CanChange { get; set; }
     // A reusable sidebar star shares the current medium's write state with its rating buttons.
     internal Func<bool>? TargetSaving { get; set; }
     private bool Saving => TargetSaving?.Invoke() ?? _running;
@@ -84,6 +86,11 @@ internal sealed class ArchiveFavoriteButton : ToggleButton
         Click += async (_, e) =>
         {
             e.Handled = true;
+            if (CanChange?.Invoke() == false)
+            {
+                IsChecked = _displayedMarked;
+                return;
+            }
             if (Saving || _available?.Invoke() != true || _toggle is not { } toggle) return;
             _error = null;
             IsChecked = _marked?.Invoke() == true;
@@ -153,8 +160,9 @@ internal sealed class ArchiveFavoriteButton : ToggleButton
 
     internal void Refresh()
     {
+        if (CanChange?.Invoke() == false) return;
         var state = ReadState(_available, _marked, _errorSource);
-        bool marked = state.Marked;
+        bool marked = _displayedMarked = state.Marked;
         // Only a star that is off has a reason; an available one never asks (the callback belongs to the row's wiring, which may already be gone).
         FavoriteStarHold hold = state.Available ? FavoriteStarHold.None : _hold?.Invoke() ?? FavoriteStarHold.None;
         if (!state.Available || _errorSource != null) _error = state.Error;

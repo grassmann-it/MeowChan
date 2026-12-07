@@ -422,6 +422,7 @@ public partial class SettingsEditor
         yield return Number(MediaBadgeHideBelowInput, () => MediaBadgeHideBelow, value => MediaBadgeHideBelow = value, config => config.MediaBadgeHideBelow);
         yield return Number(MediaBadgeMaxPerCornerInput, () => MediaBadgeMaxPerCorner, value => MediaBadgeMaxPerCorner = value, config => config.MediaBadgeMaxPerCorner);
         yield return Number(GalleryStatusDwellMsInput, () => GalleryStatusDwellMs, value => GalleryStatusDwellMs = value, config => config.GalleryStatusDwellMs);
+        yield return Number(MediaUnavailableDelayMsInput, () => MediaUnavailableDelayMs, value => MediaUnavailableDelayMs = value, config => config.MediaUnavailableDelayMs);
         yield return Number(GalleryPostTagChipLimitInput, () => GalleryPostTagChipLimit, value => GalleryPostTagChipLimit = value, config => config.GalleryPostTagChipLimit);
         yield return Number(GalleryThreadDockHeightInput, () => GalleryThreadDockHeight, value => GalleryThreadDockHeight = value, config => config.GalleryThreadDockHeight);
         yield return Number(GalleryFilmstripTileGapInput, () => GalleryFilmstripTileGap, value => GalleryFilmstripTileGap = value, config => config.GalleryFilmstripTileGap);

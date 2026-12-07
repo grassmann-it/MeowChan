@@ -74,7 +74,7 @@ internal sealed partial class GalleryViewer
     // without the panel. The row has already turned a click on the set star into "remove", as every star row does.
     private void OnRatingBadgeRequested(int? value)
     {
-        if (_entry is not { } entry || _ratingPending || !_ratingAvailable || !CanRequestFavorite) { UpdateRatingIndicators(); return; }
+        if (_detailsPending || _entry is not { } entry || _ratingPending || !_ratingAvailable || !CanRequestFavorite) { UpdateRatingIndicators(); return; }
         FlashFavoriteBadge();
         RatingSetRequested?.Invoke(entry, value);
     }

@@ -142,7 +142,7 @@ internal sealed partial class GalleryViewer
 
     private void RequestFavorite(bool selected)
     {
-        if (!CanRequestFavorite || _entry is not { } entry) return;
+        if (_detailsPending || !CanRequestFavorite || _entry is not { } entry) return;
         FlashFavoriteBadge(); // M and U show the badge at once, also when the key changes nothing
         FavoriteSetRequested?.Invoke(entry, selected);
     }

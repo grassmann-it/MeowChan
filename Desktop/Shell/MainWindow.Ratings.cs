@@ -75,14 +75,14 @@ public partial class MainWindow
     private void RefreshGalleryRating()
     {
         RefreshGalleryFilmstripFlags(); // the filmstrip's flags follow a favourite or rating the gallery just changed
-        if (_gallery == null || _galleryIndex < 0 || _galleryIndex >= _galleryEntries.Count) return;
-        GalleryEntry entry = _galleryEntries[_galleryIndex];
+        _gallery?.RefreshGalleryRatingWrite();
+        if (!_gallerySuspended) _gallery?.RefreshMediaDetails();
+    }
+
+    private (bool Pending, string? WriteError) GalleryRatingWriteState(GalleryEntry entry)
+    {
         FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
-        // A write under way is "pending", not "unavailable": the Post row's stars stay enabled (the keyboard focus must not be lost) and ignore clicks.
-        bool pending = _ratingChanges.Contains(key);
-        try { _gallery.SetRating(_session.GetMediaRating(key), _ratingErrors.GetValueOrDefault(key), available: !pending, pending: pending); }
-        catch (Exception error) { _gallery.SetRating(null, error.Message, available: false); }
-        try { _gallery.SetLabel(_session.GetMediaLabel(key)); } catch (Exception error) when (error is System.IO.InvalidDataException or ObjectDisposedException) { _gallery.SetLabel(null); }
+        return (_ratingChanges.Contains(key), _ratingErrors.GetValueOrDefault(key));
     }
     // The media page's rating menu (the stars, "Remove rating" and R): the dialog used to show a failed write, so it is a notification now.
     private async Task RateMediaPageEntryAsync(GalleryEntry entry, int? value)

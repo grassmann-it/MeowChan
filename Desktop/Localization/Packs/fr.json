@@ -7003,6 +7003,8 @@
     "settings.mediaBadgeHideBelowHint": "Mesurée sur le petit côté de l’image affichée. En dessous de cette taille, une miniature n’affiche aucune pastille, seulement son nom et son infobulle. Elle ne dépasse jamais la limite des points ci-dessus. Par défaut {0}, de {1} à {2}.",
     "settings.mediaBadgeMaxPerCorner": "Pastilles par coin de miniature",
     "settings.mediaBadgeMaxPerCornerHint": "Nombre de petites pastilles qu’un coin d’une miniature peut contenir ; les suivantes, de moindre priorité, sont omises. Par défaut {0}, de {1} à {2}.",
+    "settings.mediaUnavailableDelay": "Délai avant les avis d’indisponibilité",
+    "settings.mediaUnavailableDelayHint": "Attente après un échec ou un dépassement du délai de lecture des informations du média. Par défaut {0} ms, de {1} à {2} ms.",
     "settings.galleryStatusDwell": "Afficher les messages d’état pendant",
     "settings.galleryStatusDwellHint": "Durée d’affichage d’un état bref de la ligne d’informations de la galerie, par exemple « Prêt » pour le diaporama. Un diaporama en cours, les raisons d’une pause et les erreurs restent affichés. Par défaut {0} ms, de {1} à {2} ms.",
     "settings.galleryFilmstripTileGap": "Espace entre les miniatures de la bande",

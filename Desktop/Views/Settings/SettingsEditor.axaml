@@ -1704,6 +1704,18 @@
                         </StackPanel>
                         </Grid>
                     </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="MediaUnavailableDelayMsFieldLabel" Text="{Binding MediaUnavailableDelayMsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MediaUnavailableDelayMsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                            <desktop:SettingsNumberInput x:Name="MediaUnavailableDelayMsInput" Value="{Binding MediaUnavailableDelayMs, Mode=TwoWay}" Minimum="0" Maximum="3000" Increment="100" AutomationProperties.LabeledBy="{Binding ElementName=MediaUnavailableDelayMsFieldLabel}" AutomationProperties.Name="{Binding MediaUnavailableDelayMsLabel}" AutomationProperties.HelpText="{Binding MediaUnavailableDelayMsHelp}" />
+                            <TextBlock x:Name="MediaUnavailableDelayMsInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                        </StackPanel>
+                        </Grid>
+                    </Border>
                     <!-- Review 15.11.: how many tags the gallery's Post segment lists as chips. -->
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">

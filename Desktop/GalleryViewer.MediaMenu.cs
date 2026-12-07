@@ -74,9 +74,9 @@ internal sealed partial class GalleryViewer
             Present = true,
             Favorite = _favoriteSelected ? MediaMenuFavorite.On : MediaMenuFavorite.Off,
             FavoriteWired = FavoriteToggleRequested != null && !_terminalRetirement,
-            RatingWired = RatingSetRequested != null,
+            RatingWired = RatingSetRequested != null && !_detailsPending,
             RatingKnown = _ratingAvailable,
-            TagsWired = TagsRequested != null,
+            TagsWired = TagsRequested != null && !_detailsPending,
             TagsBlocked = _tagNames == null ? _tagsUnavailableReason ?? MediaMenuReasons.TagsUnknown
                 : CanRequestFavorite ? null : MediaMenuReasons.Unavailable,
             ExportWired = ExportOriginalRequested != null,

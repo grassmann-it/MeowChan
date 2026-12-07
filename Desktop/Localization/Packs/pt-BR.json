@@ -7009,6 +7009,8 @@
     "settings.mediaBadgeHideBelowHint": "Medido no lado mais curto da imagem exibida. Abaixo deste tamanho, uma miniatura não mostra nenhum emblema, apenas o nome e a dica. Nunca ultrapassa o limite dos pontos acima. Padrão {0}, de {1} a {2}.",
     "settings.mediaBadgeMaxPerCorner": "Emblemas por canto da miniatura",
     "settings.mediaBadgeMaxPerCornerHint": "Quantos emblemas pequenos cabem em um canto de uma miniatura; os demais, de menor prioridade, são omitidos. Padrão {0}, de {1} a {2}.",
+    "settings.mediaUnavailableDelay": "Atraso dos avisos de indisponibilidade",
+    "settings.mediaUnavailableDelayHint": "Espera após uma falha ou o fim do tempo limite de leitura das informações da mídia. Padrão de {0} ms, de {1} a {2} ms.",
     "settings.galleryStatusDwell": "Exibir mensagens de status por",
     "settings.galleryStatusDwellHint": "Por quanto tempo um status curto da linha de informações da galeria, como “Pronto” da apresentação, fica na tela. Uma apresentação em andamento, os motivos de uma pausa e os erros permanecem. Padrão {0} ms, de {1} a {2} ms.",
     "settings.galleryFilmstripTileGap": "Espaço entre as miniaturas da faixa",

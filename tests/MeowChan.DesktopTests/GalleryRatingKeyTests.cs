@@ -769,10 +769,19 @@ public sealed class GalleryRatingKeyTests : IDisposable
         // A click on the row keeps the focus in the tag field when it was there.
         Assert.Contains("FieldFocused = () => surface.Input.IsKeyboardFocusWithin", panel);
         Assert.Contains("surface.ExtraUndo = controller.ExtraUndo;", panel);
-        // The header star and the row follow every change from the toolbar, the dialog or the keys.
-        Assert.Contains("RefreshDecisionRow(); // the Tags panel's row shows the same rating", router);
-        Assert.Contains("RefreshPostDecision(); // and so does the Post row", router);
-        Assert.Contains("RefreshDecisionRow(); // the panel's row and the header star stay in step", router);
+        // Single-field updates repaint both rows. A media switch publishes the combined read.
+        string rating = router[router.IndexOf("internal void SetRating(", StringComparison.Ordinal)
+            ..router.IndexOf("internal event Action<GalleryEntry>? ExportOriginalRequested", StringComparison.Ordinal)];
+        string favorite = router[router.IndexOf("internal void SetFavorite(", StringComparison.Ordinal)
+            ..router.IndexOf("internal void SetFavoriteError(", StringComparison.Ordinal)];
+        Assert.Contains("UpdateRatingIndicators();", rating);
+        Assert.Contains("UpdateFavorite();", favorite);
+        foreach (string setter in new[] { rating, favorite })
+        {
+            Assert.Contains("RefreshDecisionRow();", setter);
+            Assert.Contains("RefreshPostDecision();", setter);
+        }
+        Assert.Contains("_detailsPending", panel);
     }
 
     [Fact]

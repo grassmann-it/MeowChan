@@ -140,6 +140,7 @@ public partial class MainWindow
         _mediaPage = new MediaPage(_session.OpenArchiveReaderAsync, cachePath: Path.Combine(_session.ProfileDirectory, "cache", MediaLibraryIndexCache.FileName), profileDirectory: _session.ProfileDirectory)
         {
             SidebarVideoSettings = CreateQuickSettingsHost(),
+            PanelMetadataDelaySource = () => _config.MediaUnavailableDelayMs,
             OpenGallery = (window, start) => OpenMediaLibraryGalleryAsync(window, start),
             OpenGalleryForMenuAsync = OpenMediaLibraryGalleryFromMenuAsync,
             OpenSelectionGallery = (entries, start) => OpenMediaLibraryGalleryAsync(entries, start, useThreadCount: false),

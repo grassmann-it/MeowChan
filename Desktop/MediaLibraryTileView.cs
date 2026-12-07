@@ -30,7 +30,16 @@ internal sealed record MediaLibraryTileRow(MediaLibraryTile Tile, int Index, Fun
 {
     private MediaLibraryEntryState? _state;
     /// <summary>The profile's own state of the shown occurrence, read lazily: only tiles that are actually shown look it up.</summary>
-    public MediaLibraryEntryState? State => StateOf == null || Entry.Presence != MediaLibraryPresence.Present ? null : _state ??= StateOf(Entry);
+    public MediaLibraryEntryState? State
+    {
+        get
+        {
+            if (StateOf == null || Entry.Presence != MediaLibraryPresence.Present) return null;
+            if (Volatile.Read(ref _state) is { } current) return current;
+            MediaLibraryEntryState computed = StateOf(Entry);
+            return Interlocked.CompareExchange(ref _state, computed, null) ?? computed;
+        }
+    }
     public string StateDescription => State is { } state ? MediaLibraryStateText.Description(state) : string.Empty;
 
     /// <summary>The occurrence the tile shows; gallery, thumbnail and "show in thread" use it.</summary>

@@ -7003,6 +7003,8 @@
     "settings.mediaBadgeHideBelowHint": "Se mide en el lado más corto de la imagen mostrada. Por debajo de este tamaño, una miniatura no muestra ningún distintivo, solo su nombre y su información emergente. Nunca supera el límite de los puntos indicado arriba. Predeterminado {0}, de {1} a {2}.",
     "settings.mediaBadgeMaxPerCorner": "Distintivos por esquina de la miniatura",
     "settings.mediaBadgeMaxPerCornerHint": "Cuántos distintivos pequeños caben en una esquina de una miniatura; los demás, de menor prioridad, se omiten. Predeterminado {0}, de {1} a {2}.",
+    "settings.mediaUnavailableDelay": "Retraso de los avisos de indisponibilidad",
+    "settings.mediaUnavailableDelayHint": "Espera tras un error o un tiempo de espera agotado al leer la información del medio. Valor predeterminado de {0} ms, entre {1} y {2} ms.",
     "settings.galleryStatusDwell": "Mostrar los mensajes de estado durante",
     "settings.galleryStatusDwellHint": "Cuánto tiempo permanece en pantalla un estado breve de la línea de información de la galería, por ejemplo «Listo» de la presentación. Una presentación en marcha, los motivos de una pausa y los errores permanecen. Predeterminado {0} ms, de {1} a {2} ms.",
     "settings.galleryFilmstripTileGap": "Espacio entre las miniaturas de la tira",

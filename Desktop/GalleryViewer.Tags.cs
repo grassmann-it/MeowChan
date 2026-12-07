@@ -29,6 +29,7 @@ internal sealed partial class GalleryViewer
 
     private void RequestTags()
     {
+        if (_detailsPending) return;
         if (_tagPanelOpen) { CloseTagPanel(); return; } // the same command that opened the panel closes it
         if (ReopenTagInput()) return; // Q1-L: in a collapsed Tag mode it opens the input at the medium shown now
         if (CanReopenTagInput) // collapsed, but not available now (change running, no tag data): read-only, and it says why
@@ -47,7 +48,7 @@ internal sealed partial class GalleryViewer
     /// Tag names on the shown medium, or null with a reason when it cannot be tagged or the index is
     /// unavailable. Until the owner reports, the button stays disabled rather than guessing.
     /// </summary>
-    internal void SetMediaTags(IReadOnlyList<string>? names, string? unavailableReason = null)
+    internal void SetMediaTags(IReadOnlyList<string>? names, string? unavailableReason = null, bool rebuildContext = true)
     {
         _tagNames = names;
         _tagsUnavailableReason = names == null ? unavailableReason : null;
@@ -56,7 +57,7 @@ internal sealed partial class GalleryViewer
         RefreshFocusTagTransfer();
         // The Post segment lists the tags as chips: it is rebuilt when it is shown (now, or when it opens).
         _contextDirty = true;
-        EnsureContextCurrent();
+        if (rebuildContext) EnsureContextCurrent();
     }
 
     private void ResetMediaTags()

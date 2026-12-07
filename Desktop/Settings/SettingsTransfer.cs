@@ -454,6 +454,7 @@ public static class SettingsTransfer
             UseSystemFont = source.UseSystemFont,
             GalleryFitMode = source.GalleryFitMode,
             GalleryStatusDwellMs = source.GalleryStatusDwellMs,
+            MediaUnavailableDelayMs = source.MediaUnavailableDelayMs,
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit,
             GalleryThreadDockHeight = source.GalleryThreadDockHeight,
             StatsHistorySamples = source.StatsHistorySamples,
@@ -919,6 +920,8 @@ public static class SettingsTransfer
         nameof(Config.ControlsIdleHideMs) => rawValue is >= Config.ControlsIdleHideMsMinimum and <= Config.ControlsIdleHideMsMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.GalleryStatusDwellMs) => rawValue is >= Config.GalleryStatusDwellMsMinimum and <= Config.GalleryStatusDwellMsMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.MediaUnavailableDelayMs) => rawValue is >= Config.MediaUnavailableDelayMsMinimum and <= Config.MediaUnavailableDelayMsMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.GalleryPostTagChipLimit) => rawValue is >= Config.GalleryPostTagChipLimitMinimum and <= Config.GalleryPostTagChipLimitMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,

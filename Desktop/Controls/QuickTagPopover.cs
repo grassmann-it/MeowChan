@@ -46,6 +46,8 @@ internal record QuickTagPopoverDecision
 {
     /// <summary>What the targets carry now (read again after every request).</summary>
     internal required Func<GalleryDecisionView> View { get; init; }
+    internal Func<CancellationToken, Task<GalleryDecisionView>>? ReadViewAsync { get; init; }
+    internal int UnavailableDelayMs { get; init; } = Config.MediaUnavailableDelayMsDefault;
     /// <summary>A star (1 to 5) or the remove button (null): writes the rating of every target.</summary>
     internal required Func<int?, Task> SetRating { get; init; }
     /// <summary>The flag the favourite button asks for; null hides the button (a host without a favourites call for its targets).</summary>
@@ -121,6 +123,10 @@ internal sealed record QuickTagPopoverOptions
     /// </summary>
     internal QuickTagPopoverDecision? Decision { get; init; }
     internal MediaColorLabelEditor? ColorLabelEditor { get; init; }
+    internal Func<CancellationToken, Task<IQuickTagTarget>>? ReadTargetAsync { get; init; }
+    internal int UnavailableDelayMs { get; init; } = Config.MediaUnavailableDelayMsDefault;
+    internal CancellationToken MetadataLifetime { get; init; }
+    internal bool DelayBlockedReason { get; init; }
 
     /// <summary>A host without the profile settings (tests, a page not bound by the shell): the built-in limits and the panel's ranking over <paramref name="context"/>.</summary>
     internal static QuickTagPopoverOptions Defaults(TagContext context) => new()
@@ -169,6 +175,10 @@ internal sealed class QuickTagPopover
     private readonly Action? _unsubscribe;
     private readonly QuickTagSession? _session;
     private readonly GalleryDecisionRow? _decisionRow;
+    private readonly MediaDetailsRead _decisionRead = new();
+    private readonly MediaDetailsRead _tagsRead = new();
+    private TextBlock? _blockedNote;
+    internal Task MetadataTask { get; private set; } = Task.CompletedTask;
     private Func<CancellationToken, Task<bool>>? _verifySidebarImage;
 
     internal void SetSidebarWriteGuard(Func<CancellationToken, Task<bool>> verify)
@@ -269,9 +279,11 @@ internal sealed class QuickTagPopover
                 TargetLabel = label ?? string.Empty,
                 ReadSourceTags = options.ReadSourceTags,
                 NavigationEnabled = false,
-                FocusOnAttach = false
+                FocusOnAttach = false,
+                AwaitingFirstTarget = options.ReadTargetAsync != null
             };
             surface = createdSurface;
+            if (createdSurface.AwaitingFirstTarget) createdSurface.Refresh();
             Button? performers = options.PerformersAvailable ? new Button { Name = options.Name + "Performers" } : null;
             surface.UseWrappingActions(performers);
             if (TopLevel.GetTopLevel(anchor) is MainWindow window) surface.FilterMediaByTag = window.FilterFromOwnedTag;
@@ -348,7 +360,14 @@ internal sealed class QuickTagPopover
         header.Children.Add(heading);
         header.Children.Add(close);
         Grid.SetColumn(close, 2);
-        TextBlock text = new() { Text = reason, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" }, Name = options.Name + "Reason" };
+        TextBlock text = new() { Text = options.DelayBlockedReason ? null : reason, TextWrapping = TextWrapping.Wrap,
+            Classes = { "workspace-help" }, Name = options.Name + "Reason" };
+        if (options.DelayBlockedReason)
+        {
+            text.Height = 40;
+            text.MaxLines = 2;
+            text.TextTrimming = TextTrimming.CharacterEllipsis;
+        }
         AutomationProperties.SetLiveSetting(text, AutomationLiveSetting.Polite);
         StackPanel content = new() { Spacing = 12, Children = { header } };
         // A medium that cannot be tagged can still be rated: the row stays on top, the reason below it.
@@ -356,19 +375,24 @@ internal sealed class QuickTagPopover
         if (decisionRow != null) content.Children.Add(decisionRow);
         content.Children.Add(text);
         AutomationProperties.SetName(content, Texts.T("tags.quick.name", string.IsNullOrWhiteSpace(label) ? Texts.T("tags.quick.heading") : label.Trim()));
-        AutomationProperties.SetHelpText(content, reason);
+        if (!options.DelayBlockedReason) AutomationProperties.SetHelpText(content, reason);
         QuickTagPopover popover = new(anchor, options, null, null, content, null, decisionRow);
         popover.WireDecision(decisionRow);
         close.Click += (_, _) => popover.Close(QuickTagPopoverCloseReason.Closed);
         popover.BlockedClose = close;
         popover.BlockedReason = reason;
+        if (options.DelayBlockedReason) popover._blockedNote = text;
         return popover;
     }
 
     private static GalleryDecisionRow NewDecisionRow(QuickTagPopoverOptions options, QuickTagPopoverDecision decision)
     {
-        GalleryDecisionRow row = new(options.Name + "Decision") { FavoriteVisible = decision.SetFavorite != null, KeyContext = options.TooltipKeyContext };
-        row.Show(SafeView(decision));
+        GalleryDecisionRow row = new(options.Name + "Decision")
+        {
+            FavoriteVisible = decision.SetFavorite != null, KeyContext = options.TooltipKeyContext,
+            ReserveNoticeSpace = decision.ReadViewAsync != null
+        };
+        row.Show(decision.ReadViewAsync == null ? SafeView(decision) : GalleryDecisionView.Empty);
         // The caption (the rating value) is said when it changes; the gallery panel announces through its status line instead.
         AutomationProperties.SetLiveSetting(row.RatingBar, AutomationLiveSetting.Polite);
         if (options.ColorLabelEditor is { } editor) AddColorLabel(row, editor);
@@ -406,7 +430,7 @@ internal sealed class QuickTagPopover
 
         void Start(Func<Task> write)
         {
-            if (_decisionRunning) { row.Show(SafeView(decision)); return; }
+            if (_decisionRunning) return;
             DecisionWrite = RunDecisionAsync(row, decision, write);
         }
     }
@@ -427,9 +451,25 @@ internal sealed class QuickTagPopover
         }
         finally
         {
+            if (!_closed) await RefreshDecisionAsync(row, decision);
             _decisionRunning = false;
-            if (!_closed) row.Show(SafeView(decision));
         }
+    }
+
+    private Task RefreshDecisionAsync(GalleryDecisionRow row, QuickTagPopoverDecision decision)
+    {
+        if (decision.ReadViewAsync is not { } read)
+        {
+            row.Show(SafeView(decision));
+            return Task.CompletedTask;
+        }
+
+        return _decisionRead.RunAsync(read, view => view.Available, result =>
+        {
+            CheckCurrent();
+            if (_closed) return;
+            row.Show(result ?? GalleryDecisionView.Unavailable);
+        }, decision.UnavailableDelayMs, _options.MetadataLifetime);
     }
 
     /// <summary>The × of a blocked popover (the first and only tab stop); null for a popover with a surface.</summary>
@@ -498,9 +538,67 @@ internal sealed class QuickTagPopover
             _guard.Start();
         }
         CheckCurrent();
+        if (_closed) return;
+        if (_options.Decision?.ReadViewAsync != null || _blockedNote != null || _options.ReadTargetAsync != null)
+            MetadataTask = ReadInitialMetadataAsync();
     }
 
-    private void OnFlyoutOpening(object? sender, EventArgs e) => _frame.Width = WidthFor(TopLevel.GetTopLevel(_anchor)?.ClientSize.Width ?? 0);
+    private sealed record InitialMetadata(GalleryDecisionView? Decision, IQuickTagTarget? Target);
+
+    private Task ReadInitialMetadataAsync()
+    {
+        var readDecision = _options.Decision?.ReadViewAsync;
+        var readTarget = _options.ReadTargetAsync;
+        return _tagsRead.PublishAsync<InitialMetadata>(Read, result =>
+            (readDecision == null || result.Decision?.Available == true)
+            && (readTarget == null || result.Target?.Snapshot != null)
+            && _blockedNote == null, Present,
+            Math.Max(readTarget != null || _blockedNote != null ? _options.UnavailableDelayMs : 0,
+                readDecision != null ? _options.Decision!.UnavailableDelayMs : 0), _options.MetadataLifetime);
+
+        async Task<InitialMetadata?> Read(CancellationToken token)
+        {
+            Task<GalleryDecisionView?> decision = readDecision == null ? Task.FromResult<GalleryDecisionView?>(null)
+                : MediaDetailsRead.ReadAsync(readDecision, token);
+            Task<IQuickTagTarget?> target = readTarget == null ? Task.FromResult<IQuickTagTarget?>(null)
+                : MediaDetailsRead.ReadAsync(readTarget, token);
+            await Task.WhenAll(decision, target).ConfigureAwait(false);
+            return new(await decision.ConfigureAwait(false), await target.ConfigureAwait(false));
+        }
+
+        void Present(InitialMetadata? result)
+        {
+            CheckCurrent();
+            if (_closed) return;
+            bool focusRating = (Surface == null ? BlockedClose?.IsFocused == true
+                : _options.Decision?.InitialFocus == QuickTagInitialFocus.Rating
+                    && (Surface.Input.IsKeyboardFocusWithin || Surface.CloseButton.IsFocused));
+            if (readDecision != null) _decisionRow?.Show(result?.Decision ?? GalleryDecisionView.Unavailable);
+            if (_blockedNote is { } note)
+            {
+                note.Text = BlockedReason;
+                ToolTip.SetTip(note, note.Text);
+                AutomationProperties.SetHelpText(_frame.Child!, note.Text);
+            }
+            if (Surface is { } surface && readTarget != null)
+            {
+                surface.AwaitingFirstTarget = false;
+                surface.Retarget(result?.Target ?? new GalleryTagUnavailableTarget(null), surface.TargetLabel);
+            }
+            if (focusRating) _decisionRow?.FocusRating(_openMethod);
+            if (Surface is { Input.IsEnabled: true } ready && _decisionRow?.IsRatingFocused != true
+                && (ready.CloseButton.IsFocused || !ready.IsKeyboardFocusWithin))
+                FocusInside(_openMethod);
+        }
+    }
+
+    private void OnFlyoutOpening(object? sender, EventArgs e)
+    {
+        Size size = TopLevel.GetTopLevel(_anchor)?.ClientSize ?? default;
+        _frame.Width = WidthFor(size.Width);
+        if (_options.ReadTargetAsync != null)
+            _frame.Height = size.Height > 0 ? Math.Min(MaximumHeight, size.Height) : MaximumHeight;
+    }
 
     private void OnSessionUpdated() => CheckCurrent();
 
@@ -532,6 +630,8 @@ internal sealed class QuickTagPopover
     {
         if (Reason != null) return;
         Reason = reason;
+        _decisionRead.Cancel();
+        _tagsRead.Cancel();
         if (ReferenceEquals(s_latchOwner, this)) { s_latchOwner = null; s_swallowText = false; }
         _options.ColorLabelEditor?.InvalidateTarget();
         _guard?.Stop();
@@ -680,7 +780,11 @@ internal sealed class QuickTagPopover
     {
         if (_closed) return;
         if ((Surface == null || _options.Decision is { InitialFocus: QuickTagInitialFocus.Rating }) && _decisionRow?.FocusRating(method) == true) return;
-        if (Surface != null) Surface.FocusField(method);
+        if (Surface is { } surface)
+        {
+            if (surface.Input.IsEnabled) surface.FocusField(method);
+            else surface.CloseButton.Focus(method);
+        }
         else BlockedClose?.Focus(method);
     }
 

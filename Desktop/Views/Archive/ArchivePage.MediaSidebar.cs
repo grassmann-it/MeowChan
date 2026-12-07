@@ -184,6 +184,8 @@ public partial class ArchivePage
 
     internal Func<Control, string, MeowChan.Desktop.Controls.ContextMenuBuilder>? BuildPanelTagMenu { get; set; }
 
+    internal Func<int>? SidebarMetadataDelaySource { get; set; }
+
     private ReaderMediaSidebar EnsureMediaSidebar()
     {
         if (_mediaSidebar is { } existing) return existing;
@@ -191,7 +193,7 @@ public partial class ArchivePage
         // not leave an incomplete cached sidebar poisoning the next attempt.
         ReaderMediaSidebar sidebar = new ReaderMediaSidebar
         {
-            IsVisible = false, DecisionKeyContext = "reader",
+            IsVisible = false, DecisionKeyContext = "reader", MetadataDelaySource = SidebarMetadataDelaySource,
             BuildTagMenu = (chip, tag) => BuildPanelTagMenu?.Invoke(chip, tag)
         };
         if (_largeReader) ReaderHostingStep("sidebar.created");
@@ -721,6 +723,7 @@ public partial class ArchivePage
             _sidebarVideoAutoplay?.Stop();
             _sidebarVideo?.Offer(null, null, null, string.Empty);
             if (_mediaSidebar is { } sidebar) sidebar.SingleClickActs = false;
+            _mediaSidebar?.BeginMetadataLoad();
             if (ArchiveMediaTab.IsSelected && _displayedSidebarMedium != null) SetDisplayedSidebarMedium(null);
             else _mediaSidebar?.InvalidateDecisionTarget();
             // Throttle starting the next decode, not retiring the previous selection. Otherwise an old completion can still publish
@@ -830,6 +833,7 @@ public partial class ArchivePage
     private void CancelMediaSidebarLoad()
     {
         _mediaSidebar?.Load.Cancel();
+        _mediaSidebar?.CancelMetadataLoad();
         CancellationTokenSource? loading = _sidebarLoading;
         _sidebarLoading = null;
         try { loading?.Cancel(); } catch (ObjectDisposedException) { }
@@ -840,50 +844,72 @@ public partial class ArchivePage
         _displayedSidebarMedium == shown && ReferenceEquals(_thread, shown.Thread)
         && ReferenceEquals(ArchivePosts.SelectedItem, shown.Post) && ReferenceEquals(CurrentSidebarAttachment(), shown.Attachment);
 
+    private sealed record PostSidebarMetadata(ResolvedMediaAttachment? Resolved, ArchiveAssetRow? Saved, bool RatingKnown,
+        string[]? Tags, string? TagsBlocked);
+
     private void RefreshPostMediaSidebarDecisions()
     {
         if (_ended || !_mediaSidebarShown || _mediaSidebar is not { } sidebar || _displayedSidebarMedium is not { } shown
             || !ReferenceEquals(_thread, shown.Thread)) return;
         (ArchivedThreadView thread, ArchivePostRow post, ArchiveAttachmentRow row) = shown;
         ResourceId resource = thread.Summary.Id;
-        ResolvedMediaAttachment? resolved = MediaAttachmentResolver.ResolveOrPreview(_assets.Select(asset => asset.Manifest).Distinct(), resource, post.Id, row.Attachment);
-        ArchiveAssetRow? saved = resolved == null ? null
-            : _assets.FirstOrDefault(asset => ReferenceEquals(asset.Manifest, resolved.Snapshot) && asset.Asset == resolved.Asset);
-        if (saved != null)
-        {
-            FavoriteAssetKey key = FavoriteAssetKey.From(resource, saved.Asset);
-            bool Current() => !_ended && _available && _mediaSidebarShown && !_obscuredByGallery
-                && IsSelectedSidebarMedium(shown);
-            sidebar.ConfigureRating(() => Current() && !saved.RatingUnavailable && _mediaRatingError == null && GetMediaRating != null
-                && SetMediaRatingAsync != null && CanChangeMediaRating?.Invoke(key) == true, () => saved.Rating,
-                value => SetMediaRatingAsync?.Invoke(key, value) ?? Task.CompletedTask);
-        }
-        else sidebar.ConfigureRating(null, null, null);
+        IReadOnlyList<ArchiveAssetRow> assets = _assets;
+        PrivateTagStoreSnapshot? tags = _privateTags;
+        bool ratingsReadable = _mediaRatingError == null && GetMediaRating != null;
+        bool Current() => !_ended && _available && _mediaSidebarShown && !_obscuredByGallery && IsSelectedSidebarMedium(shown);
+        sidebar.LoadMetadata(Read, result => result.Tags != null && (result.Saved == null || result.RatingKnown), Current, Present, _lifetime.Token);
 
-        string? blocked = _privateTags == null ? MediaMenuReasons.TagsUnknown : null;
-        MediaTagSubject? subject = null;
-        if (blocked == null && resolved != null && saved != null)
+        Task<PostSidebarMetadata> Read(CancellationToken token)
         {
-            if (resolved.IsLegacy)
+            token.ThrowIfCancellationRequested();
+            ResolvedMediaAttachment? resolved = MediaAttachmentResolver.ResolveOrPreview(assets.Select(asset => asset.Manifest).Distinct(),
+                resource, post.Id, row.Attachment);
+            ArchiveAssetRow? saved = resolved == null ? null
+                : assets.FirstOrDefault(asset => ReferenceEquals(asset.Manifest, resolved.Snapshot) && asset.Asset == resolved.Asset);
+            string? blocked = tags == null ? MediaMenuReasons.TagsUnknown : null;
+            MediaTagSubject? subject = null;
+            if (tags != null && resolved != null && saved != null)
             {
-                ArchiveMediaSubject context = ResolveArchiveMediaSubject(saved, row, post.Id);
-                subject = MediaTagSubjects.Of(context.TagEntry);
-                blocked = context.TagsBlocked;
+                if (resolved.IsLegacy)
+                {
+                    GalleryAssetKey key = new(resource, saved.Manifest.Directory, saved.Asset.AssetId);
+                    GalleryEntry[] candidates = GallerySelection.Build(thread, assets.Select(asset => asset.Manifest).DistinctBy(manifest => manifest.Directory),
+                        allSavedVersions: true, includeOtherMedia: true).Entries.Where(entry => entry.Key == key
+                        && entry.Post?.PostId == post.Id && entry.Attachment?.Position == row.Attachment.Position).ToArray();
+                    (subject, blocked) = SidebarTagSubject(candidates);
+                }
+                else
+                {
+                    GalleryEntry entry = new(new(resource, saved.Manifest.Directory, saved.Asset.AssetId),
+                        saved.Manifest, saved.Asset, null, row.Attachment, !saved.Asset.IsCurrent, false) { AttachmentResolution = resolved };
+                    subject = MediaTagSubjects.Of(entry, out GalleryMediaTagUnavailable reason);
+                    if (subject == null) blocked = MediaMenuReasons.Tags(reason);
+                }
             }
-            else
-            {
-                GalleryEntry entry = new(new(resource, saved.Manifest.Directory, saved.Asset.AssetId),
-                    saved.Manifest, saved.Asset, null, row.Attachment, !saved.Asset.IsCurrent, false) { AttachmentResolution = resolved };
-                subject = MediaTagSubjects.Of(entry, out GalleryMediaTagUnavailable reason);
-                if (subject == null) blocked = MediaMenuReasons.Tags(reason);
-            }
+            token.ThrowIfCancellationRequested();
+            return Task.FromResult(new PostSidebarMetadata(resolved, saved, saved != null && !saved.RatingUnavailable && ratingsReadable,
+                subject != null ? tags?.TagsOf(subject).Select(tag => tag.Name.Display).ToArray() : null,
+                blocked ?? (subject == null ? MediaMenuReasons.NotSaved : null)));
         }
-        string[]? tags = subject != null ? _privateTags?.TagsOf(subject).Select(tag => tag.Name.Display).ToArray() : null;
-        sidebar.SetTags(tags, blocked ?? (subject == null ? MediaMenuReasons.NotSaved : null));
-        sidebar.SetSourceFacts(resource.Source + " /" + resource.Board + "/ · " + resource.Thread, post.Author, post.Posted,
-            saved?.Asset.Length, row.Attachment.ExpectedSize, row.Attachment.ProviderSizeHint,
-            MediaProvenanceText.Summary(resolved?.Binding, saved?.Asset), saved?.Asset.IsCurrent == false, hash: saved?.Asset.Sha256,
-            previewOnly: saved?.Asset.PreviewOnly == true);
+
+        void Present(PostSidebarMetadata? result)
+        {
+            sidebar.ConfigureFavorite(row);
+            ArchiveAssetRow? saved = result?.Saved;
+            if (saved != null)
+            {
+                FavoriteAssetKey key = FavoriteAssetKey.From(resource, saved.Asset);
+                bool known = result!.RatingKnown;
+                sidebar.ConfigureRating(() => Current() && known && SetMediaRatingAsync != null && CanChangeMediaRating?.Invoke(key) == true,
+                    () => known ? saved.Rating : null, value => SetMediaRatingAsync?.Invoke(key, value) ?? Task.CompletedTask, readFailed: !known);
+            }
+            else sidebar.ConfigureRating(null, null, null, readFailed: result == null);
+            sidebar.SetTags(result?.Tags, result == null ? MediaMenuReasons.TagsUnknown : result.TagsBlocked);
+            sidebar.SetSourceFacts(resource.Source + " /" + resource.Board + "/ · " + resource.Thread, post.Author, post.Posted,
+                saved?.Asset.Length, row.Attachment.ExpectedSize, row.Attachment.ProviderSizeHint,
+                MediaProvenanceText.Summary(result?.Resolved?.Binding, saved?.Asset), saved?.Asset.IsCurrent == false, hash: saved?.Asset.Sha256,
+                previewOnly: saved?.Asset.PreviewOnly == true);
+        }
     }
 
     private void RefreshMediaSidebar()
@@ -963,6 +989,7 @@ public partial class ArchivePage
             : string.Join("\n", SidebarMediumKey(post, row), selected.Manifest.Directory, selected.Asset.AssetId, selected.Asset.Sha256);
         (double Width, double Height) target = MediaSidebarTarget(sidebar);
         ReaderMediaLoadTicket ticket = sidebar.Load.Begin(mediumKey, target);
+        sidebar.BeginMetadataLoad();
         if (!ticket.UpToDate && !ticket.SameMedium)
             sidebar.SetImageVerification(null);
         ThreadMediaPositions? media = _thread?.MediaPositions;
@@ -971,7 +998,6 @@ public partial class ArchivePage
         SetDisplayedSidebarMedium(_thread, post, row);
         sidebar.Describe(postLine, file.Name, string.Empty, row.OpenPreview != null, position, mediumKey: mediumKey);
         if (ticket.SameMedium && _sidebarShownDetail.Length > 0) sidebar.SetDetail(_sidebarShownDetail);
-        sidebar.ConfigureFavorite(row);
         RefreshMediaSidebarDecisions();
         UpdateSidebarStrip(sidebar, post, samePost);
         OfferSidebarVideo(post, row);
@@ -988,11 +1014,11 @@ public partial class ArchivePage
             if (sidebar.Load.ShownSource is { } source)
                 sidebar.LimitPicture(ReaderMediaSidebarRules.MaximumDisplay(source.Width, _sidebarFit), ReaderMediaSidebarRules.MaximumDisplay(source.Height, _sidebarFit));
             ScheduleSidebarVideoAutoplay();
-            MediaSidebarTask = RunMediaSidebarLoadAsync(loading, token => RewarmMediaSidebarNeighboursAsync(post, target, token));
+            MediaSidebarTask = Task.WhenAll(sidebar.MetadataTask, RunMediaSidebarLoadAsync(loading, token => RewarmMediaSidebarNeighboursAsync(post, target, token)));
             return;
         }
-        MediaSidebarTask = RunMediaSidebarLoadAsync(loading,
-            token => LoadMediaSidebarAsync(sidebar, post, row, mediumKey, ticket, target, token));
+        MediaSidebarTask = Task.WhenAll(sidebar.MetadataTask, RunMediaSidebarLoadAsync(loading,
+            token => LoadMediaSidebarAsync(sidebar, post, row, mediumKey, ticket, target, token)));
     }
 
     private Task RunMediaSidebarLoadAsync(CancellationTokenSource loading, Func<CancellationToken, Task> work) =>

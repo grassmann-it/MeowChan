@@ -406,8 +406,7 @@ public partial class MainWindow
 
     private void RefreshGalleryFavorite()
     {
-        RefreshGalleryRating();
-        RefreshGalleryMediaTags();
+        RefreshGalleryFilmstripFlags();
         _archivePage?.RefreshArchiveFavoriteControls();
         if (_gallery != null && _galleryIndex >= 0 && _galleryIndex < _galleryEntries.Count)
         {
@@ -458,15 +457,12 @@ public partial class MainWindow
     {
         if (!BooruMediaIdentity.TryGetPostKey(entry.Key.Thread, out var identity) || !_session.AllowsLocalMediaThread(entry.Key.Thread)) return null;
         List<string> lines = new() { BooruText.SavedPostLabel(identity) };
-        try
+        var catalog = _session.ReadBooruCatalog() ?? throw new InvalidDataException("The saved provider metadata could not be read.");
+        if (BooruMediaProjection.Find(catalog, identity) is { } details)
         {
-            if (_session.ReadBooruCatalog() is { } catalog && BooruMediaProjection.Find(catalog, identity) is { } details)
-            {
-                lines.Add(Texts.T("booru.rating.badge", details.RatingKnown ? BooruMessages.Rating(details.Rating) : Texts.T("booru.field.absent")));
-                if (details.Tags.Count > 0) lines.Add(Texts.Count("booru.media.gallery.tags", details.Tags.Count));
-            }
+            lines.Add(Texts.T("booru.rating.badge", details.RatingKnown ? BooruMessages.Rating(details.Rating) : Texts.T("booru.field.absent")));
+            if (details.Tags.Count > 0) lines.Add(Texts.Count("booru.media.gallery.tags", details.Tags.Count));
         }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { }
         return lines;
     }
 

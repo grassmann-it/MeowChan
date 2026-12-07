@@ -53,7 +53,11 @@ public partial class MainWindow
         if (_gallery != null) _gallery.VideoSeekShortSeconds = _config.GalleryVideoSeekShortSeconds;
         if (_gallery != null) _gallery.VideoSeekFarSeconds = _config.GalleryVideoSeekFarSeconds;
         if (_gallery != null) _gallery.VideoVolumeWheelStep = _config.GalleryVideoVolumeWheelStep;
-        if (_gallery != null) _gallery.StatusDwellMs = _config.GalleryStatusDwellMs;
+        if (_gallery != null)
+        {
+            _gallery.StatusDwellMs = _config.GalleryStatusDwellMs;
+            _gallery.MediaUnavailableDelayMs = _config.MediaUnavailableDelayMs;
+        }
         if (_gallery != null) _gallery.PostTagChipLimit = _config.GalleryPostTagChipLimit;
         if (_gallery != null) _gallery.ThreadDockHeight = _config.GalleryThreadDockHeight;
         if (_gallery != null) _gallery.PanelWidth = GalleryPanelWidthPreference();
