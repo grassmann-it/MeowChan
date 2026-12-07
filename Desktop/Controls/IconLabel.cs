@@ -65,8 +65,9 @@ internal class IconLabel : Panel
     internal Control Icon { get => IconSlot.Child!; set => IconSlot.Child = value; }
     internal TextBlock Label => (TextBlock)Children[1];
     internal string Text { get => Label.Text ?? string.Empty; set => Label.Text = value; }
-    internal double SlotWidth => IconSlot.Child is IconGlyph glyph && WorkspaceIcons.IsChevron(glyph.Role)
-        ? glyph.SlotSize : SlotForFont(Children[1].GetValue(TextElement.FontSizeProperty));
+    internal double? FixedSlotWidth { get; init; }
+    internal double SlotWidth => FixedSlotWidth ?? (IconSlot.Child is IconGlyph glyph && WorkspaceIcons.IsChevron(glyph.Role)
+        ? glyph.SlotSize : SlotForFont(Children[1].GetValue(TextElement.FontSizeProperty)));
     internal double LabelWidth => NaturalTextSize().Width + LeadingGap;
 
     internal bool ShowLabel

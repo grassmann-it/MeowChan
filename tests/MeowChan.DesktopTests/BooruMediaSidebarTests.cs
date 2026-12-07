@@ -124,7 +124,10 @@ public sealed class BooruMediaSidebarTests
         Assert.True(Grid.GetRow(facts) < Grid.GetRow(heading) && Grid.GetRow(heading) < Grid.GetRow(tags));
         Assert.True(heading.IsTabStop && heading.IsChecked == true);
         Assert.Equal(Texts.T("booru.tags.sourceLabel"), AutomationProperties.GetName(heading));
-        Assert.Equal(Texts.T("booru.toolbar.hideTags"), ToolTip.GetTip(heading));
+        Assert.Equal(Texts.T("booru.tags.sourceLabel"), ToolTip.GetTip(heading));
+        Assert.Equal(Texts.T("booru.tags.sourceLabel"), AutomationProperties.GetName(heading));
+        Assert.Equal(Texts.T("booru.toolbar.hideTags"), AutomationProperties.GetHelpText(heading));
+        Assert.Equal(Texts.T("booru.tags.sourceCount", 3), ById<TextBlock>(heading, "BooruMediaTagsCount").Text);
         Assert.Contains(sidebar.GetVisualDescendants().OfType<Button>(), button => button.Name?.StartsWith("BooruPanelTag:") == true);
         Assert.NotNull(ById<Control>(sidebar, "BooruMediaShown"));
 
@@ -133,7 +136,10 @@ public sealed class BooruMediaSidebarTests
         Assert.False(heading.IsChecked);
         Assert.False(tags.IsVisible);
         Assert.Null(tags.Content);
-        Assert.Equal(Texts.T("booru.toolbar.showTags"), ToolTip.GetTip(heading));
+        Assert.Equal(Texts.T("booru.tags.sourceLabel"), ToolTip.GetTip(heading));
+        Assert.Equal(Texts.T("booru.tags.sourceLabel"), AutomationProperties.GetName(heading));
+        Assert.Equal(Texts.T("booru.toolbar.showTags"), AutomationProperties.GetHelpText(heading));
+        Assert.Equal(Texts.T("booru.tags.sourceCount", 3), ById<TextBlock>(heading, "BooruMediaTagsCount").Text);
         // The fold is a session state: another post keeps it, and no tag tree is built while it is folded.
         Focus(Hit(view, "102"));
         Settle(window);
@@ -500,7 +506,7 @@ public sealed class BooruMediaSidebarTests
         };
         string? ratingBeforeSave = ById<SelectableTextBlock>(sidebar, "BooruMediaRating").Text;
         string? scoreBeforeSave = ById<SelectableTextBlock>(sidebar, "BooruMediaScore").Text;
-        string? tagsBeforeSave = ById<TextBlock>(sidebar, "BooruMediaStatTagCount").Text;
+        string? tagsBeforeSave = ById<TextBlock>(sidebar, "BooruMediaTagsCount").Text;
         Click(ById<Button>(sidebar, "BooruPanelBooruLoad:102"));
         BooruComponentDispatcher.WaitUntil(() => model.Search.View.Rows[1].Load == BooruRowLoad.AlreadyLoaded
             && sidebar.GetVisualDescendants().OfType<Button>().Any(button =>
@@ -512,7 +518,7 @@ public sealed class BooruMediaSidebarTests
         AssertNoLocalEditing(sidebar);
         Assert.Equal(ratingBeforeSave, ById<SelectableTextBlock>(sidebar, "BooruMediaRating").Text);
         Assert.Equal(scoreBeforeSave, ById<SelectableTextBlock>(sidebar, "BooruMediaScore").Text);
-        Assert.Equal(tagsBeforeSave, ById<TextBlock>(sidebar, "BooruMediaStatTagCount").Text);
+        Assert.Equal(tagsBeforeSave, ById<TextBlock>(sidebar, "BooruMediaTagsCount").Text);
         Click(ById<Button>(sidebar, "BooruPanelBooruShowInMedia:102"));
         Assert.Equal("102", Assert.Single(shown));
     });
@@ -663,30 +669,24 @@ public sealed class BooruMediaSidebarTests
                 Assert.True(results.Viewport.Width >= 480);
                 Assert.True(results.Extent.Width <= results.Viewport.Width + 1);
                 Control actions = ById<Control>(sidebar, "BooruMediaActions");
-                Button[] buttons = new[] { "BooruLoad", "BooruOpenPost", "BooruCopyLink" }
+                Button[] buttons = new[] { "BooruLoad", "BooruCopyLink", "BooruOpenPost" }
                     .Select(action => ById<Button>(sidebar, $"BooruPanel{action}:101")).ToArray();
-                Rect[] bounds = buttons.Select(button => In(button, actions)).ToArray();
-                // booru-design-final 3.3: the download takes its own line in full width; the quiet actions share the line below.
-                Assert.Equal(actions.Bounds.Width, bounds[0].Width, precision: 0);
-                Assert.Equal(bounds[1].Y, bounds[2].Y);
-                Assert.True(bounds[0].Bottom <= bounds[1].Top);
+                Button last = actions.GetVisualChildren().OfType<Button>().Last();
                 Assert.All(buttons, button =>
                 {
-                    Assert.True(button.Focusable && button.IsTabStop);
+                    Assert.True(button.Focusable && button.IsTabStop && button.IsEffectivelyVisible);
                     Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)));
+                    Assert.Equal(In(buttons[0], actions).Y, In(button, actions).Y);
                     Assert.InRange(In(button, actions).Right, 0, actions.Bounds.Width);
                     AssertActionLabelFits(button, requireLabel: false);
                 });
-
-                // Variante A, §2: “Icon zuerst, Label nur bei Platz”. Give the labels room to check the secondary buttons too;
-                // Tom, 25.11. 14:55: “das kleine Icon ‚Im Browser öffnen‘” stays an icon at any width.
+                Assert.Equal(ActionLabelRow.ItemGap, In(last, actions).Left - In(buttons[^1], actions).Right, precision: 0);
+                Assert.True(buttons[0].Bounds.Width < actions.Bounds.Width - WorkspaceMetrics.InputHeight);
                 if (width == 1840)
                 {
                     view.ApplyMediaSidebarWidthForTests(800);
                     Settle(window);
-                    Assert.All(new[] { buttons[0], buttons[2] }, button => AssertActionLabelFits(button, requireLabel: true));
-                    Assert.False(ById<TextBlock>(buttons[1], "BooruPanelBooruOpenPost:101:Label").IsEffectivelyVisible);
-                    Assert.Equal(buttons[1].Bounds.Height, buttons[1].Bounds.Width);
+                    Assert.All(buttons, button => AssertActionLabelFits(button, requireLabel: true));
                     view.ApplyMediaSidebarWidthForTests(360);
                     Settle(window);
                 }
@@ -869,12 +869,22 @@ public sealed class BooruMediaSidebarTests
         Button load = ById<Button>(sidebar, "BooruPanelBooruLoad:101");
         Button open = ById<Button>(sidebar, "BooruPanelBooruOpenPost:101");
         Button copy = ById<Button>(sidebar, "BooruPanelBooruCopyLink:101");
-        // WorkViewPolicy.Booru assigns load to Direct and both link actions to Overflow in Barebones.
+        // Barebones keeps the links in the result menu and omits them from the details panel.
         Assert.True(load.IsEffectivelyVisible);
         Assert.False(open.IsEffectivelyVisible);
         Assert.False(copy.IsEffectivelyVisible);
+        Button search = ById<Button>(sidebar, "BooruPanelPostActions:101");
+        Assert.Equal("search", IconButtons.KeyOf(search));
+        Assert.Equal(ActionLabelRow.ItemGap, In(search, sidebar).Left - In(load, sidebar).Right, precision: 0);
+        Click(search);
+        ContextMenu directSearch = Assert.IsType<ContextMenu>(search.ContextMenu);
+        Assert.True(directSearch.Items.OfType<MenuItem>().Count() >= 2);
+        Assert.DoesNotContain(directSearch.Items.OfType<MenuItem>(), item =>
+            AutomationProperties.GetAutomationId(item) is BooruWorkbenchView.MenuCopyLink or BooruWorkbenchView.MenuOpenPost);
+        directSearch.Close();
 
         view.ApplyWorkView(WorkView.Advanced, viewChanged: true);
+        Settle(window);
         Assert.True(open.IsEffectivelyVisible);
         Assert.True(copy.IsEffectivelyVisible);
 
@@ -982,13 +992,10 @@ public sealed class BooruMediaSidebarTests
         Control media = ById<Control>(sidebar, "BooruMediaOpenGallery");
         Control close = ById<Control>(sidebar, "BooruMediaClose");
         TextBlock position = ById<TextBlock>(sidebar, "BooruMediaPosition");
-        Assert.Equal("1 / 2", position.Text);
-        Assert.Contains("101.png", ById<TextBlock>(sidebar, "BooruMediaSummary").Text);
-        Assert.Contains(SizeText.Format(1_234_567), ById<TextBlock>(sidebar, "BooruMediaSummary").Text);
-        // Tom, 25.11. 14:55: “Kopf mit Post-ID und Provider”. With the provider the meta line may take the header's second
-        // row (as in Tom's screenshot); the position stays on that line, inside the header and above the media.
-        Assert.Equal(In(ById<TextBlock>(sidebar, "BooruMediaSummary"), sidebar).Center.Y, In(position, sidebar).Center.Y, precision: 0);
-        Assert.True(In(position, sidebar).Top >= In(info, sidebar).Top);
+        Assert.Equal("1/2", position.Text);
+        Assert.Contains("101.png", AutomationProperties.GetName(ById<Control>(sidebar, "BooruMediaFile")));
+        Assert.Contains(SizeText.Format(1_234_567), AutomationProperties.GetName(ById<Control>(sidebar, "BooruMediaSize")));
+        Assert.Equal(In(ById<TextBlock>(sidebar, "BooruMediaTitle"), sidebar).Center.Y, In(position, sidebar).Center.Y, precision: 0);
         Assert.True(In(position, sidebar).Bottom <= In(media, sidebar).Top);
         Assert.True(In(media, sidebar).Height > 0);
         Assert.True(In(media, sidebar).Bottom <= In(actions, sidebar).Top);
@@ -1070,6 +1077,38 @@ public sealed class BooruMediaSidebarTests
             && (local.Contains(id) || id.StartsWith("BooruMediaDecision", StringComparison.Ordinal)));
     }
 
+    [Fact]
+    public void SidebarHeaderHasOneRowAndTabsFromSelectionThroughCloseToActions() => InWindow((harness, model, view, window) =>
+    {
+        harness.Serve(pages: 1, perPage: 2);
+        Search(model, view);
+        view.SetResultView(BooruResultView.Gallery, save: false);
+        window.Activate();
+        Settle(window);
+        BooruMediaSidebar sidebar = Sidebar(view);
+        Grid header = ById<Grid>(sidebar, "BooruMediaHeader");
+        TextBlock title = ById<TextBlock>(header, "BooruMediaTitle");
+        TextBlock position = ById<TextBlock>(header, "BooruMediaPosition");
+        foreach (int width in new[] { 240, 320, 400, 560, 900 })
+        {
+            view.ApplyMediaSidebarWidthForTests(width);
+            Settle(window);
+            Assert.Equal(32, header.Bounds.Height);
+            Assert.Equal("1/2", position.Text);
+            double center = In(sidebar.Select, header).Center.Y;
+            Assert.All(new Control[] { title, position, sidebar.Close },
+                control => Assert.Equal(center, In(control, header).Center.Y, precision: 0));
+            Assert.True(In(sidebar.Select, header).Right < In(title, header).Left);
+            Assert.True(In(title, header).Right < In(position, header).Left);
+            Assert.Equal(header.Bounds.Width, In(sidebar.Close, header).Right, precision: 0);
+        }
+        Assert.True(sidebar.Select.Focus(NavigationMethod.Tab));
+        window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+        Assert.True(sidebar.Close.IsFocused);
+        window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+        Assert.True(ById<Button>(sidebar, "BooruPanelBooruLoad:101").IsFocused);
+    });
+
     internal static void InWindow(Action<BooruUiHarness, BooruWorkbenchModel, BooruWorkbenchView, Window> test) =>
         BooruComponentDispatcher.Run(() =>
         {
@@ -1117,7 +1156,7 @@ public sealed class BooruMediaSidebarTests
     internal static void AssertActionLabelFits(Button button, bool requireLabel)
     {
         TextBlock label = ById<TextBlock>(button, AutomationProperties.GetAutomationId(button) + ":Label");
-        if (!label.IsEffectivelyVisible)
+        if (label.Opacity == 0)
         {
             Assert.False(requireLabel, $"The action label '{label.Text}' should be visible when there is room.");
             // Tom, 25.11. 14:55: the labeled actions share the row's width, so an icon-only one keeps at least a square.

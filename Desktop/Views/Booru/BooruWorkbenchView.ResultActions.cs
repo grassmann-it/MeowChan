@@ -93,10 +93,18 @@ internal sealed partial class BooruWorkbenchView
             if (owner._canFindSimilar is { } probe) return probe(target.Post.Identity);
             if (owner._isPostSavedInMedia != null && !owner._isPostSavedInMedia(target.Post.Identity))
                 return (false, MediaMenuReasons.NotSaved);
+            return SupportsSimilarity(row)
+                ? (true, null) : (false, Texts.T("phash.menu.reason.notPhoto"));
+        }
+
+        internal bool MayOfferFindSimilar(BooruResultRowView row) =>
+            HasFindSimilarHost && (owner._canFindSimilar != null || SupportsSimilarity(row));
+
+        private static bool SupportsSimilarity(BooruResultRowView row)
+        {
             string? ext = row.Post.Original?.Extension;
             SavedMediaKind kind = SavedMediaTypes.Classify(string.IsNullOrWhiteSpace(ext) ? string.Empty : "original." + ext.TrimStart('.'));
-            return PhotoSimilarityMenu.IsSupportedKind(kind)
-                ? (true, null) : (false, Texts.T("phash.menu.reason.notPhoto"));
+            return PhotoSimilarityMenu.IsSupportedKind(kind);
         }
 
         internal bool CanRun(ResultAction action) => CurrentRow() is { } row && IsAvailable(action, row);
@@ -160,14 +168,15 @@ internal sealed partial class BooruWorkbenchView
                 yield return new(ResultAction.ShowInMedia, ShowInMediaPrefix, Texts.T("booru.ui.result.showInMedia"), name,
                     CommandCatalog.Get("thread.show-in-media").Icon, name);
             }
-            if (IsAvailable(ResultAction.FindSimilar, row))
-            {
-                string label = CommandCatalog.Label(PhotoSimilarityMenu.CommandId);
-                string name = $"{label}: {postTitle}";
-                string tip = CommandBindings.Tooltip(PhotoSimilarityMenu.CommandId, visibleLabel: name, keyContext: "booru");
-                yield return new(ResultAction.FindSimilar, FindSimilarPrefix, label, name,
-                    CommandCatalog.Get(PhotoSimilarityMenu.CommandId).Icon, tip);
-            }
+            if (IsAvailable(ResultAction.FindSimilar, row)) yield return FindSimilarCommand();
+        }
+
+        internal ResultCommand FindSimilarCommand()
+        {
+            string label = CommandCatalog.Label(PhotoSimilarityMenu.CommandId);
+            string name = $"{label}: {Texts.T("booru.ui.post.title", PostId)}";
+            string tip = CommandBindings.Tooltip(PhotoSimilarityMenu.CommandId, visibleLabel: name, keyContext: "booru");
+            return new(ResultAction.FindSimilar, FindSimilarPrefix, label, name, CommandCatalog.Get(PhotoSimilarityMenu.CommandId).Icon, tip);
         }
 
         internal IEnumerable<ResultCommand> LinkCommands()

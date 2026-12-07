@@ -3232,6 +3232,16 @@
     <Style Selector="controls|ChipOutline.chip-source.chip-compact TextBlock.chip-label">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
     </Style>
+    <Style Selector="controls|ChipOutline.chip-source.chip-quiet">
+        <Setter Property="StrokeThickness" Value="0" /><Setter Property="IsDashed" Value="False" />
+        <Setter Property="MinHeight" Value="22" /><Setter Property="Padding" Value="8,0" />
+    </Style>
+    <Style Selector="controls|ChipOutline.chip-source.chip-quiet TextBlock.chip-label">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" />
+    </Style>
+    <Style Selector="controls|ChipOutline.chip-source.chip-quiet Border.chip-category-mark">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
     <!-- Quick tag surface: a source suggestion with a key badge (see chip-key above). -->
     <Style Selector="controls|ChipOutline.chip-source.chip-keyed"><Setter Property="Padding" Value="3,2,8,2" /></Style>
     <Style Selector="Border.chip-category-mark">

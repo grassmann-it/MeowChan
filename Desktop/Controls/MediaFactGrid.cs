@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
@@ -13,6 +14,21 @@ namespace MeowChan.Desktop.Controls;
 
 internal sealed class MediaFactGrid : Grid
 {
+    private readonly HashSet<int> _shortFacts = new();
+    private bool _pairShortFacts;
+
+    internal double StackBelowWidth { get; init; } = WorkspaceMetrics.MediaFactStackWidth;
+    internal bool PairShortFacts
+    {
+        get => _pairShortFacts;
+        set
+        {
+            if (_pairShortFacts == value) return;
+            _pairShortFacts = value;
+            InvalidateMeasure();
+        }
+    }
+
     protected override Type StyleKeyOverride => typeof(Grid);
 
     internal static string FormatDimensions(int width, int height) => $"{width} × {height}";
@@ -25,10 +41,15 @@ internal sealed class MediaFactGrid : Grid
         RowSpacing = WorkspaceMetrics.Space4;
     }
 
-    internal void Add(string label, string? value, string? name = null, bool fileName = false)
+    internal void Add(string label, string? value, string? name = null, bool fileName = false, bool shortFact = false)
     {
         if (string.IsNullOrWhiteSpace(value)) return;
-        TextBlock key = new() { Text = label, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Left };
+        AddControl(label, CreateValue(label, value, name, fileName), shortFact);
+    }
+
+    internal static SelectableTextBlock CreateValue(string label, string value, string? name = null, bool fileName = false,
+        string? fullValue = null)
+    {
         SelectableTextBlock text = fileName ? new FileNameValue(value) : new SelectableTextBlock
         {
             Text = value, Classes = { "media-fact-value", "tnum" }, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2
@@ -39,11 +60,12 @@ internal sealed class MediaFactGrid : Grid
         text.TextAlignment = TextAlignment.Left;
         text.Focusable = true;
         text.IsTabStop = true;
-        AutomationProperties.SetName(text, value);
-        ToolTip.SetTip(text, value);
+        string copyValue = fullValue ?? value;
+        AutomationProperties.SetName(text, copyValue);
+        ToolTip.SetTip(text, copyValue);
         ContextMenu menu = new ContextMenuBuilder().Named(label)
             .Item("panel.copy-value", Texts.T("diagnostics.copy"),
-                () => OpenActions.Start(() => MenuClipboard.CopyAsync(text, value), "panel.copy-value"), icon: "copy").Build()!;
+                () => OpenActions.Start(() => MenuClipboard.CopyAsync(text, copyValue), "panel.copy-value"), icon: "copy").Build()!;
         if (menu.Items[0] is MenuItem item) item.Name = "MediaFactCopy";
         text.ContextMenu = menu;
         text.DetachedFromVisualTree += (_, _) => menu.Close();
@@ -74,14 +96,13 @@ internal sealed class MediaFactGrid : Grid
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
         menu.Closed += (_, _) => menu.Placement = PlacementMode.Pointer;
-        Children.Add(key);
-        Children.Add(text);
-        InvalidateMeasure();
+        return text;
     }
 
     /// <summary>A fact whose value is a control of its own (a link, a value with an action); it pairs with its label like a text value.</summary>
-    internal void AddControl(string label, Control value)
+    internal void AddControl(string label, Control value, bool shortFact = false)
     {
+        if (shortFact) _shortFacts.Add(Children.Count / 2);
         TextBlock key = new() { Text = label, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Left };
         Children.Add(key);
         Children.Add(value);
@@ -90,15 +111,23 @@ internal sealed class MediaFactGrid : Grid
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        bool stacked = availableSize.Width < WorkspaceMetrics.MediaFactStackWidth;
+        bool stacked = availableSize.Width < StackBelowWidth;
+        bool paired = !stacked && PairShortFacts && _shortFacts.Count > 1;
+        int columns = paired ? 4 : 2;
+        if (ColumnDefinitions.Count != columns)
+            ColumnDefinitions = new ColumnDefinitions(paired ? "Auto,*,Auto,*" : "Auto,*");
+        if (paired)
+        {
+            double labelWidth = Math.Min(WorkspaceMetrics.MediaFactLabelWidth, availableSize.Width * 0.2);
+            ColumnDefinitions[0].MaxWidth = ColumnDefinitions[2].MaxWidth = labelWidth;
+            MeasurePairs();
+            return base.MeasureOverride(availableSize);
+        }
+
         ColumnDefinitions[0].MaxWidth = stacked ? WorkspaceMetrics.MediaFactLabelWidth
             : Math.Min(WorkspaceMetrics.MediaFactLabelWidth, availableSize.Width * 0.4);
         int rows = stacked ? Children.Count : Children.Count / 2;
-        if (RowDefinitions.Count != rows)
-        {
-            RowDefinitions.Clear();
-            for (int i = 0; i < rows; ++i) RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        }
+        EnsureRows(rows);
         RowSpacing = stacked ? 0 : WorkspaceMetrics.Space4;
         for (int i = 0; i < Children.Count; ++i)
         {
@@ -110,6 +139,37 @@ internal sealed class MediaFactGrid : Grid
             child.Margin = new Thickness(0, stacked && i > 0 ? label ? WorkspaceMetrics.Space8 : WorkspaceMetrics.Space2 : 0, 0, 0);
         }
         return base.MeasureOverride(availableSize);
+    }
+
+    private void MeasurePairs()
+    {
+        int shortRows = (_shortFacts.Count + 1) / 2;
+        EnsureRows(shortRows + Children.Count / 2 - _shortFacts.Count);
+        RowSpacing = WorkspaceMetrics.Space4;
+        int shortIndex = 0;
+        int longRow = shortRows;
+        for (int fact = 0; fact < Children.Count / 2; fact++)
+        {
+            Control label = Children[2 * fact];
+            Control value = Children[2 * fact + 1];
+            bool compact = _shortFacts.Contains(fact);
+            int column = compact && shortIndex >= shortRows ? 2 : 0;
+            int row = compact ? shortIndex++ % shortRows : longRow++;
+            SetRow(label, row);
+            SetRow(value, row);
+            SetColumn(label, column);
+            SetColumn(value, column + 1);
+            SetColumnSpan(label, 1);
+            SetColumnSpan(value, compact ? 1 : 3);
+            label.Margin = value.Margin = default;
+        }
+    }
+
+    private void EnsureRows(int count)
+    {
+        if (RowDefinitions.Count == count) return;
+        RowDefinitions.Clear();
+        for (int row = 0; row < count; row++) RowDefinitions.Add(new RowDefinition(GridLength.Auto));
     }
 
     private sealed class FileNameValue : SelectableTextBlock

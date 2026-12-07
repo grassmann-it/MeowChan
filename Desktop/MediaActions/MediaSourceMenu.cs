@@ -53,7 +53,7 @@ internal static class MediaSourceMenu
 
     internal static void AddTo(ContextMenuBuilder menu, MediaSourceMenuData data, Func<bool> current,
         Func<string, Task> copy, Func<string, Task>? open = null, Func<Task<string?>>? readOriginal = null, string? blocked = null,
-        BooruMd5Lookup? lookup = null, Func<Task<string?>>? readMd5 = null)
+        BooruMd5Lookup? lookup = null, Func<Task<string?>>? readMd5 = null, bool includeTagCopy = true)
     {
         string? source = blocked == null ? PublicUrl(data.Url) : null;
         string label = Texts.T(SearchId);
@@ -93,6 +93,7 @@ internal static class MediaSourceMenu
             reason: blocked ?? (pending ? Texts.T("reader.sidebar.loading") : unavailable), icon: "search", tooltip: tip,
             configure: pending ? item => OpenActions.Start(() => ResolveAsync(item), "media.sourceMenu.original") : null);
         if (blocked is null && lookup is not null) AddMd5(menu, data.Md5, current, lookup, readMd5);
+        if (!includeTagCopy) return;
         string tags = TagText(data.Tags);
         menu.Command(CopyId, () => Run(() => copy(tags)), available: blocked == null && tags.Length > 0,
             reason: blocked ?? Texts.T("media.menu.copyBooruTags.empty"), showShortcut: false,

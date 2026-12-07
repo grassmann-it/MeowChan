@@ -72,7 +72,7 @@ public sealed class BooruGalleryToolbarLabelsTests
             Assert.True(download.IsEffectivelyEnabled);
             Assert.Contains(Texts.T("booru.ui.loadFor", "103"), AutomationProperties.GetHelpText(download));
 
-            // Panel shown: the stage overlay is gone, the panel has the primary download and the same post menu.
+            // Panel shown: the stage overlay is gone and the panel owns the download and post actions.
             ContextGestures.Click(SidePanelDesignTests.ById<ToggleButton>(page, "BooruMediaToggle"));
             ContextGestures.Settle(host);
             Assert.False(download.IsEffectivelyVisible);
@@ -86,9 +86,10 @@ public sealed class BooruGalleryToolbarLabelsTests
             ContextGestures.Click(panelMore);
             ContextMenu panelPopup = Assert.IsType<ContextMenu>(panelMore.ContextMenu);
             MenuItem[] panelItems = panelPopup.Items.OfType<MenuItem>().ToArray();
-            Assert.Equal(new[] { "BooruGalleryOpenPost", "BooruGalleryOpenWindow", "window.fullscreen" },
+            Assert.Equal(new[] { "BooruGalleryOpenWindow", "window.fullscreen", "media.menu.reverseSearch" },
                 panelItems.Select(AutomationProperties.GetAutomationId));
-            Assert.Contains("/posts/103", AutomationProperties.GetHelpText(panelItems[0]));
+            Assert.True(SidePanelDesignTests.ById<Button>(page, "BooruPanelBooruOpenPost:103").IsEffectivelyVisible);
+            Assert.True(SidePanelDesignTests.ById<Button>(page, "BooruPanelBooruCopyLink:103").IsEffectivelyVisible);
 
             // A stale panel menu does nothing after the post changed or another tab is shown.
             page.View.Gallery.Move(-1);
@@ -99,9 +100,13 @@ public sealed class BooruGalleryToolbarLabelsTests
             ContextGestures.Click(again);
             ContextMenu againPopup = Assert.IsType<ContextMenu>(again.ContextMenu);
             MenuItem[] againItems = againPopup.Items.OfType<MenuItem>().ToArray();
+            MenuItem reverseSearch = Assert.Single(againItems, item => AutomationProperties.GetAutomationId(item) == "media.menu.reverseSearch");
+            MenuItem[] searchServices = reverseSearch.Items.OfType<MenuItem>().ToArray();
+            Assert.NotEmpty(searchServices);
             page.View.ShowWatchers();
             ContextGestures.Settle(host);
-            Assert.All(againItems, item => Assert.False(item.Command!.CanExecute(null)));
+            Assert.All(againItems.Where(item => item != reverseSearch).Concat(searchServices),
+                item => Assert.False(item.Command!.CanExecute(null)));
             Assert.Empty(harness.Links.Opened);
 
             int VisibleDownloads() => page.GetVisualDescendants().OfType<Button>().Count(button => button.IsEffectivelyVisible

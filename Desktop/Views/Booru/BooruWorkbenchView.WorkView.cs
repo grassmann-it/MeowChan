@@ -60,8 +60,7 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAutomationId(_contentRules, _contentRules.Name);
         _contentRules.Click += (_, _) =>
         {
-            if (!_closed && _contentRules.IsEffectivelyVisible && _contentRules.IsEffectivelyEnabled
-                && _model.Services.Content is not null) EditContent?.Invoke();
+            if (_contentRules.IsEffectivelyVisible && _contentRules.IsEffectivelyEnabled) OpenContentRules();
         };
         _workViewRegistered = true;
     }
@@ -93,6 +92,11 @@ internal sealed partial class BooruWorkbenchView
         return menu;
     }
 
+    private void OpenContentRules()
+    {
+        if (!_closed && _model.Services.Content is not null) EditContent?.Invoke();
+    }
+
     private bool CanToggleCatalogUsage() => IsWatchersTabSelected && WorkViewElement.GetStateVisible(_storageHost)
         && WorkViewPolicy.Resolve("booru.catalog.usage", _workView) == Presence.Overflow;
 
@@ -113,9 +117,10 @@ internal sealed partial class BooruWorkbenchView
         WorkViewGate.Apply(_noticeHost, _workView, WorkViewElement.GetStateVisible(_noticeHost));
         WorkViewGate.Apply(_storageHost, _workView, WorkViewElement.GetStateVisible(_storageHost), _catalogUsageRevealed);
 
-        foreach (Button button in _resultWorkViewButtons.Concat(_sidebarWorkViewButtons).Concat(_watcherWorkViewActions))
+        foreach (Button button in _resultWorkViewButtons.Concat(_watcherWorkViewActions))
             WorkViewGate.Apply(button, _workView, WorkViewElement.GetStateVisible(button));
 
+        _refreshSidebarActions?.Invoke();
         _contentRules.IsVisible = _model.Services.Content is not null && EditContent is not null;
         IconButtons.Apply(_contentRules, "shield", Texts.T("booru.content.title"));
         int actions = BuildPageMenu()?.ToModel().Entries.Count(entry => entry.Invoke != null || entry.Children is { Count: > 0 }) ?? 0;
