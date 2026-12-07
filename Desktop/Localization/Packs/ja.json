@@ -689,6 +689,7 @@
     "booru.gallery.pageEnd.nextNoKey": "このページの最後の投稿です。次のページ: ページメニュー",
     "booru.gallery.pageEnd.previous": "このページの最初の投稿です。前のページ: ページメニューまたは {0}",
     "booru.gallery.pageEnd.previousNoKey": "このページの最初の投稿です。前のページ: ページメニュー",
+    "booru.gallery.announce": "投稿 #{0}、{1}/{2}、{3}",
     "booru.pageJump.range": "1 から {0} までのページ番号を入力してください。",
     "booru.pageJump.belowMinimum": "ページ番号は 1 から始まります（利用可能な最大ページ：{0}）。",
     "booru.pageJump.current": "すでにページ {0} を表示しています。",

@@ -713,6 +713,7 @@
     "booru.gallery.pageEnd.nextNoKey": "Poslední příspěvek na této stránce. Další stránka: nabídka stránek",
     "booru.gallery.pageEnd.previous": "První příspěvek na této stránce. Předchozí stránka: nabídka stránek nebo {0}",
     "booru.gallery.pageEnd.previousNoKey": "První příspěvek na této stránce. Předchozí stránka: nabídka stránek",
+    "booru.gallery.announce": "Příspěvek #{0}, {1} z {2}, {3}",
     "booru.pageJump.range": "Zadejte číslo stránky od 1 do {0}.",
     "booru.pageJump.belowMinimum": "Čísla stránek začínají od 1 (nejvyšší dostupná stránka: {0}).",
     "booru.pageJump.current": "Už jste na stránce {0}.",

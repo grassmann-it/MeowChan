@@ -192,14 +192,14 @@ internal static partial class BooruWorkbenchChecks
     {
         Click(Find<Button>(page, "BooruView:101"));
         BooruGalleryPanel gallery = page.View.Gallery;
-        Border resultLine = Find<Border>(page, "BooruResultsLine");
+        Control band = FindById<Control>(page, BooruWorkbenchView.NoticeBandName);
         Button position = FindById<Button>(page, "BooruResultPosition");
         Button previous = FindById<Button>(page, BooruWorkbenchView.PreviousName);
         Button next = FindById<Button>(page, BooruWorkbenchView.NextName);
         Button more = FindById<Button>(page, "BooruGalleryActions");
         string result = BooruText.SearchStatus(page.Model.Search.View, false);
         // booru-design-final 3.2: in the gallery only the stage announces; the page menu keeps the status as help text.
-        Require(!resultLine.IsVisible && position.IsEffectivelyVisible
+        Require(!band.IsVisible && position.IsEffectivelyVisible
             && AutomationProperties.GetLiveSetting(position) == AutomationLiveSetting.Off
             && AutomationProperties.GetHelpText(position)?.Contains(result) == true,
             "The gallery page menu must keep the result status as accessible help without a second announcement.");

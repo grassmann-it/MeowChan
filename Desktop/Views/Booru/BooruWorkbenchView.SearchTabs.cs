@@ -187,25 +187,13 @@ internal sealed partial class BooruWorkbenchView
         return _searchNotices;
     }
 
-    // ---- result line and pager under the results, view switch with labels --------------------------------
+    // ---- empty results, result summary in the page menu and on the filter --------------------------------------
 
-    private readonly Border _bottomStatusHost = new() { Name = "BooruResultsLine", IsVisible = false };
-    private readonly TextBlock _bottomStatusText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button _resetLoadFilter = new()
     {
         Name = "BooruResetLoadFilter", Classes = { "primary" }, HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false
     };
     private WorkspaceEmptyState _emptySearchResults = null!;
-
-    /// <summary>The status of the visible results.</summary>
-    private Control BuildBottomBar()
-    {
-        _bottomStatusHost.Child = _bottomStatusText;
-        AutomationProperties.SetLiveSetting(_bottomStatusText, AutomationLiveSetting.Polite);
-        _bottomBar.Children.Add(_bottomStatusHost);
-        _bottomBar.Margin = new Thickness(0, WorkspaceTokens.Space(8), 0, 0);
-        return _bottomBar;
-    }
 
     private WorkspaceEmptyState BuildEmptySearchResults()
     {
@@ -221,18 +209,15 @@ internal sealed partial class BooruWorkbenchView
         return _emptySearchResults;
     }
 
-    /// <summary>Shows empty results in the viewport and reports populated results alongside the pager.</summary>
+    /// <summary>
+    /// Empty results are a state in the viewport. Populated results say nothing under themselves: the load-filter and content-rule summary
+    /// heads the page menu and is the page menu's help text, the paused search stands in the notice band.
+    /// </summary>
     private void RenderBottomStatus(BooruSearchView view)
     {
         bool below = view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty && !_retry.IsVisible;
         bool empty = below && view.VisibleRows.IsEmpty;
         bool paged = below && !empty && _position.IsVisible;
-        string? resultNotice = paged ? LoadFilterSummary(view, view.VisibleRows.Length) : null;
-        if (paged && view.HiddenCount > 0)
-        {
-            string hidden = Texts.T("booru.content.hidden", view.HiddenCount);
-            resultNotice = resultNotice == null ? hidden : hidden + Environment.NewLine + resultNotice;
-        }
         _emptySearchResults.IsVisible = empty;
         if (empty)
         {
@@ -240,17 +225,27 @@ internal sealed partial class BooruWorkbenchView
             _resetLoadFilter.IsVisible = LoadFilterSummary(view, 0) is not null;
             _resetLoadFilter.Content = Texts.T("booru.ui.loadFilter.all");
         }
-        _bottomStatusHost.IsVisible = below && !empty && (!paged || resultNotice is not null);
-        _bottomBar.IsVisible = _bottomStatusHost.IsVisible;
+        string? summary = below && !empty ? ResultSummary(view) : null;
+        _pageSummary.Text = summary;
+        _pageSummary.IsVisible = summary is not null;
+        bool paused = below && _model.Search.IsPaused;
+        _pausedText.Text = paused ? BooruText.SearchStatus(view, paused: true) : null;
+        AutomationProperties.SetName(_pausedText, _pausedText.Text);
+        _pausedHost.IsVisible = paused;
+        if (paused) ApplyTone(_pausedHost, BooruNoticeKind.Warning);
         WorkViewElement.SetStateVisible(_statusHost, !below && !_disabledSourceHost.IsVisible);
         string? executed = ExecutedSearchText(view);
         _positionStatus = paged ? string.Join(Environment.NewLine, _statusText.Text, executed) : executed;
         AutomationProperties.SetLiveSetting(_position, paged ? AutomationLiveSetting.Polite : AutomationLiveSetting.Off);
         RenderResultPosition(view, _compactResults);
-        if (!below) return;
-        _bottomStatusText.Text = paged ? resultNotice : _statusText.Text;
-        AutomationProperties.SetName(_bottomStatusText, _bottomStatusText.Text);
-        ApplyTone(_bottomStatusHost, ToneOf(view.Status));
+    }
+
+    /// <summary>"12 hidden by the content rules" and "3 of 20 shown, filter: to download" for the visible results, or null.</summary>
+    private static string? ResultSummary(BooruSearchView view)
+    {
+        string? hidden = view.HiddenCount > 0 ? Texts.T("booru.content.hidden", view.HiddenCount) : null;
+        string? filter = LoadFilterSummary(view, view.VisibleRows.Length);
+        return hidden is null ? filter : filter is null ? hidden : hidden + Environment.NewLine + filter;
     }
 
     private static string? LoadFilterSummary(BooruSearchView view, int visibleCount)

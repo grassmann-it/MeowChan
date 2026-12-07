@@ -702,6 +702,7 @@
     "booru.gallery.pageEnd.nextNoKey": "Última publicação desta página. Próxima página: menu de páginas",
     "booru.gallery.pageEnd.previous": "Primeira publicação desta página. Página anterior: menu de páginas ou {0}",
     "booru.gallery.pageEnd.previousNoKey": "Primeira publicação desta página. Página anterior: menu de páginas",
+    "booru.gallery.announce": "Publicação #{0}, {1} de {2}, {3}",
     "booru.pageJump.range": "Digite um número de página de 1 a {0}.",
     "booru.pageJump.belowMinimum": "Os números de página começam em 1 (página máxima disponível: {0}).",
     "booru.pageJump.current": "Você já está na página {0}.",

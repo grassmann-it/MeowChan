@@ -112,8 +112,15 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal const string StageBackground = "Workspace.Elevation.E0";
     private readonly BooruGalleryToolbar _toolbar;
     private readonly PointerFocusReclaim? _toolbarFocus;
-    private readonly Grid _statusRow = new() { ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
-    private readonly TextBlock _status = new() { Name = "BooruGalleryStatus", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta", "tnum" } };
+    // The screen reader's line (booru-design-final 3.4): in the tree at no size, polite, one sentence per post, selection or failure
+    // change ("Post #410802, 13 of 20, Questionable, selected"). The full status sentence is the stage's help text; nothing below the
+    // stage takes room any more.
+    private readonly TextBlock _status = new()
+    {
+        Name = "BooruGalleryStatus", Classes = { "workspace-meta", "tnum" }, Width = 0, Height = 0, ClipToBounds = true,
+        IsHitTestVisible = false, Focusable = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
+    };
+    private (string Post, int Index, int Count, bool Selected, BooruGallerySampleState Sample, string Language)? _announced;
     private readonly ContentControl _left = new() { Name = "BooruGalleryDockLeft", IsVisible = false };
     private readonly ContentControl _right = new() { Name = "BooruGalleryDockRight", IsVisible = false };
     private readonly ContentControl _bottom = new() { Name = "BooruGalleryDockBottom", IsVisible = false };
@@ -204,14 +211,14 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         middle.Children.Add(_stage);
         Grid.SetColumn(_right, 2);
         middle.Children.Add(_right);
+        Grid.SetColumn(_status, 1);
+        middle.Children.Add(_status);
         _right.VerticalContentAlignment = VerticalAlignment.Stretch;
 
         StackPanel frame = new() { Spacing = WorkspaceTokens.Space(8) };
         if (!inline) frame.Children.Add(_toolbar);
-        Grid.SetColumnSpan(_status, 2);
-        _statusRow.Children.Add(_status);
         // The source tags and the credit moved into the Details panel beside the results (one panel for list, grid and gallery).
-        frame.Children.AddRange([middle, _statusRow, _bottom]);
+        frame.Children.AddRange([middle, _bottom]);
         Child = frame;
         AttachedToVisualTree += (_, _) => ObserveVisibility();
         DetachedFromVisualTree += (_, _) => StopObservingVisibility();
@@ -224,7 +231,10 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal bool HasDecodedPictureForTests => _previewBitmap != null || _sampleBitmap != null || _image.Source != null;
     internal BooruGallerySampleState SampleState => _sample.State;
     internal Control Stage => _stage;
-    internal string StatusText => _status.Text ?? string.Empty;
+    /// <summary>The full status sentence of the post on the stage (the stage's help text).</summary>
+    internal string StatusText => AutomationProperties.GetHelpText(_stage) ?? string.Empty;
+    /// <summary>The last sentence the screen reader was given for the stage.</summary>
+    internal string AnnouncementText => _status.Text ?? string.Empty;
     internal Button DownloadButton => _toolbar.Download;
     internal Button PreviousButton => _toolbar.Previous;
     internal Button NextButton => _toolbar.Next;
@@ -266,7 +276,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         [!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay")
     };
 
-    internal double StageChromeHeight => Chrome(_statusRow) + Chrome(_bottom);
+    internal double StageChromeHeight => Chrome(_bottom);
 
     private static double Chrome(Control control) =>
         control.IsVisible ? control.Bounds.Height + WorkspaceTokens.Space(8) : 0;
@@ -420,6 +430,11 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _requestSample = false;
         _currentPost = post;
         _toolbar.IsVisible = post is not null;
+        if (post is null)
+        {
+            _announced = null;
+            _status.Text = null;
+        }
         UpdateStageOverlays();
         _previewBytes = null;
         _picture = BooruGalleryPicture.None;
@@ -554,13 +569,29 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
             : row.Preview == BooruPreviewState.None ? "booru.ui.post.noPreview" : "booru.ui.post.previewUnavailable");
         AutomationProperties.SetName(_stage, Texts.T("booru.ui.post.title", id));
         BooruGallerySampleLimits limits = _sample.Limits;
-        _status.Text = BooruGalleryStatus.Line(row, _picture, _sample.State,
+        string line = BooruGalleryStatus.Line(row, _picture, _sample.State,
             limits.Bytes / (1024 * 1024), limits.MaximumPixels, limits.TimeoutSeconds);
-        AutomationProperties.SetHelpText(_stage, _status.Text);
+        AutomationProperties.SetHelpText(_stage, line);
+        Announce(row, IndexOf(id), _rows.Length, IsSelected?.Invoke(id) == true, limits);
         AutomationProperties.SetName(this, Texts.T("booru.gallery.listName"));
         // A button that became disabled (the first or last post) must not take the keyboard focus with it.
         if (focusedNavigation is { IsEnabled: false }) FocusStage(method);
         StageChanged?.Invoke();
+    }
+
+    /// <summary>One polite sentence per post, selection or failure change; a new preview or sample alone says nothing.</summary>
+    private void Announce(BooruResultRowView row, int index, int count, bool selected, BooruGallerySampleLimits limits)
+    {
+        BooruGallerySampleState sample = _sample.State is BooruGallerySampleState.Failed or BooruGallerySampleState.PixelLimit
+            or BooruGallerySampleState.TimedOut ? _sample.State : BooruGallerySampleState.Shown;
+        var key = (row.Post.PostId, index, count, selected, sample, Texts.Language);
+        if (_announced == key) return;
+        _announced = key;
+        List<string> facts = [BooruText.Rating(row.Post.Rating)];
+        if (selected) facts.Add(Texts.T("media.tile.selected"));
+        if (sample != BooruGallerySampleState.Shown)
+            facts.Add(BooruGalleryStatus.Shown(row, _picture, _sample.State, limits).Text);
+        _status.Text = Texts.T("booru.gallery.announce", row.Post.PostId, index + 1, count, string.Join(", ", facts));
     }
 
     internal void Move(int delta)

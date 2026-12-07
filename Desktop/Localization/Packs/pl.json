@@ -712,6 +712,7 @@
     "booru.gallery.pageEnd.nextNoKey": "Ostatni post na tej stronie. Następna strona: menu stron",
     "booru.gallery.pageEnd.previous": "Pierwszy post na tej stronie. Poprzednia strona: menu stron lub {0}",
     "booru.gallery.pageEnd.previousNoKey": "Pierwszy post na tej stronie. Poprzednia strona: menu stron",
+    "booru.gallery.announce": "Post #{0}, {1} z {2}, {3}",
     "booru.pageJump.range": "Wpisz numer strony od 1 do {0}.",
     "booru.pageJump.belowMinimum": "Numery stron zaczynają się od 1 (najwyższa dostępna strona: {0}).",
     "booru.pageJump.current": "Jesteś już na stronie {0}.",

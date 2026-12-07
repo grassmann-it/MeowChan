@@ -317,7 +317,9 @@ internal sealed partial class BooruWorkbenchView
         string name = active ? Texts.T("booru.toolbar.filterActive") : label;
         _filterLabel.Text = label;
         _filterMark.IsVisible = active;
-        string tip = string.Join(Environment.NewLine, new[] { name, _ratingSummary, Texts.T(loadKeys[(int)view.LoadFilter]) }
+        // An active load filter also says how many results it shows (the summary that used to stand under the results).
+        string tip = string.Join(Environment.NewLine, new[] { name, _ratingSummary, Texts.T(loadKeys[(int)view.LoadFilter]),
+                LoadFilterSummary(view, view.VisibleRows.Length) }
             .Where(part => !string.IsNullOrEmpty(part)));
         ToolTip.SetTip(_searchOverflow, tip);
         AutomationProperties.SetName(_searchOverflow, name);

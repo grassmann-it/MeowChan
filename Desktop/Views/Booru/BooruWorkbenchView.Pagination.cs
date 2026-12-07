@@ -58,6 +58,11 @@ internal sealed partial class BooruWorkbenchView
     private readonly Button _previousResultPage = new() { Name = "BooruPreviousPageInFlyout" };
     private readonly Button _nextResultPage = new() { Name = "BooruNextPageInFlyout" };
     private readonly TextBlock _pageRange = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
+    // The first line of the page menu: the load-filter and content-rule summary that used to stand under the results.
+    private readonly TextBlock _pageSummary = new()
+    {
+        Name = "BooruPageSummary", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, IsVisible = false, MaxWidth = 360
+    };
     private Flyout _pageFlyout = null!;
     private PointerFocusReclaim? _inlineToolbarFocus;
     private string? _positionStatus;
@@ -326,7 +331,7 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAutomationId(_previousResultPage, _previousResultPage.Name);
         AutomationProperties.SetAutomationId(_nextResultPage, _nextResultPage.Name);
         AutomationProperties.SetAutomationId(_pageInfo, "BooruPageInfo");
-        AutomationProperties.SetAutomationId(_bottomBar, "BooruResultsFooter");
+        AutomationProperties.SetAutomationId(_pageSummary, _pageSummary.Name);
         AutomationProperties.SetAutomationId(_jumpPage, "BooruPageNumber");
         AutomationProperties.SetAutomationId(_jump, "BooruPageJump");
         AutomationProperties.SetAutomationId(_jumpHint, JumpHintName);
@@ -338,7 +343,7 @@ internal sealed partial class BooruWorkbenchView
             Children = { _jumpPage, _jump }
         };
         _pagerRow.Children.AddRange([
-            _pageInfo, new StackPanel
+            _pageSummary, _pageInfo, new StackPanel
             {
                 Orientation = Orientation.Horizontal, Spacing = ToolbarGap,
                 Children = { _previousResultPage, _nextResultPage }

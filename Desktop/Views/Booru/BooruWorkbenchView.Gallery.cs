@@ -27,7 +27,6 @@ internal sealed partial class BooruWorkbenchView
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto, IsTabStop = false,
         Classes = { ToastHost.ContentViewportClass }
     };
-    private readonly StackPanel _bottomBar = new() { Spacing = 8 };
     private string? _cursorPostId;
     private BooruResultView _galleryReturn = BooruResultView.List;
     // A page change backwards from the gallery shows the new page's last post (forwards: its first).

@@ -689,6 +689,7 @@
     "booru.gallery.pageEnd.nextNoKey": "这是本页最后一个帖子。下一页：页面菜单",
     "booru.gallery.pageEnd.previous": "这是本页第一个帖子。上一页：页面菜单或 {0}",
     "booru.gallery.pageEnd.previousNoKey": "这是本页第一个帖子。上一页：页面菜单",
+    "booru.gallery.announce": "帖子 #{0}，第 {1}/{2} 个，{3}",
     "booru.pageJump.range": "请输入 1 到 {0} 之间的页码。",
     "booru.pageJump.belowMinimum": "页码从 1 开始（可用最大页码：{0}）。",
     "booru.pageJump.current": "当前已在第 {0} 页。",

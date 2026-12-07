@@ -23,6 +23,7 @@ internal static class BooruGalleryCatalog
         ("booru.gallery.pageEnd.nextNoKey", "Last post on this page. Next page: page menu", "Letzter Beitrag dieser Seite. Nächste Seite: Seitenmenü"),
         ("booru.gallery.pageEnd.previous", "First post on this page. Previous page: page menu or {0}", "Erster Beitrag dieser Seite. Vorige Seite: Seitenmenü oder {0}"),
         ("booru.gallery.pageEnd.previousNoKey", "First post on this page. Previous page: page menu", "Erster Beitrag dieser Seite. Vorige Seite: Seitenmenü"),
+        ("booru.gallery.announce", "Post #{0}, {1} of {2}, {3}", "Post #{0}, {1} von {2}, {3}"),
         ("booru.gallery.name", "Gallery", "Galerie"),
         ("booru.gallery.hint", "Show the results of this page one large image at a time. Esc goes back to the list or grid.", "Zeigt die Treffer dieser Seite als einzelnes großes Bild. Mit Esc geht es zurück zu Liste oder Raster."),
         ("booru.gallery.listName", "Gallery of the results on this page", "Galerie der Treffer dieser Seite"),

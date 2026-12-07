@@ -689,6 +689,7 @@
     "booru.gallery.pageEnd.nextNoKey": "이 페이지의 마지막 게시물입니다. 다음 페이지: 페이지 메뉴",
     "booru.gallery.pageEnd.previous": "이 페이지의 첫 번째 게시물입니다. 이전 페이지: 페이지 메뉴 또는 {0}",
     "booru.gallery.pageEnd.previousNoKey": "이 페이지의 첫 번째 게시물입니다. 이전 페이지: 페이지 메뉴",
+    "booru.gallery.announce": "게시물 #{0}, {1}/{2}, {3}",
     "booru.pageJump.range": "1부터 {0} 사이의 페이지 번호를 입력하세요.",
     "booru.pageJump.belowMinimum": "페이지 번호는 1부터 시작합니다(이동 가능한 최대 페이지: {0}).",
     "booru.pageJump.current": "이미 {0}페이지에 있습니다.",

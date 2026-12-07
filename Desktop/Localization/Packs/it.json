@@ -702,6 +702,7 @@
     "booru.gallery.pageEnd.nextNoKey": "Ultimo post di questa pagina. Pagina successiva: menu delle pagine",
     "booru.gallery.pageEnd.previous": "Primo post di questa pagina. Pagina precedente: menu delle pagine o {0}",
     "booru.gallery.pageEnd.previousNoKey": "Primo post di questa pagina. Pagina precedente: menu delle pagine",
+    "booru.gallery.announce": "Post #{0}, {1} di {2}, {3}",
     "booru.pageJump.range": "Inserisci un numero di pagina da 1 a {0}.",
     "booru.pageJump.belowMinimum": "I numeri di pagina partono da 1 (pagina massima disponibile: {0}).",
     "booru.pageJump.current": "Sei già alla pagina {0}.",

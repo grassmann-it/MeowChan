@@ -656,11 +656,15 @@ public sealed class BooruGalleryInlineTests
         }
     });
 
+    // booru-design-final 3/commit 5: the active post's load result is a confirmation toast, once; its state stays in the Details panel's
+    // "Original" fact and the stage download's tooltip. No notice line opens under the stage.
     [Fact]
-    public void TheDownloadNoticeFollowsItsPostInTheInlineGallery() => OnDispatcher(async () =>
+    public void TheDownloadConfirmationOfTheInlineGalleryIsAToastAndItsStateStaysWithThePost() => OnDispatcher(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view);
+        List<string> toasts = new();
+        view.ShowInfoNotice = toasts.Add;
         using (model)
         using (view)
         using (WindowScope window = new(view))
@@ -671,12 +675,21 @@ public sealed class BooruGalleryInlineTests
                 block => block.Name == BooruWorkbenchView.NoticeName);
             harness.Queue.States["101"] = BooruLocalState.Loaded;
             await model.Search.RefreshLocalStatesAsync();
-            await BooruTestSupport.WaitAsync(() => notice.IsEffectivelyVisible, "the notice for the newly saved post");
-            Assert.StartsWith(Texts.T("booru.ui.post.title", "101"), notice.Text);
+            await BooruTestSupport.WaitAsync(() => toasts.Count == 1, "the toast for the newly saved post");
+            Assert.StartsWith(Texts.T("booru.ui.post.title", "101"), toasts[0]);
+            Assert.False(notice.IsEffectivelyVisible);
+            Control band = view.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == BooruWorkbenchView.NoticeBandName);
+            Assert.False(band.IsVisible);
+            Assert.Contains(Texts.T("booru.ui.load.AlreadyLoaded"), AutomationProperties.GetHelpText(view.Gallery.DownloadButton));
 
+            // A render of the same state says nothing again; another post has no confirmation of its own.
+            await model.Search.RefreshLocalStatesAsync();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(toasts);
             BooruResultActionsTests.Click(Assert.Single(view.GetLogicalDescendants().OfType<Button>(),
                 button => button.Name == BooruWorkbenchView.NextName));
             Assert.Equal("102", view.Gallery.CurrentPostId);
+            Assert.Single(toasts);
             Assert.False(notice.IsEffectivelyVisible);
         }
     });

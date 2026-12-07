@@ -289,6 +289,7 @@ internal static partial class BooruWorkbenchChecks
 
             // ---- load original: one explicit handover ----------------------------------------------------------------
             Button load101 = Find<Button>(page, BooruWorkbenchView.LoadPrefix + "101");
+            List<string> loadToasts = CaptureToasts(page);
             load101.BringIntoView();
             await SettleAsync(owner);
             using (MediaNativeInput native = new(owner)) await native.ClickButtonAsync(load101);
@@ -298,7 +299,7 @@ internal static partial class BooruWorkbenchChecks
             Require(queuedAction.Name == BooruWorkbenchView.CancelLoadPrefix + "101" || !queuedAction.IsEnabled,
                 "The result action did not enter its queued/cancelled state after loading.");
             await CapturePaletteStateAsync(page, shots, "queued", "Added to the download queue.");
-            await CheckResultAnnouncementsAsync(page);
+            await CheckResultAnnouncementsAsync(page, loadToasts);
 
             // ---- a non-loadable original is explained and disabled ----------------------------------------------------
             h.Search.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(query, number, true,
@@ -928,7 +929,6 @@ internal static partial class BooruWorkbenchChecks
         Button next = FindById<Button>(page, BooruWorkbenchView.NextName);
         Button info = FindById<Button>(page, "BooruResultPosition");
         Rect left = SearchLayoutBounds(previous, owner), right = SearchLayoutBounds(next, owner), label = SearchLayoutBounds(info, owner);
-        Rect footer = SearchLayoutBounds(FindById<Control>(page, "BooruResultsFooter"), owner);
         // booru-design-final 3.1: the navigation is a slot of toolbar row 2, beside the search; the results start right under it.
         Rect search = SearchLayoutBounds(Find<Control>(page, "BooruSearchToolbar"), owner);
         Rect tools = SearchLayoutBounds(Find<Control>(page, "BooruResultSlots"), owner);
@@ -937,9 +937,8 @@ internal static partial class BooruWorkbenchChecks
             && Math.Abs(left.Center.Y - right.Center.Y) <= 1 && Math.Abs(label.Center.Y - left.Center.Y) <= 1
             && Math.Abs(label.Left - left.Right - 6) <= 1 && Math.Abs(right.Left - label.Right - 6) <= 1
             && Math.Abs(tools.Center.Y - search.Center.Y) <= 1 && tools.Left >= search.Right && Math.Abs(left.Left - tools.Left) <= 1
-            && Math.Abs(viewport.Top - search.Bottom - 8) <= 2 && Math.Abs(footer.Right - viewport.Right) <= 1
-            && Math.Abs(footer.Top - viewport.Bottom - 8) <= 1,
-            $"The pager or result line is misaligned: previous={left}, label={label}, next={right}, search={search}, tools={tools}, viewport={viewport}, footer={footer}");
+            && Math.Abs(viewport.Top - search.Bottom - 8) <= 2 && !FindById<Control>(page, BooruWorkbenchView.NoticeBandName).IsVisible,
+            $"The pager is misaligned or a line stands under the results: previous={left}, label={label}, next={right}, search={search}, tools={tools}, viewport={viewport}");
     }
 
     private static Rect SearchLayoutBounds(Control control, Window owner)
@@ -1010,11 +1009,27 @@ internal static partial class BooruWorkbenchChecks
         menu.Hide();
     }
 
-    private static async Task CheckResultAnnouncementsAsync(BooruPage page)
+    /// <summary>The page's confirmation toasts, still passed on to the shell's toast host when there is one.</summary>
+    private static List<string> CaptureToasts(BooruPage page)
     {
+        List<string> toasts = new();
+        Action<string>? host = page.View.ShowInfoNotice;
+        page.View.ShowInfoNotice = message =>
+        {
+            toasts.Add(message);
+            host?.Invoke(message);
+        };
+        return toasts;
+    }
+
+    private static async Task CheckResultAnnouncementsAsync(BooruPage page, List<string> toasts)
+    {
+        // booru-design-final 3: a load confirmation is a toast, said once; no notice line opens under the results.
         TextBlock notice = Find<TextBlock>(page, BooruWorkbenchView.NoticeName);
-        await Program.WaitUntilAsync(() => notice.Text == "Post #101: Added to the download queue." && notice.IsEffectivelyVisible,
-            () => "the search notice line does not repeat the load result: " + notice.Text);
+        await Program.WaitUntilAsync(() => toasts.Contains("Post #101: Added to the download queue."),
+            () => "the load result was not confirmed by a toast: " + string.Join(" | ", toasts));
+        Require(toasts.Count(text => text == "Post #101: Added to the download queue.") == 1 && !notice.IsEffectivelyVisible,
+            "The load confirmation was repeated or also took a notice line.");
         Require(AutomationProperties.GetLiveSetting(notice) == AutomationLiveSetting.Polite, "The search notice line is not a polite live region.");
         RequireSilentCards(page, "BooruResult:");
         Control card = Cards(page, "BooruResult:").First(control => control.Name == "BooruResult:101");
@@ -1131,12 +1146,14 @@ internal static partial class BooruWorkbenchChecks
 
             Button filter = FindById<Button>(page, BooruWorkbenchView.SearchOverflowName);
             TextBlock notice = Find<TextBlock>(page, BooruWorkbenchView.NoticeName);
+            List<string> toasts = CaptureToasts(page);
             Require(Find<Border>(page, "BooruResult:104").Focus(), "The result receiving a load notice could not take focus.");
             fixture.Queue.States["104"] = BooruLocalState.Loaded;
             fixture.Queue.RaiseLocalStatesChanged();
-            await Program.WaitUntilAsync(() => notice.IsEffectivelyVisible && notice.Text == "Post #104: Already in your library.");
+            await Program.WaitUntilAsync(() => toasts.Contains("Post #104: Already in your library."));
+            Require(!notice.IsEffectivelyVisible, "The load confirmation of post #104 also took a notice line.");
             Require(Find<Border>(page, "BooruResult:101").Focus(), "A different result could not take focus.");
-            Require(!notice.IsEffectivelyVisible, "A notice from post #104 stayed visible when focus moved to #101.");
+            Require(toasts.Count == 1 && !notice.IsEffectivelyVisible, "Moving to #101 repeated the confirmation of post #104.");
             fixture.Queue.States["104"] = BooruLocalState.Queued;
             fixture.Queue.RaiseLocalStatesChanged();
             await Program.WaitUntilAsync(() => page.Model.Search.View.Rows.Any(row => row.Post.PostId == "104" && row.Load == BooruRowLoad.AlreadyQueued));
@@ -1176,8 +1193,9 @@ internal static partial class BooruWorkbenchChecks
             page.View.SetResultView(BooruResultView.Gallery, save: false);
             await SettleAsync(window);
             Require(page.View.Gallery.CurrentPostId == "101", "The gallery lost the filter.");
-            var resultSummary = (TextBlock)Find<Border>(page, "BooruResultsLine").Child!;
-            Require(resultSummary.IsEffectivelyVisible && resultSummary.Text == LoadSummary(1)
+            // The filter explanation is the page menu's help text and part of the filter's tooltip (no line under the stage).
+            Require(AutomationProperties.GetHelpText(FindById<Button>(page, "BooruResultPosition"))?.Contains(LoadSummary(1)) == true
+                && AutomationProperties.GetHelpText(filter)?.Contains(LoadSummary(1)) == true
                 && !notice.IsEffectivelyVisible, "The gallery hid the filter explanation or showed another post’s notice.");
             CaptureState("load-gallery");
             page.View.SetResultView(BooruResultView.List, save: false);

@@ -10,6 +10,7 @@ using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
+using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -135,6 +136,60 @@ public sealed class BooruGalleryAccessibilityTests : IDisposable
             Assert.False(selection.IsChecked);
             Assert.False(count.IsEffectivelyVisible);
             Assert.Empty(harness.Queue.Loads);
+        }
+        finally { host.Close(); }
+    });
+
+    // booru-design-final 3.4 (commit 5): nothing stands under the stage any more. The screen reader hears post, position, rating,
+    // selection and a failure in one polite sentence per change; the full status sentence is the stage's help text.
+    [Fact]
+    public void TheStageAnnouncesEachChangeOnceAndNothingStandsUnderIt() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(query, page, true,
+            BooruUiFixtures.Post("101", rating: BooruRating.Questionable), BooruUiFixtures.Post("102"), BooruUiFixtures.Post("103"))));
+        using BooruPage page = new(harness.Services);
+        Window host = new() { Content = page, Width = 1280, Height = 680 };
+        try
+        {
+            host.Show();
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            Assert.True(page.View.OpenGallery("101"));
+            ContextGestures.Settle(host);
+
+            BooruGalleryPanel gallery = page.View.Gallery;
+            TextBlock announcement = Assert.Single(gallery.GetLogicalDescendants().OfType<TextBlock>(), block => block.Name == "BooruGalleryStatus");
+            Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(announcement));
+            Assert.Equal(0, announcement.Bounds.Width);
+            Assert.Equal(0, announcement.Bounds.Height);
+            Assert.Equal(Texts.T("booru.gallery.announce", "101", 1, 3, BooruText.Rating(BooruRating.Questionable)), announcement.Text);
+            Assert.Contains(Texts.T("booru.ui.post.title", "101"), AutomationProperties.GetHelpText(gallery.Stage));
+
+            // Nothing under the stage: no status row, no footer, no band without a notice.
+            ScrollViewer results = SidePanelDesignTests.ById<ScrollViewer>(page, "BooruResultScroll");
+            Assert.Equal(0, gallery.StageChromeHeight);
+            Assert.False(SidePanelDesignTests.ById<Control>(page, BooruWorkbenchView.NoticeBandName).IsVisible);
+            double stageBottom = gallery.Stage.TranslatePoint(new Point(0, gallery.Stage.Bounds.Height), page)!.Value.Y;
+            double resultsBottom = results.TranslatePoint(new Point(0, results.Bounds.Height), page)!.Value.Y;
+            // The stage reaches down to the end of the results: no row (24 DIP or more) fits under it.
+            Assert.InRange(resultsBottom - stageBottom, -1, 23);
+
+            // A selection change is said once; a render of the same state says nothing new.
+            Assert.True(gallery.Stage.Focus());
+            ContextGestures.KeyStroke(gallery.Stage, Key.Space, PhysicalKey.Space);
+            string selected = Texts.T("booru.gallery.announce", "101", 1, 3,
+                BooruText.Rating(BooruRating.Questionable) + ", " + Texts.T("media.tile.selected"));
+            Assert.Equal(selected, announcement.Text);
+            string? said = announcement.Text;
+            gallery.RefreshPreviewTreatment();
+            Assert.Same(said, announcement.Text);
+
+            // Another post: its own sentence.
+            gallery.Move(1);
+            ContextGestures.Settle(host);
+            Assert.Equal(Texts.T("booru.gallery.announce", "102", 2, 3, BooruText.Rating(BooruRating.General)), announcement.Text);
         }
         finally { host.Close(); }
     });

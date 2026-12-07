@@ -336,7 +336,7 @@ public sealed class BooruSearchDestinationTests
             Panel resultTools = Named<Panel>("BooruResultSlots");
             Grid pager = Named<Grid>("BooruResultNavigation");
             ScrollViewer viewport = Named<ScrollViewer>("BooruResultScroll");
-            Border resultLine = Named<Border>("BooruResultsLine");
+            Control band = Named<Control>(BooruWorkbenchView.NoticeBandName);
             double gap = WorkspaceTokens.Space(8);
             Texts.Initialize();
             foreach (var language in Texts.Languages)
@@ -357,7 +357,8 @@ public sealed class BooruSearchDestinationTests
                     AssertAligned(InPage(toolbar).Right, InPage(resultTools).Right);
                     AssertAligned(InPage(toolbar).Right, InPage(help).Right);
                     AssertAligned(InPage(resultTools).Left, InPage(pager).Left);
-                    Assert.False(resultLine.IsEffectivelyVisible);
+                    // No result line under the hits; the notice band takes no room without a notice.
+                    Assert.False(band.IsVisible);
                     Button position = Named<Button>("BooruResultPosition");
                     Assert.True(position.IsEffectivelyVisible);
                     Assert.Contains(BooruText.SearchStatus(page.Model.Search.View, false),
