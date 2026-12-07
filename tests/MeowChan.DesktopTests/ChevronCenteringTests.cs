@@ -78,6 +78,12 @@ public sealed class ChevronCenteringTests
             Flyout = new MenuFlyout { Items = { new MenuItem { Header = "Recent" } } },
             HorizontalAlignment = HorizontalAlignment.Left
         };
+        DropDownButton dropdown = new()
+        {
+            Classes = { "icon-square" }, Content = WorkspaceIcons.Create("edit-2"),
+            Flyout = new MenuFlyout { Items = { new MenuItem { Header = "Recent" } } },
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
         Expander expander = new() { Header = "Sections", Content = "Options" };
         DisclosureButton disclosure = new(opensUp: true) { Content = "Thread" };
         MenuItem submenu = new() { Header = "More", Items = { new MenuItem { Header = "Open" } } };
@@ -85,7 +91,7 @@ public sealed class ChevronCenteringTests
         DatePickerCalendarView calendar = new();
         Window window = MakeWindow(new StackPanel
         {
-            Children = { combo, compact, split, expander, disclosure, submenu, pager, calendar }, Spacing = 8
+            Children = { combo, compact, split, dropdown, expander, disclosure, submenu, pager, calendar }, Spacing = 8
         });
         try
         {
@@ -128,6 +134,22 @@ public sealed class ChevronCenteringTests
             AssertSegment(window, secondary);
             Assert.Equal(splitWidth, split.Bounds.Width);
             split.Flyout.Hide();
+
+            split.Classes.Add("icon-square");
+            split.Content = WorkspaceIcons.Create("search");
+            ContextGestures.Settle(window);
+            Button primary = Assert.Single(split.GetVisualDescendants().OfType<Button>(), part => part.Name == "PART_PrimaryButton");
+            Assert.InRange(primary.Bounds.Width, WorkspaceMetrics.InputHeight - 0.5, WorkspaceMetrics.InputHeight + 0.5);
+            Assert.Equal(secondary.Bounds.Height, primary.Bounds.Height);
+            AssertSegment(window, secondary);
+            IconGlyph dropdownChevron = FindGlyph(dropdown);
+            AssertCentered(window, dropdownChevron, WorkspaceMetrics.ChevronCompact);
+            Rect dropdownIcon = Bounds(Assert.IsType<IconGlyph>(dropdown.Content), window);
+            Rect dropdownBounds = Bounds(dropdown, window);
+            Assert.True(dropdownBounds.Width >= WorkspaceMetrics.InputHeight + WorkspaceMetrics.ChevronCompact);
+            Assert.Equal(WorkspaceMetrics.InputHeight, dropdownBounds.Height);
+            Assert.InRange(Bounds(dropdownChevron, window).Left - dropdownIcon.Center.X,
+                WorkspaceMetrics.InputHeight / 2 - 0.5, WorkspaceMetrics.InputHeight / 2 + 0.5);
 
             AssertCentered(window, FindGlyph(expander), WorkspaceMetrics.ChevronNormal);
             AssertCentered(window, FindGlyph(disclosure), WorkspaceMetrics.ChevronNormal);

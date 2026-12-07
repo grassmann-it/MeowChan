@@ -87,7 +87,10 @@ public sealed partial class MediaPage
         _selectionText.FontWeight = FontWeight.SemiBold;
         BuildSelectionEnd();
         foreach (Button button in SelectionTools().Append(_selMore))
+        {
+            button[!Layoutable.MinHeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput);
             button.VerticalAlignment = VerticalAlignment.Center;
+        }
         _selectionActions.Children.AddRange(SelectionTools());
         _selectionActions.Children.Add(_selMore);
         Avalonia.Controls.Grid.SetColumn(_selectionReason, 1);

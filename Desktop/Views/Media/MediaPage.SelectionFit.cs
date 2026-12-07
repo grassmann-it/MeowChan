@@ -193,6 +193,22 @@ public sealed partial class MediaPage
             // only with its words, and only once the bar's own actions show theirs: a row of bare symbols (two "+", two
             // magnifiers side by side) explains nothing.
             for (int i = surface; i < candidates.Length; i++) scratch.Modes[i] = OverflowMode.Always;
+
+            // Reserve the tag action with its label before optional symbols spend the remaining space.
+            int tagIndex = Array.IndexOf(candidates, _selTag);
+            bool keepTagLabel = false;
+            if (tagIndex >= 0 && tagIndex < surface)
+            {
+                bool tagRequired = tagIndex < required;
+                double withTag = compactRequired + scratch.Labelled[tagIndex] - (tagRequired ? scratch.Compact[tagIndex] : 0);
+                int withTagCount = required + (tagRequired ? 0 : 1);
+                if (SelectionOccupied(withTag, withTagCount, count, menuWidth) <= space)
+                {
+                    scratch.Compact[tagIndex] = scratch.Labelled[tagIndex];
+                    scratch.Modes[tagIndex] = OverflowMode.Never;
+                    keepTagLabel = true;
+                }
+            }
             double toolsWidth = ActionOverflowLayout.Fit(count, scratch.Compact, scratch.Groups, scratch.Flags, scratch.Modes,
                 scratch.Shown, space, menuWidth + ToolbarGap, null, scratch.Parked, scratch.Order, scratch.Flags, scratch.Flags, 0, scratch.Fit);
             double labelRoom = space - toolsWidth
@@ -201,7 +217,7 @@ public sealed partial class MediaPage
             for (int i = 0; i < candidates.Length; i++)
             {
                 double extra = scratch.Labelled[i] - scratch.Compact[i];
-                bool show = !scratch.Parked[i] && extra <= labelRoom;
+                bool show = !scratch.Parked[i] && ((i == tagIndex && keepTagLabel) || extra <= labelRoom);
                 scratch.Labels[i] = show;
                 if (show) labelRoom -= extra;
                 else if (i < surface) worded = false;
@@ -284,7 +300,6 @@ public sealed partial class MediaPage
     {
         if (!ToolbarBarPresenter.IsLabelled(button)) return;
         button.Classes.Set(ToolbarBarPresenter.IconsOnlyClass, !show);
-        button.Classes.Set(WorkspaceIcons.SquareClass, !show);
     }
 
     private (string? Value, string? Reserve, IReadOnlyList<string>? Alternatives, FontFamily Font,

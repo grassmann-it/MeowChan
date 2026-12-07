@@ -7,6 +7,7 @@ using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -44,6 +45,9 @@ public sealed class MediaPageSelectionLayoutTests
             StackPanel actions = page.GetLogicalDescendants().OfType<StackPanel>().Single(control => control.Name == "MediaSelectionActions");
             Grid row = page.GetLogicalDescendants().OfType<Grid>().Single(control => control.Name == "MediaSelectionRow");
             Button trash = Assert.Single(actions.Children.OfType<Button>(), button => button.Name == "MediaSelectionTrash");
+            Button tags = Assert.Single(actions.Children.OfType<Button>(), button => button.Name == "MediaSelectionTag");
+            bool sawCompactTags = false;
+            double labelledTagsWidth = 0;
             string[] priority = ["media.selection.gallery", "media.selection.trash", "media.selection.tag", "media.selection.queue"];
             string[] secondary = ["media.selection.export", "media.selection.copy-table", "media.selection.contact-sheet", "media.selection.invert"];
             string[] Visible() => actions.Children.Where(child => child.IsEffectivelyVisible && child.Name != "MediaSelectionMore")
@@ -81,11 +85,33 @@ public sealed class MediaPageSelectionLayoutTests
                 Assert.True(trash.IsEffectivelyVisible);
                 Assert.Equal("trash-2", IconButtons.KeyOf(trash));
                 Assert.Equal(Texts.T("existingMediaTrash.action"), AutomationProperties.GetName(trash));
-                if (row.Bounds.Width >= 640)
+                Assert.All(actions.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible), button =>
                 {
-                    Grid end = Assert.Single(row.Children.OfType<Grid>(), control => control.Name == "MediaSelectionEnd");
-                    Assert.True(actions.Bounds.Right <= end.Bounds.Left + 0.5);
+                    Assert.True(button.Bounds.Width >= WorkspaceMetrics.InputHeight, button.Name);
+                    Assert.Equal(trash.Bounds.Height, button.Bounds.Height);
+                });
+                Grid end = Assert.Single(row.Children.OfType<Grid>(), control => control.Name == "MediaSelectionEnd");
+                double labelNeed = labelledTagsWidth + 3 * (WorkspaceMetrics.InputHeight + actions.Spacing);
+                double room = end.Bounds.Left - 2 * row.ColumnSpacing;
+                bool tagLabelFits = fixture.Grid.Selection.Count == 1 && labelledTagsWidth > 0 && room > labelNeed + 1;
+                if (tagLabelFits) Assert.True(tags.IsEffectivelyVisible);
+                if (tags.IsEffectivelyVisible)
+                {
+                    IconLabel content = Assert.Single(tags.GetVisualDescendants().OfType<IconLabel>());
+                    if (tagLabelFits) Assert.True(content.Label.IsEffectivelyVisible);
+                    IconGlyph chevron = Assert.IsType<IconGlyph>(content.Children[2]);
+                    Rect icon = content.Children[0].Bounds;
+                    Assert.True(icon.Right < chevron.Bounds.Left && chevron.Bounds.Right <= content.Bounds.Width + 0.5);
+                    if (!content.Label.IsEffectivelyVisible)
+                    {
+                        sawCompactTags = true;
+                        Assert.True(tags.Bounds.Width >= WorkspaceMetrics.InputHeight + WorkspaceMetrics.ChevronCompact);
+                        Assert.Equal(WorkspaceMetrics.ChevronCompact, chevron.Bounds.Width);
+                        Assert.Equal(WorkspaceMetrics.InputHeight / 2, chevron.Bounds.Left - icon.Center.X);
+                    }
                 }
+                if (row.Bounds.Width >= 640)
+                    Assert.True(actions.Bounds.Right <= end.Bounds.Left + 0.5);
             }
 
             void HoldNoFittingActionInMore()
@@ -97,16 +123,12 @@ public sealed class MediaPageSelectionLayoutTests
                 foreach (Button button in page.SelectionActionsMovedByWidth.OfType<Button>())
                 {
                     bool hadIconLabel = button.Classes.Contains(ToolbarBarPresenter.IconsOnlyClass);
-                    bool wasSquare = button.Classes.Contains(WorkspaceIcons.SquareClass);
                     // An action the view keeps under More returns to the bar only with its words; the bar's own actions may be symbols.
                     bool symbol = WorkViewGate.Visible(button, page.CurrentWorkView);
                     try
                     {
                         if (ToolbarBarPresenter.IsLabelled(button))
-                        {
                             button.Classes.Set(ToolbarBarPresenter.IconsOnlyClass, symbol);
-                            button.Classes.Set(WorkspaceIcons.SquareClass, symbol);
-                        }
                         button.IsVisible = true;
                         button.Measure(Size.Infinity);
                         double cost = button.DesiredSize.Width + (page.SelectionMoreIds.Count == 1 ? -more.DesiredSize.Width : actions.Spacing);
@@ -116,7 +138,6 @@ public sealed class MediaPageSelectionLayoutTests
                     {
                         button.IsVisible = false;
                         button.Classes.Set(ToolbarBarPresenter.IconsOnlyClass, hadIconLabel);
-                        button.Classes.Set(WorkspaceIcons.SquareClass, wasSquare);
                     }
                 }
             }
@@ -131,9 +152,24 @@ public sealed class MediaPageSelectionLayoutTests
             {
                 Resize(width);
                 string[] inline = Visible();
+                if (width == 1920) labelledTagsWidth = tags.Bounds.Width;
                 CheckActions(priority);
+                if (width == 800)
+                {
+                    Assert.True(tags.IsEffectivelyVisible);
+                    IconLabel content = Assert.Single(tags.GetVisualDescendants().OfType<IconLabel>());
+                    Assert.True(content.Label.IsEffectivelyVisible);
+                    Assert.Equal(CommandCatalog.Label("media.tags.edit"), content.Label.Text);
+                }
                 fromWide.Add(width, (row.Bounds.Width, inline));
             }
+            // Probe the transition from labelled to compact before the action itself moves into More.
+            for (int width = 340; width <= 650 && !sawCompactTags; width += 8)
+            {
+                Resize(width);
+                CheckActions(priority);
+            }
+            Assert.True(sawCompactTags);
             Assert.True(fromWide[800].Actions.Length > 2);
             Assert.True(fromWide[1280].Actions.Length >= fromWide[800].Actions.Length);
             Assert.Equal(priority.Length + secondary.Length + 1, fromWide[1920].Actions.Length);

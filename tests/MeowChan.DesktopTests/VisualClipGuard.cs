@@ -26,6 +26,11 @@ internal static class VisualClipGuard
             if (!Shown(visual)) return;
 
             bool scrollViewport = visual is ScrollContentPresenter;
+            if (visual is Control button && ToolbarMinimumWidth(button) is > 0 and var minimumWidth)
+            {
+                double deficit = Math.Max(minimumWidth - button.Bounds.Width, WorkspaceMetrics.InputHeight - button.Bounds.Height);
+                if (deficit > Tolerance) report(new(Path(button), "Werkzeugleistenbutton unter Mindestmaß", deficit));
+            }
             if (visual is Control control && IsSubject(control) && InWindow(control) is { } bounds)
             {
                 if (!insideScrollContent) CheckBounds(control, bounds, visibleArea);
@@ -80,6 +85,31 @@ internal static class VisualClipGuard
     }
 
     private static bool Shown(Visual visual) => visual.IsVisible && visual.Opacity > 0;
+
+    private static double ToolbarMinimumWidth(Control control)
+    {
+        if (control.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass)) return 0;
+        if (control is SplitButton split)
+            return WorkspaceMetrics.InputHeight + (split.Flyout == null ? 0 : WorkspaceMetrics.SplitMenuWidth);
+        if (control is not Button button) return 0;
+        if (button.TemplatedParent is SplitButton owner)
+            return owner.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass) ? 0
+                : button.Name == "PART_SecondaryButton" ? WorkspaceMetrics.SplitMenuWidth : WorkspaceMetrics.InputHeight;
+
+        bool toolbar = button.GetVisualParent() is ActionToolBarPanel or SidebarToggleGroup
+            || button.TemplatedParent is ActionToolBar
+            || button.Classes.Contains("gallery-toolbar-action") || button.Classes.Contains("split-main") || button.Classes.Contains("split-menu")
+            || button.Classes.Contains("bar-icons-only") || button.Classes.Contains("bar-label-compact")
+            || button is DropDownButton
+            || button.GetVisualAncestors().Any(ancestor => ancestor is TaggingControlRow or TaggingHeader
+                || ancestor.Name is "MediaSelectionRow" or "BooruPageToolbar");
+        if (!toolbar) return 0;
+        bool compactMenu = button.GetVisualDescendants().Any(visual =>
+            visual is IconGlyph { Name: "PART_FlyoutChevron", IsVisible: true, SlotSize: WorkspaceMetrics.ChevronCompact }
+            || visual is IconLabel { ReserveCompactMenuSlots: true } label && label.Children.Count > 2 && !label.Label.IsVisible
+                && label.Children[2] is IconGlyph { IsVisible: true, Role: WorkspaceIcons.ChevronDown or WorkspaceIcons.ChevronUp });
+        return WorkspaceMetrics.InputHeight + (compactMenu ? WorkspaceMetrics.ChevronCompact : 0);
+    }
 
     private static bool IsSubject(Control control) => control.Bounds.Width > 0 && control.Bounds.Height > 0
         && (control is TextBlock text ? !string.IsNullOrEmpty(text.Text) || text.Inlines?.Count > 0

@@ -1844,7 +1844,7 @@
     <Style Selector="Button.icon-only, ToggleButton.icon-only">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Width" Value="{DynamicResource Workspace.Size.Input}" /><Setter Property="Height" Value="{DynamicResource Workspace.Size.Input}" />
-        <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" /><Setter Property="Padding" Value="0" />
+        <Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.Input}" /><Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" /><Setter Property="Padding" Value="0" />
         <Setter Property="HorizontalAlignment" Value="Left" />
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
@@ -2024,7 +2024,7 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Height" Value="{DynamicResource Workspace.Size.Control}" /><Setter Property="MinHeight" Value="0" />
+        <Setter Property="Height" Value="{DynamicResource Workspace.Size.Control}" /><Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" /><Setter Property="FontWeight" Value="Normal" />
@@ -2035,7 +2035,7 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
     <Style Selector="Button.split-menu">
-        <Setter Property="Width" Value="{DynamicResource Workspace.Size.SplitMenu}" /><Setter Property="MinWidth" Value="0" /><Setter Property="Padding" Value="0" />
+        <Setter Property="Width" Value="{DynamicResource Workspace.Size.SplitMenu}" /><Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.SplitMenu}" /><Setter Property="Padding" Value="0" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlEnd}" /><Setter Property="Margin" Value="-1,0,0,0" />
     </Style>
     <Style Selector="Button.split-main:pointerover, ToggleButton.split-main:pointerover, ToggleButton.split-main:checked, Button.split-menu:pointerover, Button.split-menu:focus-visible, Button.split-menu:pressed">
@@ -2723,7 +2723,7 @@
 
     <Style Selector="Button.icon-square">
         <Setter Property="Width" Value="{DynamicResource Workspace.Size.Input}" /><Setter Property="Height" Value="{DynamicResource Workspace.Size.Input}" />
-        <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" />
+        <Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.Input}" /><Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
         <Setter Property="Padding" Value="0" /><Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.panel-close">
@@ -2785,6 +2785,7 @@
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.split-main, ToggleButton.split-main">
+        <Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.Input}" />
         <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.SplitMain}" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlStart}" />
     </Style>
@@ -2875,6 +2876,20 @@
     <Style Selector="Button.bar-flat.icon-square:not(:in-overflow)">
         <Setter Property="Padding" Value="0" />
     </Style>
+    <Style Selector="ursa|ToolBar > :is(Button):not(:in-overflow)">
+        <Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.Input}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
+    </Style>
+    <Style Selector="ursa|ToolBar /template/ ToggleButton#button">
+        <Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.Input}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
+    </Style>
+    <Style Selector="ursa|ToolBar > :is(Button).icon-only:not(:in-overflow),
+                     ursa|ToolBar > :is(Button).icon-square:not(:in-overflow),
+                     :is(DropDownButton).icon-only, :is(DropDownButton).icon-square">
+        <Setter Property="Width" Value="{x:Static x:Double.NaN}" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
     <!-- The Booru toolbar measures these text actions to decide when they enter the overflow menu. -->
     <Style Selector="Button.booru-search-action">
         <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.Button}" />
@@ -2885,6 +2900,10 @@
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="Padding" Value="8,4" /><Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" />
         <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="SplitButton.icon-square:not(:in-overflow)">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
     </Style>
     <Style Selector="ursa|ToolBar > Button:not(.bar-button):not(.primary):not(.help-round):not(.segment):not(.media-control):not(:in-overflow) /template/ ContentPresenter#PART_ContentPresenter, ursa|ToolBar > ToggleButton:not(.filter-toggle):not(.bar-button):not(.primary):not(.help-round):not(.segment):not(.media-control):not(:in-overflow) /template/ ContentPresenter#PART_ContentPresenter, :is(Button).bar-flat:not(:in-overflow) /template/ ContentPresenter#PART_ContentPresenter, ursa|ToolBar > SplitButton:not(:in-overflow) /template/ Button /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
@@ -2906,8 +2925,17 @@
     </Style>
     <!-- R15: a bar set to "icons only" (Customize toolbar…) hides the text beside the icon of its icon-and-text buttons (ToolbarBarPresenter);
          under "More" (:in-overflow) the entry keeps its text. A button without an icon in front of its text is never given this class. -->
-    <Style Selector="Button.bar-icons-only:not(:in-overflow) StackPanel > TextBlock,
-                     ToggleButton.bar-icons-only:not(:in-overflow) StackPanel > TextBlock,
+    <Style Selector=":is(Button).bar-icons-only:not(:in-overflow), :is(Button).bar-label-compact:not(:in-overflow)">
+        <Setter Property="Width" Value="{x:Static x:Double.NaN}" />
+        <Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.Input}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector=":is(Button).bar-icons-only:not(:in-overflow) controls|IconLabel,
+                     :is(Button).bar-label-compact:not(:in-overflow) controls|IconLabel">
+        <Setter Property="ReserveCompactMenuSlots" Value="True" />
+    </Style>
+    <Style Selector=":is(Button).bar-icons-only:not(:in-overflow) StackPanel > TextBlock,
                      :is(Button).bar-icons-only:not(:in-overflow) controls|IconLabel > TextBlock,
                      :is(Button).bar-label-compact:not(:in-overflow) StackPanel > TextBlock,
                      :is(Button).bar-label-compact:not(:in-overflow) controls|IconLabel > TextBlock">
@@ -3554,6 +3582,7 @@
     </Style>
     <Style Selector="Button.icon-square.tag-pill-remove">
         <Setter Property="Width" Value="{DynamicResource Workspace.Size.TagPill}" /><Setter Property="Height" Value="{DynamicResource Workspace.Size.TagPill}" />
+        <Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.TagPill}" /><Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.TagPill}" />
         <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="BorderThickness" Value="0,1,1,1" />

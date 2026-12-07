@@ -5,7 +5,10 @@
         <ResourceInclude Source="avares://MeowChan/Desktop/Theming/Controls/FlyoutButtons.axaml" />
         <ResourceDictionary>
             <ControlTheme x:Key="{x:Type DropDownButton}" TargetType="DropDownButton"
-                          BasedOn="{StaticResource {x:Type Button}}" />
+                          BasedOn="{StaticResource {x:Type Button}}">
+                <Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.Input}" />
+                <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
+            </ControlTheme>
         </ResourceDictionary>
     </ResourceDictionary.MergedDictionaries>
     <!-- Adapted from Semi.Avalonia 12.1.0.2 (MIT, Copyright (c) 2022 IRIHI Technology).
