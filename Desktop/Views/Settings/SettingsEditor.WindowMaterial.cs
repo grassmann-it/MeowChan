@@ -16,6 +16,8 @@ public partial class SettingsEditor
     private int _windowMaterialOpacity = OpacityDefault;
     private WindowMaterialZones _windowMaterialZones = DefaultZones;
     private bool _windowMaterialGrain = GrainDefault;
+    private bool _windowMaterialPauseDuringActivity = true;
+    private int _windowMaterialRestoreDelayMs = RestoreDelayDefault;
     private bool _disableEffectsOnBatteryOrRdp = DisableOnBatteryOrRdpDefault;
     private WindowMaterialState _windowMaterialState = WindowMaterialState.Opaque;
     private WindowMaterialTint _windowMaterialTint;
@@ -58,7 +60,7 @@ public partial class SettingsEditor
         get => _windowMaterialOpacity;
         set
         {
-            int next = SliderPercent(value, OpacityMinimum, OpacityMaximum, OpacityDefault);
+            int next = SliderInteger(value, OpacityMinimum, OpacityMaximum, OpacityDefault);
             if (_windowMaterialOpacity == next) return;
             SetField(ref _windowMaterialOpacity, next, nameof(WindowMaterialOpacity));
             Raise([nameof(WindowMaterialOpacityHint), nameof(WindowMaterialOpacityDisplayText)]);
@@ -73,6 +75,30 @@ public partial class SettingsEditor
         {
             if (_windowMaterialGrain == value) return;
             SetField(ref _windowMaterialGrain, value, nameof(WindowMaterialGrain));
+            UpdateWindowMaterialPreview();
+        }
+    }
+
+    public bool WindowMaterialPauseDuringActivity
+    {
+        get => _windowMaterialPauseDuringActivity;
+        set
+        {
+            if (_windowMaterialPauseDuringActivity == value) return;
+            SetField(ref _windowMaterialPauseDuringActivity, value, nameof(WindowMaterialPauseDuringActivity));
+            UpdateWindowMaterialPreview();
+        }
+    }
+
+    public double WindowMaterialRestoreDelayMs
+    {
+        get => _windowMaterialRestoreDelayMs;
+        set
+        {
+            int next = SliderInteger(value, RestoreDelayMinimum, RestoreDelayMaximum, RestoreDelayDefault);
+            if (_windowMaterialRestoreDelayMs == next) return;
+            SetField(ref _windowMaterialRestoreDelayMs, next, nameof(WindowMaterialRestoreDelayMs));
+            Raise([nameof(WindowMaterialRestoreDelayDisplayText)]);
             UpdateWindowMaterialPreview();
         }
     }
@@ -132,7 +158,7 @@ public partial class SettingsEditor
         }
     }
 
-    private static int SliderPercent(double value, int minimum, int maximum, int fallback) =>
+    private static int SliderInteger(double value, int minimum, int maximum, int fallback) =>
         double.IsFinite(value) ? (int)Math.Round(Math.Clamp(value, minimum, maximum)) : fallback;
 
     public static double WindowMaterialOpacityMinimum => OpacityMinimum;
@@ -154,12 +180,17 @@ public partial class SettingsEditor
     public string WindowMaterialOpacityDisplayText => Texts.T("theme.colors.picker.percent", _windowMaterialOpacity);
     public string WindowMaterialGrainLabel => Texts.T(MaterialText + "grain");
     public string WindowMaterialGrainHint => Texts.T(MaterialText + "grainHint");
+    public static double WindowMaterialRestoreDelayMinimum => RestoreDelayMinimum;
+    public static double WindowMaterialRestoreDelayMaximum => RestoreDelayMaximum;
+    public string WindowMaterialPauseDuringActivityLabel => Texts.T(MaterialText + "pauseDuringActivity");
+    public string WindowMaterialRestoreDelayLabel => Texts.T(MaterialText + "restoreDelay");
+    public string WindowMaterialRestoreDelayDisplayText => Texts.T(MaterialText + "milliseconds", _windowMaterialRestoreDelayMs);
     public string WindowMaterialStatus => WindowMaterialTexts.Status(WindowMaterialDraft, _windowMaterialState, _windowMaterialTint);
     public string WindowMaterialDemoLabel => Texts.T(MaterialText + "demo");
 
     internal WindowMaterialPreferences WindowMaterialDraft =>
         new(Parse(SelectedWindowMaterial?.Value ?? _config.WindowMaterial), _windowMaterialOpacity, _windowMaterialGrain,
-            _disableEffectsOnBatteryOrRdp, _windowMaterialZones);
+            _disableEffectsOnBatteryOrRdp, _windowMaterialZones, _windowMaterialPauseDuringActivity, _windowMaterialRestoreDelayMs);
 
     private void LoadWindowMaterialDraft(Config config)
     {
@@ -168,6 +199,8 @@ public partial class SettingsEditor
         SetWindowMaterialZones(config.WindowMaterialZoneMask);
         WindowMaterialOpacity = config.WindowMaterialOpacity;
         WindowMaterialGrain = config.WindowMaterialGrain;
+        WindowMaterialPauseDuringActivity = config.WindowMaterialPauseDuringActivity;
+        WindowMaterialRestoreDelayMs = config.WindowMaterialRestoreDelayMs;
         DisableEffectsOnBatteryOrRdp = config.DisableEffectsOnBatteryOrRdp;
     }
 
@@ -194,7 +227,8 @@ public partial class SettingsEditor
             nameof(WindowMaterialZonesLabel), nameof(WindowMaterialZonesHint), nameof(WindowMaterialTitleBarLabel), nameof(WindowMaterialNavigationLabel),
             nameof(WindowMaterialDocksLabel), nameof(WindowMaterialPopupsLabel), nameof(WindowMaterialSettingsAndAboutLabel),
             nameof(WindowMaterialOpacityLabel), nameof(WindowMaterialOpacityHint), nameof(WindowMaterialOpacityDisplayText), nameof(WindowMaterialGrainLabel),
-            nameof(WindowMaterialGrainHint),
+            nameof(WindowMaterialGrainHint), nameof(WindowMaterialPauseDuringActivityLabel), nameof(WindowMaterialRestoreDelayLabel),
+            nameof(WindowMaterialRestoreDelayDisplayText),
             nameof(WindowMaterialStatus), nameof(WindowMaterialDemoLabel)]);
         _windowMaterialDemo?.RefreshLabels();
     }

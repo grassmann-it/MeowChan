@@ -10,6 +10,7 @@ public partial class Config
     private string _windowMaterial = nameof(Desktop.WindowMaterialMode.Off);
     private int _windowMaterialOpacity = Desktop.WindowMaterialPreferences.OpacityDefault;
     private Desktop.WindowMaterialZones _windowMaterialZones = Desktop.WindowMaterialPreferences.DefaultZones;
+    private int _windowMaterialRestoreDelayMs = Desktop.WindowMaterialPreferences.RestoreDelayDefault;
 
     [JsonConverter(typeof(DesktopPreferenceStringConverter))]
     public string WindowMaterial
@@ -37,6 +38,15 @@ public partial class Config
     // The pre-release WindowMaterialTint key mixed in the accent. It is no longer read;
     // WindowMaterialOpacity remains the persisted tint strength so existing choices survive.
     public bool WindowMaterialGrain { get; set; } = Desktop.WindowMaterialPreferences.GrainDefault;
+    public bool WindowMaterialPauseDuringActivity { get; set; } = true;
+
+    [JsonConverter(typeof(WindowMaterialRestoreDelayConverter))]
+    public int WindowMaterialRestoreDelayMs
+    {
+        get => _windowMaterialRestoreDelayMs;
+        set => _windowMaterialRestoreDelayMs = Math.Clamp(value, Desktop.WindowMaterialPreferences.RestoreDelayMinimum,
+            Desktop.WindowMaterialPreferences.RestoreDelayMaximum);
+    }
 }
 
 internal sealed class WindowMaterialOpacityConverter : JsonConverter<int>
@@ -47,6 +57,19 @@ internal sealed class WindowMaterialOpacityConverter : JsonConverter<int>
         if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value)) return value;
         reader.Skip();
         return Desktop.WindowMaterialPreferences.OpacityDefault;
+    }
+
+    public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) => writer.WriteNumberValue(value);
+}
+
+internal sealed class WindowMaterialRestoreDelayConverter : JsonConverter<int>
+{
+    public override bool HandleNull => true;
+    public override int Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value)) return value;
+        reader.Skip();
+        return Desktop.WindowMaterialPreferences.RestoreDelayDefault;
     }
 
     public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) => writer.WriteNumberValue(value);

@@ -173,6 +173,7 @@ public partial class MainWindow : Window
             InitializeClipboardMonitor();
             InitializeUrlDrop();
             InitializeHiddenShell();
+            InitializeWindowMaterialActivity();
             Opened += OnMainWindowOpened;
             UpdateInteractionState();
             UpdateWindowMaterial();

@@ -476,7 +476,10 @@ internal sealed class GalleryFilmstrip : Border
     private void ScrollByUser(double offset)
     {
         _followCurrent = false;
+        double before = _offset;
         ScrollTo(offset);
+        if (before != _offset && TopLevel.GetTopLevel(this) is MainWindow window)
+            window.ReportWindowMaterialScroll(this, new Vector(_offset - before, 0));
     }
 
     private void SetHovered(int index)

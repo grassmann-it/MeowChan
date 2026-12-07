@@ -154,6 +154,8 @@ public sealed class WindowMaterialTests
         Assert.Equal("Off", config.WindowMaterial);
         Assert.False(WindowMaterialPreferences.FromConfig(config).WantsBackdrop);
         Assert.Equal(WindowMaterialPreferences.OpacityDefault, config.WindowMaterialOpacity);
+        Assert.True(config.WindowMaterialPauseDuringActivity);
+        Assert.Equal(WindowMaterialPreferences.RestoreDelayDefault, config.WindowMaterialRestoreDelayMs);
         Assert.True(config.WindowMaterialGrain);
         Assert.True(config.DisableEffectsOnBatteryOrRdp);
         Assert.Equal(WindowMaterialZones.TitleBar | WindowMaterialZones.Navigation | WindowMaterialZones.Popups,
@@ -197,7 +199,7 @@ public sealed class WindowMaterialTests
     public void MaterialSurvivesAllConfigCopiesAndPortableExport()
     {
         var expected = new WindowMaterialPreferences(WindowMaterialMode.Blur, 87, true, false,
-            WindowMaterialZones.Docks | WindowMaterialZones.SettingsAndAbout);
+            WindowMaterialZones.Docks | WindowMaterialZones.SettingsAndAbout, PauseDuringActivity: false, RestoreDelayMs: 650);
         Config source = new();
         expected.ApplyTo(source);
         Config fullCopy = new(), settingsCopy = new();
@@ -727,6 +729,21 @@ public sealed class WindowMaterialEditorTests
             Assert.Same(chromeBrush, dock.Background);
             Assert.Same(chromeBrush, settings.Background);
             Assert.Same(bodyBrush, content.Background);
+
+            material.Update(preferences, activityPause: WindowMaterialPause.Scrolling);
+            Assert.Equal(new WindowMaterialState(WindowTransparencyLevel.None, Pause: WindowMaterialPause.Scrolling), material.State);
+            Assert.Equal([WindowTransparencyLevel.None], window.TransparencyLevelHint);
+            Assert.Equal(bodyBrush.Color, Assert.IsType<SolidColorBrush>(title.Background).Color);
+            Assert.Same(title.Background, navigation.Background);
+            Assert.Same(bodyBrush, root.Background);
+            Assert.Same(bodyBrush, content.Background);
+
+            material.Update(preferences with { PauseDuringActivity = false }, activityPause: WindowMaterialPause.Playback);
+            window.PlatformImpl!.TransparencyLevelChanged!(WindowTransparencyLevel.AcrylicBlur);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(WindowMaterialPause.None, material.State.Pause);
+            Assert.Equal(WindowTransparencyLevel.AcrylicBlur, material.WindowLevel);
+            Assert.IsType<DrawingBrush>(title.Background);
 
             material.Update(preferences with { Zones = WindowMaterialZones.Docks | WindowMaterialZones.SettingsAndAbout, Grain = false },
                 WindowMaterialZones.Docks);

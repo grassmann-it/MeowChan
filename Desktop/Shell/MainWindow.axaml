@@ -189,7 +189,10 @@
         <!-- Reveal the floating title bar at the top edge in fullscreen and media focus mode. -->
         <Border x:Name="MediaFocusHeaderStrip" Grid.RowSpan="2" Height="6" VerticalAlignment="Top" IsVisible="False" ZIndex="119"
                 Background="Transparent" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="0,2,0,0" Opacity="0.7" />
-        <Grid x:Name="WorkspacePages" Grid.Row="1" RowDefinitions="Auto,Auto,*" Background="{DynamicResource Workspace.Background}">
+        <!-- Keep the opaque canvas outside the scrolling trees. Only the Settings page can expose material here. -->
+        <Border x:Name="WorkspacePageBackdrop" Grid.Row="1" Background="{DynamicResource Workspace.Background}"
+                IsHitTestVisible="False" />
+        <Grid x:Name="WorkspacePages" Grid.Row="1" RowDefinitions="Auto,Auto,*" ClipToBounds="True">
         <controls:WorkspaceBanner Grid.Row="0" x:Name="ShellActionErrorBanner" Type="Error" ShowSeverityIcon="True" IsVisible="False" Margin="12,8,12,0">
             <Grid ColumnDefinitions="*,Auto">
                 <Grid x:Name="ShellFeedbackLayout" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="{StaticResource Workspace.Space.4}">
@@ -1089,11 +1092,11 @@
         <!-- Status: the Statistics and Diagnostics segments (Views/Status/StatusPage). -->
         <ContentControl Grid.Row="2" x:Name="StatusPageHost" IsVisible="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
         <ContentControl Grid.Row="2" x:Name="RulesPageHost" IsVisible="False" />
-        <ContentControl Grid.Row="2" x:Name="ArchivePageHost" IsVisible="False" />
-        <ContentControl Grid.Row="2" x:Name="MediaPageHost" IsVisible="False" />
-        <ContentControl Grid.Row="2" x:Name="BooruPageHost" IsVisible="False" />
+        <ContentControl Grid.Row="2" x:Name="ArchivePageHost" IsVisible="False" ClipToBounds="True" />
+        <ContentControl Grid.Row="2" x:Name="MediaPageHost" IsVisible="False" ClipToBounds="True" />
+        <ContentControl Grid.Row="2" x:Name="BooruPageHost" IsVisible="False" ClipToBounds="True" />
         <ContentControl Grid.Row="2" x:Name="SourcesPageHost" IsVisible="False" />
-        <ContentControl Grid.Row="2" x:Name="TaggingPageHost" IsVisible="False" />
+        <ContentControl Grid.Row="2" x:Name="TaggingPageHost" IsVisible="False" ClipToBounds="True" />
         </Grid>
         <Border x:Name="WorkspaceNavigation" Grid.Row="2" Classes="shell-bar footer-band" BorderThickness="0,1,0,0" Padding="12,0" Focusable="True">
             <Grid x:Name="WorkspaceBandGrid" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
@@ -1151,8 +1154,9 @@
             </ComboBox>
             </Grid>
         </Border>
-        <ContentControl x:Name="ReaderHost" Grid.Row="1" Grid.RowSpan="2" IsVisible="False" Background="{DynamicResource Workspace.Background}" />
-        <ContentControl x:Name="GalleryHost" Grid.Row="1" Grid.RowSpan="2" IsVisible="False"
+        <ContentControl x:Name="ReaderHost" Grid.Row="1" Grid.RowSpan="2" IsVisible="False" ClipToBounds="True"
+                        Background="{DynamicResource Workspace.Background}" />
+        <ContentControl x:Name="GalleryHost" Grid.Row="1" Grid.RowSpan="2" IsVisible="False" ClipToBounds="True"
                         Background="{DynamicResource Workspace.Background}" />
         <feedback:ToastHost x:Name="WorkspaceToasts" Grid.Row="1" ZIndex="100" />
         <!-- Drop feedback only (MainWindow.DragDrop.cs). It is not hit-testable, so the control below

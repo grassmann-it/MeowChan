@@ -282,6 +282,7 @@ public sealed class SettingsTransferTests
     [InlineData(nameof(Config.ViewerBackdropCacheEntries), Config.ViewerBackdropCacheEntriesMinimum, Config.ViewerBackdropCacheEntriesMaximum)]
     [InlineData(nameof(Config.ViewerBackdropIntensityPercent), Config.ViewerBackdropIntensityPercentMinimum, Config.ViewerBackdropIntensityPercentMaximum)]
     [InlineData(nameof(Config.WindowMaterialOpacity), WindowMaterialPreferences.OpacityMinimum, WindowMaterialPreferences.OpacityMaximum)]
+    [InlineData(nameof(Config.WindowMaterialRestoreDelayMs), WindowMaterialPreferences.RestoreDelayMinimum, WindowMaterialPreferences.RestoreDelayMaximum)]
     [InlineData(nameof(Config.PageHeaderTitleMinWidth), Config.PageHeaderTitleMinWidthMinimum, Config.PageHeaderTitleMinWidthMaximum)]
     public void StrictImportValidatesTheRawNumberAtBothBounds(string key, int minimum, int maximum)
     {

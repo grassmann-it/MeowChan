@@ -3039,6 +3039,8 @@ namespace MeowChan
                 WindowMaterialZones = WindowMaterialZones,
                 WindowMaterialOpacity = WindowMaterialOpacity,
                 WindowMaterialGrain = WindowMaterialGrain,
+                WindowMaterialPauseDuringActivity = WindowMaterialPauseDuringActivity,
+                WindowMaterialRestoreDelayMs = WindowMaterialRestoreDelayMs,
                 UseSystemAccent = UseSystemAccent,
                 UseSystemFont = UseSystemFont,
                 GalleryStatusDwellMs = GalleryStatusDwellMs,
@@ -3573,6 +3575,8 @@ namespace MeowChan
             WindowMaterialZones = source.WindowMaterialZones;
             WindowMaterialOpacity = source.WindowMaterialOpacity;
             WindowMaterialGrain = source.WindowMaterialGrain;
+            WindowMaterialPauseDuringActivity = source.WindowMaterialPauseDuringActivity;
+            WindowMaterialRestoreDelayMs = source.WindowMaterialRestoreDelayMs;
             UseSystemAccent = source.UseSystemAccent;
             UseSystemFont = source.UseSystemFont;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;
@@ -3996,6 +4000,8 @@ namespace MeowChan
             WindowMaterialZones = source.WindowMaterialZones;
             WindowMaterialOpacity = source.WindowMaterialOpacity;
             WindowMaterialGrain = source.WindowMaterialGrain;
+            WindowMaterialPauseDuringActivity = source.WindowMaterialPauseDuringActivity;
+            WindowMaterialRestoreDelayMs = source.WindowMaterialRestoreDelayMs;
             UseSystemAccent = source.UseSystemAccent;
             UseSystemFont = source.UseSystemFont;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;
