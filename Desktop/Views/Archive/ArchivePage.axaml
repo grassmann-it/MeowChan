@@ -873,6 +873,7 @@
                             </TabControl>
                         </controls:PageHeader>
                     </controls:HeaderBar>
+                    <Grid x:Name="ReaderToolbarRow" ColumnDefinitions="*">
                     <desktop:ActionToolBar x:Name="ReaderToolbar" AutomationProperties.AutomationId="ReaderToolbar" PrioritizedOverflow="True">
                         <desktop:ActionToolBar.Styles>
                             <Style Selector="ursa|ToolBar#ReaderToolbar > :is(Button), ursa|ToolBar#ReaderToolbar > controls|SidebarToggleGroup > :is(ToggleButton)">
@@ -932,6 +933,7 @@
                         <ToggleButton x:Name="ReaderMediaSidebarToggle" wv:WorkViewElement.Id="reader.toolbar.media-sidebar" />
                     </controls:SidebarToggleGroup>
                     </desktop:ActionToolBar>
+                    </Grid>
                     <TextBlock x:Name="ReaderGroupAvailabilityMessage" wv:WorkViewElement.Id="reader.status.group-availability" IsVisible="False" TextWrapping="Wrap" />
                     <!-- F02: Find and Tags share ONE thread-tools row. Each group shows only while open; side by side they wrap (the tag group
                          to a second line) at narrow width. F17: no separate x; the Find and Tags buttons of the toolbar are toggles (active while their group is open, with an x inside) and close their own group.

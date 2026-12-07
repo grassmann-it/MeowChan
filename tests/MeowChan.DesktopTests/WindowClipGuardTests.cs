@@ -55,6 +55,106 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
     [MemberData(nameof(Viewports))]
     public void WorkspaceControlsFitInRussian(int width) => AuditViewport(width, "ru");
 
+    [Fact]
+    public void EmbeddedReaderKeepsItsToolbarAndOverflowReachableAcrossResizes() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        try
+        {
+            await WithSeededShellAsync(1280, "en", async (window, thread, _) =>
+            {
+                Click(Find<Button>(window, "ArchiveNavigationButton"));
+                Assert.Equal(WorkspacePage.Archive, window.SelectedPage);
+                ArchivePage archive = window.ArchivePage;
+                archive.ArchiveLayoutPreference = "List";
+                ListBox threads = Find<ListBox>(archive, "ArchiveThreads");
+                await BooruTestSupport.WaitAsync(() => !archive.IsBusy && threads.Items.Count > 0, "the populated archive list");
+                archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = false });
+                await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline);
+                await archive.MediaLoadTask.WaitAsync(Deadline);
+                Find<TabControl>(archive, "ArchiveContentTabs").SelectedIndex = 0;
+                ListBox posts = Find<ListBox>(archive, "ArchivePosts");
+                await BooruTestSupport.WaitAsync(() => posts.Items.Count > 0, "the archived posts");
+                posts.SelectedIndex = 0;
+
+                ActionToolBar bar = Find<ActionToolBar>(archive, "ReaderToolbar");
+                StackPanel header = Find<StackPanel>(archive, "ReaderHeaderRows");
+                Button copy = Find<Button>(archive, "ReaderCopyPostLink");
+                Button archiveMenu = Find<Button>(archive, "ArchiveReaderPageMenu");
+                output.WriteLine(TableHeader);
+                foreach (int width in new[] { 1280, 940, 760, 940, 1280 })
+                {
+                    BooruReviewTestPlatform.Resize(window, width);
+                    Layout(window);
+                    Assert.Equal(width, window.ClientSize.Width, precision: 1);
+                    Assert.True(archive.ReaderShowsPosts);
+                    Assert.True(bar.IsEffectivelyVisible && bar.Bounds.Width > 0);
+                    Assert.True(copy.IsVisible);
+                    ActionToolBarPanel inline = Assert.IsType<ActionToolBarPanel>(bar.DirectHost);
+                    ToggleButton more = Assert.IsType<ToggleButton>(bar.More);
+                    Panel menu = Assert.IsAssignableFrom<Panel>(bar.OverflowHost);
+                    Control[] direct = inline.Children.Where(item => item.IsEffectivelyVisible).ToArray();
+                    Control[] entries = menu.Children.Where(item => item.IsVisible).ToArray();
+                    Assert.NotEmpty(direct);
+                    Assert.InRange(bar.LabelDecisionWidth, inline.Bounds.Width - 1, inline.Bounds.Width + 1);
+                    Assert.Equal(entries.Length, bar.OverflowCount);
+                    Assert.Equal(entries.Length > 0, more.IsEffectivelyVisible);
+                    Assert.All(bar.GeneratedItems.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item)),
+                        item => Assert.NotEqual(direct.Contains(item), entries.Contains(item)));
+
+                    if (width is 760 or 940)
+                    {
+                        Assert.True(more.IsEffectivelyVisible);
+                        Assert.Contains(copy, entries);
+                        Assert.Contains(archiveMenu, entries);
+                    }
+                    else Assert.Contains(copy, direct);
+
+                    Assert.All(direct.Append(more).Where(item => item.IsEffectivelyVisible), item =>
+                    {
+                        Point origin = Assert.IsType<Point>(item.TranslatePoint(default, header));
+                        Assert.True(item.Bounds.Width > 0 && item.Bounds.Height > 0, item.Name);
+                        Assert.InRange(origin.X, -1, header.Bounds.Width);
+                        Assert.InRange(origin.X + item.Bounds.Width, origin.X, header.Bounds.Width + 1);
+                    });
+                    CheckClips("Posts");
+                    if (more.IsEffectivelyVisible)
+                    {
+                        Popup popup = Assert.IsAssignableFrom<Panel>(more.Parent).Children.OfType<Popup>().Single();
+                        ContextGestures.Click(more);
+                        try
+                        {
+                            Assert.True(popup.IsOpen);
+                            Assert.Equal(direct, inline.Children.Where(item => item.IsEffectivelyVisible));
+                            Assert.Equal(entries, menu.Children.Where(item => item.IsEffectivelyVisible));
+                            Assert.All(entries, item => Assert.True(item.Bounds.Width > 0 && item.Bounds.Height > 0, item.Name));
+                            CheckClips("Posts · Werkzeugleistenmenü offen");
+                        }
+                        finally { more.IsChecked = false; }
+                    }
+
+                    void CheckClips(string state)
+                    {
+                        List<string> findings = [];
+                        VisualClipGuard.Inspect(window, finding =>
+                        {
+                            if (finding.Path.Contains("/ReaderToolbar/", StringComparison.Ordinal))
+                                findings.Add(VisualClipGuard.TableRow("Archiv", state, width, "en", finding));
+                        });
+                        Assert.True(findings.Count == 0, TableHeader + "\n" + string.Join("\n", findings));
+                        output.WriteLine($"| Archiv | {state} | {width} | en | ReaderToolbar | OK | 0 |");
+                    }
+                }
+            }, withPostLinks: true);
+        }
+        finally
+        {
+            Texts.Initialize();
+            Texts.SetLanguage(previousLanguage);
+        }
+    }, timeout: CaseDeadline);
+
     [Theory]
     [InlineData(640)]
     [InlineData(800)]
@@ -179,17 +279,19 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
     }, timeout: CaseDeadline);
 
     private static async Task WithSeededShellAsync(int width, string language,
-        Func<MainWindow, ArchivedThreadView, MediaAssetSnapshot, Task> exercise)
+        Func<MainWindow, ArchivedThreadView, MediaAssetSnapshot, Task> exercise, bool withPostLinks = false)
     {
         using TempDirectory temp = new();
         string root = Path.GetFullPath(temp.Path);
         string profile = Path.Combine(root, "profile");
-        using var media = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false);
+        ResourceId? resource = withPostLinks ? new ResourceId("4chan", "g", "42") : null;
+        using var media = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false, resource: resource);
         ArchivedThreadView fixture = RateAndTagWindowFixture.View(media);
         const string title = "Ein langer Titel im Archiv · A long archived thread title · Длинный заголовок архивной темы";
         var posts = fixture.GetPosts().Concat(Enumerable.Range(45, 72).Select(number =>
             new CapturedPost(number.ToString(), number, PostFieldPresence.All, Html: "Fixture post")));
-        ArchivedThreadView thread = new(fixture.Summary with { Title = title, PostCount = 74 }, posts, [media.Directory]);
+        string url = withPostLinks ? "https://boards.4chan.org/g/thread/42" : fixture.Summary.Url;
+        ArchivedThreadView thread = new(fixture.Summary with { Title = title, PostCount = 74, Url = url }, posts, [media.Directory]);
         new Config
         {
             DownloadPath = Path.Combine(root, "downloads"), FirstRunSetupVersion = 1, DownloadsPaused = true,
