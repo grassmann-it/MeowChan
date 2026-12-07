@@ -57,7 +57,7 @@ public sealed partial class MediaPage : UserControl
     private readonly Button _refresh = new() { Name = "MediaRefresh" };
     // The saved ratings live with the media: the dialog that lists and removes them opens from here (it used to sit on Diagnostics).
     private readonly TextBlock _status = new() { Name = "MediaStatus", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-    private readonly ListBox _grid = new()
+    private readonly ListBox _grid = new MediaLibraryGrid()
     {
         Name = "MediaGrid", SelectionMode = SelectionMode.Multiple, Classes = { "media-tile-grid" },
         Padding = new Thickness(WorkspaceMetrics.Space4)

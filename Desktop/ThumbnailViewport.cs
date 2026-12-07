@@ -14,16 +14,28 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal static class ThumbnailViewport
 {
-    internal static void Track(Control tile, Action<bool> setVisible)
+    internal static Action Track(Control tile, Action<bool> setVisible)
     {
         Rect? viewport = null;
         bool hostVisible = false;
         void Update() => setVisible(hostVisible && tile.IsEffectivelyVisible
             && viewport is { } area && new Rect(tile.Bounds.Size).Intersects(area));
 
-        tile.EffectiveViewportChanged += (_, e) => { viewport = e.EffectiveViewport; Update(); };
+        EventHandler<EffectiveViewportChangedEventArgs> viewportChanged = (_, e) => { viewport = e.EffectiveViewport; Update(); };
+        tile.EffectiveViewportChanged += viewportChanged;
         tile.DetachedFromVisualTree += (_, _) => viewport = null;
         TrackWindow(tile, visible => { hostVisible = visible; Update(); });
+        return ResetViewport;
+
+        void ResetViewport()
+        {
+            // A tile recycled in place can keep the same bounds even though it represents
+            // a new row. Request the next viewport from layout before leasing its preview.
+            viewport = null;
+            Update();
+            tile.EffectiveViewportChanged -= viewportChanged;
+            tile.EffectiveViewportChanged += viewportChanged;
+        }
     }
 
     internal static void TrackWindow(Control tile, Action<bool> setVisible)

@@ -626,6 +626,20 @@ internal sealed partial class MediaBadgeView : Control
     /// <summary>What this surface shows of the badges; used by the next <see cref="Apply(in MediaBadgeState, Size)"/>.</summary>
     internal MediaBadgeOptions Options { get => _options; set => _options = value; }
 
+    /// <summary>The parent gives the overlay the whole preview slot, including when its plan is empty.</summary>
+    internal bool FixedSlot
+    {
+        get;
+        init
+        {
+            field = value;
+            if (!value) return;
+            HorizontalAlignment = HorizontalAlignment.Stretch;
+            VerticalAlignment = VerticalAlignment.Stretch;
+            IsVisible = true;
+        }
+    }
+
     /// <summary>The plan that is drawn (tests and smokes).</summary>
     internal MediaBadgePlan Plan => _plan;
 
@@ -643,7 +657,7 @@ internal sealed partial class MediaBadgeView : Control
     /// Shows the badges of <paramref name="state"/> on a picture of this size. With <see cref="MediaBadgeAnchor.Slot"/> the corners follow
     /// <paramref name="slot"/> instead, and the view's own size is the slot's: the owner then arranges it on the whole slot, not on the picture.
     /// Nothing happens, and nothing is allocated, when state, sizes, options and the limits in force are the ones that are already drawn. A
-    /// picture that carries no badge hides the view.
+    /// picture that carries no badge leaves an empty drawing. A fixed slot keeps its layout size.
     /// </summary>
     internal void Apply(in MediaBadgeState state, Size picture, Size slot, in MediaBadgeOptions options)
     {
@@ -661,17 +675,24 @@ internal sealed partial class MediaBadgeView : Control
         _language = language;
         _plan = MediaBadgeLayout.Plan(state, picture, slot, options, limits);
         _texts = null;
-        Size area = MediaBadgeLayout.Area(picture, slot, options.Anchor);
-        bool usable = double.IsFinite(area.Width) && double.IsFinite(area.Height) && area.Width > 0 && area.Height > 0;
-        Width = usable ? area.Width : 0;
-        Height = usable ? area.Height : 0;
-        IsVisible = _plan.Badges.Length > 0;
+        if (!FixedSlot)
+        {
+            Size area = MediaBadgeLayout.Area(picture, slot, options.Anchor);
+            bool usable = double.IsFinite(area.Width) && double.IsFinite(area.Height) && area.Width > 0 && area.Height > 0;
+            Width = usable ? area.Width : 0;
+            Height = usable ? area.Height : 0;
+            IsVisible = _plan.Badges.Length > 0;
+        }
         InvalidateVisual();
         PlanChanged?.Invoke();
     }
 
     /// <summary>Takes the badges off (a recycled tile with no medium).</summary>
-    internal void Clear() => Apply(default, default, default, _options);
+    internal void Clear()
+    {
+        _pressed = null;
+        Apply(default, default, default, _options);
+    }
 
     /// <summary>The slot the plan was made for (the picture's size unless the anchor is the slot).</summary>
     internal Size Slot => _slot;

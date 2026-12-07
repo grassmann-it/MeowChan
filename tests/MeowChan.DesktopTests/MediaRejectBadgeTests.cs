@@ -238,8 +238,12 @@ public sealed class MediaRejectBadgeUnitTests : IDisposable
             Assert.Equal(0, taggingOpens);
 
             // Live refresh without rebinding removes the mark when unmarked.
+            Assert.True(view.Badges.IsMeasureValid);
+            Assert.True(check.IsMeasureValid);
             rejected.Remove(markedEntry);
             view.RefreshRejectBadge();
+            Assert.True(view.Badges.IsMeasureValid);
+            Assert.True(check.IsMeasureValid);
             Assert.False(view.Badges.State.Rejected);
             Assert.DoesNotContain(view.Badges.Plan.Badges, placed => placed.Badge.Id == MediaBadgeId.Rejected);
             Assert.DoesNotContain("In trash", AutomationProperties.GetName(view) ?? string.Empty, StringComparison.Ordinal);

@@ -45,6 +45,11 @@ internal sealed class MediaTileView : Grid
         } : null;
         if (_selectionRing != null) AutomationProperties.SetAccessibilityView(_selectionRing, AccessibilityView.Raw);
         _selectionCheck.HorizontalAlignment = HorizontalAlignment.Right;
+        if (Badges.FixedSlot)
+        {
+            _selectionCheck.Margin = new Thickness(0, CornerInset, CornerInset, 0);
+            _preview.InsetMark = _selectionCheck;
+        }
         UpdateSelectionInset();
         Badges.PlanChanged += UpdateSelectionInset;
         favorite.Classes.Add(QuietFavoriteClass);
@@ -208,7 +213,8 @@ internal sealed class MediaTileView : Grid
             if (placed.Badge.Corner == MediaBadgeCorner.TopRight)
                 reach = Math.Max(reach, Badges.Slot.Width - placed.Bounds.Left);
         double inset = reach > 0 ? reach + CornerGap : CornerInset;
-        if (_selectionCheck.Margin.Top != CornerInset || _selectionCheck.Margin.Right != inset)
+        if (Badges.FixedSlot) _preview.MarkEndInset = inset - CornerInset;
+        else if (_selectionCheck.Margin.Top != CornerInset || _selectionCheck.Margin.Right != inset)
             _selectionCheck.Margin = new Thickness(0, CornerInset, inset, 0);
     }
 }

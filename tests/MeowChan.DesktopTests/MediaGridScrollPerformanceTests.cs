@@ -29,6 +29,7 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
     // and dispatcher drain in the timed interval, so it has a 33 ms p95 budget.
     internal const double NativeStepP95Milliseconds = 16;
     private const double HeadlessStepP95Milliseconds = 33;
+    private const double MediaMeasureP95Milliseconds = 8;
     // Managed UI-thread bytes, averaged over the scroll. Skia pixel buffers and worker allocations are separate.
     private const long MaxMeanBytesPerStep = 512 * 1024;
 
@@ -37,6 +38,51 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
 
     [Fact]
     public void MediaGridReusesDecodedThumbnailsWithinViewportBudget() => Run(() => MeasureGrid(warmCache: true));
+
+    [Fact]
+    public void MediaGridRebindsMountedTilesAcrossDisjointViewports() => Run(() =>
+    {
+        MediaLibraryTileRow[] rows = Enumerable.Range(0, TileCount).Select(index => CreateRow(index, null)).ToArray();
+        MediaPage page = new(_ => throw new InvalidOperationException("The scroll fixture uses synthetic rows."))
+        {
+            IsAvailable = true,
+            TileThumbnailDecoder = (_, _) => Task.FromResult<Bitmap?>(null)
+        };
+        ListBox grid = page.Grid;
+        grid.ItemsSource = rows;
+        Window window = new() { Width = 1280, Height = 800, Content = page, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            grid.AutoScrollToSelectedItem = false;
+            grid.SelectedIndex = 0;
+            const int first = TileCount / 3, second = 2 * TileCount / 3;
+            grid.ScrollIntoView(first);
+            window.UpdateLayout();
+            MediaLibraryTileView[] mounted = grid.GetRealizedContainers()
+                .OfType<ListBoxItem>().Select(item => Assert.IsType<MediaLibraryTileView>(item.Presenter?.Child)).ToArray();
+            Assert.NotEmpty(mounted);
+            int detached = 0;
+            foreach (MediaLibraryTileView tile in mounted) tile.DetachedFromVisualTree += (_, _) => detached++;
+
+            grid.ScrollIntoView(second);
+            window.UpdateLayout();
+
+            Assert.Null(grid.ContainerFromIndex(first));
+            Assert.Equal(0, grid.SelectedIndex);
+            ListBoxItem target = Assert.IsType<ListBoxItem>(grid.ContainerFromIndex(second));
+            Assert.False(target.IsSelected);
+            Assert.Same(rows[second], target.DataContext);
+            Assert.Contains(mounted, tile => tile.DataContext is MediaLibraryTileRow row && row.Index >= second - MaxRealizedTiles);
+            Assert.Equal(0, detached);
+        }
+        finally
+        {
+            try { page.EndLifetime(); }
+            finally { window.Close(); }
+        }
+    });
 
     [Fact]
     public void ArchiveListKeepsScrollWorkWithinViewportBudget() => Run(() =>
@@ -180,6 +226,7 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             MediaTilePanel panel = Assert.IsType<MediaTilePanel>(grid.ItemsPanelRoot);
             ScrollResult result = MeasureList(warmCache ? "Media grid (warm)" : "Media grid (loading)",
                 window, grid, ScrollOf(grid), panel.ItemHeight / 2);
+            Assert.InRange(result.MeasureP95, 0, MediaMeasureP95Milliseconds);
             if (warmCache)
             {
                 Assert.True(result.CacheHits > 0);
@@ -282,17 +329,20 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
         output.WriteLine(FormattableString.Invariant($"Render + dispatcher mean/p95 {meanRenderMs:F2}/{renderP95:F2} ms"));
         output.WriteLine(FormattableString.Invariant($"Render timer p95 {P95(samples.Select(sample => sample.TickMs)):F2} ms, dispatcher + trailing layout p95 {P95(samples.Select(sample => sample.DispatcherMs)):F2} ms"));
         int[] calls = new int[phases.GetLength(1)];
+        double measureP95 = 0;
         for (int phase = 0; phase < phases.GetLength(1); phase++)
         {
             ScrollWorkProbe.Sample[] values = Enumerable.Range(0, ScrollSteps).Select(step => phases[step, phase]).ToArray();
             calls[phase] = values.Sum(value => value.Calls);
-            output.WriteLine(FormattableString.Invariant($"{(ScrollWorkProbe.Phase)phase}: {calls[phase]} calls, inclusive p95 {P95(values.Select(value => value.Milliseconds)):F2} ms/step, mean {values.Average(value => value.Bytes):F0} UI bytes/step"));
+            double phaseP95 = P95(values.Select(value => value.Milliseconds));
+            if (phase == (int)ScrollWorkProbe.Phase.Measure) measureP95 = phaseP95;
+            output.WriteLine(FormattableString.Invariant($"{(ScrollWorkProbe.Phase)phase}: {calls[phase]} calls, inclusive p95 {phaseP95:F2} ms/step, mean {values.Average(value => value.Bytes):F0} UI bytes/step"));
         }
         output.WriteLine(FormattableString.Invariant($"Total p95 {stepP95:F2} ms, mean UI bytes {meanBytes:F0}, peak realized {peakRealized}"));
         Assert.InRange(stepP95, 0, HeadlessStepP95Milliseconds);
         Assert.InRange(meanBytes, 0, MaxMeanBytesPerStep);
         return new(peakRealized, calls[(int)ScrollWorkProbe.Phase.Template],
-            calls[(int)ScrollWorkProbe.Phase.ThumbnailRequest], calls[(int)ScrollWorkProbe.Phase.ThumbnailCacheHit]);
+            calls[(int)ScrollWorkProbe.Phase.ThumbnailRequest], calls[(int)ScrollWorkProbe.Phase.ThumbnailCacheHit], measureP95);
 
         void CountLayout(object? sender, EventArgs args) => layoutPasses++;
     }
@@ -330,6 +380,6 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
         return new MediaLibraryTileRow(new MediaLibraryTile(entry, [entry]), index);
     }
 
-    private readonly record struct ScrollResult(int PeakRealized, int Templates, int ThumbnailRequests, int CacheHits);
+    private readonly record struct ScrollResult(int PeakRealized, int Templates, int ThumbnailRequests, int CacheHits, double MeasureP95);
     private readonly record struct ScrollSample(double LayoutMs, double RenderMs, double DispatcherMs, double TickMs, long Bytes);
 }

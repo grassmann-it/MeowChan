@@ -182,6 +182,17 @@ internal sealed class LetterboxPanel : Panel
     /// </summary>
     internal bool MarksOnSlot { get; set; }
     internal Control? PictureHost { get; set; }
+    internal Control? InsetMark { get; set; }
+    internal double MarkEndInset
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            InvalidateArrange();
+        }
+    }
 
     /// <summary>The band the corner marks are arranged on at its current size: the whole slot with <see cref="MarksOnSlot"/>, otherwise the picture, at least <see cref="MediaSlotGeometry.MinimumMarkExtent"/> each way.</summary>
     internal Rect MarksBounds => MarksOnSlot ? new Rect(default, Bounds.Size) : MediaSlotGeometry.Marks(Bounds.Size, _aspect);
@@ -224,6 +235,8 @@ internal sealed class LetterboxPanel : Panel
                 badges.Apply(badges.State, picture.Size, finalSize);
                 place = badges.Options.Anchor == MeowChan.Desktop.Controls.MediaBadgeAnchor.Slot ? new Rect(default, finalSize) : picture;
             }
+            else if (ReferenceEquals(child, InsetMark))
+                place = new Rect(marks.Position, new Size(Math.Max(0, marks.Width - MarkEndInset), marks.Height));
             child.Arrange(place);
         }
         return finalSize;
