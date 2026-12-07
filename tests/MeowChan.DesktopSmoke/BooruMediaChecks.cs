@@ -185,7 +185,6 @@ internal static partial class BooruMediaChecks
         await UntilAsync(() => host.State == DesktopSessionState.Ready && shell.FindControl<Button>("AddUrlButton")!.IsEnabled);
         await ShowMediaAsync(shell);
         MediaPage page = shell.MediaPageForTests ?? throw new InvalidOperationException("The shell has no media page.");
-        await page.BuildTask.WaitAsync(Deadline);
         return (host, shell, page);
     }
 
@@ -196,7 +195,20 @@ internal static partial class BooruMediaChecks
         navigation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         ContentControl host = shell.FindControl<ContentControl>("MediaPageHost")!;
         await UntilAsync(() => host.IsVisible && host.Content is MediaPage);
-        await shell.MediaPageForTests!.BuildTask.WaitAsync(Deadline);
+        await WaitForMediaPublicationAsync(shell.MediaPageForTests!);
+    }
+
+    private static async Task WaitForMediaPublicationAsync(MediaPage page)
+    {
+        Task build, presentation;
+        do
+        {
+            build = page.BuildTask;
+            await build.WaitAsync(Deadline);
+            presentation = page.PresentTask;
+            await presentation.WaitAsync(Deadline);
+        }
+        while (build != page.BuildTask || presentation != page.PresentTask);
     }
 
     private static async Task CloseAsync(DesktopSessionHost host, MainWindow shell)
@@ -328,7 +340,7 @@ internal static partial class BooruMediaChecks
         // The page drops an open menu whenever it presents its rows again (by design); a user simply opens it again.
         for (int attempt = 1; ; attempt++)
         {
-            await page.BuildTask.WaitAsync(Deadline);
+            await WaitForMediaPublicationAsync(page);
             await SelectAsync(page, row);
             details = await MenuItemAsync(page, "media.details");
             Require(details.IsEnabled && details.Command!.CanExecute(null), phase + ": details must be offered for a downloaded provider file.");
