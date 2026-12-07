@@ -42,6 +42,7 @@ internal sealed partial class BooruWorkbenchView
         _searchHead.ColumnDefinitions = new("0,0,0,0,*,0,0,0,0");
         AutomationProperties.SetAutomationId(_searchHead, _searchHead.Name);
         _sourcePicker.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _mode.HorizontalAlignment = HorizontalAlignment.Stretch;
         _mode.MinWidth = 0;
         Panel input = new() { Children = { _input, _localTagStatus, BuildLocalTagPopup() } };
         Panel submit = new() { Children = { _submit, _cancel } };

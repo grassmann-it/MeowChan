@@ -43,9 +43,10 @@ internal static class BooruResultViewerChecks
             Image image = Find<Image>(viewer, "GalleryImage");
             await Program.WaitUntilAsync(() => image.Bounds.Width > 112 && image.Bounds.Height > 112,
                 () => "The viewer did not enlarge the card preview: image=" + image.Bounds + ", window=" + viewer.Bounds);
-            Require(!viewer.GetVisualDescendants().OfType<Control>().Any(control => control.Name is
-                "GalleryDock" or "GalleryOverlayFooter" or "GalleryOverlayControls" or "GalleryFilmstrip" or "GalleryClose"),
-                "Local-original gallery tools leaked into the Booru preview.");
+            string[] localTools = viewer.GetVisualDescendants().OfType<Control>().Where(control => control.Name is
+                "GalleryDock" or "GalleryOverlayFooter" or "GalleryOverlayControls" or "GalleryFilmstrip" or "GalleryClose")
+                .Select(control => control.Name!).ToArray();
+            Require(localTools.Length == 0, "Local-original gallery tools leaked into the Booru preview: " + string.Join(", ", localTools));
             Require(h.Queue.Loads.Count == 0 && h.Search.Requests == 1 && h.Previews.Requests == 2,
                 "Opening the preview fetched an original or repeated a provider request.");
             Require(Find<TextBlock>(viewer, "BooruViewerPosition").Text == "Post 1 of 3"

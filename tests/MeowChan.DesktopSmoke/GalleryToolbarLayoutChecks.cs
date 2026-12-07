@@ -68,6 +68,9 @@ internal static partial class GalleryToolbarLayoutChecks
                 string tag = $"{width}x{height}-{variant}-{lang}".ToLowerInvariant();
                 if (Find<Border>(viewer, "GalleryContext").IsVisible) Click(Find<Button>(viewer, "GalleryToggleContext"));
                 viewer.SetOverflowOpen(false);
+                // Tab reveals the auto-hidden overlay, including when resizing did not create pointer activity.
+                Require(viewer.Focus(), $"{tag}: the gallery could not take focus to reveal its controls.");
+                PressKey(viewer, Key.Tab);
                 await LayoutAsync(window);
                 RequireToolbar(viewer, window, tag);
                 Report(viewer, window, tag + "-closed");
@@ -222,9 +225,11 @@ internal static partial class GalleryToolbarLayoutChecks
         {
             Control control = Find<Control>(viewer, name);
             Point? point = control.TranslatePoint(default, viewer);
-            Require(control.IsEffectivelyVisible && point.HasValue && point.Value.X >= 0
+            Require(control.IsEffectivelyVisible && control.Bounds.Width > 0 && control.Bounds.Height > 0
+                && point.HasValue && point.Value.X >= 0 && point.Value.Y >= 0
                 && point.Value.X + control.Bounds.Width <= viewer.Bounds.Width + 1
-                && point.Value.Y + control.Bounds.Height <= viewer.Bounds.Height + 1, $"{tag}: primary control is missing or clipped: {name}");
+                && point.Value.Y + control.Bounds.Height <= viewer.Bounds.Height + 1,
+                $"{tag}: primary control is missing or clipped: {name}, visible={control.IsEffectivelyVisible}, at={point}, size={control.Bounds.Size}.");
             Require(chrome.IsVisualAncestorOf(control), $"{tag}: primary control left the toolbar: {name}");
         }
         foreach (string name in Rare)

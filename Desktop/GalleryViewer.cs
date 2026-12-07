@@ -698,7 +698,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _close.SizeChanged += (_, _) => { UpdateFavoriteIndicators(); if (_contextOpen) LayoutContextPlacement(); };
         InitializeWorkViewTools();
         RegisterWorkViewIds();
-        InitializeFilmstrip();
+        if (!_externalChrome) InitializeFilmstrip();
         InitializeWheelMode();
         UpdateFavorite();
         _exportOriginal.IsEnabled = _importSidecar.IsEnabled = false;
