@@ -8,7 +8,7 @@ MeowChan keeps saved Chan media local. You can view and navigate it in Archive a
 
 ## Searching Danbooru
 
-Open **More → Booru** in the main navigation, enter tags, and choose **Search**. You can also open it from **Media → More → Open Booru**. The Danbooru plugin must be enabled and available under **Plugins → All plugins**. If Booru is hidden, turn on **Show Booru actions** under **Settings → Interface → Footer**.
+Open **More → Booru** in the main navigation, enter tags, and choose **Search**. You can also open it from **Media → More → Open Booru**. The Danbooru plugin must be enabled and available under **Plugins → Any type**. If Booru is hidden, turn on **Show Booru actions** under **Settings → Interface → Footer**.
 
 Search returns public Danbooru posts. You can preview the results and explicitly queue selected originals. See [Danbooru search and watchers](../Help.md#danbooru-search-and-watchers) for the controls and local download workflow.
 

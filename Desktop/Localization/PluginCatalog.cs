@@ -6,6 +6,9 @@ internal static class PluginCatalog
     {
         ("plugins.list.search", "Search plugins and sources", "Plugins und Quellen suchen"),
         ("plugins.list.searchSources", "Search sources", "Quellen durchsuchen"),
+        ("plugins.list.type", "Type", "Typ"),
+        ("plugins.list.type.All", "Any type", "Alle Typen"),
+        ("plugins.list.status", "Status", "Status"),
         ("plugins.list.filter", "Filter", "Filter"),
         ("plugins.list.filter.All", "Any status", "Jeder Status"),
         ("plugins.list.filter.Active", "Active", "Aktiv"),
@@ -249,7 +252,6 @@ internal static class PluginCatalog
         ("plugins.fileShown", "shown", "angezeigt"),
         ("plugins.empty", "No plugins in this profile.", "Keine Plugins in diesem Profil."),
         ("plugins.back", "Back to plugins", "Zurück zur Pluginliste"),
-        ("plugins.all", "All plugins", "Alle Plugins"),
         ("plugins.sources", "Sources", "Quellen"),
         ("plugins.filters", "Image filters", "Bildfilter"),
         ("plugins.inventoryCount", "Plugin folder problems: {0}", "Probleme im Pluginordner: {0}"),

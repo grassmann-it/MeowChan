@@ -30,7 +30,7 @@ and **5 image filters**. It includes
 [Szurubooru instance template](../plugins/Official/Szurubooru/README.md).
 See the [packaged inventory](plugins/README.md#packaged-inventory) for the split;
 the entry count is not a count of usable or enabled sources. Open **Plugins**
-from the footer or its **More** menu. Choose **All plugins**
+from the footer or its **More** menu. Choose **Any type**
 and select a plugin to see its purpose, status and actions. See
 [the shared page](#sources-and-plugins). The [plugin guide](plugins/README.md)
 and [first-session recipe](plugins/using-plugins.md#first-session) explain the
@@ -1536,8 +1536,10 @@ This workflow does not support uploads, remote voting or tag edits, pools, or HT
 
 ### Sources and plugins
 
-**English:** Open **Plugins** from the footer or **More**. In **Show**, choose **Sources**,
-**Image filters** or **All plugins**. **Sources** includes registered sources and
+**English:** Open **Plugins** from the footer or **More**. The header has search,
+the **Type** filter (**Sources**, **Image filters**, **Any type**) and the **Status**
+filter (**Any status** by default). In narrow windows, the filters are in the
+header’s **More** menu (⋯). **Sources** includes registered sources and
 source plugins that are not active yet, grouped under **Imageboards**, **Boorus**
 and, when applicable, **Other**. A row shows the name and a switch, which may
 be unavailable. The status can be blank. When a step is needed, look for a
@@ -1565,7 +1567,7 @@ In narrow windows, the list and details appear one after the other. The
 collapsed overview shows only a disclosure arrow and any warning counts.
 Registration or a plugin's session status does not prove website availability.
 
-**All plugins** uses a grouped list, sorted within groups by localized name,
+**Any type** uses a grouped list, sorted within groups by localized name,
 with a stable ID to break ties. Multiple builds of one plugin share a row.
 The status card shows the selected build and any next step. If there are several
 builds, open **Older builds** under **Builds** to inspect other versions.
@@ -1573,7 +1575,7 @@ builds, open **Older builds** under **Builds** to inspect other versions.
 There is no second plugins page: the former Sources & Plugins page is now simply
 called Plugins, and the command IDs are unchanged (its digit follows the footer, see [Page shortcuts and footer numbering](#page-shortcuts-and-footer-numbering); its letter is Ctrl+Shift+X). The compatibility
 command **Show all plugins** and previously saved plugin-navigation shortcuts open
-**All plugins** on the same page. Read-only media folders are not on this page;
+**Any type** on the same page. Read-only media folders are not on this page;
 manage them under Settings › **Storage and limits** › **Media folders** (see
 [Read-only media folders](#read-only-media-folders)). **Add plugin…** still asks you for a trusted `.cs` source file;
 adding a file is not permission to activate it or bypass a required review or
@@ -1608,8 +1610,10 @@ range **2–10**; applies after restart). The Plugins page distinguishes live
 isolation (**Runs in its own process after repeated crashes**) from pending
 isolation (**Scheduled to use its own process at the next start**).
 
-**Deutsch:** Öffne **Plugins** über die Fußleiste oder **Mehr**. Wähle unter
-**Anzeigen** zwischen **Quellen**, **Bildfilter** und **Alle Plugins**. Unter **Quellen**
+**Deutsch:** Öffne **Plugins** über die Fußleiste oder **Mehr**. In der Kopfzeile
+findest du die Suche und die Filter für **Typ** (**Quellen**, **Bildfilter**, **Alle Typen**)
+und **Status** (Standard **Jeder Status**). In schmalen Fenstern liegen die Filter
+im Menü **Mehr** (⋯) der Kopfzeile. Unter **Quellen**
 stehen registrierte Quellen und noch nicht aktive Quellenplugins in den Gruppen
 **Imageboards**, **Boorus** und gegebenenfalls **Sonstige**. Der Statustext kann
 leer und der Schalter nicht bedienbar sein. Steht ein Schritt aus, erscheint ein
@@ -1639,7 +1643,7 @@ Fenstern folgen Liste und Details aufeinander. Die eingeklappte Übersicht zeigt
 nur den Aufklapppfeil und gegebenenfalls Hinweiszähler. Registrierung und
 Sitzungsstatus belegen nicht, dass die Website erreichbar ist.
 
-Unter **Alle Plugins** sind die Zeilen gruppiert und innerhalb der Gruppen nach
+Unter **Alle Typen** sind die Zeilen gruppiert und innerhalb der Gruppen nach
 lokalisiertem Namen sortiert. Bei gleichen Namen entscheidet eine stabile ID.
 Mehrere Fassungen desselben Plugins teilen sich eine Zeile. Die Statuskarte
 zeigt den gewählten Build und gegebenenfalls den nächsten Schritt. Unter
@@ -1648,7 +1652,7 @@ zeigt den gewählten Build und gegebenenfalls den nächsten Schritt. Unter
 Eine zweite Pluginseite gibt es nicht: Die frühere Seite Quellen & Plugins heißt
 jetzt einfach Plugins; die Befehls-IDs bleiben unverändert (die Ziffer folgt der Fußleiste, siehe [Seitentasten und Fußleistenzählung](#page-shortcuts-and-footer-numbering); der Buchstabe ist Strg+Umschalt+X). Der
 Kompatibilitätsbefehl **Alle Plugins anzeigen** und früher gespeicherte
-Plugin-Navigationskürzel öffnen **Alle Plugins** auf derselben Seite.
+Plugin-Navigationskürzel öffnen **Alle Typen** auf derselben Seite.
 Schreibgeschützte Medienordner verwaltest du unter Einstellungen › **Speicher und
 Grenzen** › **Medienordner**. Mit **Plugin hinzufügen…** wählst du weiterhin
 eine vertrauenswürdige `.cs`-Quelldatei aus. Das Hinzufügen aktiviert nichts und
@@ -1899,7 +1903,7 @@ default. Use Command instead of Ctrl on macOS. In German, tooltips and the F1 wi
 
 A binding you saved for another command always wins over a default; the page's default
 then steps aside (the digit and the letter separately). A saved `navigation.plugins`
-binding, for example on Primary+6, still opens **All plugins** on the Plugins page. F1 can
+binding, for example on Primary+6, still opens **Any type** on the Plugins page. F1 can
 still list an effective binding for a hidden or unavailable page, which does not make that
 destination reachable. Every footer button names its effective shortcut in its tooltip.
 Ctrl+Shift+P pauses and resumes like the header button; it remains
