@@ -19,6 +19,7 @@ public partial class Config
     internal const int InspectorTileSizeDefault = 72, InspectorTileSizeMinimum = 56, InspectorTileSizeMaximum = 120;
     internal const int InspectorPostLimitDefault = 24, InspectorPostLimitMinimum = 5, InspectorPostLimitMaximum = 100;
     // MR-02: an opened post's image may take this share of the visible list height; the strip beside a large image holds this many thumbnails.
+    private const int PreviousInspectorMediaHeightPercentDefault = 60;
     internal const int InspectorMediaHeightPercentDefault = 100, InspectorMediaHeightPercentMinimum = 30, InspectorMediaHeightPercentMaximum = 100;
     internal const int InspectorMediaStripDefault = 4, InspectorMediaStripMinimum = 2, InspectorMediaStripMaximum = 8;
     // MR-05: lines of a quoted post shown inside an opened post, and how many answering posts its "Replies" line lists before "+n more".

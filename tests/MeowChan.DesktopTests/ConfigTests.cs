@@ -1056,6 +1056,19 @@ public sealed class ConfigTests
         Assert.Equal(320, new Config { DownloadsInspectorDockWidth = double.PositiveInfinity }.DownloadsInspectorDockWidth);
     }
 
+    [Theory]
+    [InlineData("""{"InspectorMediaHeightPercent":60}""", 100)]
+    [InlineData("""{"InspectorMediaHeightPercent":45}""", 45)]
+    [InlineData("""{"InspectorMediaHeightPercent":60,"DownloadsDetailsDockSize":"Half"}""", 60)]
+    public void LegacyDefaultMediaHeightMovesToFullHeightAndOtherChoicesSurvive(string json, int expected)
+    {
+        using TempDirectory directory = new();
+        File.WriteAllText(SettingsPath(directory), json);
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Equal(expected, loaded.InspectorMediaHeightPercent);
+        Assert.Equal(json, File.ReadAllText(SettingsPath(directory)));
+    }
+
     [Fact]
     public void DownloadsDetailsDockPreferencesClampAndSurviveCopyReloadAndExport()
     {

@@ -87,7 +87,8 @@ internal static class InspectorPostMediaLayout
     }
 
     internal static double InlineHeight(double viewport, double header, int percent) =>
-        Math.Max(0, viewport - header) * percent / 100;
+        Math.Max(0, viewport - header) * Math.Clamp(percent,
+            Config.InspectorMediaHeightPercentMinimum, Config.InspectorMediaHeightPercentMaximum) / 100;
 
     internal static IReadOnlyList<InspectorMediaCell> ArrangeInPane(int count, Size available, int stripLimit)
     {
@@ -138,9 +139,4 @@ internal static class InspectorPostMediaLayout
 
     private static double Clamp(double? aspect) =>
         aspect is > 0 && double.IsFinite(aspect.Value) ? Math.Clamp(aspect.Value, AspectMinimum, AspectMaximum) : DefaultAspect;
-
-    /// <summary>The maximum height of the large image: the setting's share of the visible list, never below a usable minimum.</summary>
-    internal static double MaximumHeight(double viewportHeight, int percent) =>
-        Math.Max(120, (viewportHeight > 0 ? viewportHeight : 480) * Math.Clamp(percent,
-            Config.InspectorMediaHeightPercentMinimum, Config.InspectorMediaHeightPercentMaximum) / 100d);
 }

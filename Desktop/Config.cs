@@ -4493,6 +4493,10 @@ namespace MeowChan
                     // A profile saved before the field existed predates the What's new upgrade notice: offer it once.
                     if (!document.RootElement.TryGetProperty(nameof(WhatsNewSeenVersion), out _))
                         config.WhatsNewSeenVersion = string.Empty;
+                    // Profiles saved before the adjustable dock also serialize the old 60 percent default.
+                    if (!document.RootElement.TryGetProperty(nameof(DownloadsDetailsDockSize), out _)
+                        && config.InspectorMediaHeightPercent == PreviousInspectorMediaHeightPercentDefault)
+                        config.InspectorMediaHeightPercent = InspectorMediaHeightPercentDefault;
                 }
                 // These three limits had no maximum before 1.1.0. A larger value an older version saved keeps the
                 // file loadable and is reduced to today's maximum, which is also what was effective for parallel downloads.
