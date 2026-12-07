@@ -61,17 +61,28 @@ public partial class ArchivePage
     private void ConfigureArchiveMediaFavorites()
     {
         if (_thread == null) return;
-        foreach (ArchiveAssetRow row in _assets)
+        // Normal reads initialize the delegates before publishing the rows.
+        if (_assets is not ArchiveAssetInventory) InitializeArchiveMediaFavorites(_thread.Summary, _assets, CancellationToken.None);
+        RefreshRealizedArchiveFavorites();
+        RefreshMediaSidebarDecisions();
+    }
+
+    private void InitializeArchiveMediaFavorites(ArchiveThreadSummary summary, IReadOnlyList<ArchiveAssetRow> rows, CancellationToken token)
+    {
+        Func<bool> available = () => _available && !_ended && ToggleArchiveFavoriteAsync != null && ArchiveFavoritesUnreadable?.Invoke() != true;
+        Func<FavoriteStarHold> hold = () => ArchiveFavoritesUnreadable?.Invoke() == true ? FavoriteStarHold.Unreadable : FavoriteStarHold.None;
+        foreach (ArchiveAssetRow row in rows)
         {
-            GalleryEntry entry = ArchiveFavoriteEntry(_thread.Summary, row);
-            row.FavoriteAvailable = () => _available && !_ended && ToggleArchiveFavoriteAsync != null && ArchiveFavoritesUnreadable?.Invoke() != true;
-            row.FavoriteHold = () => ArchiveFavoritesUnreadable?.Invoke() == true ? FavoriteStarHold.Unreadable : FavoriteStarHold.None;
+            token.ThrowIfCancellationRequested();
+            if (row.FavoriteEntry != null) continue;
+            GalleryEntry entry = ArchiveFavoriteEntry(summary, row);
+            row.FavoriteEntry = entry;
+            row.FavoriteAvailable = available;
+            row.FavoriteHold = hold;
             row.IsFavorite = () => IsArchiveFavorite?.Invoke(entry) == true;
             row.ToggleFavoriteAsync = () => ToggleArchiveMediaFavoriteAsync(entry);
             row.FavoriteError = () => _favoriteErrors.GetValueOrDefault(FavoriteAssetKey.From(entry.Key.Thread, entry.Asset));
         }
-        RefreshArchiveFavoriteControls();
-        RefreshMediaSidebarDecisions();
     }
 
     private static GalleryEntry ArchiveFavoriteEntry(ArchiveThreadSummary summary, ArchiveAssetRow row) =>
@@ -114,19 +125,24 @@ public partial class ArchivePage
         if (ToggleArchiveFavoriteAsync == null) return;
         FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
         _favoriteErrors.Remove(key);
-        RefreshArchiveFavoriteControls();
+        RefreshRealizedArchiveFavorites();
         try { await (selected is { } target && SetArchiveFavoriteAsync is { } set ? set(entry, target) : ToggleArchiveFavoriteAsync(entry)); }
         catch (Exception error)
         {
             _favoriteErrors[key] = error.Message;
-            RefreshArchiveFavoriteControls();
+            RefreshRealizedArchiveFavorites();
             throw;
         }
-        if (_archiveFavoritesOnly) RenderMedia();
-        else RefreshArchiveFavoriteControls();
+        RefreshArchiveFavoriteControls();
     }
 
     internal void RefreshArchiveFavoriteControls()
+    {
+        RefreshRealizedArchiveFavorites();
+        if (_archiveFavoritesOnly) RenderMedia();
+    }
+
+    private void RefreshRealizedArchiveFavorites()
     {
         Control reader = ArchiveReaderPane;
         foreach (ArchiveAttachmentView view in reader.GetVisualDescendants().OfType<ArchiveAttachmentView>()) view.RefreshFavorite();

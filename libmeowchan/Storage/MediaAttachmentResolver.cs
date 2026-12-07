@@ -79,32 +79,59 @@ public static class MediaAttachmentResolver
         private readonly bool _corrupt;
         private readonly CancellationToken _token;
         private ILookup<(string MediaId, string Variant), (MediaAssetSnapshot Snapshot, MediaAssetReference Asset)>? _legacy;
+        private readonly ILookup<string, MediaAssetSnapshot>? _bindings;
+        private readonly Dictionary<string, ResolvedMediaAttachment>? _previewsByRevision;
+        private readonly Dictionary<string, ResolvedMediaAttachment>? _previewsByMedia;
+        private readonly Dictionary<string, ResolvedMediaAttachment>? _unboundPreviewsByMedia;
+        private int _legacyCandidatesExamined;
 
         private ILookup<(string MediaId, string Variant), (MediaAssetSnapshot Snapshot, MediaAssetReference Asset)> Versions =>
             _legacy ??= BuildVersionIndex();
 
-        private ILookup<(string, string), (MediaAssetSnapshot, MediaAssetReference)> BuildVersionIndex()
+        private ILookup<(string, string), (MediaAssetSnapshot, MediaAssetReference)> BuildVersionIndex(CancellationToken token = default)
         {
             LegacyIndexBuilds++;
-            return EnumerateAssets().ToLookup(pair => (pair.Asset.MediaIdentifier, pair.Asset.Variant));
+            return EnumerateAssets(token).ToLookup(pair => (pair.Asset.MediaIdentifier, pair.Asset.Variant));
         }
 
         internal int LegacyIndexBuilds { get; private set; }
-        internal int LegacyCandidatesExamined { get; private set; }
+        internal int LegacyCandidatesExamined => Volatile.Read(ref _legacyCandidatesExamined);
 
-        internal SnapshotSet(IEnumerable<MediaAssetSnapshot> snapshots, CancellationToken token)
+        internal SnapshotSet(IEnumerable<MediaAssetSnapshot> snapshots, CancellationToken token, bool prepareIndex = false)
         {
             ArgumentNullException.ThrowIfNull(snapshots);
             _ordered = snapshots.OrderBy(value => value.Directory, StringComparer.Ordinal).ToArray();
             _corrupt = _ordered.Any(snapshot => snapshot.Status == MediaManifestStatus.Corrupt);
-            _token = token;
+            _token = prepareIndex ? CancellationToken.None : token;
+            if (!prepareIndex || _corrupt) return;
+
+            // Publish all lookup tables together. Shared readers only read them and carry their own cancellation token.
+            _legacy = BuildVersionIndex(token);
+            _bindings = _ordered.SelectMany(snapshot => snapshot.AttachmentBindings.Keys.Select(key => (key, snapshot)))
+                .ToLookup(pair => pair.key, pair => pair.snapshot, StringComparer.Ordinal);
+            _previewsByRevision = new(StringComparer.Ordinal);
+            _previewsByMedia = new(StringComparer.Ordinal);
+            _unboundPreviewsByMedia = new(StringComparer.Ordinal);
+            foreach (var (snapshot, asset) in EnumerateAssets(token))
+            {
+                if (!asset.IsCurrent || !asset.PreviewOnly || !ArchivePreviewMedia.IsPreviewVariant(asset.Variant)) continue;
+                ResolvedMediaAttachment preview = new(snapshot, asset, null, false);
+                _previewsByMedia.TryAdd(asset.MediaIdentifier, preview);
+                if (string.IsNullOrEmpty(asset.PreviewForRevisionKeys))
+                    _unboundPreviewsByMedia.TryAdd(asset.MediaIdentifier, preview);
+                else
+                    foreach (string key in asset.PreviewForRevisionKeys.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                        _previewsByRevision.TryAdd(key, preview);
+            }
         }
 
         internal ResolvedMediaAttachment? Resolve(ResourceId resource, string postId, CapturedAttachment attachment,
             bool indexLegacy = true)
         {
             if (_corrupt) return null;
-            if (attachment.AttachmentRevisionKey != null) return ResolveExact(_ordered, resource, postId, attachment);
+            if (attachment.AttachmentRevisionKey is { } revision)
+                return ResolveExact(_bindings != null && !string.IsNullOrWhiteSpace(revision) ? _bindings[revision] : _ordered,
+                    resource, postId, attachment);
             if (!HasLegacyEvidence(attachment)) return null;
 
             var candidates = indexLegacy
@@ -114,7 +141,7 @@ public static class MediaAttachmentResolver
             bool ambiguous = false;
             foreach (var candidate in candidates)
             {
-                LegacyCandidatesExamined++;
+                if (_bindings == null) Interlocked.Increment(ref _legacyCandidatesExamined);
                 if (!LegacyMatches(attachment, candidate.Asset)) continue;
                 if (first is not { } selected)
                     first = candidate;
@@ -131,7 +158,8 @@ public static class MediaAttachmentResolver
         /// Preview-only thumbnails come last. Opening any selected file still verifies its own manifest digest.
         /// </summary>
         internal ResolvedMediaAttachment? ResolveForDisplay(ResourceId resource, string postId,
-            CapturedAttachment attachment, bool indexVersions = true, bool reportReadErrors = false)
+            CapturedAttachment attachment, bool indexVersions = true, bool reportReadErrors = false,
+            CancellationToken cancellationToken = default)
         {
             if (attachment.IsDeleted) return null;
             ResolvedMediaAttachment? exact = Resolve(resource, postId, attachment, indexVersions);
@@ -150,6 +178,7 @@ public static class MediaAttachmentResolver
             foreach (var (snapshot, asset) in alternatives)
             {
                 _token.ThrowIfCancellationRequested();
+                cancellationToken.ThrowIfCancellationRequested();
                 if (TryInspect(snapshot, asset, out DateTime writeTime))
                     complete.Add((new(snapshot, asset, null, false) { IsDifferentSavedVersion = true }, writeTime));
             }
@@ -192,6 +221,11 @@ public static class MediaAttachmentResolver
         internal ResolvedMediaAttachment? ResolvePreviewFallback(ResourceId resource, string postId, CapturedAttachment attachment)
         {
             if (_corrupt || attachment.IsDeleted || attachment.MediaId == null || attachment.Variant != "original") return null;
+            if (_previewsByRevision != null)
+            {
+                if (attachment.AttachmentRevisionKey is not { } revision) return _previewsByMedia!.GetValueOrDefault(attachment.MediaId);
+                return _previewsByRevision.GetValueOrDefault(revision) ?? _unboundPreviewsByMedia!.GetValueOrDefault(attachment.MediaId);
+            }
             (MediaAssetSnapshot Snapshot, MediaAssetReference Asset)? mediaIdMatch = null;
             foreach ((MediaAssetSnapshot snapshot, MediaAssetReference asset) in EnumerateAssets())
             {
@@ -206,19 +240,20 @@ public static class MediaAttachmentResolver
             return mediaIdMatch is { } fallback ? new(fallback.Snapshot, fallback.Asset, null, false) : null;
         }
 
-        private IEnumerable<(MediaAssetSnapshot Snapshot, MediaAssetReference Asset)> EnumerateAssets()
+        private IEnumerable<(MediaAssetSnapshot Snapshot, MediaAssetReference Asset)> EnumerateAssets(CancellationToken cancellationToken = default)
         {
             foreach (MediaAssetSnapshot snapshot in _ordered)
                 for (int offset = 0; offset < snapshot.Count; offset += 500)
                 {
                     _token.ThrowIfCancellationRequested();
+                    cancellationToken.ThrowIfCancellationRequested();
                     foreach (MediaAssetReference asset in snapshot.GetPage(offset, 500))
                         yield return (snapshot, asset);
                 }
         }
     }
 
-    private static ResolvedMediaAttachment? ResolveExact(MediaAssetSnapshot[] ordered, ResourceId resource,
+    private static ResolvedMediaAttachment? ResolveExact(IEnumerable<MediaAssetSnapshot> ordered, ResourceId resource,
         string postId, CapturedAttachment attachment)
     {
         string key = attachment.AttachmentRevisionKey!;

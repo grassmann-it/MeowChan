@@ -2,6 +2,7 @@ using MeowChan.Desktop.WorkViews;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -15,17 +16,41 @@ public partial class ArchivePage
     internal Func<FavoriteAssetKey, int?>? GetMediaRating { get; set; }
     private int _mediaRatingFilter;
     private string? _mediaRatingError;
-    private void ConfigureMediaRatings()
+    private long _mediaRatingRevision;
+    private static ArchiveRatingSnapshot ReadMediaRatings(MediaViewInput input, CancellationToken token)
     {
-        if (_selectedThread == null) return;
-        _mediaRatingError = null;
-        foreach (ArchiveAssetRow row in _assets)
+        if (input.Thread == null || input.ReadRating == null || input.Rows.Count == 0) return ArchiveRatingSnapshot.Empty;
+        Dictionary<ArchiveAssetRow, int> values = new(ReferenceEqualityComparer.Instance);
+        try
         {
-            try { row.Rating = GetMediaRating?.Invoke(FavoriteAssetKey.From(_selectedThread, row.Asset)); }
-            catch (Exception error) { _mediaRatingError = error.Message; row.Rating = null; }
-            row.RatingUnavailable = _mediaRatingError != null;
+            foreach (ArchiveAssetRow row in input.Rows)
+            {
+                token.ThrowIfCancellationRequested();
+                if (input.ReadRating(FavoriteAssetKey.From(input.Thread, row.Asset)) is int rating) values.Add(row, rating);
+            }
         }
-        if (_mediaRatingError != null) foreach (ArchiveAssetRow row in _assets) row.RatingUnavailable = true;
+        catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
+        {
+            return new(ArchiveRatingSnapshot.Empty.Values, error.Message);
+        }
+        return new(values, null);
+    }
+
+    private void PublishMediaRatings(ArchiveRatingSnapshot ratings)
+    {
+        if (_assets is ArchiveAssetInventory inventory)
+        {
+            ArchiveRatingSnapshot previous = inventory.Ratings.Snapshot;
+            if (!ReferenceEquals(previous, ratings))
+            {
+                inventory.Ratings.Snapshot = ratings;
+                foreach (DataGridRow container in ArchiveMediaGrid.GetVisualDescendants().OfType<DataGridRow>())
+                    if (container.DataContext is ArchiveAssetRow row && (previous.Error != ratings.Error || previous.For(row) != ratings.For(row)))
+                        row.NotifyRatingChanged();
+            }
+        }
+        else foreach (ArchiveAssetRow row in _assets) row.UpdateRating(ratings.For(row), ratings.Error != null);
+        _mediaRatingError = ratings.Error;
         ComboBox filter = ArchiveRatingFilter;
         filter.IsEnabled = _mediaRatingError == null && GetMediaRating != null;
         ArchiveRatingStatus.Text = _mediaRatingError;
@@ -34,10 +59,13 @@ public partial class ArchivePage
     internal void RefreshMediaRatings()
     {
         if (_ended) return;
-        IReadOnlyList<ArchiveAssetRow> selected = SelectedMediaRows();
-        RenderMedia();
-        IReadOnlyList<ArchiveAssetRow> shown = VisibleAssets();
-        if (selected.Any(row => !shown.Contains(row)))
+        ++_mediaRatingRevision;
+        RequestMediaView();
+    }
+
+    private void CompleteMediaRatingRefresh(bool selectionRemoved)
+    {
+        if (selectionRemoved)
         {
             // The files the filter no longer shows dropped out of the selection with the re-render; the others stay selected.
             Message(MediaRatingText.LocalizedFilterNoLongerMatches);
@@ -50,7 +78,7 @@ public partial class ArchivePage
     {
         if (sender is not ComboBox { SelectedIndex: >= 0 } combo || combo.SelectedIndex == _mediaRatingFilter) return;
         _mediaRatingFilter = combo.SelectedIndex;
-        if (this.FindControl<DataGrid>("ArchiveMediaGrid") != null) RenderMedia();
+        if (this.FindControl<DataGrid>("ArchiveMediaGrid") != null) RequestMediaView();
     }
     // The button is "Rate and tag" (Tom's decision of 15.11.: no rating menu): the popover with the stars on top and the tag field under them, for the
     // selected file of the list. A button the toolbar keeps under "More" is no anchor while that menu is closed: the popover then opens on "More" (A19),

@@ -1286,7 +1286,8 @@ public partial class ArchivePage
 
     // only: the one medium of the post a key chose (null: the first available medium of the post, in position order).
     private async Task ActivateReaderMediaAsync(Control origin, ArchivePostRow post, ResourceId resource,
-        Task<IReadOnlyList<ArchiveAssetRow>> ready, CancellationTokenSource cancellation, ArchiveAttachmentRow? only = null, bool largeReaderOnly = true)
+        Task<IReadOnlyList<ArchiveAssetRow>> ready, CancellationTokenSource cancellation, ArchiveAttachmentRow? only = null,
+        bool largeReaderOnly = true, bool choosePostMedium = false, bool forceGallery = false, ReaderVideoAction videoAction = ReaderVideoAction.None)
     {
         bool handedOff = false, refusalReported = false;
         void Refused(string reason = "reader.media.activation.contextChanged")
@@ -1304,7 +1305,7 @@ public partial class ArchivePage
             && media == _mediaRequest && focus == _readerFocusRequest && coverage == _readerCoverageRevision
             && shortcuts == ShortcutService.Revision && ReferenceEquals(ready, _mediaReady.Task)
             && _thread?.Summary.Id == resource && ReferenceEquals(open, OpenGallery)
-            && ReaderMediaContextIsCurrent(origin, post, largeReaderOnly: largeReaderOnly);
+            && ReaderMediaContextIsCurrent(origin, post, needsGallery: !choosePostMedium || forceGallery, largeReaderOnly: largeReaderOnly);
         bool GuardHandoff()
         {
             if (Current()) return true;
@@ -1318,14 +1319,41 @@ public partial class ArchivePage
             if (!Current()) return;
             if (BeforeReaderMediaActivationAsync is { } before) await before().WaitAsync(cancellation.Token);
             if (!Current()) return;
-            // A stale manifest is not proof that an original still exists. Skip
-            // missing originals in post order, not toward unrelated thread media.
-            // The gallery retains byte integrity/decoding ownership after handoff.
-            ReaderMediaTarget? target = await Task.Run(() => only == null
-                ? FindReaderMediaTarget(resource, post, assets, row => File.Exists(row.Asset.Path))
-                : FindReaderMediumTarget(resource, post, only, assets, row => File.Exists(row.Asset.Path)), cancellation.Token);
+            ReaderMediaTarget? target;
+            if (choosePostMedium)
+            {
+                var available = await Task.Run(() => CheckPostMediaAvailability(resource, post, assets, cancellation.Token), cancellation.Token);
+                if (!Current()) return;
+                PostMediaSnapshot? snapshot = SnapshotPostMedia(post, origin, videosOnly: videoAction != ReaderVideoAction.None, available);
+                if (snapshot?.Choose() is not { } choice) { Refused("reader.media.activation.missing"); return; }
+                if (videoAction != ReaderVideoAction.None)
+                {
+                    if (ReaderVideoTarget(snapshot, choice) is not { } slot) return;
+                    handedOff = true;
+                    await slot.ExecuteAsync(videoAction);
+                    return;
+                }
+                if (!forceGallery && ApplyPostMediumOutcome(snapshot, choice)) { handedOff = true; return; }
+                target = FindReaderMediumTarget(resource, post, snapshot.Rows[choice.Index], assets);
+            }
+            else
+            {
+                // Skip missing files within the chosen post. The gallery verifies the bytes after handoff.
+                target = await Task.Run(() =>
+                {
+                    using var measurement = MeowChan.Diagnostics.PerformanceDiagnostics.Measure("archive.reader.media-availability");
+                    bool Exists(ArchiveAssetRow row)
+                    {
+                        cancellation.Token.ThrowIfCancellationRequested();
+                        return File.Exists(row.Asset.Path);
+                    }
+                    return only == null ? FindReaderMediaTarget(resource, post, assets, Exists)
+                        : FindReaderMediumTarget(resource, post, only, assets, Exists);
+                }, cancellation.Token);
+            }
             if (!Current()) return;
             if (target == null) { Refused("reader.media.activation.missing"); return; }
+            if (open == null) return;
             // The routed Space event can originate at the posts ListBox itself. Resolve the
             // current realized selected row only now, after all awaits; never use a container
             // captured from another row. Keep the original source in Current() so selection,
@@ -1335,7 +1363,7 @@ public partial class ArchivePage
             ReaderMediaActivationGuard = GuardHandoff;
             try
             {
-                await open!(resource, target.Key, galleryOrigin);
+                await open(resource, target.Key, galleryOrigin);
                 handedOff = true;
             }
             finally { ReaderMediaActivationGuard = null; }

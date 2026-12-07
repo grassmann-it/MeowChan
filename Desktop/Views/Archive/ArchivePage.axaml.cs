@@ -21,6 +21,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
 using MeowChan.Gallery;
+using MeowChan.Favorites;
 using MeowChan.Storage;
 using SkiaSharp;
 using MeowChan.Diagnostics;
@@ -75,6 +76,17 @@ public partial class ArchivePage : UserControl
     private ResourceId? _selectedThread;
     private ArchivedThreadView? _thread;
     private IReadOnlyList<ArchiveAssetRow> _assets = Array.Empty<ArchiveAssetRow>();
+    private sealed record MediaViewInput(IReadOnlyList<ArchiveAssetRow> Rows, ResourceId? Thread, bool AllVersions,
+        bool FavoritesOnly, long FavoriteRevision, Func<GalleryEntry, bool>? IsFavorite, int Sort, int RatingFilter,
+        long RatingRevision, Func<FavoriteAssetKey, int?>? ReadRating);
+    private sealed record MediaViewResult(MediaOrder Order, ArchiveRatingSnapshot Ratings, MediaAnchorTransition? Transition);
+    private MediaViewInput? _mediaViewRequested;
+    private MediaViewInput? _mediaViewPublished;
+    private ArchiveRatingSnapshot _publishedMediaRatings = ArchiveRatingSnapshot.Empty;
+    private Task _mediaViewTask = Task.CompletedTask;
+    private CancellationTokenSource? _mediaViewCancellation;
+    private long _mediaFavoriteRevision;
+    private bool _rebindLocalizedMedia;
     private Bitmap? _preview;
     private string? _previewPath;
     internal Func<ResourceId, GalleryEntryKey?, Control?, Task>? OpenGallery { get; set; }
@@ -592,7 +604,7 @@ public partial class ArchivePage : UserControl
         _mediaLoading = true;
         try
         {
-            RenderMedia();
+            RequestMediaView();
             var loaded = await Task.Run(async () =>
             {
                 // A cancelled NAS operation may still be waiting in the OS. Keep at most one scan
@@ -601,6 +613,7 @@ public partial class ArchivePage : UserControl
                 try
                 {
                     List<ArchiveAssetRow> assets = new List<ArchiveAssetRow>();
+                    ArchiveAssetRatings ratings = new();
                     List<string> warnings = new List<string>();
                     bool hasReservedAssets = false;
                     foreach (string directory in thread.MediaDirectories.DistinctBy(CanonicalMediaDirectory, StringComparer.Ordinal))
@@ -613,7 +626,10 @@ public partial class ArchivePage : UserControl
                             if (manifest.Warning != null) warnings.Add(manifest.Warning);
                             hasReservedAssets |= manifest.HasReservedAssets;
                             for (int offset = 0; offset < manifest.Count; offset += 500)
-                                assets.AddRange(manifest.GetPage(offset, 500).Select(asset => new ArchiveAssetRow(manifest, asset)));
+                            {
+                                cancellationToken.ThrowIfCancellationRequested();
+                                assets.AddRange(manifest.GetPage(offset, 500).Select(asset => new ArchiveAssetRow(manifest, asset) { Ratings = ratings }));
+                            }
                         }
                         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                         catch (Exception exception) { warnings.Add(directory + ": " + exception.Message); }
@@ -624,12 +640,13 @@ public partial class ArchivePage : UserControl
                         try { parked = await readParked(thread.Summary.Id, cancellationToken).ConfigureAwait(false); }
                         catch (Exception error) when (DesktopSessionHost.IsMediaTrashError(error)) { }
                     }
-                    return (assets, warnings, parked);
+                    InitializeArchiveMediaFavorites(thread.Summary, assets, cancellationToken);
+                    return (assets: new ArchiveAssetInventory(thread, assets, ratings, cancellationToken), warnings, parked);
                 }
                 finally { _mediaGate.Release(); }
             }, cancellationToken);
             if (_ended || request != _mediaRequest) return;
-            _assets = loaded.assets.AsReadOnly();
+            _assets = loaded.assets;
             attempt.Parked = loaded.parked;
             attempt.Incomplete = loaded.warnings.Count > 0;
             OperationMessage("media", string.Join(Environment.NewLine, loaded.warnings), attempt.Incomplete);
@@ -649,14 +666,21 @@ public partial class ArchivePage : UserControl
                 _mediaProjectionPending = false;
                 attempt.Ready.TrySetResult(_assets);
                 UpdateReaderThumbnailsNotice();
-                RenderMedia();
+                RequestMediaView();
             }
+        }
+        while (!_ended && request == _mediaRequest)
+        {
+            Task view = _mediaViewTask;
+            await view;
+            if (ReferenceEquals(view, _mediaViewTask)) break;
         }
     }
 
     private void RetryMediaRead(MediaRead read)
     {
         if (_ended || !ReferenceEquals(read, _mediaRead) || !read.Attempt.Incomplete || _mediaLoading || _thread is not { } thread) return;
+        CancelReaderMediaActivation();
         read.Attempt = new();
         MediaLoadTask = LoadMediaAsync(thread);
         RefreshMediaSidebar();
@@ -670,6 +694,7 @@ public partial class ArchivePage : UserControl
         _mediaReady.TrySetCanceled();
         _mediaRead = new();
         _mediaCancellation?.Cancel();
+        CancelMediaView();
         _mediaLoading = false;
         _mediaProjectionPending = false;
         ++_mediaPositionRequest;
@@ -747,7 +772,7 @@ public partial class ArchivePage : UserControl
         noPostsText.IsVisible = noPosts != null;
         if (noPosts != null && !Equals(noPostsText.Tag, noPosts)) { noPostsText.Tag = noPosts; noPostsText.Text = Texts.T(noPosts); }
         Dispatcher.UIThread.Post(UpdateUnreadReturn, DispatcherPriority.Background);
-        RenderMedia();
+        RequestMediaView();
         AnnounceProjection();
         RefreshThreadFindSpoilers();
     }
@@ -823,27 +848,115 @@ public partial class ArchivePage : UserControl
 
     private void RenderMedia()
     {
+        if (_archiveFavoritesOnly) ++_mediaFavoriteRevision;
+        RequestMediaView();
+    }
+
+    private void CancelMediaView()
+    {
+        _mediaViewCancellation?.Cancel();
+        _mediaViewRequested = _mediaViewPublished = null;
+        _publishedMediaRatings = ArchiveRatingSnapshot.Empty;
+        _pendingMediaSelection.Clear();
+        _mediaViewTask = Task.CompletedTask;
+    }
+
+    private void RequestMediaView()
+    {
+        if (_ended || _readerProjectionParked) return;
+        MediaViewInput input = new(_assets, _selectedThread, _allVersions, _archiveFavoritesOnly,
+            _archiveFavoritesOnly ? _mediaFavoriteRevision : 0, IsArchiveFavorite, _mediaSort, _mediaRatingFilter,
+            _mediaRatingRevision, GetMediaRating);
+        if (input == _mediaViewRequested)
+        {
+            if (input == _mediaViewPublished)
+                PublishMediaView(input, new(CurrentMediaOrder, _publishedMediaRatings, null));
+            return;
+        }
+
         CloseMediaSelectionOverflow();
-        ConfigureArchiveMediaFavorites();
-        ConfigureMediaRatings();
+        _mediaViewCancellation?.Cancel();
+        _mediaViewRequested = input;
+        if (_assets is not ArchiveAssetInventory) ConfigureArchiveMediaFavorites();
+        MediaViewInput? previous = _mediaViewPublished;
+        ArchiveRatingSnapshot? cached = previous != null
+            && ReferenceEquals(previous.Rows, input.Rows) && previous.Thread == input.Thread
+            && previous.RatingRevision == input.RatingRevision && previous.ReadRating == input.ReadRating ? _publishedMediaRatings : null;
+        bool reuseOrder = previous != null && input.Sort != 3 && input.RatingFilter == 0
+            && (previous with { RatingRevision = input.RatingRevision, ReadRating = input.ReadRating }) == input;
+        MediaOrder order = CurrentMediaOrder;
+        MediaIdentity[] previousOrder = order.Count == 0 ? _retainedMediaPosition?.Order ?? [] : order.Order;
+        _mediaViewTask = BuildMediaViewAsync(input, cached, order, previousOrder, reuseOrder);
+    }
+
+    private async Task BuildMediaViewAsync(MediaViewInput input, ArchiveRatingSnapshot? cached, MediaOrder order,
+        MediaIdentity[] previousOrder, bool reuseOrder)
+    {
+        using CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _mediaViewCancellation = loading;
+        CancellationToken token = loading.Token;
+        try
+        {
+            // Keep small tab changes immediate and move large row sets off the dispatcher.
+            const int inlineRowLimit = 512;
+            MediaViewResult view = input.Rows is not ArchiveAssetInventory || input.Rows.Count <= inlineRowLimit
+                ? BuildMediaView(input, cached, order, previousOrder, reuseOrder, token)
+                : await Task.Run(() => BuildMediaView(input, cached, order, previousOrder, reuseOrder, token), token);
+            if (_ended || token.IsCancellationRequested || !ReferenceEquals(_mediaViewRequested, input)) return;
+            PublishMediaView(input, view);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            if (!_ended && ReferenceEquals(_mediaViewRequested, input))
+            {
+                _mediaViewRequested = null;
+                Message(error.Message, true);
+            }
+        }
+        finally { if (ReferenceEquals(_mediaViewCancellation, loading)) _mediaViewCancellation = null; }
+    }
+
+    private void PublishMediaView(MediaViewInput input, MediaViewResult view)
+    {
+        using var measurement = PerformanceDiagnostics.Measure("archive.media.publish", request: _mediaRequest);
+        PerformanceDiagnostics.Record("archive.media.rows", request: _mediaRequest, value: view.Order.Count);
+        CloseMediaSelectionOverflow();
+        bool ratingsChanged = _mediaViewPublished?.RatingRevision != input.RatingRevision && _mediaViewPublished?.Rows == input.Rows;
+        bool rebind = !ReferenceEquals(_shownMedia, view.Order) || input.Thread != _shownMediaThread || _rebindLocalizedMedia;
+        MediaPosition? position = rebind ? CaptureMediaPosition() ?? (_retainedMediaPosition?.Order.FirstOrDefault().Thread == input.Thread
+            ? _retainedMediaPosition : null) : null;
+        bool selectionRemoved = ratingsChanged && position?.Selection.Any(key => view.Order.IndexOf(key) < 0) == true;
+        _mediaViewPublished = input;
+        _publishedMediaRatings = view.Ratings;
+        PublishMediaRatings(view.Ratings);
         DataGrid grid = ArchiveMediaGrid;
         ListBox tiles = ArchiveMediaTiles;
-        MediaPosition? position = CaptureMediaPosition();
-        IReadOnlyList<ArchiveAssetRow> shown = VisibleAssets();
-        _rebindingMedia = true;
-        try { grid.ItemsSource = shown; tiles.ItemsSource = shown; }
-        finally { _rebindingMedia = false; }
-        _shownMedia = shown;
-        _shownMediaThread = _selectedThread;
-        if (shown.Count > 0)
+        MediaOrder shown = view.Order;
+        if (rebind)
         {
-            _retainedMediaPosition = null;
-            RestoreMediaPosition(position);
-        }
-        else
-        {
-            ++_mediaPositionRequest;
-            _retainedMediaPosition = _mediaProjectionPending || _mediaLoading || _busy ? position : null;
+            if (!ReferenceEquals(_shownMedia, shown)) _threadMediaTarget = null;
+            _rebindingMedia = true;
+            try
+            {
+                if (_rebindLocalizedMedia) { grid.ItemsSource = null; tiles.ItemsSource = null; }
+                grid.ItemsSource = shown;
+                tiles.ItemsSource = shown;
+            }
+            finally { _rebindingMedia = false; }
+            _rebindLocalizedMedia = false;
+            _shownMedia = shown;
+            _shownMediaThread = input.Thread;
+            if (shown.Count > 0)
+            {
+                _retainedMediaPosition = null;
+                RestoreMediaPosition(position, view.Transition);
+            }
+            else
+            {
+                ++_mediaPositionRequest;
+                _retainedMediaPosition = _mediaProjectionPending || _mediaLoading || _busy ? position : null;
+            }
         }
         TextBlock empty = ArchiveNoMedia;
         string emptyKey = _mediaLoading ? "archive.loadingMedia"
@@ -858,6 +971,9 @@ public partial class ArchivePage : UserControl
         UpdateSavedMediaTabHeader();
         UpdateActions();
         FollowSavedMediaSelection();
+        RefreshRealizedArchiveFavorites();
+        if (ratingsChanged) CompleteMediaRatingRefresh(selectionRemoved);
+        else if (rebind && !ArchiveMediaTab.IsSelected) RefreshMediaSidebarDecisions();
     }
 
     private void UpdateSavedMediaTabHeader()
@@ -867,21 +983,50 @@ public partial class ArchivePage : UserControl
             : Texts.T("archive.media");
     }
 
-    private IReadOnlyList<ArchiveAssetRow> VisibleAssets()
+    private static MediaViewResult BuildMediaView(MediaViewInput input, ArchiveRatingSnapshot? cached,
+        MediaOrder previous, MediaIdentity[] previousOrder, bool reuseOrder, CancellationToken token)
     {
-        IEnumerable<ArchiveAssetRow> rows = _allVersions ? _assets : _assets.Where(row => row.Asset.IsCurrent);
-        if (_archiveFavoritesOnly) rows = rows.Where(row => row.IsFavorite?.Invoke() == true);
-        if (_mediaRatingError == null) rows = rows.Where(row => MeowChan.Ratings.MediaRatingProjection.Matches(row.Rating, _mediaRatingFilter));
-        IOrderedEnumerable<ArchiveAssetRow> ordered = _mediaSort switch
+        using var measurement = PerformanceDiagnostics.Measure("archive.media.project");
+        ArchiveRatingSnapshot ratings = cached ?? ReadMediaRatings(input, token);
+        if (reuseOrder) return new(previous, ratings, null);
+        if (input.Rows.Count == 0) return new(MediaOrder.Empty, ratings, null);
+        Dictionary<MediaAssetSnapshot, string> directories = new();
+        List<ArchiveAssetRow> rows = new();
+        foreach (ArchiveAssetRow row in input.Rows)
+        {
+            token.ThrowIfCancellationRequested();
+            if ((!input.AllVersions && !row.Asset.IsCurrent)
+                || (input.FavoritesOnly && (row.FavoriteEntry == null || input.IsFavorite?.Invoke(row.FavoriteEntry) != true))
+                || (ratings.Error == null && !MeowChan.Ratings.MediaRatingProjection.Matches(ratings.For(row), input.RatingFilter))) continue;
+            rows.Add(row);
+            if (!directories.ContainsKey(row.Manifest)) directories.Add(row.Manifest, CanonicalMediaDirectory(row.Manifest.Directory));
+        }
+        IOrderedEnumerable<ArchiveAssetRow> ordered = input.Sort switch
         {
             1 => rows.OrderBy(row => row.Asset.Length),
             2 => rows.OrderBy(row => row.Asset.Sha256, StringComparer.Ordinal),
-            3 when _mediaRatingError == null => rows.OrderByDescending(row => MeowChan.Ratings.MediaRatingProjection.SortRank(row.Rating)).ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase),
+            3 when ratings.Error == null => rows.OrderByDescending(row => MeowChan.Ratings.MediaRatingProjection.SortRank(ratings.For(row))).ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase),
             _ => rows.OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase)
         };
-        return ordered.ThenBy(row => MediaKey(_selectedThread, row).Directory, StringComparer.Ordinal)
+        ArchiveAssetRow[] sorted = ordered.ThenBy(row => directories[row.Manifest], StringComparer.Ordinal)
             .ThenBy(row => row.Asset.AssetId, StringComparer.Ordinal).ToArray();
+        token.ThrowIfCancellationRequested();
+        if (previous.Order.FirstOrDefault().Thread == input.Thread && sorted.SequenceEqual(previous, ReferenceEqualityComparer.Instance))
+            return new(previous, ratings, null);
+        MediaOrder order = sorted.Length == 0 ? MediaOrder.Empty : new(sorted, input.Thread, directories);
+        if (order.Count == 0 || previousOrder.FirstOrDefault().Thread != input.Thread) return new(order, ratings, null);
+        int[] successors = new int[previousOrder.Length];
+        int successor = -1;
+        for (int i = previousOrder.Length - 1; i >= 0; i--)
+        {
+            int current = order.IndexOf(previousOrder[i]);
+            if (current >= 0) successor = current;
+            successors[i] = successor;
+        }
+        return new(order, ratings, new(previousOrder, successors));
     }
+
+    private IReadOnlyList<ArchiveAssetRow> VisibleAssets() => _shownMediaThread == _selectedThread ? _shownMedia : Array.Empty<ArchiveAssetRow>();
 
     private void UpdateActions()
     {
@@ -956,23 +1101,31 @@ public partial class ArchivePage : UserControl
             MediaReadAttempt attempt = read.Attempt;
             IReadOnlyList<ArchiveAssetRow> assets = await attempt.Ready.Task.WaitAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            if (attempt.Parked.Any(occurrence => LegacyTrashSelection.MatchesAttachment(occurrence, postId, attachment)))
-                throw new ArchiveAttachmentNotSavedException("mediaTrash.inTrash");
             GalleryEntry? entry = await Task.Run(() =>
             {
-                var resolver = new MediaAttachmentResolver.SnapshotSet(assets.Select(asset => asset.Manifest).Distinct(), cancellationToken);
-                ResolvedMediaAttachment? resolved = resolver.ResolveForDisplay(resource, postId, attachment, indexVersions: false, reportReadErrors: true);
+                if (attempt.Parked.Any(occurrence => LegacyTrashSelection.MatchesAttachment(occurrence, postId, attachment)))
+                    throw new ArchiveAttachmentNotSavedException("mediaTrash.inTrash");
+                if (assets is not ArchiveAssetInventory inventory) return null;
+                ResolvedMediaAttachment? resolved = inventory.Resolver.ResolveForDisplay(resource, postId, attachment,
+                    reportReadErrors: true, cancellationToken: cancellationToken);
                 return resolved == null ? null : new GalleryEntry(new(resource, resolved.Snapshot.Directory, resolved.Asset.AssetId),
                     resolved.Snapshot, resolved.Asset, post, attachment, !resolved.Asset.IsCurrent, false) { AttachmentResolution = resolved };
             }, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (entry == null && attempt.Incomplete)
                 throw new ArchiveAttachmentNotSavedException("archive.previewMediaReadFailed");
-            if (row.PreferredSavedVersion is { } preferred && entry?.AttachmentResolution?.SavedVersions?.FirstOrDefault(version =>
-                version.Snapshot.Directory == preferred.Directory && version.Asset.AssetId == preferred.AssetId) is { } version)
-                entry = entry.WithSavedVersion(version);
-            row.SetDisplayEntry(entry);
-            return entry;
+            GalleryEntry? PublishEntry()
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_ended || !ReferenceEquals(read, _mediaRead) || !ReferenceEquals(read.Attempt, attempt))
+                    throw new OperationCanceledException();
+                if (row.PreferredSavedVersion is { } preferred && entry?.AttachmentResolution?.SavedVersions?.FirstOrDefault(version =>
+                    version.Snapshot.Directory == preferred.Directory && version.Asset.AssetId == preferred.AssetId) is { } version)
+                    entry = entry.WithSavedVersion(version);
+                row.SetDisplayEntry(entry);
+                return entry;
+            }
+            return Dispatcher.UIThread.CheckAccess() ? PublishEntry() : await Dispatcher.UIThread.InvokeAsync(PublishEntry);
         }
 
         // One decode at explicit bounds serves the ordinary preview, the enlarged focused card and the hover preview. Only the ordinary
@@ -1028,17 +1181,28 @@ public partial class ArchivePage : UserControl
             OpenPreview = () => OpenActions.Start(async () =>
             {
                 if (_ended || _lifetime.IsCancellationRequested || IsReaderDialogOpen || _busy || !_available) return;
+                MediaReadAttempt attempt = read.Attempt;
+                int content = _contentRequest, focus = _readerFocusRequest;
+                object? selected = ArchivePosts.SelectedItem;
+                bool Current() => !_ended && !IsReaderDialogOpen && !_busy && _available && !_obscuredByGallery
+                    && content == _contentRequest && focus == _readerFocusRequest && ReferenceEquals(selected, ArchivePosts.SelectedItem)
+                    && ReferenceEquals(read, _mediaRead) && ReferenceEquals(attempt, read.Attempt);
                 // While the local manifest scan still runs (a slow or sleeping drive), the click waits for it instead of doing nothing (audit 16.11.2026);
                 // a scan that is replaced (another thread) or fails opens nothing, and the state is checked again after the wait.
                 GalleryEntry? match;
-                try { match = await ResolveAsync(_lifetime.Token); }
+                try
+                {
+                    match = await ResolveAsync(_lifetime.Token);
+                    if (!Current()) return;
+                    if (match is { } entry && !await Task.Run(() => File.Exists(entry.Asset.Path), _lifetime.Token)) match = null;
+                }
                 catch (OperationCanceledException) { return; }
                 catch (IOException exception)
                 {
                     if (ReferenceEquals(read, _mediaRead) && !_ended) Message(exception.Message, true);
                     return;
                 }
-                if (_ended || IsReaderDialogOpen || _busy || !_available || !ReferenceEquals(read, _mediaRead)) return;
+                if (!Current()) return;
                 if (match != null && OpenGallery != null)
                     await OpenGallery(resource, new GalleryEntryKey(match.Key, postId, attachment.Position), this);
                 else if (match == null) Message(Texts.T("archive.notSaved"));
@@ -1118,7 +1282,10 @@ public partial class ArchivePage : UserControl
         return firstSaved;
     }
 
-    internal static string? FormatArchiveThumbnailsNotice(ThreadSourceState sourceState, IEnumerable<MediaAssetReference> assets)
+    internal static string? FormatArchiveThumbnailsNotice(ThreadSourceState sourceState, IEnumerable<MediaAssetReference> assets) =>
+        ArchiveThumbnailsNoticeKey(sourceState, assets) is { } key ? Texts.T(key) : null;
+
+    internal static string? ArchiveThumbnailsNoticeKey(ThreadSourceState sourceState, IEnumerable<MediaAssetReference> assets)
     {
         if (sourceState != ThreadSourceState.Archived) return null;
         bool hasPreviewOnly = false, hasOriginal = false;
@@ -1129,12 +1296,13 @@ public partial class ArchivePage : UserControl
             else if (asset.Variant == "original") hasOriginal = true;
         }
         if (!hasPreviewOnly) return null;
-        return Texts.T(hasOriginal ? "archive.someThumbnailsOnly" : "archive.thumbnailsOnly");
+        return hasOriginal ? "archive.someThumbnailsOnly" : "archive.thumbnailsOnly";
     }
 
     private void UpdateReaderThumbnailsNotice()
     {
-        string? notice = _thread == null ? null
+        string? notice = _thread == null ? null : _assets is ArchiveAssetInventory inventory
+            ? inventory.ThumbnailsNoticeKey is { } key ? Texts.T(key) : null
             : FormatArchiveThumbnailsNotice(_thread.Summary.SourceState, _assets.Select(row => row.Asset));
         ReaderThumbnailsOnlyText.Text = notice ?? string.Empty;
         ReaderThumbnailsOnlyNotice.IsVisible = !string.IsNullOrEmpty(notice);
@@ -1144,6 +1312,8 @@ public partial class ArchivePage : UserControl
     internal static ArchiveAssetRow? FindMatchingAsset(ResourceId resource, string postId,
         CapturedAttachment attachment, IReadOnlyList<ArchiveAssetRow> assets)
     {
+        if (assets is ArchiveAssetInventory inventory) return inventory.FindAttachment(resource, postId, attachment);
+        if (assets.Count == 0) return null;
         ResolvedMediaAttachment? resolved = MediaAttachmentResolver.ResolveOrPreview(assets.Select(asset => asset.Manifest).Distinct(), resource, postId, attachment);
         return resolved == null ? null : assets.FirstOrDefault(asset => ReferenceEquals(asset.Manifest, resolved.Snapshot) && asset.Asset == resolved.Asset);
     }
@@ -1390,7 +1560,7 @@ public partial class ArchivePage : UserControl
         // Refresh computed labels without losing the chosen manifest version or thread.
         // Restoring a post anchor selects the Posts tab; preserve other active reader views.
         ReaderAnchor? anchor = ReaderShowsPosts ? CaptureReaderAnchor() : null;
-        _assets = Array.AsReadOnly(_assets.Select(row => new ArchiveAssetRow(row.Manifest, row.Asset)).ToArray());
+        _rebindLocalizedMedia = true;
         Localize();
         LocalizeReaderUpdates();
         RenderThread();

@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 
 namespace MeowChan;
@@ -48,9 +49,13 @@ public partial class ArchivePage
 
     /// <summary>The facts of the selected post's media for the keys (rows in position order, with their realized views).</summary>
     private sealed record PostMediaSnapshot(List<ArchiveAttachmentRow> Rows, List<ReaderPostMedium> Media, ArchiveAttachmentView?[] Views,
-        int? SidebarIndex, bool SidebarLive, bool SidebarPlaying, int? FocusedIndex);
+        int? SidebarIndex, bool SidebarLive, bool SidebarPlaying, int? FocusedIndex)
+    {
+        internal ReaderMediumChoice? Choose() => ReaderMediaActivation.Choose(Media, SidebarIndex, SidebarLive, SidebarPlaying, FocusedIndex);
+    }
 
-    private PostMediaSnapshot? SnapshotPostMedia(ArchivePostRow post, Control? source, bool videosOnly)
+    private PostMediaSnapshot? SnapshotPostMedia(ArchivePostRow post, Control? source, bool videosOnly,
+        IReadOnlySet<ArchiveAttachmentRow>? availableRows = null)
     {
         if (!post.ShowsMedia || post.Attachments.Count == 0 || _thread == null) return null;
         ReaderInlineVideoOptions options = _inlineVideo.Options;
@@ -62,7 +67,7 @@ public partial class ArchivePage
                 int found = rows.FindIndex(row => ReferenceEquals(row, view.DataContext));
                 if (found >= 0) views[found] = view;
             }
-        // The manifest scan decides whether a saved file is there; until it is known a not deleted medium counts (the gallery path waits for it).
+        // A metadata match is enough to admit a key. The worker checks the actual file before playback or gallery handoff.
         Task<IReadOnlyList<ArchiveAssetRow>> ready = _mediaReady.Task;
         IReadOnlyList<ArchiveAssetRow>? assets = ready.IsCompletedSuccessfully ? ready.Result : null;
         ResourceId resource = _thread.Summary.Id;
@@ -70,9 +75,8 @@ public partial class ArchivePage
         for (int i = 0; i < rows.Count; i++)
         {
             ArchiveAttachmentRow row = rows[i];
-            bool available = !row.Attachment.IsDeleted;
-            if (available && assets != null)
-                available = FindMatchingAsset(resource, post.Id, row.Attachment, assets) is { } match && File.Exists(match.Asset.Path);
+            bool available = availableRows?.Contains(row) ?? (!row.Attachment.IsDeleted
+                && (assets == null || FindMatchingAsset(resource, post.Id, row.Attachment, assets) != null));
             bool video = ReaderInlineVideoRules.IsVideo(row.Attachment.OriginalFileName ?? row.Attachment.MediaId);
             if (videosOnly) available &= ReaderInlineVideoRules.CanOffer(options, row);
             ReaderInlineVideoSlot? slot = views[i]?.InlineVideo;
@@ -86,6 +90,20 @@ public partial class ArchivePage
                 if (rows.FindIndex(row => ReferenceEquals(row, view.DataContext)) is var index && index >= 0) { focused = index; break; }
         bool sidebarLive = _sidebarVideo is { IsOffered: true, IsLive: true };
         return new(rows, media, views, sidebarIndex, sidebarLive, sidebarLive && _sidebarVideo!.IsPlaying, focused);
+    }
+
+    private static HashSet<ArchiveAttachmentRow> CheckPostMediaAvailability(ResourceId resource, ArchivePostRow post,
+        IReadOnlyList<ArchiveAssetRow> assets, CancellationToken token)
+    {
+        using var measurement = PerformanceDiagnostics.Measure("archive.reader.media-availability");
+        HashSet<ArchiveAttachmentRow> available = new(ReferenceEqualityComparer.Instance);
+        foreach (ArchiveAttachmentRow row in post.Attachments)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!row.Attachment.IsDeleted && FindMatchingAsset(resource, post.Id, row.Attachment, assets) is { } asset
+                && File.Exists(asset.Asset.Path)) available.Add(row);
+        }
+        return available;
     }
 
     /// <summary>Whether a saved reader or shell binding (not a video key, not the medium command itself) has this gesture: it wins over Space and Enter on a medium.</summary>
@@ -108,25 +126,37 @@ public partial class ArchivePage
             return true;
         }
         PostMediaSnapshot? snapshot = SnapshotPostMedia(post, source, videosOnly: false);
-        if (snapshot == null || ReaderMediaActivation.Choose(snapshot.Media, snapshot.SidebarIndex, snapshot.SidebarLive, snapshot.SidebarPlaying, snapshot.FocusedIndex) is not { } choice)
-            return false;
-        ArchiveAttachmentRow row = snapshot.Rows[choice.Index];
-        ArchiveAttachmentView? view = snapshot.Views[choice.Index];
-        if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && OpenGallery != null)
-        {
-            _readerMediaHeldKeys.Add(e.Key);
-            e.Handled = true;
-            ReaderMediaActivationTask = StartReaderMediumGalleryOpen(source, post, row, largeReaderOnly);
-            return true;
-        }
-        ReaderInlineVideoOptions options = _inlineVideo.Options;
-        ReaderMediumOutcome outcome = ReaderMediaActivation.Decide(choice, snapshot.Media[choice.Index], options, _mediaSidebarShown,
-            snapshot.SidebarIndex == choice.Index, ReaderInlineVideoRules.CanOfferInPost(options, row) && view != null,
-            ReaderInlineVideoRules.CanExpand(options, row) && view != null, OpenGallery != null);
-        if (outcome == ReaderMediumOutcome.None) return false;
+        if (snapshot?.Choose() is not { } choice) return false;
+        bool gallery = e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && OpenGallery != null;
+        if (!gallery && PostMediumOutcome(snapshot, choice) == ReaderMediumOutcome.None) return false;
         _readerMediaHeldKeys.Add(e.Key);
         e.Handled = true;
-        switch (outcome)
+        // An exact request needs only its own file check.
+        if (gallery && snapshot.Rows.Count == 1)
+        {
+            ReaderMediaActivationTask = StartReaderMediumGalleryOpen(source, post, snapshot.Rows[choice.Index], largeReaderOnly);
+            return true;
+        }
+        ReaderMediaActivationTask = StartReaderPostMediaAction(source, post, gallery, largeReaderOnly);
+        return true;
+    }
+
+    private ReaderMediumOutcome PostMediumOutcome(PostMediaSnapshot snapshot, ReaderMediumChoice choice)
+    {
+        ArchiveAttachmentRow row = snapshot.Rows[choice.Index];
+        ArchiveAttachmentView? view = snapshot.Views[choice.Index];
+        ReaderInlineVideoOptions options = _inlineVideo.Options;
+        return ReaderMediaActivation.Decide(choice, snapshot.Media[choice.Index], options, _mediaSidebarShown,
+            snapshot.SidebarIndex == choice.Index, ReaderInlineVideoRules.CanOfferInPost(options, row) && view != null,
+            ReaderInlineVideoRules.CanExpand(options, row) && view != null, OpenGallery != null);
+    }
+
+    // Returns false when the outcome needs a gallery handoff.
+    private bool ApplyPostMediumOutcome(PostMediaSnapshot snapshot, ReaderMediumChoice choice)
+    {
+        ArchiveAttachmentRow row = snapshot.Rows[choice.Index];
+        ArchiveAttachmentView? view = snapshot.Views[choice.Index];
+        switch (PostMediumOutcome(snapshot, choice))
         {
             case ReaderMediumOutcome.ToggleInSidebar:
                 _ = _sidebarVideo?.ToggleAsync();
@@ -143,13 +173,22 @@ public partial class ArchivePage
             case ReaderMediumOutcome.ShowInSidebar:
                 // The focus stays on the posts: a key never moves it into the sidebar's bar.
                 if (snapshot.SidebarIndex == choice.Index && _sidebarVideo is { IsOffered: true } shown) _ = shown.PlayAsync();
-                else if (!ShowTileInMediaSidebar(row)) ReaderMediaActivationTask = StartReaderMediumGalleryOpen(source, post, row, largeReaderOnly);
+                else return ShowTileInMediaSidebar(row);
                 break;
             default:
-                ReaderMediaActivationTask = StartReaderMediumGalleryOpen(source, post, row, largeReaderOnly);
-                break;
+                return false;
         }
         return true;
+    }
+
+    private Task StartReaderPostMediaAction(Control origin, ArchivePostRow post, bool gallery, bool largeReaderOnly,
+        ReaderVideoAction videoAction = ReaderVideoAction.None)
+    {
+        if (_thread == null || _readerMediaActivationCancellation != null) return Task.CompletedTask;
+        CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _readerMediaActivationCancellation = cancellation;
+        return ActivateReaderMediaAsync(origin, post, _thread.Summary.Id, _mediaReady.Task, cancellation,
+            largeReaderOnly: largeReaderOnly, choosePostMedium: true, forceGallery: gallery, videoAction: videoAction);
     }
 
     // The gallery at exactly this medium, with the post's own control as the origin (closing the gallery returns the focus there), once the local manifest is known.
