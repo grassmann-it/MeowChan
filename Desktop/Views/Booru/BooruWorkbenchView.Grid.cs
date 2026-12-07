@@ -44,7 +44,7 @@ internal static class BooruTilePreferences
     };
 }
 
-/// <summary>Square Booru slots use the Media grid's small, default and large widths.</summary>
+/// <summary>Square Booru slots use the Media grid's small, default and large widths as their minimums.</summary>
 internal static class BooruTileMetrics
 {
     /// <summary>The border of the card style on each side, in dip.</summary>
@@ -91,44 +91,78 @@ internal static class BooruTileMetrics
 }
 
 /// <summary>
-/// The panel reserves square slots before measuring its children. <see cref="Columns"/> is the count used by the arrow keys.
+/// The panel fits square tiles to the viewport and balances rows so a short last row can fill the width too.
 /// </summary>
 internal sealed class BooruTilePanel : Panel
 {
-    internal static readonly StyledProperty<double> ColumnWidthProperty =
-        AvaloniaProperty.Register<BooruTilePanel, double>(nameof(ColumnWidth), BooruTileMetrics.CellWidth(MediaTileSize.Medium));
+    internal static readonly StyledProperty<double> MinimumColumnWidthProperty =
+        AvaloniaProperty.Register<BooruTilePanel, double>(nameof(MinimumColumnWidth), BooruTileMetrics.CellWidth(MediaTileSize.Medium));
 
-    /// <summary>The selected column width. A single column can shrink to fit a narrower surface.</summary>
-    internal double ColumnWidth { get => GetValue(ColumnWidthProperty); set => SetValue(ColumnWidthProperty, value); }
+    /// <summary>The width that determines how many columns fit. A single column can shrink to fit a narrower surface.</summary>
+    internal double MinimumColumnWidth { get => GetValue(MinimumColumnWidthProperty); set => SetValue(MinimumColumnWidthProperty, value); }
 
-    /// <summary>The number of columns of the last layout (1 before the first).</summary>
-    internal int Columns { get; private set; } = 1;
-
-    static BooruTilePanel() => AffectsMeasure<BooruTilePanel>(ColumnWidthProperty);
-
-    private double TileEdge(double width) => double.IsFinite(width) ? Math.Clamp(width, 0, ColumnWidth) : ColumnWidth;
+    static BooruTilePanel() => AffectsMeasure<BooruTilePanel>(MinimumColumnWidthProperty);
 
     protected override Size MeasureOverride(Size availableSize)
     {
         using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Measure);
-        Columns = BooruTileMetrics.Columns(availableSize.Width, ColumnWidth);
-        double edge = TileEdge(availableSize.Width);
-        Size slot = new(edge, edge);
-        foreach (Control child in Children) child.Measure(slot);
-        int rows = (Children.Count + Columns - 1) / Columns;
-        double height = rows * edge + Math.Max(0, rows - 1) * BooruTileMetrics.Spacing;
-        return new Size(double.IsFinite(availableSize.Width) ? availableSize.Width : edge, height);
+        double width = double.IsFinite(availableSize.Width) ? availableSize.Width : MinimumColumnWidth;
+        return new Size(width, LayoutTiles(width, arrange: false));
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
         using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Arrange);
-        Columns = BooruTileMetrics.Columns(finalSize.Width, ColumnWidth);
-        double edge = TileEdge(finalSize.Width);
-        double stride = edge + BooruTileMetrics.Spacing;
-        for (int index = 0; index < Children.Count; index++)
-            Children[index].Arrange(new Rect(index % Columns * stride, index / Columns * stride, edge, edge));
+        LayoutTiles(finalSize.Width, arrange: true);
         return finalSize;
+    }
+
+    private double LayoutTiles(double width, bool arrange)
+    {
+        int count = Children.Count;
+        if (count == 0) return 0;
+        const double spacing = BooruTileMetrics.Spacing;
+        int columns = BooruTileMetrics.Columns(width, MinimumColumnWidth);
+        int rows = (count - 1) / columns + 1;
+        int tilesPerRow = count / rows;
+        int longerRows = count % rows;
+        double top = 0;
+        int index = 0;
+        for (int row = 0; row < rows; row++)
+        {
+            int tiles = tilesPerRow + (row < longerRows ? 1 : 0);
+            // A sparse single row keeps the usual tile size. Across several rows, distribute all tiles evenly.
+            int slots = rows == 1 ? columns : tiles;
+            double edge = (width - spacing * (slots - 1)) / slots;
+            for (int column = 0; column < tiles; column++, index++)
+            {
+                Control child = Children[index];
+                if (arrange) child.Arrange(new Rect(column * (edge + spacing), top, edge, edge));
+                else child.Measure(new Size(edge, edge));
+            }
+            top += edge + spacing;
+        }
+        return top - spacing;
+    }
+
+    internal int AdjacentRowTile(int index, bool down)
+    {
+        if (index < 0 || index >= Children.Count) return -1;
+        int direction = down ? 1 : -1;
+        Rect origin = Children[index].Bounds;
+        int closest = index;
+        double distance = double.PositiveInfinity;
+        for (int candidate = index + direction; candidate >= 0 && candidate < Children.Count; candidate += direction)
+        {
+            Rect bounds = Children[candidate].Bounds;
+            if (bounds.Y == origin.Y) continue;
+            if (closest != index && bounds.Y != Children[closest].Bounds.Y) break;
+            double offset = Math.Abs(bounds.Center.X - origin.Center.X);
+            if (offset >= distance) continue;
+            closest = candidate;
+            distance = offset;
+        }
+        return closest;
     }
 }
 
@@ -342,7 +376,7 @@ internal sealed partial class BooruWorkbenchView
             ApplyCursor();
             return;
         }
-        BooruTilePanel tiles = new() { Name = "BooruTiles", ColumnWidth = BooruTileMetrics.CellWidth(_tileSize) };
+        BooruTilePanel tiles = new() { Name = "BooruTiles", MinimumColumnWidth = BooruTileMetrics.CellWidth(_tileSize) };
         // The size keys and Ctrl+wheel answer only over these tiles (the handlers sit on the panel, which is made again with every rebuild).
         TileSizeInput.Install(tiles, TileSizeCommands.Media, () => _tileSize, ChooseTileSize);
         AutomationProperties.SetName(tiles, Texts.T("booru.ui.tile.listName"));
