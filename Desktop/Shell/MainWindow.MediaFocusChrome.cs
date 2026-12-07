@@ -147,6 +147,8 @@ public partial class MainWindow
         if (!_titleBarRevealed) _titleBarReturnFocus = null;
         bool visibilityChanged = frame.IsVisible != visible;
         frame.IsVisible = frame.IsHitTestVisible = visible;
+        // Gallery and reader transitions can redisplay the same header without a mascot or theme change.
+        if (visible && !_isClosing) ThemeLogo.RefreshHeader(WorkspaceLogo);
         if (visibilityChanged) ApplyHeaderMonitorVisibility();
         MediaFocusHeaderStrip.IsVisible = !visible && !GalleryPictureOnly;
     }

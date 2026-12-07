@@ -27,7 +27,6 @@ internal static class ThemeLogo
     internal const string DarkAsset = "avares://MeowChan/Assets/meowchan-dark.png";
 
     private static readonly ConditionalWeakTable<StyledElement, Follower> s_followed = new();
-    private static readonly ConditionalWeakTable<StyledElement, Follower> s_visibilityFollowed = new();
     private static readonly List<WeakReference<Follower>> s_followers = [];
     private static Bitmap? s_lightBitmap, s_darkBitmap;
     private static WindowIcon? s_lightIcon, s_darkIcon;
@@ -121,19 +120,28 @@ internal static class ThemeLogo
 
     /// <summary>Applies the element's current variant now and again on every change; once per element.</summary>
     internal static void Follow(StyledElement element, Action<ThemeVariant?> apply, Window? owner = null) =>
-        Register(s_followed, element, apply, owner ?? element as Window, followTheme: true);
+        Register(element, apply, owner ?? element as Window, refreshOnAttach: false);
 
-    /// <summary>Keeps a header picture visible only while a mascot is shown; once per element.</summary>
-    internal static void FollowVisibility(Control control, Window? owner = null) =>
-        Register(s_visibilityFollowed, control, _ => control.IsVisible = IsHeaderVisible, owner, followTheme: false);
-
-    private static void Register(ConditionalWeakTable<StyledElement, Follower> registrations, StyledElement element,
-        Action<ThemeVariant?> apply, Window? owner, bool followTheme)
+    /// <summary>Keeps the shell's mascot picture and visibility in sync with the current theme and mascot mode.</summary>
+    internal static void FollowHeader(Image image, Window? owner = null) => Register(image, variant =>
     {
-        if (registrations.TryGetValue(element, out _)) return;
-        var follower = new Follower(element, apply, owner, followTheme);
-        registrations.Add(element, follower);
-        follower.Reapply();
+        image.Source = BitmapFor(variant);
+        image.IsVisible = IsHeaderVisible;
+        // A reappearing header can still hold the same bitmap, so Source alone may not invalidate rendering.
+        if (image.IsVisible) image.InvalidateVisual();
+    }, owner, refreshOnAttach: true);
+
+    internal static void RefreshHeader(Image image)
+    {
+        if (s_followed.TryGetValue(image, out Follower? follower)) follower.ReapplyOnOwner();
+    }
+
+    private static void Register(StyledElement element, Action<ThemeVariant?> apply, Window? owner, bool refreshOnAttach)
+    {
+        if (s_followed.TryGetValue(element, out _)) return;
+        var follower = new Follower(element, apply, owner, refreshOnAttach);
+        s_followed.Add(element, follower);
+        follower.ReapplyOnOwner();
     }
 
     /// <summary>The tray is outside the visual tree, so it follows the application's variant until disposed.</summary>
@@ -196,29 +204,38 @@ internal static class ThemeLogo
     private sealed class Follower
     {
         private readonly StyledElement _element;
+        private readonly Visual? _attachment;
         private readonly WeakReference<Follower> _registration;
         private Action<ThemeVariant?>? _apply;
 
-        internal Follower(StyledElement element, Action<ThemeVariant?> apply, Window? owner, bool followTheme)
+        internal Follower(StyledElement element, Action<ThemeVariant?> apply, Window? owner, bool refreshOnAttach)
         {
             _element = element;
             _apply = apply;
             _registration = new WeakReference<Follower>(this);
             lock (s_followers) s_followers.Add(_registration);
-            if (followTheme) element.ActualThemeVariantChanged += OnThemeChanged;
+            element.ActualThemeVariantChanged += OnThemeChanged;
+            if (refreshOnAttach && element is Visual visual)
+            {
+                _attachment = visual;
+                visual.AttachedToVisualTree += OnAttached;
+            }
             if (owner != null) owner.Closed += OnClosed;
         }
 
-        internal void Reapply() => _apply?.Invoke(_element.ActualThemeVariant);
+        private void Reapply() => _apply?.Invoke(_element.ActualThemeVariant);
 
         internal void ReapplyOnOwner() => ApplyOn(_element.Dispatcher, Reapply);
 
-        private void OnThemeChanged(object? sender, EventArgs e) => Reapply();
+        private void OnThemeChanged(object? sender, EventArgs e) => ReapplyOnOwner();
+
+        private void OnAttached(object? sender, VisualTreeAttachmentEventArgs e) => ReapplyOnOwner();
 
         private void OnClosed(object? sender, EventArgs e)
         {
             _apply = null;
             _element.ActualThemeVariantChanged -= OnThemeChanged;
+            if (_attachment != null) _attachment.AttachedToVisualTree -= OnAttached;
             if (sender is Window owner) owner.Closed -= OnClosed;
             lock (s_followers) s_followers.Remove(_registration);
         }
