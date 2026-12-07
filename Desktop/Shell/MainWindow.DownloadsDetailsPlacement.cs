@@ -3,10 +3,13 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -102,9 +105,11 @@ public partial class MainWindow
         if (IsDownloadsWatcherTab && DownloadsWatcherList.ContainerFromIndex(0) is Control { Bounds.Height: > 0 } watcher)
             rowHeight = watcher.Bounds.Height;
         if (!double.IsFinite(rowHeight) || rowHeight <= 0) rowHeight = tableHeaderHeight;
+        double header = double.IsFinite(list.ColumnHeaderHeight) && list.ColumnHeaderHeight > 0
+            ? list.ColumnHeaderHeight : tableHeaderHeight;
         _downloadsDetailsListMinimum = DetailsDockRules.ListMinimum(
             Math.Max(DownloadsListHeader.Bounds.Height, DownloadsResultsHeader.Bounds.Height),
-            IsDownloadsWatcherTab ? 0 : tableHeaderHeight, rowHeight, _config.DownloadsDetailsListRows);
+            IsDownloadsWatcherTab ? 0 : header, rowHeight, _config.DownloadsDetailsListRows);
         var wish = _downloadsDetailsDrag ?? (_config.DownloadsDetailsDockSize, _config.DownloadsDetailsDockHeight);
         DetailsDockFit fit = bottom
             ? DetailsDockRules.Fit(wish.Item1, wish.Item2, _downloadsDetailsFullHeight, _downloadsDetailsAvailable, _downloadsDetailsListMinimum)
@@ -215,11 +220,16 @@ public partial class MainWindow
 
     private bool RouteDownloadsDetailsSizeKey(KeyEventArgs e)
     {
-        if (!CanSizeDownloadsDetails || CommandRouter.HasOpenPopup(this)
-            || CommandRouter.IsNativeInput(e.Source, e.Key)) return false;
+        if (!CanSizeDownloadsDetails || CommandRouter.HasOpenPopup(this)) return false;
+        // Modified dock shortcuts work from list rows and buttons. Editors and native transport keep their keys.
+        const KeyModifiers commandModifiers = KeyModifiers.Alt | KeyModifiers.Control | KeyModifiers.Meta;
+        if (CommandRouter.IsNativeInput(e.Source, e.Key) && ((e.KeyModifiers & commandModifiers) == 0
+            || e.Source is Visual visual && visual.GetSelfAndVisualAncestors().Any(control =>
+                PointerFocusReclaim.IsTextInput(control) || control is ScrollBar or Slider or ComboBox or MenuItem
+                || control is SelectableTextBlock text && text.SelectionStart != text.SelectionEnd))) return false;
         foreach (string command in DownloadsDetailsSizeCommands)
         {
-            if (!DownloadsMatches(e, command)) continue;
+            if (!ShortcutService.Current.Matches(e, command, "downloads")) continue;
             e.Handled = RunDownloadsDetailsSizeCommand(command);
             return e.Handled;
         }

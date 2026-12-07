@@ -106,7 +106,7 @@ internal sealed class InspectorMediaGrid : ListBox
 
     internal void SetFilmstrip(bool singleRow, double contentHeight)
     {
-        double cellSize = Math.Clamp(contentHeight - 22, 32, _panel.ColumnWidth);
+        double cellSize = Math.Clamp(contentHeight - 8, 32, _panel.ColumnWidth);
         if (_singleRow == singleRow && (!singleRow || _stripCellSize == cellSize)) return;
         bool switchPanel = _singleRow != singleRow;
         bool hadFocus = IsKeyboardFocusWithin;

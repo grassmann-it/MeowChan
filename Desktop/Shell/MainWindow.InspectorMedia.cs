@@ -330,6 +330,7 @@ public partial class MainWindow
     private void ApplyInspectorContentDensity()
     {
         bool compact = InspectorCompactContent;
+        InspectorMediaBody.Margin = compact ? new Thickness(12, 2, 12, 2) : new Thickness(12, 4, 12, 8);
         InspectorMediaGrid.SetFilmstrip(compact, InspectorPreviewSlot.Bounds.Height);
         InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);
         InspectorProblemsBody.Classes.Set("compact-contents", compact);

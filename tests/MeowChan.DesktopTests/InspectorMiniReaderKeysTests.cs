@@ -472,6 +472,24 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.False(downloads.Find<ContentControl>("GalleryHost").IsVisible);
     });
 
+    [Fact]
+    public Task CompactBottomMediaUsesOneHorizontalRowAndPutsShowAllBesideTheTabs() =>
+        RunAsync(async (window, downloads, _) =>
+        {
+            window.PlatformImpl!.Resize(new Size(800, 600), WindowResizeReason.User);
+            downloads.CallWindow("OpenWorkspaceDetails");
+            downloads.SelectInspectorTab("InspectorMediaTab");
+            InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+            await UntilAsync(downloads, () => media.ItemCount == 6 && media.GetRealizedContainers().Count() == 6, "the compact filmstrip");
+            var filmstrip = Assert.Single(media.GetVisualDescendants().OfType<VirtualizingStackPanel>());
+            Assert.Equal(Avalonia.Layout.Orientation.Horizontal, filmstrip.Orientation);
+            Assert.Equal(ScrollBarVisibility.Disabled, ScrollViewer.GetVerticalScrollBarVisibility(media));
+            Assert.All(media.GetRealizedContainers(), item => Assert.Equal(0, item.Bounds.Y, 1));
+            var showAll = downloads.Find<Button>("InspectorMediaShowAll");
+            Assert.True(showAll.IsEffectivelyVisible);
+            Assert.True(downloads.Find<Border>("InspectorPreviewHeader").IsVisualAncestorOf(showAll));
+        }, configure: config => config.DownloadsDetailsDockSize = DetailsDockSize.Compact);
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

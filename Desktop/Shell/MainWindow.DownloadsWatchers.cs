@@ -1309,7 +1309,8 @@ public partial class MainWindow
             if (DownloadsWatcherActionProblem(source, row, WatcherAction.OpenBooru) is null) yield return WatcherAction.OpenBooru;
             if (DownloadsWatcherActionProblem(source, row, WatcherAction.OpenLatestLocal) is null) yield return WatcherAction.OpenLatestLocal;
         }
-        if (!_downloadsDetailsBar && !row.ConfirmingRemoval && DownloadsWatcherActionProblem(source, row, WatcherAction.Remove) is null)
+        if (!_downloadsDetailsBar && ActiveInspectorTab != InspectorDetailTab.Problems && !row.ConfirmingRemoval
+            && DownloadsWatcherActionProblem(source, row, WatcherAction.Remove) is null)
             yield return WatcherAction.Remove;
     }
 

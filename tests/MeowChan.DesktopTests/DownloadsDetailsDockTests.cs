@@ -91,8 +91,10 @@ public sealed class DownloadsDetailsDockTests
         Assert.Equal(DetailsDockSize.Custom, window.SessionHost.Config.DownloadsDetailsDockSize);
         double custom = dock.Bounds.Height;
 
+        Assert.True(fixture.Find<TabItem>("InspectorInfoTab").Focus());
         Click(collapse);
         fixture.Layout();
+        Assert.True(collapse.IsFocused);
         Assert.False(fixture.Find<Control>("InspectorPreviewHeader").IsEffectivelyVisible);
         Assert.False(fixture.Find<Control>("InspectorPreviewSlot").IsEffectivelyVisible);
         Assert.Equal(44, dock.Bounds.Height + grip.Bounds.Height, 1);
@@ -120,11 +122,25 @@ public sealed class DownloadsDetailsDockTests
         Assert.Same(ordered[5], fixture.Threads.SelectedItem);
         Assert.Equal(DetailsDockSize.Custom, window.SessionHost.Config.DownloadsDetailsDockSize);
 
-        Click(full);
+        Press(full, Key.Enter, KeyModifiers.Alt | KeyModifiers.Shift);
+        fixture.Layout();
+        Assert.False(fixture.Threads.IsEffectivelyVisible);
         Click(fixture.Find<Button>("InspectorCloseButton"));
         fixture.Layout();
         Assert.Equal(2, body.RowDefinitions.Count);
         Assert.True(fixture.Threads.IsEffectivelyVisible);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+        Assert.Equal(custom, dock.Bounds.Height, 1);
+        Assert.True(fixture.Threads.IsEffectivelyVisible);
+        window.SessionHost.Config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+        fixture.CallWindow("UpdateWorkspaceLayout");
+        fixture.Layout();
+        Assert.False(grip.IsEffectivelyVisible);
+        window.SessionHost.Config.ThreadPreviewPlacement = ThreadPreviewPlacement.Auto;
+        fixture.CallWindow("UpdateWorkspaceLayout");
+        fixture.Layout();
+        Assert.Equal(custom, dock.Bounds.Height, 1);
         return Task.CompletedTask;
     });
 
@@ -159,8 +175,8 @@ public sealed class DownloadsDetailsDockTests
 
     private static void Click(Button control) => control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-    private static void Press(Control target, Key key) =>
-        target.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
+    private static void Press(Control target, Key key, KeyModifiers modifiers = KeyModifiers.None) =>
+        target.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers });
 
     private static void RunWithGrid(Func<DownloadWindowFixture, Task> exercise) =>
         Run(exercise, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()));
