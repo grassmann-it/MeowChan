@@ -16,6 +16,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using Texts = MeowChan.Desktop.Localization.Texts;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
@@ -1049,22 +1050,13 @@ internal static class ReaderUxChecks
                     Button button = page.FindControl<Button>(name)!;
                     if (button.Content is not Control icon)
                         throw new InvalidOperationException(name + " lost its compact icon after language change.");
-                    if (labeled.Contains(name))
-                        Require(icon is StackPanel panel && panel.Children.OfType<TextBlock>().Any(text => !string.IsNullOrWhiteSpace(text.Text)),
-                            name + " lost its visible action label.");
+
                     if (name == "ArchiveReaderFullscreen")
                         Require(icon is Border { OpacityMask: Avalonia.Media.ImageBrush }
                             && Avalonia.Automation.AutomationProperties.GetName(button) == MeowChan.Desktop.Commands.CommandCatalog.Label("window.fullscreen"),
                             "Full screen lost its icon or localized accessible name.");
-                    if (name == "ArchiveHistoryBack")
-                    {
-                        string label = MeowChan.Desktop.Commands.CommandCatalog.Label("reader.history-back");
-                        Require(icon is StackPanel historyPanel && historyPanel.Children.OfType<TextBlock>().Any(text => text.Text == label)
-                            && Avalonia.Automation.AutomationProperties.GetName(button) == label,
-                            "Reader history lost its localized visible label or accessible command name.");
-                    }
                     // A detached control keeps a stale IsEffectivelyVisible; a work view's omitted item is parked outside the bar.
-                    if (!button.IsEffectivelyVisible || Avalonia.LogicalTree.LogicalExtensions.GetLogicalAncestors(button)
+                    if (Avalonia.LogicalTree.LogicalExtensions.GetLogicalAncestors(button)
                         .OfType<ActionToolBar>().Any(bar => bar.OmittedHost.Children.Contains(button))) continue;
                     // R2 (Thread ▾) made the bar fuller: an action the bar moved into "More" is checked where the user finds it,
                     // in the opened overflow popup (as HtmlExportButtonLabelChecks does for Export).
@@ -1074,8 +1066,21 @@ internal static class ReaderUxChecks
                     {
                         Require(overflow.More?.IsEffectivelyVisible == true, name + " moved into More, but the bar shows no More toggle.");
                         overflow.More!.IsChecked = true;
-                        await Program.WaitUntilAsync(() => { window.UpdateLayout(); return button.IsAttachedToVisualTree() && button.Bounds.Width > 0; },
+                        await Program.WaitUntilAsync(() => { window.UpdateLayout(); return button.IsAttachedToVisualTree()
+                            && button.IsEffectivelyVisible && button.Bounds.Width > 0; },
                             () => name + " is not shown in the opened More popup.");
+                    }
+                    else if (!button.IsEffectivelyVisible) continue;
+                    if (labeled.Contains(name))
+                    {
+                        Require(icon is IconLabel { Label: { IsEffectivelyVisible: true, Bounds.Width: > 0 }, Text.Length: > 0 },
+                            name + " lost its visible action label.");
+                        if (name == "ArchiveHistoryBack")
+                        {
+                            string label = MeowChan.Desktop.Commands.CommandCatalog.Label("reader.history-back");
+                            Require(((IconLabel)icon).Text == label && Avalonia.Automation.AutomationProperties.GetName(button) == label,
+                                "Reader history lost its localized visible label or accessible command name.");
+                        }
                     }
                     Point? position = icon.TranslatePoint(default, button);
                     Require(button.Bounds.Width > 0 && (labeled.Contains(name) || button.Bounds.Width <= 40)

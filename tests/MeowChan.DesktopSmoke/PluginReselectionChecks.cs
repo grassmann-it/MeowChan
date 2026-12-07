@@ -465,14 +465,17 @@ internal static class PluginReselectionChecks
     {
         modal.UpdateLayout();
         Control footer = modal.GetVisualDescendants().OfType<Control>().Single(c => c.Name == DialogFrame.FooterName);
-        WrapPanel actions = modal.GetVisualDescendants().OfType<WrapPanel>().Single(p => AutomationProperties.GetAutomationId(p) == "BundledApprovalActions");
+        WrapPanel actions = footer.GetVisualDescendants().OfType<WrapPanel>().Single(p => p.Name == DialogFooter.ActionsName);
+        WrapPanel leading = footer.GetVisualDescendants().OfType<WrapPanel>().Single(p => p.Name == DialogFooter.LeadingName);
         Button close = ById(modal, "BundledApprovalClose"), reload = ById(modal, "BundledApprovalReload"), submit = ById(modal, "BundledApprovalSubmit");
+        Require(leading.Children.SequenceEqual(new[] { reload }) && actions.Children.Contains(close) && actions.Children.Contains(submit),
+            "Reload must be in the leading group and the dialog actions in the trailing group.");
         Rect Box(Control c) => new(c.TranslatePoint(default, footer)!.Value, c.Bounds.Size);
         Rect footerBox = new Rect(footer.Bounds.Size).Inflate(0.5);
         Require(closePrimary ? !submit.IsVisible && !submit.IsEnabled : submit.IsEffectivelyVisible,
             "Submit must be visible during review and hidden/disabled once no actionable rows remain.");
-        Button[] visibleActions = closePrimary ? [close, reload] : [close, reload, submit];
-        foreach (Button button in visibleActions)
+        Control[] visibleActions = closePrimary ? [reload, close] : [reload, .. DialogFooter.Order(submit, [close])];
+        foreach (Control button in visibleActions)
             Require(button.IsEffectivelyVisible && footerBox.Contains(Box(button)) && button.Bounds.Width > 0 && button.Bounds.Height > 0,
                 "Footer button is clipped or hidden: " + AutomationProperties.GetAutomationId(button));
         bool oneRow = visibleActions.Zip(visibleActions.Skip(1)).All(pair =>
@@ -482,7 +485,8 @@ internal static class PluginReselectionChecks
             Require(oneRow, "Footer buttons do not share one ordered row.");
             Require(footerBox.Right - Box(visibleActions[^1]).Right < 40, "Footer row is not right-aligned.");
         }
-        Require(actions.Classes.Contains("workspace-actions"), "Footer row does not use the shared action-row style.");
+        Require(actions.Classes.Contains("workspace-actions") && leading.Classes.Contains("workspace-tool-group"),
+            "The footer groups do not use their shared styles.");
         Require(submit.Classes.Contains("primary") == !closePrimary && close.Classes.Contains("primary") == closePrimary &&
             !reload.Classes.Contains("primary"), "Footer emphasis is wrong (close primary expected: " + closePrimary + ").");
         return oneRow;

@@ -198,7 +198,19 @@ internal static class GalleryFocusChecks
         Program.CaptureWindow(window, $"smoke-gallery-video-focus-{theme}.png");
         Click(toggle);
         await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-        Require(Find<Button>(viewer, "GalleryFit").IsEffectivelyVisible, "Video tools did not expand again.");
+        await Program.WaitUntilAsync(() => viewer.ShownChromePlan.Tools);
+        if (viewer.ShownChromePlan.Zoom)
+            await Program.WaitUntilAsync(() => Find<Button>(viewer, "GalleryFit").IsEffectivelyVisible);
+        else
+        {
+            viewer.OverflowFlyout.ShowAt(viewer.OverflowButton);
+            try
+            {
+                Button fit = viewer.OverflowItems.Single(button => AutomationProperties.GetAutomationId(button) == "gallery.fit");
+                await Program.WaitUntilAsync(() => viewer.IsOverflowOpen && fit.IsEffectivelyVisible);
+            }
+            finally { viewer.OverflowFlyout.Hide(); }
+        }
         Require(ReferenceEquals(player, viewer.GetGalleryVisualDescendants().OfType<GalleryVideoPlayer>().Single())
             && (await player.InspectPlaybackAsync()).HasPlayback, "Collapsing tools replaced or stopped the real video.");
         Program.CaptureWindow(window, $"smoke-gallery-video-tools-{theme}.png");

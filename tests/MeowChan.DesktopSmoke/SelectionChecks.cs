@@ -194,12 +194,12 @@ internal static class SelectionChecks
         }
         ListBoxItem thirdCard = await CardForAsync(window, cards, thirdCardId);
         await PressAsync(window, thirdCard, right: true);
-        ContextMenu cardMenu = thirdCard.GetVisualDescendants().OfType<Control>()
-            .Select(control => control.ContextMenu).First(menu => menu != null)!;
-        Require(cards.SelectedItems.Count == 2 && cardMenu.IsOpen,
+        ContextMenu? cardMenu = thirdCard.ContextMenu;
+        Require(cards.SelectedItems.Count == 2 && cardMenu is { IsOpen: true },
             "Archive card right-click changed the selected set or failed to open its attached menu.");
-        RequireArchiveMenuOrder(cardMenu, single: false);
-        cardMenu.Close();
+        RequireArchiveMenuOrder(cardMenu!, single: false);
+        cardMenu!.Close();
+        await Program.WaitUntilAsync(() => thirdCard.ContextMenu is null);
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
         await PressAsync(window, await CardForAsync(window, cards, firstCardId));
         await PressAsync(window, await CardForAsync(window, cards, thirdCardId), KeyModifiers.Shift);

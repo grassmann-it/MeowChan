@@ -68,6 +68,7 @@ internal static class ExperimentalActivationChecks
                         ExperimentalSourceActivationStatus.GrantFailed, actual, target, "Controlled fixture grant persistence failure")) : pending!.Task;
                 });
                 Task<ExperimentalActivationDecision?> result = modal.ShowDialog<ExperimentalActivationDecision?>(window);
+                modal.SizeToContent = SizeToContent.Manual;
                 modal.Width = modal.MinWidth; modal.Height = modal.MinHeight;
                 // UX103 P7: the warning text scrolls in the dialog frame body; the failure has its
                 // own error strip outside it, hidden until a failure exists.
@@ -127,9 +128,8 @@ internal static class ExperimentalActivationChecks
                 await Program.WaitUntilAsync(() => C<TextBlock>(modal, "ActivationStatus").IsEffectivelyVisible
                     && C<Button>(modal, "ActivationConfirm").IsEnabled);
                 TextBlock partialStatus = C<TextBlock>(modal, "ActivationStatus");
-                // UX103 P7: the error strip's own viewport was never templated while hidden, so
-                // take it from the logical tree; its presenter is read after natural layout below.
-                ScrollViewer statusViewport = (ScrollViewer)partialStatus.Parent!;
+                // Resolve the error strip's viewport by name before its presenter has been laid out.
+                ScrollViewer statusViewport = C<ScrollViewer>(modal, "ActivationStatusViewport");
                 void ObservePartialLayout(string stage) => Console.WriteLine("EXPERIMENTAL_PARTIAL_LAYOUT " + JsonSerializer.Serialize(new
                 {
                     stage, cell, statusText = partialStatus.Text, statusBounds = partialStatus.Bounds.ToString(),

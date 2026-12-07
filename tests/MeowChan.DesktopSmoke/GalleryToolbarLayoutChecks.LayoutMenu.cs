@@ -20,7 +20,7 @@ internal static partial class GalleryToolbarLayoutChecks
         // Placement (UX spec S4 GL3+a): the button on the bar in Advanced from CompactToolbarWidth up; otherwise the same rows are a section of "More".
         bool onBar = viewer.CurrentWorkView == MeowChan.Desktop.WorkViews.WorkView.Advanced && viewer.Bounds.Width >= GalleryChromePlan.CompactWidth;
         Require(layout.IsEffectivelyVisible == onBar, tag + $": the Layout button is {(layout.IsEffectivelyVisible ? "on" : "off")} the bar, the plan says {(onBar ? "on" : "off")}.");
-        Require(!layout.Focusable, tag + ": the Layout button is a tab stop.");
+        Require(!onBar || layout.Focusable && layout.IsTabStop, tag + ": the visible Layout button is missing its tab stop.");
         Require(viewer.Focus(NavigationMethod.Tab), tag + ": the picture could not take keyboard focus.");
         KeyGesture gesture = CommandBindings.Gesture(GalleryLayoutMenu.OpenCommandId)
             ?? throw new InvalidOperationException("The gallery layout shortcut is unbound.");

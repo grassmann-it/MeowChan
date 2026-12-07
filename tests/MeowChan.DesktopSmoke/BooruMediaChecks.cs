@@ -392,7 +392,10 @@ internal static partial class BooruMediaChecks
             && TagList(dialog, BooruPostClaimTagCategory.Meta).Items.OfType<ListBoxItem>().Select(item => (string)item.Tag!).SequenceEqual(new[] { "highres" }),
             phase + ": source tag lists: " + string.Join(" | ", general));
         Require(!dialog.GetVisualDescendants().OfType<TextBox>().Any(), phase + ": the details must not offer a field that could write private tags.");
-        Require(Lines("BooruOwnTagsNote").Single() == Texts.T("booru.media.ownTags.unavailable"), phase + ": own-tag explanation.");
+        Button promote = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "BooruPromoteTags");
+        Require(Lines("BooruOwnTagsNote").Single() == Texts.T("tags.promotion.sourceHint")
+            && promote.IsEffectivelyVisible && !promote.IsEnabled,
+            phase + ": source tags need an explicit selection and private-target preview.");
         Require(host.GetPrivateTagSnapshot().Snapshot!.Tags.Count == 0, phase + ": provider tags must never become private tags.");
         // Every finding of the post is listed: a search and two watchers.
         string[] findings = dialog.GetVisualDescendants().OfType<SelectableTextBlock>().Where(text => text.Name == "BooruFindingsLine").Select(text => text.Text!).ToArray();

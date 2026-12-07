@@ -7,7 +7,7 @@
         <Border x:Name="DialogFrameHeader" IsVisible="False" />
         <Border x:Name="DialogFrameErrorStrip" Grid.Row="1" Padding="16,0,16,8" IsVisible="False">
             <Border x:Name="ActivationStatusPanel" Classes="workspace-error">
-                <ScrollViewer MaxHeight="120" HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer x:Name="ActivationStatusViewport" MaxHeight="120" HorizontalScrollBarVisibility="Disabled">
                     <TextBlock x:Name="ActivationStatus" Classes="workspace-error" TextWrapping="Wrap"
                                AutomationProperties.LiveSetting="Assertive" />
                 </ScrollViewer>

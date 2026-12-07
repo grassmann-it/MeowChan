@@ -245,7 +245,7 @@ public sealed class ReaderHeaderLayoutTests
     private static void AssertUnderline(TabItem selected, TabItem inactive)
     {
         Thickness line = selected.BorderThickness;
-        Assert.Equal(new Thickness(0, 0, line.Bottom, 0), line);
+        Assert.Equal(new Thickness(0, 0, 0, line.Bottom), line);
         Assert.True(line.Bottom > 0);
         Assert.NotEqual(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(selected.BorderBrush).Color);
         Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(inactive.BorderBrush).Color);

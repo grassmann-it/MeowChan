@@ -790,6 +790,8 @@ internal static partial class BooruWorkbenchChecks
                 foreach (int requestedWidth in new[] { 1920, narrowWidth, 1920 })
                 {
                     await ResizeAsync(requestedWidth);
+                    await Program.WaitUntilAsync(() => AutomationProperties.GetName(submit) == Texts.T(submitKey),
+                        () => $"Search action after language change to {nextLanguage}: {AutomationProperties.GetName(submit)}");
                     bool showMode = requestedWidth >= 800;
                     Rect inputBounds = SearchLayoutBounds(input, window);
                     Rect submitBounds = SearchLayoutBounds(submit, window);

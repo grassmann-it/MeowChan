@@ -247,9 +247,15 @@ internal static class BoardAdmissionContractChecks
                     Button add = Find<Button>(modal, "BoardAdmissionAddRule");
                     Require(AutomationProperties.GetName(Find<TextBox>(modal, "BoardAdmissionRuleText")) == Texts.T("wizard.ruleText")
                         && AutomationProperties.GetName(Find<Button>(modal, "BoardAdmissionApply")) == Texts.T("wizard.apply"), "Rule input or joint apply lacks a localized accessible name.");
-                    Require(InWindow(modal, Find<Button>(modal, "BoardAdmissionApply"))
-                        && InWindow(modal, Find<Button>(modal, "BoardAdmissionCancel"))
-                        && InWindow(modal, Find<CheckBox>(modal, "BoardAdmissionDirectFuture")), "Minimum dialog clips its commit/cancel controls.");
+                    Button apply = Find<Button>(modal, "BoardAdmissionApply");
+                    Button cancel = Find<Button>(modal, "BoardAdmissionCancel");
+                    Require(InWindow(modal, apply) && InWindow(modal, cancel), "Minimum dialog clips its commit/cancel controls.");
+                    CheckBox direct = Find<CheckBox>(modal, "BoardAdmissionDirectFuture");
+                    var viewport = direct.GetVisualAncestors().OfType<Avalonia.Controls.Presenters.ScrollContentPresenter>().First();
+                    direct.BringIntoView();
+                    await Program.WaitUntilAsync(() => InWindow(modal, direct) && direct.TranslatePoint(default, viewport) is Point position
+                        && new Rect(viewport.Bounds.Size).Inflate(1).Contains(new Rect(position, direct.Bounds.Size)));
+                    Require(InWindow(modal, apply) && InWindow(modal, cancel), "Scrolling the direct-watch option moved a fixed action out of the dialog.");
                     clear.BringIntoView();
                     clear.Focus(NavigationMethod.Tab);
                     await Program.WaitUntilAsync(() => ReferenceEquals(modal.FocusManager!.GetFocusedElement(), clear) && InWindow(modal, clear));

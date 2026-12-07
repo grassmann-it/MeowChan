@@ -124,7 +124,11 @@ public sealed class MediaStampScopeTests
         Assert.Equal(Texts.T("media.matches.summary", "3", "2"), scope.Text);
         Button selectionMore = ById<Button>(page, "MediaSelectionMore");
         Assert.StartsWith(Texts.T("workview.pageActions", Texts.T("nav.media")) + " · ", AutomationProperties.GetName(more));
-        Assert.StartsWith(Texts.T("media.selection.menu") + " · ", AutomationProperties.GetName(selectionMore));
+        int overflowCount = page.SelectionMoreIds.Count;
+        string selectionLabel = Texts.T("media.selection.menu");
+        Assert.Equal(overflowCount > 0, selectionMore.IsEffectivelyVisible);
+        Assert.Equal(overflowCount == 0 ? selectionLabel : selectionLabel + " · " + Texts.Count("workview.moreCount", overflowCount),
+            AutomationProperties.GetName(selectionMore));
         Assert.Contains("media.toolbar.tag-all", page.HeaderMoreIds);
         Assert.DoesNotContain("media.toolbar.tag-all", page.SelectionMoreIds);
 
@@ -788,7 +792,9 @@ public sealed class MediaStampScopeTests
             Assert.True(write.IsCancellationRequested);
         }
         finally { release.TrySetResult(); }
-        await BooruTestSupport.WaitAsync(() => stamp.IsEnabled, "the cancelled gallery stamp to finish");
+        await BooruTestSupport.WaitAsync(() => viewer.GetGalleryVisualDescendants().OfType<Button>().Any(button =>
+            AutomationProperties.GetAutomationId(button) == "GalleryStampStampAll" && button.IsEnabled),
+            "the current gallery stamp action to become available after cancellation");
         AssertInitialTags(session, fixture);
     }, stamp: ["dog", "cat"]);
 

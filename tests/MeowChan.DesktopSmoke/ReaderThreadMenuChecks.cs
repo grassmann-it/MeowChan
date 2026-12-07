@@ -96,7 +96,12 @@ internal static class ReaderThreadMenuChecks
                 string?[] actualIds = Items().Select(AutomationProperties.GetAutomationId).ToArray();
                 Require(actualIds.SequenceEqual(expectedIds),
                     "The Thread menu lists other entries: " + string.Join(", ", actualIds));
-                Require(page.BuildReaderThreadMenu().Items.OfType<Separator>().Count() == 2, "The Thread menu must have two separators.");
+                var segmented = page.BuildReaderThreadMenu().Items;
+                string?[] sections = segmented.Cast<object>().Zip(segmented.Cast<object>().Skip(1))
+                    .Where(pair => pair.First is Separator && pair.Second is MenuItem)
+                    .Select(pair => AutomationProperties.GetAutomationId((MenuItem)pair.Second)).ToArray();
+                Require(sections.SequenceEqual(new[] { "thread.details", "location.open-folder", "watch.remove" }),
+                    "The Thread menu did not separate capture, thread details, local/source actions and removal.");
                 MenuItem capture = Item("archive.capture-toggle");
                 Require(capture.ToggleType == MenuItemToggleType.CheckBox
                     && capture.IsChecked == page.CurrentThread!.Summary.CaptureEnabled, "The capture entry's check mark is not the capture state.");

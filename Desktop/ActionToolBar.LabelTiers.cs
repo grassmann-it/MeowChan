@@ -121,9 +121,6 @@ public sealed partial class ActionToolBar
         _tierWidths = widths;
     }
 
-    internal double TierDecisionWidth(int itemIndex) =>
-        _tierWidths![Math.Min(LabelTier, CompactLabelTier), itemIndex];
-
     private double CompactDecisionWidth(int itemIndex, Control item) =>
         _tierWidths is { } widths ? widths[CompactLabelTier, itemIndex] : ActionToolBarPanel.DecisionWidth(item);
 

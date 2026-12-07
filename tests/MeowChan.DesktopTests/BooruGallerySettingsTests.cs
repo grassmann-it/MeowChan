@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -194,8 +195,17 @@ public sealed class BooruGallerySettingsTests
                 Assert.Equal(BooruPreviewTreatment.Blur, presentation.Treatment);
                 Assert.IsType<BlurEffect>(picture.Effect);
             }
-            void Navigate(string direction) =>
-                Find<Button>((popout ? "BooruViewer" : "BooruGallery") + direction).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            void Navigate(string direction)
+            {
+                if (popout)
+                    Find<Button>("BooruViewer" + direction).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                else
+                    view.Gallery.Stage.RaiseEvent(new KeyEventArgs
+                    {
+                        RoutedEvent = InputElement.KeyDownEvent, Source = view.Gallery.Stage,
+                        Key = direction == "Next" ? Key.Right : Key.Left
+                    });
+            }
         }
         finally
         {

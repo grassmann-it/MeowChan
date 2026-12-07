@@ -556,9 +556,9 @@ public sealed class BooruGalleryInlineTests
             Task bulk = model.Search.DownloadAllAsync();
             await BooruTestSupport.WaitAsync(() => Status().IsVisible && DownloadAll().IsEnabled, "the original tab's cancel button");
             view.SearchTabs.Add(copyCurrent: true);
-            await BooruTestSupport.WaitAsync(() => !Status().IsVisible && !DownloadAll().IsEnabled, "the copy's disabled download button");
-            Assert.Equal(Texts.T("booru.tabs.downloadShort"), DownloadAll().Content);
-            Assert.StartsWith(Texts.T("booru.bulk.button"), Assert.IsType<string>(ToolTip.GetTip(DownloadAll())));
+            await BooruTestSupport.WaitAsync(() => !Status().IsVisible && !DownloadAll().IsVisible && !DownloadAll().IsEnabled,
+                "the copied tab with no stop action");
+            Assert.False(model.Search.CanDownloadAll);
             model.Search.CancelBulk();
             Assert.False(bulk.IsCompleted);
 

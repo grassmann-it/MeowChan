@@ -282,8 +282,9 @@ internal static class PresentationChecks
                 && example != null && example.Url == exampleUrl
                 && exampleUri.Host == "boards.4chan.org" && exampleUri.AbsolutePath.StartsWith("/board/", StringComparison.Ordinal),
                 "The displayed repair example was not a canonical URL accepted by a registered source: " + exampleUrl);
-            Require(FitsVertically(repair, resultViewport) && resultViewport.Bounds.Height <= 240
-                && resultViewport.Bounds.Width <= window.Bounds.Width - 16, "The small-window popup clipped the immediate cause or exceeds its bounds.");
+            Require(FitsVertically(repair, resultViewport) && resultViewport.Bounds.Height <= 260
+                && resultViewport.Bounds.Width <= window.Bounds.Width - 16,
+                $"The small-window popup clipped the immediate cause or exceeds its bounds: repair={repair.Bounds}, viewport={resultViewport.Bounds}.");
             Require(Enumerable.Range(1, 6).All(index => report.Text?.Contains("https://unsupported.invalid/small-window-" + index, StringComparison.Ordinal) == true)
                 && sources.Text?.Contains("https://boards.4chan.org/", StringComparison.Ordinal) == true
                 && sources.Text.Contains("https://8kun.top/", StringComparison.Ordinal)

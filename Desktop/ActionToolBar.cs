@@ -642,6 +642,8 @@ public sealed class ActionToolBarPanel : StackPanel
     private bool _hasLabelProjection;
     private double _labelDesiredWidth;
     private double _measuredSlot;
+    private double _tierMeasureConstraint = double.NaN;
+    private double _tierArrangeLimit = double.NaN;
     private double _projectedWidth;
     internal int MeasurePassCount { get; private set; }
 
@@ -764,8 +766,14 @@ public sealed class ActionToolBarPanel : StackPanel
         if (owner == null) return base.MeasureOverride(availableSize);
         MeasurePassCount++;
         owner.DirectHost = this;
-        _measuredSlot = availableSize.Width;
-        _hasLabelProjection = owner.PrepareLabelProjection(this, availableSize.Width);
+        double availableWidth = availableSize.Width;
+        if (availableWidth != _tierMeasureConstraint)
+        {
+            _tierMeasureConstraint = availableWidth;
+            _tierArrangeLimit = double.NaN;
+        }
+        _measuredSlot = double.IsNaN(_tierArrangeLimit) ? availableWidth : _tierArrangeLimit;
+        _hasLabelProjection = owner.PrepareLabelProjection(this, _measuredSlot);
         if (_hasLabelProjection)
         {
             double tierHeight = 0;
@@ -778,6 +786,7 @@ public sealed class ActionToolBarPanel : StackPanel
             _projectedWidth = _labelDesiredWidth;
             return new Size(_projectedWidth, tierHeight);
         }
+        _measuredSlot = availableWidth;
         Control[] items = owner.GeneratedItems;
         int count = items.Length;
         EnsureScratch(count);
@@ -834,13 +843,15 @@ public sealed class ActionToolBarPanel : StackPanel
 
         Control[] items = owner.GeneratedItems;
         EnsureScratch(items.Length);
+        int tier = Math.Min(owner.LabelTier, revision.GetLength(0) - 1);
         for (int i = 0; i < items.Length; i++)
         {
             Control item = items[i];
             bool visible = item.IsVisible && !ActionToolBar.IsOmitted(item);
-            double itemWidth = visible ? owner.TierDecisionWidth(i) : 0;
-            // A panel slot can change size through a child, independently of the cached label tiers.
-            if (visible && ActionToolBar.GetPanelSlot(item) != ToolBarPanelSlot.None)
+            double itemWidth = visible ? revision[tier, i] : 0;
+            // Inline styling and a panel slot's children can change their actual width since the tier probe.
+            // Controls in the popup still need their cached inline width.
+            if (visible && !item.Classes.Contains(ReducedPseudoClass))
             {
                 item.Measure(Size.Infinity);
                 itemWidth = item.DesiredSize.Width;
@@ -959,6 +970,10 @@ public sealed class ActionToolBarPanel : StackPanel
             _needsArrangedProjection = false;
             if (_hasLabelProjection)
             {
+                // A finite measure can grant more width than the final slot. Keep the final
+                // decision on a second measure at the same constraint to avoid re-expanding it.
+                _tierArrangeLimit = double.IsFinite(_tierMeasureConstraint) && finalSize.Width < _tierMeasureConstraint - 0.5
+                    ? finalSize.Width : double.NaN;
                 owner.PrepareLabelProjection(this, finalSize.Width);
                 _projectedWidth = _labelDesiredWidth;
             }

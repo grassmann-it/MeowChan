@@ -316,11 +316,17 @@ internal static class DownloadsBooruWatcherChecks
                 && search.Requests == 1, "The local view used another watch, lost its status or requested provider results.");
             ListBoxItem findingRow = await RowAsync(findings, 0);
             string status = Texts.T("downloads.watcher.finding.Local");
-            string findingLabel = $"{status} · #{latest} · {BooruText.ShortFindingTime(first.FoundAtUtc, fixture.Clock.GetUtcNow())}";
-            string fullLabel = $"{status} · #{latest} · {BooruText.Time(first.FoundAtUtc)}";
+            string findingLabel = $"{status} · #{latest}";
+            string shortTime = BooruText.ShortFindingTime(first.FoundAtUtc, fixture.Clock.GetUtcNow());
+            bool isNew = findingRow.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>()
+                .Any(mark => mark.IsEffectivelyVisible && mark.Opacity > 0);
+            string spokenStatus = isNew ? Texts.T("downloads.watcher.visit.newRow", status) : status;
+            string fullLabel = $"{spokenStatus} · #{latest} · {BooruText.Time(first.FoundAtUtc)}";
+            TextBlock[] findingTexts = findingRow.GetVisualDescendants().OfType<TextBlock>()
+                .Where(label => label.IsEffectivelyVisible && label.TextWrapping == Avalonia.Media.TextWrapping.NoWrap).ToArray();
             Require(AutomationProperties.GetName(findingRow) == fullLabel
-                && findingRow.GetVisualDescendants().OfType<TextBlock>().Any(label =>
-                    label.Text == findingLabel && label.IsEffectivelyVisible && label.TextWrapping == Avalonia.Media.TextWrapping.NoWrap),
+                && findingTexts.Any(label => label.Text == findingLabel)
+                && findingTexts.Any(label => label.Text == shortTime && label.TextAlignment == Avalonia.Media.TextAlignment.Right),
                 "The finding row did not present its localized post, time and state to both users and automation.");
             int catalogReads = window.SessionHost.BooruCatalogReads;
             await ClickAsync(Find<Button>("DownloadsWatcherFindingsNext"));
