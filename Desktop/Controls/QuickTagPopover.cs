@@ -166,7 +166,7 @@ internal sealed class QuickTagPopover
     internal const double MaximumHeight = 520;
     private static readonly TimeSpan GuardInterval = TimeSpan.FromMilliseconds(250);
 
-    private readonly Flyout _flyout = new QuickTagFlyout() { Placement = PlacementMode.BottomEdgeAlignedLeft, ShowMode = FlyoutShowMode.Standard };
+    private readonly Flyout _flyout = CreateFlyout(IsCompositionKey);
     private KeyEventArgs? _compositionKey;
     private readonly Control _anchor;
     private readonly QuickTagPopoverOptions _options;
@@ -215,7 +215,6 @@ internal sealed class QuickTagPopover
         // medium under the popover). Tab stays with the keyboard navigation of the popover's root (the cycle), a lone modifier with the access keys.
         _frame.AddHandler(InputElement.KeyDownEvent, OnFrameKeyUnhandled, RoutingStrategies.Bubble);
         _frame.AddHandler(InputElement.KeyUpEvent, OnFrameKeyUp, RoutingStrategies.Bubble);
-        _flyout.FlyoutPresenterClasses.Add("quick-tag-popover");
         _flyout.Content = _frame;
         _flyout.Closed += OnFlyoutClosed;
         // The window may be narrower than the default width (a small window, the narrow reader or gallery): fitted when the flyout opens.
@@ -998,23 +997,30 @@ internal sealed class QuickTagPopover
 
     internal static bool IsCompositionKey(KeyEventArgs e) => ReferenceEquals(Current?._compositionKey, e);
 
-    private sealed class QuickTagFlyout : Flyout
+    internal static Flyout CreateFlyout(Func<KeyEventArgs, bool> isCompositionKey) => new QuickTagFlyout(isCompositionKey)
     {
-        protected override Control CreatePresenter() => new QuickTagFlyoutPresenter
+        Placement = PlacementMode.BottomEdgeAlignedLeft,
+        ShowMode = FlyoutShowMode.Standard,
+        FlyoutPresenterClasses = { "quick-tag-popover" }
+    };
+
+    private sealed class QuickTagFlyout(Func<KeyEventArgs, bool> isCompositionKey) : Flyout
+    {
+        protected override Control CreatePresenter() => new QuickTagFlyoutPresenter(isCompositionKey)
         {
             [!ContentControl.ContentProperty] = this[!ContentProperty],
             [!ContentControl.ContentTemplateProperty] = this[!ContentTemplateProperty]
         };
     }
 
-    private sealed class QuickTagFlyoutPresenter : FlyoutPresenter
+    private sealed class QuickTagFlyoutPresenter(Func<KeyEventArgs, bool> isCompositionKey) : FlyoutPresenter
     {
         protected override Type StyleKeyOverride => typeof(FlyoutPresenter);
 
         protected override void OnKeyDown(KeyEventArgs e)
         {
             // Avalonia's presenter would close on an Escape left unhandled for the input method.
-            if (e.Key == Key.Escape && IsCompositionKey(e)) return;
+            if (e.Key == Key.Escape && isCompositionKey(e)) return;
             base.OnKeyDown(e);
         }
     }

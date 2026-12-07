@@ -92,7 +92,7 @@ internal static class ArchiveMediaCommandChecks
             var expectedBookmark = new PostBookmarkKey(page.CurrentThread!.Summary.Id,
                 ((ArchivePostRow)current.FindAncestorOfType<ListBoxItem>()!.DataContext!).Id);
             PostBookmarkKey? invokedBookmark = null;
-            page.EditPostBookmark = (key, _) => { invokedBookmark = key; return Task.CompletedTask; };
+            page.EditPostBookmark = (key, _) => { invokedBookmark = key; return Task.FromResult(false); };
             try { bookmark.Command!.Execute(bookmark.CommandParameter); }
             finally { page.EditPostBookmark = editBookmark; }
             Require(invokedBookmark == expectedBookmark, "The inline bookmark did not target the clicked attachment's post.");

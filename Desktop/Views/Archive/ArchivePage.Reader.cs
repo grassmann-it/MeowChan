@@ -1031,6 +1031,7 @@ public partial class ArchivePage
 
     private async void OnReaderKeyDown(object? sender, KeyEventArgs e)
     {
+        if (PostBookmarkPopover.OwnsKeySource(e.Source)) return;
         if (IsThreadFindSource(e.Source)) return;
         if (IsReplyDraftSource(e.Source) || IsReaderReferenceSource(e.Source)) return;
         if (e.Handled || ShortcutService.IsCapturing) return;

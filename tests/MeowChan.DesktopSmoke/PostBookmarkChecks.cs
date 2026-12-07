@@ -4,6 +4,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -132,16 +133,22 @@ internal static class PostBookmarkChecks
                 await host.SavePostBookmarkAsync(key, "return neighbour note", 4, false);
                 string retainedBefore = await ReadBookmarkEntryAsync(bookmarkFile, key);
                 {
-                    using PostBookmarksDialog postEditor = new(host, (_, _) => Task.FromResult(false));
-                    Task editorClosed = postEditor.ShowDialog(activeReader);
-                    await postEditor.InitializeAsync(neighbour);
-                    Require(postEditor.FindControl<TextBlock>("Target")!.Text == neighbour.ToString(),
-                        "The single-post editor did not open on the independently selected thread.");
-                    postEditor.FindControl<TextBox>("Note")!.Text = "This removed bookmark has an unsaved draft.";
-                    await ConfirmRemovalAsync(postEditor);
-                    await Program.WaitUntilAsync(() => editorClosed.IsCompleted && !postEditor.IsVisible,
-                        () => "The single-post editor stayed open after removing its exact target.");
-                    await editorClosed;
+                    ListBox postList = readerPage.FindControl<ListBox>("ArchivePosts")!;
+                    Control anchor = readerPage.FocusedBookmarkAnchor;
+                    Require((postList.SelectedItem as ArchivePostRow)?.Id == neighbour.Post,
+                        "The reader did not select the independent post before opening the editor.");
+                    using PostBookmarkPopover postEditor = new(host, neighbour, anchor, anchor);
+                    await postEditor.ShowAsync();
+                    Require(Equals(postEditor.Flyout.Target, anchor) && postEditor.Note.Text == "neighbour's independent note",
+                        "The flyout did not open on the independently selected post.");
+                    postEditor.Note.Text = "This removed bookmark has an unsaved draft.";
+                    postEditor.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "PostBookmarkRemove")
+                        .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    postEditor.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "PostBookmarkConfirm")
+                        .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Program.WaitUntilAsync(() => postEditor.Result.IsCompleted && !postEditor.Flyout.IsOpen,
+                        () => "The single-post flyout stayed open after removing its exact target.");
+                    Require(await postEditor.Result, "The single-post flyout closed without committing Remove.");
                     PostBookmarkSnapshot afterEditor = await host.ReadPostBookmarksAsync();
                     Require(afterEditor.Revision == 6 && afterEditor.Bookmarks.Single().Key == key,
                         "The separate post editor did not remove only its own bookmark.");

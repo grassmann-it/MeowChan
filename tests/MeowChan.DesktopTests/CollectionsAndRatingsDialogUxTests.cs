@@ -101,13 +101,14 @@ public sealed class CollectionsAndRatingsDialogUxTests
     });
 
     [Fact]
-    public void PostBookmarksEditorOpensForNewAndExistingBookmarkWithoutNullStatusCrash() => BooruComponentDispatcher.Run(async () =>
+    public void PostBookmarkFlyoutShowsNewAndExistingNotesAtItsTrigger() => BooruComponentDispatcher.Run(async () =>
     {
-        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previousLanguage = Texts.Language;
         Texts.Initialize();
         Texts.SetLanguage("en");
+        Button trigger = new() { Content = "Post" };
+        Window window = new() { Width = 700, Height = 500, Content = trigger };
         try
         {
             using TempDirectory temp = new();
@@ -117,80 +118,47 @@ public sealed class CollectionsAndRatingsDialogUxTests
             Assert.Equal(DesktopSessionState.Ready, host.State);
 
             PostBookmarkKey key = new(new ResourceId("4chan", "g", "8200"), "8201");
-
-            // Opening the single-post editor when 0 bookmarks exist must construct safely and show the editor form, never the overview empty state.
-            using (PostBookmarksDialog editor = new(host, (_, _) => Task.FromResult(false)))
+            window.Show();
+            window.PlatformImpl?.Activated?.Invoke();
+            using (PostBookmarkPopover editor = new(host, key, trigger, trigger))
             {
-                Assert.False(editor.FindControl<ScrollViewer>("StatusHost")!.IsVisible);
-
-                editor.Show();
-                editor.PlatformImpl?.Activated?.Invoke();
-                await editor.InitializeAsync(key);
-                editor.UpdateLayout();
+                await editor.ShowAsync();
                 Dispatcher.UIThread.RunJobs();
-                editor.UpdateLayout();
+                window.UpdateLayout();
 
-                WorkspaceEmptyState empty = editor.FindControl<WorkspaceEmptyState>("BookmarksEmpty")!;
-                Grid populated = editor.FindControl<Grid>("BookmarksPopulated")!;
-                ListBox list = editor.FindControl<ListBox>("Bookmarks")!;
-                TextBlock intro = editor.FindControl<TextBlock>("Intro")!;
-                TextBlock target = editor.FindControl<TextBlock>("Target")!;
-                TextBox note = editor.FindControl<TextBox>("Note")!;
-                Button open = editor.FindControl<Button>("OpenTarget")!;
-                Button remove = editor.FindControl<Button>("Remove")!;
-                Button save = editor.FindControl<Button>("Save")!;
-                Button reload = editor.FindControl<Button>("Reload")!;
-                Button cancel = editor.FindControl<Button>("Cancel")!;
-
-                WrapPanel leading = editor.GetVisualDescendants().OfType<WrapPanel>().Single(panel => panel.Name == DialogFooter.LeadingName);
-                WrapPanel actions = editor.GetVisualDescendants().OfType<WrapPanel>().Single(panel => panel.Name == DialogFooter.ActionsName);
-                Assert.Equal(new Control[] { reload }, leading.Children.ToArray());
-                Assert.Equal(new Control[] { cancel, save }, actions.Children.ToArray());
-
-                Assert.False(empty.IsVisible);
-                Assert.True(populated.IsVisible);
-                Assert.False(list.IsVisible);
-                Assert.False(open.IsVisible);
-                Assert.Equal(Texts.T("bookmarks.edit"), intro.Text);
-                Assert.Equal(key.ToString(), target.Text);
-                Assert.True(note.IsEnabled);
-                Assert.Equal(string.Empty, note.Text);
-                Assert.True(save.IsEnabled);
-                Assert.False(remove.IsEnabled);
-                Assert.True(ToolTip.GetShowOnDisabled(remove));
-                Assert.Contains(Texts.T("menu.unavailable.target"), ToolTip.GetTip(remove) as string ?? string.Empty, StringComparison.Ordinal);
+                Assert.Same(trigger, editor.Flyout.Target);
+                Assert.Contains("quick-tag-popover", editor.Flyout.FlyoutPresenterClasses);
+                Assert.True(editor.Flyout.Popup.ShouldUseOverlayLayer);
+                Assert.Empty(window.OwnedWindows);
+                Assert.Contains(editor.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Text == Texts.T("bookmarks.flyout.title", Texts.T("reader.postNumber", key.Post)));
+                Assert.True(editor.Note.AcceptsReturn);
+                Assert.True(editor.Note.IsEnabled);
+                Assert.Equal(string.Empty, editor.Note.Text);
+                Assert.True(BookmarkButton(editor, "PostBookmarkSave").IsEnabled);
+                Assert.False(BookmarkButton(editor, "PostBookmarkRemove").IsVisible);
+                Assert.False(BookmarkButton(editor, "PostBookmarkRetry").IsVisible);
             }
-            Dispatcher.UIThread.RunJobs();
 
-            // Opening the single-post editor for an existing bookmark loads its note and enables both Save and Remove.
             await host.SavePostBookmarkAsync(key, "editor note", 0, false, BooruComponentDispatcher.Cancellation);
-            using (PostBookmarksDialog existingEditor = new(host, (_, _) => Task.FromResult(false)))
-            {
-                Assert.False(existingEditor.FindControl<ScrollViewer>("StatusHost")!.IsVisible);
-
-                existingEditor.Show();
-                existingEditor.PlatformImpl?.Activated?.Invoke();
-                await existingEditor.InitializeAsync(key);
-                existingEditor.UpdateLayout();
-                Dispatcher.UIThread.RunJobs();
-                existingEditor.UpdateLayout();
-
-                Assert.False(existingEditor.FindControl<WorkspaceEmptyState>("BookmarksEmpty")!.IsVisible);
-                Assert.True(existingEditor.FindControl<Grid>("BookmarksPopulated")!.IsVisible);
-                Assert.False(existingEditor.FindControl<ListBox>("Bookmarks")!.IsVisible);
-                Assert.False(existingEditor.FindControl<Button>("OpenTarget")!.IsVisible);
-                Assert.Equal("editor note", existingEditor.FindControl<TextBox>("Note")!.Text);
-                Assert.True(existingEditor.FindControl<Button>("Save")!.IsEnabled);
-                Assert.True(existingEditor.FindControl<Button>("Remove")!.IsEnabled);
-            }
-            Dispatcher.UIThread.RunJobs();
+            using PostBookmarkPopover existingEditor = new(host, key, trigger, trigger);
+            await existingEditor.ShowAsync();
+            Assert.Equal("editor note", existingEditor.Note.Text);
+            Assert.True(BookmarkButton(existingEditor, "PostBookmarkSave").IsEnabled);
+            Assert.True(BookmarkButton(existingEditor, "PostBookmarkRemove").IsVisible);
+            Assert.True(BookmarkButton(existingEditor, "PostBookmarkRemove").IsEnabled);
+            Assert.False(BookmarkButton(existingEditor, "PostBookmarkRetry").IsVisible);
         }
         finally
         {
+            window.Close();
             Texts.Initialize();
             Texts.SetLanguage(previousLanguage);
         }
     });
+
+    private static Button BookmarkButton(PostBookmarkPopover editor, string name) =>
+        editor.GetVisualDescendants().OfType<Button>().Single(button => button.Name == name);
 
     [Fact]
     public void ReaderGroupsDialogPreselectsFirstGroupPlacesActionsAndExplainsDisabledCommands() => BooruComponentDispatcher.Run(async () =>

@@ -838,6 +838,7 @@ public partial class MainWindow
 
     private void OnShellKeyDown(object? sender, KeyEventArgs e)
     {
+        if (PostBookmarkPopover.OwnsKeySource(e.Source)) return;
         QuickTagPopover? popover = QuickTagPopover.Current;
         bool tagPopover = popover?.HasKeyScope(this) == true || popover?.OwnsKeySource(e.Source) == true;
         GalleryViewer? gallery = _gallerySuspended ? null : _gallery;

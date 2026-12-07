@@ -32,7 +32,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
     private PostBookmarkSnapshot? _snapshot;
     private PostBookmarkKey? _key;
     private string _original = "";
-    private bool _postEditor, _exists, _busy, _switching, _confirming, _conflicted, _orphanDraft;
+    private bool _exists, _busy, _switching, _confirming, _conflicted, _orphanDraft;
     private int _resolveGeneration;
     private bool _targetAvailable;
     private Vector? _overviewOffset;
@@ -77,7 +77,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
             leading: new Control[] { B("Reload") });
         _owner = owner; _open = open;
         Title = Texts.T("bookmarks.title");
-        this.FindControl<TextBlock>("Intro")!.Text = Texts.T(_postEditor ? "bookmarks.edit" : "bookmarks.select");
+        this.FindControl<TextBlock>("Intro")!.Text = Texts.T("bookmarks.select");
         TextBlock noteLabel = this.FindControl<TextBlock>("NoteLabel")!;
         noteLabel.Text = Texts.T("bookmarks.note");
         this.FindControl<TextBlock>("BookmarksEmptyText")!.Text = Texts.T("bookmarks.empty");
@@ -146,14 +146,6 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
     {
         Grid populated = this.FindControl<Grid>("BookmarksPopulated")!;
         Border detail = this.FindControl<Border>("BookmarksDetail")!;
-        if (_postEditor)
-        {
-            populated.ColumnDefinitions = new ColumnDefinitions("*");
-            populated.RowDefinitions = new RowDefinitions("*");
-            Grid.SetColumn(detail, 0);
-            Grid.SetRow(detail, 0);
-            return;
-        }
         double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
         bool stacked = width < 560;
         populated.ColumnDefinitions = new ColumnDefinitions(stacked ? "*" : "1.1*,*");
@@ -167,7 +159,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => OnLanguageChanged(sender, e)); return; }
         if (_closed) return;
         Title = Texts.T("bookmarks.title");
-        this.FindControl<TextBlock>("Intro")!.Text = Texts.T(_postEditor ? "bookmarks.edit" : "bookmarks.select");
+        this.FindControl<TextBlock>("Intro")!.Text = Texts.T("bookmarks.select");
         TextBlock noteLabel = this.FindControl<TextBlock>("NoteLabel")!;
         noteLabel.Text = Texts.T("bookmarks.note");
         this.FindControl<TextBlock>("BookmarksEmptyText")!.Text = Texts.T("bookmarks.empty");
@@ -273,19 +265,19 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
     /// <summary>The menu host of the bookmark list; read by tests.</summary>
     internal MeowChan.Desktop.Controls.ContextMenuHost? RowMenuHost => _rowMenu;
     /// <summary>The menu of the selected bookmark as it would open now (null without one); also the test seam.</summary>
-    internal MeowChan.Desktop.Controls.ContextMenuBuilder? ComposeRowMenu() => _closed || _postEditor || _key == null || _confirming ? null
+    internal MeowChan.Desktop.Controls.ContextMenuBuilder? ComposeRowMenu() => _closed || _key == null || _confirming ? null
         : new MeowChan.Desktop.Controls.ContextMenuBuilder().Named(Title ?? string.Empty)
             .Command("post-bookmarks.open-target", () => OpenActions.Start(OpenAsync, "post-bookmarks.open-target"), CanOpen)
             .Section()
             .Command("post-bookmarks.remove", () => _ = RemoveAsync(), CanRemove);
     private bool CanSave => !_closed && !_busy && !_conflicted && !_orphanDraft && _snapshot != null && _key != null && ValidNote;
     private bool CanRemove => !_closed && !_busy && !_conflicted && _snapshot != null && _key != null && _exists;
-    private bool CanOpen => !_closed && !_postEditor && !_busy && _key != null && _targetAvailable;
+    private bool CanOpen => !_closed && !_busy && _key != null && _targetAvailable;
     private bool ValidNote
     {
         get { try { PostBookmarkStore.NormalizeNote(NoteInput.Text ?? ""); return true; } catch (ArgumentException) { return false; } }
     }
-    private bool IsOverviewEmpty => !_postEditor && _snapshot is { Bookmarks.Count: 0 } && _key == null && !_orphanDraft;
+    private bool IsOverviewEmpty => _snapshot is { Bookmarks.Count: 0 } && _key == null && !_orphanDraft;
     private string? UnavailableReason(string id)
     {
         if (_closed) return null;
@@ -368,20 +360,11 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         else if (!_actionError) SetStatus(key, arguments);
     }
 
-    internal async Task InitializeAsync(PostBookmarkKey? edit = null)
+    internal async Task InitializeAsync()
     {
         if (_closed) return;
-        _key = edit; _postEditor = edit != null;
-        List.IsVisible = !_postEditor;
-        B("OpenTarget").IsVisible = !_postEditor;
-        ArrangeWorkspace();
-        this.FindControl<TextBlock>("Intro")!.Text = Texts.T(_postEditor ? "bookmarks.edit" : "bookmarks.select");
         await ReloadAsync(false);
-        if (!_closed)
-        {
-            if (_postEditor) NoteInput.Focus();
-            else if (IsOverviewEmpty) B("Cancel").Focus();
-        }
+        if (!_closed && IsOverviewEmpty) B("Cancel").Focus();
     }
     private async Task ReloadAsync(bool preserveDraft)
     {
@@ -399,10 +382,9 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
             _switching = true; List.ItemsSource = result.Bookmarks; _switching = false;
             _key ??= result.Bookmarks.FirstOrDefault()?.Key;
             bool removed = previouslyExisted && result.Bookmarks.All(item => item.Key != _key);
-            if (!_postEditor && !retain && removed)
+            if (!retain && removed)
                 _key = result.Bookmarks.ElementAtOrDefault(Math.Clamp(previousIndex, 0, Math.Max(0, result.Bookmarks.Count - 1)))?.Key;
             SetEditor(_key);
-            if (_postEditor && removed) _orphanDraft = true;
             if (retain)
             {
                 NoteInput.Text = raw;
@@ -497,11 +479,6 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
             int index = _snapshot!.Bookmarks.ToList().FindIndex(entry => entry.Key == _key);
             PostBookmarkSnapshot result = await _owner.RemovePostBookmarkAsync(_key!, _snapshot.Revision, _lifetimeToken);
             if (_closed) return;
-            if (_postEditor)
-            {
-                Dispose();
-                return;
-            }
             _snapshot = result; _switching = true; List.ItemsSource = result.Bookmarks; _switching = false;
             SetEditor(result.Bookmarks.ElementAtOrDefault(Math.Min(index, result.Bookmarks.Count - 1))?.Key);
             SetStatus(result.Bookmarks.Count == 0 ? "bookmarks.empty" : null);

@@ -168,9 +168,12 @@ internal static class PostBookmarkComparisonChecks
         overview.CloseForProfileEnd();
 
         using PostBookmarksDialog editorA = new(host, (_, _) => Task.FromResult(false));
-        editorA.Show(owner); await editorA.InitializeAsync(P);
+        editorA.Show(owner); await editorA.InitializeAsync();
         using PostBookmarksDialog editorB = new(host, (_, _) => Task.FromResult(false));
-        editorB.Show(owner); await editorB.InitializeAsync(P);
+        editorB.Show(owner); await editorB.InitializeAsync();
+        Require(((PostBookmark?)editorA.FindControl<ListBox>("Bookmarks")!.SelectedItem)?.Key == P
+            && ((PostBookmark?)editorB.FindControl<ListBox>("Bookmarks")!.SelectedItem)?.Key == P,
+            "The two editors must start from the same exact bookmark.");
         string winner = edited.Replace("Reason A", "Reason E", StringComparison.Ordinal);
         string stale = edited.Replace("Reason A", "Reason F", StringComparison.Ordinal);
         Log(new { task = "two-editor-revision", variant = "current-reference", prediction_before_action =

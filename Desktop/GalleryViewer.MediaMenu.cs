@@ -38,7 +38,7 @@ internal sealed partial class GalleryViewer
     /// <summary>The summary of actions the menu could not offer, shown by the shell when the menu's summary item is chosen.</summary>
     internal event Action<string>? MenuExplanationRequested;
     /// <summary>The post bookmark entry of the menu (and its key): the shell opens the add / edit dialog for the post the medium belongs to.</summary>
-    internal event Action<GalleryEntry>? PostBookmarkRequested;
+    internal event Action<GalleryEntry, Control>? PostBookmarkRequested;
     /// <summary>Opens the local photo similarity results for the chosen gallery entry (supplied by the shell).</summary>
     internal event Action<GalleryEntry, Action>? FindSimilarPhotosRequested;
 
@@ -151,7 +151,7 @@ internal sealed partial class GalleryViewer
             similarReason, CommandCatalog.Label(PhotoSimilarityMenu.CommandId)));
         AddMediaTrashMenuItem(context, session, entry, run);
         if (ReaderPlaybackMenu.GalleryExtras.OffersPostBookmark(entry.Post != null))
-            context.Add(MediaMenuBuilder.PostBookmarkItem(session, Sync(() => RequestPostBookmark(entry)),
+            context.Add(MediaMenuBuilder.PostBookmarkItem(session, Sync(() => RequestPostBookmark(entry, owner)),
                 () => !_terminalRetirement && PostBookmarkRequested != null, run));
         if (shown && _overflowButton.IsEffectivelyVisible)
         {
@@ -191,11 +191,11 @@ internal sealed partial class GalleryViewer
         }
     }
 
-    private void RequestPostBookmark(GalleryEntry entry)
+    private void RequestPostBookmark(GalleryEntry entry, Control? anchor = null)
     {
         if (entry.Post == null) return;
         PauseSlideshow();
-        PostBookmarkRequested?.Invoke(entry);
+        PostBookmarkRequested?.Invoke(entry, anchor ?? (_nativeOverlayActive ? _nativeVideoOverlay : _viewport));
     }
 
     private (bool Available, string? Reason) EvaluateCurrentFindSimilar()

@@ -195,7 +195,7 @@ public partial class MainWindow
         {
             Log.Information("A shutdown confirmation kept the application open.");
             if (IsArchiveDeletionRunning) _archiveDeletionDialog?.Activate();
-            else if (_postBookmarkEditor is Window editor) editor.Activate();
+            else if (_postBookmarkEditor is { } editor) editor.FocusEditor();
             else if (_postBookmarksDialog is Window bookmarks) bookmarks.Activate();
             return;
         }
@@ -243,7 +243,7 @@ public partial class MainWindow
             budget.Run("bookmark-dialogs", () =>
             {
                 _postBookmarksDialog?.CloseForProfileEnd();
-                _postBookmarkEditor?.CloseForProfileEnd();
+                _postBookmarkEditor?.Dispose();
             });
             budget.Run("page-lifetimes", () =>
             {

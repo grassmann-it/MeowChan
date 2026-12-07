@@ -4,8 +4,10 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
@@ -15,7 +17,7 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private PostBookmarksDialog? _postBookmarksDialog;
-    private PostBookmarksDialog? _postBookmarkEditor;
+    private PostBookmarkPopover? _postBookmarkEditor;
     private Action? _postBookmarkReaderReturn;
     private readonly List<IDisposable> _postBookmarkRegistrations = new();
     private MenuItem? _postBookmarksMenu;
@@ -67,30 +69,25 @@ public partial class MainWindow
             async () => { if (ArchivePage.FocusedBookmarkPost is { } key) await EditPostBookmarkAsync(key, null); }, Priority: 200)));
     }
 
-    private async Task EditPostBookmarkAsync(PostBookmarkKey key, Control? origin)
+    private async Task<bool> EditPostBookmarkAsync(PostBookmarkKey key, Control? origin)
     {
-        if (_archivePage?.IsFilenameSearchOpen == true || _isClosing || _session.State != DesktopSessionState.Ready) return;
-        if (_postBookmarkEditor != null) { _postBookmarkEditor.Activate(); return; }
-        Control? returnFocus = origin?.GetSelfAndVisualAncestors().OfType<Control>()
+        if (_archivePage?.IsFilenameSearchOpen == true || _isClosing || _session.State != DesktopSessionState.Ready) return false;
+        // The menu restores its own focus on close. Open the editor after that transfer.
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        if (_archivePage?.IsFilenameSearchOpen == true || _isClosing || _session.State != DesktopSessionState.Ready) return false;
+        if (_postBookmarkEditor != null) { _postBookmarkEditor.FocusEditor(); return false; }
+        Control? anchor = origin ?? (ArchivePage.FocusedBookmarkPost == key ? ArchivePage.FocusedBookmarkAnchor : null);
+        if (anchor is not { IsEffectivelyVisible: true } || TopLevel.GetTopLevel(anchor) is not { } root) return false;
+        if (anchor is ReaderPostItem && (anchor.DataContext as ArchivePostRow)?.Id != key.Post) return false;
+        Control? returnFocus = anchor.GetSelfAndVisualAncestors().OfType<Control>()
             .FirstOrDefault(control => control.Focusable && control.IsEffectivelyEnabled)
-            ?? FocusManager?.GetFocusedElement() as Control;
-        PostBookmarksDialog editor = new(_session, (_, _) => Task.FromResult(false));
+            ?? QuickTagPopover.OriginOf(root, root.FocusManager?.GetFocusedElement() as Control);
+        QuickTagPopover.Current?.Close(QuickTagPopoverCloseReason.Replaced);
+        using PostBookmarkPopover editor = new(_session, key, anchor, returnFocus);
         _postBookmarkEditor = editor;
-        try
-        {
-            Task closed = editor.ShowDialog(this);
-            await editor.InitializeAsync(key);
-            await closed;
-        }
-        finally
-        {
-            try { editor.Dispose(); }
-            finally
-            {
-                _postBookmarkEditor = null;
-                if (!_isClosing && returnFocus?.IsEffectivelyVisible == true) returnFocus.Focus();
-            }
-        }
+        editor.Closed += () => _postBookmarkEditor = null;
+        await editor.ShowAsync();
+        return await editor.Result;
     }
 
     private async Task ShowPostBookmarksAsync()
