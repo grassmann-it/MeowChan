@@ -642,13 +642,10 @@ public partial class MainWindow
     private void SetInspectorStatusTone(bool error, ThreadRow? thread)
     {
         InspectorStatusTone tone = ResolveInspectorStatusTone(_session.Projection.IsPaused || _isClosing, error, thread);
-        foreach (Border chip in new[] { InspectorStatusChip, DownloadsDockStatusChip })
-        {
-            chip.Classes.Set("workspace-status-error", tone == InspectorStatusTone.Error);
-            chip.Classes.Set("workspace-status-warning", tone == InspectorStatusTone.Warning);
-            chip.Classes.Set("workspace-status-success", tone == InspectorStatusTone.Success);
-            chip.Classes.Set("workspace-status-accent", tone == InspectorStatusTone.Accent);
-        }
+        InspectorStatusChip.Classes.Set("workspace-status-error", tone == InspectorStatusTone.Error);
+        InspectorStatusChip.Classes.Set("workspace-status-warning", tone == InspectorStatusTone.Warning);
+        InspectorStatusChip.Classes.Set("workspace-status-success", tone == InspectorStatusTone.Success);
+        InspectorStatusChip.Classes.Set("workspace-status-accent", tone == InspectorStatusTone.Accent);
     }
 
     private void OnWorkspaceThemeVariantChanged(object? sender, EventArgs e) => UpdateWorkspaceLayout();

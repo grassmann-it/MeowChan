@@ -46,7 +46,7 @@ public partial class ArchivePage
 
     private void AttachMediaSelectionTags(DesktopSessionHost host)
     {
-        AddToTagQueue = entries => TagQueueActions.AddAsync(host, entries);
+        AddToTagQueue = async entries => (await TagQueueActions.AddGalleryAsync(host, entries, _lifetime.Token)).Message;
         MediaTagServices = host.SelectionTagServices() with { Persons = null };
     }
 

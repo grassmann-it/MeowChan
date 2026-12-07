@@ -452,8 +452,8 @@ internal sealed class InspectorPostMediaView : Panel
                     if (poster.Bitmap is { } dropped) InspectorVideoPosters.Release(dropped);
                     return;
                 }
-                Bitmap? previous = _posterBrush!.ImageSource as Bitmap;
-                _posterBrush.ImageSource = poster.Bitmap;
+                Bitmap? previous = _posterBrush!.Source as Bitmap;
+                _posterBrush.Source = poster.Bitmap;
                 if (previous != null) InspectorVideoPosters.Release(previous);
                 _videoFacts!.Opacity = poster.Bitmap == null ? 1 : 0;
                 if (poster.Duration is { } duration && poster.Bitmap == null)
@@ -477,9 +477,9 @@ internal sealed class InspectorPostMediaView : Panel
             _posterPending?.Cancel();
             _posterPending = null;
             _posterTarget = null;
-            if (_posterBrush?.ImageSource is Bitmap previous)
+            if (_posterBrush?.Source is Bitmap previous)
             {
-                _posterBrush.ImageSource = null;
+                _posterBrush.Source = null;
                 InspectorVideoPosters.Release(previous);
                 _videoFacts!.Opacity = 1;
             }

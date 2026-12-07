@@ -48,17 +48,17 @@ public sealed class InspectorVideoPosterTests
             Assert.Equal(aspect, reserved.Width / reserved.Height, 6);
             Border poster = Assert.Single(media.GetVisualDescendants().OfType<Border>().Where(border => border.Background is ImageBrush));
             ImageBrush brush = Assert.IsType<ImageBrush>(poster.Background);
-            Assert.Null(brush.ImageSource);
+            Assert.Null(brush.Source);
             Assert.Equal(Stretch.Uniform, brush.Stretch);
             TextBlock placeholder = Assert.Single(media.GetVisualDescendants().OfType<TextBlock>().Where(text => text.Text == "WEBM · –:–"));
             Assert.Equal(1d, placeholder.Opacity);
 
             media.SetVideoInViewport(true);
-            await BooruTestSupport.WaitAsync(() => brush.ImageSource is Bitmap, "the verified panel-sized video poster");
+            await BooruTestSupport.WaitAsync(() => brush.Source is Bitmap, "the verified panel-sized video poster");
             Layout(window);
             Assert.Equal(reserved, Assert.Single(media.Cells).Bounds);
             Assert.Equal(0d, placeholder.Opacity);
-            Bitmap bitmap = Assert.IsAssignableFrom<Bitmap>(brush.ImageSource);
+            Bitmap bitmap = Assert.IsAssignableFrom<Bitmap>(brush.Source);
             Assert.Equal(InspectorVideoPosters.Target(reserved.Size, window.RenderScaling).Width, bitmap.PixelSize.Width);
             Assert.True(bitmap.PixelSize.Height > ArchiveListThumbnails.MaximumHeight);
 
@@ -75,9 +75,9 @@ public sealed class InspectorVideoPosterTests
             AssertPosterPixel(new(12, 12));
             AssertPosterPixel(new(poster.Bounds.Width - 12, poster.Bounds.Height - 12));
             media.SetVideoInViewport(false);
-            Assert.Null(brush.ImageSource);
+            Assert.Null(brush.Source);
             media.SetVideoInViewport(true);
-            await BooruTestSupport.WaitAsync(() => ReferenceEquals(brush.ImageSource, bitmap), "the retained decoded poster");
+            await BooruTestSupport.WaitAsync(() => ReferenceEquals(brush.Source, bitmap), "the retained decoded poster");
 
             void AssertPosterPixel(Point inset)
             {

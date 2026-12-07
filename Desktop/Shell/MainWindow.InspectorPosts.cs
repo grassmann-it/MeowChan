@@ -28,7 +28,7 @@ public partial class MainWindow
 
     private sealed record InspectorPostThumbnails(IReadOnlyDictionary<string, IReadOnlyList<GalleryEntry>> Posts, bool Complete);
 
-    // The Posts and Replies tabs share the post read.
+    // Inline quotes and the post list share the post read.
     private bool _inspectorPostsWanted;
     private InspectorThreadStamp? _inspectorPostMediaStamp;
     private InspectorThreadStamp? _inspectorRequestedPostMedia;
@@ -63,10 +63,6 @@ public partial class MainWindow
         InspectorRecentList.NestedReaderRequested += (post, origin) =>
             OpenActions.Start(() => OpenInspectorPostAsync(post, origin), "inspector.read-nested");
         InspectorRecentList.PostOpened += post => OpenActions.Start(() => LoadInspectorRepliesAsync(post), "inspector.replies");
-        InspectorRecentList.SelectionChanged += (_, _) =>
-        {
-            if (InspectorRecentList.SelectedItem is InspectorRecentPost post) _inspectorReplyAnchor = post.Id;
-        };
         InspectorRecentList.QuoteHovered += OnInspectorQuoteHovered;
         InspectorRecentList.LinkInvoked += OnInspectorReplyLinkInvoked;
     }
@@ -390,7 +386,6 @@ public partial class MainWindow
         if (_inspectorPostStamp == null && _inspectorPostResult == null && _inspectorPostNoticeKey == null) return;
         _inspectorPostStamp = null;
         _inspectorPostResult = null;
-        _inspectorReplyAnchor = null;
         _inspectorRequestedPostMedia = null;
         InspectorRecentPosts.IsVisible = false;
         InspectorRecentList.SetPosts(null);

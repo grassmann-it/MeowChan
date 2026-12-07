@@ -1134,7 +1134,7 @@ internal sealed class InspectorRecentPostList : ListBox
                     ReturnThumbnail(entry, bitmap);
                     return;
                 }
-                _thumbnail.ImageSource = bitmap;
+                _thumbnail.Source = bitmap;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception error)
@@ -1160,9 +1160,9 @@ internal sealed class InspectorRecentPostList : ListBox
             _pending?.Cancel();
             _pending = null;
             _thumbnailRequested = false;
-            if (_thumbnail.ImageSource is Bitmap bitmap && _entry is { } entry)
+            if (_thumbnail.Source is Bitmap bitmap && _entry is { } entry)
             {
-                _thumbnail.ImageSource = null;
+                _thumbnail.Source = null;
                 ReturnThumbnail(entry, bitmap);
             }
         }

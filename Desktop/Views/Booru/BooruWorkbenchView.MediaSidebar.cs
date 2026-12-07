@@ -515,8 +515,8 @@ internal sealed partial class BooruWorkbenchView
         foreach (var (button, outline, tag, category) in _sidebarTags)
         {
             BooruTagDraftState state = BooruTagDraft.State(draft, tag.Name);
-            outline.Classes.Set(DraftIncluded, state == BooruTagDraftState.Included);
-            outline.Classes.Set(DraftExcluded, state is BooruTagDraftState.Excluded or BooruTagDraftState.Both);
+            outline.Classes.Set(WorkspaceChips.Selected, state == BooruTagDraftState.Included);
+            outline.Classes.Set(WorkspaceChips.Exclude, state is BooruTagDraftState.Excluded or BooruTagDraftState.Both);
             string tagAndCategory = Texts.T("media.breakdown.summary", category, tag.Name);
             string included = Texts.T("booru.ui.tags.alreadyInSearch", tagAndCategory);
             string excluded = Texts.T("media.filter.combo.excluded", tagAndCategory);

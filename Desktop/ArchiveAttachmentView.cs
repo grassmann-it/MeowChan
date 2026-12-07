@@ -487,7 +487,7 @@ public sealed class ArchiveAttachmentView : UserControl
         // The file line and the star share one row above the thumbnail (the star used to take a row of its own and
         // pushed the picture down); the thumbnail below it is the click target for the preview. The row is as wide as the picture.
         _integrity.Child = CommandBindings.IconFromKey("shield", size: 12, deferMask: true);
-        _integrity[!Avalonia.Documents.TextElement.ForegroundProperty] =
+        _integrity[!Avalonia.Controls.Documents.TextElement.ForegroundProperty] =
             new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Muted");
         Grid fileLine = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), MinHeight = 0 };
         Grid.SetColumn(_integrity, 1);
