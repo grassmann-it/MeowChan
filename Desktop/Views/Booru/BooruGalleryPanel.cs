@@ -318,7 +318,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         zone.PointerEntered += (_, _) =>
         {
             icon.IsVisible = true;
-            zone.Cursor ??= new Cursor(StandardCursorType.Hand);
+            if (zone.Cursor is null) zone.Cursor = new Cursor(StandardCursorType.Hand);
         };
         zone.PointerExited += (_, _) => icon.IsVisible = false;
         return zone;
