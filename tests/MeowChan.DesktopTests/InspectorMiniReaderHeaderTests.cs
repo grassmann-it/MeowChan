@@ -144,13 +144,16 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.InRange(In(tabsRow).Top - In(bar).Bottom, 0, 8);
         Assert.True(In(tabsRow).Top <= 120, In(tabsRow).ToString());
 
-        // Equal segments that fill the row up to the settings button, with or without the Problems tab.
+        // Equal segments fill the space before the tab row's actions, with or without the Problems tab.
         TabItem info = fixture.Find<TabItem>("InspectorInfoTab");
         TabItem posts = fixture.Find<TabItem>("InspectorPostTab");
         TabItem media = fixture.Find<TabItem>("InspectorMediaTab");
         TabItem problems = fixture.Find<TabItem>("InspectorProblemsTab");
+        TextBlock problemLabel = fixture.Find<TextBlock>("InspectorProblemsTabLabel");
+        TextBlock problemCount = fixture.Find<TextBlock>("InspectorProblemsTabCount");
         Control settings = fixture.Find<Control>("InspectorMediaSettings");
-        void AssertSegments(params TabItem[] tabs)
+        Control showAll = fixture.Find<Control>("InspectorMediaShowAll");
+        void AssertSegments(TabItem selected, TabItem[] tabs)
         {
             fixture.Layout();
             Assert.Equal(In(tabsRow).Left, In(tabs[0]).Left, 1);
@@ -159,14 +162,40 @@ public sealed class InspectorMiniReaderHeaderTests
                 Assert.Equal(tabs[0].Bounds.Width, tabs[index].Bounds.Width, 1);
                 Assert.Equal(In(tabs[index - 1]).Right, In(tabs[index]).Left, 1);
             }
-            Assert.InRange(In(settings).Left - In(tabs[^1]).Right, 0, 4);
+            Control nextAction = showAll.IsEffectivelyVisible ? showAll : settings;
+            Assert.InRange(In(nextAction).Left - In(tabs[^1]).Right, 0, 4);
+            foreach (TabItem tab in tabs)
+            {
+                Rect segment = In(tab);
+                Control header = Assert.IsAssignableFrom<Control>(tab.Header);
+                Rect content = In(header);
+                double centerX = content.Center.X;
+                if (header is TextBlock label)
+                {
+                    var line = Assert.Single(label.TextLayout.TextLines);
+                    centerX = content.Left + line.Start + line.Width / 2;
+                }
+                Assert.InRange(Math.Abs(segment.Center.X - centerX), 0, 0.75);
+                Assert.InRange(Math.Abs(segment.Center.Y - content.Center.Y), 0, 0.75);
+
+                Border border = Assert.Single(tab.GetVisualDescendants().OfType<Border>(), part => part.Name == "PART_RootBorder");
+                Assert.Equal(segment, In(border));
+                Assert.Equal(new Thickness(0, 0, 0, 2), border.BorderThickness);
+                Assert.Equal(tab == selected, tab.IsSelected);
+                if (tab == selected)
+                    Assert.Equal(window.FindResource(window.ActualThemeVariant, "Workspace.Accent"), border.BorderBrush);
+            }
         }
-        AssertSegments(info, posts, media);
-        Assert.True(info.IsSelected);
+        AssertSegments(info, [info, posts, media]);
+        problemLabel.Text = Texts.T("detail.infoProblems");
+        problemCount.Text = "9";
         problems.IsVisible = true;
-        AssertSegments(info, problems, posts, media);
+        AssertSegments(info, [info, problems, posts, media]);
+        Assert.InRange(Math.Abs(In(problemLabel).Center.Y - In(problemCount).Center.Y), 0, 1);
+        Assert.True(In(problemLabel).Right < In(problemCount).Left);
+        Assert.True(In(problemCount).Right < In(problems).Right);
         problems.IsVisible = false;
-        AssertSegments(info, posts, media);
+        AssertSegments(info, [info, posts, media]);
 
         // Replies is gone; the Media count is a button that opens its tab, the plain tiles are not.
         Assert.Null(window.FindControl<Control>("InspectorInfoReplies"));
@@ -178,7 +207,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Equal(Texts.T("detail.infoShowMedia"), AutomationProperties.GetName(mediaTile));
         Assert.NotNull(mediaTile.Cursor);
         mediaTile.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        fixture.Layout();
+        AssertSegments(media, [info, posts, media]);
         Assert.Same(media, fixture.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
         Assert.True(fixture.Find<Control>("InspectorMediaBody").IsEffectivelyVisible);
         Assert.False(fixture.Find<Control>("InspectorInfoBody").IsEffectivelyVisible);
@@ -444,7 +473,7 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.False(fixture.Find<Border>("InspectorInfoSourceCard").IsEffectivelyVisible);
             Assert.Equal(fixture.Find<Grid>("InspectorInfoSections").Bounds.Width,
                 fixture.Find<Border>("InspectorInfoWatchCard").Bounds.Width, 0);
-            AssertWrappingTabs(fixture);
+            AssertTrimmedTabs(fixture);
             fixture.Select(1, 2);
             Assert.False(fixture.Find<Control>("InspectorThreadInfo").IsEffectivelyVisible);
             Assert.False(fixture.Find<TabItem>("InspectorProblemsTab").IsEffectivelyVisible);
@@ -596,7 +625,7 @@ public sealed class InspectorMiniReaderHeaderTests
         }
     }
 
-    private static void AssertWrappingTabs(DownloadWindowFixture fixture)
+    private static void AssertTrimmedTabs(DownloadWindowFixture fixture)
     {
         MainWindow window = fixture.Window;
         Border inspector = fixture.Find<Border>("WorkspaceInspector");
@@ -606,13 +635,19 @@ public sealed class InspectorMiniReaderHeaderTests
         Control settings = fixture.Find<Control>("InspectorMediaSettings");
         Point At(Control control) => control.TranslatePoint(default, layout)!.Value;
         inspector.Width = 320 + inspector.Bounds.Width - layout.Bounds.Width;
-        TextBlock infoLabel = fixture.Find<TextBlock>("InspectorInfoTabLabel");
+        var infoLabel = fixture.Find<TrimTipTextBlock>("InspectorInfoTabLabel");
+        var problemsLabel = fixture.Find<TrimTipTextBlock>("InspectorProblemsTabLabel");
         infoLabel.Text = "Información detallada sobre este hilo";
-        fixture.Find<TextBlock>("InspectorProblemsTabLabel").Text = "Problemas de descarga";
+        problemsLabel.Text = "Problemas de descarga";
         fixture.Layout();
-        Assert.True(At(problems).Y > At(infoTab).Y);
-        Assert.Equal(At(infoTab).X, At(problems).X, 0);
+        Assert.Equal(At(infoTab).Y, At(problems).Y, 0);
+        Assert.Equal(At(infoTab).X + infoTab.Bounds.Width, At(problems).X, 0);
+        Assert.Equal(infoTab.Bounds.Width, problems.Bounds.Width, 0);
         Assert.True(At(problems).X + problems.Bounds.Width <= At(settings).X);
+        Assert.True(infoLabel.IsTrimmed);
+        Assert.True(problemsLabel.IsTrimmed);
+        Assert.Equal(infoLabel.Text, ToolTip.GetTip(infoLabel));
+        Assert.Equal(problemsLabel.Text, ToolTip.GetTip(problemsLabel));
         Assert.True(infoTab.Focus());
         Press(window, Key.Right, PhysicalKey.ArrowRight);
         fixture.Layout();

@@ -667,24 +667,32 @@
                                     <TabControl.ItemsPanel>
                                         <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
                                     </TabControl.ItemsPanel>
-                                    <TabItem x:Name="InspectorInfoTab" Padding="8,2" HorizontalContentAlignment="Center">
-                                        <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorInfoTabLabel" /></TabItem.Header>
+                                    <TabControl.Styles>
+                                        <Style Selector="TabItem">
+                                            <!-- Balance the shared TabItem theme's 2 DIP bottom border. -->
+                                            <Setter Property="Padding" Value="8,3,8,1" />
+                                            <Setter Property="HorizontalContentAlignment" Value="Center" />
+                                            <Setter Property="VerticalContentAlignment" Value="Center" />
+                                        </Style>
+                                    </TabControl.Styles>
+                                    <TabItem x:Name="InspectorInfoTab">
+                                        <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorInfoTabLabel" TextAlignment="Center" /></TabItem.Header>
                                     </TabItem>
-                                    <TabItem x:Name="InspectorProblemsTab" Padding="8,2" HorizontalContentAlignment="Center" IsVisible="False">
+                                    <TabItem x:Name="InspectorProblemsTab" IsVisible="False">
                                         <TabItem.Header>
                                             <controls:ShrinkRowPanel Spacing="4">
                                                 <controls:TrimTipTextBlock x:Name="InspectorProblemsTabLabel" VerticalAlignment="Center" />
-                                                <Border Classes="workspace-status-chip workspace-status-warning" Padding="3,0">
+                                                <Border Classes="workspace-status-chip workspace-status-warning" Padding="3,0" VerticalAlignment="Center">
                                                     <TextBlock x:Name="InspectorProblemsTabCount" Classes="tnum" />
                                                 </Border>
                                             </controls:ShrinkRowPanel>
                                         </TabItem.Header>
                                     </TabItem>
-                                    <TabItem x:Name="InspectorPostTab" Padding="8,2" HorizontalContentAlignment="Center">
-                                        <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorPostTabLabel" /></TabItem.Header>
+                                    <TabItem x:Name="InspectorPostTab">
+                                        <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorPostTabLabel" TextAlignment="Center" /></TabItem.Header>
                                     </TabItem>
-                                    <TabItem x:Name="InspectorMediaTab" Padding="8,2" HorizontalContentAlignment="Center">
-                                        <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorMediaTabLabel" /></TabItem.Header>
+                                    <TabItem x:Name="InspectorMediaTab">
+                                        <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorMediaTabLabel" TextAlignment="Center" /></TabItem.Header>
                                     </TabItem>
                                 </TabControl>
                                 <Panel x:Name="InspectorTabStatistics" Grid.Column="1" Margin="8,0" />
