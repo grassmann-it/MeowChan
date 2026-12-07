@@ -639,6 +639,11 @@
                             <Grid ColumnDefinitions="*,Auto">
                                 <TabControl x:Name="InspectorPreviewTabs" Classes="workspace-tab-headers" Padding="0"
                                             HorizontalAlignment="Left" SelectedIndex="0">
+                                    <TabControl.Template>
+                                        <ControlTemplate TargetType="TabControl">
+                                            <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
+                                        </ControlTemplate>
+                                    </TabControl.Template>
                                     <TabControl.ItemsPanel>
                                         <ItemsPanelTemplate><controls:MinLineWrapPanel ItemSpacing="0" LineSpacing="0" /></ItemsPanelTemplate>
                                     </TabControl.ItemsPanel>
@@ -864,10 +869,18 @@
                                             </Border>
                                         </Grid>
 
-                                        <StackPanel x:Name="InspectorInfoExcerptSection" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
-                                            <TextBlock Classes="localized card-title" Tag="detail.infoOpeningPost" TextWrapping="Wrap" />
-                                            <SelectableTextBlock x:Name="InspectorInfoExcerpt" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
+                                        <Border x:Name="InspectorInfoExcerptSection" Classes="dialog-section-card" IsVisible="False">
+                                            <StackPanel Spacing="{StaticResource Workspace.Space.4}">
+                                                <controls:MinLineWrapPanel AlignPairToEdges="True" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
+                                                    <TextBlock x:Name="InspectorInfoExcerptHeading" Classes="localized card-title" Tag="detail.infoOpeningPost"
+                                                               TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                    <Button x:Name="InspectorInfoOpenPost" Classes="link" MinHeight="24" Padding="0,2"
+                                                            Click="OnInspectorInfoOpenPostClick" />
+                                                </controls:MinLineWrapPanel>
+                                                <SelectableTextBlock x:Name="InspectorInfoExcerpt" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis"
+                                                                     AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoExcerptHeading}" />
+                                            </StackPanel>
+                                        </Border>
                                     </StackPanel>
                                 </ScrollViewer>
                                 <Grid x:Name="InspectorPostBody" RowDefinitions="Auto,*"

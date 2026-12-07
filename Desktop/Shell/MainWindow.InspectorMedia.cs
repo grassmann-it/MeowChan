@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -45,16 +46,18 @@ public partial class MainWindow
 
     // P-056: posts and media request their archive reads here, one shared read per selection state.
     internal InspectorThreadReads InspectorReads => _inspectorThreadReads ??= new(
-        async (thread, token) =>
-        {
-            await using ArchiveReader reader = await _session.OpenArchiveReaderAsync(token).ConfigureAwait(false);
-            return await reader.ReadThreadAsync(thread, token).ConfigureAwait(false);
-        },
+        ReadInspectorArchiveThreadAsync,
         async (thread, recent, token) =>
         {
             await using ArchiveReader reader = await _session.OpenArchiveReaderAsync(token).ConfigureAwait(false);
             return await reader.ReadThreadExcerptAsync(thread, recent, token).ConfigureAwait(false);
         });
+
+    private async Task<ArchivedThreadView?> ReadInspectorArchiveThreadAsync(ResourceId thread, CancellationToken token)
+    {
+        await using ArchiveReader reader = await _session.OpenArchiveReaderAsync(token).ConfigureAwait(false);
+        return await reader.ReadThreadAsync(thread, token).ConfigureAwait(false);
+    }
 
     private void InitializeInspectorMedia()
     {
@@ -121,10 +124,14 @@ public partial class MainWindow
         AutomationProperties.SetName(InspectorInfoTab, InspectorInfoTabLabel.Text);
         CommandBindings.ApplyLabeled(InspectorInfoRules, "rules.edit-scope", CommandCatalog.Label("rules.edit-scope"),
             describe: null, wrapLabel: true);
-        IconButtons.WithText(InspectorInfoWatchSettings, "sliders");
-        InspectorInfoWatchSettings.Content = Texts.T("detail.watchSettings");
-        ToolTip.SetTip(InspectorInfoWatchSettings, InspectorInfoWatchSettings.Content);
-        AutomationProperties.SetName(InspectorInfoWatchSettings, Texts.T("detail.watchSettings"));
+        CommandBindings.EnsureIconBeforeText(InspectorInfoWatchSettings, "sliders", wrapLabel: true);
+        string watchSettings = Texts.T("detail.watchSettings");
+        InspectorInfoWatchSettings.Content = watchSettings;
+        ToolTip.SetTip(InspectorInfoWatchSettings, watchSettings);
+        AutomationProperties.SetName(InspectorInfoWatchSettings, watchSettings);
+        string openPost = Texts.T("detail.openRecentPost");
+        InspectorInfoOpenPost.Content = new TextBlock { Text = openPost, TextWrapping = TextWrapping.Wrap, TextDecorations = TextDecorations.Underline };
+        AutomationProperties.SetName(InspectorInfoOpenPost, openPost);
         AutomationProperties.SetName(InspectorPreviewTabs, Texts.T("detail.previewTabs"));
         InspectorMediaShowAll.Content = Texts.T("detail.showAll");
         ToolTip.SetTip(InspectorMediaShowAll, Texts.T("detail.showAll"));

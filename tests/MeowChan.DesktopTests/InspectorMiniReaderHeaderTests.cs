@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
@@ -13,6 +14,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Rules;
 using MeowChan.Storage;
 using Semi.Avalonia.DataGrid;
 using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
@@ -134,6 +136,106 @@ public sealed class InspectorMiniReaderHeaderTests
         });
 
     [Fact]
+    public void InfoClearsOldValuesWhileAnotherThreadIsStillLoading() => RunWithGrid(async fixture =>
+    {
+        string media = Path.Combine(fixture.Window.SessionHost.ProfileDirectory, "fixture-media");
+        string old = Path.Combine(media, "1");
+        string current = Path.Combine(media, "2");
+        TaskCompletionSource<CancellationToken> oldRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource currentRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseOld = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseCurrent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable manifest = VirtualMediaManifests.Register(media, async (path, _, token) =>
+        {
+            if (path == old)
+            {
+                oldRead.TrySetResult(token);
+                await releaseOld.Task;
+            }
+            else
+            {
+                currentRead.TrySetResult();
+                await releaseCurrent.Task;
+            }
+            return new MediaAssetSnapshot(path, MediaManifestStatus.Available, 1, null, []);
+        });
+
+        DesktopThreadEntry first = Thread(1, directory: old);
+        DesktopThreadEntry second = Thread(2, directory: current);
+        fixture.ShowThreads([first with { Snapshot = first.Snapshot with
+        {
+            LastCheckAtUtc = DateTimeOffset.UtcNow, KnownMedia = 35
+        } }, second]);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        try
+        {
+            CancellationToken oldToken = await oldRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(fixture.Find<TextBlock>("InspectorInfoLastCheck").IsEffectivelyVisible);
+            Assert.Equal("35", fixture.Find<TextBlock>("InspectorInfoMedia").Text);
+            fixture.Select(2);
+            await currentRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(oldToken.IsCancellationRequested);
+            Assert.False(fixture.Find<TextBlock>("InspectorInfoLastCheckLabel").IsEffectivelyVisible);
+            Assert.False(fixture.Find<TextBlock>("InspectorInfoStorageLabel").IsEffectivelyVisible);
+            Assert.False(fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
+            Assert.Equal("0", fixture.Find<TextBlock>("InspectorInfoMedia").Text);
+            releaseOld.SetResult();
+            releaseCurrent.SetResult();
+            await BooruTestSupport.WaitAsync(() => fixture.Find<TextBlock>("InspectorInfoStorage").Text == "0 KiB",
+                "the selected thread's manifest result");
+            Assert.False(fixture.Find<TextBlock>("InspectorInfoLastCheck").IsEffectivelyVisible);
+            Assert.False(fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
+        }
+        finally
+        {
+            releaseOld.TrySetResult();
+            releaseCurrent.TrySetResult();
+        }
+    });
+
+    [Fact]
+    public void InfoWatchActionsOpenTheThreadRuleAndRecheckSettingFromTheKeyboard() => RunWithGrid(fixture =>
+    {
+        ResourceId thread = new("4chan", "a", "1");
+        DesktopThreadEntry entry = Thread(1, "https://boards.4chan.org/a/thread/1");
+        fixture.ShowThreads([entry with { Snapshot = entry.Snapshot with
+        {
+            Id = thread, Content = new ThreadContentStatus(true, null, null, null, 0)
+        } }]);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Window.SessionHost.Config.AdaptiveRecheckEnabled = true;
+        fixture.Window.SessionHost.Config.AdaptiveRecheckMinimumSeconds = 10;
+        fixture.Window.SessionHost.Config.AdaptiveRecheckMaximumSeconds = 900;
+        fixture.CallWindow("RefreshWorkspaceInspector");
+        Texts.SetLanguage("de");
+        fixture.Layout();
+        Assert.Equal("Watch-Regeln", fixture.Find<TextBlock>("InspectorInfoWatchHeading").Text);
+        Assert.Equal("Adaptiv · 10–900\u00A0s", fixture.Find<TextBlock>("InspectorInfoInterval").Text);
+        Texts.SetLanguage("en");
+        fixture.Layout();
+
+        MainWindow window = fixture.Window;
+        Assert.True(fixture.Find<Button>("InspectorInfoRules").Focus());
+        Press(window, Key.Space, PhysicalKey.Space);
+        fixture.Layout();
+        ContentControl rules = fixture.Find<ContentControl>("RulesPageHost");
+        Assert.True(rules.IsEffectivelyVisible);
+        Assert.Equal(MediaRuleScope.ForThread("4chan", "a", "1"), Assert.IsType<RulesPage>(rules.Content).ActiveScope);
+
+        fixture.Find<Button>("DownloadsNavigationButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+        Assert.True(fixture.Find<Button>("InspectorInfoWatchSettings").Focus());
+        Press(window, Key.Space, PhysicalKey.Space);
+        fixture.Layout();
+        Assert.True(fixture.Find<ContentControl>("SettingsPageHost").IsEffectivelyVisible);
+        Assert.True(window.SettingsEditor.FindControl<Control>("RecheckTimerInput")!.IsEffectivelyVisible);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public void InfoShowsArchivedFactsAndKeepsProblemsInTheirOwnTab()
     {
         DesktopThreadEntry healthy = Thread(1, "https://boards.4chan.org/a/thread/1");
@@ -170,6 +272,7 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.True(fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
             Assert.False(fixture.Find<Control>("InspectorPostBody").IsEffectivelyVisible);
             Assert.False(fixture.Find<TabItem>("InspectorProblemsTab").IsEffectivelyVisible);
+            await AssertOpeningPostLink(fixture, thread);
 
             DateTimeOffset check = DateTimeOffset.UtcNow;
             var bothChecks = healthy with { Snapshot = healthy.Snapshot with
@@ -185,6 +288,15 @@ public sealed class InspectorMiniReaderHeaderTests
             fixture.ShowThreads([lastCheckOnly, failed]);
             Assert.True(fixture.Find<TextBlock>("InspectorInfoLastCheck").IsEffectivelyVisible);
             AssertMissing("InspectorInfoNextCheck");
+
+            PostFilterRule rule = new(Guid.NewGuid(), true, PostFilterField.Text, PostFilterMatch.Contains,
+                "Opening", PostFilterAction.Stub, false, null, null);
+            fixture.Window.ArchivePage.PostFilter.Update(new(1, HiddenPostsAction.Stub, [rule], [], PostFilterStoreState.Ready));
+            fixture.Layout();
+            AssertMissing("InspectorInfoPosts");
+            AssertMissing("InspectorInfoReplies");
+            Assert.False(fixture.Find<Button>("InspectorInfoOpenPost").IsEffectivelyVisible);
+            Assert.False(fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
 
             fixture.Select(2);
             Assert.True(fixture.Find<TabItem>("InspectorProblemsTab").IsEffectivelyVisible);
@@ -229,6 +341,42 @@ public sealed class InspectorMiniReaderHeaderTests
                 [new CapturedPost("1", 0, PostFieldPresence.PostedAt | PostFieldPresence.Html, opened, Html: "<b>Opening</b> post <s>spoiler</s>"),
                  new CapturedPost("2", 1, PostFieldPresence.PostedAt, latest)]));
         });
+    }
+
+    private static async Task AssertOpeningPostLink(DownloadWindowFixture fixture, ResourceId thread)
+    {
+        MainWindow window = fixture.Window;
+        ArchivePage page = window.ArchivePage;
+        ArchivedThreadView view;
+        await using (ArchiveReader reader = await window.SessionHost.OpenArchiveReaderAsync())
+            view = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(thread));
+        typeof(ArchivePage).GetMethod("ShowCapturedView", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(page, [view, "2"]);
+        await page.WaitForReaderViewAsync();
+        Assert.Equal("2", page.CurrentReaderPostId);
+
+        SelectableTextBlock excerpt = fixture.Find<SelectableTextBlock>("InspectorInfoExcerpt");
+        Assert.Equal(4, excerpt.MaxLines);
+        excerpt.SelectionStart = 0;
+        excerpt.SelectionEnd = "Opening".Length;
+        Assert.Equal("Opening", excerpt.SelectedText);
+        Assert.False(page.IsLargeReader);
+
+        Button link = fixture.Find<Button>("InspectorInfoOpenPost");
+        Assert.Equal(Texts.T("detail.openRecentPost"), AutomationProperties.GetName(link));
+        Assert.True(link.Focus());
+        Press(window, Key.Enter, PhysicalKey.Enter);
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            fixture.Layout();
+            return page.IsLargeReader && page.CurrentReaderPostId == "1";
+        }, "the OP in the large Reader");
+        Assert.Equal(thread, page.CurrentThread?.Summary.Id);
+        fixture.CallWindow("RefreshWorkspaceInspector");
+        page.CloseReaderRequested!.Invoke();
+        fixture.Layout();
+        Assert.False(page.IsLargeReader);
+        Assert.True(link.IsFocused);
     }
 
     private static void AssertInfoWidths(DownloadWindowFixture fixture)
@@ -311,12 +459,17 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Equal(At(infoTab).X, At(problems).X, 0);
         Assert.True(At(problems).X + problems.Bounds.Width <= At(settings).X);
         Assert.True(infoTab.Focus());
-        window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.None, null);
-        window.KeyRelease(Key.Right, RawInputModifiers.None, PhysicalKey.None, null);
+        Press(window, Key.Right, PhysicalKey.ArrowRight);
         fixture.Layout();
         Assert.Same(problems, fixture.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
         Assert.True(problems.IsFocused);
         fixture.SelectInspectorTab("InspectorInfoTab");
+    }
+
+    private static void Press(Window window, Key key, PhysicalKey physicalKey)
+    {
+        window.KeyPress(key, RawInputModifiers.None, physicalKey, null);
+        window.KeyRelease(key, RawInputModifiers.None, physicalKey, null);
     }
 
     private static void RunWithGrid(Func<DownloadWindowFixture, Task> exercise) =>

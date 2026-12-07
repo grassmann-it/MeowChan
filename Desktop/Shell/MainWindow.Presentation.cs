@@ -530,7 +530,12 @@ public partial class MainWindow
         if (selected == null) LocalizeInspectorEmptyState();
         InspectorSelection.IsVisible = selected != null;
         RefreshInspectorPreviews(selected, single);
-        RefreshInspectorThreadInfo(single && InspectorInfoBody.IsVisible ? selected as ThreadRow : null);
+        // Keep the link available for focus restoration when the reader returns to the same selection.
+        bool keepOpeningPostInfo = _largeReaderOpen && ReferenceEquals(_readerOriginFocus, InspectorInfoOpenPost)
+            && single && selected is ThreadRow origin && _inspectorThreadInfoKey is { } info
+            && origin.WatchId == info.Thread.Watch && origin.Snapshot.Id == info.Thread.Thread;
+        if (!keepOpeningPostInfo)
+            RefreshInspectorThreadInfo(single && InspectorInfoBody.IsVisible ? selected as ThreadRow : null);
         if (selected == null)
         {
             InspectorActionRow.IsVisible = false;

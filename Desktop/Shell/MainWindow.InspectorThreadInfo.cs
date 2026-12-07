@@ -177,6 +177,34 @@ public partial class MainWindow
 
     private void OnInspectorInfoWatchSettingsClick(object? sender, RoutedEventArgs e) => ShowSettingsAt(SettingsFieldId.RecheckTimer);
 
+    private void OnInspectorInfoOpenPostClick(object? sender, RoutedEventArgs e) =>
+        OpenActions.Start(OpenInspectorOriginalPostAsync, "inspector.read-opening-post");
+
+    private async Task OpenInspectorOriginalPostAsync()
+    {
+        if (_inspectorThreadInfoKey is not { IncludePosts: true } key || _inspectorThreadInfoRead is not { } read
+            || CaptureDownloadMenu(false) is not { Threads.Length: 1 } target
+            || target.LeadWatch != key.Thread.Watch || target.Lead != key.Thread.Thread) return;
+
+        CancellationToken token = read.Token;
+        var filters = InspectorPostFilters;
+        bool FiltersCurrent() => ReferenceEquals(filters, InspectorPostFilters) && CanIncludeInspectorInfoPosts(key.Thread.Thread)
+            && AllowsInspectorThread(key.Thread.Thread) && key.Spoilers == ReaderSettingsPreferences.Spoilers(_config);
+        bool Current() => !token.IsCancellationRequested && CanShowInspectorPreviews()
+            && InspectorInfoOpenPost.IsEffectivelyVisible && _inspectorThreadInfoKey == key && FiltersCurrent()
+            && SingleSelectedThread() is { } row && row.WatchId == key.Thread.Watch && row.Snapshot.Id == key.Thread.Thread
+            && InspectorLocalActionReason(row) == null;
+
+        if (!Current()) return;
+        ArchivedThreadView? thread = await ReadInspectorArchiveThreadAsync(key.Thread.Thread, token);
+        if (!Current() || thread == null || ArchivePresentation.OpeningPostId(thread) is not { } post) return;
+        await ArchivePage.OpenReaderAtPostAsync(thread, post, () =>
+        {
+            OpenLargeReader(InspectorInfoOpenPost, target.Scope);
+            return _largeReaderOpen;
+        }, FiltersCurrent);
+    }
+
     private void ClearInspectorThreadInfo()
     {
         _inspectorThreadInfoRead?.Cancel();
