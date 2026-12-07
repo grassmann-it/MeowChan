@@ -198,7 +198,6 @@ public sealed class HeaderBarContractTests
     public static TheoryData<string, string> InlineCloses => new()
     {
         { "Desktop/Views/Archive/ArchivePage.axaml", "ClosePreviewButton" },
-        { "Desktop/Shell/MainWindow.axaml", "InspectorCloseButton" },
     };
 
     [Theory]
@@ -244,6 +243,27 @@ public sealed class HeaderBarContractTests
         Assert.DoesNotContain(row.Elements(), child => BackAttribute(child) == "True"); // no back gap, no separator
         Assert.Same(control, row.Elements().Last()); // the rightmost control of its row, last in tab order
         Assert.DoesNotContain(control.Attributes(), attribute => attribute.Name.LocalName == "Grid.Column");
+    }
+
+    [Fact]
+    public void TheDownloadsInspectorKeepsItsCloseAfterTheDockActions() => AssertDownloadsInspectorCloseOrder();
+
+    internal static void AssertDownloadsInspectorCloseOrder()
+    {
+        const string file = "Desktop/Shell/MainWindow.axaml";
+        XElement close = Named(file, "InspectorCloseButton");
+        XElement buttons = close.Parent!;
+        XElement header = buttons.Parent!;
+        Assert.Equal("InspectorHeader", (string?)header.Attribute(X + "Name"));
+        Assert.Equal("*,Auto", (string?)header.Attribute("ColumnDefinitions"));
+        Assert.Equal("InspectorHeaderButtons", (string?)buttons.Attribute(X + "Name"));
+        Assert.Equal("1", (string?)buttons.Attribute("Grid.Column"));
+        Assert.Equal("Horizontal", (string?)buttons.Attribute("Orientation"));
+        Assert.Collection(buttons.Elements(),
+            dock => Assert.Equal("DownloadsDetailsControls", (string?)dock.Attribute(X + "Name")),
+            last => Assert.Same(close, last));
+        Assert.Equal("Button", close.Name.LocalName);
+        Assert.Equal("OnDetailsToggleClick", (string?)close.Attribute("Click"));
     }
 
     [Fact]
