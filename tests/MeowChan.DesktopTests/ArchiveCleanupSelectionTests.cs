@@ -113,7 +113,7 @@ public sealed class ArchiveCleanupSelectionTests
     }
 
     [Fact]
-    public void InspectingSevenSelectedRowsRestoresTheFilterAndKeepsExactIdsForLossPreview() => BooruComponentDispatcher.Run(() =>
+    public void InspectingSevenSelectedRowsRestoresTheFilterAndKeepsExactIdsInTheReadOnlyInventory() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Texts.SetLanguage("de");
@@ -121,18 +121,11 @@ public sealed class ArchiveCleanupSelectionTests
             .Select(index => Row((index < 4 ? "shown-" : "hidden-") + index, index % 3)).ToArray();
         ArchiveCleanupPreview preview = Preview([.. candidates, Row("kept", 3) with { Eligibility = ArchiveCleanupEligibility.Kept }]);
         ResourceId[] selected = candidates.Select(row => row.Id).ToArray();
-        ResourceId[]? prepared = null;
         Window owner = new() { Width = 640, Height = 480 };
         ArchiveCleanupDialog dialog = new(
             (_, _) => Task.FromResult(preview),
-            (snapshot, ids, _) =>
-            {
-                prepared = ids.ToArray();
-                return Task.FromResult(new ArchiveCleanupExecutionPlan(snapshot, prepared,
-                    snapshot.Rows.Where(row => ids.Contains(row.Id)).ToArray(),
-                    new Dictionary<ResourceId, IReadOnlyList<ArchiveCleanupDirectoryFiles>>(), []));
-            },
-            (_, _) => throw new InvalidOperationException("This test ends at the loss preview."), () => [])
+            (_, _, _) => throw new InvalidOperationException("The read-only inventory must never prepare a destructive action."),
+            (_, _) => throw new InvalidOperationException("The read-only inventory must never execute a destructive action."), () => [])
         { Width = 608, Height = 448 };
         owner.Show();
         try
@@ -143,14 +136,14 @@ public sealed class ArchiveCleanupSelectionTests
             TextBox search = Find<TextBox>("Search");
             Button inspect = Find<Button>("InspectSelection");
             Button back = Find<Button>("Back");
-            Button review = Find<Button>("Review");
             TextBlock count = Find<TextBlock>("SelectionSummary");
             Button selectShown = Find<Button>("SelectShown");
 
             WaitUntil(() => selectShown.IsEnabled, "inventory");
             Assert.Equal("0 gewählt · 0 ausgeblendet", count.Text);
             Assert.False(inspect.IsEnabled);
-            Assert.False(review.IsEnabled);
+            Assert.Null(dialog.FindControl<Button>("ArchiveCleanupReview"));
+            Assert.Null(dialog.FindControl<Button>("ArchiveCleanupConfirm"));
             Click(selectShown);
             search.Text = "shown-";
             WaitUntil(() => list.ItemCount == 4, "filtered inventory");
@@ -164,8 +157,7 @@ public sealed class ArchiveCleanupSelectionTests
             Assert.Equal(selected, list.Items.Cast<ArchiveCleanupPreviewRow>().Select(row => row.Id));
             Assert.Equal("Gewählte Threads", AutomationProperties.GetName(list));
             Assert.Empty(list.GetVisualDescendants().OfType<CheckBox>());
-            Assert.Null(prepared);
-            Assert.False(review.IsVisible);
+            Assert.Null(dialog.FindControl<Button>("ArchiveCleanupReview"));
 
             back.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
             WaitUntil(() => ReferenceEquals(dialog.FocusManager?.GetFocusedElement(), inspect), "return focus");
@@ -173,11 +165,7 @@ public sealed class ArchiveCleanupSelectionTests
             Assert.Equal(selected.Take(4), list.Items.Cast<ArchiveCleanupPreviewRow>().Select(row => row.Id));
             Assert.Equal("7 gewählt · 3 ausgeblendet", count.Text);
 
-            Click(review);
-            Button confirm = Find<Button>("Confirm");
-            WaitUntil(() => confirm.IsVisible, "loss preview");
-            Assert.Equal(selected, prepared);
-            Assert.False(confirm.IsEnabled);
+            Assert.False(dialog.ArchiveChanged);
         }
         finally
         {

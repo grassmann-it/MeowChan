@@ -51,7 +51,8 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
             Assert.False(bar.More!.IsVisible);
             Assert.True(columns.Focus(NavigationMethod.Tab));
             Layout(german - 1);
-            Assert.Equal(new Control[] { columns, peer }, bar.OverflowHost!.Children);
+            Assert.Same(columns, Assert.Single(bar.OverflowHost!.Children));
+            Assert.Equal(new Control[] { pin, peer }, bar.DirectHost!.Children);
             Assert.Same(bar.More, window.FocusManager!.GetFocusedElement());
             Layout(german);
             Assert.Empty(bar.OverflowHost.Children);

@@ -22,8 +22,7 @@ internal static class ClipboardChecks
     // Null without the isolated fixture (non-Linux); drop checks compare it before and after.
     internal static int? FixtureReadCount => _clipboard?.ReadCount;
 
-    // Avalonia X11 resolves the window clipboard through this platform service.
-    // Install after platform services, before App creates any windows.
+    // Install in the X11 platform feature that TopLevel uses, before the app creates Windows.
     public static void Install()
     {
         if (!OperatingSystem.IsLinux())
@@ -31,6 +30,8 @@ internal static class ClipboardChecks
 
         _clipboard = new FixtureClipboard();
         AvaloniaLocator.CurrentMutable.Bind<IClipboard>().ToConstant(_clipboard);
+        AvaloniaLocator.CurrentMutable.Bind<IPlatformClipboardManagerImpl>()
+            .ToConstant(new FixtureClipboardManager(_clipboard));
     }
 
     internal static async Task<bool> PasteFixtureTextAsync(TextBox input, string text)
@@ -419,6 +420,18 @@ internal static class ClipboardChecks
     }
 
     // This fixture never delegates to a native clipboard, including for write operations.
+    private sealed class FixtureClipboardManager(IClipboard clipboard) : IPlatformClipboardManagerImpl
+    {
+        private readonly FixtureClipboard _primarySelection = new();
+
+        public IClipboard? TryGetClipboard(ClipboardType type) => type switch
+        {
+            ClipboardType.Default => clipboard,
+            ClipboardType.PrimarySelection => _primarySelection,
+            _ => null
+        };
+    }
+
     private sealed class FixtureClipboard : IClipboard
     {
         public int ReadCount { get; private set; }

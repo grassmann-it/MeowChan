@@ -67,7 +67,7 @@ internal static class ArchiveMediaCommandChecks
                 "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details",
                 "gallery.show-in-thread", MediaSourceMenu.SearchId,
                 .. (md5Sources.Length > 0 ? new[] { MediaSourceMenu.Md5Id } : Array.Empty<string>()),
-                MediaSourceMenu.CopyId
+                MediaSourceMenu.CopyId, PhotoSimilarityMenu.CommandId
             ];
             string[] actualCommands = items.SkipLast(1).Select(item => AutomationProperties.GetAutomationId(item) ?? "").ToArray();
             Require(actualCommands.SequenceEqual(expectedCommands),

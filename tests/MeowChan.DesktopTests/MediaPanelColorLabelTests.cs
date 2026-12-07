@@ -205,9 +205,9 @@ public sealed class MediaPanelColorLabelTests
                     Assert.NotSame(fill, icon.Fill);
                     Color label = MediaLabelText.Of(editor, color);
                     Assert.NotEqual(default, label);
-                    Assert.Equal(label, Assert.IsType<SolidColorBrush>(icon.Fill).Color);
+                    Assert.Equal(label, Assert.IsAssignableFrom<ISolidColorBrush>(icon.Fill).Color);
                 }
-                Assert.IsType<SolidColorBrush>(swatch.Stroke);
+                Assert.IsAssignableFrom<ISolidColorBrush>(swatch.Stroke);
 
                 Texts.SetLanguage(theme == ThemeVariant.Light ? "de" : "en");
                 menu.ShowAt(editor);
@@ -221,7 +221,7 @@ public sealed class MediaPanelColorLabelTests
                     Ellipse marker = Assert.Single(Header(color).Children.OfType<Ellipse>());
                     MenuStateChip chip = Assert.Single(item.GetVisualDescendants().OfType<MenuStateChip>());
                     Assert.True(marker.IsEffectivelyVisible && caption.IsEffectivelyVisible);
-                    Assert.IsType<SolidColorBrush>(marker.Stroke);
+                    Assert.IsAssignableFrom<ISolidColorBrush>(marker.Stroke);
                     Assert.Null(item.Icon);
                     Assert.Equal(color == "red", item.IsChecked);
                     Assert.Equal(color == "red", chip.ShowCheck);

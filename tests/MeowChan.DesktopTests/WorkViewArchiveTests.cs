@@ -104,11 +104,13 @@ public sealed class WorkViewArchiveTests
             Assert.All(WorkViewSetting.All, view => Assert.NotEqual(Presence.Hidden, entry.For(view)));
         // Barebones keeps only "media of the matching threads" on the bar; the rest is under More and still has its shortcut.
         Assert.Equal(OverflowMode.AsNeeded, WorkViewPresenter.ToolBarMode(P("archive.results.gallery", WorkView.Barebones)));
-        foreach (string id in new[] { "favorites", "columns", "export", "reader-groups", "saved-searches", "bookmarks", "other" })
+        foreach (string id in new[] { "favorites", "columns", "export", "reader-groups", "saved-searches", "other" })
             Assert.Equal(OverflowMode.Always, WorkViewPresenter.ToolBarMode(P("archive.results." + id, WorkView.Barebones)));
-        foreach (string id in new[] { "layout-list", "layout-table" })
-            Assert.All(WorkViewSetting.All, view =>
-                Assert.Equal(OverflowMode.Never, WorkViewPresenter.ToolBarMode(P("archive.results." + id, view))));
+        Assert.All(WorkViewSetting.All, view =>
+        {
+            Assert.Equal(Presence.Required, P("archive.header.menu", view));
+            Assert.Equal(Presence.Overflow, P("archive.header.reader-menu", view));
+        });
         foreach (string id in new[] { "favorites", "gallery" })
             Assert.All(new[] { WorkView.Simple, WorkView.Advanced },
                 view => Assert.Equal(OverflowMode.AsNeeded, WorkViewPresenter.ToolBarMode(P("archive.results." + id, view))));

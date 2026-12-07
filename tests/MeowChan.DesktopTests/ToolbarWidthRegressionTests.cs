@@ -60,41 +60,49 @@ public sealed class ToolbarWidthRegressionTests
             MenuFlyout menu = Assert.IsType<MenuFlyout>(more.Flyout);
             (Button Inline, MenuItem Entry)[] actions =
             [
-                Pair("InspectorGalleryInline", "InspectorGallery"),
-                Pair("InspectorFolderInline", "InspectorOpenFolderButton"),
-                Pair("InspectorBrowserInline", "InspectorOpenBrowserButton")
+                Pair("InspectorReadPosts", "InspectorReadMenu"),
+                Pair("InspectorPauseButton", "InspectorPauseMenu"),
+                Pair("InspectorCheckButton", "InspectorCheckMenu"),
+                Pair("InspectorFolderAction", "InspectorOpenFolderButton"),
+                Pair("InspectorBrowserAction", "InspectorOpenBrowserButton")
             ];
+            MenuItem gallery = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorGallery");
             foreach (int width in new[] { 800, 1280, 1920 })
             {
                 BooruReviewTestPlatform.Resize(fixture.Window, width);
                 fixture.Layout();
                 Assert.True(row.IsEffectivelyVisible);
-                Assert.All(actions, action =>
-                {
-                    Assert.True(action.Inline.IsEffectivelyVisible);
-                    Assert.False(action.Entry.IsVisible);
-                    Assert.True(action.Inline.Bounds.Right <= row.Bounds.Width + 0.5);
-                });
+                Assert.True(gallery.IsVisible);
+                Assert.All(actions, action => Assert.True(ActionLabelRow.GetOffered(action.Inline)));
+                CheckFit();
             }
 
             row.MaxWidth = 128;
             fixture.Layout();
             Assert.Contains(actions, action => action.Inline.IsEffectivelyVisible);
             Assert.Contains(actions, action => action.Entry.IsVisible);
-            var shown = row.Children.Where(child => child.IsVisible).ToArray();
-            double free = row.Bounds.Width - shown.Sum(child => child.DesiredSize.Width) - ActionLabelRow.ItemGap * (shown.Length - 1);
-            foreach ((Button inline, MenuItem entry) in actions)
-            {
-                Assert.NotEqual(inline.IsEffectivelyVisible, entry.IsVisible);
-                if (!entry.IsVisible) continue;
-                var content = Assert.IsType<GalleryToolbarActionContent>(inline.Content);
-                double compact = MeasureInlineWidth(inline, content);
-                Assert.True(compact + ActionLabelRow.ItemGap > free - 0.5);
-            }
+            CheckFit();
             row.MaxWidth = double.PositiveInfinity;
             fixture.Layout();
-            Assert.All(actions, action => Assert.True(action.Inline.IsEffectivelyVisible && !action.Entry.IsVisible));
+            CheckFit();
             return Task.CompletedTask;
+
+            void CheckFit()
+            {
+                var shown = row.Children.Where(child => child.IsVisible).ToArray();
+                double free = row.Bounds.Width - shown.Sum(child => child.DesiredSize.Width) - ActionLabelRow.ItemGap * (shown.Length - 1);
+                foreach ((Button inline, MenuItem entry) in actions)
+                {
+                    Assert.NotEqual(inline.IsEffectivelyVisible, entry.IsVisible);
+                    if (!entry.IsVisible)
+                    {
+                        Assert.True(inline.Bounds.Right <= row.Bounds.Width + 0.5);
+                        continue;
+                    }
+                    var content = Assert.IsType<GalleryToolbarActionContent>(inline.Content);
+                    Assert.True(MeasureInlineWidth(inline, content) + ActionLabelRow.ItemGap > free - 0.5);
+                }
+            }
 
             (Button, MenuItem) Pair(string button, string item) =>
                 (fixture.Find<Button>(button), Assert.Single(menu.Items.OfType<MenuItem>(), entry => entry.Name == item));

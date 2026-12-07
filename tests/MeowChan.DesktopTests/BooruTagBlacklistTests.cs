@@ -44,7 +44,7 @@ public sealed class BooruTagBlacklistTests
         window.GetLogicalDescendants().OfType<Button>(),
         button => ControlAutomationPeer.CreatePeerForElement(button).GetAutomationId() == "BooruNavigationButton");
 
-    private static DesktopSessionHost CreateSession(string profile, string? rules = null)
+    private static DesktopSessionHost CreateSession(string profile, string? rules = null, bool seedNamedProfiles = false)
     {
         new Config
         {
@@ -54,6 +54,7 @@ public sealed class BooruTagBlacklistTests
         }.SaveConfig(profile);
         if (rules is not null)
             File.WriteAllText(Path.Combine(profile, BooruContentProfileStore.FileName), rules);
+        if (seedNamedProfiles) SeedNamedProfiles(profile);
         return new(profile, [],
             updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
     }
@@ -224,11 +225,9 @@ public sealed class BooruTagBlacklistTests
         try
         {
             using TempDirectory profile = new();
-            SeedNamedProfiles(profile.Path);
+            await using DesktopSessionHost session = CreateSession(profile.Path, seedNamedProfiles: true);
             string rulesPath = Path.Combine(profile.Path, BooruContentProfileStore.FileName);
             string beforeBytes = await File.ReadAllTextAsync(rulesPath);
-
-            await using DesktopSessionHost session = CreateSession(profile.Path);
             BooruWorkspaceContent content = BooruWorkspaceContent.ForProfile(session.ProfileLeaseForTests);
             BooruUiHarness harness = CreateTwoHitHarness();
             BooruWorkbenchServices ports = harness.Services;
@@ -293,9 +292,7 @@ public sealed class BooruTagBlacklistTests
         try
         {
             using TempDirectory profile = new();
-            SeedNamedProfiles(profile.Path);
-
-            await using DesktopSessionHost session = CreateSession(profile.Path);
+            await using DesktopSessionHost session = CreateSession(profile.Path, seedNamedProfiles: true);
             BooruWorkspaceContent content = BooruWorkspaceContent.ForProfile(session.ProfileLeaseForTests);
             long initialRevision = content.Snapshot.Revision;
             BooruUiHarness harness = CreateTwoHitHarness();

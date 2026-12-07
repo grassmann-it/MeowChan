@@ -171,7 +171,7 @@ public sealed class ChromeInvariantTests
     }
 
     [Theory, MemberData(nameof(Settings))]
-    public void OuterFormAndBandsAreIdenticalUnderEverySetting(string variant, int shape, int density, int text)
+    public void OuterFormAndBandsAreIdenticalUnderEverySetting(string variant, int shape, int density, int text) => BooruComponentDispatcher.Run(() =>
     {
         foreach (ThemeTokenDocument? theme in new[] { null, ShapeTheme(1.5), ShapeTheme(0) })
         {
@@ -191,7 +191,7 @@ public sealed class ChromeInvariantTests
                          && !k.StartsWith("Workspace.Layout.Band.", StringComparison.Ordinal)))
                 Assert.True(resources[key] is not CornerRadius cr || cr == default, key);
         }
-    }
+    });
 
     // ---- a real bar -------------------------------------------------------------------------------------------------
 

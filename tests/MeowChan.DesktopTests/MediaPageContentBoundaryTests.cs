@@ -79,7 +79,7 @@ public sealed class MediaPageContentBoundaryTests
         Move(4);
         await BooruTestSupport.WaitAsync(() => Overlay() != null, "the admitted hover before page navigation");
         Image beforeNavigation = Assert.Single(Overlay()!.GetVisualDescendants().OfType<Image>());
-        Assert.IsType<Button>(window.FindControl<Button>("DownloadsNavigationButton")).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.IsType<MeowChan.Desktop.Controls.WorkspaceNavigationTab>(window.FindControl<Button>("DownloadsNavigationButton")).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Assert.False(page.IsEffectivelyVisible);
         Assert.Null(Overlay());
         Assert.Null(beforeNavigation.Source);
@@ -390,7 +390,7 @@ public sealed class MediaPageContentBoundaryTests
     });
 
     private static void ClickNavigation(MainWindow window, string name) =>
-        Assert.IsType<Button>(window.FindControl<Button>(name + "NavigationButton"))
+        Assert.IsType<MeowChan.Desktop.Controls.WorkspaceNavigationTab>(window.FindControl<Button>(name + "NavigationButton"))
             .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 
     private static void HideMedia(MainWindow window, string transition)
@@ -687,7 +687,7 @@ public sealed class MediaPageContentBoundaryTests
         // Reopening Media keeps the same page instance, but starts a different visit.
         if (revisit)
         {
-            Assert.IsType<Button>(window.FindControl<Button>("DownloadsNavigationButton"))
+            Assert.IsType<MeowChan.Desktop.Controls.WorkspaceNavigationTab>(window.FindControl<Button>("DownloadsNavigationButton"))
                 .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
             media.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));

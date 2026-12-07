@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Automation;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -35,11 +36,12 @@ internal static class ComparisonCaptures
             throw new InvalidOperationException("The comparison scene requires an empty isolated session.");
 
         DataGrid grid = window.FindControl<DataGrid>("ThreadsDataGrid")!;
-        Border inspector = window.FindControl<Border>("WorkspaceInspector")!;
-        bool inspectorInitiallyVisible = inspector.IsVisible;
+        ToggleButton toggle = window.FindControl<ToggleButton>("DetailsToggleButton")!;
+        bool inspectorInitiallyVisible = toggle.IsChecked == true;
         DesktopThreadEntry[] entries = CreateEntries();
         ThreadRow[] rows = [];
         SyntheticShellRows? synthetic = null;
+        Exception? failure = null;
         try
         {
             if (visualReview) await ResizeAsync(window, 1440, 920);
@@ -103,13 +105,27 @@ internal static class ComparisonCaptures
             if (visualReview) await ThemeMigrationChecks.RunAsync(window);
             Console.WriteLine("SMOKE comparison scenes: six passive thread snapshots across Simple/Dark, Advanced/Dark, Barebones/Dark and Simple/Light; no watches admitted or network requests made.");
         }
+        catch (Exception exception)
+        {
+            failure = exception;
+            throw;
+        }
         finally
         {
-            await SetThemeAsync(window, initial.Theme);
-            await PresentationChecks.SwitchModeAsync(window, initial.WorkspaceMode);
-            await SetInspectorAsync(window, inspectorInitiallyVisible);
-            grid.SelectedItem = null;
-            if (synthetic != null) await synthetic.DisposeAsync();
+            await SmokeCleanup.RunAsync(failure, async () =>
+            {
+                try
+                {
+                    await SetThemeAsync(window, initial.Theme);
+                    await PresentationChecks.SwitchModeAsync(window, initial.WorkspaceMode);
+                    await SetInspectorAsync(window, inspectorInitiallyVisible);
+                }
+                finally
+                {
+                    grid.SelectedItem = null;
+                    if (synthetic != null) await synthetic.DisposeAsync();
+                }
+            }, exception => Console.Error.WriteLine("SMOKE comparison cleanup failed: " + exception));
         }
     }
 
@@ -337,7 +353,6 @@ internal static class ComparisonCaptures
                 WriteIndented = true, NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals });
             string path = Path.Combine(AppContext.BaseDirectory,
                 Path.GetFileNameWithoutExtension(fileName) + "-" + stage + "-state.json");
-            Console.WriteLine("SMOKE comparison-empty state " + json);
             File.WriteAllText(path, json);
             Console.WriteLine("SMOKE comparison-empty state file: " + path);
 
@@ -397,9 +412,12 @@ internal static class ComparisonCaptures
         await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Render);
         Control ring = layer.Children.OfType<Control>().First(item => ReferenceEquals(Avalonia.Controls.Primitives.AdornerLayer.GetAdornedElement(item), add));
         Point? ringOrigin = ring.TranslatePoint(new Point(0, 0), window), addOrigin = add.TranslatePoint(new Point(0, 0), window);
-        if (ringOrigin is not { } ro || addOrigin is not { } ao || Math.Abs(ro.X - (ao.X - 4)) > 0.6 || Math.Abs(ro.Y - (ao.Y - 4)) > 0.6
-            || Math.Abs(ring.Bounds.Width - (add.Bounds.Width + 8)) > 0.6 || Math.Abs(ring.Bounds.Height - (add.Bounds.Height + 8)) > 0.6)
-            throw new InvalidOperationException($"The focus ring must surround the Add button by 4 dip: ring {ringOrigin} {ring.Bounds}, button {addOrigin} {add.Bounds}.");
+        if (ring is not MeowChan.Desktop.Controls.WorkspaceFocusRing { BorderThickness: var stroke, BorderBrush: ISolidColorBrush ink }
+            || stroke != new Thickness(1) || ink.Color != SmokeThemeResources.Color(window, "Workspace.Accent")
+            || ring.Clip != null || ringOrigin is not { } ro || addOrigin is not { } ao
+            || Math.Abs(ro.X - (ao.X - 1)) > 0.6 || Math.Abs(ro.Y - (ao.Y - 1)) > 0.6
+            || Math.Abs(ring.Bounds.Width - (add.Bounds.Width + 2)) > 0.6 || Math.Abs(ring.Bounds.Height - (add.Bounds.Height + 2)) > 0.6)
+            throw new InvalidOperationException($"The Add button must have an unclipped 1 dip accent focus ring: ring {ringOrigin} {ring.Bounds}, button {addOrigin} {add.Bounds}.");
         Program.CaptureWindow(window, fileName);
         window.FindControl<TextBox>("UrlInput")!.Focus();
     }
@@ -450,9 +468,13 @@ internal static class ComparisonCaptures
             MenuItem[] items = menu.Items.OfType<MenuItem>().ToArray();
             foreach (string action in requiredActions)
                 CheckContextAction(items, action, selectionCount: 1);
-            if (items.Any(item => item.Icon is not Border))
+            MenuItem[] iconItems = items.Where(item => item.ToggleType == MenuItemToggleType.None).ToArray();
+            if (iconItems.Any(item => item.Icon is not Border))
                 throw new InvalidOperationException("A context action or availability explanation is missing its shared icon.");
-            Border[] icons = items.Select(item => (Border)item.Icon!).ToArray();
+            Border[] icons = iconItems.Select(item => (Border)item.Icon!).ToArray();
+            MenuItem details = items.Single(item => AutomationProperties.GetAutomationId(item) == "thread.details");
+            if (details.ToggleType != MenuItemToggleType.CheckBox || details.IsChecked)
+                throw new InvalidOperationException("Show details must show an unchecked menu state while the inspector is closed.");
             // The popup can have a nonzero one-row bounds during its first layout.
             // Wait for every item to fit before recording a full menu as evidence.
             string menuGeometry = "";
@@ -476,9 +498,16 @@ internal static class ComparisonCaptures
             {
                 throw new InvalidOperationException("Full context menu was not laid out: " + menuGeometry, exception);
             }
+            foreach (MenuItem item in items.Where(item => item.ToggleType != MenuItemToggleType.None))
+            {
+                var state = item.GetVisualDescendants().OfType<MeowChan.Desktop.Controls.MenuStateChip>()
+                    .Single(chip => ReferenceEquals(chip.TemplatedParent, item));
+                if (!state.IsEffectivelyVisible || state.Bounds.Width <= 0 || state.ShowIcon || state.ShowCheck != item.IsChecked)
+                    throw new InvalidOperationException($"Context action '{item.Header}' did not render its check state in the leading cell.");
+            }
             bool dark = window.ActualThemeVariant == ThemeVariant.Dark;
             // Variant C (24b432e91), for action icons: "Foreground = IsEffectivelyEnabled ? text : muted".
-            foreach (MenuItem item in items)
+            foreach (MenuItem item in iconItems)
             {
                 string token = item.IsEffectivelyEnabled ? "Workspace.Text" : "Workspace.Muted";
                 Color expected = SmokeThemeResources.Color(window, token);
@@ -597,14 +626,16 @@ internal static class ComparisonCaptures
 
     private static async Task SetInspectorAsync(MainWindow window, bool visible)
     {
-        Border inspector = window.FindControl<Border>("WorkspaceInspector")!;
-        if (inspector.IsVisible != visible)
-            window.FindControl<Button>("DetailsToggleButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ToggleButton toggle = window.FindControl<ToggleButton>("DetailsToggleButton")!;
+        Control details = window.FindControl<Control>("InspectorLayout")!;
+        if ((toggle.IsChecked == true) != visible)
+            toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Program.WaitUntilAsync(() =>
         {
             window.UpdateLayout();
-            return inspector.IsVisible == visible && (!visible || inspector.Bounds.Height > 0);
-        });
+            return (toggle.IsChecked == true) == visible && details.IsEffectivelyVisible == visible
+                && (!visible || details.Bounds.Width > 0 && details.Bounds.Height > 0);
+        }, state: () => $"details={details.IsEffectivelyVisible}, checked={toggle.IsChecked}, size={details.Bounds}");
     }
 
     private static async Task SetThemeAsync(MainWindow window, string theme)

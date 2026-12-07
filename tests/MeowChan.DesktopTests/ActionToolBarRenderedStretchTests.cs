@@ -53,8 +53,8 @@ public sealed class ActionToolBarRenderedStretchTests
                     Avalonia.Threading.Dispatcher.UIThread.RunJobs();
                     window.UpdateLayout();
                     Assert.Equal(overflow, bar.More!.IsVisible);
-                    Assert.Equal(overflow ? new[] { third, fourth } : Array.Empty<Button>(), bar.OverflowHost!.Children.OfType<Button>());
-                    Assert.Equal(overflow ? new[] { first, second } : new[] { first, second, third, fourth },
+                    Assert.Equal(overflow ? new[] { fourth } : Array.Empty<Button>(), bar.OverflowHost!.Children.OfType<Button>());
+                    Assert.Equal(overflow ? new[] { first, second, third } : new[] { first, second, third, fourth },
                         bar.DirectHost!.Children.OfType<Button>());
                 }
             }

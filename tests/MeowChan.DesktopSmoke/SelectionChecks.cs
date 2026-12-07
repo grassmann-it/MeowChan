@@ -122,23 +122,21 @@ internal static class SelectionChecks
         Require(grid.SelectedItems.Cast<ThreadRow>().Select(row => row.WatchId).Order().SequenceEqual(selectedIds), "Export close lost the original watch set.");
         await Program.WaitUntilAsync(() => ReferenceEquals(window.FocusManager!.GetFocusedElement(), grid));
 
-        // Enter has no unambiguous reader target while multiple watches are selected.
-        PressKey(grid, Key.Enter);
-        await Task.Delay(80);
-        Require(!window.FindControl<ContentControl>("ReaderHost")!.IsVisible
-            && grid.SelectedItems.Cast<ThreadRow>().Select(row => row.WatchId).Order().SequenceEqual(selectedIds),
-            "Enter opened an ambiguous multiple-watch reader or changed the selection.");
-        // Navigation back from the export dialog can leave a native row frame in
-        // flight even though the old selection is still painted.  Delete is a
-        // list command, so wait for that frame to become authoritative before
-        // injecting the key; otherwise the shell correctly ignores the command
-        // as a stale-control action and this check waits on an impossible state.
+        // Returning from export can leave a row projection in flight while its old selection is still painted.
         await Program.WaitUntilAsync(() => !window.SessionRowsApplying
             && grid.SelectedItems.Cast<ThreadRow>().Select(row => row.WatchId).Order().SequenceEqual(selectedIds),
             () => $"rowsApplying={window.SessionRowsApplying}, urls={window.UrlList.Count}, selected="
                 + string.Join(",", grid.SelectedItems.Cast<ThreadRow>().Select(row => row.WatchId).Order()));
         grid.Focus();
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Input);
+
+        // Enter has no unambiguous reader target while multiple watches are selected.
+        RawKeyboardInput.Press(window, Key.Enter);
+        await SmokeDispatcher.SettleAsync(2);
+        Require(!window.FindControl<ContentControl>("ReaderHost")!.IsVisible,
+            "Enter opened an ambiguous multiple-watch reader.");
+        Require(grid.SelectedItems.Cast<ThreadRow>().Select(row => row.WatchId).Order().SequenceEqual(selectedIds),
+            "Enter changed the selected watch IDs: " + string.Join(",", grid.SelectedItems.Cast<ThreadRow>().Select(row => row.WatchId)));
         PressKey(grid, Key.Delete);
         await Program.WaitUntilAsync(() => window.UrlList.Count == 0,
             () => $"rowsApplying={window.SessionRowsApplying}, urls={window.UrlList.Count}, selected="
@@ -209,9 +207,15 @@ internal static class SelectionChecks
         SmokeActionClick.SetArchiveView(page, "Table");
         PressKey(table, Key.A, CommandModifier);
         Require(table.SelectedItems.Count == 50, "Archive Select All escaped the current page.");
-        Button nextPage = page.FindControl<Button>("NextThreadsButton")!;
-        await Program.WaitUntilAsync(() => !page.IsBusy && nextPage.IsEffectivelyEnabled);
-        Click(nextPage);
+        Control pager = page.FindControl<Control>("ArchiveResultsPagination")!;
+        Ursa.Controls.PaginationButton? nextPage = null;
+        await Program.WaitUntilAsync(() =>
+        {
+            nextPage = pager.GetVisualDescendants().OfType<Ursa.Controls.PaginationButton>()
+                .SingleOrDefault(button => button.Name == Ursa.Controls.Pagination.PART_NextButton);
+            return !page.IsBusy && nextPage is { IsEffectivelyEnabled: true, IsEffectivelyVisible: true };
+        });
+        Click(nextPage!);
         await Program.WaitUntilAsync(() => !page.IsBusy && table.ItemsSource.Cast<object>().Count() == 2);
         Require(table.SelectedItems.Count == 0 && cards.SelectedItems!.Count == 0, "Archive retained invisible IDs across paging.");
         table.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });

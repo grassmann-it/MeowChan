@@ -51,7 +51,7 @@ public sealed class StartupLazyMediaAndReconcileTests
 
         // MediaPage is not constructed eagerly during MainWindow startup; host automation IDs remain present.
         Assert.False(main.HasMediaPageForTests);
-        Button mediaButton = Assert.IsType<Button>(main.FindControl<Button>("MediaNavigationButton"));
+        Button mediaButton = Assert.IsType<MeowChan.Desktop.Controls.WorkspaceNavigationTab>(main.FindControl<Button>("MediaNavigationButton"));
         Control galleryHost = Assert.IsType<Control>(main.FindControl<Control>("GalleryHost"));
         Assert.Equal("MediaNavigationButton", AutomationProperties.GetAutomationId(mediaButton));
         Assert.Equal("GalleryHost", AutomationProperties.GetAutomationId(galleryHost));

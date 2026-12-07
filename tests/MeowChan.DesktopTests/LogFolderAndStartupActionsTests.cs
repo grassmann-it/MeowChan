@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using Semi.Avalonia.DataGrid;
 
@@ -50,12 +51,12 @@ public sealed class LogFolderAndStartupActionsTests
 
             var button = page.FindControl<Button>("OpenLogFolderButton")!;
             Assert.True(button.IsEnabled);
-            var content = Assert.IsType<StackPanel>(button.Content);
+            var content = Assert.IsType<IconLabel>(button.Content);
             Assert.Equal("folder", content.Tag);
             Assert.Contains(button.GetVisualDescendants(), visual =>
                 visual.IsEffectivelyVisible && visual is Border { OpacityMask: ImageBrush } or Avalonia.Controls.Shapes.Path { Data: not null });
             Assert.Equal("Open log folder", AutomationProperties.GetName(button));
-            Assert.Equal("Open log folder", Assert.IsType<TextBlock>(content.Children[1]).Text);
+            Assert.Equal("Open log folder", content.Label.Text);
 
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
@@ -65,7 +66,7 @@ public sealed class LogFolderAndStartupActionsTests
             page.Refresh(view, available: true, snapshot: snapshot);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("Protokollordner öffnen", AutomationProperties.GetName(button));
-            Assert.Equal("Protokollordner öffnen", Assert.IsType<TextBlock>(content.Children[1]).Text);
+            Assert.Equal("Protokollordner öffnen", content.Label.Text);
 
             page.LogDirectoryProvider = () => null;
             Assert.False(button.IsEnabled);

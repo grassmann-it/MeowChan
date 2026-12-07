@@ -121,7 +121,7 @@ public sealed class IconTextAlignmentTests
         GalleryDecisionRow decisions = new("IconAlignment", compact: true);
         decisions.Show(new GalleryDecisionView(1, GalleryDecisionCoverage.None, null, false, true));
         var header = new TextBlock { Text = "Tab" };
-        TabItem tab = new() { Header = header, Icon = CommandBindings.NamedIcon("columns"), Content = "Page" };
+        TabItem tab = new() { Header = header, Icon = CommandBindings.NamedIcon("columns"), Content = "Page", FontSize = fontSize };
         TabControl tabs = new() { Items = { tab }, SelectedIndex = 0 };
         Window window = MakeWindow(new StackPanel { Children = { plain, wrapped, toolbar, gallery, details, decisions, tabs } });
         try

@@ -29,20 +29,24 @@ public sealed class ArchiveReaderPopupToggleTests
     {
         ArchivePage page = await OpenReader(fixture, large);
         MainWindow window = fixture.Window;
+        window.Width = 1920;
+        page.ArchiveColumnModePreference = WorkViewSetting.AdvancedName;
+        fixture.Layout();
         var find = Find<ToggleButton>(window, "ReaderFindOpen");
-        var tags = Find<ToggleButton>(window, "ReaderTagsOpen");
+        var threadMenu = Find<Button>(window, "ReaderThreadOpen");
+        var tags = Assert.IsAssignableFrom<Control>(page.FindControl<Control>("ReaderTagBar"));
         var posts = Find<ListBox>(window, "ArchivePosts");
         Assert.True(find.Focusable && find.IsTabStop);
-        Assert.True(tags.Focusable && tags.IsTabStop);
+        Assert.True(threadMenu.Focusable && threadMenu.IsTabStop);
 
         Click(fixture, find);
         var query = Find<SearchBox>(window, "ReaderFindQuery");
         query.Text = "fixture";
-        Click(fixture, tags);
-        Assert.True(tags.IsChecked);
+        ToggleTagsFromThreadMenu();
+        Assert.True(tags.IsEffectivelyVisible);
         Assert.True(find.IsChecked);
-        Click(fixture, tags);
-        Assert.False(tags.IsChecked);
+        ToggleTagsFromThreadMenu();
+        Assert.False(tags.IsEffectivelyVisible);
         Assert.True(find.IsChecked);
         Click(fixture, find);
         Assert.False(find.IsChecked);
@@ -62,10 +66,20 @@ public sealed class ArchiveReaderPopupToggleTests
 
         KeyGesture tagsKey = CommandBindings.Gesture("thread.tags")!;
         Press(fixture, tagsKey);
-        Assert.True(tags.IsChecked);
+        Assert.True(tags.IsEffectivelyVisible);
         Press(fixture, tagsKey);
-        Assert.False(tags.IsChecked);
+        Assert.False(tags.IsEffectivelyVisible);
         Assert.True(posts.IsKeyboardFocusWithin);
+
+        void ToggleTagsFromThreadMenu()
+        {
+            Click(fixture, threadMenu);
+            var menu = Assert.IsType<ContextMenu>(threadMenu.ContextMenu);
+            var action = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "thread.tags"));
+            Assert.True(action.IsEnabled);
+            action.Command!.Execute(action.CommandParameter);
+            fixture.Layout();
+        }
     });
 
     [Fact]
@@ -233,7 +247,7 @@ public sealed class ArchiveReaderPopupToggleTests
         Assert.True(opener.ContextMenu?.IsOpen);
         Press(fixture, new KeyGesture(Key.Escape));
         Assert.Null(opener.ContextMenu);
-        Assert.True(posts.IsKeyboardFocusWithin, FocusState(fixture.Window, posts));
+        Assert.True(opener.IsKeyboardFocusWithin, FocusState(fixture.Window, opener));
 
         page.ArchiveColumnModePreference = WorkViewSetting.BarebonesName;
         toolbar.MaxWidth = 480;

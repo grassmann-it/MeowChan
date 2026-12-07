@@ -120,28 +120,33 @@ public sealed class ArchiveAttachmentMatchingTests
             Panel column = Assert.IsAssignableFrom<Panel>(view.Content);
             Grid fileLine = Assert.IsType<Grid>(column.Children[0]);
             Border badge = Assert.Single(fileLine.Children.OfType<Border>(), item => item.Name == "ArchiveAttachmentIntegrity");
-            Size available = new(200, double.PositiveInfinity);
+            Window window = new() { Width = 200, Height = 760,
+                Content = new StackPanel { Children = { view } } };
+            try
+            {
+                window.Show();
+                view.DataContext = regular;
+                ContextGestures.Settle(window);
+                double normalHeight = view.Bounds.Height;
+                Assert.True(normalHeight > 0);
+                Assert.False(badge.IsVisible);
+                Assert.Null(ToolTip.GetTip(badge));
 
-            view.DataContext = regular;
-            view.Measure(available);
-            double normalHeight = view.DesiredSize.Height;
-            Assert.True(normalHeight > 0);
-            Assert.False(badge.IsVisible);
-            Assert.Null(ToolTip.GetTip(badge));
+                view.DataContext = regular with { Binding = fixture.Binding };
+                ContextGestures.Settle(window);
+                Assert.True(badge.IsVisible);
+                string warning = Texts.T("media.provenance.providerMismatch");
+                Assert.Equal(warning, ToolTip.GetTip(badge));
+                Assert.Contains(warning, Avalonia.Automation.AutomationProperties.GetName(view.PreviewButton));
+                Assert.Equal(normalHeight, view.Bounds.Height, precision: 1);
 
-            view.DataContext = regular with { Binding = fixture.Binding };
-            view.Measure(available);
-            Assert.True(badge.IsVisible);
-            string warning = Texts.T("media.provenance.providerMismatch");
-            Assert.Equal(warning, ToolTip.GetTip(badge));
-            Assert.Contains(warning, Avalonia.Automation.AutomationProperties.GetName(view.PreviewButton));
-            Assert.Equal(normalHeight, view.DesiredSize.Height, precision: 1);
-
-            view.DataContext = regular;
-            view.Measure(available);
-            Assert.False(badge.IsVisible);
-            Assert.Null(ToolTip.GetTip(badge));
-            Assert.Equal(normalHeight, view.DesiredSize.Height, precision: 1);
+                view.DataContext = regular;
+                ContextGestures.Settle(window);
+                Assert.False(badge.IsVisible);
+                Assert.Null(ToolTip.GetTip(badge));
+                Assert.Equal(normalHeight, view.Bounds.Height, precision: 1);
+            }
+            finally { window.Close(); }
         });
     }
 

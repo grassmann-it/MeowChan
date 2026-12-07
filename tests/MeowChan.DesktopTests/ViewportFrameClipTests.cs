@@ -448,20 +448,18 @@ public sealed class ViewportFrameClipTests
     {
         Application app = Application.Current!;
         Assert.True(app.TryFindResource("Workspace.Accent", window.ActualThemeVariant, out object? accent), "The theme must supply the accent brush.");
-        Assert.True(app.TryFindResource("Workspace.Background", window.ActualThemeVariant, out object? background), "The theme must supply the contrast brush.");
-        SKColor outer = BrushColor(accent);
-        SKColor inner = BrushColor(background);
+        SKColor stroke = BrushColor(accent);
         double scale = window.RenderScaling;
         foreach (Edge edge in new[] { Edge.Top, Edge.Bottom, Edge.Left, Edge.Right })
         {
             const double corner = 5;
-            const double strokes = 3;
+            const double samplingDepth = 3;
             Rect band = edge switch
             {
-                Edge.Top => new Rect(item.Left + corner, item.Top, item.Width - 2 * corner, strokes),
-                Edge.Bottom => new Rect(item.Left + corner, item.Bottom - strokes, item.Width - 2 * corner, strokes),
-                Edge.Left => new Rect(item.Left, item.Top + corner, strokes, item.Height - 2 * corner),
-                Edge.Right => new Rect(item.Right - strokes, item.Top + corner, strokes, item.Height - 2 * corner),
+                Edge.Top => new Rect(item.Left + corner, item.Top, item.Width - 2 * corner, samplingDepth),
+                Edge.Bottom => new Rect(item.Left + corner, item.Bottom - samplingDepth, item.Width - 2 * corner, samplingDepth),
+                Edge.Left => new Rect(item.Left, item.Top + corner, samplingDepth, item.Height - 2 * corner),
+                Edge.Right => new Rect(item.Right - samplingDepth, item.Top + corner, samplingDepth, item.Height - 2 * corner),
                 _ => throw new ArgumentOutOfRangeException(nameof(edge))
             };
             Rect visible = band.Intersect(viewport);
@@ -472,10 +470,9 @@ public sealed class ViewportFrameClipTests
             }
 
             double minimum = Math.Max(visible.Width, visible.Height) * scale / 2;
-            int accentPixels = CountPixels(after, visible, scale, (x, y) => after.GetPixel(x, y) == outer);
-            int contrastChanges = CountPixels(after, visible, scale, (x, y) => after.GetPixel(x, y) == inner && before.GetPixel(x, y) != inner);
-            Assert.True(accentPixels >= minimum && contrastChanges >= minimum,
-                $"The {edge} focus strokes need at least {minimum} pixels each in {visible} at {scale:P0}. Found {accentPixels} accent and {contrastChanges} new contrast pixels.");
+            int accentPixels = CountPixels(after, visible, scale, (x, y) => after.GetPixel(x, y) == stroke && before.GetPixel(x, y) != stroke);
+            Assert.True(accentPixels >= minimum,
+                $"The {edge} focus stroke needs at least {minimum} new accent pixels in {visible} at {scale:P0}. Found {accentPixels}.");
         }
     }
 

@@ -23,7 +23,7 @@ public sealed class DensityRuntimeTests
     [InlineData("compact", 0.85, 28, 32)]
     [InlineData("normal", 1.00, 32, 44)]
     [InlineData("comfortable", 1.15, 40, 52)]
-    public void PresetScalesSpacingAndSelectsItsNominalTableHeight(string preset, double factor, double height, double downloadsHeight)
+    public void PresetScalesSpacingAndSelectsItsNominalTableHeight(string preset, double factor, double height, double downloadsHeight) => BooruComponentDispatcher.Run(() =>
     {
         ThemeTokenDocument theme = ParseDensity($$"""{"preset":"{{preset}}"}""");
         ResolvedDesignTokens tokens = ThemeTokenResolver.Resolve(theme, ThemeTokenTheme.Dark).Tokens!;
@@ -35,7 +35,7 @@ public sealed class DensityRuntimeTests
         var resources = new ResourceDictionary();
         DesignTokenRuntime.WriteResources(resources, tokens);
         Assert.Equal(downloadsHeight, Assert.IsType<double>(resources["Workspace.Size.DownloadsTableRow"]));
-    }
+    });
 
     [Fact]
     public void LegacyCompactChoiceOverridesThemeAndAnExplicitPersonalScaleStillWins()
@@ -55,7 +55,7 @@ public sealed class DensityRuntimeTests
     }
 
     [Fact]
-    public void TheDensestTableKeepsRoomForEnlargedText()
+    public void TheDensestTableKeepsRoomForEnlargedText() => BooruComponentDispatcher.Run(() =>
     {
         var config = new Config { UiTextPercent = 150, PersonalAppearance = new() { DensityPercent = 80 } };
         ResolvedDesignTokens tokens = Resolve(config);
@@ -68,7 +68,7 @@ public sealed class DensityRuntimeTests
         Assert.Equal(28, layout.ActiveRowHeight);
         Assert.True(cell >= tokens.Typography.Body.LineHeightDip + 1);
         Assert.True(header >= tokens.Typography.Small.LineHeightDip + padding.Top + padding.Bottom + 1);
-    }
+    });
 
     [Theory]
     [InlineData("Advanced", false)]

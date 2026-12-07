@@ -329,7 +329,7 @@ internal static class MotionChecks
         }
     }
 
-    // The double focus ring sits 4 dip outside the control on every side (a negative Margin once shifted it up-left instead).
+    // The workspace focus stroke sits 1 dip outside the control on all four sides.
     internal static async Task FocusRingGeometryAsync(Window owner)
     {
         Button button = new() { Content = "Focus probe", Width = 160, Height = 32, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
@@ -349,9 +349,9 @@ internal static class MotionChecks
             Rect ring = new(topLeft, bottomRight), target = new(buttonTopLeft, button.Bounds.Size);
             Console.WriteLine($"SMOKE focus ring: ring={ring} button={target} bounds={adorner.Bounds} clip={adorner.Clip != null}");
             Require(adorner.Clip == null, "The focus ring must not be clipped (AdornerLayer.IsClipEnabled=False).");
-            Require(Math.Abs(ring.Left - (target.Left - 4)) < 0.6 && Math.Abs(ring.Top - (target.Top - 4)) < 0.6
-                && Math.Abs(ring.Right - (target.Right + 4)) < 0.6 && Math.Abs(ring.Bottom - (target.Bottom + 4)) < 0.6,
-                $"The focus ring must surround the button by 4 dip on every side: ring {ring}, button {target}.");
+            Require(Math.Abs(ring.Left - (target.Left - 1)) < 0.6 && Math.Abs(ring.Top - (target.Top - 1)) < 0.6
+                && Math.Abs(ring.Right - (target.Right + 1)) < 0.6 && Math.Abs(ring.Bottom - (target.Bottom + 1)) < 0.6,
+                $"The focus ring must surround the button by 1 dip on every side: ring {ring}, button {target}.");
         }
         finally { window.Close(); owner.Activate(); }
     }

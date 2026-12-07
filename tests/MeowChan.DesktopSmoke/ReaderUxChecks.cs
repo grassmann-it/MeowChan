@@ -882,13 +882,16 @@ internal static class ReaderUxChecks
                     : page.FindControl<ListBox>("ArchiveThreads")!;
                 Rect left = Bounds(results), right = Bounds(reader), footerBox = Bounds(footer);
                 Rect pageBox = Bounds(pagination), listBox = Bounds(activeList);
+                Grid root = page.FindControl<Grid>("ArchiveRoot")!;
+                StackPanel statusStrip = page.FindControl<StackPanel>("ArchiveStatusStrip")!;
+                double statusStripHeight = root.RowDefinitions[Grid.GetRow(statusStrip)].ActualHeight;
                 Console.WriteLine("SMOKE embedded archive footer: " + JsonSerializer.Serialize(new
                 {
                     layout, language = Texts.Language, theme = window.ActualThemeVariant.ToString(), scale = window.RenderScaling,
                     client = window.ClientSize.ToString(), results = left.ToString(), reader = right.ToString(),
                     footer = footerBox.ToString(), pagination = pageBox.ToString(), list = listBox.ToString(),
                     listRows = listPane.RowDefinitions.Count, readerRows = readerPane.RowDefinitions.Count,
-                    statusStripHeight = page.FindControl<Grid>("ArchiveRoot")!.RowDefinitions[2].ActualHeight,
+                    statusStripHeight,
                     blankBelowFooter = Bounds(page).Bottom - footerBox.Bottom,
                     blankBelowResults = Bounds(page).Bottom - left.Bottom,
                     blankBelowReader = Bounds(page).Bottom - right.Bottom
@@ -900,8 +903,9 @@ internal static class ReaderUxChecks
                 // below the list and never over it; neither pane keeps a footer row below its border.
                 Border bar = page.FindControl<Border>("ArchiveResultsBar")!;
                 Rect barBox = Bounds(bar);
-                Require(ReferenceEquals(footer.Parent, bar) && Grid.GetRow(bar) == 1
-                    && bar.GetVisualAncestors().Contains(results)
+                Require(ReferenceEquals(footer.Parent, bar) && bar.Parent is Grid resultRows
+                    && Grid.GetRow(bar) == resultRows.RowDefinitions.Count - 1
+                    && Grid.GetRow(activeList) < Grid.GetRow(bar) && bar.GetVisualAncestors().Contains(results)
                     && listPane.RowDefinitions.Count == 2 && readerPane.RowDefinitions.Count == 2,
                     "Archive pagination is not docked in its result border, or a pane keeps a footer row.");
                 Require(footer.IsEffectivelyVisible && pagination.IsEffectivelyVisible
@@ -914,14 +918,13 @@ internal static class ReaderUxChecks
                 // ARCH-DENSE-01 (user decision 11.11.2026): status and loading messages are an
                 // overlay; without an error the status row reserves nothing and both boxes end
                 // at the page margin. Showing a message must not move list, pager or reader.
-                Grid root = page.FindControl<Grid>("ArchiveRoot")!;
                 double rootMargin = root.Margin.Bottom;
                 Require(page.FindControl<MeowChan.Desktop.Controls.WorkspaceBanner>("ArchiveErrorBanner")!.IsVisible
                     // The split spans the empty status row, so measure the visible edges, not the row.
                     || (Bounds(page).Bottom - left.Bottom <= rootMargin + 1
                         && Bounds(page).Bottom - right.Bottom <= rootMargin + 1),
                     "Archive status row still reserves idle height below the result and reader boxes: "
-                    + $"statusRow={root.RowDefinitions[2].ActualHeight}, belowResults={Bounds(page).Bottom - left.Bottom}, belowReader={Bounds(page).Bottom - right.Bottom}, margin={rootMargin}.");
+                    + $"statusRow={statusStripHeight}, belowResults={Bounds(page).Bottom - left.Bottom}, belowReader={Bounds(page).Bottom - right.Bottom}, margin={rootMargin}.");
                 MethodInfo operationMessage = typeof(ArchivePage).GetMethod("OperationMessage", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 MethodInfo expireMessage = typeof(ArchivePage).GetMethod("ExpireStatusMessage", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 static bool Same(Rect a, Rect b) => Math.Abs(a.X - b.X) <= 0.5 && Math.Abs(a.Y - b.Y) <= 0.5
