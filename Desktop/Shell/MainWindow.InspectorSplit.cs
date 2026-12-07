@@ -68,7 +68,7 @@ public partial class MainWindow
         InspectorSplitMedia = new ReaderMediaSidebar(keyboardActions: true, fitVideoFrame: true)
         {
             Name = "InspectorSplitMedia", TitleKey = "detail.mediaPane", EmptyKey = "detail.mediaPaneEmpty",
-            Focusable = true, UseGalleryCursor = true, EmptyTitleKey = "emptyState.media.title",
+            Focusable = true, UseGalleryCursor = true, FitDockFrame = true, EmptyTitleKey = "emptyState.media.title",
             DecisionKeyContext = "downloads", PixelOwner = PreviewOwner.DownloadsSplit
         };
         InspectorSplitMedia.Close.IsVisible = false;
@@ -129,14 +129,14 @@ public partial class MainWindow
 
         InspectorSplitGrip.ResizeStarted = () =>
         {
-            _inspectorSplitDragWidth = InspectorRecentPosts.ColumnDefinitions[0].ActualWidth;
+            _inspectorSplitDragWidth = InspectorRecentPosts.ColumnDefinitions[2].ActualWidth;
             _inspectorSplitDragPercent = _config.InspectorSplitPostsPercent;
         };
         InspectorSplitGrip.ResizeMoved = delta =>
         {
             double width = InspectorPostBody.Bounds.Width - ThreadPreviewRules.SplitGrip;
             if (width <= 0) return;
-            SetInspectorSplitPercent((int)Math.Round(100 * (_inspectorSplitDragWidth + delta) / width));
+            SetInspectorSplitPercent((int)Math.Round(100 * (_inspectorSplitDragWidth - delta) / width));
             _inspectorSplitDragPercent = _config.InspectorSplitPostsPercent;
         };
         InspectorSplitGrip.ResizeCompleted = () =>
@@ -146,7 +146,12 @@ public partial class MainWindow
         };
         InspectorSplitGrip.ResizeKey = ResizeInspectorSplitWithKey;
         InspectorSplitGrip.ResetRequested = () => ResizeInspectorSplitWithKey(Key.Enter);
-        InspectorPostBody.SizeChanged += (_, e) => { if (e.WidthChanged) ApplyInspectorSplit(); };
+        InspectorPostBody.SizeChanged += (_, _) => ApplyInspectorSplit();
+        InspectorPreviewSlot.SizeChanged += (_, _) =>
+        {
+            ApplyInspectorContentDensity();
+            ApplyInspectorSplit();
+        };
     }
 
     private void LocalizeInspectorSplit()
@@ -176,14 +181,15 @@ public partial class MainWindow
         double width = InspectorPostBody.Bounds.Width;
         InspectorSplitMode mode = InspectorReadingLayout;
         bool available = InspectorPostBody.IsVisible && !InspectorHidesMedia;
-        bool split = available && ThreadPreviewRules.Split(mode, width);
+        bool split = available && InspectorPreviewSlot.Bounds.Height >= DetailsDockRules.SplitMinimumContentHeight
+            && ThreadPreviewRules.Split(mode, width);
 
         ColumnDefinitions columns = InspectorRecentPosts.ColumnDefinitions;
-        columns[0].MinWidth = split ? ThreadPreviewRules.SplitPostsMinimum : 0;
-        columns[2].MinWidth = split ? ThreadPreviewRules.SplitMediaMinimum : 0;
-        columns[0].Width = split ? new GridLength(_config.InspectorSplitPostsPercent, GridUnitType.Star) : GridLength.Star;
+        columns[0].MinWidth = split ? ThreadPreviewRules.SplitMediaMinimum : 0;
+        columns[2].MinWidth = split ? ThreadPreviewRules.SplitPostsMinimum : 0;
+        columns[0].Width = split ? new GridLength(100 - _config.InspectorSplitPostsPercent, GridUnitType.Star) : new GridLength(0);
         columns[1].Width = new GridLength(split ? ThreadPreviewRules.SplitGrip : 0);
-        columns[2].Width = split ? new GridLength(100 - _config.InspectorSplitPostsPercent, GridUnitType.Star) : new GridLength(0);
+        columns[2].Width = split ? new GridLength(_config.InspectorSplitPostsPercent, GridUnitType.Star) : GridLength.Star;
         bool focusedMedia = available && InspectorSplitMedia.IsKeyboardFocusWithin;
         InspectorSplitGrip.IsVisible = InspectorSplitPane.IsVisible = split;
         if (!split)
@@ -192,7 +198,7 @@ public partial class MainWindow
             if (available && InspectorRecentList.SplitMode) ClearInspectorSplitMedia();
         }
         InspectorRecentList.SplitMode = split;
-        InspectorRecentList.SetExcerptLines(_config.InspectorExcerptLines);
+        InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);
         if (split && !InspectorRecentList.DecodePaused && CanShowInspectorPreviews()) SetInspectorSplitPaused(false);
         if (!split && focusedMedia) InspectorRecentList.FocusPosts();
     }
@@ -213,8 +219,8 @@ public partial class MainWindow
     {
         int percent = key switch
         {
-            Key.Left => _config.InspectorSplitPostsPercent - 2,
-            Key.Right => _config.InspectorSplitPostsPercent + 2,
+            Key.Left => _config.InspectorSplitPostsPercent + 2,
+            Key.Right => _config.InspectorSplitPostsPercent - 2,
             Key.Home => Config.InspectorSplitPostsPercentMinimum,
             Key.End => Config.InspectorSplitPostsPercentMaximum,
             Key.Enter => Config.InspectorSplitPostsPercentDefault,

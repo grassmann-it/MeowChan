@@ -123,6 +123,8 @@ public partial class MainWindow
 
         if (_restoreCompleted && !WorkspaceEditorBusy && !_session.Projection.IsPauseTransitioning && PauseButton.IsEnabled)
             Add("session.pause", () => OnPauseClick(this, new RoutedEventArgs()));
+        if (CanSizeDownloadsDetails)
+            foreach (string command in DownloadsDetailsSizeCommands) Add(command, () => RunDownloadsDetailsSizeCommand(command));
         if (CanChangeFullscreen && _archivePage?.IsReaderDialogOpen != true)
             Add("window.fullscreen", () =>
             {

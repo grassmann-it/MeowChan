@@ -236,14 +236,6 @@ public partial class MainWindow
         menu.Icon ??= CommandBindings.NamedIcon(icon);
     }
 
-    private void OnInspectorStatusRowSizeChanged(object? sender, SizeChangedEventArgs e)
-    {
-        double width = e.NewSize.Width;
-        double available = Math.Max(0, width - InspectorSourceStatusRow.ColumnSpacing - ShrinkRowPanel.MinimumShrunkWidth);
-        InspectorStatusSlot.MinWidth = Math.Min(available, Math.Max(80, (width + InspectorSelection.Margin.Left + InspectorSelection.Margin.Right) * .43));
-        InspectorStatusSlot.MaxWidth = available;
-    }
-
     private void PresentInspectorPause()
     {
         bool paused = _session.Projection.IsPaused;
@@ -251,13 +243,14 @@ public partial class MainWindow
         string state = paused ? "paused" : "running";
         string label = Texts.T(transitioning ? "action.pausingShort" : paused ? "action.resume" : "action.pause");
         string tip = CommandBindings.Tooltip("session.pause");
+        string shortLabel = _inspectorSingleLineHead && !transitioning && !paused ? Texts.T("detail.pauseShort") : label;
         InspectorPauseButton.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy && !transitioning;
         if (!Equals(InspectorPauseButton.Tag, state))
         {
             InspectorPauseButton.Tag = state;
             InspectorPauseButton.Content = new GalleryToolbarActionContent(CommandBindings.Icon("session.pause", 16, state), label);
         }
-        PresentInspectorAction(InspectorPauseButton, "session.pause", label, name: label, tip: tip);
+        PresentInspectorAction(InspectorPauseButton, "session.pause", shortLabel, name: label, tip: tip);
         if (AutomationProperties.GetName(InspectorPauseMenu) != label)
             CommandBindings.ApplyStateful(InspectorPauseMenu, "session.pause", state: () => state, label: () => label);
         InspectorPauseMenu.IsEnabled = InspectorPauseButton.IsEnabled;
@@ -280,9 +273,9 @@ public partial class MainWindow
         }
 
         // Core actions keep their order and get the width for an icon before any label is added.
-        ActionLabelRow.SetOffered(InspectorReadPosts, singleThread && Allowed(InspectorReadPosts));
-        ActionLabelRow.SetOffered(InspectorPauseButton, threads.Length > 0);
-        ActionLabelRow.SetOffered(InspectorCheckButton, count > 0 && Allowed(InspectorCheckButton));
+        SetInspectorCoreAction(InspectorReadPosts, singleThread && Allowed(InspectorReadPosts));
+        SetInspectorCoreAction(InspectorPauseButton, threads.Length > 0);
+        SetInspectorCoreAction(InspectorCheckButton, count > 0 && Allowed(InspectorCheckButton));
         ActionLabelRow.SetOffered(InspectorFolderAction, single && Allowed(InspectorFolderAction));
         ActionLabelRow.SetOffered(InspectorBrowserAction, single && Allowed(InspectorBrowserAction));
         bool canRetry = !retryOfferedInProblems && threads.Any(row => row.CanRetryMedia) && Allowed(InspectorMediaRetryButton);
@@ -309,6 +302,12 @@ public partial class MainWindow
         RefreshInspectorRemoveLabel(count);
         RefreshInspectorOverflow();
         RefreshMediaRetryControls();
+    }
+
+    private static void SetInspectorCoreAction(Button button, bool offered)
+    {
+        ActionLabelRow.SetOffered(button, offered);
+        if (!ActionLabelRow.GetOptional(button)) button.IsVisible = offered;
     }
 
     private void RefreshInspectorOverflow()

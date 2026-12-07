@@ -64,6 +64,7 @@ public partial class MainWindow
             if (!watcher && _inspectorSessionTab == InspectorDetailTab.Problems) _inspectorSessionTab = InspectorDetailTab.Info;
         }
         InspectorProblemsTab.IsVisible = hasProblems;
+        ArrangeInspectorTabs();
         RestoreInspectorTab();
         if (focusTab) FocusInspectorPreviewTabs();
 
@@ -76,8 +77,9 @@ public partial class MainWindow
         chip.IsVisible = hasProblems;
         chip.Content = Texts.Count("detail.problemCount", problems.Length);
         AutomationProperties.SetName(chip, tabName);
-        InspectorProblemsBody.IsVisible = hasProblems && ActiveInspectorTab == InspectorDetailTab.Problems;
+        InspectorProblemsBody.IsVisible = !_downloadsDetailsBar && hasProblems && ActiveInspectorTab == InspectorDetailTab.Problems;
 
+        ApplyInspectorContentDensity();
         if (!InspectorProblemsBody.IsVisible)
         {
             if (InspectorProblemList.ItemsSource is not null)
@@ -170,23 +172,30 @@ public partial class MainWindow
         string? detail = problem.Detail is { Length: > 0 } text ? DesktopLog.RedactText(text) : null;
         string timeUnknown = Texts.T("status.unknown");
         string? time = TimestampText.Detail(problem.FailedAt);
-        StackPanel row = new() { Spacing = WorkspaceMetrics.Space4 };
+        Grid row = new()
+        {
+            Classes = { "inspector-problem-row" }, ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnSpacing = WorkspaceMetrics.Space8
+        };
         var name = new TrimTipTextBlock { Text = problem.Name, AlwaysTip = true };
-        row.Children.Add(name);
+        StackPanel description = new() { Spacing = WorkspaceMetrics.Space4, Children = { name } };
+        row.Children.Add(description);
         if (problem.Media != null || problem.Finding != null || time != null)
         {
             string attempts = problem.Attempts?.ToString(Texts.Culture) ?? timeUnknown;
             string metadata = problem.Media != null || problem.Finding != null
                 ? Texts.T("detail.problemAttempts", attempts) + " · " : string.Empty;
-            row.Children.Add(new TrimTipTextBlock
-            {
-                Text = metadata + Texts.T("detail.problemTime", time ?? timeUnknown), Classes = { "workspace-meta" }
-            });
+            string facts = metadata + Texts.T("detail.problemTime", time ?? timeUnknown);
+            description.Children.Add(new TrimTipTextBlock { Text = facts, Classes = { "workspace-meta", "inspector-problem-meta" } });
+            ToolTip.SetTip(name, problem.Name + Environment.NewLine + facts);
         }
         ToolTip.SetTip(row, detail);
         if (detail != null) AutomationProperties.SetHelpText(row, detail);
 
-        MinLineWrapPanel actions = new() { ItemSpacing = WorkspaceMetrics.Space4, LineSpacing = WorkspaceMetrics.Space4 };
+        MinLineWrapPanel actions = new()
+        {
+            Classes = { "inspector-problem-actions" }, ItemSpacing = WorkspaceMetrics.Space4, LineSpacing = WorkspaceMetrics.Space4
+        };
         if (problem.Media is { } media && problem.Watch is long watch)
         {
             if (GetWorkspaceSelection() is ThreadRow thread && CanRetryInspectorFile(thread, media))

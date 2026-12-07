@@ -129,7 +129,6 @@ public partial class MainWindow
         SetInspectorInfoFact(InspectorInfoLastPost, TimestampText.Detail(facts?.LastPostAt));
         SetInspectorInfoMetric(InspectorInfoPosts, FormatCount(facts?.PostCount));
         SetInspectorInfoMetric(InspectorInfoMedia, FormatCount(knownMedia));
-        SetInspectorInfoMetric(InspectorInfoReplies, FormatCount(facts?.ReplyCount));
         SetInspectorInfoMetric(InspectorInfoStorage, _inspectorStoredBytes switch
         {
             double bytes when bytes < 1024 => (bytes / 1024).ToString("0.###", Texts.Culture) + " KiB",
@@ -177,6 +176,13 @@ public partial class MainWindow
     }
 
     private void OnInspectorInfoWatchSettingsClick(object? sender, RoutedEventArgs e) => ShowSettingsAt(SettingsFieldId.RecheckTimer);
+
+    /// <summary>The Posts and Media counts open their tab: the mini reader or the media tiles of this thread.</summary>
+    private void OnInspectorInfoTileClick(object? sender, RoutedEventArgs e)
+    {
+        InspectorPreviewTabs.SelectedItem = ReferenceEquals(sender, InspectorInfoMediaTile) ? InspectorMediaTab : InspectorPostTab;
+        FocusInspectorPreviewTabs();
+    }
 
     private void OnInspectorInfoOpenPostClick(object? sender, RoutedEventArgs e) =>
         OpenActions.Start(OpenInspectorOriginalPostAsync, "inspector.read-opening-post");

@@ -10,6 +10,16 @@ public sealed class InspectorPostMediaLayoutTests
 {
     private static IReadOnlyList<double?> Aspects(int count, double? aspect = 1.5) => Enumerable.Repeat(aspect, count).ToArray();
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InlinePortraitUsesTheFullHeightWithNoEmptyColumn(bool video)
+    {
+        double maximum = InspectorPostMediaLayout.InlineHeight(230, 30, 100);
+        InspectorMediaCell item = Assert.Single(InspectorPostMediaLayout.ArrangeInline([0.5], 720, maximum, 4, _ => video));
+        Assert.Equal(new Rect(0, 0, 100, 200), item.Bounds);
+    }
+
     [Fact]
     public void OneImageTakesTheFullWidthInItsAspectRatio()
     {
@@ -88,19 +98,20 @@ public sealed class InspectorPostMediaLayoutTests
     }
 
     [Theory]
-    [InlineData(800, 60, 480)]
-    [InlineData(800, 5, 240)]    // below the minimum (30 %) the minimum applies
-    [InlineData(800, 400, 720)]  // above the maximum (90 %) the maximum applies
-    [InlineData(100, 30, 120)]   // a tiny list still gets a usable image
-    [InlineData(0, 60, 288)]     // not measured yet: a default viewport
-    public void TheLargeImageMayTakeOnlyItsShareOfTheList(double viewport, int percent, double expected) =>
-        Assert.Equal(expected, InspectorPostMediaLayout.MaximumHeight(viewport, percent), 3);
+    [InlineData(800, 40, 100, 760)]
+    [InlineData(400, 40, 60, 216)]
+    [InlineData(800, 40, 400, 760)]
+    [InlineData(100, 20, 30, 24)]
+    [InlineData(10, 20, 100, 0)]
+    public void InlineHeightSubtractsPostChromeBeforeApplyingTheConfiguredShare(double viewport, double header,
+        int percent, double expected) =>
+        Assert.Equal(expected, InspectorPostMediaLayout.InlineHeight(viewport, header, percent), 3);
 
     [Fact]
     public void TheLimitsAreSettingsWithDefaultMinimumAndMaximum()
     {
-        Assert.True(Config.InspectorMediaHeightPercentMinimum < Config.InspectorMediaHeightPercentDefault
-            && Config.InspectorMediaHeightPercentDefault < Config.InspectorMediaHeightPercentMaximum);
+        Assert.Equal(100, Config.InspectorMediaHeightPercentDefault);
+        Assert.Equal(Config.InspectorMediaHeightPercentDefault, Config.InspectorMediaHeightPercentMaximum);
         Assert.True(Config.InspectorMediaStripMinimum < Config.InspectorMediaStripDefault
             && Config.InspectorMediaStripDefault < Config.InspectorMediaStripMaximum);
         Config config = new();

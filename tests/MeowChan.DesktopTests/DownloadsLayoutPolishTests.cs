@@ -75,8 +75,9 @@ public sealed class DownloadsLayoutPolishTests
         XDocument window = LoadMainWindow();
 
         XElement title = Named(window, "InspectorTitle");
-        Assert.Equal("Wrap", (string?)title.Attribute("TextWrapping"));
-        Assert.Equal("2", (string?)title.Attribute("MaxLines"));
+        Assert.Equal("NoWrap", (string?)title.Attribute("TextWrapping"));
+        Assert.Equal("1", (string?)title.Attribute("MaxLines"));
+        Assert.Equal("CharacterEllipsis", (string?)title.Attribute("TextTrimming"));
 
         XElement panel = Named(window, "WorkspaceInspector");
         Assert.Contains(Named(window, "InspectorPreviewTabs"), panel.Descendants());

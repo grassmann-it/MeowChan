@@ -61,7 +61,15 @@ public partial class MainWindow
         WorkspaceHeader.SizeChanged += OnWorkspaceHeaderSizeChanged;
         InitializeInspectorMedia();
         InitializeInspectorActions();
-        InspectorSourceStatusRow.SizeChanged += OnInspectorStatusRowSizeChanged;
+        InitializeDownloadsDetailsDock();
+        InspectorLayout.SizeChanged += OnInspectorSizeChanged;
+        InspectorTabStatistics.SizeChanged += (_, e) => { if (e.WidthChanged) RefreshInspectorCondensedStatistics(); };
+        InspectorHeaderButtons.SizeChanged += (_, _) => { if (!_inspectorSingleLineHead) ArrangeInspectorHeader(); };
+        InspectorProblemsChip.SizeChanged += (_, e) => { if (e.WidthChanged) RefreshInspectorCondensedStatistics(); };
+        InspectorInfoStorage.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBlock.TextProperty) RefreshInspectorCondensedStatistics();
+        };
         InspectorLayout.SizeChanged += OnInspectorInfoSizeChanged;
         ApplyWorkspacePreferences();
         InitializeWindowPreferences();
@@ -91,7 +99,6 @@ public partial class MainWindow
         ClearInspectorThreadInfo();
         ClearInspectorPreviews();
         WorkspaceHeader.SizeChanged -= OnWorkspaceHeaderSizeChanged;
-        InspectorSourceStatusRow.SizeChanged -= OnInspectorStatusRowSizeChanged;
         InspectorLayout.SizeChanged -= OnInspectorInfoSizeChanged;
         DisposeFooterDisplays();
         StopSpeedSampling();
@@ -134,16 +141,21 @@ public partial class MainWindow
 
     private void OnDownloadsWatcherHeaderSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (_workspaceNarrowLayout && IsDownloadsWatcherTab)
-            WorkspaceInspector.Margin = new Thickness(0, e.NewSize.Height, 0, 0);
+        UpdateWorkspaceLayout();
     }
 
     private void KeepSelectedDownloadVisible()
     {
         Dispatcher.UIThread.Post(() =>
         {
-            if (_isClosing || _selectedPage != WorkspacePage.Downloads || DownloadsTabs.SelectedIndex != 0) return;
-            if (ThreadsDataGrid.SelectedItem is { } selected) ThreadsDataGrid.ScrollIntoView(selected, null);
+            if (_isClosing || _selectedPage != WorkspacePage.Downloads || _downloadsDetailsFullHeight) return;
+            if (IsDownloadsWatcherTab)
+            {
+                if (DownloadsWatcherList.SelectedItem is { } watcher) DownloadsWatcherList.ScrollIntoView(watcher);
+                return;
+            }
+            DataGrid list = DownloadList(DownloadsTabs.SelectedIndex == 1);
+            if (list.SelectedItem is { } selected) list.ScrollIntoView(selected, null);
         }, DispatcherPriority.Background);
     }
     private void OnWorkspaceSizeChanged(object? sender, SizeChangedEventArgs e)
@@ -342,6 +354,7 @@ public partial class MainWindow
         AutomationProperties.SetName(WorkspaceModeComboBox, Texts.T("shell.mode"));
         ToolTip.SetTip(WorkspaceModeComboBox, Texts.T("shell.mode"));
         LocalizeInspectorActions();
+        LocalizeDownloadsDetailsDock();
         RefreshArchiveBridgeHint();
         RefreshThemeAction();
         RefreshBrandNavigation();
@@ -485,6 +498,8 @@ public partial class MainWindow
         if (IsDownloadsWatcherTab)
         {
             RefreshInspectorThreadInfo(null);
+            InspectorMediaShowAll.IsVisible = false;
+            InspectorMediaSection.IsVisible = false;
             InspectorSelection.IsVisible = false;
             InspectorInfoBody.IsVisible = InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible =
                 InspectorPreviewSlot.IsVisible = _inspectorPostsWanted = false;
@@ -499,6 +514,7 @@ public partial class MainWindow
         DownloadsWatcherHeading.IsVisible = false;
         DownloadsWatcherInspector.IsVisible = DownloadsWatcherActions.IsVisible = false;
         if (_sessionRowsApplying) return;
+        RefreshDownloadsDetailsNavigation();
         if (_selectedPage != WorkspacePage.Downloads)
         {
             ShowInspectorProblems([]);
@@ -530,14 +546,17 @@ public partial class MainWindow
         if (selected == null) LocalizeInspectorEmptyState();
         InspectorSelection.IsVisible = selected != null;
         RefreshInspectorPreviews(selected, single);
-        // Keep the link available for focus restoration when the reader returns to the same selection.
-        bool keepOpeningPostInfo = _largeReaderOpen && ReferenceEquals(_readerOriginFocus, InspectorInfoOpenPost)
-            && single && selected is ThreadRow origin && _inspectorThreadInfoKey is { } info
+        // Keep the loaded facts for the same selection when switching tabs or opening its original post.
+        bool keepThreadFacts = single && selected is ThreadRow origin && _inspectorThreadInfoKey is { } info
             && origin.WatchId == info.Thread.Watch && origin.Snapshot.Id == info.Thread.Thread;
-        if (!keepOpeningPostInfo)
-            RefreshInspectorThreadInfo(single && InspectorInfoBody.IsVisible ? selected as ThreadRow : null);
+        bool keepOpeningPostInfo = keepThreadFacts && _largeReaderOpen && ReferenceEquals(_readerOriginFocus, InspectorInfoOpenPost);
+        if (!keepOpeningPostInfo && single && InspectorInfoBody.IsVisible && selected is ThreadRow infoThread)
+            RefreshInspectorThreadInfo(infoThread);
+        else if (!keepThreadFacts)
+            RefreshInspectorThreadInfo(null);
         if (selected == null)
         {
+            InspectorMediaSection.IsVisible = false;
             InspectorActionRow.IsVisible = false;
             BindInspectorCopyValues(null, null, null);
             RefreshInspectorOptions([], 0, false);
@@ -548,8 +567,13 @@ public partial class MainWindow
         bool isThread = selected is ThreadRow;
         RefreshInspectorLocalActions(single ? selected as ThreadRow : null);
         InspectorMediaSection.IsVisible = isThread || problems.Length > 0;
-        InspectorProgress.IsVisible = InspectorProgressBar.IsVisible = isThread;
-        InspectorStatusSlot.IsVisible = single;
+        InspectorProgressBar.IsVisible = isThread;
+        if (!isThread)
+        {
+            _inspectorStatsParts = [];
+            _inspectorStatsShort = null;
+        }
+        InspectorStatusChip.IsVisible = single;
         InspectorBrowserAction.IsEnabled = InspectorOpenBrowserButton.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy;
 
         string title, source, status, error, context, url, directory;
@@ -577,15 +601,14 @@ public partial class MainWindow
         }
         if (single && _session.Projection.IsPaused) status = Texts.T("work.paused");
         SetInspectorText(InspectorTitle, title);
-        SetInspectorTip(InspectorTitle, title);
+        SetInspectorTip(InspectorTitle, source.Length == 0 ? title : title + Environment.NewLine + source);
         SetInspectorText(InspectorSource, source);
-        InspectorSource.IsVisible = single;
+        ArrangeInspectorHeader();
         SetInspectorTip(InspectorSource, source);
         SetInspectorText(InspectorStatus, status);
         SetInspectorTip(InspectorStatusChip, string.IsNullOrWhiteSpace(context) ? status : status + Environment.NewLine + context);
         SetInspectorStatusTone(error.Length > 0, single ? selected as ThreadRow : null);
         BindInspectorCopyValues(single ? selected : null, single ? url : null, single ? directory : null);
-        SetInspectorInfoFact(InspectorInfoBoard, single && selected is ThreadRow boardSource ? boardSource.SourceBoard : null);
         WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (_inspectorSourceDetailsOpen || !isThread)
             && (isThread || InspectorUrlRow.IsVisible || InspectorDirectoryRow.IsVisible));
 
@@ -614,6 +637,8 @@ public partial class MainWindow
         string stats = Texts.T("detail.statistics", saved, selected, Math.Max(0, selected - saved), queued, active);
         string availability = excluded > 0 ? Texts.T("detail.knownMedia", known, excluded) : Texts.T("detail.knownOnly", known);
         SetInspectorText(InspectorProgress, stats);
+        _inspectorStatsParts = stats.Split(" · ", StringSplitOptions.RemoveEmptyEntries);
+        _inspectorStatsShort = saved.ToString("N0", Texts.Culture) + "/" + selected.ToString("N0", Texts.Culture);
         InspectorProgressBar.Value = selected == 0 ? 0 : Math.Min(100, 100d * saved / selected);
         if (AutomationProperties.GetName(InspectorProgressBar) != stats) AutomationProperties.SetName(InspectorProgressBar, stats);
         SetInspectorTip(InspectorProgressBar, availability + Environment.NewLine + Texts.T("detail.knownHint"));
@@ -696,7 +721,7 @@ public partial class MainWindow
             WorkspaceNavigationButtons.IsVisible = true;
             // Keep the shared footer's height and padding from XAML in every view.
             Grid body = WorkspaceBody;
-            body.RowSpacing = retainedErrorLayout ? density.Inset(4) : density.SpaceControlGap;
+            DownloadsIntakeSection.Margin = new Thickness(0, 0, 0, retainedErrorLayout ? density.Inset(4) : density.SpaceControlGap);
             body.Margin = retainedErrorLayout
                 ? new Thickness(barebones ? density.SpaceControlGap : density.SpacePageInset, density.SpaceControlGap)
                 : density.PageInset;
@@ -711,7 +736,7 @@ public partial class MainWindow
                 : UseNarrowInspectorVisibility ? _workspaceNarrowInspectorVisible : _workspaceInspectorVisible;
             ThreadPreviewSlot slot = ThreadPreviewRules.Resolve(_config.ThreadPreviewPlacement, Bounds.Width, open);
             bool bottom = slot == ThreadPreviewSlot.Bottom;
-            ApplyDownloadsDetailsPlacement(bottom);
+            ApplyDownloadsDetailsPlacement(bottom, headerHeight);
             bool visible = slot != ThreadPreviewSlot.None;
             if (inspector.IsVisible != visible)
             {

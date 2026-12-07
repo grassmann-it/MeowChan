@@ -78,7 +78,7 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
             tabs.Items.OfType<TabItem>().Where(tab => tab.IsVisible).Select(tab => tab.Name));
         Assert.Same(fixture.Find<TabItem>("InspectorInfoTab"), tabs.SelectedItem);
         Assert.True(fixture.Find<Control>("InspectorInfoBody").IsEffectivelyVisible);
-        Assert.True(fixture.Find<Control>("InspectorProgress").IsEffectivelyVisible);
+        Assert.True(fixture.Find<Control>("InspectorCondensedStatistics").IsEffectivelyVisible);
         Assert.Null(fixture.Window.FindControl<Control>("InspectorPreviewGrip"));
         Assert.Null(fixture.Window.FindControl<Control>("InspectorPreviewCollapse"));
 
@@ -181,7 +181,10 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         Assert.DoesNotContain(body.GetVisualDescendants(), child => child is BottomDockHost);
         double tableEnd = table.TranslatePoint(new Point(0, table.Bounds.Height), window)!.Value.Y;
         double panelStart = panel.TranslatePoint(default, window)!.Value.Y;
-        Assert.InRange(panelStart - tableEnd, body.RowSpacing - 1, body.RowSpacing + 1);
+        Control grip = fixture.Find<Control>("DownloadsDetailsGrip");
+        Assert.True(grip.IsEffectivelyVisible);
+        Assert.Equal(DetailsDockRules.Grip, grip.Bounds.Height, 1);
+        Assert.InRange(panelStart - tableEnd, grip.Bounds.Height - 1, grip.Bounds.Height + 1);
 
         fixture.CallWindow("ToggleWorkspaceDetails");
         fixture.Layout();

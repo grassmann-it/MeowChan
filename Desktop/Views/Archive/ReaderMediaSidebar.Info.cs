@@ -464,10 +464,12 @@ internal sealed partial class ReaderMediaSidebar
         (InBar(this, anchor) || InBar(_hoverSurface, anchor))) == true;
 
     // A native Windows video draws over sibling controls. Keep them reachable while that player owns the frame.
-    private bool UseOverlayBars => !_postWithoutMedia && _infoPreferences.MediaSidebarAutoHide
+    internal bool FitDockFrame { get; init; }
+
+    private bool UseOverlayBars => !_postWithoutMedia && (FitDockFrame || _infoPreferences.MediaSidebarAutoHide)
         && !(OperatingSystem.IsWindows() && _factPlayer != null);
 
-    private bool DockFoot => !UseOverlayBars || Pinned;
+    private bool DockFoot => !UseOverlayBars || Pinned && !FitDockFrame;
 
     private void PositionBars()
     {
@@ -515,7 +517,7 @@ internal sealed partial class ReaderMediaSidebar
         _overlayHidden = false;
         _headBar.Opacity = _details.Opacity = 1;
         UpdateInfoLayout();
-        if (UseOverlayBars && IsEffectivelyVisible && this.IsAttachedToVisualTree()) _hideOverlay.Start();
+        if (UseOverlayBars && _infoPreferences.MediaSidebarAutoHide && IsEffectivelyVisible && this.IsAttachedToVisualTree()) _hideOverlay.Start();
         else _hideOverlay.Stop();
     }
 

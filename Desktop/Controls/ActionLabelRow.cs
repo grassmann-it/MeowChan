@@ -61,6 +61,18 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
     private static readonly AttachedProperty<double> OptionalLabelWidthProperty =
         AvaloniaProperty.RegisterAttached<ActionLabelRow, Control, double>("OptionalLabelWidth");
 
+    private bool _preferOptionalLabels;
+    internal bool PreferOptionalLabels
+    {
+        get => _preferOptionalLabels;
+        set
+        {
+            if (_preferOptionalLabels == value) return;
+            _preferOptionalLabels = value;
+            InvalidateMeasure();
+        }
+    }
+
     internal event EventHandler? ProjectionChanged;
     internal bool CollapseLabelsTogether { get; init; }
 
@@ -242,7 +254,8 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
                     _visible[i] = offered && !double.IsNaN(known);
                     _compact[i] = _visible[i] ? known : 0;
                     _optionalLabels[i] = _visible[i] ? child.GetValue(OptionalLabelWidthProperty) : 0;
-                    fitOptionalIcons |= _optionalLabels[i] > 0;
+                    if (PreferOptionalLabels) _compact[i] += _optionalLabels[i];
+                    else fitOptionalIcons |= _optionalLabels[i] > 0;
                     continue;
                 }
                 child.Measure(unbounded);
@@ -290,8 +303,9 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
                 CollectLabels(child, _own);
                 foreach (GalleryToolbarActionContent label in _own)
                 {
-                    if (label.ShowLabel == _labels[_slots.Count + i]) continue;
-                    SetLabel(label, _labels[_slots.Count + i]);
+                    bool showLabel = PreferOptionalLabels || _labels[_slots.Count + i];
+                    if (label.ShowLabel == showLabel) continue;
+                    SetLabel(label, showLabel);
                     changed = true;
                 }
             }

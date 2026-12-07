@@ -18,16 +18,16 @@ public partial class MainWindow
     private void UpdateInspectorInfoMetricsLayout()
     {
         double width = InspectorLayout.Bounds.Width;
-        bool wide = width >= InspectorInfoWideWidth;
-        bool medium = width >= InspectorInfoMediumWidth && !wide;
+        bool wide = width >= InspectorInfoWideWidth || _downloadsDetailsAtBottom && InspectorCompactContent;
+        // Below the wide tier the counts share one row and the two check times the next, at every width.
+        bool medium = !wide;
         InspectorInfoBody.Classes.Set("inspector-info-wide", width >= InspectorInfoMediumWidth);
 
         Control[] tiles = InspectorThreadInfo.Children.Where(child => child.IsVisible).ToArray();
         int checks = tiles.Count(tile => tile.Classes.Contains("inspector-info-check"));
         int measures = tiles.Length - checks;
-        // The middle tier shares columns so both rows can fill the width with equal tiles.
-        int columns = wide ? tiles.Length : 2;
-        int rows = wide ? 1 : (tiles.Length + 1) / 2;
+        // The two rows share columns so both can fill the width with equal tiles.
+        int columns = tiles.Length, rows = 1;
         if (medium)
         {
             columns = checks == 2 && measures % 2 == 1 ? measures * checks : System.Math.Max(measures, checks);
@@ -61,7 +61,8 @@ public partial class MainWindow
         InspectorInfoSourceCard.IsVisible = source;
         InspectorInfoSections.IsVisible = watch || source;
         bool pair = watch && source;
-        bool sideBySide = pair && InspectorLayout.Bounds.Width >= InspectorInfoWideWidth;
+        double columnsWidth = _downloadsDetailsAtBottom ? DetailsDockRules.InfoColumnsWidth : InspectorInfoWideWidth;
+        bool sideBySide = pair && InspectorLayout.Bounds.Width >= columnsWidth;
         SetInspectorInfoGridSize(InspectorInfoSections, sideBySide ? 2 : 1, pair && !sideBySide ? 2 : 1);
         Grid.SetColumn(InspectorInfoSourceCard, sideBySide ? 1 : 0);
         Grid.SetRow(InspectorInfoSourceCard, pair && !sideBySide ? 1 : 0);

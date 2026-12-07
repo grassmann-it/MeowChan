@@ -63,6 +63,7 @@ internal sealed class InspectorPostMediaView : Panel
     internal int ImageCount => _entries.Count;
     internal int CurrentPosition => _entries.Count == 0 ? 0 : _current + 1;
     internal bool FillPane { get; set; }
+    internal bool FitInlineWidth { get; set; }
     internal IReadOnlyList<InspectorMediaCell> Cells => _cells;
     /// <summary>The medium selected for keyboard activation.</summary>
     internal GalleryEntry? Current => _entries.Count == 0 ? null : _entries[Math.Clamp(_current, 0, _entries.Count - 1)];
@@ -248,11 +249,13 @@ internal sealed class InspectorPostMediaView : Panel
         List<double?> aspects = new(_entries.Count);
         // The slot keeps the same size before and after decoding. Missing dimensions use the layout's default aspect.
         foreach (Slot slot in _slots)
-            aspects.Add(InspectorPostMediaLayout.Aspect(slot.Entry.Attachment?.Width, slot.Entry.Attachment?.Height));
+            aspects.Add(slot.Aspect);
         // The layout counts every image of the post (the "+n" of the last strip tile); the hidden ones need no shape.
         while (aspects.Count < _entries.Count) aspects.Add(null);
-        return InspectorPostMediaLayout.Arrange(aspects, available.Width, maxHeight, strip,
-            index => _slots[index].Entry.Kind == SavedMediaKind.Video);
+        bool IsVideo(int index) => _slots[index].Entry.Kind == SavedMediaKind.Video;
+        return FitInlineWidth
+            ? InspectorPostMediaLayout.ArrangeInline(aspects, available.Width, maxHeight, strip, IsVideo)
+            : InspectorPostMediaLayout.Arrange(aspects, available.Width, maxHeight, strip, IsVideo);
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -261,10 +264,14 @@ internal sealed class InspectorPostMediaView : Panel
         double availableHeight = double.IsFinite(availableSize.Height) ? availableSize.Height : 480;
         _measuredSize = new Size(width, availableHeight);
         MeasureSlots(_measuredSize);
-        double height = 0;
+        double height = 0, usedWidth = 0;
         for (int i = 0; i < _cells.Count; i++)
-            height = Math.Max(height, SlotBounds(i).Bottom);
-        return new Size(width, height);
+        {
+            Rect bounds = SlotBounds(i);
+            height = Math.Max(height, bounds.Bottom);
+            usedWidth = Math.Max(usedWidth, bounds.Right);
+        }
+        return new Size(FitInlineWidth ? usedWidth : width, height);
     }
 
     private void MeasureSlots(Size size)
@@ -355,6 +362,8 @@ internal sealed class InspectorPostMediaView : Panel
         private bool _disposed;
 
         internal GalleryEntry Entry { get; }
+        internal double? Aspect => _previewInfo is { } info ? InspectorPostMediaLayout.Aspect(info.Width, info.Height)
+            : InspectorPostMediaLayout.Aspect(Entry.Attachment?.Width, Entry.Attachment?.Height);
         internal ReaderInlineVideoSlot? Video { get; }
         /// <summary>The place of the image in its post (the large cell shows another one after Left and Right).</summary>
         internal int Index { get; }
@@ -666,7 +675,9 @@ internal sealed class InspectorPostMediaView : Panel
                 return false;
             }
             _image.Source = null;
+            double? previousAspect = Aspect;
             _previewInfo = info;
+            if (_owner.FitInlineWidth && Aspect != previousAspect) _owner.Relayout();
             _preview.Set(bitmap);
             _placeholder.Clear();
             _image.Source = bitmap;
@@ -692,7 +703,9 @@ internal sealed class InspectorPostMediaView : Panel
                 _image.Height = double.NaN;
                 return;
             }
-            Size shown = InspectorPostMedia.DisplaySize(bitmap.PixelSize, _cellSize, _scaling);
+            Size shown = _owner.FitInlineWidth
+                ? InspectorPostMediaLayout.FitVideo(new Rect(_cellSize), InspectorPostMediaLayout.Aspect(bitmap.PixelSize.Width, bitmap.PixelSize.Height)).Size
+                : InspectorPostMedia.DisplaySize(bitmap.PixelSize, _cellSize, _scaling);
             _image.Width = shown.Width;
             _image.Height = shown.Height;
         }
