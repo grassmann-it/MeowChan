@@ -15,11 +15,17 @@ namespace MeowChan.Desktop.Controls;
 /// </summary>
 internal static class ViewportToolTip
 {
-    private const double Gap = 8;
+    internal const double Gap = 8;
     public static readonly CustomPopupPlacementCallback Place = placement => Position(placement);
     public static readonly CustomPopupPlacementCallback PlaceAbove = placement => Position(placement, preferAbove: true);
     public static readonly CustomPopupPlacementCallback PlaceBeside = placement => Position(placement, preferBeside: true);
     public static readonly CustomPopupPlacementCallback PlaceInViewport = placement => Position(placement, limitToViewport: true);
+
+    internal static void PlacePassivePopup(CustomPopupPlacement placement, Action close) =>
+        Position(placement, preferAbove: true, close: close);
+
+    internal static Rect OverlayArea(TopLevel root) =>
+        new Rect(root.ClientSize).Deflate(root.InsetsManager?.SafeAreaPadding ?? default);
 
     /// <summary>The style class that prefers placing the tip above its anchor.</summary>
     internal const string AboveClass = "tip-above";
@@ -64,7 +70,8 @@ internal static class ViewportToolTip
         tip.MaxWidth = width;
     }
 
-    private static void Position(CustomPopupPlacement placement, bool preferAbove = false, bool preferBeside = false, bool limitToViewport = false)
+    private static void Position(CustomPopupPlacement placement, bool preferAbove = false, bool preferBeside = false,
+        bool limitToViewport = false, Action? close = null)
     {
         if (placement.Target is not Control target
             || TopLevel.GetTopLevel(target) is not { } root)
@@ -104,7 +111,7 @@ internal static class ViewportToolTip
         if (!fits || visibleAnchor.Width <= 0 || visibleAnchor.Height <= 0 || (limitToViewport && size.Width > area.Width))
         {
             // The popup is in the middle of positioning. Close it after that call returns.
-            Dispatcher.UIThread.Post(() => ToolTip.SetIsOpen(target, false), DispatcherPriority.Render);
+            Dispatcher.UIThread.Post(close ?? (() => ToolTip.SetIsOpen(target, false)), DispatcherPriority.Render);
         }
     }
 
@@ -121,6 +128,6 @@ internal static class ViewportToolTip
             }
         }
 
-        return new Rect(root.ClientSize).Deflate(root.InsetsManager?.SafeAreaPadding ?? default);
+        return OverlayArea(root);
     }
 }

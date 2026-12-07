@@ -170,7 +170,8 @@ public sealed class ReaderMediaSidebarHostClickTests
         using var media = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false);
         ArchivedThreadView baseThread = RateAndTagWindowFixture.View(media);
         ArchivedThreadView thread = new(baseThread.Summary with { PostCount = 3 },
-            [.. baseThread.GetPosts(), new("45", 2, PostFieldPresence.All,
+            [baseThread.Posts[0], baseThread.Posts[1] with { Html = "Text only <a href=\"#43\" class=\"quotelink\">&gt;&gt;43</a>" },
+              new("45", 2, PostFieldPresence.All,
                 Html: "<a href=\"#44\" class=\"quotelink\">&gt;&gt;44</a> Sidebar reply")],
             baseThread.MediaDirectories, decimalPostOrder: true);
         await RateAndTagWindowFixture.SeedAsync(profile.Path, thread);
@@ -219,10 +220,26 @@ public sealed class ReaderMediaSidebarHostClickTests
             await BooruTestSupport.WaitAsync(() => detail.GetVisualDescendants().OfType<Button>().Any(button =>
                 AutomationProperties.GetAutomationId(button) == "ReaderSidebarReply" && button.IsEffectivelyVisible), "the text post's reply in the sidebar");
             ReaderBodyTextBlock body = SidePanelDesignTests.ById<ReaderBodyTextBlock>(detail, "ReaderSidebarPostBody");
-            Assert.Equal("Text only", body.Document?.Text);
+            Assert.StartsWith("Text only >>43", body.Document!.Text);
             Button reply = SidePanelDesignTests.ById<Button>(detail, "ReaderSidebarReply");
             Assert.Contains("Sidebar reply", Assert.IsType<ArchiveQuoteRow>(reply.DataContext).ReplyExcerpt);
             Assert.False(text.RepliesExpanded);
+
+            var preview = page.FindControl<MiniReaderQuotePreview>("SidebarQuotePreview")!;
+            var segment = Assert.Single(body.Document!.Segments, item => item.Quote?.Quote.Target?.PostId == "43");
+            window.UpdateLayout();
+            Point link = body.TextLayout.HitTestTextRange(segment.Start, segment.Length).First(rect => rect.Width > 2).Center
+                + new Vector(body.Padding.Left, body.Padding.Top);
+            window.MouseMove(body.TranslatePoint(link, window)!.Value);
+            await BooruTestSupport.WaitAsync(() => preview.IsOpen && preview.Media.Shown != null, "the sidebar's quoted image");
+            Assert.Same(body, preview.PlacementTarget);
+            Assert.False(page.IsQuotePreviewOpen);
+
+            Point replyPoint = reply.TranslatePoint(new Rect(reply.Bounds.Size).Center, window)!.Value;
+            window.MouseMove(replyPoint);
+            await BooruTestSupport.WaitAsync(() => preview.IsOpen && ReferenceEquals(preview.PlacementTarget, reply), "the sidebar reply preview");
+            Assert.False(preview.Media.ShowsMedium);
+            Assert.False(ToolTip.GetIsOpen(reply));
 
             ArchivePostRow picture = Assert.Single(posts.Items.OfType<ArchivePostRow>(), row => row.Id == "43");
             posts.SelectedItem = picture;
@@ -230,6 +247,7 @@ public sealed class ReaderMediaSidebarHostClickTests
             await BooruTestSupport.WaitAsync(() => sidebar.HeaderLine.Contains(media.Asset.OriginalFileName!, StringComparison.Ordinal),
                 "the selected picture in the sidebar");
             Assert.False(detail.IsEffectivelyVisible);
+            Assert.False(preview.IsOpen);
             Assert.True(sidebar.Open.IsEffectivelyVisible);
             window.UpdateLayout();
             var card = Assert.IsType<ReaderPostItem>(posts.ContainerFromItem(picture));

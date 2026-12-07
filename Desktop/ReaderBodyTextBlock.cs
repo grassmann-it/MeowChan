@@ -672,18 +672,19 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
     {
         if (ReferenceEquals(_hoverQuote, segment?.Quote)) return;
         _hoverQuote = segment?.Quote;
-        string? hint = _hoverQuote?.UnavailableHint;
         if (ToolTip.GetTip(this) != null) ToolTip.SetIsOpen(this, false);
-        ToolTip.SetTip(this, hint);
-        if (hint != null) ToolTip.SetIsOpen(this, true);
         Rect area = default;
         if (segment != null)
             foreach (Rect rect in TextLayout.HitTestTextRange(segment.Start, segment.Length))
             {
-                area = new Rect(rect.X + Padding.Left, rect.Y + Padding.Top, rect.Width, rect.Height);
-                break;
+                Rect fragment = rect.Translate(new Vector(Padding.Left, Padding.Top));
+                area = area.Width <= 0 ? fragment : area.Union(fragment);
             }
-        RaiseEvent(new ReaderQuoteHoverEventArgs(QuoteHoverEvent, _hoverQuote, area));
+        ReaderQuoteHoverEventArgs hover = new(QuoteHoverEvent, _hoverQuote, area);
+        RaiseEvent(hover);
+        string? hint = hover.Handled ? null : _hoverQuote?.UnavailableHint;
+        ToolTip.SetTip(this, hint);
+        if (hint != null) ToolTip.SetIsOpen(this, true);
     }
 
     private void SetLinkCursor(bool link)

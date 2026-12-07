@@ -55,11 +55,9 @@ internal sealed class InspectorRecentPostList : MountedListBox
     internal event Action<InspectorRecentPost, ListBoxItem>? OpenRequested;
     /// <summary>The list scrolled or a reply opened or closed (the details header shrinks accordingly).</summary>
     internal event Action? StateChanged;
-    /// <summary>A quote in an opened reply was clicked (the owner opens the reader there).</summary>
+    /// <summary>A quote in the body of an expanded or compact post was clicked.</summary>
     internal event Action<ReaderQuoteInvokedEventArgs, ListBoxItem>? QuoteInvoked;
     internal event Action<ReaderLinkInvokedEventArgs, ListBoxItem>? LinkInvoked;
-    /// <summary>MR-05: a quote inside the compact quoted post (one level only: the reader answers it).</summary>
-    internal event Action<ReaderQuoteInvokedEventArgs, ListBoxItem>? NestedQuoteInvoked;
     /// <summary>MR-05: the compact quoted post is to be read in the reader (id of that post).</summary>
     internal event Action<string, ListBoxItem>? NestedReaderRequested;
     /// <summary>MR-04: an image of the opened reply is to be shown in the gallery, at exactly this image.</summary>
@@ -94,10 +92,12 @@ internal sealed class InspectorRecentPostList : MountedListBox
     internal Func<bool>? TabOut { get; set; }
     /// <summary>MR-05: a reply opened (the owner reads who answers it, which needs the whole thread).</summary>
     internal event Action<string>? PostOpened;
-    /// <summary>MR-05: a post of this thread is to open compactly inside the opened reply (host id, target id), from a quote or a "Replies" entry.</summary>
+    /// <summary>A "Replies" entry opens a compact answer inside its host post (host id, answer id).</summary>
     internal event Action<string, string, ListBoxItem>? NestedRequested;
-    /// <summary>MR-05: the pointer rests on (quote set) or left (null) a quote in an opened reply; the area is the reference in its text.</summary>
-    internal event Action<ArchiveQuoteRow?, Rect, ListBoxItem>? QuoteHovered;
+    /// <summary>The pointer entered or left an inline quote in an expanded or compact post.</summary>
+    internal event Action<ReaderQuoteHoverEventArgs, Control>? QuoteHovered;
+    internal event Action<string?, Control>? ReplyHovered;
+    internal event Action? QuotePreviewDismissed;
     internal readonly record struct ViewportAnchor(string Id, double Top, string? Focused);
     internal readonly record struct PostPlacement(string? Selected, string? Reply, ViewportAnchor? Anchor, double Offset);
     private ViewportAnchor? _pendingAnchor;
@@ -654,18 +654,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         StateChanged?.Invoke();
     }
 
-    /// <summary>MR-05: the quote preview of the reply <paramref name="hostId"/> (a card at the reference); one at a time.</summary>
-    internal void ShowQuotePreview(string hostId, string header, string body, Rect area)
-    {
-        HideQuotePreview();
-        foreach (Row row in _realized)
-            if (row.DataContext is InspectorRecentPost reply && reply.Id == hostId && IsPostExpanded(hostId)) row.ShowPreview(header, body, area);
-    }
-
-    internal void HideQuotePreview()
-    {
-        foreach (Row row in _realized) row.HidePreview();
-    }
+    private void HideQuotePreview() => QuotePreviewDismissed?.Invoke();
 
     private void TogglePost(InspectorRecentPost post, ListBoxItem item)
     {
@@ -905,8 +894,6 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private readonly ReaderBodyTextBlock _nestedBody = new() { Name = "RecentPostNestedText", TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, Focusable = false };
         internal Button NestedOpen { get; } = new() { Name = "RecentPostNestedOpen", Classes = { "ghost", "icon-only" }, Content = CommandBindings.NamedIcon("external-link", 14) };
         internal Button NestedClose { get; } = new() { Name = "RecentPostNestedClose", Classes = { "ghost", "icon-only" }, Content = CommandBindings.NamedIcon("x", 14) };
-        private InspectorQuotePreview? _preview;
-        private readonly Grid _summary;
         private readonly StackPanel _details;
         private readonly Grid _mediaAndBody;
         private readonly Action _resetThumbnailViewport;
@@ -965,16 +952,13 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 if (Item is { } item) _owner.MediaOpenRequested?.Invoke(entry, item);
             };
             _media.CurrentChanged += RefreshActions;
-            // MR-05: the pointer resting on a quote shows a preview; a click on a quote in the opened reply opens the quoted post right here.
-            _body.QuoteHover += (_, e) =>
-            {
-                if (Item is { } item) _owner.QuoteHovered?.Invoke(e.Quote, e.Area, item);
-            };
+            _body.QuoteHover += (_, e) => _owner.QuoteHovered?.Invoke(e, _body);
             ReaderBodyTextBlock.SetFoldThresholdLines(_nestedBody, ReaderDisplayLimits.FoldLinesMaximum);
             _nestedBody.QuoteInvoked += (_, e) =>
             {
-                if (Item is { } item) _owner.NestedQuoteInvoked?.Invoke(e, item);
+                if (Item is { } item) _owner.QuoteInvoked?.Invoke(e, item);
             };
+            _nestedBody.QuoteHover += (_, e) => _owner.QuoteHovered?.Invoke(e, _nestedBody);
             _nestedBody.LinkInvoked += (_, e) =>
             {
                 if (Item is { } item) _owner.LinkInvoked?.Invoke(e, item);
@@ -1050,7 +1034,6 @@ internal sealed class InspectorRecentPostList : MountedListBox
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
             _owner._realized.Remove(this);
-            HidePreview();
             ReleaseThumbnail();
             _entry = null;
             _media.Release();
@@ -1062,7 +1045,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
             base.OnDataContextChanged(e);
             _moreMenu?.Close();
             if (!_owner._realized.Contains(this)) return;
-            HidePreview();
+            _owner.HideQuotePreview();
             _resetThumbnailViewport();
             RefreshPost();
         }
@@ -1188,6 +1171,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 Button button = new() { Classes = { "ghost", "tnum" }, Content = reply.Label, Tag = reply.Id };
                 AutomationProperties.SetName(button, Texts.T("detail.replyShow", reply.Id));
                 button.Click += OnReplyClicked;
+                button.PointerEntered += (_, _) => _owner.ReplyHovered?.Invoke(reply.Id, button);
+                button.PointerExited += (_, _) => _owner.ReplyHovered?.Invoke(null, button);
                 _replies.Children.Add(button);
             }
             if (list.More > 0)
@@ -1221,19 +1206,6 @@ internal sealed class InspectorRecentPostList : MountedListBox
             }
             return stops;
         }
-
-        internal void ShowPreview(string header, string body, Rect area)
-        {
-            if (TopLevel.GetTopLevel(_body) == null) return;
-            if (_preview == null)
-            {
-                _preview = new InspectorQuotePreview();
-                Children.Add(_preview.Popup);
-            }
-            _preview.Show(_body, area, header, body);
-        }
-
-        internal void HidePreview() => _preview?.Hide();
 
         private void OnSummaryTapped(object? sender, TappedEventArgs e)
         {

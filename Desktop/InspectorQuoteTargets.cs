@@ -11,7 +11,7 @@ internal enum InspectorQuoteRoute
     Dead,
     /// <summary>The target lies in another thread: the reader handles it, as before.</summary>
     Reader,
-    /// <summary>The target is a post of this thread: it opens compactly inside the opened post.</summary>
+    /// <summary>The target belongs to this thread and can be found in the Mini-Reader's list or the large Reader.</summary>
     Inline
 }
 

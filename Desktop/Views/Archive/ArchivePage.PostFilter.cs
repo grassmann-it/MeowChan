@@ -79,6 +79,7 @@ public partial class ArchivePage
         PostFilterSnapshot? previous = _appliedPostFilters;
         if (snapshot != null && previous != null && snapshot.Revision == previous.Revision && snapshot.State == previous.State) return;
         _appliedPostFilters = snapshot;
+        SidebarQuotePreview.Hide();
         ResourceId? open = _thread?.Summary.Id;
         bool before = open != null && _postFilter.IsActive(open);
         _postFilter.Update(snapshot);

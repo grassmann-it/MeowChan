@@ -62,11 +62,12 @@
                 <desktop:ReaderBodyTextBlock Classes="reader-body" AutomationProperties.AutomationId="ReaderSidebarPostBody" Document="{Binding BodyDocument}" Expanded="True" IsTextOnly="True"
                                              SpoilersRevealed="{Binding SpoilersRevealed, Mode=TwoWay}"
                                              FontSize="{Binding $parent[ContentControl].FontSize}" TextWrapping="Wrap"
-                                             QuoteInvoked="OnInlineQuoteInvoked" LinkInvoked="OnInlineLinkInvoked" QuoteHover="OnInlineQuoteHover" />
+                                             QuoteInvoked="OnInlineQuoteInvoked" LinkInvoked="OnInlineLinkInvoked" QuoteHover="OnSidebarQuoteHover" />
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReaderReplyCards}" HorizontalContentAlignment="Stretch">
                     <ContentControl.Styles>
                         <Style Selector="Button.reader-reply-card">
                             <Setter Property="AutomationProperties.AutomationId" Value="ReaderSidebarReply" />
+                            <Setter Property="ToolTip.ServiceEnabled" Value="False" />
                         </Style>
                         <Style Selector="Button.reader-more-replies">
                             <Setter Property="AutomationProperties.AutomationId" Value="ReaderSidebarMoreReplies" />
@@ -1086,6 +1087,7 @@
                                     </StackPanel>
                                 </Border>
                             </Popup>
+                            <controls:MiniReaderQuotePreview x:Name="SidebarQuotePreview" />
                             <Border x:Name="ReaderNavigationHitHost" Background="Transparent" IsVisible="{Binding #ReaderNavigation.IsHitTestVisible}"
                                     IsHitTestVisible="True" HorizontalAlignment="Right" VerticalAlignment="Bottom" ZIndex="1000">
                             <WrapPanel x:Name="ReaderNavigation" AutomationProperties.AutomationId="ReaderNavigation" Classes="reader-cross" Background="{DynamicResource Workspace.Card}" IsVisible="False" HorizontalAlignment="Right"

@@ -2164,13 +2164,14 @@ public sealed class HelpDocumentationTests
         string text = Plain(Section(Read(Help), "Replies in the details panel"));
         foreach (string phrase in new[]
         {
-            "opens the quoted post of the same thread compactly inside that reply", "the same quote again closes it",
-            "a quote into another thread, a post a filter hides and a quote inside the compact post itself open the reader instead",
-            "lists the posts that answer the opened reply", "Esc folds the quoted post first, then the reply",
-            "Lines of a quoted post 2–20, default 6", "Replies listed per post 4–48, default 12",
-            "klappt den zitierten Post desselben Threads kompakt darin auf", "dasselbe Zitat noch einmal schließt ihn",
-            "öffnen den Reader", "Esc klappt zuerst den zitierten Post zu, dann den Post",
-            "Zeilen eines zitierten Posts 2–20, Standard 6", "Antworten pro Post in der Liste 4–48, Standard 12"
+            "jump to the quoted post in the list", "A captured post outside the list opens in the Reader",
+            "saved thumbnail and a text excerpt", "The card reports missing posts",
+            "lists the posts that answer the opened reply", "Esc closes the hover preview or folds the compact answer before folding the reply",
+            "Lines of a quoted post (2–20, default 6)", "Replies listed per post (4–48, default 12)",
+            "springt zum zitierten Post in der Liste", "Ein erfasster Post außerhalb der Liste öffnet sich im Reader",
+            "gespeichertes Vorschaubild und Textauszug", "Sie weist auf fehlende Posts hin",
+            "Esc schließt die Hover-Vorschau oder klappt die kompakte Antwort vor dem offenen Post zu",
+            "Zeilen eines zitierten Posts (2–20, Standard 6)", "Antworten pro Post in der Liste (4–48, Standard 12)"
         })
             Assert.Contains(phrase, text, StringComparison.Ordinal);
         Assert.Contains(BuiltInCatalog.English["detail.quoteLines"], text);

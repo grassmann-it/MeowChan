@@ -13,6 +13,7 @@ using Avalonia.Animation;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -58,22 +59,88 @@ public partial class ArchivePage
 
     private void OnInlineQuoteHover(object? sender, ReaderQuoteHoverEventArgs e)
     {
-        e.Handled = true;
+        e.Handled = e.Quote?.IsDead != true;
         if (e.Quote == null) LeaveQuoteReference(sender as Control, focused: false);
         else RequestQuotePreview(e.Quote, sender as Control, e.Area, immediate: false);
     }
 
     private void OnQuoteButtonEntered(object? sender, PointerEventArgs e)
     {
-        if (sender is Button { DataContext: ArchiveQuoteRow row } button) RequestQuotePreview(row, button, default, immediate: false);
+        if (sender is not Button { DataContext: ArchiveQuoteRow row } button) return;
+        if (_sidebarPostDetail?.IsVisualAncestorOf(button) == true) RequestSidebarQuotePreview(row, button, default);
+        else RequestQuotePreview(row, button, default, immediate: false);
     }
 
     private void OnQuoteButtonExited(object? sender, PointerEventArgs e)
     {
         if (sender is not Button button) return;
+        if (_sidebarPostDetail?.IsVisualAncestorOf(button) == true)
+        {
+            SidebarQuotePreview.Leave(button);
+            return;
+        }
         RememberQuotePreviewPointer(button, e);
         // A button that still has the keyboard focus keeps its preview.
         LeaveQuoteReference(button, focused: button.IsFocused);
+    }
+
+    private void OnSidebarQuoteHover(object? sender, ReaderQuoteHoverEventArgs e)
+    {
+        if (sender is not Control anchor) return;
+        e.Handled = true;
+        if (e.Quote is { } row) RequestSidebarQuotePreview(row, anchor, e.Area);
+        else SidebarQuotePreview.Leave(anchor);
+    }
+
+    private void RequestSidebarQuotePreview(ArchiveQuoteRow row, Control anchor, Rect area)
+    {
+        if (_ended || _thread is not { } thread) return;
+        CloseQuotePreview();
+        int lines = QuotePreviewMaxLines;
+        SidebarQuotePreview.Request(anchor, area, QuotePreviewDelay, lines,
+            token => ReadSidebarQuotePreviewAsync(row, thread, lines, token));
+    }
+
+    private async Task<MiniReaderQuoteContent?> ReadSidebarQuotePreviewAsync(ArchiveQuoteRow row, ArchivedThreadView currentThread,
+        int lines, CancellationToken token)
+    {
+        if ((row.Backlink ? row.Quote.Origin : row.Quote.Target) is not { } target)
+            return MiniReaderQuoteContent.Note(row, row.Quote.IsExternal ? "archive.quoteExternal" : "archive.quoteUnresolved");
+        bool sameThread = target.Thread == currentThread.Summary.Id;
+        CompiledPostFilters filters = _postFilter.Filters;
+        ArchivedThreadView? thread = currentThread;
+        ReaderPostVerdict[]? verdicts = null;
+        if (!sameThread)
+        {
+            if (_openReader == null) return MiniReaderQuoteContent.Note(row, "archive.quoteMissingThread");
+            await using ArchiveReader reader = await _openReader(token);
+            thread = await reader.ReadThreadAsync(target.Thread, token);
+            if (thread != null && filters.AppliesTo(target.Thread))
+            {
+                ArchivedThreadView foreign = thread;
+                verdicts = await Task.Run(() => InspectorPostProjection.Classify(foreign, filters, token), token);
+            }
+        }
+        if (_ended || token.IsCancellationRequested || !ReferenceEquals(_thread, currentThread) || !ReferenceEquals(filters, _postFilter.Filters))
+            return null;
+        if (thread == null) return MiniReaderQuoteContent.Note(row, "archive.quoteMissingThread");
+        int index = thread.FindPostIndex(target.PostId);
+        if (index < 0) return MiniReaderQuoteContent.Note(row, "archive.quoteMissingPost");
+        CapturedPost post = thread.Posts[index];
+        bool concealed = sameThread
+            ? _postFilter.IsActive(target.Thread) && _postFilter.VerdictOf(thread, post.PostId)?.Visibility != ReaderPostVisibility.Shown
+            : !InspectorPostProjection.IsShown(verdicts, index);
+        if (concealed) return MiniReaderQuoteContent.Note(row, "postFilter.previewNote");
+
+        ArchiveAttachmentRow? medium = null;
+        if (!_readerView.HideMedia && QuotePreviewMediaRules.FirstMedium(post.Attachments) is { } first)
+            medium = sameThread
+                ? CreateAttachmentRow(thread.Summary.Id, first, post, _mediaRead)
+                : MiniReaderQuoteContent.SavedMedium(thread, post, first, _thumbnailGate,
+                    ct => InspectorThreadReads.ReadManifestSetAsync(thread.MediaDirectories, thread.ProfileDirectory,
+                        (directory, _, mediaToken) => _openMedia(directory, mediaToken), ct),
+                    verdicts?.All(verdict => verdict.Visibility == ReaderPostVisibility.Shown) != false);
+        return MiniReaderQuoteContent.FromPost(thread, post, lines, ReaderDateStyle, ReaderSpoilerModePreference, medium);
     }
 
     // The pointer left a reference: the waiting preview is cancelled; an open one closes at once, or after a short grace when the pointer is on its
@@ -311,6 +378,7 @@ public partial class ArchivePage
     /// <summary>Closes the preview: the delay and the grace stop, its medium's load is cancelled and its picture, GIF and player are given back.</summary>
     internal void CloseQuotePreview()
     {
+        SidebarQuotePreview.Hide();
         _quotePreviewTimer?.Stop();
         TransientHover.Release(this);
         _quotePreviewCloseTimer?.Stop();

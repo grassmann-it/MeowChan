@@ -67,7 +67,7 @@ public partial class MainWindow : IAsyncDisposable
         CancelInspectorBooruDecision();
         _inspectorMediaRead?.Dispose();
         _inspectorPostRead?.Dispose();
-        CancelInspectorQuoteHover();
+        InspectorQuotePreview?.Hide();
         CancelInspectorPostMediaRead();
         _inspectorOpeningGalleryRequest?.Dispose();
         _readingHistoryFlyout?.Dispose();

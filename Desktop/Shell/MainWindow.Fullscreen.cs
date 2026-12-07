@@ -888,6 +888,12 @@ public partial class MainWindow
             { e.Handled = true; return; }
             if (_selectedPage == WorkspacePage.Downloads && _gallery == null && !_largeReaderOpen)
             {
+                if (InspectorQuotePreview.IsOpen)
+                {
+                    InspectorQuotePreview.Hide();
+                    e.Handled = true;
+                    return;
+                }
                 if (InspectorSplitMedia?.InvalidateTagEditor() == true || InspectorLayout.IsKeyboardFocusWithin
                     && InspectorMediaGrid.TryDismissKeyboardPreview(e.Source))
                 {
