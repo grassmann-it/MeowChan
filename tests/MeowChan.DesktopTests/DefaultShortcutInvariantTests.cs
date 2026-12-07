@@ -45,12 +45,44 @@ public sealed class DefaultShortcutInvariantTests
         "gallery.layout.info", "gallery.layout.hints",
         // Revision 19 (decision #125) / revision 38 (K1): D, O and S mark the selected tagging entries done, open or skipped (the tagging page's queue list only), H hides the
         // selected post in the reader (its post list; a text field keeps the letter, CommandBindings.Matches).
-        "tagging.mark-done", "tagging.mark-open", "tagging.mark-skipped", "tags.queue.skip", "post.hide"
+        "tagging.mark-done", "tagging.mark-open", "tagging.mark-skipped", "tags.queue.skip", "post.hide",
+        CommandCatalog.BooruRevealPreview
     };
 
     [Theory, MemberData(nameof(Platforms))]
     public void TheDefaultTableRaisesNoIssue(ShortcutPlatform platform) =>
         Assert.Empty(EffectiveShortcutBindings.Build(null, platform).Issues);
+
+    [Theory, MemberData(nameof(Platforms))]
+    public void RegisteredDefaultsHaveOneOwnerInOverlappingFocusScopes(ShortcutPlatform platform)
+    {
+        var commands = CommandCatalog.All.Where(command => command.IsImplemented)
+            .Select(command => (command.Id, Gestures: EffectiveShortcutBindings.Defaults(command, platform)))
+            .Where(command => command.Gestures.Count != 0).ToArray();
+        var conflicts = new List<string>();
+        var defaults = EffectiveShortcutBindings.Build(platform: platform);
+        for (int i = 0; i < commands.Length; i++)
+            for (int j = i + 1; j < commands.Length; j++)
+            {
+                var (first, firstGestures) = commands[i];
+                var (second, secondGestures) = commands[j];
+                if (!EffectiveShortcutBindings.ContextsOverlap(first, second)) continue;
+                foreach (ShortcutGesture gesture in firstGestures)
+                {
+                    if (!secondGestures.Any(other => EffectiveShortcutBindings.Equivalent(gesture, other, platform))) continue;
+                    // Enter opens the focused item: the medium inside the reader, or the thread on its own row.
+                    if (gesture.Resolve(platform) is { Key: Key.Enter, KeyModifiers: KeyModifiers.None }
+                        && (first == "gallery.open" && second is "thread.read" or "reader.media.activate"
+                            || second == "gallery.open" && first is "thread.read" or "reader.media.activate")) continue;
+                    // The queue's removal default is scoped out of Media, where the same gesture moves files to trash.
+                    if ((first == "tagging.remove" && second == CommandCatalog.MoveMediaToTrash
+                            || second == "tagging.remove" && first == CommandCatalog.MoveMediaToTrash)
+                        && defaults.YieldedContexts("tagging.remove", gesture).SequenceEqual(new[] { "media" })) continue;
+                    conflicts.Add($"{first} / {second} ({gesture.Display(platform)})");
+                }
+            }
+        Assert.Empty(conflicts);
+    }
 
     [Theory, MemberData(nameof(Platforms))]
     public void EveryDefaultGestureIsValidOnItsPlatform(ShortcutPlatform platform)

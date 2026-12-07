@@ -47,13 +47,15 @@ public sealed class BooruGalleryAccessibilityTests : IDisposable
         Assert.True(preview.IsTabStop);
         Assert.True(pill.IsVisible);
         Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(pill));
-        Assert.Equal(Texts.T("booru.previewPrivacy.reveal"), notice.Text);
-        Assert.Equal(Texts.T("booru.previewPrivacy.reveal"), AutomationProperties.GetName(preview));
+        Assert.Equal(Texts.T("booru.previewPrivacy.reveal", "V"), notice.Text);
+        Assert.Equal(notice.Text, AutomationProperties.GetName(preview));
+        Assert.Equal(notice.Text, ToolTip.GetTip(preview));
 
         Texts.SetLanguage("de");
         preview.SetTreatment(BooruPreviewTreatment.Blur);
-        Assert.Equal(Texts.T("booru.previewPrivacy.reveal"), notice.Text);
-        Assert.Equal(Texts.T("booru.previewPrivacy.reveal"), AutomationProperties.GetName(preview));
+        Assert.Equal(Texts.T("booru.previewPrivacy.reveal", "V"), notice.Text);
+        Assert.Equal(notice.Text, AutomationProperties.GetName(preview));
+        Assert.Equal(notice.Text, ToolTip.GetTip(preview));
 
         preview.SetTreatment(BooruPreviewTreatment.Hide);
         Assert.False(preview.Focusable);

@@ -15,6 +15,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using MeowChan.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using SkiaSharp;
@@ -119,11 +120,13 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         AutomationProperties.SetAccessibilityView(focusRing, AccessibilityView.Raw);
         _sample.AllowsMedia = post => AllowsMedia?.Invoke(post) != false && Treatment?.Invoke(post) != BooruPreviewTreatment.Hide;
         _presentation = new(_image, () => CurrentRow is { } row && AllowsMedia?.Invoke(row.Post) != false
-            && Treatment?.Invoke(row.Post) != BooruPreviewTreatment.Hide);
+            && Treatment?.Invoke(row.Post) != BooruPreviewTreatment.Hide, shortcutContext: CommandCatalog.BooruInlineGallery);
         _stage.Child = new Panel { Children = { _presentation, _placeholder, focusRing } };
         _stage[!BackgroundProperty] = new DynamicResourceExtension(StageBackground);
         _stage[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
         AddHandler(KeyDownEvent, (_, e) => RouteKey(e), RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, (_, e) => _presentation.RevealKeyUp(e), RoutingStrategies.Tunnel, handledEventsToo: true);
+        _stage.LostFocus += (_, _) => _presentation.EndKeyboardReveal();
         _stage.Classes.Add("booru-stage");
         AutomationProperties.SetControlTypeOverride(_stage, AutomationControlType.Image);
         AutomationProperties.SetAutomationId(_image, ImageName);
@@ -258,7 +261,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
 
     private void RouteKey(KeyEventArgs e)
     {
-        if (_currentId is not null) _toolbar.RouteKey(e, _stage);
+        if (_currentId is not null) _toolbar.RouteKey(e, _stage, _presentation);
     }
 
     /// <summary>

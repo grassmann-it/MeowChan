@@ -70,7 +70,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         _selectionChanged = selectionChanged;
         Name = "BooruResultViewer";
         DialogWindow.Configure(this, DialogSize.XL, modal: false);
-        _viewer = new(externalChrome: true)
+        _viewer = new(externalChrome: true, shortcutContext: CommandCatalog.BooruViewer)
         {
             AllowsMedia = entry => ReferenceEquals(_shownEntry, entry) && Row is { } row
                 && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide
@@ -117,7 +117,9 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         };
         _toolbar.Close = Close;
 
-        _presentation = new(_viewer, () => Row is { } row && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide);
+        _presentation = new(_viewer, () => Row is { } row && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide,
+            shortcutContext: CommandCatalog.BooruViewer);
+        _viewer.LostFocus += (_, _) => _presentation.EndKeyboardReveal();
         Grid stage = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _presentation, _tags } };
         Grid.SetColumn(_tags, 1);
         _tags.StackWhenNarrow(stage, _tags, 1, inline: false);
@@ -133,6 +135,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         DialogWindow.Frame(this, root, modal: false);
         AutomationProperties.SetLiveSetting(_caption, AutomationLiveSetting.Polite);
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, (_, e) => _presentation.RevealKeyUp(e), RoutingStrategies.Tunnel, handledEventsToo: true);
         PositionChanged += (_, _) => CaptureNormalBounds();
         Resized += (_, _) => CaptureNormalBounds();
         Closing += (_, _) => CaptureNormalBounds();
@@ -257,10 +260,10 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         // Handle the window commands before filtering keys for the image viewer.
         WindowChromeBar.RouteWindowShortcuts(this, WindowChromeKind.Window, e);
         if (e.Handled) return;
-        _toolbar.RouteKey(e, _viewer);
+        _toolbar.RouteKey(e, _viewer, _presentation);
         if (e.Handled || BooruGalleryToolbar.ChildOwnsKeys(e)
             || e.KeyModifiers == KeyModifiers.None && e.Key is Key.Space or Key.Enter) return;
-        using var context = EffectiveShortcutBindings.EnterKeyContext("gallery");
+        using var context = EffectiveShortcutBindings.EnterKeyContext(CommandCatalog.BooruViewer);
         // Permit only image-view commands through to the composed viewer; local-media commands,
         // slideshow, rating and tagging do not apply to a result that has not been downloaded.
         if (e.Key == Key.Tab || ImageCommands

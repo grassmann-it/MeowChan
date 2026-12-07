@@ -6,6 +6,9 @@ internal static class BooruPreviewPrivacyCatalog
     [
         ("booru.previewPrivacy.toggle", "Preview privacy", "Privatmodus für Vorschauen"),
         ("booru.previewPrivacy.hidden", "Preview hidden", "Vorschau ausgeblendet"),
-        ("booru.previewPrivacy.reveal", "Move the pointer here or hold Space to reveal", "Zeiger hierher bewegen oder Leertaste zum Anzeigen halten"),
+        ("booru.previewPrivacy.reveal", "Move the pointer here or hold {0} to reveal", "Zum Aufdecken den Zeiger hierher bewegen oder {0} gedrückt halten"),
+        ("booru.previewPrivacy.revealPointer", "Move the pointer here to reveal", "Zum Aufdecken den Zeiger hierher bewegen"),
+        ("booru.shortcuts.select", "Toggle result selection", "Ergebnisauswahl umschalten"),
+        ("booru.shortcuts.reveal", "Reveal blurred preview (hold)", "Unscharfe Vorschau aufdecken (halten)"),
     ];
 }

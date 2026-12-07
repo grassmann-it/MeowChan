@@ -279,6 +279,7 @@ public sealed class LocalizationTests : IDisposable
     [InlineData("v1.1.3", false)]
     [InlineData("P53 base", true)]
     [InlineData("P52.4", true)]
+    [InlineData("Booru Space reveal", true)]
     public void UserPackWithHistoricalBooruFormatsRemainsSelectable(string version, bool includeSettings)
     {
         using TempDirectory directory = new();
@@ -302,6 +303,10 @@ public sealed class LocalizationTests : IDisposable
                 ["booru.ui.loadFilter.empty"] = "Ningún resultado de esta página coincide con el filtro de descarga.",
                 ["work.retryFailed"] = "No se pudo programar el reintento de medios: {0}"
             },
+            "Booru Space reveal" => new()
+            {
+                ["booru.previewPrivacy.reveal"] = "Mueve el puntero aquí o mantén pulsado Espacio para mostrar la vista previa"
+            },
             _ => new()
             {
                 ["booru.ui.loadFilter.count"] = "Filtro «{2}» · Resultados visibles: {0} de {1}.",
@@ -323,6 +328,7 @@ public sealed class LocalizationTests : IDisposable
         Assert.Equal("Danbooru rating: General", Texts.T("booru.ui.post.providerRating", "General", "Danbooru"));
         Assert.Equal("The media retry could not be scheduled.", Texts.T("work.retryFailed"));
         Assert.Null(Texts.Own("booru.ui.repair.openPlugin"));
+        Assert.Equal("Move the pointer here or hold V to reveal", Texts.T("booru.previewPrivacy.reveal", "V"));
         Assert.Equal(before, File.ReadAllBytes(path));
     }
 

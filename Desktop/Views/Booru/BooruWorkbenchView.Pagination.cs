@@ -487,14 +487,15 @@ internal sealed partial class BooruWorkbenchView
 
     private static void PresentNavigation(Button previous, Button next, bool gallery)
     {
-        Present(previous, "chevron-left", gallery ? "gallery.previous" : "pagination.previous", gallery);
-        Present(next, "chevron-right", gallery ? "gallery.next" : "pagination.next", gallery);
+        string context = gallery ? CommandCatalog.BooruInlineGallery : "booru";
+        Present(previous, "chevron-left", gallery ? "gallery.previous" : "pagination.previous");
+        Present(next, "chevron-right", gallery ? "gallery.next" : "pagination.next");
 
-        static void Present(Button button, string icon, string command, bool gallery)
+        void Present(Button button, string icon, string command)
         {
             string label = CommandCatalog.Label(command);
             IconButtons.Apply(button, icon, label);
-            string tip = CommandBindings.Tooltip(command, visibleLabel: label, keyContext: gallery ? "gallery" : "booru");
+            string tip = CommandBindings.Tooltip(command, visibleLabel: label, keyContext: context);
             ToolTip.SetTip(button, tip);
             ToolTip.SetShowOnDisabled(button, true);
             AutomationProperties.SetHelpText(button, tip);
