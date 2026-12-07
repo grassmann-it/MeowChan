@@ -225,7 +225,9 @@ internal static class ReaderInlineVideoChecks
             list.SelectedIndex = 0;
             await Program.WaitUntilAsync(() => page.SidebarInlineVideo?.IsOffered == true);
             ReaderInlineVideoSlot sidebar = page.SidebarInlineVideo!;
-            Require(sidebar.Activator.IsVisible && sidebar.Activator.Focusable, "The sidebar's video has no focusable play control.");
+            Require(sidebar.Activator.IsEffectivelyVisible && sidebar.Activator.IsTabStop
+                && sidebar.Activator.Focus(NavigationMethod.Tab) && sidebar.Activator.IsFocused,
+                "The sidebar's video has no focusable play control.");
             Click(sidebar.Activator);
             await sidebar.ActivationTask;
             await Program.WaitUntilAsync(() => sidebar.IsPlaying);

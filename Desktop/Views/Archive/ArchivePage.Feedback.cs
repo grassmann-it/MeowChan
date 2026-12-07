@@ -89,7 +89,7 @@ public partial class ArchivePage
         // Without an error the status row is empty and the split spans it, so the boxes end
         // at the page margin instead of above an unused spacing.
         ArchiveStatusStrip.IsVisible = ArchiveErrorBanner.IsVisible;
-        Grid.SetRowSpan(ArchiveSplit, ArchiveStatusStrip.IsVisible ? 1 : 2);
+        ArchiveRoot.RowDefinitions[1].Height = ArchiveStatusStrip.IsVisible ? GridLength.Auto : new GridLength(0);
         RefreshStatusLine();
     }
     private void RestartStatusMessageTimer()

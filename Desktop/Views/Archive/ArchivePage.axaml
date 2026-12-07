@@ -80,11 +80,10 @@
             </StackPanel>
         </DataTemplate>
     </UserControl.Resources>
-    <Grid x:Name="ArchiveRoot" Margin="{DynamicResource Workspace.Inset.Page}" RowDefinitions="*,Auto">
+    <Grid x:Name="ArchiveRoot" Margin="{DynamicResource Workspace.Inset.Page}" RowDefinitions="*,0">
         <TextBlock x:Name="ArchiveAccessibleHeading" Classes="page-title" Height="0" Opacity="0" IsHitTestVisible="False"
                    AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1" />
-        <!-- Without an error banner the split spans the empty status row. -->
-        <Grid x:Name="ArchiveSplit" Grid.RowSpan="2" ColumnDefinitions="330,6,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
+        <Grid x:Name="ArchiveSplit" ColumnDefinitions="330,6,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
             <Grid x:Name="ArchiveListPane" RowSpacing="{StaticResource Workspace.Space.8}">
                 <Grid.RowDefinitions>
                     <!-- Collapsed search tools use only their content height;
