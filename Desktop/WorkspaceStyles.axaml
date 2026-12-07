@@ -1297,7 +1297,7 @@
             </DataTemplate>
         </Setter>
     </Style>
-    <Style Selector="Button.primary">
+    <Style Selector="Button.primary, ToggleButton.primary:unchecked:not(:disabled)">
         <Setter Property="Background" Value="{DynamicResource Workspace.Accent}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.OnAccent}" />
         <Setter Property="FontWeight" Value="SemiBold" /><Setter Property="BorderThickness" Value="0" />
     </Style>

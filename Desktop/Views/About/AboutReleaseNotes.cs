@@ -15,45 +15,60 @@ internal enum AboutReleaseNoteStyle
 
 internal readonly record struct AboutReleaseNoteSpan(string Text, AboutReleaseNoteStyle Style);
 
+internal sealed record AboutReleaseNoteEntry(string? Title, IReadOnlyList<AboutReleaseNoteSpan> Summary,
+    IReadOnlyList<IReadOnlyList<AboutReleaseNoteSpan>> Details, bool IsListItem);
+
+internal sealed record AboutReleaseNoteSection(string? Heading, IReadOnlyList<AboutReleaseNoteEntry> Entries);
+
 internal static class AboutReleaseNotes
 {
-    internal static string? ReadBundled(string version)
-    {
-        IReadOnlyList<AboutReleaseNoteSpan>? spans = ParseBundled(version);
-        return spans == null ? null : string.Concat(spans.Select(span => span.Text));
-    }
-
-    internal static IReadOnlyList<AboutReleaseNoteSpan>? ParseBundled(string version)
+    internal static IReadOnlyList<AboutReleaseNoteSection>? ReadBundled(string version)
     {
         using Stream? stream = typeof(AboutReleaseNotes).Assembly.GetManifestResourceStream("MeowChan.CHANGELOG.md");
         if (stream == null) return null;
         using StreamReader reader = new(stream);
-        return ParseSection(reader, version);
+        return ReadSection(reader, version);
     }
 
-    internal static string? ReadSection(TextReader reader, string version)
+    // The changelog uses version headings, optional section headings and hyphen list items.
+    // A standalone bold label on the list marker introduces a titled entry. Its first
+    // indented paragraph is the summary. Further paragraphs are the expandable details.
+    internal static IReadOnlyList<AboutReleaseNoteSection>? ReadSection(TextReader reader, string version)
     {
-        IReadOnlyList<AboutReleaseNoteSpan>? spans = ParseSection(reader, version);
-        return spans == null ? null : string.Concat(spans.Select(span => span.Text));
-    }
-
-    internal static IReadOnlyList<AboutReleaseNoteSpan>? ParseSection(TextReader reader, string version)
-    {
+        List<AboutReleaseNoteSection> sections = new();
+        List<AboutReleaseNoteEntry> entries = new();
+        List<IReadOnlyList<AboutReleaseNoteSpan>> paragraphs = new();
+        StringBuilder paragraph = new();
+        string? heading = null;
+        string? title = null;
         bool inVersion = false;
-        List<AboutReleaseNoteSpan> spans = new();
-        StringBuilder currentBlock = new();
-        bool hasBlocks = false;
-        bool blankPending = false;
+        bool isListItem = false;
 
-        void FlushBlock()
+        void FlushParagraph()
         {
-            if (currentBlock.Length == 0) return;
-            if (hasBlocks)
-                AddSpan(spans, blankPending ? "\n\n" : "\n", AboutReleaseNoteStyle.Plain);
-            ParseInline(currentBlock.ToString(), spans);
-            currentBlock.Clear();
-            hasBlocks = true;
-            blankPending = false;
+            if (paragraph.Length == 0) return;
+            List<AboutReleaseNoteSpan> spans = new();
+            ParseInline(paragraph.ToString(), spans);
+            paragraphs.Add(spans);
+            paragraph.Clear();
+        }
+
+        void FlushEntry()
+        {
+            FlushParagraph();
+            if (title != null || paragraphs.Count > 0)
+                entries.Add(new(title, paragraphs.FirstOrDefault() ?? [], paragraphs.Skip(1).ToArray(), isListItem));
+            paragraphs.Clear();
+            title = null;
+            isListItem = false;
+        }
+
+        void FlushSection()
+        {
+            FlushEntry();
+            if (heading == null && entries.Count == 0) return;
+            sections.Add(new(heading, entries));
+            entries = new();
         }
 
         while (reader.ReadLine() is { } line)
@@ -61,65 +76,53 @@ internal static class AboutReleaseNotes
             if (line.StartsWith("## ", StringComparison.Ordinal))
             {
                 if (inVersion) break;
-                string heading = line[3..].TrimStart();
-                string token = heading.Split(' ', 2)[0].Trim('[', ']');
+                string token = line[3..].TrimStart().Split(' ', 2)[0].Trim('[', ']');
                 inVersion = token == version || token == "v" + version;
                 continue;
             }
             if (!inVersion) continue;
 
-            if (string.IsNullOrWhiteSpace(line))
-            {
-                FlushBlock();
-                if (hasBlocks) blankPending = true;
-                continue;
-            }
-
             if (line.StartsWith("### ", StringComparison.Ordinal))
             {
-                FlushBlock();
                 string subheading = line[4..].Trim();
-                if (subheading.Length > 0)
-                {
-                    if (hasBlocks)
-                        AddSpan(spans, blankPending ? "\n\n" : "\n", AboutReleaseNoteStyle.Plain);
-                    AddSpan(spans, subheading, AboutReleaseNoteStyle.Bold);
-                    hasBlocks = true;
-                    blankPending = false;
-                }
-                continue;
-            }
-
-            if (line.StartsWith("- ", StringComparison.Ordinal))
-            {
-                FlushBlock();
-                currentBlock.Append("• ");
-                currentBlock.Append(line[2..].Trim());
-                continue;
-            }
-
-            if (line.StartsWith('#'))
-            {
-                FlushBlock();
-                currentBlock.Append(line.Trim());
+                if (subheading.Length == 0) continue;
+                FlushSection();
+                heading = subheading;
                 continue;
             }
 
             string trimmed = line.Trim();
-            if (currentBlock.Length > 0)
+            if (line.StartsWith("- ", StringComparison.Ordinal))
             {
-                if (currentBlock[^1] != ' ')
-                    currentBlock.Append(' ');
-                currentBlock.Append(trimmed);
+                FlushEntry();
+                isListItem = true;
+                string label = line[2..].Trim();
+                if (label.Length > 4 && label.StartsWith("**", StringComparison.Ordinal)
+                    && label.IndexOf("**", 2, StringComparison.Ordinal) == label.Length - 2)
+                    title = label[2..^2];
+                else
+                    paragraph.Append(label);
+                continue;
             }
-            else
+
+            if (trimmed.Length == 0)
             {
-                currentBlock.Append(trimmed);
+                FlushParagraph();
+                if (title == null)
+                    FlushEntry();
+                continue;
             }
+
+            // At a paragraph boundary, an unindented line belongs to the section.
+            if (paragraph.Length == 0 && !char.IsWhiteSpace(line[0]))
+                FlushEntry();
+            if (paragraph.Length > 0)
+                paragraph.Append(' ');
+            paragraph.Append(trimmed);
         }
 
-        FlushBlock();
-        return spans.Count == 0 ? null : spans;
+        FlushSection();
+        return sections.Count == 0 ? null : sections;
     }
 
     private static void ParseInline(string text, List<AboutReleaseNoteSpan> spans)
@@ -155,6 +158,23 @@ internal static class AboutReleaseNotes
                     }
                     AddSpan(spans, text[(i + 2)..close], AboutReleaseNoteStyle.Bold);
                     i = close + 2;
+                    continue;
+                }
+            }
+
+            if (text[i] == '[')
+            {
+                int labelEnd = text.IndexOf("](", i + 1, StringComparison.Ordinal);
+                int targetEnd = labelEnd < 0 ? -1 : text.IndexOf(')', labelEnd + 2);
+                if (labelEnd > i + 1 && targetEnd > labelEnd + 2)
+                {
+                    AddSpan(spans, plain.ToString(), AboutReleaseNoteStyle.Plain);
+                    plain.Clear();
+                    ParseInline(text[(i + 1)..labelEnd], spans);
+                    AddSpan(spans, " (", AboutReleaseNoteStyle.Plain);
+                    AddSpan(spans, text[(labelEnd + 2)..targetEnd], AboutReleaseNoteStyle.Code);
+                    AddSpan(spans, ")", AboutReleaseNoteStyle.Plain);
+                    i = targetEnd + 1;
                     continue;
                 }
             }

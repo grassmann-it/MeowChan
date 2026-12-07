@@ -88,19 +88,28 @@ internal static class R08dPresentationChecks
                 "Offline Feather search did not expose its complete local MIT text and revision.");
             Program.CaptureWindow(about, "smoke-r08d-about-licenses.png");
 
-            string? expectedNotes = AboutReleaseNotes.ReadBundled(version);
-            Require(!string.IsNullOrWhiteSpace(expectedNotes), $"No bundled release notes for installed version {version}.");
+            IReadOnlyList<AboutReleaseNoteSection>? expectedNotes = AboutReleaseNotes.ReadBundled(version);
+            Require(expectedNotes is { Count: > 0 }, $"No bundled release notes for installed version {version}.");
             await Program.WaitUntilAsync(() => whatsNew.IsEffectivelyVisible && whatsNew.Bounds.Width > 0);
             Require(Equals(whatsNew.Header, Texts.T("about.tab.whatsNew")), "About did not label the What's new tab.");
             tabs.SelectedItem = whatsNew;
-            SelectableTextBlock notes = about.FindControl<SelectableTextBlock>("WhatsNewText")!;
-            await Program.WaitUntilAsync(() => TopLevel.GetTopLevel(notes) == about && notes.IsEffectivelyVisible
-                && notes.Bounds.Width > 0 && notes.Bounds.Height > 0);
-            string? displayedNotes = notes.Inlines is { Count: > 0 } inlines
-                ? string.Concat(inlines.OfType<Run>().Select(run => run.Text))
-                : notes.Text;
-            Require(displayedNotes == expectedNotes, $"What's new did not display the bundled release notes for {version}.");
-            Require(notes.Inlines is { Count: > 0 } formatted && formatted.OfType<Run>().Any(run => run.FontWeight == FontWeight.SemiBold),
+            StackPanel sections = about.FindControl<StackPanel>("WhatsNewSections")!;
+            await Program.WaitUntilAsync(() => TopLevel.GetTopLevel(sections) == about && sections.IsEffectivelyVisible
+                && sections.Bounds.Width > 0 && sections.Bounds.Height > 0);
+            StackPanel[] entries = sections.Children.OfType<StackPanel>().SelectMany(section => section.Children.OfType<StackPanel>()).ToArray();
+            Require(sections.Children.Count == expectedNotes!.Count, $"What's new did not show all sections for {version}.");
+            Require(entries.Select(entry => ((SelectableTextBlock)entry.Children[0]).Text)
+                .SequenceEqual(expectedNotes.SelectMany(section => section.Entries).Select(entry => entry.Title)),
+                $"What's new did not show all release note titles for {version}.");
+            IEnumerable<string> expectedParagraphs = expectedNotes.SelectMany(section => section.Entries)
+                .SelectMany(entry => entry.Details.Prepend(entry.Summary))
+                .Select(spans => string.Concat(spans.Select(span => span.Text)));
+            IEnumerable<string> renderedParagraphs = entries.SelectMany(entry => entry.Children.OfType<SelectableTextBlock>().Skip(1)
+                    .Concat(entry.Children.OfType<Expander>().SelectMany(details => ((StackPanel)details.Content!).Children.OfType<SelectableTextBlock>())))
+                .Select(text => string.Concat(text.Inlines!.OfType<Run>().Select(run => run.Text)));
+            Require(renderedParagraphs.SequenceEqual(expectedParagraphs), $"What's new omitted part of the bundled release notes for {version}.");
+            Require(entries.Any(entry => entry.Children.OfType<SelectableTextBlock>().Any(text =>
+                text.Inlines is { Count: > 0 } runs && runs.OfType<Run>().Any(run => run.FontWeight == FontWeight.SemiBold))),
                 $"What's new did not render formatted Markdown spans for {version}.");
             Program.CaptureWindow(about, "smoke-r08d-about-whats-new.png");
             Console.WriteLine($"SMOKE About: four tabs and bundled release notes visible for installed version {version}.");

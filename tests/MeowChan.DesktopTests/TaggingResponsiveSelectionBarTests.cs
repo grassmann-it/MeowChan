@@ -262,6 +262,42 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.False(page.SelectionStampButton.IsVisible);
     });
 
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    public void StampFlyoutAlignsItsFullWidthActionAndCentersIconAndLabel(string language) => WithConfiguredPage((page, _, host, _) =>
+    {
+        Texts.SetLanguage(language);
+        BooruComponentDispatcher.Wait(host.DefinePrivateTagAsync("river"));
+        page.Stamp = new QuickTagStamp(["river"]);
+        Flyout flyout = Assert.IsType<Flyout>(page.StampButton.Flyout);
+        flyout.ShowAt(page.StampButton);
+
+        StackPanel body = Assert.IsType<StackPanel>(flyout.Content);
+        Grid row = body.Children.OfType<Grid>().Single(control => control.Name == "TaggingStampEditor");
+        ToggleButton pin = page.StampPinButton;
+        BooruComponentDispatcher.WaitUntil(() => pin.Bounds.Width > 0 && pin.GetVisualDescendants().OfType<IconLabel>().Any(),
+            "layout of the stamp flyout action");
+        Button add = row.Children.OfType<Button>().Single();
+        Rect pinBounds = BoundsIn(pin, body);
+        Rect rowBounds = BoundsIn(row, body);
+        Assert.Equal(body.Bounds.Width, pinBounds.Width, 0.5);
+        Assert.Equal(rowBounds.Left, pinBounds.Left, 0.5);
+        Assert.Equal(rowBounds.Right, pinBounds.Right, 0.5);
+        Assert.Equal(rowBounds.Right, BoundsIn(add, body).Right, 0.5);
+        Assert.Equal(WorkspaceMetrics.Space8, pinBounds.Top - rowBounds.Bottom, 0.5);
+        Assert.Contains("primary", pin.Classes);
+        Assert.DoesNotContain("primary", add.Classes);
+
+        IconLabel content = Assert.Single(pin.GetVisualDescendants().OfType<IconLabel>());
+        Rect slot = BoundsIn(content.Children[0], pin);
+        Rect label = BoundsIn(content.Label, pin);
+        Assert.Equal(pin.Bounds.Width / 2, BoundsIn(content, pin).Center.X, 1);
+        Assert.True(slot.Right < label.Left);
+        Assert.Equal(slot.Center.Y, label.Center.Y, 1);
+        flyout.Hide();
+    });
+
     [Fact]
     public void EmptyFilteredListGridAndGroupSwitchesKeepInvariantsAndCloseOpenMenus() => WithConfiguredPage((page, window, host, items) =>
     {

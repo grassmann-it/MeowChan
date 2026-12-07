@@ -37,10 +37,11 @@ public sealed partial class TaggingPage
     private readonly HelpButton _stampHelp = new() { Name = "TaggingStampHelp", HelpKey = "help.taggingStamp" };
     private readonly Button _stampClose = new() { Name = "TaggingStampClose" };
     private readonly WrapPanel _stampChips = new() { Name = "TaggingStampChips", Classes = { "workspace-tool-group" } };
-    private readonly TextBlock _stampEmpty = new() { Classes = { "workspace-help" }, IsVisible = false };
+    private readonly TextBlock _stampEmpty = new() { Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly TextBox _stampInput = new() { Name = "TaggingStampInput", MinWidth = StampTagInputMinWidth };
     private readonly Button _stampAdd = new() { Name = "TaggingStampAdd", VerticalAlignment = VerticalAlignment.Center };
-    private readonly ToggleButton _stampPin = new() { Name = "TaggingStampPin", HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly ToggleButton _stampPin = new() { Name = "TaggingStampPin", Classes = { "primary" },
+        HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
     private readonly TextBlock _stampFeedback = new() { Name = "TaggingStampFeedback", Classes = { "workspace-meta" },
         TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private int _stampCapacity = QuickTagOptions.DefaultStampSize;
@@ -108,9 +109,8 @@ public sealed partial class TaggingPage
             Children = { _stampHeading, _stampHelp, _stampClose } };
         Grid.SetColumn(_stampHelp, 1);
         Grid.SetColumn(_stampClose, 2);
-        // The input row: the field takes the width, the add button stands right of it (a plain grid, not a page header).
         Grid entry = new() { Name = "TaggingStampEditor", ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = WorkspaceMetrics.Space8, Children = { _stampInput, _stampAdd } };
+            ColumnSpacing = WorkspaceMetrics.Space8, HorizontalAlignment = HorizontalAlignment.Stretch, Children = { _stampInput, _stampAdd } };
         Grid.SetColumn(_stampAdd, 1);
         ScrollViewer chips = new() { Content = _stampChips, MaxHeight = 240, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
@@ -292,7 +292,6 @@ public sealed partial class TaggingPage
         bool canChange = CanChange;
         _stampInput.IsReadOnly = !canChange;
         _stampAdd.IsEnabled = canChange && !string.IsNullOrWhiteSpace(_stampInput.Text);
-        _stampAdd.Classes.Set("primary", _stampAdd.IsEnabled);
         string? reason = _stampAdd.IsEnabled ? null : canChange ? Texts.T("tags.input.several")
             : _queueWork.ErrorText ?? Texts.T(_queueWork.Busy ? "queue.error.busy" : "media.menu.reason.unavailable");
         ToolTip.SetTip(_stampAdd, reason);
