@@ -15,8 +15,9 @@ public sealed partial class BooruPreviewHttp
     /// <summary>The response deadline of a sample (it is larger than a thumbnail).</summary>
     public static readonly TimeSpan SampleResponseTimeout = TimeSpan.FromSeconds(60);
 
-    private readonly Dictionary<string, LinkedListNode<CachedMedia>> _samples = new(StringComparer.Ordinal);
-    private readonly LinkedList<CachedMedia> _sampleOrder = new();
+    private sealed record CachedSample(string Url, byte[] Bytes, DateTimeOffset FreshUntil);
+    private readonly Dictionary<string, LinkedListNode<CachedSample>> _samples = new(StringComparer.Ordinal);
+    private readonly LinkedList<CachedSample> _sampleOrder = new();
     private long _sampleBytes;
     private long _sampleBudget;
 
@@ -129,7 +130,7 @@ public sealed partial class BooruPreviewHttp
         lock (_cacheSync)
         {
             if (_disposed || revision != AccessRevision || _samples.ContainsKey(key) || bytes.Length > _sampleBudget || freshUntil <= _clock.GetUtcNow()) return;
-            _samples[key] = _sampleOrder.AddFirst(new CachedMedia(key, bytes, freshUntil));
+            _samples[key] = _sampleOrder.AddFirst(new CachedSample(key, bytes, freshUntil));
             _sampleBytes += bytes.Length;
             TrimSamples();
         }
