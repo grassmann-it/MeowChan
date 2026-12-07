@@ -104,12 +104,9 @@ public sealed class InspectorRemoveTests
                 grid.SelectedItems.Add(rows[ids[1]]);
             }
 
-            OpenMenu(keyboard: true);
-            remove = AssertRemoveLabel("Stop watching (2)");
-            if (boards)
-                Assert.Same(remove, Assert.Single(menu.Items.OfType<Control>().Where(item => item.IsVisible)));
-            Assert.True(remove.Focus(NavigationMethod.Tab));
-            Press(TopLevel.GetTopLevel(remove)!, Key.Enter, PhysicalKey.Enter);
+            Control removeSelection = OpenRemoveAction(keyboard: true);
+            Assert.True(removeSelection.Focus(NavigationMethod.Tab));
+            Press(TopLevel.GetTopLevel(removeSelection)!, Key.Enter, PhysicalKey.Enter);
             Window confirmation = Assert.Single(window.OwnedWindows, child => child.IsVisible);
             Assert.Equal("InspectorRemoveConfirm", AutomationProperties.GetAutomationId(confirmation));
             Assert.Equal(3, RemainingIds().Length);
@@ -117,8 +114,7 @@ public sealed class InspectorRemoveTests
             await BooruTestSupport.WaitAsync(() => !confirmation.IsVisible, "closing the confirmation");
             Assert.Equal(3, RemainingIds().Length);
 
-            OpenMenu(keyboard: false);
-            Click(AssertRemoveLabel("Stop watching (2)"));
+            Click(OpenRemoveAction(keyboard: false));
             grid.SelectedItem = rows[ids[2]];
             ConfirmStopWatching(window);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
@@ -126,12 +122,26 @@ public sealed class InspectorRemoveTests
             grid.SelectedItem = rows[ids[0]];
             grid.SelectedItems.Add(rows[ids[1]]);
 
-            OpenMenu(keyboard: false);
-            remove = AssertRemoveLabel("Stop watching (2)");
-            Click(remove);
+            Click(OpenRemoveAction(keyboard: false));
             ConfirmStopWatching(window);
             await BooruTestSupport.WaitAsync(() => RemainingIds().Length == 1, "the inspector to stop the selected watches");
             Assert.Equal(new[] { ids[2] }, RemainingIds());
+
+            Control OpenRemoveAction(bool keyboard)
+            {
+                if (!boards)
+                {
+                    OpenMenu(keyboard);
+                    return AssertRemoveLabel("Stop watching (2)");
+                }
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Assert.False(more.IsEffectivelyVisible);
+                Button action = window.FindControl<Button>("InspectorRemoveAction")!;
+                Assert.True(action.IsEffectivelyVisible && action.IsEffectivelyEnabled);
+                Assert.Equal("Stop watching (2)", AutomationProperties.GetName(action));
+                return action;
+            }
 
             MenuItem AssertRemoveLabel(string expected)
             {

@@ -1114,7 +1114,8 @@ public sealed class ConfigTests
         config.InspectorExcerptLines = 9;
         Assert.Equal((70, 8), (config.InspectorSplitPostsPercent, config.InspectorExcerptLines));
         config.InspectorSplitMode = InspectorSplitMode.On;
-        config.GetLayoutProfile("Advanced").InspectorPreviewCollapsed = true;
+        config.InspectorPreviewStartup = InspectorPreviewStartup.Expanded;
+        config.GetLayoutProfile("Advanced").InspectorPreviewExpanded = true;
         config.GetLayoutProfile("Simple").InspectorSplitModeOverride = InspectorSplitMode.Off;
 
         SettingsImportResult transfer = SettingsTransfer.TryImport(SettingsTransfer.Export(config.Clone(), "1.2.0").ToJsonString());
@@ -1123,8 +1124,10 @@ public sealed class ConfigTests
         config.CopyFrom(imported);
         Assert.Equal((InspectorSplitMode.On, 70, 8), (imported.InspectorSplitMode, imported.InspectorSplitPostsPercent, imported.InspectorExcerptLines));
         Assert.Equal((InspectorSplitMode.On, 70, 8), (config.InspectorSplitMode, config.InspectorSplitPostsPercent, config.InspectorExcerptLines));
-        Assert.True(imported.GetLayoutProfile("Advanced").InspectorPreviewCollapsed);
-        Assert.False(imported.GetLayoutProfile("Simple").InspectorPreviewCollapsed);
+        Assert.Equal(InspectorPreviewStartup.Expanded, imported.InspectorPreviewStartup);
+        Assert.Equal(InspectorPreviewStartup.Expanded, config.InspectorPreviewStartup);
+        Assert.True(imported.GetLayoutProfile("Advanced").InspectorPreviewExpanded);
+        Assert.False(imported.GetLayoutProfile("Simple").InspectorPreviewExpanded);
         Assert.Equal(InspectorSplitMode.Off, imported.GetLayoutProfile("Simple").InspectorSplitModeOverride);
     }
 

@@ -16,8 +16,6 @@ internal static class BottomDockCatalog
         ("bottomDock.resizeHint", "Drag or use Up/Down arrows, Home/End, Enter or double-click for default height", "Ziehe oder nutze Pfeil hoch/runter, Pos1/Ende, Eingabetaste oder Doppelklick für die Standardhöhe"),
         ("bottomDock.tab.posts", "Posts", "Posts"),
         ("bottomDock.tab.media", "Media", "Medien"),
-        ("bottomDock.tab.replies", "Replies", "Antworten"),
-        ("bottomDock.noReplies", "No replies.", "Keine Antworten."),
         ("bottomDock.tab.post", "Post", "Post"),
         ("bottomDock.tab.thread", "From this thread", "Aus diesem Thread"),
     };

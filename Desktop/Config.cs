@@ -34,7 +34,7 @@ namespace MeowChan
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
-        public bool InspectorPreviewCollapsed { get; set; }
+        public bool InspectorPreviewExpanded { get; set; }
 
         // Unset profiles inherit the configured reading layout.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -74,7 +74,7 @@ namespace MeowChan
             DiagnosticsProblemsCollapsed = DiagnosticsProblemsCollapsed,
             DiagnosticsActivityCollapsed = DiagnosticsActivityCollapsed,
             InspectorShowsMedia = InspectorShowsMedia,
-            InspectorPreviewCollapsed = InspectorPreviewCollapsed,
+            InspectorPreviewExpanded = InspectorPreviewExpanded,
             InspectorSplitModeOverride = InspectorSplitModeOverride,
             ColumnWidths = ColumnWidths == null ? new(StringComparer.Ordinal) : new(ColumnWidths, StringComparer.Ordinal),
             ColumnVisibility = ColumnVisibility == null ? new(StringComparer.Ordinal) : new(ColumnVisibility, StringComparer.Ordinal),
@@ -2847,6 +2847,7 @@ namespace MeowChan
                 InspectorTileSize = InspectorTileSize,
                 InspectorPostLimit = InspectorPostLimit,
                 InspectorHeaderPercent = InspectorHeaderPercent,
+                InspectorPreviewStartup = InspectorPreviewStartup,
                 InspectorSplitMode = InspectorSplitMode,
                 InspectorSplitPostsPercent = InspectorSplitPostsPercent,
                 InspectorExcerptLines = InspectorExcerptLines,
@@ -3388,6 +3389,7 @@ namespace MeowChan
             InspectorTileSize = source.InspectorTileSize;
             InspectorPostLimit = source.InspectorPostLimit;
             InspectorHeaderPercent = source.InspectorHeaderPercent;
+            InspectorPreviewStartup = source.InspectorPreviewStartup;
             InspectorSplitMode = source.InspectorSplitMode;
             InspectorSplitPostsPercent = source.InspectorSplitPostsPercent;
             InspectorExcerptLines = source.InspectorExcerptLines;

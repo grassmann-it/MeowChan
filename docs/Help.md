@@ -1914,7 +1914,7 @@ same on every platform; macOS shows its glyphs for them (␣ ⎋ ↩ ← →).
 | Up / Down | Select the previous or next reply. While a reply is open, the opening moves with the selection. |
 | Enter / double-click | Open the reply in the reader. |
 | Esc | One step back: the gallery, then the opened reply, then the details panel. |
-| Tab | From a closed reply to the **Post** and **Media** tabs; from an opened reply through its own buttons (quoted post, **Replies**) first to **Open in reader**, then to the tabs. Never to **Stop watching**. |
+| Tab | From a closed reply to the **Posts** and **Media** tabs; from an opened reply through its own buttons (quoted post, **Replies**) first to **Open in reader**, then to the tabs. Never to **Stop watching**. |
 
 A click on the head of a reply opens or folds it. A click on one of its images
 opens the gallery at that image. Rows carry no tooltip; screen readers read the
@@ -2136,20 +2136,24 @@ while an export is running. A separate folder picker handles its own Escape.
 
 ### Downloads mini reader
 
-**English:** The right-hand **Details** panel in **Downloads** has **Posts**,
-**Media** and **Replies** tabs. Drag the grip above the tabs to resize the
-details summary (default 30%, range 20–50%). **↑/↓** change it by five percentage
-points, **Home/End** select the limits and **Enter** or double-click resets it.
-**Collapse thread preview** folds the preview into its tab bar. The settings
-button offers **Lines per post** (default 3, range 1–8) and **Reading layout**.
+**English:** **Details** in **Downloads** shows the thread’s status, progress,
+issues and actions above the **Posts** and **Media** preview tabs. Open the
+preview with a tab or the chevron. **Alt+Shift+P** toggles the preview.
+Under **Preview settings**, **Thread preview by default** starts with **Last
+used** and remembers the preview state for each work view. The first opening
+starts collapsed. Choose **Collapsed** or **Expanded** to start each session
+in that state. Drag the grip above the tabs to resize the details summary
+(default 30%, range 20–50%). **↑/↓** change it by five percentage points,
+**Home/End** select the limits and **Enter** or double-click resets it.
+The settings also offer **Lines per post** (default 3, range 1–8) and **Reading layout**.
 The panel's edge cycles through 320, 560 and 880 px on double-click, within a
 range of 288–1200 px as space permits.
 
 In **Preview settings → Preview placement**, **Automatic** puts the preview
 below the Downloads list when the window is narrower than 1120 px. Choose
 **Right** for the side panel, which opens as a 320 px overlay in narrow windows,
-or **Bottom** to keep the preview below the list at every width. The bottom
-dock has a compact action bar and a **Details** tab. Drag its top grip to resize
+or **Bottom** to keep the full details and preview below the list at every width.
+Drag the bottom dock’s top grip to resize
 it, or use **↑/↓**, **Home/End**, and **Enter** to reset. Double-click also resets
 the height. MeowChan remembers the height, starting at 300 px, with a minimum
 pinned height of 160 px and a maximum of 70% of the available content height.
@@ -2175,21 +2179,25 @@ Details once no inner step remains. In the **Media** grid, **Enter** jumps to
 the selected file’s post when the split layout is available. Double-click
 opens the gallery.
 
-**Deutsch:** **Downloads → Details** zeigt rechts die Tabs **Posts**, **Medien**
-und **Antworten**. Ziehe den Griff über den Tabs, um den Anteil der Details zu
-ändern (Standard 30 %, Bereich 20–50 %). **↑/↓** ändern ihn um fünf Prozentpunkte,
-**Pos1/Ende** wählen die Grenzen und **Enter** oder Doppelklick stellt den Standard
-wieder her. **Thread-Vorschau einklappen** reduziert die Vorschau auf die Tableiste.
-Unter **Vorschau-Einstellungen** findest du **Zeilen je Post** (Standard 3, Bereich
-1–8) und **Leseaufbau**. Ein Doppelklick auf den Rand wechselt durch 320, 560 und
+**Deutsch:** **Downloads → Details** zeigt Status, Fortschritt, Probleme und
+Aktionen über der Vorschau mit **Posts** und **Medien**. Ein Klick auf einen Tab
+oder den Pfeil klappt die Vorschau aus. **Alt+Umschalt+P** klappt sie ein oder
+aus. Unter **Vorschau-Einstellungen** steht **Thread-Vorschau standardmäßig**
+auf **Wie zuletzt** und merkt sich den Zustand je Arbeitsansicht. Beim ersten
+Öffnen ist die Vorschau eingeklappt. Mit **Eingeklappt** oder **Ausgeklappt**
+legst du den Zustand zu Beginn jeder Sitzung fest. Ziehe den Griff über den
+Tabs, um den Anteil der Details zu ändern (Standard 30 %, Bereich 20–50 %).
+**↑/↓** ändern ihn um fünf Prozentpunkte, **Pos1/Ende** wählen die Grenzen und
+**Enter** oder Doppelklick stellt den Standard wieder her. In den Einstellungen
+findest du auch **Zeilen je Post** (Standard 3, Bereich 1–8) und **Leseaufbau**. Ein Doppelklick auf den Rand wechselt durch 320, 560 und
 880 px im verfügbaren Bereich von 288–1200 px.
 
 Unter **Vorschau-Einstellungen → Position der Vorschau** platziert
 **Automatisch** die Vorschau bei weniger als 1120 px Fensterbreite unter der
 Downloadliste. **Rechts** behält den seitlichen Bereich bei, bei schmalen
-Fenstern als 320 px breite Überlagerung. **Unten** öffnet die Vorschau bei
-jeder Breite unter der Liste. Das Dock hat eine kompakte Aktionsleiste und den
-Tab **Details**. Ziehe am oberen Griff oder nutze **↑/↓** und **Pos1/Ende**.
+Fenstern als 320 px breite Überlagerung. **Unten** platziert Details und Vorschau
+bei jeder Breite unter der Liste. Ziehe für die Höhe des gesamten Docks am
+oberen Griff oder nutze **↑/↓** und **Pos1/Ende**.
 **Enter** oder Doppelklick stellt die Standardhöhe wieder her. MeowChan
 speichert die Höhe. Der Standard beträgt 300 px, angeheftet sind mindestens
 160 px und höchstens 70 % der verfügbaren Inhaltshöhe möglich. Die Liste

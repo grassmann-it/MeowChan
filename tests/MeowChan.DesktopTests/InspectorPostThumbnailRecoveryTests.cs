@@ -74,6 +74,8 @@ public sealed class InspectorPostThumbnailRecoveryTests
                 window.MouseUp(point, MouseButton.Left);
             }
 
+            downloads.Layout();
+            downloads.ExpandInspectorPreview();
             ListBox recent = downloads.Find<ListBox>("InspectorRecentList");
             await BooruTestSupport.WaitAsync(() =>
             {

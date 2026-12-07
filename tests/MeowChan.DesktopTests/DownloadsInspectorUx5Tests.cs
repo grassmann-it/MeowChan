@@ -47,7 +47,8 @@ public sealed class DownloadsInspectorUx5Tests
         Button close = fixture.Find<Button>("InspectorCloseButton");
         ToggleButton details = fixture.Find<ToggleButton>("DetailsToggleButton");
         MenuFlyout menu = fixture.OpenInspectorMenu();
-        MenuItem openFolder = MenuAction(menu, "InspectorOpenFolderButton", "location.open-folder");
+        Button openFolder = fixture.Find<Button>("InspectorFolderAction");
+        Assert.True(openFolder.IsEffectivelyVisible);
         Button copyFolder = fixture.Find<Button>("InspectorCopyDirectoryButton");
         MenuItem gallery = MenuAction(menu, "InspectorGallery", "gallery.open");
         Button check = fixture.Find<Button>("InspectorCheckButton");
@@ -96,6 +97,53 @@ public sealed class DownloadsInspectorUx5Tests
         Assert.Equal(CommandBindings.Tooltip("watch.check", visibleLabel: Texts.T("check.action")), ToolTip.GetTip(check));
         menu.Hide();
         return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void PrimaryActionsKeepTheirIconsAndOverflowOnlyInPriorityOrder() => Run(fixture =>
+    {
+        fixture.ShowThreads([Thread(1)], 1);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+
+        ActionLabelRow row = fixture.Find<ActionLabelRow>("InspectorActionRow");
+        Button[] actions =
+        [
+            fixture.Find<Button>("InspectorReadPosts"), fixture.Find<Button>("InspectorPauseButton"),
+            fixture.Find<Button>("InspectorCheckButton"), fixture.Find<Button>("InspectorFolderAction"),
+            fixture.Find<Button>("InspectorBrowserAction")
+        ];
+        string[] overflowEntries =
+        [
+            "InspectorReadMenu", "InspectorPauseMenu", "InspectorCheckMenu", "InspectorOpenFolderButton", "InspectorOpenBrowserButton"
+        ];
+        Assert.All(actions, action => Assert.True(action.IsEffectivelyVisible));
+        AssertOverflowMatchesRow();
+        row.Width = 132;
+        fixture.Layout();
+        Assert.True(actions[0].IsEffectivelyVisible && actions[1].IsEffectivelyVisible);
+        Assert.False(actions[^1].IsEffectivelyVisible);
+        Assert.Equal(actions.OrderByDescending(action => action.IsEffectivelyVisible), actions);
+        AssertOverflowMatchesRow();
+
+        row.ClearValue(ActionLabelRow.WidthProperty);
+        fixture.Layout();
+        Assert.All(actions, action => Assert.True(action.IsEffectivelyVisible));
+        AssertOverflowMatchesRow();
+        return Task.CompletedTask;
+
+        void AssertOverflowMatchesRow()
+        {
+            MenuFlyout menu = fixture.OpenInspectorMenu();
+            for (int i = 0; i < actions.Length; i++)
+            {
+                MenuItem item = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == overflowEntries[i]);
+                Assert.Equal(!actions[i].IsEffectivelyVisible, item.IsVisible);
+            }
+            Assert.True(menu.Items.OfType<MenuItem>().Count(item => item.IsVisible) > 1);
+            menu.Hide();
+        }
     });
 
     [Fact]

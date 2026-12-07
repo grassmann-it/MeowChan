@@ -48,7 +48,7 @@ public sealed class DownloadsDockPreviewPolishTests : IDisposable
         fixture.ShowThreads([Thread(1)]);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
-        fixture.Layout();
+        fixture.ExpandInspectorPreview();
 
         SelectableTextBlock titleBlock = fixture.Find<SelectableTextBlock>("InspectorTitle");
         Assert.Equal("Thread 1", titleBlock.Text);
@@ -84,7 +84,7 @@ public sealed class DownloadsDockPreviewPolishTests : IDisposable
         fixture.CallWindow("OpenWorkspaceDetails");
         fixture.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2].Width = new GridLength(560);
         fixture.Find<TabControl>("InspectorPreviewTabs").SelectedIndex = 1;
-        fixture.Layout();
+        fixture.ExpandInspectorPreview();
 
         typeof(MainWindow).GetMethod("SetInspectorMediaNotice", PrivateInstance)!.Invoke(window, ["detail.previewLoading"]);
 
@@ -102,8 +102,7 @@ public sealed class DownloadsDockPreviewPolishTests : IDisposable
         Texts.SetLanguage("ru");
         fixture.CallWindow("LocalizeInspectorMedia");
 
-        foreach (var (name, label) in new[] { ("InspectorPostTab", "Посты"), ("InspectorMediaTab", "Медиа"),
-            ("InspectorRepliesTab", Texts.T("detail.repliesLabel")) })
+        foreach (var (name, label) in new[] { ("InspectorPostTab", "Посты"), ("InspectorMediaTab", "Медиа") })
         {
             TabItem tab = fixture.Find<TabItem>(name);
             Assert.Equal(label, Assert.IsType<TextBlock>(tab.Header).Text);

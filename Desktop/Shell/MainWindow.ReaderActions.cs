@@ -41,7 +41,6 @@ public partial class MainWindow
     private void RefreshInspectorLocalActions(ThreadRow? singleThread)
     {
         bool single = singleThread != null;
-        InspectorLocalActions.IsVisible = single;
         bool ready = single && _restoreCompleted && !WorkspaceCommandBusy && !_selectionCommandRunning;
         string? reason = InspectorLocalActionReason(singleThread);
         bool canOpenLocal = ready && reason == null;

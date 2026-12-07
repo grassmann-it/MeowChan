@@ -32,6 +32,8 @@ internal static class DownloadsInspectorChecks
             var tiles = window.FindControl<InspectorMediaGrid>("InspectorMediaGrid")!;
             if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
             var previews = window.FindControl<TabControl>("InspectorPreviewTabs")!;
+            if (!window.FindControl<Control>("InspectorPreviewGrip")!.IsVisible)
+                SmokeActionClick.Execute(window.FindControl<Button>("InspectorPreviewCollapse")!);
             var recent = window.FindControl<InspectorRecentPostList>("InspectorRecentList")!;
             Require(previews.SelectedIndex == 0 && window.DownloadsDock.Plan is { IsVisible: false, ReservedHeight: 0 }
                 && inspector.IsVisualAncestorOf(recent), "The right Details panel must show Posts while the bottom dock stays hidden.");

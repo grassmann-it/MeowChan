@@ -172,7 +172,7 @@ public sealed class BottomDockTabStripPolishTests : IDisposable
         [
             new("thread", () => new Border { Name = "ThreadBody" }, titleKey: "bottomDock.tab.thread", badge: "1234"),
             new("media", () => new Border { Name = "MediaBody" }, titleKey: "bottomDock.tab.media", badge: "56"),
-            new("replies", () => new Border { Name = "RepliesBody" }, titleKey: "bottomDock.tab.replies", badge: "7")
+            new("post", () => new Border { Name = "PostBody" }, titleKey: "bottomDock.tab.post", badge: "7")
         ], "thread");
         Window window = new()
         {
@@ -274,7 +274,7 @@ public sealed class BottomDockTabStripPolishTests : IDisposable
             [
                 new("posts", () => new Border { Name = "PostsBody" }, title: "Posts", badge: "12"),
                 new("media", () => new Border { Name = "MediaBody" }, title: "Media", badge: "42"),
-                new("replies", () => new Border { Name = "RepliesBody" }, title: "Replies", badge: "7")
+                new("post", () => new Border { Name = "PostBody" }, title: "Post", badge: "7")
             ], "posts");
             Window window = new()
             {
