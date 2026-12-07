@@ -133,7 +133,9 @@ public partial class MainWindow
                 string cause = item is { FailureReason: null, HttpStatus: null, RequiresTargetConfirmation: false } && failure is not null
                     ? DiagnosticFailurePresentation.Short(failure, DiagnosticOperation.Media)
                     : WorkStatusFormatter.FormatCause(WorkStatusFormatter.ClassifyCause(item));
-                string? detail = item.RequiresTargetConfirmation ? Texts.T("work.guidance.confirmLocation") : item.Failure ?? failure?.Message;
+                string? detail = item.RequiresTargetConfirmation ? Texts.T("work.guidance.confirmLocation")
+                    : item.FailureReason == MediaWorkFailureReason.SourceRemoved ? Texts.T("work.guidance.sourceRemoved")
+                    : item.Failure ?? failure?.Message;
                 string name = item.OriginalFileName ?? Path.GetFileName(item.DestinationPath);
                 DateTimeOffset? failedAt = item.Status == MediaWorkStatus.Succeeded ? null : item.LastAttemptAt;
                 string source = ReaderExternalLink.Parse(item.DownloadUrl) is null ? thread.Url : item.DownloadUrl;

@@ -338,6 +338,7 @@ public static class SettingsTransfer
             DownloadAttemptsPerFile = source.DownloadAttemptsPerFile,
             DownloadFirstRetryMinutes = source.DownloadFirstRetryMinutes,
             DownloadLaterRetryMinutes = source.DownloadLaterRetryMinutes,
+            DownloadNotFoundRetries = source.DownloadNotFoundRetries,
             AutomaticUpdateChecks = source.AutomaticUpdateChecks,
             UpdateIntervalHours = source.UpdateIntervalHours,
             UpdateRetryMinutes = source.UpdateRetryMinutes,

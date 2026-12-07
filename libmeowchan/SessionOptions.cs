@@ -17,8 +17,11 @@ public sealed class SessionOptions
     public int DownloadAttemptsPerFile { get; init; } = DownloadRetryPolicy.AttemptsDefault;
     public int DownloadFirstRetryMinutes { get; init; } = DownloadRetryPolicy.FirstDelayDefault;
     public int DownloadLaterRetryMinutes { get; init; } = DownloadRetryPolicy.LaterDelayDefault;
+    /// <summary>Automatic confirmation retries after a media HTTP 404 or 410. Zero stops on the first response.</summary>
+    public int DownloadNotFoundRetries { get; init; } = DownloadRetryPolicy.NotFoundRetriesDefault;
 
-    internal DownloadRetryPolicy GetDownloadRetryPolicy() => new(DownloadAttemptsPerFile, DownloadFirstRetryMinutes, DownloadLaterRetryMinutes);
+    internal DownloadRetryPolicy GetDownloadRetryPolicy() =>
+        new(DownloadAttemptsPerFile, DownloadFirstRetryMinutes, DownloadLaterRetryMinutes, DownloadNotFoundRetries);
 
     public void Validate()
     {

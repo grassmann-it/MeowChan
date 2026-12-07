@@ -124,6 +124,8 @@ internal static class BuiltInCatalog
         ("downloads.protectionShort", "Media limit: {0} parallel", "Medienlimit: {0} parallel"),
         ("settings.downloadAttemptsPerFile", "Attempts per file", "Versuche pro Datei"),
         ("settings.downloadAttemptsPerFileHint", "Total attempts for automatic media retries, including the initial attempt. Changes apply from the next failure. Default: {0}. Range: {1}–{2}.", "Gesamtzahl der Versuche bei automatischer Wiederholung von Mediendownloads, einschließlich des ersten Versuchs. Änderungen gelten ab dem nächsten Fehler. Standard: {0}. Bereich: {1}–{2}."),
+        ("settings.downloadNotFoundRetries", "Retries after 404", "Versuche bei 404"),
+        ("settings.downloadNotFoundRetriesHint", "Automatic confirmation retries after a media file returns HTTP 404 or 410. Set to 0 to stop after the first response. Default {0}, range {1}–{2}.", "Automatische Bestätigungsversuche nach HTTP 404 oder 410 beim Mediendownload. Mit 0 endet der Download nach der ersten Antwort. Standard {0}, Bereich {1}–{2}."),
         ("settings.downloadFirstRetryMinutes", "Wait before first retry (minutes)", "Wartezeit bis zur ersten Wiederholung (Minuten)"),
         ("settings.downloadFirstRetryMinutesHint", "Wait after the first transient failure. Special rules for HTTP 404 and 429 still apply. Default: {0}. Range: {1}–{2}.", "Wartezeit nach dem ersten vorübergehenden Fehler. Sonderregeln für HTTP 404 und 429 gelten weiterhin. Standard: {0}. Bereich: {1}–{2}."),
         ("settings.downloadLaterRetryMinutes", "Wait before later retries (minutes)", "Wartezeit bis zu weiteren Wiederholungen (Minuten)"),

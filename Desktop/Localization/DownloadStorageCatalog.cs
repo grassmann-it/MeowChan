@@ -114,8 +114,8 @@ internal static class DownloadStorageCatalog
         ("media.badge.previewOnly", "Preview only", "Nur Vorschau"),
         ("media.provenance.previewOnly", "Preview only – original no longer available in archive", "Nur Vorschau – Original im Archiv nicht mehr verfügbar"),
         ("work.archivedOriginalMissing", "Original no longer available in archive", "Original im Archiv nicht mehr verfügbar"),
-        ("work.guidance.archivedOriginalMissing", "Original files in this archived thread are no longer available on the source (HTTP 404). No automatic retries are scheduled.", "Originaldateien in diesem archivierten Thread sind auf der Quelle nicht mehr verfügbar (HTTP 404). Automatische Wiederholungen werden nicht geplant."),
-        ("diagnostics.observed.archivedOriginalMissing", "Original no longer available in archive (HTTP 404); no automatic retry scheduled.", "Original im Archiv nicht mehr verfügbar (HTTP 404); keine automatische Wiederholung geplant."),
+        ("work.guidance.archivedOriginalMissing", "Original files in this archived thread are no longer available on the source (HTTP 404 or 410). Automatic retries have ended.", "Originaldateien in diesem archivierten Thread sind auf der Quelle nicht mehr verfügbar (HTTP 404 oder 410). Die automatischen Versuche sind beendet."),
+        ("diagnostics.observed.archivedOriginalMissing", "Original no longer available in archive (HTTP 404 or 410). Automatic retries have ended.", "Original im Archiv nicht mehr verfügbar (HTTP 404 oder 410). Die automatischen Versuche sind beendet."),
         ("diagnostics.archivedOriginalMissingSummary", "Original no longer available in archive ({0:N0})", "Original im Archiv nicht mehr verfügbar ({0:N0})"),
     ];
 }

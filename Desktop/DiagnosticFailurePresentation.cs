@@ -184,7 +184,9 @@ internal static class DiagnosticFailurePresentation
                 lines.Add(Texts.T("work.browserChallenge"));
                 continue;
             }
-            if (media.HttpStatus is int http)
+            if (media.FailureReason == MediaWorkFailureReason.SourceRemoved)
+                lines.Add(Texts.T("work.guidance.sourceRemoved"));
+            else if (media.HttpStatus is int http)
                 lines.Add(HttpEvidence(http, DiagnosticOperation.Media).Long);
             else if (media.FailureReason == null && (media.Failure != null || media.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired))
                 lines.Add(Texts.T("diagnostics.observed.unknown"));

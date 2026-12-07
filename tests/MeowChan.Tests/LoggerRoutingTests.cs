@@ -86,7 +86,10 @@ public sealed class LoggerRoutingTests
         Assert.Contains(firstSink.Events, entry => entry.MessageTemplate.Text.StartsWith("Saved verified media", StringComparison.Ordinal));
         Assert.Contains(firstSink.Events, entry => entry.MessageTemplate.Text.StartsWith("Updated bandwidth", StringComparison.Ordinal));
         Assert.DoesNotContain(firstSink.Events, entry => entry.Level >= LogEventLevel.Error);
-        Assert.Contains(secondSink.Events, entry => entry.MessageTemplate.Text == "Error downloading {DownloadUri}");
+        LogEvent warning = Assert.Single(secondSink.Events, entry => entry.MessageTemplate.Text.StartsWith("Media download failed for", StringComparison.Ordinal));
+        Assert.Equal(LogEventLevel.Warning, warning.Level);
+        Assert.Null(warning.Exception);
+        Assert.Equal(404, Assert.IsType<ScalarValue>(warning.Properties["HttpStatus"]).Value);
         Assert.DoesNotContain(secondSink.Events, entry => entry.MessageTemplate.Text.StartsWith("Saved verified media", StringComparison.Ordinal));
         Assert.Equal(0, firstSink.DisposeCount);
         Assert.Equal(0, secondSink.DisposeCount);

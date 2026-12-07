@@ -381,6 +381,7 @@ public sealed class TargetBudgetTests
         store.CommitMedia(previous);
         await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
         queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>("target-unavailable");
+        queue.SetDownloadRetryPolicy(DownloadRetryPolicy.Default with { NotFoundRetries = 3 });
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         lease.Admission.CompleteStartup();
         queue.ConfigureWorkState(store);

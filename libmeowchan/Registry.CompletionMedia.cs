@@ -64,13 +64,13 @@ internal readonly record struct CompletionMediaCounts(int ManualPending, int Una
     {
         if (row == null) return this;
         bool unsaved = row.Status is not (MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded);
-        bool archivedPermanentMissing = row.Status == MediaWorkStatus.Expired
-            && (row.FailureReason == MediaWorkFailureReason.ArchivedOriginalMissing
+        bool permanentlyMissing = row.Status == MediaWorkStatus.Expired
+            && (row.FailureReason is MediaWorkFailureReason.ArchivedOriginalMissing or MediaWorkFailureReason.SourceRemoved
                 || MeowChan.Storage.ArchivePreviewMedia.IsPreviewVariant(row.Variant));
         return new(ManualPending + (row.ManualAttempt && !row.RequiresTargetConfirmation ? sign : 0),
-            Unacceptable + (row.Status == MediaWorkStatus.NeedsIntervention || unsaved && row.HttpStatus != 404 ? sign : 0),
+            Unacceptable + (row.Status == MediaWorkStatus.NeedsIntervention || unsaved && row.HttpStatus is not (404 or 410) ? sign : 0),
             NonTerminal + (unsaved && row.Status != MediaWorkStatus.Expired ? sign : 0),
-            Unsaved + (unsaved && !archivedPermanentMissing ? sign : 0));
+            Unsaved + (unsaved && !permanentlyMissing ? sign : 0));
     }
 
     internal bool CanComplete(WorkIntent intent, DateTimeOffset? endObservedAt, DateTimeOffset now) =>

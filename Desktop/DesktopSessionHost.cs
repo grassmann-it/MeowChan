@@ -882,6 +882,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 DownloadAttemptsPerFile = candidate.DownloadAttemptsPerFile,
                 DownloadFirstRetryMinutes = candidate.DownloadFirstRetryMinutes,
                 DownloadLaterRetryMinutes = candidate.DownloadLaterRetryMinutes,
+                DownloadNotFoundRetries = candidate.DownloadNotFoundRetries,
                 BandwidthBytesPerSecond = candidate.BandwidthLimiter
             };
             await _registry.ApplyOptionsAdmittedAsync(options, candidate.SaveUrlsOnExit,
@@ -961,6 +962,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 DownloadAttemptsPerFile = candidate.DownloadAttemptsPerFile,
                 DownloadFirstRetryMinutes = candidate.DownloadFirstRetryMinutes,
                 DownloadLaterRetryMinutes = candidate.DownloadLaterRetryMinutes,
+                DownloadNotFoundRetries = candidate.DownloadNotFoundRetries,
                 BandwidthBytesPerSecond = candidate.BandwidthLimiter
             };
             await _registry.ApplyOptionsAdmittedAsync(options, candidate.SaveUrlsOnExit, () =>
