@@ -39,28 +39,41 @@ internal static class StatusDeepLinkChecks
         await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Sources, () => "page " + window.SelectedPage);
         SourcesPage sources = (SourcesPage)window.FindControl<ContentControl>("SourcesPageHost")!.Content!;
         Button[] actions = [sources.FindControl<Button>("SourcesMoreButton")!, sources.FindControl<Button>("SourcePluginMore")!];
+        Button direct = sources.FindControl<Button>("SourceDiagnosticsButton")!;
         TextBlock identityText = sources.FindControl<TextBlock>("SourceIdentity")!;
+        static bool Ready(Button button) => button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Bounds.Width > 0;
         await Program.WaitUntilAsync(() =>
         {
             if (sources.IsBusy) return false;
             if (identityText.Text?.Contains("4chan", StringComparison.Ordinal) != true) sources.SelectSource("4chan");
             return identityText.Text?.Contains("4chan", StringComparison.Ordinal) == true
-                && actions.Any(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
+                && (Ready(direct) || actions.Any(Ready));
         },
             () => "The Sources page shows no source identity: heading '" + sources.FindControl<TextBlock>("SourceHeading")!.Text + "'.");
         string identity = identityText.Text ?? string.Empty;
-        Button more = actions.Single(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
-        SmokeActionClick.Execute(more);
-        if (!window.DiagnosticsSegmentShown)
+        if (Ready(direct))
+            SmokeActionClick.Execute(direct);
+        else
         {
-            ContextMenu? menu = null;
-            await Program.WaitUntilAsync(() => (menu = window.OpenedPopups
-                .Where(popup => ReferenceEquals(popup.PlacementTarget, more))
-                .Select(popup => popup.Child).OfType<ContextMenu>().SingleOrDefault(candidate => candidate.IsOpen)) != null);
-            MenuItem diagnostics = menu!.Items.OfType<MenuItem>().Single(item =>
-                Equals(item.Tag, "navigation.diagnostics") || AutomationProperties.GetAutomationId(item) == "navigation.diagnostics");
-            Require(diagnostics.IsEffectivelyEnabled, "The Diagnostics entry in the source actions is disabled.");
-            SmokeActionClick.Execute(diagnostics);
+            Button more = actions.Single(Ready);
+            SmokeActionClick.Execute(more);
+            if (!window.DiagnosticsSegmentShown)
+            {
+                ContextMenu? menu = null;
+                await Program.WaitUntilAsync(() =>
+                {
+                    ContextMenu? pluginActions = sources.PluginManagement.PluginActionMenu;
+                    menu = pluginActions is { IsOpen: true } && ReferenceEquals(pluginActions.PlacementTarget, more)
+                        ? pluginActions
+                        : window.OpenedPopups.Where(popup => ReferenceEquals(popup.PlacementTarget, more))
+                            .Select(popup => popup.Child).OfType<ContextMenu>().SingleOrDefault(candidate => candidate.IsOpen);
+                    return menu != null;
+                }, () => $"Source actions for {identity} did not open on {more.Name}");
+                MenuItem diagnostics = menu!.Items.OfType<MenuItem>().Single(item =>
+                    Equals(item.Tag, "navigation.diagnostics") || AutomationProperties.GetAutomationId(item) == "navigation.diagnostics");
+                Require(diagnostics.IsEffectivelyEnabled, "The Diagnostics entry in the source actions is disabled.");
+                SmokeActionClick.Execute(diagnostics);
+            }
         }
         await Program.WaitUntilAsync(() => window.DiagnosticsSegmentShown,
             () => "segment " + window.StatusSegmentSelected + " page " + window.SelectedPage + ", sources busy " + sources.IsBusy);

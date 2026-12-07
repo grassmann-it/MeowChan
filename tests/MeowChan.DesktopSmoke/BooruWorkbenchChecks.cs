@@ -14,6 +14,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
@@ -110,7 +111,10 @@ internal static partial class BooruWorkbenchChecks
             Require(h.Search.Requests == 0 && h.Queue.Loads.Count == 0 && h.Watchers.Checks == 0,
                 "Opening the page made a provider, queue or check request.");
             Require(h.Watchers.Calls.All(call => call == "list"), "Opening the page did more than read the watcher list.");
-            Require(Text(page).Contains("Nothing is requested until you do."), "Idle state does not say that nothing is requested.");
+            WorkspaceEmptyState idle = Find<WorkspaceEmptyState>(page, "BooruNewTabState");
+            Require(idle.IsEffectivelyVisible && idle.Title == Texts.T("booru.empty.newTab.title", page.Model.Search.View.ProviderName)
+                && idle.Sentence?.Text == Texts.T("booru.empty.newTab.example", "cat blue_eyes"),
+                "A fresh tab must show its source and an example before the first search.");
             TextBox input = Find<TextBox>(page, BooruWorkbenchView.InputName);
             string searchNote = Texts.T("booru.ui.noFilterNote");
             Require(!Text(page).Contains(searchNote) && AutomationProperties.GetHelpText(input)!.Contains(searchNote)
@@ -205,9 +209,8 @@ internal static partial class BooruWorkbenchChecks
             Require(Math.Abs(actionBounds.Bottom - previewBounds.Bottom) <= 1 && Math.Abs(actionBounds.Height - 24) <= 1,
                 $"The action row does not meet the bottom of the preview: row={actionBounds}, preview={previewBounds}.");
             double priorRight = actionBounds.Left;
-            foreach ((string prefix, string label) in new[] { (BooruWorkbenchView.LoadPrefix, "Download"),
-                (BooruWorkbenchView.OpenPostPrefix, "Open post"), (BooruWorkbenchView.CopyLinkPrefix, "Copy link"),
-                ("BooruView:", Texts.T("booru.gallery.name")) })
+            foreach ((string prefix, string label) in new[] { (BooruWorkbenchView.LoadPrefix, Texts.T("booru.ui.result.short.load")),
+                ("BooruView:", CommandCatalog.Label("gallery.open")) })
             {
                 Button button = FindById<Button>(page, prefix + "101");
                 Rect bounds = SearchLayoutBounds(button, owner);
@@ -226,22 +229,15 @@ internal static partial class BooruWorkbenchChecks
 
             // ---- post link actions: canonical page only, explicit clicks, keyboard reachable --------------------------------
             Require(h.Links.Opened.Count == 0 && h.Links.Copied.Count == 0, "Showing results opened or copied a link.");
-            Button openPost = FindById<Button>(page, BooruWorkbenchView.OpenPostPrefix + "101");
-            Button copyPost = FindById<Button>(page, BooruWorkbenchView.CopyLinkPrefix + "101");
-            Require(!openPost.IsTabStop && !copyPost.IsTabStop, "The labeled actions should use the card menu for keyboard access.");
-            Require(AutomationProperties.GetName(openPost) == "Open post 101 in the browser"
-                && AutomationProperties.GetName(copyPost) == "Copy link of post 101", "The link buttons lack their automation names.");
-            Require((ToolTip.GetTip(openPost) as string)?.Contains("https://danbooru.donmai.us/posts/101", StringComparison.Ordinal) == true
-                && (ToolTip.GetTip(copyPost) as string)?.StartsWith("Copy link", StringComparison.Ordinal) == true, "The labeled link buttons lack their tooltips.");
             Require(!Text(page).Contains("Original available"), "The original status line is shown although the original is available.");
-            Click(openPost);
+            Border hit = FindById<Border>(page, "BooruResult:101");
+            await ClickLinkFromCardMenuAsync(BooruWorkbenchView.MenuOpenPost);
             await Program.WaitUntilAsync(() => h.Links.Opened.Count == 1, () => "open not requested");
             Require(h.Links.Opened[0] == "https://danbooru.donmai.us/posts/101", "The browser got another URL: " + h.Links.Opened[0]);
-            Click(copyPost);
+            await ClickLinkFromCardMenuAsync(BooruWorkbenchView.MenuCopyLink);
             await Program.WaitUntilAsync(() => h.Links.Copied.Count == 1 && Text(page).Contains("Link copied: https://danbooru.donmai.us/posts/101"),
                 () => "copy note missing");
             Require(h.Links.Copied[0] == "https://danbooru.donmai.us/posts/101", "The clipboard got another text: " + h.Links.Copied[0]);
-            Border hit = FindById<Border>(page, "BooruResult:101");
             await InvokeResultMenuAsync(hit, BooruWorkbenchView.MenuOpenPost, Key.F10, KeyModifiers.Shift);
             await Program.WaitUntilAsync(() => h.Links.Opened.Count == 2, () => "The keyboard menu did not open the post exactly once.");
             await InvokeResultMenuAsync(hit, BooruWorkbenchView.MenuCopyLink, Key.Apps, KeyModifiers.None);
@@ -251,6 +247,18 @@ internal static partial class BooruWorkbenchChecks
                 "A keyboard menu action reached a different post or ran more than once.");
             Require(h.Search.Requests == 1 && h.Queue.Loads.Count == 0, "A link action caused a provider or queue request.");
             Capture(owner, shots, "search-links-light");
+
+            async Task ClickLinkFromCardMenuAsync(string actionId)
+            {
+                using MediaNativeInput native = new(owner);
+                await native.RightClickAsync(hit, new Point(4, hit.Bounds.Height / 2));
+                await Program.WaitUntilAsync(() => hit.ContextMenu is { IsOpen: true });
+                MenuItem action = hit.ContextMenu!.Items.OfType<MenuItem>()
+                    .Single(item => AutomationProperties.GetAutomationId(item) == actionId);
+                string label = Texts.T(actionId == BooruWorkbenchView.MenuOpenPost ? "booru.media.openPost" : "booru.media.copyPost");
+                Require(action.IsEffectivelyEnabled && Equals(action.Header, label), "The card menu link action is unavailable: " + label);
+                await native.ClickAsync(action);
+            }
 
             // ---- I8: a source tag chip adds its tag to the search field, never a request -------------------------------
             Click(chips101[0]); // the field already holds two tags: refused and said, the field is unchanged

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import copy
 import datetime
+import fcntl
 import importlib.util
 import json
 import os
@@ -395,6 +396,19 @@ class MaterializationAndGateTests(unittest.TestCase):
         (gen / "before-upgrade" / "snapshot.json").write_text('{"version":1}\n', encoding="utf-8")
         shutil.copytree(src, work)
 
+        # The checked-in legacy tabs are all closable Danbooru tag tabs.
+        tabs_path = work / "booru-search-tabs.json"
+        legacy_tabs = runner.read_json_strict(tabs_path)
+        for tab in legacy_tabs["tabs"]:
+            draft = tab.pop("input")
+            tab["draft"] = {"kind": 1, "query": draft} if draft else {"kind": 0}
+            tab["sourceId"] = legacy_tabs["providerId"]
+            tab["instanceId"] = "default"
+        tabs_path.write_text(json.dumps({
+            "version": 3,
+            "state": {"activeIndex": legacy_tabs["activeIndex"], "tabs": legacy_tabs["tabs"]},
+        }) + "\n", encoding="utf-8")
+
         pid = "11111111-2222-3333-4444-555555555555"
         (work / "profile-identity.json").write_text(
             json.dumps({"schemaVersion": 1, "id": pid, "createdUtc": "2026-12-05T15:00:00.0000000+00:00"}) + "\n",
@@ -577,11 +591,12 @@ class MaterializationAndGateTests(unittest.TestCase):
     def test_gates_fail_closed_on_regressions(self) -> None:
         v113, v113_runs, early12, early12_runs, start1_sha = self._simulate_successful_upgrade()
 
-        # Regression 1: leftover lock file fails Gate 1
+        # A persistent empty inode is expected. An active lease must still fail Gate 1.
         lock_file = v113["workingProfile"] / ".meowchan-profile.lock"
-        lock_file.write_text("", encoding="utf-8")
-        self.assertFalse(runner.verify_gate_1_profile_migrated(v113, v113_runs, early12, early12_runs).passed)
-        lock_file.unlink()
+        with lock_file.open("wb") as active_lease:
+            fcntl.flock(active_lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertFalse(runner.verify_gate_1_profile_migrated(v113, v113_runs, early12, early12_runs).passed)
+        self.assertTrue(runner.verify_gate_1_profile_migrated(v113, v113_runs, early12, early12_runs).passed)
 
         # Regression 2: 24h not migrated to 72h fails Gate 2 & Gate 6
         e_settings_path = early12["profile"] / "settings.json"

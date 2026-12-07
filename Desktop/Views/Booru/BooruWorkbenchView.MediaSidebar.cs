@@ -596,7 +596,13 @@ internal sealed partial class BooruWorkbenchView
             ToolTip.SetTip(button, command.Tip);
             ToolTip.SetShowOnDisabled(button, true);
             button.Click += (_, _) => { if (SidebarResultIsCurrent(result)) result.Run(command.Action); };
-            if (command.WorkViewId is { } id) RegisterWorkViewAction(button, id, _sidebarWorkViewButtons);
+            string? workViewId = command.Action switch
+            {
+                ResultAction.Copy => "booru.panel.copy-link",
+                ResultAction.Open => "booru.panel.open",
+                _ => command.WorkViewId
+            };
+            if (workViewId != null) RegisterWorkViewAction(button, workViewId, _sidebarWorkViewButtons);
             string? shortLabel = command.Action switch
             {
                 ResultAction.Load => Texts.T("booru.ui.result.short.load"),

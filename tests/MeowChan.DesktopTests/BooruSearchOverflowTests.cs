@@ -234,7 +234,9 @@ public sealed class BooruSearchOverflowTests
         Settle(window);
         Border frame = Find<Border>(page, "BooruPreviewFrame:101");
         Control card = frame.GetVisualAncestors().OfType<Border>().First(item => item.Name == "BooruResult:101");
-        Assert.IsType<TextBlock>(frame.Child);
+        Panel placeholder = Assert.IsType<Panel>(frame.Child);
+        Assert.True(Assert.Single(placeholder.Children.OfType<TileLoadingSkeleton>()).IsLoading);
+        Assert.Equal(Texts.T("booru.ui.post.previewLoading"), Assert.Single(placeholder.Children.OfType<TextBlock>()).Text);
         BooruComponentDispatcher.WaitUntil(() => harness.Previews.Requests == 1, "the pending preview request");
         Assert.True(card.Focus(NavigationMethod.Tab));
         Assert.Same(card, window.FocusManager?.GetFocusedElement());

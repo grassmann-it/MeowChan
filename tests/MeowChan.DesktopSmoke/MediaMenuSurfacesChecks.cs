@@ -152,7 +152,7 @@ internal static class MediaMenuSurfacesChecks
         string several = Texts.T("media.menu.reason.severalSelected");
         Require(page.Grid.Selection.Count == 2 && inside.Items.OfType<MenuItem>().Any(item => item.Tag as string == "media.menu.note"),
             "A right-click inside the selection must keep it and say that the actions apply to it: selected " + page.Grid.Selection.Count);
-        foreach (string single in new[] { "media.open", "gallery.show-in-thread", "media.show-in-folder", "media.copy-path", "media.open-external", "media.details" })
+        foreach (string single in new[] { "gallery.open", "gallery.show-in-thread", "media.show-in-folder", "media.copy-path", "media.open-external", "media.details" })
             Require(Entry(single).Command?.CanExecute(null) != true && (AutomationProperties.GetHelpText(Entry(single)) ?? string.Empty).Contains(several),
                 "Inside a multi-selection the one-file entry " + single + " must say that it needs a single item: " + AutomationProperties.GetHelpText(Entry(single)));
         foreach (string whole in new[] { "favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original" })

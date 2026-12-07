@@ -215,8 +215,3 @@ public sealed partial class ActionToolBar
         UpdateLabelNeeds(widths, _labelMoreWidth);
         LayoutRevision++;
         return true;
-    }
-
-    private (Control Item, int CompactFrom)[]? _labelItems;
-    private (Control Item, int CompactFrom)[]? _appliedLabelItems;
-}

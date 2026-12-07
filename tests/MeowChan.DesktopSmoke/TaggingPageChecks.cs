@@ -133,6 +133,7 @@ internal static class TaggingPageChecks
                 CommandLabel("tagging.mark-skipped"),
                 (TaggingCommands.GroupMenu, Texts.T("tagging.page.group.assign")),
                 CommandLabel("gallery.open"),
+                CommandLabel("media.similar.find"),
                 CommandLabel("gallery.show-in-thread"),
                 CommandLabel("tagging.show-in-media"),
                 CommandLabel("media.show-in-folder"),

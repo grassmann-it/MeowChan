@@ -74,11 +74,15 @@ internal static partial class BooruWorkbenchChecks
                 string prefix = "toolbar-" + theme.Key.ToString()!.ToLowerInvariant();
                 window.RequestedThemeVariant = theme;
                 Texts.SetLanguage("en");
-                await ResizeAsync(1380);
+                await ResizeAsync(1920);
                 picker.SelectedItem = e926;
                 input.Text = "landscape rating:s";
                 await SettleAsync(window);
                 CheckRow(picker, mode, input, submit, overflow);
+                Require(input.Bounds.Width >= 320, "The wide search row did not reserve 320 DIP for the query.");
+                await ResizeAsync(1380);
+                CheckRow(picker, input, submit, overflow);
+                Require(!mode.IsEffectivelyVisible, "The mode must move into Filter before the field gets narrower.");
                 Require(input.Bounds.Width >= 320 && overflow.IsEffectivelyVisible
                     && AutomationProperties.GetName(overflow) == Texts.T("booru.toolbar.filterActive"),
                     "The e926 filter lost its active rating.");
@@ -104,15 +108,13 @@ internal static partial class BooruWorkbenchChecks
                 {
                     input.Text = width == 760 ? string.Empty : "landscape rating:s";
                     await ResizeAsync(width);
-                    bool showMode = width >= 640;
-                    if (showMode) CheckRow(picker, mode, input, submit, overflow);
-                    else CheckRow(picker, input, submit, overflow);
-                    Require(input.Bounds.Width >= 160 && mode.IsEffectivelyVisible == showMode,
+                    CheckRow(picker, input, submit, overflow);
+                    Require(input.Bounds.Width >= 160 && !mode.IsEffectivelyVisible,
                         "The Booru search row did not preserve the input and the expected search mode control.");
                     Require(overflow.Focus(NavigationMethod.Tab), "The overflow button could not take keyboard focus.");
                     menu.ShowAt(overflow);
                     await Program.WaitUntilAsync(() => menu.IsOpen);
-                    Require(menu.Items.OfType<MenuItem>().Any(item => Equals(item.Header, Texts.T("booru.ui.mode.tags"))) == !showMode,
+                    Require(menu.Items.OfType<MenuItem>().Any(item => Equals(item.Header, Texts.T("booru.ui.mode.tags"))),
                         "The filter must offer mode choices when the picker is hidden.");
                     if (width == 760)
                         Require(!menu.Items.OfType<MenuItem>().Any(item => ((string?)AutomationProperties.GetAutomationId(item)) == "booru.search.download-all"),
@@ -148,7 +150,7 @@ internal static partial class BooruWorkbenchChecks
 
                 Texts.SetLanguage("en");
                 picker.SelectedItem = e926;
-                await ResizeAsync(1380);
+                await ResizeAsync(1920);
                 CheckRow(picker, mode, input, submit, overflow);
                 Require(overflow.IsEffectivelyVisible && !cancel.IsEffectivelyVisible && input.Bounds.Width >= 320,
                     "The wide toolbar did not recover after resizing and canceling.");

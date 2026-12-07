@@ -810,6 +810,11 @@ internal static class ReaderUxChecks
 
         async Task ToggleFromMenuAsync(string labelKey)
         {
+            var favorite = page.FindControl<ArchiveThreadFavoriteButton>("ArchiveCurrentThreadFavorite")!;
+            bool marked = labelKey == "archive.threadFavorite.remove";
+            await Program.WaitUntilAsync(() => favorite.DataContext is ArchiveThreadRow row
+                && row.ThreadFavorite == marked && row.CanToggleThreadFavorite,
+                () => $"Thread favorite state has not settled to {marked} for {id}");
             bool underMore = bar.OverflowHost?.Children.Contains(threadMenu) == true;
             if (underMore) bar.More!.IsChecked = true;
             await Program.WaitUntilAsync(() => GalleryActionIsReachable(threadMenu));
