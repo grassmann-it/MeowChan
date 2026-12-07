@@ -272,6 +272,8 @@ internal sealed partial class BooruWorkbenchView
 
             _view._previous.Width = _view._next.Width = h;
             _view._pager.Spacing = ToolbarGap;
+            BooruSearchView result = _view._model.Search.View;
+            _view.RenderResultPosition(result, compact);
             double counter = NaturalCounterWidth();
             _view._postCounter.Width = counter;
             bool gallery = _view._postCounter.IsVisible;
@@ -281,23 +283,22 @@ internal sealed partial class BooruWorkbenchView
                 _view._position.Width = Math.Max(h, slots.Navigation - 2 * h - 2 * ToolbarGap - counter - pageGap);
             else
             {
-                // ⏮ ‹ [n] of N › ⋯ (compact ‹ [n]/N › ⋯): the buttons are squares, "of N" is as wide as the highest page in this
+                // ⏮ ‹ [n] of N › [⋯] (compact ‹ [n]/N › [⋯]): "of N" is as wide as the highest page in this
                 // language, the field takes the rest, so the slot keeps its width whatever the page.
                 bool first = !compact;
                 PageSteps steps = _view._inlineSteps;
                 steps.First.Width = _view._position.Width = h;
                 double total = NaturalTotalWidth(compact);
                 steps.Total.Width = total;
-                int buttons = first ? 4 : 3;
+                int buttons = 2 + (first ? 1 : 0) + (_view._position.IsVisible ? 1 : 0);
                 double gaps = (buttons + 1) * ToolbarGap;
                 steps.Number.Width = Math.Max(36, slots.Navigation - buttons * h - total - gaps);
                 // The tier is decided here, not when the result renders: a resize alone turns ⏮ and "of N" on or off.
                 steps.First.IsVisible = first && steps.Number.IsVisible;
-                PresentPageTotal(steps, _view._model.Search.View, compact, menu: false);
+                PresentPageTotal(steps, result, compact, menu: false);
             }
             if (_view._positionLabel.Icon is IconGlyph chevron)
                 chevron.SlotSize = h <= 28 ? WorkspaceMetrics.ChevronCompact : WorkspaceMetrics.ChevronNormal;
-            _view.RenderResultPosition(_view._model.Search.View, compact);
         }
 
         private readonly record struct Slots(double Source, double Mode, double Submit, double Filter, double Navigation, double Chip,

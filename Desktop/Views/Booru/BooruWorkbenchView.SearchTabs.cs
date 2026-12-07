@@ -225,13 +225,13 @@ internal sealed partial class BooruWorkbenchView
 
     /// <summary>
     /// Empty results are a state in the viewport. Populated results say nothing under themselves: the load-filter and content-rule summary
-    /// heads the page menu and is the page menu's help text, the paused search stands in the notice band.
+    /// heads the page menu when present. The navigation keeps the status as help text, and a paused search uses the notice band.
     /// </summary>
     private void RenderBottomStatus(BooruSearchView view)
     {
         bool below = view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty && !_retry.IsVisible;
         bool empty = below && view.VisibleRows.IsEmpty;
-        bool paged = below && !empty && _position.IsVisible;
+        bool paged = below && !empty && _canPage;
         _emptySearchResults.IsVisible = empty;
         if (empty)
         {
@@ -259,7 +259,6 @@ internal sealed partial class BooruWorkbenchView
         WorkViewElement.SetStateVisible(_statusHost, !below && !searching && !newTab && !_disabledSourceHost.IsVisible);
         string? executed = ExecutedSearchText(view);
         _positionStatus = paged ? string.Join(Environment.NewLine, _statusText.Text, executed) : executed;
-        AutomationProperties.SetLiveSetting(_position, paged ? AutomationLiveSetting.Polite : AutomationLiveSetting.Off);
         RenderResultPosition(view, _compactResults);
     }
 

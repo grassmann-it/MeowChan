@@ -682,7 +682,6 @@
     "booru.ui.query.draftEmpty": "puste pole wyszukiwania",
     "booru.ui.page.jump": "Przejdź do strony",
     "booru.ui.page.loadMore": "Wczytaj więcej…",
-    "booru.ui.page.resultsPerPage": "Wyników na stronę",
     "booru.ui.page.providerLimit": "Bez konta liczba numerowanych stron dostępnych w {0} wynosi maksymalnie {1}.",
     "booru.toolbar.filter": "Filtr",
     "booru.toolbar.filterActive": "Aktywne filtry",

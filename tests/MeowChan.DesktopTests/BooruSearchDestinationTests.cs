@@ -360,9 +360,9 @@ public sealed class BooruSearchDestinationTests
                     // No result line under the hits; the notice band takes no room without a notice.
                     Assert.False(band.IsVisible);
                     Button position = Named<Button>("BooruResultPosition");
-                    Assert.True(position.IsEffectivelyVisible);
+                    Control status = position.IsEffectivelyVisible ? position : pager;
                     Assert.Contains(BooruText.SearchStatus(page.Model.Search.View, false),
-                        Assert.IsType<string>(ToolTip.GetTip(position)));
+                        Assert.IsType<string>(ToolTip.GetTip(status)));
                     AssertAligned(gap, InPage(search).Top - InPage(tabs).Bottom);
                     AssertAligned(InPage(search).Top, InPage(resultTools).Top);
                     Assert.True(InPage(search).Right <= InPage(resultTools).Left);

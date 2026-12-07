@@ -674,7 +674,6 @@
     "booru.ui.query.draftEmpty": "campo de búsqueda vacío",
     "booru.ui.page.jump": "Ir a la página",
     "booru.ui.page.loadMore": "Cargar más …",
-    "booru.ui.page.resultsPerPage": "Resultados por página",
     "booru.ui.page.providerLimit": "Sin cuenta, {0} permite consultar hasta {1} páginas numeradas.",
     "booru.toolbar.filter": "Filtro",
     "booru.toolbar.filterActive": "Filtros activos",

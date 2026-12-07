@@ -661,7 +661,6 @@
     "booru.ui.query.draftEmpty": "搜索框为空",
     "booru.ui.page.jump": "跳转到指定页",
     "booru.ui.page.loadMore": "加载更多…",
-    "booru.ui.page.resultsPerPage": "每页结果数",
     "booru.ui.page.providerLimit": "未登录时，{0} 最多允许按页码访问 {1} 页。",
     "booru.toolbar.filter": "筛选",
     "booru.toolbar.filterActive": "已启用筛选",

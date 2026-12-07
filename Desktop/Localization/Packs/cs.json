@@ -683,7 +683,6 @@
     "booru.ui.query.draftEmpty": "prázdné vyhledávací pole",
     "booru.ui.page.jump": "Přejít na stránku",
     "booru.ui.page.loadMore": "Načíst další …",
-    "booru.ui.page.resultsPerPage": "Výsledků na stránku",
     "booru.ui.page.providerLimit": "Bez účtu umožňuje {0} načíst nejvýše {1} číslovaných stránek.",
     "booru.toolbar.filter": "Filtr",
     "booru.toolbar.filterActive": "Aktivní filtry",

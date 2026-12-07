@@ -661,7 +661,6 @@
     "booru.ui.query.draftEmpty": "검색 필드가 비어 있음",
     "booru.ui.page.jump": "지정한 페이지로 이동",
     "booru.ui.page.loadMore": "더 불러오기…",
-    "booru.ui.page.resultsPerPage": "페이지당 결과 수",
     "booru.ui.page.providerLimit": "{0}에서 계정 없이 번호로 조회할 수 있는 페이지는 최대 {1}개입니다.",
     "booru.toolbar.filter": "필터",
     "booru.toolbar.filterActive": "적용된 필터",

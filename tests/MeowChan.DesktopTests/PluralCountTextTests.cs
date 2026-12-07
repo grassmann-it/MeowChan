@@ -198,17 +198,17 @@ public sealed class PluralCountTextTests : IDisposable
     }
 
     [Theory]
-    [InlineData("en", 1, 1, "Results per page", "Search limits (pages: 1, results per page: 1).")]
-    [InlineData("en", 1, 2, "Results per page", "Search limits (pages: 1, results per page: 2).")]
-    [InlineData("en", 2, 1, "Results per page", "Search limits (pages: 2, results per page: 1).")]
-    [InlineData("de", 1, 1, "Ergebnisse pro Seite", "Suchlimits (Seiten: 1, Treffer pro Seite: 1).")]
-    [InlineData("de", 1, 2, "Ergebnisse pro Seite", "Suchlimits (Seiten: 1, Treffer pro Seite: 2).")]
-    [InlineData("de", 2, 1, "Ergebnisse pro Seite", "Suchlimits (Seiten: 2, Treffer pro Seite: 1).")]
+    [InlineData("en", 1, 1, "Booru posts per page", "Search limits (pages: 1, results per page: 1).")]
+    [InlineData("en", 1, 2, "Booru posts per page", "Search limits (pages: 1, results per page: 2).")]
+    [InlineData("en", 2, 1, "Booru posts per page", "Search limits (pages: 2, results per page: 1).")]
+    [InlineData("de", 1, 1, "Booru-Posts je Seite", "Suchlimits (Seiten: 1, Treffer pro Seite: 1).")]
+    [InlineData("de", 1, 2, "Booru-Posts je Seite", "Suchlimits (Seiten: 1, Treffer pro Seite: 2).")]
+    [InlineData("de", 2, 1, "Booru-Posts je Seite", "Suchlimits (Seiten: 2, Treffer pro Seite: 1).")]
     public void BooruPageSizeLabelAndLimitMessageHandleSinglePagesAndResults(string code, int pages, int results,
         string pageSizeLabel, string limit)
     {
         Texts.SetLanguage(code);
-        Assert.Equal(pageSizeLabel, Texts.T("booru.ui.page.resultsPerPage"));
+        Assert.Equal(pageSizeLabel, Texts.T("settings.booru.searchPostsPerPage"));
         Assert.StartsWith(limit, Texts.T("booru.ui.page.limit", pages, results), StringComparison.Ordinal);
     }
 

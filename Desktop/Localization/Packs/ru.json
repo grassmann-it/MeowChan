@@ -684,7 +684,6 @@
     "booru.ui.query.draftEmpty": "пустое поле поиска",
     "booru.ui.page.jump": "Перейти на страницу",
     "booru.ui.page.loadMore": "Загрузить ещё…",
-    "booru.ui.page.resultsPerPage": "Результатов на странице",
     "booru.ui.page.providerLimit": "Число нумерованных страниц, доступных в {0} без учётной записи, ограничено значением {1}.",
     "booru.toolbar.filter": "Фильтр",
     "booru.toolbar.filterActive": "Активные фильтры",

@@ -32,6 +32,7 @@ public partial class SettingsEditor
     public int BooruSearchPostsPerPageMaximum => Config.BooruSearchPostsPerPageMaximum;
     public string BooruSearchPostsPerPageLabel => Texts.T("settings.booru.searchPostsPerPage");
     public string BooruSearchPostsPerPageHint => Texts.T("settings.booru.searchPostsPerPage.hint") + " "
+        + Texts.T("settings.booruList.default", Config.BooruSearchPostsPerPageDefault) + " "
         + Texts.T("settings.reader.range", BooruSearchPostsPerPageMinimum, BooruSearchPostsPerPageMaximum);
     public string BooruSearchPostsPerPageHelp => FieldHelp(nameof(BooruSearchPostsPerPageInput), BooruSearchPostsPerPageHint);
 

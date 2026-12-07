@@ -162,14 +162,11 @@ internal static partial class BooruWorkbenchChecks
             string text = Text(page);
             await SettleAsync(owner);
             Require(text.Contains("Post #101", StringComparison.Ordinal), "Result card lacks the post number.");
-            Flyout firstPager = OpenPageFlyout(page);
-            Control pager = (Control)firstPager.Content!;
             Require(AutomationProperties.GetName(FindById<Button>(page, BooruWorkbenchView.NextName)) == Texts.T("booru.toolbar.loadMorePage")
                     && !FindById<TextBlock>(page, "BooruPageTotal").IsVisible,
                 "The pager did not offer to load more when the last page was unknown.");
-            Require(Equals(FindById<ComboBox>(pager, "BooruResultsPerPage").SelectedItem, searchView.PagerLimits.PostsPerPage),
-                "The page-size picker did not show the effective page size.");
-            firstPager.Hide();
+            Require(!FindById<Button>(page, "BooruResultPosition").IsEffectivelyVisible && searchView.PagerLimits.PostsPerPage == 20,
+                "The unfiltered first page should use the default page size and omit the empty page menu.");
             // Astra W112-69 B, high finding 2: compact visible facts, full accessible facts, and source provenance on the tag group.
             TextBlock details = FindById<TextBlock>(page, BooruWorkbenchView.DetailsPrefix + "101");
             string[] facts = details.Text!.Split(" · ", StringSplitOptions.None);
@@ -935,14 +932,16 @@ internal static partial class BooruWorkbenchChecks
     {
         await SettleAsync(owner);
         string summary = BooruText.SearchStatus(page.Model.Search.View, paused: false);
-        Require(Controls(page).OfType<TextBlock>().Count(block => block.IsEffectivelyVisible && block.Text == summary) == 1,
-            "The search result summary must be exposed exactly once.");
+        Control navigation = FindById<Control>(page, "BooruResultNavigation");
+        Require(AutomationProperties.GetHelpText(navigation)?.Contains(summary, StringComparison.Ordinal) == true
+            && !Controls(page).OfType<TextBlock>().Any(block => block.IsEffectivelyVisible && block.Text == summary),
+            "The search result summary must be available from the navigation without a separate visible line.");
         Button previous = FindById<Button>(page, BooruWorkbenchView.PreviousName);
         Button next = FindById<Button>(page, BooruWorkbenchView.NextName);
         Button info = FindById<Button>(page, "BooruResultPosition");
         Button first = FindById<Button>(page, "BooruFirstPage");
         TextBox number = FindById<TextBox>(page, "BooruPageNumber");
-        Rect left = SearchLayoutBounds(previous, owner), right = SearchLayoutBounds(next, owner), label = SearchLayoutBounds(info, owner);
+        Rect left = SearchLayoutBounds(previous, owner), right = SearchLayoutBounds(next, owner);
         Rect field = SearchLayoutBounds(number, owner);
         bool hasFirst = first.IsEffectivelyVisible;
         Rect start = hasFirst ? SearchLayoutBounds(first, owner) : left;
@@ -950,14 +949,14 @@ internal static partial class BooruWorkbenchChecks
         Rect search = SearchLayoutBounds(Find<Control>(page, "BooruSearchToolbar"), owner);
         Rect tools = SearchLayoutBounds(Find<Control>(page, "BooruResultSlots"), owner);
         Rect viewport = SearchLayoutBounds(Find<ScrollViewer>(page, "BooruResultScroll"), owner);
-        // r27, list: ⏮ ‹ [n] (of N) › ⋯ in one row with 6 DIP gaps.
+        // List: ⏮ ‹ [n] (of N) › in one row with 6 DIP gaps.
         Require(left.Size == new Size(WorkspaceMetrics.InputHeight, WorkspaceMetrics.InputHeight) && right.Size == left.Size
-            && Math.Abs(left.Center.Y - right.Center.Y) <= 1 && Math.Abs(label.Center.Y - left.Center.Y) <= 1
+            && Math.Abs(left.Center.Y - right.Center.Y) <= 1 && !info.IsEffectivelyVisible
             && Math.Abs(field.Center.Y - left.Center.Y) <= 1 && Math.Abs(field.Left - left.Right - 6) <= 1 && right.Left >= field.Right + 5
-            && Math.Abs(label.Left - right.Right - 6) <= 1 && (!hasFirst || Math.Abs(left.Left - start.Right - 6) <= 1)
+            && (!hasFirst || Math.Abs(left.Left - start.Right - 6) <= 1)
             && Math.Abs(tools.Center.Y - search.Center.Y) <= 1 && tools.Left >= search.Right && Math.Abs(start.Left - tools.Left) <= 1
             && Math.Abs(viewport.Top - search.Bottom - 8) <= 2 && !FindById<Control>(page, BooruWorkbenchView.NoticeBandName).IsVisible,
-            $"The pager is misaligned or a line stands under the results: first={start}, previous={left}, field={field}, options={label}, next={right}, search={search}, tools={tools}, viewport={viewport}");
+            $"The pager is misaligned or a line stands under the results: first={start}, previous={left}, field={field}, next={right}, search={search}, tools={tools}, viewport={viewport}");
     }
 
     private static Rect SearchLayoutBounds(Control control, Window owner)
@@ -998,14 +997,6 @@ internal static partial class BooruWorkbenchChecks
             && AutomationProperties.GetHelpText(create)?.Contains(reason, StringComparison.Ordinal) == true,
             "The disabled Watch action did not explain " + reasonKey);
         menu.Hide();
-    }
-
-    private static Flyout OpenPageFlyout(BooruPage page)
-    {
-        Button anchor = FindById<Button>(page, "BooruResultPosition");
-        Flyout flyout = (Flyout)anchor.Flyout!;
-        flyout.ShowAt(anchor);
-        return flyout;
     }
 
     private static MenuFlyout OpenFilter(BooruPage page)

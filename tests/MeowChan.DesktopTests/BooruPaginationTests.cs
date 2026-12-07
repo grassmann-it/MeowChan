@@ -60,7 +60,8 @@ public sealed class BooruPaginationTests
             Rect pagerBounds = Bounds(pager);
             Assert.True(new Rect(window.ClientSize).Contains(pagerBounds));
             Assert.InRange(Bounds(hits).Top - pagerBounds.Bottom, 7, 9);
-            foreach (Button button in new[] { previous, position, next })
+            Assert.False(position.IsEffectivelyVisible);
+            foreach (Button button in new[] { previous, next })
             {
                 Assert.True(button.IsEffectivelyVisible && pagerBounds.Contains(Bounds(button)));
                 Assert.True(button.Focusable && button.IsTabStop);
@@ -76,7 +77,7 @@ public sealed class BooruPaginationTests
 
             TextBox input = Find<TextBox>(BooruWorkbenchView.InputName);
             input.Text = "dog";
-            // r27: list and grid carry the page controls inline ("⏮ ‹ [n] of N › ⋯"); the menu keeps results per page and the summary.
+            // The page controls are inline. An unfiltered first page has no page menu.
             TextBox number = Find<TextBox>("BooruPageNumber");
             TextBlock total = Find<TextBlock>("BooruPageTotal");
             Button first = Find<Button>("BooruFirstPage");
@@ -86,12 +87,7 @@ public sealed class BooruPaginationTests
             // The last page is unknown: no "of N", and › says "Load more".
             Assert.False(total.IsVisible);
             Assert.Equal(Texts.T("booru.toolbar.loadMorePage"), AutomationProperties.GetName(next));
-            Flyout flyout = OpenPager(window, page);
-            ComboBox size = InPager<ComboBox>(flyout, "BooruResultsPerPage");
-            Assert.Equal(20, size.SelectedItem);
-            Assert.False(InPager<StackPanel>(flyout, "BooruMenuPageSteps").IsVisible);
-            flyout.Hide();
-            Layout();
+            Assert.Equal(20, Assert.Single(harness.Search.SearchLimits));
 
             Assert.True(number.Focus());
             number.Text = "13";
@@ -121,6 +117,18 @@ public sealed class BooruPaginationTests
             Layout();
             Assert.Equal(new[] { ("cat", 1), ("cat", 9), ("cat", 8), ("cat", 2) }, harness.Search.Searches);
             Assert.Equal("2", number.Text);
+            if (!first.IsEffectivelyVisible)
+            {
+                Flyout flyout = OpenPager(window, page);
+                Assert.False(InPager<StackPanel>(flyout, "BooruMenuPageSteps").IsVisible);
+                Button firstChoice = InPager<Button>(flyout, "BooruFirstPageChoice");
+                Assert.True(firstChoice.IsEffectivelyVisible && firstChoice.IsEnabled);
+                firstChoice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Layout();
+                Assert.Equal(("cat", 1), harness.Search.Searches.Last());
+                Assert.False(flyout.IsOpen);
+                Assert.False(position.IsEffectivelyVisible);
+            }
 
             T Find<T>(string id) where T : Control => page.GetVisualDescendants().OfType<T>()
                 .Single(control => AutomationProperties.GetAutomationId(control) == id);
@@ -157,11 +165,6 @@ public sealed class BooruPaginationTests
         using BooruPage booru = new(harness.Services, [harness.Services, services]);
         Config profile = new() { BooruSearchPages = 5, BooruSearchPostsPerPage = 20 };
         booru.Model.Search.ReadPagerLimits = () => new(profile.BooruSearchPages, profile.BooruSearchPostsPerPage);
-        booru.View.SavePageSizeAsync = size =>
-        {
-            profile.BooruSearchPostsPerPage = size;
-            return Task.CompletedTask;
-        };
         Window window = new() { Content = booru, Width = 960, Height = 720 };
         try
         {
@@ -172,13 +175,8 @@ public sealed class BooruPaginationTests
             BooruComponentDispatcher.Wait(booru.Model.Search.SubmitAsync());
             Layout();
 
-            Flyout flyout = OpenPager(window, booru);
             TextBox number = Find<TextBox>("BooruPageNumber");
-            ComboBox size = InPager<ComboBox>(flyout, "BooruResultsPerPage");
-            Assert.Equal(10, size.SelectedItem);
-            Assert.Equal(Enumerable.Range(Config.BooruSearchPostsPerPageMinimum, 10), size.Items.OfType<int>());
-            flyout.Hide();
-            Layout();
+            Assert.Equal(new BooruPagerLimits(2, 10), booru.Model.Search.View.PagerLimits);
             Assert.True(number.Focus());
             number.Text = "3";
             PressEnter(number);
@@ -197,19 +195,14 @@ public sealed class BooruPaginationTests
             Assert.Equal(new[] { ("cat", 1), ("cat", 2) }, bounded.Searches);
             Assert.Equal(new[] { 10, 10 }, bounded.SearchLimits);
             Assert.False(Find<Button>(BooruWorkbenchView.NextName).IsEnabled);
-            OpenPager(window, booru);
-            Assert.Equal(10, size.SelectedItem);
-            Assert.Empty(PagerButtons(flyout).Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled));
-            flyout.Hide();
+            Assert.Equal(new BooruPagerLimits(2, 10), booru.Model.Search.View.PagerLimits);
 
             booru.ShowQuery("dog");
             BooruComponentDispatcher.Wait(booru.Model.Search.SubmitAsync());
             Layout();
             Assert.Equal(("dog", 1), bounded.Searches.Last());
             Assert.Equal(8, bounded.SearchLimits.Last());
-            OpenPager(window, booru);
-            Assert.Equal(8, size.SelectedItem);
-            flyout.Hide();
+            Assert.Equal(new BooruPagerLimits(1, 8), booru.Model.Search.View.PagerLimits);
             Assert.False(Find<Button>(BooruWorkbenchView.NextName).IsEnabled);
             Assert.Empty(harness.Search.Searches);
 
@@ -217,10 +210,7 @@ public sealed class BooruPaginationTests
                 Rows: [new(post.Post, null)], MaximumPage: 5, PostsPerPage: 20);
             booru.View.SearchTabs.RestoreTargets(new(0, [saved]));
             Layout();
-            OpenPager(window, booru);
-            Assert.Equal(10, size.SelectedItem);
-            flyout.Hide();
-            Layout();
+            Assert.Equal(new BooruPagerLimits(2, 10), booru.Model.Search.View.PagerLimits);
             Assert.True(number.Focus());
             number.Text = "3";
             PressEnter(number);
@@ -237,22 +227,23 @@ public sealed class BooruPaginationTests
             Assert.Equal(10, bounded.SearchLimits.Last());
             Layout();
 
-            // The picker saves the profile and restarts the executed query, even with an unsent edit.
+            // A settings change leaves the open search and its draft intact. Submitting the draft uses the new limit.
             BooruComponentDispatcher.Wait(booru.Model.Search.GoToPageAsync(2));
             Find<TextBox>(BooruWorkbenchView.InputName).Text = "fox";
+            profile.BooruSearchPostsPerPage = 6;
             Layout();
-            OpenPager(window, booru);
-            size.SelectedItem = 6;
-            Layout();
-            Assert.False(flyout.IsOpen);
-            Assert.Equal(6, profile.BooruSearchPostsPerPage);
-            Assert.Equal(new[] { 10, 10, 8, 10, 10, 6 }, bounded.SearchLimits);
-            Assert.Equal(("cat", 1), bounded.Searches.Last());
+            Assert.Equal(("cat", 2), bounded.Searches.Last());
             Assert.Equal("fox", booru.Model.Search.View.Input);
-            Assert.Null(booru.Model.Search.View.LastResultPage);
+            Assert.Equal(new[] { 10, 10, 8, 10, 10 }, bounded.SearchLimits);
+            Assert.Equal(new BooruPagerLimits(2, 10), booru.Model.Search.View.PagerLimits);
 
-            OpenPager(window, booru);
-            Assert.Equal(6, size.SelectedItem);
+            BooruComponentDispatcher.Wait(booru.Model.Search.SubmitAsync());
+            Layout();
+            Assert.Equal(new[] { 10, 10, 8, 10, 10, 6 }, bounded.SearchLimits);
+            Assert.Equal(("fox", 1), bounded.Searches.Last());
+            Assert.Equal("fox", booru.Model.Search.View.Input);
+            Assert.False(booru.Model.Search.View.HasNextPage);
+            Assert.Equal(new BooruPagerLimits(1, 6), booru.Model.Search.View.PagerLimits);
             Assert.Equal(6, bounded.Searches.Count);
         }
         finally { window.Close(); }
@@ -531,6 +522,7 @@ public sealed class BooruPaginationTests
             // Gallery: the row-2 arrows turn posts, so the page controls are in the page menu; the last page is unknown, so › loads more.
             Flyout pager = OpenPager(window, page);
             Assert.True(InPager<StackPanel>(pager, "BooruMenuPageSteps").IsVisible);
+            Assert.Empty(Assert.IsAssignableFrom<Control>(pager.Content).GetLogicalDescendants().OfType<ComboBox>());
             Button more = InPager<Button>(pager, "BooruMenuNextPage");
             Assert.Equal(Texts.T("booru.toolbar.loadMorePage"), AutomationProperties.GetName(more));
             Assert.False(InPager<Button>(pager, "BooruMenuFirstPage").IsEnabled);
@@ -652,11 +644,12 @@ public sealed class BooruPaginationTests
             Button options = SidePanelDesignTests.ById<Button>(page, "BooruResultPosition");
             TextBox number = SidePanelDesignTests.ById<TextBox>(page, "BooruPageNumber");
             Control slot = SidePanelDesignTests.ById<Control>(page, "BooruNavigationSlot");
-            // ⏮ ‹ [n] › ⋯ in this order, inside the fixed navigation slot.
-            Control[] row = [first, previous, number, next, options];
+            // ⏮ ‹ [n] › in this order, inside the fixed navigation slot.
+            Control[] row = [first, previous, number, next];
+            Assert.False(options.IsEffectivelyVisible);
             Assert.All(row, control => Assert.True(control.IsEffectivelyVisible, control.Name));
             for (int i = 1; i < row.Length; i++) Assert.True(Bounds(row[i - 1]).Right <= Bounds(row[i]).Left + 0.5, row[i].Name);
-            Assert.True(Bounds(options).Right <= Bounds(slot).Right + 0.5);
+            Assert.True(Bounds(next).Right <= Bounds(slot).Right + 0.5);
             Assert.False(first.IsEnabled);
             Assert.False(previous.IsEnabled);
             Assert.True(next.IsEnabled);
@@ -668,6 +661,7 @@ public sealed class BooruPaginationTests
             WaitForPage(3);
             Assert.Equal("3", number.Text);
             Assert.True(first.IsEnabled && previous.IsEnabled && next.IsEnabled);
+            Assert.False(options.IsEffectivelyVisible);
 
             Click(next);
             WaitForPage(4);
@@ -799,9 +793,6 @@ public sealed class BooruPaginationTests
 
     private static void PressEnter(TextBox box) =>
         box.RaiseEvent(new KeyEventArgs { Key = Key.Enter, RoutedEvent = InputElement.KeyDownEvent });
-
-    private static IEnumerable<Button> PagerButtons(Flyout flyout) =>
-        ((Control)flyout.Content!).GetLogicalDescendants().OfType<Button>();
 
     private static T InPager<T>(Flyout flyout, string id) where T : Control =>
         Assert.Single(Assert.IsAssignableFrom<Control>(flyout.Content).GetLogicalDescendants().OfType<T>(),

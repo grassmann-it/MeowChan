@@ -39,7 +39,6 @@ internal static class BooruUiCatalog
         ("booru.ui.post.sent", "Requested post #{0}", "Angefragter Post #{0}"),
         ("booru.ui.page.jump", "Go to page", "Gehe zu Seite"),
         ("booru.ui.page.loadMore", "Load more …", "Weitere laden …"),
-        ("booru.ui.page.resultsPerPage", "Results per page", "Ergebnisse pro Seite"),
         ("booru.ui.page.providerLimit", "Without an account, the highest page number on {0} is {1}.", "{0} erlaubt ohne Konto höchstens {1} nummerierte Seiten."),
         ("booru.ui.page.previous", "Previous page", "Vorherige Seite"),
         ("booru.ui.page.next", "Next page", "Nächste Seite"),
