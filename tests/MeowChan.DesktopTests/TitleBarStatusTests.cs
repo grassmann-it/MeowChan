@@ -12,6 +12,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
+using MeowChan.Desktop.Theming;
 using MeowChan.DesktopTests.Support;
 using MeowChan.Persistence;
 
@@ -29,7 +30,7 @@ public sealed class TitleBarStatusTests : IDisposable
     [Theory]
     [InlineData(2, 100)]
     [InlineData(1.5, 125)]
-    public void RowGraphsAndCountersFollowTheRenderedRateLines(double scale, int textPercent) =>
+    public void RowGraphsAndCountersAlignAndStayFixedAsCountsChange(double scale, int textPercent) =>
         DownloadWindowFixture.Run(async fixture =>
         {
             MainWindow window = fixture.Window;
@@ -55,6 +56,8 @@ public sealed class TitleBarStatusTests : IDisposable
             using var readCap = SetCapital(read);
             using var downWordCap = SetCapital(downWord);
             using var readWordCap = SetCapital(readWord);
+            using var upRate = fixture.Find<TextBlock>("TransferUploadLabel").SetValue(TextBlock.TextProperty, "0 B/s", BindingPriority.Animation);
+            using var writeRate = fixture.Find<TextBlock>("TransferDiskLabel").SetValue(TextBlock.TextProperty, "0 B/s", BindingPriority.Animation);
             downloadIcon.Foreground = problemIcon.Foreground = Brushes.White;
             downloadCount.Foreground = problemCount.Foreground = Brushes.White;
             foreach (IoGraph graph in new[] { network, disk })
@@ -92,6 +95,43 @@ public sealed class TitleBarStatusTests : IDisposable
                 var (points, _) = graph.Layout(graph.Bounds.Size);
                 AssertNear(capital.Top, Bounds(graph).Top + points[^1].Y, graph.Name + " cap height");
                 AssertNear(capital.Bottom, Bounds(graph).Top + points[0].Y, graph.Name + " sample at zero");
+            }
+
+            Assert.True(window.TryFindResource(DesignTokenKeys.LayoutSpaceIconText, out object? spacing));
+            double iconTextGap = Assert.IsType<double>(spacing);
+            var counters = new[] { (Count: downloadCount, Icon: downloadIcon), (Count: problemCount, Icon: problemIcon) }
+                .Select(pair => (pair.Count, pair.Icon, Slot: Bounds(pair.Count),
+                    CountInk: Ink(pair.Count).Bounds, IconInk: Ink(pair.Icon).Bounds))
+                .ToArray();
+            Rect networkSlot = Bounds(network), diskSlot = Bounds(disk);
+            Assert.True(Bounds(fixture.Find<StackPanel>("TitleBarStatus")).Right <= networkSlot.Left);
+            AssertCounterPixels(frame);
+            foreach (var counter in counters) counter.Count.Opacity = counter.Icon.Opacity = 1;
+            foreach (int value in new[] { 9, 99, 999 })
+            {
+                downloadCount.SetCount(value);
+                problemCount.SetCount(value);
+                using WriteableBitmap updated = Frame();
+                AssertCounterPixels(updated);
+            }
+
+            void AssertCounterPixels(WriteableBitmap rendered)
+            {
+                Assert.Equal(networkSlot, Bounds(network));
+                Assert.Equal(diskSlot, Bounds(disk));
+                foreach (var counter in counters)
+                {
+                    Rect countSlot = Bounds(counter.Count), iconSlot = Bounds(counter.Icon);
+                    Assert.Equal(counter.Slot, countSlot);
+                    Assert.Equal(iconTextGap, iconSlot.Left - countSlot.Right, 6);
+                    Rect countInk = IconInkProbe.Measure(rendered, countSlot, scale, background).Bounds;
+                    Rect iconInk = IconInkProbe.Measure(rendered, iconSlot, scale, background).Bounds;
+                    Assert.Equal(counter.IconInk, iconInk);
+                    Assert.InRange(Math.Abs(countInk.Right - counter.CountInk.Right), 0, 2 / scale);
+                    // Glyph bearings and antialiasing add a small inset to the spacing between slots.
+                    Assert.InRange(iconInk.Left - countInk.Right, iconTextGap - 1 / scale, iconTextGap + 4);
+                    if (counter.Count.Text.Length > 1) Assert.True(countInk.Left < counter.CountInk.Left);
+                }
             }
 
             IDisposable? SetCapital(TextBlock label)
@@ -155,7 +195,7 @@ public sealed class TitleBarStatusTests : IDisposable
             Assert.Equal(0.55, ((Control)problems.Content!).Opacity);
             Assert.True(BoundsIn(status, header).Right <= BoundsIn(rates, header).Left);
             Rect initialActive = BoundsIn(active, header), initialProblems = BoundsIn(problems, header), initialRates = BoundsIn(rates, header);
-            foreach (int count in new[] { 1, 999, 1000, 0 })
+            foreach (int count in new[] { 1, 9, 99, 999, 1000, 0 })
             {
                 activeCount.SetCount(count);
                 problemCount.SetCount(count);
@@ -255,7 +295,11 @@ public sealed class TitleBarStatusTests : IDisposable
                 AssertBadgeTip(button, tip);
                 Assert.Equal(value, count.Text);
                 StackPanel content = Assert.IsType<StackPanel>(button.Content);
-                AssertBadgeGeometry(button, content.Children[0], count);
+                Assert.Same(count, content.Children[0]);
+                Control icon = Assert.IsType<ContentControl>(content.Children[1]);
+                Assert.Equal(WorkspaceMetrics.IconCompact, BoundsIn(icon, window).Width);
+                Assert.True(button.TryFindResource(DesignTokenKeys.LayoutSpaceIconText, out object? spacing));
+                AssertBadgeGeometry(button, count, icon, Assert.IsType<double>(spacing));
             }
 
             void AssertBadgeTip(Button button, string tip)
@@ -271,15 +315,16 @@ public sealed class TitleBarStatusTests : IDisposable
                 IconLabel content = Assert.IsType<IconLabel>(button.Content);
                 Assert.Equal(value, content.Text);
                 Assert.Contains(content.Label.FontFeatures!, feature => feature.Tag == "tnum");
-                AssertBadgeGeometry(button, content.Children[0], content.Label);
+                Control icon = content.Children[0];
+                Assert.Equal(WorkspaceMetrics.IconCompact, BoundsIn(icon, window).Width);
+                AssertBadgeGeometry(button, icon, content.Label, WorkspaceMetrics.IconTextGapCompact);
             }
 
-            void AssertBadgeGeometry(Button button, Control iconControl, Control labelControl)
+            void AssertBadgeGeometry(Button button, Control leftControl, Control rightControl, double gap)
             {
-                Rect icon = BoundsIn(iconControl, window), label = BoundsIn(labelControl, window);
-                Assert.Equal(WorkspaceMetrics.IconCompact, icon.Width);
-                Assert.InRange(Math.Abs(label.Left - icon.Right - WorkspaceMetrics.IconTextGapCompact), 0, 1);
-                Assert.InRange(Math.Abs(icon.Center.Y - label.Center.Y), 0, 1);
+                Rect left = BoundsIn(leftControl, window), right = BoundsIn(rightControl, window);
+                Assert.InRange(Math.Abs(right.Left - left.Right - gap), 0, 1);
+                Assert.InRange(Math.Abs(left.Center.Y - right.Center.Y), 0, 1);
                 Assert.True(new Rect(header.Bounds.Size).Inflate(1).Contains(BoundsIn(button, header)));
             }
 

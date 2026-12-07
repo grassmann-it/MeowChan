@@ -47,20 +47,20 @@
                                         UseLayoutRounding="False" TextOptions.BaselinePixelAlignment="Unaligned">
                                 <Button x:Name="TitleBarActiveDownloads" Classes="subtle header-graph" MinWidth="0"
                                         ToolTip.ShowOnDisabled="True" Click="OnDownloadsNavigationClick">
-                                    <StackPanel x:Name="TitleBarDownloadBadge" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}"
+                                    <StackPanel x:Name="TitleBarDownloadBadge" Orientation="Horizontal" Spacing="{DynamicResource Workspace.Layout.Space.IconText}"
                                                 Opacity="0.55" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
-                                        <ContentControl x:Name="TitleBarDownloadIcon" VerticalAlignment="Center" />
                                         <controls:TitleBarCount x:Name="TitleBarDownloadCount" FontFamily="{DynamicResource Workspace.Font.UI}"
                                                                 FontSize="{DynamicResource Workspace.Text.Caption}" VerticalAlignment="Center" />
+                                        <ContentControl x:Name="TitleBarDownloadIcon" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
                                 <Button x:Name="TitleBarProblems" Classes="subtle header-graph" MinWidth="0"
                                         ToolTip.ShowOnDisabled="True" Click="OnTitleBarProblemsClick">
-                                    <StackPanel x:Name="TitleBarProblemBadge" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}"
+                                    <StackPanel x:Name="TitleBarProblemBadge" Orientation="Horizontal" Spacing="{DynamicResource Workspace.Layout.Space.IconText}"
                                                 Opacity="0.55" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
-                                        <ContentControl x:Name="TitleBarProblemIcon" VerticalAlignment="Center" />
                                         <controls:TitleBarCount x:Name="TitleBarProblemCount" FontFamily="{DynamicResource Workspace.Font.UI}"
                                                                 FontSize="{DynamicResource Workspace.Text.Caption}" VerticalAlignment="Center" />
+                                        <ContentControl x:Name="TitleBarProblemIcon" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
                                 <Button x:Name="TitleBarStorageProgress" Classes="subtle header-graph" MinWidth="0" IsVisible="False"
