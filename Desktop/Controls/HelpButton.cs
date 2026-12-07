@@ -7,7 +7,7 @@ using MeowChan.Desktop.Localization;
 namespace MeowChan.Desktop.Controls;
 
 /// <summary>
-/// HB1: the one help button of the workspace. A flat 32 dip square (<c>help-round</c> in WorkspaceStyles.axaml: no outline at rest, the
+/// HB1: the one help button of the workspace. A flat 32 dip high control (<c>help-round</c> in WorkspaceStyles.axaml: no outline at rest, the
 /// rounded hover pill of the other icon buttons) with the drawn plain question mark (<see cref="WorkspaceIcons.Help"/>) and no text, never a
 /// font glyph and never a circled icon (UX review: the "?" in a circle was ugly). The class name is historical. It opens a <see cref="HelpPopover"/> with the structured text of <see cref="HelpKey"/>
 /// (<c>&lt;key&gt;.title</c>, <c>.p1..</c>, <c>.li1..</c>; see <see cref="HelpContent.FromKeys"/>) or of <see cref="Source"/>.
@@ -20,6 +20,8 @@ public sealed class HelpButton : Button
     protected override Type StyleKeyOverride => typeof(Button);
 
     public static readonly StyledProperty<string?> HelpKeyProperty = AvaloniaProperty.Register<HelpButton, string?>(nameof(HelpKey));
+    public static readonly StyledProperty<bool> ShowFlyoutChevronProperty =
+        AvaloniaProperty.Register<HelpButton, bool>(nameof(ShowFlyoutChevron));
 
     private readonly HelpPopover _popover = new();
     private string? _helpTextOverride;
@@ -35,6 +37,9 @@ public sealed class HelpButton : Button
 
     /// <summary>The catalog prefix of the popover text (<c>help.stats</c> reads <c>help.stats.title</c>, <c>help.stats.p1</c> ...).</summary>
     public string? HelpKey { get => GetValue(HelpKeyProperty); set => SetValue(HelpKeyProperty, value); }
+
+    /// <summary>Shows a compact chevron beside the help icon.</summary>
+    public bool ShowFlyoutChevron { get => GetValue(ShowFlyoutChevronProperty); set => SetValue(ShowFlyoutChevronProperty, value); }
 
     /// <summary>Content built in code instead of from <see cref="HelpKey"/> (a text that depends on the state of the page); asked every time it is needed.</summary>
     internal Func<HelpContent>? Source { get => _source; set { _source = value; Refresh(); } }
@@ -72,6 +77,12 @@ public sealed class HelpButton : Button
     {
         base.OnPropertyChanged(change);
         if (change.Property == HelpKeyProperty) Refresh();
+        if (change.Property == ShowFlyoutChevronProperty)
+        {
+            Classes.Set("flyout-chevron", ShowFlyoutChevron);
+            Control icon = WorkspaceIcons.Create(WorkspaceIcons.Help);
+            Content = ShowFlyoutChevron ? WorkspaceIcons.WithFlyoutChevron(icon, compact: true) : icon;
+        }
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)

@@ -173,7 +173,7 @@
                 <StackPanel Spacing="{StaticResource Workspace.Space.8}" SizeChanged="OnSourcesSizeChanged">
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBlock x:Name="SourcesTitle" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
-                        <controls:HelpButton x:Name="StatisticsHelpButton" Grid.Column="1" HelpKey="help.stats" />
+                        <controls:HelpButton x:Name="StatisticsHelpButton" Grid.Column="1" HelpKey="help.stats" ShowFlyoutChevron="True" />
                     </Grid>
                     <TextBlock x:Name="SourcesEmpty" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
                     <controls:RowFocusDataGrid x:Name="StatisticsGrid" Classes="row-focus" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"

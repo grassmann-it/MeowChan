@@ -59,7 +59,7 @@ internal sealed partial class ThemeColorsDialog : Window
     private readonly Button _cancel = new() { Name = "ThemeColorsCancel" };
     private readonly Button _resetAll = new() { Name = "ThemeColorsResetAll" };
     // TH5: the help button beside the intro, and "Try in window" (only with a live-apply callback: the owner's palette runtime).
-    private readonly HelpButton _help = new() { Name = "ThemeColorsHelp", HelpKey = "help.themeColors", VerticalAlignment = VerticalAlignment.Top };
+    private readonly HelpButton _help = new() { Name = "ThemeColorsHelp", HelpKey = "help.themeColors", ShowFlyoutChevron = true, VerticalAlignment = VerticalAlignment.Top };
     private readonly CheckBox _try = new() { Name = "ThemeColorsTry" };
     private readonly ThemeTrialSession? _trial;
     private readonly ThemeFontCollection? _fonts;

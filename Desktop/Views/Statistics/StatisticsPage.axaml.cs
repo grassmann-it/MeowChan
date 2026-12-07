@@ -153,7 +153,7 @@ public partial class StatisticsPage : UserControl, IDisposable
         SourcesEmpty.Text = Texts.T("stats.sources.empty");
         StatisticsHelpButton.HelpTextOverride = Texts.T("stats.footnote");
         ResetStatisticsButton.Content = Texts.T("stats.reset");
-        CommandBindings.EnsureIconBeforeText(ResetStatisticsButton, "rotate-ccw");
+        CommandBindings.EnsureIconBeforeText(ResetStatisticsButton, "rotate-ccw", opensMenu: true);
         CommandBindings.BindExisting(ResetStatisticsButton, StatisticsRowMenu.Reset);
         string resetTip = CommandBindings.Tooltip(StatisticsRowMenu.Reset);
         ToolTip.SetTip(ResetStatisticsButton, resetTip);

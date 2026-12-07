@@ -143,9 +143,11 @@ public partial class SourcesPage
             Button? button = null;
             if (action.Label is { } label)
             {
+                var buttonLabel = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
                 button = new Button
                 {
-                    Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap },
+                    Content = action.Next == PluginNextAction.ApproveSdkTransition
+                        ? WorkspaceIcons.WithFlyoutChevron(buttonLabel) : buttonLabel,
                     VerticalAlignment = VerticalAlignment.Center,
                     MaxWidth = 180,
                     Tag = action.Id

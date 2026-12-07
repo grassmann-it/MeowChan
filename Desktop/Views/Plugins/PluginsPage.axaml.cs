@@ -237,7 +237,7 @@ public partial class PluginsPage : UserControl, IDisposable
         {
             Button button = C<Button>(name);
             if (key is "plugins.refresh" or "plugins.folder" or "plugins.back" or "plugins.save" or "plugins.discard" or "plugins.edit" or "plugins.build" or "plugins.cancel" or "plugins.probe")
-                CommandBindings.ApplyLabeled(button, key, Texts.T(key));
+                CommandBindings.ApplyLabeled(button, key, Texts.T(key), describe: null, opensMenu: key == "plugins.discard");
             else { button.Content = Texts.T(key); AutomationProperties.SetName(button, Texts.T(key)); }
         }
         // Actions that carried a word only: catalog icons before the (still string) label.

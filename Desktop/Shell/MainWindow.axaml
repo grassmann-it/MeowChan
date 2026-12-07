@@ -325,12 +325,13 @@
                                                 </StackPanel>
                                             </Flyout>
                                         </Button.Flyout>
-                                        <StackPanel x:Name="DownloadFilterButtonContent" Classes="command-icon-label" Orientation="Horizontal"
+                                        <StackPanel x:Name="DownloadFilterButtonContent" Orientation="Horizontal" Spacing="{DynamicResource Workspace.Layout.Space.IconText}"
                                                     VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
                                             <TextBlock x:Name="DownloadFilterButtonLabel" VerticalAlignment="Center" />
                                             <Border x:Name="DownloadFilterBadge" Classes="chip-badge chip-compact" IsVisible="False" VerticalAlignment="Center">
                                                 <TextBlock x:Name="DownloadFilterBadgeText" Classes="chip-label tnum" VerticalAlignment="Center" />
                                             </Border>
+                                            <controls:IconGlyph Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.Chevron}" />
                                         </StackPanel>
                                     </Button>
                                     <Button x:Name="CopyListUrlsButton" AutomationProperties.AutomationId="CopyListUrlsButton"
@@ -660,7 +661,8 @@
                                         <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorMediaTabLabel" /></TabItem.Header>
                                     </TabItem>
                                 </TabControl>
-                                <Button x:Name="InspectorMediaSettings" Grid.Column="1" Classes="ghost icon-square" VerticalAlignment="Top" Margin="0,0,4,0">
+                                <Button x:Name="InspectorMediaSettings" Grid.Column="1" Classes="ghost icon-square" VerticalAlignment="Top"
+                                        Width="{DynamicResource Workspace.Size.IconFlyout}" Margin="0,0,4,0">
                                     <Button.Flyout>
                                         <Flyout Placement="TopEdgeAlignedRight" FlyoutPresenterClasses="workspace-popover"
                                                 Opening="OnInspectorMediaSettingsOpening" Opened="OnInspectorMediaSettingsOpened" Closed="OnInspectorMediaSettingsClosed">

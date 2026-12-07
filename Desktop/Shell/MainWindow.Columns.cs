@@ -22,7 +22,7 @@ public partial class MainWindow
     private void LocalizeDownloadsColumnsButton()
     {
         if (!_workspaceInitialized) return;
-        CommandBindings.Apply(DownloadsColumnsButton, "table.choose-columns", iconWithLabel: true);
+        CommandBindings.Apply(DownloadsColumnsButton, "table.choose-columns", iconWithLabel: true, opensMenu: true);
     }
 
     private void ToggleDownloadColumns() => ToggleDownloadColumns(anchor: null);

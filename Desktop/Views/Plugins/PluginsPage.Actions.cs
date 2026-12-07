@@ -182,9 +182,9 @@ public partial class PluginsPage
         BindAction("PluginEnabled", entry.Activation?.Enabled == true ? "plugins.disable" : "plugins.enable");
         BindAction("PluginSelectCandidate", "plugins.select-candidate");
         BindAction("PluginRollback", "plugins.rollback");
-        BindAction("PluginWatches", "plugins.watches");
-        if (this.FindControl<Button>("PluginSettingsAction") != null) BindAction("PluginSettingsAction", "plugins.show-settings");
         PluginEntryPresentation view = ListPresentation(entry);
+        BindAction("PluginWatches", "plugins.watches", opensMenu: view.Sources.Count > 1);
+        if (this.FindControl<Button>("PluginSettingsAction") != null) BindAction("PluginSettingsAction", "plugins.show-settings");
         // One primary action at a time: the repair review or SDK transition outranks a plain build choice,
         // and a disabled plugin already pointing at this build asks for Enable rather than a redundant build selection.
         Button selectCandidate = C<Button>("PluginSelectCandidate");
@@ -192,7 +192,7 @@ public partial class PluginsPage
             && (entry.Activation?.Enabled == true || !view.IsSelectedCandidate || entry.SavedBuildDraft != null || view.IsRollbackPinned);
         Button sdkTransition = C<Button>("PluginApproveSdkTransition");
         sdkTransition.Content = Texts.T("plugins.sdkTransition.action");
-        CommandBindings.EnsureIconBeforeText(sdkTransition, "check"); // The same icon the Sources page gives its copy of this action.
+        CommandBindings.EnsureIconBeforeText(sdkTransition, "check", opensMenu: true);
         sdkTransition.IsVisible = view.HasAutomaticSdkTransition && !view.NeedsRepairReview;
         sdkTransition.IsEnabled = view.HasAutomaticSdkTransition && CanUseLists();
         AutomationProperties.SetName(sdkTransition, Texts.T("plugins.sdkTransition.action"));
@@ -231,13 +231,13 @@ public partial class PluginsPage
             AutomationProperties.SetName(hint, hint.Text);
         }
 
-        void BindAction(string controlName, string id)
+        void BindAction(string controlName, string id, bool opensMenu = false)
         {
             Button button = C<Button>(controlName);
             var action = CapturePluginActionInvocation(id, target);
             string? reason = PluginActionUnavailableReason(action);
             button.Tag = action;
-            CommandBindings.ApplyLabeled(button, id, CommandCatalog.Label(id));
+            CommandBindings.ApplyLabeled(button, id, CommandCatalog.Label(id), describe: null, opensMenu: opensMenu);
             button.IsEnabled = reason == null;
             _actionReasons[controlName] = reason;
             AutomationProperties.SetHelpText(button, CommandBindings.Tooltip(id, reason) + " · " + Texts.T("plugins.lifecycleHint")

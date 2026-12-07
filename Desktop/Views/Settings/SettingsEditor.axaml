@@ -133,7 +133,7 @@
                     <Grid Classes="settings-section-header" Tag="settings.worker-budgets" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <controls:LabelHelpPanel Spacing="{StaticResource Workspace.Space.8}">
                             <TextBlock x:Name="SettingsWorkerBudgetsPageTitle" Text="{Binding StorageLimitsLabel}" Classes="section-title" TextWrapping="Wrap" />
-                            <controls:HelpButton x:Name="StorageLimitsHelpButton" HelpKey="help.limits" />
+                            <controls:HelpButton x:Name="StorageLimitsHelpButton" HelpKey="help.limits" ShowFlyoutChevron="True" />
                         </controls:LabelHelpPanel>
                         <Button x:Name="ResetWorkerBudgetsButton" Tag="settings.worker-budgets" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetWorkerBudgetsLabel}" ToolTip.Tip="{Binding ResetWorkerBudgetsLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
                     </Grid>
@@ -159,7 +159,7 @@
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
                                 <controls:LabelHelpPanel Spacing="{StaticResource Workspace.Space.8}">
                                     <TextBlock x:Name="WorkspaceModeFieldLabel" Text="{Binding WorkspaceModeLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                    <controls:HelpButton x:Name="WorkspaceModeHelpButton" HelpKey="help.workviews" />
+                                    <controls:HelpButton x:Name="WorkspaceModeHelpButton" HelpKey="help.workviews" ShowFlyoutChevron="True" />
                                 </controls:LabelHelpPanel>
                                 <TextBlock Text="{Binding ModeHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
@@ -212,10 +212,11 @@
                             </StackPanel>
                             <Grid Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                 <Button x:Name="AccentColorPickerButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=AccentColorFieldLabel}" AutomationProperties.Name="{Binding AccentColorButtonName}" AutomationProperties.HelpText="{Binding AccentColorHint}" IsEnabled="{Binding CanEditAccentColor}">
-                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                         <Border x:Name="AccentColorSwatch" Width="20" Height="20" BorderThickness="1" CornerRadius="{DynamicResource Workspace.Radius.Badge}" BorderBrush="{DynamicResource Workspace.ControlBorder}" VerticalAlignment="Center" />
                                         <TextBlock x:Name="AccentColorHexLabel" Grid.Column="1" Text="{Binding AccentColorHex}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                         <TextBlock Grid.Column="2" Text="{Binding AccentColorState}" Classes="muted" VerticalAlignment="Center" />
+                                        <controls:IconGlyph Grid.Column="3" Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.Chevron}" />
                                     </Grid>
                                 </Button>
                                 <Button x:Name="AccentColorResetButton" Grid.Column="1" VerticalAlignment="Center" Click="OnResetAccentColorClick" IsEnabled="{Binding CanResetAccentColor}" />
@@ -425,7 +426,7 @@
                     <StackPanel x:Name="FooterLayoutSection" Classes="settings-subsection" Spacing="{StaticResource Workspace.Space.4}">
                         <controls:LabelHelpPanel Spacing="{StaticResource Workspace.Space.8}">
                             <TextBlock x:Name="FooterLayoutHeading" Text="{Binding FooterLayoutLabel}" Classes="workspace-field-label" FontWeight="SemiBold" TextWrapping="Wrap" />
-                            <controls:HelpButton x:Name="FooterLayoutHelpButton" />
+                            <controls:HelpButton x:Name="FooterLayoutHelpButton" ShowFlyoutChevron="True" />
                         </controls:LabelHelpPanel>
                         <TextBlock Text="{Binding FooterLayoutHelp}" Classes="workspace-help" TextWrapping="Wrap" />
                     </StackPanel>
@@ -3921,7 +3922,7 @@
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <controls:LabelHelpPanel Spacing="{StaticResource Workspace.Space.8}">
                                 <TextBlock x:Name="BoardAdmissionWizardFieldLabel" Text="{Binding BoardAdmissionWizardLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <controls:HelpButton x:Name="BoardAdmissionHelpButton" HelpKey="help.admissionWizard" />
+                                <controls:HelpButton x:Name="BoardAdmissionHelpButton" HelpKey="help.admissionWizard" ShowFlyoutChevron="True" />
                             </controls:LabelHelpPanel>
                             </StackPanel>
                             <ToggleSwitch x:Name="BoardAdmissionWizardInput" IsChecked="{Binding ShowBoardAdmissionWizard, Mode=TwoWay}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=BoardAdmissionWizardFieldLabel}" AutomationProperties.Name="{Binding BoardAdmissionWizardLabel}" />
@@ -3998,7 +3999,7 @@
                         <controls:LabelHelpPanel Spacing="{StaticResource Workspace.Space.8}">
                             <TextBlock x:Name="SettingsStatisticsHeading" Text="{Binding StatisticsTitle}" Classes="workspace-field-label" FontWeight="SemiBold" TextWrapping="Wrap"
                                        ToolTip.Tip="{Binding StatisticsIntro}" AutomationProperties.HelpText="{Binding StatisticsIntro}" />
-                            <controls:HelpButton x:Name="StatisticsSettingsHelpButton" HelpKey="help.statsSettings" />
+                            <controls:HelpButton x:Name="StatisticsSettingsHelpButton" HelpKey="help.statsSettings" ShowFlyoutChevron="True" />
                         </controls:LabelHelpPanel>
                         <Border Classes="settings-divider">
                             <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
