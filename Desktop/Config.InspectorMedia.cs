@@ -10,6 +10,9 @@ public enum InspectorSplitMode { Auto, On, Off }
 [JsonConverter(typeof(InspectorDetailTabConverter))]
 public enum InspectorDetailTab { Info, Posts, Media, Last, Problems }
 
+[JsonConverter(typeof(DetailsDockSizeConverter))]
+public enum DetailsDockSize { Bar, Compact, Half, Large, Custom }
+
 public partial class Config
 {
     internal const int InspectorTileCountDefault = 48, InspectorTileCountMinimum = 6, InspectorTileCountMaximum = 240;
@@ -44,6 +47,34 @@ public partial class Config
         set => _downloadsInspectorDockWidth = double.IsFinite(value)
             ? Math.Clamp(value, DownloadsInspectorDockWidthMinimum, DownloadsInspectorDockWidthMaximum)
             : DownloadsInspectorDockWidthDefault;
+    }
+
+    internal const double DownloadsDetailsDockHeightDefault = 280, DownloadsDetailsDockHeightMaximum = 4096;
+    internal const int DownloadsDetailsListRowsDefault = 3, DownloadsDetailsListRowsMinimum = 2, DownloadsDetailsListRowsMaximum = 8;
+
+    private DetailsDockSize _downloadsDetailsDockSize = DetailsDockSize.Half;
+    private double _downloadsDetailsDockHeight = DownloadsDetailsDockHeightDefault;
+    private int _downloadsDetailsListRows = DownloadsDetailsListRowsDefault;
+
+    public DetailsDockSize DownloadsDetailsDockSize
+    {
+        get => _downloadsDetailsDockSize;
+        set => _downloadsDetailsDockSize = Enum.IsDefined(value) ? value : DetailsDockSize.Half;
+    }
+
+    [JsonConverter(typeof(DownloadsDetailsDockHeightConverter))]
+    public double DownloadsDetailsDockHeight
+    {
+        get => _downloadsDetailsDockHeight;
+        set => _downloadsDetailsDockHeight = double.IsFinite(value)
+            ? Math.Clamp(value, DetailsDockRules.CompactHeight, DownloadsDetailsDockHeightMaximum)
+            : DownloadsDetailsDockHeightDefault;
+    }
+
+    public int DownloadsDetailsListRows
+    {
+        get => _downloadsDetailsListRows;
+        set => _downloadsDetailsListRows = Math.Clamp(value, DownloadsDetailsListRowsMinimum, DownloadsDetailsListRowsMaximum);
     }
 
     public int InspectorPostLimit
@@ -167,5 +198,39 @@ internal sealed class InspectorDetailTabConverter : JsonConverter<InspectorDetai
     }
 
     public override void Write(Utf8JsonWriter writer, InspectorDetailTab value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.ToString());
+}
+
+internal sealed class DownloadsDetailsDockHeightConverter : JsonConverter<double>
+{
+    public override bool HandleNull => true;
+
+    public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetDouble(out double value))
+            return value;
+        reader.Skip();
+        return Config.DownloadsDetailsDockHeightDefault;
+    }
+
+    public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options) =>
+        writer.WriteNumberValue(value);
+}
+
+internal sealed class DetailsDockSizeConverter : JsonConverter<DetailsDockSize>
+{
+    public override bool HandleNull => true;
+
+    public override DetailsDockSize Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String && Enum.TryParse(reader.GetString(), ignoreCase: true, out DetailsDockSize size)
+            && Enum.IsDefined(size)) return size;
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value)
+            && Enum.IsDefined((DetailsDockSize)value)) return (DetailsDockSize)value;
+        reader.Skip();
+        return DetailsDockSize.Half;
+    }
+
+    public override void Write(Utf8JsonWriter writer, DetailsDockSize value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value.ToString());
 }

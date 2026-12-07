@@ -3315,6 +3315,9 @@ namespace MeowChan
                 GalleryThreadDockExpanded = GalleryThreadDockExpanded,
                 ArchiveSplitWidth = ArchiveSplitWidth,
                 DownloadsInspectorDockWidth = DownloadsInspectorDockWidth,
+                DownloadsDetailsDockSize = DownloadsDetailsDockSize,
+                DownloadsDetailsDockHeight = DownloadsDetailsDockHeight,
+                DownloadsDetailsListRows = DownloadsDetailsListRows,
                 ThreadPreviewPlacement = ThreadPreviewPlacement,
                 WindowWidth = WindowWidth,
                 WindowHeight = WindowHeight,
@@ -3763,6 +3766,9 @@ namespace MeowChan
             GalleryThreadDockExpanded = source.GalleryThreadDockExpanded;
             ArchiveSplitWidth = source.ArchiveSplitWidth;
             DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth;
+            DownloadsDetailsDockSize = source.DownloadsDetailsDockSize;
+            DownloadsDetailsDockHeight = source.DownloadsDetailsDockHeight;
+            DownloadsDetailsListRows = source.DownloadsDetailsListRows;
             ThreadPreviewPlacement = source.ThreadPreviewPlacement;
             WindowWidth = source.WindowWidth;
             WindowHeight = source.WindowHeight;
