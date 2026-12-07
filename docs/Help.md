@@ -4847,7 +4847,7 @@ give your own tag to the shown medium; a new name creates a local own tag. With 
 empty field the panel offers suggestion chips; hover a chip, or read its accessible
 name, for why it is offered: often used, recently used, from this thread, on nearby
 media, same file elsewhere, from the file name, from the thread title or source tag.
-Choosing a chip, or the number on it, gives or takes off that tag at once. Each
+Choosing a chip or pressing its displayed shortcut gives or takes off that tag at once. Each
 change is written to the tag store immediately, for the shown medium or the
 explicitly marked media described below.
 
@@ -4863,11 +4863,14 @@ or while the tag index is unavailable, shows the reason with a disabled field
 instead of writing to the previous medium.
 
 **Keys.** Alt+1 through Alt+9 (Control+1 through Control+9 on macOS) toggle the
-numbered suggestions by default, both in the tag field and in the suggestion strip.
+numbered suggestions by default. The suggestion heading shows the effective
+number shortcut, and any individually assigned shortcut appears on its chip.
 The letter shown on a chip also toggles it while focus is in the strip. On macOS,
-Option+number in the tag field goes to text input.
-Page Down and Page Up show the next or previous medium and keep the
-field focused; the counter reads “Medium 4 of 27” or “Medium 4 of at least 27” while
+Option+number in the tag field goes to text input. Use Option+number on the
+picture if Spaces uses Control+number. Some Linux window managers reserve
+Alt+number. Change the suggestion shortcuts in **Keyboard shortcuts** if needed.
+Page Down and Page Up show the next or previous medium and keep the current
+keyboard layer; the counter reads “Medium 4 of 27” or “Medium 4 of at least 27” while
 more threads are still being resolved. Ctrl+Enter (Command+Enter) adds the typed
 tag and moves to the next medium. Undo is the **Undo** button or Ctrl+Z
 (Command+Z); with text in the field Ctrl+Z edits that text instead. These
@@ -4888,9 +4891,15 @@ undo. Closing the panel ends the stack. The favorite/rating row above the field
 acts on the shown medium or all marked media. The gallery sidebar shows **Favorite**
 as a heart on narrow panels and adds the label when there is room. **1** through **5** set
 a rating and **0** removes it, as in Lightroom (**Shift+1** to **Shift+5** and **Shift+0** work too);
-**R** opens **Rate and tag**. In the tag field, digits and Shift+digits go to
-text input from the first character, according to your keyboard layout. While the
-tagging cards are shown, **1** to **5** choose a card when focus is outside the tag panel.
+**R** opens **Rate and tag** from the normal gallery view. Inside the Tags panel,
+Shift+0–5 uses the rating keys while the field is empty and the layout would type
+a non-digit. Ordinary digits and letters remain available for tag names.
+While tagging cards are shown, **1** to **5** choose an available card on the picture.
+
+Enter on the picture focuses the tag field. Escape closes suggestions, clears the
+draft, folds the thread section, and returns focus to the picture in successive
+steps. Escape on the picture closes the Tags panel. In a queue walk, Alt+Enter (Option+Return on macOS) skips the current medium from either layer. The shortcuts
+window (**F1**) shows the commands for each layer under **Tagging**.
 In the gallery **Fit** now uses **Ctrl+0** (or the number pad's 0) and **1:1** the
 number pad's 1, because the bare 0 and 1 belong to the rating.
 Ctrl+Z undoes the newest tag, favorite or rating change made through the panel.
@@ -4907,7 +4916,7 @@ or favorite by itself, and a favorite is not a tag.
   Click **Thread** or press Ctrl+T (Command+T) in the Tags sidebar to open the dock
   and focus **Add a thread tag** when available. Click a thread tag to remove it.
   Press Ctrl+T again to collapse the dock and return to the media tag field.
-  Escape in the dock clears a draft first, then collapses it. The profile remembers
+  Escape in the dock closes suggestions, clears a draft, then collapses the dock. The profile remembers
   whether the dock is expanded. Thread tags do not appear under **On this media file**.
 - **Source tags** come from a source such as Danbooru. They are not your own tags;
   choosing one creates a local own tag and gives it to this medium, and Danbooru is

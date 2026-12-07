@@ -62,15 +62,17 @@ public sealed class DockKeysK1Tests : IDisposable
         for (int number = 1; number <= QuickTagCommands.SuggestionCount; number++)
         {
             string id = QuickTagCommands.Suggestion(number);
-            Assert.Equal(platform == ShortcutPlatform.MacOS ? "⌃" + number : "Alt+" + number, bindings.Display(id));
+            Assert.Equal(platform == ShortcutPlatform.MacOS ? $"⌃{number} / ⌥{number}" : "Alt+" + number, bindings.Display(id));
             Assert.Contains(id, EffectiveShortcutBindings.YieldingDefaultCommandIds);
             Assert.True(EffectiveShortcutBindings.YieldsOn(id, platform), id);
-            ShortcutGesture gesture = Assert.Single(bindings.For(id));
-            Assert.Null(EffectiveShortcutBindings.InvalidReason(gesture, platform));
-            if (platform == ShortcutPlatform.MacOS)
+            foreach (ShortcutGesture gesture in bindings.For(id))
             {
-                KeyGesture resolved = gesture.Resolve(platform);
-                Assert.False(EffectiveShortcutBindings.IsMacSystemKey(resolved.Key, resolved.KeyModifiers), id);
+                Assert.Null(EffectiveShortcutBindings.InvalidReason(gesture, platform));
+                if (platform == ShortcutPlatform.MacOS)
+                {
+                    KeyGesture resolved = gesture.Resolve(platform);
+                    Assert.False(EffectiveShortcutBindings.IsMacSystemKey(resolved.Key, resolved.KeyModifiers), id);
+                }
             }
         }
     }
@@ -111,7 +113,7 @@ public sealed class DockKeysK1Tests : IDisposable
         EffectiveShortcutBindings defaults = EffectiveShortcutBindings.Build(null, platform);
         foreach ((string id, _, _, string owner) in NewK1Defaults.Append((QuickTagCommands.Suggestion(1), "Alt+1", "⌃1", "gallery.layout-menu")))
         {
-            ShortcutGesture gesture = Assert.Single(defaults.For(id));
+            ShortcutGesture gesture = QuickTagCommands.IsSuggestion(id) ? defaults.For(id)[0] : Assert.Single(defaults.For(id));
             ShortcutBindingsSection section = new ShortcutBindingsSection().Set(owner, [gesture]);
             string before = section.Raw.GetRawText();
 

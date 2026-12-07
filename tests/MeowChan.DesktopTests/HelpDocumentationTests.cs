@@ -279,7 +279,7 @@ public sealed class HelpDocumentationTests
         // Command/data contracts only; real host routing is pinned below without creating a gallery or tag store.
         string[] wired = [QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext, QuickTagCommands.CopyPrevious,
             QuickTagCommands.MarkNext, QuickTagCommands.MarkPrevious, QuickTagCommands.ThreadSection,
-            QuickTagCommands.Undo, QuickTagCommands.StampApply];
+            QuickTagCommands.Undo, QuickTagCommands.StampApply, QuickTagCommands.FocusField];
         Assert.Equal(wired.Concat(Enumerable.Range(1, QuickTagCommands.SuggestionCount).Select(QuickTagCommands.Suggestion)).Order(StringComparer.Ordinal),
             GalleryTagPanelCommands.Handled.Order(StringComparer.Ordinal));
         Assert.Empty(QuickTagCommands.AwaitingHandler);
@@ -311,7 +311,8 @@ public sealed class HelpDocumentationTests
         foreach (string phrase in new[]
         {
             "Ctrl+Shift+T (Command+Shift+T on macOS)", "Alt+1 through Alt+9 (Control+1 through Control+9 on macOS)", "Page Down and Page Up",
-            "On macOS, Option+number in the tag field goes to text input", "digits and Shift+digits go to text input from the first character",
+            "On macOS, Option+number in the tag field goes to text input", "Shift+0–5 uses the rating keys while the field is empty",
+            "Enter on the picture focuses the tag field", "Alt+Enter (Option+Return on macOS) skips",
             "Ctrl+Enter (Command+Enter)", "Ctrl+Z (Command+Z)", "Ctrl+T (Command+T)", "Shift+P switches to the post panel"
         })
             Assert.Contains(phrase, panel, StringComparison.Ordinal);

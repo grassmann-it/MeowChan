@@ -32,6 +32,8 @@ public static class QuickTagCommands
     public static string Suggestion(int number) => number is >= 1 and <= SuggestionCount
         ? "tags.quick.suggestion-" + number : throw new ArgumentOutOfRangeException(nameof(number));
 
+    internal static bool IsSuggestion(string id) => id.StartsWith("tags.quick.suggestion-", StringComparison.Ordinal);
+
     public static IReadOnlyList<string> All { get; } = Array.AsReadOnly(
         new[] { Next, Previous, CommitNext, CopyPrevious, MarkNext, MarkPrevious, ThreadSection, Undo, StampApply, FocusField }
             .Concat(Enumerable.Range(1, SuggestionCount).Select(Suggestion)).ToArray());

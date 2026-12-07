@@ -25,6 +25,9 @@ internal static class TagKeyScope
         "gallery.show-in-thread", "media.rating.edit", "media.details", "media.sidebar.info", "media.queue.add", "media.similar.find"
     };
 
+    internal static bool UsesGalleryPicture(string id) => id != "gallery.open" && !BlockedInScope.Contains(id)
+        && EffectiveShortcutBindings.ExecutionContexts(id).Contains("gallery", StringComparer.Ordinal);
+
     internal static bool FieldRatingOrPlaybackKey(KeyEventArgs key, bool empty, bool listOpen) =>
         empty && !listOpen && key.KeyModifiers == KeyModifiers.Shift
         && (key.Key == Key.Space || (key.Key is >= Key.D0 and <= Key.D5 || key.Key is >= Key.NumPad0 and <= Key.NumPad5)
@@ -69,7 +72,7 @@ internal static class TagKeyScope
         }
 
         QuickTagFocus focus = inField ? QuickTagFocus.Field : QuickTagFocus.Other;
-        if (QuickTagKeys.RouteCommand(key, focus, listOpen, fieldEmpty, navigation, bindings, context) is { Action: not QuickTagKeyAction.None } route)
+        if (QuickTagKeys.RouteCommand(key, focus, listOpen, fieldEmpty, navigation, bindings, context, picture: picture && navigation) is { Action: not QuickTagKeyAction.None } route)
             return new(TagKeyAction.QuickTag, Route: route);
         if (!picture) return new(TagKeyAction.Surface);
         if (navigation && bindings.Matches(key, QuickTagCommands.FocusField, WalkContext))
@@ -80,20 +83,20 @@ internal static class TagKeyScope
         return new(TagKeyAction.PassToGallery);
     }
 
-    internal static IReadOnlyList<ShortcutGesture> RatingGestures(int stars, ShortcutPlatform platform, string? context, bool shifted)
+    internal static IReadOnlyList<ShortcutGesture> RatingGestures(int stars, EffectiveShortcutBindings bindings, string? context, bool shifted)
     {
         string id = stars == 0 ? "media.rating.clear" : "media.rating.set-" + stars;
-        EffectiveShortcutBindings bindings = QuickTagKeys.BindingsFor(platform);
         return bindings.For(id).Where(gesture => !bindings.IsYielded(id, gesture, context))
-            .Where(gesture => !shifted || gesture.Resolve(platform) is { KeyModifiers: KeyModifiers.Shift } key
+            .Where(gesture => !shifted || gesture.Resolve(bindings.Platform) is { KeyModifiers: KeyModifiers.Shift } key
                 && (key.Key is >= Key.D0 and <= Key.D5 || key.Key is >= Key.NumPad0 and <= Key.NumPad5)).ToArray();
     }
 
-    internal static string? RatingRange(ShortcutPlatform platform, string? context, bool shifted)
+    internal static string? RatingRange(EffectiveShortcutBindings bindings, string? context, bool shifted)
     {
+        ShortcutPlatform platform = bindings.Platform;
         var gestures = Enumerable.Range(1, 5).Select(stars =>
         {
-            var choices = RatingGestures(stars, platform, context, shifted);
+            var choices = RatingGestures(stars, bindings, context, shifted);
             var usual = choices.FirstOrDefault(gesture => gesture.Resolve(platform) is { } key && key.Key == Key.D0 + stars
                 && key.KeyModifiers == (shifted ? KeyModifiers.Shift : KeyModifiers.None));
             return usual ?? choices.FirstOrDefault();

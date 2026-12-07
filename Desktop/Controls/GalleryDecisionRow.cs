@@ -344,9 +344,9 @@ internal sealed class GalleryDecisionRow : StackPanel
             string tip = CommandCatalog.ShortcutTooltipDisplay(id, _keyContext) is { } gesture ? label + " · " + gesture : label;
             if (_tagLayerHints)
             {
-                ShortcutPlatform platform = ShortcutService.Current.Platform;
-                string writing = string.Join(" / ", TagKeyScope.RatingGestures(number, platform, _keyContext, shifted: true)
-                    .Select(key => key.Display(platform)));
+                EffectiveShortcutBindings bindings = ShortcutService.Current;
+                string writing = string.Join(" / ", TagKeyScope.RatingGestures(number, bindings, _keyContext, shifted: true)
+                    .Select(key => key.Display(bindings.Platform)));
                 if (writing.Length > 0) tip += " · " + Texts.T("tags.quick.layer.starWriting", writing);
             }
             ToolTip.SetTip(_stars[number - 1], tip);

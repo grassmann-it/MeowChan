@@ -1319,14 +1319,16 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             "gallery.zoom-out", "favorites.add", "favorites.remove", "favorites.toggle", "gallery.context-toggle", "video.play-pause",
             "gallery.slideshow-toggle", "gallery.overlay-toggle", "gallery.post-overlay-toggle", "window.fullscreen", "gallery.close" };
         string[] preferred = ids.Concat(CommandCatalog.All.Where(command => command.IsImplemented
-                && command.ExecutionContexts.Contains("gallery") && command.ShortcutDisplay != null).Select(command => command.Id))
+                && (command.ExecutionContexts.Contains("gallery") || command.Id == QuickTagCommands.FocusField
+                    || _tagging != null && command.ExecutionContexts.Contains(TagKeyScope.WalkContext))
+                && command.ShortcutDisplay != null).Select(command => command.Id))
             .Distinct(StringComparer.Ordinal).Where(id => CommandCatalog.TryGet(id, out _)).ToArray();
         WorkView view = _workView;
         WorkViewPage[] pages = { WorkViewPage.Shell, WorkViewPage.Gallery };
         return new Views.Shortcuts.ShortcutHelpContext(ShortcutGroups.Gallery, preferred,
             id => WorkViewHelp.UnderMore(id == "media.sidebar.autohide" ? "gallery.post-overlay-toggle" : id, view, pages),
             CommandScope.None, new[] { "viewer.help.scheme", EscapeHelpKey },
-            ExpandedAreas: new[] { ShortcutGroups.TagPanel });
+            ExpandedAreas: new[] { ShortcutGroups.TagPanel }, TaggingWalk: _tagging != null);
     }
 
     private void UpdateHelp()
