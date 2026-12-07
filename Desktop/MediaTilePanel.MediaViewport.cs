@@ -92,7 +92,7 @@ public sealed partial class MediaTilePanel
     protected override void OnItemsControlChanged(ItemsControl? oldValue)
     {
         base.OnItemsControlChanged(oldValue);
-        if (oldValue is not MountedListBox owner) return;
+        if (oldValue is not MountedListBox owner || owner is InspectorMediaGrid { UseKeyedItems: false }) return;
         _mounted.Detach(owner, Children);
         _mountedFirst = _mountedLast = -1;
         _focusedOutsideViewport = null;

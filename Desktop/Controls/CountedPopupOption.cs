@@ -8,11 +8,13 @@ internal sealed class CountedPopupOption : INotifyPropertyChanged
 {
     public string Label { get; private set; } = string.Empty;
     public string? Count { get; private set; }
+    public string Summary => Count is { } count ? Label + " " + count : Label;
     public event PropertyChangedEventHandler? PropertyChanged;
 
     internal void Update(string label, int? count)
     {
-        if (Label != label)
+        bool changed = Label != label;
+        if (changed)
         {
             Label = label;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Label)));
@@ -22,7 +24,9 @@ internal sealed class CountedPopupOption : INotifyPropertyChanged
         {
             Count = figure;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Count)));
+            changed = true;
         }
+        if (changed) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Summary)));
     }
 
     public override string ToString() => Label;

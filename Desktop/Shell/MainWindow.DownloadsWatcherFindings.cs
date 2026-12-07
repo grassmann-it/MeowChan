@@ -87,7 +87,7 @@ public partial class MainWindow
         DownloadsWatcherStateFilter[!ItemsControl.ItemTemplateProperty] = new DynamicResourceExtension("Workspace.CountedPopupOption");
         DownloadsWatcherStateFilter.SelectionBoxItemTemplate = new FuncDataTemplate<CountedPopupOption>((_, _) => new TrimTipTextBlock
         {
-            [!TextBlock.TextProperty] = new Binding(nameof(CountedPopupOption.Label))
+            Classes = { "tnum" }, [!TextBlock.TextProperty] = new Binding(nameof(CountedPopupOption.Summary))
         });
         DownloadsWatcherStateFilter.ItemsSource = _findingFilterOptions;
         DownloadsWatcherStateFilter.SelectedIndex = 0;
@@ -115,7 +115,7 @@ public partial class MainWindow
             {
                 var choice = filter;
                 var option = _findingFilterOptions[(int)choice];
-                menu.Item("watcher.filter." + choice, option.Label + " " + (option.Count ?? "…"), () => ChangeWatcherFindingFilter(choice),
+                menu.Item("watcher.filter." + choice, option.Summary, () => ChangeWatcherFindingFilter(choice),
                     available: option.Count != "0");
             }
             return menu;
@@ -316,8 +316,14 @@ public partial class MainWindow
                 string label = FindingFilterText(filter);
                 string counted = label + " " + (count?.ToString("N0", Texts.Culture) ?? "…");
                 _findingFilterOptions[(int)filter].Update(label, count);
-                if (filter <= FindingFilter.Other) _findingSegments.Present((int)filter,
-                    filter == FindingFilter.Other ? counted + " ▾" : counted, count != 0);
+                if (filter < FindingFilter.Other) _findingSegments.Present((int)filter, counted, count != 0);
+                if (filter == FindingFilter.Other)
+                {
+                    var current = _findingFilter > FindingFilter.Other ? _findingFilter : filter;
+                    var stateCount = current == filter ? count : findings?.Rows.Count(row => MatchesFindingFilter(row, current));
+                    _findingSegments.Present((int)filter, FindingFilterText(current) + " "
+                        + (stateCount?.ToString("N0", Texts.Culture) ?? "…") + " ▾", count != 0);
+                }
             }
             _findingSegments.SelectedIndex = Math.Min((int)_findingFilter, (int)FindingFilter.Other);
             DownloadsWatcherStateFilter.SelectedIndex = (int)_findingFilter;

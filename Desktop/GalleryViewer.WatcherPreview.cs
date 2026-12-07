@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -48,6 +49,7 @@ internal sealed partial class GalleryViewer
         {
             IsHitTestVisible = false
         };
+        AutomationProperties.SetAccessibilityView(preview, AccessibilityView.Raw);
         bool canReveal = _watcherGalleryTreatment == BooruPreviewTreatment.Blur;
         preview.SetTreatment(_watcherGalleryTreatment);
         var reveal = new Button
@@ -85,8 +87,10 @@ internal sealed partial class GalleryViewer
                 PosterCacheDirectory, previewToken, gate, lowPriority: false), previewToken);
         }
         catch (OperationCanceledException) when (previewToken.IsCancellationRequested) { return; }
-        catch (System.IO.IOException) { return; }
-        catch (UnauthorizedAccessException) { return; }
+        catch (Exception error) when (error is System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException)
+        {
+            return;
+        }
         finally
         {
             if (ReferenceEquals(_watcherGalleryRead, read)) _watcherGalleryRead = null;

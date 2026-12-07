@@ -190,6 +190,8 @@ public partial class MainWindow
         }
 
         var activities = new MinLineWrapPanel { ItemSpacing = 4, LineSpacing = 4, Children = { _watcherRules, _watcherSettings } };
+        CommandBindings.EnsureIconBeforeText(_watcherRules, "shield", wrapLabel: true);
+        CommandBindings.EnsureIconBeforeText(_watcherSettings, "sliders", wrapLabel: true);
         _watcherRules.Click += (_, _) => RequestBooruContentChoice();
         _watcherSettings.Click += (_, _) => ShowSettingsAt(nameof(Config.BooruWatcherIntervalMinutes));
         var facts = new StackPanel { Spacing = 6 };
