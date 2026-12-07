@@ -187,7 +187,8 @@ public partial class SettingsEditor
         body.Children.Add(statusSlot);
         body.Children.Add(footer);
 
-        Point popupOrigin = default;
+        Rect popupArea = default;
+        Point popupAnchor = default;
         Flyout flyout = new()
         {
             Placement = PlacementMode.Custom,
@@ -196,9 +197,13 @@ public partial class SettingsEditor
             FlyoutPresenterClasses = { "theme-color-picker" },
             CustomPopupPlacementCallback = placement =>
             {
-                // The in-window host uses top-level coordinates. Reuse the opening position even
-                // if the framework asks again after the anchor or the popup has been laid out.
-                placement.AnchorRectangle = new Rect(popupOrigin, default(Size));
+                // The in-window host uses top-level coordinates. The anchor stays at its opening
+                // position, and the popup supplies the size of the styled, measured content.
+                Size size = new Rect(placement.PopupSize).Deflate(placement.Deflate).Size;
+                Point origin = new(
+                    Math.Clamp(popupAnchor.X, popupArea.Left, Math.Max(popupArea.Left, popupArea.Right - size.Width)),
+                    Math.Clamp(popupAnchor.Y, popupArea.Top, Math.Max(popupArea.Top, popupArea.Bottom - size.Height)));
+                placement.AnchorRectangle = new Rect(origin, default(Size));
                 placement.Anchor = PopupAnchor.TopLeft;
                 placement.Gravity = PopupGravity.BottomRight;
                 placement.Offset = new Point(placement.Deflate.Left, placement.Deflate.Top);
@@ -227,7 +232,9 @@ public partial class SettingsEditor
 
             PrepareAccentFlyout();
             scroll.Offset = default;
-            popupOrigin = SizeAndPlaceAccentFlyout((FlyoutPresenter)flyout.Popup.Child!, statusSlot, window.ClientSize, anchor);
+            popupArea = new Rect(window.ClientSize).Deflate(new Thickness(WorkspaceMetrics.Space8));
+            popupAnchor = anchor;
+            SizeAccentFlyout((FlyoutPresenter)flyout.Popup.Child!, statusSlot, popupArea, anchor);
         };
         _accentFlyout.Opened += (_, _) => _accentPicker.FocusInitialControl();
         _accentFlyout.Closed += (_, _) =>
@@ -242,12 +249,10 @@ public partial class SettingsEditor
         RefreshAccentColorDisplay();
     }
 
-    private Point SizeAndPlaceAccentFlyout(FlyoutPresenter presenter, Border statusSlot, Size clientSize, Point anchor)
+    private void SizeAccentFlyout(FlyoutPresenter presenter, Border statusSlot, Rect area, Point anchor)
     {
         const double preferredWidth = 360;
         const double minimumUsefulHeight = 384;
-        const double inset = WorkspaceMetrics.Space8;
-        Rect area = new Rect(clientSize).Deflate(new Thickness(inset));
         double width = Math.Min(preferredWidth, area.Width);
         double lineHeight = this.TryFindResource("Workspace.LineHeight.Body", out object? resource) && resource is double height
             ? height : 18;
@@ -260,16 +265,9 @@ public partial class SettingsEditor
 
         ScrollViewer.SetVerticalScrollBarVisibility(presenter, ScrollBarVisibility.Disabled);
         presenter.Width = width;
-        presenter.Height = double.NaN;
-        presenter.Measure(Size.Infinity);
-
-        // Prefer the space below the field. When that space is too short, keep enough of the
-        // picker usable by sliding it up, and let its content scroll behind the fixed footer.
-        double maxHeight = Math.Min(area.Height, Math.Max(minimumUsefulHeight, area.Bottom - anchor.Y));
-        presenter.Height = Math.Min(presenter.DesiredSize.Height, maxHeight);
-        return new Point(
-            Math.Clamp(anchor.X, area.Left, area.Right - width),
-            Math.Clamp(anchor.Y, area.Top, area.Bottom - presenter.Height));
+        // The inner scroll viewer measures the picker at its full content height once the popup
+        // is styled. The outer limit leaves the status and buttons outside the scrolling region.
+        presenter.MaxHeight = Math.Min(area.Height, Math.Max(minimumUsefulHeight, area.Bottom - anchor.Y));
     }
 
     private string AccentTargetName() =>

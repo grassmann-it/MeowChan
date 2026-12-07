@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Desktop;
@@ -48,10 +49,17 @@ internal sealed class DanbooruUserAgentPanel : Border, IDisposable
         };
         _enable.Click += (_, _) => OpenActions.Start(EnableAsync, "booru.accounts.danbooru-ua-enable");
         _disable.Click += (_, _) => SetUserId(null);
+        StackPanel actions = new()
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Spacing = WorkspaceMetrics.Space8,
+            Children = { _enable, _disable }
+        };
         Child = new StackPanel
         {
             Spacing = WorkspaceMetrics.Space8,
-            Children = { _title, _hint, _status, _input, _enable, _disable, _feedback }
+            Children = { _title, _hint, _status, _input, actions, _feedback }
         };
         RefreshText();
     }

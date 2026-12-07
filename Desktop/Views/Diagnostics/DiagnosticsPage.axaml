@@ -25,6 +25,8 @@
     <UserControl.Styles>
         <Style Selector="DataGridCell TextBlock"><Setter Property="TextWrapping" Value="NoWrap" /><Setter Property="TextTrimming" Value="CharacterEllipsis" /></Style>
         <Style Selector="DataGridColumnHeader TextBlock"><Setter Property="TextWrapping" Value="NoWrap" /></Style>
+        <Style Selector="DataGrid#DiagnosticsGrid"><Setter Property="MinHeight" Value="120" /></Style>
+        <Style Selector="DataGrid#DiagnosticsGrid.diagnostics-empty"><Setter Property="MinHeight" Value="0" /></Style>
         <Style Selector="Button.diagnostic-group-toggle">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
@@ -86,14 +88,14 @@
                 <!-- Row counts and actionable targets describe the same filtered scope. -->
                 <TextBlock x:Name="DiagnosticFilterSummary" wv:WorkViewElement.Id="diagnostics.filter-summary" Grid.Row="1" Classes="workspace-help" TextWrapping="Wrap"
                            IsVisible="False" AutomationProperties.LiveSetting="Polite" />
-                <Grid x:Name="DiagnosticSplit" Grid.Row="2" ColumnDefinitions="*,0" RowDefinitions="Auto,Auto" RowSpacing="{StaticResource Workspace.Space.12}">
-                    <Border x:Name="DiagnosticListPane" wv:WorkViewElement.Id="diagnostics.table" Classes="workspace-section-flush"
-                            VerticalAlignment="Top" ClipToBounds="True">
-                        <!-- The platform facts live in their own group below, so this table holds requests and problems only and
-                             its "nothing to show" text can sit over the empty grid. -->
-                        <Grid>
-                            <controls:RowFocusDataGrid x:Name="DiagnosticsGrid" AutomationProperties.AutomationId="DiagnosticsGrid" Classes="row-focus" AutoGenerateColumns="False" IsReadOnly="True" MinHeight="120"
-                                      GridLinesVisibility="None" SelectionMode="Extended"
+                <Grid x:Name="DiagnosticSplit" Grid.Row="2" ColumnDefinitions="*,0" RowDefinitions="*,Auto" RowSpacing="{StaticResource Workspace.Space.12}">
+                    <!-- Keep the table header above the empty result area and the grid available for keyboard navigation. -->
+                    <Grid RowDefinitions="Auto,*">
+                        <Border x:Name="DiagnosticListPane" wv:WorkViewElement.Id="diagnostics.table" Classes="workspace-section-flush"
+                                VerticalAlignment="Top" ClipToBounds="True">
+                            <controls:RowFocusDataGrid x:Name="DiagnosticsGrid" AutomationProperties.AutomationId="DiagnosticsGrid" Classes="row-focus"
+                                      Classes.diagnostics-empty="{Binding #DiagnosticsEmptyState.IsVisible}"
+                                      AutoGenerateColumns="False" IsReadOnly="True" GridLinesVisibility="None" SelectionMode="Extended"
                                       RowGroupTheme="{StaticResource DiagnosticRowGroupTheme}"
                                       CanUserReorderColumns="False" SelectionChanged="OnSelectionChanged">
                                 <DataGrid.Columns>
@@ -102,13 +104,20 @@
                                     <DataGridTextColumn MinWidth="160" Width="2*" Binding="{Binding Summary, DataType=desktop:DiagnosticEntry}" />
                                 </DataGrid.Columns>
                             </controls:RowFocusDataGrid>
-                            <controls:WorkspaceEmptyState x:Name="DiagnosticsEmptyState" IsHitTestVisible="False">
-                                <TextBlock x:Name="DiagnosticsEmpty" Classes="workspace-empty-text" />
-                            </controls:WorkspaceEmptyState>
-                        </Grid>
-                    </Border>
+                        </Border>
+                        <controls:WorkspaceEmptyState x:Name="DiagnosticsEmptyState" Grid.Row="1" IsHitTestVisible="False" IsVisible="False">
+                            <TextBlock x:Name="DiagnosticsEmpty" Classes="workspace-empty-text" />
+                        </controls:WorkspaceEmptyState>
+                    </Grid>
                     <Border x:Name="DiagnosticDetailPane" wv:WorkViewElement.Id="diagnostics.details" Grid.Row="1" Classes="workspace-section"
                             VerticalAlignment="Top" ClipToBounds="True">
+                        <!-- Platform rows can still supply details when the main table is empty. -->
+                        <Border.IsVisible>
+                            <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                                <Binding Path="!#DiagnosticsEmptyState.IsVisible" />
+                                <Binding Path="#DiagnosticDetails.IsVisible" />
+                            </MultiBinding>
+                        </Border.IsVisible>
                         <StackPanel Classes="workspace-section-header">
                             <TextBlock x:Name="DiagnosticSelectionHint" Classes="workspace-help" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
                             <Expander x:Name="DiagnosticOverviewSection" IsExpanded="True"
