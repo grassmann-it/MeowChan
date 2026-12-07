@@ -125,6 +125,9 @@ internal static class GalleryFocusChecks
             }
             finally { viewer.DiagnosticNotice -= reports.Add; }
 
+            // Only docked controls reserve space below the viewport. The checks above
+            // keep covering focus and commands with the default overlay placement.
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences().WithControlsOverlay(false));
             window.MinWidth = 640;
             foreach (ThemeVariant variant in new[] { ThemeVariant.Light, ThemeVariant.Dark })
             foreach (string testedLanguage in new[] { "en", "de" })

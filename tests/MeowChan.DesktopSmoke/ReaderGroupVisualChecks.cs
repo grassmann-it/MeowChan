@@ -55,7 +55,9 @@ internal static class ReaderGroupVisualChecks
                 WrapPanel primary = groupsInFooter.Single(panel => panel.Name == DialogFooter.ActionsName);
                 Button[] footer = leading.Children.Concat(primary.Children).OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
                 Require(footer.Length == 4 && leading.Children.OfType<Button>().Any(button => button is { Name: "GroupCommand_read", IsEffectivelyVisible: true })
-                    && primary.Children.OfType<Button>().Any(button => button is { Name: "GroupCommand_save", IsEffectivelyVisible: true }),
+                    && leading.Children.OfType<Button>().Any(button => button.IsEffectivelyVisible && Equals(button.Content, Texts.T("readerGroups.reload")))
+                    && primary.Children.OfType<Button>().Any(button => button is { Name: "GroupCommand_save", IsEffectivelyVisible: true })
+                    && primary.Children.OfType<Button>().Any(button => button.IsEffectivelyVisible && Equals(button.Content, Texts.T("readerGroups.close"))),
                     "Manager did not keep Read and Reload in the leading footer group and Save and Close in the primary group.");
                 Capture(dialog, scenario, "manager", new Control[] { groups, dialog.FindControl<TextBlock>("GroupMessage")! }.Concat(footer).ToArray());
 
