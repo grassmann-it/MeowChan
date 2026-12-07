@@ -39,7 +39,6 @@ internal static class ComparisonCaptures
         ToggleButton toggle = window.FindControl<ToggleButton>("DetailsToggleButton")!;
         bool inspectorInitiallyVisible = toggle.IsChecked == true;
         DesktopThreadEntry[] entries = CreateEntries();
-        ThreadRow[] rows = [];
         SyntheticShellRows? synthetic = null;
         Exception? failure = null;
         try
@@ -53,7 +52,7 @@ internal static class ComparisonCaptures
             await SetThemeAsync(window, "Dark");
             await PresentationChecks.SwitchModeAsync(window, "Simple");
             synthetic = await SyntheticShellRows.CreateAsync(window, entries);
-            rows = synthetic.Threads;
+            ThreadRow[] rows = synthetic.Threads;
             window.FindControl<TabControl>("DownloadsTabs")!.SelectedIndex = 0;
             // Downloads reconcile their filtered ItemsSource in a coalesced UI update.
             // Select only after these passive snapshots are actually present in the grid.
@@ -112,7 +111,7 @@ internal static class ComparisonCaptures
         }
         finally
         {
-            await SmokeCleanup.RunAsync(failure, async () =>
+            try
             {
                 try
                 {
@@ -122,10 +121,15 @@ internal static class ComparisonCaptures
                 }
                 finally
                 {
-                    grid.SelectedItem = null;
-                    if (synthetic != null) await synthetic.DisposeAsync();
+                    try { grid.SelectedItem = null; }
+                    finally { if (synthetic != null) await synthetic.DisposeAsync(); }
                 }
-            }, exception => Console.Error.WriteLine("SMOKE comparison cleanup failed: " + exception));
+            }
+            catch (Exception cleanupFailure)
+            {
+                SmokeCleanup.Diagnose(() => Console.Error.WriteLine("SMOKE comparison cleanup failed: " + cleanupFailure));
+                if (failure == null) throw;
+            }
         }
     }
 
