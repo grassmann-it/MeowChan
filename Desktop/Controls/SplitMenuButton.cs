@@ -3,7 +3,6 @@ using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -13,17 +12,12 @@ namespace MeowChan.Desktop.Controls;
 /// </summary>
 internal sealed class SplitMenuButton : Button
 {
-    private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron();
-
-    internal SplitMenuButton() => Content = _chevron;
-
     protected override Type StyleKeyOverride => typeof(Button);
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 
     /// <summary>The flyout opened or closed: the screen reader hears the new state.</summary>
     internal void RaiseExpandedChanged(bool expanded)
     {
-        _chevron.Role = expanded ? WorkspaceIcons.ChevronUp : WorkspaceIcons.ChevronDown;
         (ControlAutomationPeer.FromElement(this) as Peer)?.Changed(expanded);
     }
 

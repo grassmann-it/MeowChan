@@ -207,11 +207,13 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         {
             item.GotFocus -= OnActionGotFocus;
             item.PropertyChanged -= OnActionPropertyChanged;
+            if (!Items.Contains(item)) item.ClearValue(IsActionItemProperty);
         }
         _generatedItems = Items.OfType<Control>().ToArray();
         UpdateLayoutOrder();
         foreach (Control item in _generatedItems)
         {
+            item.SetValue(IsActionItemProperty, true);
             item.GotFocus += OnActionGotFocus;
             item.PropertyChanged += OnActionPropertyChanged;
             // The popup was emptied above. The next measure restores the projection.
@@ -251,7 +253,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         || property == WidthProperty || property == MinWidthProperty || property == MaxWidthProperty
         || property == HeightProperty || property == MinHeightProperty || property == MaxHeightProperty
         || property == MarginProperty || property == PaddingProperty || property == BorderThicknessProperty
-        || IconLabel.IsTextMetricProperty(property);
+        || IconLabel.IsTextMetricProperty(property) || IsFlyoutProperty(property);
 
     private void QueueAvailableActionFocus(Control? previous, NavigationMethod method)
     {

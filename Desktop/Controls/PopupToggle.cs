@@ -19,6 +19,12 @@ internal static class PopupToggle
 
     internal static void Prepare(Button button, string? automationId = null)
     {
+        ActionToolBar.SetOpensFlyout(button, true);
+        PrepareState(button, automationId);
+    }
+
+    private static void PrepareState(Button button, string? automationId)
+    {
         button.Focusable = false;
         if ((automationId ?? button.Name) is { } id) AutomationProperties.SetAutomationId(button, id);
         Present(button, false);
@@ -32,7 +38,7 @@ internal static class PopupToggle
 
     internal static void BindFlyout(Button button, FlyoutBase flyout, string? automationId = null)
     {
-        Prepare(button, automationId);
+        PrepareState(button, automationId);
         button.Flyout = flyout;
         flyout.Opened += (_, _) => Present(button, ReferenceEquals(flyout.Target, button));
         flyout.Closed += (_, _) => Present(button, false);

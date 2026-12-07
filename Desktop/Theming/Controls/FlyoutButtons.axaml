@@ -1,0 +1,71 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:MeowChan.Desktop.Controls"
+                    xmlns:iri="https://irihi.tech/shared">
+    <!-- Preserve Avalonia's primary and secondary parts and their click and keyboard routing. -->
+    <ControlTheme x:Key="{x:Type SplitButton}" TargetType="SplitButton">
+        <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.Button}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Active}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <ControlTemplate TargetType="SplitButton">
+                <Grid ColumnDefinitions="*,Auto">
+                    <Button Name="PART_PrimaryButton"
+                            Theme="{DynamicResource SemiSplitButtonElement}"
+                            Padding="{TemplateBinding Padding}"
+                            MinHeight="{TemplateBinding MinHeight}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{TemplateBinding CornerRadius, Converter={iri:CornerRadiusMixerConverter Left}}"
+                            FontFamily="{TemplateBinding FontFamily}"
+                            FontSize="{TemplateBinding FontSize}"
+                            FontWeight="{TemplateBinding FontWeight}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                            Command="{TemplateBinding Command}"
+                            CommandParameter="{TemplateBinding CommandParameter}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}" />
+                    <Button Name="PART_SecondaryButton" Grid.Column="1"
+                            Theme="{DynamicResource SemiSplitButtonElement}"
+                            IsVisible="{TemplateBinding Flyout, Converter={x:Static ObjectConverters.IsNotNull}}"
+                            Width="{DynamicResource Workspace.Size.SplitMenu}"
+                            MinHeight="{TemplateBinding MinHeight}"
+                            Padding="0"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{TemplateBinding CornerRadius, Converter={iri:CornerRadiusMixerConverter Right}}"
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                            ContentTemplate="{x:Null}">
+                        <controls:IconGlyph Name="PART_FlyoutChevron" Role="chevron-down"
+                                            SlotSize="{DynamicResource Workspace.Icon.Slot.Chevron}" />
+                    </Button>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^ /template/ Button">
+            <Setter Property="Foreground" Value="{TemplateBinding Foreground}" />
+            <Setter Property="Background" Value="{TemplateBinding Background}" />
+            <Setter Property="BorderBrush" Value="{TemplateBinding BorderBrush}" />
+        </Style>
+        <Style Selector="^ /template/ Button:pointerover">
+            <Setter Property="Background" Value="{DynamicResource ButtonDefaultPointeroverBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ButtonDefaultPointeroverBorderBrush}" />
+        </Style>
+        <Style Selector="^ /template/ Button:pressed">
+            <Setter Property="Background" Value="{DynamicResource ButtonDefaultPressedBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ButtonDefaultPressedBorderBrush}" />
+        </Style>
+        <Style Selector="^:disabled /template/ Button">
+            <Setter Property="Foreground" Value="{DynamicResource ButtonDefaultDisabledForeground}" />
+        </Style>
+        <Style Selector="^:flyout-open /template/ controls|IconGlyph#PART_FlyoutChevron">
+            <Setter Property="Role" Value="chevron-up" />
+        </Style>
+    </ControlTheme>
+</ResourceDictionary>
