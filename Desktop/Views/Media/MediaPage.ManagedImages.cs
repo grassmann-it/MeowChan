@@ -19,7 +19,7 @@ namespace MeowChan;
 
 public sealed partial class MediaPage
 {
-    private readonly PageHeader _mediaTitleBar = new() { Name = "MediaTitleBar", MaxHeight = 36, Classes = { PageHeader.ToolbarHeaderClass } };
+    private readonly PageHeader _mediaTitleBar = new() { Name = "MediaTitleBar", Classes = { PageHeader.ToolbarHeaderClass } };
     private readonly Grid _mediaTitleQuery = new() { Name = "MediaTitleQuery", ColumnDefinitions = new("*,Auto") };
     private readonly TrimTipTextBlock _mediaHeaderContext = new()
     {
