@@ -94,7 +94,7 @@ public partial class MainWindow
         };
         InspectorSplitMedia.OpenTagsAsync = EditInspectorSplitTagsAsync;
         InspectorSplitMedia.AddHandler(KeyDownEvent, OnInspectorSplitMediaKey, RoutingStrategies.Tunnel);
-        _inspectorSplitResizeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+        _inspectorSplitResizeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(InspectorVideoPosters.ResizeDelayMilliseconds) };
         _inspectorSplitResizeTimer.Tick += (_, _) =>
         {
             _inspectorSplitResizeTimer.Stop();

@@ -816,11 +816,12 @@ internal sealed class InspectorRecentPostList : ListBox
             AutomationProperties.SetAccessibilityView(_thumbnailFrame, AccessibilityView.Raw);
             AutomationProperties.SetAccessibilityView(_disclosure, AccessibilityView.Raw);
             AutomationProperties.SetLabeledBy(_body, _metadata);
+            _media.SetInViewport(false);
             ThumbnailViewport.Track(this, visible =>
             {
                 if (_inViewport == visible) return;
                 _inViewport = visible;
-                _media.SetVideoInViewport(visible);
+                _media.SetInViewport(visible);
                 RefreshThumbnail();
             });
 

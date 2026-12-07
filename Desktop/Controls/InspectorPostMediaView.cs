@@ -39,7 +39,7 @@ internal sealed class InspectorPostMediaView : Panel
     private int _current;
     private Size _measuredSize;
     private bool _paused = true;
-    private bool _videoInViewport;
+    private bool _inViewport = true;
 
     private int _maximumPreviewPixels = Config.SidebarPreviewMaximumPixelsDefault;
     internal Func<GalleryEntry, bool>? PreviewAllowed { get; set; }
@@ -107,12 +107,11 @@ internal sealed class InspectorPostMediaView : Panel
         foreach (Slot slot in _slots) slot.Refresh(_paused);
     }
 
-    internal void SetVideoInViewport(bool visible)
+    internal void SetInViewport(bool visible)
     {
-        if (_videoInViewport == visible) return;
-        _videoInViewport = visible;
-        foreach (Slot slot in _slots)
-            if (slot.Entry.Kind == SavedMediaKind.Video) slot.Refresh(_paused);
+        if (_inViewport == visible) return;
+        _inViewport = visible;
+        foreach (Slot slot in _slots) slot.Refresh(_paused);
     }
 
     /// <summary>A collapsed row keeps nothing: bitmaps go back, decodes stop, the images are forgotten.</summary>
@@ -321,6 +320,7 @@ internal sealed class InspectorPostMediaView : Panel
         private Size _cellSize;
         private double _scaling = 1;
         private bool _previewRefreshQueued;
+        private IDisposable? _posterResize;
         private bool _disposed;
 
         internal GalleryEntry Entry { get; }
@@ -388,7 +388,12 @@ internal sealed class InspectorPostMediaView : Panel
                 RefreshPoster();
                 return;
             }
-            if (paused || _owner.PreviewAllowed?.Invoke(Entry) == false)
+            if (!_owner._inViewport || _owner.PreviewAllowed?.Invoke(Entry) == false)
+            {
+                ReleasePicture();
+                return;
+            }
+            if (paused)
             {
                 CancelPlaceholder();
                 CancelPreview();
@@ -425,16 +430,27 @@ internal sealed class InspectorPostMediaView : Panel
             }, DispatcherPriority.Loaded);
         }
 
-        private void RefreshPoster()
+        private void RefreshPoster(bool resized = false)
         {
-            if (_owner._paused || !_owner._videoInViewport || _owner.PreviewAllowed?.Invoke(Entry) == false
+            if (_owner._paused || !_owner._inViewport || _owner.PreviewAllowed?.Invoke(Entry) == false
                 || _owner.VideoPosters is not { } posters || _cellSize.Width <= 0 || _cellSize.Height <= 0)
             {
                 ClearPoster();
                 return;
             }
             PixelSize target = InspectorVideoPosters.Target(_cellSize, _scaling);
-            if (_posterTarget == target) return;
+            _posterResize?.Dispose();
+            _posterResize = null;
+            if (_posterTarget is { } current)
+            {
+                if (current.Width >= target.Width && current.Height >= target.Height) return;
+                if (!resized)
+                {
+                    _posterResize = DispatcherTimer.RunOnce(() => RefreshPoster(resized: true),
+                        TimeSpan.FromMilliseconds(InspectorVideoPosters.ResizeDelayMilliseconds));
+                    return;
+                }
+            }
             _posterPending?.Cancel();
             _posterTarget = target;
             CancellationTokenSource request = _posterPending = new();
@@ -447,7 +463,7 @@ internal sealed class InspectorPostMediaView : Panel
             try
             {
                 InspectorVideoPoster poster = await posters.LoadAsync(Entry, target, ThumbnailDecodePriority.Image, token);
-                if (token.IsCancellationRequested || _disposed || _owner.PreviewAllowed?.Invoke(Entry) == false)
+                if (token.IsCancellationRequested || _disposed || !_owner._inViewport || _owner.PreviewAllowed?.Invoke(Entry) == false)
                 {
                     if (poster.Bitmap is { } dropped) InspectorVideoPosters.Release(dropped);
                     return;
@@ -474,6 +490,8 @@ internal sealed class InspectorPostMediaView : Panel
 
         private void ClearPoster()
         {
+            _posterResize?.Dispose();
+            _posterResize = null;
             _posterPending?.Cancel();
             _posterPending = null;
             _posterTarget = null;
@@ -496,7 +514,7 @@ internal sealed class InspectorPostMediaView : Panel
 
         private void RefreshPreview()
         {
-            if (!_decodePreview || _disposed || _owner._paused || _owner.PreviewAllowed?.Invoke(Entry) == false || _owner._previewGate is not { } gate
+            if (!_decodePreview || _disposed || _owner._paused || !_owner._inViewport || _owner.PreviewAllowed?.Invoke(Entry) == false || _owner._previewGate is not { } gate
                 || _cellSize.Width <= 0 || _cellSize.Height <= 0 || _previewPending != null) return;
             if (_preview.Value is { } shown && _previewInfo is { } info
                 && InspectorPostMedia.Covers(shown.PixelSize, info, _cellSize, _scaling))
@@ -524,7 +542,7 @@ internal sealed class InspectorPostMediaView : Panel
                     posterCacheDirectory: null, token, gate), token);
                 if (bitmap == null) return;
                 handled = true;
-                if (token.IsCancellationRequested || _disposed || _preview.Value != null || _owner.PreviewAllowed?.Invoke(Entry) == false)
+                if (token.IsCancellationRequested || _disposed || !_owner._inViewport || _preview.Value != null || _owner.PreviewAllowed?.Invoke(Entry) == false)
                 {
                     MediaTileThumbnails.Release(bitmap);
                     return;
@@ -562,7 +580,7 @@ internal sealed class InspectorPostMediaView : Panel
                 (Bitmap bitmap, GalleryImageInfo info) = await gate.RunAsync(ThumbnailDecodePriority.Image,
                     () => Task.Run(() => GalleryImageDecoder.DecodePreviewAsync(Entry, fit, maximumPixels,
                         static () => { }, token), token), token);
-                if (token.IsCancellationRequested || _disposed || _owner.PreviewAllowed?.Invoke(Entry) == false)
+                if (token.IsCancellationRequested || _disposed || !_owner._inViewport || _owner.PreviewAllowed?.Invoke(Entry) == false)
                 {
                     GalleryImageCache.Shared.Release(bitmap);
                     return;
@@ -628,6 +646,11 @@ internal sealed class InspectorPostMediaView : Panel
         {
             _disposed = true;
             ClearPoster();
+            ReleasePicture();
+        }
+
+        private void ReleasePicture()
+        {
             CancelPlaceholder();
             CancelPreview();
             _image.Source = null;
