@@ -131,7 +131,6 @@ public sealed class WorkspaceEmptyStateThemedTests
             string originalMode = MascotStore.Mode;
             Button action = new() { Content = "Open reader" };
             WorkspaceEmptyState state = WorkspaceEmptyState.Create("Empty", "Choose a thread.", action);
-            state.Classes.Add(WorkspaceEmptyState.NarrowClass);
             state.Title = "Open a thread";
             Window window = new() { Width = 180, Height = 300, Content = state };
             try
@@ -140,6 +139,8 @@ public sealed class WorkspaceEmptyStateThemedTests
                 window.Show();
                 window.UpdateLayout();
                 Image mascot = Assert.IsType<Image>(state.Mascot);
+                Assert.Contains(WorkspaceEmptyState.NarrowClass, state.Classes);
+                Assert.Equal(32, mascot.Width);
                 Assert.False(mascot.IsEffectivelyVisible);
                 Assert.Null(mascot.Source);
                 Assert.True(state.TitleText!.IsEffectivelyVisible);

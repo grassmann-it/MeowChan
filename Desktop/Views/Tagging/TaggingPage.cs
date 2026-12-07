@@ -267,7 +267,6 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         Panel body = new();
         body.Children.Add(_list);
         body.Children.Add(_grid);
-        body.Children.Add(_emptyState);
         Grid listArea = new() { Name = "TaggingListArea", RowDefinitions = new RowDefinitions("Auto,*"),
             Children = { BuildSelectionBar() } };
         AutomationProperties.SetAutomationId(listArea, "TaggingListArea");
@@ -287,6 +286,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         Border list = new() { Child = listArea, Margin = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8), ClipToBounds = true };
         list.SizeChanged += (_, e) => UpdateTableLayout(e.NewSize.Width + list.Margin.Left + list.Margin.Right);
         _panelBody.Children.Add(list);
+        _panelBody.Children.Add(_emptyState);
         _panelBody.Children.Add(_panelHandle);
         Grid.SetRow(_panelBody, 1);
         layout.Children.Add(_panelBody);

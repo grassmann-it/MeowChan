@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -32,7 +33,7 @@ public sealed class DownloadsInspectorUx5Tests
     private static readonly DateTimeOffset Now = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void InspectorWithoutSelectionShowsTheNarrowEmptyState() => Run(fixture =>
+    public void InspectorWithoutSelectionShowsTheSharedEmptyState() => Run(fixture =>
     {
         fixture.ShowThreads([Thread(1)]);
         fixture.Select();
@@ -42,13 +43,22 @@ public sealed class DownloadsInspectorUx5Tests
 
         WorkspaceEmptyState empty = fixture.Find<WorkspaceEmptyState>("InspectorEmptyState");
         Assert.True(empty.IsEffectivelyVisible);
-        Assert.Contains(WorkspaceEmptyState.NarrowClass, empty.Classes);
-        Assert.NotNull(empty.Mascot);
+        Assert.DoesNotContain(WorkspaceEmptyState.NarrowClass, empty.Classes);
+        Assert.Equal(64, Assert.IsType<Image>(empty.Mascot).Width);
         Assert.Equal(Texts.T("emptyState.details.title"), empty.Title);
         Assert.Equal(Texts.T("detail.empty"), empty.Sentence!.Text);
 
         fixture.Select(1);
         Assert.False(empty.IsVisible);
+
+        fixture.ShowThreads([]);
+        WorkspaceEmptyState list = fixture.Find<WorkspaceEmptyState>("ThreadsEmptyPanel");
+        Grid host = fixture.Find<Grid>("WorkspaceContentGrid");
+        Assert.True(list.IsEffectivelyVisible);
+        Assert.True(empty.IsEffectivelyVisible);
+        double listY = list.TranslatePoint(new Point(0, list.Bounds.Height / 2), host)!.Value.Y;
+        double inspectorY = empty.TranslatePoint(new Point(0, empty.Bounds.Height / 2), host)!.Value.Y;
+        Assert.InRange(Math.Abs(listY - inspectorY), 0, 1);
         return Task.CompletedTask;
     });
 

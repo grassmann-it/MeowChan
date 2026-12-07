@@ -303,7 +303,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     }.MetaText();
     private readonly WorkspaceEmptyState _emptyState = new()
     {
-        Name = "ReaderMediaSidebarEmptyState", IsVisible = false, Classes = { WorkspaceEmptyState.NarrowClass }
+        Name = "ReaderMediaSidebarEmptyState", IsVisible = false
     };
     private readonly Button _emptyAction = new() { Name = "ReaderMediaSidebarEmptyAction", HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
     private string? _shownEmptyKey, _shownEmptyTitleKey;
@@ -525,7 +525,12 @@ internal sealed partial class ReaderMediaSidebar : Border
         _gif = new(_image, () => !PictureIsStale);
         Name = "ReaderMediaSidebar";
         this[!PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.MediaCard");
-        PropertyChanged += (_, change) => { if (change.Property == PaddingProperty) UpdateCardInsets(); };
+        PropertyChanged += (_, change) =>
+        {
+            if (change.Property == PaddingProperty) UpdateCardInsets();
+            if (change.Property == PaddingProperty || change.Property == BorderThicknessProperty) UpdateEmptyStateInset();
+        };
+        UpdateEmptyStateInset();
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         // E0: the media stands on the canvas behind it, not on the reader's surface (design language §3).
         _frame[!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
@@ -547,7 +552,6 @@ internal sealed partial class ReaderMediaSidebar : Border
         _frame.Children.Add(_status);
         _emptyState.Children.Add(new TextBlock { Name = "ReaderMediaSidebarEmptyText", Classes = { WorkspaceEmptyState.TextClass } });
         _emptyAction.Click += (_, _) => EmptyActionRequested?.Invoke(this, EventArgs.Empty);
-        _frame.Children.Add(_emptyState);
         _frame.AddHandler(PointerPressedEvent, OnFramePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         _frame.PointerReleased += (_, e) =>
         {
@@ -669,6 +673,9 @@ internal sealed partial class ReaderMediaSidebar : Border
         Grid.SetRow(_live, 1);
         _layout.Children.Add(_card);
         _layout.Children.Add(_live);
+        // Centre across the whole pane, including the rows reserved for media controls.
+        Grid.SetRowSpan(_emptyState, _layout.RowDefinitions.Count);
+        _layout.Children.Add(_emptyState);
         Child = _layout;
         InitializeInfo();
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Continue);
@@ -682,6 +689,12 @@ internal sealed partial class ReaderMediaSidebar : Border
         };
         Localize();
         ShowEmpty();
+    }
+
+    private void UpdateEmptyStateInset()
+    {
+        _emptyState.HostHorizontalInset = Padding.Left + Padding.Right + BorderThickness.Left + BorderThickness.Right;
+        _emptyState.InvalidateMeasure();
     }
 
     internal void SetVideoFrameAspect(double? aspect, double reservedTransportHeight = 0)
