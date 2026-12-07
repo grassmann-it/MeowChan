@@ -369,11 +369,13 @@
                                     <DockPanel x:Name="ReaderStatusLine" LastChildFill="False" ClipToBounds="True">
                                         <TextBlock x:Name="ReaderLiveState" wv:WorkViewElement.Id="reader.status.follow-live" Classes="workspace-meta"
                                                    IsVisible="False" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0,0,0"
+                                                   MaxLines="1" LineHeight="{DynamicResource Workspace.Type.Small.LineHeight}"
                                                    ToolTip.Tip="{Binding #ReaderLiveState.Text}"
                                                    AutomationProperties.LiveSetting="Polite" />
                                         <Border x:Name="ReaderThumbnailsOnlyNotice" Classes="workspace-status-chip" IsVisible="False"
                                                 VerticalAlignment="Center" Margin="8,0,0,0" AutomationProperties.LiveSetting="Polite">
                                             <TextBlock x:Name="ReaderThumbnailsOnlyText" Classes="workspace-meta" TextTrimming="CharacterEllipsis"
+                                                       MaxLines="1" LineHeight="{DynamicResource Workspace.Type.Small.LineHeight}"
                                                        ToolTip.Tip="{Binding #ReaderThumbnailsOnlyText.Text}" />
                                         </Border>
                                     </DockPanel>
@@ -395,6 +397,7 @@
                                 <TabControl.Styles>
                                     <Style Selector="TabItem">
                                         <Setter Property="Padding" Value="8,4" />
+                                        <Setter Property="Height" Value="{DynamicResource Workspace.Size.Input}" />
                                         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
                                     </Style>
                                     <Style Selector="TabItem:selected:not(:pointerover)">
