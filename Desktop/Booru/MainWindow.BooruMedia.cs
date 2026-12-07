@@ -67,6 +67,8 @@ public partial class MainWindow
         view.ReadMediaSidebarWidth = () => CurrentMediaLayout().PanelWidth;
         view.SaveMediaSidebarWidth = ChooseSharedPanelWidth;
         view.SaveTileSize = size => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruTileSize = size.ToString()), "booru.saveTileSize");
+        view.SaveTileFit = fit => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruTileFit = fit.ToString()), "booru.saveTileFit");
+        view.SaveTileInfo = info => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruTileInfo = info.ToString()), "booru.saveTileInfo");
         view.RestoreViewerBounds = () => _session.Config.ReadBooruViewerBounds();
         view.SaveViewerBounds = bounds =>
         {
@@ -74,7 +76,8 @@ public partial class MainWindow
                 OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.WriteBooruViewerBounds(bounds)),
                     "booru.saveViewerBounds");
         };
-        view.RestoreResultView(BooruResultViews.Parse(_session.Config.BooruPageView), MediaTileSizes.Parse(_session.Config.BooruTileSize));
+        view.RestoreResultView(BooruResultViews.Parse(_session.Config.BooruPageView), MediaTileSizes.Parse(_session.Config.BooruTileSize),
+            BooruTilePreferences.ParseFit(_session.Config.BooruTileFit), BooruTilePreferences.ParseInfo(_session.Config.BooruTileInfo));
         view.RestoreMediaSidebar(_session.Config.BooruMediaSidebar);
     }
 

@@ -175,5 +175,6 @@
     "reason": "The standard abbreviated minute unit is shared with English."
   },
   "archive.reader.header.posts.one": {"text": "{0} post", "reason": "“Post” is a Polish noun for a forum message and has the same singular spelling."},
-  "booru.toolbar.postCounter": {"text": "{0}/{1}", "reason": "Numeric counter template made of placeholders and a slash."}
+  "booru.toolbar.postCounter": {"text": "{0}/{1}", "reason": "Numeric counter template made of placeholders and a slash."},
+  "settings.windowMaterial.milliseconds": {"text": "{0} ms", "reason": "The numeric placeholder and SI millisecond symbol are shared with English."}
 }

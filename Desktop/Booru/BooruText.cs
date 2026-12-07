@@ -196,6 +196,15 @@ internal static class BooruText
 
     internal static string Rating(BooruRating rating) => Texts.T(Prefix + "rating." + rating);
 
+    internal static string RatingBrush(BooruRating rating) => rating switch
+    {
+        BooruRating.General => "Workspace.Success",
+        BooruRating.Sensitive => "Workspace.Accent",
+        BooruRating.Questionable => "Workspace.Warning",
+        BooruRating.Explicit => "Workspace.Error",
+        _ => "Workspace.Muted"
+    };
+
     internal static string TagCategory(BooruTagCategory category) => Texts.T(Prefix + "tagCategory." + category);
 
     internal static string Original(BooruOriginalAccess access, bool withdrawn, string sourceId) =>

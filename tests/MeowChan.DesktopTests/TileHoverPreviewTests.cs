@@ -235,6 +235,9 @@ public sealed class TileHoverPreviewTests
                     "the ready Booru thumbnail");
                 Border frame = Assert.Single(view.GetVisualDescendants().OfType<Border>().Where(control =>
                     control.Name == "BooruPreviewFrame:101"));
+                Border tile = Assert.IsAssignableFrom<Border>(Assert.Single(view.TilePanel!.Children));
+                Border caption = Assert.Single(tile.GetVisualDescendants().OfType<Border>(), border => border.Name == "BooruTileCaption:101");
+                Assert.True(caption.IsEffectivelyVisible);
                 BooruPreviewPresentation presentation = Assert.IsType<BooruPreviewPresentation>(frame.Child);
                 Border protectedPicture = Assert.IsType<Border>(presentation.Children[0]);
                 Image picture = Assert.IsType<Image>(protectedPicture.Child);
@@ -250,23 +253,29 @@ public sealed class TileHoverPreviewTests
                 privacy.SetPreviewPrivacy(true);
                 Assert.Equal(BooruPreviewTreatment.Blur, presentation.Treatment);
                 Assert.IsType<BlurEffect>(protectedPicture.Effect);
+                Assert.False(caption.IsEffectivelyVisible);
+                Assert.Null(ToolTip.GetTip(tile));
                 Assert.Null(Overlay());
                 Assert.Null(borrowed.Source);
 
                 Assert.True(presentation.Focus());
                 window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
                 Assert.Null(protectedPicture.Effect); // A held reveal changes the tile, not its hover permission.
+                Assert.False(caption.IsEffectivelyVisible);
                 MoveOnPicture(2);
                 await Task.Delay(TileHoverPreview.DelayMilliseconds + 100, BooruComponentDispatcher.Cancellation);
                 Assert.Null(Overlay());
                 window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
 
                 privacy.SetPreviewPrivacy(false);
+                Assert.True(caption.IsEffectivelyVisible);
                 MoveOnPicture(4);
                 rules = rules with { SensitivePreviewTreatment = BooruPreviewTreatment.Hide };
                 privacy.Publish(new(BooruContentProfileState.Ready, rules, new(2, rules)));
                 await Task.Delay(TileHoverPreview.DelayMilliseconds + 100, BooruComponentDispatcher.Cancellation);
                 Assert.Null(Overlay());
+                Assert.False(caption.IsEffectivelyVisible);
+                Assert.Null(ToolTip.GetTip(tile));
                 Assert.Equal(requests, harness.Previews.Requests);
                 Assert.Empty(harness.Previews.SampleRequests);
                 Assert.Empty(harness.Queue.Loads);

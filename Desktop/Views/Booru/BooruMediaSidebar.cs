@@ -395,18 +395,11 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             SelectableTextBlock value = MediaFactGrid.CreateValue(label, rating, "BooruMediaRating");
             AutomationProperties.SetName(value, ratingName);
             ToolTip.SetTip(value, ratingName);
-            string brush = post.Rating switch
-            {
-                BooruRating.General => "Workspace.Success",
-                BooruRating.Sensitive => "Workspace.Accent",
-                BooruRating.Questionable => "Workspace.Warning",
-                BooruRating.Explicit => "Workspace.Error",
-                _ => "Workspace.Muted"
-            };
             Border dot = new()
             {
                 Name = "BooruMediaRatingDot", Width = 8, Height = 8, CornerRadius = new CornerRadius(4),
-                VerticalAlignment = VerticalAlignment.Center, [!Border.BackgroundProperty] = new DynamicResourceExtension(brush)
+                VerticalAlignment = VerticalAlignment.Center,
+                [!Border.BackgroundProperty] = new DynamicResourceExtension(BooruText.RatingBrush(post.Rating))
             };
             SetColumn(value, 1);
             facts.AddControl(label, new Grid

@@ -95,7 +95,7 @@ internal sealed partial class BooruWorkbenchView
         {
             if (preview.Row is not { } row || (sameResults && rows.Contains(row))
                 || PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide) continue;
-            preview.Presentation.SetTreatment(BooruPreviewTreatment.Hide, resetReveal: true);
+            preview.SetTreatment(BooruPreviewTreatment.Hide, resetReveal: true);
             WithdrawResultPreview(preview);
         }
         _gallery.RefreshPreviewTreatment();
