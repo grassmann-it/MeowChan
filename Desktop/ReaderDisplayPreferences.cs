@@ -37,6 +37,8 @@ internal sealed class ReaderDisplayPreferences
     internal const int MediaSidebarReaderWidthDefault = 1280;
     internal const int MediaSidebarReaderWidthMinimum = 800;
     internal const int MediaSidebarReaderWidthMaximum = 3840;
+    internal const int ContentWidthMinimum = 480;
+    internal const int ContentWidthMaximum = 1200;
     // Several media in one post (R11). The sidebar's thumbnail strip shows at most this many files at once; a post with a little text
     // (at most this many characters, whitespace trimmed) shows its images as a two-column grid instead of a long column.
     internal const int MediaStripLimitDefault = 12;
@@ -161,6 +163,7 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
     internal int SidebarWidth { get; init; } = ReaderDisplayPreferences.MediaSidebarWidthDefault;
     /// <summary>Below this reader width the sidebar gives way to the posts (it stays chosen and returns when the reader is wider).</summary>
     internal int SidebarMinimumReaderWidth { get; init; } = ReaderDisplayPreferences.MediaSidebarReaderWidthDefault;
+    internal int ContentMinimumWidth { get; init; } = ReaderDisplayPreferences.ContentWidthMinimum;
     /// <summary>The most files the sidebar's thumbnail strip shows at once (R11); acts live.</summary>
     internal int StripLimit { get; init; } = ReaderDisplayPreferences.MediaStripLimitDefault;
     /// <summary>Posts with several images and little text show them as a two-column grid (R11); rebuilds the posts.</summary>
@@ -186,6 +189,7 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
         MediaSidebarInfoMaximumShare = config.MediaSidebarInfoMaximumShare,
         SidebarWidth = config.ReaderMediaSidebarWidth,
         SidebarMinimumReaderWidth = config.ReaderMediaSidebarMinimumWidth,
+        ContentMinimumWidth = config.ReaderContentMinimumWidth,
         Video = ReaderInlineVideoOptions.From(config),
         StripLimit = config.ReaderMediaStripLimit,
         MediaGrid = config.ReaderMediaGrid,
@@ -205,6 +209,7 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
         SidebarWidth = Math.Clamp(SidebarWidth, ReaderDisplayPreferences.MediaSidebarWidthMinimum, ReaderDisplayPreferences.MediaSidebarWidthMaximum),
         SidebarMinimumReaderWidth = Math.Clamp(SidebarMinimumReaderWidth, ReaderDisplayPreferences.MediaSidebarReaderWidthMinimum,
             ReaderDisplayPreferences.MediaSidebarReaderWidthMaximum),
+        ContentMinimumWidth = Math.Clamp(ContentMinimumWidth, ReaderDisplayPreferences.ContentWidthMinimum, ReaderDisplayPreferences.ContentWidthMaximum),
         Video = Video.Clamped(),
         StripLimit = Math.Clamp(StripLimit, ReaderDisplayPreferences.MediaStripLimitMinimum, ReaderDisplayPreferences.MediaStripLimitMaximum),
         GridTextLimit = Math.Clamp(GridTextLimit, ReaderDisplayPreferences.MediaGridTextLimitMinimum, ReaderDisplayPreferences.MediaGridTextLimitMaximum)

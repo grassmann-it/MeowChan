@@ -6369,6 +6369,8 @@
     "settings.reader.mediaSidebarWidth.hint": "Zmienia ją też przeciągnięcie linii podziału w czytniku.",
     "settings.reader.mediaSidebarMinimumWidth": "Ukryj panel boczny mediów poniżej tej szerokości czytnika (px)",
     "settings.reader.mediaSidebarMinimumWidth.hint": "Węższy czytnik pokazuje tylko posty; panel wraca, gdy czytnik znów jest wystarczająco szeroki.",
+    "settings.reader.contentMinimumWidth": "Minimalna szerokość obszaru postów (DIP)",
+    "settings.reader.contentMinimumWidth.hint": "Ogranicza szerokość bocznego panelu mediów, by zostawić miejsce na nagłówek i pasek narzędzi czytnika.",
     "status.strip.rates": "{0} {1} · {2} {3}",
     "status.statisticsUnavailable": "Statystyki będą dostępne, gdy tylko sesja zostanie przywrócona.",
     "folderSource.media.source": "Foldery",

@@ -6309,6 +6309,8 @@
     "settings.reader.mediaSidebarWidth.hint": "Cambia anche trascinando il divisore nel lettore.",
     "settings.reader.mediaSidebarMinimumWidth": "Nascondi la barra laterale dei media sotto questa larghezza del lettore (px)",
     "settings.reader.mediaSidebarMinimumWidth.hint": "Un lettore più stretto mostra solo i post; la barra torna appena è di nuovo abbastanza largo.",
+    "settings.reader.contentMinimumWidth": "Larghezza minima dell’area dei post (DIP)",
+    "settings.reader.contentMinimumWidth.hint": "Limita la larghezza della barra laterale dei media per lasciare spazio all’intestazione e alla barra degli strumenti del lettore.",
     "status.strip.rates": "{0} {1} · {2} {3}",
     "status.statisticsUnavailable": "Le statistiche saranno disponibili non appena la sessione sarà ripristinata.",
     "folderSource.media.source": "Cartelle",

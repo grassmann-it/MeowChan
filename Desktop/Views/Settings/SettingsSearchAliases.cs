@@ -83,6 +83,7 @@ internal static class SettingsSearchAliases
         ["ReaderMediaSidebarSide"] = "sidebar side left right position leiste seitenleiste links rechts seite",
         ["ReaderMediaSidebarWidth"] = "sidebar width splitter divider column leiste seitenleiste breite trennlinie",
         ["ReaderMediaSidebarMinimumWidth"] = "sidebar narrow window hide collapse width leiste seitenleiste schmal fenster ausblenden breite",
+        ["ReaderContentMinimumWidth"] = "reader minimum width posts splitter mindestbreite posts trenner",
         ["ReaderMediaClick"] = "click medium image video inline play expand open in post sidebar gallery webm mp4 movie player in place klick medium bild video abspielen aufklappen vergrößern im post seitenleiste galerie wiedergabe",
         ["ReaderInlineVideoAutoplayMuted"] = "video autoplay automatic muted sound silent start automatisch stumm ton start",
         ["ReaderSidebarVideoAutoplay"] = "media sidebar viewer video autoplay automatic start play reader archive media page panel medienleiste video automatisch abspielen start",

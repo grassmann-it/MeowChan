@@ -50,12 +50,15 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         Assert.Equal(3, groups["ReaderSettingsOpen"]); Assert.Equal(3, groups["ReaderThreadOpen"]); Assert.Equal(3, groups["ReaderThreadInfoOpen"]);
         Assert.All(items.Skip(11), item => Assert.Equal(4, Group(item)));
         Assert.Equal(4, GroupsOf(all, groups).Zip(GroupsOf(all, groups).Skip(1)).Count(pair => pair.First != pair.Second));
-        XElement slot = Assert.Single(items.Where(item => item.Attributes().Any(att => att.Name.LocalName == "ActionToolBar.PanelSlot")));
-        Assert.Same(items[^1], slot);
-        Assert.Equal("SidebarToggleGroup", slot.Name.LocalName);
-        Assert.Equal(["ArchiveThreadListToggle", "ReaderMediaSidebarToggle"], slot.Elements().Select(Name));
-        Assert.Equal("Right", slot.Attributes().Single(att => att.Name.LocalName == "ActionToolBar.PanelSlot").Value);
-        Assert.Equal("Never", slot.Attributes().Single(att => att.Name.LocalName == "ToolBar.OverflowMode").Value);
+        XElement[] slots = items.Where(item => item.Attributes().Any(att => att.Name.LocalName == "ActionToolBar.PanelSlot")).ToArray();
+        Assert.Equal(["ArchiveReaderFullscreen", "ReaderSidebarToggles"], slots.Select(Name));
+        Assert.All(slots, slot =>
+        {
+            Assert.Equal("Right", slot.Attributes().Single(att => att.Name.LocalName == "ActionToolBar.PanelSlot").Value);
+            Assert.Equal("Never", slot.Attributes().Single(att => att.Name.LocalName == "ToolBar.OverflowMode").Value);
+        });
+        Assert.Equal("SidebarToggleGroup", slots[1].Name.LocalName);
+        Assert.Equal(["ArchiveThreadListToggle", "ReaderMediaSidebarToggle"], slots[1].Elements().Select(Name));
     }
 
     private static int[] GroupsOf(string[] names, Dictionary<string, int> groups) => names.Select(name => groups[name]).ToArray();

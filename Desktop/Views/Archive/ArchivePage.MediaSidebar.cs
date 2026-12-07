@@ -30,7 +30,7 @@ namespace MeowChan;
 
 // The media sidebar of the large reader (R8) and, when chosen ("Always"), of the archive view. In the large reader the detached reader
 // pane sits in a frame grid with the sidebar and a splitter beside it (left or right); in the archive view the reader pane itself holds
-// them beside its posts card (the header row spans all three columns). One sidebar moves between the two hosts, always while hidden. It
+// them beside the posts and reader header. One sidebar moves between the two hosts, always while hidden. It
 // follows the selected post (throttled while ↑/↓ is held), decodes through the gallery's decode API and cache (GalleryImageCache: no
 // second decoder, no memory outside its budget; posters through the reader's ThumbnailDecodeGate), preloads the neighbouring posts in
 // the background and announces the medium politely. While it is shown, it is the one surface that presents the focused media enlarged
@@ -200,7 +200,8 @@ public partial class ArchivePage
         GridSplitter splitter = new GridSplitter
         {
             Name = "ReaderMediaSidebarSplitter", Width = ReaderMediaSidebarRules.SplitterWidth,
-            ResizeDirection = GridResizeDirection.Columns, IsVisible = false
+            ResizeDirection = GridResizeDirection.Columns, ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+            ShowsPreview = false, IsVisible = false
         };
         Avalonia.Automation.AutomationProperties.SetName(splitter, Texts.T("reader.sidebar.splitter"));
         splitter.DragCompleted += (_, _) => SaveMediaSidebarWidth();
@@ -382,7 +383,6 @@ public partial class ArchivePage
         columns[0].Width = new GridLength(1, GridUnitType.Star);
         columns[1].Width = columns[2].Width = new GridLength(0);
         foreach (ColumnDefinition column in columns) { column.MinWidth = 0; column.MaxWidth = double.PositiveInfinity; }
-        pane.ColumnSpacing = 0;
         Grid.SetColumn(ArchiveReaderContent, 0);
         if (ReaderHeaderRows is { } header) Grid.SetColumn(header, 0);
     }
@@ -419,8 +419,13 @@ public partial class ArchivePage
         }
         if (_mediaSidebar is not { } sidebar || _mediaSidebarSplitter is not { } splitter) return;
         sidebar.ConfigureInfo(media);
-        double width = ReaderMediaSidebarRules.EffectiveWidth(media.SidebarWidth, readerWidth, gaps);
-        if (!force && shown == _mediaSidebarShown && media.SidebarRight == _mediaSidebarRight && (!shown || width == _mediaSidebarAppliedWidth)) return;
+        int sidebarColumn = media.SidebarRight ? 2 : 0, postsColumn = media.SidebarRight ? 0 : 2;
+        ColumnDefinitions columns = host.ColumnDefinitions;
+        ColumnDefinition side = columns[sidebarColumn], postsTrack = columns[postsColumn];
+        double maximum = ReaderMediaSidebarRules.MaximumWidth(readerWidth, gaps, media.ContentMinimumWidth);
+        double width = Math.Min(media.SidebarWidth, maximum);
+        if (!force && shown == _mediaSidebarShown && media.SidebarRight == _mediaSidebarRight
+            && (!shown || (width == _mediaSidebarAppliedWidth && maximum == side.MaxWidth && media.ContentMinimumWidth == postsTrack.MinWidth))) return;
         _mediaSidebarRight = media.SidebarRight;
         sidebar.Classes.Set(ToastHost.RightPaneClass, _mediaSidebarRight);
         _mediaSidebarAppliedWidth = width;
@@ -429,22 +434,20 @@ public partial class ArchivePage
         {
             // The posts: the whole pane in the large reader's frame, the posts card in the archive view.
             Control posts = large ? pane : ArchiveReaderContent;
-            int sidebarColumn = _mediaSidebarRight ? 2 : 0, postsColumn = _mediaSidebarRight ? 0 : 2;
             Grid.SetColumn(sidebar, sidebarColumn);
             Grid.SetColumn(splitter, 1);
             Grid.SetColumn(posts, postsColumn);
             if (!large && ReaderHeaderRows is { } headerRows) Grid.SetColumn(headerRows, postsColumn);
-            ColumnDefinitions columns = host.ColumnDefinitions;
-            ColumnDefinition side = columns[sidebarColumn], postsTrack = columns[postsColumn];
             side.Width = shown ? new GridLength(width) : new GridLength(0);
             side.MinWidth = shown ? ReaderDisplayPreferences.MediaSidebarWidthMinimum : 0;
-            side.MaxWidth = shown ? ReaderDisplayPreferences.MediaSidebarWidthMaximum : double.PositiveInfinity;
+            side.MaxWidth = shown ? maximum : double.PositiveInfinity;
             postsTrack.Width = new GridLength(1, GridUnitType.Star);
-            postsTrack.MinWidth = shown ? ReaderMediaSidebarRules.PostsMinimumWidth : 0;
+            postsTrack.MinWidth = shown ? media.ContentMinimumWidth : 0;
             postsTrack.MaxWidth = double.PositiveInfinity;
-            columns[1].Width = shown ? new GridLength(ReaderMediaSidebarRules.SplitterWidth) : new GridLength(0);
-            // The archive view keeps the archive split's gap on both sides of the splitter.
-            if (!large) host.ColumnSpacing = shown ? ReaderMediaSidebarRules.ArchiveViewGap : 0;
+            // Put the gaps in the splitter track so GridSplitter reads the actual
+            // content widths when it calculates each drag delta.
+            columns[1].Width = shown ? new GridLength(ReaderMediaSidebarRules.SplitterWidth + gaps) : new GridLength(0);
+            splitter.Margin = new Thickness(gaps / 2, 0);
         }
         bool wasSidebarVisible = sidebar.IsVisible;
         splitter.IsVisible = shown;
@@ -524,15 +527,14 @@ public partial class ArchivePage
     private void SaveMediaSidebarWidth()
     {
         if (_ended || !_mediaSidebarShown || _mediaSidebarHost is not { } host || _mediaSidebar is not { } sidebar) return;
-        // A grid track's actual width can include the gap beside the splitter.
-        double actual = sidebar.Bounds.Width;
-        if (actual <= 0) return;
-        int width = ReaderMediaSidebarRules.ClampWidth(actual);
+        ColumnDefinition side = host.ColumnDefinitions[Grid.GetColumn(sidebar)];
+        if (!side.Width.IsAbsolute || side.Width.Value <= 0) return;
+        int width = ReaderMediaSidebarRules.ClampWidth(Math.Min(side.Width.Value, side.MaxWidth));
         if (width == ReaderMedia.SidebarWidth) return;
         // Kept without a re-layout (the column already has this width) and written alone, like the View menu's switches.
         _readerDisplayPreferences.Media = ReaderMedia with { SidebarWidth = width };
         double gaps = ReaderMediaSidebarRules.Gaps(largeReader: !ReferenceEquals(host, ArchiveReaderPane));
-        _mediaSidebarAppliedWidth = ReaderMediaSidebarRules.EffectiveWidth(width, host.Bounds.Width, gaps);
+        _mediaSidebarAppliedWidth = ReaderMediaSidebarRules.EffectiveWidth(width, host.Bounds.Width, gaps, ReaderMedia.ContentMinimumWidth);
         if (SaveReaderMediaSwitches is { } save)
             _ = SaveMediaSwitchAsync(save(config => config.ReaderMediaSidebarWidth = width, [SettingsFieldId.ReaderMediaSidebarWidth]));
     }

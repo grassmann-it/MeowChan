@@ -6348,6 +6348,8 @@
     "settings.reader.mediaSidebarWidth.hint": "Её также меняет перетаскивание разделителя в читалке.",
     "settings.reader.mediaSidebarMinimumWidth": "Скрывать боковую панель медиа, если ширина читалки меньше (пкс)",
     "settings.reader.mediaSidebarMinimumWidth.hint": "Более узкая читалка показывает только посты; панель вернётся, как только ширины снова будет достаточно.",
+    "settings.reader.contentMinimumWidth": "Минимальная ширина области постов (DIP)",
+    "settings.reader.contentMinimumWidth.hint": "Ограничивает ширину боковой панели медиа, чтобы оставить место для заголовка и панели инструментов читалки.",
     "status.strip.rates": "{0} {1} · {2} {3}",
     "status.statisticsUnavailable": "Статистика станет доступна, как только сеанс будет восстановлен.",
     "folderSource.media.source": "Папки",

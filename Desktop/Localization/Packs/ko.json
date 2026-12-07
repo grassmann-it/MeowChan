@@ -6187,6 +6187,8 @@
     "settings.reader.mediaSidebarWidth.hint": "리더에서 구분선을 끌어도 바뀝니다.",
     "settings.reader.mediaSidebarMinimumWidth": "리더 너비가 이보다 좁으면 미디어 사이드바 숨기기(px)",
     "settings.reader.mediaSidebarMinimumWidth.hint": "리더가 좁으면 게시물만 표시하며, 다시 충분히 넓어지면 사이드바가 돌아옵니다.",
+    "settings.reader.contentMinimumWidth": "게시물 영역의 최소 너비(DIP)",
+    "settings.reader.contentMinimumWidth.hint": "리더의 머리글과 도구 모음에 필요한 공간을 확보하도록 미디어 사이드바를 넓힐 수 있는 범위를 제한합니다.",
     "status.strip.rates": "{0} {1} · {2} {3}",
     "status.statisticsUnavailable": "세션이 복원되면 통계를 사용할 수 있습니다.",
     "folderSource.media.source": "폴더",

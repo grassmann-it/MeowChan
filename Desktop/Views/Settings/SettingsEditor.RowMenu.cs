@@ -372,6 +372,7 @@ public partial class SettingsEditor
             value => SelectedReaderMediaSidebarSide = Choice(ReaderMediaSidebarSideChoices, value) ?? SelectedReaderMediaSidebarSide, config => config.ReaderMediaSidebarSide);
         yield return Number(ReaderMediaSidebarWidthInput, () => ReaderMediaSidebarWidth, value => ReaderMediaSidebarWidth = value, config => config.ReaderMediaSidebarWidth);
         yield return Number(ReaderMediaSidebarMinimumWidthInput, () => ReaderMediaSidebarMinimumWidth, value => ReaderMediaSidebarMinimumWidth = value, config => config.ReaderMediaSidebarMinimumWidth);
+        yield return Number(ReaderContentMinimumWidthInput, () => ReaderContentMinimumWidth, value => ReaderContentMinimumWidth = value, config => config.ReaderContentMinimumWidth);
         yield return Choice(ReaderMediaClickInput, () => SelectedReaderMediaClick?.Value,
             value => SelectedReaderMediaClick = Choice(ReaderMediaClickChoices, value) ?? SelectedReaderMediaClick, config => ReaderMediaClickRules.ToKey(config.EffectiveReaderMediaClick));
         yield return Flag(ReaderInlineVideoAutoplayMutedInput, () => ReaderInlineVideoAutoplayMuted, value => ReaderInlineVideoAutoplayMuted = value, config => config.ReaderInlineVideoAutoplayMuted);

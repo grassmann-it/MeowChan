@@ -6369,6 +6369,8 @@
     "settings.reader.mediaSidebarWidth.hint": "Mění ji také tažení dělicí čáry ve čtečce.",
     "settings.reader.mediaSidebarMinimumWidth": "Skrýt panel médií pod touto šířkou čtečky (px)",
     "settings.reader.mediaSidebarMinimumWidth.hint": "Užší čtečka zobrazí jen příspěvky; panel se vrátí, jakmile bude opět dost široká.",
+    "settings.reader.contentMinimumWidth": "Minimální šířka oblasti příspěvků (DIP)",
+    "settings.reader.contentMinimumWidth.hint": "Omezuje šířku panelu médií, aby pro záhlaví čtečky a panel nástrojů zůstalo dost místa.",
     "status.strip.rates": "{0} {1} · {2} {3}",
     "status.statisticsUnavailable": "Statistiky budou k dispozici, jakmile se obnoví relace.",
     "folderSource.media.source": "Složky",

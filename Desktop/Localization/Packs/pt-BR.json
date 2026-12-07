@@ -6309,6 +6309,8 @@
     "settings.reader.mediaSidebarWidth.hint": "Arrastar o divisor no leitor também a altera.",
     "settings.reader.mediaSidebarMinimumWidth": "Ocultar a barra lateral de mídia abaixo desta largura do leitor (px)",
     "settings.reader.mediaSidebarMinimumWidth.hint": "Um leitor mais estreito mostra só as postagens; a barra volta assim que ele estiver largo o suficiente de novo.",
+    "settings.reader.contentMinimumWidth": "Largura mínima da área de postagens (DIP)",
+    "settings.reader.contentMinimumWidth.hint": "Limita a largura da barra lateral de mídia para reservar espaço para o cabeçalho e a barra de ferramentas do leitor.",
     "status.strip.rates": "{0} {1} · {2} {3}",
     "status.statisticsUnavailable": "As estatísticas ficam disponíveis assim que a sessão for restaurada.",
     "folderSource.media.source": "Pastas",

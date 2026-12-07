@@ -6187,6 +6187,8 @@
     "settings.reader.mediaSidebarWidth.hint": "リーダーで区切り線をドラッグしても変更できます。",
     "settings.reader.mediaSidebarMinimumWidth": "リーダーの幅がこの値未満ならメディアサイドバーを隠す（px）",
     "settings.reader.mediaSidebarMinimumWidth.hint": "リーダーが狭いときは投稿だけを表示し、十分な幅に戻るとサイドバーも戻ります。",
+    "settings.reader.contentMinimumWidth": "投稿エリアの最小幅（DIP）",
+    "settings.reader.contentMinimumWidth.hint": "リーダーのヘッダーとツールバーのスペースを確保するため、メディアサイドバーを広げられる幅を制限します。",
     "status.strip.rates": "{0} {1} · {2} {3}",
     "status.statisticsUnavailable": "セッションが復元されると、統計を表示できます。",
     "folderSource.media.source": "フォルダー",
