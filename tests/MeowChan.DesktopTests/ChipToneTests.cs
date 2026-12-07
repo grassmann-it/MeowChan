@@ -69,7 +69,7 @@ public sealed class ChipToneTests
 
                 foreach (Border neutral in new[] { experimental, legacy })
                 {
-                    Assert.Equal(Resource("Workspace.Raised"), Fill(neutral));
+                    Assert.Equal(Resource("Workspace.ChipFill"), Fill(neutral));
                     Assert.Equal(Resource("Workspace.ChipBorder"), Edge(neutral));
                     Assert.Equal(Resource("Workspace.Text"), Label(neutral));
                 }

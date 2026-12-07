@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using MeowChan.Desktop.Localization;
 
@@ -56,14 +57,15 @@ internal sealed class GallerySidePanel : MediaSidebarHeader
 
     private static ContentControl ContentSlot(string name) => new()
     {
-        Name = name, Focusable = false, Margin = new Thickness(0, 12, 0, 0)
+        Name = name, Focusable = false, Margin = new Thickness(0, 12, 0, 0),
+        HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch
     };
 
     internal void ReserveContentInsets()
     {
-        // The slot's presenter clips its children to the slot. Extend the slot itself so it can paint the scroll bar and the bottom-docked thread surface flush with the panel edges.
+        // Extend the scrollbar gutter horizontally and keep the footer within the panel's vertical inset.
         _postSlot.Margin = new Thickness(0, 12, -WorkspaceMetrics.PanelScrollGutter, 0);
-        _tagSlot.Margin = new Thickness(-SlotInset, 12, -SlotInset, -SlotInset);
+        _tagSlot.Margin = new Thickness(-SlotInset, 12, -SlotInset, 0);
     }
 
     internal ToggleButton PostButton => _tabs.Post;

@@ -4,8 +4,6 @@ using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Markup.Xaml.MarkupExtensions;
-using Avalonia.Styling;
 using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -19,8 +17,6 @@ internal sealed partial class BooruWorkbenchView
     internal static readonly string MenuTagOpenWiki = "booru.menu.tag-open-wiki";
     internal const string MenuTagFollow = "booru.menu.tag-follow";
     internal const string MenuTagPin = "booru.menu.tag-pin";
-    private static readonly string DraftIncluded = "booru-draft-included";
-    private static readonly string DraftExcluded = "booru-draft-excluded";
     private readonly List<ContextMenuHost> _resultTagMenus = new();
     private readonly List<(Button Button, ChipOutline Outline, BooruTag Tag, string Category)> _resultTagChips = new();
     private (string Source, string Instance, BooruInputMode Mode, string Input)? _shownTagDraft;
@@ -93,24 +89,6 @@ internal sealed partial class BooruWorkbenchView
             SetLinkNote(("booru.ui.tags.copied", tag, false), revision, scope);
     }
 
-    private void InstallTagDraftStyles()
-    {
-        Styles.Add(TagDraftStyle(DraftIncluded, "Workspace.ChipSelectedSurface", "Workspace.ChipSelectedBorder", dashed: false));
-        Styles.Add(TagDraftStyle(DraftExcluded, "Workspace.ErrorSurface", "Workspace.Error", dashed: true));
-
-        static Style TagDraftStyle(string state, string surface, string edge, bool dashed) =>
-            new(selector => selector.OfType<ChipOutline>().Class(state))
-            {
-                Setters =
-                {
-                    new Setter(ChipOutline.BackgroundProperty, new DynamicResourceExtension(surface)),
-                    new Setter(ChipOutline.StrokeProperty, new DynamicResourceExtension(edge)),
-                    new Setter(ChipOutline.StrokeThicknessProperty, 2d),
-                    new Setter(ChipOutline.IsDashedProperty, dashed)
-                }
-            };
-    }
-
     private void RenderTagDraft(BooruSearchView view)
     {
         if (_shownTagDraft == (view.ProviderId, view.InstanceId, view.Mode, view.Input)) return;
@@ -119,8 +97,8 @@ internal sealed partial class BooruWorkbenchView
         foreach (var (button, outline, tag, category) in _resultTagChips)
         {
             BooruTagDraftState state = BooruTagDraft.State(query, tag.Name);
-            outline.Classes.Set(DraftIncluded, state == BooruTagDraftState.Included);
-            outline.Classes.Set(DraftExcluded, state is BooruTagDraftState.Excluded or BooruTagDraftState.Both);
+            outline.Classes.Set(WorkspaceChips.Selected, state == BooruTagDraftState.Included);
+            outline.Classes.Set(WorkspaceChips.Exclude, state is BooruTagDraftState.Excluded or BooruTagDraftState.Both);
 
             string tagAndCategory = Texts.T("media.breakdown.summary", category, tag.Name);
             string included = Texts.T("booru.ui.tags.alreadyInSearch", tagAndCategory);

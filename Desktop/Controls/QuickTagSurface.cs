@@ -335,6 +335,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private readonly WrapPanel _strip = new() { ItemSpacing = StripItemSpacing, LineSpacing = 0, VerticalAlignment = VerticalAlignment.Top };
     // One viewport for the entire surface in both hosts. Assigned tags and suggestions never scroll independently.
     private readonly ScrollViewer _flow = new() { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, Focusable = false };
+    private Border? _sidebarFooter;
     private readonly Border _stripHost = new();
     private readonly Border _upper = new();
     private readonly TextBlock _stripEmpty = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
@@ -617,8 +618,10 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             IsVisible = _extra.IsVisible
         };
         _sidebarDockShadow = shadow;
-        // The undo and stamp buttons leave the scrolling flow: a pinned row of two equal columns between the flow and the dock, so the dock never covers them.
+        // Only the list shrinks and scrolls. Undo and Stamp keep their own row above the thread dock.
         Border pinned = PinFooter();
+        _sidebarFooter = pinned;
+        _flow.ClipToBounds = true;
         Grid layout = new() { RowDefinitions = new RowDefinitions("*,Auto,Auto"), Children = { _flow, shadow, pinned, dock } };
         Grid.SetRow(pinned, 1);
         Grid.SetRow(dock, 2);
@@ -655,7 +658,11 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        _sidebarDock?.LimitHeight(availableSize.Height);
+        if (_sidebarDock is { } dock && _sidebarFooter is { } footer)
+        {
+            footer.Measure(new Size(availableSize.Width, double.PositiveInfinity));
+            dock.LimitHeight(Math.Max(0, availableSize.Height - footer.DesiredSize.Height));
+        }
         return base.MeasureOverride(availableSize);
     }
 

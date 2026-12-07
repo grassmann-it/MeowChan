@@ -17,6 +17,9 @@ internal enum ThemeTokenVariation
     PressedAccent,
     PrimaryPressedAccent,
     SegmentPressed,
+    ChipFill,
+    ChipHoverFill,
+    ChipSelectedFill,
     // Dark reuses AccentHover; Light uses the separate pressed tone, not AccentHover.
     PressedAccentBorder,
     // Breadcrumb/hyperlink text, not an outline: Dark uses AccentHover (breadcrumb only);
@@ -131,7 +134,7 @@ internal static class ThemeTokens
     private static ThemeTokenMap CreateMap(bool light)
     {
         // Common keys exist in BOTH dictionaries. Mapping is by role, not a hex lookup:
-        // popups -> Overlay, chip surface/border -> chip seeds, selected rows -> AccentSurface.
+        // popups -> Overlay, chip border -> ChipBorder, selected rows -> AccentSurface.
         // Semi progress fills intentionally follow Accent, NOT Workspace.Progress (Light differs).
         var mirrors = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -178,9 +181,8 @@ internal static class ThemeTokens
             ["ComboBoxSelectorBorderBrush"] = "Workspace.ControlBorder",
             ["ComboBoxSelectorPointeroverBorderBrush"] = "Workspace.ControlBorder",
             ["ClosableTagForeground"] = "Workspace.Text",
-            ["ClosableTagBackground"] = "Workspace.ChipSurface",
             ["ClosableTagBorder"] = "Workspace.ChipBorder",
-            ["ClosableTagCloseButtonForeground"] = "Workspace.Muted",
+            ["ClosableTagCloseButtonForeground"] = "Workspace.Text",
             ["ClosableTagCloseButtonPointeroverForeground"] = "Workspace.Text",
             ["ClosableTagCloseButtonPressedForeground"] = "Workspace.Accent",
             ["MenuFlyoutBackground"] = "Workspace.Overlay",
@@ -319,6 +321,10 @@ internal static class ThemeTokens
             ["ButtonSolidPrimaryPressedBackground"] = ThemeTokenVariation.PrimaryPressedAccent,
             ["ButtonSolidPrimaryPressedBorderBrush"] = ThemeTokenVariation.PrimaryPressedAccent,
             ["Workspace.SegmentPressed"] = ThemeTokenVariation.SegmentPressed,
+            ["Workspace.ChipFill"] = ThemeTokenVariation.ChipFill,
+            ["ClosableTagBackground"] = ThemeTokenVariation.ChipFill,
+            ["Workspace.ChipHoverFill"] = ThemeTokenVariation.ChipHoverFill,
+            ["Workspace.ChipSelectedFill"] = ThemeTokenVariation.ChipSelectedFill,
             ["CheckBoxCheckedPressedBackground"] = ThemeTokenVariation.PressedAccent,
             ["CheckBoxCheckedPressedBorderBrush"] = ThemeTokenVariation.PressedAccent,
             ["RadioButtonCheckIconPressedBackground"] = ThemeTokenVariation.PressedAccent,

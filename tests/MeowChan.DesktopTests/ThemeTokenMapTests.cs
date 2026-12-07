@@ -56,7 +56,8 @@ public sealed class ThemeTokenMapTests
         Dictionary<string, XElement> resources = Resources(theme);
         var workspaceColours = resources.Where(pair => pair.Value.Name == A + "SolidColorBrush" &&
             pair.Key.StartsWith("Workspace.", StringComparison.Ordinal)).Select(pair => pair.Key);
-        var expectedColours = ThemeTokens.Seeds.Concat(["Workspace.Elevated", "Workspace.ToolbarToggleSurface", "Workspace.SegmentPressed", "Workspace.MediaBarScrim"]);
+        var expectedColours = ThemeTokens.Seeds.Concat(["Workspace.Elevated", "Workspace.ToolbarToggleSurface", "Workspace.SegmentPressed",
+            "Workspace.MediaBarScrim", "Workspace.ChipFill", "Workspace.ChipHoverFill", "Workspace.ChipSelectedFill"]);
         Assert.Equal(expectedColours.Order(StringComparer.Ordinal), workspaceColours.Order(StringComparer.Ordinal));
         Assert.Equal("Workspace.Raised", ThemeTokens.ForTheme(theme).Mirrors["Workspace.Elevated"]);
         Assert.Equal(ThemeTokenClassification.Variation, ThemeTokens.ForTheme(theme).Classify("Workspace.ToolbarToggleSurface"));
@@ -80,7 +81,7 @@ public sealed class ThemeTokenMapTests
         foreach (string key in new[] { "MenuFlyoutBackground", "ComboBoxPopupBackground", "AutoCompleteBoxPopupBackground",
                      "PopConfirmBackground", "NotificationCardBackground", "FlyoutBackground", "ToolTipBackground" })
             Assert.Equal("Workspace.Overlay", mirrors[key]);
-        Assert.Equal("Workspace.ChipSurface", mirrors["ClosableTagBackground"]);
+        Assert.Equal(ThemeTokenVariation.ChipFill, ThemeTokens.ForTheme(theme).Variations["ClosableTagBackground"]);
         Assert.Equal("Workspace.ChipBorder", mirrors["ClosableTagBorder"]);
         Assert.Equal("Workspace.AccentSurface", mirrors["DataGridRowSelectedBackground"]);
         Assert.Equal("Workspace.ControlBorder", mirrors["TextBoxDefaultBorderBrush"]);

@@ -65,17 +65,19 @@ public sealed class FocusSelectionStyleTests
     [Fact]
     public void ChipSelectedIsATintPlusATwoPixelOutlineOnEveryChipForm()
     {
-        Assert.Equal("{DynamicResource Workspace.ChipSelectedSurface}", Setting("Button.chip.chip-selected", "Background"));
+        Assert.Equal("{DynamicResource Workspace.ChipSelectedFill}", Setting("Button.chip.chip-selected", "Background"));
         Assert.Equal("{DynamicResource Workspace.ChipSelectedBorder}", Setting("Button.chip.chip-selected", "BorderBrush"));
         Assert.Equal("2", Setting("Button.chip.chip-selected", "BorderThickness"));
         // The border grows by one dip per side; the padding gives it back (8,4 -> 7,3 and 6,1 -> 5,0), so the chip keeps its size.
         Assert.Equal("7,3", Setting("Button.chip.chip-selected", "Padding"));
         Assert.Equal("5,0", Setting("Button.chip.chip-compact.chip-selected", "Padding"));
-        foreach (string state in new[] { "Button.chip.chip-selected /template/ ContentPresenter#PART_ContentPresenter",
-            "Button.chip.chip-selected:pointerover /template/ ContentPresenter#PART_ContentPresenter", "Button.chip.chip-selected:pressed /template/ ContentPresenter#PART_ContentPresenter" })
+        const string presenter = " /template/ ContentPresenter#PART_ContentPresenter";
+        foreach (string state in new[] { "", ":pointerover", ":pressed" })
         {
-            Assert.Equal("{DynamicResource Workspace.ChipSelectedBorder}", Setting(state, "BorderBrush"));
-            Assert.Equal("{DynamicResource Workspace.ChipSelectedSurface}", Setting(state, "Background"));
+            string selector = "Button.chip.chip-selected" + state + presenter;
+            Assert.Equal("{DynamicResource Workspace.ChipSelectedBorder}", Setting(selector, "BorderBrush"));
+            Assert.Equal(state == ":pointerover" ? "{DynamicResource Workspace.ChipFill}" : "{DynamicResource Workspace.ChipSelectedFill}",
+                Setting(selector, "Background"));
         }
         Assert.Equal("2", Setting("ursa|ClosableTag.chip.chip-selected", "BorderThickness"));
         Assert.Equal("{DynamicResource Workspace.ChipSelectedBorder}", Setting("ursa|ClosableTag.chip.chip-selected", "BorderBrush"));

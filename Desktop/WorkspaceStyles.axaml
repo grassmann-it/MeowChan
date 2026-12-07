@@ -361,6 +361,9 @@
                     <SolidColorBrush x:Key="ComboBoxSelectorPointeroverBorderBrush">#858596</SolidColorBrush>
                     <!-- Chips use the same outline tone as interactive controls. -->
                     <SolidColorBrush x:Key="Workspace.ChipSurface">#2A2A2F</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipFill">#58585B</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipHoverFill">#68686B</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipSelectedFill">#5F6775</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipBorder">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipSourceBorder">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipExcludeBorder">#F39B90</SolidColorBrush>
@@ -374,9 +377,9 @@
                     <SolidColorBrush x:Key="Workspace.TagCategory.General">#A9A9B2</SolidColorBrush>
                     <!-- Ursa ClosableTag (filter and extension chips) in the chip palette. -->
                     <SolidColorBrush x:Key="ClosableTagForeground">#ECECEE</SolidColorBrush>
-                    <SolidColorBrush x:Key="ClosableTagBackground">#2A2A2F</SolidColorBrush>
+                    <SolidColorBrush x:Key="ClosableTagBackground">#58585B</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagBorder">#858596</SolidColorBrush>
-                    <SolidColorBrush x:Key="ClosableTagCloseButtonForeground">#A9A9B2</SolidColorBrush>
+                    <SolidColorBrush x:Key="ClosableTagCloseButtonForeground">#ECECEE</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagCloseButtonPointeroverForeground">#ECECEE</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagCloseButtonPressedForeground">#82B3FF</SolidColorBrush>
                     <!-- Popups share Overlay, a ControlBorder edge and the overlay shadow. Hover uses Hover and pressed and selected rows use AccentSurface. -->
@@ -694,6 +697,9 @@
                     <!-- C1 chips: the outline is LW-06 Workspace.ControlBorder (#726858, 3.3:1 or more on Background, Panel,
                          Raised, Hover and AccentSurface). -->
                     <SolidColorBrush x:Key="Workspace.ChipSurface">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipFill">#A7A5A2</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipHoverFill">#969591</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipSelectedFill">#A19489</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipBorder">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipSourceBorder">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipExcludeBorder">#A52736</SolidColorBrush>
@@ -706,9 +712,9 @@
                     <SolidColorBrush x:Key="Workspace.TagCategory.Meta">#795100</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.TagCategory.General">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagForeground">#1D1C1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="ClosableTagBackground">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="ClosableTagBackground">#A7A5A2</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagBorder">#726858</SolidColorBrush>
-                    <SolidColorBrush x:Key="ClosableTagCloseButtonForeground">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="ClosableTagCloseButtonForeground">#1D1C1A</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagCloseButtonPointeroverForeground">#1D1C1A</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagCloseButtonPressedForeground">#803B06</SolidColorBrush>
                     <!-- UX review 2026-11-13: see the Dark block. Light overlays were pure white (#FFFFFF, cold against the warm palette) with a
@@ -1894,11 +1900,11 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <!-- The parts of the "where was it found" row under the Media search (MediaTextBreakdownRow): separate toggle chips of the control height
-         with the frame and states of the segments; on = accent surface. -->
+         with the shared chip fills for rest, hover and selection. -->
     <Style Selector="ToggleButton.breakdown-chip">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Chip}" />
         <Setter Property="Padding" Value="10,0" />
@@ -1909,44 +1915,44 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="ToggleButton.breakdown-chip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipHoverFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <!-- One style per template selector: a template selector must not share a comma list with another (AVLN2000). -->
     <Style Selector="ToggleButton.breakdown-chip:checked /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="ToggleButton.breakdown-chip:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="ToggleButton.breakdown-chip:pressed /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
-    <Style Selector="ToggleButton.breakdown-chip:disabled, ToggleButton.breakdown-chip:pointerover:disabled, ToggleButton.breakdown-chip:pressed:disabled, ToggleButton.breakdown-chip:checked:disabled, ToggleButton.breakdown-chip:checked:pointerover:disabled, ToggleButton.breakdown-chip:checked:pressed:disabled"><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /><Setter Property="Opacity" Value="0.75" /></Style>
+    <Style Selector="ToggleButton.breakdown-chip:disabled, ToggleButton.breakdown-chip:pointerover:disabled, ToggleButton.breakdown-chip:pressed:disabled, ToggleButton.breakdown-chip:checked:disabled, ToggleButton.breakdown-chip:checked:pointerover:disabled, ToggleButton.breakdown-chip:checked:pressed:disabled"><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" /><Setter Property="Opacity" Value="0.95" /></Style>
     <Style Selector="ToggleButton.breakdown-chip:disabled /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="ToggleButton.breakdown-chip:pointerover:disabled /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="ToggleButton.breakdown-chip:pressed:disabled /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="ToggleButton.breakdown-chip:checked:disabled /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="ToggleButton.breakdown-chip:checked:pointerover:disabled /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="ToggleButton.breakdown-chip:checked:pressed:disabled /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <!-- Split button (the gallery slideshow: toggle + menu button): both halves are exactly Workspace.Size.Control high and share one 1-px edge
          (the menu half overlaps it by 1) and the control radius on the outer corners only; the menu half is a square of that size. A half in
@@ -2323,11 +2329,9 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" />
     </Style>
 
-    <!-- C1 chips (TAG-SUCHE-CHIPS-ZIELBILD 3.1/3.2). Own tag = filled, offered own tag = solid outline without fill,
-         source tag = dashed outline + category mark, filter value = filled + close mark, exclusion = thicker error outline.
-         The forms differ by fill and line, not only by colour. Classes only; focus, keys and names stay with the callers. -->
+    <!-- A source tag uses a dashed outline and category mark. A filter value carries a close mark, and exclusions use a thicker error outline. -->
     <Style Selector="Button.chip">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="BorderThickness" Value="1" />
@@ -2337,7 +2341,6 @@
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
         <Setter Property="HorizontalAlignment" Value="Left" /><Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Button.chip.chip-available"><Setter Property="Background" Value="Transparent" /></Style>
     <Style Selector="Button.chip.chip-compact">
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ChipCompact}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.ChipCompact}" />
@@ -2345,32 +2348,33 @@
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
     </Style>
     <Style Selector="Button.chip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipHoverFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="Button.chip:pressed /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
-    <!-- Disabled: dimmed as a whole, no colour change, so the form (filled/outlined) stays recognisable. UX review 2026-11-13: 0.75 instead of
-         0.6, the label stays 6.17:1 on ChipSurface (3.99:1 at 0.6) and the outline 2.71:1 on Panel (2.15:1) in Light. -->
+    <!-- Dim disabled chips without losing the contrast of their fill or label. -->
     <Style Selector="Button.chip:disabled /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
-    <Style Selector="Button.chip.chip-available:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
-    <Style Selector="Button.chip:disabled"><Setter Property="Opacity" Value="0.75" /></Style>
+    <Style Selector="Button.chip:disabled"><Setter Property="Opacity" Value="0.95" /></Style>
     <Style Selector="Button.chip:disabled TextBlock"><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" /></Style>
+    <Style Selector="WrapPanel#RuleWizardSteps > Button.chip.chip-available">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
+    </Style>
     <Style Selector="Path.chip-thread-mark">
         <Setter Property="Width" Value="9" /><Setter Property="Height" Value="9" /><Setter Property="Margin" Value="0,0,4,0" />
         <Setter Property="Stroke" Value="{Binding $parent[Button].Foreground}" /><Setter Property="StrokeThickness" Value="1" />
     </Style>
 
     <Style Selector="ursa|ClosableTag.chip">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="BorderThickness" Value="1" />
@@ -2384,7 +2388,7 @@
     <Style Selector="ursa|ClosableTag.chip.chip-exclude">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipExcludeBorder}" /><Setter Property="BorderThickness" Value="2" />
     </Style>
-    <Style Selector="ursa|ClosableTag.chip:pointerover"><Setter Property="Background" Value="{DynamicResource Workspace.Hover}" /></Style>
+    <Style Selector="ursa|ClosableTag.chip:pointerover"><Setter Property="Background" Value="{DynamicResource Workspace.ChipHoverFill}" /></Style>
     <!-- The close mark is a template button: without this it inherits the 30-px minimum and frame of every Button. -->
     <Style Selector="ursa|ClosableTag.chip /template/ Button#PART_CloseButton">
         <Setter Property="MinHeight" Value="0" /><Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="6,0,0,0" />
@@ -2394,13 +2398,13 @@
 
     <Style Selector="Border.chip-position">
         <Setter Property="Height" Value="{StaticResource Workspace.Size.ControlCompact}" />
-        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="BorderThickness" Value="1" /><Setter Property="Padding" Value="8,0" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Chip}" />
     </Style>
     <Style Selector="Border.chip-position.marked">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
     </Style>
     <Style Selector="Border.chip-position TextBlock">
@@ -2409,7 +2413,7 @@
     </Style>
 
     <Style Selector="Border.chip-badge">
-        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Chip}" />
@@ -2524,7 +2528,7 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Warning}" />
     </Style>
     <!-- Rule 2.7 (polish plan 04.12.2026): one colour for one meaning (WorkspaceChips.SetTone). "Needs attention" and failures are the
-         error tone; "Experimental", preview and beta are a property and stay neutral (raised surface, plain chip edge, body text) even
+         error tone; "Experimental", preview and beta are a property and stay neutral (plain chip fill, edge and body text) even
          when an older caller still adds chip-warning, so this style comes after the warning one. The word carries the meaning, never the colour. -->
     <Style Selector="Border.chip-badge.chip-attention">
         <Setter Property="Background" Value="{DynamicResource Workspace.ErrorSurface}" />
@@ -2541,7 +2545,7 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Success}" />
     </Style>
     <Style Selector="Border.chip-badge.chip-experimental">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
     </Style>
     <Style Selector="Border.chip-badge.chip-experimental TextBlock.chip-label">
@@ -3123,26 +3127,22 @@
     <Style Selector="Path.glyph-icon.glyph-small"><Setter Property="Width" Value="10" /><Setter Property="Height" Value="10" /></Style>
     <Style Selector="Path.glyph-icon.glyph-thin"><Setter Property="StrokeThickness" Value="1" /></Style>
     <Style Selector="Path.glyph-icon.glyph-heavy"><Setter Property="StrokeThickness" Value="2" /></Style>
-    <!-- A badge that states a plain fact (plugin type, file version, plugin id): the chip outline on a raised surface, no accent. -->
-    <Style Selector="Border.chip-badge.chip-neutral"><Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /></Style>
-    <!-- Quick tag surface (PLAN-SCHNELL-TAGGEN 3.3): the number or letter key on a suggestion pill, a quiet key hint (UX review 15.11.): a
-         rounded keycap of at least 16 DIP on the window background with no edge, the key in Muted (Caption SemiBold, 4.5:1 or more on Background in both
-         themes), so it reads as a keycap inside the pill and not as a second circle against the pill's edge. -->
+    <!-- The shortcut keycap uses the accent and its paired text colour. -->
     <Style Selector="Border.chip-badge.chip-key">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Background}" /><Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="0" />
         <Setter Property="MinWidth" Value="{StaticResource Workspace.Size.TagKey}" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.TagKey}" />
         <Setter Property="Padding" Value="0" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Badge}" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Border.chip-badge.chip-key TextBlock.chip-label">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnAccent}" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="FontFeatures" Value="tnum" />
         <Setter Property="HorizontalAlignment" Value="Center" /><Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.chip.chip-keyed"><Setter Property="Padding" Value="3,2,8,2" /></Style>
 
     <Style Selector="controls|ChipOutline.chip-source">
-        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
         <Setter Property="Stroke" Value="{DynamicResource Workspace.ChipSourceBorder}" />
         <Setter Property="StrokeThickness" Value="1" /><Setter Property="IsDashed" Value="True" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Chip}" />
@@ -3155,7 +3155,7 @@
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.ChipCompact}" />
     </Style>
     <Style Selector="controls|ChipOutline.chip-source TextBlock.chip-label">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
     </Style>
     <Style Selector="controls|ChipOutline.chip-source.chip-compact TextBlock.chip-label">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
@@ -3178,9 +3178,9 @@
     <Style Selector="ListBoxItem.chip-item /template/ ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
     <Style Selector="ListBoxItem.chip-item:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
     <Style Selector="ListBoxItem.chip-item:selected /template/ ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
-    <Style Selector="ListBoxItem.chip-item:pointerover controls|ChipOutline.chip-source"><Setter Property="Background" Value="{DynamicResource Workspace.Hover}" /></Style>
+    <Style Selector="ListBoxItem.chip-item:pointerover controls|ChipOutline.chip-source"><Setter Property="Background" Value="{DynamicResource Workspace.ChipHoverFill}" /></Style>
     <Style Selector="ListBoxItem.chip-item:selected controls|ChipOutline.chip-source">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
         <Setter Property="Stroke" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
         <Setter Property="StrokeThickness" Value="2" /><Setter Property="IsDashed" Value="False" />
     </Style>
@@ -3194,15 +3194,18 @@
     <Style Selector="Button.chip-source-button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
     <Style Selector="Button.chip-source-button:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
     <Style Selector="Button.chip-source-button:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
-    <Style Selector="Button.chip-source-button:pointerover controls|ChipOutline.chip-source"><Setter Property="Background" Value="{DynamicResource Workspace.Hover}" /></Style>
+    <Style Selector="Button.chip-source-button:pointerover controls|ChipOutline.chip-source"><Setter Property="Background" Value="{DynamicResource Workspace.ChipHoverFill}" /></Style>
     <Style Selector="Button.chip-source-button:pressed controls|ChipOutline.chip-source">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
         <Setter Property="Stroke" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
     </Style>
-    <!-- Disabled: the dashed chip dimmed to 0.75 like a disabled chip, without the hover or pressed fill. -->
-    <Style Selector="Button.chip-source-button:disabled, Button.chip-source-button:disabled:pointerover, Button.chip-source-button:disabled:pressed"><Setter Property="Opacity" Value="0.75" /></Style>
+    <!-- Keep disabled provider chips on their resting fill. -->
+    <Style Selector="Button.chip-source-button:disabled, Button.chip-source-button:disabled:pointerover, Button.chip-source-button:disabled:pressed"><Setter Property="Opacity" Value="0.95" /></Style>
     <Style Selector="Button.chip-source-button:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
-    <Style Selector="Button.chip-source-button:disabled:pointerover controls|ChipOutline.chip-source, Button.chip-source-button:disabled:pressed controls|ChipOutline.chip-source"><Setter Property="Background" Value="Transparent" /></Style>
+    <Style Selector="Button.chip-source-button:disabled:pointerover controls|ChipOutline.chip-source, Button.chip-source-button:disabled:pressed controls|ChipOutline.chip-source">
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
+        <Setter Property="Stroke" Value="{DynamicResource Workspace.ChipSourceBorder}" />
+    </Style>
     <!-- The invisible "Play video here" button over a video's picture (reader post, media sidebar): Semi's hover/pressed fill of the presenter
          would paint the whole frame flat and hide the poster, so every state is transparent; hover and focus show a thin accent ring. -->
     <Style Selector="Button.video-activator">
@@ -3343,47 +3346,52 @@
          outline (Button, filter tag, source tag outline); the border grows inward by one dip, so the padding gives it back and the
          chip keeps its size. Applied and removed instantly: no transition (virtualised lists recycle chips). -->
     <Style Selector="Button.chip.chip-selected">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
         <Setter Property="BorderThickness" Value="2" /><Setter Property="Padding" Value="7,3" />
     </Style>
     <Style Selector="Button.chip.chip-compact.chip-selected"><Setter Property="Padding" Value="5,0" /></Style>
     <Style Selector="Button.chip.chip-selected /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="Button.chip.chip-selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
     </Style>
     <Style Selector="Button.chip.chip-selected:pressed /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
     </Style>
     <Style Selector="ursa|ClosableTag.chip.chip-selected">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" /><Setter Property="BorderThickness" Value="2" />
     </Style>
-    <Style Selector="ursa|ClosableTag.chip.chip-selected:pointerover"><Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedSurface}" /></Style>
+    <Style Selector="ursa|ClosableTag.chip.chip-selected:pointerover"><Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" /></Style>
     <Style Selector="controls|ChipOutline.chip-source.chip-selected">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
         <Setter Property="Stroke" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
         <Setter Property="StrokeThickness" Value="2" /><Setter Property="IsDashed" Value="False" />
     </Style>
-    <Style Selector="controls|ChipOutline.chip-source.chip-selected TextBlock.chip-label"><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" /></Style>
+    <Style Selector="ListBoxItem.chip-item:selected:pointerover controls|ChipOutline.chip-source">
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
+    </Style>
+    <Style Selector="Button.chip-source-button:pointerover controls|ChipOutline.chip-source.chip-selected">
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
+    </Style>
+    <Style Selector="Button.chip-source-button:pressed controls|ChipOutline.chip-source.chip-selected">
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
+    </Style>
+    <Style Selector="controls|ChipOutline.chip-source.chip-exclude">
+        <Setter Property="Stroke" Value="{DynamicResource Workspace.ChipExcludeBorder}" />
+        <Setter Property="StrokeThickness" Value="2" />
+    </Style>
 
-    <!-- Tag pills (UX review 15.11.: "the pills don't look good yet"). One pill for the tag panel's suggestions and assigned tags, the reader
-         tag bar and the tiles' tags: 28 high with a full radius, 12 dip in from the edge (8 before a key hint, the hint 6 dip from the label),
-         the label always Workspace.Text. Rest = a quiet filled pill (ChipSurface, a hairline Workspace.Border edge); hover = Workspace.Hover with the
-         ControlBorder edge; pressed = AccentSurface with the Accent edge (the toolbar bar-flat and help-round language); focus = the shared focus ring.
-         An assigned tag (tag-pill-assigned) rests on the accent tint with an accent edge, a partly assigned one (tag-pill-partial) keeps
-         the quiet fill with an accent edge and a dash (an assigned pill carries no check mark: the tint, the section and the joined cross say it); a source suggestion keeps its dashed outline without fill. Colour and form
-         both carry the state, never the tint alone. Declared after the chip styles above so that it replaces them on a tag pill; the compact
-         tile form keeps the 18 dip size and takes the colours only. Same height everywhere: MinHeight with no vertical padding. -->
+    <!-- Tag pills share the chip fills and outlines. The full size leaves room for a shortcut keycap. -->
     <Style Selector="Button.chip.tag-pill">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSurface}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.TagPill}" />
         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.TagPill}" />
@@ -3399,46 +3407,45 @@
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
     </Style>
     <Style Selector="Button.chip.tag-pill:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipHoverFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="Button.chip.tag-pill:pressed /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="Button.chip.tag-pill:disabled /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSurface}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="Button.chip.tag-pill.tag-pill-partial">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
     </Style>
     <Style Selector="Button.chip.tag-pill.tag-pill-partial:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipHoverFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
     </Style>
     <Style Selector="Button.chip.tag-pill.tag-pill-partial:disabled /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
     </Style>
     <Style Selector="Button.chip.tag-pill.tag-pill-assigned">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
     </Style>
     <Style Selector="Button.chip.tag-pill.tag-pill-assigned:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
     </Style>
     <Style Selector="Button.chip.tag-pill.tag-pill-assigned:disabled /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
     </Style>
     <!-- An assigned tag as one pill with two hit halves (QuickTagSurface.AssignedChip): the chip is the start (left corners rounded, no right edge, 4 dip before
          the cross), the cross the end (a 28 dip square, right corners rounded, no left edge) in the fill and edge of the pill's state, so the two read as one
-         shape. The cross is Muted until the pointer is on it, then Text on the Hover fill; the edge stays the state's. It is not a tab stop (Delete on the chip
-         removes too). No comma lists and no animations in a tag-pill selector (ChipStyleTests). Declared after icon-square so its 28 replaces the 32. -->
+         shape. The cross shares the current outline and fill. Delete on the chip also removes the tag. -->
     <Style Selector="Button.chip.tag-pill.tag-pill-joined">
         <Setter Property="BorderThickness" Value="1,1,0,1" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.TagPillStart}" />
@@ -3446,47 +3453,49 @@
     </Style>
     <Style Selector="Button.icon-square.tag-pill-remove">
         <Setter Property="Width" Value="{DynamicResource Workspace.Size.TagPill}" /><Setter Property="Height" Value="{DynamicResource Workspace.Size.TagPill}" />
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSurface}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="BorderThickness" Value="0,1,1,1" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.TagPillEnd}" />
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
     </Style>
     <Style Selector="Button.icon-square.tag-pill-remove.tag-pill-assigned">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
     </Style>
     <Style Selector="Button.icon-square.tag-pill-remove.tag-pill-partial">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
     </Style>
     <Style Selector="Button.icon-square.tag-pill-remove /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="Button.icon-square.tag-pill-remove:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipHoverFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="Button.icon-square.tag-pill-remove.tag-pill-assigned:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
     </Style>
     <Style Selector="Button.icon-square.tag-pill-remove.tag-pill-partial:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
     </Style>
     <Style Selector="Button.icon-square.tag-pill-remove:pressed /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedSurface}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="Button.icon-square.tag-pill-remove:disabled /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="Background" Value="{TemplateBinding Background}" />
+        <Setter Property="BorderBrush" Value="{TemplateBinding BorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <!-- The content of a pill: the dash of a partly assigned tag, the key hint or the stamp mark and the label, 6 dip apart (Workspace.Space.TagKey). -->
     <Style Selector="StackPanel.tag-pill-content"><Setter Property="Spacing" Value="{StaticResource Workspace.Space.TagKey}" /></Style>
-    <!-- A source suggestion (dashed, no fill) in the same geometry: ChipOutline draws its edge inside its bounds, so its inset is the pill's plus
-         the 1-px edge (13 and 9). The label is Workspace.Text like the other pills; the dash and the missing fill say "from a provider". -->
+    <!-- ChipOutline draws its provider dash inside the bounds, so include its width in the inset. -->
     <Style Selector="controls|ChipOutline.chip-source.tag-pill">
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.TagPill}" />
         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.TagPill}" />
@@ -3494,9 +3503,9 @@
     </Style>
     <Style Selector="controls|ChipOutline.chip-source.tag-pill.chip-keyed"><Setter Property="Padding" Value="9,0,13,0" /></Style>
     <Style Selector="controls|ChipOutline.chip-source.tag-pill TextBlock.chip-label"><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" /></Style>
-    <!-- ... but the key hint inside it keeps its own quiet look (the rule above and chip-source's body size would otherwise reach its digit). -->
+    <!-- The provider label style also matches nested text, so restore the keycap style on the digit. -->
     <Style Selector="controls|ChipOutline.chip-source.tag-pill Border.chip-key TextBlock.chip-label">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnAccent}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
     </Style>
 
     <!-- D4 (T3): a selected tile carries a check mark in the preview corner besides the list's tint and bar, so the selection

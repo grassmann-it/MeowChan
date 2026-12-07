@@ -118,7 +118,7 @@ public sealed class DisabledStyleTests
         "ToggleButton.disclosure", "ToggleButton.gallery-favorite-badge", "ToggleButton.tile-favorite", "ToggleButton.accent-preset"
     }.Select(cls => new object[] { cls });
 
-    // The disabled look of the product: dimmed to 0.75 like the disabled chip (and the label in Muted where the class has a theme label colour).
+    // Breakdown chips use less dimming so their labels remain readable on the stronger fill.
     [Theory, MemberData(nameof(FixedClasses))]
     public void ADisabledControlIsDimmedAndNamesTheStatesThatWouldOtherwiseWin(string kindClass)
     {
@@ -126,8 +126,9 @@ public sealed class DisabledStyleTests
         string kind = kindAndClass[0], cls = kindAndClass[1];
         XElement[] disabled = StyleElements().Where(style => Parts(style).Any(part => part.StartsWith(kind + "." + cls + ":", StringComparison.Ordinal) && part.Contains(":disabled"))).ToArray();
         Assert.NotEmpty(disabled);
+        string opacity = cls == "breakdown-chip" ? "0.95" : "0.75";
         Assert.Contains(disabled, style => style.Elements(A + "Setter").Any(setter =>
-            (string?)setter.Attribute("Property") == "Opacity" && (string?)setter.Attribute("Value") == "0.75"));
+            (string?)setter.Attribute("Property") == "Opacity" && (string?)setter.Attribute("Value") == opacity));
         // No hover, pressed or checked state beats the disabled rule: it names each of them (the ones this class has).
         string[] parts = StyleElements().SelectMany(Parts).ToArray();
         foreach (string state in new[] { "pointerover", "pressed" })
