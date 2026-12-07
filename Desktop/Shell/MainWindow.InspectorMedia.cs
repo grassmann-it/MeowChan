@@ -734,7 +734,7 @@ public partial class MainWindow
         token.ThrowIfCancellationRequested();
         Exception? manifestFailure = manifests.Failure;
         GalleryThreadResult result = GallerySelection.BuildCancellable(thread, manifests.Manifests, allSavedVersions: false,
-            includeOtherMedia: true, token);
+            includeOtherMedia: true, token, displaySavedVersions: verdicts?.All(verdict => verdict.Visibility == ReaderPostVisibility.Shown) != false);
         if (result.Entries.Count == 0 && (manifestFailure != null || result.Warnings.Count > 0))
             throw new IOException(manifestFailure?.Message ?? result.Warnings[0], manifestFailure);
         bool concealed = verdicts?.Any(verdict => verdict.Visibility != ReaderPostVisibility.Shown) == true;

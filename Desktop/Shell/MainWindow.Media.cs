@@ -750,7 +750,8 @@ internal static class MediaMenuIdentity
                 manifests.Add(await openManifest(directory, token));
                 if (!isCurrent()) return null;
             }
-            GalleryEntry[] matches = GallerySelection.Build(thread, manifests, allSavedVersions: true, includeOtherMedia: true)
+            GalleryEntry[] matches = GallerySelection.BuildCancellable(thread, manifests, allSavedVersions: true, includeOtherMedia: true,
+                token, displaySavedVersions: indexed.IsDifferentSavedVersion)
                 // Older queue files omit the binding revision. All the other occurrence fields must still match uniquely.
                 .Entries.Where(entry => Matches(fromTagQueue && indexed.AttachmentRevisionKey == null
                     ? indexed with { AttachmentRevisionKey = entry.AttachmentResolution?.Binding?.Reference.RevisionKey }

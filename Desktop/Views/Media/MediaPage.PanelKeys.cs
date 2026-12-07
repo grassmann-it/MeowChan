@@ -28,7 +28,7 @@ public sealed partial class MediaPage
             return true;
         }
         if (e.Key is Key.Enter or Key.Space or Key.Escape or Key.Tab) return false;
-        MediaLibraryEntry entry = row.Entry;
+        MediaLibraryEntry entry = PanelEntry(row);
         if (CommandBindings.Matches(e, "gallery.show-in-thread"))
         {
             e.Handled = true;
@@ -79,11 +79,12 @@ public sealed partial class MediaPage
         && left.Directory == right.Directory && left.AssetId == right.AssetId && left.MediaId == right.MediaId && left.Variant == right.Variant
         && left.Sha256 == right.Sha256 && left.Length == right.Length && left.LocalSlot == right.LocalSlot && left.Presence == right.Presence
         && left.Historical == right.Historical && left.Unassigned == right.Unassigned && left.BooruPostId == right.BooruPostId
+        && left.IsDifferentSavedVersion == right.IsDifferentSavedVersion && left.HasSavedVersionChoices == right.HasSavedVersionChoices
         && left.ImportItemId == right.ImportItemId && left.FolderItemId == right.FolderItemId;
 
     private Task OpenPanelTagsAsync(MediaLibraryTileRow row, Avalonia.Controls.Control anchor, CancellationToken token)
     {
-        if (_lifetime.IsCancellationRequested || _selectionBusy) return Task.CompletedTask;
+        if (_lifetime.IsCancellationRequested || _selectionBusy || PanelShowsAlternateVersion(row)) return Task.CompletedTask;
         if (_building != null) { ShowSelectionNote(Texts.T("media.selection.reason.building")); return Task.CompletedTask; }
         if (row.Entry.Presence != MediaLibraryPresence.Present) { ShowSelectionNote(MediaMenuReasons.NotSaved); return Task.CompletedTask; }
         // While a different filtered representative is loading, the preview is not a tag target of the new view.
@@ -91,7 +92,8 @@ public sealed partial class MediaPage
             return Task.CompletedTask;
         long query = _queryVersion, boundary = _stampBoundaryVersion;
         bool Current() => !token.IsCancellationRequested && SingleTagScopeIsCurrent(query, boundary)
-            && _panelShown && !_panelObscured && anchor.IsEffectivelyVisible && SamePanelTagTarget(row.Entry, _panelRow?.Entry);
+            && _panelShown && !_panelObscured && anchor.IsEffectivelyVisible && SamePanelTagTarget(row.Entry, _panelRow?.Entry)
+            && !PanelShowsAlternateVersion(row);
         // The sidebar shows one verified file, even when its tile groups several occurrences.
         MediaLibraryTileRow target = shown.Tile.IsGroup ? shown with { Tile = shown.Tile with { Occurrences = [shown.Entry] } } : shown;
         return OpenRateAndTagAsync(target.Entry, target, anchor, Current, QuickTagInitialFocus.TagInput, sidebarToken: token);
@@ -100,6 +102,7 @@ public sealed partial class MediaPage
     private Task RunMediaCommandOnPanelAsync(string id, MediaLibraryTileRow row)
     {
         if (id == "media.next-untagged") { SelectNextUntagged(); return Task.CompletedTask; }
+        if (PanelShowsAlternateVersion(row)) return Task.CompletedTask;
         if (_lifetime.IsCancellationRequested || _building != null || _selectionBusy || ExecuteMediaMenuActionAsync == null || row.Entry.Presence != MediaLibraryPresence.Present)
             return Task.CompletedTask;
         // A rating key needs the saved ratings to be known, like the grid's.

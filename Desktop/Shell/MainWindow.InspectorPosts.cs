@@ -271,6 +271,7 @@ public partial class MainWindow
         ArchivedThreadView thread = result.Thread;
         MediaAttachmentResolver.SnapshotSet resolver = new(set.Manifests, token);
         bool unreadableDirectory = set.Failure != null;
+        bool displaySavedVersions = result.Verdicts?.All(verdict => verdict.Visibility == ReaderPostVisibility.Shown) != false;
         // Resolve only the posts the current reader verdicts admitted to the inspector.
         Dictionary<string, IReadOnlyList<GalleryEntry>> recent = new(StringComparer.Ordinal);
         if (result.Projection.Opening is { } first && ResolveMedia(first.Post) is { Count: > 0 } opening)
@@ -292,8 +293,10 @@ public partial class MainWindow
                 token.ThrowIfCancellationRequested();
                 // A legacy match depends on comparing all roots. An explicit revision has its own receipt.
                 if (unreadableDirectory && attachment.AttachmentRevisionKey == null) continue;
-                ResolvedMediaAttachment? match = resolver.Resolve(thread.Summary.Id, post.PostId, attachment)
-                    ?? resolver.ResolvePreviewFallback(thread.Summary.Id, post.PostId, attachment);
+                ResolvedMediaAttachment? match = displaySavedVersions
+                    ? resolver.ResolveForDisplay(thread.Summary.Id, post.PostId, attachment)
+                    : resolver.Resolve(thread.Summary.Id, post.PostId, attachment)
+                        ?? resolver.ResolvePreviewFallback(thread.Summary.Id, post.PostId, attachment);
                 if (match == null) continue;
                 GalleryAssetKey key = new(thread.Summary.Id, match.Snapshot.Directory, match.Asset.AssetId);
                 GalleryEntry entry = new(key, match.Snapshot, match.Asset, post, attachment, !match.Asset.IsCurrent, false)
@@ -605,6 +608,12 @@ public partial class MainWindow
             if (!InspectorReads.Accept(generation) || !Current()) return;
             ReaderPostVerdict[]? verdicts = result.Complete ? result.Verdicts : null;
             GalleryEntry[] entries = await Task.Run(() => BuildInspectorGallery(thread, manifests, verdicts, token), token);
+            if (!Array.Exists(entries, item => item.EntryKey == entry.EntryKey))
+            {
+                int index = Array.FindIndex(entries, item => item.SavedVersionFor(entry.EntryKey) != null);
+                if (index >= 0 && entries[index].SavedVersionFor(entry.EntryKey) is { } version)
+                    entries[index] = entries[index].WithSavedVersion(version);
+            }
             if (Current() && Array.Exists(entries, item => item.EntryKey == entry.EntryKey))
                 await OpenMediaGalleryAsync(entries, entry.EntryKey, origin, stillRequested: Current);
         }

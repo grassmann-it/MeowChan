@@ -345,6 +345,15 @@ public partial class MainWindow
             entry.Asset.Length, entry.Attachment?.ExpectedSize, entry.Attachment?.ProviderSizeHint,
             provenance: MediaProvenanceText.Summary(entry.AttachmentResolution?.Binding, entry.Asset.PreviewOnly),
             historical: entry.Historical, hash: entry.Asset.Sha256, previewOnly: entry.Asset.PreviewOnly);
+        InspectorSplitMedia.SetSavedVersion(entry, version =>
+        {
+            if (!ReferenceEquals(InspectorSplitCurrent, entry) || !AllowsInspectorSplitMedia(version)
+                || !ReferenceEquals(_shownInspectorSplitEntries, _inspectorSplitEntries)) return;
+            GalleryEntry[] updated = _shownInspectorSplitEntries.ToArray();
+            updated[_inspectorSplitIndex] = version;
+            _inspectorSplitEntries = _shownInspectorSplitEntries = updated;
+            RenderInspectorSplitMedia();
+        });
         RefreshInspectorSplitTags(entry);
         if (entry.Kind == SavedMediaKind.Video && !entry.Asset.PreviewOnly)
             InspectorSplitVideo.Offer(_inspectorVideoController, key,

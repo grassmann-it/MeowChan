@@ -2427,6 +2427,8 @@
     "archive.deletedPost": "ソースで削除済み",
     "archive.notSaved": "この添付の保存済みバージョンはありません。",
     "archive.differentVersion": "保存済みバージョンはありますが、取得した添付のチェックサムと一致するものはありません。",
+    "archive.savedVersionMismatch": "保存済みファイルは取得時の添付ファイルと異なります。",
+    "archive.savedVersionSelect": "保存済みファイルのバージョン",
     "archive.displayLimit": "表示を短縮しています。全文はアーカイブに保持されています。",
     "archive.loading": "アーカイブを読み込んでいます…",
     "archive.loadingMedia": "保存済みメディアを読み込んでいます… 投稿は読めます。",

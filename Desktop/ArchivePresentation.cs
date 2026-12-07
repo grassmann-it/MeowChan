@@ -152,6 +152,32 @@ internal sealed record ArchiveAttachmentRow(CapturedAttachment Attachment)
     public Func<CancellationToken, Task<Bitmap?>>? LoadThumbnail { get; init; }
     public Action? OpenPreview { get; init; }
     public MediaAttachmentBinding? Binding { get; set; }
+    internal bool IsDifferentSavedVersion => DisplayEntry?.IsDifferentSavedVersion == true;
+    internal Gallery.GalleryEntry? DisplayEntry { get; private set; }
+    internal Gallery.GalleryAssetKey? PreferredSavedVersion { get; private set; }
+    internal string PlaybackKey => PreferredSavedVersion is { } version
+        ? string.Join("\n", ReaderInlineVideoSlot.KeyOf(Attachment), version.Directory, version.AssetId)
+        : ReaderInlineVideoSlot.KeyOf(Attachment);
+    internal event Action? SavedVersionChanged;
+    internal event Action? DisplayIntegrityChanged;
+
+    internal void SetDisplayEntry(Gallery.GalleryEntry? entry)
+    {
+        bool different = IsDifferentSavedVersion;
+        DisplayEntry = entry;
+        Binding = entry?.AttachmentResolution?.Binding;
+        IsPreviewOnly = entry?.Asset.PreviewOnly == true;
+        if (different != IsDifferentSavedVersion) DisplayIntegrityChanged?.Invoke();
+    }
+
+    internal void ChooseSavedVersion(Gallery.GalleryEntry entry)
+    {
+        if (DisplayEntry?.Key == entry.Key) return;
+        PreferredSavedVersion = entry.Key;
+        SetDisplayEntry(entry);
+        SavedVersionChanged?.Invoke();
+    }
+
     /// <summary>True when the locally resolved file is a clearly marked preview-only fallback thumbnail, never an original.</summary>
     public bool IsPreviewOnly { get; set; }
     /// <summary>

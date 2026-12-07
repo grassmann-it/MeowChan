@@ -2048,6 +2048,8 @@
     "archive.deletedPost": "Rimosso nella fonte",
     "archive.notSaved": "Non è disponibile alcuna versione salvata di questo allegato.",
     "archive.differentVersion": "Esistono versioni salvate, ma nessuna corrisponde al checksum dell’allegato acquisito.",
+    "archive.savedVersionMismatch": "Il file salvato differisce dall’allegato acquisito.",
+    "archive.savedVersionSelect": "Versione salvata del file",
     "archive.displayLimit": "Visualizzazione abbreviata; il testo completo resta nell’archivio.",
     "archive.loading": "Caricamento dell’archivio…",
     "archive.loadingMedia": "Caricamento dei media salvati… I post sono pronti per la lettura.",

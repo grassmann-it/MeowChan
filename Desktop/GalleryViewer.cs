@@ -74,6 +74,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private readonly TextBlock _status = new() { Name = "GalleryStatus", TextWrapping = TextWrapping.Wrap, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"), IsHitTestVisible = false };
     private readonly TextBlock _scope = new() { Name = "GalleryScope", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _provenance = new() { Name = "GalleryProvenance", [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"), TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly SavedMediaIntegrityBadge _savedIntegrity = new("GallerySavedMediaIntegrity");
+    internal event Action<GalleryEntry, GalleryEntry>? SavedVersionRequested;
     // Warnings travel as diagnostics and never fill this line; keep it out of the layout so it does not leave an empty row.
     private readonly TextBlock _warnings = new() { Name = "GalleryWarnings", [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"), TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly SelectableTextBlock _favoriteError = new() { Name = "GalleryFavoriteError", Classes = { "workspace-error" },
@@ -1815,6 +1817,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (_detailsPending) { _contextDirty = true; return; }
         _provenance.Text = MediaProvenanceText.Summary(_entry?.AttachmentResolution?.Binding, _entry?.Asset);
         _provenance.IsVisible = !_mediaFocus && !string.IsNullOrEmpty(_provenance.Text);
+        _savedIntegrity.Describe(_entry?.IsDifferentSavedVersion == true);
+        UpdateInfoLine();
         if (_entry == null) { ClearPostSections(); _contextDirty = false; return; }
         if (!PostContextVisible) { _contextDirty = true; RefreshTagPanelInfo(_entry); return; }
         BuildContext();
@@ -1889,6 +1893,12 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             FillRow = true,
             StackBelowWidth = WorkspaceMetrics.MediaFactStackWidth
         };
+        int selectionGeneration = _contextGeneration;
+        if (SavedMediaVersionSelector.Create(entry, selected =>
+        {
+            if (selectionGeneration == _contextGeneration && PostContextVisible && _entry?.Key != selected.Key
+                && AllowsMedia?.Invoke(selected) != false) SavedVersionRequested?.Invoke(entry, selected);
+        }) is { } versions) info.Children.Add(versions);
         IReadOnlyList<GalleryEntry> associations = _associationIndex?.For(entry.Key) ?? Array.Empty<GalleryEntry>();
         if (associations.Count > 1)
         {
@@ -2461,6 +2471,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         ClearBitmaps(); NotifyAccentCleared(); _entry = null; _info = null; _restore = null;
         UpdateAlbumDragControls();
         _provenance.Text = string.Empty; _provenance.IsVisible = false;
+        _savedIntegrity.Describe(false);
         _exportOriginal.IsEnabled = _importSidecar.IsEnabled = false; _saveFrame.IsEnabled = false;
         UpdateFindSimilarButton();
         _associationIndex = null; ClearPostSections(); _contextDirty = false; ++_contextGeneration;

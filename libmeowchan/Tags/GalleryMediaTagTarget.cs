@@ -16,6 +16,11 @@ internal static class GalleryMediaTagTarget
     internal static PrivateMediaTagTarget? Resolve(GalleryEntry? entry, out GalleryMediaTagUnavailable reason)
     {
         reason = GalleryMediaTagUnavailable.NoPostVersion;
+        if (entry?.IsDifferentSavedVersion == true)
+        {
+            reason = GalleryMediaTagUnavailable.Mismatch;
+            return null;
+        }
         if (entry?.AttachmentResolution is not { IsLegacy: false, Binding: { } binding } resolution) return null;
         // The binding must describe exactly the asset this entry shows, in this entry's thread.
         if (binding.AssetId != entry.Asset.AssetId || resolution.Asset.AssetId != entry.Asset.AssetId

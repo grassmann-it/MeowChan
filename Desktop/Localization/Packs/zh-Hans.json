@@ -2427,6 +2427,8 @@
     "archive.deletedPost": "已在来源处移除",
     "archive.notSaved": "此附件没有可用的已保存版本。",
     "archive.differentVersion": "存在已保存的版本，但没有一个与抓取的附件校验和匹配。",
+    "archive.savedVersionMismatch": "已保存的文件与抓取时的附件不同。",
+    "archive.savedVersionSelect": "已保存的文件版本",
     "archive.displayLimit": "显示已缩短；完整文本保留在归档中。",
     "archive.loading": "正在加载归档…",
     "archive.loadingMedia": "正在加载已保存的媒体…帖子已可阅读。",

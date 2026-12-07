@@ -97,14 +97,8 @@ public sealed class ArchiveAttachmentView : UserControl
         IsHitTestVisible = false,
         [!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Control")
     };
-    private readonly Border _integrity = new()
-    {
-        Name = "ArchiveAttachmentIntegrity",
-        Background = Brushes.Transparent,
-        VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0),
-        IsVisible = false
-    };
+    private readonly SavedMediaIntegrityBadge _integrity = new("ArchiveAttachmentIntegrity", "Reader.Muted")
+        { Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0) };
     private readonly TextBlock _provenance = new TextBlock { TextWrapping = TextWrapping.Wrap, IsVisible = false }.MetaText();
     // Let Avalonia produce the native Enter Click. Only its action changes; pointer
     // clicks continue to obey the preview preference, and observers see one Click.
@@ -497,9 +491,6 @@ public sealed class ArchiveAttachmentView : UserControl
         _button.AddHandler(PointerWheelChangedEvent, (_, _) => GetValue(HoverEnlargeProperty)?.Leave(this), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         // The file line and the star share one row above the thumbnail (the star used to take a row of its own and
         // pushed the picture down); the thumbnail below it is the click target for the preview. The row is as wide as the picture.
-        _integrity.Child = CommandBindings.IconFromKey("shield", size: 12, deferMask: true);
-        _integrity[!Avalonia.Controls.Documents.TextElement.ForegroundProperty] =
-            new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Muted");
         Grid fileLine = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), MinHeight = 0 };
         Grid.SetColumn(_integrity, 1);
         Grid.SetColumn(_favorite, 2);
@@ -622,9 +613,40 @@ public sealed class ArchiveAttachmentView : UserControl
     // A size the reader learns while the row is shown (header read, preload) reserves the frame at once, before the pixels arrive.
     private void WatchAspect(ArchiveAttachmentRow? row)
     {
-        if (_aspectSource != null) _aspectSource.KnownAspectChanged -= OnKnownAspectChanged;
+        if (_aspectSource != null)
+        {
+            _aspectSource.KnownAspectChanged -= OnKnownAspectChanged;
+            _aspectSource.SavedVersionChanged -= OnSavedVersionChanged;
+            _aspectSource.DisplayIntegrityChanged -= OnDisplayIntegrityChanged;
+        }
         _aspectSource = row;
-        if (row != null) row.KnownAspectChanged += OnKnownAspectChanged;
+        if (row != null)
+        {
+            row.KnownAspectChanged += OnKnownAspectChanged;
+            row.SavedVersionChanged += OnSavedVersionChanged;
+            row.DisplayIntegrityChanged += OnDisplayIntegrityChanged;
+        }
+    }
+
+    private void OnSavedVersionChanged()
+    {
+        Reset();
+        UpdateLabel();
+        RefreshInlineVideo();
+        if (_visible) _ = LoadAsync();
+    }
+
+    private void OnDisplayIntegrityChanged()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(OnDisplayIntegrityChanged);
+            return;
+        }
+        if (DataContext is not ArchiveAttachmentRow row || !ReferenceEquals(row, _aspectSource)) return;
+        UpdateIntegrity(row);
+        UpdateButtonName(row);
+        if (row.IsDifferentSavedVersion && InlineVideoOffered) _status.IsVisible = false;
     }
 
     private void OnKnownAspectChanged()
@@ -662,7 +684,7 @@ public sealed class ArchiveAttachmentView : UserControl
         ReaderInlineVideoSlot slot = EnsureInlineVideo();
         ArchiveAttachmentRow? row = DataContext as ArchiveAttachmentRow;
         bool offered = InlineVideoOffered;
-        slot.Offer(offered ? GetValue(InlineVideoProperty) : null, offered ? ReaderInlineVideoSlot.KeyOf(row!.Attachment) : null,
+        slot.Offer(offered ? GetValue(InlineVideoProperty) : null, offered ? row!.PlaybackKey : null,
             row?.ResolveEntry, row?.Attachment.OriginalFileName ?? row?.Attachment.MediaId ?? string.Empty, row?.OpenPreview);
     }
 
@@ -746,11 +768,7 @@ public sealed class ArchiveAttachmentView : UserControl
         // the file line takes the full width. Reader posts keep it.
         _favorite.IsVisible = !compact;
         _column.InvalidateArrange();
-        bool mismatch = row?.Binding?.Acceptance.Kind == MediaAcceptanceKind.ExplicitProviderMismatch;
-        string? integrity = mismatch ? MediaProvenanceText.Summary(row?.Binding) : null;
-        _integrity.IsVisible = mismatch;
-        ToolTip.SetTip(_integrity, integrity);
-        Avalonia.Automation.AutomationProperties.SetName(_integrity, integrity);
+        bool mismatch = UpdateIntegrity(row);
         _provenance.Text = MediaProvenanceText.Summary(mismatch ? null : row?.Binding, row?.IsPreviewOnly == true);
         _provenance.IsVisible = !string.IsNullOrEmpty(_provenance.Text);
         _provenance.TextWrapping = compact ? TextWrapping.NoWrap : TextWrapping.Wrap;
@@ -758,8 +776,16 @@ public sealed class ArchiveAttachmentView : UserControl
         ToolTip.SetTip(_provenance, compact ? _provenance.Text : null);
         UpdateBadges(row);
         _status.Text = Texts.T("archive.loadingThumbnail");
+        if (row?.IsDifferentSavedVersion == true && InlineVideoOffered) _status.IsVisible = false;
         ToolTip.SetTip(_button, row?.Label ?? string.Empty);
         UpdateButtonName(row);
+    }
+
+    private bool UpdateIntegrity(ArchiveAttachmentRow? row)
+    {
+        bool mismatch = row?.Binding?.Acceptance.Kind == MediaAcceptanceKind.ExplicitProviderMismatch;
+        _integrity.Describe(row?.IsDifferentSavedVersion == true, mismatch ? MediaProvenanceText.Summary(row?.Binding) : null);
+        return mismatch;
     }
 
     // R10: with inline video on, the thumbnail of a video is its play control and says so.
@@ -768,6 +794,8 @@ public sealed class ArchiveAttachmentView : UserControl
         bool inline = row != null && InlineVideoOffered;
         // MB1b: what the badges show (video or GIF, file missing; the favourite state is the file-line star's own name) is part of the button's name and help, as one short sentence.
         string badges = row == null ? string.Empty : MediaBadgeSentences.Get(_badges.State, _badges.Options);
+        if (row?.IsDifferentSavedVersion == true)
+            badges = ArchiveMediaBadges.Append(badges, Texts.T("archive.savedVersionMismatch"), "\n");
         Avalonia.Automation.AutomationProperties.SetName(_button, ArchiveMediaBadges.Append(inline
             ? Texts.T("reader.video.play", row!.Shown.OriginalFileName ?? row.Shown.MediaId ?? Texts.T("reader.video.unnamed"))
             : row?.Label ?? string.Empty, badges, "\n"));
@@ -861,11 +889,11 @@ public sealed class ArchiveAttachmentView : UserControl
             _image.Source = bitmap;
             _image.IsVisible = bitmap != null;
             if (bitmap != null && WantsEnlarged) _ = EnlargeAsync();
-            _status.IsVisible = bitmap == null;
             bool video = !row.IsPreviewOnly && MeowChan.Gallery.SavedMediaTypes.Classify(row.Shown.OriginalFileName ?? string.Empty)
                 == MeowChan.Gallery.SavedMediaKind.Video;
+            _status.IsVisible = bitmap == null && !(video && row.IsDifferentSavedVersion && InlineVideoOffered);
             _status.Text = Texts.T(video ? "reader.video" : "archive.inlineUnsupported");
-            if (bitmap == null && video && row.RetryMediaRead != null) ShowRetry();
+            if (_status.IsVisible && video && row.RetryMediaRead != null) ShowRetry();
         }
         catch (OperationCanceledException) when (loading.IsCancellationRequested)
         {
@@ -890,7 +918,8 @@ public sealed class ArchiveAttachmentView : UserControl
                     _ => Texts.T("archive.previewLoadFailedDetail", exception.Message)
                 };
                 _status.IsVisible = true;
-                if (row.RetryMediaRead != null && exception is not ArchiveAttachmentNotSavedException) ShowRetry();
+                if (row.RetryMediaRead != null && (exception is not ArchiveAttachmentNotSavedException
+                    || exception is ArchiveAttachmentNotSavedException { Key: "archive.previewMediaReadFailed" })) ShowRetry();
             }
             if (pending != null) await DisposeLateAsync(pending);
         }

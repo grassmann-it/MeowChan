@@ -2568,6 +2568,8 @@
     "archive.deletedPost": "Retiré de la source",
     "archive.notSaved": "Aucune version enregistrée de cette pièce jointe n’est disponible.",
     "archive.differentVersion": "Des versions enregistrées existent, mais aucune ne correspond à la somme de contrôle de la pièce jointe capturée.",
+    "archive.savedVersionMismatch": "Le fichier enregistré diffère de la pièce jointe capturée.",
+    "archive.savedVersionSelect": "Version enregistrée du fichier",
     "archive.displayLimit": "Affichage abrégé ; le texte complet est conservé dans l’archive.",
     "archive.loading": "Chargement de l’archive…",
     "archive.loadingMedia": "Chargement des médias enregistrés… Les messages sont prêts à être lus.",

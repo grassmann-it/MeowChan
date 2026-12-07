@@ -291,6 +291,8 @@ internal static class ArchiveCatalog
         ("archive.deletedPost", "Removed at source", "An der Quelle entfernt"),
         ("archive.notSaved", "No saved version of this attachment is available.", "Für diesen Anhang ist kein gespeicherter Dateistand verfügbar."),
         ("archive.differentVersion", "Saved versions exist, but none matches the captured attachment checksum.", "Dateistände sind gespeichert, aber keiner passt zur Prüfsumme des erfassten Anhangs."),
+        ("archive.savedVersionMismatch", "The saved file differs from the captured attachment.", "Die gespeicherte Datei weicht vom erfassten Anhang ab."),
+        ("archive.savedVersionSelect", "Saved file version", "Gespeicherte Dateiversion"),
         ("archive.displayLimit", "Display shortened; the full text is retained in the archive.", "Anzeige gekürzt; der vollständige Text bleibt im Archiv erhalten."),
         ("archive.loading", "Loading archive…", "Archiv wird geladen…"),
         ("archive.loadingMedia", "Loading saved media… Posts are ready to read.", "Gespeicherte Medien werden geladen… Posts sind bereits lesbar."),

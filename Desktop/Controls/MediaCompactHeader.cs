@@ -29,7 +29,9 @@ internal sealed class MediaCompactHeader : Grid
     private double _measuredWidth = double.NaN;
     private bool _keepLayout;
 
-    private readonly Grid _metadata = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), VerticalAlignment = VerticalAlignment.Center };
+    private readonly Grid _metadata = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), VerticalAlignment = VerticalAlignment.Center };
+    internal SavedMediaIntegrityBadge Integrity { get; } = new("MediaSidebarSavedMediaIntegrity")
+        { Margin = new Thickness(WorkspaceMetrics.Space4, 0, 0, 0) };
     internal bool UsesSingleRow => GetRow(_metadata) == 0;
     internal double FileNameReserve { get; init; } = 112;
     internal TextBlock Position { get; } = new()
@@ -80,6 +82,8 @@ internal sealed class MediaCompactHeader : Grid
         AutomationProperties.SetAutomationId(Position, "ReaderMediaSidebarPosition");
         _metadata.Children.Add(Position);
         _metadata.Children.Add(Meta);
+        SetColumn(Integrity, 2);
+        _metadata.Children.Add(Integrity);
         Children.Add(_metadata);
     }
 
@@ -181,7 +185,8 @@ internal sealed class MediaCompactHeader : Grid
         SetColumn(_metadata, single ? 1 : 0);
         SetColumnSpan(_metadata, single ? 1 : 3);
         _metadata.Margin = single ? new Thickness(WorkspaceMetrics.Space16, 0, WorkspaceMetrics.Space8, 0) : default;
-        double fileRoom = single ? width - Math.Min(titleWidth, _title.MaxWidth) - actionsWidth - WorkspaceMetrics.Space24 : width;
+        double fileRoom = (single ? width - Math.Min(titleWidth, _title.MaxWidth) - actionsWidth - WorkspaceMetrics.Space24 : width)
+            - (Integrity.IsVisible ? WorkspaceMetrics.Space16 : 0);
         string full = ReaderMediaSidebarRules.HeaderText(prefix, _file, _detail);
         string file = MediaFactGrid.FitFileName(_file, candidate => prefixWidth + MeasureText(Meta, separator + Line(candidate)) <= fileRoom);
         Meta.Text = separator + Line(file);

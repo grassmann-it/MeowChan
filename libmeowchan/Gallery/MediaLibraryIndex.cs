@@ -57,6 +57,8 @@ internal sealed record MediaLibraryEntry(
 
     // Managed images are filtered by their metadata and opened in the managed store's viewer.
     internal Guid? ManagedImageId { get; init; }
+    internal bool IsDifferentSavedVersion { get; init; }
+    internal bool HasSavedVersionChoices { get; init; }
 
     /// <summary>True for an entry that comes from a local catalog (Danbooru, manual import, folder source) instead of an archived thread.</summary>
     internal bool IsCatalogMedium => BooruPostId != null || ImportItemId != null || FolderItemId != null;
@@ -309,7 +311,7 @@ internal static class MediaLibraryIndexBuilder
                         // Only present gallery occurrences are relevant. Use the same
                         // post bindings, loose-file ordering and local tagging rules.
                         foreach (var entry in GallerySelection.BuildCancellable(view, threadManifests,
-                            allSavedVersions: false, includeOtherMedia: true, cancellationToken).Entries)
+                            allSavedVersions: false, includeOtherMedia: true, cancellationToken, displaySavedVersions: true).Entries)
                             AddEntry(EntryOf(summary, entry));
                     }
                 }
@@ -556,7 +558,11 @@ internal static class MediaLibraryIndexBuilder
             entry.Manifest.Directory, entry.Asset.AssetId, entry.Asset.Sha256.ToLowerInvariant(), entry.Asset.Length,
             entry.Asset.MediaIdentifier, entry.Asset.Variant, entry.Asset.OriginalFileName ?? Path.GetFileName(entry.Asset.Path),
             entry.Kind, MediaLibraryPresence.Present, entry.Unassigned, entry.Historical,
-            entry.LocalTagEligible ? entry.Asset.RequestedFileName : null);
+            entry.LocalTagEligible ? entry.Asset.RequestedFileName : null)
+        {
+            IsDifferentSavedVersion = entry.IsDifferentSavedVersion,
+            HasSavedVersionChoices = entry.AttachmentResolution?.SavedVersions is { Count: > 1 }
+        };
     }
 
     /// <summary>
@@ -566,7 +572,8 @@ internal static class MediaLibraryIndexBuilder
     internal static IEnumerable<MediaLibraryEntry> EntriesOf(ArchivedThreadView view, IReadOnlyList<MediaAssetSnapshot> manifests)
     {
         ArchiveThreadSummary summary = view.Summary;
-        GalleryThreadResult selected = GallerySelection.Build(view, manifests, allSavedVersions: false, includeOtherMedia: true);
+        GalleryThreadResult selected = GallerySelection.BuildCancellable(view, manifests, allSavedVersions: false,
+            includeOtherMedia: true, CancellationToken.None, displaySavedVersions: true);
         Dictionary<string, CapturedPost> posts = new(StringComparer.Ordinal);
         for (int offset = 0; offset < view.PostCount; offset += 500)
             foreach (CapturedPost post in view.GetPosts(offset, 500)) posts[post.PostId] = post;

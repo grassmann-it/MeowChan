@@ -269,6 +269,10 @@ internal sealed partial class ReaderMediaSidebar : Border
     private readonly MediaPositionPill _positionPill = new("ReaderMediaSidebarThreadPosition", announce: false);
     private readonly MediaInfoBar _infoBar;
     private readonly StackPanel _info = new() { Name = "ReaderMediaSidebarInfo", Spacing = 8 };
+    private GalleryEntry? _savedVersionInfo;
+    private Action<GalleryEntry>? _selectSavedVersion;
+    private ComboBox? _savedVersionSelector;
+    private bool _savedVersionMismatch;
     private readonly MediaSidebarFacts _facts = new();
     private GalleryVideoPlayer? _factPlayer;
     private int _videoFactRevision;
@@ -458,6 +462,8 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     internal bool CanPlayFromFrame(IPointer pointer, string? key) =>
         key != null && key == _mediumKey && !IsShowingStalePicture && IsCurrentFramePress(pointer);
+
+    internal string? DescribedMediumKey => _mediumKey;
 
     private bool PictureContains(Point position) => _bitmap != null && _image.IsEffectivelyVisible
         && this.TranslatePoint(position, _image) is { } point && new Rect(_image.Bounds.Size).Contains(point);
@@ -727,6 +733,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         string title = Texts.T(TitleKey);
         AutomationProperties.SetName(this, title);
         RefreshFacts();
+        RefreshSavedVersion();
         LocalizeInfo();
         _infoBar.Localize();
         RefreshTags();
@@ -799,6 +806,7 @@ internal sealed partial class ReaderMediaSidebar : Border
             _gif.Refresh();
             _videoSize = null;
             _videoDuration = null;
+            SetSavedVersion(null);
         }
         if (newMedium || _postLine != postLine || _fileName != fileLine)
         {
@@ -1035,6 +1043,23 @@ internal sealed partial class ReaderMediaSidebar : Border
         _hash = hash;
         RefreshFacts();
         UpdateBadges();
+    }
+
+    internal void SetSavedVersion(GalleryEntry? entry, Action<GalleryEntry>? select = null, bool differentVersion = false)
+    {
+        _savedVersionInfo = entry;
+        _selectSavedVersion = select;
+        _savedVersionMismatch = entry?.IsDifferentSavedVersion ?? differentVersion;
+        RefreshSavedVersion();
+    }
+
+    private void RefreshSavedVersion()
+    {
+        _header.Integrity.Describe(_savedVersionMismatch);
+        if (_savedVersionSelector != null) _info.Children.Remove(_savedVersionSelector);
+        _savedVersionSelector = _selectSavedVersion == null ? null
+            : SavedMediaVersionSelector.Create(_savedVersionInfo, _selectSavedVersion);
+        if (_savedVersionSelector != null) _info.Children.Insert(0, _savedVersionSelector);
     }
 
     internal void ConfigureFavorite(ArchiveAttachmentRow? row)
