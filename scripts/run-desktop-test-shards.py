@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ASSEMBLY = ROOT / 'tests/MeowChan.DesktopTests/bin/Debug/net10.0/MeowChan.DesktopTests.dll'
 PROC = Path('/proc')
 POLL_SECONDS = 0.1
+CLIP_GUARD_CLASS = 'MeowChan.DesktopTests.WindowClipGuardTests'
 VERIFY_CGROUP = """\
 import os
 from pathlib import Path
@@ -42,8 +43,12 @@ def partition(cases, size, selected):
     if missing:
         raise ValueError(f'Undiscovered test classes: {", ".join(sorted(missing))}')
     names = sorted(selected or methods.keys())
-    return [sorted(method for name in names[start:start + size] for method in methods[name])
-            for start in range(0, len(names), size)]
+    dedicated = []
+    if CLIP_GUARD_CLASS in names:
+        names.remove(CLIP_GUARD_CLASS)
+        dedicated.append(sorted(methods[CLIP_GUARD_CLASS]))
+    return dedicated + [sorted(method for name in names[start:start + size] for method in methods[name])
+                        for start in range(0, len(names), size)]
 
 
 def process_stat(path):

@@ -1,0 +1,299 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Updates;
+using MeowChan.Gallery;
+using MeowChan.Tags;
+using MeowChan.Tests.Shared;
+using Xunit.Abstractions;
+using WorkspacePage = MeowChan.MainWindow.WorkspacePage;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class WindowClipGuardTests(ITestOutputHelper output)
+{
+    private const int CasesPerShard = 9;
+    private const int Height = 900;
+    private const string TableHeader = "| Seite | Zustand | Breite (DIP) | Sprache | Control-Pfad | Befund | Überstand (DIP) |\n"
+        + "| --- | --- | ---: | --- | --- | --- | ---: |";
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan CaseDeadline = TimeSpan.FromSeconds(45);
+
+    public static IEnumerable<object[]> Viewports()
+    {
+        int[] widths = [800, 1280, 1920];
+        string[] languages = ["en", "de", "ru"];
+        if (widths.Length * languages.Length > CasesPerShard)
+            throw new InvalidOperationException("The viewport matrix exceeds the clip-guard shard budget.");
+        foreach (string language in languages)
+            foreach (int width in widths)
+                yield return [width, language];
+    }
+
+    [Theory]
+    [MemberData(nameof(Viewports))]
+    public void WorkspaceControlsFitInEveryViewport(int width, string language) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        List<string> findings = [];
+        output.WriteLine(TableHeader);
+        try
+        {
+            await AuditShellAsync(width, language, Audit);
+            await AuditBooruAsync(width, Audit);
+        }
+        finally
+        {
+            Texts.Initialize();
+            Texts.SetLanguage(previousLanguage);
+        }
+        Assert.True(findings.Count == 0, TableHeader + "\n" + string.Join("\n", findings));
+
+        void Audit(Window window, string page, string state)
+        {
+            Layout(window);
+            Assert.Equal(width, window.ClientSize.Width, precision: 1);
+            Assert.Equal(language, Texts.Language);
+            int before = findings.Count;
+            VisualClipGuard.Inspect(window, finding =>
+            {
+                string row = VisualClipGuard.TableRow(page, state, width, language, finding);
+                findings.Add(row);
+                output.WriteLine(row);
+            });
+            if (findings.Count == before) output.WriteLine($"| {page} | {state} | {width} | {language} | — | OK | 0 |");
+        }
+    }, timeout: CaseDeadline);
+
+    private static async Task AuditShellAsync(int width, string language, Action<Window, string, string> audit)
+    {
+        using TempDirectory temp = new();
+        string root = Path.GetFullPath(temp.Path);
+        string profile = Path.Combine(root, "profile");
+        using var media = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false);
+        ArchivedThreadView fixture = RateAndTagWindowFixture.View(media);
+        const string title = "Ein langer Titel im Archiv · A long archived thread title · Длинный заголовок архивной темы";
+        var posts = fixture.GetPosts().Concat(Enumerable.Range(45, 72).Select(number =>
+            new CapturedPost(number.ToString(), number, PostFieldPresence.All, Html: "Fixture post")));
+        ArchivedThreadView thread = new(fixture.Summary with { Title = title, PostCount = 74 }, posts, [media.Directory]);
+        new Config
+        {
+            DownloadPath = Path.Combine(root, "downloads"), FirstRunSetupVersion = 1, DownloadsPaused = true,
+            SaveUrlsOnExit = false, WorkspaceMode = "Advanced", Language = language, WindowWidth = width, WindowHeight = Height,
+            AutomaticUpdateChecks = false
+        }.SaveConfig(profile);
+        await RateAndTagWindowFixture.SeedAsync(profile, thread);
+
+        await using DesktopSessionHost host = new(profile, [],
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        await using MainWindow window = new(host)
+        {
+            Classes = { MotionPolicy.OffClass }, ProfileRegistryPath = Path.Combine(root, "profiles.json")
+        };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        await window.StartupTimingRestoreTask.WaitAsync(Deadline);
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        BooruReviewTestPlatform.Resize(window, width);
+        await HiddenShellAndPreferenceFlushTests.WaitIdleRowsAsync(window);
+
+        Navigate(WorkspacePage.Downloads);
+        DownloadWindowFixture downloads = new(window, host);
+        downloads.ShowThreads([DownloadWindowFixture.Thread(1)]);
+        downloads.Select(1);
+        ToggleButton details = Find<ToggleButton>(window, "DetailsToggleButton");
+        if (DetailsOpen()) Click(details);
+        Layout(window);
+        Assert.False(DetailsOpen());
+        audit(window, "Downloads", "Details zu");
+        Click(details);
+        Layout(window);
+        Assert.True(DetailsOpen());
+        audit(window, "Downloads", "Details offen");
+        Click(details);
+        downloads.ShowThreads([]);
+
+        Navigate(WorkspacePage.Archive);
+        ArchivePage archive = window.ArchivePage;
+        archive.ArchiveLayoutPreference = "List";
+        await BooruTestSupport.WaitAsync(() => !archive.IsBusy, "the archive list");
+        audit(window, "Archiv", "Threadliste");
+        await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline);
+        await archive.MediaLoadTask.WaitAsync(Deadline);
+        Assert.Equal(thread.Summary.Id, archive.CurrentThread?.Summary.Id);
+        archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = false });
+        audit(window, "Archiv", "Posts · Medienleiste zu");
+
+        archive.ApplyReaderMediaPreferences(archive.ReaderMedia with
+        {
+            Sidebar = true, SidebarAlways = true, SidebarRight = true,
+            SidebarWidth = ReaderDisplayPreferences.MediaSidebarWidthMinimum
+        });
+        TabControl tabs = Find<TabControl>(archive, "ArchiveContentTabs");
+        tabs.SelectedItem = Find<TabItem>(archive, "ArchiveMediaTab");
+        Layout(window);
+        Assert.True(archive.ReaderPostsInBackground);
+        Assert.True(archive.IsMediaSidebarShown);
+        audit(window, "Archiv", "Gespeicherte Medien · Medienleiste offen");
+
+        tabs.SelectedIndex = 0;
+        archive.ArchiveSplitPreference = Config.ArchiveSplitWidthMaximum;
+        Layout(window);
+        if (archive.CanToggleThreadList)
+            Assert.False(archive.IsMediaSidebarShown);
+        audit(window, "Archiv", "Posts · breite Threadliste · Medienleiste " + (archive.IsMediaSidebarShown ? "offen" : "eingeklappt"));
+        if (archive.CanToggleThreadList)
+        {
+            archive.ArchiveThreadListHiddenPreference = true;
+            Layout(window);
+            Assert.True(archive.IsThreadListHiddenBySwitch);
+            Assert.True(archive.IsMediaSidebarShown);
+            audit(window, "Archiv", "Posts · Threadliste zu · Medienleiste offen");
+            archive.ArchiveThreadListHiddenPreference = false;
+        }
+
+        // The narrow reader switches to its native back path. At the two wider sizes the Threads control must fit.
+        Layout(window);
+        ToggleButton threads = Find<ToggleButton>(archive, "ArchiveThreadListToggle");
+        Assert.Equal(archive.CanToggleThreadList, threads.IsEffectivelyVisible);
+        if (archive.CanToggleThreadList) Assert.True(threads.Bounds.Width > 0);
+        tabs.SelectedItem = Find<TabItem>(archive, "ArchiveMediaTab");
+        Assert.True(archive.ReaderPostsInBackground);
+        audit(window, "Archiv", "Gespeicherte Medien");
+        archive.SelectAllMedia();
+        Layout(window);
+        Assert.True(Find<Control>(archive, "ArchiveMediaSelectionStrip").IsEffectivelyVisible);
+        audit(window, "Archiv", "Medienauswahl");
+        archive.ClearMediaSelection();
+        tabs.SelectedIndex = 0;
+        await archive.OpenThreadTagsAsync(thread.Summary.Id).WaitAsync(Deadline);
+        Layout(window);
+        Assert.True(Find<Control>(archive, "ReaderTagBar").IsEffectivelyVisible);
+        audit(window, "Archiv", "Tag-Modus");
+        await archive.OpenThreadTagsAsync(thread.Summary.Id).WaitAsync(Deadline);
+
+        Navigate(WorkspacePage.Media);
+        MediaPage library = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await library.BuildTask.WaitAsync(Deadline);
+        await BooruTestSupport.WaitAsync(() => library.Grid.ItemCount > 0, "the archived image in the library");
+        audit(window, "Medien", "Bibliothek");
+        library.Grid.SelectedIndex = 0;
+        Layout(window);
+        Assert.Contains(library.GetVisualDescendants().OfType<TextBlock>(),
+            text => text.Name == "MediaSelectionStatus" && text.IsEffectivelyVisible && text.Bounds.Width > 0);
+        audit(window, "Medien", "Auswahl");
+
+        TagQueueItem queueItem = Assert.IsType<TagQueueItem>(
+            TagQueueItem.From(Assert.Single(GallerySelection.Build(thread, [media.Snapshot]).Entries), DateTimeOffset.UnixEpoch));
+        await host.EnqueueTagQueueAsync([queueItem]).WaitAsync(Deadline);
+        Assert.True(window.ShowTaggingPage());
+        TaggingPage tagging = Assert.IsType<TaggingPage>(window.TaggingPage);
+        await BooruTestSupport.WaitAsync(() => !tagging.IsBusy && tagging.Queue.Count == 1, "the archived image in the tag queue");
+        audit(window, "Tagging", "Warteschlange");
+        Assert.True(tagging.SelectKey(queueItem.Key));
+        Layout(window);
+        Assert.True(tagging.SelectionBar.IsEffectivelyVisible);
+        audit(window, "Tagging", "Auswahl");
+        Navigate(WorkspacePage.Rules);
+        audit(window, "Regeln", "Übersicht");
+        Navigate(WorkspacePage.Sources);
+        audit(window, "Quellen", "Übersicht");
+        foreach (StatusSegment segment in Enum.GetValues<StatusSegment>())
+        {
+            Assert.True(window.ShowStatus(segment));
+            Assert.Equal(segment, window.StatusSegmentSelected);
+            audit(window, "Status", segment.ToString());
+        }
+        Navigate(WorkspacePage.Settings);
+        audit(window, "Einstellungen", "Übersicht");
+
+        void Navigate(WorkspacePage page)
+        {
+            Click(Find<Button>(window, page + "NavigationButton"));
+            Assert.Equal(page, window.SelectedPage);
+        }
+
+        bool DetailsOpen() => Find<Control>(window, "WorkspaceInspector").IsEffectivelyVisible || window.DownloadsDock.Plan.IsBodyOpen;
+    }
+
+    private static async Task AuditBooruAsync(int width, Action<Window, string, string> audit)
+    {
+        BooruUiHarness harness = new();
+        using BooruPage page = new(harness.Services);
+        Window window = new() { Content = page, Width = width, Height = Height, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            window.Show();
+            await page.ActivateAsync().WaitAsync(Deadline);
+            page.ShowQuery("fixture");
+            audit(window, "Booru", "Suchentwurf");
+            Assert.Equal(0, harness.ProviderRequests);
+        }
+        finally { window.Close(); }
+    }
+
+    [Fact]
+    public void FindsClippingOverlapAndUnexplainedEllipsisWhileAllowingScrollContent() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Button clipped = new() { Name = "Clipped", Content = "Clipped", Width = 90, HorizontalAlignment = HorizontalAlignment.Left };
+        Button scrolled = new() { Name = "Scrolled", Content = "Scrolled", Width = 120 };
+        Button first = new() { Name = "First", Content = "First", Width = 80 };
+        Button second = new() { Name = "Second", Content = "Second", Width = 80, Margin = new Thickness(-18, 0, 0, 0) };
+        TextBlock trimmed = new() { Name = "Trimmed", Text = new string('W', 48), Width = 80, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
+        StackPanel root = new()
+        {
+            Children =
+            {
+                new Border { Width = 60, ClipToBounds = true, Child = clipped },
+                new ScrollViewer { Width = 60, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Content = scrolled },
+                new StackPanel { Orientation = Orientation.Horizontal, Children = { first, second } },
+                trimmed
+            }
+        };
+        Window window = new() { Width = 360, Height = 360, Content = root };
+        try
+        {
+            window.Show();
+            Layout(window);
+            List<VisualClipGuard.Finding> results = [];
+            VisualClipGuard.Inspect(window, results.Add);
+            Assert.Contains(results, finding => finding.Path.EndsWith("/Clipped") && finding.Kind == "Clip" && finding.Excess > 1);
+            Assert.Contains(results, finding => finding.Path.EndsWith("/Second ↔ First") && finding.Kind == "Überlappung");
+            Assert.Contains(results, finding => finding.Path.EndsWith("/Trimmed") && finding.Kind == "Ellipsis ohne Tooltip");
+            Assert.DoesNotContain(results, finding => finding.Path.Contains("/Scrolled"));
+
+            ToolTip.SetTip(trimmed, trimmed.Text);
+            results.Clear();
+            VisualClipGuard.Inspect(window, results.Add);
+            Assert.DoesNotContain(results, finding => finding.Path.EndsWith("/Trimmed"));
+        }
+        finally { window.Close(); }
+    });
+
+    private static T Find<T>(Control owner, string name) where T : Control =>
+        Assert.IsAssignableFrom<T>(owner.FindControl<Control>(name));
+
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static void Layout(Window window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+    }
+}
