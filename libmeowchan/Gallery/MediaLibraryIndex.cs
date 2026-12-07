@@ -160,6 +160,7 @@ internal static class MediaLibraryIndexBuilder
 {
     // A real manifest generation is a hex digest. Unknown or unreadable inputs still have a null generation.
     private const string MissingManifest = "missing";
+    private const int FirstTileBatchSize = 64;
     /// <summary>
     /// Builds with a plain manifest opener: every manifest is read and hashed, as the builder always did; no file
     /// identity is recorded or used.
@@ -181,7 +182,7 @@ internal static class MediaLibraryIndexBuilder
     /// media folders and every manifest file identity equal the previous complete state is reused without opening any
     /// manifest; the result is the same as reading them, because equal identity means equal bytes and so equal generation.
     /// </summary>
-    internal static Task<MediaLibrarySnapshot> BuildAsync(
+    internal static async Task<MediaLibrarySnapshot> BuildAsync(
         Func<CancellationToken, Task<ArchiveReader>> openReader,
         MediaManifestCache manifests,
         MediaLibrarySnapshot? previous = null, IProgress<MediaLibraryProgress>? progress = null,
@@ -189,8 +190,38 @@ internal static class MediaLibraryIndexBuilder
         Func<Import.ManualImportCatalogSnapshot?>? readImportCatalog = null, Func<FolderSources.FolderSourceCatalogSnapshot?>? readFolderSources = null,
         Func<ResourceId, bool>? mayRead = null, Func<MediaLibrarySnapshot, Task>? publishFirstTiles = null,
         MediaLibrarySnapshot? archiveIndex = null)
-        => BuildCoreAsync(openReader, manifests, previous, progress, cancellationToken, readBooruCatalog, readImportCatalog, readFolderSources,
-            mayRead, null, null, 0, null, publishFirstTiles, archiveIndex);
+    {
+        if (previous == null && archiveIndex == null && publishFirstTiles is { } publish)
+        {
+            // Read the newest few threads before collecting all catalog pages. The full pass checks
+            // these threads against the current catalog and may reuse their finished projections.
+            const int firstThreadLimit = 4;
+            bool published = false;
+            MediaLibrarySnapshot? firstThreads = null;
+            try
+            {
+                firstThreads = await BuildCoreAsync(openReader, manifests, null, null, cancellationToken, null, null, null,
+                    mayRead, null, null, 0, null, PublishAsync, firstThreadLimit: firstThreadLimit).ConfigureAwait(false);
+            }
+            catch (FileNotFoundException) when (readBooruCatalog != null || readImportCatalog != null || readFolderSources != null)
+            {
+                // The normal pass can still find local sources in a profile without an archive.
+            }
+            if (published)
+            {
+                previous = firstThreads;
+                publishFirstTiles = null;
+            }
+
+            async Task PublishAsync(MediaLibrarySnapshot first)
+            {
+                await publish(first).ConfigureAwait(false);
+                published = true;
+            }
+        }
+        return await BuildCoreAsync(openReader, manifests, previous, progress, cancellationToken, readBooruCatalog, readImportCatalog,
+            readFolderSources, mayRead, null, null, 0, null, publishFirstTiles, archiveIndex).ConfigureAwait(false);
+    }
 
     /// <summary>Feeds derived occurrences and manifest fences to a bounded consumer as each catalog page is read.</summary>
     internal static async Task<bool> ProjectAsync(Func<CancellationToken, Task<ArchiveReader>> openReader,
@@ -211,7 +242,7 @@ internal static class MediaLibraryIndexBuilder
         Func<FolderSources.FolderSourceCatalogSnapshot?>? readFolderSources, Func<ResourceId, bool>? mayRead,
         Action<MediaLibraryEntry>? emitEntry, Action<MediaLibraryManifestState>? emitManifest, int batchSize,
         Func<CancellationToken, Task>? beforePage, Func<MediaLibrarySnapshot, Task>? publishFirstTiles,
-        MediaLibrarySnapshot? archiveIndex = null)
+        MediaLibrarySnapshot? archiveIndex = null, int firstThreadLimit = 0)
     {
         ArgumentNullException.ThrowIfNull(openReader);
         ArgumentNullException.ThrowIfNull(manifests);
@@ -244,13 +275,20 @@ internal static class MediaLibraryIndexBuilder
         try { if (archiveIndex == null) reader = await openReader(cancellationToken).ConfigureAwait(false); }
         catch (FileNotFoundException error) when (readBooruCatalog != null || readImportCatalog != null || readFolderSources != null) { noArchive = error; }
         await using ArchiveReader? readerGuard = reader;
-        List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)> threads =
-            reader == null || emitEntry != null ? new() : await ReadThreadListAsync(reader, cancellationToken).ConfigureAwait(false);
+        List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)> threads = new();
+        if (reader != null && emitEntry == null)
+        {
+            if (firstThreadLimit == 0) threads = await ReadThreadListAsync(reader, cancellationToken).ConfigureAwait(false);
+            else
+            {
+                MediaIndexPage page = await reader.ReadFirstMediaIndexPageAsync(firstThreadLimit, cancellationToken).ConfigureAwait(false);
+                for (int i = 0; i < page.Items.Count; i++) threads.Add((page.Items[i], page.Directories?[i]));
+            }
+        }
         var threadPages = emitEntry != null && reader != null
             ? StreamThreadsAsync(reader, beforePage, cancellationToken)
             : EnumerateThreads(threads);
 
-        const int firstTileBatch = 64;
         int firstPresent = 0;
         int done = 0, reused = 0;
         progress?.Report(new(0, threads.Count, 0));
@@ -331,12 +369,12 @@ internal static class MediaLibraryIndexBuilder
                         {
                             entries.Add(entry);
                             if (publishFirstTiles != null && entry.Presence == MediaLibraryPresence.Present
-                                && !BooruMediaIdentity.IsProviderNamespace(entry.Thread) && ++firstPresent == firstTileBatch)
+                                && !BooruMediaIdentity.IsProviderNamespace(entry.Thread) && ++firstPresent == FirstTileBatchSize)
                             {
                                 // The initial viewport can render while the remaining threads are checked.
                                 // A partial snapshot is never a cache or an input to a subsequent refresh.
                                 MediaLibraryEntry[] first = entries.Where(item => !BooruMediaIdentity.IsProviderNamespace(item.Thread))
-                                    .TakeLast(firstTileBatch * 2).ToArray();
+                                    .TakeLast(FirstTileBatchSize * 2).ToArray();
                                 await publishFirstTiles(new MediaLibrarySnapshot(first, states.Append(state), [], complete: false)).ConfigureAwait(false);
                                 publishFirstTiles = null;
                             }

@@ -25,6 +25,8 @@ internal sealed class ArchiveIndexSession
     private ArchiveIndexScope? _scope;
     private volatile MediaLibrarySnapshot? _current;
     private volatile MediaLibrarySnapshot? _firstTiles;
+    private readonly TaskCompletionSource _cachePreviewReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private volatile ArchiveIndexPreview? _cachePreview;
     private Task<MediaLibrarySnapshot>? _refresh;
     private bool _refreshForced;
     private volatile MediaLibraryIndexCacheWrite? _write;
@@ -44,7 +46,7 @@ internal sealed class ArchiveIndexSession
         _limits = limits;
         _lifetime = lifetime;
         _manifests = manifests ?? new(profileDirectory: profile, lifetime: lifetime);
-        Initial = Task.Run(Load, lifetime);
+        Initial = Task.Run(Load);
     }
 
     internal string DatabasePath => _database;
@@ -61,19 +63,36 @@ internal sealed class ArchiveIndexSession
         return _current;
     }
 
+    internal async Task<ArchiveIndexPreview?> ReadCachePreviewAsync(CancellationToken token)
+    {
+        await _cachePreviewReady.Task.WaitAsync(token).ConfigureAwait(false);
+        return !_lifetime.IsCancellationRequested && _databaseGate?.Epoch == _databaseEpoch ? _cachePreview : null;
+    }
+
     private MediaLibrarySnapshot? Load()
     {
-        ProfileDatabaseGate gate = _databaseGate = ProfileDatabaseGate.ForDatabase(_database);
-        _databaseEpoch = gate.Epoch;
-        _cache.RetireLegacy();
         try
         {
+            _lifetime.ThrowIfCancellationRequested();
+            ProfileDatabaseGate gate = _databaseGate = ProfileDatabaseGate.ForDatabase(_database);
+            _databaseEpoch = gate.Epoch;
+            _cache.RetireLegacy();
             _scope = ReadScope();
             if (_scope == null) return null;
-            var cached = _cache.Load(_scope, _limits().Bytes, _lifetime);
+            var cached = _cache.Load(_scope, _limits().Bytes, _lifetime, preview =>
+            {
+                if (_databaseEpoch != gate.Epoch || _scope != ReadScope()) return;
+                _cachePreview = preview;
+                _cachePreviewReady.TrySetResult();
+            });
             if (cached != null && _databaseEpoch == gate.Epoch && _scope == ReadScope()) _current = cached;
         }
         catch (Exception error) when (ArchiveIndexCache.IsCacheError(error)) { }
+        finally
+        {
+            if (_current == null) _cachePreview = null;
+            _cachePreviewReady.TrySetResult();
+        }
         return _current;
     }
 
@@ -119,6 +138,7 @@ internal sealed class ArchiveIndexSession
             _scope = scope;
             _databaseEpoch = epoch;
             _firstTiles = null;
+            _cachePreview = null;
             _refused = null;
             _saved = null;
             _write = null;
@@ -141,6 +161,7 @@ internal sealed class ArchiveIndexSession
             _cache.Discard();
             _scope = null;
             _firstTiles = null;
+            _cachePreview = null;
             _current = null;
             Changed?.Invoke();
             return MediaLibrarySnapshot.Empty;
@@ -150,7 +171,11 @@ internal sealed class ArchiveIndexSession
         bool changed = prior == null || prior.Complete != built.Complete || !MediaLibrarySnapshot.SameContent(prior, built)
             || !prior.ArchiveThreads.SequenceEqual(built.ArchiveThreads) || !prior.Warnings.SequenceEqual(built.Warnings);
         MediaLibrarySnapshot current = changed ? built : prior!;
-        if (changed && prior != null) _firstTiles = null;
+        if (changed && prior != null)
+        {
+            _firstTiles = null;
+            _cachePreview = null;
+        }
         _current = current;
 
         MediaLibraryIndexCacheWrite? previousWrite = _write;

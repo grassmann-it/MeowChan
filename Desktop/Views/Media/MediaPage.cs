@@ -80,7 +80,7 @@ public sealed partial class MediaPage : UserControl
     private MediaLibraryProgress? _progress;
     private CancellationTokenSource? _building;
     private bool _validatingIndex;
-    private bool IndexActionsBlocked => _building != null && !_validatingIndex;
+    private bool IndexActionsBlocked => _archiveCachePreview || (_building != null && !_validatingIndex);
     // The saved index is read once per page, off the UI thread; while it loads the status says so.
     private bool _cacheTried;
     private bool _loadingCache;
@@ -152,6 +152,7 @@ public sealed partial class MediaPage : UserControl
     internal Task BuildTask { get; private set; } = Task.CompletedTask;
     internal ArchiveIndexSession? ArchiveIndex { get; init; }
     private MediaLibrarySnapshot? _archiveIndexShown;
+    private bool _archiveCachePreview;
     private bool _archiveIndexPending;
     /// <summary>At most this often (5 times a second) does a running build update the status line (the build reports once per thread).</summary>
     internal static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(200);
@@ -224,7 +225,9 @@ public sealed partial class MediaPage : UserControl
         _grid.ItemsPanel = new FuncTemplate<Panel?>(() => new MediaTilePanel
         {
             ItemHeight = _tileAppearance.CellHeight, ColumnWidth = _tileAppearance.CellWidth, FillColumns = true,
-            NavigateAcrossRowEdges = true
+            // Mounted containers can be rebound in the same layout pass as a scroll.
+            // Keep a small buffer and the existing spare row instead of measuring a viewport of offscreen cards.
+            CacheLength = .125, NavigateAcrossRowEdges = true
         });
         _grid.ItemTemplate = new FuncDataTemplate<MediaLibraryTileRow>((_, _) => new MediaLibraryTileView
         {
@@ -342,11 +345,12 @@ public sealed partial class MediaPage : UserControl
         return restoreFilterOptions ? Task.WhenAll(build, RestoreFilterOptionsAsync()) : build;
     }
 
-    private void SetSnapshot(MediaLibrarySnapshot snapshot, int? providerEntries = null)
+    private void SetSnapshot(MediaLibrarySnapshot? snapshot, int? providerEntries = null)
     {
         bool changed = !ReferenceEquals(_snapshot, snapshot);
         _snapshot = snapshot;
-        _providerEntries = providerEntries ?? CountProviderEntries(snapshot);
+        _archiveCachePreview = false;
+        _providerEntries = providerEntries ?? (snapshot == null ? 0 : CountProviderEntries(snapshot));
         if (changed) InvalidateFilterOptions();
         if (_providerEntries > 0 && _booruPreviewPolicy == null) WarmBooruCatalog();
         else PrepareBooruPreviews();
@@ -374,10 +378,11 @@ public sealed partial class MediaPage : UserControl
         else if (visible) UpdateStatusText();
     }
 
-    internal void ShowEarlyArchiveTiles(MediaLibrarySnapshot first)
+    internal void ShowEarlyArchiveTiles(MediaLibrarySnapshot first, bool fromCache = false)
     {
         if (_building == null || _snapshot != null || _lifetime.IsCancellationRequested) return;
         SetSnapshot(first, providerEntries: 0);
+        _archiveCachePreview = fromCache;
         Present(keepView: true, background: true);
     }
 
@@ -400,11 +405,22 @@ public sealed partial class MediaPage : UserControl
         {
             MediaLibrarySnapshot? loaded = null;
             ArchiveIndexSession? archive = ArchiveIndex;
-            if (_snapshot == null && archive != null)
+            if (archive != null && (_snapshot == null || _archiveCachePreview))
             {
                 _loadingCache = true;
                 UpdateStatusText();
-                try { loaded = await archive.ReadAsync(building.Token); }
+                try
+                {
+                    if (!force && _snapshot == null && CanShowCachedPreview()
+                        && await archive.ReadCachePreviewAsync(building.Token) is { Snapshot: { Entries.Count: > 0 } preview })
+                    {
+                        var cachedPreview = await Task.Run(() => _manifests.ForCachedDisplay(preview), building.Token);
+                        if (ReferenceEquals(_building, building) && !building.IsCancellationRequested
+                            && cachedPreview.Entries.Count > 0 && CanShowCachedPreview())
+                            ShowEarlyArchiveTiles(cachedPreview, fromCache: true);
+                    }
+                    loaded = await archive.ReadAsync(building.Token);
+                }
                 finally { if (ReferenceEquals(_building, building)) _loadingCache = false; }
             }
             else if (!force && _snapshot == null && _cacheFile is { } cacheFile && !_cacheTried)
@@ -419,10 +435,15 @@ public sealed partial class MediaPage : UserControl
                 loaded = cached;
             }
             if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
+            if (loaded == null && _archiveCachePreview)
+            {
+                SetSnapshot(null, providerEntries: 0);
+                Present(boundaryChanged: true);
+            }
             if (archive?.FirstTiles is { } first) ShowEarlyArchiveTiles(first);
             if (archive != null && _snapshot is { Complete: false })
                 await PresentTask.WaitAsync(building.Token);
-            if (loaded != null && _snapshot == null)
+            if (loaded != null && (_snapshot == null || _archiveCachePreview))
             {
                 var (visible, providerEntries) = await Task.Run(() =>
                 {
@@ -430,9 +451,18 @@ public sealed partial class MediaPage : UserControl
                     return (display, CountProviderEntries(display));
                 }, building.Token);
                 if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
+                bool canValidateInBackground = (refresh || archive != null) && visible.Complete;
+                bool replacesPreview = _archiveCachePreview;
                 SetSnapshot(visible, providerEntries);
-                _validatingIndex = (refresh || archive != null) && visible.Complete;
+                _validatingIndex = canValidateInBackground && !replacesPreview;
                 Present(keepView: true, background: archive != null);
+                if (replacesPreview)
+                {
+                    await PresentTask.WaitAsync(building.Token);
+                    if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
+                    _validatingIndex = canValidateInBackground;
+                    UpdateStatus();
+                }
             }
             MediaLibrarySnapshot? previous = force ? null : loaded ?? _snapshot;
             Func<BooruCatalogSnapshot?>? readBooru = ReadBooruCatalog;
@@ -532,6 +562,10 @@ public sealed partial class MediaPage : UserControl
             await presentation.ConfigureAwait(false);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background, building.Token);
         }
+
+        bool CanShowCachedPreview() => SelectedSort == MediaSortPreference.DefaultSort
+            && SortDirection == MediaSortPreference.DefaultDirection && _scopedAlbum is null && _collectionMembers is null
+            && !AllTerms().Any();
     }
 
     private static int CountProviderEntries(MediaLibrarySnapshot snapshot) =>
@@ -654,7 +688,7 @@ public sealed partial class MediaPage : UserControl
         long revision = NextFilterRevision();
         PresentInputs inputs = CapturePresentInputs() with { KeepView = keepView };
         inputs = inputs with { TagBase = CaptureTagBase(inputs) };
-        Lazy<FilterOptions>? filterOptions = CaptureFilterOptions(inputs.Holder);
+        Lazy<FilterOptions>? filterOptions = _archiveCachePreview ? null : CaptureFilterOptions(inputs.Holder);
         RefreshThreadMedia(inputs.CollectionMembers is null ? inputs.Filter : null);
         // Even a warm Booru catalog read probes the filesystem.
         if (!background && inputs.ResolveAlbum is null && (long)inputs.All.Count + (inputs.ManagedSource?.Count ?? 0) < BackgroundPresentEntries && inputs.Holder?.NeedsBoundaryRead != true
@@ -697,10 +731,11 @@ public sealed partial class MediaPage : UserControl
     private async Task PresentInBackgroundAsync(PresentInputs inputs, CancellationTokenSource presenting, int run, long revision,
         Lazy<FilterOptions>? filterOptions)
     {
+        bool published = false;
         try
         {
             Func<int, CancellationToken, Task>? gate = PresentGate;
-            var (result, options) = await Task.Run(async () =>
+            PresentResult result = await Task.Run(async () =>
             {
                 ScopedAlbumMembers? album = null;
                 if (inputs.ResolveAlbum is { } resolve)
@@ -710,9 +745,8 @@ public sealed partial class MediaPage : UserControl
                 }
                 PresentResult computed = ComputePresent(inputs, presenting.Token, album);
                 presenting.Token.ThrowIfCancellationRequested();
-                FilterOptions? prepared = filterOptions?.Value;
                 if (gate != null) await gate(run, presenting.Token).ConfigureAwait(false);
-                return (computed, prepared);
+                return computed;
             }, presenting.Token);
             if (presenting.IsCancellationRequested || _lifetime.IsCancellationRequested || !ReferenceEquals(_presenting, presenting)
                 || !IsCurrentFilterRevision(revision))
@@ -721,11 +755,19 @@ public sealed partial class MediaPage : UserControl
                 return;
             }
             _presentPending = false;
-            PublishFilterOptions(filterOptions, options);
             ApplyPresent(inputs, result);
             NotePublished(revision);
+            published = true;
+            // The filter pickers use the same admitted entries, but their catalogs can be prepared
+            // after publishing the raster. A later presentation may share or supersede this work.
+            if (filterOptions != null)
+            {
+                FilterOptions options = await Task.Run(() => filterOptions.Value, presenting.Token);
+                if (!presenting.IsCancellationRequested && !_lifetime.IsCancellationRequested)
+                    PublishFilterOptions(filterOptions, options);
+            }
         }
-        catch (OperationCanceledException) { NoteCancelled(); }
+        catch (OperationCanceledException) { if (!published) NoteCancelled(); }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "media.present"))
         {
             // Logged and shown; the grid keeps what it had.

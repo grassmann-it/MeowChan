@@ -134,6 +134,25 @@ public sealed class ThumbnailViewportVisibilityTests
             Dispatcher.UIThread.RunJobs();
             Assert.True(view.HasThumbnail);
             Assert.Equal(1, leases);
+
+            window.WindowState = WindowState.Minimized;
+            Assert.False(view.HasThumbnail);
+            Assert.Equal(0, leases);
+
+            window.WindowState = WindowState.Normal;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+            Assert.False(view.HasThumbnail);
+            Assert.Equal(0, leases);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(view.HasThumbnail);
+            Assert.Equal(1, leases);
+
+            window.WindowState = WindowState.Minimized;
+            window.WindowState = WindowState.Normal;
+            window.WindowState = WindowState.Minimized;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(view.HasThumbnail);
+            Assert.Equal(0, leases);
         }
         finally
         {

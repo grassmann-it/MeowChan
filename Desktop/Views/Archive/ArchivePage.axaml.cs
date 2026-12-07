@@ -377,13 +377,27 @@ public partial class ArchivePage : UserControl
         {
             ArchiveIndexSession index = ArchiveIndex!;
             MediaLibrarySnapshot? snapshot;
-            try { snapshot = await index.ReadAsync(token); }
+            int total;
+            try
+            {
+                ArchiveIndexPreview? preview = await index.ReadCachePreviewAsync(token);
+                if (preview != null && preview.Snapshot.ArchiveThreads.Count >= pageSize)
+                {
+                    snapshot = preview.Snapshot;
+                    total = preview.ThreadCount;
+                }
+                else
+                {
+                    snapshot = await index.ReadAsync(token);
+                    total = snapshot?.ArchiveThreads.Count ?? 0;
+                }
+            }
             catch (OperationCanceledException) { return; }
             if (snapshot == null || snapshot.ArchiveThreads.Count == 0 || _ended || _listLoaded
                 || !ReferenceEquals(_runningList, pending) || generation != _contentRequest || token.IsCancellationRequested) return;
             ArchiveThreadSummary[] summaries = snapshot.ArchiveThreads.Take(pageSize).ToArray();
             ArchiveThreadRow[] rows = summaries.Select(summary => new ArchiveThreadRow(summary, pending.Work.GetValueOrDefault(summary.Url))).ToArray();
-            ApplyRows(rows, new ArchiveThreadPage(summaries, snapshot.ArchiveThreads.Count, 0), index.DatabasePath, provisional: true);
+            ApplyRows(rows, new ArchiveThreadPage(summaries, total, 0), index.DatabasePath, provisional: true);
             UpdateActions();
         }
 
@@ -403,7 +417,7 @@ public partial class ArchivePage : UserControl
                 list.ItemsSource = rows; table.ItemsSource = rows;
                 // Reconcile the replacement collection while selection events are suppressed,
                 // before restoring identity-owned selection (as on layout/language changes).
-                UpdateLayout();
+                if (!provisional || selected != null || _archiveSelectionIds.Count > 0) UpdateLayout();
                 list.SelectedItem = rows.FirstOrDefault(row => row.Summary.Id == selected);
                 table.SelectedItem = rows.FirstOrDefault(row => row.Summary.Id == selected);
                 RestoreArchiveSelection(rows, selected);

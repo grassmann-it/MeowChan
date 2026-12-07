@@ -28,12 +28,14 @@ internal sealed class ArchiveIndexCache(string profileDirectory)
     private sealed record Row(ArchiveThreadSummary Summary, MediaLibraryThreadState State, MediaLibraryEntry[] Entries);
     internal bool IsCurrent => _file is { } known && RegularProfileFile.TryGetIdentity(_path) == known;
 
-    internal MediaLibrarySnapshot? Load(ArchiveIndexScope scope, long limit, CancellationToken token)
+    internal MediaLibrarySnapshot? Load(ArchiveIndexScope scope, long limit, CancellationToken token,
+        Action<ArchiveIndexPreview>? publishPreview = null)
     {
-        lock (_gate) return LoadCore(scope, limit, token);
+        lock (_gate) return LoadCore(scope, limit, token, publishPreview);
     }
 
-    private MediaLibrarySnapshot? LoadCore(ArchiveIndexScope scope, long limit, CancellationToken token)
+    private MediaLibrarySnapshot? LoadCore(ArchiveIndexScope scope, long limit, CancellationToken token,
+        Action<ArchiveIndexPreview>? publishPreview = null)
     {
         if (!File.Exists(_path)) return null;
         try
@@ -76,6 +78,17 @@ internal sealed class ArchiveIndexCache(string profileDirectory)
                     || row.Entries.Any(entry => entry == null || !CanPersist(entry) || entry.Thread != id
                         || entry.ThreadRevision != row.State.Revision)
                     || !loaded.TryAdd(id, row)) throw Invalid();
+
+                if (publishPreview != null && count > ArchiveIndexPreview.ThreadLimit && loaded.Count == ArchiveIndexPreview.ThreadLimit
+                    && RegularProfileFile.TryGetIdentity(_path) == identity)
+                {
+                    // These rows have passed the same checks as a full load. Only keep enough
+                    // occurrences for the first raster viewport while the suffix is decoded.
+                    var entries = loaded.Values.SelectMany(item => item.Entries)
+                        .Where(entry => entry.Presence == MediaLibraryPresence.Present).Take(ArchiveIndexPreview.EntryLimit);
+                    publishPreview(new(new MediaLibrarySnapshot(entries, [], [], complete: false,
+                        archiveThreads: Array.AsReadOnly(loaded.Values.Select(item => item.Summary).ToArray())), count));
+                }
             }
             if (loaded.Count != count || RegularProfileFile.TryGetIdentity(_path) != identity) throw Invalid();
             _file = identity;

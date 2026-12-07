@@ -15,7 +15,7 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal static class ThumbnailViewport
 {
-    internal static Action Track(Control tile, Action<bool> setVisible)
+    internal static Action Track(Control tile, Action<bool> setVisible, bool resumeAfterInput = false)
     {
         Rect? viewport = null;
         bool hostVisible = false;
@@ -25,7 +25,7 @@ internal static class ThumbnailViewport
         EventHandler<EffectiveViewportChangedEventArgs> viewportChanged = (_, e) => { viewport = e.EffectiveViewport; Update(); };
         tile.EffectiveViewportChanged += viewportChanged;
         tile.DetachedFromVisualTree += (_, _) => viewport = null;
-        TrackWindow(tile, visible => { hostVisible = visible; Update(); });
+        TrackWindow(tile, visible => { hostVisible = visible; Update(); }, resumeAfterInput);
         return ResetViewport;
 
         void ResetViewport()
@@ -39,19 +39,38 @@ internal static class ThumbnailViewport
         }
     }
 
-    internal static void TrackWindow(Control tile, Action<bool> setVisible)
+    internal static void TrackWindow(Control tile, Action<bool> setVisible, bool resumeAfterInput = false)
     {
         Window? window = null;
         List<Visual> ancestors = new();
         bool attached = false;
-        void Update() => setVisible(attached && tile.IsEffectivelyVisible
-            && window is not { IsVisible: false } && window is not { WindowState: WindowState.Minimized });
+        bool IsShown() => attached && tile.IsEffectivelyVisible
+            && window is not { IsVisible: false } && window is not { WindowState: WindowState.Minimized };
+        void Update() => setVisible(IsShown());
+        bool resumeQueued = false;
+
+        void QueueResume()
+        {
+            if (resumeQueued) return;
+            resumeQueued = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                resumeQueued = false;
+                if (attached) Update();
+            }, DispatcherPriority.Background);
+        }
 
         void AncestorChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
         {
-            if (change.Property == Window.WindowStateProperty) { Update(); return; }
+            if (change.Property == Window.WindowStateProperty)
+            {
+                if (resumeAfterInput && change.OldValue is WindowState.Minimized && IsShown()) QueueResume();
+                else Update();
+                return;
+            }
             if (change.Property != Visual.IsVisibleProperty) return;
             if (change.NewValue is false) setVisible(false);
+            else if (resumeAfterInput && ReferenceEquals(sender, window)) QueueResume();
             else
             {
                 Update();

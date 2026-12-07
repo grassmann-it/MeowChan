@@ -343,7 +343,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
             if (visible == _visible) return;
             _visible = visible;
             if (visible) _ = LoadAsync(); else Reset();
-        });
+        }, resumeAfterInput: true);
     }
 
     internal void ResetThumbnailViewport() => _resetThumbnailViewport();
