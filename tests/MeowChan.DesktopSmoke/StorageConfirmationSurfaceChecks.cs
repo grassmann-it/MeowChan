@@ -400,6 +400,10 @@ internal static class StorageConfirmationSurfaceChecks
                 persistSession: false, workStore: store) { ConfirmedDownloadRoot = binding };
             await registry.StartAsync(lease);
 
+            Require(queue.DeferredLegacyTargetCount == 1 && store.LoadMedia(threadUrl, 1).Single().VerificationReceipt == null,
+                "Restore must defer manifest inspection until the desktop is ready.");
+            queue.DeferLegacyTargetChecks = false;
+            await Program.WaitUntilAsync(() => store.LoadMedia(threadUrl, 1).Single().VerificationReceipt?.ProvisionalUntil != null);
             MediaWork restored = store.LoadMedia(threadUrl, 1).Single();
             Require(hashes == 0, $"Linux provisional receipt restore hashed {hashes} file(s) instead of 0.");
             Require(restored.TargetVolume == binding.Volume && restored.VerificationReceipt is { } receipt

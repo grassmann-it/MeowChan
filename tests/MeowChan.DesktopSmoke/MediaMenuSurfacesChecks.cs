@@ -91,7 +91,9 @@ internal static class MediaMenuSurfacesChecks
         await page.BuildTask.WaitAsync(Deadline);
         await UntilAsync(() => page.ShownEntries.Count == 3);
         MediaLibraryTileRow[] rows = page.Grid.ItemsSource!.Cast<MediaLibraryTileRow>().ToArray();
-        MediaLibraryTileRow other = rows[0], bound = rows.Single(row => row.Entry.PostId == "100"), loose = rows.Single(row => row.Entry.PostId == null && row.Entry.Thread == ThreadA);
+        MediaLibraryTileRow other = rows.Single(row => row.Entry.Thread != ThreadA);
+        MediaLibraryTileRow bound = rows.Single(row => row.Entry.Thread == ThreadA && row.Entry.PostId == "100");
+        MediaLibraryTileRow loose = rows.Single(row => row.Entry.PostId == null && row.Entry.Thread == ThreadA);
         page.Grid.SelectedItem = other;
         Control boundControl = await ContainerAsync(page.Grid, bound.Index);
 
@@ -176,7 +178,7 @@ internal static class MediaMenuSurfacesChecks
 
         // Keyboard: Menu key and Shift+F10 on the focused tile open the same menu for that tile.
         rows = page.Grid.ItemsSource!.Cast<MediaLibraryTileRow>().ToArray();
-        bound = rows.Single(row => row.Entry.PostId == "100");
+        bound = rows.Single(row => row.Entry.Thread == ThreadA && row.Entry.PostId == "100");
         boundControl = await ContainerAsync(page.Grid, bound.Index);
         page.Grid.SelectedItem = rows.First(row => row != bound);
         foreach ((Key key, KeyModifiers modifiers) in new[] { (Key.Apps, KeyModifiers.None), (Key.F10, KeyModifiers.Shift) })

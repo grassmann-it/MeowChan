@@ -32,11 +32,15 @@ internal static class ContextMenuLayoutChecks
     {
         ThemeVariant? originalTheme = Application.Current!.RequestedThemeVariant;
         string originalLanguage = Texts.Language;
+        string originalView = window.SessionHost.Config.WorkspaceMode;
         List<string> failures = [];
         Exception? failureBeforeCleanup = null;
         try
         {
-            Control anchor = window.FindControl<Button>("ToolsNavigationButton") ?? throw new InvalidOperationException("The footer has no More button.");
+            await PresentationChecks.SwitchModeAsync(window, "Barebones");
+            Button anchor = window.FindControl<Button>("ToolsNavigationButton") ?? throw new InvalidOperationException("The footer has no More button.");
+            await Program.WaitUntilAsync(() => anchor.IsEffectivelyVisible && anchor.IsEffectivelyEnabled && anchor.Bounds.Width > 0);
+            MenuFlyout more = anchor.Flyout as MenuFlyout ?? throw new InvalidOperationException("The footer More button has no menu.");
             foreach (string language in new[] { "en", "de" })
             {
                 Texts.SetLanguage(language);
@@ -51,8 +55,7 @@ internal static class ContextMenuLayoutChecks
                     await ContextAsync(window, anchor, prefix + "catalog-gestures", CatalogBuilder(), mustCap: false, failures);
                     await FlyoutAsync(window, anchor, prefix + "flyout-long-keys", LongFlyout(), mustCap: true, failures);
                     await FlyoutAsync(window, anchor, prefix + "flyout-catalog", CatalogFlyout(), mustCap: false, failures);
-                    if (anchor is Button { Flyout: MenuFlyout more })
-                        await FlyoutAsync(window, anchor, prefix + "footer-more", more, mustCap: false, failures);
+                    await FlyoutAsync(window, anchor, prefix + "footer-more", more, mustCap: false, failures);
                     await AppMenuAsync(window, prefix + "app-menu", failures);
                 }
             }
@@ -64,6 +67,7 @@ internal static class ContextMenuLayoutChecks
             {
                 Application.Current!.RequestedThemeVariant = originalTheme;
                 Texts.SetLanguage(originalLanguage);
+                await PresentationChecks.SwitchModeAsync(window, originalView);
                 await UiCatalogChecks.Settle(window, 100);
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in ContextMenuLayoutChecks: " + exception));
         }

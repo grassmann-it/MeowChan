@@ -94,9 +94,12 @@ internal static partial class MediaPageChecks
                         Control toolbar = C<Control>(page, "MediaToolbar");
                         Rect bar = BooruVisibleBounds(toolbar, window, cell);
                         Require(bar.Left >= grid.Left - 1 && bar.Right <= grid.Right + 1, cell + ": toolbar is outside the visible center.");
-                        // Export all and the ratings manager are under More in every view, so the main toolbar's More is always on screen.
+                        // Page actions use the More button in the title bar above the query and view tools.
+                        Rect title = BooruVisibleBounds(C<Control>(page, "MediaTitleBar"), window, cell);
                         Rect more = BooruVisibleBounds(C<Control>(page, "MediaMore"), window, cell);
-                        Require(bar.Inflate(1).Contains(more), cell + ": the toolbar's More button is outside its row: " + more + " / " + bar);
+                        Require(title.Inflate(1).Contains(more) && title.Bottom <= bar.Top + 1
+                            && more.Left >= grid.Left - 1 && more.Right <= grid.Right + 1,
+                            cell + ": page More must fit in the title bar above the raster tools: " + more + " / " + title);
                         foreach (Control row in selection ? new[] { toolbar, C<Control>(page, "MediaSelectionRow") } : new[] { toolbar })
                         {
                             Rect bounds = BooruVisibleBounds(row, window, cell);
