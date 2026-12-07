@@ -1180,16 +1180,9 @@ def run_internal_xvfb_session(spec_path: Path) -> int:
             if not shutdown_triggered and app.poll() is None:
                 wids = _visible_windows_for_pid(app.pid)
                 if wids and shutil.which("xdotool"):
-                    for wid in wids:
-                        subprocess.run(
-                            ["xdotool", "windowclose", wid],
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                            timeout=5,
-                            check=False,
-                        )
-                    result["shutdownMethod"] = "x11-windowclose"
-                    result["shutdownDetail"] = f"closed {len(wids)} window(s)"
+                    h.request_x11_window_close(wids)
+                    result["shutdownMethod"] = "x11-wm-close"
+                    result["shutdownDetail"] = f"requested closure of {len(wids)} window(s)"
                     try:
                         app.wait(timeout=h.DEFAULT_SHUTDOWN_WAIT)
                     except subprocess.TimeoutExpired:

@@ -15,7 +15,7 @@ Das Skript baut **nichts** (`dotnet build` / `dotnet test` werden nicht aufgeruf
 - Systemwerkzeuge: `python3` (>= 3.11), `dbus-run-session`, `xvfb-run`, `Xvfb`, `xauth`, `openbox`, `xprop`
 - Empfohlen für sauberes Beenden (insbesondere bei `CloseToTray: true`) und Offline-Netzwerkisolation:
   - `python-dbus` + `PyGObject` (`gi.repository.GLib`) für den privaten DBus-`StatusNotifierWatcher`
-  - `xdotool` (Fenstererkennung / Fallback-Schließen)
+  - `xdotool` zur Fenstererkennung und Xlib für die reguläre Schließanforderung an Openbox
   - `bwrap` (Bubblewrap für `--network-isolation=auto|require`)
 
 ---
