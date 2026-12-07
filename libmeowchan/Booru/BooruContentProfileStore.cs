@@ -103,6 +103,7 @@ internal sealed class BooruContentProfileStore
         internal BooruContentProfileSnapshot? Snapshot;
         internal long FullReads;
         internal long CachedReads;
+        internal long WriteGeneration;
     }
 
     // Every tab reader and rule editor for this lease must finish the same cleanup before
@@ -121,6 +122,9 @@ internal sealed class BooruContentProfileStore
         ProfileCache cache = DocumentCache.GetOrCreateValue(lease);
         return (Interlocked.Read(ref cache.FullReads), Interlocked.Read(ref cache.CachedReads));
     }
+
+    internal static long WriteGeneration(ProfileLease lease) =>
+        Volatile.Read(ref DocumentCache.GetOrCreateValue(lease).WriteGeneration);
 
     internal BooruContentProfileSnapshot Load() => _lease.RunExclusive(LoadCached);
 
@@ -279,8 +283,9 @@ internal sealed class BooruContentProfileStore
         CompletePendingTabRedaction(cancellationToken);
         _lease.EnsureDirectoryIdentity();
         // Commit the content rules first so a failed rule replace never strips tabs prematurely.
-        AtomicJsonFile.ReplaceUnderLease(_path, data, _lease.EnsureDirectoryIdentity, cancellationToken);
         ProfileCache cache = DocumentCache.GetOrCreateValue(_lease);
+        Interlocked.Increment(ref cache.WriteGeneration);
+        AtomicJsonFile.ReplaceUnderLease(_path, data, _lease.EnsureDirectoryIdentity, cancellationToken);
         if (RegularProfileFile.TryGetIdentity(_path) is { } writtenIdentity)
         {
             cache.Identity = writtenIdentity;

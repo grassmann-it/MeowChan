@@ -15,7 +15,6 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
-using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -43,7 +42,7 @@ public partial class MainWindow
     private bool _inspectorMediaNeedsRead;
     private int _inspectorMediaVisit;
     private string? _inspectorMediaNoticeKey;
-    private LocalBooruPreviewPolicy? _inspectorBooruPreviewPolicy;
+
     private InspectorThreadReads? _inspectorThreadReads;
     private bool _inspectorPreviewVisible;
     private double _inspectorPreviewDragHeight;
@@ -558,6 +557,8 @@ public partial class MainWindow
             return;
         }
 
+        if (!PrepareInspectorBooruDecision(row.Snapshot.Id)) return;
+
         if (_inspectorPostsWanted) RefreshInspectorPosts(stamp, filters);
         else PauseInspectorPosts();
 
@@ -577,15 +578,6 @@ public partial class MainWindow
     private ResourceId? _inspectorSelectionThread;
     private InspectorThreadStamp? _inspectorCountStamp;
     private CompiledPostFilters InspectorPostFilters => _archivePage?.PostFilter.Filters ?? CompiledPostFilters.Empty;
-
-    private BooruPreviewTreatment InspectorBooruTreatment(ResourceId thread)
-    {
-        if (!BooruMediaIdentity.IsProviderNamespace(thread)) return BooruPreviewTreatment.Show;
-        if (!BooruMediaIdentity.TryGetPostKey(thread, out BooruPostKey post)
-            || _session.TryReadLocalThumbnailBoundary(() => ReadLocalGalleryBoundary().Allows(thread)) != true)
-            return BooruPreviewTreatment.Hide;
-        return _inspectorBooruPreviewPolicy?.For(post) ?? BooruPreviewTreatment.Hide;
-    }
 
     private bool AllowsInspectorThread(ResourceId thread) => InspectorBooruTreatment(thread) != BooruPreviewTreatment.Hide;
     private bool AllowsInspectorPixels(ResourceId thread) => InspectorBooruTreatment(thread) == BooruPreviewTreatment.Show;
@@ -741,6 +733,7 @@ public partial class MainWindow
     private void PauseInspectorPreviews()
     {
         ++_inspectorMediaVisit;
+        CancelInspectorBooruDecision();
         PauseInspectorMedia();
         PauseInspectorPosts();
         _inspectorThreadReads?.Reset();
@@ -748,6 +741,7 @@ public partial class MainWindow
 
     private void ClearInspectorPreviews()
     {
+        CancelInspectorBooruDecision();
         ClearInspectorMedia();
         ClearInspectorPosts();
         _inspectorFocusPosts = false;
@@ -765,6 +759,7 @@ public partial class MainWindow
     private void RefreshInspectorContentBoundary()
     {
         if (_inspectorSelectionThread is not { } thread || !BooruMediaIdentity.IsProviderNamespace(thread)) return;
+        if (_inspectorBooruDecision is { } decision && decision.Stamp == CaptureInspectorBooruStamp()) return;
         InvalidateInspectorPreviews();
     }
 

@@ -10,16 +10,28 @@ public partial class MainWindow
 {
     private void InitializeLocalBooruPreviewPresentation()
     {
-        BooruWorkspaceContent content = _session.LocalMediaContent;
+        BooruWorkspaceContent content = _inspectorBooruContent = _session.LocalMediaContent;
+        _session.PhotoHashContentChanged += OnInspectorBooruObservationChanged;
         var catalog = _session.LocalMediaCatalog;
         content.Changed += OnLocalMediaContentChanged;
         content.PreviewPresentationChanged += OnLocalBooruPreviewPresentationChanged;
-        if (catalog is not null) catalog.LocalRatingChanged += OnLocalMediaRatingChanged;
+        if (catalog is not null)
+        {
+            catalog.LocalRatingChanged += OnLocalMediaRatingChanged;
+            catalog.ObservedPageStarted += OnInspectorBooruObservationChanged;
+            catalog.ObservedPageFinished += OnInspectorBooruObservationChanged;
+        }
         Closed += (_, _) =>
         {
+            _session.PhotoHashContentChanged -= OnInspectorBooruObservationChanged;
             content.Changed -= OnLocalMediaContentChanged;
             content.PreviewPresentationChanged -= OnLocalBooruPreviewPresentationChanged;
-            if (catalog is not null) catalog.LocalRatingChanged -= OnLocalMediaRatingChanged;
+            if (catalog is not null)
+            {
+                catalog.LocalRatingChanged -= OnLocalMediaRatingChanged;
+                catalog.ObservedPageStarted -= OnInspectorBooruObservationChanged;
+                catalog.ObservedPageFinished -= OnInspectorBooruObservationChanged;
+            }
         };
         RefreshLocalBooruPreviews();
     }
@@ -46,7 +58,6 @@ public partial class MainWindow
     {
         if (_isClosing) return;
         LocalBooruPreviewPolicy policy = _session.CreateLocalBooruPreviewPolicy();
-        _inspectorBooruPreviewPolicy = policy;
         if (_inspectorSelectionThread is { } thread && BooruMediaIdentity.IsProviderNamespace(thread))
         {
             InspectorMediaGrid.DismissLargePreview();
