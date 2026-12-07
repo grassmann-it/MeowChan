@@ -668,7 +668,8 @@ internal sealed partial class MediaLibraryTileView : UserControl
 
     internal void RefreshThumbnailTreatment(bool resetReveal = true)
     {
-        BooruPreviewTreatment treatment = CurrentThumbnailTreatment;
+        // An unbound container has already released its picture and needs no privacy overlay.
+        BooruPreviewTreatment treatment = DataContext is MediaLibraryTileRow ? CurrentThumbnailTreatment : BooruPreviewTreatment.Show;
         if (treatment != BooruPreviewTreatment.Show) HoverPreview?.Clear(_tile.PictureSlot);
         _tile.SetPreviewTreatment(treatment, resetReveal);
     }
