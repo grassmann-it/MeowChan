@@ -5282,6 +5282,8 @@
     "profile.state.never": "まだ開いていません",
     "profile.state.lastOpened": "最後に開いた日時: {0}",
     "profile.state.checking": "確認中…",
+    "profile.startup.building": "メインウィンドウを準備しています…",
+    "profile.startup.rendering": "メインウィンドウを表示しています…",
     "profile.state.unknown": "状態不明：フォルダーが応答しません",
     "profile.status.started": "プロファイルを新しいウィンドウで開きます。",
     "profile.status.current": "このプロファイルはこのウィンドウで開いています。",

@@ -54,6 +54,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     private readonly DownloadQueue _downloadQueue;
     private readonly CancellationTokenSource _startupCancellation = new CancellationTokenSource();
     internal PluginSession? Plugins { get; }
+    internal DesktopStartup? Startup { get; }
     internal UpdateSession Updates { get; }
     private readonly Dictionary<IThread, WatchIdentity> _threads = new Dictionary<IThread, WatchIdentity>(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<IBoard, WatchIdentity> _boards = new Dictionary<IBoard, WatchIdentity>(ReferenceEqualityComparer.Instance);
@@ -170,8 +171,11 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         Func<string, ProfileLease, IWorkStateStore>? workStoreFactory = null, Stats.IoStatsHub? ioStats = null,
         string? readOnlyStartupSource = null, bool admitProfileUpgrade = false, bool temporaryProfile = false,
         Action<string, long>? upgradeProgress = null, CancellationToken upgradeCancellation = default,
-        bool acceptBundledPlugins = false, TimeProvider? downloadClock = null, MediaStore? mediaStore = null)
+        bool acceptBundledPlugins = false, TimeProvider? downloadClock = null, MediaStore? mediaStore = null,
+        DesktopStartup? startup = null)
     {
+        using var preparation = startup?.Measure("host-prepare");
+        Startup = startup;
         _admitProfileUpgrade = admitProfileUpgrade;
         _logger = logger ?? Log.Logger;
         _ioStats = ioStats ?? Stats.IoStatsHub.Shared;
@@ -180,6 +184,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         {
             if (_admitProfileUpgrade)
             {
+                using var opening = startup?.Measure("profile-open");
                 StartupProfile opened = OpenProfileForStartup(profileDirectory, _logger, temporaryProfile,
                     upgradeProgress, upgradeCancellation);
                 _profileLease = opened.Lease;
@@ -240,10 +245,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 Plugins = new PluginSession(_profileLease.ProfileDirectory, _profileLease, Config, queue, _logger,
                     pluginTransportFactory, GetOrCreateSourceMediaIntegrityPolicy, _commands, acceptBundledPlugins: acceptBundledPlugins);
                 Plugins.ConfigureBooruAccounts(_profileLease);
-                // The read-only plugin probe needs nothing the window or the catalog builds: it overlaps their
-                // construction and is awaited in StartCoreAsync where plugin startup ran before. Activation,
-                // provenance and adapters keep their place there. Shutdown's startup cancellation also ends it.
-                Plugins.BeginProbe(_startupCancellation.Token);
+                // Standalone hosts can overlap the read-only probe with construction. A desktop launch
+                // with a progress dialog starts it behind the shell handoff, alongside catalog preparation.
+                if (startup is null) Plugins.BeginProbe(_startupCancellation.Token);
             }
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "plugin-session-done");
             IImageBoard[] sources = providers?.ToArray() ?? Array.Empty<IImageBoard>();
@@ -403,17 +407,21 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
 
     private async Task StartCoreAsync(TaskCompletionSource completion)
     {
+        using var restore = Startup?.Measure("session-restore");
         try
         {
             Config.EnsureOrdinaryWritesAllowed();
+            if (Startup is { } startup) Plugins?.BeginProbe(_startupCancellation.Token, startup);
             BooruContentProfileStore booruContent = new(_profileLease);
             if (!booruContent.TryRedactSavedTabsAdmitted(_profileStartupAdmission
                 ?? throw new InvalidOperationException("No profile startup admission."), _startupCancellation.Token))
                 _logger.Warning("Saved Booru tabs are unavailable until their content restrictions can be applied.");
+            using (Startup?.Measure("session-preview-cache"))
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.startup.preview", epoch: _epoch))
                 await LoadStartupPreviewAsync(_startupCancellation.Token).ConfigureAwait(false);
             // Local catalog preparation needs no plugin: it runs first so the archive is readable while
             // the (much slower) plugin and registry phases continue. Order within it is unchanged.
+            using (Startup?.Measure("archive-catalog"))
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.startup.content", epoch: _epoch))
                 await _content.InitializeAdmittedAsync(_profileStartupAdmission
                     ?? throw new InvalidOperationException("No profile startup admission."), _startupCancellation.Token).ConfigureAwait(false);
@@ -432,9 +440,11 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             GetThreadFavoriteSnapshot();
             _startupCancellation.Token.ThrowIfCancellationRequested();
             PublishCatalogReadable();
+            Startup?.Mark("archive-readable");
             if (AfterCatalogReadableForTests is { } readableHold) await readableHold(_startupCancellation.Token).ConfigureAwait(false);
             if (Plugins != null)
             {
+                using var plugins = Startup?.Measure("plugin-activation-and-registration");
                 PluginStartupDiagnostics.RecordResources("host.startup.plugins", "begin", Plugins.Runtime);
                 using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.startup.plugins", epoch: _epoch))
                     await Plugins.StartAsync(_startupCancellation.Token).ConfigureAwait(false);
@@ -443,6 +453,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             }
             Plugins?.AttachContent(_content);
             using IDisposable? sharedJournal = _booruWatcherVisits?.ShareValidatedPayloads(_registry.JournalStartupCacheMiB);
+            using (Startup?.Measure("registry-restore"))
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.startup.registry", epoch: _epoch))
                 await _registry.RestoreAdmittedAsync(_profileStartupAdmission, _startupCancellation.Token).ConfigureAwait(false);
             InitializePassiveMetadata();
@@ -549,6 +560,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             // Publish the final startup state before callers observe completion; the capture runs off the caller's thread.
             try { await CaptureProjectionAsync().ConfigureAwait(false); }
             catch (Exception exception) { _logger.Error(exception, "Startup projection capture failed."); }
+            Startup?.Mark(State == DesktopSessionState.Ready ? "session-ready" : "session-not-ready");
             completion.TrySetResult();
             if (State == DesktopSessionState.Ready) _ = _registry.ScheduleStartupJournalPrune();
         }

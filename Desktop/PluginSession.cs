@@ -209,12 +209,12 @@ internal sealed partial class PluginSession : IAsyncDisposable
 
     /// <summary>
     /// Starts the read-only part of plugin startup (profile read, inventory, import, describe) in the background,
-    /// at most once, so it overlaps the window construction instead of waiting for it. It never writes the plugin
-    /// profile, activates, grants or routes anything: StartAsync awaits it where the probe ran before and then
+    /// at most once, so it can overlap other startup work. It never writes the plugin
+    /// profile, activates, grants or routes anything: StartAsync awaits it and then
     /// performs provenance, activation and adapters unchanged. The probe ends with the session lifetime or
     /// <paramref name="cancellationToken"/>; DisposeAsync waits until it has (describe workers reaped).
     /// </summary>
-    internal void BeginProbe(CancellationToken cancellationToken)
+    internal void BeginProbe(CancellationToken cancellationToken, DesktopStartup? startup = null)
     {
         lock (_state)
         {
@@ -222,7 +222,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
             CancellationTokenSource source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancellationToken);
             _probeCancellation = source;
             // Never on the caller's (UI) thread: even the synchronous prefix reads files.
-            _probe = Task.Run(() => ProbeAsync(source.Token), CancellationToken.None);
+            _probe = Task.Run(() => ProbeAsync(source.Token, startup), CancellationToken.None);
         }
     }
 
@@ -449,8 +449,9 @@ internal sealed partial class PluginSession : IAsyncDisposable
     }
 
     // Read-only: creates the plugin/worker directories and fills plugin-cache (its own area), never the profile.
-    private async Task<StartupProbe> ProbeAsync(CancellationToken token)
+    private async Task<StartupProbe> ProbeAsync(CancellationToken token, DesktopStartup? startup = null)
     {
+        using var elapsed = startup?.Measure("plugin-probe-and-bundle-import");
         // Before the first worker of this session: what a forced exit of an earlier run left in plugin-workers is stale (the profile lease is ours).
         if (Interlocked.Exchange(ref _workspaceSweepStarted, 1) == 0)
             await Task.Run(() => PluginWorkerWorkspaceSweep.Sweep(_workerWorkspaceRoot, _logger), CancellationToken.None).ConfigureAwait(false);

@@ -127,6 +127,40 @@ public sealed class ProfileStartupDialogTests
     });
 
     [Fact]
+    public void ShellRestoreWaitsForStartupDialogHandoff() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        new Config { FirstRunSetupPending = false, AutomaticUpdateChecks = false }.SaveConfig(profile.Path);
+        DesktopStartup startup = new();
+        ProfileCopyWindow progress = new("MeowChan");
+        await using DesktopSessionHost session = new(profile.Path, [],
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"), startup: startup);
+        await using MainWindow window = new(session);
+        progress.Show();
+        try
+        {
+            progress.BeginShellHandoff();
+            Assert.Equal(Texts.T("profile.startup.building"), SidePanelDesignTests.ById<TextBlock>(progress, "ProfileCopyStatus").Text);
+            Assert.True(Assert.Single(progress.GetVisualDescendants().OfType<ProgressBar>()).IsIndeterminate);
+            window.Show();
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+            Assert.True(window.IsVisible);
+            Assert.False(window.StartupTimingRestoreTask.IsCompleted);
+            Assert.False(session.CatalogReadable);
+        }
+        finally
+        {
+            progress.FinishStartup();
+            startup.ReleaseHandoff(window.IsVisible);
+        }
+        await window.StartupTimingRestoreTask.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(progress.IsVisible);
+        Assert.True(session.CatalogReadable);
+        Assert.Equal(DesktopSessionState.Ready, session.State);
+    });
+
+    [Fact]
     public void QuittingFromAHiddenTemporarySessionRestoresTheOwnerBeforeAsking() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

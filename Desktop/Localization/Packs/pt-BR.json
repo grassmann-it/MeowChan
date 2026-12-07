@@ -5338,6 +5338,8 @@
     "profile.state.never": "Ainda não aberto",
     "profile.state.lastOpened": "Última abertura: {0}",
     "profile.state.checking": "Verificando…",
+    "profile.startup.building": "Preparando a janela principal…",
+    "profile.startup.rendering": "Exibindo a janela principal…",
     "profile.state.unknown": "Estado desconhecido: a pasta não responde",
     "profile.status.started": "O perfil abre em uma nova janela.",
     "profile.status.current": "Este perfil está aberto nesta janela.",

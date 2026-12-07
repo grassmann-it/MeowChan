@@ -5285,6 +5285,8 @@
     "profile.state.never": "尚未打开",
     "profile.state.lastOpened": "上次打开：{0}",
     "profile.state.checking": "正在检查…",
+    "profile.startup.building": "正在准备主窗口…",
+    "profile.startup.rendering": "正在显示主窗口…",
     "profile.state.unknown": "状态未知：文件夹没有响应",
     "profile.status.started": "配置文件将在新窗口中打开。",
     "profile.status.current": "此配置文件已在此窗口中打开。",
