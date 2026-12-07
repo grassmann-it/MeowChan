@@ -2288,8 +2288,8 @@ public partial class DownloadQueue : IAsyncDisposable
         // A recheck charges the bytes its integrity hashes actually read to the lane's read budget, not the size of a
         // download that repaired the file or of whatever sits at the nominal path afterwards.
         long verificationStartedAt = job.Verification == null ? 0 : _timeProvider.GetTimestamp();
-        using IntegrityReadMeter.Scope? verificationReads = job.Verification is { } verification
-            ? MeasureCompletedMediaReads(verification.Migration)
+        using IntegrityReadMeter.Scope? verificationReads = job.Verification is { } measuredVerification
+            ? MeasureCompletedMediaReads(measuredVerification.Migration)
             : null;
         // An external owner has no journal: every job end that is neither a commit nor a reported
         // failure must reach it as a cancellation, or its completion would never terminate.
