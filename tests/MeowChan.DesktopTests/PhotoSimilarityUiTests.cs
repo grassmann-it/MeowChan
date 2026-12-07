@@ -712,6 +712,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
 
                 lock (releaseLock) Assert.Contains(booruReadyBitmap, released);
                 Assert.Equal(callsBeforeBlock, Volatile.Read(ref decodeCallsForBooru));
+                AssertWithdrawn(window);
 
                 // Late bitmap returned after boundary revocation must be released immediately and never shown.
                 lateDecodeResult.TrySetResult(booruLateBitmap);
