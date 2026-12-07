@@ -220,7 +220,8 @@ internal static class GalleryViewerChecks
             Require(moves == 1, "Next button did not request exactly one image.");
             await File.WriteAllBytesAsync(path, "changed"u8.ToArray());
             await viewer.ShowAsync(selected, CancellationToken.None);
-            Require(displayed.Source == null && !string.IsNullOrWhiteSpace(GalleryControl<TextBlock>(viewer, "GalleryStatus").Text),
+            Require(displayed.Source == null && viewer.FileOnlyShown && viewer.RetryMediaButton.IsEffectivelyVisible
+                && !string.IsNullOrWhiteSpace(viewer.FileOnlyTextValue),
                 "Changed manifest bytes produced a stale or unverified image.");
             await File.WriteAllBytesAsync(path, bytes);
             // Empty-state actions belong to a live viewer. StopAsync permanently closes

@@ -218,14 +218,16 @@ internal static class GalleryFitChecks
             viewer.DiagnosticNotice -= collect;
             int failedCalls = probe.Calls.Count;
             Require(image.Source == null, "A failed Fit decode left a stale image visible.");
-            Require(!string.IsNullOrEmpty(Control<TextBlock>(viewer, "GalleryStatus").Text) && Control<TextBlock>(viewer, "GalleryStatus").IsEffectivelyVisible,
-                "A failed Fit decode did not show the media-unavailable status.");
+            Require(viewer.FileOnlyShown && viewer.RetryMediaButton.IsEffectivelyVisible && viewer.RetryMediaButton.IsEffectivelyEnabled
+                && !string.IsNullOrWhiteSpace(viewer.FileOnlyTextValue)
+                && !viewer.FileOnlyTextValue.Contains("controlled Fit failure", StringComparison.Ordinal),
+                "A failed Fit decode did not show the recoverable media error without technical details.");
             Require(!Control<Button>(viewer, "GalleryFit").IsEnabled, "Image commands stayed enabled after a failed Fit decode.");
             viewer.InvalidateMeasure(); viewer.UpdateLayout(); await SettledAsync();
             Require(probe.Calls.Count == failedCalls, "An unchanged failed Fit target was retried automatically.");
             await viewer.ShowAsync(large, CancellationToken.None);
             await Program.WaitUntilAsync(() => probe.Calls.Count == failedCalls + 1 && probe.Active == 0); await SettledAsync();
-            Require(image.Source is Bitmap && string.IsNullOrEmpty(Control<TextBlock>(viewer, "GalleryStatus").Text)
+            Require(image.Source is Bitmap && !viewer.FileOnlyShown && string.IsNullOrEmpty(Control<TextBlock>(viewer, "GalleryStatus").Text)
                 && Control<Button>(viewer, "GalleryFit").IsEnabled, "Showing the media again did not recover from the failed Fit decode.");
             AssertTarget(viewer, image, viewport, 6000, 4000);
 

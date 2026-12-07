@@ -1180,7 +1180,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _image.IsVisible = true;
         UseNativeVideoOverlay(false);
         SetVideoFallbackLayout(false);
-        _status.IsVisible = true;
     }
 
     private void ReportDiagnostic(string operation, string? message, bool mediaUnavailable = false)
