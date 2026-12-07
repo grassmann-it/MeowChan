@@ -2,6 +2,7 @@ using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Gallery;
@@ -270,18 +271,35 @@ public sealed partial class BooruOriginalWithdrawalTests
                 new(BooruMediaRole.Preview, new("https://static1.e621.net/42-preview.jpg"), ".jpg")] };
             await BooruTestSupport.SearchAsync(model.Search, "cat");
             await BooruTestSupport.WaitAsync(() => GridImage()?.Source is not null, "decoded General preview");
-            Assert.Null(Assert.IsType<Border>(GridImage()!.GetVisualParent()).Effect);
+            var generalImage = GridImage()!;
+            Assert.Null(Assert.IsType<Border>(generalImage.GetVisualParent()).Effect);
             int first = view.SearchTabs.ActiveId!.Value;
             Assert.True(view.SearchTabs.Add(copyCurrent: false) > 0);
+            Assert.Null(generalImage.Source);
             target.Answer = target.Answer with { Rating = BooruRating.Explicit, RawRating = "e" };
             await BooruTestSupport.SearchAsync(model.Search, "cat");
             Assert.True(view.SearchTabs.Select(first));
             Assert.Equal(BooruRating.Explicit, Assert.Single(model.Search.View.Rows).Post.Rating);
-            await BooruTestSupport.WaitAsync(() => GridImage()?.Source is not null, "decoded earlier tab");
+            await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+            if (hide)
+            {
+                Assert.Null(GridImage()!.Source);
+                Assert.Equal(0, view.DecodedBitmapCountForTests);
+            }
+            else await BooruTestSupport.WaitAsync(() => GridImage()?.Source is not null, "decoded earlier tab");
             AssertMasked(Assert.IsType<Border>(GridImage()!.GetVisualParent()));
             Assert.True(view.OpenGallery("42"));
-            AssertMasked(Assert.IsType<Border>(view.Gallery.GetVisualDescendants().OfType<Avalonia.Controls.Image>()
-                .Single(image => image.Name == BooruGalleryPanel.ImageName).GetVisualParent()));
+            var inline = view.Gallery.GetVisualDescendants().OfType<Avalonia.Controls.Image>()
+                .Single(image => image.Name == BooruGalleryPanel.ImageName);
+            AssertMasked(Assert.IsType<Border>(inline.GetVisualParent()));
+            if (hide)
+            {
+                Assert.Null(inline.Source);
+                Assert.False(view.Gallery.HasDecodedPictureForTests);
+                Assert.False(view.OpenResultViewer("42"));
+                Assert.Empty(window.OwnedWindows.OfType<BooruResultViewerWindow>());
+                return;
+            }
             Assert.True(view.OpenResultViewer("42"));
             var viewer = Assert.Single(window.OwnedWindows.OfType<BooruResultViewerWindow>());
             var presentation = Assert.Single(viewer.GetVisualDescendants().OfType<BooruPreviewPresentation>());
@@ -301,6 +319,59 @@ public sealed partial class BooruOriginalWithdrawalTests
                 Assert.True(picture.Opacity < 1);
             }
         }
+    });
+
+    [Fact]
+    public void LiveHideReleasesPreviouslyDecodedGridInlineAndWindowPreviews() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory root = new();
+        using Cdn cdn = new();
+        await using Session session = new(root.Path);
+        BooruContentSettings rules = new(BooruPostClaimRating.Explicit, "", [])
+            { SensitivePreviewTreatment = BooruPreviewTreatment.Show };
+        BooruContentSettings hidden = rules with { SensitivePreviewTreatment = BooruPreviewTreatment.Hide };
+        BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, rules, new(1, rules)));
+        using Source target = new(session, BooruPostKey.FromLegacy("e621", "42"), cdn, content);
+        using BooruWorkbenchModel model = new(target.Services);
+        await using BooruWorkbenchView view = new(model, ownsModel: false);
+        Window window = new() { Content = view, Width = 1100, Height = 800 };
+        window.Show();
+        try
+        {
+            view.SetResultView(BooruResultView.Grid, save: false);
+            BooruPost original = GeneralPost(target);
+            target.Answer = original with { Rating = BooruRating.Explicit, RawRating = "e",
+                Media = [.. original.Media!, new(BooruMediaRole.Preview, new("https://static1.e621.net/42-preview.jpg"), ".jpg")] };
+            await BooruTestSupport.SearchAsync(model.Search, "cat");
+            Avalonia.Controls.Image? grid = null;
+            await BooruTestSupport.WaitAsync(() => (grid = view.GetVisualDescendants().OfType<Avalonia.Controls.Image>()
+                .SingleOrDefault(image => AutomationProperties.GetAutomationId(image) == "BooruPreview:42"))?.Source != null,
+                "decoded grid preview");
+
+            content.Publish(new(BooruContentProfileState.Ready, hidden, new(2, hidden)));
+            Assert.Null(grid!.Source);
+            Assert.Equal(0d, Assert.IsType<Border>(grid.GetVisualParent()).Opacity);
+            Assert.Equal(0, view.DecodedBitmapCountForTests);
+
+            content.Publish(new(BooruContentProfileState.Ready, rules, new(3, rules)));
+            Assert.True(view.OpenGallery("42"));
+            await BooruTestSupport.WaitAsync(() => view.Gallery.HasDecodedPictureForTests, "decoded inline preview");
+            Assert.True(view.OpenResultViewer("42"));
+            var viewer = Assert.Single(window.OwnedWindows.OfType<BooruResultViewerWindow>());
+            var picture = viewer.GetVisualDescendants().OfType<Avalonia.Controls.Image>().Single(image => image.Name == "GalleryImage");
+            await BooruTestSupport.WaitAsync(() => picture.Source != null, "decoded window preview");
+
+            content.Publish(new(BooruContentProfileState.Ready, hidden, new(4, hidden)));
+            Assert.False(view.Gallery.HasDecodedPictureForTests);
+            Assert.Null(picture.Source);
+            Assert.True(viewer.IsVisible);
+            await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.Null(picture.Source);
+            Assert.False(view.Gallery.HasDecodedPictureForTests);
+            Assert.Empty(cdn.Requests);
+        }
+        finally { window.Close(); }
     });
 
     [Theory]

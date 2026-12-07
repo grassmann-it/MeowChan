@@ -91,6 +91,7 @@ namespace MeowChan
 
             bool Check()
             {
+                if (BooruPreviewTreatmentForTile(tile) == BooruPreviewTreatment.Hide) return false;
                 MediaContentBoundary boundary = new(ReadContentProfile?.Invoke()?.Filter, ReadBooruCatalog);
                 return tile.Occurrences.All(entry => !BooruMediaIdentity.IsProviderNamespace(entry.Thread)
                     ? boundary.Allows(entry)

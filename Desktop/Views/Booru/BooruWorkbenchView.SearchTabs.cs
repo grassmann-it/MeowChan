@@ -718,6 +718,7 @@ internal sealed partial class BooruWorkbenchView
             _renderedSearchTab = tabs.ActiveId;
             DismissResultViewer();
             ReleaseGallery();
+            ClearResultPreviewSources();
             TabResults? restored = tabs.ActiveId is { } active ? _tabResults.GetValueOrDefault(active) : null;
             _cursorPostId = restored?.Position.Cursor;
             BooruSearchView current = _model.Search.View;

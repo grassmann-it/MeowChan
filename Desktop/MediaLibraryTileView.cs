@@ -574,6 +574,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         bool? allowed = Permission(waitForProfile: false);
         if (allowed == false) return;
         RefreshThumbnailTreatment(resetReveal: false);
+        if (CurrentThumbnailTreatment == BooruPreviewTreatment.Hide) return;
         int request = _request;
         if (allowed == true && (ThumbnailHandover?.Invoke(row.Tile) ?? ThumbnailCached?.Invoke(row.Tile)) is { } cached)
         {
@@ -610,10 +611,11 @@ internal sealed partial class MediaLibraryTileView : UserControl
                 bool permitted = await Task.Run(() => Permission(waitForProfile: true) == true, loading.Token);
                 if (!permitted || !IsCurrent()) return;
             }
+            RefreshThumbnailTreatment(resetReveal: false);
+            if (CurrentThumbnailTreatment == BooruPreviewTreatment.Hide) return;
             _bitmap = bitmap;
             bitmap = null;
             ThumbnailWasCached = false;
-            RefreshThumbnailTreatment(resetReveal: false);
             _tile.ShowThumbnail(_bitmap, arrivedAsync: true);
             _placeholder.Text = _bitmap == null ? Texts.T("archive.previewUnavailable") : string.Empty;
         }
@@ -647,9 +649,15 @@ internal sealed partial class MediaLibraryTileView : UserControl
 
     internal void RefreshThumbnailTreatment(bool resetReveal = true)
     {
+        bool wasHidden = _tile.PresentedThumbnailTreatment == BooruPreviewTreatment.Hide;
         BooruPreviewTreatment treatment = CurrentThumbnailTreatment;
         if (treatment != BooruPreviewTreatment.Show) HoverPreview?.Clear(_tile.PictureSlot);
         _tile.SetPreviewTreatment(treatment, resetReveal);
+        if (treatment == BooruPreviewTreatment.Hide)
+        {
+            if (_bitmap != null || _loading != null) Reset();
+        }
+        else if (wasHidden && resetReveal && _visible) _ = LoadAsync();
     }
 
     /// <summary>

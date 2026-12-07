@@ -96,12 +96,14 @@ public sealed class MediaPageContentBoundaryTests
         BooruContentSettings hidden = before.Settings with { SensitivePreviewTreatment = BooruPreviewTreatment.Hide };
         session.LocalMediaContent.Publish(before with { Settings = hidden, Filter = new(before.Revision + 1, hidden) });
         Assert.Equal(BooruPreviewTreatment.Hide, target.CurrentThumbnailTreatment);
+        Assert.False(target.HasThumbnail);
         await Task.Delay(TileHoverPreview.DelayMilliseconds + 100, BooruComponentDispatcher.Cancellation);
         Assert.Null(Overlay());
         Assert.Null(borrowed.Source);
 
         session.LocalMediaContent.Publish(before with { Filter = new(before.Revision + 2, before.Settings) });
         Assert.Equal(BooruPreviewTreatment.Show, target.CurrentThumbnailTreatment);
+        await BooruTestSupport.WaitAsync(() => target.HasThumbnail, "the admitted thumbnail after restoring its policy");
         Move(4);
         await BooruTestSupport.WaitAsync(() => Overlay() != null, "the admitted hover before page navigation");
         Image beforeNavigation = Assert.Single(Overlay()!.GetVisualDescendants().OfType<Image>());

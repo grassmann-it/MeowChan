@@ -612,16 +612,26 @@ internal sealed class GalleryFilmstrip : Border
         MediaBadgeOptions options = _flags.Options;
         string label = _threadPositions is not { } positions ? TileName(index + 1, _count, name, badges, options)
             : TileName(positions.NumberAt(index), positions.Count, name, badges, options);
-        tile.SetPreviewTreatment(allowed ? PreviewTreatment?.Invoke(entry) ?? BooruPreviewTreatment.Show : BooruPreviewTreatment.Hide,
-            resetReveal: true);
-        Bitmap? bitmap = _thumbnails.TryGet(index);
+        BooruPreviewTreatment treatment = PreviewTreatmentFor(entry);
+        tile.SetPreviewTreatment(treatment, resetReveal: true);
+        Bitmap? bitmap = treatment == BooruPreviewTreatment.Hide ? null : _thumbnails.TryGet(index);
         tile.Bind(index, name, label, badges, options, new Size(_tile, _tile), index + 1, _count,
-            allowed ? bitmap : null, index == _current);
+            bitmap, index == _current);
     }
 
     internal Func<GalleryEntry, BooruPreviewTreatment>? PreviewTreatment { get; set; }
 
-    internal void RefreshPreviewTreatment() => UpdateTileNames();
+    internal void RefreshPreviewTreatment()
+    {
+        UpdateTileNames();
+        _thumbnails.DropRestricted(index => EntryAt(index) is not { } entry || !AllowsPreview(entry));
+        Refresh();
+    }
+
+    private BooruPreviewTreatment PreviewTreatmentFor(GalleryEntry entry) => AllowsMedia?.Invoke(entry) == false
+        ? BooruPreviewTreatment.Hide : PreviewTreatment?.Invoke(entry) ?? BooruPreviewTreatment.Show;
+
+    private bool AllowsPreview(GalleryEntry entry) => PreviewTreatmentFor(entry) != BooruPreviewTreatment.Hide;
 
     private void UpdateTileNames()
     {
@@ -639,20 +649,19 @@ internal sealed class GalleryFilmstrip : Border
     private Task<Bitmap?> LoadAsync(int index, CancellationToken token)
     {
         GalleryEntry? entry = _entries != null && index >= 0 && index < _count ? _entries[index] : null;
-        if (entry == null || AllowsMedia?.Invoke(entry) == false) return Task.FromResult<Bitmap?>(null);
+        if (entry == null || !AllowsPreview(entry)) return Task.FromResult<Bitmap?>(null);
         return ThumbnailLoader != null ? ThumbnailLoader(entry, token, _gate)
             : ArchiveListThumbnails.LoadAsync(new ArchiveAssetRow(entry.Manifest, entry.Asset), PosterCacheDirectory, token, _gate,
-                AllowsMedia is { } allows ? () => allows(entry) : null, lowPriority: !_live.ContainsKey(index));
+                AllowsMedia != null || PreviewTreatment != null ? () => AllowsPreview(entry) : null, lowPriority: !_live.ContainsKey(index));
     }
 
     private void OnThumbnailLoaded(int index)
     {
         if (_retired || !_live.TryGetValue(index, out FilmstripTile? tile)) return;
         GalleryEntry? entry = EntryAt(index);
-        bool allowed = entry is not null && AllowsMedia?.Invoke(entry) != false;
-        tile.SetPreviewTreatment(allowed && entry is not null
-            ? PreviewTreatment?.Invoke(entry) ?? BooruPreviewTreatment.Show : BooruPreviewTreatment.Hide, resetReveal: false);
-        tile.SetPicture(allowed ? _thumbnails.TryGet(index) : null);
+        BooruPreviewTreatment treatment = entry is null ? BooruPreviewTreatment.Hide : PreviewTreatmentFor(entry);
+        tile.SetPreviewTreatment(treatment, resetReveal: false);
+        tile.SetPicture(treatment == BooruPreviewTreatment.Hide ? null : _thumbnails.TryGet(index));
         tile.SetLoading(false);
     }
 

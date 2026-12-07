@@ -80,11 +80,28 @@ internal sealed partial class BooruWorkbenchView
         DismissActionMenus();
         DismissTileHoverPreview();
         RenderPreviewPrivacyButton();
-        RenderSearchMemoryActions(_model.Search.View);
+        BooruSearchView view = _model.Search.View;
+        RenderSearchMemoryActions(view);
+        BooruGallerySampleLimits limits = ReadGallerySampleSettings();
+        var rows = view.VisibleRows;
+        bool sameResults = _renderedResultRevision == view.ResultRevision;
+        if (sameResults)
+        {
+            foreach (BooruResultRowView row in rows)
+                if (_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? preview))
+                    UpdatePreview(row, preview, limits, resetReveal: true);
+        }
         foreach (ResultPreview preview in _resultPreviews.Values)
-            if (preview.Row is { } row) preview.Presentation.SetTreatment(PreviewTreatment(row.Post), resetReveal: true);
+        {
+            if (preview.Row is not { } row || (sameResults && rows.Contains(row))
+                || PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide) continue;
+            preview.Presentation.SetTreatment(BooruPreviewTreatment.Hide, resetReveal: true);
+            WithdrawResultPreview(preview);
+        }
         _gallery.RefreshPreviewTreatment();
         _mediaSidebar.RefreshPreviewTreatment();
+        _sidebarContent = null;
+        if (!_bitmapsHidden) RenderMediaSidebar(view);
     }
 
     private BooruPreviewTreatment PreviewTreatment(BooruPostView post) => _model.Search.PreviewTreatment(post);
