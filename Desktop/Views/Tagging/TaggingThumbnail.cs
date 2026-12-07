@@ -69,6 +69,7 @@ internal sealed class TaggingThumbnail : Border
     private readonly TextBlock _placeholder = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, IsVisible = false }.CaptionText();
     private readonly BooruPreviewPresentation _presentation;
+    private readonly Action _resetViewport;
     private TaggingThumbnails? _source;
     private Bitmap? _bitmap;
     private CancellationTokenSource? _loading;
@@ -94,7 +95,7 @@ internal sealed class TaggingThumbnail : Border
             if (_source is { } source) source.PreviewPresentationChanged += OnPreviewPresentationChanged;
             OnPreviewPresentationChanged();
         };
-        ThumbnailViewport.Track(this, visible =>
+        _resetViewport = ThumbnailViewport.Track(this, visible =>
         {
             if (visible == _visible) return;
             _visible = visible;
@@ -168,8 +169,12 @@ internal sealed class TaggingThumbnail : Border
         set
         {
             if (ReferenceEquals(_item, value)) return;
+            // A mounted slot can keep its old bounds while changing rows.
+            // Retire that viewport before the replacement can lease pixels.
+            bool wasVisible = _visible;
+            _resetViewport();
             _item = value;
-            Reset();
+            if (!wasVisible) Reset();
             OnPreviewPresentationChanged();
         }
     }

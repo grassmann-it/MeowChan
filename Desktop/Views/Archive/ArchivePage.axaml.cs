@@ -153,7 +153,7 @@ public partial class ArchivePage : UserControl
     public ArchivePage()
     {
         InitializeComponent(); InitializeThreadFind(); InitializeReaderThreadInfo(); InitializeUnifiedSearch(); InitializeReferencePageKeys(); InitializeArchiveHeaderCommands(); InitializeArchiveResultActions(); InitializeSuggestions(); InitializeSearchEditors(); InitializeArchiveSelection(); InitializeArchiveMediaCommands(); InitializeRatingCommands(); InitializeMediaPositionInput(); InitializeMediaSelection(); InitializeThreadFavoriteCommands(); InitializePrivateTags(); InitializeArchiveColumnMenus(); InitializeStatusOverlay(); InitializeReaderToolbarIcons(); InitializeThreadListToggle(); InitializeToolbarCustomization();
-        ArchiveThreads.ItemsPanel = new FuncTemplate<Panel?>(static () => new ArchiveThreadListPanel());
+        ArchiveThreads.ItemsPanel = new FuncTemplate<Panel?>(static () => new MountedStackPanel(112));
         MeowChan.Desktop.Controls.RecycledListContent.Install(ArchiveThreads);
         MeowChan.Desktop.Controls.RecycledListContent.Install(ArchiveMediaTiles);
         // GridSplitter handles the pointer release internally and raises DragCompleted at the end of a drag.
@@ -178,21 +178,6 @@ public partial class ArchivePage : UserControl
         _pageKeyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, e => e.Source is Visual source && ArchiveReaderPane is { } pane
             && (ReferenceEquals(source, pane) || pane.IsVisualAncestorOf(source)) ? "reader" : "archive");
     }
-    private sealed class ArchiveThreadListPanel : VirtualizingStackPanel
-    {
-        protected override Size MeasureOverride(Size availableSize)
-        {
-            using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Measure);
-            return base.MeasureOverride(availableSize);
-        }
-
-        protected override Size ArrangeOverride(Size finalSize)
-        {
-            using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Arrange);
-            return base.ArrangeOverride(finalSize);
-        }
-    }
-
     internal ArchivePage(Func<CancellationToken, Task<ArchiveReader>> openReader,
         Func<ResourceId, bool, Task> setCapture, Action<string> openFolder,
         Func<string, CancellationToken, Task<MediaAssetSnapshot>>? openMedia = null) : this()
@@ -695,7 +680,6 @@ public partial class ArchivePage : UserControl
             ListBox postList = ArchivePosts;
             // Only a new snapshot or view rebuild replaces the virtualizer's index space.
             postList.ItemsSource = null;
-            postList.ItemsPanel = ReaderPostList.NewPanelTemplate();
             if (postList.Scroll is ScrollViewer scroll) scroll.Offset = default;
             postList.ItemsSource = posts;
             if (projection != null) _readerPostId = selected >= 0 ? projection[selected].Post.PostId : null;

@@ -664,6 +664,11 @@ internal sealed partial class MediaBadgeView : Control
         MediaBadgeLimits limits = MediaBadgeLimits.Current;
         string language = Texts.Language;
         Size effectiveSlot = options.Anchor == MediaBadgeAnchor.Slot ? slot : picture; // the slot is part of the state only when it is the anchor
+        // Once the slot is known, only an internal video play mark follows
+        // the bitmap's geometry. Cache the plan across image lease changes.
+        if (options.Anchor == MediaBadgeAnchor.Slot && MediaBadgeLayout.ShortSide(slot) > 0
+            && (state.Kind != MediaBadgeKind.Video || options.PlayMark != MediaPlayMarkMode.Drawn))
+            picture = slot;
         if (_applied && state.Equals(_state) && picture == _picture && effectiveSlot == _slot && options == _options
             && ReferenceEquals(limits, _limits) && (!state.PreviewOnly || string.Equals(language, _language, StringComparison.Ordinal))) return;
         _applied = true;

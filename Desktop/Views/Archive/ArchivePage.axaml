@@ -237,7 +237,7 @@
                 </Border>
                 <Border x:Name="ArchiveResultsSurface" Grid.Row="1" Classes="workspace-section-flush">
                     <Grid RowDefinitions="*,Auto">
-                        <ListBox x:Name="ArchiveThreads" AutomationProperties.AutomationId="ArchiveThreads" Classes="workspace-selection-bar" Focusable="True" IsTabStop="False"
+                        <controls:MountedListBox x:Name="ArchiveThreads" AutomationProperties.AutomationId="ArchiveThreads" Classes="workspace-selection-bar" Focusable="True" IsTabStop="False"
                                  SelectionMode="Multiple" SelectionChanged="OnThreadSelected" DoubleTapped="OnThreadDoubleTapped" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                             <ListBox.Styles><Style Selector="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch" /></Style></ListBox.Styles>
                             <ListBox.ItemTemplate>
@@ -250,23 +250,28 @@
                                             Tapped="OnArchiveMatchGroupHeaderTapped" DoubleTapped="OnArchiveMatchGroupHeaderTapped">
                                         <controls:TrimTipTextBlock Text="{Binding MatchGroupHeader}" Classes="workspace-meta" FontWeight="SemiBold" />
                                     </Border>
-                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" Margin="{DynamicResource Workspace.Inset.MediaCard}">
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" Margin="{DynamicResource Workspace.Inset.MediaCard}"
+                                          Height="{DynamicResource Workspace.Size.ArchiveThreadCard}" ClipToBounds="True">
                                         <Panel x:DataType="desktop:ArchiveThreadRow" IsVisible="{Binding HasPreviewAttachment}">
                                             <desktop:ArchiveAttachmentView DataContext="{Binding PreviewAttachment}" Width="76" />
                                         </Panel>
                                         <desktop:ArchiveThreadFavoriteButton Grid.Column="2" />
                                         <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.2}">
-                                            <TextBlock Text="{Binding TitleOrId}" ToolTip.Tip="{Binding TitleOrId}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
-                                            <TextBlock Text="{Binding PreviewText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta" />
-                                            <TextBlock Text="{Binding Identity}" ToolTip.Tip="{Binding Identity}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta" />
-                                            <controls:TrimTipTextBlock Text="{Binding Status}" Classes="workspace-meta tnum" />
-                                            <TextBlock Text="{Binding TagsText}" ToolTip.Tip="{Binding TagsText}" IsVisible="{Binding HasTags}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta" />
+                                            <TextBlock Text="{Binding TitleOrId}" ToolTip.Tip="{Binding TitleOrId}" TextTrimming="CharacterEllipsis" MaxLines="1"
+                                                       Height="{DynamicResource Workspace.LineHeight.Body}" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding PreviewText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta"
+                                                       Height="{DynamicResource Workspace.LineHeight.Small}" />
+                                            <TextBlock Text="{Binding Identity}" ToolTip.Tip="{Binding Identity}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta"
+                                                       Height="{DynamicResource Workspace.LineHeight.Small}" />
+                                            <controls:TrimTipTextBlock Text="{Binding Status}" Classes="workspace-meta tnum" Height="{DynamicResource Workspace.LineHeight.Small}" />
+                                            <TextBlock Text="{Binding TagsText}" ToolTip.Tip="{Binding TagsText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta"
+                                                       Height="{DynamicResource Workspace.LineHeight.Small}" />
                                         </StackPanel>
                                     </Grid>
                                     </StackPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
-                        </ListBox>
+                        </controls:MountedListBox>
                         <controls:RowFocusDataGrid x:Name="ArchiveThreadTable" AutomationProperties.AutomationId="ArchiveThreadTable" Classes="row-focus" IsReadOnly="True" AutoGenerateColumns="False" SelectionMode="Extended"
                                   PointerReleased="OnArchiveColumnsReleased"
                                   SelectionChanged="OnThreadTableSelected" DoubleTapped="OnThreadTableDoubleTapped">

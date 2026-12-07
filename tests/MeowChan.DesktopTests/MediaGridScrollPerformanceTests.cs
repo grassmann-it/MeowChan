@@ -229,6 +229,40 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             Control first = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(0));
             ScrollResult result = MeasureList("Archive list", window, list, scroll, Math.Max(1, first.Bounds.Height / 2));
             Assert.True(result.ThumbnailRequests > 0);
+            CheckMountedRebind(window, list, scroll);
+        }
+        finally
+        {
+            try { page.EndLifetime(); }
+            finally { window.Close(); }
+        }
+    });
+
+    [Fact]
+    public void ArchiveReaderPostsKeepScrollWorkWithinViewportBudget() => Run(() =>
+    {
+        ResourceId id = new("offline", "archive", "100");
+        CapturedPost[] posts = Enumerable.Range(0, TileCount).Select(index =>
+            new CapturedPost((100 + index).ToString(CultureInfo.InvariantCulture), index, PostFieldPresence.All,
+                Html: index % 4 == 0 ? $"Post {index} with a longer body<br>and a second line." : $"Post {index}")).ToArray();
+        ArchivedThreadView thread = new(new ArchiveThreadSummary(id, "https://offline.invalid/100",
+            "Reader scroll", string.Empty, ThreadSourceState.Archived, false, DateTimeOffset.UnixEpoch,
+            DateTimeOffset.UnixEpoch, posts.Length, 1), posts, decimalPostOrder: true);
+        ArchivePage page = new(_ => throw new InvalidOperationException("The scroll fixture uses a prepared thread."),
+            (_, _) => Task.CompletedTask, _ => { }) { IsReadable = true };
+        Window window = new() { Width = 1280, Height = 800, Content = page, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            BooruComponentDispatcher.Wait(page.LoadThreadAsync(id, preparedThread: thread));
+            BooruComponentDispatcher.Wait(page.MediaLoadTask);
+            ListBox list = page.FindControl<ListBox>("ArchivePosts")!;
+            window.UpdateLayout();
+            Assert.Equal(TileCount, list.ItemCount);
+            Control first = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(0));
+            ScrollViewer scroll = ScrollOf(list);
+            MeasureList("Archive reader posts", window, list, scroll, Math.Max(1, first.Bounds.Height / 2));
+            CheckMountedRebind(window, list, scroll);
         }
         finally
         {
@@ -245,8 +279,112 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             window.UpdateLayout();
             ListBox list = page.ShownList;
             MediaTilePanel panel = Assert.IsType<MediaTilePanel>(list.ItemsPanelRoot);
-            MeasureList("Tagging grid", window, list, ScrollOf(list), panel.ItemHeight / 2);
+            ScrollViewer scroll = ScrollOf(list);
+            MeasureList("Tagging grid", window, list, scroll, panel.ItemHeight / 2);
+            CheckMountedRebind(window, list, scroll);
         }), itemCount: 512, width: 1280);
+
+    [Fact]
+    public void MountedArchivePreviewReturnsPixelsOnHideResetAndLateCompletion() => Run(() =>
+    {
+        ArchivePage page = new() { ArchiveLayoutPreference = "List" };
+        ListBox list = page.FindControl<ListBox>("ArchiveThreads")!;
+        Window window = new() { Width = 1280, Height = 800, Content = page, ShowInTaskbar = false };
+        string key = "archive-scroll-fixture-" + Guid.NewGuid().ToString("N");
+        Bitmap bitmap = Assert.IsAssignableFrom<Bitmap>(BooruComponentDispatcher.Wait(MediaTileThumbnails.KeepAsync(key,
+            () => Task.FromResult<Bitmap?>(new WriteableBitmap(new PixelSize(32, 32), new Vector(96, 96))))));
+        TaskCompletionSource<Bitmap?> late = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int leasesBefore = Leases();
+        bool requested = false;
+        try
+        {
+            list.ItemsSource = new[] { Row("100", _ => Task.FromResult(MediaTileThumbnails.Cache.TryAcquire(key))) };
+            window.Show();
+            WaitForLease();
+            page.IsVisible = false;
+            Assert.Equal(leasesBefore, Leases());
+            page.IsVisible = true;
+            WaitForLease();
+            window.WindowState = WindowState.Minimized;
+            Assert.Equal(leasesBefore, Leases());
+            window.WindowState = WindowState.Normal;
+            WaitForLease();
+            window.Hide();
+            Assert.Equal(leasesBefore, Leases());
+            window.Show();
+            WaitForLease();
+
+            list.ItemsSource = new[] { Row("101", _ => { requested = true; return late.Task; }) };
+            Assert.Equal(leasesBefore, Leases());
+            BooruComponentDispatcher.WaitUntil(() => { window.UpdateLayout(); return requested; }, "the replacement archive preview request");
+            list.ItemsSource = null;
+            late.SetResult(Assert.IsAssignableFrom<Bitmap>(MediaTileThumbnails.Cache.TryAcquire(key)));
+            BooruComponentDispatcher.WaitUntil(() => MediaTileThumbnails.Cache.LeasesOf(bitmap) == 1, "the retired archive preview lease");
+            Assert.Equal(leasesBefore, Leases());
+        }
+        finally
+        {
+            late.TrySetResult(null);
+            try { page.EndLifetime(); }
+            finally
+            {
+                window.Close();
+                MediaTileThumbnails.Release(bitmap);
+            }
+        }
+
+        static int Leases() => PreviewPixelBudget.Shared.Snapshot(PreviewOwner.ReaderInline).Leases;
+
+        void WaitForLease() => BooruComponentDispatcher.WaitUntil(() =>
+        {
+            window.UpdateLayout();
+            return Leases() == leasesBefore + 1;
+        }, "the archive row's preview lease");
+
+        static ArchiveThreadRow Row(string id, Func<CancellationToken, Task<Bitmap?>> load) =>
+            new(new ArchiveThreadSummary(new ResourceId("offline", "archive", id),
+                "https://offline.invalid/" + id, "Thread " + id, string.Empty, ThreadSourceState.Archived,
+                false, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, 1, 1))
+            {
+                PreviewAttachment = new ArchiveAttachmentRow(new CapturedAttachment(1, id, OriginalFileName: id + ".png"))
+                { Compact = true, KnownAspect = 1, LoadThumbnail = load }
+            };
+    });
+
+    [Fact]
+    public void MountedTaggingGridReturnsWarmPixelsOnResetAndWindowHide() => TaggingPageSelectionTests.WithPage((page, window, _) =>
+    {
+        var item = page.Rows[0].Item;
+        string key = item.Sha256 + ":" + item.Length;
+        Bitmap bitmap = Assert.IsAssignableFrom<Bitmap>(BooruComponentDispatcher.Wait(MediaTileThumbnails.KeepAsync(key,
+            () => Task.FromResult<Bitmap?>(new WriteableBitmap(new PixelSize(32, 32), new Vector(96, 96))))));
+        try
+        {
+            page.RestoreViewMode(TaggingViewMode.Grid);
+            ListBox list = page.TileGrid;
+            WaitForLease();
+            window.Hide();
+            Assert.Equal(0, Leases());
+            window.Show();
+            WaitForLease();
+            window.WindowState = WindowState.Minimized;
+            Assert.Equal(0, Leases());
+            window.WindowState = WindowState.Normal;
+            WaitForLease();
+            list.ItemsSource = null;
+            Assert.Equal(0, Leases());
+            Assert.Equal(1, MediaTileThumbnails.Cache.LeasesOf(bitmap));
+        }
+        finally { MediaTileThumbnails.Release(bitmap); }
+
+        static int Leases() => PreviewPixelBudget.Shared.Snapshot(PreviewOwner.TaggingGrid).Leases;
+
+        void WaitForLease() => BooruComponentDispatcher.WaitUntil(() =>
+        {
+            window.UpdateLayout();
+            return Leases() > 0;
+        }, "the tagging grid's warm preview lease");
+    }, itemCount: 12, width: 1280);
 
     [Fact]
     public void BooruGridKeepsScrollWorkWithinViewportBudget() => Run(() =>
@@ -382,6 +520,17 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
         }
     }
 
+    private static void CheckMountedRebind(Window window, ListBox list, ScrollViewer scroll)
+    {
+        Dictionary<Control, Control> mounted = list.GetRealizedContainers().OfType<ListBoxItem>()
+            .ToDictionary(item => (Control)item, item => Assert.IsAssignableFrom<Control>(item.Presenter?.Child));
+        ScrollAndLayout(window, scroll, scroll.Extent.Height - scroll.Viewport.Height);
+        Assert.Contains(list.GetRealizedContainers().OfType<ListBoxItem>(), item =>
+            mounted.TryGetValue(item, out Control? content) && ReferenceEquals(content, item.Presenter?.Child)
+            && ReferenceEquals(content.DataContext, list.ItemFromContainer(item)));
+        Assert.True(scroll.Offset.Y > scroll.Viewport.Height);
+    }
+
     private static async Task<Bitmap?> PendingBitmapAsync(CancellationToken token)
     {
         await Task.Delay(Timeout.InfiniteTimeSpan, token);
@@ -474,6 +623,9 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             if (phase == (int)ScrollWorkProbe.Phase.Measure) measureP95 = phaseP95;
             output.WriteLine(FormattableString.Invariant($"{(ScrollWorkProbe.Phase)phase}: {calls[phase]} calls, inclusive p95 {phaseP95:F2} ms/step, mean {values.Average(value => value.Bytes):F0} UI bytes/step"));
         }
+        double outsideMeasureP95 = P95(Enumerable.Range(0, ScrollSteps).Select(step =>
+            Math.Max(0, samples[step].LayoutMs + samples[step].RenderMs - phases[step, (int)ScrollWorkProbe.Phase.Measure].Milliseconds)));
+        output.WriteLine(FormattableString.Invariant($"Total outside panel Measure p95 {outsideMeasureP95:F2} ms"));
         output.WriteLine(FormattableString.Invariant($"Total p95 {stepP95:F2} ms, mean UI bytes {meanBytes:F0}, peak realized {peakRealized}"));
         Assert.InRange(stepP95, 0, HeadlessStepP95Milliseconds);
         Assert.InRange(meanBytes, 0, MaxMeanBytesPerStep);

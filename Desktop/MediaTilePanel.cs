@@ -16,8 +16,8 @@ using Ursa.Controls;
 namespace MeowChan.Desktop;
 
 /// <summary>
-/// Fixed cells. The Media library retains mounted tiles across recycling. Archive, tagging and inspector cells
-/// use Ursa's realization/recycling. Audited against Ursa 2.3.1
+/// Fixed cells. Media and Tagging retain mounted tiles across recycling. Other owners use Ursa's
+/// realization/recycling. Audited against Ursa 2.3.1
 /// (commit 28d87a18 / PR #1060 only added EffectiveColumns): Ursa's pending-scroll flag
 /// (_isWaitingForViewportUpdate), depth-dependent arrange loop and mutation-index
 /// bookkeeping remain unfixed, so all three overrides stay required.
@@ -43,12 +43,13 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
 
     public MediaTilePanel()
     {
+        _mounted = new(AddInternalChild, RemoveInternalChild);
         ItemWidth = CellWidth;
         ItemHeight = CellHeight;
         UniformItemHeight = true;
         CacheLength = .5;
         AddHandler(KeyDownEvent, OnPageKeyDown, RoutingStrategies.Bubble);
-        AddHandler(LostFocusEvent, OnMediaFocusLost, RoutingStrategies.Bubble);
+        AddHandler(LostFocusEvent, OnMountedFocusLost, RoutingStrategies.Bubble);
         EffectiveViewportChanged += (_, e) =>
         {
             Rect previous = _viewport;
@@ -127,7 +128,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
                 if (FitSquareCells && ItemHeight != cellWidth) SetCurrentValue(ItemHeightProperty, cellWidth);
             }
             Size cell = new(ItemWidth, ItemHeight);
-            if (ItemsControl is MediaLibraryGrid) return MeasureMediaViewport(cell);
+            if (MountedOwner is { } owner) return MeasureMountedViewport(owner, cell);
             if (_canReuseMeasure && availableSize == _measureConstraint && cell == _measuredCell
                 && HasMeasuredViewport()) return _measuredExtent;
 
@@ -199,9 +200,9 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
     {
         CancelResizeRestore();
         _canReuseMeasure = false;
-        if (ItemsControl is MediaLibraryGrid)
+        if (MountedOwner is { } owner)
         {
-            ResetMediaViewport();
+            ResetMountedViewport(owner);
             InvalidateMeasure();
             return;
         }
@@ -260,7 +261,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
         _inputOwner?.AddHandler(KeyDownEvent, OnUserInput, RoutingStrategies.Tunnel);
     }
 
-    private void OnMediaFocusLost(object? sender, RoutedEventArgs e)
+    private void OnMountedFocusLost(object? sender, RoutedEventArgs e)
     {
         if (_focusedOutsideViewport is not null) InvalidateMeasure();
     }
@@ -285,7 +286,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
         _inputOwner?.RemoveHandler(PointerMovedEvent, OnPointerMoved);
         _inputOwner?.RemoveHandler(PointerWheelChangedEvent, OnUserInput);
         _inputOwner?.RemoveHandler(KeyDownEvent, OnUserInput);
-        foreach (RealizedTile tile in _mediaContainers.Values) _scrollAnchors?.UnregisterAnchorCandidate(tile.Container);
+        foreach (MountedContainers.Entry entry in _mounted.Values) _scrollAnchors?.UnregisterAnchorCandidate(entry.Control);
         _inputOwner = null;
         _scrollAnchors = null;
         _canReuseMeasure = false;
@@ -448,7 +449,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
     /// P-058: how many item containers the panel holds realized now (viewport plus its own overscan, <c>CacheLength</c>). Read-only; the
     /// realization is bounded by the current viewport.
     /// </summary>
-    internal int RealizedContainerCount => ItemsControl is MediaLibraryGrid ? _mediaContainers.Count
+    internal int RealizedContainerCount => MountedOwner is not null ? _mounted.Counts.Bound
         : FirstRealizedIndex < 0 || LastRealizedIndex < FirstRealizedIndex ? 0 : LastRealizedIndex - FirstRealizedIndex + 1;
 
     /// <summary>

@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -14,6 +15,7 @@ namespace MeowChan.Desktop;
 public sealed class ArchiveThreadFavoriteButton : Button
 {
     protected override Type StyleKeyOverride => typeof(Button);
+    private FavoriteStar.MountedMark? _mountedHeart;
     private ArchiveThreadRow? _row;
     private bool _attached;
     private readonly Action _shortcutRefresh;
@@ -30,7 +32,13 @@ public sealed class ArchiveThreadFavoriteButton : Button
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Center;
         DataContextChanged += (_, _) => SetRow();
-        AttachedToVisualTree += (_, _) => { _attached = true; SetRow(); };
+        AttachedToVisualTree += (_, _) =>
+        {
+            _attached = true;
+            if (this.FindAncestorOfType<MountedListBox>() != null)
+                Content = (_mountedHeart ??= new()).View;
+            SetRow();
+        };
         DetachedFromVisualTree += (_, _) =>
         {
             _attached = false;
@@ -56,7 +64,10 @@ public sealed class ArchiveThreadFavoriteButton : Button
         Refresh();
     }
 
-    private void OnRowChanged(object? sender, PropertyChangedEventArgs e) => Refresh();
+    private void OnRowChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is null or "" or nameof(ArchiveThreadRow.ThreadFavorite)) Refresh();
+    }
 
     private void RefreshForShortcuts()
     {
@@ -70,9 +81,12 @@ public sealed class ArchiveThreadFavoriteButton : Button
         IsEnabled = _row?.CanToggleThreadFavorite == true;
         // Dim the outline heart while its state is loading.
         bool loading = _row?.ThreadFavorite == null;
-        Border heart = FavoriteStar.Create(marked);
-        heart.Opacity = loading ? 0.5 : 1;
-        Content = heart;
+        if (_mountedHeart is { } mounted) mounted.Show(marked, loading);
+        else
+        {
+            if (FavoriteStar.MarkOf(Content) != marked) Content = FavoriteStar.Create(marked);
+            if (Content is Border heart) heart.Opacity = loading ? 0.5 : 1;
+        }
         string label = ThreadFavoriteText.Action(marked);
         string description = loading && _row?.ThreadFavoriteError == null && _row != null
             ? Texts.T("archive.threadFavorite.loading") : ThreadFavoriteText.Hint(marked);

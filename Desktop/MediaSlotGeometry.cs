@@ -170,7 +170,12 @@ internal sealed class LetterboxPanel : Panel
     internal double? Aspect
     {
         get => _aspect;
-        set { if (_aspect != value) { _aspect = value; InvalidateMeasure(); } }
+        set
+        {
+            if (_aspect == value) return;
+            _aspect = value;
+            if (!PictureUsesSlot) InvalidateMeasure();
+        }
     }
 
     /// <summary>The picture's rectangle inside this panel at its current size.</summary>
@@ -181,6 +186,7 @@ internal sealed class LetterboxPanel : Panel
     /// are arranged on the whole panel, the tile's slot, instead of on the picture's band: a row of tiles then carries them at one height.
     /// </summary>
     internal bool MarksOnSlot { get; set; }
+    internal bool PictureUsesSlot { get; set; }
     internal Control? PictureHost { get; set; }
     internal Control? InsetMark { get; set; }
     internal double MarkEndInset
@@ -213,7 +219,8 @@ internal sealed class LetterboxPanel : Panel
         Rect picture = MediaSlotGeometry.Letterbox(availableSize, _aspect), marks = MarksOnSlot ? new Rect(default, availableSize) : MediaSlotGeometry.Marks(availableSize, _aspect);
         foreach (Control child in Children)
         {
-            Size size = child is Image || ReferenceEquals(child, PictureHost) ? picture.Size : marks.Size;
+            Size size = child is Image || ReferenceEquals(child, PictureHost)
+                ? (PictureUsesSlot ? availableSize : picture.Size) : marks.Size;
             if (child is MeowChan.Desktop.Controls.MediaBadgeView badges)
             {
                 // The offered size can differ from the final slot. Only Arrange may publish a badge plan.
@@ -229,7 +236,8 @@ internal sealed class LetterboxPanel : Panel
         Rect picture = MediaSlotGeometry.Letterbox(finalSize, _aspect), marks = MarksOnSlot ? new Rect(default, finalSize) : MediaSlotGeometry.Marks(finalSize, _aspect);
         foreach (Control child in Children)
         {
-            Rect place = child is Image || ReferenceEquals(child, PictureHost) ? picture : marks;
+            Rect place = child is Image || ReferenceEquals(child, PictureHost)
+                ? (PictureUsesSlot ? new Rect(finalSize) : picture) : marks;
             if (child is MeowChan.Desktop.Controls.MediaBadgeView badges)
             {
                 badges.Apply(badges.State, picture.Size, finalSize);
