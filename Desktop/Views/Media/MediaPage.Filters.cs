@@ -39,7 +39,7 @@ public sealed partial class MediaPage
     // after the last edit. Up to SearchImmediateEntries entries filtering is cheap and follows every keystroke.
     private static readonly TimeSpan NameFilterDebounce = TimeSpan.FromMilliseconds(200);
     private int _searchImmediateEntries = 2000;
-    internal int SearchImmediateEntries { get => _searchImmediateEntries; set { _searchImmediateEntries = value; UpdateSearchResult(); } }
+    internal int SearchImmediateEntries { get => _searchImmediateEntries; set { _searchImmediateEntries = value; UpdateSearchPresentation(); } }
     private readonly SearchBox _nameFilter = new() { Name = "MediaNameFilter", MinWidth = 180, MaxLength = MediaLibraryFilter.MaximumNameLength };
     private readonly SearchScopeChip _searchScope = new() { Name = "MediaSearchScope", Scopes = new[] { SearchScope.Media } };
     private readonly SearchCarryOffer _searchCarryOffer = new() { Name = "MediaSearchCarryOffer" };
@@ -915,11 +915,9 @@ public sealed partial class MediaPage
     private static string SearchQueryTip() => string.Join("\n", Texts.T("media.query.tip"), Texts.T("media.query.tip.sourceKind"),
         Texts.T("media.query.tip.person"), Texts.T("media.query.tip.sourceCategory"));
 
-    // The count belongs to the text that produced it: none for an empty name or a refused filter.
-    private void UpdateSearchResult()
+    private void UpdateSearchPresentation()
     {
         _nameFilter.Debounce = (_snapshot?.Entries.Count ?? 0) > SearchImmediateEntries ? NameFilterDebounce : TimeSpan.Zero;
-        _nameFilter.ResultText = !MediaLibraryFilter.HasText(_nameFilter.Text) || _filterFailed || _snapshot == null ? null : Texts.Count("search.count", _shown.Count);
         RefreshBreakdown(); // the row where the text was found follows the same text and the same settled result
     }
 

@@ -1180,8 +1180,9 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         else if (_session.IsSelection && coverage.Total > 1 && label.Length == 0) label = Texts.Count("tags.quick.files", coverage.Total);
         _title.Text = _sidebarSections != null || label.Length == 0 ? Texts.T("tags.quick.heading") : Texts.T("tags.quick.title", label);
         ToolTip.SetTip(_title, _title.Text);
-        _stripEmpty.IsVisible = _shown.Count == 0 && !AwaitingFirstTarget;
-        _strip.IsVisible = _shown.Count > 0;
+        bool hasSuggestions = _shown.Count > 0;
+        _stripEmpty.IsVisible = !hasSuggestions && !AwaitingFirstTarget;
+        _strip.IsVisible = hasSuggestions;
         _more.IsVisible = _session.Snapshot is { Tags.Count: > 0 };
         int all = _assignedChips.Count(chip => chip.State == TagToggleState.All), some = _assignedChips.Count - all;
         _allHeading.Text = _session.IsSelection ? Texts.T("tags.quick.assignedAll", all) : Texts.T("tags.quick.assigned", all);
@@ -1192,8 +1193,11 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _assignedEmpty.IsVisible = _assignedChips.Count == 0 && !AwaitingFirstTarget;
         if (_sidebarSuggestionArea != null)
         {
-            _sidebarSuggestionArea.IsVisible = _session.Snapshot != null;
-            _assignedEmpty.IsVisible &= _sidebarSuggestionArea.IsVisible;
+            bool loaded = _session.Snapshot != null;
+            _assignedEmpty.IsVisible &= loaded;
+            _assignedEmpty.Text = hasSuggestions ? Texts.T("tags.quick.dock.mediaEmpty") : _stripEmpty.Text;
+            if (_assignedEmpty.IsVisible) _stripEmpty.IsVisible = false;
+            _sidebarSuggestionArea.IsVisible = loaded && (hasSuggestions || _stripEmpty.IsVisible || _more.IsVisible);
         }
 
         QuickTagStatus status = AwaitingFirstTarget ? QuickTagStatus.None : _session.Status;
@@ -1248,7 +1252,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         ToolTip.SetTip(_more, Texts.T("tags.quick.moreName"));
         AutomationProperties.SetHelpText(_allChips, Texts.T("tags.quick.assigned.help"));
         AutomationProperties.SetHelpText(_someChips, Texts.T("tags.quick.assigned.help"));
-        _assignedEmpty.Text = Texts.T(_sidebarSections == null ? "tags.quick.assigned.empty" : "tags.quick.dock.mediaEmpty");
+        _assignedEmpty.Text = Texts.T("tags.quick.assigned.empty");
         ToolTip.SetTip(_undo, FooterTip("tags.quick.undo", QuickTagKeys.TextWithKey("tags.quick.undoTip", QuickTagKeys.UndoGesture(_platform))));
         if (QuickTagKeys.StampGesture(_platform) is { } stampKey) AutomationProperties.SetAcceleratorKey(_stamp, stampKey);
         else _stamp.ClearValue(AutomationProperties.AcceleratorKeyProperty);

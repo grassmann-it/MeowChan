@@ -20,6 +20,7 @@ namespace MeowChan;
 public sealed partial class MediaPage
 {
     private readonly PageHeader _mediaTitleBar = new() { Name = "MediaTitleBar", MaxHeight = 36, Classes = { PageHeader.ToolbarHeaderClass } };
+    private readonly Grid _mediaTitleQuery = new() { Name = "MediaTitleQuery", ColumnDefinitions = new("*,Auto") };
     private readonly TrimTipTextBlock _mediaHeaderContext = new()
     {
         Name = "MediaHeaderContext", Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center, IsVisible = false
@@ -107,6 +108,7 @@ public sealed partial class MediaPage
 
     private Control BuildMediaTitleBar()
     {
+        PageHeader.SetRole(_mediaTitleQuery, PageHeaderRole.LeadingTabs);
         PageHeader.SetRole(_mediaHeaderContext, PageHeaderRole.Context);
         PageHeader.SetRole(_mediaHeaderActions, PageHeaderRole.Actions);
         BuildMediaTrashHeader();
@@ -117,7 +119,7 @@ public sealed partial class MediaPage
         }
         StyleToolbarButton(_more);
         PageHeader.SetRole(_more, PageHeaderRole.More);
-        _mediaTitleBar.Children.AddRange([_mediaHeaderContext, _mediaHeaderActions, _more]);
+        _mediaTitleBar.Children.AddRange([_mediaTitleQuery, _mediaHeaderContext, _mediaHeaderActions, _more]);
         _mediaTitleBar.SizeChanged += (_, e) => { if (e.WidthChanged) ScheduleHeaderFit(); };
         _mediaHeaderContext.PropertyChanged += (_, e) =>
         {
@@ -136,7 +138,8 @@ public sealed partial class MediaPage
     private void UpdateMediaHeaderContext()
     {
         int selected = _grid.Selection.Count;
-        _mediaHeaderContext.IsVisible = selected == 0 && !_statusContext.IsVisible && _snapshot != null && _shown.Count > 0;
+        _mediaHeaderContext.IsVisible = selected == 0 && !_statusContext.IsVisible && _snapshot != null
+            && (_shown.Count > 0 || _filterActive && !_filterFailed && _managedMatchingIds is not { Count: > 0 });
         _mediaHeaderContext.Text = !_mediaHeaderContext.IsVisible ? null
             : _filterActive && !_filterFailed ? CountPhrases.MediaFilterSummary(_shown.Count, _unfiltered)
             : Texts.Count("media.count.media", _shown.Count);

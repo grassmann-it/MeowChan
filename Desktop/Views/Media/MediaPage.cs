@@ -198,7 +198,7 @@ public sealed partial class MediaPage : UserControl
         InitializeLayoutButton(); // MP5: the "Layout" button of the toolbar (MediaPage.Layout.cs)
         InitializePanelToggle(); // S-4: keep the media sidebar switch beside the layout action in the right toolbar cluster
         Grid tools = BuildToolbar();
-        // Search, active filters and status details keep their own rows below the page actions.
+        // Search and page actions share the first row. View tools and status details sit below it.
         _pageHeader.Children.Add(BuildMediaTitleBar()); _pageHeader.Children.Add(_headerBody);
         // Navigation feedback must survive an empty selection and the fully hidden empty-library header.
         _pageHeader.Children.Add(_selectionNote);
@@ -996,6 +996,11 @@ public sealed partial class MediaPage : UserControl
         _emptyHelp.IsVisible = showEmpty && !_filterActive && !boundaryEmpty && (ImportFilesRequested != null || LinkFolderRequested != null);
         // An empty library shows the sentence and its action only; with a filter the filters stay, since they are the way out.
         _headerBody.IsVisible = !(showEmpty && !_filterActive);
+        if (_mediaTitleQuery.IsVisible != _headerBody.IsVisible)
+        {
+            _mediaTitleQuery.IsVisible = _headerBody.IsVisible;
+            ScheduleHeaderFit();
+        }
         _linkFolder.Classes.Set("primary", _linkFolder.IsVisible && !_importFiles.IsVisible);
         _goDownloads.Classes.Set("primary", _goDownloads.IsVisible && !_importFiles.IsVisible && !_linkFolder.IsVisible);
         _emptyReset.IsVisible = _filterActive;
@@ -1009,7 +1014,7 @@ public sealed partial class MediaPage : UserControl
         }
         _refresh.IsEnabled = !_lifetime.IsCancellationRequested;
         UpdateUntaggedLink();
-        UpdateSearchResult();
+        UpdateSearchPresentation();
         UpdateFilterToggle();
         UpdateSelectionBar();
         EndFocusWithoutHeader();

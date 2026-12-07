@@ -75,12 +75,11 @@ public sealed partial class MediaPage
     {
         _nameFilter.ScopeChip = _searchScope;
         _nameFilter.HorizontalAlignment = HorizontalAlignment.Stretch;
-        _nameFilter.MinWidth = MediaToolbarLayout.SearchMinWidth;
+        _nameFilter.MinWidth = 0;
+        _nameFilter.MaxWidth = MediaToolbarLayout.SearchMaxWidth;
         _nameFilter.VerticalAlignment = VerticalAlignment.Center;
-        Grid tools = new MediaToolbarGrid(this) { Name = "MediaToolbar", ColumnDefinitions = new("1000*,Auto,Auto,*,Auto,Auto"), RowDefinitions = new("Auto,Auto,Auto") };
+        Grid tools = new MediaToolbarGrid(this) { Name = "MediaToolbar", ColumnDefinitions = new("Auto,*,Auto,Auto"), RowDefinitions = new("Auto,Auto") };
         _toolbar = tools;
-        tools.ColumnDefinitions[0].MinWidth = MediaToolbarLayout.SearchMinWidth;
-        tools.ColumnDefinitions[0].MaxWidth = MediaToolbarLayout.SearchMaxWidth;
 
         var query = new StackPanel
         {
@@ -90,7 +89,6 @@ public sealed partial class MediaPage
         var order = new StackPanel
         {
             Name = "MediaToolbarSort", Orientation = Orientation.Horizontal, Spacing = ToolbarGap, VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(ToolbarGap, 0, 0, 0),
             Children = { _sort, _sortDirection, _shuffle }
         };
         _viewDivider = new Border
@@ -107,9 +105,12 @@ public sealed partial class MediaPage
         foreach (Button button in new Button[] { _filters, _shuffle, _sortDirection, _layoutButton })
             StyleToolbarButton(button);
         _sidebarToggles.Children.AddRange([_booruMode, _panelToggle]);
-        tools.Children.AddRange([_nameFilter, query, order, view, _sidebarToggles]);
+        _mediaTitleQuery.Children.AddRange([_nameFilter, query]);
         Avalonia.Controls.Grid.SetColumn(query, 1);
-        Avalonia.Controls.Grid.SetColumn(_sidebarToggles, 5);
+        query.SizeChanged += (_, e) => { if (e.WidthChanged) ScheduleHeaderFit(); };
+        tools.Children.AddRange([order, view, _sidebarToggles]);
+        Avalonia.Controls.Grid.SetColumn(view, 2);
+        Avalonia.Controls.Grid.SetColumn(_sidebarToggles, 3);
         UpdateSidebarTogglePlacement();
         InstallToolbarAlignment(query, order, view);
         AttachToolbarCustomizer(tools);
@@ -189,28 +190,22 @@ public sealed partial class MediaPage
 
     private void FitViewTools()
     {
-        if (_toolbarView is not { } view || _toolbarQuery is not { } query || _toolbarOrder is not { } order) return;
+        if (_toolbarView is not { } view || _toolbarOrder is not { } order) return;
         SetLayoutLabelVisible(true);
         ApplySortPrefix(MediaToolbarLayout.ShowsSortLabel(_toolbarLevel), _toolbarLevel);
-        bool measured = double.IsFinite(_toolbarWidth) && _toolbarWidth > 0;
-        bool stacked = false, splitQuery = false;
-        if (measured && _headerBody.IsVisible)
+        _viewDivider.IsVisible = _layoutButton.IsVisible;
+        bool stacked = false;
+        if (_toolbarWidth > 0 && _headerBody.IsVisible)
         {
-            double queryRoom = _toolbarWidth - NaturalWidth(query);
             double panelWidth = NaturalWidth(_sidebarToggles);
-            bool Fits() => MediaToolbarLayout.Fits(queryRoom, NaturalWidth(order), NaturalWidth(view) + panelWidth);
+            bool Fits() => NaturalWidth(order) + NaturalWidth(view) + panelWidth + MediaToolbarLayout.GroupGap <= _toolbarWidth;
             if (!Fits()) ApplySortPrefix(false, _toolbarLevel);
             if (!Fits()) SetLayoutLabelVisible(false);
             if (!Fits()) _sort.MaxWidth = _sort.MinWidth;
-            if (!Fits()) _layoutButton.IsVisible = false;
+            if (!Fits()) _viewDivider.IsVisible = _layoutButton.IsVisible = false;
             stacked = !Fits();
-            splitQuery = queryRoom < MediaToolbarLayout.SearchMinWidth + NaturalWidth(order);
-            double searchMin = splitQuery ? Math.Max(0, Math.Min(MediaToolbarLayout.SearchMinWidth, queryRoom))
-                : MediaToolbarLayout.SearchMinWidth;
-            if (_nameFilter.MinWidth != searchMin) _nameFilter.MinWidth = _toolbar!.ColumnDefinitions[0].MinWidth = searchMin;
         }
-        _viewDivider.IsVisible = _layoutButton.IsVisible || _sidebarToggles.IsVisible;
-        ApplyToolbarAlignment(stacked, splitQuery);
+        ApplyToolbarAlignment(stacked);
     }
 
     private void ApplySortPrefix(bool show, MediaToolbarLayout.Level level)
@@ -231,7 +226,7 @@ public sealed partial class MediaPage
     private static double MenuButtonWidth(Button button) =>
         double.IsFinite(button.Width) ? button.Width : WorkspaceMetrics.InputHeight;
 
-    private (double Width, double Context, int Offered, bool NeedsMenu, int Customization, int Measurements)? _titleFitKey;
+    private (double Width, double Context, double Query, int Offered, bool NeedsMenu, int Customization, int Measurements)? _titleFitKey;
     private int _titleInline, _titleLabels;
 
     private void FitTitleActions()
@@ -248,13 +243,18 @@ public sealed partial class MediaPage
         }
         bool needsMenu = HeaderOverflow().Count > 0;
         double context = NaturalWidth(_mediaHeaderContext);
-        var key = (width, context, offered, needsMenu, ToolbarCustomization.Revision, _toolbarWidthRevision);
+        double filterWidth = _toolbarQuery is { } filter ? NaturalWidth(filter) : 0;
+        // Keep room for the search on the first row before projecting page actions into More.
+        double query = _mediaTitleQuery.IsVisible
+            ? Math.Min(MediaToolbarLayout.SearchMinWidth + filterWidth, width / 2) + _mediaTitleBar.Spacing : 0;
+        double Room(bool menu) => _mediaTitleBar.ToolbarActionsRoom(width, menu ? MenuButtonWidth(_more) : 0,
+            hasContext: _mediaHeaderContext.IsVisible, hasMore: menu, contextWidth: context);
+        double ActionsRoom(bool menu) => Math.Max(0, Room(menu) - query);
+        var key = (width, context, query, offered, needsMenu, ToolbarCustomization.Revision, _toolbarWidthRevision);
         if (_titleFitKey != key)
         {
             _titleFitKey = key;
             _titleInline = _titleLabels = offered;
-            double Room(bool menu) => _mediaTitleBar.ToolbarActionsRoom(width, menu ? MenuButtonWidth(_more) : 0,
-                hasMore: menu, contextWidth: context);
             int[] order = Enumerable.Range(0, tools.Length).Where(i => (offered & (1 << i)) != 0)
                 .OrderBy(i => ToolbarCustomization.OrderOf(WorkViewElement.GetId(tools[i])!)).ToArray();
             double labelledWidth = 0, compactWidth = 0;
@@ -265,9 +265,9 @@ public sealed partial class MediaPage
                 compactWidth += widths.Compact;
             }
             double gaps = Math.Max(0, order.Length - 1) * ToolbarGap;
-            if (labelledWidth + gaps > Room(needsMenu))
+            if (labelledWidth + gaps > ActionsRoom(needsMenu))
             {
-                double available = Room(needsMenu || compactWidth + gaps > Room(false));
+                double available = ActionsRoom(needsMenu || compactWidth + gaps > ActionsRoom(false));
                 double gap = 0;
                 foreach (int i in order)
                 {
@@ -290,12 +290,20 @@ public sealed partial class MediaPage
             }
         }
 
+        double inlineWidth = 0;
         for (int i = 0; i < tools.Length; i++)
         {
             if ((offered & (1 << i)) == 0) continue;
-            SetToolbarActionLabel(tools[i], show: (_titleLabels & (1 << i)) != 0);
+            bool labelled = (_titleLabels & (1 << i)) != 0;
+            SetToolbarActionLabel(tools[i], show: labelled);
             tools[i].IsVisible = (_titleInline & (1 << i)) != 0;
+            if (!tools[i].IsVisible) continue;
+            var widths = ToolbarActionWidths(tools[i]);
+            inlineWidth += (labelled ? widths.Labelled : widths.Compact) + (inlineWidth > 0 ? ToolbarGap : 0);
         }
+        bool hasTrailing = inlineWidth > 0 || needsMenu || _titleInline != offered || _mediaHeaderContext.IsVisible;
+        double queryRoom = Room(needsMenu || _titleInline != offered) - inlineWidth - (hasTrailing ? _mediaTitleBar.Spacing : 0);
+        _mediaTitleQuery.Width = Math.Clamp(queryRoom, 0, MediaToolbarLayout.SearchMaxWidth + filterWidth);
     }
 
     private Control? HeaderFocusedAction()

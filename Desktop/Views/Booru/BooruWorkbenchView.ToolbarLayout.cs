@@ -24,7 +24,7 @@ internal sealed partial class BooruWorkbenchView
     private readonly ToolbarLabel _privacyLabel = new(CommandCatalog.Get(PreviewPrivacyCommand).Icon);
     private readonly ToolbarLabel _submitLabel = new("search");
     private readonly ToolbarLabel _cancelLabel = new(CardMenuIcons.Cancel);
-    private readonly ToolbarLabel _filterLabel = new("sliders");
+    private readonly ToolbarLabel _filterLabel = new("sliders", opensMenu: true);
 
     private static double ToolbarHeight(Control host) =>
         host.TryFindResource(WorkspaceTokens.SizeControl, out object? token) && token is double height
@@ -98,8 +98,9 @@ internal sealed partial class BooruWorkbenchView
 
     private sealed class ToolbarLabel : IconLabel
     {
-        internal ToolbarLabel(string icon, bool iconAfterLabel = false)
-            : base(CommandBindings.IconFromKey(icon, deferMask: true), new TextBlock())
+        internal ToolbarLabel(string icon, bool iconAfterLabel = false, bool opensMenu = false)
+            : base(CommandBindings.IconFromKey(icon, deferMask: true), new TextBlock(),
+                trailingIcon: opensMenu ? WorkspaceIcons.CreateChevron(compact: true) : null)
         {
             TextFirst = iconAfterLabel;
             this[!LabelGapProperty] = new DynamicResourceExtension("Workspace.Layout.Space.IconText");
@@ -108,8 +109,12 @@ internal sealed partial class BooruWorkbenchView
 
         internal void SetIcon(string icon) => Icon = CommandBindings.IconFromKey(icon, deferMask: true);
 
-        internal double NaturalWidth(double square) =>
-            Math.Max(square, MeasureLabelWidth() + SlotWidth + WorkspaceTokens.Space(16));
+        internal double NaturalWidth(double square, bool labelled = true)
+        {
+            double trailing = Children.Count > 2 && Children[2] is IconGlyph glyph ? glyph.SlotSize + LabelGap : 0;
+            double content = SlotWidth + trailing + (labelled ? MeasureLabelWidth() : 0);
+            return Math.Max(square, content + WorkspaceTokens.Space(labelled ? 16 : 8));
+        }
     }
 
     /// <summary>
@@ -191,7 +196,8 @@ internal sealed partial class BooruWorkbenchView
             bool hasSource = _view._sourcePicker.IsVisible;
             double sourceNatural = hasSource ? Math.Clamp(NaturalSourceWidth(), 168, Math.Max(168, width / 3)) : 0;
             double submitText = Math.Clamp(Math.Max(_view._submitLabel.NaturalWidth(h), _view._cancelLabel.NaturalWidth(h)), 80, 120);
-            double filterText = Math.Clamp(_view._filterLabel.NaturalWidth(h), 96, 116);
+            double filterText = Math.Max(96, _view._filterLabel.NaturalWidth(h));
+            double compactFilter = _view._filterLabel.NaturalWidth(h, labelled: false);
             var segments = _view.ResultSegments();
             double[] segmentText = Array.ConvertAll(segments, item => Math.Clamp(item.Label.NaturalWidth(h), 92, 130));
             double viewText = 0;
@@ -203,7 +209,7 @@ internal sealed partial class BooruWorkbenchView
                 Source: !hasSource ? 0 : tier == 0 ? sourceNatural : tier >= ShortSourceTier ? 96 : 144,
                 Mode: tier >= ModeTier ? 0 : 136,
                 Submit: tier >= IconSearchTier ? h : submitText,
-                Filter: tier >= IconSearchTier ? h : filterText,
+                Filter: tier >= IconSearchTier ? compactFilter : filterText,
                 Navigation: tier >= CompactTier ? 196 : 256,
                 Chip: tier >= CompactTier ? 56 : 80,
                 View: tier >= IconViewTier ? 3 * h : viewText,
