@@ -4,6 +4,7 @@ using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
+using MeowChan.Tags;
 
 namespace MeowChan;
 
@@ -24,6 +25,13 @@ public sealed partial class TaggingPage
     {
         _host.LocalMediaContent.PreviewPresentationChanged -= OnBooruPreviewChanged;
         if (_host.LocalMediaCatalog is { } catalog) catalog.LocalRatingChanged -= OnBooruPreviewChanged;
+    }
+
+    private BooruPreviewTreatment TaggingPreviewTreatment(TagQueueItem item)
+    {
+        if (item.BooruPost == null)
+            return BooruMediaIdentity.IsBooruThread(item.Thread) ? BooruPreviewTreatment.Hide : BooruPreviewTreatment.Show;
+        return TaggingPreviewTreatment(item.ToLibraryEntry());
     }
 
     private BooruPreviewTreatment TaggingPreviewTreatment(MediaLibraryEntry entry)

@@ -39,14 +39,17 @@ internal sealed class TileLoadingSkeleton : Border
     private bool _attached;
     private bool _shimmerConfigured;
     private bool _delayElapsed;
+    private readonly bool _keepLayout;
 
     protected override Type StyleKeyOverride => typeof(Border);
 
-    internal TileLoadingSkeleton()
+    internal TileLoadingSkeleton(bool keepLayout = false)
     {
+        _keepLayout = keepLayout;
         Classes.Add("workspace-thumb-placeholder");
         Classes.Add("tile-loading-skeleton");
-        IsVisible = false;
+        IsVisible = keepLayout;
+        if (keepLayout) Opacity = 0;
         IsHitTestVisible = false;
         AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
     }
@@ -70,10 +73,12 @@ internal sealed class TileLoadingSkeleton : Border
             if (!value)
             {
                 if (_attached) StopObserving();
-                IsVisible = false;
+                if (_keepLayout) Opacity = 0;
+                else IsVisible = false;
                 return;
             }
             if (_attached) StartObserving();
+            if (_keepLayout) Opacity = 1;
             if (IsVisible) SyncShimmerState();
             else IsVisible = true;
         }

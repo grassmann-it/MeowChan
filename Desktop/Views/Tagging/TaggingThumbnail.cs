@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -23,16 +24,17 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal sealed class TaggingThumbnails
 {
+    private static readonly SemaphoreSlim Gate = new(4, 4);
     private readonly MediaManifestCache _manifests;
 
     internal TaggingThumbnails(CancellationToken lifetime = default, string? profileDirectory = null) =>
         _manifests = new MediaManifestCache(null, lifetime, profileDirectory: profileDirectory);
 
-    internal Func<MediaLibraryEntry, BooruPreviewTreatment>? PreviewTreatment { get; set; }
+    internal Func<TagQueueItem, BooruPreviewTreatment>? PreviewTreatment { get; set; }
     internal event Action? PreviewPresentationChanged;
     internal void RefreshPreviewPresentation() => PreviewPresentationChanged?.Invoke();
 
-    internal BooruPreviewTreatment TreatmentFor(TagQueueItem item) => PreviewTreatment?.Invoke(item.ToLibraryEntry()) ?? BooruPreviewTreatment.Show;
+    internal BooruPreviewTreatment TreatmentFor(TagQueueItem item) => PreviewTreatment?.Invoke(item) ?? BooruPreviewTreatment.Show;
 
     /// <summary>Where the derived video posters are kept (the same folder every surface uses).</summary>
     internal string? PosterCacheDirectory { get; set; }
@@ -46,9 +48,23 @@ internal sealed class TaggingThumbnails
     /// <summary>A kept image preview leased to the caller (give it back with <see cref="MediaTileThumbnails.Release"/>), or null.</summary>
     internal Bitmap? Cached(TagQueueItem item) => MediaTileThumbnails.TryGetCached(item.Kind, item.Sha256, item.Length);
 
+    // LoadAsync would use this same manifest view. The warm bitmap lookup still takes precedence.
+    // A video's poster path always goes through original verification.
+    internal bool IsKnownUnavailable(TagQueueItem item) => item.Kind != SavedMediaKind.Video
+        && !string.IsNullOrEmpty(item.Directory) && _manifests.TryGetCurrent(item.Directory) is { } manifest
+        && (string.IsNullOrWhiteSpace(item.AssetId) || manifest.FindById(item.AssetId) is null);
+
     /// <summary>Loads and leases a verified preview or a video poster; null when none can be shown. The caller releases it once.</summary>
-    internal Task<Bitmap?> LoadAsync(TagQueueItem item, CancellationToken token) =>
-        MediaTileThumbnails.LoadAsync(TileOf(item), _manifests.OpenAsync, PosterCacheDirectory, token);
+    internal async Task<Bitmap?> LoadAsync(TagQueueItem item, CancellationToken token)
+    {
+        await Gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() => MediaTileThumbnails.LoadAsync(TileOf(item), _manifests.OpenAsync, PosterCacheDirectory, token),
+                token).ConfigureAwait(false);
+        }
+        finally { Gate.Release(); }
+    }
 
     /// <summary>Files may have changed: earlier manifest views must prove their identity again.</summary>
     internal void Invalidate() => _manifests.Invalidate();
@@ -63,33 +79,44 @@ internal sealed class TaggingThumbnails
 /// </summary>
 internal sealed class TaggingThumbnail : Border
 {
-    private static readonly SemaphoreSlim Gate = new(4, 4);
-    private readonly TileLoadingSkeleton _loadingSkeleton = new();
-    private readonly Image _image = new() { Stretch = Stretch.Uniform };
-    private readonly TextBlock _placeholder = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, IsVisible = false }.CaptionText();
-    private readonly BooruPreviewPresentation _presentation;
+    private readonly TileLoadingSkeleton _loadingSkeleton;
+    private readonly Image _image;
+    private readonly Border _pictureMask;
+    private readonly TextBlock? _loadingText, _unavailableText;
+    private BooruPreviewPresentation? _presentation;
+    private string? _statusLanguage;
     private readonly Action _resetViewport;
     private TaggingThumbnails? _source;
     private Bitmap? _bitmap;
     private CancellationTokenSource? _loading;
     private TagQueueItem? _item;
     private int _request;
-    private bool _visible, _showText;
+    private bool _visible;
 
     internal TaggingThumbnail(bool showText)
     {
-        _showText = showText;
         Classes.Add("tagging-thumbnail");
         this[!CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Micro");
-        _presentation = new(_image, () => CurrentTreatment == BooruPreviewTreatment.Blur, shortcutContext: "tagging");
-        var pictureMask = new Border
+        _image = showText ? new SlotImage() : new Image { Stretch = Stretch.Uniform };
+        _pictureMask = new Border
         {
             ClipToBounds = true,
             [!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Micro"),
-            Child = _presentation
+            Child = _image
         };
-        Child = new Panel { Children = { _loadingSkeleton, pictureMask, _placeholder } };
+        _loadingSkeleton = new TileLoadingSkeleton(keepLayout: showText);
+        Grid picture = new() { Children = { _loadingSkeleton, _pictureMask } };
+        if (showText)
+        {
+            // The grid has a fixed slot. Measure the two status labels with it
+            // so changing status or swapping a bitmap only repaints the slot.
+            _loadingText = CreateStatusText();
+            _unavailableText = CreateStatusText();
+            RefreshStatusText();
+            picture.Children.Add(_loadingText);
+            picture.Children.Add(_unavailableText);
+        }
+        Child = picture;
         AttachedToVisualTree += (_, _) =>
         {
             if (_source is { } source) source.PreviewPresentationChanged += OnPreviewPresentationChanged;
@@ -98,13 +125,14 @@ internal sealed class TaggingThumbnail : Border
         _resetViewport = ThumbnailViewport.Track(this, visible =>
         {
             if (visible == _visible) return;
+            using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailViewport);
             _visible = visible;
             if (visible) _ = LoadAsync(); else Reset();
         });
         DetachedFromVisualTree += (_, _) =>
         {
             if (_source is { } source) source.PreviewPresentationChanged -= OnPreviewPresentationChanged;
-            _presentation.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
+            _presentation?.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
         };
     }
 
@@ -130,13 +158,27 @@ internal sealed class TaggingThumbnail : Border
     private void OnPreviewPresentationChanged()
     {
         BooruPreviewTreatment treatment = CurrentTreatment;
-        _presentation.SetTreatment(treatment, resetReveal: true);
+        ApplyTreatment(treatment, resetReveal: true);
         if (treatment == BooruPreviewTreatment.Hide) Reset();
         else if (_visible) _ = LoadAsync();
     }
 
+    private void ApplyTreatment(BooruPreviewTreatment treatment, bool resetReveal = false)
+    {
+        if (_presentation is null && treatment != BooruPreviewTreatment.Show)
+        {
+            _pictureMask.Child = null;
+            _presentation = new BooruPreviewPresentation(_image,
+                () => CurrentTreatment == BooruPreviewTreatment.Blur, shortcutContext: "tagging");
+            _presentation.SetTreatment(treatment);
+            _pictureMask.Child = _presentation;
+            return;
+        }
+        _presentation?.SetTreatment(treatment, resetReveal);
+    }
+
     /// <summary>True while a verified preview or poster is shown.</summary>
-    internal bool HasPicture => _image.Source != null;
+    internal bool HasPicture => _bitmap != null;
     internal TileLoadingSkeleton LoadingSkeleton => _loadingSkeleton;
 
     /// <summary>Raised when the shown picture or the thumbnail's size changed: the badges over it follow <see cref="PictureSize"/>.</summary>
@@ -146,7 +188,7 @@ internal sealed class TaggingThumbnail : Border
     /// The size of the picture as it is drawn (letterboxed in the thumbnail, scaled uniformly); the thumbnail's whole size while no picture
     /// is shown (a placeholder), so the badges still have a face to sit on.
     /// </summary>
-    internal Size PictureSize => FittedSize(_image.Source?.Size, Bounds.Size);
+    internal Size PictureSize => FittedSize(_bitmap?.Size, Bounds.Size);
 
     /// <summary>The size a picture of <paramref name="source"/> takes in a slot, uniformly scaled; the slot itself when the picture is unknown.</summary>
     internal static Size FittedSize(Size? source, Size slot)
@@ -159,7 +201,8 @@ internal sealed class TaggingThumbnail : Border
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == BoundsProperty) PictureChanged?.Invoke();
+        if (change.Property == BoundsProperty && change.GetOldValue<Rect>().Size != change.GetNewValue<Rect>().Size)
+            PictureChanged?.Invoke();
     }
 
     /// <summary>The entry shown now (null clears the picture).</summary>
@@ -184,38 +227,38 @@ internal sealed class TaggingThumbnail : Border
         if (_item is not { } item || Source is not { } source || _loading != null || _bitmap != null) return;
         BooruPreviewTreatment treatment = CurrentTreatment;
         if (treatment == BooruPreviewTreatment.Hide) return;
-        _presentation.SetTreatment(treatment);
+        ApplyTreatment(treatment);
         int request = _request;
         if (source.Cached(item) is { } cached)
         {
             treatment = CurrentTreatment;
-            _presentation.SetTreatment(treatment);
+            ApplyTreatment(treatment);
             if (treatment == BooruPreviewTreatment.Hide || !PreviewPixelBudget.Shared.TryShow(cached, PreviewOwner.TaggingGrid))
             {
                 MediaTileThumbnails.Release(cached);
                 return;
             }
             ScrollWorkProbe.Count(ScrollWorkProbe.Phase.ThumbnailCacheHit);
-            _bitmap = cached;
-            _image.Source = cached;
-            _placeholder.IsVisible = false;
-            PictureChanged?.Invoke();
+            Present(cached);
+            return;
+        }
+        if (source.IsKnownUnavailable(item))
+        {
+            ScrollWorkProbe.Count(ScrollWorkProbe.Phase.ThumbnailUnavailable);
+            Present(null);
             return;
         }
         using CancellationTokenSource loading = BeginThumbnailRequest();
         try
         {
-            await Gate.WaitAsync(loading.Token);
-            Bitmap? bitmap;
-            try { bitmap = await Task.Run(() => source.LoadAsync(item, loading.Token), loading.Token); }
-            finally { Gate.Release(); }
+            Bitmap? bitmap = await source.LoadAsync(item, loading.Token);
             if (request != _request || !_visible || !ReferenceEquals(_item, item)) { if (bitmap != null) MediaTileThumbnails.Release(bitmap); return; }
             treatment = CurrentTreatment;
-            _presentation.SetTreatment(treatment);
+            ApplyTreatment(treatment);
             if (treatment == BooruPreviewTreatment.Hide)
             {
                 if (bitmap != null) MediaTileThumbnails.Release(bitmap);
-                _placeholder.IsVisible = false;
+                SetStatus(loading: false, unavailable: false);
                 return;
             }
             if (bitmap != null && !PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.TaggingGrid,
@@ -224,14 +267,10 @@ internal sealed class TaggingThumbnail : Border
                 MediaTileThumbnails.Release(bitmap);
                 bitmap = null;
             }
-            _bitmap = bitmap;
-            _image.Source = bitmap;
-            _placeholder.Text = bitmap == null && _showText ? Texts.T("archive.previewUnavailable") : string.Empty;
-            _placeholder.IsVisible = bitmap == null && _showText;
-            PictureChanged?.Invoke();
+            Present(bitmap);
         }
         catch (OperationCanceledException) { }
-        catch (Exception) { if (request == _request && _showText) { _placeholder.Text = Texts.T("archive.previewUnavailable"); _placeholder.IsVisible = true; } }
+        catch (Exception) { if (request == _request) SetStatus(loading: false, unavailable: true); }
         finally
         {
             if (ReferenceEquals(_loading, loading))
@@ -248,7 +287,7 @@ internal sealed class TaggingThumbnail : Border
         CancellationTokenSource loading = new();
         _loading = loading;
         _loadingSkeleton.IsLoading = true;
-        if (_showText) { _placeholder.Text = Texts.T("archive.loadingThumbnail"); _placeholder.IsVisible = true; }
+        SetStatus(loading: true, unavailable: false);
         return loading;
     }
 
@@ -258,14 +297,63 @@ internal sealed class TaggingThumbnail : Border
         _loading?.Cancel();
         _loading = null;
         _loadingSkeleton.IsLoading = false;
-        _image.Source = null;
-        if (_bitmap != null)
+        SetStatus(loading: false, unavailable: false);
+        if (_bitmap is { } previous)
         {
-            PreviewPixelBudget.Shared.Withdraw(_bitmap, PreviewOwner.TaggingGrid);
-            MediaTileThumbnails.Release(_bitmap);
+            SetPicture(null);
+            PreviewPixelBudget.Shared.Withdraw(previous, PreviewOwner.TaggingGrid);
+            MediaTileThumbnails.Release(previous);
         }
-        _bitmap = null;
-        _placeholder.IsVisible = false;
+    }
+
+    private void Present(Bitmap? bitmap)
+    {
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailPresent);
+        SetStatus(loading: false, unavailable: bitmap is null);
+        SetPicture(bitmap);
+    }
+
+    private void SetPicture(Bitmap? bitmap)
+    {
+        if (ReferenceEquals(_bitmap, bitmap)) return;
+        _bitmap = bitmap;
+        if (_image is SlotImage slot) slot.Bitmap = bitmap;
+        else _image.Source = bitmap;
         PictureChanged?.Invoke();
+    }
+
+    private static TextBlock CreateStatusText()
+    {
+        TextBlock label = new TextBlock
+        {
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Opacity = 0, IsHitTestVisible = false
+        }.CaptionText();
+        AutomationProperties.SetAccessibilityView(label, AccessibilityView.Raw);
+        return label;
+    }
+
+    private void RefreshStatusText()
+    {
+        if (_loadingText is null || _unavailableText is null || _statusLanguage == Texts.Language) return;
+        _statusLanguage = Texts.Language;
+        _loadingText.Text = Texts.T("archive.loadingThumbnail");
+        _unavailableText.Text = Texts.T("archive.previewUnavailable");
+    }
+
+    private void SetStatus(bool loading, bool unavailable)
+    {
+        if (_loadingText is null || _unavailableText is null) return;
+        RefreshStatusText();
+        ShowStatusText(_loadingText, loading);
+        ShowStatusText(_unavailableText, unavailable);
+    }
+
+    private static void ShowStatusText(TextBlock label, bool shown)
+    {
+        double opacity = shown ? 1 : 0;
+        if (label.Opacity == opacity) return;
+        label.Opacity = opacity;
+        AutomationProperties.SetAccessibilityView(label, shown ? AccessibilityView.Content : AccessibilityView.Raw);
     }
 }

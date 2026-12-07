@@ -18,9 +18,7 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal sealed class TaggingQueueTileView : Border
 {
-    private readonly Func<TagQueueItem, int?>? _tagCount;
-    private readonly MediaTileAppearance _appearance;
-    private readonly Func<TagQueueItem, (bool Favorite, int? Rating, string? Description)>? _decisionOf;
+    private readonly Func<TagQueueItem, (int? Tags, bool Favorite, int? Rating)> _readBadges;
     private readonly TaggingThumbnail _preview;
     private readonly TaggingTileBadges _badges = new(fixedSlot: true);
     private readonly Border _selected = WorkspaceChips.CreateSelectionCheck("TaggingTileSelected", keepLayout: true);
@@ -34,21 +32,18 @@ internal sealed class TaggingQueueTileView : Border
     internal const double CheckInset = WorkspaceMetrics.Space4, CheckGap = WorkspaceMetrics.Space4;
     private IDisposable? _selection;
 
-    internal TaggingQueueTileView(TaggingThumbnails? thumbnails = null, Func<TagQueueItem, int?>? tagCount = null, MediaTileAppearance appearance = default,
-        Func<TagQueueItem, (bool Favorite, int? Rating, string? Description)>? decisionOf = null, double? captionLineHeight = null)
+    internal TaggingQueueTileView(TaggingThumbnails thumbnails, MediaTileAppearance appearance,
+        Func<TagQueueItem, (int? Tags, bool Favorite, int? Rating)> readBadges, double lineHeight)
     {
         AutomationProperties.SetAutomationId(this, "TaggingQueueTile");
         AutomationProperties.SetAutomationId(_badges.View, "TaggingTileBadges");
-        _decisionOf = decisionOf;
-        double lineHeight = captionLineHeight ?? MediaTileMetrics.DefaultTaggingCaptionLineHeight;
+        _readBadges = readBadges;
         _name.LineHeight = _number.LineHeight = _group.LineHeight = lineHeight;
         _name.Height = _number.Height = _group.Height = lineHeight;
-        _tagCount = tagCount;
-        _appearance = appearance.CellWidth > 0 ? appearance : MediaTileMetrics.StandardTagging;
-        MaxWidth = _appearance.CellWidth;
-        Height = _appearance.CellHeight;
+        MaxWidth = appearance.CellWidth;
+        Height = appearance.CellHeight;
         Classes.Add("tagging-tile");
-        _preview = new TaggingThumbnail(showText: true) { Source = thumbnails, Height = _appearance.PreviewHeight };
+        _preview = new TaggingThumbnail(showText: true) { Source = thumbnails, Height = appearance.PreviewHeight };
         AutomationProperties.SetAccessibilityView(_preview, AccessibilityView.Raw);
         _selected.HorizontalAlignment = HorizontalAlignment.Right;
         _selected.VerticalAlignment = VerticalAlignment.Top;
@@ -56,17 +51,24 @@ internal sealed class TaggingQueueTileView : Border
         _selected.RenderTransform = _checkOffset;
         AutomationProperties.SetAccessibilityView(_number, AccessibilityView.Raw);
         // The badge view lies over the whole slot (the picture is letterboxed inside it): its corners are the slot's, so every tile carries them at one height.
-        Panel picture = new() { Children = { _preview, _badges.View, _selected } };
         _badges.View.PlanChanged += PlaceCheck; // other badge limits can move the badges, and the check keeps clear of them
         _preview.PictureChanged += PlaceBadges;
-        StackPanel ordinal = new() { Orientation = Orientation.Horizontal, Children = { _next, _number } };
-        DockPanel.SetDock(ordinal, Dock.Left);
-        DockPanel caption = new() { Children = { ordinal, _name } };
+        DockPanel.SetDock(_next, Dock.Left);
+        DockPanel.SetDock(_number, Dock.Left);
+        DockPanel caption = new() { Children = { _next, _number, _name } };
+        Grid.SetRow(caption, 1);
+        Grid.SetRow(_group, 2);
         AutomationProperties.SetAutomationId(_group, "TaggingTileGroup");
-        Child = new StackPanel
+        Child = new Grid
         {
-            Margin = new Thickness(WorkspaceMetrics.Space8), Spacing = WorkspaceMetrics.Space4,
-            Children = { picture, caption, _group }
+            Margin = new Thickness(WorkspaceMetrics.Space8), RowSpacing = WorkspaceMetrics.Space4,
+            RowDefinitions = new RowDefinitions
+            {
+                new RowDefinition(appearance.PreviewHeight, GridUnitType.Pixel),
+                new RowDefinition(lineHeight, GridUnitType.Pixel),
+                new RowDefinition(lineHeight, GridUnitType.Pixel)
+            },
+            Children = { _preview, _badges.View, _selected, caption, _group }
         };
         AttachedToVisualTree += (_, _) => { _selection?.Dispose(); _selection = WorkspaceChips.ObserveSelection(this, _selected, keepLayout: true); };
         DetachedFromVisualTree += (_, _) =>
@@ -108,8 +110,7 @@ internal sealed class TaggingQueueTileView : Border
     internal void RefreshBadges()
     {
         TaggingQueueRow? row = Row;
-        int? tags = row == null ? null : _tagCount?.Invoke(row.Item);
-        (bool favorite, int? rating, _) = row == null ? default : _decisionOf?.Invoke(row.Item) ?? default;
+        (int? tags, bool favorite, int? rating) = row == null ? default : _readBadges(row.Item);
         _badges.Show(row, tags, _preview.PictureSize, _preview.Bounds.Size, favorite, rating);
         // The row's sentence plus the badges' sentence (kept by the badges until the state or the language changes).
         string description = _badges.Description;
