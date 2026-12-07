@@ -58,7 +58,7 @@ internal sealed partial class BooruWorkbenchView
             if (_gallery.CurrentPostId is not { } id || _gallery.TargetFor(id) is not { } target) return null;
             ResultActions result = new(this, target);
             return BuildResultMediaMenu(result, () => _gallery.CurrentPostId == id && CurrentGalleryTarget(id) != null,
-                () => OpenResultViewer(target));
+                () => CanOpenResultMedia(result) && OpenResultViewer(target));
         }, acceptSource: source => !ItemActivation.IsOwnedByInteractivePart(source, stage));
         stage.DoubleTapped += (_, e) =>
         {

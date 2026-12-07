@@ -107,19 +107,8 @@ internal sealed partial class GalleryViewer
         bool shown = tile == null || ReferenceEquals(entry, _entry);
         long navigation = _navigationId;
         Control owner = anchor ?? (_nativeOverlayActive ? _nativeVideoOverlay : _viewport);
-        bool Allowed() => AllowsMedia?.Invoke(entry) != false && entry.Attachment?.IsDeleted != true;
-        if (!Allowed())
-        {
-            MediaMenuSurface surface = stripIndex != null ? MediaMenuSurface.GalleryFilmstrip
-                : _nativeOverlayActive ? MediaMenuSurface.NativeVideoOverlay : MediaMenuSurface.Gallery;
-            ContextMenu blocked = MediaSurfaceMenu.Build(surface, null, () => owner.IsAttachedToVisualTree(), blocked: true,
-                new Dictionary<MediaMenuAction, Func<Task>>(), out MediaMenuSession blockedSession);
-            if (keyboard) blocked.Placement = PlacementMode.BottomEdgeAlignedLeft;
-            _mediaMenuPresenter.Show(blocked, blockedSession, owner, attachToOrigin: true, fallbackFocus: FocusGallerySurface);
-            return;
-        }
         MediaMenuFacts facts = MediaMenuFactsFor(entry);
-        bool Current() => !_terminalRetirement && navigation == _navigationId && Allowed()
+        bool Current() => !_terminalRetirement && navigation == _navigationId
             && (stripIndex is int index ? _filmstrip.IsEffectivelyVisible && ReferenceEquals(_filmstrip.EntryAt(index), entry)
                 : _entry is { } current && MediaMenuTarget.Of(current) == facts.Target);
         if (stripIndex is int tileIndex)

@@ -488,8 +488,8 @@ internal sealed class InspectorPostMediaView : Panel
                 e.Handled = true;
                 OpenGallery();
             };
-            _mediaMenu = ContextMenuHost.ForMedia(this, () => InspectorPreviewActions.MediaMenu(Entry, _field, CanInteract,
-                blocked: !CanInteract(), OpenGallery,
+            _mediaMenu = ContextMenuHost.ForMedia(this, () => InspectorPreviewActions.MediaMenu(Entry, _field, IsCurrent,
+                OpenGallery,
                 _owner.MediaAction is { } action ? command => action(command, Entry) : null,
                 _owner.CanCopyPostLink?.Invoke(Entry) == true),
                 resolveOrigin: () => _field, acceptSource: IsPictureSource);
@@ -561,8 +561,9 @@ internal sealed class InspectorPostMediaView : Panel
 
         private bool CanPlayVideo() => !_disposed && !_owner._paused && _owner._inViewport && _owner.PreviewAllowed?.Invoke(Entry) != false;
 
-        internal bool CanInteract() => !_disposed && !_owner._paused && IsAttachedToVisualTree()
-            && IsEffectivelyVisible && _owner.PreviewAllowed?.Invoke(Entry) != false;
+        private bool IsCurrent() => !_disposed && !_owner._paused && IsAttachedToVisualTree() && IsEffectivelyVisible;
+
+        internal bool CanInteract() => IsCurrent() && _owner.PreviewAllowed?.Invoke(Entry) != false;
 
         internal IEnumerable<Control> TabStops()
         {

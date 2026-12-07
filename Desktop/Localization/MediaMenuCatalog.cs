@@ -10,7 +10,6 @@ internal static class MediaMenuCatalog
     {
         ("media.menu.reason.notSaved", "No saved version of this media file is available.", "Für diese Mediendatei ist kein gespeicherter Dateistand verfügbar."),
         ("media.menu.reason.unavailable", "Not available here right now.", "Hier gerade nicht verfügbar."),
-        ("media.menu.reason.contentBlocked", "Access to this media is blocked.", "Der Zugriff auf dieses Medium ist gesperrt."),
         ("media.menu.reason.notInSequence", "This file is hidden by the current filter, so the gallery cannot open on it.", "Diese Datei ist durch den aktuellen Filter ausgeblendet; die Galerie kann nicht darauf öffnen."),
         ("media.menu.reason.severalSelected", "Several items are selected. Select a single item to use this action.", "Mehrere Einträge sind ausgewählt. Für diese Aktion einen einzelnen Eintrag auswählen."),
         ("media.menu.reason.severalPosts", "This saved file belongs to several posts. Use this action from the post you mean.", "Diese gespeicherte Datei gehört zu mehreren Posts. Die Aktion beim gemeinten Post verwenden."),

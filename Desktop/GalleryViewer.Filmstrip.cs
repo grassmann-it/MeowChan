@@ -338,7 +338,7 @@ internal sealed partial class GalleryViewer
     private void OnFilmstripTileActivated(int index)
     {
         if (_terminalRetirement || _viewerInteractionStopped || !_interactionAvailable || _filmstrip.CurrentIndex < 0
-            || _filmstrip.EntryAt(index) is not { } entry || entry.Attachment?.IsDeleted == true || AllowsMedia?.Invoke(entry) == false) return;
+            || _filmstrip.EntryAt(index) is not { } entry) return;
         int delta = index - _filmstrip.CurrentIndex;
         if (delta == 0) { FocusGallerySurface(); return; }
         if (!(delta < 0 ? _galleryPreviousAvailable : _galleryNextAvailable)) return;

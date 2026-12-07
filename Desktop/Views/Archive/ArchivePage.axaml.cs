@@ -1180,15 +1180,13 @@ public partial class ArchivePage : UserControl
             ResolveEntry = ResolveAsync,
             OpenPreview = () => OpenActions.Start(async () =>
             {
-                if (_ended || _lifetime.IsCancellationRequested || IsReaderDialogOpen || _busy || !_available
-                    || attachment.IsDeleted || AllowsArchiveMenuMedia?.Invoke(resource) == false) return;
+                if (_ended || _lifetime.IsCancellationRequested || IsReaderDialogOpen || _busy || !_available) return;
                 MediaReadAttempt attempt = read.Attempt;
                 int content = _contentRequest, focus = _readerFocusRequest;
                 object? selected = ArchivePosts.SelectedItem;
                 bool Current() => !_ended && !IsReaderDialogOpen && !_busy && _available && !_obscuredByGallery
                     && content == _contentRequest && focus == _readerFocusRequest && ReferenceEquals(selected, ArchivePosts.SelectedItem)
-                    && ReferenceEquals(read, _mediaRead) && ReferenceEquals(attempt, read.Attempt)
-                    && AllowsArchiveMenuMedia?.Invoke(resource) != false;
+                    && ReferenceEquals(read, _mediaRead) && ReferenceEquals(attempt, read.Attempt);
                 // While the local manifest scan still runs (a slow or sleeping drive), the click waits for it instead of doing nothing (audit 16.11.2026);
                 // a scan that is replaced (another thread) or fails opens nothing, and the state is checked again after the wait.
                 GalleryEntry? match;

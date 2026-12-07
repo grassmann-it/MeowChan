@@ -38,11 +38,6 @@ internal static class MediaMenuBuilder
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(handlers);
         ArgumentNullException.ThrowIfNull(run);
-        if (model.ContentBlocked)
-        {
-            leadingItems = sourceItems = contextItems = null;
-            explain = null;
-        }
         List<Control> items = new();
         if (leadingItems is { Count: > 0 })
         {

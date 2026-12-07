@@ -318,16 +318,17 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
     {
         if (_medium is not { } row) return null;
         GalleryEntry? entry = row.DisplayEntry;
-        bool Current() => ReferenceEquals(_medium, row) && (entry == null || CanOpen(entry));
-        bool blocked = row.Attachment.IsDeleted || !Current();
+        bool Current() => !_stopping && _frame.IsEffectivelyVisible && _frame.IsAttachedToVisualTree()
+            && ReferenceEquals(_medium, row) && ReferenceEquals(row.DisplayEntry, entry);
         Dictionary<MediaMenuAction, Func<Task>> handlers = new();
-        if (!blocked && entry != null)
+        if (entry != null)
         {
-            if (OpenGalleryAsync is { } open) handlers[MediaMenuAction.Open] = () => open(entry, _frame);
+            if (OpenGalleryAsync is { } open)
+                handlers[MediaMenuAction.Open] = () => CanOpen(entry) ? open(entry, _frame) : Task.CompletedTask;
             MediaSurfaceMenu.AddFileName(handlers, _frame, entry);
         }
-        return MediaSurfaceMenu.Build(MediaMenuSurface.QuotePreview, blocked || entry == null ? null : MediaMenuTarget.Of(entry),
-            Current, blocked, handlers, present: entry != null);
+        return MediaSurfaceMenu.Build(MediaMenuSurface.QuotePreview, entry == null ? null : MediaMenuTarget.Of(entry),
+            Current, handlers, present: entry != null);
     }
 
     /// <summary>The frame and the note line; the page puts it above the preview's text.</summary>

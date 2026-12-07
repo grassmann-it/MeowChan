@@ -1164,7 +1164,7 @@ public sealed partial class MediaPage : UserControl
     // The gallery around one tile (Enter, double click, the media panel's "open in gallery"): a playing panel video pauses first.
     private async Task OpenRowAsync(MediaLibraryTileRow row, MediaLibraryEntry? version = null)
     {
-        if (OpenGallery == null || AllowsThumbnail(row.Tile, waitForProfile: false) != true) return;
+        if (OpenGallery == null) return;
         (IReadOnlyList<MediaLibraryEntry> window, int start) = MediaLibraryView.GalleryWindow(_shown, PresentPositions, row.Index);
         // A tile whose file is not saved (shown with "missing files") has nothing to show: say so instead of a click or Enter that does nothing.
         if (start < 0) { ShowSelectionNote(MediaMenuReasons.NotSaved); return; }
@@ -1764,7 +1764,6 @@ public sealed partial class MediaPage : UserControl
         MediaLibraryEntry? panelEntry = panel && row != null ? PanelEntry(row) : null;
         bool Current() => !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible
             && revision == _mediaMenuRevision && serial == _mediaMenuSerial
-            && (row == null || AllowsThumbnail(row.Tile, waitForProfile: false) == true)
             && (panel ? _panelShown && _panelRow != null && SamePanelTagTarget(panelEntry, PanelEntry(_panelRow))
                 : selection == _selectionStamp && ReferenceEquals(rows, _grid.ItemsSource))
             && origin.IsAttachedToVisualTree() && origin.IsEffectivelyVisible
@@ -1791,14 +1790,6 @@ public sealed partial class MediaPage : UserControl
             if (keyboard) blankMenu.Placement = PlacementMode.BottomEdgeAlignedLeft;
             blank.Invalidated += () => blankMenu.Close();
             _mediaMenuPresenter.Show(blankMenu, blank, origin, attachToOrigin: true, fallbackFocus: () => FocusGrid(Current));
-            return;
-        }
-        if (AllowsThumbnail(row.Tile, waitForProfile: false) != true)
-        {
-            ContextMenu blocked = MediaSurfaceMenu.Build(MediaMenuSurface.MediaPage, null, () => origin.IsAttachedToVisualTree(), blocked: true,
-                new Dictionary<MediaMenuAction, Func<Task>>(), out MediaMenuSession blockedSession);
-            if (keyboard) blocked.Placement = PlacementMode.BottomEdgeAlignedLeft;
-            _mediaMenuPresenter.Show(blocked, blockedSession, origin, attachToOrigin: true);
             return;
         }
         MediaLibraryEntry entry = panelEntry ?? row.Entry;

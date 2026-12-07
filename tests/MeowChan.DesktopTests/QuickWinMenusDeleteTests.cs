@@ -110,14 +110,4 @@ public sealed class QuickWinMenusDeleteTests : IDisposable
         Assert.Contains("ReferenceEquals(_filmstrip.EntryAt(index), entry)", menu);
         Assert.Contains("RateAndTagTileRequested?.Invoke(entry, _filmstrip)", menu);
     }
-
-    [Fact]
-    public void TheMediaMenuLifetimeAlsoRequiresTheContentBoundary()
-    {
-        // A held, withdrawn or re-filtered provider medium must refuse menu actions and the filmstrip context menu,
-        // exactly like a navigation change does (the menu guard is the only gate for these handlers).
-        string menu = Read("Desktop/GalleryViewer.MediaMenu.cs");
-        Assert.Contains("bool Allowed() => AllowsMedia?.Invoke(entry) != false", menu);
-        Assert.Contains("navigation == _navigationId && Allowed()", menu);
-    }
 }

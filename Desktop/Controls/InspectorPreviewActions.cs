@@ -49,33 +49,30 @@ internal static class InspectorPreviewActions
         ToolTip.SetTip(button, unavailable ?? label);
     }
 
-    internal static ContextMenu MediaMenu(GalleryEntry entry, Control origin, Func<bool> current, bool blocked,
+    internal static ContextMenu MediaMenu(GalleryEntry entry, Control origin, Func<bool> current,
         Action openGallery, Action<InspectorPreviewAction>? invoke = null, bool canCopy = false)
     {
         Dictionary<MediaMenuAction, Func<Task>> handlers = new() { [MediaMenuAction.Open] = MediaSurfaceMenu.Action(openGallery) };
         List<Control>? extra = null;
-        if (!blocked)
+        MediaSurfaceMenu.AddFileName(handlers, origin, entry);
+        if (invoke != null)
         {
-            MediaSurfaceMenu.AddFileName(handlers, origin, entry);
-            if (invoke != null)
+            handlers[MediaMenuAction.ShowInFolder] = MediaSurfaceMenu.Action(() => invoke(InspectorPreviewAction.ShowFile));
+            if (TagQueueActions.BlockedReason(entry) == null)
+                handlers[MediaMenuAction.Queue] = MediaSurfaceMenu.Action(() => invoke(InspectorPreviewAction.Queue));
+            if (entry.Post != null)
+                handlers[MediaMenuAction.ShowInThread] = MediaSurfaceMenu.Action(() => invoke(InspectorPreviewAction.Reader));
+            if (canCopy)
             {
-                handlers[MediaMenuAction.ShowInFolder] = MediaSurfaceMenu.Action(() => invoke(InspectorPreviewAction.ShowFile));
-                if (TagQueueActions.BlockedReason(entry) == null)
-                    handlers[MediaMenuAction.Queue] = MediaSurfaceMenu.Action(() => invoke(InspectorPreviewAction.Queue));
-                if (entry.Post != null)
-                    handlers[MediaMenuAction.ShowInThread] = MediaSurfaceMenu.Action(() => invoke(InspectorPreviewAction.Reader));
-                if (canCopy)
-                {
-                    MenuItem copy = CommandBindings.CreateMenuItem("post.copy-link",
-                        () => { if (current()) invoke(InspectorPreviewAction.CopyLink); }, current);
-                    copy.Tag = "post.copy-link";
-                    AutomationProperties.SetAutomationId(copy, "post.copy-link");
-                    extra = [copy];
-                }
+                MenuItem copy = CommandBindings.CreateMenuItem("post.copy-link",
+                    () => { if (current()) invoke(InspectorPreviewAction.CopyLink); }, current);
+                copy.Tag = "post.copy-link";
+                AutomationProperties.SetAutomationId(copy, "post.copy-link");
+                extra = [copy];
             }
         }
-        return MediaSurfaceMenu.Build(MediaMenuSurface.Inspector, blocked ? null : MediaMenuTarget.Of(entry),
-            current, blocked, handlers, hasPost: entry.Post != null, extraItems: extra);
+        return MediaSurfaceMenu.Build(MediaMenuSurface.Inspector, MediaMenuTarget.Of(entry),
+            current, handlers, hasPost: entry.Post != null, extraItems: extra);
     }
 
     internal static ContextMenuBuilder Menu(bool primary, bool hasPost, bool canCopy, GalleryEntry? entry,

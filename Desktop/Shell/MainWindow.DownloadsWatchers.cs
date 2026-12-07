@@ -286,16 +286,14 @@ public partial class MainWindow
         {
             if (findingMenuTarget.Find<ListBoxItem>() is not { DataContext: DownloadsWatcherFinding finding } item
                 || SelectedDownloadsWatcher is not { } watcher) return null;
-            bool Current() => DownloadsWatcherTabShowing && item.IsAttachedToVisualTree()
-                && Equals(item.DataContext, finding) && CanOpenWatcherFindingMedia(watcher, finding);
-            bool blocked = !Current();
-            Dictionary<MediaMenuAction, Func<Task>> handlers = new()
-            {
-                [MediaMenuAction.Open] = MediaSurfaceMenu.Action(() => OpenDownloadsWatcherFinding(finding))
-            };
-            MediaMenuTarget? target = blocked ? null : new(BooruMediaIdentity.Thread(finding.Post), null, null,
+            bool Current() => DownloadsWatcherTabShowing && item.IsAttachedToVisualTree() && Equals(item.DataContext, finding)
+                && Equals(SelectedDownloadsWatcher, watcher) && CurrentDownloadsWatcherFinding(watcher, finding);
+            Dictionary<MediaMenuAction, Func<Task>> handlers = new();
+            if (finding.State != DownloadsWatcherFindingState.LocalUnavailable)
+                handlers[MediaMenuAction.Open] = MediaSurfaceMenu.Action(() => OpenDownloadsWatcherFinding(finding));
+            MediaMenuTarget target = new(BooruMediaIdentity.Thread(finding.Post), null, null,
                 finding.Post.PostId, null, null, null, null);
-            return MediaSurfaceMenu.Build(MediaMenuSurface.Watcher, target, Current, blocked, handlers, hasProviderPost: true);
+            return MediaSurfaceMenu.Build(MediaMenuSurface.Watcher, target, Current, handlers, hasProviderPost: true);
         }, resolveOrigin: () => (Control?)findingMenuTarget.Find<ListBoxItem>() ?? DownloadsWatcherFindingsList);
         DownloadsWatcherFindingsList.DoubleTapped += (_, e) =>
         {

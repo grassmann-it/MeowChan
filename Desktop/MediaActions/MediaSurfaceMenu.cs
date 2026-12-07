@@ -11,17 +11,16 @@ namespace MeowChan.Desktop.MediaActions;
 internal static class MediaSurfaceMenu
 {
     internal static ContextMenu Build(MediaMenuSurface surface, MediaMenuTarget? target, Func<bool> current,
-        bool blocked, IReadOnlyDictionary<MediaMenuAction, Func<Task>> handlers, bool present = true,
+        IReadOnlyDictionary<MediaMenuAction, Func<Task>> handlers, bool present = true,
         bool hasPost = false, IReadOnlyList<Control>? extraItems = null, bool hasProviderPost = false)
-        => Build(surface, target, current, blocked, handlers, out _, present, hasPost, extraItems, hasProviderPost);
+        => Build(surface, target, current, handlers, out _, present, hasPost, extraItems, hasProviderPost);
 
     internal static ContextMenu Build(MediaMenuSurface surface, MediaMenuTarget? target, Func<bool> current,
-        bool blocked, IReadOnlyDictionary<MediaMenuAction, Func<Task>> handlers, out MediaMenuSession session, bool present = true,
+        IReadOnlyDictionary<MediaMenuAction, Func<Task>> handlers, out MediaMenuSession session, bool present = true,
         bool hasPost = false, IReadOnlyList<Control>? extraItems = null, bool hasProviderPost = false)
     {
         MediaMenuFacts facts = new(surface, target)
         {
-            ContentBlocked = blocked,
             Present = present,
             GalleryWired = handlers.ContainsKey(MediaMenuAction.Open),
             FavoriteWired = false,

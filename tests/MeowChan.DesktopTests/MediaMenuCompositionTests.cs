@@ -43,25 +43,6 @@ public sealed class MediaMenuCompositionTests : IDisposable
     }
 
     [Fact]
-    public void BlockedMediaKeepsTheCommandIdsAndRemovesAllAccess()
-    {
-        foreach (MediaMenuSurface surface in All)
-        {
-            MediaMenuFacts facts = Full(surface) with { Favorite = MediaMenuFavorite.On, ProviderMedia = true, ProviderPostKnown = true };
-            MediaMenuModel blocked = MediaMenuComposition.Compose(facts with { ContentBlocked = true });
-            Assert.Null(blocked.Target);
-            Assert.Equal(Ids(MediaMenuComposition.Compose(facts)), Ids(blocked));
-            Assert.All(blocked.Items, item =>
-            {
-                Assert.False(item.Available);
-                Assert.False(item.ShowShortcut);
-                Assert.Null(item.Checked);
-                Assert.Equal(MediaMenuReasons.ContentBlocked, item.Reason);
-            });
-        }
-    }
-
-    [Fact]
     public void TheQueueActionIsInTheFirstGroupAndNamesWhyItIsUnavailable()
     {
         foreach (MediaMenuSurface surface in All)

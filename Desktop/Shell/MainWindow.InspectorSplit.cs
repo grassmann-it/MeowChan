@@ -599,8 +599,7 @@ public partial class MainWindow
         ContextMenuHost.ForMedia(sidebar, () =>
         {
             if (InspectorSplitCurrent is not { } entry || sidebar.IsShowingStalePicture) return null;
-            bool Current() => ReferenceEquals(InspectorSplitCurrent, entry) && AllowsInspectorSplitMedia(entry)
-                && !sidebar.IsShowingStalePicture;
+            bool Current() => !_inspectorSplitPaused && ReferenceEquals(InspectorSplitCurrent, entry) && !sidebar.IsShowingStalePicture;
             return InspectorSplitMediaMenu(entry, sidebar.FrameArea, Current);
         }, resolveOrigin: () => sidebar.FrameArea,
             acceptSource: source => ReferenceEquals(source, sidebar) || ReferenceEquals(source, sidebar.Frame)
@@ -610,14 +609,14 @@ public partial class MainWindow
         {
             if (stripTarget.Find<ListBoxItem>() is not { Tag: ReaderMediaSidebar.StripTarget target } item
                 || InspectorSplitEntryFor(target) is not { } entry) return null;
-            bool Current() => ReferenceEquals(item.Tag, target) && ReferenceEquals(InspectorSplitEntryFor(target), entry)
-                && item.IsAttachedToVisualTree() && AllowsInspectorSplitMedia(entry);
+            bool Current() => !_inspectorSplitPaused && ReferenceEquals(item.Tag, target)
+                && ReferenceEquals(InspectorSplitEntryFor(target), entry) && item.IsAttachedToVisualTree();
             return InspectorSplitMediaMenu(entry, item, Current);
         });
     }
 
     private ContextMenu InspectorSplitMediaMenu(GalleryEntry entry, Control origin, Func<bool> current) =>
-        InspectorPreviewActions.MediaMenu(entry, origin, current, blocked: !current(),
+        InspectorPreviewActions.MediaMenu(entry, origin, current,
             () => OpenActions.Start(() => OpenInspectorGalleryAsync(entry, origin), "inspector.post-gallery"),
             entry.Post is { } post
                 ? action => OpenActions.Start(() => RunInspectorPostActionAsync(action, post.PostId, entry, origin), "inspector.split-action")

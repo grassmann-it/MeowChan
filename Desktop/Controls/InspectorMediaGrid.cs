@@ -348,11 +348,11 @@ internal sealed class InspectorMediaGrid : ListBox
 
     private bool TileIsCurrent(GalleryEntry entry, ListBoxItem origin) =>
         !_paused && IsEffectivelyVisible && ReferenceEquals(origin.DataContext, entry)
-        && origin.IsAttachedToVisualTree() && this.IsVisualAncestorOf(origin) && PreviewAllowed?.Invoke(entry) != false;
+        && origin.IsAttachedToVisualTree() && this.IsVisualAncestorOf(origin);
 
     private void OpenTile(GalleryEntry entry, ListBoxItem origin)
     {
-        if (TileIsCurrent(entry, origin)) OpenRequested?.Invoke(entry, origin);
+        if (TileIsCurrent(entry, origin) && PreviewAllowed?.Invoke(entry) != false) OpenRequested?.Invoke(entry, origin);
     }
 
     private ContextMenu? BuildTileMenu()
@@ -360,7 +360,7 @@ internal sealed class InspectorMediaGrid : ListBox
         if (_menuTarget.Find<ListBoxItem>() is not { DataContext: GalleryEntry entry } origin) return null;
         _largePreview.Clear();
         bool Current() => TileIsCurrent(entry, origin);
-        return InspectorPreviewActions.MediaMenu(entry, origin, Current, blocked: !Current(), () => OpenTile(entry, origin),
+        return InspectorPreviewActions.MediaMenu(entry, origin, Current, () => OpenTile(entry, origin),
             action =>
             {
                 if (action != InspectorPreviewAction.Reader || InspectPostRequested?.Invoke(entry) != true)

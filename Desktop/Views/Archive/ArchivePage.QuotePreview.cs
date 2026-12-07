@@ -134,8 +134,7 @@ public partial class ArchivePage
         if (concealed) return MiniReaderQuoteContent.Note(row, "postFilter.previewNote");
 
         ArchiveAttachmentRow? medium = null;
-        if (!_readerView.HideMedia && AllowsArchiveMenuMedia?.Invoke(target.Thread) != false
-            && QuotePreviewMediaRules.FirstMedium(post.Attachments) is { } first)
+        if (!_readerView.HideMedia && QuotePreviewMediaRules.FirstMedium(post.Attachments) is { } first)
             medium = sameThread
                 ? CreateAttachmentRow(thread.Summary.Id, first, post, _mediaRead)
                 : MiniReaderQuoteContent.SavedMedium(thread, post, first, _thumbnailGate,
@@ -257,7 +256,7 @@ public partial class ArchivePage
         {
             PlaybackGate = PlaybackGate,
             AllowsMedia = entry => !_ended && _available && !_readerView.HideMedia && _thread?.Summary.Id == entry.Key.Thread
-                && AllowsArchiveMenuMedia?.Invoke(entry.Key.Thread) != false && entry.Post is { } post && !PostFilterConceals(post),
+                && entry.Post is { } post && !PostFilterConceals(post),
             OpenGalleryAsync = OpenQuotePreviewGalleryAsync,
             FrameSized = size =>
             {
@@ -266,8 +265,7 @@ public partial class ArchivePage
                 card.MaxWidth = Math.Max(QuotePreviewMediaRules.TextOnlyMaxWidth, size.Width + padding.Left + padding.Right + border.Left + border.Right);
             }
         };
-        SidebarQuotePreview.Media.AllowsMedia = entry => !_ended && _available && _mediaSidebarShown && !_readerView.HideMedia
-            && AllowsArchiveMenuMedia?.Invoke(entry.Key.Thread) != false;
+        SidebarQuotePreview.Media.AllowsMedia = _ => !_ended && _available && _mediaSidebarShown && !_readerView.HideMedia;
         SidebarQuotePreview.Media.OpenGalleryAsync = OpenQuotePreviewGalleryAsync;
         QuotePreviewMediaHost.Children.Add(_quotePreviewMedia.View);
         // The preview takes the pointer: it stays open while the pointer is on it, and a click opens the quoted post (as the reference does).

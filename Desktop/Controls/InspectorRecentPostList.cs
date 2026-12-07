@@ -959,10 +959,11 @@ internal sealed class InspectorRecentPostList : MountedListBox
             };
             _media.CanCopyPostLink = entry => entry.Post is { } post && _owner.CanCopyPostLink?.Invoke(post.PostId) == true;
             bool ThumbnailCurrent(GalleryEntry entry) => !_owner._paused && ReferenceEquals(_entry, entry)
-                && _thumbnailFrame.IsEffectivelyVisible && _owner.PreviewAllowed?.Invoke(entry) != false;
+                && _thumbnailFrame.IsEffectivelyVisible;
             void OpenThumbnail(GalleryEntry entry)
             {
-                if (ThumbnailCurrent(entry) && Item is { } item) _owner.MediaOpenRequested?.Invoke(entry, item);
+                if (ThumbnailCurrent(entry) && _owner.PreviewAllowed?.Invoke(entry) != false && Item is { } item)
+                    _owner.MediaOpenRequested?.Invoke(entry, item);
             }
             _thumbnailFrame.Focusable = true;
             _thumbnailFrame.KeyDown += (_, e) =>
@@ -973,7 +974,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
             };
             ContextMenuHost.ForMedia(_thumbnailFrame, () => _entry is { } entry
                 ? InspectorPreviewActions.MediaMenu(entry, _thumbnailFrame, () => ThumbnailCurrent(entry),
-                    blocked: !ThumbnailCurrent(entry), () => OpenThumbnail(entry))
+                    () => OpenThumbnail(entry))
                 : null);
             _thumbnailFrame.AddHandler(DoubleTappedEvent, (_, e) =>
             {

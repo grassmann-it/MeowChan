@@ -76,6 +76,47 @@ public sealed class GalleryR15FeaturesTests : IDisposable
         Assert.Equal(new[] { "gallery" }, command.ExecutionContexts);
     }
 
+    [Fact]
+    public void TheMediaMenuKeepsItsActionsWhenTheDisplayPermissionChanges() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        bool allowsMedia = true;
+        await using GalleryViewer viewer = new() { AllowsMedia = _ => allowsMedia };
+        GalleryEntry entry = Entry("fixture.png");
+        GalleryEntry? copied = null;
+        viewer.CopyFileRequested += target => copied = target;
+        Set(viewer, "_entry", entry);
+        Window window = new() { Width = 1000, Height = 820, Content = viewer };
+        try
+        {
+            window.Show();
+            ContextMenu before = OpenMenu();
+            var expected = MenuProbe.Entries(before).Select(item => (item.Id, item.Section, item.Enabled, item.DisabledReason)).ToArray();
+            before.Close();
+            ContextGestures.Settle(window);
+
+            allowsMedia = false;
+            ContextMenu after = OpenMenu();
+            var entries = MenuProbe.Entries(after);
+            Assert.Equal(expected, entries.Select(item => (item.Id, item.Section, item.Enabled, item.DisabledReason)));
+            var copy = Assert.Single(entries, item => item.Id == "media.copy-file");
+            Assert.True(copy.Enabled);
+            copy.Activate();
+            Assert.Same(entry, copied);
+        }
+        finally { window.Close(); }
+
+        ContextMenu OpenMenu()
+        {
+            viewer.RouteKeyForTests(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Apps, Source = viewer });
+            ContextGestures.Settle(window);
+            ContextMenu menu = Assert.IsType<ContextMenu>(viewer.MediaMenu);
+            Assert.True(menu.IsOpen);
+            Assert.Equal(MediaMenuTarget.Of(entry), viewer.MediaMenuSession?.Target);
+            return menu;
+        }
+    });
+
     [Theory]
     [InlineData(ShortcutPlatform.Linux)]
     [InlineData(ShortcutPlatform.Windows)]

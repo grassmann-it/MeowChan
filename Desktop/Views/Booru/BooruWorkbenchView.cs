@@ -1852,10 +1852,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             }
             ContextMenuHost.ForMedia(latestFinding, () =>
             {
-                bool blocked = !MayOpenFinding();
                 Dictionary<MediaMenuAction, Func<Task>> handlers = new() { [MediaMenuAction.Open] = OpenFindingGalleryAsync };
-                MediaMenuTarget? target = blocked ? null : new(BooruMediaIdentity.Thread(identity), null, null, latest, null, null, null, null);
-                return MediaSurfaceMenu.Build(MediaMenuSurface.Watcher, target, MayOpenFinding, blocked, handlers, hasProviderPost: true);
+                MediaMenuTarget target = new(BooruMediaIdentity.Thread(identity), null, null, latest, null, null, null, null);
+                return MediaSurfaceMenu.Build(MediaMenuSurface.Watcher, target, CurrentFinding, handlers, hasProviderPost: true);
             });
             latestFinding.DoubleTapped += (_, e) =>
             {

@@ -93,27 +93,25 @@ internal sealed partial class BooruWorkbenchView
     private ContextMenu BuildResultMediaMenu(ResultActions result, Func<bool> ownsTarget, Func<bool> openGallery,
         bool otherSources = false, Action<ContextMenuBuilder>? extendMenu = null)
     {
-        bool Current() => ownsTarget() && result.IsCurrent() && CanOpenResultMedia(result);
-        bool blocked = !Current();
-        Dictionary<MediaMenuAction, Func<Task>> handlers = new();
-        IReadOnlyList<Control>? extra = null;
-        if (!blocked)
+        bool Current() => ownsTarget() && result.IsCurrent();
+        Dictionary<MediaMenuAction, Func<Task>> handlers = new()
         {
-            handlers[MediaMenuAction.Open] = MediaSurfaceMenu.Action(() => openGallery());
-            if (result.CanRun(ResultAction.Open))
-                handlers[MediaMenuAction.OpenProviderPost] = MediaSurfaceMenu.Action(() => result.Run(ResultAction.Open));
-            if (result.CanRun(ResultAction.Copy))
-                handlers[MediaMenuAction.CopyProviderPost] = MediaSurfaceMenu.Action(() => result.Run(ResultAction.Copy));
-            if (ComposeResultMenu(result, Current) is { } menu)
-            {
-                if (otherSources) AddOtherSourceMenu(menu, result, Current);
-                extendMenu?.Invoke(menu);
-                extra = menu.ComposeItems();
-            }
+            [MediaMenuAction.Open] = MediaSurfaceMenu.Action(() => openGallery())
+        };
+        if (result.CanRun(ResultAction.Open))
+            handlers[MediaMenuAction.OpenProviderPost] = MediaSurfaceMenu.Action(() => result.Run(ResultAction.Open));
+        if (result.CanRun(ResultAction.Copy))
+            handlers[MediaMenuAction.CopyProviderPost] = MediaSurfaceMenu.Action(() => result.Run(ResultAction.Copy));
+        IReadOnlyList<Control>? extra = null;
+        if (ComposeResultMenu(result, Current) is { } menu)
+        {
+            if (otherSources) AddOtherSourceMenu(menu, result, Current);
+            extendMenu?.Invoke(menu);
+            extra = menu.ComposeItems();
         }
         var post = result.Target.Post.Identity;
-        MediaMenuTarget? target = blocked ? null : new(BooruMediaIdentity.Thread(post), null, null, post.PostId, null, null, null, null);
-        return MediaSurfaceMenu.Build(MediaMenuSurface.Booru, target, Current, blocked, handlers,
+        MediaMenuTarget target = new(BooruMediaIdentity.Thread(post), null, null, post.PostId, null, null, null, null);
+        return MediaSurfaceMenu.Build(MediaMenuSurface.Booru, target, Current, handlers,
             extraItems: extra, hasProviderPost: true);
     }
 

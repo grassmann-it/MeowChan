@@ -190,8 +190,8 @@ internal sealed partial class BooruWorkbenchView
             if (_sidebarContent is not { } content) return null;
             ResultActions result = new(this, BooruResultTarget.From(_model.Search.View, content.Row));
             bool Current() => _sidebarContent == content && SidebarResultIsCurrent(result);
-            if (Current() && CanOpenResultMedia(result)) FocusSidebarHit(result.PostId);
-            return BuildResultMediaMenu(result, Current, () => OpenGallery(result.PostId));
+            if (Current()) FocusSidebarHit(result.PostId);
+            return BuildResultMediaMenu(result, Current, () => CanOpenResultMedia(result) && OpenGallery(result.PostId));
         }, fallbackFocus: () =>
         {
             if (CurrentSidebarResult() is { } result) FocusSidebarHit(result.PostId);

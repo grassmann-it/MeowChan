@@ -87,7 +87,6 @@ internal sealed record MediaMenuTarget(ResourceId Thread, string? Directory, str
 /// </summary>
 internal sealed record MediaMenuFacts(MediaMenuSurface Surface, MediaMenuTarget? Target)
 {
-    internal bool ContentBlocked { get; init; }
     /// <summary>The saved file is present (the target resolved to a recorded, readable file).</summary>
     internal bool Present { get; init; } = true;
     /// <summary>The surface can open the gallery for this target.</summary>
@@ -164,8 +163,6 @@ internal sealed record MediaMenuItemModel(MediaMenuAction Action, string? Comman
 
 internal sealed record MediaMenuModel(MediaMenuSurface Surface, MediaMenuTarget? Target, IReadOnlyList<MediaMenuItemModel> Items)
 {
-    internal bool ContentBlocked { get; init; }
-
     internal IEnumerable<string> Unavailable => Items.Where(item => !item.Available && item.Reason != null)
         .Select(item => item.Label + ": " + item.Reason);
 }
@@ -173,7 +170,6 @@ internal sealed record MediaMenuModel(MediaMenuSurface Surface, MediaMenuTarget?
 /// <summary>The words for every cause an action can be unavailable. All surfaces use these and only these.</summary>
 internal static class MediaMenuReasons
 {
-    internal static string ContentBlocked => Texts.T("media.menu.reason.contentBlocked");
     internal static string NotSaved => Texts.T("media.menu.reason.notSaved");
     internal static string Unavailable => Texts.T("media.menu.reason.unavailable");
     internal static string NotInSequence => Texts.T("media.menu.reason.notInSequence");
@@ -211,16 +207,15 @@ internal static class MediaMenuComposition
         string? NeedsFile() => facts.Present ? null : MediaMenuReasons.NotSaved;
         void Add(MediaMenuAction action, string? commandId, string label, bool available, string? reason, bool? isChecked = null,
             string? textKey = null, bool showShortcut = true) =>
-            items.Add(new(action, commandId, textKey, label, available && !facts.ContentBlocked,
-                facts.ContentBlocked ? MediaMenuReasons.ContentBlocked : available ? null : reason,
-                facts.ContentBlocked ? null : isChecked) { ShowShortcut = showShortcut && !facts.ContentBlocked });
+            items.Add(new(action, commandId, textKey, label, available, available ? null : reason, isChecked)
+                { ShowShortcut = showShortcut });
 
         string openReason = NeedsFile() ?? (facts.SeveralSelected ? MediaMenuReasons.SeveralSelected
             : !facts.InGallerySequence ? MediaMenuReasons.NotInSequence : MediaMenuReasons.Unavailable);
         Add(MediaMenuAction.Open, "gallery.open", CommandCatalog.Label("gallery.open"),
             !inGallery && facts.Present && facts.GalleryWired && facts.InGallerySequence && !facts.SeveralSelected,
             openReason, showShortcut: !inGallery);
-        string favoriteLabel = (facts.ContentBlocked ? MediaMenuFavorite.Unknown : facts.Favorite) switch
+        string favoriteLabel = facts.Favorite switch
         {
             MediaMenuFavorite.On => Texts.T("viewer.favorite.remove"),
             MediaMenuFavorite.Off => Texts.T("viewer.favorite.add"),
@@ -267,7 +262,7 @@ internal static class MediaMenuComposition
         string providerReason = facts.SeveralSelected ? MediaMenuReasons.SeveralSelected : MediaMenuReasons.ProviderPost;
         Add(MediaMenuAction.OpenProviderPost, null, Texts.T("booru.media.openPost"), provider && facts.ProviderWired, providerReason, textKey: "booru.media.openPost");
         Add(MediaMenuAction.CopyProviderPost, null, Texts.T("booru.media.copyPost"), provider && (facts.ProviderCopyWired ?? facts.ProviderWired), providerReason, textKey: "booru.media.copyPost");
-        return new MediaMenuModel(facts.Surface, facts.ContentBlocked ? null : facts.Target, items) { ContentBlocked = facts.ContentBlocked };
+        return new MediaMenuModel(facts.Surface, facts.Target, items);
     }
 }
 
