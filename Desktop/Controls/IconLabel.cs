@@ -37,6 +37,12 @@ internal class IconLabel : Panel
         label.MaxLines = wrap ? 2 : 1;
         label.TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
         label.TextTrimming = TextTrimming.CharacterEllipsis;
+        label.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == TextBlock.TextProperty
+                && this.GetVisualAncestors().OfType<Button>().FirstOrDefault()?.Parent is ActionToolBar toolbar)
+                toolbar.InvalidateLabelWidths();
+        };
         Children.Add(new Viewbox { Child = icon, UseLayoutRounding = false, IsHitTestVisible = false });
         Children.Add(label);
         if (trailingIcon != null) Children.Add(trailingIcon);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
@@ -27,10 +28,8 @@ internal interface ILabelFitHost { }
 /// <item>Still less: labels go, from the last action of the row to the first; the icon stays, tooltip and accessible name keep
 /// naming it.</item>
 /// </list>
-/// A label shows only while every label before it shows, and an optional action stands on the row only while every label shows and every
-/// optional action before it stands there (<see cref="ActionLabelPlan"/>: the tail rule of <see cref="ActionOverflowLayout"/>).
-/// The standing actions never leave the row: the owner keeps few enough that their icons fit its narrowest width.
-/// With <see cref="KeepOptionalIcons"/>, all offered icons get room in priority order before labels are considered.
+/// Optional actions with an icon-and-label presentation compete at their icon width. The row spends the remaining room on labels
+/// in order. The standing actions never leave the row: the owner keeps few enough that their icons fit its narrowest width.
 /// </summary>
 /// <remarks>
 /// A label is a <see cref="GalleryToolbarActionContent"/> (the gallery toolbar's icon and label): it measures its text also while hidden,
@@ -43,10 +42,7 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
     /// <summary>The gap between two items: the toolbars' item gap (Workspace.Space.BarGap).</summary>
     public const double ItemGap = ActionToolBarPanel.ItemGap;
 
-    /// <summary>Give optional icons room before adding labels. Child order is keep-visible priority.</summary>
-    public bool KeepOptionalIcons { get; set; }
-
-    /// <summary>The item also has an entry in the row's "More" menu and stands on the row only while there is room for it with its label.</summary>
+    /// <summary>The item also has an entry in the row's "More" menu and stands on the row while its compact presentation fits.</summary>
     public static readonly AttachedProperty<bool> OptionalProperty =
         AvaloniaProperty.RegisterAttached<ActionLabelRow, Control, bool>("Optional");
     public static bool GetOptional(Control item) => item.GetValue(OptionalProperty);
@@ -62,6 +58,10 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
     // it fits uses this width; without one the item comes back once to be measured (ActionToolBarPanel keeps its BarWidth the same way).
     private static readonly AttachedProperty<double> RowWidthProperty =
         AvaloniaProperty.RegisterAttached<ActionLabelRow, Control, double>("RowWidth", double.NaN);
+    private static readonly AttachedProperty<double> OptionalLabelWidthProperty =
+        AvaloniaProperty.RegisterAttached<ActionLabelRow, Control, double>("OptionalLabelWidth");
+
+    internal event EventHandler? ProjectionChanged;
 
     static ActionLabelRow()
     {
@@ -156,8 +156,8 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
     private readonly List<GalleryToolbarActionContent> _slots = new();
     private readonly List<GalleryToolbarActionContent> _own = new();
     private readonly List<double> _slotWidths = new();
-    private readonly List<int> _slotItems = new();
     private double[] _compact = Array.Empty<double>();
+    private double[] _optionalLabels = Array.Empty<double>();
     private bool[] _optional = Array.Empty<bool>();
     private bool[] _visible = Array.Empty<bool>();
     private bool[] _parked = Array.Empty<bool>();
@@ -202,16 +202,18 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
         if (_compact.Length < count)
         {
             int size = Math.Max(count, 8);
-            _compact = new double[size]; _optional = new bool[size]; _visible = new bool[size]; _parked = new bool[size];
+            _compact = new double[size]; _optionalLabels = new double[size];
+            _optional = new bool[size]; _visible = new bool[size]; _parked = new bool[size];
         }
         Size unbounded = new(double.PositiveInfinity, double.PositiveInfinity);
         // The decision depends on widths only, never on what is shown now, so the first pass settles it. A second pass measures what the
         // first one changed; a third one is needed only when an optional item came back with another width than the remembered one.
+        bool projectionChanged = false;
         for (int pass = 0; pass < 3; pass++)
         {
+            bool fitOptionalIcons = false;
             _slots.Clear();
             _slotWidths.Clear();
-            _slotItems.Clear();
             for (int i = 0; i < count; i++)
             {
                 Control child = Children[i];
@@ -221,40 +223,25 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
                     bool offered = GetOffered(child);
                     double known = child.GetValue(RowWidthProperty);
                     if (!offered) { if (child.IsVisible) Park(child); }
-                    else if (!child.IsVisible && double.IsNaN(known)) child.IsVisible = true;
-                    if (KeepOptionalIcons)
+                    else if (!child.IsVisible && double.IsNaN(known))
                     {
-                        if (child.IsVisible)
-                        {
-                            child.Measure(unbounded);
-                            known = child.DesiredSize.Width;
-                            if (child is ContentControl { Content: GalleryToolbarActionContent { ShowLabel: true } label })
-                                known -= label.LabelWidth;
-                            child.SetValue(RowWidthProperty, known);
-                        }
-                        if (offered && child is ContentControl { Content: GalleryToolbarActionContent content })
-                        {
-                            _slots.Add(content);
-                            _slotWidths.Add(child.IsVisible ? content.LabelWidth : content.MeasureLabelWidth());
-                            _slotItems.Add(i);
-                        }
-                        _visible[i] = offered && !double.IsNaN(known);
-                        _compact[i] = _visible[i] ? Math.Max(0, known) : 0;
-                        continue;
+                        child.IsVisible = true;
+                        projectionChanged = true;
                     }
                     if (child.IsVisible)
                     {
-                        // On the row an optional item always carries its label.
                         _own.Clear();
                         CollectLabels(child, _own);
-                        foreach (GalleryToolbarActionContent label in _own)
-                            if (!label.ShowLabel) SetLabel(label, true);
                         child.Measure(unbounded);
-                        known = child.DesiredSize.Width;
+                        known = Math.Max(child.MinWidth + child.Margin.Left + child.Margin.Right,
+                            child.DesiredSize.Width - _own.Where(label => label.ShowLabel).Sum(label => label.LabelWidth));
                         child.SetValue(RowWidthProperty, known);
+                        child.SetValue(OptionalLabelWidthProperty, _own.Sum(label => label.LabelWidth));
                     }
                     _visible[i] = offered && !double.IsNaN(known);
                     _compact[i] = _visible[i] ? known : 0;
+                    _optionalLabels[i] = _visible[i] ? child.GetValue(OptionalLabelWidthProperty) : 0;
+                    fitOptionalIcons |= _optionalLabels[i] > 0;
                     continue;
                 }
                 child.Measure(unbounded);
@@ -267,18 +254,15 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
                     for (int slot = first; slot < _slots.Count; slot++)
                     {
                         _slotWidths.Add(_slots[slot].LabelWidth);
-                        _slotItems.Add(i);
                         if (_slots[slot].ShowLabel) compact -= _slots[slot].LabelWidth;
                     }
                 }
-                _compact[i] = child.IsVisible ? Math.Max(0, compact) : 0;
+                _compact[i] = child.IsVisible ? Math.Max(child.MinWidth + child.Margin.Left + child.Margin.Right, compact) : 0;
             }
-            if (_labels.Length < _slots.Count) _labels = new bool[Math.Max(_slots.Count, 8)];
-            if (KeepOptionalIcons)
-                ActionLabelPlan.ResolveKeepingIcons(count, _compact, _optional, _visible, _slotWidths, _slotItems,
-                    availableSize.Width, ItemGap, _labels, _parked);
-            else
-                ActionLabelPlan.Resolve(count, _compact, _optional, _visible, _slotWidths, availableSize.Width, ItemGap, _labels, _parked);
+            int labels = _slots.Count + count;
+            if (_labels.Length < labels) _labels = new bool[Math.Max(labels, 8)];
+            ActionLabelPlan.Resolve(count, _compact, _optional, _visible, _slotWidths, availableSize.Width, ItemGap,
+                _labels, _parked, fitOptionalIcons ? _optionalLabels : null);
 
             bool changed = false;
             for (int slot = 0; slot < _slots.Count; slot++)
@@ -292,10 +276,21 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
                 if (!_optional[i]) continue;
                 Control child = Children[i];
                 bool show = _visible[i] && !_parked[i];
-                if (child.IsVisible == show) continue;
-                if (show) child.IsVisible = true;
-                else Park(child);
-                changed = true;
+                if (child.IsVisible != show)
+                {
+                    if (show) child.IsVisible = true;
+                    else Park(child);
+                    projectionChanged = changed = true;
+                }
+                if (!show) continue;
+                _own.Clear();
+                CollectLabels(child, _own);
+                foreach (GalleryToolbarActionContent label in _own)
+                {
+                    if (label.ShowLabel == _labels[_slots.Count + i]) continue;
+                    SetLabel(label, _labels[_slots.Count + i]);
+                    changed = true;
+                }
             }
             if (!changed) break;
         }
@@ -309,6 +304,7 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
             width += child.DesiredSize.Width + (shown++ > 0 ? ItemGap : 0);
             height = Math.Max(height, child.DesiredSize.Height);
         }
+        if (projectionChanged) ProjectionChanged?.Invoke(this, EventArgs.Empty);
         return new Size(width, height);
     }
 
@@ -335,43 +331,6 @@ public static class ActionLabelPlan
     // Layout rounding: a row that fits to the half pixel fits.
     private const double Tolerance = 0.5;
 
-    internal static void ResolveKeepingIcons(int count, double[] compact, bool[] optional, bool[] visible,
-        IReadOnlyList<double> labelWidths, IReadOnlyList<int> labelItems, double available, double gap, bool[] labels, bool[] parked)
-    {
-        double used = 0;
-        int standing = 0;
-        for (int i = 0; i < count; i++)
-        {
-            parked[i] = false;
-            if (visible[i] && !optional[i]) used += compact[i] + (standing++ > 0 ? gap : 0);
-        }
-
-        bool spilling = false;
-        for (int i = 0; i < count; i++)
-        {
-            if (!visible[i] || !optional[i]) continue;
-            double width = compact[i] + (standing > 0 ? gap : 0);
-            if (spilling || used + width > available + Tolerance)
-            {
-                parked[i] = true;
-                spilling = true;
-                continue;
-            }
-            used += width;
-            standing++;
-        }
-
-        bool allLabels = true;
-        for (int i = 0; i < labelWidths.Count; i++)
-        {
-            labels[i] = false;
-            if (parked[labelItems[i]]) continue;
-            allLabels = allLabels && used + labelWidths[i] <= available + Tolerance;
-            labels[i] = allLabels;
-            if (allLabels) used += labelWidths[i];
-        }
-    }
-
     /// <summary>
     /// <paramref name="compact"/> is each item's width without labels (for an optional item its full width with label),
     /// <paramref name="labelWidths"/> the extra width of each label of the visible standing items in row order.
@@ -382,7 +341,7 @@ public static class ActionLabelPlan
     /// An unbounded width shows everything.
     /// </summary>
     public static void Resolve(int count, double[] compact, bool[] optional, bool[] visible, IReadOnlyList<double> labelWidths,
-        double available, double gap, bool[] labels, bool[] parked)
+        double available, double gap, bool[] labels, bool[] parked, double[]? optionalLabels = null)
     {
         bool unbounded = double.IsPositiveInfinity(available);
         double used = 0;
@@ -392,19 +351,41 @@ public static class ActionLabelPlan
             if (!visible[i] || optional[i]) continue;
             used += compact[i] + (standing++ > 0 ? gap : 0);
         }
+        if (optionalLabels != null)
+        {
+            // Fit every optional icon that has room, in row order, before spending surplus on labels.
+            for (int i = 0; i < count; i++)
+            {
+                double cost = compact[i] + (standing > 0 ? gap : 0);
+                parked[i] = visible[i] && optional[i] && used + cost > available + Tolerance;
+                if (!visible[i] || !optional[i] || parked[i]) continue;
+                used += cost;
+                standing++;
+            }
+        }
         bool allLabels = true;
         for (int slot = 0; slot < labelWidths.Count; slot++)
         {
-            bool fits = allLabels && (unbounded || used + labelWidths[slot] <= available + Tolerance);
+            bool fits = (allLabels || optionalLabels != null) && (unbounded || used + labelWidths[slot] <= available + Tolerance);
             labels[slot] = fits;
             if (fits) used += labelWidths[slot];
             else allLabels = false;
+        }
+        if (optionalLabels != null)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                bool fits = visible[i] && optional[i] && !parked[i] && used + optionalLabels[i] <= available + Tolerance;
+                labels[labelWidths.Count + i] = fits;
+                if (fits) used += optionalLabels[i];
+            }
+            return;
         }
 
         // The optional items race for the room the standing ones left, by the toolbars' tail rule: in order, and what does not fit
         // (along with every later optional item) stays under "More", without allocating scratch arrays.
         double room = unbounded ? double.PositiveInfinity : available - used + Tolerance;
-        double required = 0;
+        double optionalWidth = 0;
         bool lead = standing > 0;
         bool spilling = !allLabels;
         for (int i = 0; i < count; i++)
@@ -412,8 +393,8 @@ public static class ActionLabelPlan
             if (!visible[i] || !optional[i]) { parked[i] = false; continue; }
             double width = compact[i] + (lead ? gap : 0);
             lead = true;
-            if (spilling || required + width > room) { parked[i] = true; spilling = true; }
-            else { parked[i] = false; required += width; }
+            if (spilling || optionalWidth + width > room) { parked[i] = true; spilling = true; }
+            else { parked[i] = false; optionalWidth += width; }
         }
     }
 }

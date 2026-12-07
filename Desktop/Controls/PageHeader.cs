@@ -233,7 +233,9 @@ public sealed class PageHeader : Grid
         double room = Math.Max(0, constraint.Width - moreSize.Width - gaps);
         // Reserve room from the parent's width before measuring actions. Neither
         // the trimmed context nor the toolbar's own overflow can change this slot.
-        actions?.Measure(new Size(ToolbarActionsRoom(constraint.Width, moreSize.Width, context != null, more != null), constraint.Height));
+        context?.Measure(new Size(double.PositiveInfinity, constraint.Height));
+        actions?.Measure(new Size(ToolbarActionsRoom(constraint.Width, moreSize.Width, context != null, more != null,
+            context?.DesiredSize.Width ?? 0), constraint.Height));
         Size actionsSize = actions?.DesiredSize ?? default;
         context?.Measure(new Size(Math.Max(0, room - actionsSize.Width), constraint.Height));
         Size contextSize = context?.DesiredSize ?? default;
@@ -241,11 +243,12 @@ public sealed class PageHeader : Grid
             Math.Max(contextSize.Height, Math.Max(actionsSize.Height, moreSize.Height)));
     }
 
-    internal double ToolbarActionsRoom(double width, double moreWidth, bool hasContext = true, bool hasMore = true)
+    internal double ToolbarActionsRoom(double width, double moreWidth, bool hasContext = true, bool hasMore = true,
+        double contextWidth = double.PositiveInfinity)
     {
         double gaps = (hasContext ? Spacing : 0) + (hasMore ? ActionToolBarPanel.ItemGap : 0);
         double room = Math.Max(0, width - moreWidth - gaps);
-        double context = hasContext ? Math.Min(ToolbarContextRoom, room / 6) : 0;
+        double context = hasContext ? Math.Min(contextWidth, Math.Min(ToolbarContextRoom, room / 6)) : 0;
         return room - context;
     }
 

@@ -582,9 +582,9 @@ internal static class ReaderToolbarChecks
                 string Describe() => $"{view} at {width} DIP, toolbar {bar.Bounds.Width:0.##} DIP";
                 Require(OnBar(bar, find) && OnBar(bar, thread) && (OnBar(bar, gallery) || bar.LabelTier == 4 && UnderMore(bar, gallery)),
                     "A core action is missing at " + Describe());
-                Require(thread.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>()
-                    .Any(chevron => chevron.IsEffectivelyVisible && WorkspaceIcons.KeyOf(chevron) == WorkspaceIcons.ChevronDown
-                        && chevron.Bounds.Size == new Size(12, 12)),
+                Require(thread.GetVisualDescendants().OfType<IconGlyph>()
+                    .Any(chevron => chevron.IsEffectivelyVisible && chevron.Role == WorkspaceIcons.ChevronDown
+                        && chevron.Bounds.Size == new Size(WorkspaceMetrics.ChevronNormal, WorkspaceMetrics.ChevronNormal)),
                     "The Thread menu lost its chevron at " + Describe());
                 Require(moved.All(name => ActionToolBar.GetOmitted(Named(page, name)) && !UnderMore(bar, Named(page, name))),
                     "A grouped action still competes with the Thread menu at " + Describe());
@@ -595,7 +595,8 @@ internal static class ReaderToolbarChecks
                 Require(inline.All(item => item.Bounds.Width > 0 && item.Bounds.Left >= -0.5 && item.Bounds.Right <= panel.Bounds.Width + 0.5),
                     "A visible control is clipped at " + Describe());
                 if (width == 1280 || width == 1920)
-                    Require(!find.Classes.Contains(ToolbarBarPresenter.IconsOnlyClass) && !thread.Classes.Contains(ToolbarBarPresenter.IconsOnlyClass),
+                    Require(new[] { find, thread }.All(button => button.GetVisualDescendants().OfType<IconLabel>()
+                            .Any(content => content.Label.IsEffectivelyVisible)),
                         "Find and Thread lack their labels at " + Describe());
                 if (width == 800)
                 {

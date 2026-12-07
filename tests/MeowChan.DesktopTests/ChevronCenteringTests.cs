@@ -27,6 +27,27 @@ namespace MeowChan.DesktopTests;
 public sealed class ChevronCenteringTests
 {
     [Theory, InlineData(1), InlineData(1.5), InlineData(2)]
+    public void TheReaderThreadButtonCentersTheChevronInkInItsActualButton(double scaling) =>
+        SavedMediaReaderTests.Run((page, window) =>
+        {
+            FontManager.Current.AddFontCollection(new Avalonia.Fonts.Inter.InterFontCollection());
+            page.FindControl<TabControl>("ArchiveContentTabs")!.SelectedIndex = 0;
+            window.SetRenderScaling(scaling);
+            BooruReviewTestPlatform.Resize(window, 1280);
+            ContextGestures.Settle(window);
+
+            Button thread = page.FindControl<Button>("ReaderThreadOpen")!;
+            IconGlyph glyph = FindGlyph(thread);
+            Assert.Equal(WorkspaceIcons.ChevronDown, glyph.Role);
+            AssertCentered(window, glyph, WorkspaceMetrics.ChevronNormal);
+            var ink = CaptureInk(window, glyph, Bounds(glyph, window).Inflate(0.5));
+            Assert.InRange(Math.Abs(ink.Centroid.Y - Bounds(thread, window).Center.Y), 0, 0.75);
+            var text = Assert.Single(thread.GetVisualDescendants().OfType<IconLabel>()).Label;
+            double gap = Bounds(glyph, window).Left - Bounds(text, window).Right;
+            Assert.InRange(gap, WorkspaceMetrics.IconTextGap - 1 / scaling, WorkspaceMetrics.IconTextGap + 1 / scaling);
+        });
+
+    [Theory, InlineData(1), InlineData(1.5), InlineData(2)]
     public void ControlTemplatesRenderTheSameSlotsAtRestAndOnInteraction(double scaling) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter(overlayPopups: false);

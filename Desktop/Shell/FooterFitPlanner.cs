@@ -25,8 +25,8 @@ internal sealed record FooterFitResult(bool PagesIconOnly, bool SettingsIconOnly
 /// icons (with the tooltip and the accessible name of the command) before a page moves to More, so a narrow window keeps every
 /// page one click away. Pure: the window measures the widths and applies the result. The stages, each taken only while the footer
 /// still does not fit:
-/// 1. every page button as an icon; 2. pages move to More, the rightmost first (Downloads never leaves); 3. Settings as an icon;
-/// 4. Downloads as an icon; 5. More as an icon (its label stays longest, it is the way to everything that left).
+/// Page labels go first, then Settings, Downloads and More use icons as needed. Only then do pages move into More,
+/// starting at the end of the footer order. Downloads always stays inline.
 /// </summary>
 internal static class FooterFitPlanner
 {
@@ -66,12 +66,18 @@ internal static class FooterFitPlanner
         }
 
         if (Required() > available) pagesIcons = true;
-        // The rightmost page leaves first, so the pages the person put at the front stay longest.
-        for (int index = pages.Count - 1; index >= 0 && Required() > available; index--)
-            if (pages[index].Id != downloadsId) direct[index] = false;
         if (Required() > available) settingsIcon = true;
         if (Required() > available) downloadsIcon = true;
         if (Required() > available) moreIcon = true;
+        // The rightmost page leaves first, so the pages the person put at the front stay longest.
+        for (int index = pages.Count - 1; index >= 0 && Required() > available; index--)
+            if (pages[index].Id != downloadsId) direct[index] = false;
+        for (int index = 0; index < pages.Count; index++)
+        {
+            if (direct[index] || !pages[index].Available || !pages[index].Direct) continue;
+            direct[index] = true;
+            if (Required() > available) direct[index] = false;
+        }
         double required = Required();
         HashSet<string> moved = pages.Where((page, index) => page.Available && !direct[index] && page.Direct).Select(page => page.Id).ToHashSet();
         return new FooterFitResult(pagesIcons, settingsIcon, downloadsIcon, moreIcon, moved, required);

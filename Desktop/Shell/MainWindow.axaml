@@ -281,7 +281,7 @@
                                 </TabControl>
                                 <!-- Search and filters lead. Copy URLs, Columns and Details form the trailing group. -->
                                 <desktop:ActionToolBar x:Name="WorkspaceListActions" AutomationProperties.AutomationId="WorkspaceListActions" Grid.Column="1" PrioritizedOverflow="True"
-                                            AllowSingleOverflow="True" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                                            HorizontalAlignment="Stretch" VerticalAlignment="Center">
                                     <desktop:ActionToolBar.Styles>
                                         <Style Selector="Button:not(:in-overflow)">
                                             <Setter Property="Padding" Value="12,4" />
@@ -541,7 +541,7 @@
                                         </Border>
                                     </controls:ShrinkRowPanel>
                                 </StackPanel>
-                                <controls:ActionLabelRow x:Name="InspectorActionRow" KeepOptionalIcons="True"
+                                <controls:ActionLabelRow x:Name="InspectorActionRow"
                                                          AutomationProperties.AutomationId="InspectorActionRow">
                                     <Button x:Name="InspectorReadPosts" wv:WorkViewElement.Id="downloads.inspector.local-actions"
                                             Classes="ghost detail-action" controls:ActionLabelRow.Optional="True" Click="OnInspectorReadPosts" />

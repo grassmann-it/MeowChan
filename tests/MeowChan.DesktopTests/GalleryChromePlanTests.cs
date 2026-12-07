@@ -327,17 +327,17 @@ public sealed class GalleryChromePlanTests
     }
 
     [Theory]
-    [InlineData(800, false, false)]
-    [InlineData(1280, true, false)]
-    [InlineData(1920, true, true)]
-    public void DestinationsKeepPriorityOverZoomAndThePanelKeepsItsSlot(double width, bool collection, bool zoom)
+    [InlineData(800, false)]
+    [InlineData(1280, false)]
+    [InlineData(1920, true)]
+    public void CollectionIsOfferedAtEveryWidthAndDestinationsKeepPriorityOverZoom(double width, bool zoom)
     {
         GalleryChromePlan plan = Plan(Input(view: WorkView.Advanced, width: width) with
         {
             HasDestinations = true, SlideshowActive = true, SlideshowRunning = true
         });
         Assert.True(plan.More && plan.Nav && plan.PanelToggle && plan.Slideshow);
-        Assert.Equal(collection, plan.CollectionOnBar);
+        Assert.True(plan.CollectionOffered);
         Assert.Equal(zoom, plan.Zoom && plan.ActualSize);
     }
 

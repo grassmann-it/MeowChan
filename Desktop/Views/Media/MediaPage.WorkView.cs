@@ -221,11 +221,6 @@ public sealed partial class MediaPage
         FitViewTools();
         FitTitleActions();
         List<Control> headerItems = HeaderOverflow();
-        if (headerItems.Count == 1 && !_openingHeaderMenu)
-        {
-            headerItems[0].IsVisible = true;
-            headerItems.Clear();
-        }
         UpdateMore(_more, headerItems);
         RestoreHeaderFocus(headerFocus, headerItems, headerFocusMethod);
         // Filter fields.

@@ -97,10 +97,9 @@ public sealed partial class MediaPage
         _selectionEnd.SizeChanged += (_, e) => { if (e.WidthChanged) FitSelectionLine(); };
         // The displaced command owns a return path only while focus stays on More.
         _selMore.LostFocus += (_, _) => _selectionOverflowFocus = null;
-        var showActionLabels = this.GetObservable(ShowSelectionActionLabelsProperty);
-        CommandBindings.ShowIconBeforeText(_selQueue, CommandCatalog.Get("media.queue.add").Icon, showLabel: showActionLabels);
-        CommandBindings.ShowIconBeforeText(_selGallery, CommandCatalog.Get("gallery.open").Icon, showLabel: showActionLabels);
-        CommandBindings.ShowIconBeforeText(_selTrash, "trash-2", showLabel: showActionLabels);
+        CommandBindings.ShowIconBeforeText(_selQueue, CommandCatalog.Get("media.queue.add").Icon);
+        CommandBindings.ShowIconBeforeText(_selGallery, CommandCatalog.Get("gallery.open").Icon);
+        CommandBindings.ShowIconBeforeText(_selTrash, "trash-2");
         CommandBindings.EnsureIconBeforeText(_selSimilar, CommandCatalog.Get(PhotoSimilarityMenu.CommandId).Icon);
         ToolTip.SetShowOnDisabled(_selSimilar, true);
         AutomationProperties.SetAutomationId(_selSimilar, _selSimilar.Name);
@@ -334,7 +333,7 @@ public sealed partial class MediaPage
         string tagLabel = CommandCatalog.Label(tagCommand);
         string tagIcon = CommandCatalog.Get(tagCommand).Icon;
         if (IconButtons.KeyOf(_selTag) != tagIcon)
-            CommandBindings.ShowIconBeforeText(_selTag, tagIcon, showLabel: this.GetObservable(ShowSelectionActionLabelsProperty));
+            CommandBindings.ShowIconBeforeText(_selTag, tagIcon);
         string galleryLabel = Texts.T(count == 1 ? "media.selection.openGallery" : "media.selection.gallery");
         _selTag.Content = tagLabel;
         _selGallery.Content = galleryLabel;

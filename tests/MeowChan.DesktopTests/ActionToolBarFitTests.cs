@@ -223,6 +223,7 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
             Assert.Same(omitted, Assert.Single(bar.OmittedHost.Children));
 
             ToolBar.SetOverflowMode(columns, OverflowMode.Always);
+            columns.SetValue(ActionToolBar.PreferOverflowProperty, false);
             window.UpdateLayout();
             Assert.Equal(new Control[] { columns, fixedAction }, bar.OverflowHost.Children);
 

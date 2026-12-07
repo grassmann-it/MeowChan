@@ -392,7 +392,7 @@ public static class CommandBindings
     /// content (a button of <see cref="ApplyLabeled"/>) is not templated.
     /// </summary>
     internal static void ShowIconBeforeText(ContentControl control, string icon, int size = 16, bool closeWhenChecked = false,
-        IObservable<bool>? showLabel = null, bool wrapLabel = false)
+        IObservable<bool>? showLabel = null, bool wrapLabel = false, bool opensMenu = false)
     {
         if (control is Button button) MeowChan.Desktop.Controls.IconButtons.Record(button, icon);
         control.ContentTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((content, _) =>
@@ -401,10 +401,10 @@ public static class CommandBindings
             if (showLabel != null) text.Bind(Visual.IsVisibleProperty, showLabel);
             Control visual = ButtonIcon(icon, size, text, byKey: true);
             // The close glyph is a second slot while the toggle's tool is open.
-            IconGlyph? close = null;
+            IconGlyph? trailing = opensMenu ? WorkspaceIcons.CreateChevron() : null;
             if (closeWhenChecked)
             {
-                close = WorkspaceIcons.Create(WorkspaceIcons.CloseSmall);
+                IconGlyph close = WorkspaceIcons.Create(WorkspaceIcons.CloseSmall);
                 close.Name = "ToolActiveClose";
                 Avalonia.Controls.Primitives.ToggleButton owner = (Avalonia.Controls.Primitives.ToggleButton)control;
                 close.IsVisible = owner.IsChecked == true;
@@ -416,8 +416,9 @@ public static class CommandBindings
                     else owner.PropertyChanged -= Follow;
                 }
                 owner.PropertyChanged += Follow;
+                trailing = close;
             }
-            return new IconLabel(visual, text, wrap: wrapLabel, trailingIcon: close);
+            return new IconLabel(visual, text, wrap: wrapLabel, trailingIcon: trailing);
         });
     }
 

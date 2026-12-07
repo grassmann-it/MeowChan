@@ -46,7 +46,7 @@ internal sealed partial class GalleryViewer
         bool eligible = !_terminalRetirement && AlbumDragKey(_entry) != null;
         _albumDragSource.IsVisible = eligible && AddGalleryEntryToAlbum != null;
         _collectionAvailable = eligible && CheckGalleryEntryInCollection != null;
-        _toolbar.OfferOptionalAction(_collectionAvailable && BuildChromePlan().CollectionOnBar);
+        _toolbar.OfferOptionalAction(_collectionAvailable && BuildChromePlan().CollectionOffered);
         _collectionMenuSource.IsVisible = _collectionAvailable && !_collectionDragSource.IsVisible;
     }
 

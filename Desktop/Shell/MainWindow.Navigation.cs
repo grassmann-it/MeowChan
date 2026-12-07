@@ -743,10 +743,7 @@ public partial class MainWindow
             double modeWidth = modes.DesiredSize.Width;
             // A page the layout or work view moved to More needs the More button; one that is unavailable does not.
             bool NeedsMore() => destinations.Where((destination, index) => destination.Available && !direct[index]).Any();
-            // QW-A (review 15.11.2026, item 6): every page button is icon and text; when that does not fit the page buttons become icons (tooltip
-            // and accessible name stay the command's) before a page moves to More, then Settings, Downloads and More lose their text, in this
-            // order (FooterFitPlanner). The rightmost page leaves first, so the buttons the person put at the front stay longest (with the
-            // default layout this is the order Status, Plugins, Rules, Booru, Tagging, Media, Archive: MainPageOrder.OverflowOrder).
+            // FooterFitPlanner measures both presentations before moving pages into More. The visible order is the user's order.
             static double IconOnlyWidth(Button button) => Math.Max(button.MinWidth, 16 + button.Padding.Left + button.Padding.Right
                 + button.BorderThickness.Left + button.BorderThickness.Right);
             FooterFitButton[] fitPages = destinations.Select((destination, index) => new FooterFitButton(destination.Id,

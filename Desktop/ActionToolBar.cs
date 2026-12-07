@@ -16,6 +16,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Theming;
+using MeowChan.Desktop.WorkViews;
 using Ursa.Controls;
 
 namespace MeowChan.Desktop;
@@ -71,10 +72,18 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     }
 
     /// <summary>Extra space an action needs to return from width-driven overflow. In DIPs.</summary>
-    public double OverflowHysteresis { get; set; }
-
-    /// <summary>Keep the overflow menu reachable when only one action moves into it.</summary>
-    public bool AllowSingleOverflow { get; set; }
+    public double OverflowHysteresis
+    {
+        get => _overflowHysteresis;
+        set
+        {
+            double margin = double.IsNaN(value) ? 0 : Math.Clamp(value, 0, ToolbarLabelTiers.LabelReturnRoom);
+            if (_overflowHysteresis == margin) return;
+            _overflowHysteresis = margin;
+            DirectHost?.InvalidateMeasure();
+        }
+    }
+    private double _overflowHysteresis;
 
     /// <summary>The keep-visible rank of an AsNeeded item on a <see cref="PrioritizedOverflow"/> toolbar (WorkViewEntry.OverflowOrder).</summary>
     public static readonly AttachedProperty<int> OverflowPriorityProperty =
@@ -139,6 +148,8 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         HorizontalAlignment = HorizontalAlignment.Stretch;
         ItemsPanel = new FuncTemplate<Panel?>(() => new ActionToolBarPanel());
         Template = ChromeTemplate;
+        ActualThemeVariantChanged += (_, _) => InvalidateLabelWidths();
+        MeowChan.Desktop.Theming.ThemeRuntime.FollowApplied(this, InvalidateLabelWidths);
         // ItemsSourceView raises CollectionChanged before its generator's internal
         // PostCollectionChanged. Restore the generated index order for that handoff.
         Items.CollectionChanged += OnActionItemsChanged;
@@ -175,8 +186,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             });
         PrioritizedOverflowProperty.Changed.AddClassHandler<ActionToolBar>((toolbar, _) =>
         {
-            toolbar.DirectHost?.InvalidateMeasure();
-            toolbar.InvalidateMeasure();
+            toolbar.InvalidateLabelWidths();
         });
     }
 
@@ -276,14 +286,11 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         }
         base.OnApplyTemplate(e);
         // Use the full slot when arranging right-docked items and joined segments.
-        if (UsesLabelTiers) DirectHost = null;
+        DirectHost = null;
         foreach (ItemsPresenter presenter in this.GetVisualDescendants().OfType<ItemsPresenter>()
             .Where(presenter => ReferenceEquals(presenter.TemplatedParent, this)).ToArray())
         {
             presenter.HorizontalAlignment = HorizontalAlignment.Stretch;
-            if (!UsesLabelTiers) continue;
-            presenter.ApplyTemplate();
-            DirectHost = presenter.GetVisualChildren().OfType<ActionToolBarPanel>().FirstOrDefault();
         }
         OverflowHost = e.NameScope.Find<Panel>(PART_OverflowPanel);
         More = e.NameScope.Find<ToggleButton>("button");
@@ -291,7 +298,11 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         if (More != null) More.Margin = MoreMargin(More.Margin);
         // A4 (P53 polish C, rule 2.3): one overflow sign in the whole app, the horizontal "…" every other More button draws,
         // instead of the template's vertical "⋮".
-        if (More != null) More.Content = MeowChan.Desktop.Controls.WorkspaceIcons.Create(MeowChan.Desktop.Controls.WorkspaceIcons.More);
+        if (More != null)
+        {
+            More.Content = WorkspaceIcons.Create(WorkspaceIcons.More);
+            More.ApplyStyling();
+        }
         if (More?.Parent is Panel panel) _popup = panel.Children.OfType<Popup>().FirstOrDefault();
         if (_popup != null) { _popup.Opened += OnPopupOpened; }
         if (OverflowHost != null)
@@ -310,7 +321,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     {
         // A stale activation (including automation) must not open an empty popup,
         // even before the next layout pass can consume the invalidated projection.
-        if (More?.IsChecked == true && !HasOverflow(_overflowCount)) SetOverflow(0);
+        if (More?.IsChecked == true && _overflowCount == 0) SetOverflow(0);
     }
 
     private ToggleButton? _labelledMore;
@@ -377,6 +388,9 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             || (mode == OverflowMode.AsNeeded && item.Classes.Contains("primary"));
     }
 
+    internal static bool IsExplicitMenuAction(Control item) => WorkViewElement.GetId(item) is { } id
+        && ToolbarCustomization.IsForcedMenu(ToolbarCustomization.Current, id);
+
     /// <summary>
     /// UIX-11: minimum single-row width needed beside a <see cref="Controls.PageHeader"/> title without mutating overflow state:
     /// required-inline visible items plus the "More" slot whenever another visible item can overflow.
@@ -393,6 +407,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         double width = 0;
         Control? previous = null;
         int overflowable = 0;
+        int singleIndex = -1;
         Control? single = null;
         bool hasVisible = false;
         for (int i = 0; i < items.Length; i++)
@@ -403,22 +418,23 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             if (IsRequiredInline(item))
             {
                 item.Measure(unbounded);
-                width += ActionToolBarPanel.LeadingGap(previous, item) + ActionToolBarPanel.DecisionWidth(item);
+                width += ActionToolBarPanel.LeadingGap(previous, item) + CompactDecisionWidth(i, item);
                 previous = item;
             }
             else
             {
                 overflowable++;
                 single = item;
+                singleIndex = i;
             }
         }
         if (!hasVisible) return 0;
-        if (overflowable == 1 && !AllowSingleOverflow && single is { } action)
+        if (overflowable == 1 && single is { } action && !IsExplicitMenuAction(action))
         {
             action.Measure(unbounded);
-            width += ActionToolBarPanel.LeadingGap(previous, action) + ActionToolBarPanel.DecisionWidth(action);
+            width += ActionToolBarPanel.LeadingGap(previous, action) + CompactDecisionWidth(singleIndex, action);
         }
-        else if (HasOverflow(overflowable))
+        else if (overflowable > 0)
         {
             double more = MoreWidth();
             if (previous == null) more = Math.Max(0, more - ActionToolBarPanel.ItemGap);
@@ -428,8 +444,6 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     }
 
     private bool _overflowShown;
-    private bool HasOverflow(int count) => count >= (AllowSingleOverflow ? 1 : 2);
-
     /// <summary>
     /// How many eligible actions the panel projects into "More" after visibility/context filtering and view omission.
     /// Disabled actions remain entries under the existing explanatory-state policy. Zero entries hides the affordance
@@ -437,7 +451,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     /// </summary>
     internal void SetOverflow(int count)
     {
-        bool hasItems = HasOverflow(count);
+        bool hasItems = count > 0;
         ToggleButton? more = More;
         bool leavingMore = !hasItems && more != null && (more.IsChecked == true || more.IsKeyboardFocusWithin);
         Control? focusTarget = null;
@@ -599,32 +613,31 @@ public sealed class ActionToolBarPanel : StackPanel
     private readonly List<Control> _shown = new();
     private double[] _stretched = Array.Empty<double>();
     // Scratch buffers of one measure pass, reused so a pass allocates nothing.
-    private double[] _widths = Array.Empty<double>();
     private OverflowMode[] _modes = Array.Empty<OverflowMode>();
     private bool[] _visible = Array.Empty<bool>();
     private bool[] _overflowed = Array.Empty<bool>();
     private int[] _priorities = Array.Empty<int>();
     private int[] _order = Array.Empty<int>();
     private double[] _itemWidths = Array.Empty<double>();
-    private double[] _gaps = Array.Empty<double>();
     private int[] _groups = Array.Empty<int>();
     private bool[] _segments = Array.Empty<bool>();
-    private bool[] _previous = Array.Empty<bool>();
     private bool[] _preferred = Array.Empty<bool>();
+    private bool[] _returning = Array.Empty<bool>();
     private bool[] _ends = Array.Empty<bool>();
-    private bool _hasPreferredOverflow;
     private bool _needsArrangedProjection;
     private bool _hasLabelProjection;
     private double _labelDesiredWidth;
+    private double _measuredSlot;
+    private double _projectedWidth;
     internal int MeasurePassCount { get; private set; }
 
     private void EnsureScratch(int count)
     {
-        if (_widths.Length >= count) return;
+        if (_itemWidths.Length >= count) return;
         int size = Math.Max(count, 8);
-        _widths = new double[size]; _modes = new OverflowMode[size]; _visible = new bool[size];
-        _overflowed = new bool[size]; _preferred = new bool[size]; _priorities = new int[size]; _order = new int[size];
-        _itemWidths = new double[size]; _gaps = new double[size]; _groups = new int[size]; _segments = new bool[size]; _previous = new bool[size];
+        _modes = new OverflowMode[size]; _visible = new bool[size];
+        _overflowed = new bool[size]; _preferred = new bool[size]; _returning = new bool[size]; _priorities = new int[size]; _order = new int[size];
+        _itemWidths = new double[size]; _groups = new int[size]; _segments = new bool[size];
     }
 
     private static bool IsSegment(Control item) => item.Classes.Contains(SegmentClass);
@@ -719,8 +732,15 @@ public sealed class ActionToolBarPanel : StackPanel
     {
         if (Owner is not { } owner) return;
         int count = 0;
+        Control? remaining = null;
         foreach (Control item in owner.GeneratedItems)
-            if (_overflow.Contains(item) && item.IsVisible && !ActionToolBar.IsOmitted(item)) count++;
+        {
+            if (!_overflow.Contains(item) || !item.IsVisible || ActionToolBar.IsOmitted(item)) continue;
+            remaining = item;
+            count++;
+        }
+        if (count == 1 && remaining is { } single && ToolBar.GetOverflowMode(single) == OverflowMode.Always
+            && !single.GetValue(ActionToolBar.PreferOverflowProperty) && !ActionToolBar.IsExplicitMenuAction(single)) count = 0;
         owner.SetOverflow(count);
     }
 
@@ -730,9 +750,10 @@ public sealed class ActionToolBarPanel : StackPanel
         if (owner == null) return base.MeasureOverride(availableSize);
         MeasurePassCount++;
         owner.DirectHost = this;
-        if (owner.UsesLabelTiers)
+        _measuredSlot = availableSize.Width;
+        _hasLabelProjection = owner.PrepareLabelProjection(this, availableSize.Width);
+        if (_hasLabelProjection)
         {
-            if (!_hasLabelProjection) PrepareTieredActions(owner);
             double tierHeight = 0;
             foreach (Control item in owner.GeneratedItems)
             {
@@ -740,14 +761,13 @@ public sealed class ActionToolBarPanel : StackPanel
                 item.Measure(Size.Infinity);
                 tierHeight = Math.Max(tierHeight, item.DesiredSize.Height);
             }
-            return new Size(_labelDesiredWidth, tierHeight);
+            _projectedWidth = _labelDesiredWidth;
+            return new Size(_projectedWidth, tierHeight);
         }
         Control[] items = owner.GeneratedItems;
         int count = items.Length;
         EnsureScratch(count);
         Size unbounded = new(double.PositiveInfinity, double.PositiveInfinity);
-        bool prioritized = owner.PrioritizedOverflow;
-        _hasPreferredOverflow = false;
         double height = 0;
         for (int i = 0; i < count; i++)
         {
@@ -758,24 +778,13 @@ public sealed class ActionToolBarPanel : StackPanel
             _visible[i] = visible;
             if (visible) height = Math.Max(height, item.DesiredSize.Height);
             _itemWidths[i] = visible ? DecisionWidth(item) : 0;
-            // The header probe and the real placement must agree. Treat a required-inline primary like Never for this
-            // layout pass only; its attached mode stays AsNeeded so a later work-view reduction can still set Always.
-            _modes[i] = ActionToolBar.IsRequiredInline(item) ? OverflowMode.Never : ToolBar.GetOverflowMode(item);
-            // Keep a width-overflowed action in More until there is room for it and the reentry margin.
-            bool heldForWidth = visible && owner.OverflowHysteresis > 0 && _modes[i] == OverflowMode.AsNeeded && _overflow.Contains(item);
-            if (heldForWidth) _modes[i] = OverflowMode.Always;
-            _preferred[i] = visible && _modes[i] == OverflowMode.Always
-                && (heldForWidth || item.GetValue(ActionToolBar.PreferOverflowProperty));
-            _hasPreferredOverflow |= _preferred[i];
-            _groups[i] = ActionToolBar.GetGroup(item);
-            _segments[i] = IsSegment(item);
-            if (prioritized) _priorities[i] = ActionToolBar.GetOverflowPriority(item);
         }
+        LoadPlacement(owner, items, owner.OverflowHysteresis);
         // Auto columns and PageHeader can ask for natural size before assigning a real slot. Their probe must not close
         // an open popup or move the keyboard. Arrange supplies the width if no finite measure follows.
         _needsArrangedProjection = double.IsPositiveInfinity(availableSize.Width);
-        double width = LayoutActions(owner, items, availableSize.Width, commit: !_needsArrangedProjection);
-        return new Size(width, height);
+        _projectedWidth = LayoutActions(owner, items, availableSize.Width, owner.OverflowHysteresis, commit: !_needsArrangedProjection);
+        return new Size(_projectedWidth, height);
     }
 
     internal void PrepareTieredActions(ActionToolBar owner)
@@ -783,114 +792,67 @@ public sealed class ActionToolBarPanel : StackPanel
         Control[] items = owner.GeneratedItems;
         int count = items.Length;
         EnsureScratch(count);
-        _hasLabelProjection = true;
-        int menuCount = 0, returning = 0;
         for (int i = 0; i < count; i++)
         {
             Control item = items[i];
             _visible[i] = item.IsVisible && !ActionToolBar.IsOmitted(item);
-            _modes[i] = ActionToolBar.IsRequiredInline(item) ? OverflowMode.Never : ToolBar.GetOverflowMode(item);
             _itemWidths[i] = owner.TierDecisionWidth(i);
-            _groups[i] = ActionToolBar.GetGroup(item);
-            _segments[i] = IsSegment(item);
-            _priorities[i] = ActionToolBar.GetOverflowPriority(item);
-            _overflowed[i] = _visible[i] && _modes[i] == OverflowMode.Always;
-            _previous[i] = _visible[i] && _modes[i] == OverflowMode.AsNeeded && _overflow.Contains(item);
-            if (_overflowed[i]) menuCount++;
-            if (_previous[i]) returning++;
-            _order[i] = i;
         }
-
-        _labelDesiredWidth = ActionOverflowLayout.BarWidth(count, _itemWidths, _groups, _segments, _visible, _overflowed);
-        if (!double.IsFinite(owner.LabelDecisionWidth)) return;
-        if (owner.PrioritizedOverflow) ActionOverflowLayout.SortByPriority(count, _priorities, _order);
-        if (owner.LabelTier == owner.LabelNeeds.Count)
-        {
-            // Start with all eligible tools and remove the lowest-priority ones in order.
-            // Every candidate gets its actual group gaps and includes More only when needed.
-            for (int k = count - 1; k >= 0; k--)
-            {
-                double occupied = _labelDesiredWidth + (menuCount > 0 ? owner.LabelMoreWidth : 0);
-                if (occupied + (returning > 0 ? ToolbarLabelTiers.OverflowReturnRoom : 0) <= owner.LabelDecisionWidth) break;
-                int i = _order[k];
-                if (!_visible[i] || _modes[i] != OverflowMode.AsNeeded) continue;
-                _overflowed[i] = true;
-                menuCount++;
-                if (_previous[i]) returning--;
-                _labelDesiredWidth = ActionOverflowLayout.BarWidth(count, _itemWidths, _groups, _segments, _visible, _overflowed);
-            }
-        }
-        _labelDesiredWidth = ResolveSingleton(owner, items, _labelDesiredWidth, owner.LabelDecisionWidth, owner.LabelMoreWidth);
-        CommitProjection(owner, items);
+        double margin = Math.Max(owner.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom);
+        LoadPlacement(owner, items, margin);
+        _needsArrangedProjection = !double.IsFinite(owner.LabelDecisionWidth);
+        _labelDesiredWidth = LayoutActions(owner, items, owner.LabelDecisionWidth, margin, commit: !_needsArrangedProjection);
     }
 
-    private double LayoutActions(ActionToolBar owner, Control[] items, double directSlot, bool commit)
+    private void LoadPlacement(ActionToolBar owner, Control[] items, double reentryMargin)
+    {
+        for (int i = 0; i < items.Length; i++)
+        {
+            Control item = items[i];
+            OverflowMode mode = ActionToolBar.IsRequiredInline(item) ? OverflowMode.Never : ToolBar.GetOverflowMode(item);
+            _modes[i] = mode;
+            _preferred[i] = _visible[i] && mode == OverflowMode.Always && item.GetValue(ActionToolBar.PreferOverflowProperty);
+            _returning[i] = _visible[i] && reentryMargin > 0 && _overflow.Contains(item)
+                && (mode == OverflowMode.AsNeeded || _preferred[i]);
+            _groups[i] = ActionToolBar.GetGroup(item);
+            _segments[i] = IsSegment(item);
+            if (owner.PrioritizedOverflow) _priorities[i] = ActionToolBar.GetOverflowPriority(item);
+        }
+    }
+
+    private double LayoutActions(ActionToolBar owner, Control[] items, double available, double reentryMargin, bool commit)
     {
         int count = items.Length;
         // One measure of the More content per pass: it lives in another subtree and is measured mid-pass. It holds the gap before "More".
         double moreWidth = owner.MoreWidth();
-        double available = directSlot;
-        double? fullWidth = null;
-        if (_hasPreferredOverflow)
-        {
-            // First try all matching tools without reserving the toggle. Only genuinely fixed menu entries need its slot.
-            bool needsMenu = false;
-            for (int i = 0; i < count; i++)
-            {
-                _overflowed[i] = _visible[i] && _modes[i] == OverflowMode.Always && !_preferred[i];
-                needsMenu |= _overflowed[i];
-            }
-            double allWidth = ActionOverflowLayout.BarWidth(count, _itemWidths, _groups, _segments, _visible, _overflowed, _gaps);
-            if (allWidth + (needsMenu ? moreWidth : 0) + owner.OverflowHysteresis <= available)
-                fullWidth = allWidth;
-        }
-        if (fullWidth.HasValue)
-        {
-            for (int i = 0; i < count; i++) _order[i] = i;
-            if (owner.PrioritizedOverflow) ActionOverflowLayout.SortByPriority(count, _priorities, _order);
-        }
-        double width = fullWidth ?? ActionOverflowLayout.ResolveSpaced(count, _itemWidths, _groups, _segments, _modes, _visible,
-            available, moreWidth,
-            owner.PrioritizedOverflow ? _priorities : null, _overflowed, _gaps, _widths, _previous, _order,
-            _hasPreferredOverflow ? _preferred : null, owner.OverflowHysteresis);
-        width = ResolveSingleton(owner, items, width, available, moreWidth);
+        double width = ActionOverflowLayout.Fit(count, _itemWidths, _groups, _segments, _modes, _visible,
+            available, moreWidth, owner.PrioritizedOverflow ? _priorities : null,
+            _overflowed, _order, _preferred, _returning, reentryMargin);
+        width = ResolveMenuSlot(items, width, available, moreWidth);
         if (!commit) return width;
         CommitProjection(owner, items);
         return width;
     }
 
-    private double ResolveSingleton(ActionToolBar owner, Control[] items, double width, double available, double moreWidth)
+    private double ResolveMenuSlot(Control[] items, double width, double available, double moreWidth)
     {
         int single = -1;
         for (int i = 0; i < items.Length; i++)
         {
             if (!_overflowed[i]) continue;
-            if (single >= 0 || owner.AllowSingleOverflow) return width + moreWidth;
+            if (single >= 0) return width + ActionOverflowLayout.MenuSlot(true, width, moreWidth);
             single = i;
         }
         if (single < 0) return width;
-
-        _overflowed[single] = false;
-        // A popup row uses different styles. Reuse its last inline width during the projection.
-        double direct = ActionOverflowLayout.BarWidth(items.Length, _itemWidths, _groups, _segments, _visible, _overflowed);
-        bool returning = _overflow.Contains(items[single]) && ToolBar.GetOverflowMode(items[single]) == OverflowMode.AsNeeded;
-        double reentryRoom = owner.UsesLabelTiers ? ToolbarLabelTiers.OverflowReturnRoom : owner.OverflowHysteresis;
-        if (direct + (returning ? reentryRoom : 0) <= available) return direct;
-
-        // Keep both under More when removing a second action prevents an overflowing or premature return.
-        _overflowed[single] = true;
-        for (int k = items.Length - 1; k >= 0; k--)
+        // A lone policy menu entry can be shown directly if it fits. Explicit placements and width overflow stay in More.
+        if (_modes[single] == OverflowMode.Always && !_preferred[single] && !ActionToolBar.IsExplicitMenuAction(items[single]))
         {
-            int i = owner.PrioritizedOverflow ? _order[k] : k;
-            if (!_visible[i] || i == single || _segments[i] || ActionToolBar.IsRequiredInline(items[i])
-                || ToolBar.GetOverflowMode(items[i]) != OverflowMode.AsNeeded) continue;
-            _overflowed[i] = true;
-            double occupied = ActionOverflowLayout.BarWidth(items.Length, _itemWidths, _groups, _segments, _visible, _overflowed) + moreWidth;
-            if (occupied <= available) return occupied;
-            _overflowed[i] = false;
+            _overflowed[single] = false;
+            double direct = ActionOverflowLayout.BarWidth(items.Length, _itemWidths, _groups, _segments, _visible, _overflowed);
+            if (direct <= available) return direct;
+            _overflowed[single] = true;
         }
-        _overflowed[single] = false;
-        return direct;
+        return width + ActionOverflowLayout.MenuSlot(true, width, moreWidth);
     }
 
     private void CommitProjection(ActionToolBar owner, Control[] items)
@@ -914,7 +876,22 @@ public sealed class ActionToolBarPanel : StackPanel
         ActionToolBar? owner = Owner;
         if (owner?.OverflowHost is not Panel popup) return base.ArrangeOverride(finalSize);
         Control[] items = owner.GeneratedItems;
-        if (_needsArrangedProjection) LayoutActions(owner, items, finalSize.Width, commit: true);
+        if (_needsArrangedProjection || finalSize.Width > _measuredSlot + 0.5
+            || (finalSize.Width < _measuredSlot - 0.5 && finalSize.Width < _projectedWidth - 0.5))
+        {
+            _measuredSlot = finalSize.Width;
+            _needsArrangedProjection = false;
+            if (_hasLabelProjection)
+            {
+                owner.PrepareLabelProjection(this, finalSize.Width);
+                _projectedWidth = _labelDesiredWidth;
+            }
+            else
+            {
+                LoadPlacement(owner, items, owner.OverflowHysteresis);
+                _projectedWidth = LayoutActions(owner, items, finalSize.Width, owner.OverflowHysteresis, commit: true);
+            }
+        }
         int directIndex = 0, popupIndex = 0, omittedIndex = 0;
         foreach (Control item in items)
         {
@@ -947,8 +924,9 @@ public sealed class ActionToolBarPanel : StackPanel
         Control? last = null;
         foreach (Control child in _shown) { natural += LeadingGap(last, child) + child.DesiredSize.Width; last = child; }
         // Reserve the popup host inside the shared slot.
-        double moreWidth = owner.More?.IsVisible == true ? owner.MoreWidth() : 0;
-        ArrangedMoreWidth = moreWidth;
+        bool showMore = owner.More?.IsVisible == true;
+        ArrangedMoreWidth = showMore ? owner.MoreWidth() : 0;
+        double moreWidth = ActionOverflowLayout.MenuSlot(showMore, natural, ArrangedMoreWidth);
         double right = Math.Max(0, finalSize.Width - moreWidth);
         int stretchedCount = _shown.Count - run;
         if (run >= 0 && right > natural)
@@ -973,7 +951,7 @@ public sealed class ActionToolBarPanel : StackPanel
         double x = 0;
         // The chrome and the items presenter share an arrange slot. Insert the popup button
         // just before the view controls, or keep it at the edge for a bar without end items.
-        MoreOffset = right;
+        MoreOffset = showMore && _shown.Count == 0 ? right - ItemGap : right;
         Control? previous = null;
         for (int index = 0; index < _shown.Count; index++)
         {
@@ -1134,6 +1112,55 @@ public sealed class ActionToolBarPanel : StackPanel
 
 public static class ActionOverflowLayout
 {
+    internal static double MenuSlot(bool hasMenu, double directWidth, double moreWidth) => hasMenu
+        ? directWidth > 0 ? moreWidth : Math.Max(0, moreWidth - ActionToolBarPanel.ItemGap)
+        : 0;
+
+    // Fit only against the resulting inline row, including its actual gaps. Rank determines who tries first,
+    // and a wide action that cannot use the remaining room leaves it available to later actions.
+    internal static double Fit(int count, double[] widths, int[] groups, bool[] segments, OverflowMode[] modes,
+        bool[] visible, double available, double moreWidth, int[]? priorities, bool[] overflow, int[] order,
+        bool[] preferred, bool[] returning, double reentryMargin)
+    {
+        bool needsMenu = false, hasReturning = false;
+        for (int i = 0; i < count; i++)
+        {
+            order[i] = i;
+            overflow[i] = visible[i] && modes[i] == OverflowMode.Always && !preferred[i];
+            needsMenu |= overflow[i];
+            hasReturning |= returning[i];
+        }
+        if (priorities != null) SortByPriority(count, priorities, order);
+        double direct = BarWidth(count, widths, groups, segments, visible, overflow);
+        if (direct + MenuSlot(needsMenu, direct, moreWidth) + (hasReturning ? reentryMargin : 0) <= available) return direct;
+
+        for (int i = 0; i < count; i++) overflow[i] = visible[i] && modes[i] != OverflowMode.Never;
+        Place(false);
+        Place(true);
+        return BarWidth(count, widths, groups, segments, visible, overflow);
+
+        void Place(bool soft)
+        {
+            for (int k = 0; k < count; k++)
+            {
+                int i = order[k];
+                if (!overflow[i] || (soft ? !preferred[i] : modes[i] != OverflowMode.AsNeeded)) continue;
+                int start = UnitStart(i, groups, segments, modes, visible, preferred);
+                int end = UnitEnd(i, count, groups, segments, modes, visible, preferred);
+                SetUnit(start, end, visible, overflow, false);
+                double occupied = BarWidth(count, widths, groups, segments, visible, overflow);
+                bool remaining = false, restores = false;
+                for (int j = 0; j < count; j++)
+                {
+                    remaining |= overflow[j];
+                    restores |= j >= start && j <= end && returning[j];
+                }
+                if (occupied + MenuSlot(remaining, occupied, moreWidth) + (restores ? reentryMargin : 0) > available)
+                    SetUnit(start, end, visible, overflow, true);
+            }
+        }
+    }
+
     /// <summary>
     /// Which items go into "More". Never items always stay, Always items always move; AsNeeded items take the remaining
     /// width in item order, or by ascending <paramref name="priorities"/> (ties in item order) when given. The first one

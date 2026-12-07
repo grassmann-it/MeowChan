@@ -74,7 +74,11 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
                 _showOptionalAction!(true);
                 size = base.MeasureOverride(availableSize);
             }
-            if (action.IsVisible) _optionalActionWidth = action.DesiredSize.Width + RegionGap;
+            if (action.IsVisible)
+            {
+                double labelWidth = action.Content is GalleryToolbarActionContent { ShowLabel: true } content ? content.LabelWidth : 0;
+                _optionalActionWidth = action.DesiredSize.Width - labelWidth + RegionGap;
+            }
             double minimalWidth = right.DesiredSize.Width - Labels().Where(label => label.ShowLabel).Sum(label => label.LabelWidth);
             if (!action.IsVisible) minimalWidth += _optionalActionWidth;
             bool fits = minimalWidth <= sideRoom;

@@ -43,7 +43,6 @@ public partial class ArchivePage
             : ReferenceEquals(item, ArchiveRatingFilter) ? _mediaRatingFilter > 0
             : ReferenceEquals(item, ArchiveVersionScope) && !_allVersions);
         WorkViewPresenter.ApplyToolBar(ReaderMediaActions, view);
-        RefreshMediaSelectionLabels();
         foreach (ActionToolBar toolbar in new[] { ReaderToolbar, ReaderMediaTools, ReaderMediaActions })
             toolbar.RefreshOverflowLabel();
     }

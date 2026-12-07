@@ -122,7 +122,8 @@ internal static class ToolbarBarPresenter
     }
 
     // An item with an icon in front of its text: the only kind whose text may leave (the style hides it beside the icon only).
-    private static bool IsLabelled(Control item) => item is Button button && IconButtons.KeyOf(button) != null && button.Content is string;
+    internal static bool IsLabelled(Control item) => item is Button button && (button.Content is IconLabel
+        || button.Content is string && button.ContentTemplate != null && IconButtons.KeyOf(button) != null);
 
     private static bool NameIconOnly(ContentControl item)
     {
