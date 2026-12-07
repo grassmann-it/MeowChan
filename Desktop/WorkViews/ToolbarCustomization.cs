@@ -37,7 +37,21 @@ public static class ToolbarCustomization
     public static Func<string, Task>? Save { get; set; }
 
     /// <summary>Loads the saved text (profile start, settings applied or imported). Raises <see cref="Changed"/> only when something differs.</summary>
-    public static void Load(string? text) => Replace(ToolbarLayoutSet.Parse(text), save: false);
+    public static void Load(string? text) => Replace(MoveArchiveHeaderLayout(ToolbarLayoutSet.Parse(text)), save: false);
+
+    private static ToolbarLayoutSet MoveArchiveHeaderLayout(ToolbarLayoutSet layouts)
+    {
+        const string oldKey = "ArchiveHeaderActions", readerKey = "ReaderToolbar";
+        ToolbarLayout old = layouts.For(oldKey);
+        if (old.IsDefault) return layouts;
+        ToolbarLayout reader = layouts.For(readerKey);
+        // Only the archive actions moved. The Reader keeps its own label mode.
+        return layouts.With(oldKey, ToolbarLayout.Default).With(readerKey, reader with
+        {
+            Order = reader.Order.Concat(old.Order).Distinct(StringComparer.Ordinal).ToArray(),
+            Items = reader.Items.Concat(old.Items.Where(item => reader.Choice(item.Id) == null)).ToArray()
+        });
+    }
 
     /// <summary>Sets the layout of one bar and saves it. A default layout removes the bar's entry (the "Restore defaults" button).</summary>
     public static Task SetLayout(string barKey, ToolbarLayout layout) => Replace(Current.With(barKey, layout), save: true);

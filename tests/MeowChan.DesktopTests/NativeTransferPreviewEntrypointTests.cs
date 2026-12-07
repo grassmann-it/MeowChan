@@ -139,7 +139,7 @@ public sealed class NativeTransferPreviewEntrypointTests
             element.Name.LocalName == "Button" &&
             (string?)element.Attribute(x + "Name") == "ArchiveTransferPreview"));
         Assert.Contains(button.Ancestors(), element =>
-            (string?)element.Attribute(x + "Name") == "ArchivePageHeader");
+            (string?)element.Attribute(x + "Name") == "ReaderToolbar");
         string handlerName = Assert.IsType<string>((string?)button.Attribute("Click"));
         Assert.Equal("OnTransferPreviewClick", handlerName);
         Assert.Null(button.Attribute("Command"));

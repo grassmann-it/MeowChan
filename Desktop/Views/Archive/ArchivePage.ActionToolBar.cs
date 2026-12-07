@@ -83,7 +83,7 @@ public partial class ArchivePage
     // R15: "Customize toolbar…" on every bar of the page (the menu on the bar and on its "More" popup).
     private void InitializeToolbarCustomization()
     {
-        foreach (ActionToolBar toolbar in new[] { ReaderToolbar, ReaderMediaTools, ReaderMediaActions, ArchiveResultActions, ArchiveHeaderActions })
+        foreach (ActionToolBar toolbar in new[] { ReaderToolbar, ReaderMediaTools, ReaderMediaActions, ArchiveResultActions })
             ToolbarCustomizer.Attach(toolbar, () => ArchiveWorkView);
     }
 
@@ -92,9 +92,8 @@ public partial class ArchivePage
     {
         if (_ended) return;
         _readerWorkViewGate.Reset();
-        _headerActionsGate.Reset();
         ApplyReaderWorkView();
-        RefreshArchiveResultActions(); // also applies the header bar
+        RefreshArchiveResultActions();
     }
 
     private bool ResultActionsReady => _available && !_busy && !_ended && !IsFilenameSearchOpen;
@@ -130,13 +129,17 @@ public partial class ArchivePage
         string label = Texts.T("archive.header.actions");
         IconButtons.Apply(ArchivePageMenu, "more-horizontal", label);
         AutomationProperties.SetHelpText(ArchivePageMenu, label);
+        CommandBindings.EnsureIconBeforeText(ArchiveReaderPageMenu, "more-horizontal");
+        ArchiveReaderPageMenu.Content = label;
+        ToolTip.SetTip(ArchiveReaderPageMenu, label);
+        AutomationProperties.SetName(ArchiveReaderPageMenu, label);
+        AutomationProperties.SetHelpText(ArchiveReaderPageMenu, label);
     }
 
     private void UpdateArchiveResultsCount()
     {
         ArchiveResultsCount.Text = Texts.Count("downloads.searchCount", _listTotal);
         ArchiveResultsCount.IsVisible = _listLoaded;
-        RefreshArchiveHeaderContext();
     }
 
     private void OnArchivePageMenuClick(object? sender, RoutedEventArgs e)
@@ -151,23 +154,36 @@ public partial class ArchivePage
         menu.Open(button);
     }
 
+    private Button ArchivePageMenuAnchor => ArchiveReaderPageMenu.IsVisible ? ArchiveReaderPageMenu : ArchivePageMenu;
+
+    private Button ArchivePageMenuOrigin => ArchiveReaderPageMenu.IsVisible
+        && ReaderToolbar.OverflowHost?.Children.Contains(ArchiveReaderPageMenu) == true && ReaderToolbar.More is { } more
+            ? more : ArchivePageMenuAnchor;
+
+    private Control ArchivePageActionOrigin(Button action) => !ArchiveReaderPane.IsVisible || ActionToolBar.IsOmitted(action)
+        ? ArchivePageMenuOrigin : ToolbarPopupAnchor(action, ReaderToolbar, ArchivePageMenuOrigin);
+
+    private void CloseInactiveArchivePageMenu() =>
+        (ArchiveReaderPageMenu.IsVisible ? ArchivePageMenu : ArchiveReaderPageMenu).ContextMenu?.Close();
+
     internal ContextMenu? BuildArchivePageMenu()
     {
         ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("archive.header.actions"));
-        if (InPageMenu("archive.header.post-link"))
+        bool InMenu(string id) => !ArchiveReaderPane.IsVisible || InPageMenu("archive.header." + id);
+        if (InMenu("post-link"))
             AddPageCommand(builder, "archive.post-link", () => CanOpenPostLink,
-                () => OnArchivePostLinkClick(ArchivePageMenu, new RoutedEventArgs()));
-        if (InPageMenu("archive.header.transfer-preview"))
+                () => OnArchivePostLinkClick(ArchivePageMenuOrigin, new RoutedEventArgs()));
+        if (InMenu("transfer-preview"))
             AddPageCommand(builder, "archive.transfer-preview", () => CanOpenTransferPreview,
                 () => OpenActions.Start(() => OpenTransferPreviewAsync(), "archive.transfer.preview"));
-        if (InPageMenu("archive.header.transfer-export"))
+        if (InMenu("transfer-export"))
             AddPageCommand(builder, "archive.transfer-export", CanOpenTransferExport,
                 () => OpenActions.Start(() => OpenTransferExportAsync(), "archive.transfer.export"));
         builder.Section();
-        if (InPageMenu("archive.header.refresh"))
+        if (InMenu("refresh"))
             AddPageCommand(builder, "archive.refresh", () => CanRefreshArchive,
                 () => OpenActions.Start(() => ActivateAsync(), "archive.activate"));
-        if (InPageMenu("archive.header.cleanup"))
+        if (InMenu("cleanup"))
             AddPageCommand(builder, "archive.cleanup", CanOpenArchiveCleanup,
                 () => OpenActions.Start(() => OpenArchiveCleanupAsync(), "archive.cleanup.open"));
         builder.Section()
@@ -178,14 +194,20 @@ public partial class ArchivePage
         AddArchiveResultsActions(builder);
         builder.Section().Item("toolbar.customize", Texts.T("toolbar.customize.menu"),
             () => ClosePageMenuAnd(() => Dispatcher.UIThread.Post(() =>
-                OpenActions.Start(() => ToolbarCustomizer.OpenAsync(ArchiveHeaderActions, ArchivePageMenu, ArchiveWorkView),
+                OpenActions.Start(() => ToolbarCustomizer.OpenAsync(ReaderToolbar, ArchivePageMenuOrigin, ArchiveWorkView),
                     "archive.header.customize"), DispatcherPriority.Background)), icon: "settings");
         return builder.Build();
     }
 
     private void ClosePageMenuAnd(Action invoke)
     {
-        if (ArchivePageMenu.ContextMenu is { } menu) menu.Close();
+        Button anchor = ArchivePageMenuAnchor;
+        anchor.ContextMenu?.Close();
+        if (ArchivePageMenuOrigin is ToggleButton more)
+        {
+            more.IsChecked = false;
+            more.Focus(WorkspaceFocusInput.ForTransfer(anchor));
+        }
         invoke();
     }
 
@@ -203,13 +225,13 @@ public partial class ArchivePage
         builder.Section();
         if (InResultsMenu("archive.results.gallery"))
             AddResultsCommand(builder, "gallery.open-results", () => ResultActionsReady && _listTotal > 0,
-                () => OpenActions.Start(() => OpenResultsGalleryAsync(ArchivePageMenu), "archive.results.gallery"));
+                () => OpenActions.Start(() => OpenResultsGalleryAsync(ArchivePageMenuOrigin), "archive.results.gallery"));
         if (InResultsMenu("archive.results.open-in-media"))
             AddResultsCommand(builder, "archive.open-results-in-media", () => CanOpenResultsInMedia,
                 () => OpenActions.Start(() => OpenResultsInMediaAsync(), "archive.results.media"));
         if (InResultsMenu("archive.results.export"))
             AddResultsCommand(builder, "export.open-all-results-html-dialog", () => CanExportResults,
-                () => OpenActions.Start(() => OpenExportForAllResultsAsync(ArchivePageMenu), "archive.results.export"),
+                () => OpenActions.Start(() => OpenExportForAllResultsAsync(ArchivePageMenuOrigin), "archive.results.export"),
                 () => Texts.Count("export.resultsAction", _listTotal));
         if (InResultsMenu("archive.results.saved-searches"))
             AddResultsCommand(builder, "archive.saved-searches.save-current",
@@ -226,7 +248,7 @@ public partial class ArchivePage
                     CanOpenSavedSearches, () => RunSavedSearchMenu(false));
             if (InResultsMenu("archive.results.reader-groups"))
                 AddResultsCommand(builder, "reader-groups.open-manager", () => ArchiveReaderGroups.IsEnabled,
-                    () => { if (!IsFilenameSearchOpen) _ = OpenReaderGroupsRequested?.Invoke(ArchivePageMenu); });
+                    () => { if (!IsFilenameSearchOpen) _ = OpenReaderGroupsRequested?.Invoke(ArchivePageMenuOrigin); });
             if (InResultsMenu("archive.results.favorites"))
                 AddResultsCommand(builder, "favorites.open", () => ResultActionsReady,
                     () => OpenActions.Start(() => OpenFavoritesOverviewAsync(), "archive.favorites.open"));
@@ -258,13 +280,10 @@ public partial class ArchivePage
     internal Control? ActionOriginFocusTarget(Control? origin)
     {
         if (origin == null) return null;
-        if (ReferenceEquals(origin, ArchivePageMenu)) return ArchivePageMenu;
-        // A-AR: an administrative action that lives in the page menu (its legacy button is omitted) returns there.
-        if (origin is Button && !origin.IsEffectivelyVisible
-            && (ReferenceEquals(origin, ArchivePostLinkOpen) || ReferenceEquals(origin, ArchiveTransferPreview)
-                || ReferenceEquals(origin, ArchiveTransferExport) || ReferenceEquals(origin, ArchiveCleanupOpen)
-                || ReferenceEquals(origin, RefreshArchiveButton)))
-            return ArchivePageMenu;
+        if (ReferenceEquals(origin, ArchivePageMenu) || ReferenceEquals(origin, ArchiveReaderPageMenu))
+            return ArchivePageMenuOrigin;
+        if (origin is Button pageAction && ArchivePageActions.Contains(pageAction))
+            return ArchivePageActionOrigin(pageAction);
         // Resolve against item membership even when the button is parked outside the visual tree.
         if (origin is Button)
         {
@@ -391,6 +410,6 @@ public partial class ArchivePage
         AutomationProperties.SetName(toolbar, Texts.T("nav.archive"));
         toolbar.RefreshOverflowLabel();
         if (placementChanged) toolbar.InvalidateMeasure();
-        ApplyArchiveHeaderActions();
+        ApplyArchivePageActions();
     }
 }

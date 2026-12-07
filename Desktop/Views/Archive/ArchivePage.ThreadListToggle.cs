@@ -79,7 +79,7 @@ public partial class ArchivePage
         string label = CommandCatalog.Label(ThreadListCommandId);
         button.Content = Texts.T("archive.threadList.compact");
         string tip = CommandBindings.Tooltip(ThreadListCommandId, null, Texts.T(listShown ? "archive.threadList.hide" : "archive.threadList.show"));
-        ReaderLeadingSidebarToggles.Describe(button, label, tip);
+        ReaderSidebarToggles.Describe(button, label, tip);
     }
 
     /// <summary>The command of the switch (a user shortcut); the window registers it for the embedded archive.</summary>

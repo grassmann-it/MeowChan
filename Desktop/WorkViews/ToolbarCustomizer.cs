@@ -143,7 +143,7 @@ internal static class ToolbarCustomizer
     /// <summary>The bars that offer "Customize toolbar…" (their x:Name is the layout key; each has a "toolbar.name.&lt;key&gt;" text).</summary>
     internal static readonly string[] BarKeys =
     {
-        "ReaderToolbar", "ReaderMediaTools", "ReaderMediaActions", "ArchiveResultActions", "ArchiveHeaderActions",
+        "ReaderToolbar", "ReaderMediaTools", "ReaderMediaActions", "ArchiveResultActions",
         "WorkspaceListActions", MediaBarKey, GalleryBarKey
     };
 

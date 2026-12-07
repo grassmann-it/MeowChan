@@ -51,7 +51,6 @@ public sealed class ReaderToolbarAppearanceTests
                 find.IsEnabled = tags.IsEnabled = true;
                 tags.Content = Texts.T("tags.openCount", 1);
                 Settle(window);
-                AssertBarActions(page, "ArchiveHeaderActions");
                 AssertBarActions(page, "ArchiveResultActions");
                 AssertBarActions(page, "ReaderToolbar");
                 Button[] mediaTools = AssertBarActions(page, "ReaderMediaTools", mayBeEmpty: view == WorkView.Barebones);

@@ -4,7 +4,9 @@ using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -49,9 +51,9 @@ public sealed class ReaderHeaderLayoutTests
     }
 
     [Theory]
-    [InlineData("en")]
-    [InlineData("de")]
-    public void TabsShareTheTitleRowAndRepeatedWidthsKeepTheToolbarState(string language) => BooruComponentDispatcher.Run(async () =>
+    [InlineData("en", "Saved media (1)")]
+    [InlineData("de", "Gespeicherte Medien (1)")]
+    public void UnderlinedTabsStayBesideTheTitleAndThePanelSwitchesStayAtTheRight(string language, string mediaLabel) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previous = Texts.Language;
@@ -68,7 +70,8 @@ public sealed class ReaderHeaderLayoutTests
             ArchivedThreadView fixture = new(
                 new(id, "https://fixture.invalid/g/thread/42", subject, "", ThreadSourceState.Archived, true,
                     DateTimeOffset.UnixEpoch, null, 1, 1),
-                [new CapturedPost("42", 1, PostFieldPresence.All, Subject: subject, Html: "A post")], decimalPostOrder: false);
+                [new CapturedPost("42", 1, PostFieldPresence.All, Subject: subject, Html: "A post",
+                    Attachments: [new CapturedAttachment(0, "test-image")])], decimalPostOrder: false);
             await page.LoadThreadAsync(id, preparedThread: fixture);
             await page.MediaLoadTask;
 
@@ -82,14 +85,19 @@ public sealed class ReaderHeaderLayoutTests
             TabControl tabs = Find<TabControl>("ArchiveContentTabs");
             TabItem posts = Find<TabItem>("ArchivePostsTab"), media = Find<TabItem>("ArchiveMediaTab");
             ContentPresenter body = Find<ContentPresenter>("ReaderTabContent");
+            SidebarToggleGroup panels = Find<SidebarToggleGroup>("ReaderSidebarToggles");
+            ToggleButton threads = Find<ToggleButton>("ArchiveThreadListToggle");
+            ToggleButton sidebar = Find<ToggleButton>("ReaderMediaSidebarToggle");
+            Button fullscreen = Find<Button>("ArchiveReaderFullscreen");
             Button back = Find<Button>("ArchiveBackButton");
             back.IsVisible = true;
 
             Assert.Equal(Texts.T("archive.posts"), posts.Header);
-            Assert.Equal(Texts.T("archive.media"), media.Header);
+            Assert.Equal(mediaLabel, media.Header);
             Assert.Equal(CommandCatalog.Label("archive.back-to-list"), AutomationProperties.GetName(back));
-            Assert.Same(tabs, Assert.Single(header.EndChildren));
+            Assert.Empty(header.EndChildren);
             Assert.True(header.BackSlotIsFirst && header.EndSlotIsLast);
+            Assert.Equal(new Control[] { threads, sidebar }, panels.Children);
             int previousTier = int.MaxValue;
             foreach (double width in new[] { 400d, 500d, 776d, 800d, 1280d })
             {
@@ -98,9 +106,10 @@ public sealed class ReaderHeaderLayoutTests
                 Rect titleBox = Within(title, header), statusBox = Within(status, header);
                 Rect tabsBox = Within(tabs, header), backBox = Within(back, header);
                 Assert.InRange(header.Bounds.Height, 28, 40);
-                Assert.Equal(header.Bounds.Width, tabsBox.Right, precision: 1);
+                Assert.InRange(tabsBox.Right, 1, header.Bounds.Width + 1);
                 Assert.True(backBox.Right <= titleBox.Left && titleBox.Right <= statusBox.Left + 1
-                    && statusBox.Width > 0 && statusBox.Right <= tabsBox.Left);
+                    && statusBox.Width > 0 && tabsBox.Left - statusBox.Right is >= 0 and <= 9);
+                if (width >= 776) Assert.True(tabsBox.Left < header.Bounds.Width * 0.65);
                 Assert.All(new[] { titleBox, statusBox, tabsBox }, box =>
                 {
                     Assert.True(box.Top >= 0);
@@ -117,6 +126,15 @@ public sealed class ReaderHeaderLayoutTests
                     + toolbarBox.Height + 2 * rows.Spacing + pane.RowSpacing;
                 Assert.True(oldHeight - bodyBox.Top >= 24);
                 Assert.Same(posts.Content, body.Child);
+                AssertUnderline(posts, media);
+
+                Rect groupBox = Within(panels, toolbar);
+                Assert.Equal(toolbar.Bounds.Width, groupBox.Right, precision: 1);
+                Assert.InRange(groupBox.Left - Within(fullscreen, toolbar).Right,
+                    ActionToolBarPanel.ItemGap - 1, ActionToolBarPanel.ItemGap + 1);
+                Assert.Contains("segment-first", threads.Classes);
+                Assert.Contains("segment-last", sidebar.Classes);
+                Assert.InRange(Within(sidebar, panels).Left - Within(threads, panels).Right, -1, 0);
 
                 var state = ToolbarState();
                 Assert.True(state.Tier <= previousTier);
@@ -134,6 +152,7 @@ public sealed class ReaderHeaderLayoutTests
             Select(media);
             Assert.Same(media, tabs.SelectedItem);
             Assert.Same(media.Content, body.Child);
+            AssertUnderline(media, posts);
             Assert.True(page.ReaderArrowBelongsToNativeControl(media, Key.Left));
             Select(posts);
             Assert.Same(posts, tabs.SelectedItem);
@@ -148,7 +167,7 @@ public sealed class ReaderHeaderLayoutTests
             Button galleryReturn = Find<Button>("ArchiveGalleryReturn");
             Rect narrowTabs = Within(tabs, header);
             Assert.True(Within(galleryReturn, header).Right <= narrowTabs.Left);
-            Assert.Equal(header.Bounds.Width, narrowTabs.Right, precision: 1);
+            Assert.InRange(narrowTabs.Right, 1, header.Bounds.Width + 1);
             Assert.Same(references.Content, body.Child);
 
             (int Tier, bool More, string Overflow) ToolbarState() => (toolbar.LabelTier, toolbar.More!.IsVisible,
@@ -174,6 +193,15 @@ public sealed class ReaderHeaderLayoutTests
             Texts.SetLanguage(previous);
         }
     });
+
+    private static void AssertUnderline(TabItem selected, TabItem inactive)
+    {
+        Thickness line = selected.BorderThickness;
+        Assert.Equal(new Thickness(0, 0, line.Bottom, 0), line);
+        Assert.True(line.Bottom > 0);
+        Assert.NotEqual(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(selected.BorderBrush).Color);
+        Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(inactive.BorderBrush).Color);
+    }
 
     private static Rect Within(Control item, Control container) => new(item.TranslatePoint(default, container)!.Value, item.Bounds.Size);
 }

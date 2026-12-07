@@ -220,8 +220,8 @@ public static class CommandCatalog
         new("archive.select-page", "command.archive.select-page", "Select all on this page", "Alle auf dieser Seite auswählen", "check-square", "Primary+A", CommandScope.Archive, new[] { "archive-results-list" }),
         new("input.focus-download-search", "command.input.focus-download-search", "Search local downloads", "Lokale Downloads durchsuchen", "search", "Primary+F", CommandScope.Downloads, new[] { "downloads" }),
         new("export.open-all-results-html-dialog", "command.export.open-all-results-html-dialog", "Export all results", "Alle Treffer exportieren", "upload", null, CommandScope.Archive, new[] { "archive-results-toolbar" }),
-        new("archive.refresh", "command.archive.refresh", "Refresh archive", "Archiv aktualisieren", "refresh-cw", null, CommandScope.Archive, new[] { "archive-toolbar" }),
-        new("archive.post-link", "archive.postLink.open", "Open archived post by link", "Archivierten Post per Link öffnen", "link", null, CommandScope.Archive, new[] { "archive-header" }),
+        new("archive.refresh", "command.archive.refresh", "Refresh archive", "Archiv aktualisieren", "refresh-cw", "Primary+Alt+R", CommandScope.Archive, new[] { "archive-toolbar" }),
+        new("archive.post-link", "archive.postLink.open", "Open archived post by link", "Archivierten Post per Link öffnen", "clipboard", null, CommandScope.Archive, new[] { "archive-header" }),
         new("archive.transfer-preview", "transfer.preview.open", "Inspect transfer package…", "Transferpaket prüfen…", "package", null, CommandScope.Archive, new[] { "archive-header" }),
         // Export labels carry no trailing ellipsis (ExportLabelPunctuationTests); the tooltip names the dialog instead (DialogHint).
         new("archive.transfer-export", "command.archive.transfer-export", "Export archive", "Archiv exportieren", "upload", null, CommandScope.Archive, new[] { "archive-header" }),

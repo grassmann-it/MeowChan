@@ -5,6 +5,7 @@ using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
@@ -18,7 +19,7 @@ internal static class PageTitleOffsetChecks
     private static readonly (MainWindow.WorkspacePage Page, string NavigationKey, string? Toolbar)[] Pages =
     [
         (MainWindow.WorkspacePage.Downloads, "nav.downloads", "DownloadsPageHeader"),
-        (MainWindow.WorkspacePage.Archive, "nav.archive", "ArchivePageHeader"),
+        (MainWindow.WorkspacePage.Archive, "nav.archive", null),
         (MainWindow.WorkspacePage.Media, "nav.media", "MediaTitleBar"),
         (MainWindow.WorkspacePage.Tagging, "nav.tagging", null),
         (MainWindow.WorkspacePage.Rules, "nav.rules", null),
@@ -69,7 +70,20 @@ internal static class PageTitleOffsetChecks
                     failures.Add(page + ": the footer did not expose a single selected tab");
 
                 Control head = heading;
-                if (toolbarName != null)
+                if (page == MainWindow.WorkspacePage.Archive)
+                {
+                    head = visible.OfType<Grid>().Single(control => control.Name == "ArchiveSplit");
+                    Button? more = visible.OfType<Button>().SingleOrDefault(button => button.Name is "ArchivePageMenu" or "ArchiveReaderPageMenu");
+                    bool menuReachable = more != null
+                        ? AutomationProperties.GetName(more) == Texts.T("archive.header.actions")
+                        : visible.OfType<ActionToolBar>().SingleOrDefault(bar => bar.Name == "ReaderToolbar") is { } reader
+                            && reader.More?.IsEffectivelyVisible == true
+                            && reader.OverflowHost?.Children.Any(item => item.Name == "ArchiveReaderPageMenu"
+                                && AutomationProperties.GetName(item) == Texts.T("archive.header.actions")) == true;
+                    if (heading.Bounds.Height != 0 || heading.Opacity != 0 || !menuReachable)
+                        failures.Add(page + ": the archive needs a semantic heading and one named page menu");
+                }
+                else if (toolbarName != null)
                 {
                     PageHeader toolbar = visible.OfType<PageHeader>().Single(control => control.Name == toolbarName);
                     Button more = toolbar.Children.OfType<Button>().Single(button => PageHeader.GetRole(button) == PageHeaderRole.More);

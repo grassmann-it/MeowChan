@@ -160,7 +160,6 @@ public partial class ArchivePage : UserControl
         InitializeReaderInteraction(); InitializeQuotePreview(); InitializeUnreadLine(); InitializeReaderUpdates(); InitializeReadingPositionInput(); InitializePostBookmarks();
         InitializePaginationFocus();
         InitializeArchivePresentation();
-        InitializeArchiveHeaderLabelTiers();
         InitializeFilterSurface();
         InitializeArchiveWorkView();
         InitializeArchiveMediaCounts();
@@ -835,6 +834,7 @@ public partial class ArchivePage : UserControl
         UpdateHashSearchAction();
         UpdateArchiveCleanupAction();
         ArchivePostLinkOpen.IsEnabled = CanOpenPostLink;
+        UpdateReaderCopyPostLink();
         UpdateTransferPreviewAction();
         UpdateTransferExportAction();
         UpdateArchiveSelectionActions();
@@ -1206,7 +1206,10 @@ public partial class ArchivePage : UserControl
     {
         if (!_ended && _previewPath is string path && System.IO.Path.GetDirectoryName(path) is string directory) _openFolder?.Invoke(directory);
     }
-    private async void OnRefreshClick(object? sender, RoutedEventArgs e) => await ActivateAsync();
+    private async void OnRefreshClick(object? sender, RoutedEventArgs e)
+    {
+        if (CanRefreshArchive) await ActivateAsync();
+    }
     private async void OnPreviousThreads(object? sender, RoutedEventArgs e) => await NavigateResultsPage(_listOffset / _archivePageSize);
     private async void OnNextThreads(object? sender, RoutedEventArgs e) => await NavigateResultsPage(_listOffset / _archivePageSize + 2);
     private void OnBackClick(object? sender, RoutedEventArgs e) { if (IsFilenameSearchOpen) return; CloseThreadFind(); _showReader = false; UpdateLayoutMode(); }
@@ -1291,6 +1294,10 @@ public partial class ArchivePage : UserControl
         ArchiveSplitter.IsVisible = listColumn;
         ArchiveReaderPane.IsVisible = _largeReader || !narrow || _showReader;
         ArchiveListPane.IsVisible = (!narrow || !_showReader) && !listOff;
+        ArchiveReaderPageMenu.IsVisible = !ArchiveListPane.IsVisible && !_largeReader;
+        CloseInactiveArchivePageMenu();
+        foreach (Button action in ArchivePageActions) action.IsVisible = !_largeReader;
+        RefreshReaderWindowThreadTitle();
         ArchiveThreads.IsVisible = _archiveLayout == "List";
         ArchiveThreadTable.IsVisible = _archiveLayout == "Table";
         ArchiveThreadColumnsButton.IsVisible = _archiveLayout == "Table";

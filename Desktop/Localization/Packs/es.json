@@ -2534,7 +2534,7 @@
     "archive.reader.header.posts": "{0} publicaciones",
     "archive.reader.header.posts.one": "{0} publicación",
     "archive.media": "Medios guardados",
-    "archive.mediaCount": "Medios guardados {0}",
+    "archive.mediaCount": "Medios guardados ({0})",
     "archive.postsCount": "{0} publicaciones capturadas",
     "archive.mediaOnly": "Solo medios · sin publicaciones capturadas",
     "archive.captured": "Última captura: {0} · {1} publicaciones",

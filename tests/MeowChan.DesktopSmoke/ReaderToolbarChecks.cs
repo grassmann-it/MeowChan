@@ -60,13 +60,22 @@ internal static class ReaderToolbarChecks
             foreach (int width in new[] { 800, 1280, 1920 })
             {
                 await SizeAsync(page, window, "Advanced", width);
-                var header = ArchiveHeaderState(page);
-                var context = page.FindControl<TrimTipTextBlock>("ArchiveHeaderContext")!;
-                Require(header.Height is > 0 and <= 36 && header.PostLink.Width > 0 && header.Refresh.Width > 0
-                    && header.More.Width > 0 && !header.SecondMore, $"Archive toolbar is incomplete at {width} DIP.");
-                Require(context.IsEffectivelyVisible && context.Bounds.Width > 0
-                    && context.Text?.StartsWith(page.CurrentThread!.DisplayTitle + " · ", StringComparison.Ordinal) == true,
-                    $"Archive toolbar has no thread context at {width} DIP.");
+                Grid root = page.FindControl<Grid>("ArchiveRoot")!;
+                Grid reader = page.FindControl<Grid>("ArchiveReaderPane")!;
+                Grid list = page.FindControl<Grid>("ArchiveListPane")!;
+                ActionToolBar toolbar = Bar(page);
+                Require(toolbar.Items.Contains(Named(page, "ArchivePostLinkOpen"))
+                    && toolbar.Items.Contains(Named(page, "RefreshArchiveButton")),
+                    $"The archive commands are missing from the reader at {width} DIP.");
+                Require((!list.IsEffectivelyVisible || list.TranslatePoint(default, root)?.Y == 0)
+                    && reader.TranslatePoint(default, root)?.Y == 0,
+                    $"The archive panes do not start at the content top at {width} DIP.");
+                Button archiveMenu = Named(page, "ArchiveReaderPageMenu");
+                Require(Named(page, "ArchivePageMenu").IsEffectivelyVisible != archiveMenu.IsVisible
+                    && (!archiveMenu.IsVisible || OnBar(toolbar, archiveMenu) != (UnderMore(toolbar, archiveMenu)
+                        && toolbar.More?.IsEffectivelyVisible == true)), $"The archive needs one page menu at {width} DIP.");
+                Require(page.FindControl<TrimTipTextBlock>("ArchiveReaderTitle")?.Text == page.CurrentThread!.DisplayTitle,
+                    $"The reader has no thread title at {width} DIP.");
             }
             await SizeAsync(page, window, "Advanced", 1380);
             if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1")
@@ -544,16 +553,18 @@ internal static class ReaderToolbarChecks
             && Equals(ToolTip.GetTip(fullscreen), tip) && AutomationProperties.GetHelpText(fullscreen) == tip,
             $"Full screen must stay square and retain its icon, accessible name and shortcut at {context}.");
         ActionToolBarPanel panel = PanelOf(bar, fullscreen);
-        double rightEdge = bar.More is { IsEffectivelyVisible: true } more
-            ? more.TranslatePoint(default, bar)!.Value.X - more.Margin.Left
-            : bar.Bounds.Width;
         Require(media.Parent is SidebarToggleGroup group && panel.Children.Contains(group)
             && Math.Abs(group.Bounds.Left - fullscreen.Bounds.Right - ActionToolBarPanel.ItemGap) <= 1
             && Math.Abs(group.Bounds.Center.Y - fullscreen.Bounds.Center.Y) <= 1
             && media.TranslatePoint(new Point(media.Bounds.Width, 0), bar) is { } edge
-            && Math.Abs(edge.X - rightEdge) <= 1,
+            && Math.Abs(edge.X - bar.Bounds.Width) <= 1,
             $"Full screen must immediately precede the sidebar group and Media must end the row at {context}. "
             + $"Toolbar: {string.Join(", ", panel.Children.Where(item => item.IsVisible).Select(item => $"{item.Name} {item.Bounds}"))}.");
+        Button threads = Named(page, "ArchiveThreadListToggle");
+        Require(ReferenceEquals(threads.Parent, media.Parent) && (!threads.IsVisible
+            || threads.Classes.Contains("segment-first") && media.Classes.Contains("segment-last")
+            && Math.Abs(threads.Bounds.Right - media.Bounds.Left) <= 1),
+            $"The Threads and Media switches need a shared edge when both are shown at {context}.");
     }
 
     private static async Task CheckOrderAsync(ArchivePage page, Window window)
@@ -639,10 +650,10 @@ internal static class ReaderToolbarChecks
     {
         ActionToolBarPanel panel = PanelOf(bar, anchor);
         Control[] shown = panel.Children.Where(child => child.IsVisible && child.Bounds.Width > 0).ToArray();
-        if (ActionToolBar.GetEnd(shown[^1]))
+        if (ActionToolBar.IsEnd(shown[^1]))
             Require(Math.Abs(panel.Bounds.Width - shown[^1].Bounds.Right) <= 1, "The view group is off the right edge in " + describe());
         IReadOnlyList<int> starts = ActionToolBarPanel.GroupStarts(shown.Select(ActionToolBar.GetGroup).ToArray(), shown.Select(_ => true).ToArray());
-        int[] separated = starts.Where(index => !ActionToolBar.GetEnd(shown[index])
+        int[] separated = starts.Where(index => !ActionToolBar.IsEnd(shown[index])
             || shown[index].Bounds.Left - shown[index - 1].Bounds.Right <= ActionToolBarPanel.GroupGap + 0.5).ToArray();
         Require(panel.GroupSeparators.Count == separated.Length, "The bar draws " + panel.GroupSeparators.Count + " lines for " + separated.Length + " adjacent group changes in " + describe()
             + ": " + string.Join(", ", shown.Select(item => item.Name + "/" + ActionToolBar.GetGroup(item))));
@@ -822,7 +833,7 @@ internal static class ReaderToolbarChecks
             });
             await SizeAsync(page, window, "Advanced", 1280);
             string closed = ToolbarState(bar);
-            var archiveHeader = ArchiveHeaderState(page);
+            var archiveList = ArchiveListState(page);
             var readerHeader = ReaderHeaderRowsState(page);
             string? open = null;
             for (int toggle = 0; toggle < 40; toggle++)
@@ -832,7 +843,7 @@ internal static class ReaderToolbarChecks
                 var states = new List<string> { initial };
                 void Observe(object? sender, EventArgs e)
                 {
-                    Require(ArchiveHeaderState(page) == archiveHeader, "Toggling the media panel changed the Archive toolbar.");
+                    Require(ArchiveListState(page) == archiveList, "Toggling the media panel changed the thread list geometry.");
                     Require(ReaderHeaderRowsState(page) == readerHeader, "Toggling the media panel changed the Reader header rows.");
                     string state = ToolbarState(bar);
                     if (states[^1] != state) states.Add(state);
@@ -873,20 +884,10 @@ internal static class ReaderToolbarChecks
         }
     }
 
-    private static (double Height, Rect PostLink, Rect Refresh, Rect More, bool SecondMore) ArchiveHeaderState(ArchivePage page)
-    {
-        PageHeader header = page.FindControl<PageHeader>("ArchivePageHeader")!;
-        ActionToolBar bar = page.FindControl<ActionToolBar>("ArchiveHeaderActions")!;
-        return (header.Bounds.Height, Place("ArchivePostLinkOpen"), Place("RefreshArchiveButton"), Place("ArchivePageMenu"),
-            bar.More?.IsEffectivelyVisible == true);
-
-        Rect Place(string name)
-        {
-            Button button = Named(page, name);
-            return button.IsEffectivelyVisible && button.TranslatePoint(default, header) is Point position
-                ? new Rect(position, button.Bounds.Size) : default;
-        }
-    }
+    private static (Rect List, Rect Search, Rect Menu) ArchiveListState(ArchivePage page) =>
+        (page.FindControl<Grid>("ArchiveListPane")!.Bounds,
+            page.FindControl<Grid>("ArchiveSearchRow")!.Bounds,
+            Named(page, "ArchivePageMenu").Bounds);
 
     private static async Task CheckResizeStabilityAsync(ArchivePage page, Window window)
     {
@@ -962,11 +963,13 @@ internal static class ReaderToolbarChecks
     {
         Control pane = page.FindControl<Control>("ArchiveReaderPane")!;
         Control header = page.FindControl<Control>("ReaderHeaderBar")!;
+        Control title = page.FindControl<Control>("ArchiveReaderTitle")!;
         Control tabs = page.FindControl<Control>("ArchiveContentTabs")!;
         Rect tabBox = new(tabs.TranslatePoint(default, header)!.Value, tabs.Bounds.Size);
+        Rect titleBox = new(title.TranslatePoint(default, header)!.Value, title.Bounds.Size);
         Require(tabs.IsEffectivelyVisible && tabBox.Height > 0 && tabBox.Top >= 0
-            && tabBox.Bottom <= header.Bounds.Height + 1 && Math.Abs(tabBox.Right - header.Bounds.Width) <= 1,
-            "The Reader tabs left the title row.");
+            && tabBox.Bottom <= header.Bounds.Height + 1 && titleBox.Right <= tabBox.Left && tabBox.Right <= header.Bounds.Width + 1,
+            "The Reader tabs left their place beside the title.");
         return (header.Bounds.Height, Bar(page).TranslatePoint(default, pane)!.Value.Y,
             page.FindControl<Control>("ReaderTabContent")!.TranslatePoint(default, pane)!.Value.Y);
     }

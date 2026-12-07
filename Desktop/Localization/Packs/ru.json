@@ -2558,7 +2558,7 @@
     "archive.reader.header.posts.one": "{0} пост",
     "archive.reader.header.posts.few": "{0} поста",
     "archive.media": "Сохранённые медиа",
-    "archive.mediaCount": "Сохранённые медиа: {0}",
+    "archive.mediaCount": "Сохранённые медиа ({0})",
     "archive.postsCount": "Захваченных постов: {0}",
     "archive.mediaOnly": "Только медиа · посты не захвачены",
     "archive.captured": "Последний захват: {0} · {1} постов",

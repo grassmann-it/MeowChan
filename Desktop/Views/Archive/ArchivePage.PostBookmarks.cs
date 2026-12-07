@@ -67,7 +67,16 @@ public partial class ArchivePage
         }, () => !_ended && !IsFilenameSearchOpen && _available && OpenPostBookmarks != null, iconOnly: true);
         _postBookmarksButton.Name = "ArchivePostBookmarks";
         RefreshPostBookmarksButton();
-        ArchiveContentTabs.SelectionChanged += (_, _) => RefreshPostBookmarksButton();
+        ArchiveContentTabs.SelectionChanged += (_, e) =>
+        {
+            if (!ReferenceEquals(e.Source, ArchiveContentTabs)) return;
+            RefreshPostBookmarksButton();
+            UpdateReaderCopyPostLink();
+        };
+        ArchivePosts.SelectionChanged += (_, e) =>
+        {
+            if (ReferenceEquals(e.Source, ArchivePosts)) UpdateReaderCopyPostLink();
+        };
         AutomationProperties.SetAutomationId(_postBookmarksButton, _postBookmarksButton.Name);
         ActionToolBar.SetGroup(_postBookmarksButton, 2);
         Ursa.Controls.ToolBar.SetOverflowMode(_postBookmarksButton, Ursa.Controls.OverflowMode.Never);
@@ -336,6 +345,22 @@ public partial class ArchivePage
         return builder.Build()!;
     }
 
+    private string? SelectedReaderPostLink() =>
+        _thread is { } thread && ArchivePosts.SelectedItem is ArchivePostRow row && thread.FindPostIndex(row.Id) >= 0
+            ? PostMenuText.Link(thread.Summary.Id, thread.Summary.Url, row.Id) : null;
+
+    private void UpdateReaderCopyPostLink()
+    {
+        ReaderCopyPostLink.IsVisible = ReaderShowsPosts && SelectedReaderPostLink() != null;
+        ReaderCopyPostLink.IsEnabled = !_ended && !_busy && !IsReaderDialogOpen;
+    }
+
+    private async void OnReaderCopyPostLinkClick(object? sender, RoutedEventArgs e)
+    {
+        if (!_ended && !_busy && !IsReaderDialogOpen && ReaderShowsPosts && SelectedReaderPostLink() is { } link)
+            await CopyPostTextAsync(link, "post.copy.linkDone");
+    }
+
     /// <summary>
     /// "Copy post link" by key (revision 19: Primary+Shift+C) for the selected post, in both readers. A medium inside the post that has the focus
     /// takes the same key first for its file path (TryRouteArchiveMediaShortcut); a post whose source has no known address scheme copies nothing.
@@ -346,7 +371,7 @@ public partial class ArchivePage
             || ArchivePosts.SelectedItem is not ArchivePostRow row || _thread.FindPostIndex(row.Id) < 0
             || !CommandBindings.Matches(e, "post.copy-link")) return;
         e.Handled = true;
-        if (PostMenuText.Link(_thread.Summary.Id, _thread.Summary.Url, row.Id) is { } link) _ = CopyPostTextAsync(link, "post.copy.linkDone");
+        if (SelectedReaderPostLink() is { } link) _ = CopyPostTextAsync(link, "post.copy.linkDone");
     }
 
     /// <summary>Test seam: receives the copied text instead of the clipboard.</summary>

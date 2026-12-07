@@ -367,7 +367,7 @@ public sealed class EffectiveShortcutBindings
     {
         "window.fullscreen", "viewer.shortcut-help", "watch.remove", "thread.details",
         "watch.check", "watch.retry-media", "archive.previous-page", "archive.next-page", "media.return", "window.minimize", "window.close",
-        "booru.preview-privacy", "archive.refresh", "archive.post-link"
+        "booru.preview-privacy", "archive.post-link"
     };
     /// <summary>Whether the default of <paramref name="id"/> yields to saved bindings on <paramref name="platform"/>.</summary>
     public static bool YieldsOn(string id, ShortcutPlatform platform) =>

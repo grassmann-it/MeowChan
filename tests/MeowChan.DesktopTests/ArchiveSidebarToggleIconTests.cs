@@ -1,20 +1,29 @@
-using MeowChan.Desktop.Commands;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Localization")]
 public sealed class ArchiveSidebarToggleIconTests
 {
     [Theory]
-    [InlineData(true, "panel-right")]
-    [InlineData(false, "panel-left")]
-    public void TheMediaSwitchShowsTheConfiguredPanelEdge(bool sidebarRight, string icon)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheReaderPanelSwitchesUseMirroredGlyphsOnEitherSidebarPreference(bool sidebarRight) =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
     {
-        Assert.Equal(icon, ArchivePage.ReaderMediaSidebarToggleIcon(sidebarRight));
-        Assert.NotEqual(CommandCatalog.Get("gallery.open").Icon, icon);
-        Assert.Equal("panel-left", CommandCatalog.Get("archive.thread-list.toggle").Icon);
-        string source = File.ReadAllText(Path.GetFullPath(Path.Combine(SourceDirectory(), "../..", "Desktop/Views/Archive/ArchivePage.MediaSidebar.cs")));
-        Assert.Contains("ReaderMediaSidebarToggleIcon(media.SidebarRight)", source);
-    }
-
-    private static string SourceDirectory([System.Runtime.CompilerServices.CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
+        ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+        try
+        {
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with { SidebarRight = sidebarRight });
+            var threads = page.FindControl<ToggleButton>("ArchiveThreadListToggle")!;
+            var media = page.FindControl<ToggleButton>("ReaderMediaSidebarToggle")!;
+            Assert.Same(threads.Parent, media.Parent);
+            Assert.Equal("panel-left", IconButtons.KeyOf(threads));
+            Assert.Equal("panel-right", IconButtons.KeyOf(media));
+            Assert.NotEqual(IconButtons.KeyOf(page.FindControl<Button>("ArchiveOpenGallery")!), IconButtons.KeyOf(media));
+        }
+        finally { page.EndLifetime(); }
+    });
 }

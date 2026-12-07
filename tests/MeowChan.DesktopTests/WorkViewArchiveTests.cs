@@ -166,7 +166,7 @@ public sealed class WorkViewArchiveTests
     public void EveryActionOfTheArchiveBarsHasAnId()
     {
         string xaml = File.ReadAllText(Path("Desktop/Views/Archive/ArchivePage.axaml"));
-        foreach (string toolbar in new[] { "ArchiveHeaderActions", "ArchiveResultActions" })
+        foreach (string toolbar in new[] { "ReaderToolbar", "ArchiveResultActions" })
         {
             int start = xaml.IndexOf($"x:Name=\"{toolbar}\"", StringComparison.Ordinal);
             int end = xaml.IndexOf("</desktop:ActionToolBar>", start, StringComparison.Ordinal);

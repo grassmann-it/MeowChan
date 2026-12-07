@@ -9,9 +9,11 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Diagnostics;
+using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
 
@@ -94,6 +96,14 @@ public sealed class ArchiveAttachmentView : UserControl
     {
         IsHitTestVisible = false,
         [!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Control")
+    };
+    private readonly Border _integrity = new()
+    {
+        Name = "ArchiveAttachmentIntegrity",
+        Background = Brushes.Transparent,
+        VerticalAlignment = VerticalAlignment.Center,
+        Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0),
+        IsVisible = false
     };
     private readonly TextBlock _provenance = new TextBlock { TextWrapping = TextWrapping.Wrap, IsVisible = false }.MetaText();
     // Let Avalonia produce the native Enter Click. Only its action changes; pointer
@@ -476,9 +486,15 @@ public sealed class ArchiveAttachmentView : UserControl
         _button.AddHandler(PointerWheelChangedEvent, (_, _) => GetValue(HoverEnlargeProperty)?.Leave(this), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         // The file line and the star share one row above the thumbnail (the star used to take a row of its own and
         // pushed the picture down); the thumbnail below it is the click target for the preview. The row is as wide as the picture.
-        Grid fileLine = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), MinHeight = 0 };
-        Grid.SetColumn(_favorite, 1);
-        fileLine.Children.Add(_label); fileLine.Children.Add(_favorite);
+        _integrity.Child = CommandBindings.IconFromKey("shield", size: 12, deferMask: true);
+        _integrity[!Avalonia.Documents.TextElement.ForegroundProperty] =
+            new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Muted");
+        Grid fileLine = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), MinHeight = 0 };
+        Grid.SetColumn(_integrity, 1);
+        Grid.SetColumn(_favorite, 2);
+        fileLine.Children.Add(_label);
+        fileLine.Children.Add(_integrity);
+        fileLine.Children.Add(_favorite);
         _column = new AttachmentColumn { Lead = fileLine, Frame = _slot, Trail = _provenance,
             Children = { fileLine, _slot, _provenance } };
         Content = _column;
@@ -696,7 +712,12 @@ public sealed class ArchiveAttachmentView : UserControl
         // the file line takes the full width. Reader posts keep it.
         _favorite.IsVisible = !compact;
         _column.InvalidateArrange();
-        _provenance.Text = MediaProvenanceText.Summary(row?.Binding, row?.IsPreviewOnly == true);
+        bool mismatch = row?.Binding?.Acceptance.Kind == MediaAcceptanceKind.ExplicitProviderMismatch;
+        string? integrity = mismatch ? MediaProvenanceText.Summary(row?.Binding) : null;
+        _integrity.IsVisible = mismatch;
+        ToolTip.SetTip(_integrity, integrity);
+        Avalonia.Automation.AutomationProperties.SetName(_integrity, integrity);
+        _provenance.Text = MediaProvenanceText.Summary(mismatch ? null : row?.Binding, row?.IsPreviewOnly == true);
         _provenance.IsVisible = !string.IsNullOrEmpty(_provenance.Text);
         UpdateBadges(row);
         _status.Text = Texts.T("archive.loadingThumbnail");

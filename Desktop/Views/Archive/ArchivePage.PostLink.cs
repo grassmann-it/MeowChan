@@ -24,7 +24,8 @@ public partial class ArchivePage
     private void OnArchivePostLinkClick(object? sender, RoutedEventArgs e)
     {
         if (sender is Control origin && CanOpenPostLink && TopLevel.GetTopLevel(this) is Window owner)
-            OpenActions.Start(() => OpenArchivePostLinkAsync(owner, origin), "archive.post-link");
+            OpenActions.Start(() => OpenArchivePostLinkAsync(owner,
+                ReferenceEquals(origin, ArchivePostLinkOpen) ? ArchivePageActionOrigin(ArchivePostLinkOpen) : origin), "archive.post-link");
     }
 
     private async Task OpenArchivePostLinkAsync(Window owner, Control origin)

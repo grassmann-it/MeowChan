@@ -534,10 +534,7 @@ public partial class ArchivePage
 
     // ---- switch and commands -------------------------------------------------------------------------------------------------
 
-    private (bool Enabled, string Content, string Icon, string Name, string Tip)? _mediaSidebarTogglePresentation;
-
-    internal static string ReaderMediaSidebarToggleIcon(bool sidebarRight) =>
-        CommandCatalog.IconForState("reader.sidebar.toggle", sidebarRight ? "right" : "left");
+    private (bool Enabled, string Content, string Name, string Tip)? _mediaSidebarTogglePresentation;
 
     private void RefreshMediaSidebarToggle()
     {
@@ -546,13 +543,13 @@ public partial class ArchivePage
         bool enabled = CanToggleMediaSidebar;
         bool on = ReaderMediaSidebarRules.IsOn(media, _largeReader);
         string content = Texts.T("reader.sidebar.compact");
-        string icon = ReaderMediaSidebarToggleIcon(media.SidebarRight);
         string name = CommandCatalog.Label("reader.sidebar.toggle");
         string tip = CommandBindings.Tooltip("reader.sidebar.toggle", MediaSidebarHint());
-        var presentation = (enabled, content, icon, name, tip);
+        var presentation = (enabled, content, name, tip);
         if (button.IsChecked != on) button.IsChecked = on;
         if (_mediaSidebarTogglePresentation == presentation) return;
-        if (_mediaSidebarTogglePresentation?.Icon != icon) CommandBindings.ShowIconBeforeText(button, icon);
+        // The paired toolbar glyphs identify Threads and Media even when both panels are set to open on the left.
+        CommandBindings.EnsureIconBeforeText(button, CommandCatalog.IconForState("reader.sidebar.toggle", "right"));
         _mediaSidebarTogglePresentation = presentation;
         button.IsEnabled = enabled;
         button.Content = content;

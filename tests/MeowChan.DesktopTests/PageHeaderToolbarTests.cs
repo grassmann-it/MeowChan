@@ -20,11 +20,6 @@ using Ursa.Controls;
 
 namespace MeowChan.DesktopTests;
 
-/// <summary>
-/// UIX-11 (design direction "Ein Seitenkopf-Muster"): Archive, Media, Plugins and Status share one head row: title (18/24 SemiBold), one
-/// primary action and an overflow. The pure layout rules (inline overflow before stacking, the configurable title room with default,
-/// minimum and maximum) and the page wiring are checked without a running application, like <see cref="PageHeaderContractTests"/>.
-/// </summary>
 [Collection("Avalonia global state")]
 public sealed class PageHeaderToolbarTests
 {
@@ -94,69 +89,41 @@ public sealed class PageHeaderToolbarTests
     }
 
     [Theory]
-    [InlineData("en", 800)]
     [InlineData("en", 1280)]
     [InlineData("en", 1920)]
-    [InlineData("de", 800)]
     [InlineData("de", 1280)]
     [InlineData("de", 1920)]
-    public void TheArchiveHeaderStaysInOneRowWithTwoActionsAndOneMore(string language, double width) => BooruComponentDispatcher.Run(() =>
+    public void ArchiveSidebarsStartAtTheContentTopAndKeepThePageActions(string language, double width) =>
+        BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previousLanguage = Texts.Language;
-        ArchivePage? page = null;
-        Window? window = null;
+        Texts.SetLanguage(language);
+        ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+        Window window = new() { Width = width, Height = 800, Content = page };
         try
         {
-            Texts.SetLanguage(language);
-            page = new ArchivePage(_ => Task.FromResult<ArchiveReader>(null!), (_, _) => Task.CompletedTask, _ => { }) { IsAvailable = true };
-            window = new Window { Width = width, Height = 800, Content = page };
             window.Show();
-            window.PlatformImpl!.Activated?.Invoke();
             BooruReviewTestPlatform.Resize(window, width);
-            PageHeader header = page.FindControl<PageHeader>("ArchivePageHeader")!;
-            ActionToolBar bar = page.FindControl<ActionToolBar>("ArchiveHeaderActions")!;
-            Button postLink = page.FindControl<Button>("ArchivePostLinkOpen")!;
-            Button refresh = page.FindControl<Button>("RefreshArchiveButton")!;
-            Button more = page.FindControl<Button>("ArchivePageMenu")!;
-            var context = page.FindControl<TrimTipTextBlock>("ArchiveHeaderContext")!;
-            var heading = page.FindControl<TextBlock>("ArchiveAccessibleHeading")!;
-            var root = page.FindControl<Grid>("ArchiveRoot")!;
-            string pageName = Texts.T("nav.archive");
-            Assert.Equal(width, page.Bounds.Width, precision: 0);
-
-            foreach (string view in new[] { WorkViewSetting.BarebonesName, WorkViewSetting.SimpleName, WorkViewSetting.AdvancedName })
+            page.IsReadable = true;
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with
             {
-                page.ArchiveColumnModePreference = view;
-                Layout();
-                string longContext = string.Join(" · ", Enumerable.Repeat("Cosplay · 8 posts", 80));
-                context.Text = longContext;
-                Layout();
+                Sidebar = true, SidebarAlways = true, SidebarRight = true,
+                SidebarWidth = ReaderDisplayPreferences.MediaSidebarWidthMinimum,
+                SidebarMinimumReaderWidth = ReaderDisplayPreferences.MediaSidebarReaderWidthMinimum
+            });
+            Settle();
 
-                Assert.False(header.IsStacked);
-                Assert.InRange(header.Bounds.Height, 1, 36);
-                Assert.Equal(new Control[] { postLink, refresh }, bar.DirectHost!.Children);
-                Assert.Equal(0, bar.LabelTier);
-                Assert.False(bar.More!.IsVisible);
-                Assert.Empty(bar.OverflowHost!.Children);
-                Assert.Equal("more-horizontal", IconButtons.KeyOf(more));
-                Assert.IsAssignableFrom<Control>(more.Content);
-                Assert.Equal(Texts.T("archive.header.actions"), AutomationProperties.GetName(more));
-                Assert.Equal(header.Bounds.Width, more.Bounds.Right, precision: 0);
-                Assert.True(context.Bounds.Width > 0 && context.Bounds.Right <= bar.Bounds.Left);
-                Assert.True(context.IsTrimmed);
-                Assert.Equal(longContext, ToolTip.GetTip(context));
-                Assert.DoesNotContain(header.GetVisualDescendants().OfType<TextBlock>(), text =>
-                    text.IsEffectivelyVisible && (text.Text == pageName || text.Text == pageName + " …"));
+            Grid root = Find<Grid>("ArchiveRoot");
+            Grid list = Find<Grid>("ArchiveListPane");
+            ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
+            Assert.Equal(width, page.Bounds.Width, precision: 0);
+            Assert.True(list.IsEffectivelyVisible && sidebar.IsEffectivelyVisible);
+            Assert.Equal(0d, list.TranslatePoint(default, root)!.Value.Y, precision: 1);
+            Assert.Equal(0d, sidebar.TranslatePoint(default, root)!.Value.Y, precision: 1);
 
-                more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                ContextMenu menu = Assert.IsType<ContextMenu>(more.ContextMenu);
-                Assert.Equal(Texts.T("archive.header.actions"), AutomationProperties.GetName(menu));
-                Assert.Equal(new[] { "archive.transfer-preview", "archive.transfer-export", "archive.cleanup", "toolbar.customize" },
-                    menu.Items.OfType<MenuItem>().Select(item => item.Tag as string));
-                menu.Close();
-            }
-
+            var heading = Find<TextBlock>("ArchiveAccessibleHeading");
+            string pageName = Texts.T("nav.archive");
             Assert.Equal(pageName, AutomationProperties.GetName(root));
             Assert.Same(heading, Assert.Single(page.GetVisualDescendants().OfType<Control>(), child =>
                 child.IsEffectivelyVisible && AutomationProperties.GetHeadingLevel(child) == 1));
@@ -165,66 +132,129 @@ public sealed class PageHeaderToolbarTests
             Assert.Equal(pageName, peer.GetName());
             Assert.Equal(0, heading.Opacity);
             Assert.Equal(0, heading.Bounds.Height);
-        }
-        finally
-        {
-            window?.Close();
-            page?.EndLifetime();
-            Texts.SetLanguage(previousLanguage);
-        }
 
-        void Layout()
-        {
-            Window target = window!;
-            target.UpdateLayout();
-            Dispatcher.UIThread.RunJobs();
-            target.UpdateLayout();
-        }
-    });
-
-    [Fact]
-    public void TheArchiveHeaderCompactsPinnedLabelsWithoutAddingAnotherMoreButton() => BooruComponentDispatcher.Run(() =>
-    {
-        using IDisposable platform = BooruReviewTestPlatform.Enter();
-        string previousLanguage = Texts.Language;
-        ToolbarLayoutSet previousLayouts = ToolbarCustomization.Current;
-        ArchivePage? page = null;
-        Window? window = null;
-        try
-        {
-            Texts.SetLanguage("de");
-            string[] pinned = ["archive.header.transfer-preview", "archive.header.transfer-export", "archive.header.cleanup"];
-            ToolbarCustomization.Load(ToolbarLayoutSet.Empty.With("ArchiveHeaderActions",
-                new(ToolbarLabels.Text, [], pinned.Select(id => new ToolbarItemChoice(id, ToolbarPlacement.Bar, true)).ToArray())).Format());
-            page = new ArchivePage(_ => Task.FromResult<ArchiveReader>(null!), (_, _) => Task.CompletedTask, _ => { }) { IsAvailable = true };
-            window = new Window { Width = 1280, Height = 800, Content = page };
-            window.Show();
-            var bar = page.FindControl<ActionToolBar>("ArchiveHeaderActions")!;
-            var more = page.FindControl<Button>("ArchivePageMenu")!;
-
-            int previous = 4;
-            foreach (int width in new[] { 360, 800, 1280, 1920 })
+            ActionToolBar bar = Find<ActionToolBar>("ReaderToolbar");
+            Button postLink = Find<Button>("ArchivePostLinkOpen");
+            Button refresh = Find<Button>("RefreshArchiveButton");
+            Assert.Contains(postLink, bar.Items);
+            Assert.Contains(refresh, bar.Items);
+            Assert.False(ActionToolBar.GetOmitted(postLink));
+            Assert.False(ActionToolBar.GetOmitted(refresh));
+            foreach (Button action in new[] { postLink, refresh })
             {
-                BooruReviewTestPlatform.Resize(window, width);
-                int tier = bar.LabelTier;
-                Assert.InRange(tier, 0, previous);
-                if (width == 360) Assert.True(tier > 0);
-                if (width == 1920) Assert.Equal(0, tier);
-                Assert.Equal(5, bar.DirectHost!.Children.Count);
-                Assert.Empty(bar.OverflowHost!.Children);
-                Assert.True(more.IsEffectivelyVisible && more.Bounds.Width > 0);
-                bar.InvalidateMeasure();
+                bool inline = bar.DirectHost!.Children.Contains(action);
+                Assert.True(inline || bar.OverflowHost!.Children.Contains(action) && bar.More!.IsEffectivelyVisible);
+                if (width == 1920) Assert.True(inline);
+                if (inline)
+                {
+                    Assert.True(action.IsEffectivelyVisible);
+                    Assert.False(Assert.IsType<IconLabel>(action.Content).Label.IsEffectivelyVisible);
+                }
+            }
+            Assert.Equal(CommandBindings.Tooltip("archive.refresh", keyContext: "archive"), ToolTip.GetTip(refresh));
+            Assert.NotNull(CommandCatalog.ShortcutTooltipDisplay("archive.refresh", "archive"));
+
+            Button more = Find<Button>("ArchivePageMenu");
+            Button readerMore = Find<Button>("ArchiveReaderPageMenu");
+            Assert.True(more.IsEffectivelyVisible);
+            Assert.False(readerMore.IsEffectivelyVisible);
+            AssertMenu(more, listOnly: false);
+
+            page.ArchiveThreadListHiddenPreference = true;
+            Settle();
+            Assert.False(more.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("archive.header.actions"), AutomationProperties.GetName(readerMore));
+            if (!bar.More!.IsEffectivelyVisible)
+            {
+                Assert.Contains(readerMore, bar.DirectHost!.Children);
+                Assert.Same(readerMore, page.ActionOriginFocusTarget(readerMore));
+                AssertMenu(readerMore, listOnly: false);
+                // Force a second overflow entry to exercise the shared opener at wide widths too.
+                Ursa.Controls.ToolBar.SetOverflowMode(refresh, Ursa.Controls.OverflowMode.Always);
+                Settle();
+            }
+            Assert.True(bar.More.IsEffectivelyVisible);
+            Assert.Contains(readerMore, bar.OverflowHost!.Children);
+            Assert.DoesNotContain(readerMore, bar.DirectHost!.Children);
+            Assert.Same(bar.More, page.ActionOriginFocusTarget(readerMore));
+            bar.More.IsChecked = true;
+            Settle();
+            Assert.True(readerMore.IsEffectivelyVisible);
+            AssertMenu(readerMore, listOnly: false);
+            bar.More.IsChecked = false;
+
+            page.ArchiveThreadListHiddenPreference = false;
+            BooruReviewTestPlatform.Resize(window, 800);
+            Settle();
+            Assert.False(bar.IsEffectivelyVisible);
+            Assert.True(more.IsEffectivelyVisible);
+            AssertMenu(more, listOnly: true);
+
+            T Find<T>(string name) where T : Control => Assert.IsAssignableFrom<T>(page.FindControl<Control>(name));
+            void Settle()
+            {
                 window.UpdateLayout();
-                Assert.Equal(tier, bar.LabelTier);
-                previous = tier;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+
+            static void AssertMenu(Button opener, bool listOnly)
+            {
+                opener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ContextMenu menu = Assert.IsType<ContextMenu>(opener.ContextMenu);
+                Assert.Equal(Texts.T("archive.header.actions"), AutomationProperties.GetName(menu));
+                var commands = menu.Items.OfType<MenuItem>().Select(item => item.Tag as string).ToArray();
+                Assert.Contains("archive.transfer-preview", commands);
+                Assert.Contains("archive.transfer-export", commands);
+                Assert.Contains("archive.cleanup", commands);
+                Assert.Contains("archive.view.table", commands);
+                Assert.Contains("toolbar.customize", commands);
+                Assert.Equal(listOnly, commands.Contains("archive.post-link"));
+                Assert.Equal(listOnly, commands.Contains("archive.refresh"));
+                menu.Close();
             }
         }
         finally
         {
-            window?.Close();
-            page?.EndLifetime();
-            ToolbarCustomization.Load(previousLayouts.Format());
+            window.Close();
+            page.EndLifetime();
             Texts.SetLanguage(previousLanguage);
+        }
+    });
+
+    [Fact]
+    public void PinnedLegacyArchiveActionsMoveToTheReaderToolbar() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ToolbarLayoutSet previousLayouts = ToolbarCustomization.Current;
+        string[] ids = ["archive.header.transfer-preview", "archive.header.transfer-export", "archive.header.cleanup"];
+        ToolbarItemChoice[] pinned = ids.Select(id => new ToolbarItemChoice(id, ToolbarPlacement.Bar, true)).ToArray();
+        ToolbarCustomization.Load(ToolbarLayoutSet.Empty.With("ArchiveHeaderActions",
+            new(ToolbarLabels.Icons, ids, pinned)).Format());
+        ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+        Window window = new() { Width = 1920, Height = 800, Content = page };
+        try
+        {
+            window.Show();
+            BooruReviewTestPlatform.Resize(window, 1920);
+            Assert.DoesNotContain("ArchiveHeaderActions", ToolbarCustomization.Current.BarKeys);
+            ToolbarLayout reader = ToolbarCustomization.Current.For("ReaderToolbar");
+            Assert.Equal(ids, reader.Order);
+            Assert.All(pinned, choice => Assert.Equal(choice, reader.Choice(choice.Id)));
+            ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderToolbar")!;
+            Control[] actions = bar.Items.OfType<Control>().Where(item => ids.Contains(WorkViewElement.GetId(item))).ToArray();
+            Assert.Equal(ids.Length, actions.Length);
+            Assert.All(actions, action => Assert.Contains(action, bar.DirectHost!.Children));
+            var commands = page.BuildArchivePageMenu()!.Items.OfType<MenuItem>().Select(item => item.Tag).ToArray();
+            Assert.DoesNotContain("archive.transfer-preview", commands);
+            Assert.DoesNotContain("archive.transfer-export", commands);
+            Assert.DoesNotContain("archive.cleanup", commands);
+        }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+            ToolbarCustomization.Load(previousLayouts.Format());
         }
     });
 
@@ -240,7 +270,8 @@ public sealed class PageHeaderToolbarTests
                 Texts.SetLanguage(language.Code);
                 Assert.Equal(language.Code, Texts.Language);
                 Assert.Null(Texts.Own("archive.subtitle"));
-                foreach (string key in new[] { "archive.description", "archive.header.actions", "archive.header.postLink", "archive.refresh" })
+                foreach (string key in new[] { "archive.description", "archive.header.actions", "archive.header.postLink", "archive.refresh",
+                    "command.archive.refresh", "archive.postLink.open", "command.post.copy-link", "media.provenance.providerMismatch" })
                     Assert.False(string.IsNullOrWhiteSpace(Texts.Own(key)), $"{language.Code}: {key}");
                 Assert.Contains(Texts.T("archive.description"), CommandBindings.Tooltip("navigation.archive"));
             }
@@ -260,6 +291,17 @@ public sealed class PageHeaderToolbarTests
         var custom = EffectiveShortcutBindings.Build(saved, ShortcutPlatform.MacOS);
         Assert.Empty(custom.For(id));
         Assert.Equal(display, custom.Display("archive.select-page"));
+    }
+
+    [Theory]
+    [InlineData(ShortcutPlatform.Windows)]
+    [InlineData(ShortcutPlatform.Linux)]
+    public void ArchiveRefreshHasAChordDistinctFromWatchCheck(ShortcutPlatform platform)
+    {
+        ShortcutGesture refresh = Assert.Single(EffectiveShortcutBindings.Build(null, platform).For("archive.refresh"));
+        Assert.Equal(ShortcutGesture.Parse("Primary+Alt+R").Resolve(platform), refresh.Resolve(platform));
+        Assert.DoesNotContain(EffectiveShortcutBindings.Build(null, platform).For("watch.check"),
+            check => check.Resolve(platform).Equals(refresh.Resolve(platform)));
     }
 
     [Fact]
@@ -334,13 +376,8 @@ public sealed class PageHeaderToolbarTests
     }
 
     [Fact]
-    public void ArchiveAndPluginsNameExactlyOnePrimaryActionAtATime()
+    public void PluginsNameExactlyOnePrimaryActionAtATime()
     {
-        XElement archive = Assert.Single(XDocument.Load(Root("Desktop/Views/Archive/ArchivePage.axaml")).Descendants(),
-            e => (string?)e.Attribute(X + "Name") == "ArchiveHeaderActions");
-        XElement[] primary = archive.Elements().Where(e => ((string?)e.Attribute("Classes") ?? "").Split(' ').Contains("primary")).ToArray();
-        Assert.Equal("RefreshArchiveButton", (string?)Assert.Single(primary).Attribute(X + "Name"));
-
         string plugins = File.ReadAllText(Root("Desktop/Views/Plugins/PluginsPage.Actions.cs"));
         Assert.Contains("selectCandidate.IsVisible = view.CandidateChoiceRequired && !view.NeedsRepairReview && !view.HasAutomaticSdkTransition", plugins);
         Assert.Contains("sdkTransition.IsVisible = view.HasAutomaticSdkTransition && !view.NeedsRepairReview;", plugins);

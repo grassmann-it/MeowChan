@@ -14,7 +14,8 @@ public static partial class WorkViewPolicy
         "reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.settings",
         "reader.toolbar.history-back", "reader.toolbar.history-forward",
         // These actions default to the Thread menu. The ranks also cover saved toolbar placements.
-        "reader.toolbar.tags", "reader.toolbar.thread-favorite", "reader.toolbar.thread-info", "reader.toolbar.thread-day", "reader.toolbar.export"
+        "reader.toolbar.tags", "reader.toolbar.thread-favorite", "reader.toolbar.thread-info", "reader.toolbar.thread-day", "reader.toolbar.export",
+        "reader.toolbar.copy-post-link"
     ];
 
     /// <summary>The reader toolbar keeps the lowest OverflowOrder on the bar longest.</summary>
@@ -52,6 +53,7 @@ public static partial class WorkViewPolicy
         ReaderTool("reader.toolbar.thread-favorite", Overflow, Overflow, Overflow, "thread.favorite-toggle"),
         ReaderTool("reader.toolbar.export", Overflow, Overflow, Overflow, "export.open-html-dialog"),
         ReaderTool("reader.toolbar.thread-info", Overflow, Overflow, Overflow, "reader.thread-info"),
+        ReaderTool("reader.toolbar.copy-post-link", Overflow, Overflow, Overflow, "post.copy-link"),
         ReaderTool("reader.toolbar.settings", Direct, Direct, Direct, "reader.quick-settings"),
         // Shown only with a history (state); as a navigation it stays on the bar in every view while it fits.
         ReaderTool("reader.toolbar.history-back", Direct, Direct, Direct, "reader.history-back"),

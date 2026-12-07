@@ -2014,7 +2014,7 @@
     "archive.reader.header.posts": "{0} postagens",
     "archive.reader.header.posts.one": "{0} postagem",
     "archive.media": "Mídias salvas",
-    "archive.mediaCount": "Mídias salvas {0}",
+    "archive.mediaCount": "Mídias salvas ({0})",
     "archive.postsCount": "{0} postagens capturadas",
     "archive.mediaOnly": "Somente mídia · nenhuma postagem capturada",
     "archive.captured": "Última captura: {0} · {1} postagens",

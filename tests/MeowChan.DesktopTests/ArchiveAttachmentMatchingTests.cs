@@ -1,3 +1,5 @@
+using Avalonia;
+using Avalonia.Controls;
 using System.Security.Cryptography;
 using System.Text.Json;
 using MeowChan;
@@ -102,6 +104,45 @@ public sealed class ArchiveAttachmentMatchingTests
             Assert.Equal(SizeText.Format(fixture.Asset.Length), row.Size);
         }
         finally { Texts.SetLanguage(previous); }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProviderMismatchUsesAFileLineBadgeWithoutAddingHeight(bool compact)
+    {
+        using Fixture fixture = await Fixture.CreateAsync();
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            var view = new ArchiveAttachmentView();
+            var regular = new ArchiveAttachmentRow(fixture.Attachment) { Compact = compact, KnownAspect = 1 };
+            Panel column = Assert.IsAssignableFrom<Panel>(view.Content);
+            Grid fileLine = Assert.IsType<Grid>(column.Children[0]);
+            Border badge = Assert.Single(fileLine.Children.OfType<Border>(), item => item.Name == "ArchiveAttachmentIntegrity");
+            Size available = new(200, double.PositiveInfinity);
+
+            view.DataContext = regular;
+            view.Measure(available);
+            double normalHeight = view.DesiredSize.Height;
+            Assert.True(normalHeight > 0);
+            Assert.False(badge.IsVisible);
+            Assert.Null(ToolTip.GetTip(badge));
+
+            view.DataContext = regular with { Binding = fixture.Binding };
+            view.Measure(available);
+            Assert.True(badge.IsVisible);
+            string warning = Texts.T("media.provenance.providerMismatch");
+            Assert.Equal(warning, ToolTip.GetTip(badge));
+            Assert.Contains(warning, Avalonia.Automation.AutomationProperties.GetName(view.PreviewButton));
+            Assert.Equal(normalHeight, view.DesiredSize.Height, precision: 1);
+
+            view.DataContext = regular;
+            view.Measure(available);
+            Assert.False(badge.IsVisible);
+            Assert.Null(ToolTip.GetTip(badge));
+            Assert.Equal(normalHeight, view.DesiredSize.Height, precision: 1);
+        });
     }
 
     internal sealed record Fixture(string Directory, MediaAssetSnapshot Snapshot, MediaAssetReference Asset,

@@ -21,9 +21,6 @@ public partial class ArchivePage
         {
             int count = thread.PostCount;
             DateTimeOffset? captured = thread.Summary.LastCapturedAt;
-            _headerThreadMetadata = captured is { } time
-                ? Texts.Count("archive.captured", count, TimestampText.List(time, now), count)
-                : Texts.T("archive.mediaOnly");
             string source = Texts.T(thread.Summary.SourceState switch
             {
                 ThreadSourceState.Archived => "archive.sourceArchived",
@@ -32,17 +29,16 @@ public partial class ArchivePage
             });
             string exact = captured is { } timestamp
                 ? Texts.Count("archive.captured", count, TimestampText.Detail(timestamp), count)
-                : _headerThreadMetadata;
+                : Texts.T("archive.mediaOnly");
             detail = exact + " · " + source + viewStatus;
             ArchiveReaderStatus.Text = "· " + ReaderHeaderMetadata(count, captured, now) + viewStatus;
         }
         else
         {
-            _headerThreadMetadata = string.Empty;
             ArchiveReaderStatus.Text = string.Empty;
         }
         ToolTip.SetTip(ArchiveReaderStatus, detail == null ? null : detail + Environment.NewLine + Texts.T("archive.partial"));
         AutomationProperties.SetHelpText(ArchiveReaderStatus, detail ?? string.Empty);
-        RefreshArchiveHeaderContext();
+        RefreshReaderWindowThreadTitle();
     }
 }
