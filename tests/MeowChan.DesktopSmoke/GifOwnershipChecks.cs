@@ -81,11 +81,11 @@ internal static partial class GalleryPlaybackFeatureChecks
 
     private static async Task CheckGifUnadoptedOwnershipAsync(MainWindow owner, GalleryEntry gif)
     {
-        Fixture fixture = new(owner); // Deliberately NOT await using: Stop is expected to fault.
-        var decoder = new OwnershipDecoder(failFirstFrame: false, failDispose: true);
+        using var decoder = new OwnershipDecoder(failFirstFrame: false, failDispose: true);
+        await using var fixture = new GifOwnershipFixture();
+        fixture.Open(owner);
         var entered = new TaskCompletionSource<GalleryGifPlayback>(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task? show = null, stop = null;
         Image image = Find<Image>(fixture.Viewer, "GalleryImage");
         int paints = 0;
         void SourceChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -97,12 +97,12 @@ internal static partial class GalleryPlaybackFeatureChecks
             fixture.Viewer.OpenGifDecoderForTests = async (_, _) => { await Task.Yield(); return decoder; };
             fixture.Viewer.BeforeGifAdoptionForTests = player => { entered.TrySetResult(player); return release.Task; };
             decoder.ReleaseDecode.TrySetResult();
-            show = fixture.Viewer.ShowAsync(gif, CancellationToken.None);
+            Task show = fixture.ShowAsync(gif);
             GalleryGifPlayback player = await entered.Task.WaitAsync(Deadline);
             Require(!show.IsCompleted && image.Source == null && paints == 0 && player.Evidence.FramesPresented == 0
                 && decoder.DecodeCalls == 1 && decoder.LastIndex == 0 && decoder.DisposeCalls == 0 && decoder.ResourceHeld,
                 "Factory painted/released the good first frame before adoption permission.");
-            stop = fixture.Viewer.StopAsync();
+            Task stop = fixture.StopAsync();
             await Task.Delay(60);
             Require(!stop.IsCompleted && !show.IsCompleted && decoder.ResourceHeld && paints == 0,
                 "Stop/cancellation declared retirement while unadopted open was held.");
@@ -122,16 +122,15 @@ internal static partial class GalleryPlaybackFeatureChecks
         finally
         {
             release.TrySetResult(); decoder.ReleaseDecode.TrySetResult();
-            await CleanupGifOwnershipAsync(fixture, decoder, show, stop);
             image.PropertyChanged -= SourceChanged;
         }
     }
 
     private static async Task CheckGifFirstFrameOwnershipAsync(MainWindow owner, GalleryEntry gif, GalleryEntry png, bool failDispose)
     {
-        Fixture fixture = new(owner); // Manual cleanup must not mask the expected retirement error.
-        var decoder = new OwnershipDecoder(failFirstFrame: true, failDispose);
-        Task? show = null, stop = null;
+        using var decoder = new OwnershipDecoder(failFirstFrame: true, failDispose);
+        await using var fixture = new GifOwnershipFixture();
+        fixture.Open(owner);
         Image image = Find<Image>(fixture.Viewer, "GalleryImage");
         int paints = 0;
         var reports = new List<GalleryDiagnosticNotice>();
@@ -143,13 +142,14 @@ internal static partial class GalleryPlaybackFeatureChecks
         {
             await fixture.ReadyAsync();
             fixture.Viewer.OpenGifDecoderForTests = async (_, _) => { await Task.Yield(); return decoder; };
-            show = fixture.Viewer.ShowAsync(gif, CancellationToken.None);
+            Task show = fixture.ShowAsync(gif);
             await decoder.DecodeEntered.Task.WaitAsync(Deadline);
             Require(!show.IsCompleted && paints == 0 && image.Source == null && decoder.ResourceHeld
                 && decoder.DecodeCalls == 1 && decoder.LastIndex == 0, "Decode0 barrier did not own its actual pending open.");
+            Task? stop = null;
             if (failDispose)
             {
-                stop = fixture.Viewer.StopAsync();
+                stop = fixture.StopAsync();
                 await Task.Delay(60);
                 Require(!stop.IsCompleted && decoder.ResourceHeld && decoder.DisposeCalls == 0, "Stop used data cancellation as a release certificate.");
             }
@@ -171,12 +171,12 @@ internal static partial class GalleryPlaybackFeatureChecks
                     && fixture.Viewer.RetryMediaButton.IsEffectivelyEnabled && !string.IsNullOrWhiteSpace(fixture.Viewer.FileOnlyTextValue)
                     && reports.Any(report => report.MediaUnavailable && report.Entry?.Key == gif.Key),
                     "Ordinary decode failure with successful cleanup was not a neutral recoverable unavailable state.");
-                Task next = fixture.Viewer.ShowAsync(png, CancellationToken.None);
+                Task next = fixture.ShowAsync(png);
                 Require((await ObserveGifTaskAsync(next, "ordinary-recovery-PNG")).Success, "Ordinary data failure poisoned PNG navigation.");
                 await UntilAsync(() => image.Source is Bitmap, "Recovery PNG never became visible.");
                 Require(fixture.Viewer.CaptureState().Key == png.Key && fixture.Viewer.GifPlayback == null
                     && decoder.DecodeCalls == 1 && decoder.DisposeCalls == 1, "Recovery selected/stirred an old GIF decoder.");
-                stop = fixture.Viewer.StopAsync();
+                stop = fixture.StopAsync();
                 Require((await ObserveGifTaskAsync(stop, "ordinary-recovery-stop")).Success, "Successful factory cleanup poisoned later Stop.");
                 Require((await ObserveGifTaskAsync(fixture.Viewer.StopAsync(), "ordinary-recovery-second-stop")).Success, "Ordinary decode error became sticky retirement poison.");
             }
@@ -184,29 +184,58 @@ internal static partial class GalleryPlaybackFeatureChecks
         finally
         {
             decoder.ReleaseDecode.TrySetResult();
-            await CleanupGifOwnershipAsync(fixture, decoder, show, stop);
             image.PropertyChanged -= SourceChanged;
             fixture.Viewer.DiagnosticNotice -= reports.Add;
         }
     }
 
-    private static async Task CleanupGifOwnershipAsync(Fixture fixture, OwnershipDecoder decoder, Task? show, Task? stop)
+    private sealed class GifOwnershipFixture : IAsyncDisposable
     {
-        // Fixture-only finally: no product unlock/reset, no conversion of a failed Dispose into success.
-        try
+        private readonly Window _window = new()
         {
-            if (show != null) await ObserveGifTaskAsync(show, "finally-show");
-            await ObserveGifTaskAsync(stop ?? fixture.Viewer.StopAsync(), "finally-stop");
+            Width = 1000, Height = 700, MinWidth = 640, MinHeight = 480,
+            Title = "Isolated gallery playback feature fixture"
+        };
+        private Task? _show, _stop;
+        internal GalleryViewer Viewer { get; } = new();
+
+        internal void Open(MainWindow owner)
+        {
+            Viewer.Configure(contextOpen: false, showShortcutHelp: true, videoAutoplay: false, videoStartMuted: true, videoVolume: 0);
+            Viewer.DecodeImageAsync = GalleryImageDecoder.DecodeAsync;
+            _window.Content = Viewer;
+            _window.Show(owner);
+            _window.Activate();
         }
-        finally
+
+        internal async Task ReadyAsync()
         {
-            decoder.ReleaseSimulatedResourceForTestFinally();
-            fixture.Window.Content = null;
-            fixture.Window.Close(); // Do not call normal Fixture.DisposeAsync: its expected Stop fault would mask assertions.
+            await UntilAsync(() => _window.IsActive && Viewer.Bounds.Width > 500
+                && Find<Grid>(Viewer, "GalleryViewport").Bounds.Height > 100, "Owned feature window did not become ready on the isolated harness display.");
+            Viewer.SetInteractionAvailable(true);
+            Viewer.SetPosition("1 / 3", true, true);
+        }
+
+        internal Task ShowAsync(GalleryEntry entry) => _show = Viewer.ShowAsync(entry, CancellationToken.None);
+        internal Task StopAsync() => _stop = Viewer.StopAsync();
+
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                if (_show != null) await ObserveGifTaskAsync(_show, "finally-show");
+                // Observe the existing retirement task when the scenario already started it.
+                await ObserveGifTaskAsync(_stop ?? Viewer.DisposeAsync().AsTask(), "finally-stop");
+            }
+            finally
+            {
+                _window.Content = null;
+                _window.Close();
+            }
         }
     }
 
-    private sealed class OwnershipDecoder(bool failFirstFrame, bool failDispose) : IGifFrameDecoder
+    private sealed class OwnershipDecoder(bool failFirstFrame, bool failDispose) : IGifFrameDecoder, IDisposable
     {
         private object? _resource = new(); // No native pointer/handle/codec; retained for ownership assertions only.
         private Task? _dispose;
@@ -238,7 +267,7 @@ internal static partial class GalleryPlaybackFeatureChecks
             DisposeSucceeded = !failDispose;
             return new(_dispose = failDispose ? Task.FromException(new IOException("Controlled GIF retirement failure.")) : Task.CompletedTask);
         }
-        // Test marker is held through ALL assertions; only the test's finally releases it.
-        internal void ReleaseSimulatedResourceForTestFinally() => _resource = null;
+        // The smoke scope releases its simulated marker after observing the product's retirement result.
+        void IDisposable.Dispose() => _resource = null;
     }
 }

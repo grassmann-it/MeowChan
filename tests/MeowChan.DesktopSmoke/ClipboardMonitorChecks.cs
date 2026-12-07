@@ -231,7 +231,7 @@ internal static class ClipboardMonitorChecks
         f.Clipboard.Text = Second;
         await f.PollAsync();
         await f.RequireBannerAsync(Second);
-        TaskCompletionSource<IAsyncDataTransfer?> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<string?> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
         f.Clipboard.Read = () => pending.Task;
         int beforeRead = f.Clipboard.Reads;
         Task poll = f.Shell.PollClipboardMonitorAsync();
@@ -240,7 +240,7 @@ internal static class ClipboardMonitorChecks
             Require(f.Clipboard.Reads == beforeRead + 1 && !poll.IsCompleted,
                 "Dismiss-late-read fixture never reached its pending platform read.");
             Click(C<Button>(f.Shell, "ClipboardSuggestionDismiss"));
-            pending.SetResult(TextData(Newer));
+            pending.SetResult(Newer);
             await poll.WaitAsync(Deadline);
             Require(!f.Panel.IsVisible && string.IsNullOrEmpty(f.Offered.Text), "Dismiss resurrected a late in-flight read.");
             f.RequirePassive("Dismiss during read");
@@ -255,7 +255,7 @@ internal static class ClipboardMonitorChecks
     private static async Task DisableLateReadAsync(Fixture f)
     {
         f.Clipboard.Text = Second;
-        TaskCompletionSource<IAsyncDataTransfer?> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<string?> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
         f.Clipboard.Read = () => pending.Task;
         int beforeRead = f.Clipboard.Reads;
         Task poll = f.Shell.PollClipboardMonitorAsync();
@@ -268,7 +268,7 @@ internal static class ClipboardMonitorChecks
             Require(f.Clipboard.Reads == reads && reads > 0, "Overlapping poll issued a second clipboard read.");
             await f.SetEnabledAsync(false); // Real Settings save while platform read is unresolved.
             await f.SetEnabledAsync(true);  // Re-enable must not revive the previous generation.
-            pending.SetResult(TextData(First));
+            pending.SetResult(First);
             await poll.WaitAsync(Deadline);
             Require(!f.Panel.IsVisible && string.IsNullOrEmpty(f.Offered.Text), "Late read survived saved OFF/ON generation change.");
             f.RequirePassive("Late read after real opt-out/opt-in");
@@ -296,7 +296,7 @@ internal static class ClipboardMonitorChecks
             f.RequirePassive("Visible shell modal");
         }
         finally { modal.Close(); await dialog.WaitAsync(Deadline); }
-        TaskCompletionSource<IAsyncDataTransfer?> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<string?> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
         f.Clipboard.Read = () => pending.Task;
         int beforeCloseRead = f.Clipboard.Reads;
         Task poll = f.Shell.PollClipboardMonitorAsync();
@@ -305,7 +305,7 @@ internal static class ClipboardMonitorChecks
             Require(f.Clipboard.Reads == beforeCloseRead + 1 && !poll.IsCompleted,
                 "Close-late-read fixture never reached its pending platform read.");
             await f.CloseAsync();
-            pending.SetResult(TextData(First));
+            pending.SetResult(First);
             await poll.WaitAsync(Deadline);
             int reads = f.Clipboard.Reads;
             await f.PollAsync();
@@ -356,12 +356,6 @@ internal static class ClipboardMonitorChecks
         ?? throw new InvalidOperationException("Missing clipboard smoke control: " + name);
     private static void Require(bool condition, string message)
     { if (!condition) throw new InvalidOperationException(message); }
-    private static DataTransfer TextData(string text)
-    {
-        DataTransfer data = new();
-        data.Add(DataTransferItem.Create(DataFormat.Text, text));
-        return data;
-    }
     private static readonly FieldInfo TimerField = typeof(MainWindow).GetField("_clipboardUrlTimer", PrivateInstance)
         ?? throw new InvalidOperationException("Clipboard monitor timer seam changed.");
 
@@ -588,12 +582,25 @@ internal static class ClipboardMonitorChecks
     private sealed class FakeClipboard : IClipboard
     {
         internal string? Text;
-        internal Func<Task<IAsyncDataTransfer?>>? Read;
+        internal Func<Task<string?>>? Read;
         internal int Reads, Writes;
-        public Task<IAsyncDataTransfer?> TryGetDataAsync()
+        public async Task<IAsyncDataTransfer?> TryGetDataAsync()
         {
             Reads++;
-            return Read?.Invoke() ?? Task.FromResult<IAsyncDataTransfer?>(Text == null ? null : TextData(Text));
+            string? text = Read is { } read ? await read() : Text;
+            if (text == null) return null;
+
+            DataTransfer data = new();
+            try
+            {
+                data.Add(DataTransferItem.Create(DataFormat.Text, text));
+                return data; // The clipboard consumer owns the transfer until the read finishes.
+            }
+            catch
+            {
+                ((IDisposable)data).Dispose();
+                throw;
+            }
         }
         public Task SetDataAsync(IAsyncDataTransfer? dataTransfer)
         { Writes++; dataTransfer?.Dispose(); throw new InvalidOperationException("Monitor unexpectedly wrote clipboard."); }
