@@ -82,16 +82,18 @@ internal static class ReaderSettingsProbe
                     await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
                 if (responsive)
                 {
-                    // Entering tier 4 can move a lower-ranked action first. Constrain the actual
-                    // allocation until this fixture exercises the responsive route of the gear.
-                    double firstWidth = Math.Min(bar.Bounds.Width, bar.LabelNeeds[3] - 1);
+                    // Constrain the post column below every prefix that contains the gear.
+                    int gearIndex = Array.IndexOf(bar.GeneratedItems, gear);
+                    int showGear = bar.Steps.ToList().IndexOf(new(gearIndex, ToolbarSpaceOperation.Show)) + 1;
+                    Require(showGear > 0, "Display has no responsive Show step.");
+                    double firstWidth = Math.Min(bar.Bounds.Width, bar.StepNeeds.Skip(showGear).Min() - 1);
                     for (double available = firstWidth; available > 0; available -= 8)
                     {
                         bar.Width = available;
                         await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
                         if (bar.OverflowHost?.Children.Contains(gear) == true) break;
                     }
-                    Require(bar.LabelTier == 4 && bar.More is { IsEffectivelyVisible: true, Bounds.Width: > 0 },
+                    Require(bar.SpaceStep < showGear && bar.More is { IsEffectivelyVisible: true, Bounds.Width: > 0 },
                         "The constrained reader did not offer a measured overflow anchor.");
                 }
                 Require(page.ReaderWorkView.ToString() == view && (bar.OverflowHost?.Children.Contains(gear) == true) == overflow,

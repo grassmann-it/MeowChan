@@ -13,59 +13,57 @@ public sealed partial class ActionToolBar
 {
     private const int CompactLabelTier = 3;
     private const string CompactLabelClass = "bar-label-compact";
-    private readonly double[] _labelNeeds = new double[CompactLabelTier + 1];
-    private (Control Item, int CompactFrom)[]? _tierItems;
-    private double[,]? _tierWidths;
-    private int _minimumLabelTier;
+    private readonly double[] _legacyLabelNeeds = new double[CompactLabelTier + 1];
+    private Dictionary<Control, int>? _legacyLabelItems;
+    private (long Revision, double MoreWidth)? _legacyNeedsKey;
+    private ActionWidth[]? _actionWidths;
     private double _labelMeasureScale;
-    private double _labelMoreWidth;
+    private ToolbarLabelPlan? _labelPlan;
+    private ToolbarLayout _labelLayout = ToolbarLayout.Default;
+    private int _customizationRevision;
+    private ToolbarSpacePlan? _spacePlan;
+    private (long Revision, double MoreWidth)? _spacePlanKey;
+
+    internal readonly record struct ActionWidth(double Text, double Icon, bool Adaptive);
+
     internal bool MeasuringActions { get; set; }
-
-    internal bool UsesLabelTiers => _tierItems != null;
+    internal bool UsesLabelPlan => _labelPlan != null;
     internal int LabelTier { get; private set; }
-    internal double LabelDecisionWidth { get; private set; } = double.PositiveInfinity;
-    internal IReadOnlyList<double> LabelNeeds => _labelNeeds;
+    internal int SpaceStep { get; private set; }
+    internal double LabelDecisionWidth { get; set; } = double.PositiveInfinity;
+    internal IReadOnlyList<ToolbarSpaceStep> Steps => _spacePlan?.Steps ?? Array.Empty<ToolbarSpaceStep>();
+    internal IReadOnlyList<double> StepNeeds => _spacePlan?.Needs ?? Array.Empty<double>();
+    internal long LayoutRevision { get; private set; }
 
-    internal void UseLabelTiers(params (Control Item, int CompactFrom)[] items)
+    internal void UseLabelPlan(ToolbarLabelPlan plan)
     {
-        if (_tierItems != null)
-            foreach (var (item, _) in _tierItems)
-                if (item is SidebarToggleGroup group)
-                    foreach (Control segment in group.Children) segment.PropertyChanged -= OnLabelSegmentChanged;
-        _tierItems = items;
-        foreach (var (item, _) in items)
-            if (item is SidebarToggleGroup group)
-                foreach (Control segment in group.Children) segment.PropertyChanged += OnLabelSegmentChanged;
+        _labelPlan = plan;
+        _labelLayout = ToolbarCustomization.Current.For(plan.Key);
+        _customizationRevision = ToolbarCustomization.Revision;
         InvalidateLabelItems();
     }
 
-    private void OnLabelSegmentChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    internal bool SetLabelLayout(ToolbarLayout layout)
     {
-        if (IsActionSizeProperty(e.Property))
-            InvalidateLabelWidths();
-    }
-
-    internal bool SetLabelMinimum(ToolbarLabels labels)
-    {
-        int minimum = labels == ToolbarLabels.Icons ? CompactLabelTier : 0;
-        if (_minimumLabelTier == minimum) return false;
-        _minimumLabelTier = minimum;
+        int revision = ToolbarCustomization.Revision;
+        if (ReferenceEquals(_labelLayout, layout) && _customizationRevision == revision) return false;
+        _labelLayout = layout;
+        _customizationRevision = revision;
         InvalidateActionFit();
         return true;
     }
 
-    internal long LayoutRevision { get; private set; }
-
     private void InvalidateLabelItems()
     {
-        _labelItems = null;
+        _legacyLabelItems = null;
+        _spacePlan = null;
         InvalidateLabelWidths();
     }
 
     internal void InvalidateLabelWidths()
     {
         if (MeasuringActions) return;
-        _tierWidths = null;
+        _actionWidths = null;
         InvalidateActionFit();
     }
 
@@ -76,147 +74,149 @@ public sealed partial class ActionToolBar
         InvalidateMeasure();
     }
 
-    private void ApplyLabelTier(int tier, (Control Item, int CompactFrom)[] items)
-    {
-        foreach (var (item, compactFrom) in items)
-            SetCompactLabel(item, tier >= compactFrom);
-    }
+    private static bool IsCompactLabel(Control item) => item.Classes.Contains(CompactLabelClass);
 
-    private static void SetCompactLabel(Control item, bool compact)
+    private Dictionary<Control, int> GetLegacyLabelItems()
     {
-        if (item is SidebarToggleGroup sidebars) sidebars.ShowLabels = !compact;
-        else item.Classes.Set(CompactLabelClass, compact);
-    }
-
-    private (Control Item, int CompactFrom)[] GetLabelItems()
-    {
-        if (_tierItems != null) return _tierItems;
         var labelled = GeneratedItems.Where(ToolbarBarPresenter.IsLabelled);
         Control[] ranked = (PrioritizedOverflow ? labelled.OrderBy(GetOverflowPriority) : labelled).ToArray();
-        return ranked.Select((item, index) => (item, CompactLabelTier - index * CompactLabelTier / ranked.Length)).ToArray();
+        return ranked.Select((item, index) => (item, CompactLabelTier - index * CompactLabelTier / ranked.Length))
+            .ToDictionary(entry => entry.item, entry => entry.Item2);
     }
 
-    private double[,] MeasureLabelWidths((Control Item, int CompactFrom)[] items)
+    internal ActionWidth[] GetActionWidths(double scale)
     {
-        int tiers = items.Length == 0 ? 1 : _labelNeeds.Length;
-        var widths = new double[tiers, GeneratedItems.Length];
-        var compactTiers = items.Length == 0 ? null : items.ToDictionary(entry => entry.Item, entry => entry.CompactFrom);
-        for (int i = 0; i < GeneratedItems.Length; i++)
+        if (_actionWidths != null && _labelMeasureScale == scale) return _actionWidths;
+        _labelMeasureScale = scale;
+        _spacePlanKey = _legacyNeedsKey = null;
+        if (!UsesLabelPlan) _legacyLabelItems ??= GetLegacyLabelItems();
+        var widths = new ActionWidth[GeneratedItems.Length];
+        for (int i = 0; i < widths.Length; i++)
         {
             Control item = GeneratedItems[i];
             if (!item.IsVisible || IsOmitted(item)) continue;
-            int compactFrom = compactTiers?.GetValueOrDefault(item, tiers) ?? tiers;
-            // Read the two inline presentations with their real templates, including
-            // the padding and segment styling that differ from the popup.
+            bool adaptive = _labelPlan is { } plan
+                ? GetPanelSlot(item) == ToolBarPanelSlot.None && plan.RankOf(WorkViewElement.GetId(item)).Class != ToolbarLabelClass.Never
+                    && ToolbarBarPresenter.IsLabelled(item)
+                : _legacyLabelItems!.ContainsKey(item);
+            // Use each real inline template, including segment and flyout styling.
             bool reduced = item.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass);
+            bool compact = IsCompactLabel(item);
             if (reduced) ActionToolBarPanel.MarkReduced(item, false);
-            if (compactFrom < tiers) SetCompactLabel(item, false);
+            if (adaptive) item.Classes.Set(CompactLabelClass, false);
             item.Measure(Size.Infinity);
-            double fullWidth = item.DesiredSize.Width;
-            double compactWidth = fullWidth;
-            if (compactFrom < tiers)
+            double text = item.DesiredSize.Width;
+            double icon = text;
+            if (adaptive)
             {
-                SetCompactLabel(item, true);
+                item.Classes.Set(CompactLabelClass, true);
                 item.Measure(Size.Infinity);
-                compactWidth = item.DesiredSize.Width;
-                SetCompactLabel(item, LabelTier >= compactFrom);
+                icon = item.DesiredSize.Width;
+                item.Classes.Set(CompactLabelClass, compact);
             }
             if (reduced) ActionToolBarPanel.MarkReduced(item, true);
-            for (int tier = 0; tier < tiers; tier++)
-                widths[tier, i] = tier >= compactFrom ? compactWidth : fullWidth;
+            widths[i] = new(text, icon, adaptive);
         }
-        return widths;
+        return _actionWidths = widths;
     }
 
-    private void UpdateLabelNeeds(double[,] widths, double moreWidth)
+    internal ToolbarSpacePlan GetSpacePlan(ActionWidth[] widths, double moreWidth)
     {
-        _labelMoreWidth = moreWidth;
-        Array.Clear(_labelNeeds);
-        for (int tier = 0; tier < widths.GetLength(0); tier++)
+        var key = (LayoutRevision, moreWidth);
+        if (_spacePlanKey == key && _spacePlan != null) return _spacePlan;
+        var items = new ToolbarSpaceItem[widths.Length];
+        for (int i = 0; i < items.Length; i++)
         {
-            double need = 0;
-            Control? previous = null;
-            int menu = 0;
-            double singleWidth = 0;
-            for (int i = 0; i < GeneratedItems.Length; i++)
+            Control item = GeneratedItems[i];
+            if (!item.IsVisible || IsOmitted(item)) continue;
+            string? id = WorkViewElement.GetId(item);
+            ToolbarItemChoice? choice = id == null ? null : _labelLayout.Choice(id);
+            var (labelClass, rank) = _labelPlan!.RankOf(id);
+            ToolbarSpaceMode mode = IsRequiredInline(item) ? ToolbarSpaceMode.Required
+                : ToolBar.GetOverflowMode(item) != OverflowMode.Always ? ToolbarSpaceMode.Optional
+                : item.GetValue(PreferOverflowProperty) ? ToolbarSpaceMode.Preferred : ToolbarSpaceMode.Menu;
+            items[i] = new(widths[i].Icon, widths[i].Text, GetGroup(item),
+                item.Classes.Contains(ActionToolBarPanel.SegmentClass), mode, PrioritizedOverflow ? GetOverflowPriority(item) : i,
+                widths[i].Adaptive ? labelClass : ToolbarLabelClass.Never, rank,
+                _labelLayout.Labels == ToolbarLabels.Icons ? ToolbarItemLabel.Icon : ToolbarItemLabel.Default,
+                choice?.Pinned == true);
+        }
+        ToolbarSpacePlan plan = ToolbarSpacePlan.Build(items, moreWidth, ActionToolBarPanel.ItemGap, ActionToolBarPanel.GroupGap);
+        if (_spacePlan == null || !_spacePlan.Steps.SequenceEqual(plan.Steps)) SpaceStep = plan.Steps.Count;
+        _spacePlan = plan;
+        _spacePlanKey = key;
+        return plan;
+    }
+
+    internal void ApplySpaceLabels(ToolbarSpacePlan plan, double width, bool[] shown, bool[] labelled)
+    {
+        SpaceStep = plan.Resolve(width, SpaceStep);
+        plan.Project(SpaceStep, shown, labelled);
+        for (int i = 0; i < GeneratedItems.Length; i++)
+            GeneratedItems[i].Classes.Set(CompactLabelClass, _actionWidths![i].Adaptive && !labelled[i]);
+    }
+
+    // Existing bars retain their whole-row tiers until they have an explicit space plan.
+    internal bool HasLegacyLabelItems => _legacyLabelItems is { Count: > 0 };
+
+    internal void ApplyLegacyLabels(double width, double moreWidth, ActionWidth[] widths)
+    {
+        if (!HasLegacyLabelItems) { LabelTier = 0; return; }
+        var key = (LayoutRevision, moreWidth);
+        if (_legacyNeedsKey != key)
+        {
+            for (int tier = 0; tier < _legacyLabelNeeds.Length; tier++)
             {
-                Control item = GeneratedItems[i];
-                if (!item.IsVisible || IsOmitted(item)) continue;
-                if (!IsRequiredInline(item) && ToolBar.GetOverflowMode(item) == OverflowMode.Always
-                    && !item.GetValue(PreferOverflowProperty))
+                double need = 0;
+                Control? previous = null;
+                int menu = 0;
+                double singleWidth = 0;
+                for (int i = 0; i < widths.Length; i++)
                 {
-                    menu++;
-                    singleWidth = IsExplicitMenuAction(item) ? moreWidth : widths[tier, i] + ActionToolBarPanel.ItemGap;
-                    continue;
+                    Control item = GeneratedItems[i];
+                    if (!item.IsVisible || IsOmitted(item)) continue;
+                    bool compact = tier >= _legacyLabelItems!.GetValueOrDefault(item, int.MaxValue);
+                    double itemWidth = compact ? widths[i].Icon : widths[i].Text;
+                    if (!IsRequiredInline(item) && ToolBar.GetOverflowMode(item) == OverflowMode.Always
+                        && !item.GetValue(PreferOverflowProperty))
+                    {
+                        menu++;
+                        singleWidth = IsExplicitMenuAction(item) ? moreWidth : itemWidth + ActionToolBarPanel.ItemGap;
+                        continue;
+                    }
+                    need += ActionToolBarPanel.LeadingGap(previous, item) + itemWidth;
+                    previous = item;
                 }
-                need += ActionToolBarPanel.LeadingGap(previous, item) + widths[tier, i];
-                previous = item;
+                _legacyLabelNeeds[tier] = need + (menu > 1 ? ActionOverflowLayout.MenuSlot(true, need, moreWidth)
+                    : menu == 1 ? singleWidth : 0);
             }
-            _labelNeeds[tier] = need + (menu > 1 ? ActionOverflowLayout.MenuSlot(true, need, moreWidth) : menu == 1 ? singleWidth : 0);
+            _legacyNeedsKey = key;
         }
+        if (double.IsFinite(width)) LabelTier = ToolbarLabelTiers.Resolve(width, LabelTier, _legacyLabelNeeds);
+        foreach (var (item, compactFrom) in _legacyLabelItems!)
+            item.Classes.Set(CompactLabelClass, LabelTier >= compactFrom);
     }
 
-    private double[,] GetActionWidths(double scale, double moreWidth)
-    {
-        _labelItems ??= GetLabelItems();
-        if (_tierWidths == null || _labelMeasureScale != scale)
-        {
-            _labelMeasureScale = scale;
-            _tierWidths = MeasureLabelWidths(_labelItems);
-            UpdateLabelNeeds(_tierWidths, moreWidth);
-        }
-        else if (_labelMoreWidth != moreWidth) UpdateLabelNeeds(_tierWidths, moreWidth);
-        return _tierWidths;
-    }
+    internal static double FittedActionWidth(Control item, ActionWidth width) =>
+        IsCompactLabel(item) ? width.Icon : width.Text;
 
-    internal double[,] MeasureActionWidths(double width, double scale, double moreWidth, out int widthTier)
-    {
-        double[,] widths = GetActionWidths(scale, moreWidth);
-        LabelDecisionWidth = width;
-        widthTier = 0;
-        if (_labelItems is { Length: > 0 } items)
-        {
-            int tier = double.IsFinite(width)
-                ? ToolbarLabelTiers.Resolve(width, LabelTier, _labelNeeds, _minimumLabelTier)
-                : Math.Max(LabelTier, _minimumLabelTier);
-            // Apply once on a change, or when the set of label-bearing actions has changed.
-            if (tier != LabelTier || _appliedLabelItems != items) ApplyLabelTier(tier, items);
-            _appliedLabelItems = items;
-            LabelTier = tier;
-            widthTier = Math.Min(tier, CompactLabelTier);
-        }
-        return widths;
-    }
-
-    // A control's real inline width can grow after the fit was calculated.
-    // Keep the observed width for every tier that uses that same presentation.
+    // r25: record the actual inline variant, then let the dispatcher coalesce a new fit.
     internal bool RecordWiderInlineActions()
     {
-        if (_tierWidths is not { } widths || _labelItems is not { } labels) return false;
-        int tierCount = widths.GetLength(0);
-        int tier = Math.Min(LabelTier, tierCount - 1);
+        if (_actionWidths is not { } widths) return false;
         bool changed = false;
-        for (int i = 0; i < GeneratedItems.Length; i++)
+        for (int i = 0; i < widths.Length; i++)
         {
             Control item = GeneratedItems[i];
             if (!item.IsVisible || IsOmitted(item) || item.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass)) continue;
             double actual = item.DesiredSize.Width;
-            if (actual <= widths[tier, i]) continue;
-            int label = Array.FindIndex(labels, entry => ReferenceEquals(entry.Item, item));
-            int compactFrom = label < 0 ? tierCount : labels[label].CompactFrom;
-            bool compact = tier >= compactFrom;
-            int firstTier = compact ? compactFrom : 0;
-            int lastTier = compact ? tierCount - 1 : compactFrom - 1;
-            for (int j = firstTier; j <= lastTier; j++)
-                widths[j, i] = actual;
+            ActionWidth old = widths[i];
+            if (actual <= FittedActionWidth(item, old)) continue;
+            widths[i] = !old.Adaptive ? new(actual, actual, false)
+                : IsCompactLabel(item) ? old with { Icon = actual } : old with { Text = actual };
             changed = true;
         }
-        if (!changed) return false;
-        UpdateLabelNeeds(widths, _labelMoreWidth);
-        LayoutRevision++;
-        return true;
+        if (changed) LayoutRevision++;
+        return changed;
     }
-
-    private (Control Item, int CompactFrom)[]? _labelItems;
-    private (Control Item, int CompactFrom)[]? _appliedLabelItems;
 }

@@ -44,7 +44,7 @@ internal static class ToolbarBarPresenter
             .Select(item => WorkViewElement.GetId(item)).OfType<string>().ToArray();
     }
 
-    /// <summary>Applies order, priorities and the label preference. A tiered bar uses that preference as its minimum tier.</summary>
+    /// <summary>Applies order, priorities and the label preference.</summary>
     internal static bool Apply(ActionToolBar toolbar)
     {
         BarState state = States.GetValue(toolbar, t => new BarState { OriginalPrioritized = t.PrioritizedOverflow });
@@ -55,7 +55,7 @@ internal static class ToolbarBarPresenter
         if (toolbar.PrioritizedOverflow != wantPrioritized) { toolbar.PrioritizedOverflow = wantPrioritized; changed = true; }
 
         changed |= ApplyOrder(toolbar, state, layout);
-        changed |= toolbar.UsesLabelTiers ? toolbar.SetLabelMinimum(layout.Labels) : ApplyLabels(toolbar, layout.Labels);
+        changed |= toolbar.UsesLabelPlan ? toolbar.SetLabelLayout(layout) : ApplyLabels(toolbar, layout.Labels);
         return changed;
     }
 

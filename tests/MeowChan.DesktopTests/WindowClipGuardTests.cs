@@ -160,7 +160,9 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(640)]
+    [InlineData(760)]
     [InlineData(800)]
+    [InlineData(940)]
     [InlineData(1000)]
     [InlineData(1280)]
     [InlineData(1920)]

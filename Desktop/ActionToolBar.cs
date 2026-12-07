@@ -247,7 +247,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             QueueAvailableActionFocus(control, WorkspaceFocusInput.Current);
     }
 
-    private static bool IsActionSizeProperty(AvaloniaProperty property) =>
+    internal static bool IsActionSizeProperty(AvaloniaProperty property) =>
         property == IsVisibleProperty || property == ToggleButton.IsCheckedProperty
         || property == ContentControl.ContentProperty || property == ContentControl.ContentTemplateProperty
         || property == WidthProperty || property == MinWidthProperty || property == MaxWidthProperty
@@ -408,11 +408,14 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         Control[] items = GeneratedItems;
         if (items.Length == 0) return 0;
         double moreWidth = MoreWidth();
-        double[,] widths;
         MeasuringActions = true;
-        try { widths = GetActionWidths(TopLevel.GetTopLevel(this)?.RenderScaling ?? 1, moreWidth); }
+        ActionWidth[] widths;
+        try
+        {
+            widths = GetActionWidths(TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
+            if (UsesLabelPlan) return GetSpacePlan(widths, moreWidth).Needs[0];
+        }
         finally { MeasuringActions = false; }
-        int compactTier = widths.GetLength(0) - 1;
         double width = 0;
         Control? previous = null;
         int overflowable = 0;
@@ -426,7 +429,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             hasVisible = true;
             if (IsRequiredInline(item))
             {
-                width += ActionToolBarPanel.LeadingGap(previous, item) + widths[compactTier, i];
+                width += ActionToolBarPanel.LeadingGap(previous, item) + widths[i].Icon;
                 previous = item;
             }
             else
@@ -439,7 +442,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         if (!hasVisible) return 0;
         if (overflowable == 1 && single is { } action && !IsExplicitMenuAction(action))
         {
-            width += ActionToolBarPanel.LeadingGap(previous, action) + widths[compactTier, singleIndex];
+            width += ActionToolBarPanel.LeadingGap(previous, action) + widths[singleIndex].Icon;
         }
         else if (overflowable > 0)
         {
@@ -612,8 +615,10 @@ public sealed class ActionToolBarPanel : StackPanel
     private bool[] _preferred = Array.Empty<bool>();
     private bool[] _returning = Array.Empty<bool>();
     private bool[] _ends = Array.Empty<bool>();
+    private bool[] _plannedShown = Array.Empty<bool>();
+    private bool[] _plannedLabels = Array.Empty<bool>();
     private readonly ActionOverflowLayout.FitScratch _fitScratch = new();
-    private (double Width, int Tier, long Revision, double Scale, double Margin, double MoreWidth)? _lastFit;
+    private (double Width, long Revision, double Scale, double Margin, double MoreWidth)? _lastFit;
     private double _fittedWidth;
     private double _moreSlot;
     private double _measureWidth = double.PositiveInfinity;
@@ -731,7 +736,7 @@ public sealed class ActionToolBarPanel : StackPanel
             remaining = item;
             count++;
         }
-        if (count == 1 && remaining is { } single && ToolBar.GetOverflowMode(single) == OverflowMode.Always
+        if (!owner.UsesLabelPlan && count == 1 && remaining is { } single && ToolBar.GetOverflowMode(single) == OverflowMode.Always
             && !single.GetValue(ActionToolBar.PreferOverflowProperty) && !ActionToolBar.IsExplicitMenuAction(single)) count = 0;
         owner.SetOverflow(count);
     }
@@ -778,23 +783,44 @@ public sealed class ActionToolBarPanel : StackPanel
     private bool FitActions(ActionToolBar owner, Control[] items, double width, double moreWidth)
     {
         double scale = TopLevel.GetTopLevel(owner)?.RenderScaling ?? 1;
-        double[,] labelWidths = owner.MeasureActionWidths(width, scale, moreWidth, out int widthTier);
-        double margin = labelWidths.GetLength(0) == 1 ? owner.OverflowHysteresis
-            : Math.Max(owner.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom);
-        var fit = (width, owner.LabelTier, owner.LayoutRevision, scale, margin, moreWidth);
+        var fit = (width, owner.LayoutRevision, scale, owner.OverflowHysteresis, moreWidth);
         if (_lastFit == fit) return false;
+        ActionToolBar.ActionWidth[] widths = owner.GetActionWidths(scale);
+        owner.LabelDecisionWidth = width;
         EnsureScratch(items.Length);
+        if (owner.UsesLabelPlan)
+        {
+            if (_plannedShown.Length < items.Length)
+            {
+                _plannedShown = new bool[items.Length];
+                _plannedLabels = new bool[items.Length];
+            }
+            owner.ApplySpaceLabels(owner.GetSpacePlan(widths, moreWidth), width, _plannedShown, _plannedLabels);
+        }
+        else owner.ApplyLegacyLabels(width, moreWidth, widths);
+
         for (int i = 0; i < items.Length; i++)
         {
             Control item = items[i];
             _visible[i] = item.IsVisible && !ActionToolBar.IsOmitted(item);
-            _itemWidths[i] = labelWidths[widthTier, i];
+            _itemWidths[i] = ActionToolBar.FittedActionWidth(item, widths[i]);
         }
+        double margin = owner.HasLegacyLabelItems ? Math.Max(owner.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom)
+            : owner.OverflowHysteresis;
         LoadPlacement(owner, items, margin);
         FitPassCount++;
-        double inlineWidth = ActionOverflowLayout.Fit(items.Length, _itemWidths, _groups, _segments, _modes, _visible,
-            width, moreWidth, owner.PrioritizedOverflow ? _priorities : null,
-            _overflowed, _order, _preferred, _returning, margin, _fitScratch);
+        double inlineWidth;
+        if (owner.UsesLabelPlan)
+        {
+            for (int i = 0; i < items.Length; i++) _overflowed[i] = _visible[i] && !_plannedShown[i];
+            inlineWidth = ActionOverflowLayout.BarWidth(items.Length, _itemWidths, _groups, _segments, _visible, _overflowed);
+        }
+        else
+        {
+            inlineWidth = ActionOverflowLayout.Fit(items.Length, _itemWidths, _groups, _segments, _modes, _visible,
+                width, moreWidth, owner.PrioritizedOverflow ? _priorities : null,
+                _overflowed, _order, _preferred, _returning, margin, _fitScratch);
+        }
         _fittedWidth = ResolveMenuSlot(items, inlineWidth, width, moreWidth);
         _lastFit = fit;
         return true;
