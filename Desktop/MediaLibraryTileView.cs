@@ -619,6 +619,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
                 return;
             }
             ScrollWorkProbe.Count(ScrollWorkProbe.Phase.ThumbnailCacheHit);
+            using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailPresent);
             _bitmap = cached;
             _tile.Thumbnail = cached;
             _placeholder.Text = string.Empty;
