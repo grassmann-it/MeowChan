@@ -1,13 +1,16 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
-using Avalonia.Input;
-using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
-using MeowChan.Desktop.Controls.Docking;
-using Avalonia.VisualTree;
+using MeowChan.Interfaces;
+using MeowChan.Persistence;
 using Semi.Avalonia.DataGrid;
+using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 using static MeowChan.DesktopTests.DownloadWindowFixture;
 
 namespace MeowChan.DesktopTests;
@@ -15,142 +18,154 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class InspectorMiniReaderHeaderTests
 {
-    [Fact]
-    public void TheHeaderLimitIsASettingWithDefaultMinimumAndMaximum()
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(1920, 1080)]
+    public void ThePreviewStartsWithin24DipOfTheInfoAndFillsTheRestOfThePanel(int width, int height) => RunWithGrid(fixture =>
     {
-        Assert.Equal(30, Config.InspectorHeaderPercentDefault);
-        Assert.True(Config.InspectorHeaderPercentMinimum < Config.InspectorHeaderPercentDefault
-            && Config.InspectorHeaderPercentDefault < Config.InspectorHeaderPercentMaximum);
-        Config config = new();
-        Assert.Equal(Config.InspectorHeaderPercentDefault, config.InspectorHeaderPercent);
-        config.InspectorHeaderPercent = 1;
-        Assert.Equal(Config.InspectorHeaderPercentMinimum, config.InspectorHeaderPercent);
-        config.InspectorHeaderPercent = 500;
-        Assert.Equal(Config.InspectorHeaderPercentMaximum, config.InspectorHeaderPercent);
-        config.InspectorHeaderPercent = 40.125;
-        Assert.Equal(40.125, config.InspectorHeaderPercent);
-        config.InspectorHeaderPercent = double.NaN;
-        Assert.Equal(Config.InspectorHeaderPercentDefault, config.InspectorHeaderPercent);
-    }
-
-    [Fact]
-    public void TheHeaderStaysInItsShareAndShowsThePreviewControls() => RunWithGrid(fixture =>
-    {
-        fixture.Window.Height = 900;
-        fixture.ShowThreads([Thread(1)]);
+        MainWindow window = fixture.Window;
+        window.PlatformImpl!.Resize(new Size(width, height), WindowResizeReason.User);
+        DateTimeOffset check = DateTimeOffset.UtcNow;
+        DesktopThreadEntry thread = Thread(1);
+        fixture.ShowThreads([thread with { Snapshot = thread.Snapshot with
+        {
+            KnownMedia = 101, Activity = ThreadActivity.Finished, LastCheckAtUtc = check, NextCheckAtUtc = check.AddMinutes(2)
+        } }]);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
-        fixture.ExpandInspectorPreview();
-        Assert.Null(fixture.Window.FindControl<Control>("InspectorPreviewToggle"));
-        Assert.True(fixture.Find<Button>("InspectorPreviewCollapse").IsEffectivelyVisible);
-        Assert.True(fixture.Find<PanelResizeGrip>("InspectorPreviewGrip").IsEffectivelyVisible);
+        fixture.Layout();
+
+        Assert.Equal(width, window.Bounds.Width, 0);
         Border panel = fixture.Find<Border>("WorkspaceInspector");
-        ScrollViewer summary = fixture.Find<ScrollViewer>("InspectorSummaryScroll");
+        Border surface = fixture.Find<Border>("DownloadsInspectorSurface");
+        Grid info = fixture.Find<Grid>("InspectorThreadInfo");
+        Border tabs = fixture.Find<Border>("InspectorPreviewHeader");
         Grid preview = fixture.Find<Grid>("InspectorPreviewSlot");
-        double available = summary.Bounds.Height + preview.Bounds.Height;
-        Assert.InRange(summary.Bounds.Height, available * .30 - 1, available * .30 + 1);
-        Assert.Contains(fixture.Find<TabControl>("InspectorPreviewTabs"), panel.GetVisualDescendants());
-        Assert.Contains(fixture.Find<Control>("InspectorRecentList"), panel.GetVisualDescendants());
-        Assert.True(fixture.Find<Grid>("InspectorPostBody").Bounds.Height >= panel.Bounds.Height * .55);
-        // URL and folder do not take header room until the "..." menu asks for them.
+        Button chevron = fixture.Find<Button>("InspectorPreviewCollapse");
+        double Top(Control control) => control.TranslatePoint(default, panel)!.Value.Y;
+        double Bottom(Control control) => Top(control) + control.Bounds.Height;
+
+        Assert.True(panel.IsEffectivelyVisible);
+        Assert.True(info.IsEffectivelyVisible);
+        Assert.True(preview.IsEffectivelyVisible);
+        Assert.True(chevron.IsEffectivelyVisible);
+        Assert.Null(window.FindControl<Control>("InspectorPreviewGrip"));
+        Assert.Null(window.FindControl<Control>("InspectorPreviewToggle"));
+        Assert.InRange(Top(tabs) - Bottom(info), 0, 24);
+        Assert.InRange(Top(preview) - Bottom(tabs), 0, 8);
+        Assert.InRange(Bottom(surface) - Bottom(preview), 0, 1);
+        Assert.True(preview.Bounds.Height >= panel.Bounds.Height * .5);
+        Assert.True(panel.IsVisualAncestorOf(fixture.Find<Control>("InspectorRecentList")));
+        Assert.Equal("Offline fixture /a/", fixture.Find<TextBlock>("InspectorInfoBoard").Text);
+        Assert.EndsWith(" / 101", fixture.Find<TextBlock>("InspectorInfoCounts").Text);
+        Assert.Equal(TimestampText.Detail(check), fixture.Find<TextBlock>("InspectorInfoLastCheck").Text);
+        Assert.Equal(TimestampText.Detail(check.AddMinutes(2)), fixture.Find<TextBlock>("InspectorInfoNextCheck").Text);
+        Assert.False(fixture.Find<Control>("InspectorProblemsLabel").IsEffectivelyVisible);
         Assert.False(fixture.Find<StackPanel>("InspectorSourceDetails").IsEffectivelyVisible);
         Assert.True(fixture.Find<SelectableTextBlock>("InspectorProgress").IsEffectivelyVisible);
         Assert.True(fixture.Find<ActionLabelRow>("InspectorActionRow").IsEffectivelyVisible);
+
+        TabControl switcher = fixture.Find<TabControl>("InspectorPreviewTabs");
+        switcher.SelectedIndex = 1;
+        fixture.Layout();
+        Assert.True(fixture.Find<Grid>("InspectorMediaBody").IsEffectivelyVisible);
+        Assert.InRange(Top(tabs) - Bottom(info), 0, 24);
+        Assert.InRange(Bottom(surface) - Bottom(preview), 0, 1);
+
+        double tabsTop = Top(tabs);
+        chevron.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        fixture.Layout();
+        Assert.False(preview.IsEffectivelyVisible);
+        Assert.True(chevron.IsEffectivelyVisible);
+        Assert.Equal(tabsTop, Top(tabs), 0);
+        Assert.InRange(Bottom(surface) - Bottom(tabs), 0, 8);
         return Task.CompletedTask;
     });
 
     [Fact]
-    public void ThePreviewGripResizesAndPersistsTheShareWhileTheHeaderStaysComplete() => RunWithGrid(async fixture =>
+    public void ALongHeaderScrollsLocallyAndLeavesRoomForThePreview() => RunWithGrid(fixture =>
     {
-        MainWindow window = fixture.Window;
-        window.PlatformImpl!.Resize(new Size(1240, 1000), WindowResizeReason.User);
+        fixture.Window.PlatformImpl!.Resize(new Size(1240, 840), WindowResizeReason.User);
         fixture.ShowThreads([Thread(1)]);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
-        fixture.ExpandInspectorPreview();
-        Config config = window.SessionHost.Config;
-        PanelResizeGrip grip = fixture.Find<PanelResizeGrip>("InspectorPreviewGrip");
-        ScrollViewer summary = fixture.Find<ScrollViewer>("InspectorSummaryScroll");
-        Grid preview = fixture.Find<Grid>("InspectorPreviewSlot");
-        Grid postBody = fixture.Find<Grid>("InspectorPostBody");
-        Point GripPoint() => grip.TranslatePoint(new Rect(grip.Bounds.Size).Center, window)!.Value;
-        double AvailableHeight() => summary.Bounds.Height + preview.Bounds.Height;
-        void Check(double percent)
-        {
-            Assert.Equal(percent, config.InspectorHeaderPercent, 10);
-            double expected = Math.Max(96, AvailableHeight() * percent / 100);
-            Assert.InRange(summary.Bounds.Height, expected - 1, expected + 1);
-            Assert.True(preview.Bounds.Height >= 96);
-            double summaryEnd = summary.TranslatePoint(new Point(0, summary.Bounds.Height), window)!.Value.Y;
-            double gripStart = grip.TranslatePoint(default, window)!.Value.Y;
-            Assert.InRange(gripStart - summaryEnd, -1, 1);
-        }
-        void Press(Key key)
-        {
-            window.KeyPress(key, RawInputModifiers.None, PhysicalKey.None, null);
-            window.KeyRelease(key, RawInputModifiers.None, PhysicalKey.None, null);
-            fixture.Layout();
-        }
-
-        Check(30);
-        Assert.True(grip.Focus());
-        Press(Key.End);
-        Check(50);
         fixture.Find<StackPanel>("InspectorSelection").MinHeight = 1200;
         fixture.Layout();
-        double startSummary = summary.Bounds.Height;
-        double startPreview = postBody.Bounds.Height;
-        double available = AvailableHeight();
-        Point start = GripPoint();
-        Point end = start - new Vector(0, 200);
-        window.MouseDown(start, MouseButton.Left);
-        window.MouseMove(start - new Vector(0, 90), RawInputModifiers.LeftMouseButton);
-        fixture.Layout();
-        window.MouseMove(end, RawInputModifiers.LeftMouseButton);
-        fixture.Layout();
-        window.MouseUp(end, MouseButton.Left);
-        fixture.Layout();
-        double resizedPercent = 100 * (startSummary - 200) / available;
-        Check(resizedPercent);
-        Assert.InRange(postBody.Bounds.Height - startPreview, 199, 201);
+
+        ScrollViewer summary = fixture.Find<ScrollViewer>("InspectorSummaryScroll");
+        Grid preview = fixture.Find<Grid>("InspectorPreviewSlot");
         Assert.True(summary.Extent.Height > summary.Viewport.Height);
+        Assert.True(preview.Bounds.Height >= 96);
         summary.Offset = new Vector(0, 100);
         Assert.Equal(100, summary.Offset.Y);
-        await window.SessionHost.FlushPreferencesAsync();
-        Assert.Equal(resizedPercent, Config.LoadConfig(config.ProfileDirectory!).InspectorHeaderPercent, 10);
-
-        InspectorRecentPost post = new("1", "Post", "", "Excerpt", "Body", "");
-        fixture.Find<InspectorRecentPostList>("InspectorRecentList").SetPosts([post], post);
         Assert.Equal(2, fixture.Find<TextBlock>("InspectorTitle").MaxLines);
-        Assert.True(fixture.Find<SelectableTextBlock>("InspectorProgress").IsEffectivelyVisible);
-        Check(resizedPercent);
-
-        window.PlatformImpl!.Resize(new Size(1240, 840), WindowResizeReason.User);
-        fixture.Layout();
-        Assert.True(AvailableHeight() < available);
-        Check(resizedPercent);
-
-        Assert.True(grip.Focus());
-        Press(Key.Down);
-        Check(resizedPercent + 5);
-        Press(Key.Up);
-        Check(resizedPercent);
-        Press(Key.Home);
-        Check(20);
-        Press(Key.End);
-        Check(50);
-        Press(Key.Enter);
-        Check(30);
-        Press(Key.Down);
-        Check(35);
-        Point point = GripPoint();
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
-        fixture.Layout();
-        Check(30);
+        return Task.CompletedTask;
     });
+
+    [Fact]
+    public void TheSummaryShowsArchiveDatesAndSavedSizeWithThePreviewFolded()
+    {
+        DesktopThreadEntry healthy = Thread(1, "https://boards.4chan.org/a/thread/1");
+        ResourceId thread = new("4chan", "a", "1");
+        healthy = healthy with { Snapshot = healthy.Snapshot with { Id = thread, KnownMedia = 1, CompletedMedia = 1 } };
+        DesktopThreadEntry failed = Thread(2);
+        failed = failed with { Snapshot = failed.Snapshot with
+        {
+            Activity = ThreadActivity.Error, LastCheckFailure = new(FailureKind.Network, "Fixture failure")
+        } };
+        DateTimeOffset opened = DateTimeOffset.UnixEpoch.AddYears(50);
+        DateTimeOffset latest = opened.AddHours(2);
+        Run(async fixture =>
+        {
+            fixture.Window.SessionHost.Config.InspectorPreviewStartup = InspectorPreviewStartup.Collapsed;
+            fixture.ShowThreads([healthy, failed]);
+            fixture.Select(1);
+            fixture.CallWindow("OpenWorkspaceDetails");
+
+            TextBlock size = fixture.Find<TextBlock>("InspectorInfoStorage");
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                fixture.Layout();
+                return size.Text == "2 MiB";
+            }, "the stored media size in the folded preview");
+            Assert.Equal(TimestampText.Detail(opened), fixture.Find<TextBlock>("InspectorInfoCreated").Text);
+            Assert.Equal(TimestampText.Detail(latest), fixture.Find<TextBlock>("InspectorInfoLastPost").Text);
+            Assert.Equal("2 / 1", fixture.Find<TextBlock>("InspectorInfoCounts").Text);
+            Assert.False(fixture.Find<Control>("InspectorPreviewSlot").IsEffectivelyVisible);
+            Assert.False(fixture.Find<Control>("InspectorProblemsLabel").IsEffectivelyVisible);
+
+            fixture.Select(2);
+            Assert.True(fixture.Find<Control>("InspectorProblemsLabel").IsEffectivelyVisible);
+            Assert.Equal("—", fixture.Find<TextBlock>("InspectorInfoCreated").Text);
+            Assert.NotEqual("2 MiB", size.Text);
+            fixture.Select(1, 2);
+            Assert.False(fixture.Find<Control>("InspectorThreadInfo").IsEffectivelyVisible);
+            Assert.False(fixture.Find<Control>("InspectorProblemsLabel").IsEffectivelyVisible);
+        }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), seed: async profile =>
+        {
+            string media = Path.Combine(profile, "Downloads", "a", "1");
+            Directory.CreateDirectory(media);
+            byte[] data = new byte[2 * 1024 * 1024];
+            await File.WriteAllBytesAsync(Path.Combine(media, "saved.png"), data);
+            await File.WriteAllTextAsync(Path.Combine(media, ".meowchan-manifest.json"),
+                JsonSerializer.Serialize(new
+                {
+                    Version = 1,
+                    Entries = new Dictionary<string, object> { ["saved.png"] = new
+                    {
+                        MediaIdentifier = "saved", SourceUrl = "https://example.invalid/saved.png", FileName = "saved.png",
+                        Length = data.Length, Sha256 = Convert.ToHexString(SHA256.HashData(data)),
+                        Md5 = Convert.ToBase64String(MD5.HashData(data))
+                    } }
+                }));
+            using ProfileLease lease = ProfileLease.Acquire(profile);
+            await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+            await catalog.CaptureAsync(new(thread, healthy.Snapshot.Url, healthy.Snapshot.Title, ThreadSourceState.Archived,
+                latest, media,
+                [new CapturedPost("1", 0, PostFieldPresence.PostedAt, opened),
+                 new CapturedPost("2", 1, PostFieldPresence.PostedAt, latest)]));
+        });
+    }
 
     private static void RunWithGrid(Func<DownloadWindowFixture, Task> exercise) =>
         Run(exercise, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()));

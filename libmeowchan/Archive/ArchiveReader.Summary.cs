@@ -1,7 +1,13 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace MeowChan.Archive;
+
+internal sealed record ArchivedThreadFacts(DateTimeOffset? CreatedAt, DateTimeOffset? LastPostAt, int PostCount,
+    IReadOnlyList<string> MediaDirectories);
 
 public sealed partial class ArchiveReader
 {
@@ -10,5 +16,33 @@ public sealed partial class ArchiveReader
     {
         ArchiveValidation.ValidateId(id);
         return ReadAsync((connection, transaction) => ArchiveSql.ReadSummary(connection, transaction, id), cancellationToken);
+    }
+
+    internal Task<ArchivedThreadFacts> ReadThreadFactsAsync(ResourceId id, bool includePosts, CancellationToken token)
+    {
+        ArchiveValidation.ValidateId(id);
+        return ReadAsync((connection, transaction) =>
+        {
+            IReadOnlyList<string> directories = ArchiveSql.ReadMediaDirectories(connection, transaction, id);
+            if (!includePosts) return new ArchivedThreadFacts(null, null, 0, directories);
+
+            // Match the reader's opening-post selection, even for an archive missing the original 4chan/8kun post.
+            string opening = ArchivePostOrder.ThreadNumberIdentifiesOpeningPost(id.Source)
+                ? "AND post=$thread" : "ORDER BY ordinal,post LIMIT 1";
+            using var command = ArchiveSql.Command(connection, transaction, $"""
+                SELECT count(*), max(posted_at), (
+                    SELECT posted_at FROM archive_posts WHERE source=$source AND board=$board AND thread=$thread {opening}
+                )
+                FROM archive_posts WHERE source=$source AND board=$board AND thread=$thread
+                """);
+            ArchiveSql.AddIdParameters(command);
+            ArchiveSql.BindIdParameters(command, id);
+            token.ThrowIfCancellationRequested();
+            using var row = command.ExecuteReader();
+            row.Read(); // Aggregation returns a row even for an empty thread.
+            DateTimeOffset? Date(int column) => row.IsDBNull(column) ? null
+                : DateTimeOffset.ParseExact(row.GetString(column), "O", CultureInfo.InvariantCulture);
+            return new ArchivedThreadFacts(Date(2), Date(1), row.GetInt32(0), directories);
+        }, token);
     }
 }

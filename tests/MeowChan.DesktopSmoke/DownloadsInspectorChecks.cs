@@ -32,7 +32,7 @@ internal static class DownloadsInspectorChecks
             var tiles = window.FindControl<InspectorMediaGrid>("InspectorMediaGrid")!;
             if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
             var previews = window.FindControl<TabControl>("InspectorPreviewTabs")!;
-            if (!window.FindControl<Control>("InspectorPreviewGrip")!.IsVisible)
+            if (!window.FindControl<Control>("InspectorPreviewSlot")!.IsVisible)
                 SmokeActionClick.Execute(window.FindControl<Button>("InspectorPreviewCollapse")!);
             var recent = window.FindControl<InspectorRecentPostList>("InspectorRecentList")!;
             Require(previews.SelectedIndex == 0 && window.DownloadsDock.Plan is { IsVisible: false, ReservedHeight: 0 }

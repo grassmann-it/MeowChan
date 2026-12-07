@@ -99,13 +99,11 @@ internal static class DownloadsBottomDockScaleChecks
         Require(grid.ItemCount == 0, "Media loaded before the cold open.");
         Compositor compositor = ElementComposition.GetElementVisual(window)?.Compositor
             ?? throw new InvalidOperationException("The native smoke window has no compositor.");
+        long opened = Stopwatch.GetTimestamp();
         WorkViewCaptures.Click(toggle);
         var collapse = window.FindControl<Button>("InspectorPreviewCollapse")!;
         var previewTabs = window.FindControl<TabControl>("InspectorPreviewTabs")!;
         await Program.WaitUntilAsync(() => collapse.IsEffectivelyVisible);
-        Require(!grid.IsEffectivelyVisible && grid.ItemCount == 0, "Opening Details started the collapsed preview.");
-        long opened = Stopwatch.GetTimestamp();
-        WorkViewCaptures.Click(collapse);
         long firstFrame = await WaitForFirstImageAsync(compositor, grid, opened);
         double openMs = Stopwatch.GetElapsedTime(opened, firstFrame).TotalMilliseconds;
         Console.WriteLine($"BD-07 {PostCount} posts, {MediaCount} files: cold open to rendered image {openMs:F1} ms");

@@ -194,6 +194,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 new ReadOnlyDictionary<string, FailureInfo>(failures), _lastCheckFailure, downloads)
             {
                 Content = _content?.Snapshot,
+                LastCheckAtUtc = _lastCheckAtUtc,
                 NextCheckAtUtc = _nextCheckAtUtc,
                 Endgame = _sourceState == ThreadSourceState.Active && _activity is not (ThreadActivity.SourceUnavailable or ThreadActivity.Stopped)
                     && Volatile.Read(ref _monitoringQueue)?.AdaptiveRecheck != null ? Volatile.Read(ref _endgame) : null
@@ -201,9 +202,13 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         }
     }
 
-    private void SetCheckFailure(FailureInfo? failure)
+    private void SetCheckFailure(FailureInfo? failure, DateTimeOffset? checkedAt = null)
     {
-        lock (_stateLock) { _lastCheckFailure = failure; }
+        lock (_stateLock)
+        {
+            _lastCheckFailure = failure;
+            if (checkedAt.HasValue) _lastCheckAtUtc = checkedAt;
+        }
         OnPropertyChanged(nameof(LastCheckFailure));
     }
 
@@ -724,14 +729,16 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                     lock (_monitoringLock)
                         UpdateAdaptiveRecheckLocked(adaptive);
                     await checkThreadAsync(queue, cancellationToken).ConfigureAwait(false);
-                    SetCheckFailure(null);
+                    SetCheckFailure(null, queue.UtcNow);
                     succeeded = true;
                 }
                 catch (SourceCheckDeferredException deferred)
                 {
                     // Only proven initial no-send admission may bypass the normal check floor.
                     deferredCheck = deferred;
-                    if (deferred.Failure != null) SetCheckFailure(FailureInfo.FromException(deferred.Failure, media: false));
+                    if (deferred.Failure != null)
+                        SetCheckFailure(FailureInfo.FromException(deferred.Failure, media: false),
+                            deferred.InitialNoSend ? null : queue.UtcNow);
                     if (LastCheckFailure != null) Activity = ThreadActivity.Error;
                     else if (Activity == ThreadActivity.Checking) Activity = previousActivity;
                 }
@@ -754,7 +761,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 catch (Exception exception)
                 {
                     Activity = ThreadActivity.Error;
-                    SetCheckFailure(FailureInfo.FromException(exception, media: false));
+                    SetCheckFailure(FailureInfo.FromException(exception, media: false), queue.UtcNow);
                     Logger.Error(exception, "Error checking thread {ThreadId}", ThreadId);
                 }
                 cancellationToken.ThrowIfCancellationRequested();
@@ -1321,6 +1328,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         _propertyChanges.Signal();
     }
 
+    private DateTimeOffset? _lastCheckAtUtc;
     private DateTimeOffset? _nextCheckAtUtc;
     private TimeSpan _firstCheckDelay;
 

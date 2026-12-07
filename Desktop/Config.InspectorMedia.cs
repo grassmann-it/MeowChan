@@ -15,8 +15,6 @@ public partial class Config
     internal const int InspectorTileCountDefault = 48, InspectorTileCountMinimum = 6, InspectorTileCountMaximum = 240;
     internal const int InspectorTileSizeDefault = 72, InspectorTileSizeMinimum = 56, InspectorTileSizeMaximum = 120;
     internal const int InspectorPostLimitDefault = 24, InspectorPostLimitMinimum = 5, InspectorPostLimitMaximum = 100;
-    // Share of the space available to the details and preview rows, after their fixed chrome.
-    internal const int InspectorHeaderPercentDefault = 30, InspectorHeaderPercentMinimum = 20, InspectorHeaderPercentMaximum = 50;
     // MR-02: an opened post's image may take this share of the visible list height; the strip beside a large image holds this many thumbnails.
     internal const int InspectorMediaHeightPercentDefault = 60, InspectorMediaHeightPercentMinimum = 30, InspectorMediaHeightPercentMaximum = 90;
     internal const int InspectorMediaStripDefault = 4, InspectorMediaStripMinimum = 2, InspectorMediaStripMaximum = 8;
@@ -32,7 +30,6 @@ public partial class Config
     private InspectorSplitMode _inspectorSplitMode;
     private double _downloadsInspectorDockWidth = DownloadsInspectorDockWidthDefault;
     private int _inspectorPostLimit = InspectorPostLimitDefault;
-    private double _inspectorHeaderPercent = InspectorHeaderPercentDefault;
     private int _inspectorMediaHeightPercent = InspectorMediaHeightPercentDefault;
     private int _inspectorMediaStrip = InspectorMediaStripDefault;
     private int _inspectorQuoteLines = InspectorQuoteLinesDefault;
@@ -55,21 +52,13 @@ public partial class Config
         set => _inspectorPostLimit = Math.Clamp(value, InspectorPostLimitMinimum, InspectorPostLimitMaximum);
     }
 
-    public double InspectorHeaderPercent
-    {
-        get => _inspectorHeaderPercent;
-        set => _inspectorHeaderPercent = double.IsFinite(value)
-            ? Math.Clamp(value, InspectorHeaderPercentMinimum, InspectorHeaderPercentMaximum)
-            : InspectorHeaderPercentDefault;
-    }
-
-    public InspectorPreviewStartup InspectorPreviewStartup { get; set; }
+    public InspectorPreviewStartup InspectorPreviewStartup { get; set; } = InspectorPreviewStartup.Expanded;
 
     internal bool GetInspectorPreviewStartupExpanded() => InspectorPreviewStartup switch
     {
-        InspectorPreviewStartup.Expanded => true,
         InspectorPreviewStartup.Collapsed => false,
-        _ => GetLayoutProfile(WorkspaceMode).InspectorPreviewExpanded
+        InspectorPreviewStartup.Last => GetLayoutProfile(WorkspaceMode).InspectorPreviewExpanded,
+        _ => true
     };
 
     public InspectorSplitMode InspectorSplitMode
@@ -172,7 +161,7 @@ internal sealed class InspectorPreviewStartupConverter : JsonConverter<Inspector
         if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value)
             && Enum.IsDefined((InspectorPreviewStartup)value)) return (InspectorPreviewStartup)value;
         reader.Skip();
-        return InspectorPreviewStartup.Last;
+        return InspectorPreviewStartup.Expanded;
     }
 
     public override void Write(Utf8JsonWriter writer, InspectorPreviewStartup value, JsonSerializerOptions options) =>

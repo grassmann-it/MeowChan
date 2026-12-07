@@ -1154,14 +1154,49 @@ public sealed class ConfigTests
         Assert.Equal(424, copied.DownloadsPreviewDockHeight);
     }
 
+    [Theory]
+    [InlineData(4, "Last", false, InspectorPreviewStartup.Expanded)]
+    [InlineData(4, "Last", true, InspectorPreviewStartup.Last)]
+    [InlineData(4, "Collapsed", false, InspectorPreviewStartup.Collapsed)]
+    [InlineData(4, "Expanded", false, InspectorPreviewStartup.Expanded)]
+    [InlineData(5, "Last", false, InspectorPreviewStartup.Last)]
+    public void PreviewDefaultsMigrateOnceAndKeepTheHeightForBottomPlacement(int revision, string startup,
+        bool wasExpanded, InspectorPreviewStartup expected)
+    {
+        using TempDirectory directory = new();
+        File.WriteAllText(SettingsPath(directory), $$"""
+            {
+                "PreferenceDefaultsRevision": {{revision}},
+                "WorkspaceMode": "Advanced",
+                "LayoutProfiles": { "Advanced": { "InspectorPreviewExpanded": {{(wasExpanded ? "true" : "false")}} } },
+                "InspectorPreviewStartup": "{{startup}}",
+                "InspectorHeaderPercent": 45,
+                "DownloadsPreviewDockHeight": 424,
+                "ThreadPreviewPlacement": "Bottom"
+            }
+            """);
+
+        Config config = Config.LoadConfig(directory.Path);
+        Assert.Equal(Config.CurrentPreferenceDefaultsRevision, config.PreferenceDefaultsRevision);
+        Assert.Equal(expected, config.InspectorPreviewStartup);
+        Assert.Equal(wasExpanded, config.GetLayoutProfile("Advanced").InspectorPreviewExpanded);
+        Assert.Equal(424, config.DownloadsPreviewDockHeight);
+        Assert.Equal(ThreadPreviewPlacement.Bottom, config.ThreadPreviewPlacement);
+
+        config.SaveConfig(directory.Path);
+        Assert.DoesNotContain("InspectorHeaderPercent", File.ReadAllText(SettingsPath(directory)));
+        Assert.Equal(expected, Config.LoadConfig(directory.Path).InspectorPreviewStartup);
+    }
+
     [Fact]
     public void MalformedDownloadsDockPreferencesUseDefaults()
     {
         Config config = JsonSerializer.Deserialize("""
-            {"ThreadPreviewPlacement":"old", "DownloadsPreviewDockHeight":[]}
+            {"ThreadPreviewPlacement":"old", "DownloadsPreviewDockHeight":[], "InspectorPreviewStartup":{}}
             """, ConfigJsonContext.Default.Config)!;
         Assert.Equal(ThreadPreviewPlacement.Auto, config.ThreadPreviewPlacement);
         Assert.Equal(300, config.DownloadsPreviewDockHeight);
+        Assert.Equal(InspectorPreviewStartup.Expanded, config.InspectorPreviewStartup);
     }
 
     [Theory]

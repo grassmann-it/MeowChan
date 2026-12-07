@@ -147,7 +147,7 @@ namespace MeowChan
         /// migrated exactly once and values the person chooses after the migration are kept.
         /// </summary>
         public int PreferenceDefaultsRevision { get; set; } = CurrentPreferenceDefaultsRevision;
-        internal const int CurrentPreferenceDefaultsRevision = 4;
+        internal const int CurrentPreferenceDefaultsRevision = 5;
         public bool FirstRunSetupPending { get; set; }
         public int FirstRunSetupVersion { get; set; }
         public Dictionary<string, SourceMediaIntegrityPermission> SourceMediaIntegrityPermissions { get; set; } = new(StringComparer.Ordinal);
@@ -1680,6 +1680,10 @@ namespace MeowChan
                 CompletedMediaVerificationHours = DownloadQueue.CompletedMediaVerificationDefaultHours;
             if (PreferenceDefaultsRevision < 4)
                 DownloadToastLevel = LibraryToastLevel = SourceToastLevel = ApplicationToastLevel = Desktop.Feedback.ToastLevel.Important;
+            // The old default was Last with every mode closed. Keep an existing opened history or explicit Collapsed policy.
+            if (PreferenceDefaultsRevision < 5 && InspectorPreviewStartup == InspectorPreviewStartup.Last
+                && !_layoutProfiles.Values.Any(profile => profile.InspectorPreviewExpanded))
+                InspectorPreviewStartup = InspectorPreviewStartup.Expanded;
             PreferenceDefaultsRevision = CurrentPreferenceDefaultsRevision;
         }
 
@@ -2864,7 +2868,6 @@ namespace MeowChan
                 InspectorTileCount = InspectorTileCount,
                 InspectorTileSize = InspectorTileSize,
                 InspectorPostLimit = InspectorPostLimit,
-                InspectorHeaderPercent = InspectorHeaderPercent,
                 InspectorPreviewStartup = InspectorPreviewStartup,
                 InspectorSplitMode = InspectorSplitMode,
                 InspectorSplitPostsPercent = InspectorSplitPostsPercent,
@@ -3422,7 +3425,6 @@ namespace MeowChan
             InspectorTileCount = source.InspectorTileCount;
             InspectorTileSize = source.InspectorTileSize;
             InspectorPostLimit = source.InspectorPostLimit;
-            InspectorHeaderPercent = source.InspectorHeaderPercent;
             InspectorPreviewStartup = source.InspectorPreviewStartup;
             InspectorSplitMode = source.InspectorSplitMode;
             InspectorSplitPostsPercent = source.InspectorSplitPostsPercent;

@@ -234,6 +234,7 @@ public partial class MainWindow
             StopPluginRecoveryNotices();
             StopMediaTrashRetention();
             _shutdownRunning = true;
+            ClearInspectorThreadInfo();
             ClearInspectorPreviews();
             budget.Run("clipboard-monitor", StopClipboardMonitor);
             budget.Run("session-rows", DropPendingSessionRowsForShutdown);

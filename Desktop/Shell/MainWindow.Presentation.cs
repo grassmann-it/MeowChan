@@ -87,6 +87,7 @@ public partial class MainWindow
         _downloadsWatcherDetailsMenu?.Dispose();
         _downloadsWatcherUpdate?.Dispose();
         _workspaceInitialized = false;
+        ClearInspectorThreadInfo();
         ClearInspectorPreviews();
         WorkspaceHeader.SizeChanged -= OnWorkspaceHeaderSizeChanged;
         WorkspaceInspector.SizeChanged -= OnInspectorSizeChanged;
@@ -475,8 +476,9 @@ public partial class MainWindow
         if (!_workspaceInitialized || _galleryCoversWorkspace) return;
         if (IsDownloadsWatcherTab)
         {
+            RefreshInspectorThreadInfo(null);
             InspectorSummaryScroll.IsVisible = InspectorFooter.IsVisible = false;
-            InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible = InspectorPreviewHeader.IsVisible = _inspectorPostsWanted = false;
+            InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible = InspectorPreviewHeader.IsVisible = InspectorPreviewSlot.IsVisible = _inspectorPostsWanted = false;
             ApplyInspectorSplit();
             SizeInspectorSummary();
             ClearInspectorPreviews();
@@ -502,6 +504,7 @@ public partial class MainWindow
         bool single = count == 1;
         if (!DownloadsDetailsVisible)
         {
+            RefreshInspectorThreadInfo(null);
             RefreshInspectorPreviews(selected, single);
             return;
         }
@@ -510,6 +513,7 @@ public partial class MainWindow
         InspectorSummaryScroll.IsVisible = selected != null;
         InspectorFooter.IsVisible = selected != null;
         RefreshInspectorPreviews(selected, single);
+        RefreshInspectorThreadInfo(single ? selected as ThreadRow : null);
         if (selected == null)
         {
             InspectorActionRow.IsVisible = false;
@@ -572,6 +576,7 @@ public partial class MainWindow
         InspectorErrorSection.Classes.Set("workspace-status-active", waitingOnly);
         InspectorErrorSection.Classes.Set("workspace-status-warning", !waitingOnly);
         InspectorErrorSection.IsVisible = InspectorError.IsVisible || showRetry || hasGuidance;
+        InspectorProblemsLabel.IsVisible = isThread && !waitingOnly && InspectorErrorSection.IsVisible;
         WorkViewGate.Apply(InspectorMediaRetryButton, ConfiguredWorkView, showRetry);
         RefreshInspectorOptions(threads, boards.Length, InspectorMediaRetryButton.IsVisible);
         InspectorNextStep.IsVisible = showRetry || hasGuidance;

@@ -334,7 +334,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         && previous.KnownMedia == current.KnownMedia && previous.CompletedMedia == current.CompletedMedia
         && previous.LastCheckFailure == current.LastCheckFailure && previous.Downloads == current.Downloads
         && previous.Content == current.Content && previous.Endgame == current.Endgame
-        && previous.NextCheckAtUtc == current.NextCheckAtUtc
+        && previous.LastCheckAtUtc == current.LastCheckAtUtc && previous.NextCheckAtUtc == current.NextCheckAtUtc
         && (ReferenceEquals(previous.MediaFailures, current.MediaFailures)
             || previous.MediaFailures.SequenceEqual(current.MediaFailures))
         && SameWork(previous.Work, current.Work);

@@ -314,7 +314,6 @@ public static class SettingsTransfer
             InspectorTileCount = source.InspectorTileCount,
             InspectorTileSize = source.InspectorTileSize,
             InspectorPostLimit = source.InspectorPostLimit,
-            InspectorHeaderPercent = source.InspectorHeaderPercent,
             InspectorPreviewStartup = source.InspectorPreviewStartup,
             InspectorSplitMode = source.InspectorSplitMode,
             InspectorSplitPostsPercent = source.InspectorSplitPostsPercent,
