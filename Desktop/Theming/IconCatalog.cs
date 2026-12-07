@@ -45,6 +45,8 @@ internal static class IconCatalog
         [Heart] = new(HeartPath),
         [HeartFilled] = new(HeartPath),
         [StarClear] = new("M8,1.6 L9.9,5.8 L14.4,6.3 L11.1,9.4 L12,13.8 L8,11.6 L4,13.8 L4.9,9.4 L1.6,6.3 L6.1,5.8 Z M2.5,2.5 L13.5,13.5"),
+        ["image"] = new("M2,2 L14,2 L14,14 L2,14 Z M2,12 L6,8 L9,11 L11,9 L14,12 M6,5 A1,1 0 1 0 6,7 A1,1 0 1 0 6,5"),
+        ["file-text"] = new("M4,1.5 L9.5,1.5 L13,5 L13,14.5 L4,14.5 Z M9.5,1.5 L9.5,5 L13,5 M6.5,8 L10.5,8 M6.5,11 L10.5,11"),
         [Check] = new("M3,8.5 L6.5,12 L13,4.5"),
         [ChevronLeft] = new("M10.25,3.5 L5.75,8 L10.25,12.5"),
         [ChevronRight] = new("M5.75,3.5 L10.25,8 L5.75,12.5"),
