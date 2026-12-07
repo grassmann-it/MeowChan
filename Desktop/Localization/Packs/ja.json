@@ -7186,7 +7186,7 @@
     "settings.limits.booruGalleryCacheMiB": "Booru ギャラリー: 画像メモリ (MiB)",
     "settings.limits.booruGalleryCacheMiB.hint": "戻るときに再読み込みしないよう、読み込んだギャラリー画像をメモリに保持する量（MiB）です。ディスクには何も保存されません。",
     "settings.limits.booruPreviewCacheMiB": "Booru 検索: サムネイル用メモリ (MiB)",
-    "settings.limits.booruPreviewCacheMiB.hint": "戻ったときに再読み込みしないよう、ソースごとに検索サムネイルをメモリに保持する量 (MiB) です (最大 120 枚)。0 にすると保持しません。ディスクには何も保存されません。",
+    "settings.limits.booruPreviewCacheMiB.hint": "すべてのソースとタブの検索サムネイルキャッシュが共有するメモリ上限です。0 の場合は開いているページのプレビューだけを保持します。",
     "booru.gallery.sample.pixelLimit": "大きいバージョンは上限の {0:N0} ピクセルを超えています。",
     "booru.gallery.sample.timeout": "大きいバージョンを {0} 秒以内に取得できませんでした。",
     "settings.limits.booruGalleryMaximumPixels": "Booru ギャラリー: 画像の総ピクセル数の上限",

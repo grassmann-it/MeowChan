@@ -7370,7 +7370,7 @@
     "settings.limits.booruGalleryCacheMiB": "Галерея Booru: память изображений (МиБ)",
     "settings.limits.booruGalleryCacheMiB.hint": "Сколько МиБ загруженных изображений галереи хранится в памяти, чтобы возврат назад не загружал их снова. На диск ничего не записывается.",
     "settings.limits.booruPreviewCacheMiB": "Поиск Booru: память миниатюр (МиБ)",
-    "settings.limits.booruPreviewCacheMiB.hint": "Сколько МиБ миниатюр поиска хранится в памяти для каждого источника, чтобы при листании назад они не загружались снова (не более 120 миниатюр). 0 — не хранить. На диск ничего не сохраняется.",
+    "settings.limits.booruPreviewCacheMiB.hint": "Общий предел памяти для миниатюр поиска в кэше всех источников и вкладок. При 0 сохраняются только превью открытой страницы.",
     "booru.gallery.sample.pixelLimit": "Увеличенная версия превышает предел в {0:N0} пикселей.",
     "booru.gallery.sample.timeout": "Увеличенная версия не получена за {0} с.",
     "settings.limits.booruGalleryMaximumPixels": "Галерея Booru: предел числа пикселей",

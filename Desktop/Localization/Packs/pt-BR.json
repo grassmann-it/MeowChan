@@ -7326,7 +7326,7 @@
     "settings.limits.booruGalleryCacheMiB": "Galeria do Booru: memória de imagens (MiB)",
     "settings.limits.booruGalleryCacheMiB.hint": "Quantos MiB de imagens carregadas da galeria ficam na memória para que voltar não as carregue de novo. Nada é salvo no disco.",
     "settings.limits.booruPreviewCacheMiB": "Busca Booru: memória de miniaturas (MiB)",
-    "settings.limits.booruPreviewCacheMiB.hint": "Quantos MiB de miniaturas da busca ficam na memória por fonte para que voltar a página não as carregue de novo (no máximo 120 miniaturas). 0 não mantém nenhuma. Nada é salvo no disco.",
+    "settings.limits.booruPreviewCacheMiB.hint": "Limite de memória compartilhado pelas miniaturas de busca em cache de todas as fontes e abas. Com 0, apenas as prévias da página aberta são mantidas.",
     "booru.gallery.sample.pixelLimit": "A versão maior excede o limite de {0:N0} pixels.",
     "booru.gallery.sample.timeout": "A versão maior não chegou em {0} s.",
     "settings.limits.booruGalleryMaximumPixels": "Galeria do Booru: limite de pixels da imagem",

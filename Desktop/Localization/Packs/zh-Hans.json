@@ -7186,7 +7186,7 @@
     "settings.limits.booruGalleryCacheMiB": "Booru 图库：图片内存（MiB）",
     "settings.limits.booruGalleryCacheMiB.hint": "图库已加载的图片在内存中保留多少 MiB，这样往回翻页时无需再次加载。不会在磁盘上保存任何内容。",
     "settings.limits.booruPreviewCacheMiB": "Booru 搜索：缩略图内存 (MiB)",
-    "settings.limits.booruPreviewCacheMiB.hint": "每个来源在内存中保留多少 MiB 的搜索缩略图，以便往回翻页时无需重新加载（最多 120 张）。0 表示不保留。不会在磁盘上保存任何内容。",
+    "settings.limits.booruPreviewCacheMiB.hint": "所有来源和选项卡共用的搜索缩略图缓存内存上限。设为 0 时仅保留当前页面的预览。",
     "booru.gallery.sample.pixelLimit": "更大的版本超过 {0:N0} 像素的上限。",
     "booru.gallery.sample.timeout": "未能在 {0} 秒内收到更大的版本。",
     "settings.limits.booruGalleryMaximumPixels": "Booru 图库：图像总像素上限",

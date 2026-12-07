@@ -7186,7 +7186,7 @@
     "settings.limits.booruGalleryCacheMiB": "Booru 갤러리: 이미지 메모리 (MiB)",
     "settings.limits.booruGalleryCacheMiB.hint": "뒤로 넘길 때 다시 불러오지 않도록 메모리에 보관하는 갤러리 이미지의 용량(MiB)입니다. 디스크에는 아무것도 저장되지 않습니다.",
     "settings.limits.booruPreviewCacheMiB": "Booru 검색: 미리보기 메모리 (MiB)",
-    "settings.limits.booruPreviewCacheMiB.hint": "뒤로 넘길 때 다시 불러오지 않도록 소스별로 검색 미리보기를 메모리에 보관하는 양(MiB)입니다(최대 120개). 0이면 보관하지 않습니다. 디스크에는 아무것도 저장되지 않습니다.",
+    "settings.limits.booruPreviewCacheMiB.hint": "모든 소스와 탭의 검색 썸네일 캐시에 적용되는 공통 메모리 한도입니다. 0이면 열린 페이지의 미리 보기만 유지합니다.",
     "booru.gallery.sample.pixelLimit": "더 큰 버전이 {0:N0}픽셀 제한을 초과합니다.",
     "booru.gallery.sample.timeout": "더 큰 버전을 {0}초 안에 받지 못했습니다.",
     "settings.limits.booruGalleryMaximumPixels": "Booru 갤러리: 이미지 픽셀 수 제한",

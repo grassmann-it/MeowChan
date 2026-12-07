@@ -27,6 +27,7 @@ internal sealed partial class PluginSession
 {
     private readonly Dictionary<string, BooruHostServices> _booruServices = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BooruProviderBinding> _booruSources = new(StringComparer.Ordinal);
+    private BooruPreviewBodies? _booruPreviewBodies;
     private readonly Dictionary<string, (long Revision, TaskCompletionSource Ended)> _booruSiteGenerations = new(StringComparer.Ordinal);
     private BooruProviderBinding? _booru;
     private BooruAccountBinding? _booruAccounts;
@@ -107,7 +108,8 @@ internal sealed partial class PluginSession
             PluginId = pluginId,
             SourceEnabled = () => IsBooruSiteOn(pluginId, source.SourceId),
             SdkMismatchObserved = () => SdkMismatches.Record(pluginId, RunningExecutionRevision(pluginId)),
-            PreviewCacheBytes = () => _config.BooruPreviewCacheMiB * 1024L * 1024
+            PreviewCacheBytes = () => _config.BooruPreviewCacheMiB * 1024L * 1024,
+            SharedPreviewBodies = GetBooruPreviewBodies()
         };
         lock (_state)
         {
@@ -119,6 +121,12 @@ internal sealed partial class PluginSession
                 _booruSiteGenerations.Add(source.SourceId, (0, new(TaskCreationOptions.RunContinuationsAsynchronously)));
             if (danbooru) _booru = binding;
         }
+    }
+
+    private BooruPreviewBodies GetBooruPreviewBodies()
+    {
+        lock (_state)
+            return _booruPreviewBodies ??= new(() => _config.BooruPreviewCacheMiB * 1048576L);
     }
 
     internal static BooruAccountScope? CreateBooruAccountScope(string pluginId, string? executionRevision, SourceDescription source) =>

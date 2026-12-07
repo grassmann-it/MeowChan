@@ -493,10 +493,12 @@ internal sealed partial class BooruSearchModel : IDisposable
         catch (OperationCanceledException) { return; }
         catch (Exception exception) when (exception is not OutOfMemoryException) { bytes = null; }
         finally { if (entered) _previewSlots.Release(); }
+        if (bytes is { Length: > BooruPreviewHttp.MaximumPreviewBytes }) bytes = null;
         UpdateRow(id, post.PostId, row => row with
         {
             Preview = bytes is { Length: > 0 } ? BooruPreviewState.Ready : BooruPreviewState.Unavailable,
-            PreviewBytes = bytes is { Length: > 0 } ? bytes : null
+            PreviewBytes = bytes is { Length: > 0 } ? bytes : null,
+            StoredPreview = default
         });
     }
 

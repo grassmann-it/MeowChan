@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using MeowChan.Booru;
+using MeowChan.PluginHost.Http;
 using MeowChan.PluginHost.Sources.Booru;
 using MeowChan.PluginSdk;
 
@@ -12,6 +14,72 @@ namespace MeowChan.Desktop.Booru;
 // WITHOUT sending a request (a restored page is the page as it was; "Search again" stays the explicit way to repeat it).
 internal sealed partial class BooruSearchModel
 {
+    private readonly BooruPreviewBodies _localPreviewBodies = new(() => BooruPreviewHttp.DefaultPreviewCacheBytes);
+
+    private BooruPreviewBodies PreviewBodiesFor(Binding? binding) =>
+        (binding?.Previews as BooruHostPreviewPort)?.PreviewBodies
+        ?? _bindings.Select(candidate => candidate.Previews).OfType<BooruHostPreviewPort>().FirstOrDefault()?.PreviewBodies
+        ?? _localPreviewBodies;
+
+    internal BooruSearchView ParkPreviewBodies(BooruSearchView view)
+    {
+        if (!view.Rows.Any(row => row.PreviewBytes != null)) return view;
+        Binding? binding = BindingFor(view);
+        return view with
+        {
+            Rows = view.Rows.Select(row => row.PreviewBytes is not { } body ? row : row with
+            {
+                PreviewBytes = null,
+                StoredPreview = row.StoredPreview.Owner != null || binding?.Previews is BooruHostPreviewPort
+                    ? row.StoredPreview : PreviewBodiesFor(binding).Keep(body)
+            }).ToImmutableArray()
+        };
+    }
+
+    internal BooruSearchView ReadParkedPreviews(BooruSearchView view)
+    {
+        if (!view.Rows.Any(row => row.Preview == BooruPreviewState.Ready && row.PreviewBytes == null)) return view;
+        BooruHostPreviewPort? port = BindingFor(view)?.Previews as BooruHostPreviewPort;
+        return view with
+        {
+            Rows = view.Rows.Select(row =>
+            {
+                if (row.Preview != BooruPreviewState.Ready || row.PreviewBytes != null) return row;
+                byte[]? body = row.StoredPreview.Read() ?? port?.ReadCachedPreview(row.Post);
+                return row with { PreviewBytes = body, Preview = body == null ? BooruPreviewState.Unavailable : row.Preview };
+            }).ToImmutableArray()
+        };
+    }
+
+    internal BooruSearchTabTarget ParkSavedPreviewBodies(BooruSearchTabTarget target)
+    {
+        if (target.Rows is not { Length: > 0 } rows) return target;
+        BooruPreviewBodies bodies = PreviewBodiesFor(BindingFor(target.Source, target.Instance));
+        return target with
+        {
+            Rows = Array.ConvertAll(rows, row => row.Preview is not { } body ? row
+                : row with { Preview = null, StoredPreview = bodies.Keep(body) })
+        };
+    }
+
+    internal (long Cached, long ActiveOutsideCache) PreviewBodyUsage()
+    {
+        BooruSearchView view = View;
+        BooruPreviewBodies bodies = PreviewBodiesFor(BindingFor(view));
+        HashSet<byte[]> seen = new(ReferenceEqualityComparer.Instance);
+        long activeOutside = 0;
+        foreach (BooruResultRowView row in view.Rows)
+            if (row.PreviewBytes is { } body && seen.Add(body) && !bodies.Contains(body)) activeOutside += body.Length;
+        return (bodies.Bytes, activeOutside);
+    }
+
+    internal void ReleaseParkedPreviews()
+    {
+        _localPreviewBodies.Clear();
+        foreach (Binding binding in _bindings)
+            if (binding.Previews is BooruHostPreviewPort port) port.PreviewBodies.Clear();
+    }
+
     internal Action? EnsureSearchTab { get; set; }
 
     internal void SetSearchTabOwner(int id)
@@ -98,9 +166,9 @@ internal sealed partial class BooruSearchModel
                     hidden.Add(row.Post.Id);
                     return Array.Empty<BooruResultRowView>();
                 }
-                BooruPreviewState preview = row.Preview is not null ? BooruPreviewState.Ready
+                BooruPreviewState preview = row.Preview is not null || row.StoredPreview.Owner != null ? BooruPreviewState.Ready
                     : post.PreviewUrl is not null ? BooruPreviewState.Unavailable : BooruPreviewState.None;
-                return new[] { new BooruResultRowView(post, Preview: preview, PreviewBytes: row.Preview) };
+                return new[] { new BooruResultRowView(post, Preview: preview, PreviewBytes: row.Preview) { StoredPreview = row.StoredPreview } };
             }).ToImmutableArray()
             : ImmutableArray<BooruResultRowView>.Empty;
         BooruSearchStatus status = !bound ? BooruSearchStatus.Unavailable
@@ -161,7 +229,7 @@ internal sealed partial class BooruSearchModel
         if (binding is null || binding.Source?.Account is { Access: BooruAccountAccess.Optional or BooruAccountAccess.Required }
             || view.ProviderId == DerpibooruRules.SourceId)
             view = WithoutClosedResults(view);
-        return new(view, binding?.Search, _content?.Snapshot, title, safebooru, position, hasResults);
+        return new(ParkPreviewBodies(view), binding?.Search, _content?.Snapshot, title, safebooru, position, hasResults);
     }
 
     internal (BooruSearchView View, bool Refresh) RevalidateClosedTab(ClosedBooruSearchTab.Entry closed)
@@ -198,7 +266,7 @@ internal sealed partial class BooruSearchModel
         {
             if (_disposed) return;
             _activeSearchTabId = tabId;
-            BooruSearchView next = FilterView(snapshot ?? NewDefaultSourceView());
+            BooruSearchView next = ReadParkedPreviews(FilterView(snapshot ?? NewDefaultSourceView()));
             bool bound = IsBound(next);
             ImmutableArray<BooruResultRowView> rows = (bound ? next.Rows : ImmutableArray<BooruResultRowView>.Empty)
                 .Where(row => MatchesView(row.Post, next))

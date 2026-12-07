@@ -1692,6 +1692,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _bitmaps.Clear();
         _gallery.ReleaseHiddenPictures();
         _mediaSidebar.ReleaseHiddenPicture();
+        _model.Search.ReleaseParkedPreviews();
         _sidebarContent = null;
     }
 

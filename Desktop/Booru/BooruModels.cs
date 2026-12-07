@@ -4,6 +4,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using MeowChan.PluginSdk;
 using MeowChan.Booru;
+using MeowChan.PluginHost.Http;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -150,6 +151,7 @@ internal sealed record BooruResultRowView(
     byte[]? PreviewBytes = null)
 {
     internal BooruResultLocalState Local { get; init; }
+    internal BooruPreviewBodies.Handle StoredPreview { get; init; }
     internal BooruLocalState LocalState => Local.State;
 
     internal bool MatchesLoadFilter(BooruLoadFilter filter) => filter switch
