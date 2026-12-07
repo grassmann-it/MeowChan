@@ -16,6 +16,7 @@ using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
@@ -679,6 +680,47 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         finally { ShortcutService.Publish(original); }
     });
 
+    [Fact]
+    public void CopyListUrlsEnablesAndCopiesThreeFilteredRowsWithoutASelection() => RunWithGrid(async fixture =>
+    {
+        MainWindow window = fixture.Window;
+        var copy = fixture.Find<Button>("CopyListUrlsButton");
+        var status = fixture.Find<TextBlock>("CopyListUrlsStatus");
+        var toolbar = fixture.Find<ActionToolBar>("WorkspaceListActions");
+        BooruReviewTestPlatform.Resize(window, 1920);
+        window.FocusDownloadSearch();
+        fixture.Layout();
+        Assert.True(copy.IsEffectivelyVisible);
+        Assert.False(copy.IsEffectivelyEnabled);
+
+        DesktopThreadEntry[] matches = Enumerable.Range(1, 3)
+            .Select(id => Thread(id, $"https://downloads.invalid/match/thread/{id}")).ToArray();
+        fixture.ShowThreads([..matches, Thread(4)]);
+        Assert.True(copy.IsEffectivelyEnabled);
+
+        fixture.Find<TextBox>("DownloadSearchInput").Text = "match";
+        await BooruTestSupport.WaitAsync(() => AutomationProperties.GetName(copy) == Texts.T("downloads.copyResultUrls", 3),
+            "three filtered thread URLs");
+        fixture.Layout();
+        Assert.Equal(3, window.VisibleThreads.Count);
+        Assert.Empty(fixture.Threads.SelectedItems);
+        Assert.Contains(copy, toolbar.DirectHost!.Children);
+        Assert.True(copy.IsEffectivelyEnabled);
+
+        window.SessionHost.Config.DownloadToastLevel = ToastLevel.All;
+        ToastHost toasts = fixture.Find<ToastHost>("WorkspaceToasts");
+        toasts.CloseAll();
+        var clipboard = window.Clipboard!;
+        await clipboard.SetTextAsync("clipboard sentinel");
+        Assert.False(status.IsVisible);
+
+        Click(fixture, copy);
+        await BooruTestSupport.WaitAsync(() => status.IsEffectivelyVisible, "copy confirmation in the list header");
+        Assert.Equal(string.Join(Environment.NewLine, matches.Select(entry => entry.Snapshot.Url)), await clipboard.TryGetTextAsync());
+        Assert.Equal(Texts.T("downloads.listUrlsCopied", 3), status.Text);
+        Assert.False(toasts.HasNotices);
+    });
+
     [Theory]
     [InlineData("Barebones")]
     [InlineData("Simple")]
@@ -770,6 +812,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         void PressCopy()
         {
             if (toolbar.OverflowHost!.Children.Contains(copy)) Click(fixture, toolbar.More!);
+            Assert.True(copy.IsEffectivelyEnabled);
             Assert.True(copy.IsEffectivelyVisible && copy.Focus(NavigationMethod.Tab));
             Press(fixture, TopLevel.GetTopLevel(copy)!, new KeyGesture(Key.Enter));
             Assert.NotEqual(true, toolbar.More!.IsChecked);

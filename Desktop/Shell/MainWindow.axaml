@@ -348,6 +348,9 @@
                             </Grid>
                             <Button x:Name="DownloadSearchClear" controls:HeaderBar.IsEnd="True" Classes="localized subtle" Tag="downloads.searchClear" Click="OnDownloadSearchClear" />
                         </controls:HeaderBar>
+                        <TextBlock x:Name="CopyListUrlsStatus" Classes="workspace-meta" IsVisible="False"
+                                   HorizontalAlignment="Right" Margin="8,4" TextTrimming="CharacterEllipsis"
+                                   AutomationProperties.LiveSetting="Polite" />
                         </StackPanel>
                                 <Grid x:Name="ThreadsResultPanel" Grid.Row="1">
 <controls:RowFocusDataGrid x:Name="ThreadsDataGrid" Classes="row-focus downloads-table"

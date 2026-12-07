@@ -63,6 +63,7 @@ public partial class MainWindow
         MeowChan.Desktop.Theming.SystemFontService.Shutdown();
         DetachThemeStudioLive();
         ReleaseWindowMaterial();
+        ClearCopyListUrlsStatus();
         base.OnClosed(e);
         // The window is gone, so the process should follow at once. Whatever still holds it (an exit handler, a foreground thread)
         // is ended after the grace.
