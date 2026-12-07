@@ -33,9 +33,10 @@ public partial class MainWindow
         _inspectorSplitMore.AttachedToVisualTree += (_, _) =>
             menu = ContextMenuHost.Install(_inspectorSplitMore, BuildInspectorSplitMoreMenu, toggle: true);
         _inspectorSplitMore.Click += (_, e) => { e.Handled = true; menu?.Activate(); };
+        // Label priority follows child order (K1 Reader, K2 Gallery, K3 Queue, More icon only). See minireader-actions-opus-2026-12-07.md §1.3.
         _inspectorSplitActions = new ActionLabelRow
         {
-            Name = "InspectorSplitActions", CollapseLabelsTogether = true, IsVisible = false,
+            Name = "InspectorSplitActions", IsVisible = false,
             Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, 0),
             Children = { _inspectorSplitRead, _inspectorSplitGallery, _inspectorSplitQueue, _inspectorSplitMore }
         };

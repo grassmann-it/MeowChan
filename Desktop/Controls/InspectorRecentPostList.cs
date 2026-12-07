@@ -998,6 +998,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 () => InvokeAction(InspectorPreviewAction.Queue));
             _moreMenu = new ContextMenuHost(_more, BuildMoreMenu, toggle: true);
             _more.Click += (_, e) => { e.Handled = true; _moreMenu.Activate(); };
+            // Label priority follows child order (K1 Reader, K2 Gallery, K3 Queue, More icon only). See minireader-actions-opus-2026-12-07.md §1.3.
             _actions = new()
             {
                 Name = "RecentPostActions", Children = { _read, _gallery, _queue, _more }

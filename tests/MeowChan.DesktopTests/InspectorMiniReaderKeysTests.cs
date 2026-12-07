@@ -181,6 +181,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.True(Part<Button>(opening, "RecentPostRead").IsEffectivelyVisible);
             Assert.False(Part<Button>(opening, "RecentPostGallery").IsVisible);
             Assert.False(Part<Button>(opening, "RecentPostQueue").IsVisible);
+            ActionLabelRow openingActions = Part<ActionLabelRow>(opening, "RecentPostActions");
+            openingActions.Measure(new Size(240, double.PositiveInfinity));
+            Assert.Equal(new[] { true }, openingActions.ShownLabels);
+            openingActions.InvalidateMeasure();
+            Func<string, bool>? canCopyPostLink = recent.CanCopyPostLink;
+            recent.CanCopyPostLink = _ => false;
+            recent.LocalizeActions();
+            Assert.False(Part<Button>(opening, "RecentPostMore").IsVisible);
+            recent.CanCopyPostLink = canCopyPostLink;
+            recent.LocalizeActions();
 
             Assert.True(recent.TryRevealPost("104"));
             await UntilAsync(downloads, () => recent.ContainerFromIndex(2) is ListBoxItem post && Media(post).ImageCount == 3,
@@ -195,6 +205,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.Equal(new[] { "Open in reader", "Open in gallery", "Add to tagging queue" },
                 new[] { read, galleryButton, queue }.Select(button => AutomationProperties.GetName(button)));
 
+            AssertActionLabelStages(actions);
             width.Width = new GridLength(425);
             await UntilAsync(downloads, () => actions.ShownLabels.SequenceEqual(new[] { true, true, false }),
                 "the reader and gallery labels with an icon for the queue");
@@ -251,6 +262,58 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await UntilAsync(downloads, () => reader.IsVisible && readerPosts.SelectedItem is ArchivePostRow { Id: "104" },
                 "the tile's post in the reader");
         }, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
+
+    [Fact]
+    public Task GermanOpeningPostAt470DipShowsReaderAndGalleryLabelsInOneGroup() => RunAsync(async (_, downloads, recent) =>
+    {
+        downloads.CallWindow("OpenWorkspaceDetails");
+        ColumnDefinition dock = downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2];
+        dock.Width = new GridLength(500);
+        await UntilAsync(downloads, () => recent.ItemCount == 6 && recent.ContainerFromIndex(0) is ListBoxItem post
+            && Media(post).Current != null && Part<Button>(post, "RecentPostQueue").Bounds.Width > 0, "the opening post with saved media");
+
+        ListBoxItem opening = Row(recent, "43");
+        ActionLabelRow actions = Part<ActionLabelRow>(opening, "RecentPostActions");
+        dock.Width = new GridLength(dock.Width.Value + (470 - actions.Bounds.Width));
+        downloads.Layout();
+
+        Assert.InRange(actions.Bounds.Width, 469, 471);
+        Assert.Equal(new[] { true, true, false }, actions.ShownLabels);
+        Button[] buttons = actions.Children.OfType<Button>().ToArray();
+        Assert.Equal(new[] { "Im Reader öffnen", "In Galerie öffnen", "Zur Tagging-Warteschlange", "Weitere Aktionen" },
+            buttons.Select(button => AutomationProperties.GetName(button)));
+        Assert.All(buttons, button => Assert.True(button.IsEffectivelyVisible));
+        Control body = Part<Control>(opening, "RecentPostText");
+        Assert.Equal(body.TranslatePoint(default, opening)!.Value.X, buttons[0].TranslatePoint(default, opening)!.Value.X, 1);
+        for (int i = 1; i < buttons.Length; i++)
+            Assert.Equal(ActionLabelRow.ItemGap, buttons[i].Bounds.Left - buttons[i - 1].Bounds.Right, 1);
+    }, openingHasMedia: true, configure: config =>
+    {
+        config.Language = "de";
+        config.InspectorSplitMode = InspectorSplitMode.Off;
+    });
+
+    [Fact]
+    public Task BlockedQueueKeepsItsLabelPriorityAndExplainsWhyItIsDisabled() => RunAsync(async (_, downloads, recent) =>
+    {
+        downloads.CallWindow("OpenWorkspaceDetails");
+        await UntilAsync(downloads, () => recent.ItemCount == 6 && recent.ContainerFromIndex(0) is ListBoxItem post
+            && Media(post).Current != null, "the opening post with saved media");
+        ListBoxItem opening = Row(recent, "43");
+        GalleryEntry entry = Media(opening).Current!;
+        GalleryEntry blocked = entry with { Key = entry.Key with { Thread = BooruMediaIdentity.Thread("43") }, LocalTagEligible = false };
+        recent.PreviewAllowed = _ => true;
+        recent.SetThumbnails(new Dictionary<string, IReadOnlyList<GalleryEntry>> { ["43"] = [blocked] });
+        downloads.Layout();
+
+        Button queue = Part<Button>(opening, "RecentPostQueue");
+        Assert.True(queue.IsEffectivelyVisible);
+        Assert.False(queue.IsEffectivelyEnabled);
+        Assert.True(ToolTip.GetShowOnDisabled(queue));
+        Assert.Equal(Texts.T("booru.media.tags.unavailable"), ToolTip.GetTip(queue));
+        Assert.Equal("Add to tagging queue", AutomationProperties.GetName(queue));
+        AssertActionLabelStages(Part<ActionLabelRow>(opening, "RecentPostActions"));
+    }, openingHasMedia: true, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
 
     [Fact]
     public void SpaceOpensTheReplyThenTheGalleryAndEscapeWalksBackToTheClosedRow() => RunAsync(async (window, downloads, recent) =>
@@ -580,6 +643,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(Grid.GetRow(splitActions) > Grid.GetRow(media));
         Assert.Equal(new[] { "Open in reader", "Open in gallery", "Add to tagging queue" },
             splitActions.Children.OfType<Button>().Take(3).Select(button => AutomationProperties.GetName(button)));
+        AssertActionLabelStages(splitActions);
+        downloads.Layout();
 
         GalleryEntryKey first = window.InspectorSplitCurrent!.EntryKey;
         Press(window, Key.Right);
@@ -617,6 +682,27 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
     private static bool DetailsTabFocused(DownloadWindowFixture downloads) =>
         downloads.Find<TabControl>("InspectorPreviewTabs").IsKeyboardFocusWithin;
+
+    private static void AssertActionLabelStages(ActionLabelRow row)
+    {
+        row.Measure(Size.Infinity);
+        double width = row.DesiredSize.Width;
+        double[] labelWidths = row.Children.OfType<Button>().Select(button => button.Content)
+            .OfType<GalleryToolbarActionContent>().Select(content => content.LabelWidth).ToArray();
+        Assert.Equal(3, labelWidths.Length);
+        Assert.Equal(new[] { true, true, true }, row.ShownLabels);
+        for (int shown = labelWidths.Length - 1; shown >= 0; shown--)
+        {
+            width -= labelWidths[shown];
+            // Measure halfway to the next label so rounding at the boundary cannot affect the result.
+            row.Measure(new Size(width + labelWidths[shown] / 2, double.PositiveInfinity));
+            Assert.Equal(Enumerable.Range(0, labelWidths.Length).Select(index => index < shown), row.ShownLabels);
+            Assert.All(row.Children, button => Assert.True(button.IsEffectivelyVisible));
+        }
+        row.Measure(Size.Infinity);
+        Assert.Equal(new[] { true, true, true }, row.ShownLabels);
+        row.InvalidateMeasure();
+    }
 
     private static void AssertInspectorMenuKeepsNoFocus(DownloadWindowFixture downloads)
     {
