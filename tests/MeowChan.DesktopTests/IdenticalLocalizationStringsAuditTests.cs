@@ -17,16 +17,16 @@ public sealed class IdenticalLocalizationStringsAuditTests
     private static readonly IReadOnlyDictionary<string, (int Entries, int ExactEnglish, string Digest)> Expected =
         new Dictionary<string, (int, int, string)>(StringComparer.Ordinal)
         {
-            ["cs"] = (8341, 141, "6dcd06089fb731d952210f950c7c6384acdec763e62f9becdbd21d744c543ce9"),
-            ["es"] = (8264, 136, "a520937cc9c405b0b0b033101c260b764c01ea14d9e015bd07d4d46ba2874421"),
-            ["fr"] = (8264, 182, "81c20f8c2c9e53de29ce0c94287ae55167050ab444afd21adeee6b5f89b1f4d5"),
-            ["it"] = (8270, 182, "b2de3310024f66b32bde06910fb974e798837c931c09c6046c2a2350a9a742b3"),
-            ["ja"] = (8124, 96, "090bbac7a42de1ed41ea82de01550ca75edc96d65671df9632bbf11ad207bb24"),
-            ["ko"] = (8124, 95, "a19606fab69194b084df2b9ebeb777be25c80ebcf682cb37f3785dbf35da097d"),
-            ["pl"] = (8341, 147, "440c496c87b0c2e6330c1b2330370e1a66b77c95d9b75fe56fb60743813087c3"),
-            ["pt-BR"] = (8270, 196, "cc2008238671acb0117d10a3a456396d8fed477a8767009d23eac0066655a364"),
-            ["ru"] = (8320, 98, "575fed3fd6cf2943ba4670ad81ce4fa1a224a9e222fbc60c330e5b0a068b893d"),
-            ["zh-Hans"] = (8124, 86, "cb8f774c3af7458ddf289a723974cc75524dd04e748333251b968d7c1a4278a3"),
+            ["cs"] = (8373, 142, "ada43a82baa78756a3012e72866b5df0eb89b5c75b797547a14e51643768f0fb"),
+            ["es"] = (8295, 137, "fbf467e3d43c6e1b50d8e14773f6908d201026d09d358627d881a3cb493dd357"),
+            ["fr"] = (8295, 183, "8dc06e60a64cabb8c19eece18b91d7917f13dd4990db8da86ad010ad81f330f2"),
+            ["it"] = (8301, 183, "e22efc2da7fea572b519bd812e82305d653fa1513416923af541ea41e8be2277"),
+            ["ja"] = (8154, 97, "77d70ac8f841171896072e8ef1ac292d99239a2a8bed575adbfc70081590758f"),
+            ["ko"] = (8154, 96, "3037bf8245c0f4ab696dfd7666f781357f4d27245dcee90118251fb68bd94994"),
+            ["pl"] = (8373, 149, "42c56bff745c0474fa134cae502c05d33c735452aec39b27996bf89eba621efb"),
+            ["pt-BR"] = (8301, 197, "e515220632c282f4279485132ac9431e2e4fea1d04678ffc1e400b0cf61021e7"),
+            ["ru"] = (8352, 99, "a4f759a6117cff2cc160e083e9f3b832e1d06c4b6f1b6277ab97fb126d090ced"),
+            ["zh-Hans"] = (8154, 87, "9c689f6b07d27cc3fa65514cd2417d3ba1e8954a85a4f20726864fa583edc42e"),
         };
 
     // The provider number, unit and precision retain the same punctuation in these packs.
@@ -45,7 +45,7 @@ public sealed class IdenticalLocalizationStringsAuditTests
     [Fact]
     public void BuiltInCatalogsHaveTheAuditedInventoryAndTheSameKeys()
     {
-        Assert.Equal(8265, BuiltInCatalog.English.Count);
+        Assert.Equal(8295, BuiltInCatalog.English.Count);
         Assert.Equal(BuiltInCatalog.English.Keys.Order(StringComparer.Ordinal), BuiltInCatalog.German.Keys.Order(StringComparer.Ordinal));
     }
 
@@ -110,7 +110,11 @@ public sealed class IdenticalLocalizationStringsAuditTests
         Assert.True(allowlistStream is not null, $"Missing exact-English allowlist for {code}: LocalizationAudit/{code}.json");
         using JsonDocument allowlist = JsonDocument.Parse(allowlistStream, StrictJson);
 
-        Dictionary<string, string> approved = new(StringComparer.Ordinal);
+        // The Downloads detail panel uses the same three-number layout in every language.
+        Dictionary<string, string> approved = new(StringComparer.Ordinal)
+        {
+            ["detail.infoCountsValue"] = "{0} / {1:N0} / {2}"
+        };
         foreach (JsonProperty entry in allowlist.RootElement.EnumerateObject())
         {
             JsonElement reason = entry.Value.GetProperty("reason");

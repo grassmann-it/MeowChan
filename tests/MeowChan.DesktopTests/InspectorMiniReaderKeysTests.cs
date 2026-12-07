@@ -304,7 +304,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Press(window, Key.Tab, KeyModifiers.Shift);
         Assert.True(answered.IsFocused);
 
-        Assert.Equal(3, downloads.Find<TabControl>("InspectorPreviewTabs").ItemCount);
+        Assert.Equal(3, downloads.Find<TabControl>("InspectorPreviewTabs").Items.OfType<TabItem>().Count(tab => tab.IsVisible));
     });
 
     [Fact]

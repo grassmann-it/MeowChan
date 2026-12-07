@@ -35,16 +35,26 @@ public partial class MainWindow
             await CheckDownloadSelectionAsync(false, retry: true);
             return;
         }
-        if (!_restoreCompleted || WorkspaceCommandBusy || _inspectorRetryWatch is not { } watch
-            || !_mediaRetryCommands.Add(watch)) return;
+        if (ReferenceEquals(sender, InspectorMediaRetryButton) && IsDownloadsWatcherTab)
+        {
+            await RetryDownloadsWatcherProblemsAsync();
+            return;
+        }
+        if (_inspectorRetryWatch is { } watch) await RetryInspectorThreadMediaAsync(watch);
+    }
+
+    private async Task RetryInspectorThreadMediaAsync(long watch, MediaWork? selectedFile = null)
+    {
+        if (!_restoreCompleted || WorkspaceCommandBusy || !_mediaRetryCommands.Add(watch)) return;
         try
         {
             while (_sessionRowsApplied is { } pending) await pending.Task;
             if (WorkspaceCommandBusy || GetWorkspaceSelection() is not ThreadRow row
-                || row.WatchId != watch || !row.CanRetryMedia) return;
+                || row.WatchId != watch || !row.CanRetryMedia
+                || (selectedFile != null && !CanRetryInspectorFile(row, selectedFile))) return;
 
             RefreshMediaRetryControls();
-            int accepted = await RetryMissingMediaWithTargetConfirmationAsync(watch);
+            int accepted = await RetryMissingMediaWithTargetConfirmationAsync(watch, selectedFile);
             ShowNotification(Texts.T("notification.session"), accepted == 0 ? Texts.T(RetryNoneKey(new[] { watch }))
                 : Texts.Count(_session.Projection.IsPaused ? "work.retryPaused" : "work.retryAccepted", accepted),
                 accepted == 0 ? NotificationType.Warning : NotificationType.Success, context: watch.ToString(), operation: "media.retry");
@@ -70,14 +80,14 @@ public partial class MainWindow
 
     private const int MaximumRetryTargetProbeGroups = 8;
 
-    private async Task<int> RetryMissingMediaWithTargetConfirmationAsync(long watch)
+    private async Task<int> RetryMissingMediaWithTargetConfirmationAsync(long watch, MediaWork? selectedFile = null)
     {
-        MediaWork[] journal = _session.Projection.View.Threads.FirstOrDefault(entry => entry.WatchId == watch)?
-            .Snapshot.Work?.Media.ToArray() ?? Array.Empty<MediaWork>();
-        Dictionary<MediaWork, string>? confirmed = await ConfirmJournalRetryTargetsAsync(journal,
-            () => _session.Projection.View.Threads.FirstOrDefault(entry => entry.WatchId == watch)?
-                .Snapshot.Work?.Media.ToArray() ?? Array.Empty<MediaWork>());
-        return _isClosing || confirmed == null ? 0 : await _session.RetryMissingMediaAsync(watch, confirmedTargets: confirmed);
+        MediaWork[] ReadJournal() => _session.Projection.View.Threads.FirstOrDefault(entry => entry.WatchId == watch)?
+            .Snapshot.Work?.Media.ToArray() ?? [];
+        MediaWork[] journal = ReadJournal();
+        Dictionary<MediaWork, string>? confirmed = await ConfirmJournalRetryTargetsAsync(journal, ReadJournal, selectedFile);
+        return _isClosing || confirmed == null ? 0
+            : await _session.RetryMissingMediaAsync(watch, selectedFile?.MediaIdentifier, confirmed, selectedFile);
     }
 
     private ThreadWorkSnapshot? FindCompletedTargetIntervention(string url) => string.IsNullOrEmpty(url) ? null
@@ -106,11 +116,12 @@ public partial class MainWindow
         }
     }
 
-    private Task<Dictionary<MediaWork, string>?> ConfirmJournalRetryTargetsAsync(MediaWork[] journal, Func<MediaWork[]> readJournal)
+    private Task<Dictionary<MediaWork, string>?> ConfirmJournalRetryTargetsAsync(MediaWork[] journal,
+        Func<MediaWork[]> readJournal, MediaWork? selectedFile = null)
     {
-        MediaWork[] pending = journal.Where(media => media.RequiresTargetConfirmation).ToArray();
+        MediaWork[] pending = journal.Where(media => media.RequiresTargetConfirmation && (selectedFile == null || media == selectedFile)).ToArray();
         RetryTargetProbeCursor? cursor = null;
-        if (journal.FirstOrDefault() is { } row)
+        if (selectedFile == null && journal.FirstOrDefault() is { } row)
         {
             if (pending.Length > MaximumRetryTargetProbeGroups)
             {
@@ -167,7 +178,7 @@ public partial class MainWindow
         _inspectorRetryWatch = GetWorkspaceSelection() is ThreadRow { CanRetryMedia: true } row ? row.WatchId : null;
         bool enabled = _restoreCompleted && !WorkspaceCommandBusy && _inspectorRetryWatch is { } watch
             && !_mediaRetryCommands.Contains(watch);
-        if (InspectorMediaRetryButton.IsEnabled != enabled) InspectorMediaRetryButton.IsEnabled = enabled;
+        if (!IsDownloadsWatcherTab && InspectorMediaRetryButton.IsEnabled != enabled) InspectorMediaRetryButton.IsEnabled = enabled;
         bool menuEnabled = enabled || (_restoreCompleted && !WorkspaceCommandBusy && DownloadsTabs.SelectedIndex == 0
             && SelectedThreads().Any(thread => thread.CanRetryMedia && !_mediaRetryCommands.Contains(thread.WatchId)));
         if (InspectorRetryMenu.IsEnabled != menuEnabled) InspectorRetryMenu.IsEnabled = menuEnabled;

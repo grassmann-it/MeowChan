@@ -206,6 +206,21 @@ public sealed class DiagnosticRetryHostTests
     }
 
     [Fact]
+    public async Task InspectorFileRetryRejectsASupersededFailureAndQueuesOnlyTheCurrentFile()
+    {
+        await using Fixture f = await Fixture.CreateAsync(paused: true, seedMedia: true);
+        DiagnosticTarget target = f.Target(FirstUrl);
+        MediaWork shown = f.Store.LoadMedia(FirstUrl, 1).Single(item => item.MediaIdentifier == "a");
+        MediaWork current = shown with { Attempts = shown.Attempts + 1, LastAttemptAt = DateTimeOffset.UtcNow };
+        Assert.True(f.Store.CommitMedia(current));
+
+        Assert.Equal(0, await f.Host.RetryMissingMediaAsync(target.WatchId, "a", selectedFile: shown).WaitAsync(Deadline));
+        Assert.Equal(1, await f.Host.RetryMissingMediaAsync(target.WatchId, "a", selectedFile: current).WaitAsync(Deadline));
+        Assert.Equal("a", Assert.Single(f.Store.LoadMedia(FirstUrl, 1), item => item.ManualAttempt).MediaIdentifier);
+        Assert.Empty(f.Calls);
+    }
+
+    [Fact]
     public async Task HeldMediaRetryForRemovedWatchCannotQueueReplacementOrAnotherWatchsMedia()
     {
         await using Fixture f = await Fixture.CreateAsync(paused: true, seedMedia: true);

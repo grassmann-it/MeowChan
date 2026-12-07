@@ -75,7 +75,7 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
 
         TabControl tabs = fixture.Find<TabControl>("InspectorPreviewTabs");
         Assert.Equal(new[] { "InspectorInfoTab", "InspectorPostTab", "InspectorMediaTab" },
-            tabs.Items.OfType<TabItem>().Select(tab => tab.Name));
+            tabs.Items.OfType<TabItem>().Where(tab => tab.IsVisible).Select(tab => tab.Name));
         Assert.Same(fixture.Find<TabItem>("InspectorInfoTab"), tabs.SelectedItem);
         Assert.True(fixture.Find<Control>("InspectorInfoBody").IsEffectivelyVisible);
         Assert.True(fixture.Find<Control>("InspectorProgress").IsEffectivelyVisible);

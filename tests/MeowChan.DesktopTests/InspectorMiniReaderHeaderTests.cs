@@ -56,7 +56,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Equal(TimestampText.Detail(check.AddMinutes(2)), fixture.Find<TextBlock>("InspectorInfoNextCheck").Text);
         Assert.Equal(Texts.T("perf.duration.seconds", "60"), fixture.Find<TextBlock>("InspectorInfoInterval").Text);
         Assert.Contains("All types", fixture.Find<TextBlock>("InspectorInfoRulesSummary").Text);
-        Assert.False(fixture.Find<Control>("InspectorProblemsLabel").IsEffectivelyVisible);
+        Assert.False(fixture.Find<TabItem>("InspectorProblemsTab").IsEffectivelyVisible);
         Assert.False(fixture.Find<StackPanel>("InspectorSourceDetails").IsEffectivelyVisible);
         Assert.True(fixture.Find<ActionLabelRow>("InspectorActionRow").IsEffectivelyVisible);
 
@@ -99,7 +99,7 @@ public sealed class InspectorMiniReaderHeaderTests
     });
 
     [Fact]
-    public void InfoShowsArchivedFactsExcerptStorageAndProblems()
+    public void InfoShowsArchivedFactsAndKeepsProblemsInTheirOwnTab()
     {
         DesktopThreadEntry healthy = Thread(1, "https://boards.4chan.org/a/thread/1");
         ResourceId thread = new("4chan", "a", "1");
@@ -129,16 +129,18 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.Equal("Opening post …", fixture.Find<SelectableTextBlock>("InspectorInfoExcerpt").Text);
             Assert.True(fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
             Assert.False(fixture.Find<Control>("InspectorPostBody").IsEffectivelyVisible);
-            Assert.False(fixture.Find<Control>("InspectorProblemsLabel").IsEffectivelyVisible);
+            Assert.False(fixture.Find<TabItem>("InspectorProblemsTab").IsEffectivelyVisible);
 
             fixture.Select(2);
-            Assert.True(fixture.Find<Control>("InspectorProblemsLabel").IsEffectivelyVisible);
+            Assert.True(fixture.Find<TabItem>("InspectorProblemsTab").IsEffectivelyVisible);
+            Assert.True(fixture.Find<Control>("InspectorInfoBody").IsEffectivelyVisible);
+            Assert.False(fixture.Find<Control>("InspectorProblemsBody").IsEffectivelyVisible);
             Assert.Equal("—", fixture.Find<TextBlock>("InspectorInfoCreated").Text);
             Assert.NotEqual("2 MiB", size.Text);
             Assert.False(fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
             fixture.Select(1, 2);
             Assert.False(fixture.Find<Control>("InspectorThreadInfo").IsEffectivelyVisible);
-            Assert.False(fixture.Find<Control>("InspectorProblemsLabel").IsEffectivelyVisible);
+            Assert.False(fixture.Find<TabItem>("InspectorProblemsTab").IsEffectivelyVisible);
         }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), seed: async profile =>
         {
             string media = Path.Combine(profile, "Downloads", "a", "1");

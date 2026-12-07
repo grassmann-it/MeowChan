@@ -260,7 +260,7 @@ public partial class MainWindow
 
     private bool _inspectorRetryInMenu;
 
-    private void RefreshInspectorOptions(ThreadRow[] threads, int boardCount, bool retryShownInErrorSection)
+    private void RefreshInspectorOptions(ThreadRow[] threads, int boardCount, bool retryOfferedInProblems)
     {
         WorkView view = ConfiguredWorkView;
         int count = threads.Length + boardCount;
@@ -280,7 +280,7 @@ public partial class MainWindow
         ActionLabelRow.SetOffered(InspectorCheckButton, count > 0 && Allowed(InspectorCheckButton));
         ActionLabelRow.SetOffered(InspectorFolderAction, single && Allowed(InspectorFolderAction));
         ActionLabelRow.SetOffered(InspectorBrowserAction, single && Allowed(InspectorBrowserAction));
-        bool canRetry = !retryShownInErrorSection && threads.Any(row => row.CanRetryMedia) && Allowed(InspectorMediaRetryButton);
+        bool canRetry = !retryOfferedInProblems && threads.Any(row => row.CanRetryMedia) && Allowed(InspectorMediaRetryButton);
         ActionLabelRow.SetOffered(InspectorRetryAction, singleThread && canRetry);
         _inspectorRetryInMenu = canRetry && !singleThread;
 

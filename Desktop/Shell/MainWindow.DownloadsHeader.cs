@@ -19,10 +19,11 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
-    private IDisposable? _copyListUrlsStatusTimeout;
+    private readonly DispatcherTimer _copyListUrlsStatusTimeout = new() { Interval = TimeSpan.FromSeconds(3) };
 
     private void InitializeDownloadsHeader()
     {
+        _copyListUrlsStatusTimeout.Tick += (_, _) => ClearCopyListUrlsStatus();
         DownloadsColumnsButton.Command = new DelegateCommand(ToggleDownloadColumnsFromShortcut, () => !_isClosing);
         CopyListUrlsButton.Command = new DelegateCommand(
             () => OpenActions.Start(CopyListUrlsAsync, "watch.copy-all-links"), () => CanCopyListUrls);
@@ -139,16 +140,15 @@ public partial class MainWindow
         if (copied == 0 || _isClosing || !DownloadsPanel.IsEffectivelyVisible
             || tab != DownloadsTabs.SelectedIndex || queryRevision != _downloadSearchQueryRevision) return;
 
-        _copyListUrlsStatusTimeout?.Dispose();
+        _copyListUrlsStatusTimeout.Stop();
         CopyListUrlsStatus.Text = Texts.T("downloads.listUrlsCopied", copied);
         CopyListUrlsStatus.IsVisible = true;
-        _copyListUrlsStatusTimeout = DispatcherTimer.RunOnce(ClearCopyListUrlsStatus, TimeSpan.FromSeconds(3));
+        _copyListUrlsStatusTimeout.Start();
     }
 
     private void ClearCopyListUrlsStatus()
     {
-        _copyListUrlsStatusTimeout?.Dispose();
-        _copyListUrlsStatusTimeout = null;
+        _copyListUrlsStatusTimeout.Stop();
         CopyListUrlsStatus.IsVisible = false;
         CopyListUrlsStatus.Text = null;
     }

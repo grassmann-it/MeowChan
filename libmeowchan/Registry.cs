@@ -995,7 +995,7 @@ public sealed partial class Registry : IAsyncDisposable
     }
 
     internal int RetryMissingMediaAdmitted(IThread thread, string? mediaIdentifier, ProfileAdmissionToken? admission,
-        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null)
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null, MediaWork? selectedFile = null)
     {
         ValidateRegistryAdmission(admission);
         ArgumentNullException.ThrowIfNull(thread);
@@ -1005,7 +1005,7 @@ public sealed partial class Registry : IAsyncDisposable
                 || watch.Stopping || !watch.Ready) return 0;
         }
         BeforeLiveMediaRetry?.Invoke();
-        return _queue.RequestMediaRetryAdmitted(thread, mediaIdentifier, admission, confirmedTargets, liveOnly: true);
+        return _queue.RequestMediaRetryAdmitted(thread, mediaIdentifier, admission, confirmedTargets, liveOnly: true, selectedFile: selectedFile);
     }
 
     /// <summary>Repairs a completed thread from saved retrieval metadata without polling its endpoint.</summary>

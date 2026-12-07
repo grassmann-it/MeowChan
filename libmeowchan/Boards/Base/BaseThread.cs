@@ -170,6 +170,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                     {
                         MediaWorkFailureReason.ResponseEnded => new(FailureKind.Network, string.Empty) { DiagnosticCode = FailureDiagnostics.ResponseEndedCode },
                         MediaWorkFailureReason.BrowserChallenge => new(FailureKind.Http, string.Empty) { DiagnosticCode = BrowserChallengeException.Code },
+                        MediaWorkFailureReason.Storage => new(FailureKind.Storage, item.Failure ?? string.Empty),
                         _ => new(item.HttpStatus != null ? FailureKind.Http : FailureKind.Unknown,
                             item.Failure ?? string.Empty, item.HttpStatus is int status ? (System.Net.HttpStatusCode)status : null)
                     };

@@ -435,6 +435,8 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             Assert.True(menu.IsOpen);
             fixture.Select(2);
             Assert.False(menu.IsOpen);
+            Assert.True(fixture.Find<Button>("InspectorProblemsChip").IsEffectivelyVisible);
+            fixture.SelectInspectorTab("InspectorProblemsTab");
             Assert.True(repair.IsEffectivelyVisible && repair.IsEnabled);
             Assert.False(read.IsEffectivelyVisible || check.IsEffectivelyVisible);
             Click(fixture, more);

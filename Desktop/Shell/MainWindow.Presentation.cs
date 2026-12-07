@@ -72,6 +72,7 @@ public partial class MainWindow
     {
         // Pages install this before InitializeWorkspace: also release it on partial construction and before fallible cleanup.
         StopAdmissionStatusTimeout();
+        _copyListUrlsStatusTimeout.Stop();
         CloseSimilarPhotosWindow();
         _admissionFlyout.Hide();
         DisposeMediaFocusChrome();
@@ -346,7 +347,6 @@ public partial class MainWindow
         CommandBindings.Apply(BoardsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
         CommandBindings.Apply(DownloadSearchButton, "input.focus-download-search", iconOnly: true);
         RefreshCopyListUrlsButton();
-        CommandBindings.ApplyLabeled(InspectorMediaRetryButton, "watch.retry-media", Texts.T("detail.infoRetry"));
         // Offers and notices of the shell that carried a word only: the same catalog icons as the rest of the page.
         CommandBindings.EnsureIconBeforeText(ClipboardSuggestionAccept, "plus");
         CommandBindings.EnsureIconBeforeText(ClipboardSuggestionDismiss, "x");
@@ -475,7 +475,6 @@ public partial class MainWindow
     private void RefreshWorkspaceInspector()
     {
         if (!_workspaceInitialized || _galleryCoversWorkspace) return;
-        RestoreInspectorTab();
         if (IsDownloadsWatcherTab)
         {
             RefreshInspectorThreadInfo(null);
@@ -495,6 +494,7 @@ public partial class MainWindow
         if (_sessionRowsApplying) return;
         if (_selectedPage != WorkspacePage.Downloads)
         {
+            ShowInspectorProblems([]);
             ClearInspectorPreviews();
             return;
         }
@@ -504,6 +504,14 @@ public partial class MainWindow
         BoardRow[] boards = selected is BoardRow ? SelectedBoards() : [];
         int count = threads.Length + boards.Length;
         bool single = count == 1;
+        ThreadRow? problemThread = single ? selected as ThreadRow : null;
+        InspectorProblem[] problems = single && DownloadsDetailsVisible ? selected switch
+        {
+            ThreadRow problemRow => ThreadInspectorProblems(problemRow),
+            BoardRow { ErrorDetails.Length: > 0 } board => [new(Texts.T("watch.check"), board.ErrorDetails, Source: board.Url)],
+            _ => []
+        } : [];
+        ShowInspectorProblems(problems, problemThread?.ActionGuidance, problemThread?.CanRetryMedia == true);
         if (!DownloadsDetailsVisible)
         {
             RefreshInspectorThreadInfo(null);
@@ -527,7 +535,8 @@ public partial class MainWindow
         bool isThread = selected is ThreadRow;
         RefreshInspectorLocalActions(single ? selected as ThreadRow : null);
         WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (_inspectorSourceDetailsOpen || !isThread));
-        InspectorMediaSection.IsVisible = isThread;
+        InspectorMediaSection.IsVisible = isThread || problems.Length > 0;
+        InspectorProgress.IsVisible = InspectorProgressBar.IsVisible = isThread;
         InspectorStatusChip.IsVisible = single;
         InspectorBrowserAction.IsEnabled = InspectorOpenBrowserButton.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy;
 
@@ -570,25 +579,7 @@ public partial class MainWindow
         SetInspectorText(InspectorContext, context);
         SetInspectorTip(InspectorContext, context.Length > 0 ? context : null);
         InspectorContext.IsVisible = !string.IsNullOrWhiteSpace(context);
-        SetInspectorText(InspectorError, error);
-        InspectorError.IsVisible = !string.IsNullOrWhiteSpace(error);
-        bool showRetry = single && selected is ThreadRow { CanRetryMedia: true } retryThread
-            && (retryThread.NeedsIntervention || retryThread.HasExceptionHint);
-        string guidance = single && selected is ThreadRow guidanceThread ? guidanceThread.ActionGuidance : string.Empty;
-        bool hasGuidance = !string.IsNullOrWhiteSpace(guidance);
-        bool waitingOnly = single && selected is ThreadRow { IsWaitingOnly: true };
-        InspectorErrorSection.Classes.Set("workspace-status-active", waitingOnly);
-        InspectorErrorSection.Classes.Set("workspace-status-warning", !waitingOnly);
-        InspectorErrorSection.IsVisible = InspectorError.IsVisible || showRetry || hasGuidance;
-        InspectorProblemsLabel.IsVisible = isThread && !waitingOnly && InspectorErrorSection.IsVisible;
-        WorkViewGate.Apply(InspectorMediaRetryButton, ConfiguredWorkView, showRetry);
-        RefreshInspectorOptions(threads, boards.Length, InspectorInfoBody.IsVisible && InspectorMediaRetryButton.IsVisible);
-        InspectorNextStep.IsVisible = showRetry || hasGuidance;
-        bool confirmLocation = selected is ThreadRow { Snapshot.Work.UnconfirmedTargets: > 0 };
-        string retryLabel = Texts.T(confirmLocation ? "work.confirmLocation" : "detail.infoRetry");
-        if (showRetry && AutomationProperties.GetName(InspectorMediaRetryButton) != retryLabel)
-            CommandBindings.ApplyLabeled(InspectorMediaRetryButton, "watch.retry-media", retryLabel);
-        SetInspectorText(InspectorNextStep, FormatInspectorNextStep(guidance, showRetry, confirmLocation, retryLabel));
+        RefreshInspectorOptions(threads, boards.Length, problems.Length > 0 && problemThread?.CanRetryMedia == true);
 
         bool canCheck = isThread
             ? threads.Any(row => _session.CanRequestCheck(new(DiagnosticTargetKind.Thread, row.WatchId)))
@@ -643,17 +634,6 @@ public partial class MainWindow
             && thread.Snapshot.Work?.Intent != MeowChan.Persistence.WorkIntent.Suppressed)
             return InspectorStatusTone.Accent;
         return InspectorStatusTone.Neutral;
-    }
-
-    internal static string FormatInspectorNextStep(string guidance, bool showRetry, bool confirmLocation, string retryLabel)
-    {
-        string retryCommand = showRetry
-            ? WorkNextStep.Text(confirmLocation ? retryLabel : CommandCatalog.Label("watch.retry-media"),
-                CommandCatalog.ShortcutDisplay("watch.retry-media"))
-            : string.Empty;
-        if (!string.IsNullOrWhiteSpace(guidance) && !string.IsNullOrEmpty(retryCommand))
-            return guidance + Environment.NewLine + retryCommand;
-        return !string.IsNullOrWhiteSpace(guidance) ? guidance : retryCommand;
     }
 
     private void SetInspectorStatusTone(bool error, ThreadRow? thread)

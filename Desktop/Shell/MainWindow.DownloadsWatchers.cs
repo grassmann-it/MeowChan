@@ -757,12 +757,15 @@ public partial class MainWindow
                 DesktopSessionHost session = _session;
                 BooruContentFilter? filter = _downloadsWatcherContent?.Snapshot.Filter;
                 long findingsRevision = selected.Owner.Model.FindingsRevision;
+                var watcher = FindDownloadsWatcher(selected, selected.Owner.Model.View)?.Watcher;
+                var report = watcher is { } currentWatcher && currentWatcher.FindingsRevision == findingsRevision
+                    && ReferenceEquals(filter, currentWatcher.FindingsFilter) ? currentWatcher.LastCheckReport : null;
                 DownloadsWatcherFindings? findings;
                 try
                 {
                     findings = await Task.Run(() =>
                         DownloadsWatcherProjection.Findings(session.ReadBooruCatalog(), selected.Key, filter, token,
-                            Storage.LegacyTrashStore.ReadReservations(session.ProfileDirectory)), token);
+                            Storage.LegacyTrashStore.ReadReservations(session.ProfileDirectory), selected.Owner.Services.Queue, report), token);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { continue; }
                 if (revision != _downloadsWatcherDetailsRevision || !ReferenceEquals(filter, _downloadsWatcherContent?.Snapshot.Filter)
@@ -788,6 +791,7 @@ public partial class MainWindow
             _downloadsWatcherDetailsMenu?.Close();
             InspectorHeading.IsVisible = true;
             DownloadsWatcherHeading.IsVisible = false;
+            ShowInspectorProblems([]);
             DownloadsWatcherInspector.IsVisible = DownloadsWatcherActions.IsVisible = InspectorPreviewHeader.IsVisible = false;
             _downloadsWatcherMediaCount = null;
             InspectorEmptyState.IsVisible = true;
@@ -800,9 +804,7 @@ public partial class MainWindow
         InspectorEmptyState.IsVisible = false;
         InspectorHeading.IsVisible = false;
         DownloadsWatcherHeading.IsVisible = true;
-        DownloadsWatcherInspector.IsVisible = DownloadsWatcherActions.IsVisible = InspectorPreviewHeader.IsVisible = true;
-        DownloadsWatcherInfoBody.IsVisible = ActiveInspectorTab == InspectorDetailTab.Info;
-        DownloadsWatcherResultsBody.IsVisible = !DownloadsWatcherInfoBody.IsVisible;
+        DownloadsWatcherActions.IsVisible = InspectorPreviewHeader.IsVisible = true;
         RenderDownloadsWatcherDetails(selected, row);
     }
 
@@ -847,6 +849,15 @@ public partial class MainWindow
         if (account is null && waitCode is not null && (watcher.Status == BooruWatcherStatus.Error || retry.HasValue))
             reasons.Add(waitCode is BooruCodes.SourceUnavailable or BooruCodes.WorkerUnavailable
                 ? Texts.T("booru.failure.source_unavailable") : BooruText.CodeText(waitCode));
+        var problems = HasDownloadsWatcherDetailsScope(selected)
+            ? _downloadsWatcherDetails?.Findings?.Problems.Select(finding => new InspectorProblem(
+                finding.Failure is { } failure ? DiagnosticFailurePresentation.Short(failure, DiagnosticOperation.Media) : Texts.T(finding.CauseKey),
+                finding.Name, finding.Detail, finding.Attempts, finding.FailedAt, finding.Source, Finding: finding)).ToArray() ?? []
+            : [];
+        ShowInspectorProblems(problems, watcherDetailsCurrent: HasDownloadsWatcherDetails(selected));
+        DownloadsWatcherInspector.IsVisible = ActiveInspectorTab != InspectorDetailTab.Problems;
+        DownloadsWatcherInfoBody.IsVisible = ActiveInspectorTab == InspectorDetailTab.Info;
+        DownloadsWatcherResultsBody.IsVisible = ActiveInspectorTab is InspectorDetailTab.Posts or InspectorDetailTab.Media;
         SetInspectorText(DownloadsWatcherReason, string.Join(Environment.NewLine, reasons));
         DownloadsWatcherReasonBlock.IsVisible = reasons.Count != 0;
         SetInspectorText(DownloadsWatcherMessage, row.Message is { } notice ? BooruText.Notice(notice)
@@ -1352,6 +1363,7 @@ public partial class MainWindow
                 DownloadsWatcherList.SelectedItem = currentRow;
                 _downloadsWatcherRemovalTarget = currentRow;
                 _downloadsWatcherRemovalFromDetails = fromDetails;
+                if (ActiveInspectorTab == InspectorDetailTab.Problems) InspectorPreviewTabs.SelectedItem = InspectorInfoTab;
                 source.Model.RequestRemoval(id);
                 ShowDownloadsWatcherDetails();
                 DownloadsWatcherRemoveCancel.Focus();
@@ -1397,6 +1409,9 @@ public partial class MainWindow
             if (target is null) return false;
             RunDownloadsWatcherAction(target, WatcherAction.Check);
         }
+        else if (DownloadsMatches(e, "watch.retry-media") && ActiveInspectorTab == InspectorDetailTab.Problems
+            && InspectorMediaRetryButton.IsEffectivelyVisible && InspectorMediaRetryButton.IsEffectivelyEnabled)
+            OpenActions.Start(() => RetryDownloadsWatcherProblemsAsync(), "media.retry");
         else if (SelectedDownloadsWatcher is not null && DownloadsMatches(e, "thread.details")) ToggleWorkspaceDetails();
         else return false;
         e.Handled = true;

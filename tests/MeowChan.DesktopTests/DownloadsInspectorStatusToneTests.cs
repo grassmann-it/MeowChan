@@ -54,61 +54,52 @@ public sealed class DownloadsInspectorStatusToneTests
     }
 
     [Fact]
-    public void InspectorDisplaysCalmToneAndGuidanceAcrossWaitingConfirmLocationCheckFailureAndCapturePending() => Run(fixture =>
+    public void InspectorKeepsStatusToneAndMovesFailureGuidanceIntoTheProblemsTab() => Run(fixture =>
     {
         DesktopThreadEntry waiting = WithWork(Thread(1, status: MediaWorkStatus.Waiting, targetVolume: "fixture:known"),
-            work => work with { Media = [work.Media[0] with { HttpStatus = null, Failure = null, DueAt = DateTimeOffset.UtcNow.AddMinutes(5) }] });
+            work => work with { Media = [work.Media[0] with { DueAt = DateTimeOffset.UtcNow.AddMinutes(5) }] });
         fixture.ShowThreads([waiting], 1);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
         fixture.Layout();
 
         Border chip = fixture.Find<Border>("InspectorStatusChip");
-        Border section = fixture.Find<Border>("InspectorErrorSection");
+        TabItem problems = fixture.Find<TabItem>("InspectorProblemsTab");
         TextBlock nextStep = fixture.Find<TextBlock>("InspectorNextStep");
         Button retry = fixture.Find<Button>("InspectorMediaRetryButton");
 
         Assert.Contains("workspace-status-accent", chip.Classes);
         Assert.DoesNotContain("workspace-status-error", chip.Classes);
         Assert.DoesNotContain("workspace-status-warning", chip.Classes);
-        Assert.Contains("workspace-status-active", section.Classes);
-        Assert.DoesNotContain("workspace-status-warning", section.Classes);
-        Assert.True(nextStep.IsEffectivelyVisible);
-        Assert.Contains(Texts.T("work.guidance.waitingAuto"), nextStep.Text);
-        Assert.True(retry.IsEffectivelyVisible && retry.IsEnabled);
+        Assert.False(problems.IsVisible);
 
         DesktopThreadEntry unconfirmed = Thread(1, status: MediaWorkStatus.Succeeded, targetVolume: null);
         fixture.ShowThreads([unconfirmed], 1);
-        fixture.Layout();
+        Assert.True(problems.IsVisible);
+        Assert.False(nextStep.IsEffectivelyVisible);
+        fixture.SelectInspectorTab("InspectorProblemsTab");
 
         Assert.Contains("workspace-status-warning", chip.Classes);
         Assert.DoesNotContain("workspace-status-error", chip.Classes);
-        Assert.Contains("workspace-status-warning", section.Classes);
-        Assert.DoesNotContain("workspace-status-active", section.Classes);
         Assert.True(nextStep.IsEffectivelyVisible);
-        Assert.Contains(Texts.T("work.guidance.confirmLocation"), nextStep.Text);
-        Assert.Equal(Texts.T("work.confirmLocation"), AutomationProperties.GetName(retry));
+        Assert.Equal(Texts.T("work.guidance.confirmLocation"), ToolTip.GetTip(nextStep));
+        Assert.StartsWith(Texts.T("detail.problemsRetry"), AutomationProperties.GetName(retry));
 
         DesktopThreadEntry checkFailure = waiting with
         {
             Snapshot = waiting.Snapshot with { LastCheckFailure = new FailureInfo(FailureKind.Network, "Connection reset") }
         };
         fixture.ShowThreads([checkFailure], 1);
-        fixture.Layout();
-
         Assert.Contains("workspace-status-error", chip.Classes);
-        Assert.Contains("workspace-status-warning", section.Classes);
+        Assert.True(problems.IsEffectivelyVisible);
 
         DesktopThreadEntry capturePending = WithWork(Thread(1, status: MediaWorkStatus.Succeeded, targetVolume: "fixture:known"),
             work => work with { CapturePending = true });
         fixture.ShowThreads([capturePending], 1);
-        fixture.Layout();
-
         Assert.Contains("workspace-status-warning", chip.Classes);
         Assert.DoesNotContain("workspace-status-error", chip.Classes);
-        Assert.True(section.IsEffectivelyVisible);
         Assert.True(nextStep.IsEffectivelyVisible);
-        Assert.Equal(Texts.T("work.guidance.capturePending"), nextStep.Text);
+        Assert.Equal(Texts.T("work.guidance.capturePending"), ToolTip.GetTip(nextStep));
         Assert.False(retry.IsEffectivelyVisible);
         return Task.CompletedTask;
     });
