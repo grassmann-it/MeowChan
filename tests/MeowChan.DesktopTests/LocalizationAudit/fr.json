@@ -215,5 +215,9 @@
   "booru.facts.score": {"text": "Score", "reason": "The French term for the numeric provider score has the same spelling."},
   "booru.facts.source": {"text": "Source", "reason": "The French label for the originating source has the same spelling."},
   "booru.toolbar.postCounter": {"text": "{0}/{1}", "reason": "Numeric counter template made of placeholders and a slash."},
-  "booru.toolbar.pageShort": {"text": "P. {0}", "reason": "The compact French page label uses the same abbreviation “P.” (page)."}
+  "booru.toolbar.pageShort": {"text": "P. {0}", "reason": "The compact French page label uses the same abbreviation “P.” (page)."},
+  "export.options": {"text": "Options", "reason": "French uses “Options” for the export settings."},
+  "import.target.label": {"text": "Destination", "reason": "French uses “Destination” for the import target."},
+  "settings.windowMaterial.milliseconds": {"text": "{0} ms", "reason": "The numeric placeholder and SI millisecond symbol are shared with English."},
+  "tags.quick.layer.suggestion": {"text": "{0} suggestion", "reason": "The French term “suggestion” and its key placeholder have the same spelling."}
 }
