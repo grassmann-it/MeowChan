@@ -1795,7 +1795,6 @@
     "detail.postsError": "无法加载帖子。",
     "detail.media": "媒体",
     "detail.mediaCount": "媒体（{0}）",
-    "detail.showAll": "查看全部",
     "detail.previewSettings": "详情面板设置",
     "detail.split": "阅读 + 媒体",
     "detail.splitMode": "阅读布局",

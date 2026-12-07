@@ -193,7 +193,7 @@ public sealed class DownloadsWatcherPolishTests
     }
 
     [Fact]
-    public void ThreadHeaderBoundsStayFixedThroughCheckAndDownload() => DownloadWindowFixture.Run(fixture =>
+    public void ThreadHeaderKeepsActionsAndTabsFixedThroughCheckAndDownload() => DownloadWindowFixture.Run(fixture =>
     {
         DesktopThreadEntry entry = DownloadWindowFixture.Thread(1);
         entry = entry with { Snapshot = entry.Snapshot with
@@ -206,7 +206,7 @@ public sealed class DownloadsWatcherPolishTests
         fixture.Layout();
         string[] names =
         [
-            "InspectorTitle", "InspectorActionRow",
+            "InspectorActionRow",
             "InspectorReadPosts", "InspectorPauseButton", "InspectorCheckButton", "InspectorFolderAction",
             "InspectorBrowserAction", "InspectorMoreActions", "InspectorProgressBar",
             "InspectorPreviewHeader", "InspectorInfoTab", "InspectorPostTab", "InspectorMediaSettings"
@@ -214,6 +214,8 @@ public sealed class DownloadsWatcherPolishTests
         Control[] controls = names.Select(fixture.Find<Control>).ToArray();
         Rect[] Measure() => controls.Select(control => BoundsIn(control, fixture.Window)).ToArray();
         Rect[] initial = Measure();
+        Control title = fixture.Find<Control>("InspectorTitle");
+        Rect initialTitle = BoundsIn(title, fixture.Window);
         Border pill = fixture.Find<Border>("InspectorStatusChip");
         TextBlock label = fixture.Find<TextBlock>("InspectorStatus");
         double initialWidth = AssertPill();
@@ -249,6 +251,7 @@ public sealed class DownloadsWatcherPolishTests
         Assert.Equal(initialStatus, fixture.Find<TextBlock>("InspectorStatus").Text);
         AssertBounds(initial, Measure(), names);
         Assert.Equal(initialWidth, AssertPill());
+        Assert.Equal(initialTitle, BoundsIn(title, fixture.Window));
         return Task.CompletedTask;
 
         double AssertPill()
@@ -257,6 +260,10 @@ public sealed class DownloadsWatcherPolishTests
             Assert.InRange(pill.Bounds.Width - outerWidth - label.TextLayout.Width, -1, 1);
             Rect source = BoundsIn(fixture.Find<TextBlock>("InspectorSource"), fixture.Window);
             Rect badge = BoundsIn(pill, fixture.Window);
+            Rect titleBounds = BoundsIn(title, fixture.Window);
+            Assert.Equal(initialTitle.Position, titleBounds.Position);
+            Assert.Equal(initialTitle.Height, titleBounds.Height);
+            Assert.InRange(source.Left - titleBounds.Right, 0, 8);
             Assert.InRange(Math.Abs(source.Center.Y - badge.Center.Y), 0, 1);
             Assert.InRange(badge.Left - source.Right, 0, 8);
             AssertCenteredStatusText(pill, label);

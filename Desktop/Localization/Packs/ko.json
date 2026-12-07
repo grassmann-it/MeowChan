@@ -1795,7 +1795,6 @@
     "detail.postsError": "게시물을 불러오지 못했습니다.",
     "detail.media": "미디어",
     "detail.mediaCount": "미디어 ({0}개)",
-    "detail.showAll": "모두 보기",
     "detail.previewSettings": "세부 정보 패널 설정",
     "detail.split": "읽기 + 미디어",
     "detail.splitMode": "읽기 레이아웃",

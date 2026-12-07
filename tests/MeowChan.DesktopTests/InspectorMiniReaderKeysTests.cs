@@ -679,7 +679,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     });
 
     [Fact]
-    public Task CompactBottomMediaUsesOneHorizontalRowAndPutsShowAllBesideTheTabs() =>
+    public Task CompactBottomMediaUsesOneHorizontalRowAndKeepsSettingsBesideTheTabs() =>
         RunAsync(async (window, downloads, _) =>
         {
             window.PlatformImpl!.Resize(new Size(800, 600), WindowResizeReason.User);
@@ -691,9 +691,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.Equal(Avalonia.Layout.Orientation.Horizontal, filmstrip.Orientation);
             Assert.Equal(ScrollBarVisibility.Disabled, ScrollViewer.GetVerticalScrollBarVisibility(media));
             Assert.All(media.GetRealizedContainers(), item => Assert.Equal(0, item.Bounds.Y, 1));
-            var showAll = downloads.Find<Button>("InspectorMediaShowAll");
-            Assert.True(showAll.IsEffectivelyVisible);
-            Assert.True(downloads.Find<Border>("InspectorPreviewHeader").IsVisualAncestorOf(showAll));
+            Assert.Null(window.FindControl<Button>("InspectorMediaShowAll"));
+            Button settings = downloads.Find<Button>("InspectorMediaSettings");
+            Assert.True(settings.IsEffectivelyVisible);
+            Assert.True(downloads.Find<Border>("InspectorPreviewHeader").IsVisualAncestorOf(settings));
         }, configure: config => config.DownloadsDetailsDockSize = DetailsDockSize.Compact);
 
     [Theory]

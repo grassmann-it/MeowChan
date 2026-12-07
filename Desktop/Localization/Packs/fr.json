@@ -1823,7 +1823,6 @@
     "detail.postsError": "Impossible de charger les publications.",
     "detail.media": "Médias",
     "detail.mediaCount": "Médias ({0})",
-    "detail.showAll": "Tout afficher",
     "detail.previewSettings": "Paramètres du panneau de détails",
     "detail.split": "Lecture + médias",
     "detail.splitMode": "Disposition de lecture",

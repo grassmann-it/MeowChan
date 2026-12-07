@@ -498,7 +498,6 @@ public partial class MainWindow
         if (IsDownloadsWatcherTab)
         {
             RefreshInspectorThreadInfo(null);
-            InspectorMediaShowAll.IsVisible = false;
             InspectorMediaSection.IsVisible = false;
             InspectorSelection.IsVisible = false;
             InspectorInfoBody.IsVisible = InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible =
@@ -576,11 +575,12 @@ public partial class MainWindow
         InspectorStatusChip.IsVisible = single;
         InspectorBrowserAction.IsEnabled = InspectorOpenBrowserButton.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy;
 
-        string title, source, status, error, context, url, directory;
+        string title, source, sourceDetail, status, error, context, url, directory;
         if (selected is ThreadRow thread)
         {
             title = string.IsNullOrWhiteSpace(thread.Title) ? "#" + thread.ThreadId : thread.Title;
-            source = thread.HostName + " · " + thread.BoardName + " · #" + thread.ThreadId;
+            source = thread.BoardLabel + " #" + thread.ThreadId;
+            sourceDetail = thread.HostName + " · " + thread.BoardName + " · #" + thread.ThreadId;
             (status, error, context, url, directory) = (thread.Status, thread.IssueDetails, thread.ContextDetails, thread.Url, thread.DownloadDirectory);
             RefreshInspectorProgress(threads);
         }
@@ -589,6 +589,7 @@ public partial class MainWindow
             BoardRow board = (BoardRow)selected;
             (title, source, status, error, context, url, directory) =
                 (board.NiceName, board.HostName, board.Status, board.ErrorDetails, string.Empty, board.Url, board.DownloadDirectory);
+            sourceDetail = source;
         }
         InspectorFolderAction.IsEnabled = InspectorOpenFolderButton.IsEnabled =
             _restoreCompleted && !WorkspaceCommandBusy && !string.IsNullOrWhiteSpace(directory);
@@ -597,16 +598,16 @@ public partial class MainWindow
         if (!single)
         {
             title = Texts.Count(isThread ? "detail.threadSelection" : "detail.boardSelection", count);
-            source = status = error = context = string.Empty;
+            source = sourceDetail = status = error = context = string.Empty;
         }
         if (single && _session.Projection.IsPaused) status = Texts.T("work.paused");
         SetInspectorText(InspectorTitle, title);
-        SetInspectorTip(InspectorTitle, source.Length == 0 ? title : title + Environment.NewLine + source);
+        SetInspectorTip(InspectorTitle, sourceDetail.Length == 0 ? title : title + Environment.NewLine + sourceDetail);
         SetInspectorText(InspectorSource, source);
-        ArrangeInspectorHeader();
-        SetInspectorTip(InspectorSource, source);
+        SetInspectorTip(InspectorSource, sourceDetail.Length == 0 ? null : sourceDetail);
         SetInspectorText(InspectorStatus, status);
         SetInspectorTip(InspectorStatusChip, string.IsNullOrWhiteSpace(context) ? status : status + Environment.NewLine + context);
+        ArrangeInspectorHeader();
         SetInspectorStatusTone(error.Length > 0, single ? selected as ThreadRow : null);
         BindInspectorCopyValues(single ? selected : null, single ? url : null, single ? directory : null);
         WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (_inspectorSourceDetailsOpen || !isThread)

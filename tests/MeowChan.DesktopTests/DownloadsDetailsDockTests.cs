@@ -145,17 +145,19 @@ public sealed class DownloadsDetailsDockTests
     });
 
     [Fact]
-    public void RightDockKeepsTheCloseButtonBesideItsTitle() => RunWithGrid(fixture =>
+    public void RightDockKeepsTheSourceStatusAndCloseButtonBesideItsTitle() => RunWithGrid(fixture =>
     {
         Open(fixture, 1240, 820);
         Border panel = fixture.Find<Border>("WorkspaceInspector");
         Control title = fixture.Find<Control>("InspectorTitle");
         Control close = fixture.Find<Button>("InspectorCloseButton");
         Control source = fixture.Find<Control>("InspectorSource");
+        Control status = fixture.Find<Control>("InspectorStatusChip");
         Assert.Same(fixture.Find<Grid>("WorkspaceContentGrid"), panel.GetVisualParent());
         Assert.False(fixture.Find<Control>("DownloadsDetailsGrip").IsEffectivelyVisible);
         Assert.InRange(Math.Abs(CenterY(close, panel) - CenterY(title, panel)), 0, 7);
-        Assert.True(CenterY(source, panel) > CenterY(title, panel));
+        Assert.InRange(Math.Abs(CenterY(source, panel) - CenterY(title, panel)), 0, 2);
+        Assert.InRange(Math.Abs(CenterY(status, panel) - CenterY(title, panel)), 0, 2);
         Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(close)));
         return Task.CompletedTask;
     });
