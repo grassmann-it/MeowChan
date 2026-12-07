@@ -61,6 +61,33 @@ The existing `disk_read_mib` remains app-counted. The OS counter covers native l
 
 ## Integration with `scripts/perf/meowperf-real.sh`
 
+The Linux sampler comes from the INT-R21 acceptance evidence (`sample.py`). It uses
+the acceptance Xvfb harness, a private tray host and Bubblewrap with networking
+disabled. It needs the harness tools, `bwrap`, `xdotool`, `gdbus`, and ImageMagick.
+Gallery runs that verify each image also need Pillow.
+
+Put a synthetic or disposable test fixture in `$E/seed`, where `E` is a directory
+under the worktree's sibling `acc-r16/perf`. Keep any media paths inside the test
+area. The sampler copies that seed into a fresh `$E/<run>/profile` before launch.
+Gallery modes also use `$E/gallery-actions.json` and an optional `$E/media` fixture.
+Pass the existing candidate executable explicitly:
+
+```sh
+scripts/perf/meowperf-real.sh tray 190 --root "$E" --binary "$APP" --bundled-workers
+python3 scripts/perf/parse-perf-minutes.py "$E/tray/app-minutes.tsv" --exclude-final
+```
+
+The sampler serializes runs and checks that previously recorded PIDs have exited.
+It waits up to 600 seconds for a one-minute host load of 6 or less and records an
+exception if the load stays higher. It samples only the launched app and its own
+worker descendants. The run directory contains `events.tsv` with phase and
+cleanup markers, raw `proc.tsv` counters, and `app-minutes.tsv` with the opt-in app
+report. Derive CPU and process read rates from consecutive samples for the same
+PID and start tick. Linux writes `linux_read_bytes` or `linux_rchar` in
+`proc_disk_read_source`.
+
+For manual sampling with an external dogfood TSV:
+
 1. Launch the sandboxed MeowChan instance with:
    ```sh
    MEOWCHAN_PERF_MINUTES=1 MEOWCHAN_PERF_MINUTES_FILE="$RUN_DIR/app-minutes.tsv"
