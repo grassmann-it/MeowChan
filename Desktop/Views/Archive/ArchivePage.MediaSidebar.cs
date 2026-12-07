@@ -499,6 +499,7 @@ public partial class ArchivePage
         _sidebarAnnounceTimer?.Stop();
         _sidebarThrottle.Reset();
         _sidebarPostKey = null;
+        _sidebarPendingAttachment = null;
         SetDisplayedSidebarMedium(null);
         _mediaSidebarDirty = false;
         CancelSidebarStripLoad();
@@ -632,7 +633,7 @@ public partial class ArchivePage
 
     internal bool CanStepMediaSidebar(int delta) => !_ended && _mediaSidebarShown && !IsReaderDialogOpen && !ArchiveMediaTab.IsSelected
         && ArchivePosts.SelectedItem is ArchivePostRow { ShowsMedia: true } post
-        && ReaderMediaSidebarRules.CanStep(_sidebarIndex, post.Attachments.Count, delta);
+        && ReaderMediaSidebarRules.CanStep(SidebarIndexOf(post), post.Attachments.Count, delta);
 
     private void OnMediaSidebarStepKey(object? sender, KeyEventArgs e)
     {
@@ -654,8 +655,7 @@ public partial class ArchivePage
     internal void StepMediaSidebar(int delta)
     {
         if (!CanStepMediaSidebar(delta) || ArchivePosts.SelectedItem is not ArchivePostRow post) return;
-        _sidebarIndex = ReaderMediaSidebarRules.Step(_sidebarIndex, post.Attachments.Count, delta);
-        RefreshMediaSidebar();
+        SelectMediaSidebarIndex(ReaderMediaSidebarRules.Step(SidebarIndexOf(post), post.Attachments.Count, delta));
     }
 
     /// <summary>A click, Enter or an arrow key on a thumbnail of the strip: that file of the focused post is shown.</summary>
@@ -663,13 +663,13 @@ public partial class ArchivePage
     {
         if (_ended || !_mediaSidebarShown || IsReaderDialogOpen || ArchivePosts.SelectedItem is not ArchivePostRow { ShowsMedia: true } post) return;
         int target = ReaderMediaSidebarRules.ClampIndex(index, post.Attachments.Count);
-        if (target == _sidebarIndex) return;
-        _sidebarIndex = target;
+        if (target == _sidebarIndex && _displayedSidebarMedium is { } shown && ReferenceEquals(shown.Post, post)) return;
+        _sidebarPendingAttachment = (post, target);
         RefreshMediaSidebar();
     }
 
     // A click on a tile of the focused post (or of another post, which it then focuses) shows that medium here; a video plays here.
-    private int? _sidebarPendingIndex;
+    private (ArchivePostRow Post, int Index)? _sidebarPendingAttachment;
     private bool _sidebarPlayRequested;
 
     private bool ShowTileInMediaSidebar(ArchiveAttachmentRow row)
@@ -681,8 +681,9 @@ public partial class ArchivePage
         int index = -1;
         for (int i = 0; i < post.Attachments.Count; i++) if (ReferenceEquals(post.Attachments[i], row)) { index = i; break; }
         _sidebarPlayRequested = ReaderInlineVideoRules.CanOffer(_inlineVideo.Options, row);
-        if (ReferenceEquals(ArchivePosts.SelectedItem, post)) { _sidebarIndex = index; RefreshMediaSidebar(); }
-        else { _sidebarPendingIndex = index; ArchivePosts.SelectedItem = post; }
+        _sidebarPendingAttachment = (post, index);
+        if (ReferenceEquals(ArchivePosts.SelectedItem, post)) RefreshMediaSidebar();
+        else ArchivePosts.SelectedItem = post;
         return true;
     }
 
@@ -699,9 +700,14 @@ public partial class ArchivePage
             shown.Attachment.OpenPreview?.Invoke();
     }
 
+    private int SidebarIndexOf(ArchivePostRow post) => _sidebarPendingAttachment is { } pending && ReferenceEquals(pending.Post, post)
+        ? pending.Index : _sidebarPostKey == SidebarPostKey(post) ? _sidebarIndex : 0;
+
+    private string SidebarPostKey(ArchivePostRow post) => _thread?.Summary.Id + "\n" + post.Id;
+
     private ArchiveAttachmentRow? CurrentSidebarAttachment() =>
         !ArchiveMediaTab.IsSelected && ArchivePosts.SelectedItem is ArchivePostRow { ShowsMedia: true } post
-            ? post.Attachments[ReaderMediaSidebarRules.ClampIndex(_sidebarIndex, post.Attachments.Count)] : null;
+            ? post.Attachments[ReaderMediaSidebarRules.ClampIndex(SidebarIndexOf(post), post.Attachments.Count)] : null;
 
     // ---- following the selection -----------------------------------------------------------------------------------------------
 
@@ -896,9 +902,11 @@ public partial class ArchivePage
         }
         _savedMediaSidebarRow = null;
         ArchivePostRow? post = ArchivePosts.SelectedItem as ArchivePostRow;
-        string? key = post == null ? null : _thread?.Summary.Id + "\n" + post.Id;
+        string? key = post == null ? null : SidebarPostKey(post);
         bool samePost = string.Equals(key, _sidebarPostKey, StringComparison.Ordinal);
-        if (!samePost) { _sidebarIndex = _sidebarPendingIndex ?? 0; _sidebarPendingIndex = null; _sidebarPostKey = key; }
+        _sidebarIndex = post == null ? 0 : SidebarIndexOf(post);
+        _sidebarPendingAttachment = null;
+        _sidebarPostKey = key;
         if (post == null)
         {
             ClearSidebarPostDetail();
