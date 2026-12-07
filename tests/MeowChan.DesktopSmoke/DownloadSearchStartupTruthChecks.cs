@@ -171,7 +171,7 @@ internal static class DownloadSearchStartupTruthChecks
             Require(window.SelectedThreadsForTests().Length == 0, "Historical row became a command target.");
         }
         Require(!C<Button>(window, "AddUrlButton").IsEnabled, "Pending cache enabled Add.");
-        Require(!window.CopyListUrlsMenuItem.IsEnabled, "Pending cache enabled Copy All.");
+        Require(!window.FindControl<Button>("CopyListUrlsButton")!.IsEnabled, "Pending cache enabled Copy All.");
         // Expander content can be detached from the visual tree; its leaf IsEnabled/visibility
         // does not describe command availability. Assert the real selection surface and target.
         Require(!C<StackPanel>(window, "InspectorSelection").IsVisible, "Cache exposed an inspector selection.");

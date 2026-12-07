@@ -124,7 +124,7 @@ public sealed class ToolbarGapPatternTests
     public void TheDownloadsBarIsFlat()
     {
         XElement[] items = Items(Toolbar("Desktop/Shell/MainWindow.axaml", "WorkspaceListActions"));
-        Assert.Equal(4, items.Length);
+        Assert.Equal(5, items.Length);
         Assert.All(items, item => Assert.DoesNotContain("subtle", ((string?)item.Attribute("Classes") ?? "").Split(' ')));
     }
 
@@ -275,14 +275,15 @@ public sealed class ToolbarGapPatternTests
     }
 
     [Fact]
-    public void TheDownloadsBarDocksColumnsAndDetailsAtTheRightAndKeepsTheActionsLeft()
+    public void TheDownloadsBarDocksCopyColumnsAndDetailsAtTheRight()
     {
         XElement[] items = Items(Toolbar("Desktop/Shell/MainWindow.axaml", "WorkspaceListActions"));
         string[] ends = items.Where(item => Attribute(item, "ActionToolBar.End") == "True").Select(item => (string)item.Attribute(X + "Name")!).ToArray();
-        Assert.Equal(["DownloadsColumnsButton"], ends);
+        Assert.Equal(["CopyListUrlsButton", "DownloadsColumnsButton"], ends);
         Assert.Equal("Right", Attribute(items[^1], "ActionToolBar.PanelSlot"));
         // The End run is the tail of the bar, so item order (and with it focus order) stays: primary actions first.
-        Assert.Equal(["DownloadSearchButton", "DownloadsColumnsButton", "DetailsToggleButton"], items.Select(item => (string)item.Attribute(X + "Name")!));
+        Assert.Equal(["DownloadSearchButton", "DownloadFilterButton", "CopyListUrlsButton", "DownloadsColumnsButton", "DetailsToggleButton"],
+            items.Select(item => (string)item.Attribute(X + "Name")!));
     }
 
     [Fact]

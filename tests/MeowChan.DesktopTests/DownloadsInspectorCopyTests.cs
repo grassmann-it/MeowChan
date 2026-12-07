@@ -202,7 +202,7 @@ public sealed class DownloadsInspectorCopyTests
 
             TaskCompletionSource releaseWrite = new();
             clipboard.BeforeWrite = _ => releaseWrite.Task;
-            var button = fixture.Window.CopyListUrlsMenuItem;
+            var button = fixture.Find<Button>("CopyListUrlsButton");
             button.Command!.Execute(null);
             fixture.Layout();
             // With a search only the remaining results are copied, and the confirmation says so.

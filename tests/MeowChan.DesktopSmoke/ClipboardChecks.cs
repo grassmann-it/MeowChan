@@ -128,13 +128,20 @@ internal static class ClipboardChecks
             throw new InvalidOperationException("Board copy did not use the selected watch's canonical URL.");
         boards.ContextMenu!.Close();
 
-        string allUrls = string.Join(Environment.NewLine, window.UrlList.Select(row => row.Url)
-            .Concat(window.BoardsList.Select(row => row.Url)).Distinct(StringComparer.Ordinal));
-        SmokeActionClick.Execute(window.CopyListUrlsMenuItem);
-        await WaitUntilAsync(() => clipboard.WriteCount == writes + 3);
-        if (clipboard.WrittenText != allUrls)
-            throw new InvalidOperationException("Copy all omitted or changed a tracked thread or board URL.");
-        Console.WriteLine("SMOKE isolated clipboard: selected thread/board and all tracked URLs copied without reading the desktop clipboard.");
+        Button copy = window.FindControl<Button>("CopyListUrlsButton")!;
+        int expectedWrites = writes + 2;
+        foreach (int tab in new[] { 0, 1 })
+        {
+            tabs.SelectedIndex = tab;
+            var urls = tab == 1 ? window.VisibleBoards.Select(row => row.Url) : window.VisibleThreads.Select(row => row.Url);
+            string expected = string.Join(Environment.NewLine, urls.Where(url => !string.IsNullOrWhiteSpace(url)).Distinct(StringComparer.Ordinal));
+            SmokeActionClick.Execute(copy);
+            expectedWrites++;
+            await WaitUntilAsync(() => clipboard.WriteCount == expectedWrites);
+            if (clipboard.WrittenText != expected)
+                throw new InvalidOperationException("Copy list URLs did not copy exactly the active tab's URLs.");
+        }
+        Console.WriteLine("SMOKE isolated clipboard: selected thread/board and both active lists copied without reading the desktop clipboard.");
     }
 
     public static async Task RunAsync(MainWindow window, bool captureIntakeMenu = false)

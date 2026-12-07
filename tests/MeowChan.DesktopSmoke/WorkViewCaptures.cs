@@ -326,7 +326,7 @@ internal static class WorkViewCaptures
         Config current = window.SessionHost.Config;
         ShortcutBindingsSection originalBindings = current.ShortcutBindings.Clone();
         string modeBefore = current.WorkspaceMode;
-        MenuItem copy = window.CopyListUrlsMenuItem;
+        Button copy = window.FindControl<Button>("CopyListUrlsButton")!;
         ActionToolBar toolbar = window.FindControl<ActionToolBar>("WorkspaceListActions")!;
         double toolbarMaxWidth = toolbar.MaxWidth;
         ICommand? productCommand = copy.Command;
@@ -352,11 +352,10 @@ internal static class WorkViewCaptures
                 await PresentationChecks.SwitchModeAsync(window, view);
                 for (int pass = 0; pass < 3; pass++)
                     await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                MenuFlyout intake = (MenuFlyout)window.FindControl<Button>("DownloadsIntakeMenuButton")!.Flyout!;
-                const string placement = "intake-menu-closed";
-                if (intake.IsOpen || !intake.ItemsSource!.OfType<MenuItem>().Contains(copy)
-                    || toolbar.OverflowHost?.Children.Contains(copy) == true || toolbar.More?.IsVisible == true)
-                    throw new InvalidOperationException($"Shortcut probe {view}: Copy URLs is missing from the closed intake menu.");
+                const string placement = "list-overflow-closed";
+                if (toolbar.OverflowHost?.Children.Contains(copy) != true
+                    || toolbar.More is not { IsVisible: true, IsChecked: not true })
+                    throw new InvalidOperationException($"Shortcut probe {view}: Copy URLs is missing from the closed list overflow.");
                 Control source = window.FindControl<DataGrid>("ThreadsDataGrid")!;
                 int before = executed;
                 KeyEventArgs press = new() { RoutedEvent = InputElement.KeyDownEvent, Key = gesture.Key, KeyModifiers = gesture.KeyModifiers };

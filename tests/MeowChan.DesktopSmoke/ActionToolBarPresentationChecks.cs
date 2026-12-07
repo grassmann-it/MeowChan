@@ -120,9 +120,14 @@ internal static class ActionToolBarPresentationChecks
                                 == Texts.Count("workview.moreCount", surface.Toolbar.OverflowHost.Children.Count(c => c.IsVisible)), "Actual overflow toggle label is not localized or does not count its actions.");
                         }
                         if (surface.Name == "downloads")
-                            Require(AutomationProperties.GetName(owner.CopyListUrlsMenuItem)
-                                == Texts.T("downloads.copyListUrls", owner.UrlList.Count + owner.BoardsList.Count)
-                                && (owner.CopyListUrlsMenuItem.Header as string) == Texts.T("downloads.copyListUrls", owner.UrlList.Count + owner.BoardsList.Count), "Actual rendered copy-list label mismatch.");
+                        {
+                            Button copy = owner.FindControl<Button>("CopyListUrlsButton")!;
+                            var urls = owner.FindControl<TabControl>("DownloadsTabs")!.SelectedIndex == 1
+                                ? owner.VisibleBoards.Select(row => row.Url) : owner.VisibleThreads.Select(row => row.Url);
+                            int count = urls.Where(url => !string.IsNullOrWhiteSpace(url)).Distinct(StringComparer.Ordinal).Count();
+                            string label = Texts.T(owner.HasActiveDownloadFilter ? "downloads.copyResultUrls" : "downloads.copyListUrls", count);
+                            Require(AutomationProperties.GetName(copy) == label && Label(copy) == label, "Actual rendered copy-list label mismatch.");
+                        }
                         else Require(AutomationProperties.GetName(page.FindControl<Button>("ArchiveResultsGallery")!) == CommandCatalog.Label("gallery.open-results")
                             && Label(page.FindControl<Button>("ArchiveResultsGallery")!) == CommandCatalog.Label("gallery.open-results"), "Actual rendered archive gallery label mismatch.");
                         AssertVisibleActionsInViewport(surface.Toolbar);
