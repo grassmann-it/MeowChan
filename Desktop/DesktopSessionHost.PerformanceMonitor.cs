@@ -3,6 +3,8 @@ using MeowChan.Desktop.Performance;
 using MeowChan.Diagnostics;
 using MeowChan.Downloader;
 using MeowChan.PluginHost.Runtime;
+using MeowChan.Storage;
+using System.Threading;
 
 namespace MeowChan.Desktop;
 
@@ -44,6 +46,7 @@ internal sealed partial class DesktopSessionHost
         VerificationDiagnosticsSnapshot verification = _downloadQueue.GetVerificationDiagnostics();
         PluginWorkerResourceSample workers = Plugins?.Runtime.SampleDetailedResources() ?? default;
         GcAndProcessReading runtime = PerformanceProcessProbe.SampleCurrent(ref _performanceObservedPeakRssBytes, out long peakRss);
+        var (physical, logical) = ProcessDiskReadProbe.CaptureWithLogical();
         PerformanceMinuteReading minute = new(
             TimestampUtc: now,
             Uptime: uptime,
@@ -52,7 +55,12 @@ internal sealed partial class DesktopSessionHost
             Queue: new QueueOccupancyReading(active, pending, waiting, receivedBytes, finishedDownloads),
             Runtime: runtime,
             Workers: workers,
-            ProcessDiskRead: ProcessDiskReadProbe.Capture());
+            ProcessDiskRead: physical)
+        {
+            MediaReads = MediaReadAttribution.Capture(),
+            ProcessLogicalRead = logical,
+            Phase = Volatile.Read(ref _performancePhase)
+        };
         return new PerformanceProbeReading(minute, peakRss, verification);
     }
 

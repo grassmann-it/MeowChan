@@ -1170,7 +1170,7 @@ public partial class ArchivePage : UserControl
         using var decode = PerformanceDiagnostics.Measure("gallery.thumbnail.decode", request, asset: row.Asset.AssetId);
         using BudgetedMediaReadStream? budgeted = stream is FileStream
             ? BudgetedMediaReadStream.ForVerification(stream, cancellationToken, nativeCallbacks: true) : null;
-        using GalleryDiskReadStream? metered = budgeted == null ? GalleryDiskReadStream.TryWrapFile(stream) : null;
+        using GalleryDiskReadStream? metered = budgeted == null ? GalleryDiskReadStream.TryWrapFile(stream, lane: MediaReadLane.Image) : null;
         using SKManagedStream managed = new((Stream?)budgeted ?? metered ?? stream, disposeManagedStream: false);
         using SKCodec? codec = SKCodec.Create(managed);
         budgeted?.CheckRead();

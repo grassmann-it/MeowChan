@@ -261,7 +261,12 @@ internal static class ReaderPreviewHeaderProbe
             if (read > 0)
             {
                 Interlocked.Add(ref _bytesRead, read);
-                if (_diskReadCounters != null) Interlocked.Add(ref _diskReadCounters.DiskRead, read);
+                if (_diskReadCounters != null)
+                {
+                    Interlocked.Add(ref _diskReadCounters.DiskRead, read);
+                    if (IntegrityReadMeter.ActiveScope?.Lane is null or MediaReadLane.Unclassified)
+                        MediaReadAttribution.Record(MediaReadLane.Image, read);
+                }
             }
             return read;
         }

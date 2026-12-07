@@ -317,6 +317,8 @@ internal sealed class InspectorPostMediaView : Panel
         private CancellationTokenSource? _placeholderPending;
         private CancellationTokenSource? _previewPending;
         private GalleryImageInfo? _previewInfo;
+        private GalleryDecodeRequest.Fit? _attemptedFit;
+        private bool _attemptedPlaceholder;
         private Size _cellSize;
         private double _scaling = 1;
         private bool _previewRefreshQueued;
@@ -397,11 +399,14 @@ internal sealed class InspectorPostMediaView : Panel
             {
                 CancelPlaceholder();
                 CancelPreview();
+                _attemptedFit = null;
+                _attemptedPlaceholder = false;
                 return;
             }
-            if (_placeholder.Value == null && _preview.Value == null && _placeholderPending == null
+            if (!_attemptedPlaceholder && _placeholder.Value == null && _preview.Value == null && _placeholderPending == null
                 && _owner._previewGate is { } previewGate)
             {
+                _attemptedPlaceholder = true;
                 _placeholderPending = new CancellationTokenSource();
                 CancellationToken token = _placeholderPending.Token;
                 OpenActions.Start(() => LoadPlaceholderAsync(previewGate, token), "inspector.post-media-placeholder");
@@ -512,6 +517,7 @@ internal sealed class InspectorPostMediaView : Panel
         internal void ResetLargePreview()
         {
             CancelPreview();
+            _attemptedFit = null;
             _image.Source = _placeholder.Value;
             _previewInfo = null;
             _preview.Clear();
@@ -528,6 +534,9 @@ internal sealed class InspectorPostMediaView : Panel
                 ApplyImageSize();
                 return;
             }
+            GalleryDecodeRequest.Fit fit = InspectorPostMedia.Request(_cellSize, _scaling);
+            if (_attemptedFit == fit) return;
+            _attemptedFit = fit;
             if (_owner._takePreload?.Invoke(Entry, _cellSize, _scaling) is { } preloaded)
             {
                 AcceptPreview(preloaded.Bitmap, preloaded.Info);
@@ -535,7 +544,7 @@ internal sealed class InspectorPostMediaView : Panel
             }
             _previewPending = new CancellationTokenSource();
             CancellationToken token = _previewPending.Token;
-            OpenActions.Start(() => LoadPreviewAsync(gate, token), "inspector.post-media");
+            OpenActions.Start(() => LoadPreviewAsync(gate, fit, token), "inspector.post-media");
         }
 
         private async Task LoadPlaceholderAsync(ThumbnailDecodeGate gate, CancellationToken token)
@@ -576,13 +585,12 @@ internal sealed class InspectorPostMediaView : Panel
             }
         }
 
-        private async Task LoadPreviewAsync(ThumbnailDecodeGate gate, CancellationToken token)
+        private async Task LoadPreviewAsync(ThumbnailDecodeGate gate, GalleryDecodeRequest.Fit fit, CancellationToken token)
         {
             CancellationTokenSource? request = _previewPending;
             bool decoded = false;
             try
             {
-                GalleryDecodeRequest.Fit fit = InspectorPostMedia.Request(_cellSize, _scaling);
                 int maximumPixels = _owner._maximumPreviewPixels;
                 (Bitmap bitmap, GalleryImageInfo info) = await gate.RunAsync(ThumbnailDecodePriority.Image,
                     () => Task.Run(() => GalleryImageDecoder.DecodePreviewAsync(Entry, fit, maximumPixels,
@@ -606,7 +614,7 @@ internal sealed class InspectorPostMediaView : Panel
                 {
                     _previewPending?.Dispose();
                     _previewPending = null;
-                    if (decoded) Refresh(_owner._paused);
+                    if (decoded || fit != InspectorPostMedia.Request(_cellSize, _scaling)) Refresh(_owner._paused);
                 }
             }
         }
@@ -679,6 +687,8 @@ internal sealed class InspectorPostMediaView : Panel
             _preview.Clear();
             _placeholder.Clear();
             _previewInfo = null;
+            _attemptedFit = null;
+            _attemptedPlaceholder = false;
         }
 
         internal void ShowMoreBadge(int hidden)

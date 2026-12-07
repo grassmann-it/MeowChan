@@ -20,6 +20,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
+MEDIA_READ_TOKENS = (
+    "receipt_read", "legacy_block_read", "folder_phash_read", "original_sha_read",
+    "image_read", "poster_read", "native_input_read", "native_staged", "catalog_read",
+    "archive_pager_est", "proc_rchar",
+)
+
 TSV_COLUMNS: tuple[str, ...] = (
     "zeit",
     "uptime_s",
@@ -84,12 +90,14 @@ TSV_COLUMNS: tuple[str, ...] = (
     "diag_hashes",
     "diag_manifests",
     "diag_top",
+    "phase",
+    *(f"{name}_mib" for name in MEDIA_READ_TOKENS),
     "proc_disk_read_mib",
     "disk_read_unattributed_mib",
     "proc_disk_read_source",
 )
 
-OPTIONAL_DISK_READ_COLUMNS = {"proc_disk_read_mib", "disk_read_unattributed_mib"}
+OPTIONAL_DISK_READ_COLUMNS = {"proc_disk_read_mib", "disk_read_unattributed_mib", *(f"{name}_mib" for name in MEDIA_READ_TOKENS)}
 
 BINARY_UNITS: dict[str, int] = {
     "B": 1,
@@ -242,6 +250,8 @@ def parse_minute_log_line(line: str) -> dict[str, Any] | None:
         "diag_hashes": int(kv.get("diag_hashes", "0")),
         "diag_manifests": int(kv.get("diag_manifests", "0")),
         "diag_top": kv.get("diag_top", "none"),
+        "phase": kv.get("phase", ""),
+        **{f"{name}_mib": parse_binary_size_to_mib(token) if (token := kv.get(name)) else "" for name in MEDIA_READ_TOKENS},
         "proc_disk_read_mib": parse_binary_size_to_mib(token) if (token := kv.get("proc_disk_read")) else "",
         "disk_read_unattributed_mib": parse_binary_size_to_mib(token) if (token := kv.get("disk_read_unattributed")) else "",
         "proc_disk_read_source": kv.get("proc_disk_read_source", ""),
@@ -296,7 +306,7 @@ def coerce_tsv_row(raw: dict[str, str]) -> dict[str, Any]:
         "diag_hashes",
         "diag_manifests",
     }
-    str_fields = {"zeit", "kind", "diag_top", "proc_disk_read_source"}
+    str_fields = {"zeit", "kind", "diag_top", "proc_disk_read_source", "phase"}
     row: dict[str, Any] = {}
     for col in TSV_COLUMNS:
         val = raw.get(col, "")

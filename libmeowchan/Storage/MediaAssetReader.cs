@@ -336,7 +336,8 @@ public sealed class MediaAssetSnapshot
         }
         else
         {
-            using var budgeted = reserveRead == null ? null : new BudgetedMediaReadStream(stream, reserveRead, cancellationToken);
+            using var budgeted = reserveRead == null ? null : new BudgetedMediaReadStream(stream, reserveRead, cancellationToken,
+                lane: MediaReadLane.FolderAndPhotoHash);
             byte[] digest = buffered != null
                 ? await buffered.LoadAndHashAsync(stream, asset.Length, cancellationToken).ConfigureAwait(false)
                 : await HashAssetAsync(asset.Path, budgeted ?? (Stream)stream, cancellationToken, hashed).ConfigureAwait(false);
@@ -376,7 +377,7 @@ public sealed class MediaAssetSnapshot
         finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 
-    internal readonly struct AssetReadMeter(Stream stream)
+    internal readonly struct AssetReadMeter(Stream stream, MediaReadLane lane = MediaReadLane.OriginalSha)
     {
         private readonly SourceCounters? _counters = stream is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
         private readonly Downloader.BandwidthLimiter? _limit = stream is FileStream ? IntegrityReadMeter.ReadLimit : null;
@@ -387,7 +388,7 @@ public sealed class MediaAssetSnapshot
             if (_counters != null)
             {
                 Interlocked.Add(ref _counters.DiskRead, read);
-                IntegrityReadMeter.Add(read);
+                IntegrityReadMeter.Add(read, lane);
             }
             if (read > 0 && _limit != null) await _limit.ThrottleAsync(read, token).ConfigureAwait(false);
             return read;

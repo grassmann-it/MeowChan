@@ -472,6 +472,7 @@ public partial class MainWindow
         }
         if (_selectedPage == WorkspacePage.Rules && page != WorkspacePage.Rules) _rulesPage?.DeactivateRuleDecisions();
         _selectedPage = page;
+        UpdateMediaPerformancePhase();
         _mediaWorkspaceSelected = page == WorkspacePage.Media;
         UpdateNextCheckTimer();
         RefreshWatcherVisits();

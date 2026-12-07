@@ -463,7 +463,7 @@ public sealed partial class MediaStore
             if ((limit != null || chargeRead != null) && buffer.Length > MediaBufferSize) buffer = buffer[..MediaBufferSize];
             int read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
             if (read > 0) Interlocked.Add(ref _counters.DiskRead, read);
-            IntegrityReadMeter.Add(read);
+            IntegrityReadMeter.Add(read, chargeRead == null ? MediaReadLane.Catalog : MediaReadLane.FolderAndPhotoHash);
             if (read > 0 && chargeRead != null) await chargeRead(read, cancellationToken).ConfigureAwait(false);
             else if (limit != null) await limit.ThrottleAsync(read, cancellationToken).ConfigureAwait(false);
             Observe(buffer.Span[..read]);
@@ -479,7 +479,7 @@ public sealed partial class MediaStore
             if ((limit != null || chargeRead != null) && buffer.Length > MediaBufferSize) buffer = buffer[..MediaBufferSize];
             int read = source.Read(buffer);
             if (read > 0) Interlocked.Add(ref _counters.DiskRead, read);
-            IntegrityReadMeter.Add(read);
+            IntegrityReadMeter.Add(read, chargeRead == null ? MediaReadLane.Catalog : MediaReadLane.FolderAndPhotoHash);
             if (read > 0 && chargeRead != null) chargeRead(read, token).GetAwaiter().GetResult();
             else if (limit != null) limit.ThrottleAsync(read, token).GetAwaiter().GetResult();
             Observe(buffer[..read]);
@@ -605,7 +605,7 @@ public sealed partial class MediaStore
                 if (counters != null)
                 {
                     Interlocked.Add(ref counters.DiskRead, read);
-                    IntegrityReadMeter.Add(read);
+                    IntegrityReadMeter.Add(read, MediaReadLane.Catalog);
                 }
                 if (limit != null) await limit.ThrottleAsync(read, token).ConfigureAwait(false);
                 hash.AppendData(buffer.AsSpan(0, read));

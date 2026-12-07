@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using MeowChan.Desktop.Performance;
 using MeowChan.Diagnostics;
 using MeowChan.PluginHost.Runtime;
+using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
 
@@ -18,6 +19,9 @@ internal sealed partial class DesktopSessionHost
 {
     internal const string PerformanceMinutesVariable = PerformanceMinuteOptions.EnabledVariable;
     private Task _performanceMinutesTask = Task.CompletedTask;
+    private string _performancePhase = "startup";
+
+    internal void SetPerformancePhase(string phase) => Volatile.Write(ref _performancePhase, phase);
 
     private void StartPerformanceMinutes()
     {
@@ -90,6 +94,7 @@ internal sealed partial class DesktopSessionHost
         (_, long finishedDownloads) = _downloadQueue.GetMemoryTrimProgress();
         long receivedBytes = _downloadQueue.ReceivedMediaBytes;
         PluginWorkerResourceSample workers = Plugins?.Runtime.SampleDetailedResources() ?? default;
+        var (physical, logical) = ProcessDiskReadProbe.CaptureWithLogical();
         return new PerformanceMinuteReading(
             TimestampUtc: now,
             Uptime: uptime,
@@ -98,6 +103,11 @@ internal sealed partial class DesktopSessionHost
             Queue: new QueueOccupancyReading(active, pending, waiting, receivedBytes, finishedDownloads),
             Runtime: GcAndProcessReading.SampleCurrent(),
             Workers: workers,
-            ProcessDiskRead: ProcessDiskReadProbe.Capture());
+            ProcessDiskRead: physical)
+        {
+            MediaReads = MediaReadAttribution.Capture(),
+            ProcessLogicalRead = logical,
+            Phase = Volatile.Read(ref _performancePhase)
+        };
     }
 }

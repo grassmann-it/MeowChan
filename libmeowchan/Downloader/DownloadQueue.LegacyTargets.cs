@@ -120,7 +120,7 @@ public partial class DownloadQueue
         StorageCheckMode mode = StorageCheckMode.Measure)
     {
         long startedAt = _timeProvider.GetTimestamp();
-        using var measured = MeasureVerificationReads();
+        using var measured = IntegrityReadMeter.Measure(_verificationReadLimit, MediaReadLane.Legacy);
         try
         {
             var check = CheckStoredTarget(row, root, configuredPath, token, manifest, explicitCheck, mode);

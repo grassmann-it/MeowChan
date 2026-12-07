@@ -102,6 +102,7 @@ public partial class MainWindow
         if (e.Property == IsVisibleProperty) UpdateInspectorPreviewVisibility();
         if (e.Property == IsVisibleProperty || e.Property == WindowStateProperty)
         {
+            UpdateMediaPerformancePhase();
             _session.SetProjectionWindowVisible(IsVisible && WindowState != WindowState.Minimized);
             UpdateNextCheckTimer();
         }

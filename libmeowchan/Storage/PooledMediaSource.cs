@@ -35,7 +35,7 @@ internal sealed class PooledMediaSource : Stream
 
     private async Task LoadAsync(FileStream source, long expectedLength, IncrementalHash? hash, CancellationToken token)
     {
-        var meter = new MediaAssetSnapshot.AssetReadMeter(source);
+        var meter = new MediaAssetSnapshot.AssetReadMeter(source, hash == null ? MediaReadLane.Image : MediaReadLane.OriginalSha);
         while (_length < expectedLength)
         {
             token.ThrowIfCancellationRequested();

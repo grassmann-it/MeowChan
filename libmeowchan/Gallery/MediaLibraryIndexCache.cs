@@ -13,6 +13,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Http;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using MeowChan.Transfer;
 
 namespace MeowChan.Gallery;
@@ -158,7 +159,7 @@ internal static class MediaLibraryIndexCache
         byte[] trailer = new byte[GzipTrailerBytes];
         file.Position = length - trailer.Length;
         int trailerRead = await file.ReadAtLeastAsync(trailer, trailer.Length, throwOnEndOfStream: false, token).ConfigureAwait(false);
-        GalleryDiskReadStream.Count(trailerRead);
+        GalleryDiskReadStream.Count(trailerRead, lane: MediaReadLane.Catalog);
         if (trailerRead < trailer.Length) throw new EndOfStreamException();
         uint expectedBytes = BinaryPrimitives.ReadUInt32LittleEndian(trailer.AsSpan(4));
         if (expectedBytes > expandedLimit) return null;
@@ -713,7 +714,11 @@ internal static class MediaLibraryIndexCache
 
         private int Count(ReadOnlySpan<byte> buffer)
         {
-            if (buffer.Length > 0 && diskReadCounters != null) Interlocked.Add(ref diskReadCounters.DiskRead, buffer.Length);
+            if (buffer.Length > 0 && diskReadCounters != null)
+            {
+                Interlocked.Add(ref diskReadCounters.DiskRead, buffer.Length);
+                MediaReadAttribution.Record(MediaReadLane.Catalog, buffer.Length);
+            }
             BytesRead += buffer.Length;
             if (BytesRead > limit) throw new LimitExceededException(BytesRead, limit);
             crc?.Add(buffer);

@@ -18,6 +18,10 @@ public partial class MainWindow
     /// <summary>The mode claim this window currently holds on the session performance monitor.</summary>
     internal PerformanceMonitorMode PerformanceMonitorClaim => _perfClaim?.Mode ?? PerformanceMonitorMode.None;
 
+    private void UpdateMediaPerformancePhase() => _session.SetPerformancePhase(
+        !IsVisible ? "tray" : WindowState == WindowState.Minimized ? "minimized"
+        : _galleryCoversWorkspace ? "gallery" : _largeReaderOpen ? "reader" : _selectedPage.ToString().ToLowerInvariant());
+
     private void StartPerformanceSampling()
     {
         _perfMonitor = _session.PerformanceMonitor;

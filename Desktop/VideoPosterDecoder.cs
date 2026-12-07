@@ -190,7 +190,7 @@ internal static class VideoPosterDecoder
                 PerformanceDiagnostics.Record("video.native.open", "stream", Id, value: MediaLength(_verifiedVideo));
                 _meteredVideo = _verifiedVideo is FileStream
                     ? (Stream?)BudgetedMediaReadStream.ForVerification(_verifiedVideo, token, nativeCallbacks: true)
-                        ?? GalleryDiskReadStream.TryWrapFile(_verifiedVideo)
+                        ?? GalleryDiskReadStream.TryWrapFile(_verifiedVideo, lane: MediaReadLane.NativeInput)
                     : null;
                 _input = new StreamMediaInput(_meteredVideo ?? _verifiedVideo);
                 _media = new Media(_engine, _input);

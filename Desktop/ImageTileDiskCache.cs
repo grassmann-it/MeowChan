@@ -77,7 +77,7 @@ internal static class ImageTileDiskCache
             if ((file.Attributes & FileAttributes.ReparsePoint) == 0 && length is > 0 and <= MaximumPngBytes)
             {
                 byte[] bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
-                GalleryDiskReadStream.Count(bytes.Length);
+                GalleryDiskReadStream.Count(bytes.Length, lane: MediaReadLane.Image);
                 if (IntegrityReadMeter.ReadLimit is { } limit)
                 {
                     IntegrityReadMeter.Add(bytes.Length);

@@ -1255,7 +1255,8 @@ internal sealed partial class DesktopSessionHost
                     if (verified is not FileStream file || RegularProfileFile.TryGetIdentity(file) != before) return false;
                     if (decode && input.Poster == null)
                     {
-                        using BudgetedMediaReadStream image = new(verified, reserve, token, nativeCallbacks: true);
+                        using BudgetedMediaReadStream image = new(verified, reserve, token, nativeCallbacks: true,
+                            lane: MediaReadLane.FolderAndPhotoHash);
                         hash = await PhotoHashDecoder.DecodeAsync(image, options.MaxPixels, options.DecodeBytes, AcquirePixels, token, afterPixelAdmission, foreground: !background)
                             .ConfigureAwait(false);
                         image.CheckRead();
