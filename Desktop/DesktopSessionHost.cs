@@ -559,8 +559,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
 
     // Caller holds _viewCapture. The registry is read before _projection is taken, so handle-map lookups
     // made from the UI (CanRequestCheck, command resolution) never wait for engine reads.
-    private DesktopSessionView GetViewCore(DownloadCompletionTracker? downloadTracking)
+    private DesktopSessionView GetViewCore(DownloadCompletionTracker? downloadTracking, out DesktopWatchActivity activity)
     {
+        activity = default;
         DesktopThreadEntry[] threads;
         DesktopBoardEntry[] boards;
         IReadOnlyList<string> warnings;
@@ -593,6 +594,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 }
                 threadEntries.Add(new DesktopThreadEntry(identity.Id, item.Value, identity.HostName, item.Key.Board.NiceName));
                 downloadTracking?.Observe(identity.Id, item.Value);
+                activity = activity.Add(item.Value);
             }
             List<DesktopBoardEntry> boardEntries = new List<DesktopBoardEntry>(view.Boards.Count);
             foreach (KeyValuePair<IBoard, BoardSnapshot> item in view.Boards)
@@ -604,6 +606,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     _boardHandles.Add(identity.Id, item.Key);
                 }
                 boardEntries.Add(new DesktopBoardEntry(identity.Id, item.Value, identity.HostName, item.Key.NiceName));
+                activity = activity.Add(item.Value);
             }
             threads = threadEntries.ToArray();
             boards = boardEntries.ToArray();

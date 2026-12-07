@@ -16,8 +16,24 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private DesktopSessionProjection? _footerStatisticsProjection;
-    private FooterActivity _footerActivity;
+    private DesktopWatchActivity _footerActivity;
     private string? _footerOperationIcon;
+    private readonly record struct FooterStatisticsState(string StateKey, string State, string Progress, string? StartupError,
+        string Language, bool Ready, bool Checking, bool Detailed, bool StartupPreview, bool Restored,
+        int Threads, int Boards, DesktopWatchActivity Activity, int ConfiguredSlots, int EffectiveSlots, bool ShowLimit);
+    private FooterStatisticsState? _footerStatisticsState;
+    internal int FooterStatisticsRenders { get; private set; }
+
+    private ((int Done, int Total) Progress, string Language)? _statusProgressKey;
+    private string _statusProgressText = string.Empty;
+
+    private string FormatStatusProgress((int Done, int Total) progress)
+    {
+        var key = (progress, Texts.Language);
+        if (_statusProgressKey == key) return _statusProgressText;
+        _statusProgressKey = key;
+        return _statusProgressText = Texts.T("footer.statistics.progress", progress.Done, progress.Total);
+    }
     private (Button Button, TextBlock Value, TextBlock Label, string LabelKey)[]? _footerMetrics;
 
     private void RefreshStatusDisplays(bool replanFooter = true)
@@ -31,7 +47,7 @@ public partial class MainWindow
         DesktopSessionProjection projection = _session.Projection;
         if (!ReferenceEquals(_footerStatisticsProjection, projection))
         {
-            _footerActivity = FooterActivity.From(projection);
+            _footerActivity = projection.StatusActivity;
             _footerStatisticsProjection = projection;
         }
 
@@ -46,7 +62,7 @@ public partial class MainWindow
         (int Done, int Total)? progress = StorageProgress;
         bool checking = (stateKey is "shell.ready" or "shell.paused") && (progress != null || _storageCheck != null);
         string progressText = checking && progress is { Done: > 0, Total: > 0 } storageProgress
-            ? Texts.T("footer.statistics.progress", storageProgress.Done, storageProgress.Total) : string.Empty;
+            ? FormatStatusProgress(storageProgress) : string.Empty;
         string? startupError = _session.StartupError;
         if (_config.ShowTitleBarStatus) RefreshTitleBarStatus(projection, progressText, startupError);
         if (_config.ShowFooterStatus)
@@ -106,6 +122,20 @@ public partial class MainWindow
         string progressText, string? startupError)
     {
         DesktopSessionView view = projection.View;
+        bool ready = view.State == DesktopSessionState.Ready;
+        bool detailed = _config.FooterStatisticsDetailed;
+        var concurrency = projection.MediaConcurrency;
+        bool limited = ready && concurrency.DeferredSlots > 0;
+        bool showLimit = limited && detailed && (_footerActivity.Queued > 0 || _footerActivity.Active > 0 || concurrency.Active > 0);
+        bool starting = stateKey == "shell.starting";
+        FooterStatisticsState key = new(stateKey, state, progressText, startupError, Texts.Language, ready,
+            checking, detailed, starting && _startupPreviewShown, starting && _restoreCompleted,
+            ready ? view.Threads.Count : 0, ready ? view.Boards.Count : 0, ready ? _footerActivity : default,
+            limited ? concurrency.Configured : 0, limited ? concurrency.Effective : 0, showLimit);
+        if (_footerStatisticsState == key) return;
+        _footerStatisticsState = key;
+        FooterStatisticsRenders++;
+
         WorkspaceStatus.Text = state;
         WorkspaceStatusProgress.Text = progressText;
         WorkspaceStatusProgress.IsVisible = progressText.Length > 0;
@@ -121,11 +151,6 @@ public partial class MainWindow
         List<string> details = [stateKey == "shell.starting" ? DownloadResultsPendingText
             : state + (progressText.Length > 0 ? " " + progressText : string.Empty)];
         if (!string.IsNullOrWhiteSpace(startupError) && startupError != state) details.Add(startupError);
-        bool ready = view.State == DesktopSessionState.Ready;
-        bool detailed = _config.FooterStatisticsDetailed;
-        var concurrency = projection.MediaConcurrency;
-        bool showLimit = ready && detailed && concurrency.DeferredSlots > 0
-            && (_footerActivity.Queued > 0 || _footerActivity.Active > 0 || concurrency.Active > 0);
         ReadOnlySpan<long> values = [ready ? _footerActivity.Problems : 0, ready ? _footerActivity.Active : 0, ready ? _footerActivity.Queued : 0,
             showLimit ? concurrency.Effective : 0];
         _footerMetrics ??=
@@ -190,42 +215,28 @@ public partial class MainWindow
         return (button, value, label, labelKey);
     }
 
+    private (double Scale, double Spacing, bool Counts, bool Operation, Thickness Padding, Thickness Border)? _footerMeasureKey;
+    private double _footerMeasuredWidth;
+
     private double FooterStatisticsMinimumWidth()
     {
         if (!WorkspaceStatisticsGroup.IsVisible) return 0;
+        var key = (RenderScaling, WorkspaceStatisticsGroup.ColumnSpacing, WorkspaceCounts.IsVisible, WorkspaceOperation.IsVisible,
+            WorkspaceStatisticsButton.Padding, WorkspaceStatisticsButton.BorderThickness);
+        if (_footerMeasureKey == key && WorkspaceCounts.IsMeasureValid && WorkspaceOperation.IsMeasureValid)
+            return _footerMeasuredWidth;
+        _footerMeasureKey = key;
         WorkspaceCounts.Measure(Size.Infinity);
         WorkspaceOperation.Measure(Size.Infinity);
         double iconWidth = WorkspaceMetrics.IconCompact + WorkspaceStatisticsButton.Padding.Left + WorkspaceStatisticsButton.Padding.Right
             + WorkspaceStatisticsButton.BorderThickness.Left + WorkspaceStatisticsButton.BorderThickness.Right;
         double countsWidth = WorkspaceCounts.IsVisible ? WorkspaceCounts.CompactWidth : 0;
         double stateWidth = WorkspaceOperation.IsVisible ? WorkspaceOperation.FirstItemWidth : 0;
-        return Math.Ceiling(iconWidth + WorkspaceStatisticsGroup.ColumnSpacing + Math.Max(countsWidth, stateWidth));
+        return _footerMeasuredWidth = Math.Ceiling(iconWidth + WorkspaceStatisticsGroup.ColumnSpacing + Math.Max(countsWidth, stateWidth));
     }
 
     private void OnFooterStatisticsClick(object? sender, RoutedEventArgs e) =>
         ShowStatus(_footerActivity.Problems > 0 || !string.IsNullOrWhiteSpace(_session.StartupError)
             ? StatusSegment.Diagnostics : StatusSegment.Statistics);
 
-    private readonly record struct FooterActivity(long Active, long Queued, long Problems)
-    {
-        internal static FooterActivity From(DesktopSessionProjection projection)
-        {
-            DesktopSessionView view = projection.View;
-            long active = 0, queued = 0, problems = projection.TargetWaitStates.Count;
-            foreach (DesktopThreadEntry thread in view.Threads)
-            {
-                var snapshot = thread.Snapshot;
-                active += snapshot.Downloads.Active;
-                queued += snapshot.Downloads.Queued;
-                if (snapshot.LastCheckFailure != null || snapshot.MediaFailures.Count > 0
-                    || snapshot.Content?.CaptureFailure != null || snapshot.Content?.SelectionFailure != null
-                    || snapshot.Work is { } work && work.Intent != MeowChan.Persistence.WorkIntent.Suppressed
-                        && (work.ErrorMedia > 0 || work.CapturePending))
-                    problems++;
-            }
-            foreach (DesktopBoardEntry board in view.Boards)
-                if (board.Snapshot.LastCheckFailure != null) problems++;
-            return new FooterActivity(active, queued, problems);
-        }
-    }
 }
