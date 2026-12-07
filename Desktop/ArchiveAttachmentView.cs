@@ -814,7 +814,8 @@ public sealed class ArchiveAttachmentView : UserControl
         using var measurement = PerformanceDiagnostics.Measure("gallery.thumbnail.load", loadId);
         try
         {
-            pending = row.LoadThumbnail(loading.Token);
+            using (ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailRequest))
+                pending = row.LoadThumbnail(loading.Token);
             Bitmap? bitmap = await pending.WaitAsync(LoadTimeout, loading.Token);
             if (request != _request || loading.IsCancellationRequested || !_visible)
             { if (bitmap != null) MediaTileThumbnails.Release(bitmap); return; }

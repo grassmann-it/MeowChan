@@ -249,7 +249,7 @@ internal static class WorkspaceChips
     private static void ApplyMark(Avalonia.Controls.Shapes.Path glyph)
     {
         if (!glyph.IsAttachedToVisualTree() || glyph.Parent is not Border { Tag: string geometry }) return;
-        if (!Equals(glyph.Tag, geometry)) { glyph.Data = Geometry.Parse(geometry); glyph.Tag = geometry; }
+        if (!Equals(glyph.Tag, geometry)) { glyph.Data = WorkspaceIcons.SharedGeometry(geometry); glyph.Tag = geometry; }
     }
 
     /// <summary>

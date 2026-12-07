@@ -1,3 +1,4 @@
+using System;
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
@@ -7,7 +8,7 @@ namespace MeowChan.Desktop.Controls;
 /// <summary>Retains the view alongside the generated ListBoxItem when a virtualizing panel detaches it.</summary>
 internal static class RecycledListContent
 {
-    internal static void Install(ListBox list)
+    internal static void Install(ListBox list, Action<Control>? prepare = null)
     {
         ConditionalWeakTable<ListBoxItem, View> views = new();
         list.ContainerPrepared += (_, e) =>
@@ -24,14 +25,19 @@ internal static class RecycledListContent
                 views.Add(item, view);
             }
             // A presenter resets its recycling template on logical reattach. Control
-            // content bypasses that rebuild and inherits the container's new row.
+            // content bypasses that rebuild. Bind the row before reattaching so
+            // the recycled visuals never inherit the old presenter's context.
+            using var bind = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Bind);
+            prepare?.Invoke(view.Content);
+            view.Content.DataContext = item.DataContext;
             item.ContentTemplate = null;
             item.Content = view.Content;
         };
         list.ContainerClearing += (_, e) =>
         {
-            if (e.Container is ListBoxItem item && views.TryGetValue(item, out _))
-                item.DataContext = null;
+            if (e.Container is not ListBoxItem item || !views.TryGetValue(item, out View? view)) return;
+            view.Content.DataContext = null;
+            item.DataContext = null;
         };
     }
 

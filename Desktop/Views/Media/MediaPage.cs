@@ -231,7 +231,10 @@ public sealed partial class MediaPage : UserControl
             InTagQueue = IsInTagQueue, Appearance = _tileAppearance, StretchToCell = true, EditTags = EditTagsOfTile,
             OpenTagging = () => OpenTaggingPage?.Invoke(), CanOpenTagging = () => OpenTaggingPage != null
         });
-        RecycledListContent.Install(_grid);
+        RecycledListContent.Install(_grid, content =>
+        {
+            if (content is MediaLibraryTileView tile) tile.Appearance = _tileAppearance;
+        });
         ScrollViewer.SetHorizontalScrollBarVisibility(_grid, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
         // UIX-13: each ListBoxItem fills its cell flush (no container padding or margin) so the tile's own symmetric
         // TileGap / 2 margin produces equal horizontal and vertical gaps between tiles, while _grid.Padding (Space4)

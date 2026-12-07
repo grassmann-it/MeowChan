@@ -157,19 +157,19 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
         try
         {
             IScrollAnchorProvider? anchors = this.FindAncestorOfType<IScrollAnchorProvider>();
+            double layoutScale = CellLayoutScale();
             if (ItemsControl is null)
             {
-                for (int i = 0; i < Children.Count; i++) Children[i].Arrange(CellRect(i));
+                for (int i = 0; i < Children.Count; i++) Children[i].Arrange(CellRect(i, layoutScale));
             }
             else if (FirstRealizedIndex >= 0)
             {
                 // Only enumerate realized containers; absolute index arithmetic
                 // keeps arrange independent of the number of preceding rows.
-                foreach (Control child in GetRealizedContainers())
+                for (int index = FirstRealizedIndex; index <= LastRealizedIndex; index++)
                 {
-                    int index = IndexFromContainer(child);
-                    if (index < 0) continue;
-                    Rect rect = CellRect(index);
+                    if (ContainerFromIndex(index) is not { } child) continue;
+                    Rect rect = CellRect(index, layoutScale);
                     child.Arrange(rect);
                     if (child.IsVisible && _viewport.Intersects(rect)) anchors?.RegisterAnchorCandidate(child);
                 }
@@ -273,16 +273,20 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
         base.OnDetachedFromVisualTree(e);
     }
 
-    private Rect CellRect(int index)
+    private double CellLayoutScale() => (FillColumns || FitSquareCells) && UseLayoutRounding && VisualRoot is not null
+        ? LayoutHelper.GetLayoutScale(this) : 0;
+
+    private Rect CellRect(int index) => CellRect(index, CellLayoutScale());
+
+    private Rect CellRect(int index, double scale)
     {
         int column = index % Columns;
         int row = index / Columns;
         double left = column * ItemWidth, width = ItemWidth;
         double top = row * ItemHeight, height = ItemHeight;
-        if ((FillColumns || FitSquareCells) && UseLayoutRounding && VisualRoot is not null)
+        if (scale > 0)
         {
             // Round shared edges before Avalonia rounds each container's origin and size.
-            double scale = LayoutHelper.GetLayoutScale(this);
             double leftPixel = Math.Round(left * scale);
             double rightPixel = Math.Round((column + 1) * ItemWidth * scale);
             left = leftPixel / scale;

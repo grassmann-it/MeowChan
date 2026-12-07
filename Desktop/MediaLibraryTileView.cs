@@ -343,7 +343,6 @@ internal sealed partial class MediaLibraryTileView : UserControl
 
     private void OnRowChanged()
     {
-        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Bind);
         MediaLibraryTileRow? before = _boundRow, next = DataContext as MediaLibraryTileRow;
         _boundRow = next;
         RebindCount++;

@@ -8,8 +8,11 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
+using MeowChan.Interfaces;
+using MeowChan.Tests.Shared;
 using Xunit.Abstractions;
 
 namespace MeowChan.DesktopTests;
@@ -22,16 +25,106 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
     private const int WarmupSteps = 8;
     private const int MaxRealizedTiles = 120;
     private static readonly TimeSpan MeasurementDeadline = TimeSpan.FromMinutes(2);
-    // Same 50 ms interaction budget as BottomDockVirtualizationTests. Use p95 across 50 steps
-    // to leave room for isolated scheduling pauses in the integration test runner.
-    private const double MaxStepP95Milliseconds = 50;
+    // One 60 Hz frame on desktop. Headless also runs the synchronous Skia render
+    // and dispatcher drain in the timed interval, so it has a 33 ms p95 budget.
+    internal const double NativeStepP95Milliseconds = 16;
+    private const double HeadlessStepP95Milliseconds = 33;
     // Managed UI-thread bytes, averaged over the scroll. Skia pixel buffers and worker allocations are separate.
     private const long MaxMeanBytesPerStep = 512 * 1024;
 
     [Fact]
-    public void MediaGridKeepsScrollWorkWithinViewportBudget() => BooruComponentDispatcher.Run(() =>
+    public void MediaGridKeepsScrollWorkWithinViewportBudget() => Run(() => MeasureGrid(warmCache: false));
+
+    [Fact]
+    public void MediaGridReusesDecodedThumbnailsWithinViewportBudget() => Run(() => MeasureGrid(warmCache: true));
+
+    [Fact]
+    public void ArchiveListKeepsScrollWorkWithinViewportBudget() => Run(() =>
+    {
+        ArchivePage page = new() { ArchiveLayoutPreference = "List" };
+        ListBox list = page.FindControl<ListBox>("ArchiveThreads")!;
+        list.ItemsSource = Enumerable.Range(0, TileCount).Select(index =>
+        {
+            string id = index.ToString(CultureInfo.InvariantCulture);
+            return new ArchiveThreadRow(new ArchiveThreadSummary(new ResourceId("offline", "archive", id),
+                "https://offline.invalid/" + id, "Thread " + id, string.Empty,
+                ThreadSourceState.Archived, false, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, 1, 1))
+            {
+                PreviewText = "Archived excerpt " + id,
+                PreviewAttachment = new ArchiveAttachmentRow(new CapturedAttachment(1, id, OriginalFileName: id + ".png"))
+                { Compact = true, KnownAspect = 1, LoadThumbnail = PendingBitmapAsync }
+            };
+        }).ToArray();
+        Window window = new() { Width = 1280, Height = 800, Content = page, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            ScrollViewer scroll = ScrollOf(list);
+            Control first = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(0));
+            ScrollResult result = MeasureList("Archive list", window, list, scroll, Math.Max(1, first.Bounds.Height / 2));
+            Assert.True(result.ThumbnailRequests > 0);
+        }
+        finally
+        {
+            try { page.EndLifetime(); }
+            finally { window.Close(); }
+        }
+    });
+
+    [Fact]
+    public void TaggingGridKeepsScrollWorkWithinViewportBudget() => TaggingPageSelectionTests.WithPage((page, window, _) =>
+        WithBenchmarkSettings(() =>
+        {
+            page.RestoreViewMode(TaggingViewMode.Grid);
+            window.UpdateLayout();
+            ListBox list = page.ShownList;
+            MediaTilePanel panel = Assert.IsType<MediaTilePanel>(list.ItemsPanelRoot);
+            MeasureList("Tagging grid", window, list, ScrollOf(list), panel.ItemHeight / 2);
+        }), itemCount: 512, width: 1280);
+
+    [Fact]
+    public void BooruGridKeepsScrollWorkWithinViewportBudget() => Run(() =>
+    {
+        int count = BooruSearchModel.PageSize;
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 1, perPage: count);
+        using BooruWorkbenchModel model = new(harness.Services);
+        using BooruWorkbenchView view = new(model, ownsModel: false);
+        view.RestoreResultView(BooruResultView.Grid, MediaTileSize.Medium);
+        Window window = new() { Width = 950, Height = 800, Content = view, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
+            BooruComponentDispatcher.WaitUntil(() => view.TilePanel is { } tiles && tiles.Children.Count == count
+                && tiles.GetVisualDescendants().OfType<Image>().Count(image => image.Source is Bitmap) >= count,
+                "the full Booru page and its decoded previews");
+            BooruTilePanel panel = view.TilePanel!;
+            ScrollViewer scroll = Assert.IsAssignableFrom<ScrollViewer>(panel.FindAncestorOfType<ScrollViewer>());
+            scroll.MaxHeight = 420;
+            window.UpdateLayout();
+            int requests = harness.Previews.Requests;
+            int providerRequests = harness.ProviderRequests;
+            ScrollResult result = MeasureScroll("Booru grid", window, scroll, count, 84,
+                () => panel.Children.Count, bounce: true);
+            Assert.Equal(count, result.PeakRealized);
+            Assert.Equal(0, result.Templates);
+            Assert.Equal(0, result.ThumbnailRequests);
+            Assert.Equal(requests, harness.Previews.Requests);
+            Assert.Equal(providerRequests, harness.ProviderRequests);
+        }
+        finally { window.Close(); }
+    });
+
+    private static void Run(Action measure) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
+        WithBenchmarkSettings(measure);
+    }, timeout: MeasurementDeadline);
+
+    private static void WithBenchmarkSettings(Action measure)
+    {
         string language = Texts.Language;
         string? motion = Environment.GetEnvironmentVariable("MEOWCHAN_MOTION");
         string? reduced = Environment.GetEnvironmentVariable("MEOWCHAN_REDUCED_MOTION");
@@ -41,7 +134,7 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             Texts.SetLanguage("en");
             Environment.SetEnvironmentVariable("MEOWCHAN_MOTION", "on");
             Environment.SetEnvironmentVariable("MEOWCHAN_REDUCED_MOTION", null);
-            MeasureGrid();
+            measure();
         }
         finally
         {
@@ -49,11 +142,16 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             Environment.SetEnvironmentVariable("MEOWCHAN_REDUCED_MOTION", reduced);
             Texts.SetLanguage(language);
         }
-    }, timeout: MeasurementDeadline);
+    }
 
-    private void MeasureGrid()
+    private void MeasureGrid(bool warmCache)
     {
         int pendingBefore = MediaLibraryTileView.PendingThumbnailLoads;
+        string? sha256 = warmCache ? Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N") : null;
+        MediaLibraryTileRow[] rows = Enumerable.Range(0, TileCount).Select(index => CreateRow(index, sha256)).ToArray();
+        Bitmap? cached = warmCache ? BooruComponentDispatcher.Wait(MediaTileThumbnails.KeepAsync(
+            MediaLibraryGrouping.ByteKey(rows[0].Entry), () => Task.FromResult<Bitmap?>(new WriteableBitmap(new PixelSize(32, 32), new Vector(96, 96))))) : null;
+        int decoderCalls = 0;
         MediaPage page = new(_ => throw new InvalidOperationException("The scroll fixture uses synthetic rows."))
         {
             IsAvailable = true,
@@ -61,12 +159,12 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             {
                 // Keep the real loading presentation in flight and let scrolling cancel it.
                 // The time budget covers the UI, independent of disk and decoder speed.
-                await Task.Delay(Timeout.InfiniteTimeSpan, token);
-                return null;
+                Interlocked.Increment(ref decoderCalls);
+                return await PendingBitmapAsync(token);
             }
         };
         ListBox grid = page.Grid;
-        grid.ItemsSource = Enumerable.Range(0, TileCount).Select(CreateRow).ToArray();
+        grid.ItemsSource = rows;
         Window window = new() { Width = 1280, Height = 800, Content = page, ShowInTaskbar = false };
         try
         {
@@ -74,27 +172,82 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             BooruComponentDispatcher.WaitUntil(() =>
             {
                 window.UpdateLayout();
-                return MediaLibraryTileView.PendingThumbnailLoads > pendingBefore;
+                return warmCache
+                    ? grid.GetVisualDescendants().OfType<MediaLibraryTileView>().Any(tile => tile.ThumbnailWasCached)
+                    : MediaLibraryTileView.PendingThumbnailLoads > pendingBefore;
             }, "the first visible tiles to enter the thumbnail load path");
             Assert.Equal(TileCount, grid.ItemCount);
             MediaTilePanel panel = Assert.IsType<MediaTilePanel>(grid.ItemsPanelRoot);
-            ScrollViewer scroll = Assert.IsAssignableFrom<ScrollViewer>(panel.FindAncestorOfType<ScrollViewer>());
-            double distance = panel.ItemHeight / 2;
-            Assert.True(scroll.Extent.Height - scroll.Viewport.Height > ScrollSteps * distance);
+            ScrollResult result = MeasureList(warmCache ? "Media grid (warm)" : "Media grid (loading)",
+                window, grid, ScrollOf(grid), panel.ItemHeight / 2);
+            if (warmCache)
+            {
+                Assert.True(result.CacheHits > 0);
+                Assert.Equal(0, result.ThumbnailRequests);
+                Assert.Equal(0, decoderCalls);
+            }
+        }
+        finally
+        {
+            try { page.EndLifetime(); }
+            finally
+            {
+                window.Close();
+                if (cached is not null) MediaTileThumbnails.Release(cached);
+            }
+            BooruComponentDispatcher.WaitUntil(() => MediaLibraryTileView.PendingThumbnailLoads <= pendingBefore,
+                "the scroll fixture's cancelled preview loads to release their slots");
+        }
+    }
 
-            for (int step = 1; step <= WarmupSteps; step++) ScrollAndLayout(window, scroll, step * distance);
-            ScrollAndLayout(window, scroll, 0);
-            using (WriteableBitmap frame = Assert.IsType<WriteableBitmap>(window.CaptureRenderedFrame()))
-                Assert.True(frame.PixelSize.Width > 0 && frame.PixelSize.Height > 0);
+    private static async Task<Bitmap?> PendingBitmapAsync(CancellationToken token)
+    {
+        await Task.Delay(Timeout.InfiniteTimeSpan, token);
+        return null;
+    }
 
-            ScrollSample[] samples = new ScrollSample[ScrollSteps];
-            ScrollWorkProbe.Sample[,] phases = new ScrollWorkProbe.Sample[ScrollSteps, (int)ScrollWorkProbe.Phase.Count];
-            int layoutPasses = 0;
-            window.LayoutUpdated += (_, _) => layoutPasses++;
-            int peakRealized = 0;
+    private static ScrollViewer ScrollOf(ListBox list) =>
+        Assert.IsAssignableFrom<ScrollViewer>(list.ItemsPanelRoot?.FindAncestorOfType<ScrollViewer>());
+
+    private ScrollResult MeasureList(string surface, Window window, ListBox list, ScrollViewer scroll, double distance)
+    {
+        ScrollResult result = MeasureScroll(surface, window, scroll, list.ItemCount, distance,
+            () => list.GetRealizedContainers().Count());
+        Assert.Null(list.ContainerFromIndex(0));
+        Assert.InRange(result.PeakRealized, 1, MaxRealizedTiles);
+        // A warm pool may grow by a row or two when interior overscan reaches full size.
+        Assert.InRange(result.Templates, 0, result.PeakRealized);
+        return result;
+    }
+
+    private ScrollResult MeasureScroll(string surface, Window window, ScrollViewer scroll, int itemCount,
+        double distance, Func<int> realizedCount, bool bounce = false)
+    {
+        double max = scroll.Extent.Height - scroll.Viewport.Height;
+        Assert.True(max > (bounce ? 0 : ScrollSteps * distance));
+        int leg = bounce ? Math.Max(1, (int)Math.Ceiling(max / distance)) : ScrollSteps;
+        double Target(int step)
+        {
+            if (!bounce) return step * distance;
+            int position = step % (2 * leg);
+            return Math.Min(position, 2 * leg - position) * (max / leg);
+        }
+
+        for (int step = 1; step <= WarmupSteps; step++) ScrollAndLayout(window, scroll, Target(step));
+        ScrollAndLayout(window, scroll, 0);
+        using (WriteableBitmap frame = Assert.IsType<WriteableBitmap>(window.CaptureRenderedFrame()))
+            Assert.True(frame.PixelSize.Width > 0 && frame.PixelSize.Height > 0);
+
+        ScrollSample[] samples = new ScrollSample[ScrollSteps];
+        ScrollWorkProbe.Sample[,] phases = new ScrollWorkProbe.Sample[ScrollSteps, (int)ScrollWorkProbe.Phase.Count];
+        int layoutPasses = 0;
+        int peakRealized = 0;
+        window.LayoutUpdated += CountLayout;
+        try
+        {
             for (int step = 0; step < samples.Length; step++)
             {
-                double target = (step + 1) * distance;
+                double target = Target(step + 1);
                 double previous = scroll.Offset.Y;
                 using ScrollWorkProbe probe = new();
                 long bytesBefore = GC.GetAllocatedBytesForCurrentThread();
@@ -110,38 +263,37 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
                 for (int phase = 0; phase < phases.GetLength(1); phase++)
                     phases[step, phase] = probe[(ScrollWorkProbe.Phase)phase];
 
-                Assert.True(scroll.Offset.Y > previous, $"Scroll offset did not advance at step {step + 1}.");
-                peakRealized = Math.Max(peakRealized, grid.GetRealizedContainers().Count());
+                Assert.True(Math.Abs(scroll.Offset.Y - target) < .1 && Math.Abs(scroll.Offset.Y - previous) > .1,
+                    $"{surface} did not reach offset {target:F1} at step {step + 1} (actual {scroll.Offset.Y:F1}).");
+                peakRealized = Math.Max(peakRealized, realizedCount());
             }
+        }
+        finally { window.LayoutUpdated -= CountLayout; }
 
-            double stepP95 = P95(samples.Select(sample => sample.LayoutMs + sample.RenderMs));
-            double meanBytes = samples.Average(sample => sample.Bytes);
-            double meanLayoutMs = samples.Average(sample => sample.LayoutMs);
-            double layoutP95 = P95(samples.Select(sample => sample.LayoutMs));
-            double meanRenderMs = samples.Average(sample => sample.RenderMs);
-            double renderP95 = P95(samples.Select(sample => sample.RenderMs));
-            output.WriteLine(FormattableString.Invariant($"{TileCount} tiles / {ScrollSteps} steps"));
-            output.WriteLine(FormattableString.Invariant($"Layout mean/p95 {meanLayoutMs:F2}/{layoutP95:F2} ms, notifications {layoutPasses}"));
-            output.WriteLine(FormattableString.Invariant($"Render + dispatcher mean/p95 {meanRenderMs:F2}/{renderP95:F2} ms"));
-            output.WriteLine(FormattableString.Invariant($"Render timer p95 {P95(samples.Select(sample => sample.TickMs)):F2} ms, dispatcher + trailing layout p95 {P95(samples.Select(sample => sample.DispatcherMs)):F2} ms"));
-            for (int phase = 0; phase < phases.GetLength(1); phase++)
-            {
-                ScrollWorkProbe.Sample[] values = Enumerable.Range(0, ScrollSteps).Select(step => phases[step, phase]).ToArray();
-                output.WriteLine(FormattableString.Invariant($"{(ScrollWorkProbe.Phase)phase}: {values.Sum(value => value.Calls)} calls, inclusive p95 {P95(values.Select(value => value.Milliseconds)):F2} ms/step, mean {values.Average(value => value.Bytes):F0} UI bytes/step"));
-            }
-            output.WriteLine(FormattableString.Invariant($"Total p95 {stepP95:F2} ms, mean UI bytes {meanBytes:F0}, peak realized {peakRealized}"));
-            Assert.Null(grid.ContainerFromIndex(0));
-            Assert.InRange(peakRealized, 1, MaxRealizedTiles);
-            Assert.InRange(stepP95, 0, MaxStepP95Milliseconds);
-            Assert.InRange(meanBytes, 0, MaxMeanBytesPerStep);
-        }
-        finally
+        double stepP95 = P95(samples.Select(sample => sample.LayoutMs + sample.RenderMs));
+        double meanBytes = samples.Average(sample => sample.Bytes);
+        double meanLayoutMs = samples.Average(sample => sample.LayoutMs);
+        double layoutP95 = P95(samples.Select(sample => sample.LayoutMs));
+        double meanRenderMs = samples.Average(sample => sample.RenderMs);
+        double renderP95 = P95(samples.Select(sample => sample.RenderMs));
+        output.WriteLine(FormattableString.Invariant($"{surface}: {itemCount} items / {ScrollSteps} steps"));
+        output.WriteLine(FormattableString.Invariant($"Layout mean/p95 {meanLayoutMs:F2}/{layoutP95:F2} ms, notifications {layoutPasses}"));
+        output.WriteLine(FormattableString.Invariant($"Render + dispatcher mean/p95 {meanRenderMs:F2}/{renderP95:F2} ms"));
+        output.WriteLine(FormattableString.Invariant($"Render timer p95 {P95(samples.Select(sample => sample.TickMs)):F2} ms, dispatcher + trailing layout p95 {P95(samples.Select(sample => sample.DispatcherMs)):F2} ms"));
+        int[] calls = new int[phases.GetLength(1)];
+        for (int phase = 0; phase < phases.GetLength(1); phase++)
         {
-            try { page.EndLifetime(); }
-            finally { window.Close(); }
-            BooruComponentDispatcher.WaitUntil(() => MediaLibraryTileView.PendingThumbnailLoads <= pendingBefore,
-                "the scroll fixture's cancelled preview loads to release their slots");
+            ScrollWorkProbe.Sample[] values = Enumerable.Range(0, ScrollSteps).Select(step => phases[step, phase]).ToArray();
+            calls[phase] = values.Sum(value => value.Calls);
+            output.WriteLine(FormattableString.Invariant($"{(ScrollWorkProbe.Phase)phase}: {calls[phase]} calls, inclusive p95 {P95(values.Select(value => value.Milliseconds)):F2} ms/step, mean {values.Average(value => value.Bytes):F0} UI bytes/step"));
         }
+        output.WriteLine(FormattableString.Invariant($"Total p95 {stepP95:F2} ms, mean UI bytes {meanBytes:F0}, peak realized {peakRealized}"));
+        Assert.InRange(stepP95, 0, HeadlessStepP95Milliseconds);
+        Assert.InRange(meanBytes, 0, MaxMeanBytesPerStep);
+        return new(peakRealized, calls[(int)ScrollWorkProbe.Phase.Template],
+            calls[(int)ScrollWorkProbe.Phase.ThumbnailRequest], calls[(int)ScrollWorkProbe.Phase.ThumbnailCacheHit]);
+
+        void CountLayout(object? sender, EventArgs args) => layoutPasses++;
     }
 
     private static void ScrollAndLayout(Window window, ScrollViewer scroll, double offset)
@@ -167,15 +319,16 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
     private static double P95(IEnumerable<double> samples) =>
         samples.Order().ElementAt((int)Math.Ceiling(ScrollSteps * .95) - 1);
 
-    private static MediaLibraryTileRow CreateRow(int index)
+    private static MediaLibraryTileRow CreateRow(int index, string? sha256)
     {
         string id = index.ToString(CultureInfo.InvariantCulture);
         MediaLibraryEntry entry = new(new ResourceId("offline", "media", "100"), "Scroll fixture", 1,
             DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, "100", 0, null, index, null,
-            null, id, null, 1024, id, "original", $"media-{id}.png", SavedMediaKind.Image,
+            null, id, sha256, 1024, id, "original", $"media-{id}.png", SavedMediaKind.Image,
             MediaLibraryPresence.Present, false, false);
         return new MediaLibraryTileRow(new MediaLibraryTile(entry, [entry]), index);
     }
 
+    private readonly record struct ScrollResult(int PeakRealized, int Templates, int ThumbnailRequests, int CacheHits);
     private readonly record struct ScrollSample(double LayoutMs, double RenderMs, double DispatcherMs, double TickMs, long Bytes);
 }
