@@ -337,6 +337,7 @@ public partial class MainWindow
         UpdateDownloadSearchEmptyAction(ThreadsEmptySearchButton, boards ? null : actionLabel);
         UpdateDownloadSearchEmptyAction(BoardsEmptySearchButton, boards ? actionLabel : null);
         RefreshDownloadsToolbarEmptiness(active);
+        RefreshCopyListUrlsButton();
         TextBox input = DownloadSearchInput;
         input.PlaceholderText = Texts.T("downloads.searchPlaceholder");
         AutomationProperties.SetName(input, Texts.T("downloads.searchPlaceholder"));

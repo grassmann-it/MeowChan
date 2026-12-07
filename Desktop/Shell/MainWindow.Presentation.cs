@@ -414,7 +414,6 @@ public partial class MainWindow
         foreach (ThreadRow row in UrlList) row.ApplyUserPriority(priorityFrame.HighPriorityWatches.Contains(row.WatchId));
         SettingsNavigationButton.IsEnabled = SettingsMenuItem.IsEnabled;
         DownloadsNavigationButton.IsEnabled = SettingsMenuItem.IsEnabled;
-        RefreshCopyListUrlsButton();
         RefreshDetailsToggleIcon();
         RefreshWorkspaceStatusText();
         RefreshWorkspaceInspector();
@@ -821,6 +820,7 @@ public partial class MainWindow
     private void OnWorkspaceTabChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (!_workspaceInitialized || !ReferenceEquals(e.Source, DownloadsTabs)) return;
+        ClearCopyListUrlsStatus();
         DownloadsColumnsButton.ContextMenu?.Close();
         RefreshDownloadSearchPresentation();
         UpdateWorkspaceLayout();
