@@ -172,8 +172,9 @@ public sealed partial class MediaPage
         var shown = _shown;
         var tiles = _tiles;
         object? rows = _grid.ItemsSource;
+        if (index >= shown.Count || index >= _grid.ItemCount) return ExactEntryFocusResult.Failed;
         MediaLibraryEntry exact = shown[index];
-        if (index >= tiles.Count || index >= _grid.ItemCount || !ReferenceEquals(exact, tiles[index].Entry))
+        if (!ReferenceEquals(exact, tiles[index].Entry))
             return ExactEntryFocusResult.Failed;
         // Full occurrence/row identity, not just byte grouping: another post may have identical bytes.
         bool Current() => context() && IsEffectivelyVisible && (stillRequested?.Invoke() ?? true)
@@ -181,19 +182,25 @@ public sealed partial class MediaPage
             && index < _shown.Count && index < _tiles.Count && index < _grid.ItemCount
             && ReferenceEquals(exact, _shown[index]) && ReferenceEquals(exact, _tiles[index].Entry) && _tiles[index].Occurrences.Any(match);
         if (!Current()) return ExactEntryFocusResult.Cancelled;
-        for (int attempt = 0; attempt < 2 && _grid.ContainerFromIndex(index) is not Control; attempt++)
+        // The virtualizing panel can have a buffered container for this index before
+        // the tile has moved into the viewport. Scroll even when it already exists.
+        for (int attempt = 0; attempt < 2; attempt++)
         {
+            _grid.UpdateLayout();
+            if (!Current()) return ExactEntryFocusResult.Cancelled;
             _grid.ScrollIntoView(index);
             if (!Current()) return ExactEntryFocusResult.Cancelled; // Scrolling can reenter layout/presentation.
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
             if (!Current()) return ExactEntryFocusResult.Cancelled;
+            if (_grid.ContainerFromIndex(index) is { IsEffectivelyVisible: true, Bounds.Width: > 0, Bounds.Height: > 0 }) break;
         }
         if (!Current()) return ExactEntryFocusResult.Cancelled;
         if (_grid.ContainerFromIndex(index) is not Control tile) return ExactEntryFocusResult.Failed;
         // A recycled container must still carry this exact row and occurrence, never the neighbour now at index.
         if (tile.DataContext is not MediaLibraryTileRow row || row.Index != index
             || !ReferenceEquals(row, _grid.Items[index]) || !ReferenceEquals(row.Tile, _tiles[index])
-            || !ReferenceEquals(row.Entry, exact) || !tile.IsEffectivelyVisible) return ExactEntryFocusResult.Failed;
+            || !ReferenceEquals(row.Entry, exact) || !tile.IsEffectivelyVisible
+            || tile.Bounds.Width <= 0 || tile.Bounds.Height <= 0) return ExactEntryFocusResult.Failed;
         bool focused = tile.IsKeyboardFocusWithin || tile.Focus();
         if (!Current()) return ExactEntryFocusResult.Cancelled;
         return focused ? ExactEntryFocusResult.Focused : ExactEntryFocusResult.Failed;
