@@ -404,7 +404,8 @@ public partial class ArchivePage
         ref bool? previousCollapse = ref (large ? ref _largeMediaSidebarCollapsedByWidth : ref _archiveMediaSidebarCollapsedByWidth);
         double hostWidth = host.Bounds.Width;
         double readerWidth = MediaSidebarReaderWidth(hostWidth, previousCollapse);
-        bool collapsed = ReaderMediaSidebarRules.IsCollapsedByWidth(media, readerWidth, previousCollapse);
+        double gaps = ReaderMediaSidebarRules.Gaps(large);
+        bool collapsed = ReaderMediaSidebarRules.IsCollapsedByWidth(media, readerWidth, previousCollapse, gaps);
         if (ready && double.IsFinite(hostWidth) && hostWidth > 0) previousCollapse = collapsed;
         bool shown = ready && ReaderMediaSidebarRules.IsShown(media, large, collapsed);
         if (!ReferenceEquals(_mediaSidebarHost, host))
@@ -416,7 +417,6 @@ public partial class ArchivePage
         }
         if (_mediaSidebar is not { } sidebar || _mediaSidebarSplitter is not { } splitter) return;
         sidebar.ConfigureInfo(media);
-        double gaps = large ? 0 : 2 * ReaderMediaSidebarRules.ArchiveViewGap;
         double width = ReaderMediaSidebarRules.EffectiveWidth(media.SidebarWidth, readerWidth, gaps);
         if (!force && shown == _mediaSidebarShown && media.SidebarRight == _mediaSidebarRight && (!shown || width == _mediaSidebarAppliedWidth)) return;
         _mediaSidebarRight = media.SidebarRight;
@@ -528,7 +528,7 @@ public partial class ArchivePage
         if (width == ReaderMedia.SidebarWidth) return;
         // Kept without a re-layout (the column already has this width) and written alone, like the View menu's switches.
         _readerDisplayPreferences.Media = ReaderMedia with { SidebarWidth = width };
-        double gaps = ReferenceEquals(host, ArchiveReaderPane) ? 2 * ReaderMediaSidebarRules.ArchiveViewGap : 0;
+        double gaps = ReaderMediaSidebarRules.Gaps(largeReader: !ReferenceEquals(host, ArchiveReaderPane));
         _mediaSidebarAppliedWidth = ReaderMediaSidebarRules.EffectiveWidth(width, host.Bounds.Width, gaps);
         if (SaveReaderMediaSwitches is { } save)
             _ = SaveMediaSwitchAsync(save(config => config.ReaderMediaSidebarWidth = width, [SettingsFieldId.ReaderMediaSidebarWidth]));
@@ -565,8 +565,9 @@ public partial class ArchivePage
         Grid? host = _largeReader ? _largeReaderFrame : ArchiveReaderPane;
         double width = MediaSidebarReaderWidth(host?.Bounds.Width ?? 0, previousCollapse);
         bool on = ReaderMediaSidebarRules.IsOn(media, _largeReader);
-        if (ReaderMediaSidebarRules.IsCollapsedByWidth(media, width, previousCollapse))
-            return Texts.T("reader.sidebar.collapsed", Math.Ceiling(ReaderMediaSidebarRules.MinimumReaderWidth(media, currentlyCollapsed: true)));
+        double gaps = ReaderMediaSidebarRules.Gaps(_largeReader);
+        if (ReaderMediaSidebarRules.IsCollapsedByWidth(media, width, previousCollapse, gaps))
+            return Texts.T("reader.sidebar.collapsed", Math.Ceiling(ReaderMediaSidebarRules.MinimumReaderWidth(media, currentlyCollapsed: true, gaps: gaps)));
         // The archive view while the sidebar shows only in the large reader: it says where it is (the switch shows it here too).
         if (!_largeReader && media.Sidebar && !on) return Texts.T("reader.sidebar.largeOnly");
         // Off: the entry says what it does and which shortcut turns it on.

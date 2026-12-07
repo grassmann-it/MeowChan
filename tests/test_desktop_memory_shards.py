@@ -26,6 +26,16 @@ class DesktopMemoryShardTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Undiscovered test classes'):
             runner.partition(cases, 1, {'Desktop.Absent'})
 
+    def test_clip_guard_gets_a_dedicated_process(self):
+        clip = runner.CLIP_GUARD_CLASS + '.WorkspaceControlsFitInEveryViewport'
+        cases = [
+            dict(id='1', method='Desktop.A.One', deferred=False),
+            dict(id='2', method=clip, deferred=False),
+            dict(id='3', method=clip, deferred=False),
+        ]
+        self.assertEqual(runner.partition(cases, 8, set()), [[clip], ['Desktop.A.One']])
+        self.assertEqual(runner.partition(cases, 8, {runner.CLIP_GUARD_CLASS}), [[clip]])
+
     @unittest.skipUnless(sys.platform == 'linux', 'the memory guard uses Linux procfs')
     def test_rss_limit_covers_child_that_starts_its_own_session(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as temp:

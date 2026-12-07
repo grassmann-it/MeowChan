@@ -193,6 +193,23 @@ public sealed class ReaderMediaSidebarTests : IDisposable
         Assert.Equal(collapsed, ReaderMediaSidebarRules.IsCollapsedByWidth(media, width, collapsed));
     }
 
+    [Theory]
+    [InlineData(true, 726)]
+    [InlineData(false, 738)]
+    public void TheSidebarOnlyFitsWhenItsMinimumAndThePostsFitTogether(bool largeReader, double minimum)
+    {
+        ReaderMediaPreferences media = On(width: ReaderDisplayPreferences.MediaSidebarWidthMinimum) with { SidebarAlways = true };
+        double gaps = ReaderMediaSidebarRules.Gaps(largeReader);
+        Assert.False(ReaderMediaSidebarRules.IsShown(media, largeReader, minimum - 1));
+        Assert.True(ReaderMediaSidebarRules.IsShown(media, largeReader, minimum));
+        Assert.True(ReaderMediaSidebarRules.IsCollapsedByWidth(media, minimum - 1, currentlyCollapsed: false, gaps: gaps));
+        Assert.False(ReaderMediaSidebarRules.IsCollapsedByWidth(media, minimum, currentlyCollapsed: false, gaps: gaps));
+        double reopen = ReaderMediaSidebarRules.MinimumReaderWidth(media, currentlyCollapsed: true, gaps: gaps);
+        Assert.True(reopen > minimum);
+        Assert.True(ReaderMediaSidebarRules.IsCollapsedByWidth(media, reopen - 1, currentlyCollapsed: true, gaps: gaps));
+        Assert.False(ReaderMediaSidebarRules.IsCollapsedByWidth(media, reopen, currentlyCollapsed: true, gaps: gaps));
+    }
+
     [Fact]
     public void TheWidthLeavesThePostsTheirMinimumAndDraggedWidthsAreClamped()
     {

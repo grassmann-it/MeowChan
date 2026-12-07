@@ -797,6 +797,13 @@ public sealed class ActionToolBarPanel : StackPanel
             Control item = items[i];
             _visible[i] = item.IsVisible && !ActionToolBar.IsOmitted(item);
             _itemWidths[i] = owner.TierDecisionWidth(i);
+            // A panel slot can change size through a child, independently of the cached label tiers.
+            // Reserve the live slot before offering any of its room to overflowable actions.
+            if (_visible[i] && ActionToolBar.GetPanelSlot(item) != ToolBarPanelSlot.None)
+            {
+                item.Measure(Size.Infinity);
+                _itemWidths[i] = item.DesiredSize.Width;
+            }
         }
         double margin = Math.Max(owner.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom);
         LoadPlacement(owner, items, margin);

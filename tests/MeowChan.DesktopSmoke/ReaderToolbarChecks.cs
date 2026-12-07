@@ -966,12 +966,13 @@ internal static class ReaderToolbarChecks
         Control header = page.FindControl<Control>("ReaderHeaderBar")!;
         Control tabs = page.FindControl<Control>("ArchiveContentTabs")!;
         Control title = page.FindControl<Control>("ArchiveReaderTitle")!;
-        Control tabRow = (PageHeader)tabs.Parent!;
+        PageHeader tabRow = (PageHeader)tabs.Parent!;
         Rect tabBox = new(tabs.TranslatePoint(default, header)!.Value, tabs.Bounds.Size);
         Rect titleBox = new(title.TranslatePoint(default, header)!.Value, title.Bounds.Size);
         Require(tabs.IsEffectivelyVisible && tabBox.Width > 0 && tabBox.Height > 0 && tabBox.Top >= 0
             && tabBox.Bottom <= header.Bounds.Height + 1 && Math.Abs(tabBox.Right - header.Bounds.Width) <= 1
-            && Math.Abs(titleBox.Left - tabRow.TranslatePoint(default, header)!.Value.X) <= 1 && titleBox.Right <= tabBox.Left + 1,
+            && Math.Abs(titleBox.Left - tabRow.TranslatePoint(default, header)!.Value.X) <= 1
+            && (tabRow.IsStacked ? titleBox.Bottom <= tabBox.Top : titleBox.Right <= tabBox.Left + 1),
             "The Reader title and tabs did not reach their respective edges.");
         return (header.Bounds.Height, Bar(page).TranslatePoint(default, pane)!.Value.Y,
             page.FindControl<Control>("ReaderTabContent")!.TranslatePoint(default, pane)!.Value.Y);

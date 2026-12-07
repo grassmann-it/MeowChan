@@ -96,7 +96,8 @@ public sealed class ReaderHeaderLayoutTests
             Assert.Equal(mediaLabel, media.Header);
             Assert.Equal(CommandCatalog.Label("archive.back-to-list"), AutomationProperties.GetName(back));
             Assert.Empty(header.EndChildren);
-            Assert.Equal(PageHeaderRole.Actions, PageHeader.GetRole(tabs));
+            PageHeader tabRow = Assert.IsType<PageHeader>(tabs.Parent);
+            Assert.Equal(PageHeaderRole.TrailingTabs, PageHeader.GetRole(tabs));
             Assert.True(header.BackSlotIsFirst && header.EndSlotIsLast);
             Assert.Equal(new Control[] { threads, sidebar }, panels.Children);
             int previousTier = int.MaxValue;
@@ -107,12 +108,13 @@ public sealed class ReaderHeaderLayoutTests
                 Layout();
                 Rect titleBox = Within(title, header), statusBox = Within(status, header);
                 Rect tabsBox = Within(tabs, header);
-                Assert.InRange(header.Bounds.Height, 28, 40);
+                if (width >= 776) Assert.False(tabRow.IsStacked);
+                if (!tabRow.IsStacked) Assert.InRange(header.Bounds.Height, 28, 40);
                 double contentStart = back.IsVisible ? Within(back, header).Right + HeaderBar.BackGap : 0;
                 Assert.InRange(titleBox.Left, contentStart - 1, contentStart + 1);
                 Assert.InRange(tabsBox.Right, header.Bounds.Width - 1, header.Bounds.Width + 1);
                 Assert.True(titleBox.Right <= statusBox.Left + 1 && statusBox.Width > 0
-                    && statusBox.Right <= tabsBox.Left + 1);
+                    && (tabRow.IsStacked ? statusBox.Bottom <= tabsBox.Top : statusBox.Right <= tabsBox.Left + 1));
                 if (width >= 1280)
                 {
                     foreach (TabItem tab in new[] { posts, media })

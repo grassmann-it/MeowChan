@@ -1247,7 +1247,7 @@ public partial class ArchivePage : UserControl
     private async Task SaveArchiveSplitAsync()
     {
         ColumnDefinition list = ArchiveSplit.ColumnDefinitions[0];
-        if (!ArchiveSplitter.IsVisible || !list.Width.IsAbsolute || list.Width.Value == ArchiveListPaneWidth) return;
+        if (!ArchiveSplitter.IsVisible || !list.Width.IsAbsolute || list.Width.Value == Math.Min(ArchiveListPaneWidth, list.MaxWidth)) return;
         double width = Config.NormalizeArchiveSplitWidth(list.Width.Value);
         _archiveSplitWidth = width;
         list.Width = new GridLength(width);
@@ -1284,9 +1284,18 @@ public partial class ArchivePage : UserControl
         // the saved width stays in _archiveSplitWidth.
         bool listOff = IsThreadListHiddenBySwitch;
         bool listColumn = beside && !listOff;
-        split.ColumnDefinitions[0].Width = new GridLength(listColumn ? ArchiveListPaneWidth : 0);
-        split.ColumnDefinitions[1].Width = new GridLength(listColumn ? 6 : 0);
-        split.ColumnSpacing = listColumn ? 6 : 0;
+        const double splitGap = 6;
+        ColumnDefinition list = split.ColumnDefinitions[0];
+        // A saved wide list must leave enough room for the reader when the window shrinks.
+        // Keep the saved width so the list can grow again with the window.
+        Thickness inset = ArchiveRoot.Margin;
+        list.MaxWidth = listColumn
+            ? Math.Clamp(Bounds.Width - inset.Left - inset.Right - 3 * splitGap - ReaderMediaSidebarRules.PostsMinimumWidth,
+                Config.ArchiveSplitWidthMinimum, Config.ArchiveSplitWidthMaximum)
+            : double.PositiveInfinity;
+        list.Width = new GridLength(listColumn ? Math.Min(ArchiveListPaneWidth, list.MaxWidth) : 0);
+        split.ColumnDefinitions[1].Width = new GridLength(listColumn ? splitGap : 0);
+        split.ColumnSpacing = listColumn ? splitGap : 0;
         // The shared footer row aligns both pane edges only side by side. Stacked,
         // a hidden list footer must not reserve blank height below the reader.
         Grid.SetIsSharedSizeScope(split, listColumn);

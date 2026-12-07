@@ -532,7 +532,7 @@
                             <controls:ShrinkRowPanel x:Name="DownloadsWatcherHeading" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
                                 <SelectableTextBlock x:Name="DownloadsWatcherQuery" Classes="section-title" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                 <Border x:Name="DownloadsWatcherStatusChip" Classes="workspace-status-chip" VerticalAlignment="Center">
-                                    <TextBlock x:Name="DownloadsWatcherStatus" TextTrimming="CharacterEllipsis" FontSize="{DynamicResource Workspace.Text.Meta}" />
+                                    <controls:TrimTipTextBlock x:Name="DownloadsWatcherStatus" FontSize="{DynamicResource Workspace.Text.Meta}" />
                                 </Border>
                             </controls:ShrinkRowPanel>
                             <Button x:Name="InspectorCloseButton" Classes="subtle icon-square" controls:HeaderBar.IsEnd="True" Click="OnDetailsToggleClick" />
@@ -642,10 +642,10 @@
                                     <TabControl x:Name="InspectorPreviewTabs" Classes="workspace-tab-headers" Padding="0"
                                                 HorizontalAlignment="Left" SelectedIndex="0">
                                         <TabItem x:Name="InspectorPostTab">
-                                            <TabItem.Header><TextBlock x:Name="InspectorPostTabLabel" TextTrimming="CharacterEllipsis" /></TabItem.Header>
+                                            <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorPostTabLabel" /></TabItem.Header>
                                         </TabItem>
                                         <TabItem x:Name="InspectorMediaTab">
-                                            <TabItem.Header><TextBlock x:Name="InspectorMediaTabLabel" TextTrimming="CharacterEllipsis" /></TabItem.Header>
+                                            <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorMediaTabLabel" /></TabItem.Header>
                                         </TabItem>
                                     </TabControl>
                                     <Button x:Name="InspectorPreviewCollapse" Grid.Column="1" Classes="ghost icon-square" VerticalAlignment="Top" />
