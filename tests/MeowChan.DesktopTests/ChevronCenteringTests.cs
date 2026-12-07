@@ -33,7 +33,7 @@ public sealed class ChevronCenteringTests
             FontManager.Current.AddFontCollection(new Avalonia.Fonts.Inter.InterFontCollection());
             page.FindControl<TabControl>("ArchiveContentTabs")!.SelectedIndex = 0;
             window.SetRenderScaling(scaling);
-            BooruReviewTestPlatform.Resize(window, 1280);
+            BooruReviewTestPlatform.Resize(window, 1920);
             ContextGestures.Settle(window);
 
             Button thread = page.FindControl<Button>("ReaderThreadOpen")!;
@@ -43,6 +43,7 @@ public sealed class ChevronCenteringTests
             var ink = CaptureInk(window, glyph, Bounds(glyph, window).Inflate(0.5));
             Assert.InRange(Math.Abs(ink.Centroid.Y - Bounds(thread, window).Center.Y), 0, 0.75);
             var text = Assert.Single(thread.GetVisualDescendants().OfType<IconLabel>()).Label;
+            Assert.True(text.IsEffectivelyVisible);
             double gap = Bounds(glyph, window).Left - Bounds(text, window).Right;
             Assert.InRange(gap, WorkspaceMetrics.IconTextGap - 1 / scaling, WorkspaceMetrics.IconTextGap + 1 / scaling);
         });

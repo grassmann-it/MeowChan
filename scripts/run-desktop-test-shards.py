@@ -46,7 +46,8 @@ def partition(cases, size, selected):
     dedicated = []
     if CLIP_GUARD_CLASS in names:
         names.remove(CLIP_GUARD_CLASS)
-        dedicated.append(sorted(methods[CLIP_GUARD_CLASS]))
+        # Each language owns a short viewport matrix and a fresh testhost.
+        dedicated.extend([method] for method in sorted(methods[CLIP_GUARD_CLASS]))
     return dedicated + [sorted(method for name in names[start:start + size] for method in methods[name])
                         for start in range(0, len(names), size)]
 

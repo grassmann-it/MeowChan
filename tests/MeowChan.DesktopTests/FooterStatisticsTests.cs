@@ -43,6 +43,7 @@ public sealed class FooterStatisticsTests : IDisposable
             fixture.ShowThreads(entries.Select(entry => entry with
                 { Snapshot = entry.Snapshot with { CompletedMedia = 1 } }).ToArray());
             Assert.Equal(renders, window.FooterStatisticsRenders);
+            return Task.CompletedTask;
         });
 
     [Theory]

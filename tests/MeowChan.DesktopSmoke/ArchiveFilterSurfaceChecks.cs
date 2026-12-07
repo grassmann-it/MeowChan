@@ -123,11 +123,12 @@ internal static class ArchiveFilterSurfaceChecks
             Require(button.IsEffectivelyVisible && Contains(area, Bounds(button)) && Contains(client, Bounds(button))
                 && button.DesiredSize.Width <= button.Bounds.Width + 1, state + ": " + button.Name + " is clipped.");
         // Long content scrolls inside the surface; the last field stays reachable.
-        Control last = page.FindControl<TextBlock>("ArchiveDateHint")!;
+        Button useDeviceZone = page.FindControl<Button>("ArchiveUseDeviceZone")!;
+        TextBlock dateTitle = page.FindControl<TextBlock>("ArchiveDateTitle")!;
         scroll.Offset = new Vector(0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height));
-        await Program.WaitUntilAsync(() => { host.UpdateLayout(); return Contains(Bounds(scroll), Bounds(page.FindControl<Button>("ArchiveUseDeviceZone")!)); });
+        await Program.WaitUntilAsync(() => { host.UpdateLayout(); return useDeviceZone.IsEffectivelyVisible && Contains(Bounds(scroll), Bounds(useDeviceZone)); });
         scroll.Offset = default;
-        Require(last.Parent != null, state + ": filter fields lost their date hint.");
+        Require(Equals(ToolTip.GetTip(dateTitle), Texts.T("archive.dateHint")), state + ": date basis lost its help text.");
         // UX round 2 #7: every filter field has a visible label above it and the same accessible name.
         foreach (string field in new[] { "ArchiveSourceFilter", "ArchiveBoardFilter", "ArchiveStateFilter",
             "ArchiveTagMode", "ArchiveCaptureFilter", "ArchivePostsFilter", "ArchiveWorkFilter", "ArchiveSort" })

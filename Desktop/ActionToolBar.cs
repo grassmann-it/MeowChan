@@ -825,16 +825,35 @@ public sealed class ActionToolBarPanel : StackPanel
 
     internal void PrepareTieredActions(ActionToolBar owner, double[,] revision, double moreWidth)
     {
-        if (!ReferenceEquals(_tierWidthRevision, revision))
-        {
-            _tierWidthRevision = revision;
-            _lastTierFit = null;
-            _naturalTierFit = null;
-        }
+        bool widthsChanged = !ReferenceEquals(_tierWidthRevision, revision);
+        _tierWidthRevision = revision;
         double width = owner.LabelDecisionWidth;
         double margin = Math.Max(owner.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom);
         _needsArrangedProjection = !double.IsFinite(width);
         var fit = (width, owner.LabelTier, margin);
+
+        Control[] items = owner.GeneratedItems;
+        EnsureScratch(items.Length);
+        for (int i = 0; i < items.Length; i++)
+        {
+            Control item = items[i];
+            bool visible = item.IsVisible && !ActionToolBar.IsOmitted(item);
+            double itemWidth = visible ? owner.TierDecisionWidth(i) : 0;
+            // A panel slot can change size through a child, independently of the cached label tiers.
+            if (visible && ActionToolBar.GetPanelSlot(item) != ToolBarPanelSlot.None)
+            {
+                item.Measure(Size.Infinity);
+                itemWidth = item.DesiredSize.Width;
+            }
+            widthsChanged |= visible != _visible[i] || itemWidth != _itemWidths[i];
+            _visible[i] = visible;
+            _itemWidths[i] = itemWidth;
+        }
+        if (widthsChanged)
+        {
+            _lastTierFit = null;
+            _naturalTierFit = null;
+        }
         if (_needsArrangedProjection && _naturalTierFit == (owner.LabelTier, margin))
         {
             _labelDesiredWidth = _naturalTierWidth;
@@ -846,21 +865,6 @@ public sealed class ActionToolBarPanel : StackPanel
             return;
         }
 
-        Control[] items = owner.GeneratedItems;
-        EnsureScratch(items.Length);
-        for (int i = 0; i < items.Length; i++)
-        {
-            Control item = items[i];
-            _visible[i] = item.IsVisible && !ActionToolBar.IsOmitted(item);
-            _itemWidths[i] = owner.TierDecisionWidth(i);
-            // A panel slot can change size through a child, independently of the cached label tiers.
-            // Reserve the live slot before offering any of its room to overflowable actions.
-            if (_visible[i] && ActionToolBar.GetPanelSlot(item) != ToolBarPanelSlot.None)
-            {
-                item.Measure(Size.Infinity);
-                _itemWidths[i] = item.DesiredSize.Width;
-            }
-        }
         LoadPlacement(owner, items, margin);
         _labelDesiredWidth = LayoutActions(owner, items, width, margin, commit: !_needsArrangedProjection, moreWidth);
         if (_needsArrangedProjection)
@@ -949,7 +953,7 @@ public sealed class ActionToolBarPanel : StackPanel
         if (owner?.OverflowHost is not Panel popup) return base.ArrangeOverride(finalSize);
         Control[] items = owner.GeneratedItems;
         if (_needsArrangedProjection || finalSize.Width > _measuredSlot + 0.5
-            || (finalSize.Width < _measuredSlot - 0.5 && finalSize.Width < _projectedWidth - 0.5))
+            || (finalSize.Width < _measuredSlot - 0.5 && (_hasLabelProjection || finalSize.Width < _projectedWidth - 0.5)))
         {
             _measuredSlot = finalSize.Width;
             _needsArrangedProjection = false;

@@ -58,7 +58,21 @@ internal static class ShowcaseCaptures
         await CaptureAsync(window, "smoke-1.0-gallery-focus.png");
         Click(GalleryButton(gallery, "GalleryToolsToggle"));
         Click(GalleryButton(gallery, "GalleryToggleContext"));
-        await Program.WaitUntilAsync(() => GalleryButton(gallery, "GalleryFit").IsEffectivelyVisible);
+        GalleryViewer viewer = (GalleryViewer)gallery.Content!;
+        await Program.WaitUntilAsync(() => viewer.ShownChromePlan.Tools);
+        if (viewer.ShownChromePlan.Zoom)
+            await Program.WaitUntilAsync(() => GalleryButton(gallery, "GalleryFit").IsEffectivelyVisible);
+        else
+        {
+            viewer.OverflowFlyout.ShowAt(viewer.OverflowButton);
+            try
+            {
+                Button fitRow = viewer.OverflowItems.Single(button =>
+                    Avalonia.Automation.AutomationProperties.GetAutomationId(button) == "gallery.fit");
+                await Program.WaitUntilAsync(() => viewer.IsOverflowOpen && fitRow.IsEffectivelyVisible);
+            }
+            finally { viewer.OverflowFlyout.Hide(); }
+        }
         await CheckGalleryModeGeometryAsync(window, gallery);
         Click(GalleryButton(gallery, "GalleryClose"));
 

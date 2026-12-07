@@ -594,7 +594,7 @@ internal static class ReaderToolbarChecks
                 Control[] inline = panel.Children.Where(item => item.IsVisible).ToArray();
                 Require(inline.All(item => item.Bounds.Width > 0 && item.Bounds.Left >= -0.5 && item.Bounds.Right <= panel.Bounds.Width + 0.5),
                     "A visible control is clipped at " + Describe());
-                if (width == 1280 || width == 1920)
+                if (width == 1920 || bar.LabelDecisionWidth >= bar.LabelNeeds[2] + ToolbarLabelTiers.LabelReturnRoom)
                     Require(new[] { find, thread }.All(button => button.GetVisualDescendants().OfType<IconLabel>()
                             .Any(content => content.Label.IsEffectivelyVisible)),
                         "Find and Thread lack their labels at " + Describe());

@@ -21,6 +21,7 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
     private const int ScrollSteps = 50;
     private const int WarmupSteps = 8;
     private const int MaxRealizedTiles = 120;
+    private static readonly TimeSpan MeasurementDeadline = TimeSpan.FromMinutes(2);
     // Same 50 ms interaction budget as BottomDockVirtualizationTests. Use p95 across 50 steps
     // to leave room for isolated scheduling pauses in the integration test runner.
     private const double MaxStepP95Milliseconds = 50;
@@ -48,7 +49,7 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             Environment.SetEnvironmentVariable("MEOWCHAN_REDUCED_MOTION", reduced);
             Texts.SetLanguage(language);
         }
-    });
+    }, timeout: MeasurementDeadline);
 
     private void MeasureGrid()
     {

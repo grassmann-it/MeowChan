@@ -23,7 +23,7 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class WindowClipGuardTests(ITestOutputHelper output)
 {
-    private const int CasesPerShard = 9;
+    private const int CasesPerShard = 3;
     private const int Height = 900;
     private const string TableHeader = "| Seite | Zustand | Breite (DIP) | Sprache | Control-Pfad | Befund | Überstand (DIP) |\n"
         + "| --- | --- | ---: | --- | --- | --- | ---: |";
@@ -33,17 +33,25 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
     public static IEnumerable<object[]> Viewports()
     {
         int[] widths = [800, 1280, 1920];
-        string[] languages = ["en", "de", "ru"];
-        if (widths.Length * languages.Length > CasesPerShard)
+        if (widths.Length > CasesPerShard)
             throw new InvalidOperationException("The viewport matrix exceeds the clip-guard shard budget.");
-        foreach (string language in languages)
-            foreach (int width in widths)
-                yield return [width, language];
+        foreach (int width in widths)
+            yield return [width];
     }
 
     [Theory]
     [MemberData(nameof(Viewports))]
-    public void WorkspaceControlsFitInEveryViewport(int width, string language) => BooruComponentDispatcher.Run(async () =>
+    public void WorkspaceControlsFitInEnglish(int width) => AuditViewport(width, "en");
+
+    [Theory]
+    [MemberData(nameof(Viewports))]
+    public void WorkspaceControlsFitInGerman(int width) => AuditViewport(width, "de");
+
+    [Theory]
+    [MemberData(nameof(Viewports))]
+    public void WorkspaceControlsFitInRussian(int width) => AuditViewport(width, "ru");
+
+    private void AuditViewport(int width, string language) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previousLanguage = Texts.Language;

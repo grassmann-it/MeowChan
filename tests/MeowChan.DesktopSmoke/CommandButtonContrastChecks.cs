@@ -54,6 +54,7 @@ internal static class CommandButtonContrastChecks
                 CheckBox enabled = window.RulesPage.FindControl<CheckBox>("RuleEnabledInput")!;
                 enabled.IsChecked = enabled.IsChecked != true;
                 await Program.WaitUntilAsync(() => window.RulesPage.CanSave);
+                Click(window.RulesPage.FindControl<Button>("RuleWizardNextButton")!);
                 await InspectStatesAsync(window, window.RulesPage.FindControl<Button>("SaveRuleButton")!, theme, mouse, failures);
                 Button discard = window.RulesPage.FindControl<Button>("DiscardRuleButton")!;
                 Click(discard);

@@ -110,7 +110,8 @@ internal class IconLabel : Panel
             || availableSize.Width >= Math.Max(IconOnlyBelowWidth, slot + width + trailingWidth + LabelInset.Left + LabelInset.Right));
         double inset = _labelFits ? LabelInset.Left + LabelInset.Right : 0;
         double labelSpace = Math.Max(0, availableSize.Width - slot - trailingWidth - inset - LeadingGap);
-        if (_labelFits) label.Measure(new Size(labelSpace, availableSize.Height));
+        if (_labelFits && (labelSpace < label.DesiredSize.Width || availableSize.Height < label.DesiredSize.Height))
+            label.Measure(new Size(labelSpace, availableSize.Height));
         double height = Math.Max(slot, Math.Max(label.DesiredSize.Height, trailing?.DesiredSize.Height ?? 0));
         return new Size(slot + (_labelFits ? label.DesiredSize.Width + LeadingGap : 0) + trailingWidth + inset, height);
     }

@@ -26,15 +26,17 @@ class DesktopMemoryShardTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Undiscovered test classes'):
             runner.partition(cases, 1, {'Desktop.Absent'})
 
-    def test_clip_guard_gets_a_dedicated_process(self):
-        clip = runner.CLIP_GUARD_CLASS + '.WorkspaceControlsFitInEveryViewport'
+    def test_clip_guard_languages_get_dedicated_processes(self):
+        english = runner.CLIP_GUARD_CLASS + '.WorkspaceControlsFitInEnglish'
+        german = runner.CLIP_GUARD_CLASS + '.WorkspaceControlsFitInGerman'
         cases = [
             dict(id='1', method='Desktop.A.One', deferred=False),
-            dict(id='2', method=clip, deferred=False),
-            dict(id='3', method=clip, deferred=False),
+            dict(id='2', method=english, deferred=False),
+            dict(id='3', method=english, deferred=False),
+            dict(id='4', method=german, deferred=False),
         ]
-        self.assertEqual(runner.partition(cases, 8, set()), [[clip], ['Desktop.A.One']])
-        self.assertEqual(runner.partition(cases, 8, {runner.CLIP_GUARD_CLASS}), [[clip]])
+        self.assertEqual(runner.partition(cases, 8, set()), [[english], [german], ['Desktop.A.One']])
+        self.assertEqual(runner.partition(cases, 8, {runner.CLIP_GUARD_CLASS}), [[english], [german]])
 
     @unittest.skipUnless(sys.platform == 'linux', 'the memory guard uses Linux procfs')
     def test_rss_limit_covers_child_that_starts_its_own_session(self):

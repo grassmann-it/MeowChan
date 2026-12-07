@@ -255,9 +255,13 @@ internal static class ArchivePageChecks
                 Border readerContent = page.FindControl<Border>("ArchiveReaderContent")!;
                 double blankBelowReader = page.Bounds.Height - (readerContent.TranslatePoint(default, page)!.Value.Y + readerContent.Bounds.Height);
                 bool errorShown = page.FindControl<MeowChan.Desktop.Controls.WorkspaceBanner>("ArchiveErrorBanner")!.IsVisible;
-                Console.WriteLine($"SMOKE archive stacked footer {mode}/{language}: listVisible={page.FindControl<Grid>("ArchiveListPane")!.IsVisible}, readerRows={readerPane.RowDefinitions.Count}, statusStrip={root.RowDefinitions[2].ActualHeight}, blankBelowReader={blankBelowReader}, errorShown={errorShown}");
+                StackPanel status = page.FindControl<StackPanel>("ArchiveStatusStrip")!;
+                Require(root.RowDefinitions.Count == 2 && Grid.GetRow(status) == 1,
+                    "The archive error strip must occupy the second root row.");
+                double statusHeight = root.RowDefinitions[1].ActualHeight;
+                Console.WriteLine($"SMOKE archive stacked footer {mode}/{language}: listVisible={page.FindControl<Grid>("ArchiveListPane")!.IsVisible}, readerRows={readerPane.RowDefinitions.Count}, statusStrip={statusHeight}, blankBelowReader={blankBelowReader}, errorShown={errorShown}");
                 Require(readerPane.RowDefinitions.Count == 2 && page.FindControl<TextBlock>("ArchivePartialHint") == null
-                    && (errorShown || blankBelowReader <= root.Margin.Bottom + 1),
+                    && (errorShown || statusHeight <= 1 && blankBelowReader <= root.Margin.Bottom + 1),
                     "The stacked archive reader still reserves a footer or status row below its content.");
                 if (mode == "Barebones" && language == "en") await CheckNarrowStatusOverlayAsync(window, page, id);
             }
