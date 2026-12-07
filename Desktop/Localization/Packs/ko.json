@@ -4699,6 +4699,7 @@
     "booru.rating.Sensitive": "민감",
     "booru.rating.Questionable": "의심",
     "booru.rating.Explicit": "노골적",
+    "booru.tags.sourceCount": "출처 태그 · {0}",
     "booru.tags.sourceLabel": "소스 태그(제공자 제공)",
     "booru.tagCategory.Unknown": "기타",
     "booru.tagCategory.General": "일반",

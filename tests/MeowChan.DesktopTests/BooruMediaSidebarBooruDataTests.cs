@@ -6,11 +6,13 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
 using static MeowChan.DesktopTests.BooruMediaSidebarTests;
@@ -183,6 +185,7 @@ public sealed class BooruMediaSidebarBooruDataTests
             ContextGestures.Click(info);
             ScrollViewer tags = ById<ScrollViewer>(sidebar, "BooruMediaTags");
             Control heading = sidebar.TagsHeader;
+            TextBlock count = ById<TextBlock>(heading, "BooruMediaTagsCount");
             TextBlock summary = ById<TextBlock>(sidebar, "BooruMediaInfoSummary");
             Assert.True(ById<Button>(tags, "BooruPanelTag:blue_eyes").IsEffectivelyVisible);
             Assert.Contains(BooruText.Rating(BooruRating.General), summary.Text);
@@ -203,13 +206,14 @@ public sealed class BooruMediaSidebarBooruDataTests
             Settle(window);
             Assert.True(tags.IsEffectivelyVisible);
             Assert.True(heading.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("booru.tags.sourceCount", 0), count.Text);
             Assert.DoesNotContain(tags.GetVisualDescendants().OfType<Button>(), button =>
                 AutomationProperties.GetAutomationId(button) == "BooruPanelTag:blue_eyes");
 
             Assert.True(Hit(view, "101").Focus(NavigationMethod.Directional));
             Settle(window);
             Assert.True(ById<Button>(tags, "BooruPanelTag:blue_eyes").IsEffectivelyVisible);
-            Assert.True(heading.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("booru.tags.sourceCount", 3), count.Text);
         });
 
     [Fact]
@@ -248,6 +252,45 @@ public sealed class BooruMediaSidebarBooruDataTests
         Assert.False(config.MediaSidebarFacts);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void QuietPillsUseReadableFillAndHaveDistinctSearchAndExclusionOutlines(bool dark) => InWindow((harness, model, view, window) =>
+    {
+        window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        harness.Serve(pages: 1, perPage: 1);
+        Search(model, view);
+        Settle(window);
+        BooruMediaSidebar sidebar = Sidebar(view);
+        ChipOutline Outline(string tag) => Assert.IsType<ChipOutline>(ById<Button>(sidebar, "BooruPanelTag:" + tag).Content);
+        ChipOutline neutral = Outline("blue_eyes");
+        TextBlock label = neutral.GetVisualDescendants().OfType<TextBlock>().Single();
+        Color fill = ColorOf(neutral.Background);
+        Color panel = ColorOf(window.FindResource(window.ActualThemeVariant, "Workspace.Panel"));
+        Color text = ColorOf(label.Foreground);
+        Assert.True(ContrastRules.Contrast(ThemePalette.Hex(fill), ThemePalette.Hex(panel)) >= 1.5);
+        Assert.True(ContrastRules.Contrast(ThemePalette.Hex(text), ThemePalette.Hex(fill)) >= 4.5);
+        Assert.Equal(22, neutral.Bounds.Height, precision: 0);
+        Assert.Equal(12, label.FontSize, precision: 0);
+        Assert.Contains("chip-quiet", neutral.Classes);
+        Assert.False(neutral.GetVisualDescendants().OfType<Border>().Single(border => border.Classes.Contains(WorkspaceChips.CategoryMark)).IsVisible);
+        Assert.Equal(0, neutral.StrokeThickness);
+        ChipOutline selected = Outline("cat");
+        Assert.Contains(WorkspaceChips.Selected, selected.Classes);
+        Assert.Equal(2, selected.StrokeThickness);
+        Assert.False(selected.IsDashed);
+        Assert.Equal(ColorOf(window.FindResource(window.ActualThemeVariant, "Workspace.ChipSelectedBorder")), ColorOf(selected.Stroke));
+
+        model.Search.SetInput("cat -blue_eyes");
+        Settle(window);
+        ChipOutline excluded = Outline("blue_eyes");
+        Assert.Contains(WorkspaceChips.Exclude, excluded.Classes);
+        Assert.Equal(2, excluded.StrokeThickness);
+        Assert.Equal(ColorOf(window.FindResource(window.ActualThemeVariant, "Workspace.ChipExcludeBorder")), ColorOf(excluded.Stroke));
+
+        static Color ColorOf(object? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+    });
+
     private static void AssertDescription(Control control, string expected)
     {
         Assert.Equal(expected, AutomationProperties.GetName(control));
@@ -264,7 +307,7 @@ public sealed class BooruMediaSidebarBooruDataTests
     public void ActionsFitOneLineAndReturnToTheSamePresentation(string language, bool dark) => InWindow((harness, model, view, window) =>
     {
         Texts.SetLanguage(language);
-        window.RequestedThemeVariant = dark ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
+        window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
         harness.Serve(pages: 1, perPage: 1);
         Search(model, view);
         view.SetResultView(BooruResultView.Gallery, save: false);

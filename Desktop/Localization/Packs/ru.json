@@ -4936,6 +4936,7 @@
     "booru.rating.Sensitive": "Чувствительный",
     "booru.rating.Questionable": "Сомнительный",
     "booru.rating.Explicit": "Откровенный",
+    "booru.tags.sourceCount": "Теги источника · {0}",
     "booru.tags.sourceLabel": "Теги источника (от поставщика)",
     "booru.tagCategory.Unknown": "Прочие",
     "booru.tagCategory.General": "Общие",

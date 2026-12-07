@@ -745,15 +745,27 @@ internal sealed partial class BooruWorkbenchView
             if (tags.Length == 0) continue;
             string label = Texts.T("booru.ui.tagCategory." + category);
             string color = category == BooruTagCategory.Unknown ? nameof(BooruTagCategory.General) : category.ToString();
-            TextBlock heading = new()
+            Border dot = new()
             {
-                Text = label, Classes = { "workspace-meta" }, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap
+                Width = 8, Height = 8, CornerRadius = new CornerRadius(4), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.TagCategory." + color)
             };
-            heading[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.TagCategory." + color);
+            TextBlock categoryName = new()
+            {
+                Text = label, Classes = { "workspace-meta" }, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+            };
+            Grid heading = new()
+            {
+                Name = "BooruPanelTagGroup:" + category, ColumnDefinitions = new("Auto,*"),
+                ColumnSpacing = WorkspaceMetrics.IconTextGap, Children = { dot, categoryName }
+            };
+            Grid.SetColumn(categoryName, 1);
             WrapPanel chips = new() { ItemSpacing = WorkspaceMetrics.Space4, LineSpacing = WorkspaceMetrics.Space4 };
             foreach (BooruTag tag in tags)
             {
                 ChipOutline outline = WorkspaceChips.CreateSourceTag(tag.Name, category, compact: true);
+                outline.Classes.Add("chip-quiet");
                 DraftTagButton chip = new()
                 {
                     Name = "BooruPanelTag:" + tag.Name, Content = outline, Focusable = true, IsTabStop = true,

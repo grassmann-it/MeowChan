@@ -4699,6 +4699,7 @@
     "booru.rating.Sensitive": "Sensitive",
     "booru.rating.Questionable": "Questionable",
     "booru.rating.Explicit": "Explicit",
+    "booru.tags.sourceCount": "提供元のタグ · {0}",
     "booru.tags.sourceLabel": "ソースタグ（プロバイダー由来）",
     "booru.tagCategory.Unknown": "その他",
     "booru.tagCategory.General": "一般",

@@ -124,7 +124,10 @@ public sealed class BooruMediaSidebarTests
         Assert.True(Grid.GetRow(facts) < Grid.GetRow(heading) && Grid.GetRow(heading) < Grid.GetRow(tags));
         Assert.True(heading.IsTabStop && heading.IsChecked == true);
         Assert.Equal(Texts.T("booru.tags.sourceLabel"), AutomationProperties.GetName(heading));
-        Assert.Equal(Texts.T("booru.toolbar.hideTags"), ToolTip.GetTip(heading));
+        Assert.Equal(Texts.T("booru.tags.sourceLabel"), ToolTip.GetTip(heading));
+        Assert.Equal(Texts.T("booru.tags.sourceLabel"), AutomationProperties.GetName(heading));
+        Assert.Equal(Texts.T("booru.toolbar.hideTags"), AutomationProperties.GetHelpText(heading));
+        Assert.Equal(Texts.T("booru.tags.sourceCount", 3), ById<TextBlock>(heading, "BooruMediaTagsCount").Text);
         Assert.Contains(sidebar.GetVisualDescendants().OfType<Button>(), button => button.Name?.StartsWith("BooruPanelTag:") == true);
         Assert.NotNull(ById<Control>(sidebar, "BooruMediaShown"));
 
@@ -133,7 +136,10 @@ public sealed class BooruMediaSidebarTests
         Assert.False(heading.IsChecked);
         Assert.False(tags.IsVisible);
         Assert.Null(tags.Content);
-        Assert.Equal(Texts.T("booru.toolbar.showTags"), ToolTip.GetTip(heading));
+        Assert.Equal(Texts.T("booru.tags.sourceLabel"), ToolTip.GetTip(heading));
+        Assert.Equal(Texts.T("booru.tags.sourceLabel"), AutomationProperties.GetName(heading));
+        Assert.Equal(Texts.T("booru.toolbar.showTags"), AutomationProperties.GetHelpText(heading));
+        Assert.Equal(Texts.T("booru.tags.sourceCount", 3), ById<TextBlock>(heading, "BooruMediaTagsCount").Text);
         // The fold is a session state: another post keeps it, and no tag tree is built while it is folded.
         Focus(Hit(view, "102"));
         Settle(window);
@@ -500,7 +506,7 @@ public sealed class BooruMediaSidebarTests
         };
         string? ratingBeforeSave = ById<SelectableTextBlock>(sidebar, "BooruMediaRating").Text;
         string? scoreBeforeSave = ById<SelectableTextBlock>(sidebar, "BooruMediaScore").Text;
-        string? tagsBeforeSave = ById<TextBlock>(sidebar, "BooruMediaStatTagCount").Text;
+        string? tagsBeforeSave = ById<TextBlock>(sidebar, "BooruMediaTagsCount").Text;
         Click(ById<Button>(sidebar, "BooruPanelBooruLoad:102"));
         BooruComponentDispatcher.WaitUntil(() => model.Search.View.Rows[1].Load == BooruRowLoad.AlreadyLoaded
             && sidebar.GetVisualDescendants().OfType<Button>().Any(button =>
@@ -512,7 +518,7 @@ public sealed class BooruMediaSidebarTests
         AssertNoLocalEditing(sidebar);
         Assert.Equal(ratingBeforeSave, ById<SelectableTextBlock>(sidebar, "BooruMediaRating").Text);
         Assert.Equal(scoreBeforeSave, ById<SelectableTextBlock>(sidebar, "BooruMediaScore").Text);
-        Assert.Equal(tagsBeforeSave, ById<TextBlock>(sidebar, "BooruMediaStatTagCount").Text);
+        Assert.Equal(tagsBeforeSave, ById<TextBlock>(sidebar, "BooruMediaTagsCount").Text);
         Click(ById<Button>(sidebar, "BooruPanelBooruShowInMedia:102"));
         Assert.Equal("102", Assert.Single(shown));
     });

@@ -137,7 +137,12 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         Name = "BooruMediaTagsHeader", Classes = { "disclosure" }, Focusable = true, IsTabStop = true, IsChecked = true,
         HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left
     };
-    private readonly TextBlock _tagsHeading = new() { Classes = { "section-title" }, VerticalAlignment = VerticalAlignment.Center };
+    private readonly IconGlyph _tagsChevron = WorkspaceIcons.CreateChevron(compact: true);
+    private readonly TextBlock _tagsHeading = new()
+    {
+        Name = "BooruMediaTagsCount", Classes = { "section-title", "tnum" }, VerticalAlignment = VerticalAlignment.Center,
+        TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1
+    };
     internal bool TagsOpen => TagsHeader.IsChecked == true;
     /// <summary>The person folded or opened the source tags; the host builds or releases the chips.</summary>
     internal Action? TagsToggled { get; set; }
@@ -192,7 +197,14 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         Actions.Margin = new Thickness(Inset, Inset, Inset, 0);
         Info.Click += (_, _) => ToggleFacts();
         Select.Click += (_, _) => { if (_target is { } shown) SelectionToggled?.Invoke(shown.Post.PostId); };
-        TagsHeader.Content = _tagsHeading;
+        _tagsChevron.VerticalAlignment = VerticalAlignment.Center;
+        SetColumn(_tagsHeading, 1);
+        TagsHeader.Content = new Grid
+        {
+            ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.IconTextGap,
+            Children = { _tagsChevron, _tagsHeading }
+        };
+        TagsHeader.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         TagsHeader.IsVisible = false;
         TagsHeader.Click += (_, _) =>
         {
@@ -216,7 +228,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             Child = new Panel { Children = { _presentation, _placeholder, _kind } }
         };
         AutomationProperties.SetAccessibilityView(_image, AccessibilityView.Raw);
-        foreach (Control control in new Control[] { this, _header, _title, _position, Select, Info, Close, OpenGallery, _image, Actions, _infoSummary, TagsHeader, Tags, _facts })
+        foreach (Control control in new Control[] { this, _header, _title, _position, Select, Info, Close, OpenGallery, _image, Actions, _infoSummary, TagsHeader, _tagsHeading, Tags, _facts })
             AutomationProperties.SetAutomationId(control, control.Name);
         SetRow(OpenGallery, 1);
         SetRow(Actions, 2);
@@ -297,7 +309,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         AutomationProperties.SetHelpText(Info, infoTip);
         AutomationProperties.SetName(this, Texts.T("action.details"));
         AutomationProperties.SetName(Tags, Texts.T("booru.tags.sourceLabel"));
-        _tagsHeading.Text = Texts.T("booru.tags.sourceLabel");
+        _tagsHeading.Text = Texts.T("booru.tags.sourceCount", post.Tags.Length);
         TagsHeader.IsVisible = post.Post.Fields.HasFlag(BooruFieldPresence.Tags);
         Tags.IsVisible = TagsOpen && TagsHeader.IsVisible;
         DescribeTagsHeader();
@@ -473,9 +485,11 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private void DescribeTagsHeader()
     {
         string tip = Texts.T(TagsOpen ? "booru.toolbar.hideTags" : "booru.toolbar.showTags");
-        AutomationProperties.SetName(TagsHeader, _tagsHeading.Text);
+        _tagsChevron.Role = TagsOpen ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
+        string label = Texts.T("booru.tags.sourceLabel");
+        AutomationProperties.SetName(TagsHeader, label);
         AutomationProperties.SetHelpText(TagsHeader, tip);
-        ToolTip.SetTip(TagsHeader, tip);
+        ToolTip.SetTip(TagsHeader, label);
     }
 
     internal void ToggleFacts()

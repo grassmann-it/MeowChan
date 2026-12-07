@@ -4909,6 +4909,7 @@
     "booru.rating.Sensitive": "Sensible",
     "booru.rating.Questionable": "Cuestionable",
     "booru.rating.Explicit": "Explícito",
+    "booru.tags.sourceCount": "Etiquetas de la fuente · {0}",
     "booru.tags.sourceLabel": "Etiquetas de origen (del proveedor)",
     "booru.tagCategory.Unknown": "Otras",
     "booru.tagCategory.General": "Generales",

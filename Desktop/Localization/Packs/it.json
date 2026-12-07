@@ -4913,6 +4913,7 @@
     "booru.rating.Sensitive": "Sensibile",
     "booru.rating.Questionable": "Discutibile",
     "booru.rating.Explicit": "Esplicita",
+    "booru.tags.sourceCount": "Tag della fonte · {0}",
     "booru.tags.sourceLabel": "Tag della fonte (dal provider)",
     "booru.tagCategory.Unknown": "Altro",
     "booru.tagCategory.General": "Generale",
