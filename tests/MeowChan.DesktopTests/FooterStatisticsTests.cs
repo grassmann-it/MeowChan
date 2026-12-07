@@ -27,8 +27,8 @@ public sealed class FooterStatisticsTests : IDisposable
     [InlineData("en")]
     [InlineData("de")]
     [InlineData("ru")]
-    public void TitleBarStatusFollowsPositiveCountsAndRoutesClicks(string language) =>
-        DownloadWindowFixture.Run(fixture =>
+    public void TitleBarStatusKeepsItsWidthAndRoutesClicks(string language) =>
+        DownloadWindowFixture.Run(async fixture =>
         {
             MainWindow window = fixture.Window;
             Config config = window.SessionHost.Config;
@@ -41,13 +41,35 @@ public sealed class FooterStatisticsTests : IDisposable
             Grid header = fixture.Find<Grid>("WorkspaceHeader");
             Button rates = fixture.Find<Button>("TransferSpeed");
             Button active = fixture.Find<Button>("TitleBarActiveDownloads");
+            TitleBarCount activeCount = fixture.Find<TitleBarCount>("TitleBarDownloadCount");
+            TitleBarCount problemCount = fixture.Find<TitleBarCount>("TitleBarProblemCount");
+            StackPanel monitor = fixture.Find<StackPanel>("TitleBarMonitor");
             Button progress = fixture.Find<Button>("TitleBarStorageProgress");
             Button problems = fixture.Find<Button>("TitleBarProblems");
             Border footerStatus = fixture.Find<Border>("WorkspaceStatusBar");
             Grid footer = fixture.Find<Grid>("WorkspaceBandGrid");
             Assert.True(config.ShowTitleBarStatus);
             Assert.True(rates.IsEffectivelyVisible);
-            Assert.False(status.IsVisible || footerStatus.IsVisible);
+            await BooruTestSupport.WaitAsync(() => activeCount.Text == "0" && problemCount.Text == "0", "ready title bar counts");
+            fixture.Layout();
+            Assert.True(status.IsEffectivelyVisible && active.IsEffectivelyVisible && problems.IsEffectivelyVisible);
+            Assert.False(footerStatus.IsVisible);
+            Assert.Equal(0.55, ((Control)active.Content!).Opacity);
+            Assert.Equal(0.55, ((Control)problems.Content!).Opacity);
+            Assert.True(BoundsIn(status, header).Right <= BoundsIn(rates, header).Left);
+            Rect initialActive = BoundsIn(active, header), initialProblems = BoundsIn(problems, header), initialRates = BoundsIn(rates, header);
+            foreach (int count in new[] { 1, 999, 1000, 0 })
+            {
+                activeCount.SetCount(count);
+                problemCount.SetCount(count);
+                Assert.Equal(count > 999 ? "999+" : count.ToString(), activeCount.Text);
+                Assert.Equal(activeCount.Text, problemCount.Text);
+                Assert.True(activeCount.IsMeasureValid && problemCount.IsMeasureValid && monitor.IsMeasureValid);
+                fixture.Layout();
+                Assert.Equal(initialActive, BoundsIn(active, header));
+                Assert.Equal(initialProblems, BoundsIn(problems, header));
+                Assert.Equal(initialRates, BoundsIn(rates, header));
+            }
             Assert.Equal(2, footer.ColumnDefinitions.Count);
 
             using CancellationTokenSource check = new();
@@ -58,13 +80,19 @@ public sealed class FooterStatisticsTests : IDisposable
                 DesktopThreadEntry queuedOnly = DownloadWindowFixture.Thread(1);
                 queuedOnly = queuedOnly with { Snapshot = queuedOnly.Snapshot with { Downloads = new(3, 0) } };
                 fixture.ShowThreads([queuedOnly]);
-                Assert.False(status.IsVisible || footerStatus.IsVisible);
+                Assert.True(status.IsVisible);
+                Assert.False(footerStatus.IsVisible);
+                Assert.Equal("0", activeCount.Text);
 
                 DesktopThreadEntry failed = DownloadWindowFixture.Thread(2, status: MediaWorkStatus.NeedsIntervention);
                 fixture.ShowThreads([queuedOnly with { Snapshot = queuedOnly.Snapshot with { Downloads = new(3, 2) } }, failed]);
-                AssertBadge(active, "2", Texts.Count("footer.statistics.active.count", 2) + Environment.NewLine
+                await BooruTestSupport.WaitAsync(() => activeCount.Text == "2" && problemCount.Text == "1", "updated title bar counts");
+                AssertCounter(active, activeCount, "2", Texts.Count("footer.statistics.active.count", 2) + Environment.NewLine
                     + Texts.Count("footer.statistics.queued.count", 3));
-                AssertBadge(problems, "1", Texts.Count("footer.statistics.problems.count", 1));
+                AssertCounter(problems, problemCount, "1", Texts.Count("footer.statistics.problems.count", 1));
+                Assert.Equal(1, ((Control)active.Content!).Opacity);
+                Assert.Equal(1, ((Control)problems.Content!).Opacity);
+                Assert.Equal(initialRates, BoundsIn(rates, header));
                 Assert.False(progress.IsEffectivelyVisible);
 
                 SetWindowField("_storageProgress", (1, 74));
@@ -72,7 +100,7 @@ public sealed class FooterStatisticsTests : IDisposable
                 fixture.Layout();
                 string fraction = Texts.T("footer.statistics.progress", 1, 74);
                 AssertBadge(progress, fraction, Texts.T("footer.statistics.storage") + " " + fraction);
-                Assert.True(BoundsIn(rates, header).Right <= BoundsIn(status, header).Left);
+                Assert.True(BoundsIn(status, header).Right <= BoundsIn(rates, header).Left);
                 Assert.False(footerStatus.IsVisible);
 
                 Click(problems);
@@ -112,15 +140,15 @@ public sealed class FooterStatisticsTests : IDisposable
 
                 SetWindowField("_storageProgress", (0, 74));
                 fixture.ShowThreads([]);
-                Assert.All(status.Children, badge => Assert.False(badge.IsVisible));
-                Assert.False(status.IsVisible || footerStatus.IsVisible);
+                await BooruTestSupport.WaitAsync(() => activeCount.Text == "0" && problemCount.Text == "0", "cleared title bar counts");
+                Assert.True(status.IsEffectivelyVisible && active.IsEffectivelyVisible && problems.IsEffectivelyVisible);
+                Assert.False(progress.IsEffectivelyVisible || footerStatus.IsVisible);
             }
             finally
             {
                 SetWindowField("_storageCheck", null);
                 SetWindowField("_storageProgress", null);
             }
-            return Task.CompletedTask;
 
             void SetWindowField(string name, object? value) =>
                 typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, value);
@@ -128,15 +156,33 @@ public sealed class FooterStatisticsTests : IDisposable
             static Rect BoundsIn(Control control, Visual root) =>
                 new(control.TranslatePoint(default, root)!.Value, control.Bounds.Size);
 
-            void AssertBadge(Button button, string value, string tip)
+            void AssertCounter(Button button, TitleBarCount count, string value, string tip)
+            {
+                AssertBadgeTip(button, tip);
+                Assert.Equal(value, count.Text);
+                StackPanel content = Assert.IsType<StackPanel>(button.Content);
+                AssertBadgeGeometry(button, content.Children[0], count);
+            }
+
+            void AssertBadgeTip(Button button, string tip)
             {
                 Assert.True(button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Focusable);
                 Assert.Equal(tip, ToolTip.GetTip(button));
                 Assert.Equal(tip, AutomationProperties.GetName(button));
+            }
+
+            void AssertBadge(Button button, string value, string tip)
+            {
+                AssertBadgeTip(button, tip);
                 IconLabel content = Assert.IsType<IconLabel>(button.Content);
                 Assert.Equal(value, content.Text);
                 Assert.Contains(content.Label.FontFeatures!, feature => feature.Tag == "tnum");
-                Rect icon = BoundsIn(content.Children[0], window), label = BoundsIn(content.Label, window);
+                AssertBadgeGeometry(button, content.Children[0], content.Label);
+            }
+
+            void AssertBadgeGeometry(Button button, Control iconControl, Control labelControl)
+            {
+                Rect icon = BoundsIn(iconControl, window), label = BoundsIn(labelControl, window);
                 Assert.Equal(WorkspaceMetrics.IconCompact, icon.Width);
                 Assert.InRange(Math.Abs(label.Left - icon.Right - WorkspaceMetrics.IconTextGapCompact), 0, 1);
                 Assert.InRange(Math.Abs(icon.Center.Y - label.Center.Y), 0, 1);
@@ -315,7 +361,7 @@ public sealed class FooterStatisticsTests : IDisposable
         Texts.Initialize();
         string[] keys = FooterSettingsCatalog.Entries.Select(entry => entry.Key)
             .Where(key => key.StartsWith("footer.statistics.") || key.StartsWith("settings.footer.statistics")
-                || key.StartsWith("settings.footer.io") || key.StartsWith("settings.titleBar.status")).ToArray();
+                || key.StartsWith("settings.footer.io") || key.StartsWith("settings.titleBar.")).ToArray();
         Assert.NotEmpty(keys);
         foreach (string language in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
         {

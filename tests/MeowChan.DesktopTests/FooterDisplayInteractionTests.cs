@@ -41,6 +41,7 @@ public sealed class FooterDisplayInteractionTests
             await host.StartAsync();
             Config draft = host.Config.Clone();
             draft.ShowFooterDisk = false;
+            draft.ShowTitleBarDisk = false;
             await host.SaveViewPreferencesAsync(config =>
             {
                 config.ShowFooterNetwork = false;
@@ -48,11 +49,14 @@ public sealed class FooterDisplayInteractionTests
                 config.FooterStatisticsDetailed = true;
                 config.FooterIoMode = nameof(FooterIoPlacement.Always);
                 config.ShowTitleBarStatus = false;
+                config.ShowTitleBarDownloads = false;
             });
             await host.ApplySettingsAsync(draft);
-            Assert.Equal(new FooterDisplayPreferences(false, false, false, Detailed: true, IoPlacement: FooterIoPlacement.Always, TitleBarStatus: false),
+            var expected = new FooterDisplayPreferences(false, false, false, Detailed: true, IoPlacement: FooterIoPlacement.Always,
+                TitleBarStatus: false, TitleBarDisk: false, TitleBarDownloads: false);
+            Assert.Equal(expected,
                 FooterDisplayPreferences.FromConfig(host.Config));
-            Assert.Equal(new FooterDisplayPreferences(false, false, false, Detailed: true, IoPlacement: FooterIoPlacement.Always, TitleBarStatus: false),
+            Assert.Equal(expected,
                 FooterDisplayPreferences.FromConfig(SettingsTransfer.CreatePortableSnapshot(host.Config)));
         }
 
@@ -60,7 +64,8 @@ public sealed class FooterDisplayInteractionTests
             updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1")))
         {
             await restarted.StartAsync();
-            Assert.Equal(new FooterDisplayPreferences(false, false, false, Detailed: true, IoPlacement: FooterIoPlacement.Always, TitleBarStatus: false),
+            Assert.Equal(new FooterDisplayPreferences(false, false, false, Detailed: true, IoPlacement: FooterIoPlacement.Always,
+                    TitleBarStatus: false, TitleBarDisk: false, TitleBarDownloads: false),
                 FooterDisplayPreferences.FromConfig(restarted.Config));
             await restarted.SaveViewPreferencesAsync(config => config.ShowFooterStatus = true);
             Assert.Equal(FooterStatisticsMode.Detailed, FooterDisplayPreferences.FromConfig(restarted.Config).StatisticsMode);
@@ -331,6 +336,60 @@ public sealed class FooterDisplayInteractionTests
             && !editor.IsBusy, "title bar status setting saved");
         Assert.False(Config.LoadConfig(session.ProfileDirectory).ShowTitleBarStatus);
     });
+
+    [Fact]
+    public void TheGraphCanStayVisibleWithBothRatePairsOff()
+    {
+        Config config = new() { ShowTitleBarNetwork = false, ShowTitleBarDisk = false };
+        var layout = MainWindow.ResolveTitleBarLayout(config, 1600);
+        Assert.False(layout.Hidden || layout.NetValue || layout.DiskValue);
+        Assert.True(layout.NetGraph && layout.DiskGraph);
+        Assert.Equal(HeaderMonitorFit.ButtonPadding + 2 * HeaderMonitorFit.BlockGraphWidth + HeaderMonitorFit.BlockGap,
+            HeaderMonitorFit.Width(layout, 0, 0, 0, 0, 0));
+        config.ShowTitleBarGraph = false;
+        Assert.True(MainWindow.ResolveTitleBarLayout(config, 1600).Hidden);
+    }
+
+    [Fact]
+    public void TheTitleBarMenuAndAppearanceShareFiveIndependentSwitches() => WithWindow(async (window, session, _, _) =>
+    {
+        BooruReviewTestPlatform.Resize(window, 1700);
+        Layout(window);
+        Button downloads = Find<Button>(window, "TitleBarActiveDownloads");
+        Button problems = Find<Button>(window, "TitleBarProblems");
+        StackPanel monitor = Find<StackPanel>(window, "TitleBarMonitor");
+        Click(window, BoundsIn(downloads, window).Center, MouseButton.Right);
+        Assert.True(monitor.ContextMenu?.IsOpen);
+        MenuItem[] switches = monitor.ContextMenu!.Items.OfType<MenuItem>()
+            .Where(item => item.ToggleType == MenuItemToggleType.CheckBox).ToArray();
+        Assert.Equal(new[] { "Graph", "Network rates", "Disk rates", "Active downloads", "Problems" }, switches.Select(item => item.Header as string));
+        Assert.All(switches, item => Assert.True(item.IsChecked));
+        Choose(monitor, "header.io.show.downloads");
+        await BooruTestSupport.WaitAsync(() => !session.Config.ShowTitleBarDownloads && !downloads.IsVisible,
+            "downloads hidden from the title bar menu");
+        Assert.True(problems.IsEffectivelyVisible && Find<Button>(window, "TransferSpeed").IsEffectivelyVisible);
+
+        Find<Button>(window, "SettingsNavigationButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        SettingsEditor editor = window.SettingsEditor;
+        ToggleSwitch downloadsInput = Find<ToggleSwitch>(editor, "ShowTitleBarDownloadsInput");
+        Assert.False(downloadsInput.IsChecked);
+        downloadsInput.IsChecked = true;
+        Find<ToggleSwitch>(editor, "ShowTitleBarGraphInput").IsChecked = false;
+        Find<ToggleSwitch>(editor, "ShowTitleBarDiskInput").IsChecked = false;
+        Find<Button>(editor, "SaveSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await BooruTestSupport.WaitAsync(() => !editor.IsBusy && downloads.IsVisible
+            && !Find<Control>(window, "TransferSpeedGraph").IsVisible && !Find<Control>(window, "TransferDiskText").IsVisible,
+            "title bar switches saved in Appearance");
+        Assert.True(Find<Control>(window, "TransferSpeedText").IsEffectivelyVisible);
+        Config persisted = Config.LoadConfig(session.ProfileDirectory);
+        Assert.False(persisted.ShowTitleBarGraph || persisted.ShowTitleBarDisk);
+        Assert.True(persisted.ShowTitleBarDownloads && persisted.ShowTitleBarNetwork && persisted.ShowTitleBarProblems);
+        Click(window, BoundsIn(problems, window).Center, MouseButton.Right);
+        Assert.True(monitor.ContextMenu?.IsOpen);
+        Assert.Equal(new[] { false, true, false, true, true }, monitor.ContextMenu!.Items.OfType<MenuItem>()
+            .Where(item => item.ToggleType == MenuItemToggleType.CheckBox).Select(item => item.IsChecked));
+        window.HeaderIoMenuHost!.Close();
+    }, headerGraph: IoStatsDisplay.HeaderGraphNetworkAndDisk);
 
     [Fact]
     public void DetailedStatisticsAreSavedThroughSettingsAndSurviveLanguageAndQuickMenuChanges() => WithWindow(async (window, session, _, _) =>

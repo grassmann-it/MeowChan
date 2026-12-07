@@ -143,6 +143,7 @@ public partial class MainWindow
         if (_appliedFooterDisplays == displays && _appliedFooterStatusMinWidth == statusMinWidth) return;
         _appliedFooterDisplays = displays;
         _appliedFooterStatusMinWidth = statusMinWidth;
+        ApplyHeaderGraphMode(refreshDisplays: false);
         RefreshStatusDisplays(replanFooter: false);
         UpdatePageNavigation();
         ApplyIoSnapshot(force: true);

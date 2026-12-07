@@ -1,6 +1,8 @@
 using System;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -12,14 +14,12 @@ using Serilog;
 namespace MeowChan;
 
 /// <summary>
-/// The context menu of the header's network and disk display (right-click, Menu key, Shift+F10): the arrangement as exclusive
-/// choices (the last one, "Off", hides the display; focus then moves to the pause button), open the statistics, open the settings at the statistics block. A choice writes the same setting as the settings page
-/// (<c>Config.StatsHeaderGraph</c>) and is saved at once, so the header, the menu and the settings never disagree. The entries are
-/// composed in <see cref="HeaderIoMenu"/>; the opening and the focus return are <see cref="ContextMenuHost"/>.
+/// The title bar widget's context menu is shared by the graph, rates and status buttons.
 /// </summary>
 public partial class MainWindow
 {
     private ContextMenuHost? _headerIoMenu;
+    private bool _headerElementSavePending;
 
     /// <summary>The menu host of the header display; read by the smokes.</summary>
     internal ContextMenuHost? HeaderIoMenuHost => _headerIoMenu;
@@ -34,12 +34,20 @@ public partial class MainWindow
 
     private void InitializeHeaderIoMenu()
     {
-        _headerIoMenu = new ContextMenuHost(TransferSpeed, ComposeHeaderIoMenu, fallbackFocus: () => (TransferSpeed.IsVisible ? TransferSpeed : PauseButton).Focus());
+        _headerIoMenu = new ContextMenuHost(TitleBarMonitor, ComposeHeaderIoMenu, fallbackFocus: FocusHeaderMonitor);
+        TitleBarMonitor.AddHandler(InputElement.PointerPressedEvent,
+            (_, e) => ContextClick.RequestOnMacControlPress(e, TitleBarMonitor), RoutingStrategies.Tunnel);
         _headerThemeMenu = new ContextMenuHost(ThemeToggleButton, ComposeHeaderThemeMenu);
-        ObserveHeaderContextMenu(TransferSpeed);
+        ObserveHeaderContextMenu(TitleBarMonitor);
         ObserveHeaderContextMenu(ThemeToggleButton);
         if (_readingHistoryFlyout is { } history)
             history.Flyout.Closed += (_, _) => RecheckTitleBarAfterPopup();
+    }
+
+    private void FocusHeaderMonitor()
+    {
+        foreach (Button button in new[] { TransferSpeed, TitleBarActiveDownloads, TitleBarProblems, TitleBarStorageProgress, PauseButton })
+            if (button.IsEffectivelyVisible && button.Focus()) return;
     }
 
     private void ObserveHeaderContextMenu(Control anchor) => anchor.PropertyChanged += (_, change) =>
@@ -68,7 +76,30 @@ public partial class MainWindow
     }
 
     private ContextMenuBuilder? ComposeHeaderIoMenu() =>
-        _isClosing || !_restoreCompleted ? null : HeaderIoMenu.Compose(_config.StatsHeaderGraph, ChooseHeaderGraph, () => ShowStatistics(), ShowStatisticsSettings);
+        _isClosing || !_restoreCompleted || _headerElementSavePending || WorkspaceCommandBusy ? null
+            : HeaderIoMenu.Compose(_config, ChooseHeaderGraph, SaveHeaderElement, () => ShowStatistics(), ShowStatisticsSettings);
+
+    private async void SaveHeaderElement(Action<Config> change)
+    {
+        if (_isClosing || _headerElementSavePending || WorkspaceCommandBusy) return;
+        _headerElementSavePending = true;
+        try
+        {
+            await _session.SaveViewPreferencesAsync(change);
+            if (_isClosing) return;
+            Control? focused = TitleBarMonitor.IsKeyboardFocusWithin ? FocusManager?.GetFocusedElement() as Control : null;
+            ApplyFooterDisplayPreferences();
+            if (focused is { IsEffectivelyVisible: false }) FocusHeaderMonitor();
+        }
+        catch (Exception error)
+        {
+            Log.Error(error, "Could not save title bar visibility.");
+            if (!_isClosing)
+                ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", error.Message),
+                    NotificationType.Error, operation: "preferences.appearance");
+        }
+        finally { _headerElementSavePending = false; }
+    }
 
     /// <summary>Applies the arrangement at once and saves it; a save that fails restores the previous value and says so.</summary>
     private async void ChooseHeaderGraph(string value)

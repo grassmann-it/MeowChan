@@ -25,6 +25,7 @@ public partial class MainWindow
         if (!_config.ShowTitleBarStatus && !_config.ShowFooterStatus)
         {
             _footerStatisticsProjection = null;
+            SetTitleBarStorageProgress(string.Empty);
             ApplyHeaderMonitorVisibility(replanFooter);
             return;
         }
@@ -48,7 +49,8 @@ public partial class MainWindow
         string progressText = checking && progress is { Done: > 0, Total: > 0 } storageProgress
             ? Texts.T("footer.statistics.progress", storageProgress.Done, storageProgress.Total) : string.Empty;
         string? startupError = _session.StartupError;
-        if (_config.ShowTitleBarStatus) RefreshTitleBarStatus(projection, progressText, startupError);
+        SetTitleBarStorageProgress(progressText);
+        if (_config.ShowTitleBarStatus) QueueTitleBarActivity(projection, startupError);
         if (_config.ShowFooterStatus)
         {
             string state = checking ? Texts.T("footer.statistics.storage") : Texts.T(stateKey);
@@ -57,37 +59,63 @@ public partial class MainWindow
         ApplyHeaderMonitorVisibility(replanFooter);
     }
 
-    private void RefreshTitleBarStatus(DesktopSessionProjection projection, string progress, string? startupError)
+    private readonly record struct TitleBarActivity(long? Active, long Queued, long? Problems, string? StartupError,
+        int ConfiguredSlots, int EffectiveSlots, string Language);
+
+    private CoalescedUiUpdate? _titleBarStatusUpdate;
+    private TitleBarActivity _pendingTitleBarActivity;
+    private TitleBarActivity _shownTitleBarActivity;
+
+    private void QueueTitleBarActivity(DesktopSessionProjection projection, string? startupError)
     {
+        if (_isClosing) return;
         bool ready = projection.View.State == DesktopSessionState.Ready;
-        long active = ready ? _footerActivity.Active : 0;
-        bool hasStartupError = !string.IsNullOrWhiteSpace(startupError);
-        long problems = (ready ? _footerActivity.Problems : 0) + (hasStartupError ? 1 : 0);
-        string? activeTip = active > 0 ? Texts.Count("footer.statistics.active.count", active) : null;
-        if (activeTip != null)
-        {
-            if (_footerActivity.Queued > 0)
-                activeTip += Environment.NewLine + Texts.Count("footer.statistics.queued.count", _footerActivity.Queued);
-            var concurrency = projection.MediaConcurrency;
-            if (concurrency.DeferredSlots > 0)
-                activeTip += Environment.NewLine + Texts.T("downloads.protectionDetails", concurrency.Configured, concurrency.Effective);
-        }
-        string? problemsTip = problems > 0 ? Texts.Count("footer.statistics.problems.count", problems) : null;
-        if (hasStartupError) problemsTip += Environment.NewLine + startupError;
-        SetTitleBarBadge(TitleBarActiveDownloads, "download", active > 0 ? active.ToString("N0", Texts.Culture) : string.Empty, activeTip);
-        SetTitleBarBadge(TitleBarStorageProgress, "hard-drive", progress,
-            progress.Length > 0 ? Texts.T("footer.statistics.storage") + " " + progress : null);
-        SetTitleBarBadge(TitleBarProblems, "x-circle", problems > 0 ? problems.ToString("N0", Texts.Culture) : string.Empty, problemsTip);
+        long? problems = ready ? _footerActivity.Problems : null;
+        if (!string.IsNullOrWhiteSpace(startupError)) problems = problems.GetValueOrDefault() + 1;
+        var concurrency = projection.MediaConcurrency;
+        bool limited = concurrency.DeferredSlots > 0;
+        _pendingTitleBarActivity = new(ready ? _footerActivity.Active : null, ready ? _footerActivity.Queued : 0, problems,
+            startupError, limited ? concurrency.Configured : 0, limited ? concurrency.Effective : 0, Texts.Language);
+        if (_pendingTitleBarActivity == _shownTitleBarActivity) return;
+        (_titleBarStatusUpdate ??= new CoalescedUiUpdate(ApplyTitleBarActivity, TimeSpan.FromSeconds(1))).Request();
     }
 
-    private static void SetTitleBarBadge(Button button, string icon, string value, string? tip)
+    private void ApplyTitleBarActivity()
     {
-        button.IsVisible = tip != null;
-        if (tip == null) return;
+        var activity = _pendingTitleBarActivity;
+        if (_isClosing || !_config.ShowTitleBarStatus || activity == _shownTitleBarActivity) return;
+        _shownTitleBarActivity = activity;
+
+        string activeTip = activity.Active is { } active
+            ? Texts.Count("footer.statistics.active.count", active) : Texts.T("shell.starting");
+        if (activity.Active > 0)
+        {
+            if (activity.Queued > 0) activeTip += Environment.NewLine + Texts.Count("footer.statistics.queued.count", activity.Queued);
+            if (activity.ConfiguredSlots > 0)
+                activeTip += Environment.NewLine + Texts.T("downloads.protectionDetails", activity.ConfiguredSlots, activity.EffectiveSlots);
+        }
+        string problemTip = activity.Problems is { } problems
+            ? Texts.Count("footer.statistics.problems.count", problems) : Texts.T("shell.starting");
+        if (!string.IsNullOrWhiteSpace(activity.StartupError)) problemTip += Environment.NewLine + activity.StartupError;
+
+        TitleBarDownloadCount.SetCount(activity.Active);
+        TitleBarProblemCount.SetCount(activity.Problems);
+        TitleBarDownloadBadge.Opacity = activity.Active > 0 ? 1 : 0.55;
+        TitleBarProblemBadge.Opacity = activity.Problems > 0 ? 1 : 0.55;
+        TitleBarProblems.Classes.Set("has-problems", activity.Problems > 0);
+        SetTitleBarBadgeTip(TitleBarActiveDownloads, activeTip);
+        SetTitleBarBadgeTip(TitleBarProblems, problemTip);
+    }
+
+    private void SetTitleBarStorageProgress(string progress)
+    {
+        Button button = TitleBarStorageProgress;
+        button.IsVisible = _config.ShowTitleBarStatus && progress.Length > 0;
+        if (!button.IsVisible) return;
         if (button.Content is not IconLabel content)
         {
             var label = new TextBlock { Classes = { "tnum" } }.CaptionText();
-            Control glyph = CommandBindings.FollowLabel(CommandBindings.NamedIcon(icon, (int)WorkspaceMetrics.IconCompact), label);
+            Control glyph = CommandBindings.FollowLabel(CommandBindings.NamedIcon("hard-drive", (int)WorkspaceMetrics.IconCompact), label);
             content = new IconLabel(glyph, label)
             {
                 LabelGap = WorkspaceMetrics.IconTextGapCompact, IsHitTestVisible = false
@@ -95,7 +123,13 @@ public partial class MainWindow
             AutomationProperties.SetAccessibilityView(content, AccessibilityView.Raw);
             button.Content = content;
         }
-        content.Text = value;
+        if (content.Text != progress) content.Text = progress;
+        SetTitleBarBadgeTip(button, Texts.T("footer.statistics.storage") + " " + progress);
+    }
+
+    private static void SetTitleBarBadgeTip(Button button, string tip)
+    {
+        if (Equals(ToolTip.GetTip(button), tip)) return;
         ToolTip.SetTip(button, tip);
         AutomationProperties.SetName(button, tip);
     }

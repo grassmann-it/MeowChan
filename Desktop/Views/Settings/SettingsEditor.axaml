@@ -762,6 +762,46 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <TextBlock x:Name="TitleBarGraphFieldLabel" Text="{Binding TitleBarGraphLabel}" Classes="workspace-field-label settings-label" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <ToggleSwitch x:Name="ShowTitleBarGraphInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                          IsChecked="{Binding ShowTitleBarGraph, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"
+                                          AutomationProperties.Name="{Binding TitleBarGraphLabel}" AutomationProperties.LabeledBy="{Binding ElementName=TitleBarGraphFieldLabel}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <TextBlock x:Name="TitleBarNetworkFieldLabel" Text="{Binding TitleBarNetworkLabel}" Classes="workspace-field-label settings-label" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <ToggleSwitch x:Name="ShowTitleBarNetworkInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                          IsChecked="{Binding ShowTitleBarNetwork, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"
+                                          AutomationProperties.Name="{Binding TitleBarNetworkLabel}" AutomationProperties.LabeledBy="{Binding ElementName=TitleBarNetworkFieldLabel}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <TextBlock x:Name="TitleBarDiskFieldLabel" Text="{Binding TitleBarDiskLabel}" Classes="workspace-field-label settings-label" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <ToggleSwitch x:Name="ShowTitleBarDiskInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                          IsChecked="{Binding ShowTitleBarDisk, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"
+                                          AutomationProperties.Name="{Binding TitleBarDiskLabel}" AutomationProperties.LabeledBy="{Binding ElementName=TitleBarDiskFieldLabel}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <TextBlock x:Name="TitleBarDownloadsFieldLabel" Text="{Binding TitleBarDownloadsLabel}" Classes="workspace-field-label settings-label" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <ToggleSwitch x:Name="ShowTitleBarDownloadsInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                          IsChecked="{Binding ShowTitleBarDownloads, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"
+                                          AutomationProperties.Name="{Binding TitleBarDownloadsLabel}" AutomationProperties.LabeledBy="{Binding ElementName=TitleBarDownloadsFieldLabel}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <TextBlock x:Name="TitleBarProblemsFieldLabel" Text="{Binding TitleBarProblemsLabel}" Classes="workspace-field-label settings-label" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <ToggleSwitch x:Name="ShowTitleBarProblemsInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                          IsChecked="{Binding ShowTitleBarProblems, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"
+                                          AutomationProperties.Name="{Binding TitleBarProblemsLabel}" AutomationProperties.LabeledBy="{Binding ElementName=TitleBarProblemsFieldLabel}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
                                 <TextBlock x:Name="ViewerBackdropModeFieldLabel" Text="{Binding ViewerBackdropModeLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />

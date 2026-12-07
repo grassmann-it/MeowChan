@@ -100,7 +100,7 @@ public sealed class BuiltMenuIconAuditTests
                 Assert.Equal(preference == "System" ? "Dark" : "System", selected);
             }
         }
-        var graph = HeaderIoMenu.Compose(null, _ => { }, () => { }, () => { }).Build()!;
+        var graph = HeaderIoMenu.Compose(new Config(), _ => { }, _ => { }, () => { }, () => { }).Build()!;
         MenuIconAudit.Verify("header-io", graph.Items.OfType<Control>(), IoStatsDisplay.HeaderGraphChoices
             .Select(value => new MenuIconAudit.Exception("header-io", HeaderIoMenu.EntryId(value), "Graph arrangement value.")).ToArray());
     });

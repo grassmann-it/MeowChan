@@ -6,9 +6,7 @@ using MeowChan.Desktop.Stats;
 namespace MeowChan.Desktop;
 
 /// <summary>
-/// The context menu of the header's network and disk display: the arrangement as exclusive choices (the values of the
-/// "Header graph" setting, the same texts and order as the setting's list), then the statistics page and the settings. Pure
-/// composition: the window supplies the current value and what a choice, "open statistics" and "open settings" do.
+/// The title bar widget's menu shares the arrangement and element visibility preferences with Settings.
 /// </summary>
 internal static class HeaderIoMenu
 {
@@ -30,16 +28,20 @@ internal static class HeaderIoMenu
         _ => "stats.headerGraph.auto"
     };
 
-    /// <param name="current">The stored value of <c>Config.StatsHeaderGraph</c> (anything unknown reads as Auto, as the header does).</param>
+    /// <param name="current">The confirmed header settings.</param>
     /// <param name="choose">Selects a value of <see cref="IoStatsDisplay.HeaderGraphChoices"/>; it is not called for the value already selected.</param>
+    /// <param name="saveElement">Stores the new visibility of one element.</param>
     /// <param name="openStatistics">Opens the statistics page on the Status page (command <c>navigation.status</c>).</param>
     /// <param name="openSettings">Opens the settings at the statistics block (command <c>navigation.settings</c>).</param>
-    internal static ContextMenuBuilder Compose(string? current, Action<string> choose, Action openStatistics, Action openSettings)
+    internal static ContextMenuBuilder Compose(Config current, Action<string> choose, Action<Action<Config>> saveElement,
+        Action openStatistics, Action openSettings)
     {
         ArgumentNullException.ThrowIfNull(choose);
+        ArgumentNullException.ThrowIfNull(saveElement);
         ArgumentNullException.ThrowIfNull(openStatistics);
         ArgumentNullException.ThrowIfNull(openSettings);
-        string selected = IoStatsDisplay.NormalizeHeaderGraph(current);
+        string selected = IoStatsDisplay.NormalizeHeaderGraph(current.StatsHeaderGraph);
+        FooterDisplayPreferences visibility = FooterDisplayPreferences.FromConfig(current);
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(Texts.T("header.io.menu.name"));
         foreach (string value in IoStatsDisplay.HeaderGraphChoices)
         {
@@ -47,6 +49,17 @@ internal static class HeaderIoMenu
             menu.Radio(Group, EntryId(value), Texts.T(TextKey(value)), value == selected, () => { if (chosen != selected) choose(chosen); });
         }
         return menu.Section()
+            .Check("header.io.show.graph", Texts.T("settings.titleBar.elements.graph"), visibility.TitleBarGraph,
+                () => saveElement(config => config.ShowTitleBarGraph = !visibility.TitleBarGraph), icon: "monitor")
+            .Check("header.io.show.network", Texts.T("settings.titleBar.elements.network"), visibility.TitleBarNetwork,
+                () => saveElement(config => config.ShowTitleBarNetwork = !visibility.TitleBarNetwork), icon: "activity")
+            .Check("header.io.show.disk", Texts.T("settings.titleBar.elements.disk"), visibility.TitleBarDisk,
+                () => saveElement(config => config.ShowTitleBarDisk = !visibility.TitleBarDisk), icon: "hard-drive")
+            .Check("header.io.show.downloads", Texts.T("footer.statistics.active"), visibility.TitleBarDownloads,
+                () => saveElement(config => config.ShowTitleBarDownloads = !visibility.TitleBarDownloads), icon: "download")
+            .Check("header.io.show.problems", Texts.T("footer.statistics.problems"), visibility.TitleBarProblems,
+                () => saveElement(config => config.ShowTitleBarProblems = !visibility.TitleBarProblems), icon: "x-circle")
+            .Section()
             .Command("navigation.status", openStatistics, label: Texts.T("header.io.menu.openStatistics"))
             .Command("navigation.settings", openSettings, label: Texts.T("header.io.menu.settings"));
     }

@@ -1,0 +1,56 @@
+using System;
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
+
+namespace MeowChan.Desktop.Controls;
+
+/// <summary>Right-aligned count in a slot measured independently of the current value.</summary>
+internal sealed class TitleBarCount : TemplatedControl
+{
+    private static readonly FontFeatureCollection TabularFigures = FontFeatureCollection.Parse("tnum");
+    private const string OverflowText = "999+";
+
+    static TitleBarCount()
+    {
+        AffectsMeasure<TitleBarCount>(FontFamilyProperty, FontSizeProperty, FontStyleProperty, FontWeightProperty, FontStretchProperty);
+        AffectsRender<TitleBarCount>(TextElement.ForegroundProperty);
+    }
+
+    internal string Text { get; private set; } = "–";
+
+    internal void SetCount(long? count)
+    {
+        string text = count > 999 ? OverflowText : count?.ToString(CultureInfo.InvariantCulture) ?? "–";
+        if (Text == text) return;
+        Text = text;
+        InvalidateVisual();
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        using TextLayout reserve = Shape(OverflowText);
+        using TextLayout suffix = Shape("+");
+        // A custom UI font may lack tnum. Also reserve the widest possible triplet with that font.
+        double digitWidth = 0;
+        for (char digit = '0'; digit <= '9'; digit++)
+        {
+            using TextLayout layout = Shape(digit.ToString());
+            digitWidth = Math.Max(digitWidth, layout.Width);
+        }
+        return new Size(Math.Ceiling(Math.Max(3 * digitWidth + suffix.Width, reserve.Width)), Math.Ceiling(reserve.Height));
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+        using TextLayout layout = Shape(Text);
+        layout.Draw(context, new Point(Bounds.Width - layout.Width, (Bounds.Height - layout.Height) / 2));
+    }
+
+    private TextLayout Shape(string text) => new(text, new Typeface(FontFamily, FontStyle, FontWeight, FontStretch),
+        FontSize, Foreground, fontFeatures: TabularFigures);
+}

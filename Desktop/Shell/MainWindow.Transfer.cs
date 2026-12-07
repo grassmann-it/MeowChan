@@ -36,6 +36,7 @@ public partial class MainWindow
         _ioClaim = _ioStats.Subscribe(IoStatsVisibility.None);
         PropertyChanged += OnSpeedWindowPropertyChanged;
         TransferSpeedLabel.PropertyChanged += OnHeaderTypeChanged;
+        TitleBarDownloadCount.PropertyChanged += OnHeaderTypeChanged;
         ApplyHeaderGraphMode();
         RefreshSpeedLabel();
         UpdateSpeedSamplingState();
@@ -54,10 +55,11 @@ public partial class MainWindow
     /// or a resize updates it at once; the accessible name follows the values shown. Nothing here can move the window controls:
     /// the header sits in the shrinkable column, the controls in their own.
     /// </summary>
-    private void ApplyHeaderGraphMode()
+    private void ApplyHeaderGraphMode(bool refreshDisplays = true)
     {
-        IoStatsDisplay.HeaderLayout layout = IoStatsDisplay.ResolveHeaderLayout(_config.StatsHeaderGraph, Bounds.Width <= 0 ? double.PositiveInfinity : Bounds.Width);
+        IoStatsDisplay.HeaderLayout layout = ResolveTitleBarLayout(_config, Bounds.Width <= 0 ? double.PositiveInfinity : Bounds.Width);
         HeaderRateTypography type = HeaderRateTypography.Resolve(DesignTokenRuntime.Current(ActualThemeVariant).Typography, layout);
+        if (!IoStatsDisplay.HeaderIsOff(_config.StatsHeaderGraph)) _lastShownHeaderGraph = _config.StatsHeaderGraph;
         if (_headerLayoutApplied && _headerIcons == _config.StatsHeaderIcons && layout == _headerLayout && type == _headerRateType
             && TransferDiskText.IsVisible == layout.DiskValue && TransferSpeedText.IsVisible == layout.NetValue) return;
         _headerLayout = layout;
@@ -68,7 +70,6 @@ public partial class MainWindow
         SetHeaderMarkerMode(TransferUpMark, TransferUpMarker, _headerIcons);
         SetHeaderMarkerMode(TransferReadMark, TransferReadMarker, _headerIcons);
         SetHeaderMarkerMode(TransferWriteMark, TransferWriteMarker, _headerIcons);
-        if (!layout.Hidden) _lastShownHeaderGraph = _config.StatsHeaderGraph;
         bool blocks = layout.Arrangement == IoStatsDisplay.HeaderArrangement.GraphBlocks;
         bool twoLine = layout.TwoLineLabels;
         bool diskGraphShown = layout.DiskGraph;
@@ -95,11 +96,27 @@ public partial class MainWindow
         Grid.SetRow(TransferDiskGraph, twoLine ? 0 : 1); Grid.SetColumn(TransferDiskGraph, twoLine ? 2 : 0);
         Grid.SetRow(TransferDiskText, twoLine ? 0 : 1); Grid.SetColumn(TransferDiskText, twoLine ? 3 : 1);
         TransferSpeedText.Margin = new Thickness(layout.NetGraph ? TextGap : 0, 0, 0, 0);
-        TransferDiskGraph.Margin = new Thickness(twoLine && layout.NetValue ? BlockGap : 0, 0, 0, 0);
-        TransferDiskText.Margin = new Thickness(layout.DiskGraph ? TextGap : twoLine && layout.NetValue ? BlockGap : 0, 0, 0, 0);
+        double diskGap = twoLine && (layout.NetGraph || layout.NetValue) ? BlockGap : 0;
+        TransferDiskGraph.Margin = new Thickness(diskGap, 0, 0, 0);
+        TransferDiskText.Margin = new Thickness(layout.DiskGraph ? TextGap : diskGap, 0, 0, 0);
         _graphDescription = null; // the sentence names only the values that are shown
+        if (!refreshDisplays) return;
         ApplyHeaderMonitorVisibility();
         if (_ioStats != null) ApplyIoSnapshot(force: true);
+    }
+
+    internal static IoStatsDisplay.HeaderLayout ResolveTitleBarLayout(Config config, double width)
+    {
+        var layout = IoStatsDisplay.ResolveHeaderLayout(config.StatsHeaderGraph, width);
+        bool network = config.ShowTitleBarNetwork && layout.NetValue;
+        bool disk = config.ShowTitleBarDisk && layout.DiskValue;
+        bool netGraph = config.ShowTitleBarGraph && layout.NetGraph;
+        bool diskGraph = config.ShowTitleBarGraph && layout.DiskGraph;
+        return layout with
+        {
+            NetValue = network, DiskValue = disk, NetGraph = netGraph, DiskGraph = diskGraph,
+            Hidden = !(network || disk || netGraph || diskGraph)
+        };
     }
 
     internal static void ArrangeHeaderRates(Grid grid, Control firstWord, TextBlock firstValue,
@@ -201,25 +218,29 @@ public partial class MainWindow
         !hiddenBySetting && (windowWidth <= 0 || windowWidth >= HeaderMonitorMinimumWidth + optionalIcons * HeaderIconRoom);
 
     /// <summary>
-    /// Places the status badges and rate display. The badges take precedence when only one display fits.
+    /// Fits the status and I/O sections of the widget. The badges take precedence when only one section fits.
     /// The sampling claim follows the visible rate displays and the Statistics segment.
     /// </summary>
     private void ApplyHeaderMonitorVisibility(bool replanFooter = true)
     {
         var (room, fixedParts, gap) = HeaderDisplayRoom();
+        TitleBarActiveDownloads.IsVisible = _config.ShowTitleBarStatus && _config.ShowTitleBarDownloads;
+        TitleBarProblems.IsVisible = _config.ShowTitleBarStatus && _config.ShowTitleBarProblems;
         double statusWidth = _config.ShowTitleBarStatus ? TitleBarStatusWidth() : 0;
-        bool statusFits = _config.ShowTitleBarStatus && WorkspaceTitleBarFrame.IsVisible
+        bool statusFits = statusWidth > 0 && WorkspaceTitleBarFrame.IsVisible
             && HeaderMonitorFit.Fits(room, fixedParts, statusWidth, gap);
-        TitleBarStatus.IsVisible = statusFits && statusWidth > 0;
-        WorkspaceStatisticsGroup.IsVisible = _config.ShowFooterStatus && !statusFits;
+        TitleBarStatus.IsVisible = statusFits;
+        WorkspaceStatisticsGroup.IsVisible = _config.ShowFooterStatus
+            && (!statusFits || _session.Projection.View.State != DesktopSessionState.Ready);
         WorkspaceStatusRow.FillFirst = WorkspaceStatisticsGroup.IsVisible;
-        if (TitleBarStatus.IsVisible) fixedParts += statusWidth + gap;
+        if (statusFits) fixedParts += statusWidth + TitleBarMonitor.Spacing;
 
         double readingRoom = ContinueReadingGroup.IsVisible ? ReadingControlsWidth + WorkspaceHeaderTools.Spacing : 0;
         bool show = HeaderMonitorShown(_headerLayout.Hidden, Bounds.Width, readingRoom / HeaderIconRoom)
             && HeaderMonitorFitsMeasured(room, fixedParts, gap);
         bool monitorAppeared = show && !TransferSpeed.IsVisible;
         TransferSpeed.IsVisible = show;
+        TitleBarMonitor.IsVisible = statusFits || show;
         bool footerRatesChanged = ApplyFooterRateVisibility(FooterDisplayPreferences.FromConfig(_config));
         UpdateFooterStatusStrip(replanFooter);
         if (SpeedSamplingWanted && (monitorAppeared || footerRatesChanged)) _ioUpdate?.RequestImmediate();
@@ -239,7 +260,7 @@ public partial class MainWindow
         return width;
     }
 
-    // Both optional displays have to fit beside branding, the menu, and the window controls.
+    // The widget has to fit beside branding, the menu, and the window controls.
     private (double Room, double FixedParts, double Gap) HeaderDisplayRoom()
     {
         double width = Bounds.Width;
@@ -252,7 +273,7 @@ public partial class MainWindow
         int toolCount = 0;
         foreach (Control child in WorkspaceHeaderTools.Children)
         {
-            if (child == TransferSpeed || child == TitleBarStatus || !child.IsVisible) continue;
+            if (child == TitleBarMonitor || !child.IsVisible) continue;
             // The reading buttons may have just become visible, before the group has a desired size.
             tools += ReferenceEquals(child, ContinueReadingGroup) ? ReadingControlsWidth
                 : double.IsNaN(child.Width) ? child.DesiredSize.Width : child.Width + child.Margin.Left + child.Margin.Right;
@@ -302,12 +323,14 @@ public partial class MainWindow
     {
         PropertyChanged -= OnSpeedWindowPropertyChanged;
         TransferSpeedLabel.PropertyChanged -= OnHeaderTypeChanged;
+        TitleBarDownloadCount.PropertyChanged -= OnHeaderTypeChanged;
         StopHeaderTagline();
         if (_ioStats != null) _ioStats.Sampled -= OnIoStatsSampled;
         _ioClaim?.Dispose();
         _ioClaim = null;
         _ioUpdate?.Dispose();
         _ioUpdate = null;
+        _titleBarStatusUpdate?.Dispose();
         _ioStats = null;
         StopPerformanceSampling();
     }
@@ -378,19 +401,20 @@ public partial class MainWindow
         if (_headerLayout.DiskGraph) TransferDiskGraph.SetSeries(snapshot.Series);
         if (_headerLayout.NetValue)
         {
-            TransferSpeedLabel.Text = ByteUnits.Rate(snapshot.Rate.NetDown);
-            TransferUploadLabel.Text = ByteUnits.Rate(snapshot.Rate.NetUp);
+            SetHeaderRate(TransferSpeedLabel, snapshot.Rate.NetDown);
+            SetHeaderRate(TransferUploadLabel, snapshot.Rate.NetUp);
         }
         if (_headerLayout.DiskValue)
         {
-            TransferDiskReadLabel.Text = ByteUnits.Rate(snapshot.Rate.DiskRead);
-            TransferDiskLabel.Text = ByteUnits.Rate(snapshot.Rate.DiskWrite);
+            SetHeaderRate(TransferDiskReadLabel, snapshot.Rate.DiskRead);
+            SetHeaderRate(TransferDiskLabel, snapshot.Rate.DiskWrite);
         }
         if (full != null) _statisticsPage!.Apply(full);
         if (_selectedPage == WorkspacePage.Status) _statusPage?.ApplyRates(snapshot.Rate);
         if (_headerLayout.Hidden) return; // nothing of the header is shown: no sentence to keep up to date
         // Set the name and tip only when the sentence changes: no live region, so nothing is read out every second.
-        string description = IoStatsDisplay.GraphDescription(snapshot.Rate, snapshot.Activity, _headerLayout.NetValue, _headerLayout.DiskValue);
+        string description = IoStatsDisplay.GraphDescription(snapshot.Rate, snapshot.Activity,
+            _headerLayout.NetValue || _headerLayout.NetGraph, _headerLayout.DiskValue || _headerLayout.DiskGraph);
         if (!string.Equals(description, _graphDescription, StringComparison.Ordinal))
         {
             _graphDescription = description;
@@ -402,6 +426,12 @@ public partial class MainWindow
             ToolTip.SetTip(TransferWriteCell, Texts.T("stats.headerIcons.writeTip", ByteUnits.Rate(snapshot.Rate.DiskWrite)));
             AutomationProperties.SetName(TransferSpeed, description);
         }
+    }
+
+    private static void SetHeaderRate(TextBlock label, double bytesPerSecond)
+    {
+        string text = ByteUnits.Rate(bytesPerSecond);
+        if (label.Text != text) label.Text = text;
     }
 
     private void RefreshSpeedLabel()

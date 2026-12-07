@@ -24,7 +24,8 @@ public sealed class HeaderIoMenuTests : IDisposable
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage("en"); }
 
     private static ContextMenuModel Model(string? current, Action<string>? choose = null, Action? statistics = null, Action? settings = null) =>
-        HeaderIoMenu.Compose(current, choose ?? (_ => { }), statistics ?? (() => { }), settings ?? (() => { })).ToModel();
+        HeaderIoMenu.Compose(new Config { StatsHeaderGraph = current! }, choose ?? (_ => { }), _ => { },
+            statistics ?? (() => { }), settings ?? (() => { })).ToModel();
 
     [Fact]
     public void TheChoicesAreTheSettingsValuesInTheSettingsOrderAndOneIsChecked()
@@ -100,8 +101,8 @@ public sealed class HeaderIoMenuTests : IDisposable
     {
         int statistics = 0, settings = 0;
         ContextMenuModel model = Model("Auto", statistics: () => statistics++, settings: () => settings++);
-        Assert.Equal(2, model.Sections.Count);
-        ContextMenuEntry[] actions = model.Sections[1].ToArray();
+        Assert.Equal(3, model.Sections.Count);
+        ContextMenuEntry[] actions = model.Sections[2].ToArray();
         Assert.Equal(new[] { "navigation.status", "navigation.settings" }, actions.Select(entry => entry.CommandId));
         Assert.Equal(new[] { "Open statistics", "Settings: Statistics…" }, actions.Select(entry => entry.Label));
         Assert.All(actions, entry => Assert.True(CommandCatalog.TryGet(entry.CommandId!, out _)));
@@ -120,7 +121,7 @@ public sealed class HeaderIoMenuTests : IDisposable
         Texts.SetLanguage(language);
         ContextMenuModel model = Model("Auto");
         Assert.Equal(network, model.Sections[0].Single(entry => entry.Id == HeaderIoMenu.EntryId("Network")).Label);
-        Assert.Equal(openStatistics, model.Sections[1][0].Label);
+        Assert.Equal(openStatistics, model.Sections[2][0].Label);
         // Every label is a real text, not a missing key.
         Assert.All(model.Entries, entry => Assert.DoesNotContain("header.io.", entry.Label));
         Assert.All(model.Entries, entry => Assert.DoesNotContain("stats.headerGraph.", entry.Label));
