@@ -47,6 +47,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
         UniformItemHeight = true;
         CacheLength = .5;
         AddHandler(KeyDownEvent, OnPageKeyDown, RoutingStrategies.Bubble);
+        AddHandler(LostFocusEvent, OnMediaFocusLost, RoutingStrategies.Bubble);
         EffectiveViewportChanged += (_, e) =>
         {
             Rect previous = _viewport;
@@ -256,7 +257,6 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
         _inputOwner?.AddHandler(PointerMovedEvent, OnPointerMoved, RoutingStrategies.Tunnel);
         _inputOwner?.AddHandler(PointerWheelChangedEvent, OnUserInput, RoutingStrategies.Tunnel);
         _inputOwner?.AddHandler(KeyDownEvent, OnUserInput, RoutingStrategies.Tunnel);
-        if (_inputOwner is MediaLibraryGrid) AddHandler(LostFocusEvent, OnMediaFocusLost, RoutingStrategies.Bubble);
     }
 
     private void OnMediaFocusLost(object? sender, RoutedEventArgs e)
@@ -284,11 +284,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
         _inputOwner?.RemoveHandler(PointerMovedEvent, OnPointerMoved);
         _inputOwner?.RemoveHandler(PointerWheelChangedEvent, OnUserInput);
         _inputOwner?.RemoveHandler(KeyDownEvent, OnUserInput);
-        if (_inputOwner is MediaLibraryGrid)
-        {
-            RemoveHandler(LostFocusEvent, OnMediaFocusLost);
-            foreach (RealizedTile tile in _mediaContainers.Values) _scrollAnchors?.UnregisterAnchorCandidate(tile.Container);
-        }
+        foreach (RealizedTile tile in _mediaContainers.Values) _scrollAnchors?.UnregisterAnchorCandidate(tile.Container);
         _inputOwner = null;
         _scrollAnchors = null;
         _canReuseMeasure = false;
