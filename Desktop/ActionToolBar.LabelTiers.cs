@@ -99,7 +99,8 @@ public sealed partial class ActionToolBar
                 need += ActionToolBarPanel.LeadingGap(previous, item) + widths[tier, i];
                 previous = item;
             }
-            _labelNeeds[tier] = Math.Ceiling(need + (menu > 1 ? LabelMoreWidth : menu == 1 ? singleWidth : 0));
+            double menuWidth = HasOverflow(menu) ? LabelMoreWidth : menu == 1 ? singleWidth : 0;
+            _labelNeeds[tier] = Math.Ceiling(need + menuWidth);
         }
         _tierWidths = widths;
     }

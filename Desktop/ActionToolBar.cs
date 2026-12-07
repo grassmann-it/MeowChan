@@ -73,6 +73,9 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     /// <summary>Extra space an action needs to return from width-driven overflow. In DIPs.</summary>
     public double OverflowHysteresis { get; set; }
 
+    /// <summary>Keep the overflow menu reachable when only one action moves into it.</summary>
+    public bool AllowSingleOverflow { get; set; }
+
     /// <summary>The keep-visible rank of an AsNeeded item on a <see cref="PrioritizedOverflow"/> toolbar (WorkViewEntry.OverflowOrder).</summary>
     public static readonly AttachedProperty<int> OverflowPriorityProperty =
         AvaloniaProperty.RegisterAttached<ActionToolBar, Control, int>("OverflowPriority");
@@ -307,7 +310,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     {
         // A stale activation (including automation) must not open an empty popup,
         // even before the next layout pass can consume the invalidated projection.
-        if (More?.IsChecked == true && _overflowCount < 2) SetOverflow(0);
+        if (More?.IsChecked == true && !HasOverflow(_overflowCount)) SetOverflow(0);
     }
 
     private ToggleButton? _labelledMore;
@@ -410,12 +413,12 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             }
         }
         if (!hasVisible) return 0;
-        if (overflowable == 1 && single is { } action)
+        if (overflowable == 1 && !AllowSingleOverflow && single is { } action)
         {
             action.Measure(unbounded);
             width += ActionToolBarPanel.LeadingGap(previous, action) + ActionToolBarPanel.DecisionWidth(action);
         }
-        else if (overflowable > 1)
+        else if (HasOverflow(overflowable))
         {
             double more = MoreWidth();
             if (previous == null) more = Math.Max(0, more - ActionToolBarPanel.ItemGap);
@@ -425,6 +428,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     }
 
     private bool _overflowShown;
+    private bool HasOverflow(int count) => count >= (AllowSingleOverflow ? 1 : 2);
 
     /// <summary>
     /// How many eligible actions the panel projects into "More" after visibility/context filtering and view omission.
@@ -433,7 +437,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     /// </summary>
     internal void SetOverflow(int count)
     {
-        bool hasItems = count > 1;
+        bool hasItems = HasOverflow(count);
         ToggleButton? more = More;
         bool leavingMore = !hasItems && more != null && (more.IsChecked == true || more.IsKeyboardFocusWithin);
         Control? focusTarget = null;
@@ -861,7 +865,7 @@ public sealed class ActionToolBarPanel : StackPanel
         for (int i = 0; i < items.Length; i++)
         {
             if (!_overflowed[i]) continue;
-            if (single >= 0) return width + moreWidth;
+            if (single >= 0 || owner.AllowSingleOverflow) return width + moreWidth;
             single = i;
         }
         if (single < 0) return width;

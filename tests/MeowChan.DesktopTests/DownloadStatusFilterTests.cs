@@ -224,7 +224,7 @@ public sealed class DownloadStatusFilterTests
             RadioButton waitingRow = fixture.Find<RadioButton>("DownloadStatusFilterWaiting");
             RadioButton problemsRow = fixture.Find<RadioButton>("DownloadStatusFilterProblems");
             Control searchBar = fixture.Find<Control>("DownloadSearchBar");
-            MenuItem copy = fixture.Window.CopyListUrlsMenuItem;
+            Button copy = fixture.Find<Button>("CopyListUrlsButton");
             TabControl tabs = fixture.Find<TabControl>("DownloadsTabs");
 
             // Empty session hides the status filter button.
@@ -276,7 +276,7 @@ public sealed class DownloadStatusFilterTests
             // Clicking Problems filters to the exact problem rows without opening the text search bar.
             Click(fixture, problemsRow);
             string expectedProblemsLabel = Texts.T("downloads.statusFilter.chip", Texts.T("downloads.statusFilter.problems"), 2);
-            string expectedProblemsCopy = Texts.T("downloads.copyResultUrls", 3);
+            string expectedProblemsCopy = Texts.T("downloads.copyResultUrls", 2);
             await WaitUntilAsync(() => window.VisibleThreads.Count == 2 && window.VisibleBoards.Count == 1
                 && AutomationProperties.GetName(problemsRow) == expectedProblemsLabel
                 && AutomationProperties.GetName(copy) == expectedProblemsCopy);

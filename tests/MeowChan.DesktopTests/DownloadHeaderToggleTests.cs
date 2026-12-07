@@ -118,10 +118,8 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         menu.ShowAt(menuButton);
         MenuItem lastResults = Assert.Single(menu.Items.OfType<MenuItem>(), item =>
             AutomationProperties.GetAutomationId(item) == "DownloadsLastAdmissionResults");
-        Assert.False(lastResults.IsEnabled);
-        Assert.True(ToolTip.GetShowOnDisabled(lastResults));
-        Assert.Equal(Texts.T("downloads.noSessionResults"), ToolTip.GetTip(lastResults));
-        Assert.Equal(ToolTip.GetTip(lastResults), AutomationProperties.GetHelpText(lastResults));
+        Assert.False(lastResults.IsVisible);
+        Assert.Single(menu.Items.OfType<Separator>(), separator => separator.IsVisible);
         MenuItem archiveOnce = Assert.Single(menu.Items.OfType<MenuItem>(), item =>
             AutomationProperties.GetAutomationId(item) == "DownloadsArchiveThreadOnce");
         Assert.Equal(Texts.T("downloads.archiveOnce.menu"), archiveOnce.Header);
@@ -183,7 +181,8 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Assert.True(field.IsEffectivelyVisible);
 
         menu.ShowAt(menuButton);
-        Assert.True(lastResults.IsEnabled);
+        Assert.True(lastResults.IsVisible && lastResults.IsEnabled);
+        Assert.Equal(2, menu.Items.OfType<Separator>().Count(separator => separator.IsVisible));
         Assert.Null(ToolTip.GetTip(lastResults));
         lastResults.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         menu.Hide();
@@ -346,7 +345,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         string activeFilter = AutomationProperties.GetName(filter) ?? string.Empty;
         Assert.Contains(Texts.Count("media.filters.countName", 1), activeFilter);
         Assert.Contains(Texts.T("downloads.statusFilter.problems"), activeFilter);
-        Assert.Equal(Texts.T("downloads.copyResultUrls", 0), AutomationProperties.GetName(fixture.Window.CopyListUrlsMenuItem));
+        Assert.Equal(Texts.T("downloads.copyResultUrls", 0), AutomationProperties.GetName(fixture.Find<Button>("CopyListUrlsButton")));
 
         Press(fixture, fixture.Window, new KeyGesture(Key.Enter));
         Assert.True(flyout.IsOpen);
@@ -625,9 +624,8 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         fixture.ShowRows([], []);
         window.FocusDownloadSearch();
         fixture.Layout();
-        MenuItem copy = fixture.Window.CopyListUrlsMenuItem;
+        Button copy = fixture.Find<Button>("CopyListUrlsButton");
         Assert.True(copy.IsVisible);
-        Assert.Contains(copy, Assert.IsType<MenuFlyout>(fixture.Find<Button>("DownloadsIntakeMenuButton").Flyout).ItemsSource!.OfType<MenuItem>());
         Assert.False(copy.IsEnabled);
 
         var clipboard = window.Clipboard!;
@@ -660,7 +658,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     {
         MainWindow window = fixture.Window;
         ActionToolBar toolbar = fixture.Find<ActionToolBar>("WorkspaceListActions");
-        MenuItem copy = fixture.Window.CopyListUrlsMenuItem;
+        Button copy = fixture.Find<Button>("CopyListUrlsButton");
         Assert.False(copy.IsVisible);
         Button intake = fixture.Find<Button>("DownloadsIntakeMenuButton");
         MenuFlyout menu = Assert.IsType<MenuFlyout>(intake.Flyout);
@@ -696,14 +694,13 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
                 {
                     tabs.SelectedItem = fixture.Find<TabItem>(tab);
                     fixture.Layout();
-                    Assert.DoesNotContain(copy, toolbar.DirectHost!.Children);
-                    Assert.DoesNotContain(copy, toolbar.OverflowHost!.Children);
-                    Assert.Same(copy, Assert.Single(menu.ItemsSource!.OfType<MenuItem>(), item => item == copy));
-                    Assert.False(toolbar.More!.IsVisible);
+                    bool overflow = toolbar.OverflowHost!.Children.Contains(copy);
+                    Assert.Equal(!overflow, toolbar.DirectHost!.Children.Contains(copy));
+                    Assert.Equal(overflow, toolbar.More!.IsVisible);
                     Assert.Contains(fixture.Find<Button>("DetailsToggleButton"), toolbar.DirectHost.Children);
                     Assert.Same(command, copy.Command);
                     Assert.Equal(resultLabel, AutomationProperties.GetName(copy));
-                    Assert.Equal("CopyListUrlsMenuItem", AutomationProperties.GetAutomationId(copy));
+                    Assert.Equal("CopyListUrlsButton", AutomationProperties.GetAutomationId(copy));
                     Assert.Contains(Texts.T(scope), AutomationProperties.GetHelpText(copy));
                     Assert.Contains("F8", AutomationProperties.GetHelpText(copy));
                     Assert.Equal(AutomationProperties.GetHelpText(copy), ToolTip.GetTip(copy));
@@ -714,12 +711,8 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
                     Assert.Equal(expected, await clipboard.TryGetTextAsync());
 
                     await clipboard.SetTextAsync("");
-                    Click(fixture, intake);
-                    Assert.True(menu.IsOpen && copy.IsEffectivelyVisible);
-                    Assert.True(copy.Focus(NavigationMethod.Tab));
-                    Press(fixture, TopLevel.GetTopLevel(copy)!, new KeyGesture(Key.Enter));
+                    PressCopy();
                     Assert.Equal(expected, await clipboard.TryGetTextAsync());
-                    Assert.False(menu.IsOpen);
                     output.WriteLine($"{mode} {tab} {window.ClientSize.Width} DIP, bar {toolbar.Bounds.Width} DIP");
                 }
             }
@@ -739,19 +732,25 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
                 && window.VisibleBoards.Count == 2 && AutomationProperties.GetName(copy) == Texts.T("downloads.copyListUrls", 2),
                 "the full active thread list");
             await clipboard.SetTextAsync("");
-            Click(fixture, intake);
-            Assert.True(copy.Focus(NavigationMethod.Tab));
-            Press(fixture, TopLevel.GetTopLevel(copy)!, new KeyGesture(Key.Enter));
+            PressCopy();
             Assert.Equal(string.Join(Environment.NewLine, threads.Select(thread => thread.Snapshot.Url)), await clipboard.TryGetTextAsync());
         }
         finally { ShortcutService.Publish(original); }
+
+        void PressCopy()
+        {
+            if (toolbar.OverflowHost!.Children.Contains(copy)) Click(fixture, toolbar.More!);
+            Assert.True(copy.IsEffectivelyVisible && copy.Focus(NavigationMethod.Tab));
+            Press(fixture, TopLevel.GetTopLevel(copy)!, new KeyGesture(Key.Enter));
+            Assert.NotEqual(true, toolbar.More!.IsChecked);
+        }
     }, mode);
 
     [Fact]
     public void CopyListUrlsStaysInPlaceDisabledAndNamesWhyWhenTheSearchLeavesNoUrl() => RunWithGrid(async fixture =>
     {
         MainWindow window = fixture.Window;
-        MenuItem copy = fixture.Window.CopyListUrlsMenuItem;
+        Button copy = fixture.Find<Button>("CopyListUrlsButton");
         fixture.ShowRows([Thread(1), Thread(2)], []);
         window.FocusDownloadSearch();
         fixture.Find<TextBox>("DownloadSearchInput").Text = "no such thread";
@@ -774,38 +773,54 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     [InlineData("Barebones", "de", "Listen-URLs kopieren (2)")]
     [InlineData("Simple", "de", "Listen-URLs kopieren (2)")]
     [InlineData("Advanced", "ru", "Копировать URL списка (2)")]
-    public void LocalizedCopyListUrlsFitsTheIntakeMenuAndStaysThereWithOlderToolbarPreferences(string mode, string language, string label) =>
+    public void CopyListUrlsSitsLeftOfColumnsAndMovesAloneIntoOverflowAt800Dip(string mode, string language, string label) =>
         RunWithGrid(async fixture =>
     {
         MainWindow window = fixture.Window;
         ActionToolBar toolbar = fixture.Find<ActionToolBar>("WorkspaceListActions");
-        MenuItem copy = fixture.Window.CopyListUrlsMenuItem;
+        Button copy = fixture.Find<Button>("CopyListUrlsButton");
+        Button columns = fixture.Find<Button>("DownloadsColumnsButton");
+        Button details = fixture.Find<Button>("DetailsToggleButton");
         DesktopThreadEntry[] threads = [Thread(1), Thread(2), Thread(5, ""), Thread(6, " ")];
         fixture.ShowThreads(threads);
-        fixture.Select(1);
-        fixture.CallWindow("OpenWorkspaceDetails");
 
-        Button intake = fixture.Find<Button>("DownloadsIntakeMenuButton");
-        MenuFlyout menu = Assert.IsType<MenuFlyout>(intake.Flyout);
-        foreach (int width in new[] { 800, 1280, 1920, 800 })
-        {
-            BooruReviewTestPlatform.Resize(window, width);
-            fixture.Layout();
-            Assert.False(toolbar.More!.IsVisible);
-            Assert.True(intake.Focus(NavigationMethod.Tab));
-            Press(fixture, window, new KeyGesture(Key.Space));
-            Assert.True(menu.IsOpen);
-            await BooruTestSupport.WaitAsync(() => copy.IsEffectivelyVisible, "copy action in the intake menu");
-            Assert.True(copy.Focus(NavigationMethod.Tab));
-            Assert.Equal(label, AutomationProperties.GetName(copy));
-            TextBlock caption = Assert.Single(copy.GetVisualDescendants().OfType<TextBlock>(),
-                text => text.IsEffectivelyVisible && text.Text == label);
-            Assert.InRange(caption.TextLayout.WidthIncludingTrailingWhitespace, 1, caption.Bounds.Width + 1);
-            Assert.False(Assert.Single(caption.TextLayout.TextLines).HasCollapsed);
-            Press(fixture, TopLevel.GetTopLevel(copy)!, new KeyGesture(Key.Escape));
-            Assert.False(menu.IsOpen);
-            await BooruTestSupport.WaitAsync(() => intake.IsKeyboardFocusWithin, "focus returns to the intake menu button");
-        }
+        BooruReviewTestPlatform.Resize(window, 1280);
+        fixture.Layout();
+        Assert.Equal(new[] { copy, columns, details }, toolbar.DirectHost!.Children.TakeLast(3));
+        Assert.True(copy.Bounds.Right <= columns.Bounds.Left && columns.Bounds.Right <= details.Bounds.Left);
+        Assert.Equal(toolbar.DirectHost.Bounds.Width, details.Bounds.Right, precision: 1);
+        Assert.False(toolbar.More!.IsVisible);
+        Assert.Equal(label, AutomationProperties.GetName(copy));
+        var intake = Assert.IsType<MenuFlyout>(fixture.Find<Button>("DownloadsIntakeMenuButton").Flyout);
+        Assert.DoesNotContain(intake.Items.OfType<MenuItem>(), item => CommandBindings.ActionId(item) == "watch.copy-all-links");
+
+        // Constrain the list slot independently of font metrics and the widths of its tabs.
+        toolbar.MaxWidth = Math.Ceiling(toolbar.MeasureMinimumInlineWidth()) + 2;
+        BooruReviewTestPlatform.Resize(window, 800);
+        fixture.Layout();
+        Assert.Equal(800, window.ClientSize.Width);
+        Assert.Same(copy, Assert.Single(toolbar.OverflowHost!.Children));
+        Assert.DoesNotContain(copy, toolbar.DirectHost.Children);
+        Assert.Equal(new[] { columns, details }, toolbar.DirectHost.Children.TakeLast(2));
+        Assert.True(columns.Bounds.Right <= details.Bounds.Left);
+        Assert.True(toolbar.More.IsEffectivelyVisible && toolbar.More.Focus(NavigationMethod.Tab));
+        Assert.Equal(ActionToolBar.OverflowAccessibleName(1), AutomationProperties.GetName(toolbar.More));
+        Press(fixture, window, new KeyGesture(Key.Space));
+        await BooruTestSupport.WaitAsync(() => copy.IsEffectivelyVisible && copy.IsKeyboardFocusWithin, "copy action in the list overflow");
+        TextBlock caption = Assert.Single(copy.GetVisualDescendants().OfType<TextBlock>(),
+            text => text.IsEffectivelyVisible && text.Text == label);
+        Assert.InRange(caption.TextLayout.WidthIncludingTrailingWhitespace, 1, caption.Bounds.Width + 1);
+        Assert.False(Assert.Single(caption.TextLayout.TextLines).HasCollapsed);
+        Press(fixture, TopLevel.GetTopLevel(copy)!, new KeyGesture(Key.Escape));
+        Assert.NotEqual(true, toolbar.More.IsChecked);
+        Assert.True(toolbar.More.IsKeyboardFocusWithin);
+
+        toolbar.MaxWidth = double.PositiveInfinity;
+        BooruReviewTestPlatform.Resize(window, 1280);
+        fixture.Layout();
+        Assert.Equal(new[] { copy, columns, details }, toolbar.DirectHost.Children.TakeLast(3));
+        Assert.Empty(toolbar.OverflowHost.Children);
+        Assert.False(toolbar.More.IsVisible);
 
         ToolbarLayoutSet original = ToolbarCustomization.Current;
         try
@@ -813,14 +828,9 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             ToolbarCustomization.Load(original.With("WorkspaceListActions", new ToolbarLayout(ToolbarLabels.Icons,
                 ["downloads.toolbar.copy-urls"],
                 [new ToolbarItemChoice("downloads.toolbar.copy-urls", ToolbarPlacement.Bar, true)])).Format());
-            foreach (int width in new[] { 800, 1280, 1920, 800 })
-            {
-                BooruReviewTestPlatform.Resize(window, width);
-                fixture.Layout();
-                Assert.DoesNotContain(copy, toolbar.DirectHost!.Children);
-                Assert.Contains(copy, menu.ItemsSource!.OfType<MenuItem>());
-                Assert.Equal(label, AutomationProperties.GetName(copy));
-            }
+            fixture.Layout();
+            Assert.Equal(new[] { copy, columns, details }, toolbar.DirectHost.Children.TakeLast(3));
+            Assert.Equal(label, AutomationProperties.GetName(copy));
         }
         finally { ToolbarCustomization.Load(original.Format()); }
     }, mode, language);
@@ -891,7 +901,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             {
                 BooruReviewTestPlatform.Resize(fixture.Window, width);
                 fixture.Layout();
-                Assert.False(toolbar.More!.IsVisible);
+                Assert.Equal(toolbar.OverflowHost!.Children.Any(item => item.IsVisible), toolbar.More!.IsVisible);
                 Assert.Contains(columns, toolbar.DirectHost!.Children);
                 Assert.Same(details, toolbar.DirectHost.Children[^1]);
                 Assert.True(columns.Bounds.Right <= details.Bounds.Left);
