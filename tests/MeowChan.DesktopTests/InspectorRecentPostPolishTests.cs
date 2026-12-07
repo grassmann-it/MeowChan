@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -40,46 +41,69 @@ public sealed class InspectorRecentPostPolishTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    [Fact]
-    public void QuotePreviewOpensUpwardWithTabularHeaderAndWorkspaceMetrics() => BooruComponentDispatcher.Run(() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void QuotePreviewKeepsAGapAndDoesNotTakeThePointer(bool anchorAtTop) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        InspectorQuotePreview preview = new();
-
-        Assert.Equal(PlacementMode.Top, preview.Popup.Placement);
-        Assert.Equal(-WorkspaceMetrics.Space4, preview.Popup.VerticalOffset);
-
-        Border card = Assert.IsType<Border>(preview.Popup.Child);
-        Assert.Equal(new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8), card.Padding);
-
-        StackPanel stack = Assert.IsType<StackPanel>(card.Child);
-        Assert.Equal(WorkspaceMetrics.Space4, stack.Spacing);
-
-        TextBlock header = Assert.IsType<TextBlock>(stack.Children[0]);
-        Assert.Contains("workspace-meta", header.Classes);
-        Assert.Contains("tnum", header.Classes);
-
-        Border target = new() { Width = 120, Height = 24 };
+        MiniReaderQuotePreview preview = new();
+        Border target = new()
+        {
+            Width = 120, Height = 24, Background = Brushes.Transparent,
+            VerticalAlignment = anchorAtTop ? VerticalAlignment.Top : VerticalAlignment.Bottom
+        };
         Window window = new()
         {
-            Width = 400,
-            Height = 300,
-            Content = new Grid { Children = { target, preview.Popup } }
+            Width = 400, Height = 300,
+            Content = new Grid { Children = { target, preview } }
         };
         try
         {
             window.Show();
-            Dispatcher.UIThread.RunJobs();
-            preview.Show(target, new Rect(0, 0, 40, 16), ">>4244 · 12:00", "Quoted post body");
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+            Rect area = new(0, 0, 40, 16);
+            Rect anchor = area.TransformToAABB(target.TransformToVisual(window)!.Value);
+            window.MouseMove(anchor.Center);
+            ContextGestures.Settle(window);
+            int opened = 0;
+            preview.Opened += (_, _) => opened++;
+            preview.Request(target, area, TimeSpan.Zero, 3,
+                _ => Task.FromResult<MiniReaderQuoteContent?>(new("No. 4244 · 12:00", "Quoted post body")));
+            ContextGestures.Settle(window);
+
+            Border card = Assert.IsType<Border>(preview.Child);
+            Assert.Equal(new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8), card.Padding);
+            Grid content = Assert.IsType<Grid>(card.Child);
+            Assert.Equal(WorkspaceMetrics.Space4, content.RowSpacing);
+            TextBlock header = Assert.IsType<TextBlock>(content.Children[0]);
+            Assert.Contains("workspace-meta", header.Classes);
+            Assert.Contains("tnum", header.Classes);
+            TextBlock body = Assert.IsType<TextBlock>(content.Children[2]);
+            Assert.Equal(3, body.MaxLines);
+            Assert.Equal("Quoted post body", body.Text);
+            OverlayPopupHost host = Assert.IsType<OverlayPopupHost>(card.FindAncestorOfType<OverlayPopupHost>());
+            Assert.False(preview.IsHitTestVisible);
+            Assert.False(host.IsHitTestVisible);
+            Assert.True(preview.IsUsingOverlayLayer);
+            Rect bounds = WorkspaceToolTipTests.Bounds(host, window);
+            Assert.True(anchorAtTop ? bounds.Top >= anchor.Bottom + 6 : bounds.Bottom <= anchor.Top - 6, $"{bounds} / {anchor}");
+            Assert.True(new Rect(window.ClientSize).Contains(bounds));
+            window.InvalidateArrange();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            ContextGestures.Settle(window);
+            window.MouseMove(anchor.Center + new Vector(1, 0));
+            ContextGestures.Settle(window);
+            Assert.True(target.IsPointerOver);
             Assert.True(preview.IsOpen);
-            Assert.Equal(PlacementMode.Top, preview.Popup.Placement);
-            preview.Hide();
+            Assert.Equal(1, opened);
+
+            window.MouseMove(bounds.Center);
+            ContextGestures.Settle(window);
             Assert.False(preview.IsOpen);
         }
-        finally
-        {
-            window.Close();
-        }
+        finally { window.Close(); }
     });
 
     [Fact]

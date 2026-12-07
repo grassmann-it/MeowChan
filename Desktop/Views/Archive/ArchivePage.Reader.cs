@@ -35,7 +35,7 @@ public partial class ArchivePage
         if (_urlTextExportBusy) return true; // Never route URLtext dismissal into HTML state.
         // Escape inside the media sidebar only leaves it (R8): the focus goes back to the selected post, before any reader-wide dismissal. Whether the
         // sidebar is on is a stored layout choice that the × button, the View menu and Primary+Shift+M change; Escape never switches it off (RD-01).
-        if (!_ended && !IsReaderDialogOpen && IsMediaSidebarSource(source))
+        if (!_ended && !IsReaderDialogOpen && !SidebarQuotePreview.IsOpen && IsMediaSidebarSource(source))
         {
             if (_mediaSidebar?.InvalidateTagEditor() != true) FocusSelectedPostOrList();
             return true;
@@ -49,7 +49,7 @@ public partial class ArchivePage
         }
         // Shell tunnel reaches this before local handlers. Keep modal priority above
         // this strictly source-scoped dismissal; never treat Find as a global Escape.
-        if (!_ended && IsQuotePreviewOpen)
+        if (!_ended && (IsQuotePreviewOpen || SidebarQuotePreview.IsOpen))
         {
             CloseQuotePreview();
             return true;
@@ -1044,7 +1044,7 @@ public partial class ArchivePage
         if (!_largeReader || IsReaderDialogOpen) return;
         if (SuppressReaderActionArrows(e)) return;
         // An open quote preview is dismissed first: Escape must not also close the reader.
-        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && IsQuotePreviewOpen)
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && (IsQuotePreviewOpen || SidebarQuotePreview.IsOpen))
         {
             e.Handled = true;
             CloseQuotePreview();

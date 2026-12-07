@@ -1076,6 +1076,7 @@ public partial class ArchivePage
         if (_sidebarPostDetail is not { Content: ContentControl content } detail) return;
         if (!ReferenceEquals(content.Content, post))
         {
+            SidebarQuotePreview.Hide();
             content.Content = post;
             if (!samePost) detail.Offset = default;
         }
@@ -1098,6 +1099,7 @@ public partial class ArchivePage
     private void ClearSidebarPostDetail()
     {
         if (_sidebarPostDetail is not { IsVisible: true, Content: ContentControl content } detail) return;
+        SidebarQuotePreview.Hide();
         detail.IsVisible = false;
         content.Content = null;
     }

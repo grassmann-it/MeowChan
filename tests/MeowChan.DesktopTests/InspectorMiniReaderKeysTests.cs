@@ -374,48 +374,104 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     });
 
     [Fact]
-    public void QuoteAndReplyLinksOpenPostsInlineAndEscapeFoldsTheQuotedPostFirst() => RunAsync(async (window, downloads, recent) =>
+    public void InlineQuotePreviewsMissingPostsAndSavedImagesAndJumpsOnClick() => RunAsync(async (window, downloads, recent) =>
     {
         Border panel = downloads.Find<Border>("WorkspaceInspector");
         await OpenByKeyboardAsync(window, downloads, recent, panel);
-        Press(window, Key.Down);
-        Press(window, Key.Down);
-        Press(window, Key.Down);
+        Assert.True(recent.TryRevealPost("103"));
+        downloads.Layout();
         ListBoxItem quoting = Row(recent, "103");
-        Assert.True(quoting.IsFocused);
-        Press(window, Key.Space);
-        Border nested = Part<Border>(quoting, "RecentPostNested");
-        Assert.True(Details(quoting).IsEffectivelyVisible);
-        Assert.False(nested.IsVisible);
-
-        // The click on >>102 in the opened reply opens 102 compactly, right there, with the reader's body and its own header.
         ReaderBodyTextBlock body = Part<ReaderBodyTextBlock>(quoting, "RecentPostText");
-        ArchiveQuoteRow quote = body.Document!.Segments.Select(segment => segment.Quote).Single(row => row != null)!;
-        body.RaiseEvent(new ReaderQuoteInvokedEventArgs(ReaderBodyTextBlock.QuoteInvokedEvent, quote));
-        await UntilAsync(downloads, () => nested.IsVisible, "the quoted post inside the reply");
-        Assert.Contains("Two images", Part<ReaderBodyTextBlock>(quoting, "RecentPostNestedText").Document!.Text);
-        Assert.Equal("102", recent.NestedPostId);
-        Assert.Equal("103", recent.NestedHostId);
+        var preview = downloads.Find<MiniReaderQuotePreview>("InspectorQuotePreview");
+        TextBlock Text(string name) => preview.Child!.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Name == name);
+        Point QuotePoint(string id)
+        {
+            downloads.Layout();
+            ReaderBodySegment segment = Assert.Single(body.Document!.Segments, item => item.Quote?.Quote.Target?.PostId == id);
+            Point point = body.TextLayout.HitTestTextRange(segment.Start, segment.Length).First(rect => rect.Width > 2).Center
+                + new Vector(body.Padding.Left, body.Padding.Top);
+            Assert.Same(segment, body.QuoteAt(point));
+            return body.TranslatePoint(point, window)!.Value;
+        }
+
+        Point missing = QuotePoint("999");
+        window.MouseMove(missing);
+        downloads.Layout();
+        Assert.True(preview.IsPending);
+        Assert.False(preview.IsOpen);
+        Assert.Null(ToolTip.GetTip(body));
+        await UntilAsync(downloads, () => preview.IsOpen, "the missing post preview");
+        Assert.Equal(Texts.T("archive.quoteMissingPost"), Text("MiniReaderQuoteBody").Text);
+        Assert.False(preview.Media.ShowsMedium);
+
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int entered = 0;
+        Task<bool>[] held = Enumerable.Range(0, ThumbnailDecodeGate.InspectorPostMediaSlots).Select(_ => recent.PreviewGate.RunAsync(
+            ThumbnailDecodePriority.Image, async () =>
+            {
+                Interlocked.Increment(ref entered);
+                await release.Task;
+                return true;
+            }, CancellationToken.None)).ToArray();
+        Point image = QuotePoint("102");
+        try
+        {
+            await UntilAsync(downloads, () => Volatile.Read(ref entered) == held.Length, "all the inspector decode slots");
+            window.MouseMove(image);
+            downloads.Layout();
+            Assert.True(preview.IsPending);
+            Assert.False(preview.IsOpen);
+            await UntilAsync(downloads, () => preview.IsOpen && preview.Media.ShowsMedium, "the quoted post and its loading frame");
+            Assert.Same(body, preview.PlacementTarget);
+            Assert.Null(preview.Media.Shown);
+            Assert.Equal(3, Text("MiniReaderQuoteBody").MaxLines);
+            Assert.Equal("Two images\nsecond line\nthird line…", Text("MiniReaderQuoteBody").Text);
+            Assert.Contains("102", Text("MiniReaderQuoteHeader").Text);
+            Assert.Contains("Quote author", Text("MiniReaderQuoteHeader").Text);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await Task.WhenAll(held);
+        }
+        await UntilAsync(downloads, () => preview.Media.Shown != null, "the quoted image decoded through the inspector gate");
+        Assert.Equal(Texts.T("reader.sidebar.position", 1, 2), preview.Media.CountLabel);
+
+        window.MouseDown(image, MouseButton.Left);
+        window.MouseUp(image, MouseButton.Left);
+        await UntilAsync(downloads, () => recent.OpenPostId == "102", "the jump to the quoted post");
+        Assert.Equal("102", Assert.IsType<InspectorRecentPost>(recent.SelectedItem).Id);
+        Assert.False(preview.IsOpen);
+        Assert.Null(preview.Media.Shown);
         Assert.True(panel.IsVisible);
 
-        // The same quote again closes it; Esc folds the quoted post before the reply and the reply before the panel.
-        body.RaiseEvent(new ReaderQuoteInvokedEventArgs(ReaderBodyTextBlock.QuoteInvokedEvent, quote));
-        await UntilAsync(downloads, () => !nested.IsVisible, "the quoted post closed by the same quote");
-        body.RaiseEvent(new ReaderQuoteInvokedEventArgs(ReaderBodyTextBlock.QuoteInvokedEvent, quote));
-        await UntilAsync(downloads, () => nested.IsVisible, "the quoted post opened again");
-        quoting.Focus();
-        Press(window, Key.Escape);
-        Assert.False(nested.IsVisible);
-        Assert.True(Details(quoting).IsVisible);
-        Press(window, Key.Escape);
-        Assert.False(Details(quoting).IsVisible);
-        Assert.True(panel.IsVisible);
+        Assert.DoesNotContain(recent.Items.OfType<InspectorRecentPost>(), post => post.Id == "100");
+        Assert.True(recent.TryRevealPost("103"));
+        downloads.Layout();
+        quoting = Row(recent, "103");
+        body = Part<ReaderBodyTextBlock>(quoting, "RecentPostText");
+        Point outside = QuotePoint("100");
+        window.MouseMove(outside);
+        window.MouseDown(outside, MouseButton.Left);
+        window.MouseUp(outside, MouseButton.Left);
+        await UntilAsync(downloads, () => downloads.Find<ContentControl>("ReaderHost").IsVisible
+            && window.ArchivePage.FindControl<ListBox>("ArchivePosts")!.SelectedItem is ArchivePostRow { Id: "100" },
+            "the quote outside the recent list opening in the Reader");
+    }, configure: config =>
+    {
+        config.InspectorPostLimit = 5;
+        config.ReaderPreviewDelayMs = 400;
+        config.ReaderPreviewLines = 3;
+    }, extraQuoteCases: true);
 
-        // 102 lists who answers it; the entry opens that answer inside 102, and Tab walks through the buttons of the opened reply.
-        Press(window, Key.Down);
+    [Fact]
+    public void ReplyLinksOpenCompactPostsAndKeepTheirKeyboardStops() => RunAsync(async (window, downloads, recent) =>
+    {
+        Border panel = downloads.Find<Border>("WorkspaceInspector");
+        await OpenByKeyboardAsync(window, downloads, recent, panel);
+        Assert.True(recent.TryRevealPost("102"));
+        downloads.Layout();
         ListBoxItem answered = Row(recent, "102");
-        Assert.True(answered.IsFocused);
-        Press(window, Key.Space);
         WrapPanel replies = Part<WrapPanel>(answered, "RecentPostReplies");
         await UntilAsync(downloads, () => replies.IsVisible, "the replies of the opened post");
         Button entry = replies.Children.OfType<Button>().Single();
@@ -443,6 +499,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(answered.IsFocused);
 
         Assert.Equal(3, downloads.Find<TabControl>("InspectorPreviewTabs").Items.OfType<TabItem>().Count(tab => tab.IsVisible));
+        Press(window, Key.Escape);
+        Assert.False(shown.IsVisible);
+        Assert.True(Details(answered).IsVisible);
+        Press(window, Key.Escape);
+        Assert.False(Details(answered).IsVisible);
+        Assert.True(panel.IsVisible);
     });
 
     [Fact]
@@ -706,7 +768,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     // The newest reply is first in the list: 105, 104, 103, 102, 101.
     private static Task RunAsync(Func<MainWindow, DownloadWindowFixture, InspectorRecentPostList, Task> exercise,
         bool videoOnNewestPost = false, Action<Config>? configure = null, bool mixedPost = false,
-        bool openingHasMedia = false, bool twoThreads = false)
+        bool openingHasMedia = false, bool twoThreads = false, bool extraQuoteCases = false)
     {
         BooruComponentDispatcher.Run(async () =>
         {
@@ -736,11 +798,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 CapturedPost[] posts =
                 [
                     new("43", 43, PostFieldPresence.All, posted, Html: "Opening post", Attachments: openingHasMedia ? [f] : null),
+                    .. (extraQuoteCases ? new[] { new CapturedPost("100", 100, PostFieldPresence.All, posted, Html: "Earlier reply") } : []),
                     new("101", 101, PostFieldPresence.All, posted.AddMinutes(1), Html: "Second reply"),
-                    new("102", 102, PostFieldPresence.All, posted.AddMinutes(2), Html: "Two images", Attachments: [a, b]),
+                    new("102", 102, PostFieldPresence.All, posted.AddMinutes(2), Author: "Quote author",
+                        Html: extraQuoteCases ? "Two images<br>second line<br>third line<br>fourth line" : "Two images", Attachments: [a, b]),
                     // MR-05: the third reply quotes the second image post (102), so 102 has one answer.
                     new("103", 103, PostFieldPresence.All, posted.AddMinutes(3),
-                        Html: "Third reply <a href=\"#p102\" class=\"quotelink\">&gt;&gt;102</a>"),
+                        Html: "Third reply <a href=\"#p102\" class=\"quotelink\">&gt;&gt;102</a>"
+                            + (extraQuoteCases ? " and <a href=\"#p999\" class=\"quotelink\">&gt;&gt;999</a> and "
+                                + "<a href=\"#p100\" class=\"quotelink\">&gt;&gt;100</a>" : "")),
                     new("104", 104, PostFieldPresence.All, posted.AddMinutes(4), Html: "Three images", Attachments: [c, d, e]),
                     new("105", 105, PostFieldPresence.All, posted.AddMinutes(5), Html: "One image", Attachments: openingHasMedia ? null : [f])
                 ];

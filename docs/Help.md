@@ -1921,19 +1921,17 @@ A click on the head of a reply opens or folds it. A click on one of its images
 opens the gallery at that image. Rows carry no tooltip; screen readers read the
 keys and the full date of a reply as its help text.
 
-**Quotes inside an opened reply.** A click on a `>>N` in an opened reply opens the
-quoted post of the same thread compactly inside that reply, below its text, with
-its own header and the first lines of its text; the same quote again closes it.
-Resting the pointer on a `>>N` shows a small preview of the quoted post (the delay
-and size are the reader's own quote-preview settings). A quote that has no captured
-post stays inactive; a quote into another thread, a post a filter hides and a quote
-inside the compact post itself open the reader instead. Below the text, **Replies**
-lists the posts that answer the opened reply as `>>N` buttons (oldest first, then
-"+n more"); each opens that answer inside the reply the same way. Esc folds the
-quoted post first, then the reply. The number of lines of a quoted post and of
-listed answers are settings of the details panel (**Lines of a quoted post** 2–20,
-default 6; **Replies listed per post** 4–48, default 12). The answers need the
-complete thread, which is read once and shared with the Media tab.
+**Quotes inside an opened reply.** Click a `>>N` reference to jump to the quoted
+post in the list. A captured post outside the list opens in the Reader. Resting
+the pointer on a reference shows the post's header, saved thumbnail and a text
+excerpt. The card reports missing posts. The preview uses the Reader's quote
+delay and line limit in both Downloads and the Reader media sidebar. Below the
+text, **Replies** lists the posts that answer the opened reply as `>>N` buttons
+(oldest first, then "+n more"). Click a button to open the answer compactly.
+Esc closes the hover preview or folds the compact answer before folding the reply.
+The details panel settings are **Lines of a quoted post** (2–20, default 6) for the
+compact answer and **Replies listed per post** (4–48, default 12). The answers need
+the complete thread, which is read once and shared with the Media tab.
 
 **Deutsch:** **Details anzeigen** öffnet die Leiste des in Downloads ausgewählten
 Threads. Wird sie per Tastatur geöffnet, springt der Fokus in **Letzte Posts**,
@@ -1950,21 +1948,19 @@ einem offenen Post zuerst zu **Im Reader öffnen** und dann zu den Tabs, nie zu
 ein Klick auf ein Bild öffnet die Galerie bei diesem Bild. Zeilen zeigen keinen
 Tooltip; Screenreader lesen die Tasten und das volle Datum als Hilfetext.
 
-**Zitate im offenen Post.** Ein Klick auf ein `>>N` in einem offenen Post klappt den
-zitierten Post desselben Threads kompakt darin auf, unter dem Text, mit eigener
-Kopfzeile und den ersten Zeilen seines Textes; dasselbe Zitat noch einmal schließt
-ihn. Ruht der Zeiger auf einem `>>N`, erscheint eine kleine Vorschau des zitierten
-Posts (Verzögerung und Größe sind die Zitat-Vorschau-Einstellungen des Readers).
-Ein Zitat ohne erfassten Post bleibt ohne Wirkung; ein Zitat in einen anderen
-Thread, ein per Filter verborgener Post und ein Zitat im kompakten Post selbst
-öffnen den Reader. Unter dem Text listet **Antworten** die Posts, die den offenen
-Post zitieren, als `>>N`-Schaltflächen (älteste zuerst, danach „+n weitere“); jede
-öffnet diese Antwort auf dieselbe Weise im Post. **Esc** klappt zuerst den
-zitierten Post zu, dann den Post. Die Zeilenzahl eines zitierten Posts und die
-Zahl der aufgelisteten Antworten sind Einstellungen der Details-Leiste (**Zeilen
-eines zitierten Posts** 2–20, Standard 6; **Antworten pro Post in der Liste**
-4–48, Standard 12). Die Antworten brauchen den vollständigen Thread, der einmal
-gelesen und mit dem Medien-Tab geteilt wird.
+**Zitate im offenen Post.** Ein Klick auf einen `>>N`-Verweis springt zum
+zitierten Post in der Liste. Ein erfasster Post außerhalb der Liste öffnet sich
+im Reader. Ruht der Zeiger auf dem Verweis, zeigt die Vorschau Kopfzeile,
+gespeichertes Vorschaubild und Textauszug. Sie weist auf fehlende Posts hin.
+Verzögerung und Zeilenzahl folgen in Downloads und in der Medienseitenleiste
+den Vorschau-Einstellungen des Readers. Unter dem Text listet **Antworten**
+die Posts, die den offenen Post zitieren, als `>>N`-Schaltflächen (älteste zuerst,
+danach „+n weitere“). Ein Klick öffnet die Antwort kompakt. **Esc** schließt
+die Hover-Vorschau oder klappt die kompakte Antwort vor dem offenen Post zu.
+In der Details-Leiste gelten **Zeilen eines zitierten Posts** (2–20, Standard 6)
+für die kompakte Antwort und **Antworten pro Post in der Liste** (4–48, Standard
+12). Die Antworten brauchen den vollständigen Thread, der einmal gelesen und
+mit dem Medien-Tab geteilt wird.
 
 ### Header tagline and help notes
 
@@ -2173,8 +2169,8 @@ range 30–70%). **←/→** on the divider change its share by two percentage p
 In the post list, **↑/↓**, **Home** and **End** select a post. **←/→** switch
 media and **Space** opens the gallery at the current medium, including videos.
 In the stacked layout, **Space** first opens a closed post. **Enter** or a
-double-click opens the post in the Reader. Click a `>>` quote to unfold it inline
-and use **Replies** to see who answered. **Esc** first closes an inline quote.
+double-click opens the post in the Reader. Click a `>>` quote to jump to its post
+and use **Replies** to see who answered. **Esc** first closes a displayed preview or compact answer.
 In the stacked layout, the next **Esc** closes the open post. **Esc** closes
 Details once no inner step remains. In the **Media** grid, **Enter** jumps to
 the selected file’s post when the split layout is available. Double-click
@@ -2219,8 +2215,8 @@ In der Postliste wechseln **↑/↓**, **Pos1** und **Ende** den Post. **←/→
 das Medium, und **Leertaste** öffnet die Galerie beim aktuellen Medium, auch bei
 Videos. Im gestapelten Aufbau öffnet **Leertaste** zuerst einen geschlossenen Post.
 **Enter** oder Doppelklick öffnet den Post im Reader. Ein Klick auf ein `>>`-Zitat
-blendet es direkt ein. **Antworten** zeigt, wer darauf geantwortet hat. **Esc**
-schließt zuerst ein eingeblendetes Zitat. Im gestapelten Aufbau schließt das nächste
+springt zum zitierten Post. **Antworten** zeigt, wer darauf geantwortet hat. **Esc**
+schließt zuerst eine Vorschau oder eine kompakte Antwort. Im gestapelten Aufbau schließt das nächste
 **Esc** den geöffneten Post. Sind diese Schritte erledigt, schließt **Esc** die
 Details. Im Raster unter **Medien** springt **Enter** zum Post der ausgewählten
 Datei, wenn der geteilte Leseaufbau verfügbar ist. Ein Doppelklick öffnet die Galerie.

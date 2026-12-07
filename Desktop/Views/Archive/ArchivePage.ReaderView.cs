@@ -105,7 +105,11 @@ public partial class ArchivePage
         RegisterViewOption("reader.view.media-only", () => _readerView.MediaOnly, () => _readerView.MediaOnly = !_readerView.MediaOnly);
         // The popover of the toolbar's gear; the command stays so that a key bound to it opens the popover too.
         RegisterViewOption("reader.quick-settings", null, OpenReaderQuickSettings);
-        _readerView.Changed += (_, _) => RequestProjectionRebuild();
+        _readerView.Changed += (_, _) =>
+        {
+            SidebarQuotePreview.Hide();
+            RequestProjectionRebuild();
+        };
         _readerView.Changed += (_, _) => RefreshReaderSettings();
         // On the pane itself, so the shortcuts work in the embedded and in the detached reader.
         // A user may bind a view option to a letter; tunnel it before ListBox type-ahead,
