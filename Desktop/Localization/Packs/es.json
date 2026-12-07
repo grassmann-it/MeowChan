@@ -6337,6 +6337,8 @@
     "settings.reader.mediaSidebarWidth.hint": "También cambia al arrastrar el divisor en el lector.",
     "settings.reader.mediaSidebarMinimumWidth": "Ocultar la barra lateral de medios por debajo de este ancho del lector (px)",
     "settings.reader.mediaSidebarMinimumWidth.hint": "Un lector más estrecho muestra solo las publicaciones; la barra vuelve en cuanto vuelve a ser lo bastante ancho.",
+    "settings.reader.contentMinimumWidth": "Ancho mínimo del área de publicaciones (DIP)",
+    "settings.reader.contentMinimumWidth.hint": "Limita cuánto puedes ensanchar el panel lateral de medios para dejar espacio al encabezado y a la barra de herramientas del lector.",
     "status.strip.rates": "{0} {1} · {2} {3}",
     "status.statisticsUnavailable": "Las estadísticas estarán disponibles en cuanto se restaure la sesión.",
     "folderSource.media.source": "Carpetas",

@@ -6221,6 +6221,8 @@
     "settings.reader.mediaSidebarWidth.hint": "在阅读器中拖动分隔线也会改变它。",
     "settings.reader.mediaSidebarMinimumWidth": "阅读器宽度小于此值时隐藏媒体侧栏（像素）",
     "settings.reader.mediaSidebarMinimumWidth.hint": "阅读器较窄时只显示帖子；宽度再次足够时侧栏会恢复。",
+    "settings.reader.contentMinimumWidth": "帖子区域的最小宽度（DIP）",
+    "settings.reader.contentMinimumWidth.hint": "限制媒体侧栏可以拉宽的程度，以便为阅读器的标题栏和工具栏留出空间。",
     "status.strip.rates": "{0} {1} · {2} {3}",
     "status.statisticsUnavailable": "会话恢复后即可查看统计信息。",
     "folderSource.media.source": "文件夹",

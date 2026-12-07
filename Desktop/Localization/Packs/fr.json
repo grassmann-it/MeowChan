@@ -6337,6 +6337,8 @@
     "settings.reader.mediaSidebarWidth.hint": "Faire glisser le séparateur dans le lecteur la modifie aussi.",
     "settings.reader.mediaSidebarMinimumWidth": "Masquer le panneau des médias sous cette largeur du lecteur (px)",
     "settings.reader.mediaSidebarMinimumWidth.hint": "Un lecteur plus étroit n’affiche que les messages ; le panneau revient dès qu’il est de nouveau assez large.",
+    "settings.reader.contentMinimumWidth": "Largeur minimale de la zone des messages (DIP)",
+    "settings.reader.contentMinimumWidth.hint": "Limite la largeur du panneau latéral des médias afin de laisser de la place à l’en-tête et à la barre d’outils du lecteur.",
     "status.strip.rates": "{0} {1} · {2} {3}",
     "status.statisticsUnavailable": "Les statistiques seront disponibles dès que la session aura été restaurée.",
     "folderSource.media.source": "Dossiers",

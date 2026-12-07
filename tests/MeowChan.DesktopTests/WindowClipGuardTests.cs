@@ -3,6 +3,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Logging;
@@ -280,6 +282,159 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 output.WriteLine(row);
             });
             if (findings.Count == before) output.WriteLine($"| {page} | {state} | {width} | {language} | — | OK | 0 |");
+        }
+    }, timeout: CaseDeadline);
+
+    [Fact]
+    public void EmbeddedReaderRefitsAtEveryMediaSplitterStep() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        ToolbarLayoutSet originalLayouts = ToolbarCustomization.Current;
+        try
+        {
+            await WithSeededShellAsync(1920, "en", async (window, thread, _) =>
+            {
+                Click(Find<Button>(window, "ArchiveNavigationButton"));
+                ArchivePage archive = window.ArchivePage;
+                archive.ArchiveLayoutPreference = "List";
+                ListBox threads = Find<ListBox>(archive, "ArchiveThreads");
+                await BooruTestSupport.WaitAsync(() => !archive.IsBusy && threads.Items.Count > 0, "the populated archive list");
+                await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline);
+                await archive.MediaLoadTask.WaitAsync(Deadline);
+                Find<TabControl>(archive, "ArchiveContentTabs").SelectedIndex = 0;
+                ListBox archivePosts = Find<ListBox>(archive, "ArchivePosts");
+                await BooruTestSupport.WaitAsync(() => archivePosts.Items.Count > 0, "the archived posts");
+                archivePosts.SelectedIndex = 0;
+
+                // Include optional thread tools so the compact toolbar also runs out of room.
+                const string barName = "ReaderToolbar";
+                ToolbarLayout toolbarLayout = new(ToolbarLabels.Text, [],
+                    [new("reader.toolbar.thread-day", ToolbarPlacement.Bar, true),
+                    new("reader.toolbar.thread-info", ToolbarPlacement.Bar, true),
+                    new("reader.toolbar.tags", ToolbarPlacement.Bar, true),
+                    new("reader.toolbar.thread-favorite", ToolbarPlacement.Bar, true),
+                    new("reader.toolbar.export", ToolbarPlacement.Bar, true)]);
+                ToolbarCustomization.Load(ToolbarCustomization.Current.With(barName, toolbarLayout).Format());
+                archive.ApplyToolbarLayouts();
+
+                const int startWidth = 320, endWidth = 900, steps = 10;
+                const int minimum = ReaderDisplayPreferences.ContentWidthMinimum;
+                double gap = ReaderMediaSidebarRules.Gaps(largeReader: false) + ReaderMediaSidebarRules.SplitterWidth;
+                Grid pane = Find<Grid>(archive, "ArchiveReaderPane");
+                pane.Width = endWidth + minimum + gap;
+                archive.ApplyReaderMediaPreferences(archive.ReaderMedia with
+                {
+                    Sidebar = true, SidebarAlways = true, SidebarRight = true, SidebarWidth = startWidth,
+                    ContentMinimumWidth = minimum
+                });
+                Layout(window);
+                Assert.True(archive.IsMediaSidebarShown && archive.IsMediaSidebarInArchiveView);
+                ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(archive.MediaSidebar);
+                GridSplitter splitter = Assert.Single(pane.Children.OfType<GridSplitter>());
+                Border posts = Find<Border>(archive, "ArchiveReaderContent");
+                HeaderBar header = Find<HeaderBar>(archive, "ReaderHeaderBar");
+                ActionToolBar bar = Find<ActionToolBar>(archive, barName);
+                ActionToolBarPanel inline = Assert.IsType<ActionToolBarPanel>(bar.DirectHost);
+                ToggleButton more = Assert.IsType<ToggleButton>(bar.More);
+                Panel menu = Assert.IsAssignableFrom<Panel>(bar.OverflowHost);
+                Button fullscreen = Find<Button>(archive, "ArchiveReaderFullscreen");
+                SidebarToggleGroup switches = Find<SidebarToggleGroup>(archive, "ReaderSidebarToggles");
+                ToggleButton threadsToggle = Find<ToggleButton>(archive, "ArchiveThreadListToggle");
+                ToggleButton mediaToggle = Find<ToggleButton>(archive, "ReaderMediaSidebarToggle");
+                double windowWidth = window.ClientSize.Width;
+                CheckToolbar(startWidth);
+                Control[] initiallyInline = inline.Children.Where(item => item.IsEffectivelyVisible).ToArray();
+
+                Point start = splitter.TranslatePoint(new Rect(splitter.Bounds.Size).Center, window)!.Value;
+                Point end = new(start.X - (endWidth - startWidth), start.Y);
+                window.MouseDown(start, MouseButton.Left);
+                try
+                {
+                    for (int step = 1; step <= steps; step++)
+                    {
+                        double delta = (endWidth - startWidth) * step / (double)steps;
+                        window.MouseMove(new Point(start.X - delta, start.Y), RawInputModifiers.LeftMouseButton);
+                        Layout(window);
+                        CheckToolbar(startWidth + delta);
+                    }
+
+                    // Continuing the same drag past the limit leaves the posts their full minimum width.
+                    window.MouseMove(new Point(end.X - 100, end.Y), RawInputModifiers.LeftMouseButton);
+                    Layout(window);
+                    CheckToolbar(endWidth);
+                    Assert.Equal(minimum, posts.Bounds.Width, precision: 1);
+                }
+                finally { window.MouseUp(end, MouseButton.Left); }
+
+                Assert.Equal(endWidth, archive.ReaderMedia.SidebarWidth);
+                Assert.True(more.IsEffectivelyVisible);
+                Control[] moved = menu.Children.Where(item => item.IsVisible && initiallyInline.Contains(item)).ToArray();
+                Assert.NotEmpty(moved);
+                ContextGestures.Click(more);
+                try
+                {
+                    Assert.True(more.IsChecked);
+                    Assert.All(moved, item => Assert.True(item.IsEffectivelyVisible && item.Bounds.Width > 0, item.Name));
+                }
+                finally { more.IsChecked = false; }
+
+                const int widerMinimum = minimum + 80;
+                archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { ContentMinimumWidth = widerMinimum });
+                Layout(window);
+                CheckToolbar(endWidth - 80);
+                Assert.Equal(widerMinimum, posts.Bounds.Width, precision: 1);
+                archive.ToggleMediaSidebar();
+                Layout(window);
+                Assert.False(sidebar.IsVisible);
+                CheckToolbar(0);
+                Assert.Contains(moved, item => inline.Children.Contains(item));
+                archive.ToggleMediaSidebar();
+                Layout(window);
+                CheckToolbar(endWidth - 80);
+
+                void CheckToolbar(double expectedSidebarWidth)
+                {
+                    Assert.Equal(windowWidth, window.ClientSize.Width);
+                    Assert.Equal(pane.Width, pane.Bounds.Width, precision: 1);
+                    if (expectedSidebarWidth > 0)
+                    {
+                        Assert.True(sidebar.IsEffectivelyVisible);
+                        Assert.Equal(expectedSidebarWidth, sidebar.Bounds.Width, precision: 1);
+                        Assert.Equal(pane.Bounds.Width, posts.Bounds.Width + gap + sidebar.Bounds.Width, precision: 1);
+                    }
+                    Assert.Equal(posts.Bounds.Width, header.Bounds.Width, precision: 1);
+                    Assert.Equal(posts.Bounds.Width, bar.Bounds.Width, precision: 1);
+                    Assert.InRange(bar.LabelDecisionWidth, inline.Bounds.Width - 1, inline.Bounds.Width + 1);
+                    Assert.Same(switches, inline.Children[^1]);
+                    Assert.Same(fullscreen, inline.Children[^2]);
+                    Assert.True(threadsToggle.IsEffectivelyVisible && mediaToggle.IsEffectivelyVisible);
+                    Assert.All(bar.GeneratedItems.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item)),
+                        item => Assert.NotEqual(inline.Children.Contains(item), menu.Children.Contains(item)));
+                    Assert.Equal(menu.Children.Count(item => item.IsVisible), bar.OverflowCount);
+                    Assert.Equal(bar.OverflowCount > 0, more.IsEffectivelyVisible);
+
+                    Rect[] row = inline.Children.Append(more).Where(item => item.IsEffectivelyVisible)
+                        .Select(BoundsInPosts).OrderBy(bounds => bounds.Left).ToArray();
+                    Assert.All(row, bounds =>
+                    {
+                        Assert.True(bounds.Width > 0);
+                        Assert.InRange(bounds.Left, -1, posts.Bounds.Width);
+                        Assert.InRange(bounds.Right, bounds.Left, posts.Bounds.Width + 1);
+                    });
+                    foreach ((Rect left, Rect right) in row.Zip(row.Skip(1)))
+                        Assert.True(left.Right <= right.Left + 1, $"{left} overlaps {right} at {expectedSidebarWidth} DIP");
+                    Assert.Equal(posts.Bounds.Width, BoundsInPosts(switches).Right, precision: 1);
+                }
+
+                Rect BoundsInPosts(Control item) => new(item.TranslatePoint(default, posts)!.Value, item.Bounds.Size);
+            }, withPostLinks: true);
+        }
+        finally
+        {
+            ToolbarCustomization.Load(originalLayouts.Format());
+            Texts.Initialize();
+            Texts.SetLanguage(previousLanguage);
         }
     }, timeout: CaseDeadline);
 

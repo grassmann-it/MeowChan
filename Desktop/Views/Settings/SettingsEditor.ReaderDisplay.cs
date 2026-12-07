@@ -35,6 +35,8 @@ public partial class SettingsEditor
     public int ReaderMediaSidebarWidthMaximum => Config.ReaderMediaSidebarWidthMaximum;
     public int ReaderMediaSidebarMinimumWidthMinimum => Config.ReaderMediaSidebarMinimumWidthMinimum;
     public int ReaderMediaSidebarMinimumWidthMaximum => Config.ReaderMediaSidebarMinimumWidthMaximum;
+    public int ReaderContentMinimumWidthMinimum => ReaderDisplayPreferences.ContentWidthMinimum;
+    public int ReaderContentMinimumWidthMaximum => ReaderDisplayPreferences.ContentWidthMaximum;
     public int ReaderInlineVideoMaxPlayersMinimum => Config.ReaderInlineVideoMaxPlayersMinimum;
     public int ReaderInlineVideoMaxPlayersMaximum => Config.ReaderInlineVideoMaxPlayersMaximum;
     public int ReaderInlineVideoMaxFileMiBMinimum => Config.ReaderInlineVideoMaxFileMiBMinimum;
@@ -264,6 +266,12 @@ public partial class SettingsEditor
     public string ReaderMediaSidebarMinimumWidthLabel => Texts.T("settings.reader.mediaSidebarMinimumWidth");
     public string ReaderMediaSidebarMinimumWidthHint => Texts.T("settings.reader.mediaSidebarMinimumWidth.hint") + " " + Texts.T("settings.reader.range", Config.ReaderMediaSidebarMinimumWidthMinimum, Config.ReaderMediaSidebarMinimumWidthMaximum);
     public string ReaderMediaSidebarMinimumWidthHelp => FieldHelp(nameof(ReaderMediaSidebarMinimumWidthInput), ReaderMediaSidebarMinimumWidthHint);
+
+    private decimal? _readerContentMinimumWidth;
+    public decimal? ReaderContentMinimumWidth { get => _readerContentMinimumWidth; set => SetField(ref _readerContentMinimumWidth, value, nameof(ReaderContentMinimumWidth)); }
+    public string ReaderContentMinimumWidthLabel => Texts.T("settings.reader.contentMinimumWidth");
+    public string ReaderContentMinimumWidthHint => Texts.T("settings.reader.contentMinimumWidth.hint") + " " + Texts.T("settings.reader.range", ReaderContentMinimumWidthMinimum, ReaderContentMinimumWidthMaximum);
+    public string ReaderContentMinimumWidthHelp => FieldHelp(nameof(ReaderContentMinimumWidthInput), ReaderContentMinimumWidthHint);
     // "Clicking a medium" (R10, merged with the old inline video switch): the sidebar, the post (videos play, images expand) or the gallery.
     private SettingsChoice? _selectedReaderMediaClick;
     public SettingsChoice? SelectedReaderMediaClick
@@ -519,6 +527,8 @@ public partial class SettingsEditor
         ResetNumber(ReaderMediaSidebarWidthInput, ReaderMediaSidebarWidth.Value);
         ReaderMediaSidebarMinimumWidth = config.ReaderMediaSidebarMinimumWidth;
         ResetNumber(ReaderMediaSidebarMinimumWidthInput, ReaderMediaSidebarMinimumWidth.Value);
+        ReaderContentMinimumWidth = config.ReaderContentMinimumWidth;
+        ResetNumber(ReaderContentMinimumWidthInput, ReaderContentMinimumWidth.Value);
         RefreshMediaClickChoices(ReaderMediaClickRules.ToKey(config.EffectiveReaderMediaClick));
         ReaderInlineVideoAutoplayMuted = config.ReaderInlineVideoAutoplayMuted;
         ReaderKeepImagesExpanded = config.ReaderKeepImagesExpanded;
@@ -588,6 +598,7 @@ public partial class SettingsEditor
             MediaSidebarInfoMaximumShareMinimum, MediaSidebarInfoMaximumShareMaximum);
         candidate.ReaderMediaSidebarWidth = GetInteger(ReaderMediaSidebarWidth, ReaderMediaSidebarWidthLabel, Config.ReaderMediaSidebarWidthMinimum, Config.ReaderMediaSidebarWidthMaximum);
         candidate.ReaderMediaSidebarMinimumWidth = GetInteger(ReaderMediaSidebarMinimumWidth, ReaderMediaSidebarMinimumWidthLabel, Config.ReaderMediaSidebarMinimumWidthMinimum, Config.ReaderMediaSidebarMinimumWidthMaximum);
+        candidate.ReaderContentMinimumWidth = GetInteger(ReaderContentMinimumWidth, ReaderContentMinimumWidthLabel, ReaderContentMinimumWidthMinimum, ReaderContentMinimumWidthMaximum);
         candidate.ChooseReaderMediaClick(ReaderMediaClickRules.FromKey(SelectedReaderMediaClick?.Value ?? ReaderMediaClickRules.ToKey(_config.EffectiveReaderMediaClick)));
         candidate.ReaderInlineVideoAutoplayMuted = ReaderInlineVideoAutoplayMuted;
         candidate.ReaderKeepImagesExpanded = ReaderKeepImagesExpanded;
@@ -663,6 +674,7 @@ public partial class SettingsEditor
             MediaSidebarInfoMaximumShareMinimum, MediaSidebarInfoMaximumShareMaximum, true);
         yield return (ReaderMediaSidebarWidthInput, ReaderMediaSidebarWidth, ReaderMediaSidebarWidthLabel, string.Empty, Config.ReaderMediaSidebarWidthMinimum, Config.ReaderMediaSidebarWidthMaximum, true);
         yield return (ReaderMediaSidebarMinimumWidthInput, ReaderMediaSidebarMinimumWidth, ReaderMediaSidebarMinimumWidthLabel, string.Empty, Config.ReaderMediaSidebarMinimumWidthMinimum, Config.ReaderMediaSidebarMinimumWidthMaximum, true);
+        yield return (ReaderContentMinimumWidthInput, ReaderContentMinimumWidth, ReaderContentMinimumWidthLabel, string.Empty, ReaderContentMinimumWidthMinimum, ReaderContentMinimumWidthMaximum, true);
         yield return (ReaderInlineVideoMaxPlayersInput, ReaderInlineVideoMaxPlayers, ReaderInlineVideoMaxPlayersLabel, string.Empty, Config.ReaderInlineVideoMaxPlayersMinimum, Config.ReaderInlineVideoMaxPlayersMaximum, true);
         yield return (ReaderInlineVideoMaxFileMiBInput, ReaderInlineVideoMaxFileMiB, ReaderInlineVideoMaxFileMiBLabel, string.Empty, Config.ReaderInlineVideoMaxFileMiBMinimum, Config.ReaderInlineVideoMaxFileMiBMaximum, true);
         yield return (SidebarPreviewMaximumPixelsInput, SidebarPreviewMaximumMegapixels, SidebarPreviewMaximumPixelsLabel, "MP",
@@ -783,6 +795,10 @@ public partial class SettingsEditor
                     ReaderMediaSidebarMinimumWidth = _config.ReaderMediaSidebarMinimumWidth;
                     ResetNumber(ReaderMediaSidebarMinimumWidthInput, _config.ReaderMediaSidebarMinimumWidth);
                     break;
+                case SettingsFieldId.ReaderContentMinimumWidth:
+                    ReaderContentMinimumWidth = _config.ReaderContentMinimumWidth;
+                    ResetNumber(ReaderContentMinimumWidthInput, _config.ReaderContentMinimumWidth);
+                    break;
                 case SettingsFieldId.ReaderMediaClick:
                     RefreshMediaClickChoices(ReaderMediaClickRules.ToKey(_config.EffectiveReaderMediaClick));
                     break;
@@ -881,6 +897,7 @@ public partial class SettingsEditor
         nameof(MediaSidebarInfoMaximumShareLabel), nameof(MediaSidebarInfoMaximumShareHint), nameof(MediaSidebarInfoMaximumShareHelp),
         nameof(ReaderMediaSidebarWidthLabel), nameof(ReaderMediaSidebarWidthHint), nameof(ReaderMediaSidebarWidthHelp),
         nameof(ReaderMediaSidebarMinimumWidthLabel), nameof(ReaderMediaSidebarMinimumWidthHint), nameof(ReaderMediaSidebarMinimumWidthHelp),
+        nameof(ReaderContentMinimumWidthLabel), nameof(ReaderContentMinimumWidthHint), nameof(ReaderContentMinimumWidthHelp),
         nameof(ReaderMediaClickLabel), nameof(ReaderMediaClickHint),
         nameof(ReaderInlineVideoAutoplayMutedLabel), nameof(ReaderInlineVideoAutoplayMutedHint),
         nameof(ReaderKeepImagesExpandedLabel), nameof(ReaderKeepImagesExpandedHint),
@@ -926,6 +943,7 @@ public partial class SettingsEditor
         nameof(MediaSidebarInfoMaximumShareHelp),
         nameof(ReaderMediaSidebarWidthHelp),
         nameof(ReaderMediaSidebarMinimumWidthHelp),
+        nameof(ReaderContentMinimumWidthHelp),
         nameof(ReaderInlineVideoMaxPlayersHelp),
         nameof(ReaderInlineVideoMaxFileMiBHelp),
         nameof(SidebarPreviewMaximumPixelsHelp),

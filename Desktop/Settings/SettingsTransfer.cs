@@ -611,6 +611,7 @@ public static class SettingsTransfer
             ArchiveThreadListHidden = source.ArchiveThreadListHidden,
             ReaderMediaSidebar = source.ReaderMediaSidebar,
             ReaderMediaSidebarMinimumWidth = source.ReaderMediaSidebarMinimumWidth,
+            ReaderContentMinimumWidth = source.ReaderContentMinimumWidth,
             ReaderMediaSidebarScope = source.ReaderMediaSidebarScope,
             MediaSidebarAutoHide = source.MediaSidebarAutoHide,
             MediaSidebarFacts = source.MediaSidebarFacts,

@@ -1038,6 +1038,7 @@ namespace MeowChan
         internal const int ReaderMediaSidebarMinimumWidthDefault = ReaderDisplayPreferences.MediaSidebarReaderWidthDefault;
         internal const int ReaderMediaSidebarMinimumWidthMinimum = ReaderDisplayPreferences.MediaSidebarReaderWidthMinimum;
         internal const int ReaderMediaSidebarMinimumWidthMaximum = ReaderDisplayPreferences.MediaSidebarReaderWidthMaximum;
+        public int ReaderContentMinimumWidth { get; set; } = ReaderDisplayPreferences.ContentWidthMinimum;
         // Inline video in the reader (R10): off unless chosen; then a click or Enter plays a video in its post or in the media sidebar.
         // Autoplay (muted) is a second opt-in. The number of live players and the largest file played inline are limits.
         // Since 15.11.2026 this is the merged setting "Open media in the post" (videos play, images expand there): the choice "Post" of
@@ -1512,6 +1513,7 @@ namespace MeowChan
             ReaderFocusedPostTopPaddingPercent = Math.Clamp(ReaderFocusedPostTopPaddingPercent, ReaderFocusedPostTopPaddingPercentMinimum, ReaderFocusedPostTopPaddingPercentMaximum);
             ReaderMediaSidebarWidth = Math.Clamp(ReaderMediaSidebarWidth, ReaderMediaSidebarWidthMinimum, ReaderMediaSidebarWidthMaximum);
             ReaderMediaSidebarMinimumWidth = Math.Clamp(ReaderMediaSidebarMinimumWidth, ReaderMediaSidebarMinimumWidthMinimum, ReaderMediaSidebarMinimumWidthMaximum);
+            ReaderContentMinimumWidth = Math.Clamp(ReaderContentMinimumWidth, ReaderDisplayPreferences.ContentWidthMinimum, ReaderDisplayPreferences.ContentWidthMaximum);
             ReaderInlineVideoMaxPlayers = Math.Clamp(ReaderInlineVideoMaxPlayers, ReaderInlineVideoMaxPlayersMinimum, ReaderInlineVideoMaxPlayersMaximum);
             ReaderInlineVideoMaxFileMiB = Math.Clamp(ReaderInlineVideoMaxFileMiB, ReaderInlineVideoMaxFileMiBMinimum, ReaderInlineVideoMaxFileMiBMaximum);
             ReaderMediaStripLimit = Math.Clamp(ReaderMediaStripLimit, ReaderMediaStripLimitMinimum, ReaderMediaStripLimitMaximum);
@@ -2660,6 +2662,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(ReaderMediaSidebarWidth), "ReaderMediaSidebarWidth is outside its supported range.");
             if (ReaderMediaSidebarMinimumWidth is < ReaderMediaSidebarMinimumWidthMinimum or > ReaderMediaSidebarMinimumWidthMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ReaderMediaSidebarMinimumWidth), "ReaderMediaSidebarMinimumWidth is outside its supported range.");
+            if (ReaderContentMinimumWidth is < ReaderDisplayPreferences.ContentWidthMinimum or > ReaderDisplayPreferences.ContentWidthMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ReaderContentMinimumWidth), "ReaderContentMinimumWidth is outside its supported range.");
             if (ReaderInlineVideoMaxPlayers is < ReaderInlineVideoMaxPlayersMinimum or > ReaderInlineVideoMaxPlayersMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ReaderInlineVideoMaxPlayers), "ReaderInlineVideoMaxPlayers is outside its supported range.");
             if (ReaderInlineVideoMaxFileMiB is < ReaderInlineVideoMaxFileMiBMinimum or > ReaderInlineVideoMaxFileMiBMaximum)
@@ -3184,6 +3188,7 @@ namespace MeowChan
                 MediaSidebarInfoMaximumShare = MediaSidebarInfoMaximumShare,
                 ReaderMediaSidebarWidth = ReaderMediaSidebarWidth,
                 ReaderMediaSidebarMinimumWidth = ReaderMediaSidebarMinimumWidth,
+                ReaderContentMinimumWidth = ReaderContentMinimumWidth,
                 ReaderInlineVideo = ReaderInlineVideo,
                 ReaderMediaClick = ReaderMediaClick,
                 ReaderInlineVideoAutoplayMuted = ReaderInlineVideoAutoplayMuted,
@@ -3675,6 +3680,7 @@ namespace MeowChan
             MediaSidebarInfoMaximumShare = source.MediaSidebarInfoMaximumShare;
             ReaderMediaSidebarWidth = source.ReaderMediaSidebarWidth;
             ReaderMediaSidebarMinimumWidth = source.ReaderMediaSidebarMinimumWidth;
+            ReaderContentMinimumWidth = source.ReaderContentMinimumWidth;
             ReaderInlineVideo = source.ReaderInlineVideo;
             ReaderMediaClick = source.ReaderMediaClick;
             ReaderInlineVideoAutoplayMuted = source.ReaderInlineVideoAutoplayMuted;
@@ -4120,6 +4126,7 @@ namespace MeowChan
             MediaSidebarInfoMaximumShare = source.MediaSidebarInfoMaximumShare;
             ReaderMediaSidebarWidth = source.ReaderMediaSidebarWidth;
             ReaderMediaSidebarMinimumWidth = source.ReaderMediaSidebarMinimumWidth;
+            ReaderContentMinimumWidth = source.ReaderContentMinimumWidth;
             ReaderInlineVideo = source.ReaderInlineVideo;
             ReaderMediaClick = source.ReaderMediaClick;
             ReaderInlineVideoAutoplayMuted = source.ReaderInlineVideoAutoplayMuted;

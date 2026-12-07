@@ -37,7 +37,7 @@ internal static partial class ReaderMediaSidebarRules
     /// <summary>A medium that is not ready after this long shows its placeholder (a warm cache answers well before).</summary>
     internal const int PlaceholderDelayMs = 100;
     /// <summary>The posts keep at least this width beside the sidebar.</summary>
-    internal const double PostsMinimumWidth = 480;
+    internal const double PostsMinimumWidth = ReaderDisplayPreferences.ContentWidthMinimum;
     internal const double SplitterWidth = 6;
     internal const double MaximumReaderWidthFraction = 0.55;
     private const double WidthHysteresis = 32;
@@ -90,7 +90,7 @@ internal static partial class ReaderMediaSidebarRules
     /// <summary>The threshold with hysteresis, bounded by the combined minimum width of posts, sidebar and splitter.</summary>
     internal static double MinimumReaderWidth(ReaderMediaPreferences media, bool? currentlyCollapsed = null, double gaps = 0)
     {
-        double minimum = PostsMinimumWidth + SplitterWidth + gaps + ReaderDisplayPreferences.MediaSidebarWidthMinimum;
+        double minimum = media.ContentMinimumWidth + SplitterWidth + gaps + ReaderDisplayPreferences.MediaSidebarWidthMinimum;
         int configuredMinimum = Math.Clamp(media.SidebarMinimumReaderWidth, ReaderDisplayPreferences.MediaSidebarReaderWidthMinimum,
             ReaderDisplayPreferences.MediaSidebarReaderWidthMaximum);
         double nominal = Math.Max(minimum, Math.Min(configuredMinimum, ClampWidth(media.SidebarWidth) / MaximumReaderWidthFraction));
@@ -116,12 +116,14 @@ internal static partial class ReaderMediaSidebarRules
 
     /// <summary>The width the sidebar gets in a reader this wide: the setting, but never so wide that the posts drop below their minimum
     /// (<paramref name="gaps"/>: the room the archive view keeps beside the splitter).</summary>
-    internal static double EffectiveWidth(int configured, double readerWidth, double gaps = 0)
+    internal static double EffectiveWidth(int configured, double readerWidth, double gaps = 0, double postsMinimumWidth = PostsMinimumWidth) =>
+        Math.Min(ClampWidth(configured), MaximumWidth(readerWidth, gaps, postsMinimumWidth));
+
+    internal static double MaximumWidth(double readerWidth, double gaps, double postsMinimumWidth)
     {
-        double width = ClampWidth(configured);
-        if (!double.IsFinite(readerWidth) || readerWidth <= 0) return width;
-        double room = readerWidth - SplitterWidth - Math.Max(0, gaps) - PostsMinimumWidth;
-        return Math.Max(ReaderDisplayPreferences.MediaSidebarWidthMinimum, Math.Min(width, room));
+        if (!double.IsFinite(readerWidth) || readerWidth <= 0) return ReaderDisplayPreferences.MediaSidebarWidthMaximum;
+        double room = readerWidth - SplitterWidth - Math.Max(0, gaps) - postsMinimumWidth;
+        return Math.Clamp(room, ReaderDisplayPreferences.MediaSidebarWidthMinimum, ReaderDisplayPreferences.MediaSidebarWidthMaximum);
     }
 
     /// <summary>

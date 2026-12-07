@@ -921,7 +921,8 @@
                     <Button x:Name="ReaderUnreadReturn" desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.toolbar.unread-return" IsVisible="False" Click="OnReaderUnreadReturnClick" />
                     <Button x:Name="ArchiveHistoryBack" desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.toolbar.history-back" Click="OnHistoryBack" IsVisible="False" />
                     <Button x:Name="ArchiveHistoryForward" desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.toolbar.history-forward" Click="OnHistoryForward" IsVisible="False" />
-                    <Button x:Name="ArchiveReaderFullscreen" Classes="bar-flat icon-square" desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.toolbar.fullscreen" Click="OnReaderFullscreenClick" />
+                    <Button x:Name="ArchiveReaderFullscreen" Classes="bar-flat icon-square" desktop:ActionToolBar.Group="4"
+                            desktop:ActionToolBar.PanelSlot="Right" ursa:ToolBar.OverflowMode="Never" wv:WorkViewElement.Id="reader.toolbar.fullscreen" Click="OnReaderFullscreenClick" />
                     <controls:SidebarToggleGroup x:Name="ReaderSidebarToggles" desktop:ActionToolBar.Group="4"
                                                  desktop:ActionToolBar.PanelSlot="Right" ursa:ToolBar.OverflowMode="Never">
                         <ToggleButton x:Name="ArchiveThreadListToggle" wv:WorkViewElement.Id="reader.toolbar.thread-list" IsVisible="False" />
