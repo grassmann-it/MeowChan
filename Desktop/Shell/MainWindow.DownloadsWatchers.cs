@@ -67,6 +67,7 @@ public partial class MainWindow
         DownloadsWatcherFindingState.Local, DownloadsWatcherFindingState.Pending, DownloadsWatcherFindingState.Cancelled,
         DownloadsWatcherFindingState.Found, DownloadsWatcherFindingState.LocalUnavailable
     ];
+    private int? _downloadsWatcherMediaCount;
     private int _downloadsWatcherFindingsPage;
     private WatcherRow[] _downloadsWatcherRows = [];
     private WatcherRow? _downloadsWatcherRemovalTarget;
@@ -753,7 +754,8 @@ public partial class MainWindow
             _downloadsWatcherDetailsMenu?.Close();
             InspectorHeading.IsVisible = true;
             DownloadsWatcherHeading.IsVisible = false;
-            DownloadsWatcherInspector.IsVisible = false;
+            DownloadsWatcherInspector.IsVisible = DownloadsWatcherActions.IsVisible = InspectorPreviewHeader.IsVisible = false;
+            _downloadsWatcherMediaCount = null;
             InspectorEmptyState.IsVisible = true;
             ResetDownloadsWatcherFindingsVisit();
             SetDownloadsWatcherFindingRows([]);
@@ -763,7 +765,9 @@ public partial class MainWindow
         InspectorEmptyState.IsVisible = false;
         InspectorHeading.IsVisible = false;
         DownloadsWatcherHeading.IsVisible = true;
-        DownloadsWatcherInspector.IsVisible = true;
+        DownloadsWatcherInspector.IsVisible = DownloadsWatcherActions.IsVisible = InspectorPreviewHeader.IsVisible = true;
+        DownloadsWatcherInfoBody.IsVisible = ActiveInspectorTab == InspectorDetailTab.Info;
+        DownloadsWatcherResultsBody.IsVisible = !DownloadsWatcherInfoBody.IsVisible;
         RenderDownloadsWatcherDetails(selected, row);
     }
 
@@ -780,7 +784,8 @@ public partial class MainWindow
         DownloadsWatcherStatusChip.Classes.Set("workspace-status-warning", selected.State == DownloadsWatcherFilter.Paused);
         DownloadsWatcherStatusChip.Classes.Set("workspace-status-error", selected.State == DownloadsWatcherFilter.Blocked);
         string lastCheck = Texts.T("booru.ui.watcher.lastCheck", BooruText.Time(watcher.LastCheckedAt, "booru.ui.watcher.never"));
-        DownloadsWatcherTiming.Text = string.Join(" · ", new[] { selected.Source, lastCheck, selected.Next }.OfType<string>());
+        DownloadsWatcherSource.Text = selected.Source;
+        DownloadsWatcherTiming.Text = string.Join(" · ", new[] { lastCheck, selected.Next }.OfType<string>());
         string? contentProblem = DownloadsWatcherContentProblem();
         var accountState = GetWatcherAccountState(source.Services);
         string? account = BooruWatcherPresentation.AccountProblem(watcher, accountState.GrantProblem);
@@ -936,23 +941,36 @@ public partial class MainWindow
         bool current = IsDownloadsWatcherCurrent(target);
         bool loaded = current && HasDownloadsWatcherDetails(target);
         DownloadsWatcherFindings? findings = loaded ? _downloadsWatcherDetails?.Findings : null;
-        DownloadsWatcherFindingsHeading.Text = findings is null ? Texts.T("downloads.watcher.findings")
-            : Texts.T("downloads.watcher.findingsCount", findings.Hits);
+        bool media = ActiveInspectorTab == InspectorDetailTab.Media;
+        _downloadsWatcherMediaCount = findings?.Count(DownloadsWatcherFindingState.Local);
+        RefreshInspectorPreviewHeading();
+        DownloadsWatcherFindingsHeading.Text = media ? Texts.T("detail.mediaTab")
+            : findings is null ? Texts.T("downloads.watcher.findings") : Texts.T("downloads.watcher.findingsCount", findings.Hits);
         DownloadsWatcherCounts.Text = findings switch
         {
             null => Texts.T(loaded || !current ? "downloads.watcher.detailsUnavailable" : "downloads.watcher.detailsLoading"),
+            _ when media => _downloadsWatcherMediaCount == 0 ? Texts.T("detail.previewEmpty")
+                : Texts.T("downloads.watcher.count.Local", _downloadsWatcherMediaCount),
             { Hits: 0 } => Texts.T("downloads.watcher.noFindings"),
             _ => string.Join(" · ", DownloadsWatcherSummaryOrder.Where(state => findings.Count(state) > 0)
                 .Select(state => Texts.T("downloads.watcher.count." + state, findings.Count(state))))
         };
-        DownloadsWatcherFinding[] rows = RenderDownloadsWatcherVisit(target, findings, watcher);
+        DownloadsWatcherFinding[] rows;
+        if (media)
+        {
+            HideDownloadsWatcherVisitSummary();
+            rows = findings?.Rows.Where(row => row.State == DownloadsWatcherFindingState.Local).ToArray() ?? [];
+        }
+        else if (DownloadsWatcherResultsBody.IsVisible) rows = RenderDownloadsWatcherVisit(target, findings, watcher);
+        else rows = [];
         int total = rows.Length;
         int lastPage = Math.Max(0, (total - 1) / DownloadsWatcherFindingsPageSize);
         if (loaded) _downloadsWatcherFindingsPage = Math.Min(_downloadsWatcherFindingsPage, lastPage);
         int start = _downloadsWatcherFindingsPage * DownloadsWatcherFindingsPageSize;
         SetDownloadsWatcherFindingRows(rows.Skip(start).Take(DownloadsWatcherFindingsPageSize).ToArray());
         DownloadsWatcherFindingsPanel.IsVisible = total > 0 || DownloadsWatcherNoNewFindings.IsVisible;
-        DownloadsWatcherFindingsList.IsVisible = DownloadsWatcherOpenPost.IsVisible = total > 0;
+        DownloadsWatcherFindingsList.IsVisible = total > 0;
+        DownloadsWatcherOpenPost.IsVisible = total > 0 && !media;
         DownloadsWatcherFindingsPage.IsVisible = DownloadsWatcherFindingsPrevious.IsVisible
             = DownloadsWatcherFindingsNext.IsVisible = lastPage > 0;
         DownloadsWatcherFindingsPage.Text = Texts.T("downloads.watcher.findingsPage",
@@ -1322,7 +1340,7 @@ public partial class MainWindow
     {
         if (!CanUseDownloadsWatchers || e.Source is not Visual source
             || !source.GetSelfAndVisualAncestors().Any(ancestor => ReferenceEquals(ancestor, DownloadsWatcherList)
-                || ReferenceEquals(ancestor, DownloadsWatcherInspector))) return false;
+                || ReferenceEquals(ancestor, InspectorLayout))) return false;
         if (DownloadsMatches(e, "watch.check"))
         {
             WatcherRow? target = ItemActivation.ItemAt<WatcherRow>(e.Source, DownloadsWatcherList) ?? SelectedDownloadsWatcher;
@@ -1351,6 +1369,7 @@ public partial class MainWindow
         _downloadsWatcherFindingsPage = 0;
         DownloadsWatcherList.SelectedItem = target;
         ShowDownloadsWatcherDetails();
+        InspectorPreviewTabs.SelectedItem = InspectorPostTab;
         FocusDownloadsWatcherArrival(target);
         return true;
     }

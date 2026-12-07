@@ -233,7 +233,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
             Assert.Equal(page, window.SelectedPage);
         }
 
-        bool DetailsOpen() => Find<Control>(window, "WorkspaceInspector").IsEffectivelyVisible || window.DownloadsDock.Plan.IsBodyOpen;
+        bool DetailsOpen() => Find<Control>(window, "WorkspaceInspector").IsEffectivelyVisible;
     }
 
     private static async Task AuditBooruAsync(int width, Action<Window, string, string> audit)

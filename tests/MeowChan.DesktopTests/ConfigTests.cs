@@ -1114,8 +1114,11 @@ public sealed class ConfigTests
         config.InspectorExcerptLines = 9;
         Assert.Equal((70, 8), (config.InspectorSplitPostsPercent, config.InspectorExcerptLines));
         config.InspectorSplitMode = InspectorSplitMode.On;
-        config.InspectorPreviewStartup = InspectorPreviewStartup.Expanded;
-        config.GetLayoutProfile("Advanced").InspectorPreviewExpanded = true;
+        config.InspectorStartupTab = InspectorDetailTab.Media;
+        config.LastInspectorTab = InspectorDetailTab.Posts;
+        config.LastWatcherInspectorTab = InspectorDetailTab.Media;
+        Assert.Equal(InspectorDetailTab.Posts, config.Clone().LastInspectorTab);
+        Assert.Equal(InspectorDetailTab.Media, config.Clone().LastWatcherInspectorTab);
         config.GetLayoutProfile("Simple").InspectorSplitModeOverride = InspectorSplitMode.Off;
 
         SettingsImportResult transfer = SettingsTransfer.TryImport(SettingsTransfer.Export(config.Clone(), "1.2.0").ToJsonString());
@@ -1124,51 +1127,32 @@ public sealed class ConfigTests
         config.CopyFrom(imported);
         Assert.Equal((InspectorSplitMode.On, 70, 8), (imported.InspectorSplitMode, imported.InspectorSplitPostsPercent, imported.InspectorExcerptLines));
         Assert.Equal((InspectorSplitMode.On, 70, 8), (config.InspectorSplitMode, config.InspectorSplitPostsPercent, config.InspectorExcerptLines));
-        Assert.Equal(InspectorPreviewStartup.Expanded, imported.InspectorPreviewStartup);
-        Assert.Equal(InspectorPreviewStartup.Expanded, config.InspectorPreviewStartup);
-        Assert.True(imported.GetLayoutProfile("Advanced").InspectorPreviewExpanded);
-        Assert.False(imported.GetLayoutProfile("Simple").InspectorPreviewExpanded);
+        Assert.Equal(InspectorDetailTab.Media, imported.InspectorStartupTab);
+        Assert.Equal(InspectorDetailTab.Media, config.InspectorStartupTab);
+        Assert.Equal(InspectorDetailTab.Info, imported.LastInspectorTab);
+        Assert.Equal(InspectorDetailTab.Info, imported.LastWatcherInspectorTab);
         Assert.Equal(InspectorSplitMode.Off, imported.GetLayoutProfile("Simple").InspectorSplitModeOverride);
     }
 
-    [Fact]
-    public void DownloadsDockPreferencesSurviveCloneCopyAndPortableTransfer()
-    {
-        Config config = new();
-        Assert.Equal(ThreadPreviewPlacement.Auto, config.ThreadPreviewPlacement);
-        Assert.Equal(300, config.DownloadsPreviewDockHeight);
-        config.DownloadsPreviewDockHeight = 1;
-        Assert.Equal(160, config.DownloadsPreviewDockHeight);
-        config.DownloadsPreviewDockHeight = double.NaN;
-        Assert.Equal(300, config.DownloadsPreviewDockHeight);
-        config.DownloadsPreviewDockHeight = double.MaxValue;
-        Assert.Equal(4096, config.DownloadsPreviewDockHeight);
-
-        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
-        config.DownloadsPreviewDockHeight = 424;
-        SettingsImportResult transfer = SettingsTransfer.TryImport(SettingsTransfer.Export(config.Clone(), "1.2.0").ToJsonString());
-        Config imported = Assert.IsType<Config>(transfer.Settings);
-        Config copied = new();
-        copied.CopyFrom(imported);
-        Assert.Equal(ThreadPreviewPlacement.Bottom, copied.ThreadPreviewPlacement);
-        Assert.Equal(424, copied.DownloadsPreviewDockHeight);
-    }
-
     [Theory]
-    [InlineData(4, "Last", false, InspectorPreviewStartup.Expanded)]
-    [InlineData(4, "Last", true, InspectorPreviewStartup.Last)]
-    [InlineData(4, "Collapsed", false, InspectorPreviewStartup.Collapsed)]
-    [InlineData(4, "Expanded", false, InspectorPreviewStartup.Expanded)]
-    [InlineData(5, "Last", false, InspectorPreviewStartup.Last)]
-    public void PreviewDefaultsMigrateOnceAndKeepTheHeightForBottomPlacement(int revision, string startup,
-        bool wasExpanded, InspectorPreviewStartup expected)
+    [InlineData(4, "Collapsed", false)]
+    [InlineData(4, "Last", true)]
+    [InlineData(5, "Last", false)]
+    [InlineData(5, "Expanded", true)]
+    public void LegacyPreviewProfilesStartInInfoAndKeepTheirPlacement(int revision, string startup, bool wasExpanded)
     {
         using TempDirectory directory = new();
         File.WriteAllText(SettingsPath(directory), $$"""
             {
                 "PreferenceDefaultsRevision": {{revision}},
                 "WorkspaceMode": "Advanced",
-                "LayoutProfiles": { "Advanced": { "InspectorPreviewExpanded": {{(wasExpanded ? "true" : "false")}} } },
+                "LayoutProfiles": {
+                    "Advanced": {
+                        "InspectorPreviewExpanded": {{(wasExpanded ? "true" : "false")}},
+                        "InspectorShowsMedia": true,
+                        "InspectorSplitModeOverride": "Off"
+                    }
+                },
                 "InspectorPreviewStartup": "{{startup}}",
                 "InspectorHeaderPercent": 45,
                 "DownloadsPreviewDockHeight": 424,
@@ -1177,26 +1161,45 @@ public sealed class ConfigTests
             """);
 
         Config config = Config.LoadConfig(directory.Path);
-        Assert.Equal(Config.CurrentPreferenceDefaultsRevision, config.PreferenceDefaultsRevision);
-        Assert.Equal(expected, config.InspectorPreviewStartup);
-        Assert.Equal(wasExpanded, config.GetLayoutProfile("Advanced").InspectorPreviewExpanded);
-        Assert.Equal(424, config.DownloadsPreviewDockHeight);
+        Assert.Equal(6, config.PreferenceDefaultsRevision);
+        Assert.Equal(InspectorDetailTab.Info, config.InspectorStartupTab);
+        Assert.Equal(InspectorDetailTab.Info, config.LastInspectorTab);
         Assert.Equal(ThreadPreviewPlacement.Bottom, config.ThreadPreviewPlacement);
+        Assert.Equal(InspectorSplitMode.Off, config.GetLayoutProfile("Advanced").InspectorSplitModeOverride);
 
         config.SaveConfig(directory.Path);
-        Assert.DoesNotContain("InspectorHeaderPercent", File.ReadAllText(SettingsPath(directory)));
-        Assert.Equal(expected, Config.LoadConfig(directory.Path).InspectorPreviewStartup);
+        string saved = File.ReadAllText(SettingsPath(directory));
+        foreach (string key in new[] { "InspectorPreviewExpanded", "InspectorShowsMedia", "InspectorPreviewStartup",
+            "InspectorHeaderPercent", "DownloadsPreviewDockHeight" })
+            Assert.DoesNotContain(key, saved);
+        Assert.Equal(InspectorDetailTab.Info, Config.LoadConfig(directory.Path).InspectorStartupTab);
     }
 
     [Fact]
-    public void MalformedDownloadsDockPreferencesUseDefaults()
+    public void MalformedDetailPreferencesUseDefaults()
     {
         Config config = JsonSerializer.Deserialize("""
-            {"ThreadPreviewPlacement":"old", "DownloadsPreviewDockHeight":[], "InspectorPreviewStartup":{}}
+            {"ThreadPreviewPlacement":"old", "InspectorStartupTab":{}, "LastInspectorTab":42, "LastWatcherInspectorTab":null}
             """, ConfigJsonContext.Default.Config)!;
         Assert.Equal(ThreadPreviewPlacement.Auto, config.ThreadPreviewPlacement);
-        Assert.Equal(300, config.DownloadsPreviewDockHeight);
-        Assert.Equal(InspectorPreviewStartup.Expanded, config.InspectorPreviewStartup);
+        Assert.Equal(InspectorDetailTab.Info, config.InspectorStartupTab);
+        Assert.Equal(InspectorDetailTab.Info, config.LastInspectorTab);
+        Assert.Equal(InspectorDetailTab.Info, config.LastWatcherInspectorTab);
+    }
+
+    [Fact]
+    public void LastUsedDistinguishesThreadAndWatcherDetails()
+    {
+        Config original = new()
+        {
+            InspectorStartupTab = InspectorDetailTab.Last,
+            LastInspectorTab = InspectorDetailTab.Media,
+            LastWatcherInspectorTab = InspectorDetailTab.Posts
+        };
+        Config copy = new();
+        copy.CopyFrom(original.Clone());
+        Assert.Equal(InspectorDetailTab.Media, copy.GetInspectorStartupTab(watcher: false));
+        Assert.Equal(InspectorDetailTab.Posts, copy.GetInspectorStartupTab(watcher: true));
     }
 
     [Theory]

@@ -264,6 +264,8 @@ public static class SettingsTransfer
         nameof(Config.GalleryFrameDirectory),
         nameof(Config.BooruNewSearchTarget), // legacy preference without a live setting
         // These are persisted view/notice state rather than user settings.
+        nameof(Config.LastInspectorTab),
+        nameof(Config.LastWatcherInspectorTab),
         nameof(Config.GalleryContextOpen),
         nameof(Config.GalleryThreadDockExpanded),
         nameof(Config.ArchiveBridgeHintSeen),
@@ -314,7 +316,7 @@ public static class SettingsTransfer
             InspectorTileCount = source.InspectorTileCount,
             InspectorTileSize = source.InspectorTileSize,
             InspectorPostLimit = source.InspectorPostLimit,
-            InspectorPreviewStartup = source.InspectorPreviewStartup,
+            InspectorStartupTab = source.InspectorStartupTab,
             InspectorSplitMode = source.InspectorSplitMode,
             InspectorSplitPostsPercent = source.InspectorSplitPostsPercent,
             InspectorExcerptLines = source.InspectorExcerptLines,
@@ -324,7 +326,6 @@ public static class SettingsTransfer
             InspectorReplyRefs = source.InspectorReplyRefs,
             DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth,
             ThreadPreviewPlacement = source.ThreadPreviewPlacement,
-            DownloadsPreviewDockHeight = source.DownloadsPreviewDockHeight,
             MinimizeToTray = source.MinimizeToTray,
             CloseToTray = source.CloseToTray,
             StartInTray = source.StartInTray,

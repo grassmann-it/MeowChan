@@ -63,6 +63,9 @@ public sealed class SettingsTransferTests
                 "DownloadsInspectorDockWidth": 480,
                 "InspectorHeaderPercent": 45,
                 "DownloadsPreviewDockHeight": 424,
+                "ThreadPreviewPlacement": "Bottom",
+                "InspectorStartupTab": "Media",
+                "LastInspectorTab": "Posts",
                 "BottomDockDefaultHeight": 360,
                 "BottomDockMinHeight": 150,
                 "BottomDockMaxHeightPercent": 55,
@@ -74,9 +77,11 @@ public sealed class SettingsTransferTests
         Assert.True(imported.IsSuccess);
         JsonObject export = SettingsTransfer.Export(Assert.IsType<Config>(imported.Settings), "1.2.0");
         Assert.Equal(480, export[nameof(Config.DownloadsInspectorDockWidth)]!.GetValue<double>());
-        Assert.Equal(424, export[nameof(Config.DownloadsPreviewDockHeight)]!.GetValue<double>());
+        Assert.Equal("Bottom", export[nameof(Config.ThreadPreviewPlacement)]!.GetValue<string>());
+        Assert.Equal("Media", export[nameof(Config.InspectorStartupTab)]!.GetValue<string>());
+        Assert.False(export.ContainsKey(nameof(Config.LastInspectorTab)));
         foreach (string key in new[] { "BottomDockViews", "BottomDockDefaultHeight", "BottomDockMinHeight",
-            "BottomDockMaxHeightPercent", "GalleryMinPictureHeight", "InspectorHeaderPercent" })
+            "BottomDockMaxHeightPercent", "GalleryMinPictureHeight", "InspectorHeaderPercent", "DownloadsPreviewDockHeight" })
             Assert.False(export.ContainsKey(key), key);
     }
 

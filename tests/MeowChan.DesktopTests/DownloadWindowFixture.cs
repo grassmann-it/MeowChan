@@ -30,12 +30,13 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
         return menu;
     }
 
-    internal void ExpandInspectorPreview()
+    internal void SelectInspectorTab(string name)
     {
-        if (!Find<Control>("InspectorPreviewSlot").IsVisible)
-            Find<Button>("InspectorPreviewCollapse").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        TabControl tabs = Find<TabControl>("InspectorPreviewTabs");
+        tabs.SelectedItem = Find<TabItem>(name);
         Layout();
-        Assert.True(Find<Control>("InspectorPreviewSlot").IsEffectivelyVisible);
+        Assert.True(tabs.IsEffectivelyVisible);
+        Assert.Same(Find<TabItem>(name), tabs.SelectedItem);
     }
 
     internal static void Run(Func<DownloadWindowFixture, Task> exercise, Action? preparePlatform = null,

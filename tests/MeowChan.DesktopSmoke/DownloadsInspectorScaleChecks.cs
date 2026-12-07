@@ -87,8 +87,8 @@ internal static class DownloadsInspectorScaleChecks
         Border inspector = window.FindControl<Border>("WorkspaceInspector")!;
         if (inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("InspectorCloseButton")!);
         var tabs = window.FindControl<TabControl>("InspectorPreviewTabs")!;
-        Require(window.DownloadsDock.Plan is { IsVisible: false, ReservedHeight: 0 },
-            "The bottom dock reserved space with Details closed.");
+        Require(window.FindControl<Grid>("WorkspaceBody")!.RowDefinitions.Count == 2,
+            "Details reserved extra space while closed.");
 
         DesktopThreadEntry entry = SnapshotFixtures.Thread(980022000, ThreadId, "Downloads Details scale", MediaCount, MediaCount);
         DesktopThreadEntry second = SnapshotFixtures.Thread(980032000, SecondThreadId, "Downloads Details media scale", MediaCount, MediaCount);
@@ -104,11 +104,11 @@ internal static class DownloadsInspectorScaleChecks
         await NextFrameAsync(window);
         Require(reads.FullReads + reads.ExcerptReads + reads.ManifestReads == before, "Downloads read the archive with Details closed.");
 
-        (double postsOpen, double postsFrame) = await MeasureTabAsync(window, inspector, tabs, 0, posts);
+        (double postsOpen, double postsFrame) = await MeasureTabAsync(window, inspector, tabs, (int)InspectorDetailTab.Posts, posts);
         SmokeActionClick.Execute(window.FindControl<Button>("InspectorCloseButton")!);
         threads.SelectedItem = rows.Threads[1];
         long excerpts = reads.ExcerptReads;
-        (double mediaOpen, double mediaFrame) = await MeasureTabAsync(window, inspector, tabs, 1, media);
+        (double mediaOpen, double mediaFrame) = await MeasureTabAsync(window, inspector, tabs, (int)InspectorDetailTab.Media, media);
         Require(reads.ExcerptReads == excerpts, "Opening Details on Media read a post excerpt.");
         Console.WriteLine(FormattableString.Invariant(
             $"Downloads Details 1000/3000: posts first={postsOpen:F1} ms, frames={postsFrame:F1} ms; media first={mediaOpen:F1} ms, frames={mediaFrame:F1} ms."));
@@ -134,7 +134,7 @@ internal static class DownloadsInspectorScaleChecks
                 foreach (int width in new[] { 288, 480 })
                 {
                     column.Width = new GridLength(width);
-                    tabs.SelectedIndex = 0;
+                    tabs.SelectedIndex = (int)InspectorDetailTab.Posts;
                     await Program.WaitUntilAsync(() => window.ActualThemeVariant == variant
                         && Math.Abs(inspector.Bounds.Width - width) < 1 && posts.IsEffectivelyVisible && posts.ItemCount > 4);
                     posts.ScrollIntoView(0);

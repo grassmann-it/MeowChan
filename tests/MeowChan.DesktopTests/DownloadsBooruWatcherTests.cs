@@ -257,6 +257,7 @@ public sealed class DownloadsBooruWatcherTests
         long NavigationRevision() => (long)revisionField.GetValue(window)!;
         await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 2, "the scoped e926 watchers");
         watchers.SelectedIndex = 1;
+        window.FindControl<TabControl>("InspectorPreviewTabs")!.SelectedItem = window.FindControl<TabItem>("InspectorPostTab")!;
         await BooruTestSupport.WaitAsync(() => findings.SelectedItem is DownloadsWatcherFinding
             { Post.PostId: "44" }, "the other watcher's detail projection");
         long otherWatcherRevision = NavigationRevision();
@@ -332,6 +333,8 @@ public sealed class DownloadsBooruWatcherTests
             window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
             await BooruTestSupport.WaitAsync(() => window.FindControl<Button>("DownloadsWatcherCheck")!.IsFocused,
                 "Enter on the watcher row opened details and moved focus into the inspector");
+            Assert.False(History(session, watcher).HasVisited);
+            window.FindControl<TabControl>("InspectorPreviewTabs")!.SelectedItem = window.FindControl<TabItem>("InspectorPostTab")!;
             await BooruTestSupport.WaitAsync(() => History(session, watcher).PostIds.Count == 10,
                 "the first visible findings count persisted the whole allowed snapshot");
             Assert.False(notice.IsEffectivelyVisible);
@@ -518,6 +521,7 @@ public sealed class DownloadsBooruWatcherTests
         ListBox findings = window.FindControl<ListBox>("DownloadsWatcherFindingsList")!;
         await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 1, "the paused watcher");
         watchers.SelectedIndex = 0;
+        window.FindControl<TabControl>("InspectorPreviewTabs")!.SelectedItem = window.FindControl<TabItem>("InspectorPostTab")!;
         await BooruTestSupport.WaitAsync(() => findings.ItemCount == 3, "the three pending findings in the inspector");
         Assert.Equal("43", Assert.IsType<DownloadsWatcherFinding>(findings.SelectedItem).Post.PostId);
 
@@ -776,6 +780,7 @@ public sealed class DownloadsBooruWatcherTests
                 await BooruTestSupport.WaitAsync(() => !dialog.IsVisible && content.HasChoice
                     && composition.WatcherHost.Scheduler.IsLoaded && composition.WatcherHost.Scheduler.GetSnapshot().Running,
                     "watcher scheduler start after content confirmation");
+                window.FindControl<TabControl>("InspectorPreviewTabs")!.SelectedItem = window.FindControl<TabItem>("InspectorMediaTab")!;
                 await BooruTestSupport.WaitAsync(() => !contentRules.IsVisible && check.IsEnabled && pause.IsEnabled
                     && openMedia.IsVisible && counts.Text == Texts.T("downloads.watcher.count.Local", 1),
                     "live watcher actions and General-only findings after content confirmation");

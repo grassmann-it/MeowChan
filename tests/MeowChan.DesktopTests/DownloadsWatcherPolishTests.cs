@@ -74,6 +74,7 @@ public sealed class DownloadsWatcherPolishTests
                 Border inspector = window.FindControl<Border>("WorkspaceInspector")!;
                 await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 1, "seeded watcher");
                 watchers.SelectedIndex = 0;
+                window.FindControl<TabControl>("InspectorPreviewTabs")!.SelectedItem = window.FindControl<TabItem>("InspectorPostTab")!;
                 await BooruTestSupport.WaitAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 5
                     && Enumerable.Range(0, 5).All(i => findings.ContainerFromIndex(i) is ListBoxItem),
                     "realized finding rows");
@@ -209,6 +210,7 @@ public sealed class DownloadsWatcherPolishTests
                 await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 2, "two watchers");
 
                 watchers.SelectedIndex = 0;
+                window.FindControl<TabControl>("InspectorPreviewTabs")!.SelectedItem = window.FindControl<TabItem>("InspectorPostTab")!;
                 await BooruTestSupport.WaitAsync(() => onlyNew.IsEffectivelyVisible && findings.ItemCount == 2
                     && findings.ContainerFromIndex(0) is ListBoxItem first
                     && findings.ContainerFromIndex(1) is ListBoxItem

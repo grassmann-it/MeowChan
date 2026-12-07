@@ -288,7 +288,8 @@ public partial class MainWindow
         InspectorRulesMenu.IsVisible = single;
         InspectorWatchSettingsMenu.IsVisible = single || threads.Length > 0;
         InspectorSourceDetailsMenu.IsVisible = singleThread && WorkViewGate.Visible(InspectorSourceDetails, view);
-        InspectorCopyUrlMenu.IsVisible = InspectorCopyDirectoryMenu.IsVisible = single && !InspectorSourceDetails.IsVisible;
+        InspectorCopyUrlMenu.IsVisible = InspectorCopyDirectoryMenu.IsVisible = single
+            && (!InspectorInfoBody.IsVisible || !InspectorSourceDetails.IsVisible);
         bool remove = count > 0 && Allowed(InspectorRemoveButton);
         InspectorRemoveAction.IsVisible = remove && boardCount > 1;
         InspectorRemoveButton.IsVisible = remove && !InspectorRemoveAction.IsVisible;
@@ -332,7 +333,7 @@ public partial class MainWindow
         DownloadMenuTarget target = menu.Target;
         if (_isClosing || _selectedPage != WorkspacePage.Downloads || _largeReaderOpen || _galleryCoversWorkspace
             || IsDownloadsWatcherTab || target.Boards != (DownloadsTabs.SelectedIndex == 1) || _sessionRowsApplying
-            || !InspectorSummaryScroll.IsEffectivelyVisible || menu.View != ConfiguredWorkView) return false;
+            || !InspectorSelection.IsEffectivelyVisible || menu.View != ConfiguredWorkView) return false;
         if (target.Boards)
             return LeadBoard is { } board && board.WatchId == target.LeadWatch
                 && board.Url == target.Url && board.DownloadDirectory == target.Folder

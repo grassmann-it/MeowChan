@@ -7,8 +7,8 @@ namespace MeowChan;
 [JsonConverter(typeof(InspectorSplitModeConverter))]
 public enum InspectorSplitMode { Auto, On, Off }
 
-[JsonConverter(typeof(InspectorPreviewStartupConverter))]
-public enum InspectorPreviewStartup { Last, Collapsed, Expanded }
+[JsonConverter(typeof(InspectorDetailTabConverter))]
+public enum InspectorDetailTab { Info, Posts, Media, Last }
 
 public partial class Config
 {
@@ -52,14 +52,16 @@ public partial class Config
         set => _inspectorPostLimit = Math.Clamp(value, InspectorPostLimitMinimum, InspectorPostLimitMaximum);
     }
 
-    public InspectorPreviewStartup InspectorPreviewStartup { get; set; } = InspectorPreviewStartup.Expanded;
+    public InspectorDetailTab InspectorStartupTab { get; set; }
+    public InspectorDetailTab LastInspectorTab { get; set; }
+    public InspectorDetailTab LastWatcherInspectorTab { get; set; }
 
-    internal bool GetInspectorPreviewStartupExpanded() => InspectorPreviewStartup switch
+    internal InspectorDetailTab GetInspectorStartupTab(bool watcher)
     {
-        InspectorPreviewStartup.Collapsed => false,
-        InspectorPreviewStartup.Last => GetLayoutProfile(WorkspaceMode).InspectorPreviewExpanded,
-        _ => true
-    };
+        InspectorDetailTab tab = InspectorStartupTab == InspectorDetailTab.Last
+            ? (watcher ? LastWatcherInspectorTab : LastInspectorTab) : InspectorStartupTab;
+        return tab is InspectorDetailTab.Posts or InspectorDetailTab.Media ? tab : InspectorDetailTab.Info;
+    }
 
     public InspectorSplitMode InspectorSplitMode
     {
@@ -150,20 +152,20 @@ internal sealed class InspectorSplitModeConverter : JsonConverter<InspectorSplit
         writer.WriteStringValue(value.ToString());
 }
 
-internal sealed class InspectorPreviewStartupConverter : JsonConverter<InspectorPreviewStartup>
+internal sealed class InspectorDetailTabConverter : JsonConverter<InspectorDetailTab>
 {
     public override bool HandleNull => true;
 
-    public override InspectorPreviewStartup Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    public override InspectorDetailTab Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        if (reader.TokenType == JsonTokenType.String && Enum.TryParse(reader.GetString(), ignoreCase: true, out InspectorPreviewStartup mode)
+        if (reader.TokenType == JsonTokenType.String && Enum.TryParse(reader.GetString(), ignoreCase: true, out InspectorDetailTab mode)
             && Enum.IsDefined(mode)) return mode;
         if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value)
-            && Enum.IsDefined((InspectorPreviewStartup)value)) return (InspectorPreviewStartup)value;
+            && Enum.IsDefined((InspectorDetailTab)value)) return (InspectorDetailTab)value;
         reader.Skip();
-        return InspectorPreviewStartup.Expanded;
+        return InspectorDetailTab.Info;
     }
 
-    public override void Write(Utf8JsonWriter writer, InspectorPreviewStartup value, JsonSerializerOptions options) =>
+    public override void Write(Utf8JsonWriter writer, InspectorDetailTab value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value.ToString());
 }

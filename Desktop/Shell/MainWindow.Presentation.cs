@@ -41,7 +41,6 @@ public partial class MainWindow
         _workspaceInspectorWidth = _config.DownloadsInspectorDockWidth;
         _workspaceInitialized = true;
         _workspaceRefresh = new CoalescedUiUpdate(RefreshWorkspace);
-        InitializeDownloadsDock();
         UrlList.CollectionChanged += OnWorkspaceCollectionChanged;
         BoardsList.CollectionChanged += OnWorkspaceCollectionChanged;
         Texts.Changed += OnWorkspaceLanguageChanged;
@@ -90,7 +89,7 @@ public partial class MainWindow
         ClearInspectorThreadInfo();
         ClearInspectorPreviews();
         WorkspaceHeader.SizeChanged -= OnWorkspaceHeaderSizeChanged;
-        WorkspaceInspector.SizeChanged -= OnInspectorSizeChanged;
+        InspectorLayout.SizeChanged -= OnInspectorSizeChanged;
         DisposeFooterDisplays();
         StopSpeedSampling();
         DisposeWorkspacePages();
@@ -237,7 +236,6 @@ public partial class MainWindow
                     _workspaceNarrowInspectorVisible = _normalWorkspaceNarrowInspectorVisible;
                 }
                 _appliedWorkspaceMode = mode;
-                InspectorPreviewTabs.SelectedIndex = _config.GetLayoutProfile(mode).InspectorShowsMedia ? 1 : 0;
                 _workViews.Set(view);
                 ApplyArchiveModePreferences();
             }
@@ -348,7 +346,7 @@ public partial class MainWindow
         CommandBindings.Apply(BoardsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
         CommandBindings.Apply(DownloadSearchButton, "input.focus-download-search", iconOnly: true);
         RefreshCopyListUrlsButton();
-        CommandBindings.ApplyLabeled(InspectorMediaRetryButton, "watch.retry-media", Texts.T("work.retry"));
+        CommandBindings.ApplyLabeled(InspectorMediaRetryButton, "watch.retry-media", Texts.T("detail.infoRetry"));
         // Offers and notices of the shell that carried a word only: the same catalog icons as the rest of the page.
         CommandBindings.EnsureIconBeforeText(ClipboardSuggestionAccept, "plus");
         CommandBindings.EnsureIconBeforeText(ClipboardSuggestionDismiss, "x");
@@ -474,13 +472,14 @@ public partial class MainWindow
     private void RefreshWorkspaceInspector()
     {
         if (!_workspaceInitialized || _galleryCoversWorkspace) return;
+        RestoreInspectorTab();
         if (IsDownloadsWatcherTab)
         {
             RefreshInspectorThreadInfo(null);
-            InspectorSummaryScroll.IsVisible = InspectorFooter.IsVisible = false;
-            InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible = InspectorPreviewHeader.IsVisible = InspectorPreviewSlot.IsVisible = _inspectorPostsWanted = false;
+            InspectorSelection.IsVisible = false;
+            InspectorInfoBody.IsVisible = InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible =
+                InspectorPreviewSlot.IsVisible = _inspectorPostsWanted = false;
             ApplyInspectorSplit();
-            SizeInspectorSummary();
             ClearInspectorPreviews();
             BindInspectorCopyValues(null, null, null);
             RefreshInspectorOptions([], 0, false);
@@ -489,7 +488,7 @@ public partial class MainWindow
         }
         InspectorHeading.IsVisible = true;
         DownloadsWatcherHeading.IsVisible = false;
-        DownloadsWatcherInspector.IsVisible = false;
+        DownloadsWatcherInspector.IsVisible = DownloadsWatcherActions.IsVisible = false;
         if (_sessionRowsApplying) return;
         if (_selectedPage != WorkspacePage.Downloads)
         {
@@ -510,10 +509,9 @@ public partial class MainWindow
         }
 
         InspectorEmptyState.IsVisible = selected == null;
-        InspectorSummaryScroll.IsVisible = selected != null;
-        InspectorFooter.IsVisible = selected != null;
+        InspectorSelection.IsVisible = selected != null;
         RefreshInspectorPreviews(selected, single);
-        RefreshInspectorThreadInfo(single ? selected as ThreadRow : null);
+        RefreshInspectorThreadInfo(single && InspectorInfoBody.IsVisible ? selected as ThreadRow : null);
         if (selected == null)
         {
             InspectorActionRow.IsVisible = false;
@@ -560,6 +558,8 @@ public partial class MainWindow
         InspectorSource.IsVisible = single;
         ToolTip.SetTip(InspectorSource, source);
         InspectorStatus.Text = status;
+        InspectorInfoStatusHeading.IsVisible = InspectorInfoStatus.IsVisible = single && isThread;
+        InspectorInfoStatus.Text = status;
         ToolTip.SetTip(InspectorStatusChip, string.IsNullOrWhiteSpace(context) ? status : status + Environment.NewLine + context);
         SetInspectorStatusTone(error.Length > 0, single ? selected as ThreadRow : null);
         BindInspectorCopyValues(single ? selected : null, single ? url : null, single ? directory : null);
@@ -578,16 +578,14 @@ public partial class MainWindow
         InspectorErrorSection.IsVisible = InspectorError.IsVisible || showRetry || hasGuidance;
         InspectorProblemsLabel.IsVisible = isThread && !waitingOnly && InspectorErrorSection.IsVisible;
         WorkViewGate.Apply(InspectorMediaRetryButton, ConfiguredWorkView, showRetry);
-        RefreshInspectorOptions(threads, boards.Length, InspectorMediaRetryButton.IsVisible);
+        RefreshInspectorOptions(threads, boards.Length, InspectorInfoBody.IsVisible && InspectorMediaRetryButton.IsVisible);
         InspectorNextStep.IsVisible = showRetry || hasGuidance;
         bool confirmLocation = selected is ThreadRow { Snapshot.Work.UnconfirmedTargets: > 0 };
-        string retryLabel = Texts.T(confirmLocation ? "work.confirmLocation" : "work.retry");
+        string retryLabel = Texts.T(confirmLocation ? "work.confirmLocation" : "detail.infoRetry");
         if (showRetry && AutomationProperties.GetName(InspectorMediaRetryButton) != retryLabel)
             CommandBindings.ApplyLabeled(InspectorMediaRetryButton, "watch.retry-media", retryLabel);
         InspectorNextStep.Text = FormatInspectorNextStep(guidance, showRetry, confirmLocation, retryLabel);
 
-        InspectorRemoveHint.Text = Texts.T(isThread ? "detail.removeHint" : "detail.boardRemoveHint");
-        ToolTip.SetTip(InspectorRemoveHint, InspectorRemoveHint.Text);
         bool canCheck = isThread
             ? threads.Any(row => _session.CanRequestCheck(new(DiagnosticTargetKind.Thread, row.WatchId)))
             : boards.Any(row => _session.CanRequestCheck(new(DiagnosticTargetKind.Board, row.WatchId)));
@@ -700,34 +698,28 @@ public partial class MainWindow
             content.MinHeight = retainedErrorLayout ? Math.Max(40, DownloadsListHeader.Bounds.Height) + headerHeight + ThreadsDataGrid.RowHeight + 2 : 0;
             ColumnDefinition inspectorColumn = content.ColumnDefinitions[2];
             _workspaceNarrowLayout = narrow;
-            ThreadPreviewSlot slot = ThreadPreviewRules.Resolve(_config.ThreadPreviewPlacement, Bounds.Width,
-                UseNarrowInspectorVisibility ? _workspaceNarrowInspectorVisible : _workspaceInspectorVisible, IsDownloadsWatcherTab);
-            if (IsDownloadsWatcherTab)
-            {
-                ApplyDownloadsDockLayout(active: false);
-                DownloadsDock.Suppressed = true;
-            }
-            else
-            {
-                DownloadsDock.Suppressed = false;
-                ApplyDownloadsDockLayout(slot == ThreadPreviewSlot.Bottom);
-            }
-            bool visible = IsDownloadsWatcherTab ? _downloadsWatcherDetailsOpen : slot == ThreadPreviewSlot.Right;
+            bool watchTab = IsDownloadsWatcherTab;
+            bool open = watchTab ? _downloadsWatcherDetailsOpen
+                : UseNarrowInspectorVisibility ? _workspaceNarrowInspectorVisible : _workspaceInspectorVisible;
+            ThreadPreviewSlot slot = ThreadPreviewRules.Resolve(_config.ThreadPreviewPlacement, Bounds.Width, open);
+            bool bottom = slot == ThreadPreviewSlot.Bottom;
+            ApplyDownloadsDetailsPlacement(bottom);
+            bool visible = slot != ThreadPreviewSlot.None;
             if (inspector.IsVisible != visible)
             {
                 inspector.IsVisible = visible;
                 if (visible)
                 {
                     UpdateInspectorPreviewVisibility();
-                    MeowChan.Desktop.Motion.CompositionMotion.RevealDock(inspector, MeowChan.Desktop.Motion.DockEdge.Right);
+                    MeowChan.Desktop.Motion.CompositionMotion.RevealDock(inspector, bottom ? MeowChan.Desktop.Motion.DockEdge.Bottom : MeowChan.Desktop.Motion.DockEdge.Right);
                 }
                 else
                 {
                     MeowChan.Desktop.Motion.CompositionMotion.ResetDock(inspector);
                 }
             }
-            bool docked = visible && !narrow;
-            bool overlay = visible && narrow;
+            bool docked = visible && !bottom && !narrow;
+            bool overlay = visible && !bottom && narrow;
             if (_workspaceInspectorOverlayStyle != overlay)
             {
                 _workspaceInspectorOverlayStyle = overlay;
@@ -747,14 +739,15 @@ public partial class MainWindow
                 }
             }
             splitter.IsVisible = docked;
-            // A narrow window opens details over the right side of the table. Reserving a
-            // fixed lower row would consume the entire list at small window heights.
-            Grid.SetColumn(inspector, narrow ? 0 : 2);
-            Grid.SetColumnSpan(inspector, narrow ? 3 : 1);
-            inspector.HorizontalAlignment = narrow ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
-            inspector.Width = narrow ? Math.Clamp(Bounds.Width - body.Margin.Left - body.Margin.Right, 0, Config.DownloadsInspectorDockWidthDefault) : double.NaN;
-            // Watcher Details stays clickable in the tabs row when its inspector is open.
-            inspector.Margin = narrow && IsDownloadsWatcherTab ? new Thickness(0, DownloadsListHeader.Bounds.Height, 0, 0) : default;
+            if (!bottom)
+            {
+                Grid.SetColumn(inspector, narrow ? 0 : 2);
+                Grid.SetColumnSpan(inspector, narrow ? 3 : 1);
+            }
+            inspector.HorizontalAlignment = overlay ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+            inspector.Width = overlay ? Math.Clamp(Bounds.Width - body.Margin.Left - body.Margin.Right, 0,
+                Config.DownloadsInspectorDockWidthDefault) : double.NaN;
+            inspector.Margin = overlay && watchTab ? new Thickness(0, DownloadsListHeader.Bounds.Height, 0, 0) : default;
             content.ColumnDefinitions[1].Width = new GridLength(docked ? splitter.Width : 0);
             inspectorColumn.MinWidth = docked ? Config.DownloadsInspectorDockWidthMinimum : 0;
             inspectorColumn.MaxWidth = docked ? ThreadPreviewRules.MaximumDockWidth(content.Bounds.Width) : double.PositiveInfinity;
@@ -816,7 +809,7 @@ public partial class MainWindow
             }
             return;
         }
-        if (closing && (WorkspaceInspector.IsKeyboardFocusWithin || DownloadsDock.IsFocusWithinDock))
+        if (closing && WorkspaceInspector.IsKeyboardFocusWithin)
             DownloadList(DownloadsTabs.SelectedIndex == 1).Focus();
         if (UseNarrowInspectorVisibility) _workspaceNarrowInspectorVisible = !closing;
         else _workspaceInspectorVisible = !closing;

@@ -893,11 +893,6 @@ public partial class MainWindow
                     return;
                 }
             }
-            if (CanFocusDownloadSearch && TryDismissDownloadsDock())
-            {
-                e.Handled = true;
-                return;
-            }
             if (DownloadsWatcherTabShowing && WorkspaceInspector.IsVisible)
             {
                 // An open removal question owns the first Escape; only a plain inspector closes here.
@@ -994,17 +989,10 @@ public partial class MainWindow
                 return;
             }
             if (RouteDownloadsWatcherKey(e)) return;
-            if (CanFocusDownloadSearch && InspectorPreviewHeader.IsEffectivelyVisible && DownloadsMatches(e, "inspector.preview-toggle"))
+            if (InspectorPreviewHeader.IsEffectivelyVisible && InspectorLayout.IsKeyboardFocusWithin
+                && MeowChan.Desktop.Controls.Docking.BottomDockPlatform.IsTabCycleShortcut(e, out bool backward))
             {
-                ToggleInspectorPreview();
-                e.Handled = true;
-                return;
-            }
-            if (CanFocusDownloadSearch && InspectorPreviewHeader.IsEffectivelyVisible && InspectorLayout.IsKeyboardFocusWithin
-                && MeowChan.Desktop.Controls.Docking.BottomDockPlatform.IsTabCycleShortcut(e, out _))
-            {
-                InspectorPreviewTabs.SelectedIndex = 1 - InspectorPreviewTabs.SelectedIndex;
-                FocusInspectorPreviewTabs();
+                CycleInspectorTab(backward);
                 e.Handled = true;
                 return;
             }

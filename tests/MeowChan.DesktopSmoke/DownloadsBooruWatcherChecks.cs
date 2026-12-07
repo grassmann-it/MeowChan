@@ -341,7 +341,11 @@ internal static class DownloadsBooruWatcherChecks
 
             page.View.ShowWatchers(search);
             await ClickAsync(await WatcherActionAsync(BooruWorkbenchView.WatcherFindingsPrefix));
-            await Program.WaitUntilAsync(() => Find<Button>("DownloadsWatcherOpenMedia").IsEffectivelyVisible);
+            var detailTabs = Find<TabControl>("InspectorPreviewTabs");
+            detailTabs.SelectedItem = Find<TabItem>("InspectorMediaTab");
+            await Program.WaitUntilAsync(() => findings.ItemCount == 2
+                && findings.Items.OfType<DownloadsWatcherFinding>().All(row => row.State == DownloadsWatcherFindingState.Local)
+                && Find<Button>("DownloadsWatcherOpenMedia").IsEffectivelyVisible);
             await ClickAsync(Find<Button>("DownloadsWatcherOpenMedia"));
             await Program.WaitUntilAsync(() => window.MediaPageForTests is { IsEffectivelyVisible: true } mediaPage
                 && mediaPage.CurrentFilter().Thread == MeowChan.Gallery.BooruMediaIdentity.Thread(first.Post));
@@ -349,6 +353,7 @@ internal static class DownloadsBooruWatcherChecks
 
             SmokeActionClick.Execute(Find<Button>("DownloadsNavigationButton"));
             await Program.WaitUntilAsync(() => watchers.IsEffectivelyVisible && watchers.SelectedItem is not null);
+            detailTabs.SelectedItem = Find<TabItem>("InspectorPostTab");
             await Program.WaitUntilAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 8);
             findings.SelectedIndex = 1;
             Require(findings.SelectedItem is DownloadsWatcherFinding

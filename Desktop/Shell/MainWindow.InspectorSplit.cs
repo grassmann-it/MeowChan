@@ -540,7 +540,7 @@ public partial class MainWindow
 
         _inspectorMediaJump = entry.EntryKey;
         _inspectorPinnedPostId = post.PostId;
-        InspectorPreviewTabs.SelectedIndex = 0;
+        InspectorPreviewTabs.SelectedItem = InspectorPostTab;
         InspectorRecentList.TryRevealPost(post.PostId);
         FocusInspectorPreviewTabs();
         RequestInspectorPostFocus();
