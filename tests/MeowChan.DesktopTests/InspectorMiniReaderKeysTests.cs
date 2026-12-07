@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -24,6 +25,7 @@ using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Tests.Shared;
 using Semi.Avalonia.DataGrid;
+using Xunit.Abstractions;
 using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 
 namespace MeowChan.DesktopTests;
@@ -36,8 +38,11 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class InspectorMiniReaderKeysTests : IDisposable
 {
-    public InspectorMiniReaderKeysTests()
+    private readonly ITestOutputHelper _output;
+
+    public InspectorMiniReaderKeysTests(ITestOutputHelper output)
     {
+        _output = output;
         Texts.Initialize();
         Texts.SetLanguage("en");
     }
@@ -469,6 +474,58 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.False(downloads.Find<ContentControl>("GalleryHost").IsVisible);
     });
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task OpenDownloadsDockReturnsSplitLeasesWhenHiddenOrMinimized(bool full, bool minimize) =>
+        RunAsync(async (window, downloads, recent) =>
+        {
+            recent.VideoPosters = new(recent.PreviewGate, (_, _, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                return Task.FromResult(new InspectorVideoPoster(new WriteableBitmap(new PixelSize(48, 32), new Vector(96, 96)),
+                    TimeSpan.FromSeconds(4)));
+            });
+            downloads.CallWindow("OpenWorkspaceDetails");
+            await UntilAsync(downloads, () => window.DownloadsDock.Plan.IsBodyOpen && recent.SplitMode && recent.ItemCount == 6,
+                "the split in the open Downloads dock");
+            if (full) window.DownloadsDock.ToggleFull();
+            await UntilAsync(downloads, () => window.DownloadsDock.Plan.IsFull == full && recent.IsEffectivelyVisible, "the dock mode");
+            Assert.True(recent.TryRevealPost("104"));
+            ReaderMediaSidebar sidebar = window.InspectorSplitMedia;
+            await UntilAsync(downloads, () => sidebar.Shown != null && sidebar.StripIndexes.Count == 3
+                && sidebar.StripIndexes.All(sidebar.HasStripPicture), "the split photo and all strip pictures, including the poster");
+
+            var before = PreviewPixelBudget.Shared.Snapshot(PreviewOwner.DownloadsSplit);
+            Assert.True(before.PrimaryBytes > 0);
+            Assert.True(before.PreviewBytes > 0);
+            Assert.Equal(4, before.Leases);
+            if (minimize) window.WindowState = WindowState.Minimized;
+            else window.Hide();
+
+            Assert.Null(sidebar.Shown);
+            Assert.Empty(sidebar.StripIndexes);
+            Assert.Equal(0, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.DownloadsSplit).Leases);
+            await UntilAsync(downloads, () => window.InspectorSplitPreviewGate.Free == ThumbnailDecodeGate.InspectorPostMediaSlots,
+                "the split image decode slots to drain");
+            _output.WriteLine($"full={full} minimized={minimize} primary={before.PrimaryBytes} strip={before.PreviewBytes} hiddenLeases=0");
+
+            if (minimize) window.WindowState = WindowState.Normal;
+            else window.Show();
+            await UntilAsync(downloads, () => window.DownloadsDock.Plan.IsFull == full && recent.OpenPostId == "104"
+                && sidebar.Shown != null && sidebar.StripIndexes.All(sidebar.HasStripPicture) && sidebar.StripIndexes.Count == 3,
+                "the same post and its re-leased pictures after restore");
+            downloads.Find<TabControl>("InspectorPreviewTabs").SelectedIndex = 1;
+            await UntilAsync(downloads, () => PreviewPixelBudget.Shared.Snapshot(PreviewOwner.DownloadsSplit).Leases == 0,
+                "all split leases to return on the Media tab");
+        }, configure: config =>
+        {
+            config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+            config.InspectorSplitMode = InspectorSplitMode.On;
+        }, mixedPost: true);
+
     [Fact]
     public void TheSplitOffersInlineVideoOnlyWhileTheSavedVideoIsCurrent() => RunAsync(async (window, downloads, recent) =>
     {
@@ -509,19 +566,21 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     // The real shell over a captured thread: the opening post (43), three text replies and three replies with one, two and three images.
     // The newest reply is first in the list: 105, 104, 103, 102, 101.
     private static Task RunAsync(Func<MainWindow, DownloadWindowFixture, InspectorRecentPostList, Task> exercise,
-        bool videoOnNewestPost = false)
+        bool videoOnNewestPost = false, Action<Config>? configure = null, bool mixedPost = false)
     {
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
             using TempDirectory profile = new();
-            new Config
+            Config config = new()
             {
                 DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1,
                 DownloadsPaused = true, WorkspaceMode = "Advanced", Language = "en", SaveUrlsOnExit = false,
                 WindowWidth = 1440, WindowHeight = 920, InspectorPreviewStartup = InspectorPreviewStartup.Expanded
-            }.SaveConfig(profile.Path);
+            };
+            configure?.Invoke(config);
+            config.SaveConfig(profile.Path);
 
             const string url = "https://boards.4chan.org/g/thread/43";
             ResourceId thread = new("4chan", "g", "43");
@@ -531,7 +590,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             {
                 // Six images in one media directory; every attachment matches its asset by id and URL (a legacy capture).
                 (CapturedAttachment a, CapturedAttachment b, CapturedAttachment c, CapturedAttachment d, CapturedAttachment e, CapturedAttachment f)
-                    = await MediaAsync(media, videoOnNewestPost);
+                    = await MediaAsync(media, videoOnNewestPost, mixedPost);
                 DateTimeOffset posted = new(2026, 12, 6, 7, 0, 0, TimeSpan.Zero);
                 CapturedPost[] posts =
                 [
@@ -575,7 +634,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     }
 
     private static async Task<(CapturedAttachment A, CapturedAttachment B, CapturedAttachment C, CapturedAttachment D, CapturedAttachment E,
-        CapturedAttachment F)> MediaAsync(string directory, bool videoOnNewestPost)
+        CapturedAttachment F)> MediaAsync(string directory, bool videoOnNewestPost, bool mixedPost)
     {
         Dictionary<string, object> entries = new();
         List<CapturedAttachment> attachments = new();
@@ -584,8 +643,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         int[] positions = [1, 2, 1, 2, 3, 1];
         for (int i = 0; i < names.Length; i++)
         {
-            bool video = videoOnNewestPost && i == names.Length - 1;
-            string name = video ? "f.webm" : names[i];
+            bool video = videoOnNewestPost && i == names.Length - 1 || mixedPost && i == 4;
+            string name = video ? Path.ChangeExtension(names[i], ".webm") : names[i];
             byte[] bytes = video ? await File.ReadAllBytesAsync(VideoFixturePath()) : BooruUiFixtures.Png(i + 1);
             await File.WriteAllBytesAsync(Path.Combine(directory, name), bytes);
             string url = "https://fixture.invalid/" + name;

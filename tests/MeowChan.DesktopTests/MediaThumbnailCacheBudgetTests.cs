@@ -36,6 +36,40 @@ public sealed class MediaThumbnailCacheBudgetTests
         Assert.Equal(expected, MediaTileThumbnails.BitmapBytes(width, height));
     }
 
+    [Fact]
+    public void LiveBudgetChargesEvictedLeasesAndIdleReleaseKeepsForeignPixelsValid()
+    {
+        MediaThumbnailCache<Preview> cache = new(preview => preview.Bytes, capacity: 1, budgetBytes: 10, boundLiveBytes: true);
+        Preview foreign = Assert.IsType<Preview>(cache.Keep("foreign", new Preview(6)));
+        Preview current = Assert.IsType<Preview>(cache.Keep("current", new Preview(4)));
+        Assert.Equal((1, 10L, 0L, 6L, 2), cache.Usage);
+        Preview refused = new(1);
+        Assert.Null(cache.Keep("refused", refused));
+        Assert.True(refused.Disposed);
+        Assert.False(foreign.Disposed);
+        Assert.Same(current, cache.TryAcquire("current"));
+        Assert.Equal((1, 10L, 0L, 6L, 3), cache.Usage);
+        cache.Release(current);
+        cache.Release(current);
+        Assert.Equal((1, 6L, 4L, 6L, 1), cache.Usage);
+
+        long now = 0;
+        PixelBufferRelease release = new(() => now, work => work(), _ => false);
+        release.Configure(30);
+        using IDisposable registration = release.Register(() => cache.OpenLeases, cache.ReleaseUnused);
+        release.SetWindowHidden(true);
+        now = 29_999;
+        Assert.Equal(0, release.Check());
+        now = 30_000;
+        Assert.Equal(1, release.Check());
+        Assert.Equal((0, 6L, 0L, 6L, 1), cache.Usage);
+        Assert.True(current.Disposed);
+        Assert.False(foreign.Disposed);
+        cache.Release(foreign);
+        Assert.True(foreign.Disposed);
+        Assert.Equal((0, 0L, 0L, 0L, 0), cache.Usage);
+    }
+
     [Theory]
     [InlineData(32)]
     [InlineData(384)]
