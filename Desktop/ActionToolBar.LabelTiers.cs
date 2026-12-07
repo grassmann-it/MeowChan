@@ -18,7 +18,6 @@ public sealed partial class ActionToolBar
     private double[,]? _tierWidths;
     private int _minimumLabelTier;
     private double _labelMeasureScale;
-    private double _tierMoreWidth;
 
     internal bool UsesLabelTiers => _tierItems != null;
     internal int LabelTier { get; private set; }
@@ -87,7 +86,7 @@ public sealed partial class ActionToolBar
     private void MeasureLabelWidths((Control Item, int CompactFrom)[] items)
     {
         var widths = new double[_labelNeeds.Length, GeneratedItems.Length];
-        double moreWidth = _tierMoreWidth = MoreWidth();
+        double moreWidth = MoreWidth();
         for (int tier = 0; tier < _labelNeeds.Length; tier++)
         {
             ApplyLabelTier(tier, items);
@@ -101,11 +100,7 @@ public sealed partial class ActionToolBar
                 if (!item.IsVisible || IsOmitted(item)) continue;
                 // An item's popup presentation has different padding and shows its label.
                 // Probe its inline styling without moving it or touching More.
-                bool reduced = item.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass);
-                if (reduced) ActionToolBarPanel.MarkReduced(item, false);
-                item.Measure(Size.Infinity);
-                widths[tier, i] = item.DesiredSize.Width;
-                if (reduced) ActionToolBarPanel.MarkReduced(item, true);
+                widths[tier, i] = ActionToolBarPanel.MeasureInlineWidth(item);
                 if (!IsRequiredInline(item) && ToolBar.GetOverflowMode(item) == OverflowMode.Always
                     && !item.GetValue(PreferOverflowProperty))
                 {
@@ -118,31 +113,36 @@ public sealed partial class ActionToolBar
             }
             _labelNeeds[tier] = need + (menu > 1 ? ActionOverflowLayout.MenuSlot(true, need, moreWidth) : menu == 1 ? singleWidth : 0);
         }
+        ApplyLabelTier(LabelTier, items);
         _tierWidths = widths;
     }
 
     private double CompactDecisionWidth(int itemIndex, Control item) =>
         _tierWidths is { } widths ? widths[CompactLabelTier, itemIndex] : ActionToolBarPanel.DecisionWidth(item);
 
-    internal bool PrepareLabelProjection(ActionToolBarPanel panel, double width)
+    internal double[,]? GetLabelWidths(double width, bool arrange, out int tier)
     {
         double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
         _labelItems ??= GetLabelItems();
-        if (_labelItems.Length == 0) return false;
-        bool remeasure = _tierWidths == null || _labelMeasureScale != scale;
-        if (remeasure)
+        tier = LabelTier;
+        if (_labelItems.Length == 0) return null;
+        if (_tierWidths == null || _labelMeasureScale != scale)
         {
             _labelMeasureScale = scale;
             MeasureLabelWidths(_labelItems);
         }
-        int tier = double.IsFinite(width)
+        tier = double.IsFinite(width)
             ? ToolbarLabelTiers.Resolve(width, LabelTier, _labelNeeds, _minimumLabelTier)
             : Math.Max(LabelTier, _minimumLabelTier);
-        if (remeasure || tier != LabelTier) ApplyLabelTier(tier, _labelItems!);
-        LabelTier = tier;
-        LabelDecisionWidth = width;
-        panel.PrepareTieredActions(this, _tierWidths!, _tierMoreWidth);
-        return true;
+        if (arrange)
+        {
+            // The parent's measure constraint can be wider than the final slot.
+            // Keep the displayed tier and its hysteresis tied to the arranged width.
+            if (tier != LabelTier) ApplyLabelTier(tier, _labelItems);
+            LabelTier = tier;
+            LabelDecisionWidth = width;
+        }
+        return _tierWidths;
     }
 
     private (Control Item, int CompactFrom)[]? _labelItems;

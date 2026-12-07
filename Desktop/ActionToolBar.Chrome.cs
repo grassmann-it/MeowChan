@@ -75,9 +75,9 @@ public sealed partial class ActionToolBar
             _header.IsVisible = _toolbar.Header != null;
             _header.Measure(availableSize);
             _presenter.Measure(new Size(Math.Max(0, availableSize.Width - _header.DesiredSize.Width), availableSize.Height));
-            _popupHost.Measure(availableSize);
+            // The presenter already measures the More slot. The open popup belongs to its own layout root.
             return new Size(_header.DesiredSize.Width + _presenter.DesiredSize.Width,
-                Math.Max(_header.DesiredSize.Height, Math.Max(_presenter.DesiredSize.Height, _popupHost.DesiredSize.Height)));
+                Math.Max(_header.DesiredSize.Height, _presenter.DesiredSize.Height));
         }
 
         protected override Size ArrangeOverride(Size finalSize)

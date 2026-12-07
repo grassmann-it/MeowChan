@@ -4,6 +4,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
@@ -14,8 +15,7 @@ using Ursa.Themes.Semi;
 
 namespace MeowChan.DesktopTests;
 
-// The installed toolbar template, original controls, and shared projection. Windowless
-// layout tests: Popup.IsOpen verifies the real template binding, not native input.
+// The installed toolbar template, original controls, and shared projection.
 [Collection("Avalonia global state")]
 public sealed class ActionToolBarOverflowContractTests
 {
@@ -52,6 +52,82 @@ public sealed class ActionToolBarOverflowContractTests
         fixture.AddAction();
         fixture.Layout();
         Assert.Equal(MeowChan.Desktop.Controls.WorkspaceIcons.More, MeowChan.Desktop.Controls.WorkspaceIcons.KeyOf(fixture.More.Content));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClickingMoreAt1280KeepsTheArrangedActionsWhenTheParentProbesAWiderSlot(bool labelTiers) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ActionToolBar bar = new();
+        Button[] actions = Enumerable.Range(1, 6).Select(number => new Button
+        {
+            Content = $"Action {number}", Width = 200, Height = 32
+        }).ToArray();
+        foreach (Button action in actions)
+        {
+            ToolBar.SetOverflowMode(action, OverflowMode.AsNeeded);
+            bar.Items.Add(action);
+        }
+        if (labelTiers) bar.UseLabelTiers((actions[0], 1));
+        Grid split = new() { ColumnDefinitions = new("440,*"), Children = { bar } };
+        Grid.SetColumn(bar, 1);
+        Window window = new() { Width = 1280, Height = 240, Content = split };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+            Assert.Equal(1280, window.ClientSize.Width, precision: 1);
+            Assert.Equal(840, bar.Bounds.Width, precision: 1);
+            ActionToolBarPanel inline = Assert.IsType<ActionToolBarPanel>(bar.DirectHost);
+            ToggleButton more = Assert.IsType<ToggleButton>(bar.More);
+            Panel menu = Assert.IsAssignableFrom<Panel>(bar.OverflowHost);
+            Popup popup = Assert.IsAssignableFrom<Panel>(more.Parent).Children.OfType<Popup>().Single();
+            Assert.True(more.IsEffectivelyVisible);
+            Assert.False(popup.IsOpen);
+            Assert.Equal(actions.Take(3), inline.Children.OfType<Button>());
+            Assert.Equal(actions.Skip(3), menu.Children.OfType<Button>());
+            Rect[] originalBounds = inline.Children.Append(more).Select(BoundsInBar).ToArray();
+            int tier = bar.LabelTier;
+
+            ContextGestures.Click(more);
+            AssertOpenAndUnchanged();
+
+            // A finite probe can grant the whole window width before the toolbar is arranged back into its column.
+            inline.Measure(new Size(window.ClientSize.Width, inline.Bounds.Height));
+            AssertOpenAndUnchanged();
+            ContextGestures.Settle(window);
+            AssertOpenAndUnchanged();
+
+            ContextGestures.KeyStroke(actions[3], Key.Escape, PhysicalKey.Escape);
+            Assert.False(popup.IsOpen);
+            Assert.Equal(actions.Take(3), inline.Children.OfType<Button>());
+
+            Rect BoundsInBar(Control item) => new(Assert.IsType<Point>(item.TranslatePoint(default, bar)), item.Bounds.Size);
+
+            void AssertOpenAndUnchanged()
+            {
+                Assert.True(popup.IsOpen);
+                Assert.True(menu.IsEffectivelyVisible);
+                Assert.False(bar.IsVisualAncestorOf(menu));
+                Assert.Equal(tier, bar.LabelTier);
+                Assert.Equal(actions.Take(3), inline.Children.OfType<Button>());
+                Assert.Equal(actions.Skip(3), menu.Children.OfType<Button>());
+                Assert.Equal(originalBounds, inline.Children.Append(more).Select(BoundsInBar));
+                Assert.All(inline.Children.Append(more), item =>
+                {
+                    Rect bounds = BoundsInBar(item);
+                    Assert.InRange(bounds.Left, -1, bar.Bounds.Width);
+                    Assert.InRange(bounds.Right, bounds.Left, bar.Bounds.Width + 1);
+                });
+                Assert.All(menu.Children, item => Assert.True(item.IsEffectivelyVisible && item.Bounds.Height > 0));
+                Assert.Equal(menu.Children[0].Bounds.X, menu.Children[1].Bounds.X, precision: 1);
+                Assert.True(menu.Children[0].Bounds.Bottom <= menu.Children[1].Bounds.Top);
+            }
+        }
+        finally { window.Close(); }
     });
 
     [Fact]
