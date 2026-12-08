@@ -153,8 +153,9 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.validate-plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    # Existing checks, scoped native regressions and two genuine old-release replays.
-    timeout-minutes: 75
+    # INT-R28 Intel reached 75 minutes before tray evidence finalized. Reserve
+    # another 22 minutes for the full native offline step and 8 for finalization.
+    timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 105 || 75 }}
     steps:
       - uses: actions/checkout@v7
         id: checkout_source
@@ -790,10 +791,12 @@ jobs:
         # Keep independent checks running so one failure yields a complete evidence set.
         continue-on-error: true
         if: contains(matrix.tasks, 'tray_lifecycle') || (!matrix.balanced && matrix.full && github.event_name == 'workflow_dispatch' && inputs.scenario == 'tray-lifecycle')
+        timeout-minutes: 5
         shell: bash
         run: |
           python scripts/gui-ci-safety.py
-          python scripts/run-desktop-smoke.py --assembly tests/MeowChan.DesktopSmoke/bin/Release/net10.0/MeowChan.DesktopSmoke.dll --allow-native-desktop --timeout 180 --mode tray-lifecycle --output artifacts/desktop-tray-stress
+          python scripts/run-desktop-smoke.py --assembly tests/MeowChan.DesktopSmoke/bin/Release/net10.0/MeowChan.DesktopSmoke.dll \
+            --allow-native-desktop --timeout 180 --mode tray-lifecycle --expect-scenario tray-lifecycle --output artifacts/desktop-tray-stress
       - name: Check native Linux tray host lifecycle on private DBus
         id: tray_host
         # Keep independent checks running so one failure yields a complete evidence set.
