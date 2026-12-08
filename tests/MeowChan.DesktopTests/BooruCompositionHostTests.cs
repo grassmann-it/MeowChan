@@ -696,6 +696,38 @@ public sealed class BooruCompositionHostTests
         Assert.Empty(stub.Violations);
     }
 
+    [Theory]
+    [InlineData("danbooru", "cdn.donmai.us", 128L, "ASNFZ4mrze8BI0VniavN7w==", true)]
+    [InlineData("safebooruorg", "safebooru.org", null, "ASNFZ4mrze8BI0VniavN7w==", false)]
+    [InlineData("gelbooru", "img3.gelbooru.com", null, "ASNFZ4mrze8BI0VniavN7w==", false)]
+    // The Philomena adapter never maps SHA-512 to the SDK's MD5 field.
+    [InlineData(DerpibooruRules.SourceId, DerpibooruRules.MediaHost, 128L, null, false)]
+    public void SearchResultRequiresOriginalIntegrityClaims(string sourceId, string mediaHost, long? size,
+        string? md5, bool canLoad)
+    {
+        Uri originalUrl = new($"https://{mediaHost}/original.png");
+        Uri previewUrl = new($"https://{mediaHost}/preview.png");
+        BooruPost sdk = new(new BooruPostId(sourceId, "42"), BooruFieldPresence.Media,
+            Media: [new(BooruMediaRole.Original, originalUrl, ".png", size, ExpectedMd5: md5),
+                new(BooruMediaRole.Preview, previewUrl)]);
+        var result = BooruSdkMapper.Map(new BooruSearchSnapshot(new BooruSearchPage(sourceId, "cat", 1, [sdk], true)));
+        Assert.Equal(BooruCallStatus.Ok, result.Status);
+        BooruPostView post = Assert.Single(result.Value!.Posts);
+        BooruResultRowView row = new(post) { Local = new(BooruLocalState.NotLoaded) };
+
+        Assert.Equal(canLoad ? BooruOriginalAccess.Available : BooruOriginalAccess.Restricted, post.OriginalAccess);
+        Assert.Equal(!canLoad, post.LacksOriginalIntegrityClaims);
+        Assert.Equal(canLoad, row.CanLoad);
+        Assert.False(row.CanRetry);
+        Assert.True((row with { Load = BooruRowLoad.AlreadyQueued }).CanCancel);
+        Assert.False(post.WithdrawsOriginal);
+        Assert.Equal(previewUrl, post.PreviewUrl);
+        Assert.Equal(originalUrl, post.Original?.Url);
+        Assert.Same(sdk, post.ObservedPost);
+        Assert.True(post.ObservationStamp > 0);
+        Assert.Equal(post.OriginalAccess, BooruSdkMapper.Map(new BooruPostSnapshot(sdk)).Value!.OriginalAccess);
+    }
+
     [Fact]
     public async Task ReopenedPageProjectsUnavailableAndRefusedOriginalsFromTheCatalog()
     {
@@ -717,11 +749,16 @@ public sealed class BooruCompositionHostTests
             Assert.Equal(4, search.View.Rows.Length);
             foreach (string id in new[] { "4004", "4003" })
             {
-                BooruPostView post = search.View.Rows.Single(row => row.Post.PostId == id).Post;
-                Assert.Equal(BooruOriginalAccess.Available, post.OriginalAccess);
+                BooruResultRowView row = search.View.Rows.Single(row => row.Post.PostId == id);
+                BooruPostView post = row.Post;
+                Assert.Equal(BooruOriginalAccess.Restricted, post.OriginalAccess);
+                Assert.True(post.LacksOriginalIntegrityClaims);
+                Assert.False(row.CanLoad || row.CanRetry);
+                await search.LoadOriginalAsync(id, BooruResultTarget.From(search.View, row));
+                Assert.False(host.BooruComposition!.Originals.Snapshot().ContainsKey(id));
                 BooruLoadResult load = await services.Queue.LoadOriginalAsync(post, BooruLoadOrigin.Search, CancellationToken.None);
                 Assert.Equal((BooruLoadStatus.Restricted, nameof(BooruOriginalSelectionError.MissingIntegrityClaims)), (load.Status, load.Code));
-                Assert.Equal(BooruOriginalDownloadState.Unavailable, host.BooruComposition!.Originals.Snapshot()[id].State);
+                Assert.Equal(BooruOriginalDownloadState.Unavailable, host.BooruComposition.Originals.Snapshot()[id].State);
                 Assert.Equal(BooruOriginalIntent.Unavailable, ReadCatalog(host).TryGetPost(post.Identity)!.OriginalIntent);
             }
             BooruPostView refused = search.View.Rows.Single(row => row.Post.PostId == "4002").Post;
@@ -803,9 +840,18 @@ public sealed class BooruCompositionHostTests
         using BooruSearchModel search = new(services.Search, queue, services.Previews, services.Clock);
         BooruSearchTabs tabs = new(search);
         await BooruTestSupport.SearchAsync(search, "cat_ears");
-        await WaitAsync(() => search.View.Rows.Length == 3 && search.View.Rows.All(row => row.CanLoad), "the three initial originals");
-        foreach (BooruResultRowView row in search.View.Rows)
-            await search.LoadOriginalAsync(row.Post.PostId, BooruResultTarget.From(search.View, row));
+        await WaitAsync(() => search.View.Rows.Length == 3 && search.View.Rows.All(row => row.LocalState == BooruLocalState.NotLoaded),
+            "the three initial search results");
+        BooruResultRowView loadable = Assert.Single(search.View.Rows, row => row.CanLoad);
+        Assert.Equal(refused.PostId, loadable.Post.PostId);
+        await search.LoadOriginalAsync(loadable.Post.PostId, BooruResultTarget.From(search.View, loadable));
+        // Recreate the unavailable records left by an explicit admission through an older client.
+        foreach (BooruResultRowView row in search.View.Rows.Where(row => row.Post.PostId is "4011" or "4013"))
+        {
+            Assert.False(row.CanLoad || row.CanRetry);
+            BooruLoadResult load = await queue.LoadOriginalAsync(row.Post, BooruLoadOrigin.Search, CancellationToken.None);
+            Assert.Equal((BooruLoadStatus.Restricted, nameof(BooruOriginalSelectionError.MissingIntegrityClaims)), (load.Status, load.Code));
+        }
         await WaitAsync(() => originals.Snapshot().GetValueOrDefault("4012")?.State == BooruOriginalDownloadState.DownloadFailed,
             "the refused HTTP transfer");
         Assert.Equal(BooruOriginalDownloadState.Unavailable, originals.Snapshot()["4011"].State);
@@ -824,7 +870,8 @@ public sealed class BooruCompositionHostTests
         Assert.All(search.View.VisibleRows, row => Assert.True(row.CanLoad));
         search.SetLoadFilter(BooruLoadFilter.All);
         BooruResultRowView incomplete = search.View.VisibleRows.Single(row => row.Post.PostId == "4013");
-        Assert.Equal(BooruOriginalAccess.Available, incomplete.Post.OriginalAccess);
+        Assert.Equal(BooruOriginalAccess.Restricted, incomplete.Post.OriginalAccess);
+        Assert.True(incomplete.Post.LacksOriginalIntegrityClaims);
         Assert.NotNull(incomplete.Post.Original?.ExpectedMd5);
         Assert.Null(incomplete.Post.Original?.ExpectedSize);
         Assert.Equal((BooruLocalState.Unavailable, BooruRowLoad.Restricted), (incomplete.LocalState, incomplete.Load));
@@ -854,6 +901,16 @@ public sealed class BooruCompositionHostTests
         queue.ReadOverride = null;
         await search.RefreshLocalStatesAsync();
         failed = search.View.Rows.Single(row => row.Post.PostId == "4012");
+        Assert.Equal(BooruLocalState.DownloadFailed, failed.LocalState);
+        Assert.True(failed.CanRetry);
+        Assert.False(failed.CanLoad);
+
+        stub.Add(new(4012, Color: 0xFFD94A4A, MissingMd5: true));
+        await BooruTestSupport.SearchAsync(search, "cat_ears");
+        await search.RefreshLocalStatesAsync();
+        failed = search.View.Rows.Single(row => row.Post.PostId == "4012");
+        Assert.True(failed.Post.LacksOriginalIntegrityClaims);
+        Assert.True(failed.Local.CanRetryStoredOriginal);
         Assert.Equal(BooruLocalState.DownloadFailed, failed.LocalState);
         Assert.True(failed.CanRetry);
         Assert.False(failed.CanLoad);
