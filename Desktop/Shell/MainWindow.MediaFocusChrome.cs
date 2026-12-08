@@ -20,6 +20,7 @@ public partial class MainWindow
     // What the media page last reported; the shell does not read the page's own state.
     private bool _mediaFocusActive;
     private bool _mediaFocusFooterHidden, _mediaFocusHeaderHidden, _titleBarRevealed;
+    private bool _titleBarKeyboardFocus;
     private Point? _titleBarPointer;
     private readonly DispatcherTimer _titleBarDismissTimer = new();
     private Control? _titleBarReturnFocus;
@@ -43,7 +44,10 @@ public partial class MainWindow
         PointerExited += OnTitleBarPointerExited;
         Deactivated += OnTitleBarDeactivated;
         WorkspaceTitleBarFrame.PointerEntered += TrackTitleBarPointer;
-        WorkspaceTitleBarFrame.PropertyChanged += OnTitleBarFocusChanged;
+        WorkspaceTitleBarFrame.AddHandler(GotFocusEvent, OnTitleBarGotFocus, handledEventsToo: true);
+        WorkspaceTitleBarFrame.AddHandler(PointerPressedEvent, OnTitleBarPointerFocus, RoutingStrategies.Tunnel, handledEventsToo: true);
+        WorkspaceTitleBarFrame.AddHandler(KeyDownEvent, OnTitleBarKeyboardInput, RoutingStrategies.Tunnel, handledEventsToo: true);
+        WorkspaceTitleBarFrame.PropertyChanged += OnTitleBarFocusWithinChanged;
         WorkspaceMenuItem.PropertyChanged += OnTitleBarMenuChanged;
         _titleBarDismissTimer.Tick += OnTitleBarDismissTimer;
     }
@@ -73,16 +77,41 @@ public partial class MainWindow
         UpdateTitleBarDismissal();
     }
 
-    private void OnTitleBarFocusChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    private void OnTitleBarGotFocus(object? sender, FocusChangedEventArgs e)
     {
-        if (e.Property != IsKeyboardFocusWithinProperty) return;
-        if (WorkspaceTitleBarFrame.IsKeyboardFocusWithin) RevealTitleBar();
+        if (!WorkspaceTitleBarFrame.IsKeyboardFocusWithin || !ReferenceEquals(e.Source, FocusManager?.GetFocusedElement())) return;
+        _titleBarKeyboardFocus = WorkspaceFocusInput.IsKeyboard(e.NavigationMethod);
+        if (_titleBarKeyboardFocus) RevealTitleBar();
+        UpdateTitleBarDismissal();
+    }
+
+    private void OnTitleBarPointerFocus(object? sender, PointerPressedEventArgs e)
+    {
+        // A click on the already focused control can leave focus unchanged.
+        _titleBarKeyboardFocus = false;
+        UpdateTitleBarDismissal();
+    }
+
+    private void OnTitleBarKeyboardInput(object? sender, KeyEventArgs e)
+    {
+        // Keyboard use can resume on the same control after a click.
+        if (!WorkspaceTitleBarFrame.IsKeyboardFocusWithin || !ReferenceEquals(e.Source, FocusManager?.GetFocusedElement())) return;
+        _titleBarKeyboardFocus = true;
+        UpdateTitleBarDismissal();
+    }
+
+    private void OnTitleBarFocusWithinChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != IsKeyboardFocusWithinProperty || WorkspaceTitleBarFrame.IsKeyboardFocusWithin) return;
+        _titleBarKeyboardFocus = false;
         UpdateTitleBarDismissal();
     }
 
     private void OnTitleBarMenuChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property == MenuItem.IsSubMenuOpenProperty) QueueTitleBarDismissalUpdate();
+        if (e.Property != MenuItem.IsSubMenuOpenProperty) return;
+        if (WorkspaceMenuItem.IsSubMenuOpen) UpdateTitleBarDismissal();
+        else QueueTitleBarDismissalUpdate();
     }
 
     private void DisposeMediaFocusChrome()
@@ -91,7 +120,10 @@ public partial class MainWindow
         PointerExited -= OnTitleBarPointerExited;
         Deactivated -= OnTitleBarDeactivated;
         WorkspaceTitleBarFrame.PointerEntered -= TrackTitleBarPointer;
-        WorkspaceTitleBarFrame.PropertyChanged -= OnTitleBarFocusChanged;
+        WorkspaceTitleBarFrame.RemoveHandler(GotFocusEvent, OnTitleBarGotFocus);
+        WorkspaceTitleBarFrame.RemoveHandler(PointerPressedEvent, OnTitleBarPointerFocus);
+        WorkspaceTitleBarFrame.RemoveHandler(KeyDownEvent, OnTitleBarKeyboardInput);
+        WorkspaceTitleBarFrame.PropertyChanged -= OnTitleBarFocusWithinChanged;
         WorkspaceMenuItem.PropertyChanged -= OnTitleBarMenuChanged;
         _titleBarDismissTimer.Stop();
         _titleBarDismissTimer.Tick -= OnTitleBarDismissTimer;
@@ -138,7 +170,7 @@ public partial class MainWindow
         ApplyShellChromePresentation();
     }
 
-    private void ApplyShellChromePresentation()
+    private void ApplyShellChromePresentation(bool enteringFullscreen = false)
     {
         bool hideFooter = _mediaFocusFooterHidden || WindowState == WindowState.FullScreen;
         bool moveFooterFocus = hideFooter && WorkspaceNavigation.IsKeyboardFocusWithin;
@@ -152,25 +184,33 @@ public partial class MainWindow
         }
         WorkspaceNavigation.IsVisible = !hideFooter;
         WorkspaceRoot.RowDefinitions[2].Height = hideFooter ? new GridLength(0) : WorkspaceMetrics.FooterBandRow;
-        ApplyTitleBarPresentation();
+        ApplyTitleBarPresentation(enteringFullscreen);
         UpdateWindowMaterial();
         if (moveFooterFocus) FocusWorkspaceContent();
     }
 
-    private void ApplyTitleBarPresentation()
+    private void ApplyTitleBarPresentation(bool enteringFullscreen)
     {
         bool floating = TitleBarFloats;
-        bool returnFocus = WorkspaceTitleBarFrame.IsKeyboardFocusWithin
-            && (GalleryPictureOnly || !floating && _titleBarRevealed);
-        if (!floating || GalleryPictureOnly)
+        bool wasRevealed = _titleBarRevealed;
+        if (enteringFullscreen && HeaderPopupOpen)
+        {
+            WorkspaceMenuItem.Close();
+            DismissReadingHistory();
+            _headerIoMenu?.Close();
+            _headerThemeMenu?.Close();
+        }
+        if (enteringFullscreen || !floating || GalleryPictureOnly)
         {
             _titleBarPointer = null;
             _titleBarRevealed = false;
         }
-        else if (WorkspaceTitleBarFrame.IsKeyboardFocusWithin) _titleBarRevealed = true;
+        else if (_titleBarKeyboardFocus) _titleBarRevealed = true;
         WorkspaceRoot.RowDefinitions[0].Height = floating ? new GridLength(0) : WorkspaceMetrics.TitleBarRow;
         Grid.SetRowSpan(WorkspaceTitleBarHost, floating ? 2 : 1);
         WorkspaceTitleBarHost.ZIndex = floating ? 120 : 0;
+        bool returnFocus = WorkspaceTitleBarFrame.IsKeyboardFocusWithin
+            && (GalleryPictureOnly || (floating ? !_titleBarRevealed : wasRevealed));
         if (returnFocus) RestoreTitleBarReturnFocus();
         if (!_titleBarRevealed) _titleBarReturnFocus = null;
         UpdateTitleBarVisibility();
@@ -199,7 +239,7 @@ public partial class MainWindow
     }
 
     private bool CanDismissTitleBar => !_isClosing && _titleBarRevealed
-        && !WorkspaceTitleBarFrame.IsKeyboardFocusWithin && !WorkspaceMenuItem.IsSubMenuOpen && !HeaderPopupOpen
+        && !_titleBarKeyboardFocus && !HeaderPopupOpen
         && !(IsActive && IsVisible && PointerInTitleBarBand(WorkspaceTitleBarHost.Height));
 
     private void UpdateTitleBarDismissal()
@@ -219,6 +259,7 @@ public partial class MainWindow
         _titleBarDismissTimer.Stop();
         if (!CanDismissTitleBar) return;
         _titleBarRevealed = false;
+        if (WorkspaceTitleBarFrame.IsKeyboardFocusWithin) RestoreTitleBarReturnFocus(NavigationMethod.Pointer);
         _titleBarReturnFocus = null;
         UpdateTitleBarVisibility();
     }
@@ -240,25 +281,25 @@ public partial class MainWindow
         return true;
     }
 
-    private void RestoreTitleBarReturnFocus()
+    private void RestoreTitleBarReturnFocus(NavigationMethod method = NavigationMethod.Tab)
     {
         if (_titleBarReturnFocus is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } origin
-            && TopLevel.GetTopLevel(origin) == this && origin.Focus(NavigationMethod.Tab)) return;
-        FocusWorkspaceContent();
+            && TopLevel.GetTopLevel(origin) == this && origin.Focus(method)) return;
+        FocusWorkspaceContent(method);
     }
 
-    private void FocusWorkspaceContent()
+    private void FocusWorkspaceContent(NavigationMethod method = NavigationMethod.Tab)
     {
         bool galleryActive = _gallery != null && !_gallerySuspended;
         Control? content = galleryActive ? _gallery
             : _largeReaderOpen || _selectedPage == WorkspacePage.Archive
                 ? _archivePage?.FindControl<ListBox>("ArchivePosts") : null;
-        if (content?.Focus(NavigationMethod.Tab) == true) return;
+        if (content?.Focus(method) == true) return;
         Control scope = galleryActive ? GalleryHost : _largeReaderOpen ? ReaderHost : WorkspacePages;
         // A fallback outside text input keeps the shell's page shortcuts available.
         Control? first = scope.GetVisualDescendants().OfType<Control>().FirstOrDefault(control =>
             control is { Focusable: true, IsTabStop: true, IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
             && !PointerFocusReclaim.IsTextInput(control));
-        first?.Focus(NavigationMethod.Tab);
+        first?.Focus(method);
     }
 }

@@ -29,7 +29,8 @@ public partial class MainWindow
     /// <summary>The menu host of the header theme button ("Follow system"); read by the smokes.</summary>
     internal ContextMenuHost? HeaderThemeMenuHost => _headerThemeMenu;
 
-    private bool HeaderPopupOpen => _readingHistoryFlyout?.IsOpen == true
+    // The app menu template binds IsSubMenuOpen two-way to the popup's IsOpen.
+    private bool HeaderPopupOpen => WorkspaceMenuItem.IsSubMenuOpen || _readingHistoryFlyout?.IsOpen == true
         || _headerIoMenu?.OpenMenu != null || _headerThemeMenu?.OpenMenu != null;
 
     private void InitializeHeaderIoMenu()
@@ -42,7 +43,7 @@ public partial class MainWindow
         ObserveHeaderContextMenu(ThemeToggleButton);
         if (_readingHistoryFlyout is { } history)
         {
-            history.Flyout.Opened += (_, _) => QueueTitleBarDismissalUpdate();
+            history.Flyout.Opened += OnTitleBarPopupOpened;
             history.Flyout.Closed += (_, _) => QueueTitleBarDismissalUpdate();
         }
     }
@@ -57,10 +58,12 @@ public partial class MainWindow
     {
         if (change.Property == Control.ContextMenuProperty && change.NewValue is ContextMenu menu)
         {
-            menu.Opened += (_, _) => QueueTitleBarDismissalUpdate();
+            menu.Opened += OnTitleBarPopupOpened;
             menu.Closed += (_, _) => QueueTitleBarDismissalUpdate();
         }
     };
+
+    private void OnTitleBarPopupOpened(object? sender, EventArgs e) => _titleBarDismissTimer.Stop();
 
     // Let the popup's own close handler return focus before testing the title bar's focus and hover.
     private void QueueTitleBarDismissalUpdate() => Dispatcher.UIThread.Post(UpdateTitleBarDismissal, DispatcherPriority.ContextIdle);
