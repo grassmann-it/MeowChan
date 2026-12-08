@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Presenters;
+using Avalonia.Input;
 using Avalonia.LogicalTree;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
@@ -500,6 +501,124 @@ public sealed class TaggingRowStructureTests
             Assert.Equal(Enumerable.Range(0, stages.Length).Reverse(), seenDown);
         }
     }
+
+    [Fact]
+    public void HeaderTabOrderMatchesReadingOrderForwardAndBackwardAcrossPlansAndModes() => BooruComponentDispatcher.Run(() =>
+    {
+        string previousLanguage = Texts.Language;
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        new Config { AutomaticUpdateChecks = false, SaveUrlsOnExit = false, DownloadPath = Path.Combine(profile.Path, "media") }.SaveConfig(profile.Path);
+        DesktopSessionHost host = new(profile.Path, Array.Empty<IImageBoard>());
+        TaggingPage? page = null;
+        Button before = new() { Name = "BeforeHeader", Content = "Before" };
+        Grid hostGrid = new() { RowDefinitions = new RowDefinitions("Auto,*") };
+        Window window = new() { Width = 1920, Height = 640, Content = hostGrid };
+        try
+        {
+            Texts.SetLanguage("en");
+            BooruComponentDispatcher.Wait(host.StartAsync());
+            TagQueueItem[] items = Enumerable.Range(1, 201).Select(index => TaggingLayoutRhythmTests.Item() with
+            {
+                AssetId = "asset-" + index, MediaId = "media-" + index
+            }).ToArray();
+            BooruComponentDispatcher.Wait(host.EnqueueTagQueueAsync(items));
+            BooruComponentDispatcher.Wait(host.SetTagQueueCursorAsync(25));
+            page = new TaggingPage(host)
+            {
+                TagServices = host.SelectionTagServices(),
+                StartTagging = _ => Task.CompletedTask,
+                AddRequested = () => { }
+            };
+            page.RestorePanelEnabled(false);
+            Grid.SetRow(page, 1);
+            hostGrid.Children.AddRange([before, page]);
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            BooruComponentDispatcher.Wait(page.ActivateAsync());
+            page.Filter = TaggingQueueFilter.All;
+            ContextGestures.Settle(window);
+
+            foreach (TaggingViewMode mode in new[] { TaggingViewMode.List, TaggingViewMode.Grid })
+            {
+                page.RestoreViewMode(mode);
+                foreach (bool selected in new[] { false, true })
+                {
+                    if (selected) page.ShownList.SelectedIndex = 0;
+                    else page.ClearSelection();
+                    foreach (double width in new[] { 1920d, 950, 640, 440, 360 })
+                    {
+                        BooruReviewTestPlatform.Resize(window, width);
+                        ContextGestures.Settle(window);
+
+                        ToggleButton activeView = mode == TaggingViewMode.Grid ? page.GridViewAction : page.ListViewAction;
+                        ToggleButton inactiveView = mode == TaggingViewMode.Grid ? page.ListViewAction : page.GridViewAction;
+                        Assert.True(activeView.IsTabStop && !inactiveView.IsTabStop);
+                        Control[] candidates = [page.StartButton, page.AddButton, page.GroupBox, page.FilterBox,
+                            .. page.Actions.Children.OfType<Button>(), activeView, page.ColumnsButton, page.PanelToggle,
+                            page.SelectionTagButton, page.SelectionDoneButton, page.SelectionStampButton,
+                            page.SelectionClearButton, page.SelectionMoreButton];
+                        Control[] stops = ReadingOrder(page.Header, candidates
+                            .Where(control => control.IsEffectivelyVisible && control.IsEffectivelyEnabled && control.Focusable && control.IsTabStop));
+                        Assert.NotEmpty(stops);
+                        if (width == 360)
+                        {
+                            Assert.Equal(TaggingHeaderKind.Wrapped, page.Header.Plan!.Kind);
+                            Assert.Same(activeView, stops[0]);
+                        }
+
+                        Assert.True(before.Focus(NavigationMethod.Tab));
+                        foreach (Control stop in stops)
+                        {
+                            Assert.True(window.FocusManager!.TryMoveFocus(NavigationDirection.Next),
+                                $"{mode}/sel={selected}/{width}: Next failed before {stop.Name}.");
+                            Assert.True(stop.IsFocused || stop.IsKeyboardFocusWithin,
+                                $"{mode}/sel={selected}/{width}: Next expected {stop.Name}, found {(window.FocusManager.GetFocusedElement() as Control)?.Name ?? "<none>"}.");
+                        }
+                        for (int i = stops.Length - 2; i >= 0; i--)
+                        {
+                            Control stop = stops[i];
+                            Assert.True(window.FocusManager!.TryMoveFocus(NavigationDirection.Previous),
+                                $"{mode}/sel={selected}/{width}: Previous failed before {stop.Name}.");
+                            Assert.True(stop.IsFocused || stop.IsKeyboardFocusWithin,
+                                $"{mode}/sel={selected}/{width}: Previous expected {stop.Name}, found {(window.FocusManager.GetFocusedElement() as Control)?.Name ?? "<none>"}.");
+                        }
+                        Assert.True(window.FocusManager!.TryMoveFocus(NavigationDirection.Previous));
+                        Assert.Same(before, window.FocusManager.GetFocusedElement());
+                    }
+                }
+            }
+        }
+        finally
+        {
+            window.Close();
+            page?.End();
+            BooruComponentDispatcher.Wait(host.DisposeAsync().AsTask());
+            Texts.SetLanguage(previousLanguage);
+        }
+
+        static Control[] ReadingOrder(Control root, IEnumerable<Control> controls)
+        {
+            (Control Control, double CenterY, double Left)[] placed = controls
+                .Select(control =>
+                {
+                    Point origin = control.TranslatePoint(default, root)!.Value;
+                    return (Control: control, CenterY: origin.Y + control.Bounds.Height / 2, Left: origin.X);
+                })
+                .OrderBy(item => item.CenterY).ToArray();
+            List<Control> ordered = new(placed.Length);
+            int i = 0;
+            while (i < placed.Length)
+            {
+                double rowY = placed[i].CenterY;
+                int end = i + 1;
+                while (end < placed.Length && Math.Abs(placed[end].CenterY - rowY) <= 4) end++;
+                foreach (var item in placed[i..end].OrderBy(entry => entry.Left)) ordered.Add(item.Control);
+                i = end;
+            }
+            return ordered.ToArray();
+        }
+    });
 
     private static TaggingHeaderPlan.TaggingHeaderPlacement Slot(TaggingHeaderPlan plan, TaggingHeaderGroup group) =>
         Assert.Single(plan.Placements, slot => slot.Group == group);

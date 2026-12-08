@@ -793,22 +793,31 @@ internal static class TaggingPageChecks
             await PresentationChecks.SwitchModeAsync(window, WorkView.Advanced.ToString());
             await ResizeAsync(window, 1100);
             double originalMaxWidth = tagging.MaxWidth;
+            TaggingViewMode originalViewMode = tagging.ViewMode;
             try
             {
                 foreach (string theme in new[] { "Light", "Dark" })
                 {
                     await SetThemeAsync(window, theme);
-                    tagging.MaxWidth = originalMaxWidth;
-                    await SettleAsync(window);
-                    await CheckHeaderTabOrderAsync(window, tagging, theme, 1100);
+                    foreach (TaggingViewMode mode in new[] { TaggingViewMode.List, TaggingViewMode.Grid })
+                    {
+                        tagging.RestoreViewMode(mode);
+                        tagging.MaxWidth = originalMaxWidth;
+                        await SettleAsync(window);
+                        await CheckHeaderTabOrderAsync(window, tagging, $"{theme}/{mode}", 1100);
 
-                    tagging.MaxWidth = 440;
-                    await SettleAsync(window);
-                    CheckHeaderGeometry(tagging, null, theme + "/440");
-                    await CheckHeaderTabOrderAsync(window, tagging, theme, 440);
+                        tagging.MaxWidth = 440;
+                        await SettleAsync(window);
+                        CheckHeaderGeometry(tagging, null, $"{theme}/{mode}/440");
+                        await CheckHeaderTabOrderAsync(window, tagging, $"{theme}/{mode}", 440);
+                    }
                 }
             }
-            finally { tagging.MaxWidth = originalMaxWidth; }
+            finally
+            {
+                tagging.MaxWidth = originalMaxWidth;
+                tagging.RestoreViewMode(originalViewMode);
+            }
         }
         finally
         {
@@ -833,36 +842,50 @@ internal static class TaggingPageChecks
         }
     }
 
-    private static async Task CheckHeaderTabOrderAsync(MainWindow window, TaggingPage tagging, string theme, int width)
+    private static async Task CheckHeaderTabOrderAsync(MainWindow window, TaggingPage tagging, string stage, int width)
     {
         if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") != "1") return;
 
         using MediaNativeInput native = new(window);
-        tagging.StartButton.Focus(NavigationMethod.Tab);
-        Require(tagging.StartButton.Classes.Contains(":focus-visible") && tagging.StartButton.FocusAdorner != null,
-            theme + ": the Start button lost its keyboard focus frame.");
         ProgressBar track = ProgressTrack(tagging);
         Require(track.Background is ISolidColorBrush background && background.Color.A > 0
             && window.Background is ISolidColorBrush surface && background.Color != surface.Color,
-            theme + ": the empty progress track does not stand out from the page.");
+            stage + ": the empty progress track does not stand out from the page.");
         Button more = tagging.SelectionMoreButton;
         Require(!tagging.HelpButton.Focusable && !tagging.StampButton.Focusable, "A popup opener is a tab stop.");
-        Control[] candidates = [tagging.AddButton, tagging.GroupBox, tagging.FilterBox, .. InlineQueueActions(tagging),
-            tagging.ListViewAction, tagging.ColumnsButton, tagging.PanelToggle, tagging.SelectionTagButton,
-            tagging.SelectionDoneButton, tagging.SelectionStampButton, tagging.SelectionClearButton, more];
-        Control[] stops = candidates.Where(control => control.IsEffectivelyVisible && control.IsEffectivelyEnabled && control.Focusable && control.IsTabStop)
-            .OrderBy(control => control.TranslatePoint(default, tagging.Header)!.Value.Y + control.Bounds.Height / 2)
-            .GroupBy(control => Math.Round(control.TranslatePoint(default, tagging.Header)!.Value.Y + control.Bounds.Height / 2))
-            .SelectMany(row => row.OrderBy(control => control.TranslatePoint(default, tagging.Header)!.Value.X)).ToArray();
+        ToggleButton activeView = tagging.ViewMode == TaggingViewMode.Grid ? tagging.GridViewAction : tagging.ListViewAction;
+        ToggleButton inactiveView = tagging.ViewMode == TaggingViewMode.Grid ? tagging.ListViewAction : tagging.GridViewAction;
+        Require(activeView.IsTabStop && !inactiveView.IsTabStop,
+            $"{stage}/{width}: only the active view segment may be a tab stop.");
+        Control[] candidates = [tagging.StartButton, tagging.AddButton, tagging.GroupBox, tagging.FilterBox,
+            .. InlineQueueActions(tagging), activeView, tagging.ColumnsButton, tagging.PanelToggle,
+            tagging.SelectionTagButton, tagging.SelectionDoneButton, tagging.SelectionStampButton,
+            tagging.SelectionClearButton, more];
+        Control[] stops = ReadingOrder(tagging.Header, candidates
+            .Where(control => control.IsEffectivelyVisible && control.IsEffectivelyEnabled && control.Focusable && control.IsTabStop));
+        Require(stops.Length > 0, $"{stage}/{width}: header produced no tab stops.");
+
+        // Step out of the header to its real predecessor so Tab enters at the geometrically first stop even when Start wraps to row 2.
+        Require(tagging.StartButton.Focus(NavigationMethod.Tab), $"{stage}/{width}: Start button could not take focus.");
+        await SettleAsync(window);
+        int backSteps = 0;
+        while (tagging.Header.IsKeyboardFocusWithin && backSteps++ < stops.Length + 8)
+            Require(window.FocusManager?.TryMoveFocus(NavigationDirection.Previous) == true,
+                $"{stage}/{width}: could not leave the header to its preceding tab stop.");
+        Control? predecessor = window.FocusManager?.GetFocusedElement() as Control;
+        Require(predecessor != null && !tagging.Header.IsVisualAncestorOf(predecessor),
+            $"{stage}/{width}: failed to establish a tab predecessor before the header (focus: {DescribeFocus(predecessor)}).");
+
         foreach (Control stop in stops)
         {
             await native.KeyAsync(MediaNativeInput.Tab);
             await SettleAsync(window);
             Control? actual = window.FocusManager?.GetFocusedElement() as Control;
-            string path = actual == null ? "<none>" : string.Join(" > ", actual.GetSelfAndVisualAncestors().OfType<Control>()
-                .Select(control => $"{control.GetType().Name}#{control.Name}[{control.TabIndex}/{KeyboardNavigation.GetTabNavigation(control)}]"));
             Require(stop.IsFocused || stop.IsKeyboardFocusWithin,
-                $"{theme}/{width}: Tab expected {stop.Name} (enabled={stop.IsEffectivelyEnabled}, visible={stop.IsEffectivelyVisible}), found {path}.");
+                $"{stage}/{width}: Tab expected {stop.Name} (enabled={stop.IsEffectivelyEnabled}, visible={stop.IsEffectivelyVisible}), found {DescribeFocus(actual)}.");
+            if (ReferenceEquals(stop, tagging.StartButton))
+                Require(tagging.StartButton.Classes.Contains(":focus-visible") && tagging.StartButton.FocusAdorner != null,
+                    stage + ": the Start button lost its keyboard focus frame.");
             if (ReferenceEquals(stop, more))
             {
                 await native.KeyAsync(MediaNativeInput.Space);
@@ -870,8 +893,48 @@ internal static class TaggingPageChecks
                 await native.KeyAsync(MediaNativeInput.Escape);
                 await Program.WaitUntilAsync(() => tagging.OpenSelectionMenu == null && more.IsFocused);
             }
-
         }
+
+        for (int i = stops.Length - 2; i >= 0; i--)
+        {
+            Control stop = stops[i];
+            await native.ShiftKeyAsync(MediaNativeInput.Tab);
+            await SettleAsync(window);
+            Control? actual = window.FocusManager?.GetFocusedElement() as Control;
+            Require(stop.IsFocused || stop.IsKeyboardFocusWithin,
+                $"{stage}/{width}: Shift+Tab expected {stop.Name} (enabled={stop.IsEffectivelyEnabled}, visible={stop.IsEffectivelyVisible}), found {DescribeFocus(actual)}.");
+        }
+        await native.ShiftKeyAsync(MediaNativeInput.Tab);
+        await SettleAsync(window);
+        Control? returned = window.FocusManager?.GetFocusedElement() as Control;
+        Require(ReferenceEquals(returned, predecessor) || predecessor!.IsKeyboardFocusWithin,
+            $"{stage}/{width}: Shift+Tab from the first header stop expected predecessor {DescribeFocus(predecessor)}, found {DescribeFocus(returned)}.");
+
+        static Control[] ReadingOrder(Control root, IEnumerable<Control> controls)
+        {
+            (Control Control, double CenterY, double Left)[] placed = controls
+                .Select(control =>
+                {
+                    Point origin = control.TranslatePoint(default, root)!.Value;
+                    return (Control: control, CenterY: origin.Y + control.Bounds.Height / 2, Left: origin.X);
+                })
+                .OrderBy(item => item.CenterY).ToArray();
+            List<Control> ordered = new(placed.Length);
+            int i = 0;
+            while (i < placed.Length)
+            {
+                double rowY = placed[i].CenterY;
+                int end = i + 1;
+                while (end < placed.Length && Math.Abs(placed[end].CenterY - rowY) <= 4) end++;
+                foreach (var item in placed[i..end].OrderBy(entry => entry.Left)) ordered.Add(item.Control);
+                i = end;
+            }
+            return ordered.ToArray();
+        }
+
+        static string DescribeFocus(Control? control) => control == null ? "<none>" : string.Join(" > ",
+            control.GetSelfAndVisualAncestors().OfType<Control>()
+                .Select(node => $"{node.GetType().Name}#{node.Name}[{node.TabIndex}/{KeyboardNavigation.GetTabNavigation(node)}]"));
     }
 
     private static void CheckViewActions(TaggingPage tagging)
