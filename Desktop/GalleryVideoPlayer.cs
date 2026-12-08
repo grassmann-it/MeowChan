@@ -211,7 +211,9 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     {
         if (UsesSoftwareVideo || IsDisposed) return;
         bool playerVisible = _ownerWindow is MainWindow ? IsEffectivelyVisible : IsVisible;
-        if (_video.Content == null) _video.IsVisible = true;
+        // Clearing Content retains LibVLCSharp's floating window. Setting the
+        // drawable visible here would show that empty window over the next image.
+        if (_video.Content == null) _video.IsVisible = playerVisible;
         else SynchronizeNativeOverlaySurfaceVisibility(_video, softwareVideo: false, disposing: false,
             hasOverlay: true, playerVisible: playerVisible);
     }

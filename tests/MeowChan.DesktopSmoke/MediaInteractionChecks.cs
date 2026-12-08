@@ -40,7 +40,9 @@ internal static class MediaInteractionChecks
         Stopwatch clock = Stopwatch.StartNew();
         int dropped = 0, routedKeys = 0;
         string stage = "setup";
+        string checkpoint = "initial setup";
         GalleryViewer? viewer = null;
+        GalleryVideoPlayer.PlaybackEvidence? lastPlayback = null;
         Config original = window.SessionHost.Config.Clone();
         MediaNativeInput? native = null;
         string outcome = "failed";
@@ -50,6 +52,12 @@ internal static class MediaInteractionChecks
             else dropped++;
         }
         object Target(object? value) => value is Control c ? new { type = (string?)c.GetType().Name, name = c.Name } : new { type = value?.GetType().Name, name = (string?)null };
+        void Checkpoint(string name)
+        {
+            checkpoint = name;
+            Record("checkpoint", new { name, post = viewer?.CaptureState().PostId,
+                focus = Target(window.FocusManager?.GetFocusedElement()), playback = lastPlayback });
+        }
         object RoutingState(object? source, KeyEventArgs? key = null)
         {
             TopLevel? sourceTop = source is Visual visual ? TopLevel.GetTopLevel(visual) : null;
@@ -162,6 +170,7 @@ internal static class MediaInteractionChecks
                 await FreshVideoAsync();
                 Slider seek = Seek();
                 await SeekClickAsync(.20);
+                Checkpoint("move away from the focused timeline");
                 await native.MoveAsync(() => NativeTargetAsync<Button>("GalleryVideoPlayPause")); // move only; do not steal keyboard focus
                 Require(!seek.IsPointerOver && seek.IsKeyboardFocusWithin, "Pointer-away repro lost actual timeline focus.");
                 await ProgressAsync("focus-remains-with-pointer-away");
@@ -170,6 +179,7 @@ internal static class MediaInteractionChecks
             await StageAsync("paused-drag-key", async () =>
             {
                 await FreshVideoAsync();
+                Checkpoint("pause video A");
                 await native.ClickAsync(() => NativeTargetAsync<Button>("GalleryVideoPlayPause"));
                 await WaitPlaybackAsync(p => p.State == "Paused");
                 await SeekClickAsync(.25);
@@ -186,10 +196,8 @@ internal static class MediaInteractionChecks
                 await CheckVolumeAndPanelsAsync("Paused");
                 // Seek again to establish genuine pointer input immediately before the key.
                 await SeekClickAsync(.45);
-                int keyStart = events.Count;
-                await native.KeyAsync(MediaNativeInput.Right); // exactly one, no keyboard seek
-                await Program.WaitUntilAsync(() => viewer!.CaptureState().PostId == "2001");
-                Require(events.Count > keyStart && !seek.IsKeyboardFocusWithin,
+                await FirstArrowAsync(MediaNativeInput.Right, "2001", 1);
+                Require(!seek.IsKeyboardFocusWithin,
                     "First Right after a paused pointer drag did not navigate to the image.");
                 await Task.Delay(650);
                 Require(viewer!.CaptureState().PostId == "2001", "Retired paused seek restarted or navigated late.");
@@ -200,25 +208,27 @@ internal static class MediaInteractionChecks
             await StageAsync("custom-routing-loop", async () =>
             {
                 await FreshVideoAsync();
+                Checkpoint("first default and custom keys with hidden controls");
                 await CheckHiddenFirstNavigationAsync();
-                ToggleButton loop = Named<ToggleButton>("GalleryVideoLoop");
-                if (loop.IsChecked != true) await native.ClickAsync(loop);
-                Require(loop.IsChecked == true, "Native Loop activation did not update the visible toggle.");
+                ToggleButton Loop() => Named<ToggleButton>("GalleryVideoLoop");
+                Checkpoint("enable Loop on video A");
+                if (Loop().IsChecked != true) await native.ClickAsync(() => NativeTargetAsync<ToggleButton>("GalleryVideoLoop"));
+                Require(Loop().IsChecked == true, "Native Loop activation did not update the visible toggle.");
                 // Before slider interaction, bindings must work from an ordinary toolbar control.
                 await NavigateAsync(next: true, "2001");
                 await NavigateAsync(next: false, "2000");
                 await ReadyAsync();
                 await SeekClickAsync(.20);
-                await native.KeyAsync(MediaNativeInput.Right); // first key after pointer seek
-                await Program.WaitUntilAsync(() => viewer!.CaptureState().PostId == "2001");
+                await FirstArrowAsync(MediaNativeInput.Right, "2001", 1);
                 Require(viewer!.CaptureState().PostId == "2001", "First Right after timeline click did not select the image.");
                 // Modified effective bindings remain independent, not hard-coded arrows.
                 await NavigateAsync(next: true, "2002");
                 await ReadyAsync();
                 var loopingB = await SampleAsync("loop-video-b");
-                Require(loopingB.LoopEnabled && loop.IsChecked == true,
+                Require(loopingB.LoopEnabled && Loop().IsChecked == true,
                     "Loop did not survive video A -> image -> video B in this gallery.");
                 await SeekClickAsync(.90);
+                Checkpoint("wait for the decoder to loop video B");
                 await WaitPlaybackAsync(p => p.LoopRestarts > loopingB.LoopRestarts && p.State == "Playing" && p.Time < p.Length / 2);
                 Require(viewer!.CaptureState().PostId == "2002", "Loop end navigated away instead of repeating the current video.");
                 await SeekClickAsync(.20);
@@ -226,8 +236,9 @@ internal static class MediaInteractionChecks
                 await NavigateAsync(next: false, "2000");
                 await ReadyAsync();
                 Require((await SampleAsync("loop-return-a")).LoopEnabled, "Loop was lost on reverse media navigation.");
-                await native.ClickAsync(loop);
-                Require(loop.IsChecked == false, "Native Loop off did not update toggle.");
+                Checkpoint("disable Loop on the returned video A");
+                await native.ClickAsync(() => NativeTargetAsync<ToggleButton>("GalleryVideoLoop"));
+                Require(Loop().IsChecked == false, "Native Loop off did not update toggle.");
                 await NavigateAsync(next: true, "2001");
                 await NavigateAsync(next: true, "2002");
                 await ReadyAsync();
@@ -420,32 +431,21 @@ internal static class MediaInteractionChecks
                     // Never reuse a retained row or screen coordinate from a prior popup.
                     operation = "layout-and-scroll";
                     popup = TopLevel.GetTopLevel(target);
-                    popup?.UpdateLayout();
-                    scroller?.UpdateLayout();
-                    target.BringIntoView();
-                    if (scroller != null && target.TranslatePoint(default, scroller) is { } origin)
-                    {
-                        double y = scroller.Offset.Y;
-                        if (origin.Y < 0) y += origin.Y;
-                        else if (origin.Y + target.Bounds.Height > scroller.Viewport.Height)
-                            y += origin.Y + target.Bounds.Height - scroller.Viewport.Height;
-                        double max = Math.Max(0, scroller.Extent.Height - scroller.Viewport.Height);
-                        scroller.Offset = new Vector(scroller.Offset.X, Math.Clamp(y, 0, max));
-                    }
-                    scroller?.UpdateLayout();
-                    popup?.UpdateLayout();
+                    MediaInteractionSmokeHelpers.BringOverflowTargetIntoView(viewer, target);
+                    popup = TopLevel.GetTopLevel(target);
                     operation = "readiness";
-                    // Evaluate the original admission expression unchanged. The checks
-                    // below only diagnose rejection; they must not tighten or loosen it.
+                    // The row and More content must be in the same live popup presentation.
                     if (target.IsAttachedToVisualTree() && popup is not null
-                        && !ReferenceEquals(popup, window)
+                        && ReferenceEquals(popup, TopLevel.GetTopLevel(viewer.OverflowMenuContent))
+                        && (popup is PopupRoot || viewer.OverflowMenuContent.FindAncestorOfType<OverlayPopupHost>() != null)
                         && (requireHitTest
                             ? MediaInteractionSmokeHelpers.IsPointerTargetReady(target)
                             : MediaInteractionSmokeHelpers.IsNativeGeometryReady(target)))
                         return Observe("ready");
                     if (!target.IsAttachedToVisualTree()) return Observe("target-detached");
                     if (popup is null) return Observe("root-missing");
-                    if (ReferenceEquals(popup, window)) return Observe("root-is-main-window");
+                    if (!ReferenceEquals(popup, TopLevel.GetTopLevel(viewer.OverflowMenuContent)))
+                        return Observe("root-changed");
                     if (!target.IsArrangeValid) return Observe("target-not-arranged");
                     if (!target.IsEffectivelyVisible) return Observe("target-hidden");
                     if (!target.IsEffectivelyEnabled) return Observe("target-disabled");
@@ -513,6 +513,7 @@ internal static class MediaInteractionChecks
             // WaitAsync only abandons its await. Remove any still-queued observer so it
             // cannot enter native code after this sample/stage has already failed.
             finally { observation.Cancel(); }
+            lastPlayback = evidence;
             foreach (Window inputRoot in window.OwnedWindows.Where(w => viewer!.OwnsOverlayWindow(w))) ObserveRoot(inputRoot);
             Slider seek = Seek();
             Record("sample", new { label, post = viewer!.CaptureState().PostId, evidence,
@@ -569,8 +570,13 @@ internal static class MediaInteractionChecks
                 await native!.KeyAsync(MediaNativeInput.Escape);
             viewer?.OverflowFlyout.Hide();
             viewer?.TryDismissOverlay();
+            await Program.WaitUntilAsync(() => viewer?.IsOverflowOpen != true && !IsOverflowPopupRootVisible(),
+                () => "The previous More popup still owns its native presentation.");
+            await CloseVolumePopupAsync();
             await Program.WaitUntilAsync(() => !HasTransientNativePopup(player),
-                () => "The previous native media popup/overlay did not dismiss during stage setup.");
+                () => $"Popup cleanup: More={viewer?.IsOverflowOpen}, nativeRoot={IsOverflowPopupRootVisible()}, " +
+                    $"menu={CommandRouter.HasOpenPopup(window)}, overlay={viewer?.IsOverlayOpen}, " +
+                    $"volume={player?.IsVolumePopupOpen}, shortcuts={MeowChan.Desktop.Views.Shortcuts.ShortcutsWindow.For(window)?.IsVisible}.");
         }
         async Task CloseVolumePopupAsync()
         {
@@ -590,6 +596,7 @@ internal static class MediaInteractionChecks
         }
         async Task FreshVideoAsync()
         {
+            Checkpoint("retire the previous gallery and its popups");
             if (viewer != null)
             {
                 await DismissTransientNativeRootsAsync();
@@ -607,6 +614,7 @@ internal static class MediaInteractionChecks
             viewer.AddHandler(InputElement.KeyDownEvent, ViewerKeyTunnel, RoutingStrategies.Tunnel, handledEventsToo: true);
             viewer.AddHandler(InputElement.KeyDownEvent, ViewerKeyBubble, RoutingStrategies.Bubble, handledEventsToo: true);
             Require(viewer.CaptureState().PostId == "2000", "Fresh fixture did not start at video A.");
+            Checkpoint("wait for playing, seekable video A with decoded frames");
             await ReadyAsync();
         }
         Task<Point> TrackPointAsync(double fraction) => MediaInteractionSmokeHelpers.TrackPointAsync(Seek(), fraction);
@@ -614,6 +622,7 @@ internal static class MediaInteractionChecks
             MediaInteractionSmokeHelpers.ReadyTrackPoint(volume, fraction, requireEnabled);
         async Task SeekClickAsync(double fraction)
         {
+            Checkpoint(FormattableString.Invariant($"click timeline at {fraction:P0} and observe focus and seek"));
             Record("inject", new { action = "native-track-click", fraction });
             Task ClickTimelineAsync() => native!.ClickAsync(async () =>
             {
@@ -644,6 +653,7 @@ internal static class MediaInteractionChecks
         }
         async Task DragAsync(double fraction, bool release)
         {
+            Checkpoint(FormattableString.Invariant($"drag the native thumb to {fraction:P0}"));
             Slider seek = Seek();
             Thumb[] thumbs = seek.GetVisualDescendants().OfType<Thumb>().ToArray();
             Require(thumbs.Length == 1,
@@ -685,6 +695,7 @@ internal static class MediaInteractionChecks
         }
         async Task NavigateAsync(bool next, string post, bool settle = true)
         {
+            Checkpoint("custom navigation to post " + post);
             Record("inject", new { action = next ? "custom-next" : "custom-previous", expectedPost = post,
                 actualPost = viewer!.CaptureState().PostId, focus = Target(window.FocusManager?.GetFocusedElement()),
                 routing = RoutingState(window.FocusManager?.GetFocusedElement()) });
@@ -697,16 +708,35 @@ internal static class MediaInteractionChecks
             Record("selection", new { post, next, focus = Target(window.FocusManager?.GetFocusedElement()),
                 routing = RoutingState(window.FocusManager?.GetFocusedElement()) });
         }
+        async Task FirstArrowAsync(ulong key, string post, int delta)
+        {
+            GalleryViewer current = viewer!;
+            var moves = new List<int>();
+            void Moved(int direction) => moves.Add(direction);
+            Checkpoint("first arrow to post " + post);
+            current.MoveRequested += Moved;
+            try
+            {
+                int before = routedKeys;
+                await native!.KeyAsync(key);
+                await Program.WaitUntilAsync(() => current.CaptureState().PostId == post);
+                Require(routedKeys > before && moves.SequenceEqual(new[] { delta }),
+                    "The first native arrow did not route exactly one gallery move.");
+            }
+            finally { current.MoveRequested -= Moved; }
+        }
         async Task CheckTimelineVolumeKeysAsync(string expected)
         {
             await SeekClickAsync(.25);
             var before = await SampleAsync("timeline-volume-before");
+            Checkpoint("timeline Down changes volume while " + expected);
             await native!.KeyAsync(MediaNativeInput.Down);
             if (before.AudioAvailable)
                 await WaitPlaybackAsync(p => p.Volume == Math.Max(0, before.Volume - 1) && p.State == expected);
             else
                 Require(!Player().CanAdjustVolume, "Unavailable audio enabled a volume command.");
             await SampleAsync("timeline-volume-after-down");
+            Checkpoint("timeline Up restores volume while " + expected);
             await native.KeyAsync(MediaNativeInput.Up);
             if (before.AudioAvailable && before.Volume > 0)
                 await WaitPlaybackAsync(p => p.Volume == before.Volume && p.State == expected);
@@ -721,6 +751,7 @@ internal static class MediaInteractionChecks
         {
             if (expected == "Playing") await SeekClickAsync(.05); // Keep short supported fixtures away from a natural end.
             Slider Volume() => Named<Slider>("GalleryVideoVolume");
+            Checkpoint("read native audio availability while " + expected);
             var volumeEvidence = await SampleAsync("volume-availability-before");
             if (Environment.GetEnvironmentVariable("MEOWCHAN_REQUIRE_FUNCTIONAL_AUDIO") == "1")
                 Require(volumeEvidence.AudioAvailable && volumeEvidence.AudioTracks > 0 && volumeEvidence.PlayedAudioBuffers > 0,
@@ -738,6 +769,7 @@ internal static class MediaInteractionChecks
                     "Disabled-volume branch lacks native unavailable-output evidence or disabled controls.");
                 string? post = viewer!.CaptureState().PostId;
                 Require(post == "2000", "Disabled-volume check started on unexpected media.");
+                Checkpoint("click the disabled volume track while " + expected);
                 await native!.MoveAsync(
                     () => Task.FromResult(Volume()),
                     current => Task.FromResult((Point?)VolumeTrackPoint(current, .60, requireEnabled: false)),
@@ -764,6 +796,7 @@ internal static class MediaInteractionChecks
             }
             else
             {
+                Checkpoint("click the enabled volume track while " + expected);
                 await native!.ClickAsync(
                     () => Task.FromResult(Volume()),
                     current => Task.FromResult((Point?)VolumeTrackPoint(current, .60)));
@@ -772,6 +805,7 @@ internal static class MediaInteractionChecks
                 await Program.WaitUntilAsync(() => !Volume().IsKeyboardFocusWithin);
                 Require(!Volume().IsKeyboardFocusWithin, "Native volume click left the keys on the slider instead of the gallery.");
                 var afterClick = await SampleAsync("volume-after-click");
+                Checkpoint("Down and Up after the volume click while " + expected);
                 await native.KeyAsync(MediaNativeInput.Down);
                 await WaitPlaybackAsync(p => p.Volume == Math.Max(0, afterClick.Volume - 1) && p.State == expected);
                 Require(viewer!.CaptureState().PostId == "2000", "Volume Down navigated media.");
@@ -786,6 +820,7 @@ internal static class MediaInteractionChecks
             foreach (string panel in new[] { "GalleryToggleContext", "GalleryHelp" })
             {
                 if (expected == "Playing") await SeekClickAsync(.05);
+                Checkpoint("open " + panel + " while " + expected);
                 if (panel == "GalleryHelp")
                 {
                     // More is in the gallery root; GalleryHelp is reparented into a
@@ -807,6 +842,7 @@ internal static class MediaInteractionChecks
                 Require(panel == "GalleryHelp" ? MeowChan.Desktop.Views.Shortcuts.ShortcutsWindow.For(window) is { IsVisible: true } : viewer!.CaptureState().ContextOpen,
                     "Native panel action failed to open its actual panel: " + panel);
                 await MediaInteractionSmokeHelpers.HoldStateAsync(Player(), expected, panel + " open");
+                Checkpoint("dismiss " + panel + " while " + expected);
                 await native.KeyAsync(MediaNativeInput.Escape);
                 if (panel == "GalleryHelp") await Program.WaitUntilAsync(() => MeowChan.Desktop.Views.Shortcuts.ShortcutsWindow.For(window) == null);
                 Require(!viewer!.CaptureState().ContextOpen && !viewer.IsOverlayOpen
@@ -817,6 +853,7 @@ internal static class MediaInteractionChecks
                     "Panel dismissal closed/navigated the gallery.");
             }
             if (expected == "Playing") await SeekClickAsync(.05);
+            Checkpoint("open the playback submenu in More while " + expected);
             await OpenOverflowForNativeTargetAsync("GalleryPlaybackModeSelector");
             // On macOS Avalonia's PopupRoot can expose the current submenu row with
             // valid native geometry one dispatcher turn before its hit-test cache
@@ -829,10 +866,22 @@ internal static class MediaInteractionChecks
                 requireHitTest: requirePopupHitTest);
             Require(Named<MenuItem>("GalleryPlaybackModeSelector").IsSubMenuOpen, "Native mode click failed to open the menu.");
             await MediaInteractionSmokeHelpers.HoldStateAsync(Player(), expected, "Playback menu open");
+            Checkpoint("dismiss the playback submenu while " + expected);
             await native.KeyAsync(MediaNativeInput.Escape);
             Require(!Named<MenuItem>("GalleryPlaybackModeSelector").IsSubMenuOpen && viewer!.CaptureState().PostId == "2000",
                 "Menu Escape escaped into gallery close/navigation.");
             await MediaInteractionSmokeHelpers.HoldStateAsync(Player(), expected, "Playback menu dismissed");
+            // The submenu owns its Escape. Its parent can still cover the speaker
+            // and take input until it receives a separate dismissal.
+            if (viewer!.IsOverflowOpen)
+            {
+                Checkpoint("dismiss the parent More popup while " + expected);
+                await native.KeyAsync(MediaNativeInput.Escape);
+            }
+            await Program.WaitUntilAsync(() => !viewer.IsOverflowOpen && !IsOverflowPopupRootVisible(),
+                () => "The parent More popup still covers the gallery after Escape.");
+            Require(window.FindControl<ContentControl>("GalleryHost")!.IsVisible && viewer.CaptureState().PostId == "2000",
+                "Dismissing More closed or navigated the gallery.");
             // Keep real-input navigation coverage even when the disabled volume cannot take focus.
             if (nativeUnavailable)
             {
@@ -846,16 +895,15 @@ internal static class MediaInteractionChecks
             else
             {
                 // Actual volume pointer focus must yield media navigation on exactly one key.
+                Checkpoint("click the returned volume track before navigation");
                 await native.ClickAsync(
                     () => Task.FromResult(Volume()),
                     current => Task.FromResult((Point?)VolumeTrackPoint(current, .60)));
             }
-            await native.KeyAsync(MediaNativeInput.Right);
-            await Program.WaitUntilAsync(() => viewer!.CaptureState().PostId == "2001");
+            await FirstArrowAsync(MediaNativeInput.Right, "2001", 1);
             Record("image-return-input", new { expected, post = viewer!.CaptureState().PostId,
                 focus = Target(window.FocusManager?.GetFocusedElement()), routing = RoutingState(window) });
-            await native.KeyAsync(MediaNativeInput.Left); // exactly one OS key, including unfocused Window input
-            await Program.WaitUntilAsync(() => viewer!.CaptureState().PostId == "2000");
+            await FirstArrowAsync(MediaNativeInput.Left, "2000", -1);
             Record("image-return-selection", new { expected, post = viewer!.CaptureState().PostId });
             await ReadyAsync();
             if (expected == "Paused")
@@ -916,6 +964,8 @@ internal static class MediaInteractionChecks
         async Task StageAsync(string name, Func<Task> action)
         {
             stage = name;
+            lastPlayback = null;
+            Checkpoint("stage setup");
             try
             {
                 await action(); completed.Add(name);
@@ -924,8 +974,15 @@ internal static class MediaInteractionChecks
             }
             catch (Exception e)
             {
-                failures.Add(name + ": " + (e is TimeoutException ? "deadline expired" : e is InvalidOperationException ? e.Message : e.GetType().Name));
+                string reason = e is TimeoutException or InvalidOperationException ? e.Message : e.GetType().Name;
+                failures.Add($"{name} at {checkpoint}: {reason}");
+                Control? overflow = viewer?.OverflowMenuContent;
+                Slider? timeline = viewer == null ? null : EvidenceVisuals().OfType<Slider>()
+                    .FirstOrDefault(control => control.Name == "GalleryVideoSeek");
                 Record("assertions-failed", new { name, type = e.GetType().Name, post = viewer?.CaptureState().PostId,
+                    checkpoint, playback = lastPlayback, timeline = timeline?.Value, timelineFocused = timeline?.IsKeyboardFocusWithin,
+                    timelineRoot = Target(timeline == null ? null : TopLevel.GetTopLevel(timeline)),
+                    overflowRoot = Target(overflow == null ? null : TopLevel.GetTopLevel(overflow)), more = viewer?.IsOverflowOpen,
                     focus = Target(window.FocusManager?.GetFocusedElement()), routing = RoutingState(window.FocusManager?.GetFocusedElement()) });
                 Program.CaptureWindow(window, "smoke-media-" + name + "-failed.png");
             }
