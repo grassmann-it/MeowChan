@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -121,6 +122,20 @@ internal static class DownloadsWarmstartSection
         List<DownloadsWarmstartRow> threads = [], boards = [];
         HashSet<DownloadsWarmstartKey> written = [];
 
+        var rowType = DownloadsWarmstartJson.Default.DownloadsWarmstartRow;
+        JsonSerializerOptions options = rowType.Options;
+        var rowBuffer = new ArrayBufferWriter<byte>(512);
+        using var rowWriter = new Utf8JsonWriter(rowBuffer, new JsonWriterOptions
+        {
+            Encoder = options.Encoder,
+            Indented = options.WriteIndented,
+            IndentCharacter = options.IndentCharacter,
+            IndentSize = options.IndentSize,
+            MaxDepth = options.MaxDepth,
+            NewLine = options.NewLine,
+            SkipValidation = true
+        });
+
         remaining -= Add(boardRows, boards, remaining / 4);
         remaining -= Add(threadRows, threads, remaining);
         Add(boardRows, boards, remaining);
@@ -146,7 +161,11 @@ internal static class DownloadsWarmstartSection
             foreach (DownloadsWarmstartRow row in candidates.OrderByDescending(row => preferred.Contains(row.Key)))
             {
                 if (!row.Key.IsValid || written.Contains(row.Key)) continue;
-                int cost = JsonSerializer.SerializeToUtf8Bytes(row, DownloadsWarmstartJson.Default.DownloadsWarmstartRow).Length + 1;
+                rowWriter.Reset();
+                rowBuffer.ResetWrittenCount();
+                // The typed serializer flushes the row before returning.
+                JsonSerializer.Serialize(rowWriter, row, rowType);
+                int cost = rowBuffer.WrittenCount + 1;
                 if (cost > allowance - spent) continue;
                 target.Add(row);
                 written.Add(row.Key);
