@@ -1,7 +1,16 @@
 using System.Runtime.CompilerServices;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.VisualTree;
+using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Localization;
+using static MeowChan.DesktopTests.BooruMediaSidebarTests;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Booru exact navigation")]
 public sealed class MediaSurfaceWiringTests
 {
     [Theory]
@@ -19,7 +28,6 @@ public sealed class MediaSurfaceWiringTests
     [InlineData("Inspector split media", "Shell/MainWindow.InspectorSplit.cs", "ContextMenuHost.InstallForMedia(sidebar,", "Shell/MainWindow.InspectorSplit.cs", "InspectorSplitMedia.GalleryRequested")]
     [InlineData("Inspector split filmstrip", "Shell/MainWindow.InspectorSplit.cs", "ContextMenuHost.InstallForMedia(sidebar.Strip", "Shell/MainWindow.InspectorSplit.cs", "InspectorSplitMedia.StripActivated")]
     [InlineData("Inline video", "Controls/PostMediaView.cs", "acceptSource: IsPictureSource", "ReaderInlineVideoSlot.cs", "area.DoubleTapped")]
-    [InlineData("Booru grid and list", "Views/Booru/BooruWorkbenchView.Hits.cs", "ContextMenuHost.InstallForMedia(card, () => BuildResultMediaMenu", "Views/Booru/BooruWorkbenchView.Hits.cs", "CanOpenResultMedia(result) && OpenGallery(postId)")]
     [InlineData("Booru sidebar", "Views/Booru/BooruWorkbenchView.MediaSidebar.cs", "return BuildResultMediaMenu(result, Current", "Views/Booru/BooruWorkbenchView.MediaSidebar.cs", "picture.DoubleTapped += (_, e) => e.Handled = OpenSidebarGallery()")]
     [InlineData("Booru gallery panel", "Views/Booru/BooruWorkbenchView.Gallery.cs", "ContextMenuHost.InstallForMedia(stage", "Views/Booru/BooruWorkbenchView.Gallery.cs", "e.Handled = OpenStageMedia()")]
     [InlineData("Booru watcher", "Views/Booru/BooruWorkbenchView.cs", "ContextMenuHost.InstallForMedia(latestFinding", "Views/Booru/BooruWorkbenchView.cs", "latestFinding.DoubleTapped")]
@@ -37,6 +45,38 @@ public sealed class MediaSurfaceWiringTests
         Assert.True(Source(menuFile).Contains(menuRoute, StringComparison.Ordinal), $"{surface} has lost its media context route.");
         Assert.True(Source(activationFile).Contains(activationRoute, StringComparison.Ordinal), $"{surface} has lost its gallery activation route.");
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BooruResultsRouteRightClickAndEnterToTheirOwnGalleryPost(bool grid) => InWindow((harness, model, view, window) =>
+    {
+        harness.Serve(pages: 1, perPage: 2);
+        Search(model, view);
+        BooruResultView resultView = grid ? BooruResultView.Grid : BooruResultView.List;
+        view.SetResultView(resultView, save: false);
+        Settle(window);
+
+        Border card = Hit(view, "102");
+        Border preview = Assert.Single(card.GetVisualDescendants().OfType<Border>(), element => element.Name == "BooruPreviewFrame:102");
+        Point hit = Assert.IsType<Point>(preview.TranslatePoint(new Rect(preview.Bounds.Size).Center, card));
+        ContextGestures.RightClick(card, hit);
+        ContextMenu menu = Assert.IsType<ContextMenu>(card.ContextMenu);
+        Assert.True(menu.IsOpen);
+        PopupContentAssertions.Rendered(menu, "Booru result menu");
+        Assert.Equal(Texts.T("booru.ui.post.title", "102"), AutomationProperties.GetName(menu));
+        BooruResultActionsTests.Click(BooruResultActionsTests.Item(menu, "gallery.open"));
+        Settle(window);
+        Assert.Equal(BooruResultView.Gallery, view.ResultView);
+        Assert.Equal("102", view.Gallery.CurrentPostId);
+
+        view.SetResultView(resultView, save: false);
+        Settle(window);
+        ContextGestures.KeyStroke(Hit(view, "101"), Key.Enter, PhysicalKey.Enter);
+        Assert.Equal(BooruResultView.Gallery, view.ResultView);
+        Assert.Equal("101", view.Gallery.CurrentPostId);
+        Assert.Empty(harness.Queue.Loads);
+    });
 
     [Fact]
     public void AdaptersUseTheSharedCommandFactoryAndForwardToTheExactSource()

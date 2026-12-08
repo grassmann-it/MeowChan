@@ -112,27 +112,38 @@ public sealed class BooruSelectionChipTests
         Search(model, view);
         foreach (string id in new[] { "101", "102", "103" }) Mark(view, id);
         Button chip = ById<Button>(view, "BooruSelectionBar");
-        ContextGestures.Click(chip);
-        ContextMenu menu = Assert.IsType<ContextMenu>(chip.ContextMenu);
+        ContextMenu menu = OpenSelection();
         MenuItem download = Assert.Single(menu.Items.OfType<MenuItem>(),
             item => AutomationProperties.GetAutomationId(item) == "booru.selection.download");
         Assert.Equal(Texts.Count("booru.selection.download", 2), download.Header);
         Assert.True(download.Command!.CanExecute(null));
         Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == "booru.selection.clear");
-        download.Command.Execute(null);
+        BooruResultActionsTests.Click(download);
         BooruComponentDispatcher.WaitUntil(() => harness.Queue.Loads.Count == 2, "the two loadable originals");
         Settle(window);
         Assert.Equal(new[] { "101", "103" }, harness.Queue.Loads.Select(load => load.PostId).Order());
 
         // "Clear selection" empties the marks; the chip hides, its slot stays.
-        ContextGestures.Click(chip);
-        menu = Assert.IsType<ContextMenu>(chip.ContextMenu);
+        Assert.False(menu.IsOpen);
+        menu = OpenSelection();
         MenuItem clear = Assert.Single(menu.Items.OfType<MenuItem>(),
             item => AutomationProperties.GetAutomationId(item) == "booru.selection.clear");
-        clear.Command!.Execute(null);
+        BooruResultActionsTests.Click(clear);
         Settle(window);
         Assert.False(chip.IsVisible);
         Assert.Equal(2, harness.Queue.Loads.Count);
+        Assert.All(new[] { "101", "102", "103" },
+            id => Assert.False(ById<CheckBox>(Hit(view, id), "BooruSelect:" + id).IsChecked));
+
+        ContextMenu OpenSelection()
+        {
+            Assert.True(chip.IsEffectivelyVisible);
+            ContextGestures.Click(chip);
+            ContextMenu opened = Assert.IsType<ContextMenu>(chip.ContextMenu);
+            Assert.True(opened.IsOpen);
+            PopupContentAssertions.Rendered(opened, "Booru selection menu");
+            return opened;
+        }
     });
 
     [Fact]

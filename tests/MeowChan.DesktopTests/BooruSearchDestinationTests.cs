@@ -169,9 +169,14 @@ public sealed class BooruSearchDestinationTests
         {
             window.Show();
             Assert.True(page.View.TryShowQueryInNewTab("wolf"));
-            Settle(window);
             int id = Assert.Single(page.View.SearchTabs.Ids);
+            Assert.True(page.View.TryShowQueryInNewTab("fox"));
+            int other = page.View.SearchTabs.Ids[1];
+            Settle(window);
             TabItem tab = Tab(page.View.Tabs, id);
+            TabItem otherTab = Tab(page.View.Tabs, other);
+            ContextGestures.Click(tab);
+            Assert.Equal(id, page.View.SearchTabs.ActiveId);
             Assert.Equal("Danb: New search", AutomationProperties.GetName(tab));
 
             tab.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.R, KeyModifiers = KeyModifiers.Meta });
@@ -184,35 +189,37 @@ public sealed class BooruSearchDestinationTests
                 Texts.T("booru.tabs.menuHint"));
             Assert.Equal(tip, ToolTip.GetTip(tab));
             Assert.Equal(tip, AutomationProperties.GetHelpText(tab));
-            TextBlock label = Assert.IsType<TextBlock>(Assert.IsType<StackPanel>(tab.Header).Children[0]);
+            TextBlock label = Assert.Single(Assert.IsAssignableFrom<Panel>(tab.Header).Children.OfType<TextBlock>());
+            Assert.True(label.IsEffectivelyVisible);
+            Assert.Equal(name, label.Text);
             Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, label.TextTrimming);
             Assert.True(label.MaxWidth < double.PositiveInfinity);
+            Assert.Equal("Danb: New search", AutomationProperties.GetName(otherTab));
 
             OpenRename();
             SaveName(string.Empty);
             Assert.Equal("Danb: New search", AutomationProperties.GetName(tab));
+            Assert.Equal("Danb: New search", AutomationProperties.GetName(otherTab));
+            Assert.Equal(new[] { id, other }, page.View.SearchTabs.Ids);
             Assert.Equal(0, harness.ProviderRequests);
 
             void OpenRename()
             {
                 if (gesture == "menu")
                 {
-                    OpenTabMenu(tab);
-                    MenuItem item = Assert.Single(tab.ContextMenu!.Items.OfType<MenuItem>(), entry => Equals(entry.Tag, "booru.tabs.rename"));
-                    item.Command!.Execute(item.CommandParameter);
+                    ContextGestures.MenuKey(tab);
+                    ContextMenu menu = Assert.IsType<ContextMenu>(tab.ContextMenu);
+                    Assert.True(menu.IsOpen);
+                    MenuItem item = Assert.Single(menu.Items.OfType<MenuItem>(), entry => Equals(entry.Tag, "booru.tabs.rename"));
+                    ContextGestures.ClickMenuItem(item, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(item)), moveFirst: true);
                 }
                 else if (gesture == "double tap")
                 {
-                    using Pointer pointer = new(0, PointerType.Mouse, true);
-                    tab.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
-                        new PointerEventArgs(InputElement.PointerReleasedEvent, tab, pointer,
-                            null, default, 0, PointerPointProperties.None, KeyModifiers.None)));
+                    ContextGestures.DoubleClick(tab);
                 }
                 else
                 {
-                    KeyEventArgs key = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F2 };
-                    tab.RaiseEvent(key);
-                    Assert.True(key.Handled);
+                    ContextGestures.KeyStroke(tab, Key.F2, PhysicalKey.F2);
                 }
                 Settle(window);
             }
@@ -231,7 +238,7 @@ public sealed class BooruSearchDestinationTests
     });
 
     [Fact]
-    public void ClickingActiveWatchersReturnsToTheSameSearchAndItsInput() => BooruComponentDispatcher.Run(() =>
+    public void WatchersButtonKeepsItsTabOpenAndClosingItReturnsToTheSameSearchAndInput() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
@@ -245,13 +252,19 @@ public sealed class BooruSearchDestinationTests
             Assert.True(view.TryShowQueryInNewTab("cat"));
             Settle(window);
             TabControl tabs = FindVisual<TabControl>(view, BooruWorkbenchView.TabsName);
-            object? search = tabs.SelectedItem;
+            int id = Assert.Single(view.SearchTabs.Ids);
+            TabItem search = Tab(tabs, id);
+            Assert.Same(search, tabs.SelectedItem);
             Button button = FindWatchersButton(page);
-            Click(button);
+            ContextGestures.Click(button);
             Settle(window);
             TabItem watchers = FindVisual<TabItem>(view, BooruWorkbenchView.WatchersTabName);
             Assert.Same(watchers, tabs.SelectedItem);
-            Click(button);
+            ContextGestures.Click(button);
+            Settle(window);
+            Assert.Same(watchers, tabs.SelectedItem);
+            Assert.Equal(id, view.SearchTabs.ActiveId);
+            ContextGestures.Click(FindVisual<Button>(watchers, BooruWorkbenchView.CloseWatchersName));
             Settle(window);
             Assert.Same(search, tabs.SelectedItem);
             Assert.DoesNotContain(watchers, tabs.Items);
@@ -261,6 +274,12 @@ public sealed class BooruSearchDestinationTests
             Assert.True(button.IsTabStop);
             Assert.True(button.Focus(NavigationMethod.Tab));
             Assert.True(button.IsKeyboardFocusWithin);
+            ContextGestures.Click(button);
+            Assert.Same(watchers, tabs.SelectedItem);
+            ContextGestures.Click(FindVisual<Button>(watchers, BooruWorkbenchView.CloseWatchersName));
+            Settle(window);
+            Assert.Same(search, tabs.SelectedItem);
+            Assert.True(input.IsKeyboardFocusWithin);
         }
         finally { window.Close(); }
     });
@@ -277,27 +296,28 @@ public sealed class BooruSearchDestinationTests
         using BooruPage page = new(harness.Services);
         Button button = FindWatchersButton(page);
         Assert.Equal("eye", IconButtons.KeyOf(button));
-        AssertLabel("Watchers (0)", "0 active watchers");
+        AssertLabel("Watchers (0)", 0, 0);
 
         BooruComponentDispatcher.Wait(page.ActivateAsync());
         Dispatcher.UIThread.RunJobs();
-        AssertLabel("Watchers (12)", "12 active watchers");
+        AssertLabel("Watchers (13)", 13, 12);
 
         BooruComponentDispatcher.Wait(page.Model.Watchers.PauseAsync("watcher-1"));
         Dispatcher.UIThread.RunJobs();
-        AssertLabel("Watchers (11)", "11 active watchers");
+        AssertLabel("Watchers (13)", 13, 11);
 
         Texts.SetLanguage("de");
         Dispatcher.UIThread.RunJobs();
-        AssertLabel("Suchbeobachtungen (11)", "11 aktive Suchbeobachtungen");
+        AssertLabel("Suchbeobachtungen (13)", 13, 11);
         Assert.Equal(0, harness.ProviderRequests);
 
-        void AssertLabel(string label, string tip)
+        void AssertLabel(string label, int total, int active)
         {
             Assert.Equal(label, Assert.Single(Assert.IsAssignableFrom<Panel>(button.Content).Children.OfType<TextBlock>()).Text);
             Assert.Equal(label, AutomationProperties.GetName(button));
-            Assert.Contains(tip, Assert.IsType<string>(ToolTip.GetTip(button)));
-            Assert.Equal(ToolTip.GetTip(button), AutomationProperties.GetHelpText(button));
+            string tip = Texts.T("booru.tabs.watchersSummary", harness.Search.ProviderName, total, active);
+            Assert.Equal(tip, ToolTip.GetTip(button));
+            Assert.Equal(tip + Environment.NewLine + Texts.Count("booru.tabs.watchersTip", active), AutomationProperties.GetHelpText(button));
         }
     });
 
@@ -583,10 +603,8 @@ public sealed class BooruSearchDestinationTests
             Assert.Empty(harness.Search.Searches);
 
             input.Text = "cat";
-            KeyEventArgs first = Enter();
-            input.RaiseEvent(first);
+            ContextGestures.KeyStroke(input, Key.Enter, PhysicalKey.Enter);
             Settle(window);
-            Assert.True(first.Handled);
             Assert.Equal(("cat", 1), Assert.Single(harness.Search.Searches));
             int original = Assert.Single(view.SearchTabs.Ids);
             TabItem originalItem = Tab(view.Tabs, original);
@@ -597,16 +615,21 @@ public sealed class BooruSearchDestinationTests
             Assert.Equal("Danb: cat", AutomationProperties.GetName(originalItem));
             if (fromButton)
             {
-                Button searchInNewTab = FindVisual<Button>(view, BooruWorkbenchView.AlternateSubmitName);
+                Button options = SearchControl<Button>(view, BooruWorkbenchView.SearchOverflowName);
+                ContextGestures.Click(options);
+                MenuFlyout menu = Assert.IsType<MenuFlyout>(options.Flyout);
+                Assert.True(menu.IsOpen);
+                MenuItem searchInNewTab = Assert.Single(menu.Items.OfType<MenuItem>(),
+                    item => AutomationProperties.GetAutomationId(item) == BooruWorkbenchView.AlternateSubmitName + "Overflow");
                 Assert.True(searchInNewTab.IsEffectivelyVisible && searchInNewTab.IsEffectivelyEnabled);
                 Assert.Equal(Texts.T("booru.tabs.searchNewShort"), AutomationProperties.GetName(searchInNewTab));
-                Click(searchInNewTab);
+                ContextGestures.ClickMenuItem(searchInNewTab, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(searchInNewTab)),
+                    moveFirst: true);
             }
             else
             {
-                KeyEventArgs key = Enter(alternate ? KeyModifiers.Shift : KeyModifiers.None);
-                input.RaiseEvent(key);
-                Assert.True(key.Handled);
+                ContextGestures.KeyStroke(input, Key.Enter, PhysicalKey.Enter,
+                    alternate ? RawInputModifiers.Shift : RawInputModifiers.None);
             }
             Settle(window);
             Assert.Equal(alternate ? 2 : 1, view.SearchTabs.Ids.Count);

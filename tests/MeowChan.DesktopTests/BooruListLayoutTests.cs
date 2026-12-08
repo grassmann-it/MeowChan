@@ -598,11 +598,15 @@ public sealed class BooruListLayoutTests
         Assert.DoesNotContain(Texts.T("booru.ui.post.field.score"), AutomationProperties.GetName(details));
         CheckAction(local, BooruWorkbenchView.ShowInMediaPrefix + "101", "101");
         CheckAction(retry, BooruWorkbenchView.RetryLoadPrefix + "102", "102");
-        // Astra W112-69 B §5: the disabled original action keeps its regular label and explains the local state.
-        Button localLoad = FindById<Button>(local, BooruWorkbenchView.LoadPrefix + "101");
-        Assert.Equal(Texts.T("booru.ui.result.short.load"), localLoad.Content);
-        Assert.False(localLoad.IsEffectivelyEnabled);
-        Assert.Equal(BooruText.Load(fixture.Model.Search.View.Rows[0]), AutomationProperties.GetHelpText(localLoad));
+        Assert.DoesNotContain(local.GetVisualDescendants().OfType<Button>(),
+            button => AutomationProperties.GetAutomationId(button) == BooruWorkbenchView.LoadPrefix + "101");
+        ContextMenu localMenu = BooruResultActionsTests.OpenContext(fixture.Window, local);
+        MenuItem localLoad = BooruResultActionsTests.Item(localMenu, BooruWorkbenchView.MenuLoad);
+        Assert.Equal(Texts.T("booru.ui.load"), localLoad.Header);
+        Assert.False(localLoad.Command!.CanExecute(localLoad.CommandParameter));
+        Assert.Contains(BooruText.LocalLoad(fixture.Model.Search.View.Rows[0])!, AutomationProperties.GetHelpText(localLoad));
+        localMenu.Close();
+        fixture.Settle();
         Button showInMedia = FindById<Button>(local, BooruWorkbenchView.ShowInMediaPrefix + "101");
         Assert.Equal(Texts.T("booru.ui.result.short.media"), showInMedia.Content);
         Assert.True(showInMedia.IsEffectivelyEnabled);
@@ -650,6 +654,14 @@ public sealed class BooruListLayoutTests
         Assert.Equal(BooruResultView.Gallery, fixture.View.ResultView);
         Assert.Equal("103", fixture.View.Gallery.CurrentPostId);
         Assert.True(fixture.View.Gallery.Stage.Bounds.Height >= 320);
+
+        fixture.View.SetResultView(BooruResultView.List, save: false);
+        fixture.Settle();
+        Button currentRetry = FindById<Button>(fixture.Card("102"), BooruWorkbenchView.RetryLoadPrefix + "102");
+        Assert.True(currentRetry.IsEffectivelyVisible && currentRetry.IsEffectivelyEnabled);
+        ContextGestures.Click(currentRetry);
+        BooruComponentDispatcher.WaitUntil(() => fixture.Harness.Queue.Retries.Count == 1, "the retry reaching Post 102");
+        Assert.Equal("102", Assert.Single(fixture.Harness.Queue.Retries));
         Assert.Empty(fixture.Harness.Queue.Loads);
     });
 

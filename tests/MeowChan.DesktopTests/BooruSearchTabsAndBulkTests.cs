@@ -1,9 +1,10 @@
 using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan;
 using MeowChan.Archive;
 using MeowChan.Booru;
@@ -29,11 +30,19 @@ public sealed class BooruSearchTabsAndBulkTests : IDisposable
     [Fact]
     public void StopNamesTheRunningQueryAfterAnotherSearchInTheSameTab() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
         harness.Serve(pages: 1, perPage: 1);
-        using BooruWorkbenchView view = new(harness.Services);
+        WithSearchWindow(harness, (window, view) => StopRunningSearch(window, view, harness));
+    });
+
+    private static void StopRunningSearch(Window window, BooruWorkbenchView view, BooruUiHarness harness)
+    {
         BooruSearchModel search = view.Model.Search;
-        BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(search, "cat"));
+        TextBox input = Visual<TextBox>(view, BooruWorkbenchView.InputName);
+        Submit(input, "cat");
+        BooruComponentDispatcher.WaitUntil(() => search.View.Status == BooruSearchStatus.Results, "the cat search results");
+        int tab = Assert.Single(view.SearchTabs.Ids);
         TaskCompletionSource<BooruCallResult<BooruResultPage>> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
         CancellationToken ownerToken = default;
         harness.Search.OnSearch = (query, page, token) =>
@@ -42,29 +51,39 @@ public sealed class BooruSearchTabsAndBulkTests : IDisposable
             ownerToken = token;
             return response.Task;
         };
-        Task bulk = search.DownloadAllAsync();
         try
         {
-            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(search, "dog"));
-            Dispatcher.UIThread.RunJobs();
+            ClickSearchAction(view, "booru.search.download-all");
+            BooruComponentDispatcher.WaitUntil(() => ownerToken.CanBeCanceled, "the bulk request to reach the provider");
+            Submit(input, "dog");
+            BooruComponentDispatcher.WaitUntil(() => search.View.ExecutedQuery == "dog"
+                && search.View.Status == BooruSearchStatus.Results, "the dog search results in the same tab");
+            ContextGestures.Settle(window);
             Assert.Equal("dog", search.View.ExecutedQuery);
+            Assert.Equal(tab, view.SearchTabs.ActiveId);
+            Assert.Equal(tab, search.Bulk.TabId);
             Assert.True(search.Bulk.IsRunning);
-            Button stop = Assert.Single(view.SearchContent.GetLogicalDescendants().OfType<Button>(),
-                control => AutomationProperties.GetAutomationId(control) == BooruWorkbenchView.DownloadAllName);
-            Assert.True(stop.IsEnabled);
-            Assert.Contains("cat", Assert.IsType<string>(stop.Content));
-            Assert.Contains("cat", Assert.IsType<string>(ToolTip.GetTip(stop)));
-            Assert.Contains("cat", AutomationProperties.GetName(stop));
-            stop.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Border status = Visual<Border>(view, BooruWorkbenchView.BulkStatusName);
+            Assert.True(status.IsEffectivelyVisible);
+            Assert.Contains("cat", BulkText(status).Text);
+            Button stop = Visual<Button>(status, BooruWorkbenchView.DownloadAllName);
+            Assert.True(stop.IsEffectivelyVisible && stop.IsEffectivelyEnabled);
+            string label = Texts.T("booru.bulk.stop") + " · cat";
+            Assert.Equal(label, stop.Content);
+            Assert.StartsWith(label, Assert.IsType<string>(ToolTip.GetTip(stop)), StringComparison.Ordinal);
+            Assert.Equal(label, AutomationProperties.GetName(stop));
+            ContextGestures.Click(stop);
             Assert.True(ownerToken.IsCancellationRequested);
         }
         finally
         {
             response.SetResult(BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page("cat", 1, true)));
-            BooruComponentDispatcher.Wait(bulk);
+            BooruComponentDispatcher.WaitUntil(() => !search.Bulk.IsRunning, "bulk collection to finish");
         }
         Assert.Equal(BooruBulkEnd.Canceled, search.Bulk.End);
-    });
+        Assert.Equal(new[] { ("cat", 1), ("cat", 1), ("dog", 1) }, harness.Search.Searches);
+        Assert.Empty(harness.Queue.Loads);
+    }
 
     [Fact]
     public void BulkStatusFollowsTheTabAndResultsThatStartedIt() => BooruComponentDispatcher.Run(() =>
@@ -391,8 +410,9 @@ public sealed class BooruSearchTabsAndBulkTests : IDisposable
     }
 
     [Fact]
-    public void DownloadPageButtonQueuesCurrentPageAndShowsPageResultStatus() => BooruComponentDispatcher.Run(() =>
+    public void DownloadPageMenuQueuesCurrentPageAndShowsPageResultStatus() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
         BooruPostView[] posts = Enumerable.Range(1, 20)
             .Select(i => BooruUiFixtures.Post(i.ToString(), preview: false)).ToArray();
@@ -402,28 +422,68 @@ public sealed class BooruSearchTabsAndBulkTests : IDisposable
         harness.Queue.OnLoad = (post, _) => Task.FromResult(new BooruLoadResult(
             alreadySaved.Contains(post.PostId) ? BooruLoadStatus.AlreadyLoaded : BooruLoadStatus.Queued));
 
-        using BooruWorkbenchView view = new(harness.Services);
-        BooruSearchModel search = view.Model.Search;
-        Button pageButton = Assert.Single(view.SearchContent.GetLogicalDescendants().OfType<Button>(),
-            control => AutomationProperties.GetAutomationId(control) == BooruWorkbenchView.DownloadPageName);
-        Assert.False(pageButton.IsVisible);
-
-        BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(search, "cat"));
-        Dispatcher.UIThread.RunJobs();
-        int searchesBefore = harness.Search.Searches.Count;
-        Assert.True(pageButton.IsVisible);
-        Assert.True(pageButton.IsEnabled);
-
-        pageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        BooruComponentDispatcher.WaitUntil(() => search.Bulk.Phase == BooruBulkPhase.Finished, "page download finished");
-        Dispatcher.UIThread.RunJobs();
-
-        Assert.Equal(searchesBefore, harness.Search.Searches.Count);
-        Assert.Equal((true, 1, 20, 15, 5), (search.Bulk.PageOnly, search.Bulk.PageNumber, search.Bulk.Found, search.Bulk.Queued, search.Bulk.AlreadySaved));
-        Border status = Assert.Single(view.SearchContent.GetLogicalDescendants().OfType<Border>(),
-            control => AutomationProperties.GetAutomationId(control) == BooruWorkbenchView.BulkStatusName);
-        Assert.True(status.IsVisible);
-        TextBlock text = Assert.IsType<TextBlock>(status.Child);
-        Assert.Equal(Texts.T("booru.bulk.pageResult", 1, "cat", 20, 15, 0, 5, 0, 0), text.Text);
+        WithSearchWindow(harness, (window, view) => DownloadPage(window, view, harness, posts));
     });
+
+    private static void WithSearchWindow(BooruUiHarness harness, Action<Window, BooruWorkbenchView> action)
+    {
+        using BooruPage page = new(harness.Services);
+        Window window = new() { Content = page, Width = 1280, Height = 760 };
+        try
+        {
+            window.Show();
+            window.Activate();
+            ContextGestures.Settle(window);
+            action(window, page.View);
+        }
+        finally { window.Close(); }
+    }
+
+    private static void DownloadPage(Window window, BooruWorkbenchView view, BooruUiHarness harness, BooruPostView[] posts)
+    {
+        BooruSearchModel search = view.Model.Search;
+        Assert.False(Visual<Button>(view, BooruWorkbenchView.DownloadPageName).IsEffectivelyVisible);
+
+        Submit(Visual<TextBox>(view, BooruWorkbenchView.InputName), "cat");
+        BooruComponentDispatcher.WaitUntil(() => search.View.Status == BooruSearchStatus.Results, "the cat search results");
+        ContextGestures.Settle(window);
+        int tab = Assert.Single(view.SearchTabs.Ids);
+        int searchesBefore = harness.Search.Searches.Count;
+        ClickSearchAction(view, "booru.search.download-page");
+        BooruComponentDispatcher.WaitUntil(() => search.Bulk.Phase == BooruBulkPhase.Finished, "page download finished");
+        ContextGestures.Settle(window);
+
+        Assert.Equal(tab, view.SearchTabs.ActiveId);
+        Assert.Equal(tab, search.Bulk.TabId);
+        Assert.Equal(searchesBefore, harness.Search.Searches.Count);
+        Assert.Equal(posts.Select(post => post.PostId).Order(), harness.Queue.Loads.Select(load => load.PostId).Order());
+        Assert.All(harness.Queue.LoadQueries, query => Assert.Equal("cat", query));
+        Assert.Equal((true, 1, 20, 15, 5), (search.Bulk.PageOnly, search.Bulk.PageNumber, search.Bulk.Found, search.Bulk.Queued, search.Bulk.AlreadySaved));
+        Border status = Visual<Border>(view, BooruWorkbenchView.BulkStatusName);
+        Assert.True(status.IsEffectivelyVisible);
+        Assert.Equal(Texts.T("booru.bulk.pageResult", 1, "cat", 20, 15, 0, 5, 0, 0), BulkText(status).Text);
+    }
+
+    private static TextBlock BulkText(Border status) =>
+        Assert.Single(Assert.IsAssignableFrom<Panel>(status.Child).Children.OfType<TextBlock>());
+
+    private static void Submit(TextBox input, string query)
+    {
+        input.Text = query;
+        ContextGestures.KeyStroke(input, Key.Enter, PhysicalKey.Enter);
+    }
+
+    private static void ClickSearchAction(BooruWorkbenchView view, string id)
+    {
+        Button options = Visual<Button>(view, BooruWorkbenchView.SearchOverflowName);
+        ContextGestures.Click(options);
+        MenuFlyout menu = Assert.IsType<MenuFlyout>(options.Flyout);
+        Assert.True(menu.IsOpen);
+        MenuItem item = Assert.Single(menu.Items.OfType<MenuItem>(), entry => AutomationProperties.GetAutomationId(entry) == id);
+        Assert.True(item.IsEffectivelyVisible && item.IsEffectivelyEnabled);
+        ContextGestures.ClickMenuItem(item, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(item)), moveFirst: true);
+    }
+
+    private static T Visual<T>(Control root, string id) where T : Control =>
+        Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
 }
