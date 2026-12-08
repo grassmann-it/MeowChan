@@ -138,7 +138,8 @@
                     <Color x:Key="ReaderCodeSurface">#EDDCB9</Color>
                     <Color x:Key="ReaderSpoiler">#E3CC9F</Color>
                 </ResourceDictionary>
-                <!-- Klassisch: the look before the surface ladder (1.2.0 design direction), kept as selectable themes. All seeds of the former Dark and Light dictionaries; every other key follows from them by the ThemePalette rules, so the palettes are exact copies. -->
+                <!-- Klassisch keeps the surfaces from before the surface ladder. ThemePalette derives the other resources from these seeds.
+                     Classic Light uses darker status text to reach 4.5:1 on its original hover surface. -->
                 <ResourceDictionary x:Key="ClassicDark">
                     <Color x:Key="Background">#000000</Color>
                     <Color x:Key="Panel">#101014</Color>
@@ -208,11 +209,11 @@
                     <Color x:Key="OnAccent">#FFFFFF</Color>
                     <Color x:Key="AccentHover">#9A4B0B</Color>
                     <Color x:Key="AccentHoverText">#6E3305</Color>
-                    <Color x:Key="Error">#A52736</Color>
+                    <Color x:Key="Error">#9E2534</Color>
                     <Color x:Key="ErrorSurface">#F4E0E3</Color>
                     <Color x:Key="Warning">#6E4900</Color>
                     <Color x:Key="WarningSurface">#F2E5C4</Color>
-                    <Color x:Key="Success">#1D6941</Color>
+                    <Color x:Key="Success">#1A603B</Color>
                     <Color x:Key="SuccessSurface">#E8F0E4</Color>
                     <Color x:Key="Progress">#4A2203</Color>
                     <Color x:Key="ProgressTrack">#857D74</Color>
