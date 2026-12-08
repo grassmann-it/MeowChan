@@ -184,7 +184,7 @@ public partial class DownloadQueue
         }
     }
 
-    private void RetireArchivePreviewWorkLocked(IWorkStateStore store, WorkResource owner, DownloadItem originalItem,
+    internal void RetireArchivePreviewWorkLocked(IWorkStateStore store, WorkResource owner, DownloadItem originalItem,
         MediaWork previousOriginal, ProfileAdmissionToken? admission)
     {
         if (originalItem.PreviewOnly || originalItem.Variant != "original") return;
@@ -194,7 +194,8 @@ public partial class DownloadQueue
             return;
 
         WorkStateAccess access = WorkStateAccess.For(store);
-        foreach (MediaWork candidate in store.LoadMedia(owner.Url, owner.Generation))
+        foreach (MediaWork candidate in access.FindMediaByVariant(
+            owner.Url, owner.Generation, originalItem.MediaIdentifier, ArchivePreviewMedia.Variant))
         {
             if (!ArchivePreviewMedia.IsPreviewVariant(candidate.Variant)
                 || !string.Equals(candidate.MediaIdentifier, originalItem.MediaIdentifier, StringComparison.Ordinal)

@@ -21,6 +21,13 @@ internal interface IConditionalWorkStateStore
     WorkResource? CommitEndUnderFence(string url, long generation, ThreadSourceStateValue source, DateTimeOffset observedAt, string? finalSnapshotJson);
 }
 
+// Optional internal capability: reads every target row matching (resource_url, generation, media_id, variant)
+// in ascending target order without loading or parsing unrelated media rows of the resource.
+internal interface IMediaVariantWorkStateStore
+{
+    IReadOnlyList<MediaWork> FindMediaByVariant(string url, long generation, string mediaId, string variant);
+}
+
 internal readonly record struct MediaWorkKey(string Url, long Generation, string MediaId, string Variant, string Target)
 {
     internal static MediaWorkKey Of(MediaWork media) => new(media.ResourceUrl, media.Generation,
@@ -158,6 +165,31 @@ internal sealed class WorkStateAccess
         Interlocked.Increment(ref _fallbackReads);
         PerformanceDiagnostics.Record("work.query", "fallback-batch", value: 1);
         return _store.LoadMedia(key.Url, key.Generation).SingleOrDefault(media => MediaWorkKey.Of(media) == key);
+    }
+
+    internal IReadOnlyList<MediaWork> FindMediaByVariant(string url, long generation, string mediaId, string variant)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        ArgumentNullException.ThrowIfNull(mediaId);
+        ArgumentNullException.ThrowIfNull(variant);
+        Interlocked.Increment(ref _mediaPoints);
+        PerformanceDiagnostics.Record("work.query", "media-variant", watch: url, asset: mediaId, epoch: generation, value: 1);
+        if (_store is IMediaVariantWorkStateStore fast) return fast.FindMediaByVariant(url, generation, mediaId, variant);
+        Interlocked.Increment(ref _fallbackReads);
+        PerformanceDiagnostics.Record("work.query", "fallback-batch", value: 1);
+        List<MediaWork>? matches = null;
+        foreach (MediaWork media in _store.LoadMedia(url, generation))
+        {
+            if (media.Generation == generation
+                && string.Equals(media.ResourceUrl, url, StringComparison.Ordinal)
+                && string.Equals(media.MediaIdentifier, mediaId, StringComparison.Ordinal)
+                && string.Equals(media.Variant, variant, StringComparison.Ordinal))
+            {
+                (matches ??= new List<MediaWork>()).Add(media);
+            }
+        }
+        if (matches == null) return Array.Empty<MediaWork>();
+        return matches.AsReadOnly();
     }
 
     // Caller owns the URL fence, including in the compatibility case.
