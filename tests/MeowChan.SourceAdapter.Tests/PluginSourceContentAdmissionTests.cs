@@ -387,6 +387,10 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         {
             restored.Release.TrySetResult();
             await WaitForHashesAsync(queue, run, 1);
+            // Transfer idle can precede the verification lane's journal update. Keep the
+            // second slot closed until the first receipt has actually been committed.
+            if (canProve)
+                await WaitForMediaAsync(reopened, generation, media => ReceiptCount(media) > 0);
             Assert.Single(DiagnosticEvents(run), item => Equals(Property(item, "Phase"), "media.file.hash"));
             Assert.Equal(canProve ? 1 : 0, ReceiptCount(reopened.LoadMedia(Url, generation)));
             clock.Advance(TimeSpan.FromMilliseconds(500));
