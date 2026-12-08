@@ -2982,6 +2982,13 @@
     <Style Selector="Border.chip-badge.chip-experimental TextBlock.chip-label">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
+    <Style Selector="Border.chip-badge.chip-beta">
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
+    </Style>
+    <Style Selector="Border.chip-badge.chip-beta TextBlock.chip-label">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
 
     <!-- The plugin lifecycle steps (Installed, Enabled, Active): a finished step in the success tone, the next one with the accent
          outline; a step that is still ahead stays neutral. The label carries a mark and the automation name the state, so colour is only an addition. -->

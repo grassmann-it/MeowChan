@@ -385,16 +385,12 @@ public partial class PluginsPage : UserControl, IDisposable
         string classifications = PluginContentPresentation.DescribeSourceClassifications(presentation);
         Border experimentalChip = C<Border>("PluginExperimentalChip");
         experimentalChip.IsVisible = presentation.HasSourceClassifications;
-        WorkspaceChips.SetTone(experimentalChip, ChipTone.Experimental);
+        WorkspaceChips.SetTone(experimentalChip, presentation.HasExperimentalSources ? ChipTone.Experimental : ChipTone.Neutral);
+        experimentalChip.Classes.Set("chip-beta", !presentation.HasExperimentalSources && presentation.HasBetaSources);
         TextBlock classificationText = C<TextBlock>("PluginExperimental");
         classificationText.Text = classifications;
         AutomationProperties.SetName(classificationText, classifications);
-        List<string> classificationHints =
-            PluginContentPresentation.DescribeDetailedSourceClassifications(presentation)
-                .Split('\n', StringSplitOptions.RemoveEmptyEntries).ToList();
-        if (presentation.HasExperimentalSources)
-            classificationHints.Add(Texts.T("plugins.experimentalHint", string.Join(", ", presentation.SourceClassifications
-                .Where(source => source.Maturity == SourceWordingMaturity.Experimental).Select(source => source.SourceName))));
+        IReadOnlyList<string> classificationHints = SourceWording.PluginDetailHints(presentation.SourceClassifications);
         C<TextBlock>("PluginExperimentalHint").IsVisible = classificationHints.Count > 0;
         string classificationHint = string.Join("\n", classificationHints);
         C<TextBlock>("PluginExperimentalHint").Text = classificationHint;

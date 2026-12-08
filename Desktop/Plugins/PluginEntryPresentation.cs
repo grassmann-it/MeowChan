@@ -40,6 +40,7 @@ internal sealed class PluginEntryPresentation
     internal IReadOnlyList<FilterDescription> Filters => DescriptionMetadata?.Filters ?? Array.Empty<FilterDescription>();
     internal bool IsSource => Sources.Count > 0;
     internal bool HasSourceClassifications => SourceClassifications.Count > 0;
+    internal bool HasBetaSources => SourceClassifications.Any(source => source.Maturity == SourceWordingMaturity.Beta);
     internal bool HasExperimentalSources => SourceClassifications.Any(source => source.Maturity == SourceWordingMaturity.Experimental);
     internal bool IsFilter => Filters.Count > 0;
     internal PluginAvailability Availability { get; private init; }
@@ -141,10 +142,28 @@ internal sealed class PluginEntryPresentation
             PluginDescriptionOrigin.LastGoodFallback => state?.LastGood?.Artifact,
             _ => null
         };
-        // The compiled hash allowlist is trusted presentation evidence; changed local candidates fail closed.
+        // Only a present, healthy candidate or the active release may bind delivered wording evidence;
+        // LastGood fallbacks and absent/problematic candidates never inherit a delivered seal.
+        string? deliveredExecution = origin switch
+        {
+            PluginDescriptionOrigin.Candidate when candidate is { IsPresent: true, Problem: null } => candidate.Artifact?.ExecutionRevision,
+            PluginDescriptionOrigin.ActiveFallback => state?.Active?.ExecutionRevision,
+            _ => null
+        };
+        string? deliveredCandidateId = origin switch
+        {
+            PluginDescriptionOrigin.Candidate when candidate is { IsPresent: true, Problem: null } => candidate.CandidateId,
+            PluginDescriptionOrigin.ActiveFallback => state?.Active?.CandidateId,
+            _ => null
+        };
+        string? deliveredCandidatePath = origin == PluginDescriptionOrigin.Candidate && candidate is { IsPresent: true, Problem: null }
+            ? candidate.CandidatePath
+            : null;
+        // The compiled hash allowlist and shipped manifest identity are trusted presentation evidence;
+        // changed, stale or local candidates fail closed to their own declarations.
         IReadOnlyList<SourceWordingClassification> classifications =
             maintenanceEvidence == null && maturityEvidence == null
-                ? SourceWordingEvidence.DisplayClassifications(description, displayedArtifact?.ExecutionRevision)
+                ? SourceWordingEvidence.DisplayClassifications(description, deliveredExecution, deliveredCandidateId, deliveredCandidatePath)
                 : null!;
         PluginWorkerSnapshot[] workers = state?.Active is { } release && pluginId != null && state.Enabled
             ? (productionWorkers ?? Array.Empty<PluginProductionWorkerSnapshot>())
