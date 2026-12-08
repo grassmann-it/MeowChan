@@ -282,7 +282,8 @@ public partial class ArchivePage
         ReaderContentSurface.AttachedToVisualTree += SubscribeLayout;
         ReaderContentSurface.DetachedFromVisualTree += UnsubscribeLayout;
         // The navigation bar floats over the content and (mode "Auto") hides while the pointer is idle (see ReaderNavigationLayout).
-        ReaderContentSurface.AddHandler(PointerMovedEvent, OnReaderSurfacePointerMoved, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
+        // Tunnel with handledEventsToo observes every pointer move over the reader surface exactly once.
+        ReaderContentSurface.AddHandler(PointerMovedEvent, OnReaderSurfacePointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         TransientHover.Attach(ReaderNavigation, over => { _readerNavigationPointerOver = over; UpdateReaderNavigationShown(); });
         TransientHover.Attach(ReaderContentSurface, over =>
         {
@@ -881,7 +882,11 @@ public partial class ArchivePage
     private long _readerNavigationLastActivity;
     private DispatcherTimer? _readerNavigationIdleTimer;
     private int _readerNavigationIdleDelayMs = ReaderNavigationLayout.IdleHideDelayMsDefault;
+    private int _readerNavigationArmedDelayMs;
     private Func<long>? _manualReaderClock;
+
+    internal int ReaderSurfacePointerMoveCount { get; private set; }
+    internal int ReaderNavigationIdleTimerStarts { get; private set; }
 
     private long ReaderMonotonicMilliseconds() => _manualReaderClock?.Invoke() ?? Environment.TickCount64;
 
@@ -890,6 +895,7 @@ public partial class ArchivePage
         _manualReaderClock = clock;
         _readerNavigationIdleTimer?.Stop();
         _readerNavigationIdleTimer = null;
+        _readerNavigationArmedDelayMs = 0;
         _sidebarFollowTimer?.Stop();
     }
 
@@ -897,7 +903,20 @@ public partial class ArchivePage
     internal int ReaderNavigationIdleDelayMs
     {
         get => _readerNavigationIdleDelayMs;
-        set => _readerNavigationIdleDelayMs = ReaderNavigationLayout.ClampIdleHideDelayMs(value);
+        set
+        {
+            int delay = ReaderNavigationLayout.ClampIdleHideDelayMs(value);
+            if (_readerNavigationIdleDelayMs == delay) return;
+            _readerNavigationIdleDelayMs = delay;
+            if (_readerNavigationIdleTimer is { IsEnabled: true }
+                && _readerNavigationMode == Config.ReaderNavigationModeAuto
+                && _readerNavigationActive)
+            {
+                long remaining = delay - (ReaderMonotonicMilliseconds() - _readerNavigationLastActivity);
+                if (remaining <= 1) TickReaderNavigationIdle();
+                else ArmReaderNavigationIdleTimer(remaining);
+            }
+        }
     }
 
     /// <summary>"Auto" (hides while idle), "Always" or "Off" (<see cref="Config.ReaderNavigationMode"/>); anything else reads as "Auto".</summary>
@@ -952,7 +971,11 @@ public partial class ArchivePage
                 .Contains(pointer);
     }
 
-    private void OnReaderSurfacePointerMoved(object? sender, PointerEventArgs e) => NotifyReaderPointerMoved(e.GetPosition(ReaderContentSurface));
+    private void OnReaderSurfacePointerMoved(object? sender, PointerEventArgs e)
+    {
+        ReaderSurfacePointerMoveCount++;
+        NotifyReaderPointerMoved(e.GetPosition(ReaderContentSurface));
+    }
 
     /// <summary>Pointer movement over the reader surface (position in surface coordinates).</summary>
     internal void NotifyReaderPointerMoved(Point position)
@@ -982,21 +1005,29 @@ public partial class ArchivePage
         // Pointer/keyboard activity is an explicit request to show it again; do not
         // leave the overlay collapsed until a later layout pass happens to restore it.
         if (!ReaderNavigation.IsVisible) ReaderNavigation.IsVisible = true;
-        // Keep a changed delay effective even when the existing timer is already running.
-        // This matters for settings/smoke transitions that re-arm Auto without recreating it.
-        // Restart rather than only changing the interval. A queued tick from an earlier,
-        // shorter delay can otherwise fire immediately after a new pointer/keyboard reveal
-        // and hide the capsule before the UI has observed the reveal.
-        if (_readerNavigationIdleTimer is { } timer)
+        // Arm the timer once per activity phase or when the configured idle delay changed.
+        // Subsequent pointer moves only update _readerNavigationLastActivity; TickReaderNavigationIdle
+        // reschedules for the exact remaining time after the last move, including if a tick was already queued.
+        if (_readerNavigationIdleTimer is { } timer
+            && (!timer.IsEnabled || _readerNavigationArmedDelayMs != _readerNavigationIdleDelayMs))
         {
-            timer.Stop();
-            timer.Interval = TimeSpan.FromMilliseconds(_readerNavigationIdleDelayMs);
-            timer.Start();
+            ArmReaderNavigationIdleTimer(_readerNavigationIdleDelayMs);
         }
         // Refresh the hit-test state even when the timer was already armed. Layout/theme/tab
         // changes can hide the bar while the activity flag remains true; a fresh pointer move
         // or keyboard command must restore the whole capsule, including its gap surface.
         UpdateReaderNavigationShown();
+    }
+
+    private void ArmReaderNavigationIdleTimer(long intervalMs)
+    {
+        if (_readerNavigationIdleTimer is not { } timer) return;
+        long clampedMs = Math.Clamp(intervalMs, 1, ReaderNavigationLayout.IdleHideDelayMsMaximum);
+        _readerNavigationArmedDelayMs = _readerNavigationIdleDelayMs;
+        timer.Stop();
+        timer.Interval = TimeSpan.FromMilliseconds(clampedMs);
+        timer.Start();
+        ReaderNavigationIdleTimerStarts++;
     }
 
     internal void TickReaderNavigationIdle()
@@ -1005,7 +1036,8 @@ public partial class ArchivePage
         long remaining = _readerNavigationIdleDelayMs - (ReaderMonotonicMilliseconds() - _readerNavigationLastActivity);
         if (remaining > 1)
         {
-            if (_readerNavigationIdleTimer is { } timer) timer.Interval = TimeSpan.FromMilliseconds(remaining);
+            if (_readerNavigationIdleTimer != null)
+                ArmReaderNavigationIdleTimer(remaining);
             return;
         }
         _readerNavigationIdleTimer?.Stop();
@@ -1018,8 +1050,11 @@ public partial class ArchivePage
     private void UpdateReaderNavigationShown()
     {
         bool shown = ReaderNavigationShown;
-        ReaderNavigation.Opacity = shown ? 1 : 0;
-        ReaderNavigation.IsHitTestVisible = shown;
+        double targetOpacity = shown ? 1 : 0;
+        if (ReaderNavigation.Opacity != targetOpacity)
+            ReaderNavigation.Opacity = targetOpacity;
+        if (ReaderNavigation.IsHitTestVisible != shown)
+            ReaderNavigation.IsHitTestVisible = shown;
     }
 
     private async void OnReaderNavigationClick(object? sender, RoutedEventArgs e)

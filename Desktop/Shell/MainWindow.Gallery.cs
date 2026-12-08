@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -872,12 +874,15 @@ public partial class MainWindow
         SidebarGifPlayback.SetSuspended(this, covers);
         if (covers)
         {
-            LayoutUpdated += OnGalleryCoveredLayoutUpdated;
-            UpdateGalleryCoveredAdorners();
+            // Ursa pagination adorners live in the window's AdornerLayer, not in
+            // ReaderHost. Keeping the covered reader in the tree must not leave its
+            // disabled-button masks above the gallery, intercepting native clicks.
+            // Observe the relevant AdornerLayer(s) directly so ordinary layouts run
+            // zero full-window visual-tree walks.
+            _galleryReaderAdorners.Attach(ReaderHost, _archivePage);
         }
         else
         {
-            LayoutUpdated -= OnGalleryCoveredLayoutUpdated;
             _galleryReaderAdorners.Clear();
         }
         _archivePage?.SetObscuredByGallery(covers);
@@ -888,19 +893,6 @@ public partial class MainWindow
             _sessionDirtyWhileCovered = false;
             _sessionRefresh.RequestImmediate();
         }
-    }
-
-    private void OnGalleryCoveredLayoutUpdated(object? sender, EventArgs e) => UpdateGalleryCoveredAdorners();
-
-    private void UpdateGalleryCoveredAdorners()
-    {
-        // Ursa pagination adorners live in the window's AdornerLayer, not in
-        // ReaderHost. Keeping the covered reader in the tree must not leave its
-        // disabled-button masks above the gallery, intercepting native clicks.
-        // Include late-created adorners without touching gallery/notification UI.
-        Control reader = ReaderHost;
-        _galleryReaderAdorners.Update(reader, _archivePage,
-            this.GetVisualDescendants().OfType<AdornerLayer>().SelectMany(layer => layer.Children));
     }
 
     private static async Task StopAndDetachGalleryAsync(GalleryViewer retiring, ContentControl? host)
@@ -926,28 +918,365 @@ public partial class MainWindow
 /// <summary>Temporarily covers only adorners owned by the retained reader/archive.</summary>
 internal sealed class ReaderGalleryAdornerCoverage
 {
+    private static readonly ConditionalWeakTable<Dispatcher, List<WeakReference<ReaderGalleryAdornerCoverage>>> ActiveCoverages = new();
+
     private readonly Dictionary<Control, IDisposable> _hidden = new();
+    private readonly HashSet<AdornerLayer> _watchedLayers = new();
+    private readonly HashSet<TopLevel> _watchedTopLevels = new();
+    private Control? _reader;
+    private Control? _archive;
+    private Dispatcher? _registeredDispatcher;
+    private bool _attached;
+
+    static ReaderGalleryAdornerCoverage()
+    {
+        AdornerLayer.AdornedElementProperty.Changed.AddClassHandler<Control>((adorner, _) => OnAnyAdornedElementChanged(adorner));
+    }
+
+    internal int SyncLayerCount { get; private set; }
+    internal int AdornerEvaluationCount { get; private set; }
+    internal int WatchedLayerCount => _watchedLayers.Count;
+    internal int HiddenAdornerCount => _hidden.Count;
+
+    internal void Attach(Control reader, Control? archive)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        if (_attached && ReferenceEquals(_reader, reader) && ReferenceEquals(_archive, archive))
+        {
+            SyncLayers();
+            return;
+        }
+        Clear();
+        _reader = reader;
+        _archive = archive;
+        _attached = true;
+        _registeredDispatcher = reader.Dispatcher;
+        RegisterActive(_registeredDispatcher, this);
+        SubscribeTarget(_reader);
+        if (_archive != null && !ReferenceEquals(_archive, _reader))
+            SubscribeTarget(_archive);
+        SyncLayers();
+    }
 
     internal void Update(Control reader, Control? archive, IEnumerable<Control> adorners)
     {
+        HashSet<Control>? present = null;
         foreach (Control adorner in adorners)
         {
-            if (_hidden.ContainsKey(adorner)) continue;
-            Visual? adorned = adorner.GetValue(AdornerLayer.AdornedElementProperty);
-            if (adorned == null || !adorned.GetSelfAndVisualAncestors().Any(ancestor =>
-                ReferenceEquals(ancestor, reader) || ReferenceEquals(ancestor, archive))) continue;
-            // A disposable priority override preserves bindings/styles/local values,
-            // including an adorner that was already hidden before gallery entry.
-            // SetValue's nullable result also covers non-reversible local values;
-            // retain each actual override until Clear, never just for this update.
-            if (adorner.SetValue(Visual.IsVisibleProperty, false, BindingPriority.Animation) is { } visibility)
-                _hidden.Add(adorner, visibility);
+            present ??= new();
+            present.Add(adorner);
+            EvaluateAdorner(adorner, reader, archive);
         }
+        PruneAbsentHidden(present);
     }
 
     internal void Clear()
     {
-        foreach (IDisposable visibility in _hidden.Values) visibility.Dispose();
+        if (_registeredDispatcher != null)
+        {
+            UnregisterActive(_registeredDispatcher, this);
+            _registeredDispatcher = null;
+        }
+        if (_reader != null)
+            UnsubscribeTarget(_reader);
+        if (_archive != null && !ReferenceEquals(_archive, _reader))
+            UnsubscribeTarget(_archive);
+        _reader = null;
+        _archive = null;
+        _attached = false;
+        foreach (AdornerLayer layer in _watchedLayers)
+        {
+            layer.Children.CollectionChanged -= OnLayerChildrenChanged;
+            layer.DetachedFromVisualTree -= OnLayerDetached;
+        }
+        _watchedLayers.Clear();
+        foreach (TopLevel top in _watchedTopLevels)
+            top.TemplateApplied -= OnTopLevelTemplateApplied;
+        _watchedTopLevels.Clear();
+        foreach (IDisposable visibility in _hidden.Values)
+            visibility.Dispose();
         _hidden.Clear();
+    }
+
+    private void SubscribeTarget(Control target)
+    {
+        target.AttachedToVisualTree += OnTargetAttached;
+        target.DetachedFromVisualTree += OnTargetDetached;
+    }
+
+    private void UnsubscribeTarget(Control target)
+    {
+        target.AttachedToVisualTree -= OnTargetAttached;
+        target.DetachedFromVisualTree -= OnTargetDetached;
+    }
+
+    private void OnTargetAttached(object? sender, VisualTreeAttachmentEventArgs e) => SyncLayers();
+
+    private void OnTargetDetached(object? sender, VisualTreeAttachmentEventArgs e) =>
+        SyncLayers(detachedTarget: sender as Control);
+
+    private void OnTopLevelTemplateApplied(object? sender, TemplateAppliedEventArgs e) => SyncLayers();
+
+    private void OnLayerDetached(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        if (!_attached) return;
+        if (sender is AdornerLayer layer)
+        {
+            UnwatchLayer(layer);
+            SyncLayers(detachedLayer: layer);
+        }
+    }
+
+    private void SyncLayers(Control? detachedTarget = null, AdornerLayer? detachedLayer = null)
+    {
+        if (!_attached || _reader == null) return;
+        SyncLayerCount++;
+
+        HashSet<AdornerLayer> currentLayers = new();
+        HashSet<TopLevel> currentTopLevels = new();
+        if (!ReferenceEquals(_reader, detachedTarget))
+            AddTargetLayers(_reader, detachedLayer, currentLayers, currentTopLevels);
+        if (_archive != null && !ReferenceEquals(_archive, _reader) && !ReferenceEquals(_archive, detachedTarget))
+            AddTargetLayers(_archive, detachedLayer, currentLayers, currentTopLevels);
+
+        List<AdornerLayer>? removedLayers = null;
+        foreach (AdornerLayer layer in _watchedLayers)
+        {
+            if (!currentLayers.Contains(layer))
+            {
+                removedLayers ??= new();
+                removedLayers.Add(layer);
+            }
+        }
+        if (removedLayers != null)
+        {
+            foreach (AdornerLayer layer in removedLayers)
+                UnwatchLayer(layer);
+        }
+        foreach (AdornerLayer layer in currentLayers)
+            WatchLayer(layer);
+
+        List<TopLevel>? removedTops = null;
+        foreach (TopLevel top in _watchedTopLevels)
+        {
+            if (!currentTopLevels.Contains(top))
+            {
+                removedTops ??= new();
+                removedTops.Add(top);
+            }
+        }
+        if (removedTops != null)
+        {
+            foreach (TopLevel top in removedTops)
+            {
+                top.TemplateApplied -= OnTopLevelTemplateApplied;
+                _watchedTopLevels.Remove(top);
+            }
+        }
+        foreach (TopLevel top in currentTopLevels)
+        {
+            if (_watchedTopLevels.Add(top))
+                top.TemplateApplied += OnTopLevelTemplateApplied;
+        }
+
+        ReconcileWatchedLayers();
+    }
+
+    private static void AddTargetLayers(Control target, AdornerLayer? detachedLayer, HashSet<AdornerLayer> layers, HashSet<TopLevel> topLevels)
+    {
+        if (AdornerLayer.GetAdornerLayer(target) is { } direct && !ReferenceEquals(direct, detachedLayer))
+            layers.Add(direct);
+        for (Visual? ancestor = target.GetVisualParent(); ancestor != null; ancestor = ancestor.GetVisualParent())
+        {
+            if (ancestor is VisualLayerManager && ancestor.GetVisualParent() is { } outerParent
+                && AdornerLayer.GetAdornerLayer(outerParent) is { } outerLayer
+                && !ReferenceEquals(outerLayer, detachedLayer))
+            {
+                layers.Add(outerLayer);
+            }
+            if (ancestor is TopLevel top)
+                topLevels.Add(top);
+        }
+        if (target is TopLevel targetTop)
+            topLevels.Add(targetTop);
+    }
+
+    private void WatchLayer(AdornerLayer layer)
+    {
+        if (!_watchedLayers.Add(layer)) return;
+        layer.Children.CollectionChanged += OnLayerChildrenChanged;
+        layer.DetachedFromVisualTree += OnLayerDetached;
+    }
+
+    private void UnwatchLayer(AdornerLayer layer)
+    {
+        if (!_watchedLayers.Remove(layer)) return;
+        layer.Children.CollectionChanged -= OnLayerChildrenChanged;
+        layer.DetachedFromVisualTree -= OnLayerDetached;
+    }
+
+    private void OnLayerChildrenChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (!_attached || _reader == null) return;
+        switch (e.Action)
+        {
+            case NotifyCollectionChangedAction.Add:
+                if (e.NewItems != null)
+                {
+                    foreach (object? item in e.NewItems)
+                        if (item is Control adorner)
+                            EvaluateAdorner(adorner, _reader, _archive);
+                }
+                break;
+            case NotifyCollectionChangedAction.Remove:
+                if (e.OldItems != null)
+                {
+                    foreach (object? item in e.OldItems)
+                        if (item is Control adorner && _hidden.ContainsKey(adorner) && !IsInAnyWatchedLayer(adorner))
+                            ReleaseAdorner(adorner);
+                }
+                break;
+            case NotifyCollectionChangedAction.Replace:
+                if (e.OldItems != null)
+                {
+                    foreach (object? item in e.OldItems)
+                        if (item is Control oldAdorner && _hidden.ContainsKey(oldAdorner) && !IsInAnyWatchedLayer(oldAdorner))
+                            ReleaseAdorner(oldAdorner);
+                }
+                if (e.NewItems != null)
+                {
+                    foreach (object? item in e.NewItems)
+                        if (item is Control newAdorner)
+                            EvaluateAdorner(newAdorner, _reader, _archive);
+                }
+                break;
+            case NotifyCollectionChangedAction.Reset:
+                ReconcileWatchedLayers();
+                break;
+        }
+    }
+
+    private void ReconcileWatchedLayers()
+    {
+        if (!_attached || _reader == null) return;
+        HashSet<Control>? present = null;
+        foreach (AdornerLayer layer in _watchedLayers)
+        {
+            foreach (Control child in layer.Children)
+            {
+                present ??= new();
+                present.Add(child);
+                EvaluateAdorner(child, _reader, _archive);
+            }
+        }
+        PruneAbsentHidden(present);
+    }
+
+    private void PruneAbsentHidden(HashSet<Control>? present)
+    {
+        if (_hidden.Count == 0) return;
+        List<Control>? stale = null;
+        foreach (Control adorner in _hidden.Keys)
+        {
+            if (present == null || !present.Contains(adorner))
+            {
+                stale ??= new();
+                stale.Add(adorner);
+            }
+        }
+        if (stale != null)
+        {
+            foreach (Control adorner in stale)
+                ReleaseAdorner(adorner);
+        }
+    }
+
+    private void EvaluateAdorner(Control adorner, Control reader, Control? archive)
+    {
+        AdornerEvaluationCount++;
+        if (!IsOwnedByTargets(adorner, reader, archive))
+        {
+            ReleaseAdorner(adorner);
+            return;
+        }
+        if (_hidden.ContainsKey(adorner)) return;
+        // A disposable priority override preserves bindings/styles/local values,
+        // including an adorner that was already hidden before gallery entry.
+        // SetValue's nullable result also covers non-reversible local values;
+        // retain each actual override until the adorner leaves or Clear runs.
+        if (adorner.SetValue(Visual.IsVisibleProperty, false, BindingPriority.Animation) is { } visibility)
+            _hidden.Add(adorner, visibility);
+    }
+
+    private void ReleaseAdorner(Control adorner)
+    {
+        if (_hidden.Remove(adorner, out IDisposable? visibility))
+            visibility.Dispose();
+    }
+
+    private bool IsInAnyWatchedLayer(Control adorner)
+    {
+        foreach (AdornerLayer layer in _watchedLayers)
+            if (layer.Children.Contains(adorner)) return true;
+        return false;
+    }
+
+    private static bool IsOwnedByTargets(Control adorner, Control reader, Control? archive)
+    {
+        Visual? adorned = adorner.GetValue(AdornerLayer.AdornedElementProperty);
+        if (adorned == null) return false;
+        for (Visual? ancestor = adorned; ancestor != null; ancestor = ancestor.GetVisualParent())
+        {
+            if (ReferenceEquals(ancestor, reader) || ReferenceEquals(ancestor, archive))
+                return true;
+        }
+        return false;
+    }
+
+    private void OnAdornedElementChanged(Control adorner)
+    {
+        if (!_attached || _reader == null) return;
+        if (IsInAnyWatchedLayer(adorner))
+        {
+            EvaluateAdorner(adorner, _reader, _archive);
+            return;
+        }
+        if (adorner.GetVisualParent() is AdornerLayer parentLayer && IsOwnedByTargets(adorner, _reader, _archive))
+        {
+            WatchLayer(parentLayer);
+            EvaluateAdorner(adorner, _reader, _archive);
+            return;
+        }
+        if (_hidden.ContainsKey(adorner))
+            ReleaseAdorner(adorner);
+    }
+
+    private static void RegisterActive(Dispatcher dispatcher, ReaderGalleryAdornerCoverage coverage)
+    {
+        List<WeakReference<ReaderGalleryAdornerCoverage>> list = ActiveCoverages.GetOrCreateValue(dispatcher);
+        list.RemoveAll(entry => !entry.TryGetTarget(out ReaderGalleryAdornerCoverage? target) || ReferenceEquals(target, coverage));
+        list.Add(new WeakReference<ReaderGalleryAdornerCoverage>(coverage));
+    }
+
+    private static void UnregisterActive(Dispatcher dispatcher, ReaderGalleryAdornerCoverage coverage)
+    {
+        if (!ActiveCoverages.TryGetValue(dispatcher, out List<WeakReference<ReaderGalleryAdornerCoverage>>? list)) return;
+        list.RemoveAll(entry => !entry.TryGetTarget(out ReaderGalleryAdornerCoverage? target) || ReferenceEquals(target, coverage));
+    }
+
+    private static void OnAnyAdornedElementChanged(Control adorner)
+    {
+        if (!ActiveCoverages.TryGetValue(adorner.Dispatcher, out List<WeakReference<ReaderGalleryAdornerCoverage>>? list)
+            || list.Count == 0)
+            return;
+        for (int i = list.Count - 1; i >= 0; i--)
+        {
+            if (!list[i].TryGetTarget(out ReaderGalleryAdornerCoverage? coverage))
+            {
+                list.RemoveAt(i);
+                continue;
+            }
+            coverage.OnAdornedElementChanged(adorner);
+        }
     }
 }

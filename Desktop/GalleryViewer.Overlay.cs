@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -76,7 +77,10 @@ internal sealed partial class GalleryViewer
     private bool _overlayActivityHeld;
     private bool _overlayHidden;
     private long? _lastIndicatorMotion;
+    private long _indicatorExpiryArmedAt;
     private DispatcherTimer? _indicatorExpiryTimer;
+    private Func<long>? _indicatorTimestampForTests;
+    internal int IndicatorExpiryTimerStarts { get; private set; }
     private bool _keyboardInteraction;
     private PixelPoint? _lastPointerScreen;
     private bool _controlsHot, _postHot, _pointerInControls, _pointerInPost;
@@ -112,22 +116,59 @@ internal sealed partial class GalleryViewer
     private bool DockSharesColumnWithPanel => _contextOpen && !ContextOverPicture && !IsPictureOnlySlideshow
         && !(OverlayControlsEffective && _nativeOverlayActive);
 
-    private bool HasGalleryPopup => Commands.CommandRouter.HasOpenPopup((Control?)TopLevel.GetTopLevel(this) ?? this)
-        || Commands.CommandRouter.HasOpenPopup((Control?)TopLevel.GetTopLevel(_nativeVideoOverlay) ?? _nativeVideoOverlay)
-        || HasAnchoredGalleryPopup(includeToolTips: false);
+    private bool HasGalleryPopup
+    {
+        get
+        {
+            TopLevel? mainTop = TopLevel.GetTopLevel(this);
+            if (Commands.CommandRouter.HasOpenPopup((Control?)mainTop ?? this))
+                return true;
+            if (_nativeVideoOverlay != null && _nativeVideoOverlay.IsAttachedToVisualTree()
+                && TopLevel.GetTopLevel(_nativeVideoOverlay) is { } overlayTop
+                && !ReferenceEquals(overlayTop, mainTop)
+                && Commands.CommandRouter.HasOpenPopup(overlayTop))
+                return true;
+            return HasAnchoredGalleryPopup(includeToolTips: false);
+        }
+    }
 
     private bool HasAnchoredGalleryPopup(bool includeToolTips) => HasAnchoredPopup(this, includeToolTips)
-        || _nativeOverlayActive && HasAnchoredPopup(_nativeVideoOverlay, includeToolTips);
+        || _nativeOverlayActive && _nativeVideoOverlay != null && _nativeVideoOverlay.IsAttachedToVisualTree()
+            && HasAnchoredPopup(_nativeVideoOverlay, includeToolTips);
 
-    private static bool HasAnchoredPopup(Control root, bool includeToolTips) => TopLevel.GetTopLevel(root)?.OpenedPopups
-        .Any(popup => (includeToolTips || popup.Child is not ToolTip) && popup.PlacementTarget is Control anchor
-            && (root == anchor || root.IsVisualAncestorOf(anchor))) == true;
+    private static bool HasAnchoredPopup(Control root, bool includeToolTips)
+    {
+        if (TopLevel.GetTopLevel(root) is not { } top) return false;
+        var opened = top.OpenedPopups;
+        if (opened.Count == 0) return false;
+        foreach (Popup popup in opened)
+        {
+            if ((includeToolTips || popup.Child is not ToolTip)
+                && popup.PlacementTarget is Control anchor
+                && (ReferenceEquals(root, anchor) || root.IsVisualAncestorOf(anchor)))
+                return true;
+        }
+        return false;
+    }
 
     private bool HasGalleryCapture => _dragging || _pressedPointers.Count != 0 || _lastPointer?.Captured is Visual captured
         && (captured == this || this.IsVisualAncestorOf(captured) || captured == _nativeVideoOverlay || _nativeVideoOverlay.IsVisualAncestorOf(captured));
 
-    private bool HasGalleryDialog => TopLevel.GetTopLevel(this) is Window host
-        && host.OwnedWindows.Any(window => window.IsVisible && !OwnsOverlayWindow(window) && !Views.Shortcuts.ShortcutsWindow.IsPassive(window));
+    private bool HasGalleryDialog
+    {
+        get
+        {
+            if (TopLevel.GetTopLevel(this) is not Window host) return false;
+            var owned = host.OwnedWindows;
+            if (owned.Count == 0) return false;
+            foreach (Window window in owned)
+            {
+                if (window.IsVisible && !OwnsOverlayWindow(window) && !Views.Shortcuts.ShortcutsWindow.IsPassive(window))
+                    return true;
+            }
+            return false;
+        }
+    }
 
     private bool IsGalleryWindowActive
     {
@@ -224,9 +265,10 @@ internal sealed partial class GalleryViewer
         ? Texts.T("gallery.overlay.showContext")
         : Texts.T("gallery.overlay.showControls");
 
-    private bool HasSelectedPostText => _contextOpen && GalleryEdgeHover.HasSelection(_contextPanel);
-    private bool HasSelectedControlsText => GalleryEdgeHover.HasSelection(_chrome) || GalleryEdgeHover.HasSelection(_infoOverlay)
-        || _video?.TransportControl is Control transport && GalleryEdgeHover.HasSelection(transport);
+    private bool HasSelectedPostText => _contextOpen && _contextPanel != null && GalleryTextSelectionTracker.HasSelection(_contextPanel);
+    private bool HasSelectedControlsText => (_chrome != null && GalleryTextSelectionTracker.HasSelection(_chrome))
+        || (_infoOverlay != null && GalleryTextSelectionTracker.HasSelection(_infoOverlay))
+        || _video?.TransportControl is Control transport && GalleryTextSelectionTracker.HasSelection(transport);
 
     private void InitializeEdgeIndicators()
     {
@@ -291,6 +333,8 @@ internal sealed partial class GalleryViewer
         if (_viewerInteractionStopped)
         {
             _pointerOnControlsIndicator = _pointerOnPostIndicator = false;
+            _lastIndicatorMotion = null;
+            _indicatorExpiryArmedAt = 0;
             _indicatorExpiryTimer?.Stop();
             foreach (Button indicator in new[] { _controlsEdgeIndicator, _postEdgeIndicator })
             {
@@ -331,7 +375,7 @@ internal sealed partial class GalleryViewer
 
     private bool EdgeIndicatorArtworkVisible(Button indicator)
     {
-        TimeSpan? age = _lastIndicatorMotion is long motion ? Stopwatch.GetElapsedTime(motion) : null;
+        TimeSpan? age = _lastIndicatorMotion is long motion ? Stopwatch.GetElapsedTime(motion, IndicatorNow()) : null;
         return IsGalleryWindowActive && GalleryEdgeMotion.IsVisible(age, indicator.IsKeyboardFocusWithin);
     }
 
@@ -371,6 +415,7 @@ internal sealed partial class GalleryViewer
 
     private void InitializeOverlayInteraction()
     {
+        GalleryTextSelectionTracker.EnsureTracking();
         // Install once, on both managed roots. No OS hook and no duplicate control handlers.
         foreach (Control surface in new Control[] { this, _nativeVideoOverlay })
         {
@@ -772,6 +817,7 @@ internal sealed partial class GalleryViewer
         _pointerOnControlsIndicator = _pointerOnPostIndicator = false;
         _pointerInFilmstrip = _filmstripTopHot = false;
         _lastIndicatorMotion = null;
+        _indicatorExpiryArmedAt = 0;
         _indicatorExpiryTimer?.Stop();
         if (_hoverContextOpen && !(keepInteraction && (PostInteractionHolds || HasGalleryCapture)))
             SetContextOpen(false, notify: false, hover: true);
@@ -831,6 +877,27 @@ internal sealed partial class GalleryViewer
         UpdateViewerInteractionTimer();
     }
 
+    private static readonly TimeSpan IndicatorEarlyTickTolerance = TimeSpan.FromMilliseconds(50);
+
+    private long IndicatorNow() => _indicatorTimestampForTests?.Invoke() ?? Stopwatch.GetTimestamp();
+
+    private void RecordIndicatorMotion(long now)
+    {
+        _lastIndicatorMotion = now;
+        if (_indicatorExpiryTimer == null)
+        {
+            _indicatorExpiryTimer = new DispatcherTimer { Interval = GalleryEdgeMotion.Lifetime };
+            _indicatorExpiryTimer.Tick += OnIndicatorExpiry;
+        }
+        if (!_indicatorExpiryTimer.IsEnabled)
+        {
+            _indicatorExpiryArmedAt = now;
+            _indicatorExpiryTimer.Interval = GalleryEdgeMotion.Lifetime;
+            _indicatorExpiryTimer.Start();
+            IndicatorExpiryTimerStarts++;
+        }
+    }
+
     private void OnOverlayPointerMoved(object? sender, PointerEventArgs e)
     {
         if (_terminalRetirement || _viewerInteractionStopped) return;
@@ -844,12 +911,7 @@ internal sealed partial class GalleryViewer
             // modality here, KeyboardPanelFocus rejects this motion as a keyboard task
             // and the hidden controls never receive the production center-reveal path.
             _keyboardInteraction = false;
-            _lastIndicatorMotion = Stopwatch.GetTimestamp();
-            _indicatorExpiryTimer ??= new DispatcherTimer { Interval = GalleryEdgeMotion.Lifetime };
-            _indicatorExpiryTimer.Tick -= OnIndicatorExpiry;
-            _indicatorExpiryTimer.Tick += OnIndicatorExpiry;
-            _indicatorExpiryTimer.Stop();
-            _indicatorExpiryTimer.Start();
+            RecordIndicatorMotion(IndicatorNow());
             RevealCorner(); // clean media while idle, the way back and the star return with the mouse
             if (!IsControlsHandleTarget(e.Source)) RevealControlsOnMotion();
         }
@@ -860,10 +922,30 @@ internal sealed partial class GalleryViewer
     private void OnIndicatorExpiry(object? sender, EventArgs e)
     {
         if (_terminalRetirement || _viewerInteractionStopped) return;
-        _indicatorExpiryTimer?.Stop();
+        if (_indicatorExpiryTimer is { } timer)
+        {
+            timer.Stop();
+            if (_lastIndicatorMotion is long motion)
+            {
+                TimeSpan elapsed = Stopwatch.GetElapsedTime(motion, IndicatorNow());
+                TimeSpan remaining = GalleryEdgeMotion.Lifetime - elapsed;
+                bool renewedSinceArm = motion > _indicatorExpiryArmedAt;
+                if ((renewedSinceArm && remaining > TimeSpan.FromMilliseconds(1))
+                    || (!renewedSinceArm && remaining > IndicatorEarlyTickTolerance))
+                {
+                    TimeSpan nextInterval = remaining > GalleryEdgeMotion.Lifetime ? GalleryEdgeMotion.Lifetime : remaining;
+                    _indicatorExpiryArmedAt = motion;
+                    timer.Interval = nextInterval;
+                    timer.Start();
+                    IndicatorExpiryTimerStarts++;
+                    return;
+                }
+            }
+        }
         // A one-shot tick may arrive fractionally early. Clear deterministically
         // rather than retaining artwork with no remaining expiry callback.
         _lastIndicatorMotion = null;
+        _indicatorExpiryArmedAt = 0;
         UpdateEdgeIndicatorArtwork();
         RefreshHoverGeometry();
     }
@@ -996,5 +1078,88 @@ internal sealed partial class GalleryViewer
         // Diagnostics never reveal or pin controls. Real capture/selection/dialog
         // holds above remain independent of media readiness and failure reporting.
         UpdateViewerInteractionTimer();
+    }
+}
+
+/// <summary>
+/// Tracks controls with non-empty text selection per dispatcher so per-pixel pointer guards
+/// preserve selection protection (including when overlay controls are already visible) without
+/// walking visual subtrees on every mouse move.
+/// </summary>
+internal static class GalleryTextSelectionTracker
+{
+    private static readonly ConditionalWeakTable<Dispatcher, List<WeakReference<Control>>> Selected = new();
+    private static readonly ConditionalWeakTable<TopLevel, object> Seeded = new();
+    private static readonly object SeedMarker = new();
+
+    /// <summary>Full visual-tree selection scans (diagnostics and tests): initial seed per top level or detached fallback.</summary>
+    internal static int TreeWalks { get; set; }
+
+    static GalleryTextSelectionTracker()
+    {
+        SelectableTextBlock.SelectionStartProperty.Changed.AddClassHandler<SelectableTextBlock>(
+            (text, _) => Track(text, text.SelectionStart != text.SelectionEnd));
+        SelectableTextBlock.SelectionEndProperty.Changed.AddClassHandler<SelectableTextBlock>(
+            (text, _) => Track(text, text.SelectionStart != text.SelectionEnd));
+        TextBox.SelectionStartProperty.Changed.AddClassHandler<TextBox>(
+            (box, _) => Track(box, box.SelectionStart != box.SelectionEnd));
+        TextBox.SelectionEndProperty.Changed.AddClassHandler<TextBox>(
+            (box, _) => Track(box, box.SelectionStart != box.SelectionEnd));
+    }
+
+    internal static void EnsureTracking() { }
+
+    internal static bool HasSelection(Control root)
+    {
+        if (!root.IsEffectivelyVisible) return false;
+        EnsureTracking();
+        TopLevel? top = TopLevel.GetTopLevel(root);
+        if (top == null)
+        {
+            TreeWalks++;
+            return GalleryEdgeHover.HasSelection(root);
+        }
+        if (!Seeded.TryGetValue(top, out _))
+        {
+            Seeded.AddOrUpdate(top, SeedMarker);
+            SeedTopLevel(top);
+        }
+        if (!Selected.TryGetValue(root.Dispatcher, out List<WeakReference<Control>>? controls) || controls.Count == 0)
+            return false;
+        for (int i = controls.Count - 1; i >= 0; i--)
+        {
+            if (!controls[i].TryGetTarget(out Control? control) || !StillHasSelection(control))
+            {
+                controls.RemoveAt(i);
+                continue;
+            }
+            if (control.IsEffectivelyVisible && (ReferenceEquals(control, root) || root.IsVisualAncestorOf(control)))
+                return true;
+        }
+        return false;
+    }
+
+    private static void SeedTopLevel(TopLevel top)
+    {
+        TreeWalks++;
+        foreach (Visual visual in top.GetVisualDescendants())
+        {
+            if (visual is Control control && StillHasSelection(control))
+                Track(control, selected: true);
+        }
+    }
+
+    private static bool StillHasSelection(Control control) => control switch
+    {
+        SelectableTextBlock text => text.SelectionStart != text.SelectionEnd,
+        TextBox box => box.SelectionStart != box.SelectionEnd,
+        _ => false
+    };
+
+    private static void Track(Control control, bool selected)
+    {
+        List<WeakReference<Control>> controls = Selected.GetOrCreateValue(control.Dispatcher);
+        controls.RemoveAll(entry => !entry.TryGetTarget(out Control? target) || ReferenceEquals(target, control));
+        if (selected) controls.Add(new WeakReference<Control>(control));
     }
 }

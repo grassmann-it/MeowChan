@@ -17,6 +17,20 @@ internal enum MediaAccentEffectsBlockReason
     RemoteDesktop
 }
 
+/// <summary>Snapshot of OS power and remote-session signals probed off the UI thread.</summary>
+internal readonly record struct MediaAccentPowerEnvironment(
+    bool OnBattery,
+    bool PowerSaver,
+    bool RemoteDesktop)
+{
+    internal static readonly MediaAccentPowerEnvironment Normal = new(false, false, false);
+
+    internal bool BlocksEffects => OnBattery || PowerSaver || RemoteDesktop;
+
+    internal MediaAccentEffectsEnvironment WithHighContrast(bool highContrast) =>
+        new(highContrast, OnBattery, PowerSaver, RemoteDesktop);
+}
+
 /// <summary>Snapshot of OS accessibility, power and remote-session signals relevant to design effects.</summary>
 internal readonly record struct MediaAccentEffectsEnvironment(
     bool HighContrast,
@@ -34,6 +48,14 @@ internal readonly record struct MediaAccentEffectsDecision(bool Allowed, MediaAc
 /// </summary>
 internal static class MediaAccentEffectsPolicy
 {
+    /// <summary>Bounded cache window for off-UI OS power/remote probes while the battery/RDP rule is enabled.</summary>
+    internal const int PowerProbeCacheTtlMsDefault = 5_000;
+    internal const int PowerProbeCacheTtlMsMinimum = 0;
+    internal const int PowerProbeCacheTtlMsMaximum = 60_000;
+
+    internal static int ClampPowerProbeCacheTtlMs(int milliseconds) =>
+        Math.Clamp(milliseconds, PowerProbeCacheTtlMsMinimum, PowerProbeCacheTtlMsMaximum);
+
     internal static MediaAccentEffectsDecision Evaluate(
         string? accentColorMode,
         bool disableOnBatteryOrRdp,
@@ -56,6 +78,15 @@ internal static class MediaAccentEffectsPolicy
     internal static MediaAccentEffectsEnvironment ReadEnvironment()
     {
         bool highContrast = ReadHighContrast();
+        return ReadPowerAndRemoteEnvironment().WithHighContrast(highContrast);
+    }
+
+    /// <summary>
+    /// Reads OS battery, power-saver, and remote-session state without touching UI/Avalonia objects.
+    /// Designed to run strictly off the UI dispatcher thread.
+    /// </summary>
+    internal static MediaAccentPowerEnvironment ReadPowerAndRemoteEnvironment()
+    {
         bool onBattery = false;
         bool powerSaver = false;
         bool remoteDesktop = false;
@@ -85,7 +116,7 @@ internal static class MediaAccentEffectsPolicy
             // Best-effort probes must never crash the desktop UI.
         }
 
-        return new MediaAccentEffectsEnvironment(highContrast, onBattery, powerSaver, remoteDesktop);
+        return new MediaAccentPowerEnvironment(onBattery, powerSaver, remoteDesktop);
     }
 
     internal static (bool OnBattery, bool PowerSaver) EvaluateWindowsPowerStatus(byte acLineStatus, byte systemStatusFlag) =>
@@ -152,7 +183,7 @@ internal static class MediaAccentEffectsPolicy
         return false;
     }
 
-    private static bool ReadHighContrast()
+    internal static bool ReadHighContrast()
     {
         try
         {
@@ -195,6 +226,21 @@ internal static class MediaAccentEffectsPolicy
     [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
     private static extern byte SendBool(IntPtr receiver, IntPtr selector);
 
+    [DllImport("/System/Library/Frameworks/IOKit.framework/IOKit")]
+    private static extern nint IOPSCopyPowerSourcesInfo();
+
+    [DllImport("/System/Library/Frameworks/IOKit.framework/IOKit")]
+    private static extern nint IOPSGetProvidingPowerSourceType(nint sources);
+
+    [DllImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
+    private static extern nint CFStringGetLength(nint value);
+
+    [DllImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
+    private static extern ushort CFStringGetCharacterAtIndex(nint value, nint index);
+
+    [DllImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
+    private static extern void CFRelease(nint value);
+
     /// <summary>True when <c>pmset -g batt</c> output reports that the Mac currently draws from its battery.</summary>
     internal static bool ParseMacPmsetOnBattery(string? output) =>
         !string.IsNullOrEmpty(output) && output.Contains("'Battery Power'", StringComparison.OrdinalIgnoreCase);
@@ -203,16 +249,15 @@ internal static class MediaAccentEffectsPolicy
     {
         try
         {
-            using System.Diagnostics.Process? process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/bin/pmset", "-g batt")
+            nint sources = IOPSCopyPowerSourcesInfo();
+            if (sources == 0) return false;
+            try
             {
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            });
-            if (process == null) return false;
-            string output = process.StandardOutput.ReadToEnd();
-            if (!process.WaitForExit(1000)) return false;
-            return ParseMacPmsetOnBattery(output);
+                nint type = IOPSGetProvidingPowerSourceType(sources);
+                return type != 0 && CFStringGetLength(type) == "Battery Power".Length
+                    && CFStringGetCharacterAtIndex(type, 0) == 'B';
+            }
+            finally { CFRelease(sources); }
         }
         catch (Exception)
         {
