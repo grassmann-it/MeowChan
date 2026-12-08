@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
@@ -516,22 +517,27 @@ internal sealed partial class BooruWorkbenchView
     private void RenderItemStepper(BooruSearchView view)
     {
         var rows = view.VisibleRows;
-        bool gallery = _resultView == BooruResultView.Gallery;
-        string? active = gallery ? _gallery.CurrentPostId : _cursorPostId;
-        int index = rows.IndexWhere(row => row.Post.PostId == active);
         int maximum = Config.BooruSearchPostsPerPageMaximum;
         _itemStepper.Reserve($"{maximum}/{maximum}");
-        _itemStepper.IsVisible = !view.IsPostResult && index >= 0;
+        _itemStepper.IsVisible = !rows.IsEmpty;
         _pager.IsVisible = _pageStepper.IsVisible || _itemStepper.IsVisible;
         if (!_itemStepper.IsVisible) return;
+        int index = CurrentItemIndex(rows);
         _itemStepper.Present(index + 1, rows.Length, Texts.T("detail.postImage", index + 1, rows.Length),
-            active is not null && _selectedResults.Contains(active));
+            _selectedResults.Contains(rows[index].Post.PostId));
         Button? focused = _itemStepper.Previous.IsFocused ? _itemStepper.Previous : _itemStepper.Next.IsFocused ? _itemStepper.Next : null;
         NavStepper.PresentArrow(_itemStepper.Previous, index > 0, "gallery.previous", CommandCatalog.BooruInlineGallery,
             index == 0 ? ItemPageEnd(view, -1) : null);
         NavStepper.PresentArrow(_itemStepper.Next, index < rows.Length - 1, "gallery.next", CommandCatalog.BooruInlineGallery,
             index == rows.Length - 1 ? ItemPageEnd(view, 1) : null);
-        if (gallery && focused is { IsEnabled: false }) FocusGalleryStage();
+        if (focused is { IsEnabled: false }) FocusGalleryStage();
+    }
+
+    private int CurrentItemIndex(ImmutableArray<BooruResultRowView> rows)
+    {
+        string? active = _resultView == BooruResultView.Gallery ? _gallery.CurrentPostId : _cursorPostId;
+        // The first visible hit is the starting position until the user moves the cursor.
+        return Math.Max(0, rows.IndexWhere(row => row.Post.PostId == active));
     }
 
     private string ItemPageEnd(BooruSearchView view, int delta)
@@ -547,16 +553,16 @@ internal sealed partial class BooruWorkbenchView
 
     private void MoveItem(int delta)
     {
-        if (!IsCurrentSearchSurface() || !(delta < 0 ? _itemStepper.Previous : _itemStepper.Next).IsEnabled) return;
+        if (!IsCurrentSearchSurface() || !_itemStepper.IsEffectivelyVisible
+            || !(delta < 0 ? _itemStepper.Previous : _itemStepper.Next).IsEnabled) return;
         if (_resultView == BooruResultView.Gallery)
         {
             _gallery.Move(delta);
             return;
         }
         var rows = _model.Search.View.VisibleRows;
-        int current = rows.IndexWhere(row => row.Post.PostId == _cursorPostId);
-        int next = current + delta;
-        if (current < 0 || next < 0 || next >= rows.Length) return;
+        int next = CurrentItemIndex(rows) + delta;
+        if (next < 0 || next >= rows.Length) return;
         string post = rows[next].Post.PostId;
         SetCursor(post, requestSidebarSample: true);
         ResultCards.FirstOrDefault(card => card.Name == "BooruResult:" + post)?.BringIntoView();

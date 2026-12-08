@@ -488,8 +488,9 @@ public sealed class BooruPaginationTests
 
             Button previousPage = SidePanelDesignTests.ById<Button>(page, BooruWorkbenchView.PreviousName);
             Button nextPage = SidePanelDesignTests.ById<Button>(page, BooruWorkbenchView.NextName);
-            Button previousItem = SidePanelDesignTests.ById<Button>(page, "BooruPreviousItem");
-            Button nextItem = SidePanelDesignTests.ById<Button>(page, "BooruNextItem");
+            ItemStepper items = SidePanelDesignTests.ById<ItemStepper>(page, "BooruItemStepper");
+            Button previousItem = items.Previous;
+            Button nextItem = items.Next;
             TextBlock counter = SidePanelDesignTests.ById<TextBlock>(page, "BooruItemStepperValue");
             Assert.False(previousItem.IsEnabled);
             Assert.True(nextItem.IsEnabled);
@@ -498,7 +499,7 @@ public sealed class BooruPaginationTests
             Assert.Equal("2/3", counter.Text);
             string itemPosition = Texts.T("detail.postImage", 2, 3);
             Assert.Equal(itemPosition, AutomationProperties.GetName(counter));
-            Assert.Equal(itemPosition, AutomationProperties.GetName(SidePanelDesignTests.ById<ItemStepper>(page, "BooruItemStepper")));
+            Assert.Equal(itemPosition, AutomationProperties.GetName(items));
             Assert.Equal(itemPosition, ToolTip.GetTip(counter));
             Assert.Equal(AutomationLiveSetting.Off, AutomationProperties.GetLiveSetting(counter));
             Click(nextItem);
@@ -518,6 +519,7 @@ public sealed class BooruPaginationTests
             Assert.Equal(Texts.T("booru.toolbar.page", 1), AutomationProperties.GetName(pages));
             Click(nextPage);
             Assert.Equal(2, page.Model.Search.View.Page);
+            Assert.False(items.IsEffectivelyVisible);
             string pagePosition = failed ? Texts.T("booru.toolbar.page", 2) : Texts.T("booru.toolbar.pageOf", 2, 2);
             Assert.Equal(pagePosition, AutomationProperties.GetName(pages));
             Assert.Equal(new[] { ("cat", 1), ("cat", 2) }, harness.Search.Searches);
@@ -580,7 +582,7 @@ public sealed class BooruPaginationTests
     });
 
     [Fact]
-    public void ADirectPostOmitsBothNavigationGroupsAndKeepsRefresh() => BooruComponentDispatcher.Run(() =>
+    public void ADirectPostShowsOneItemWithoutPageNavigationAndKeepsRefresh() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
@@ -600,7 +602,11 @@ public sealed class BooruPaginationTests
             Assert.False(stepper.IsEffectivelyVisible);
             Assert.Null(ToolTip.GetTip(stepper.Number));
             Assert.Null(AutomationProperties.GetHelpText(stepper.Number));
-            Assert.False(SidePanelDesignTests.ById<ItemStepper>(page, "BooruItemStepper").IsEffectivelyVisible);
+            ItemStepper items = SidePanelDesignTests.ById<ItemStepper>(page, "BooruItemStepper");
+            Assert.True(items.IsEffectivelyVisible);
+            Assert.Equal("1/1", SidePanelDesignTests.ById<TextBlock>(page, "BooruItemStepperValue").Text);
+            Assert.False(items.Previous.IsEnabled);
+            Assert.False(items.Next.IsEnabled);
             Assert.True(SidePanelDesignTests.ById<Button>(page, "BooruRefresh").IsEnabled);
             Assert.Empty(harness.Search.Searches);
         }
@@ -761,34 +767,70 @@ public sealed class BooruPaginationTests
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ItemStepperFollowsTheVisibleCursorWithoutRequestingAPage(bool grid) => BooruComponentDispatcher.Run(() =>
+    [InlineData(nameof(BooruResultView.List))]
+    [InlineData(nameof(BooruResultView.Grid))]
+    [InlineData(nameof(BooruResultView.Gallery))]
+    public void ItemStepperShowsFromTheFirstResultsAndFollowsTheCursorAcrossViews(string initialView) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
-        harness.Serve(pages: 2, perPage: 3);
+        harness.Serve(pages: 2, perPage: 20);
         using BooruPage page = new(harness.Services);
+        BooruResultView start = BooruResultViews.Parse(initialView);
+        page.View.RestoreResultView(start, MediaTileSize.Medium);
         Window window = new() { Content = page, Width = 1280, Height = 670 };
         try
         {
             window.Show();
-            page.ShowQuery("cat");
-            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
-            page.View.SetResultView(grid ? BooruResultView.Grid : BooruResultView.List, save: false);
-            page.View.SetCursor(null);
             ContextGestures.Settle(window);
             ItemStepper items = SidePanelDesignTests.ById<ItemStepper>(page, "BooruItemStepper");
+            PageStepper pages = SidePanelDesignTests.ById<PageStepper>(page, "BooruPageStepper");
+            TextBlock counter = SidePanelDesignTests.ById<TextBlock>(page, "BooruItemStepperValue");
             Assert.False(items.IsEffectivelyVisible);
-            Assert.True(SidePanelDesignTests.ById<PageStepper>(page, "BooruPageStepper").IsEffectivelyVisible);
-            page.View.SetCursor("101");
+            Assert.False(pages.IsEffectivelyVisible);
+
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
             ContextGestures.Settle(window);
+            Assert.Equal(start, page.View.ResultView);
             Assert.True(items.IsEffectivelyVisible);
-            items.Next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(pages.IsEffectivelyVisible);
+            Assert.Equal("1/20", counter.Text);
+            Assert.False(items.Previous.IsEnabled);
+            Assert.True(items.Next.IsEnabled);
+            if (start != BooruResultView.Gallery) page.View.SetCursor(null);
+
+            Click(items.Next);
+            AssertSelected("102", "2/20");
+            Assert.True(items.Previous.IsEnabled);
+            foreach (BooruResultView mode in Enum.GetValues<BooruResultView>())
+            {
+                page.View.SetResultView(mode, save: false);
+                ContextGestures.Settle(window);
+                AssertSelected("102", "2/20");
+            }
+
+            page.View.SetResultView(start, save: false);
             ContextGestures.Settle(window);
-            Assert.Equal("102", page.View.CursorPostId);
-            Assert.Equal("2/3", SidePanelDesignTests.ById<TextBlock>(page, "BooruItemStepperValue").Text);
+            Click(items.Previous);
+            AssertSelected("101", "1/20");
+            Assert.False(items.Previous.IsEnabled);
             Assert.Single(harness.Search.Searches);
+
+            void Click(Button button)
+            {
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ContextGestures.Settle(window);
+            }
+
+            void AssertSelected(string postId, string position)
+            {
+                Assert.True(items.IsEffectivelyVisible);
+                Assert.Equal(position, counter.Text);
+                Assert.Equal(postId, page.View.CursorPostId);
+                if (page.View.ResultView == BooruResultView.Gallery) Assert.Equal(postId, page.View.Gallery.CurrentPostId);
+                else Assert.Contains("booru-cursor", SidePanelDesignTests.ById<Border>(page, "BooruResult:" + postId).Classes);
+            }
         }
         finally { window.Close(); }
     });
