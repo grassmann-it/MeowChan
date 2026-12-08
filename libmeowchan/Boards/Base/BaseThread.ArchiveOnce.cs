@@ -67,8 +67,8 @@ public abstract partial class BaseThread
         catch (QueueStoppingException) { }
         catch (Exception exception)
         {
-            Activity = ThreadActivity.Error;
             SetCheckFailure(FailureInfo.FromException(exception, media: false));
+            Activity = ThreadActivity.Error;
             Logger.Error(exception, "Could not persist the one-time capture of thread {ThreadId}", ThreadId);
         }
         finally { _archiveOnceWaitingForRetry = false; }
