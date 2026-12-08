@@ -440,9 +440,21 @@ public sealed class Fx09MotionTests : IDisposable
     [Fact]
     public void EffectsLocalizationKeysExistAndAreTranslatedInAllBundledLanguagePacks()
     {
-        string[] keys = EffectsMotionCatalog.Entries.Select(entry => entry.Key).ToArray();
-        Assert.Equal(9, keys.Length);
+        string[] motionKeys =
+        [
+            "settings.effects.motion",
+            "settings.effects.motion.hint",
+            "settings.effects.motion.auto",
+            "settings.effects.motion.full",
+            "settings.effects.motion.reduced",
+            "settings.effects.motion.off",
+            "settings.effects.batteryRdp",
+            "settings.effects.batteryRdp.hint",
+        ];
+        Assert.Equal(motionKeys.Order(StringComparer.Ordinal),
+            EffectsMotionCatalog.Entries.Select(entry => entry.Key).Order(StringComparer.Ordinal));
 
+        string[] keys = [.. motionKeys, "settings.effects.title"];
         foreach (string key in keys)
         {
             Assert.True(BuiltInCatalog.English.TryGetValue(key, out string? en) && !string.IsNullOrWhiteSpace(en), key);
