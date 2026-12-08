@@ -1,15 +1,20 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading;
+using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Persistence;
 
 /// <summary>In-process database handle admission, including readers that do not own a profile lease.</summary>
 internal sealed class ProfileDatabaseGate
 {
-    private static readonly Dictionary<(ulong Device, ulong Inode), WeakReference<Admission>> PhysicalGates = new();
+    private static readonly Dictionary<(ulong Device, ulong Inode, ulong BirthTime, ulong BirthFraction),
+        WeakReference<Admission>> PhysicalGates = new();
     private static readonly Dictionary<string, WeakReference<Admission>> PathGates = new(ProfileSnapshot.PathComparer);
+    // Linux's .NET stat shim has no birth time. Keep the inode allocated for as long as its admission is live.
+    private static readonly ConditionalWeakTable<Admission, SafeFileHandle> DirectoryHandles = new();
     private static readonly object GateIndex = new();
     private static int _lookups;
     private readonly Admission _admission;
@@ -24,22 +29,40 @@ internal sealed class ProfileDatabaseGate
     internal static ProfileDatabaseGate ForDirectory(string directory)
     {
         string path = ProfileLease.NormalizeDirectory(directory);
-        ProfileDirectoryIdentity? identity = null;
-        // Bind mounts can have distinct canonical paths for the same directory. Share admission by identity,
-        // while each caller keeps its own path for the discard check. Missing directories still fail at open.
-        try { (path, identity) = ProfileDirectoryIdentity.ResolvePhysicalDirectory(path); }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException) { }
-        lock (GateIndex)
+        SafeFileHandle? directoryHandle = null;
+        try
         {
-            if (++_lookups == 128)
+            ProfileDirectoryIdentity? identity = null;
+            // Aliases share admission while each caller keeps its own path for the discard check.
+            try
             {
-                _lookups = 0;
-                RemoveExpired(PhysicalGates);
-                RemoveExpired(PathGates);
+                (path, identity) = ProfileDirectoryIdentity.ResolvePhysicalDirectory(path);
+                if (OperatingSystem.IsLinux())
+                    directoryHandle = identity.OpenMatchingDirectory(path, linuxPathOnly: true);
             }
-            Admission admission = identity is null ? GetAdmission(PathGates, path) : GetAdmission(PhysicalGates, identity.Key);
-            return new(path, admission);
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+                or NotSupportedException or DllNotFoundException or EntryPointNotFoundException)
+            {
+                identity = null; // Missing directories still fail at the actual database open.
+            }
+
+            lock (GateIndex)
+            {
+                if (++_lookups == 128)
+                {
+                    _lookups = 0;
+                    RemoveExpired(PhysicalGates);
+                    RemoveExpired(PathGates);
+                }
+                Admission admission = identity is null
+                    ? GetAdmission(PathGates, path)
+                    : GetAdmission(PhysicalGates, identity.AdmissionKey);
+                if (directoryHandle is not null && DirectoryHandles.TryAdd(admission, directoryHandle))
+                    directoryHandle = null; // The weak table keeps this handle alive with the shared admission.
+                return new(path, admission);
+            }
         }
+        finally { directoryHandle?.Dispose(); }
     }
 
     private static Admission GetAdmission<TKey>(Dictionary<TKey, WeakReference<Admission>> index, TKey key) where TKey : notnull
