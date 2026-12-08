@@ -124,10 +124,9 @@ internal sealed class BooruGalleryToolbar : Border
         if (_items is { } items)
         {
             items.IsVisible = !directPost;
-            items.PresentLabel(Texts.T("booru.nav.item"));
             int maximum = Math.Max(Config.BooruSearchPostsPerPageMaximum, count);
             items.Reserve($"{maximum}/{maximum}");
-            items.Present(index + 1, count, Texts.T("booru.gallery.position", index + 1, count), selected);
+            items.Present(index + 1, count, Texts.T("detail.postImage", index + 1, count), selected);
             NavStepper.PresentArrow(items.Previous, index > 0, "gallery.previous", _shortcutContext,
                 index == 0 ? CommandCatalog.Label("gallery.first") : null);
             NavStepper.PresentArrow(items.Next, index < count - 1, "gallery.next", _shortcutContext,

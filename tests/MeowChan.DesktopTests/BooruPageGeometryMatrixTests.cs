@@ -69,20 +69,6 @@ public sealed class BooruPageGeometryMatrixTests
             Assert.True(Find<Border>("BooruResult:101").Focus());
             CheckState(BooruSearchStatus.Results);
 
-            // Exercise the same mounted captions with g/p/y even in languages whose actual labels contain none of them.
-            foreach (string name in new[] { "BooruItemStepper", "BooruPageStepper" })
-            {
-                TextBlock caption = Caption(Find<Control>(name));
-                string? localized = caption.Text;
-                try
-                {
-                    caption.Text = "gpy";
-                    ContextGestures.Settle(window);
-                    CheckCaption(caption, $"{width} DIP, {language}, {name}, gpy", findings);
-                }
-                finally { caption.Text = localized; }
-            }
-
             page.Model.Search.SetLoadFilter(BooruLoadFilter.Saved);
             CheckState(BooruSearchStatus.Results, filtered: true);
         }
@@ -147,9 +133,9 @@ public sealed class BooruPageGeometryMatrixTests
                         }
                         if (control is NavStepper)
                         {
-                            TextBlock caption = Caption(control);
-                            Assert.Equal(Texts.T(control is ItemStepper ? "booru.nav.item" : "booru.nav.page"), caption.Text);
-                            CheckCaption(caption, part, findings);
+                            TextBlock value = Find<TextBlock>(control is ItemStepper ? "BooruItemStepperValue" : "BooruPageValue");
+                            Near(bounds.Center.Y, Bounds(value).Center.Y, 0.5, part);
+                            CheckValue(value, part, findings);
                         }
                     }
                     if (previous is not null) Assert.Equal(previous, row);
@@ -209,28 +195,25 @@ public sealed class BooruPageGeometryMatrixTests
         T Find<T>(string name) where T : Control => page.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
     });
 
-    private static TextBlock Caption(Control stepper) => Assert.Single(stepper.GetVisualDescendants().OfType<TextBlock>(),
-        label => label.Classes.Contains("nav-stepper-label"));
-
-    private static void CheckCaption(TextBlock caption, string context, List<string> findings)
+    private static void CheckValue(TextBlock value, string context, List<string> findings)
     {
-        TextLine line = Assert.Single(caption.TextLayout.TextLines);
-        if (line.HasCollapsed) findings.Add($"{context}: Beschriftung '{caption.Text}' gekürzt");
-        Thickness padding = caption.UseLayoutRounding
-            ? LayoutHelper.RoundLayoutThickness(caption.Padding, TopLevel.GetTopLevel(caption)!.RenderScaling) : caption.Padding;
+        TextLine line = Assert.Single(value.TextLayout.TextLines);
+        if (line.HasCollapsed) findings.Add($"{context}: Wert '{value.Text}' gekürzt");
+        Thickness padding = value.UseLayoutRounding
+            ? LayoutHelper.RoundLayoutThickness(value.Padding, TopLevel.GetTopLevel(value)!.RenderScaling) : value.Padding;
         double x = padding.Left + line.Start;
-        double baseline = padding.Top + line.Baseline + Math.Min(0, caption.Bounds.Height - caption.TextLayout.Height) / 2;
+        double baseline = padding.Top + line.Baseline + Math.Min(0, value.Bounds.Height - value.TextLayout.Height) / 2;
         int shapedLength = 0;
         foreach (ShapedTextRun run in line.TextRuns.OfType<ShapedTextRun>())
         {
             Rect ink = run.GlyphRun.InkBounds.Translate(new Vector(x, baseline - run.Baseline));
-            if (ink.Left < -0.5 || ink.Top < -0.5 || ink.Right > caption.Bounds.Width + 0.5 || ink.Bottom > caption.Bounds.Height + 0.5)
-                findings.Add($"{context}: '{caption.Text}', Glyphengrenzen {ink}, Beschriftung {caption.Bounds.Size}");
+            if (ink.Left < -0.5 || ink.Top < -0.5 || ink.Right > value.Bounds.Width + 0.5 || ink.Bottom > value.Bounds.Height + 0.5)
+                findings.Add($"{context}: '{value.Text}', Glyphengrenzen {ink}, Wert {value.Bounds.Size}");
             x += run.Size.Width;
             shapedLength += run.Length;
         }
-        if (caption.Text!.Length != shapedLength)
-            findings.Add($"{context}: Nur {shapedLength} von {caption.Text.Length} Zeichen in '{caption.Text}' gesetzt");
+        if (value.Text!.Length != shapedLength)
+            findings.Add($"{context}: Nur {shapedLength} von {value.Text.Length} Zeichen in '{value.Text}' gesetzt");
     }
 
     private static void Near(double expected, double actual, double tolerance, string context) =>

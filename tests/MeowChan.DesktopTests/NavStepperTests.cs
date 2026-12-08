@@ -7,10 +7,10 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
@@ -32,10 +32,8 @@ public sealed class NavStepperTests
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ItemStepper items = new("TestItems", "TestPrevItem", "TestNextItem");
         PageStepper pages = new("Test", "TestPrevPage", "TestNextPage");
-        items.PresentLabel("Item");
         items.Reserve("20/20");
         items.Present(17, 20, "Item 17 of 20", marked: false);
-        pages.PresentLabel("Page");
         pages.Reserve("999/999");
         pages.Present("2", "12", "Page number", "Press Enter", "Page 2 of 12");
 
@@ -65,10 +63,10 @@ public sealed class NavStepperTests
             Assert.InRange(Math.Abs(items.NaturalWidth(32) - items.Bounds.Width), 0, 0.5);
             Assert.InRange(Math.Abs(pages.NaturalWidth(32) - pages.Bounds.Width), 0, 0.5);
 
-            Rect itemCaption = AssertStepper(items, "TestItemsValue", "image", out Rect itemValueBox);
-            Rect pageCaption = AssertStepper(pages, "TestPageValue", "file-text", out Rect pageValueBox);
-            Assert.InRange(Math.Abs(itemCaption.Top - pageCaption.Top), 0, 0.5);
-            Assert.InRange(Math.Abs(itemValueBox.Center.Y - pageValueBox.Center.Y), 0, 0.5);
+            Rect itemValue = AssertStepper(items, "TestItemsValue", "image");
+            Rect pageValue = AssertStepper(pages, "TestPageValue", "file-text");
+            Assert.InRange(Math.Abs(itemValue.Center.Y - pageValue.Center.Y), 0, 0.5);
+            Assert.InRange(Math.Abs(Bounds(pages.Number).Center.Y - pageValue.Center.Y), 0, 0.5);
             Assert.InRange(Math.Abs(Bounds(pages).Left - Bounds(items).Right - row.Spacing), 0, 0.01);
 
             // Narrow tier hides both group icons together while keeping identical twin geometry.
@@ -77,7 +75,7 @@ public sealed class NavStepperTests
             Assert.InRange(Math.Abs(items.Bounds.Width - pages.Bounds.Width), 0, 0.5);
             Assert.InRange(Math.Abs(items.Bounds.Width - (2 * 32 + center)), 0, 0.5);
 
-            Rect AssertStepper(NavStepper stepper, string valueName, string groupRole, out Rect valueBox)
+            Rect AssertStepper(NavStepper stepper, string valueName, string groupRole)
             {
                 Assert.DoesNotContain(stepper.GetVisualDescendants().OfType<Control>(),
                     control => control.Name?.EndsWith("FirstPage", StringComparison.Ordinal) == true);
@@ -93,22 +91,17 @@ public sealed class NavStepperTests
                     border => border.Classes.Contains("nav-stepper-divider"));
                 Border centerHost = Assert.Single(stepper.GetVisualDescendants().OfType<Border>(),
                     border => border.Classes.Contains("nav-stepper-center"));
-                TextBlock caption = Assert.Single(stepper.GetVisualDescendants().OfType<TextBlock>(),
+                Assert.DoesNotContain(stepper.GetVisualDescendants().OfType<TextBlock>(),
                     block => block.Classes.Contains("nav-stepper-label"));
                 TextBlock value = Assert.Single(stepper.GetVisualDescendants().OfType<TextBlock>(),
                     block => block.Name == valueName);
-                Control valueHost = stepper is PageStepper pageStepper
-                    ? pageStepper.Number
-                    : Assert.IsType<Border>(value.GetVisualParent()?.GetVisualParent());
 
                 Rect stepperRect = Bounds(stepper);
                 Rect iconRect = Bounds(iconHost);
                 Rect previousRect = Bounds(stepper.Previous);
                 Rect centerRect = Bounds(centerHost);
                 Rect nextRect = Bounds(stepper.Next);
-                Rect captionRect = Bounds(caption);
                 Rect valueRect = Bounds(value);
-                valueBox = Bounds(valueHost);
 
                 Assert.InRange(Math.Abs(previousRect.Width - 32), 0, 0.5);
                 Assert.InRange(Math.Abs(previousRect.Height - 32), 0, 0.5);
@@ -144,116 +137,72 @@ public sealed class NavStepperTests
                 }
 
                 double stepperCenter = (previousRect.Left + nextRect.Right) / 2;
-                Assert.InRange(Math.Abs(captionRect.Center.X - stepperCenter), 0, 0.5);
                 Assert.InRange(Math.Abs(valueRect.Center.X - stepperCenter), 0, 0.5);
-
-                Typeface face = new(caption.FontFamily, caption.FontStyle, caption.FontWeight, caption.FontStretch);
-                double capTop = Baseline(caption, captionRect) - TitleBarMonitorPanel.CapHeight(face, caption.FontSize);
-                double textCenter = (capTop + Baseline(value, valueRect)) / 2;
-                Assert.InRange(Math.Abs(textCenter - stepperRect.Center.Y), 0, 1);
-                Assert.True(captionRect.Top >= stepperRect.Top);
-                Assert.True(captionRect.Bottom <= valueBox.Top + 0.01);
-                Assert.True(valueBox.Bottom <= stepperRect.Bottom + 0.01);
+                Assert.InRange(Math.Abs(valueRect.Center.Y - stepperRect.Center.Y), 0, 0.5);
+                Assert.True(valueRect.Top >= stepperRect.Top);
+                Assert.True(valueRect.Bottom <= stepperRect.Bottom);
 
                 ContentPresenter arrowFace = Assert.Single(stepper.Previous.GetVisualDescendants().OfType<ContentPresenter>(),
                     presenter => presenter.Name == "PART_ContentPresenter");
+                ToolTip.SetShowDelay(iconHost, 0);
                 window.MouseMove(iconRect.Center);
                 ContextGestures.Settle(window);
                 Assert.True(iconHost.IsPointerOver);
+                Assert.True(ToolTip.GetIsOpen(iconHost));
                 ISolidColorBrush iconHover = Assert.IsAssignableFrom<ISolidColorBrush>(iconHost.Background);
                 window.MouseMove(previousRect.Center);
                 ContextGestures.Settle(window);
                 Assert.True(stepper.Previous.IsPointerOver);
+                Assert.False(ToolTip.GetIsOpen(iconHost));
                 Assert.Equal(iconHover.Color, Assert.IsAssignableFrom<ISolidColorBrush>(arrowFace.Background).Color);
                 Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(iconHost.Background).Color);
-                return captionRect;
+                return valueRect;
             }
 
-            static double Baseline(TextBlock text, Rect bounds) => bounds.Top + text.TextLayout.Baseline
-                + Math.Min(0, bounds.Height - text.TextLayout.Height) / 2;
             Rect Bounds(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
         }
         finally { window.Close(); }
     });
 
     [Theory]
-    [InlineData(32, "en", "Page")]
-    [InlineData(32, "de", "Seite")]
-    [InlineData(32, "ru", "Страница")]
-    [InlineData(32, "en", "gpy")]
-    [InlineData(32, "ru", "дpy")]
-    [InlineData(28, "en", "Page")]
-    [InlineData(28, "de", "Seite")]
-    [InlineData(28, "ru", "Страница")]
-    [InlineData(28, "en", "gpy")]
-    public void LabelsNeverClipDescendersAcrossLanguagesAndDensities(int controlHeight, string language, string label) =>
+    [InlineData("en", "Image 1 of 20", "Page 1")]
+    [InlineData("de", "Bild 1 von 20", "Seite 1")]
+    [InlineData("ru", "Изображение 1 из 20", "Страница 1")]
+    public void IconAndValueDescribeThePositionAndArrowsKeepTheirCommandTooltips(string language, string itemName, string pageName) =>
         BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previousLanguage = Texts.Language;
         Texts.SetLanguage(language);
-        PageStepper pages = new("Test", "TestPrevPage", "TestNextPage");
-        ItemStepper items = new("TestItems", "TestPrevItem", "TestNextItem");
-        pages.PresentLabel(label);
-        pages.Reserve("999/999");
-        pages.Present("2", "12", "Page number", "Press Enter", "Page 2 of 12");
-        items.PresentLabel(label);
-        items.Reserve("20/20");
-        items.Present(17, 20, "Item 17 of 20", marked: false);
-
-        StackPanel row = new()
-        {
-            Orientation = Orientation.Horizontal, Spacing = 6,
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-            Children = { items, pages }
-        };
-        Window window = new() { Content = row, Width = 520, Height = 140 };
-        window.Resources[WorkspaceTokens.SizeControl] = (double)controlHeight;
         try
         {
-            window.Show();
-            ContextGestures.Settle(window);
-            items.SyncCompact(controlHeight);
-            pages.SyncCompact(controlHeight);
-            double center = Math.Max(items.NaturalCenter(), pages.NaturalCenter());
-            items.CenterWidth = pages.CenterWidth = center;
-            ContextGestures.Settle(window);
+            ItemStepper items = new("TestItems", "TestPrevItem", "TestNextItem");
+            PageStepper pages = new("Test", "TestPrevPage", "TestNextPage");
+            items.Present(1, 20, Texts.T("detail.postImage", 1, 20), marked: false);
+            pages.Present("1", null, Texts.T("booru.nav.pageField"), Texts.T("booru.toolbar.pageNumberHint"),
+                Texts.T("booru.toolbar.page", 1));
 
-            foreach ((NavStepper stepper, Control value) in new (NavStepper, Control)[]
-                     {
-                         (pages, pages.Number),
-                         (items, Assert.Single(items.GetVisualDescendants().OfType<TextBlock>(), block => block.Name == "TestItemsValue"))
-                     })
-            {
-                TextBlock caption = Assert.Single(stepper.GetVisualDescendants().OfType<TextBlock>(),
-                    block => block.Classes.Contains("nav-stepper-label"));
-                Typeface typeface = new(caption.FontFamily, caption.FontStyle, caption.FontWeight, caption.FontStretch);
-                using TextLayout natural = new(caption.Text!, typeface, caption.FontSize, null);
-
-                Assert.DoesNotContain(caption.TextLayout.TextLines, line => line.HasCollapsed);
-                Assert.True(caption.TextLayout.Height >= natural.Height - 0.1,
-                    $"Label '{label}' at {controlHeight} DIP compressed line height: {caption.TextLayout.Height} < {natural.Height}");
-                Assert.True(caption.Bounds.Height >= natural.Height - 0.1,
-                    $"Label '{label}' at {controlHeight} DIP clipped vertically: {caption.Bounds.Height} < {natural.Height}");
-                double naturalDescender = natural.Height - natural.Baseline;
-                double actualDescender = caption.TextLayout.Height - caption.TextLayout.Baseline;
-                Assert.True(actualDescender >= naturalDescender - 0.1,
-                    $"Label '{label}' at {controlHeight} DIP clipped descender: {actualDescender} < {naturalDescender}");
-
-                Rect stepperRect = Bounds(stepper);
-                Rect captionRect = Bounds(caption);
-                Rect valueRect = Bounds(value);
-                Assert.True(captionRect.Top >= stepperRect.Top - 0.1);
-                Assert.True(captionRect.Bottom <= valueRect.Top + 0.5);
-                Assert.True(valueRect.Bottom <= stepperRect.Bottom + 0.5);
-            }
-
-            Rect Bounds(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+            TextBlock itemValue = Assert.Single(items.GetVisualDescendants().OfType<TextBlock>(), block => block.Name == "TestItemsValue");
+            Assert.Equal(itemName, ToolTip.GetTip(itemValue));
+            Assert.StartsWith(pageName, Assert.IsType<string>(ToolTip.GetTip(pages.Number)));
+            AssertGroup(items, itemName, "gallery.previous", "gallery.next", CommandCatalog.BooruInlineGallery);
+            AssertGroup(pages, pageName, "pagination.previous", "pagination.next", "booru");
         }
-        finally
+        finally { Texts.SetLanguage(previousLanguage); }
+
+        static void AssertGroup(NavStepper stepper, string name, string previous, string next, string context)
         {
-            window.Close();
-            Texts.SetLanguage(previousLanguage);
+            Border icon = Assert.Single(stepper.GetVisualDescendants().OfType<Border>(),
+                border => border.Classes.Contains("nav-stepper-icon"));
+            Border center = Assert.Single(stepper.GetVisualDescendants().OfType<Border>(),
+                border => border.Classes.Contains("nav-stepper-center"));
+            Assert.Equal(name, AutomationProperties.GetName(stepper));
+            Assert.Equal(name, ToolTip.GetTip(icon));
+            Assert.StartsWith(name, Assert.IsType<string>(ToolTip.GetTip(center)));
+            NavStepper.PresentArrow(stepper.Previous, false, previous, context);
+            NavStepper.PresentArrow(stepper.Next, true, next, context);
+            Assert.Equal(CommandBindings.Tooltip(previous, keyContext: context), ToolTip.GetTip(stepper.Previous));
+            Assert.Equal(CommandBindings.Tooltip(next, keyContext: context), ToolTip.GetTip(stepper.Next));
         }
     });
 
@@ -265,7 +214,6 @@ public sealed class NavStepperTests
         {
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
         };
-        pages.PresentLabel("Page");
         pages.Reserve("999/999");
         Window window = new() { Content = pages, Width = 480, Height = 140 };
         try
@@ -273,11 +221,11 @@ public sealed class NavStepperTests
             window.Show();
             ContextGestures.Settle(window);
             pages.CenterWidth = pages.NaturalCenter();
-            Present("1", null);
+            Present("1", null, "Page 1");
             double width = pages.Bounds.Width;
             Assert.Equal("1", pages.DisplayText);
 
-            foreach ((string number, string? total, string expected, string? description) in new (string, string?, string, string?)[]
+            foreach ((string number, string? total, string expected, string description) in new (string, string?, string, string)[]
             {
                 ("1", "12", "1/12", "Page 1 of 12"),
                 ("12", null, "12", "Page 12"),
@@ -295,7 +243,7 @@ public sealed class NavStepperTests
             }
             Assert.Contains("1,000", Assert.IsType<string>(ToolTip.GetTip(pages.Number)));
 
-            void Present(string number, string? total, string? description = null)
+            void Present(string number, string? total, string description)
             {
                 pages.Present(number, total, "Page number", "Press Enter", description);
                 ContextGestures.Settle(window);
@@ -309,7 +257,6 @@ public sealed class NavStepperTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         PageStepper pages = new("Test", "TestPrevious", "TestNext");
-        pages.PresentLabel("Page");
         pages.Reserve("999/999");
         List<int> jumps = [];
         pages.Jump += jumps.Add;
@@ -386,7 +333,6 @@ public sealed class NavStepperTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ItemStepper items = new("TestItems", "TestPrevious", "TestNext");
-        items.PresentLabel("Item");
         items.Reserve("40/40+");
         items.Present(3, 40, "Item 3 of 40 or more", marked: true, more: true);
         TextBlock value = Assert.Single(items.GetVisualDescendants().OfType<TextBlock>(), block => block.Name == "TestItemsValue");

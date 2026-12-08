@@ -496,7 +496,10 @@ public sealed class BooruPaginationTests
             Click(nextItem);
             Assert.Equal("102", page.View.Gallery.CurrentPostId);
             Assert.Equal("2/3", counter.Text);
-            Assert.Equal(Texts.T("booru.gallery.position", 2, 3), AutomationProperties.GetName(counter));
+            string itemPosition = Texts.T("detail.postImage", 2, 3);
+            Assert.Equal(itemPosition, AutomationProperties.GetName(counter));
+            Assert.Equal(itemPosition, AutomationProperties.GetName(SidePanelDesignTests.ById<ItemStepper>(page, "BooruItemStepper")));
+            Assert.Equal(itemPosition, ToolTip.GetTip(counter));
             Assert.Equal(AutomationLiveSetting.Off, AutomationProperties.GetLiveSetting(counter));
             Click(nextItem);
             Assert.False(nextItem.IsEnabled);
@@ -510,9 +513,13 @@ public sealed class BooruPaginationTests
 
             Assert.True(nextPage.IsEnabled);
             Assert.False(previousPage.IsEnabled);
-            Assert.Equal("1", SidePanelDesignTests.ById<PageStepper>(page, "BooruPageStepper").DisplayText);
+            PageStepper pages = SidePanelDesignTests.ById<PageStepper>(page, "BooruPageStepper");
+            Assert.Equal("1", pages.DisplayText);
+            Assert.Equal(Texts.T("booru.toolbar.page", 1), AutomationProperties.GetName(pages));
             Click(nextPage);
             Assert.Equal(2, page.Model.Search.View.Page);
+            string pagePosition = failed ? Texts.T("booru.toolbar.page", 2) : Texts.T("booru.toolbar.pageOf", 2, 2);
+            Assert.Equal(pagePosition, AutomationProperties.GetName(pages));
             Assert.Equal(new[] { ("cat", 1), ("cat", 2) }, harness.Search.Searches);
             Assert.True(previousPage.IsEffectivelyVisible && previousPage.IsEnabled);
             Click(previousPage);

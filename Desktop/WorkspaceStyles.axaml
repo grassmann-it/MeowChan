@@ -2233,10 +2233,6 @@
     <Style Selector="Border.nav-stepper-center.nav-stepper-editable:pointerover">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
     </Style>
-    <Style Selector="TextBlock.nav-stepper-label">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
-        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
-    </Style>
     <Style Selector="TextBlock.nav-stepper-value">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
         <Setter Property="LineHeight" Value="{DynamicResource Workspace.Text.Body}" />
@@ -2263,9 +2259,6 @@
     </Style>
     <Style Selector="TextBox.nav-stepper-field:focus-within /template/ Border#PART_ContentPresenterBorder, TextBox.nav-stepper-field:focus-within:pointerover /template/ Border#PART_ContentPresenterBorder">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
-    </Style>
-    <Style Selector="Grid.nav-stepper-compact TextBlock.nav-stepper-label">
-        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.HeaderMetricTitle}" />
     </Style>
     <Style Selector="Grid.nav-stepper-compact TextBlock.nav-stepper-value">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />

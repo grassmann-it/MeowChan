@@ -52,7 +52,6 @@ internal sealed partial class BooruWorkbenchView
     private readonly ItemStepper _itemStepper = new("BooruItemStepper", "BooruPreviousItem", "BooruNextItem");
     private ContextMenuHost? _previousPageMenu;
     private SearchMenuTarget? _previousPageMenuTarget;
-    private (string Page, string Item)? _pagerLabels;
     private PointerFocusReclaim? _inlineToolbarFocus;
     private bool _canPage;
 
@@ -492,15 +491,7 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetName(_refresh, refresh);
         AutomationProperties.SetAcceleratorKey(_refresh, CommandCatalog.ShortcutTooltipDisplay(RefreshSearchCommand, "booru") ?? string.Empty);
 
-        string pageLabel = Texts.T("booru.nav.page");
-        string itemLabel = Texts.T("booru.nav.item");
-        _pageStepper.PresentLabel(pageLabel);
         _pageStepper.Reserve("999/999");
-        if (_pagerLabels != (pageLabel, itemLabel))
-        {
-            _pagerLabels = (pageLabel, itemLabel);
-            if (_searchHead.Parent is SearchHeaderLayout header) header.InvalidateMeasure();
-        }
         int? knownLast = KnownLastPage(view);
         string? last = knownLast?.ToString(Texts.Culture);
         string? formattedLast = knownLast?.ToString("N0", Texts.Culture);
@@ -528,13 +519,12 @@ internal sealed partial class BooruWorkbenchView
         bool gallery = _resultView == BooruResultView.Gallery;
         string? active = gallery ? _gallery.CurrentPostId : _cursorPostId;
         int index = rows.IndexWhere(row => row.Post.PostId == active);
-        _itemStepper.PresentLabel(Texts.T("booru.nav.item"));
         int maximum = Config.BooruSearchPostsPerPageMaximum;
         _itemStepper.Reserve($"{maximum}/{maximum}");
         _itemStepper.IsVisible = !view.IsPostResult && index >= 0;
         _pager.IsVisible = _pageStepper.IsVisible || _itemStepper.IsVisible;
         if (!_itemStepper.IsVisible) return;
-        _itemStepper.Present(index + 1, rows.Length, Texts.T("booru.gallery.position", index + 1, rows.Length),
+        _itemStepper.Present(index + 1, rows.Length, Texts.T("detail.postImage", index + 1, rows.Length),
             active is not null && _selectedResults.Contains(active));
         Button? focused = _itemStepper.Previous.IsFocused ? _itemStepper.Previous : _itemStepper.Next.IsFocused ? _itemStepper.Next : null;
         NavStepper.PresentArrow(_itemStepper.Previous, index > 0, "gallery.previous", CommandCatalog.BooruInlineGallery,
