@@ -1,7 +1,6 @@
 using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
@@ -69,10 +68,11 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
                         BooruComponentDispatcher.RecordPhase("showing Downloads shell and waiting for startup restore");
                         window.Show();
                         window.PlatformImpl!.Activated?.Invoke();
-                        await window.StartupTimingRestoreTask.WaitAsync(Deadline);
+                        await window.StartupTimingRestoreTask.WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
                         // Keep the real host ready while this fixture publishes controlled offline rows.
                         BooruComponentDispatcher.RecordPhase("closing live projection for controlled Downloads rows");
-                        await ((Task)typeof(DesktopSessionHost).GetMethod("CloseProjectionAsync", PrivateInstance)!.Invoke(host, null)!).WaitAsync(Deadline);
+                        await ((Task)typeof(DesktopSessionHost).GetMethod("CloseProjectionAsync", PrivateInstance)!.Invoke(host, null)!)
+                            .WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
                         DesktopSessionProjection original = host.Projection;
                         try
                         {
@@ -127,7 +127,7 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
     internal void Layout()
     {
         BooruComponentDispatcher.RecordPhase("running Downloads layout jobs");
-        Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.DrainJobs();
         BooruComponentDispatcher.RecordPhase("arranging Downloads shell");
         Window.UpdateLayout();
         BooruComponentDispatcher.RecordPhase("Downloads shell arranged");

@@ -9,7 +9,6 @@ using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Logging;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -75,11 +74,11 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 ListBox threads = Find<ListBox>(archive, "ArchiveThreads");
                 await BooruTestSupport.WaitAsync(() => !archive.IsBusy && threads.Items.Count > 0, "the populated archive list");
                 archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = false });
-                await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline);
-                await archive.MediaLoadTask.WaitAsync(Deadline);
+                await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
+                await archive.MediaLoadTask.WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
                 TabControl tabs = Find<TabControl>(archive, "ArchiveContentTabs");
                 TabItem postsTab = Find<TabItem>(archive, "ArchivePostsTab");
-                Layout(window);
+                Layout(window, "embedded reader (en): initial thread layout");
                 tabs.SelectedItem = postsTab;
                 ListBox posts = Find<ListBox>(archive, "ArchivePosts");
                 await BooruTestSupport.WaitAsync(() => posts.Items.Count > 0, "the archived posts");
@@ -94,7 +93,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 foreach (int width in new[] { 1280, 940, 760, 940, 1280 })
                 {
                     BooruReviewTestPlatform.Resize(window, width);
-                    Layout(window);
+                    Layout(window, $"embedded reader (en): resize {width} DIP");
                     Assert.Equal(width, window.ClientSize.Width, precision: 1);
                     Assert.Equal(thread.Summary.Id, archive.CurrentThread?.Summary.Id);
                     Assert.Same(postsTab, tabs.SelectedItem);
@@ -174,9 +173,9 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 Click(Find<Button>(window, "ArchiveNavigationButton"));
                 ArchivePage page = window.ArchivePage;
                 await BooruTestSupport.WaitAsync(() => !page.IsBusy, "the populated archive");
-                await page.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline);
-                await page.MediaLoadTask.WaitAsync(Deadline);
-                Layout(window);
+                await page.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
+                await page.MediaLoadTask.WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
+                Layout(window, $"thread overview ({width} DIP, {language}): loaded thread");
                 page.OpenReaderThreadInfo(Find<Button>(page, "ReaderThreadInfoOpen"), ArchivePage.ThreadInfoPage.Overview);
                 Control surface = Assert.IsAssignableFrom<Control>(page.ReaderThreadInfoContent);
                 ThreeWayToggle tabs = Part<ThreeWayToggle>(surface, "ReaderThreadInfoTabs");
@@ -206,8 +205,8 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 Assert.False(actions.IsEffectivelyVisible);
                 Assert.True(page.TryDismissOverlay());
 
-                await page.OpenExportForThreadAsync(thread.Summary.Id, null).WaitAsync(Deadline);
-                Layout(window);
+                await page.OpenExportForThreadAsync(thread.Summary.Id, null).WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
+                Layout(window, $"export dialog ({width} DIP, {language}): opened");
                 Control exportDialog = Find<Control>(page, "ArchiveExportDialog");
                 Assert.True(exportDialog.IsEffectivelyVisible);
                 Expander legacy = Assert.IsType<Expander>(page.FindControl<Control>("ArchiveExportLegacySection"));
@@ -281,10 +280,12 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
             string layouts = ToolbarLayoutSet.Empty.With("ArchiveResultActions", pinnedArchiveActions).Format();
             await WithSeededShellAsync(width, "de", async (window, thread, snapshot) =>
             {
+                BooruComponentDispatcher.RecordPhase($"layout cycles ({width} DIP, de): navigating to Archive");
                 Navigate(WorkspacePage.Archive);
                 ArchivePage archive = window.ArchivePage;
                 archive.ArchiveLayoutPreference = "List";
                 ListBox threads = Find<ListBox>(archive, "ArchiveThreads");
+                BooruComponentDispatcher.RecordPhase($"layout cycles ({width} DIP, de): waiting for Archive thread list");
                 await BooruTestSupport.WaitAsync(() => !archive.IsBusy && threads.Items.Count > 0, "the populated archive list");
                 RenderToolbar(Find<ActionToolBar>(archive, "ArchiveResultActions"));
                 ToggleButton filters = Find<ToggleButton>(archive, "ArchiveFilters");
@@ -292,19 +293,23 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 RenderToolbar(Find<Control>(archive, "ArchiveFilterSurfaceHeader"));
                 filters.IsChecked = false;
 
-                await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline);
-                await archive.MediaLoadTask.WaitAsync(Deadline);
+                BooruComponentDispatcher.RecordPhase($"layout cycles ({width} DIP, de): loading Archive thread");
+                await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
+                BooruComponentDispatcher.RecordPhase($"layout cycles ({width} DIP, de): waiting for Archive media load");
+                await archive.MediaLoadTask.WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
                 RenderToolbar(Find<ActionToolBar>(archive, "ReaderToolbar"));
 
+                BooruComponentDispatcher.RecordPhase($"layout cycles ({width} DIP, de): navigating to Media");
                 Navigate(WorkspacePage.Media);
                 MediaPage library = Assert.IsType<MediaPage>(window.MediaPageForTests);
-                await library.BuildTask.WaitAsync(Deadline);
+                await library.BuildTask.WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
                 await BooruTestSupport.WaitAsync(() => library.Grid.ItemCount > 0, "the archived image in the library");
                 RenderToolbar(library.ToolbarRow);
 
+                BooruComponentDispatcher.RecordPhase($"layout cycles ({width} DIP, de): opening Tagging queue");
                 TagQueueItem queueItem = Assert.IsType<TagQueueItem>(
                     TagQueueItem.From(Assert.Single(GallerySelection.Build(thread, [snapshot]).Entries), DateTimeOffset.UnixEpoch));
-                await window.SessionHost.EnqueueTagQueueAsync([queueItem]).WaitAsync(Deadline);
+                await window.SessionHost.EnqueueTagQueueAsync([queueItem]).WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
                 Assert.True(window.ShowTaggingPage());
                 TaggingPage tagging = Assert.IsType<TaggingPage>(window.TaggingPage);
                 await BooruTestSupport.WaitAsync(() => !tagging.IsBusy && tagging.Queue.Count == 1, "the populated tagging queue");
@@ -339,7 +344,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 {
                     int projectionsBefore = tagging.Header.ProjectionCount;
                     window.MouseMove(new Point(dragStart.X + dx, dragStart.Y), RawInputModifiers.LeftMouseButton);
-                    Layout(window);
+                    Layout(window, $"layout cycles ({width} DIP, de): TaggingPanelHandle drag dx={dx}");
                     Assert.False(tagging.Header.HasPendingProjection);
                     TaggingHeaderProjection currentProjection = tagging.Header.Plan!.Projection;
                     if (currentProjection == previousProjection)
@@ -354,18 +359,19 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     }
                 }
                 window.MouseUp(dragStart, MouseButton.Left);
-                Layout(window);
+                Layout(window, $"layout cycles ({width} DIP, de): TaggingPanelHandle released");
                 Assert.True(sameProjectionSteps > 0, "Expected splitter drag steps without redundant header projections.");
                 Assert.False(tagging.Header.HasPendingProjection);
                 int settledAfterDrag = tagging.Header.ProjectionCount;
                 var afterDrag = ReadProjection(tagging.Header);
-                Layout(window);
+                Layout(window, $"layout cycles ({width} DIP, de): TaggingHeader post-drag settle");
                 Assert.False(tagging.Header.HasPendingProjection);
                 Assert.Equal(settledAfterDrag, tagging.Header.ProjectionCount);
                 Assert.Equal(afterDrag.Placements, ReadProjection(tagging.Header).Placements);
                 BooruReviewTestPlatform.Resize(window, width);
 
-                await window.OpenGalleryAsync(thread.Summary.Id).WaitAsync(Deadline);
+                BooruComponentDispatcher.RecordPhase($"layout cycles ({width} DIP, de): opening Gallery");
+                await window.OpenGalleryAsync(thread.Summary.Id).WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
                 ContentControl galleryHost = Find<ContentControl>(window, "GalleryHost");
                 await BooruTestSupport.WaitAsync(() => galleryHost.Content is GalleryViewer, "the populated gallery");
                 GalleryViewer viewer = Assert.IsType<GalleryViewer>(galleryHost.Content);
@@ -388,7 +394,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
 
                 void RenderToolbar(Control toolbar, double? viewport = null)
                 {
-                    Layout(window);
+                    Layout(window, $"layout cycles ({width} DIP, de): {toolbar.Name ?? toolbar.GetType().Name} at {viewport ?? width} DIP");
                     Assert.Equal(viewport ?? width, window.ClientSize.Width, precision: 1);
                     Assert.True(toolbar.IsEffectivelyVisible, toolbar.Name);
                     Assert.True(toolbar.Bounds.Width > 0 && toolbar.Bounds.Height > 0, toolbar.Name);
@@ -421,7 +427,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         {
             window.Show();
             await BooruTestSupport.SearchAsync(page.Model.Search, "fixture");
-            Layout(window);
+            Layout(window, "booru gutter: initial search results");
             ScrollViewer scroll = SidePanelDesignTests.ById<ScrollViewer>(page, "BooruResultScroll");
             BooruTilePanel grid = Assert.IsType<BooruTilePanel>(page.View.TilePanel);
             Assert.False(scroll.AllowAutoHide);
@@ -431,7 +437,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
             foreach (double offset in new[] { -12d, -4d, 4d, 12d, -4d })
             {
                 window.Height = threshold + offset;
-                Layout(window);
+                Layout(window, $"booru gutter: height offset {offset}");
                 Assert.Equal(width, grid.Bounds.Width, precision: 1);
                 Assert.Equal(offset < 0, scroll.Extent.Height > scroll.Viewport.Height);
                 Assert.True(grid.IsMeasureValid && grid.IsArrangeValid);
@@ -486,7 +492,8 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
 
         void Audit(Window window, string page, string state)
         {
-            Layout(window);
+            Layout(window, $"clip audit ({width} DIP, {language}): {page} · {state}");
+            BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP, {language}): inspecting {page} · {state}");
             Assert.Equal(width, window.ClientSize.Width, precision: 1);
             Assert.Equal(language, Texts.Language);
             int before = findings.Count;
@@ -510,13 +517,14 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         {
             await WithSeededShellAsync(1920, "en", async (window, thread, _) =>
             {
+                BooruComponentDispatcher.RecordPhase("media splitter (en): opening Archive thread");
                 Click(Find<Button>(window, "ArchiveNavigationButton"));
                 ArchivePage archive = window.ArchivePage;
                 archive.ArchiveLayoutPreference = "List";
                 ListBox threads = Find<ListBox>(archive, "ArchiveThreads");
                 await BooruTestSupport.WaitAsync(() => !archive.IsBusy && threads.Items.Count > 0, "the populated archive list");
-                await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline);
-                await archive.MediaLoadTask.WaitAsync(Deadline);
+                await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
+                await archive.MediaLoadTask.WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
                 Find<TabControl>(archive, "ArchiveContentTabs").SelectedIndex = 0;
                 ListBox archivePosts = Find<ListBox>(archive, "ArchivePosts");
                 await BooruTestSupport.WaitAsync(() => archivePosts.Items.Count > 0, "the archived posts");
@@ -543,7 +551,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     Sidebar = true, SidebarAlways = true, SidebarRight = true, SidebarWidth = startWidth,
                     ContentMinimumWidth = minimum
                 });
-                Layout(window);
+                Layout(window, $"media splitter (en): initial sidebar {startWidth} DIP");
                 Assert.True(archive.IsMediaSidebarShown && archive.IsMediaSidebarInArchiveView);
                 ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(archive.MediaSidebar);
                 GridSplitter splitter = Assert.Single(pane.Children.OfType<GridSplitter>());
@@ -570,13 +578,13 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     {
                         double delta = (endWidth - startWidth) * step / (double)steps;
                         window.MouseMove(new Point(start.X - delta, start.Y), RawInputModifiers.LeftMouseButton);
-                        Layout(window);
+                        Layout(window, $"media splitter (en): drag step {step}/{steps} (sidebar {startWidth + delta:0.#} DIP)");
                         CheckToolbar(startWidth + delta);
                     }
 
                     // Continuing the same drag past the limit leaves the posts their full minimum width.
                     window.MouseMove(new Point(end.X - 100, end.Y), RawInputModifiers.LeftMouseButton);
-                    Layout(window);
+                    Layout(window, "media splitter (en): drag past limit");
                     CheckToolbar(endWidth);
                     Assert.Equal(minimum, posts.Bounds.Width, precision: 1);
                 }
@@ -586,6 +594,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 Assert.True(more.IsEffectivelyVisible);
                 Control[] moved = initiallyInline.Where(item => item.IsVisible && bar.IsInOverflow(item)).ToArray();
                 Assert.NotEmpty(moved);
+                BooruComponentDispatcher.RecordPhase("media splitter (en): clicking ReaderToolbar more");
                 ContextGestures.Click(more);
                 try
                 {
@@ -597,16 +606,16 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
 
                 const int widerMinimum = minimum + 80;
                 archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { ContentMinimumWidth = widerMinimum });
-                Layout(window);
+                Layout(window, $"media splitter (en): wider minimum {widerMinimum} DIP");
                 CheckToolbar(endWidth - 80);
                 Assert.Equal(widerMinimum, posts.Bounds.Width, precision: 1);
                 archive.ToggleMediaSidebar();
-                Layout(window);
+                Layout(window, "media splitter (en): sidebar toggled off");
                 Assert.False(sidebar.IsVisible);
                 CheckToolbar(0);
                 Assert.Contains(moved, item => inline.Children.Contains(item));
                 archive.ToggleMediaSidebar();
-                Layout(window);
+                Layout(window, "media splitter (en): sidebar toggled on");
                 CheckToolbar(endWidth - 80);
 
                 void CheckToolbar(double expectedSidebarWidth)
@@ -658,6 +667,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
     private static async Task WithSeededShellAsync(int width, string language,
         Func<MainWindow, ArchivedThreadView, MediaAssetSnapshot, Task> exercise, bool withPostLinks = false, string toolbarLayouts = "")
     {
+        BooruComponentDispatcher.RecordPhase($"seeded shell ({width} DIP, {language}): creating media fixture");
         using TempDirectory temp = new();
         string root = Path.GetFullPath(temp.Path);
         string profile = Path.Combine(root, "profile");
@@ -675,43 +685,56 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
             SaveUrlsOnExit = false, WorkspaceMode = "Advanced", Language = language, WindowWidth = width, WindowHeight = Height,
             AutomaticUpdateChecks = false, ToolbarLayouts = toolbarLayouts
         }.SaveConfig(profile);
+        BooruComponentDispatcher.RecordPhase($"seeded shell ({width} DIP, {language}): seeding archive profile");
         await RateAndTagWindowFixture.SeedAsync(profile, thread);
 
+        BooruComponentDispatcher.RecordPhase($"seeded shell ({width} DIP, {language}): creating session host and MainWindow");
         await using DesktopSessionHost host = new(profile, [],
             updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
         await using MainWindow window = new(host)
         {
             Classes = { MotionPolicy.OffClass }, ProfileRegistryPath = Path.Combine(root, "profiles.json")
         };
-        window.Show();
-        window.PlatformImpl!.Activated?.Invoke();
-        await window.StartupTimingRestoreTask.WaitAsync(Deadline);
-        Assert.Equal(DesktopSessionState.Ready, host.State);
-        BooruReviewTestPlatform.Resize(window, width);
-        await HiddenShellAndPreferenceFlushTests.WaitIdleRowsAsync(window);
-        await exercise(window, thread, media.Snapshot);
+        try
+        {
+            BooruComponentDispatcher.RecordPhase($"seeded shell ({width} DIP, {language}): showing MainWindow and waiting startup restore");
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            await window.StartupTimingRestoreTask.WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            BooruReviewTestPlatform.Resize(window, width);
+            BooruComponentDispatcher.RecordPhase($"seeded shell ({width} DIP, {language}): waiting idle rows");
+            await HiddenShellAndPreferenceFlushTests.WaitIdleRowsAsync(window);
+            await exercise(window, thread, media.Snapshot);
+        }
+        finally
+        {
+            BooruComponentDispatcher.RecordPhase($"seeded shell ({width} DIP, {language}): disposing MainWindow and session host");
+        }
     }
 
     private static Task AuditShellAsync(int width, string language, Action<Window, string, string> audit) =>
         WithSeededShellAsync(width, language, async (window, thread, snapshot) =>
     {
         DesktopSessionHost host = window.SessionHost;
+        BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP, {language}): Downloads");
         Navigate(WorkspacePage.Downloads);
         DownloadWindowFixture downloads = new(window, host);
         downloads.ShowThreads([DownloadWindowFixture.Thread(1)]);
         downloads.Select(1);
         ToggleButton details = Find<ToggleButton>(window, "DetailsToggleButton");
         if (DetailsOpen()) Click(details);
-        Layout(window);
+        Layout(window, $"clip audit ({width} DIP, {language}): Downloads · Details zu");
         Assert.False(DetailsOpen());
         audit(window, "Downloads", "Details zu");
         Click(details);
-        Layout(window);
+        Layout(window, $"clip audit ({width} DIP, {language}): Downloads · Details offen");
         Assert.True(DetailsOpen());
         audit(window, "Downloads", "Details offen");
         Click(details);
         downloads.ShowThreads([]);
 
+        BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP, {language}): Archive · navigating and waiting thread list");
         Navigate(WorkspacePage.Archive);
         ArchivePage archive = window.ArchivePage;
         archive.ArchiveLayoutPreference = "List";
@@ -720,8 +743,10 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         audit(window, "Archiv", "Threadliste");
         Control results = Find<Control>(archive, "ArchiveResultsSurface");
         Assert.InRange(threadsList.TranslatePoint(default, results)!.Value.Y, 0, 1);
-        await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline);
-        await archive.MediaLoadTask.WaitAsync(Deadline);
+        BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP, {language}): Archive · loading thread");
+        await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
+        BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP, {language}): Archive · waiting media load");
+        await archive.MediaLoadTask.WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
         Assert.Equal(thread.Summary.Id, archive.CurrentThread?.Summary.Id);
         archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = false });
         audit(window, "Archiv", "Posts · Medienleiste zu");
@@ -733,14 +758,14 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         });
         TabControl tabs = Find<TabControl>(archive, "ArchiveContentTabs");
         tabs.SelectedItem = Find<TabItem>(archive, "ArchiveMediaTab");
-        Layout(window);
+        Layout(window, $"clip audit ({width} DIP, {language}): Archive · Gespeicherte Medien · Medienleiste offen");
         Assert.True(archive.ReaderPostsInBackground);
         Assert.True(archive.IsMediaSidebarShown);
         audit(window, "Archiv", "Gespeicherte Medien · Medienleiste offen");
 
         tabs.SelectedIndex = 0;
         archive.ArchiveSplitPreference = Config.ArchiveSplitWidthMaximum;
-        Layout(window);
+        Layout(window, $"clip audit ({width} DIP, {language}): Archive · breite Threadliste");
         if (archive.CanToggleThreadList)
             Assert.False(archive.IsMediaSidebarShown);
         audit(window, "Archiv", "Posts · breite Threadliste · Medienleiste " + (archive.IsMediaSidebarShown ? "offen" : "eingeklappt"));
@@ -750,7 +775,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
             // Exercise width-driven overflow even when compact labels in this locale would all fit.
             Button gallery = Find<Button>(archive, "ArchiveOpenGallery"), reader = Find<Button>(archive, "ArchiveReadPosts");
             gallery.MinWidth = reader.MinWidth = 240;
-            Layout(window);
+            Layout(window, $"clip audit ({width} DIP, {language}): Archive · ReaderToolbar forced overflow");
             ToggleButton more = Assert.IsType<ToggleButton>(toolbar.More);
             Panel overflow = Assert.IsAssignableFrom<Panel>(toolbar.OverflowHost);
             Popup popup = Assert.IsAssignableFrom<Panel>(more.Parent).Children.OfType<Popup>().Single();
@@ -758,6 +783,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
             Control[] entries = overflow.Children.Where(item => item.IsVisible).ToArray();
             Assert.NotEmpty(inline);
             Assert.NotEmpty(entries);
+            BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP, {language}): Archive · clicking ReaderToolbar more");
             ContextGestures.Click(more);
             try
             {
@@ -777,7 +803,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         if (archive.CanToggleThreadList)
         {
             archive.ArchiveThreadListHiddenPreference = true;
-            Layout(window);
+            Layout(window, $"clip audit ({width} DIP, {language}): Archive · Threadliste zu");
             Assert.True(archive.IsThreadListHiddenBySwitch);
             Assert.True(archive.IsMediaSidebarShown);
             audit(window, "Archiv", "Posts · Threadliste zu · Medienleiste offen");
@@ -785,7 +811,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         }
 
         // The narrow reader switches to its native back path. At the two wider sizes the Threads control must fit.
-        Layout(window);
+        Layout(window, $"clip audit ({width} DIP, {language}): Archive · restoring thread list");
         ToggleButton threads = Find<ToggleButton>(archive, "ArchiveThreadListToggle");
         Assert.Equal(archive.CanToggleThreadList, threads.IsEffectivelyVisible);
         if (archive.CanToggleThreadList) Assert.True(threads.Bounds.Width > 0);
@@ -793,35 +819,38 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         Assert.True(archive.ReaderPostsInBackground);
         audit(window, "Archiv", "Gespeicherte Medien");
         archive.SelectAllMedia();
-        Layout(window);
+        Layout(window, $"clip audit ({width} DIP, {language}): Archive · Medienauswahl");
         Assert.True(Find<Control>(archive, "ArchiveMediaSelectionStrip").IsEffectivelyVisible);
         audit(window, "Archiv", "Medienauswahl");
         archive.ClearMediaSelection();
         tabs.SelectedIndex = 0;
-        await archive.OpenThreadTagsAsync(thread.Summary.Id).WaitAsync(Deadline);
-        Layout(window);
+        BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP, {language}): Archive · opening Tag-Modus");
+        await archive.OpenThreadTagsAsync(thread.Summary.Id).WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
+        Layout(window, $"clip audit ({width} DIP, {language}): Archive · Tag-Modus");
         Assert.True(Find<Control>(archive, "ReaderTagBar").IsEffectivelyVisible);
         audit(window, "Archiv", "Tag-Modus");
-        await archive.OpenThreadTagsAsync(thread.Summary.Id).WaitAsync(Deadline);
+        await archive.OpenThreadTagsAsync(thread.Summary.Id).WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
 
+        BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP, {language}): Media");
         Navigate(WorkspacePage.Media);
         MediaPage library = Assert.IsType<MediaPage>(window.MediaPageForTests);
-        await library.BuildTask.WaitAsync(Deadline);
+        await library.BuildTask.WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
         await BooruTestSupport.WaitAsync(() => library.Grid.ItemCount > 0, "the archived image in the library");
         audit(window, "Medien", "Bibliothek");
         library.Grid.SelectedIndex = 0;
-        Layout(window);
+        Layout(window, $"clip audit ({width} DIP, {language}): Media · Auswahl");
         Assert.Contains(library.GetVisualDescendants().OfType<TextBlock>(),
             text => text.Name == "MediaSelectionStatus" && text.IsEffectivelyVisible && text.Bounds.Width > 0);
         audit(window, "Medien", "Auswahl");
 
+        BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP, {language}): Tagging");
         TagQueueItem queueItem = Assert.IsType<TagQueueItem>(
             TagQueueItem.From(Assert.Single(GallerySelection.Build(thread, [snapshot]).Entries), DateTimeOffset.UnixEpoch));
-        await host.EnqueueTagQueueAsync([queueItem]).WaitAsync(Deadline);
+        await host.EnqueueTagQueueAsync([queueItem]).WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
         Assert.True(window.ShowTaggingPage());
         TaggingPage tagging = Assert.IsType<TaggingPage>(window.TaggingPage);
         await BooruTestSupport.WaitAsync(() => !tagging.IsBusy && tagging.Queue.Count == 1, "the archived image in the tag queue");
-        Layout(window);
+        Layout(window, $"clip audit ({width} DIP, {language}): Tagging · Warteschlange");
         audit(window, "Tagging", "Warteschlange");
         Assert.DoesNotContain(tagging.Header.GetVisualDescendants().OfType<Control>(), child => child.Name == "TaggingTitle");
         Assert.Equal(0, tagging.StartButton.TranslatePoint(default, tagging.Header)!.Value.X, precision: 1);
@@ -843,6 +872,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         Assert.Equal(tagging.QueueOverflowCount, overflowIds.Length);
         if (overflowIds.Length != 0)
         {
+            BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP, {language}): Tagging · clicking overflow menu");
             ContextGestures.Click(tagging.SelectionMoreButton);
             ContextMenu menu = Assert.IsType<ContextMenu>(tagging.OpenSelectionMenu);
             try
@@ -868,7 +898,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
             tagging.RestorePanelEnabled(false);
             try
             {
-                Layout(window);
+                Layout(window, $"clip audit ({width} DIP, {language}): Tagging · Seitenleiste zu");
                 Assert.False(tagging.SelectionMoreButton.IsEffectivelyVisible);
                 Assert.All(actions, action =>
                 {
@@ -880,21 +910,25 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
             finally { tagging.RestorePanelEnabled(panelEnabled); }
         }
         Assert.True(tagging.SelectKey(queueItem.Key));
-        Layout(window);
+        Layout(window, $"clip audit ({width} DIP, {language}): Tagging · Auswahl");
         Assert.True(tagging.SelectionBar.IsEffectivelyVisible);
         audit(window, "Tagging", "Auswahl");
         tagging.RestoreViewMode(TaggingViewMode.Grid);
         audit(window, "Tagging", "Raster");
+        BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP, {language}): Rules");
         Navigate(WorkspacePage.Rules);
         audit(window, "Regeln", "Übersicht");
+        BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP, {language}): Sources");
         Navigate(WorkspacePage.Sources);
         audit(window, "Quellen", "Übersicht");
         foreach (StatusSegment segment in Enum.GetValues<StatusSegment>())
         {
+            BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP, {language}): Status · {segment}");
             Assert.True(window.ShowStatus(segment));
             Assert.Equal(segment, window.StatusSegmentSelected);
             audit(window, "Status", segment.ToString());
         }
+        BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP, {language}): Settings");
         Navigate(WorkspacePage.Settings);
         audit(window, "Einstellungen", "Übersicht");
 
@@ -909,18 +943,23 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
 
     private static async Task AuditBooruAsync(int width, Action<Window, string, string> audit)
     {
+        BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP): Booru · activating");
         BooruUiHarness harness = new();
         using BooruPage page = new(harness.Services);
         Window window = new() { Content = page, Width = width, Height = Height, Classes = { MotionPolicy.OffClass } };
         try
         {
             window.Show();
-            await page.ActivateAsync().WaitAsync(Deadline);
+            await page.ActivateAsync().WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
             page.ShowQuery("fixture");
             audit(window, "Booru", "Suchentwurf");
             Assert.Equal(0, harness.ProviderRequests);
         }
-        finally { window.Close(); }
+        finally
+        {
+            BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP): Booru · closing window");
+            window.Close();
+        }
     }
 
     [Fact]
@@ -948,7 +987,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         try
         {
             window.Show();
-            Layout(window);
+            Layout(window, "clip guard synthetic fixture");
             List<VisualClipGuard.Finding> results = [];
             VisualClipGuard.Inspect(window, results.Add);
             Assert.Contains(results, finding => finding.Path.EndsWith("/Clipped") && finding.Kind == "Clip" && finding.Excess > 1);
@@ -970,12 +1009,18 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-    private static void Layout(Window window)
+    private static void Layout(Window window, string? step = null)
     {
-        Dispatcher.UIThread.RunJobs();
+        string prefix = string.IsNullOrEmpty(step) ? "window layout" : step;
+        BooruComponentDispatcher.RecordPhase($"{prefix} · draining UI jobs (1)");
+        BooruComponentDispatcher.DrainJobs();
+        BooruComponentDispatcher.RecordPhase($"{prefix} · updating layout (1)");
         window.UpdateLayout();
-        Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.RecordPhase($"{prefix} · draining UI jobs (2)");
+        BooruComponentDispatcher.DrainJobs();
+        BooruComponentDispatcher.RecordPhase($"{prefix} · updating layout (2)");
         window.UpdateLayout();
+        BooruComponentDispatcher.RecordPhase($"{prefix} · ticking headless render timer");
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
     }
 }

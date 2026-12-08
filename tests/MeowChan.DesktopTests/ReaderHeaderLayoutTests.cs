@@ -8,7 +8,6 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -78,8 +77,10 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
                     DateTimeOffset.UnixEpoch, null, 1, 1),
                 [new CapturedPost("42", 1, PostFieldPresence.All, Subject: subject, Html: "A post",
                     Attachments: [new CapturedAttachment(0, "test-image")])], decimalPostOrder: false);
-            await page.LoadThreadAsync(id, preparedThread: fixture);
-            await page.MediaLoadTask;
+            BooruComponentDispatcher.RecordPhase($"reader header ({language}): loading prepared thread");
+            await page.LoadThreadAsync(id, preparedThread: fixture).WaitAsync(BooruComponentDispatcher.Cancellation);
+            BooruComponentDispatcher.RecordPhase($"reader header ({language}): waiting for reader media load");
+            await page.MediaLoadTask.WaitAsync(BooruComponentDispatcher.Cancellation);
 
             T Find<T>(string name) where T : Control => Assert.IsAssignableFrom<T>(page.FindControl<Control>(name));
             Grid pane = Find<Grid>("ArchiveReaderPane");
@@ -111,7 +112,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
             {
                 pane.Width = width;
                 back.IsVisible = width <= 800;
-                Layout();
+                Layout($"pane width {width} DIP");
                 Rect titleBox = Within(title, header), statusBox = Within(status, header);
                 Rect tabsBox = Within(tabs, header);
                 if (width >= 776) Assert.False(tabRow.IsStacked);
@@ -171,7 +172,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
                 int passes = toolbar.DirectHost!.MeasurePassCount;
                 int fits = toolbar.DirectHost.FitPassCount;
                 toolbar.DirectHost.InvalidateMeasure();
-                Layout();
+                Layout($"pane width {width} DIP relayout");
                 Assert.Equal(state, ToolbarState());
                 Assert.Equal(fits, toolbar.DirectHost.FitPassCount);
                 Assert.InRange(toolbar.DirectHost.MeasurePassCount - passes, 1, 2);
@@ -182,7 +183,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
             foreach (int width in new[] { 1280, 1920 })
             {
                 BooruReviewTestPlatform.Resize(window, width);
-                Layout();
+                Layout($"window width {width} DIP");
                 Assert.InRange(window.ClientSize.Width, width - 1, width + 1);
                 Assert.InRange(Within(title, pane).Left, -1, 1);
                 Assert.InRange(Within(media, pane).Right, pane.Bounds.Width - 1, pane.Bounds.Width + 1);
@@ -214,7 +215,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
             Assert.Same(posts.Content, body.Child);
 
             title.Text = "Fixture";
-            Layout();
+            Layout("short title");
             Assert.False(title.IsTrimmed);
             Assert.Null(ToolTip.GetTip(title));
             Assert.InRange(Within(status, header).Left - Within(title, header).Right, 7, 9);
@@ -243,7 +244,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
             foreach (int width in new[] { 1920, 1280, 940, 760 })
             {
                 BooruReviewTestPlatform.Resize(window, width);
-                Layout();
+                Layout($"media sidebar 480 DIP at {width} DIP");
                 ActionToolBarPanel inline = toolbar.DirectHost!;
                 output.WriteLine($"{language} · {width} DIP · scale {window.RenderScaling} · slot {toolbar.LabelDecisionWidth} · "
                     + $"step {toolbar.SpaceStep} · needs [{string.Join(", ", toolbar.StepNeeds)}] · "
@@ -269,7 +270,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
             // Dogfood INT-R26: keep the archive list and the media sidebar open at
             // a fixed window width, and change only the space granted to the posts.
             BooruReviewTestPlatform.Resize(window, 1920);
-            Layout();
+            Layout("posts-width sweep base 1920 DIP");
             Grid toolbarRow = Find<Grid>("ReaderToolbarRow");
             double paneWidth = pane.Bounds.Width;
             double divider = ReaderMediaSidebarRules.SplitterWidth + ReaderMediaSidebarRules.Gaps(largeReader: false);
@@ -278,6 +279,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
             {
                 int sidebarWidth = (int)Math.Round(paneWidth - divider - width);
                 page.ApplyReaderMediaPreferences(page.ReaderMedia with { SidebarWidth = sidebarWidth });
+                BooruComponentDispatcher.RecordPhase($"reader header ({language}): settling posts width {width} DIP (sidebar {sidebarWidth} DIP)");
                 ContextGestures.Settle(window);
                 Assert.True(page.IsMediaSidebarShown);
                 Assert.True(Find<Grid>("ArchiveListPane").IsEffectivelyVisible);
@@ -305,19 +307,24 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
             void Select(TabItem tab)
             {
                 Assert.IsAssignableFrom<ISelectionItemProvider>(ControlAutomationPeer.CreatePeerForElement(tab)).Select();
-                Layout();
+                Layout($"selecting tab {tab.Name ?? tab.GetType().Name}");
             }
 
-            void Layout()
+            void Layout(string step)
             {
+                BooruComponentDispatcher.RecordPhase($"reader header ({language}): {step} · updating layout (1)");
                 window.UpdateLayout();
-                Dispatcher.UIThread.RunJobs();
+                BooruComponentDispatcher.RecordPhase($"reader header ({language}): {step} · draining UI jobs");
+                BooruComponentDispatcher.DrainJobs();
+                BooruComponentDispatcher.RecordPhase($"reader header ({language}): {step} · updating layout (2)");
                 window.UpdateLayout();
             }
         }
         finally
         {
+            BooruComponentDispatcher.RecordPhase($"reader header ({language}): ending ArchivePage lifetime");
             page.EndLifetime();
+            BooruComponentDispatcher.RecordPhase($"reader header ({language}): closing window");
             window.Close();
             Texts.SetLanguage(previous);
         }
