@@ -595,8 +595,22 @@ public sealed class GalleryMarkingTests : IDisposable
         Assert.DoesNotContain("Marks", ReadSource("Desktop/GalleryViewer.Overlay.cs"));
         // The seek bar's own loop-range canvas (_seekMarks, V1 transport) is not tag marking; only that identifier is allowed.
         Assert.DoesNotContain("Marks", Regex.Replace(ReadSource("Desktop/GalleryVideoPlayer.cs"), @"\b_seekMarks\b", ""));
-        // The commands are wired only here: the ids are in the wired list and the handlers exist.
-        Assert.Contains("MarkNext, MarkPrevious, ThreadSection, Undo, StampApply }", ReadSource("Desktop/Commands/QuickTagCommands.cs"));
+        (string Id, QuickTagKeyAction Action)[] panelCommands =
+        [
+            (QuickTagCommands.MarkNext, QuickTagKeyAction.MarkNext),
+            (QuickTagCommands.MarkPrevious, QuickTagKeyAction.UnmarkPrevious),
+            (QuickTagCommands.ThreadSection, QuickTagKeyAction.ThreadSection),
+            (QuickTagCommands.Undo, QuickTagKeyAction.Undo),
+            (QuickTagCommands.StampApply, QuickTagKeyAction.ApplyStamp),
+            (QuickTagCommands.FocusField, QuickTagKeyAction.FocusField)
+        ];
+        foreach (var (id, action) in panelCommands)
+        {
+            Assert.True(CommandCatalog.TryGet(id, out _), id);
+            Assert.Contains(id, QuickTagCommands.WiredIds);
+            Assert.Contains(id, GalleryTagPanelCommands.Handled);
+            Assert.Equal(new QuickTagKeyRoute(action), GalleryTagPanelCommands.RouteOf(id));
+        }
     }
 
     private static string ReadSource(string relative)
