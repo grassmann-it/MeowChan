@@ -741,8 +741,12 @@ internal sealed class BottomDockHost : Decorator
             else _dockFrame.ClearValue(Border.BoxShadowProperty);
         }
         if (!overlayOverMain) _dockFrame.Height = double.NaN;
-        _dockFrame.BorderThickness = overlayOverMain ? new Thickness(1, 1, 1, 0)
-            : plan.IsFull || plan.ShowsGrip ? default : new Thickness(0, 1, 0, 0);
+        if (overlayOverMain)
+            _dockFrame.BorderThickness = new Thickness(1, 1, 1, 0);
+        else if (plan.IsFull || plan.ShowsGrip)
+            _dockFrame.BorderThickness = default;
+        else
+            _dockFrame.BorderThickness = new Thickness(0, 1, 0, 0);
         SyncOverlayReveal(overlayOverMain);
     }
 

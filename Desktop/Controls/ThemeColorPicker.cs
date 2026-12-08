@@ -99,7 +99,7 @@ internal sealed class ThemeColorPicker : StackPanel
     private readonly Border _contrastCard = new()
     {
         Name = "ThemeColorPickerContrastCard",
-        Padding = new Thickness(10, 8),
+        Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8),
         BorderThickness = new Thickness(1),
         IsVisible = false
     };
@@ -107,7 +107,7 @@ internal sealed class ThemeColorPicker : StackPanel
     {
         Name = "ThemeColorPickerContrastSample",
         MinWidth = 40,
-        Padding = new Thickness(6, 0),
+        Padding = new Thickness(WorkspaceMetrics.Space8, 0),
         BorderThickness = new Thickness(1),
         VerticalAlignment = VerticalAlignment.Center
     };
@@ -136,7 +136,7 @@ internal sealed class ThemeColorPicker : StackPanel
 
     internal ThemeColorPicker()
     {
-        Spacing = 10;
+        Spacing = WorkspaceMetrics.Space8;
         Width = ThemeColorsMetrics.PickerWidth;
         _colorView[!WidthProperty] = this[!WidthProperty];
 
@@ -153,14 +153,14 @@ internal sealed class ThemeColorPicker : StackPanel
         AutomationProperties.SetAccessibilityView(_contrastSample, AccessibilityView.Raw);
         AutomationProperties.SetLiveSetting(_contrastText, AutomationLiveSetting.Polite);
 
-        Grid headerRow = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
+        Grid headerRow = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
         headerRow.Children.Add(_sample);
         StackPanel readout = new() { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { _hexText, _componentsText } };
         Grid.SetColumn(readout, 1);
         headerRow.Children.Add(readout);
 
         _contrastSample.Child = _contrastSampleText;
-        Grid contrastLayout = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
+        Grid contrastLayout = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
         contrastLayout.Children.Add(_contrastSample);
         StackPanel contrastTexts = new() { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { _contrastText, _contrastAgainst } };
         Grid.SetColumn(contrastTexts, 1);

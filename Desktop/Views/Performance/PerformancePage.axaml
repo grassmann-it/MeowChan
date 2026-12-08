@@ -4,6 +4,9 @@
              x:Class="MeowChan.PerformancePage">
     <UserControl.Resources>
         <x:Double x:Key="Performance.ChartHeight">72</x:Double>
+        <!-- Align the endpoint labels by their text centres with the top and bottom chart guides. -->
+        <Thickness x:Key="Performance.AxisTopLabelAlignment">0,-5,0,0</Thickness>
+        <Thickness x:Key="Performance.AxisZeroLabelAlignment">0,0,0,-5</Thickness>
     </UserControl.Resources>
     <Grid RowDefinitions="*,Auto">
         <ScrollViewer x:Name="PerformanceScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
@@ -51,9 +54,9 @@
                             </StackPanel>
                             <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
                                 <Grid Width="82">
-                                    <TextBlock x:Name="CpuAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,-5,0,0" />
+                                    <TextBlock x:Name="CpuAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="{StaticResource Performance.AxisTopLabelAlignment}" />
                                     <TextBlock x:Name="CpuAxisHalf" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
-                                    <TextBlock x:Name="CpuAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
+                                    <TextBlock x:Name="CpuAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="{StaticResource Performance.AxisZeroLabelAlignment}" />
                                 </Grid>
                                 <controls:MetricSparkline x:Name="CpuGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="0.2"
                                                           Stroke="{DynamicResource Workspace.Stats.Network}"
@@ -97,9 +100,9 @@
                             </Grid>
                             <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
                                 <Grid Width="82">
-                                    <TextBlock x:Name="MemoryAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,-5,0,0" />
+                                    <TextBlock x:Name="MemoryAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="{StaticResource Performance.AxisTopLabelAlignment}" />
                                     <TextBlock x:Name="MemoryAxisHalf" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
-                                    <TextBlock x:Name="MemoryAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
+                                    <TextBlock x:Name="MemoryAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="{StaticResource Performance.AxisZeroLabelAlignment}" />
                                 </Grid>
                                 <controls:MetricSparkline x:Name="MemoryGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="64"
                                                           Stroke="{DynamicResource Workspace.Stats.Disk}"
@@ -151,9 +154,9 @@
                             </StackPanel>
                             <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
                                 <Grid Width="82">
-                                    <TextBlock x:Name="DiskAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,-5,0,0" />
+                                    <TextBlock x:Name="DiskAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="{StaticResource Performance.AxisTopLabelAlignment}" />
                                     <TextBlock x:Name="DiskAxisHalf" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
-                                    <TextBlock x:Name="DiskAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
+                                    <TextBlock x:Name="DiskAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="{StaticResource Performance.AxisZeroLabelAlignment}" />
                                 </Grid>
                                 <controls:MetricSparkline x:Name="DiskGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="0.015625"
                                                           Stroke="{DynamicResource Workspace.Stats.Read}"
@@ -189,9 +192,9 @@
                             </StackPanel>
                             <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
                                 <Grid Width="82">
-                                    <TextBlock x:Name="WorkersAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,-5,0,0" />
+                                    <TextBlock x:Name="WorkersAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="{StaticResource Performance.AxisTopLabelAlignment}" />
                                     <TextBlock x:Name="WorkersAxisHalf" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
-                                    <TextBlock x:Name="WorkersAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
+                                    <TextBlock x:Name="WorkersAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="{StaticResource Performance.AxisZeroLabelAlignment}" />
                                 </Grid>
                                 <controls:MetricSparkline x:Name="WorkersGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="16"
                                                           Stroke="{DynamicResource Workspace.Stats.Warning}"
@@ -243,9 +246,9 @@
 
                         <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
                             <Grid Width="82">
-                                <TextBlock x:Name="RecheckAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,-5,0,0" />
+                                <TextBlock x:Name="RecheckAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="{StaticResource Performance.AxisTopLabelAlignment}" />
                                 <TextBlock x:Name="RecheckAxisHalf" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
-                                <TextBlock x:Name="RecheckAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
+                                <TextBlock x:Name="RecheckAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="{StaticResource Performance.AxisZeroLabelAlignment}" />
                             </Grid>
                             <controls:MetricSparkline x:Name="RecheckGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="0.015625"
                                                       Stroke="{DynamicResource Workspace.Stats.Read}"
@@ -274,9 +277,9 @@
                             </StackPanel>
                             <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
                                 <Grid Width="82">
-                                    <TextBlock x:Name="DownloadsAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,-5,0,0" />
+                                    <TextBlock x:Name="DownloadsAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="{StaticResource Performance.AxisTopLabelAlignment}" />
                                     <TextBlock x:Name="DownloadsAxisHalf" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
-                                    <TextBlock x:Name="DownloadsAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
+                                    <TextBlock x:Name="DownloadsAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="{StaticResource Performance.AxisZeroLabelAlignment}" />
                                 </Grid>
                                 <controls:MetricSparkline x:Name="DownloadsGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="4"
                                                           Stroke="{DynamicResource Workspace.Stats.Success}"
@@ -303,9 +306,9 @@
                             </StackPanel>
                             <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
                                 <Grid Width="82">
-                                    <TextBlock x:Name="ThreadsAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,-5,0,0" />
+                                    <TextBlock x:Name="ThreadsAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="{StaticResource Performance.AxisTopLabelAlignment}" />
                                     <TextBlock x:Name="ThreadsAxisHalf" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
-                                    <TextBlock x:Name="ThreadsAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
+                                    <TextBlock x:Name="ThreadsAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="{StaticResource Performance.AxisZeroLabelAlignment}" />
                                 </Grid>
                                 <controls:MetricSparkline x:Name="ThreadsGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="16"
                                                           Stroke="{DynamicResource Workspace.Stats.Network}"

@@ -590,7 +590,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
             Control pictureColumn = TaggingColumn("tags.quick.layer.picture", picture);
             Grid.SetColumn(pictureColumn, 1);
             layers.Children.Add(pictureColumn);
-            StackPanel content = new() { Spacing = 6, Children = { layers } };
+            StackPanel content = new() { Spacing = WorkspaceMetrics.Space8, Children = { layers } };
             if (platformNote != null) content.Children.Add(NoteLine(platformNote));
             Expander tagging = new()
             {

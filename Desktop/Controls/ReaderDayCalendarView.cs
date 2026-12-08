@@ -377,7 +377,7 @@ internal sealed class ReaderDayCalendarView : StackPanel
             Border ring = new()
             {
                 BorderThickness = new Thickness(2),
-                Margin = new Thickness(1),
+                Margin = innerRing.BorderThickness, // Leave one inner stroke width between the ring and the cell edge.
                 IsHitTestVisible = false,
                 IsVisible = false,
                 Child = innerRing

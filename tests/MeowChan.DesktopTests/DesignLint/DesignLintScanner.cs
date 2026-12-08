@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -22,7 +23,7 @@ internal static class DesignRules
     public const string FontSizeOffScale = "font-size-off-scale";
     /// <summary>A hex colour (#RGB, #RRGGBB, #AARRGGBB) outside WorkspaceStyles.axaml.</summary>
     public const string ColorHex = "color-hex";
-    /// <summary>Brushes.X, Colors.X (except Transparent), Color.FromRgb/FromArgb/FromUInt32/Parse in code.</summary>
+    /// <summary>Named colours and raw colour construction outside theme data and colour processing.</summary>
     public const string ColorCode = "color-code";
     /// <summary>Spacing, ItemSpacing, LineSpacing, RowSpacing, ColumnSpacing, Margin, Padding with a literal off the 0/2/4/8/12/16/24/32 grid.</summary>
     public const string SpacingOffGrid = "spacing-off-grid";
@@ -70,7 +71,7 @@ internal static class DesignLintScanner
     public static readonly double[] SpaceGrid = { 0, 2, 4, 8, 12, 16, 24, 32 };
 
     /// <summary>Fallback when WorkspaceStyles.axaml cannot be parsed. Normally read from the Workspace.Text.* tokens.</summary>
-    private static readonly double[] FallbackTypeScale = { 11, 12, 13, 14, 16, 20 };
+    private static readonly double[] FallbackTypeScale = { 10, 11, 12, 13, 14, 15, 18, 24 };
 
     /// <summary>Documented exceptions from section 1 of the spec. Keep this list short; everything else is baseline debt.</summary>
     public static readonly DesignException[] Exceptions =
@@ -109,7 +110,29 @@ internal static class DesignLintScanner
 
     private static readonly Regex HexColor = new(@"#(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{3,4})(?![0-9A-Za-z])", RegexOptions.Compiled);
     private static readonly Regex ColorCodeApi = new(
-        @"\bBrushes\.(?!Transparent\b)\w+|\bColors\.(?!Transparent\b)\w+|\bColor\.(?:FromRgb|FromArgb|FromUInt32|Parse|TryParse)\b|\bnew\s+Color\s*\(", RegexOptions.Compiled);
+        @"\bBrushes\.(?!Transparent\b)\w+|\bColors\.(?!Transparent\b)\w+|\bColor\.(?:FromRgb|FromArgb|FromUInt32|Parse|TryParse)\b|\bnew\s+(?:(?:global::)?Avalonia\.Media\.)?Color\s*\(", RegexOptions.Compiled);
+
+    // These members convert incoming/system/media colors or colors that already came from the theme.
+    // A paint site remains subject to the rule even when it copies a channel expression from one of them.
+    private static readonly HashSet<(string File, string Member)> ChannelConversionMembers =
+    [
+        ("Desktop/Controls/ThemeColorPicker.cs", "Opaque"),
+        ("Desktop/LinuxAppearancePortal.cs", "TryParsePortalRgb"),
+        ("Desktop/LinuxAppearancePortal.cs", "TryParseKdeRgb"),
+        ("Desktop/Theming/GtkCssColorValue.cs", "Opaque"),
+        ("Desktop/Theming/GtkCssColorValue.cs", "CompositeOver"),
+        ("Desktop/Theming/LinuxPortalAccent.cs", "FromPlatformSettings"),
+        ("Desktop/Theming/LinuxPortalAccent.cs", "TryFromNormalizedRgb"),
+        ("Desktop/Theming/MediaAccentContrastClamp.cs", "Clamp"),
+        ("Desktop/Theming/MediaAccentQuantizer.cs", "QuantizeBgra"),
+        ("Desktop/Theming/MediaAccentTransition.cs", "InterpolateColor"),
+        ("Desktop/Theming/SystemAccentPolicy.cs", "FitSavedAccent"),
+        ("Desktop/Theming/SystemAccentService.cs", "Evaluate"),
+        ("Desktop/Theming/ThemeConfiguratorModel.AutoContrast.cs", "Toward"),
+        ("Desktop/Views/Settings/SettingsEditor.ThemeColors.cs", "OnAccentDraftChanged"),
+        ("Desktop/WindowMaterialPresentation.cs", "UpdateTint"),
+        ("Desktop/WindowMaterialPresentation.cs", "OpaqueTint"),
+    ];
 
     private static readonly Regex SpacingXaml = new(
         @"(?:\b(?<n>(?:Item|Line|Row|Column)?Spacing)\s*=\s*""|Property\s*=\s*""(?<n>(?:Item|Line|Row|Column)?Spacing)""\s+Value\s*=\s*"")(?<v>[^""{]*)""", RegexOptions.Compiled);
@@ -470,17 +493,147 @@ internal static class DesignLintScanner
 
     private static void ScanColors(string file, string text, bool xaml, LineIndex lines, List<DesignViolation> found)
     {
-        foreach (Match m in HexColor.Matches(text))
+        MatchCollection hexMatches = HexColor.Matches(text);
+        if (xaml)
         {
-            // XAML: a hex value is only a colour inside an attribute value (not in a numeric entity such as &#x2715;).
-            if (xaml && !InsideAttributeValue(text, m.Index)) continue;
-            if (xaml && m.Index > 0 && text[m.Index - 1] == '&') continue;
-            if (!xaml && !InsideCodeString(text, m.Index)) continue;
-            found.Add(new DesignViolation(DesignRules.ColorHex, file, lines.LineOf(m.Index), m.Value));
+            foreach (Match match in hexMatches)
+                if (InsideAttributeValue(text, match.Index) && (match.Index == 0 || text[match.Index - 1] != '&'))
+                    found.Add(new(DesignRules.ColorHex, file, lines.LineOf(match.Index), match.Value));
+            return;
         }
-        if (xaml) return;
-        foreach (Match m in ColorCodeApi.Matches(text))
-            found.Add(new DesignViolation(DesignRules.ColorCode, file, lines.LineOf(m.Index), Regex.Replace(m.Value, @"\s+", " ")));
+
+        MatchCollection apiMatches = ColorCodeApi.Matches(text);
+        if (hexMatches.Count == 0 && apiMatches.Count == 0) return;
+        SyntaxNode root = CSharpSyntaxTree.ParseText(text).GetRoot();
+        foreach (Match match in hexMatches)
+        {
+            SyntaxToken token = root.FindToken(match.Index);
+            if (!token.Span.Contains(match.Index)) continue;
+            if (token.Parent is LiteralExpressionSyntax literal
+                && literal.Kind() is SyntaxKind.StringLiteralExpression or SyntaxKind.Utf8StringLiteralExpression)
+            {
+                if (IsPaletteColumn(file, literal)) continue;
+            }
+            else if (!token.IsKind(SyntaxKind.InterpolatedStringTextToken)) continue;
+            found.Add(new(DesignRules.ColorHex, file, lines.LineOf(match.Index), match.Value));
+        }
+
+        foreach (Match match in apiMatches)
+        {
+            SyntaxToken token = root.FindToken(match.Index + match.Length - 1);
+            if (!token.Span.Contains(match.Index + match.Length - 1)) continue;
+            bool violation = token.Parent switch
+            {
+                SimpleNameSyntax { Parent: MemberAccessExpressionSyntax access } name when name == access.Name =>
+                    IsColorReference(file, access),
+                ArgumentListSyntax { Parent: ObjectCreationExpressionSyntax creation } arguments =>
+                    match.Value.StartsWith("new", StringComparison.Ordinal) && arguments.OpenParenToken == token
+                    && creation.Type.ToString() is "Color" or "Avalonia.Media.Color" or "global::Avalonia.Media.Color",
+                _ => false,
+            };
+            if (violation)
+                found.Add(new(DesignRules.ColorCode, file, lines.LineOf(match.Index), Regex.Replace(match.Value, @"\s+", " ")));
+        }
+    }
+
+    private static bool IsPaletteColumn(string file, LiteralExpressionSyntax literal) =>
+        file == "Desktop/Theming/ThemeColorPalette.cs"
+        && literal.IsKind(SyntaxKind.StringLiteralExpression)
+        && HexColor.Match(literal.Token.ValueText) is { Success: true, Index: 0 } hex
+        && hex.Length == literal.Token.ValueText.Length
+        && literal.Parent is ExpressionElementSyntax
+        {
+            Parent: CollectionExpressionSyntax
+            {
+                Parent: ArgumentSyntax
+                {
+                    Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax call },
+                },
+            },
+        }
+        && call.Expression is IdentifierNameSyntax { Identifier.ValueText: "Create" }
+        && call.Parent is EqualsValueClauseSyntax
+        {
+            Parent: PropertyDeclarationSyntax
+            {
+                Identifier.ValueText: "Light" or "Dark",
+                Type: IdentifierNameSyntax { Identifier.ValueText: "ThemeColorPalette" },
+                Parent: ClassDeclarationSyntax { Identifier.ValueText: "ThemeColorPalette" },
+            },
+        };
+
+    private static bool IsColorReference(string file, MemberAccessExpressionSyntax access)
+    {
+        string member = access.Name.Identifier.ValueText;
+        switch (access.Expression.ToString())
+        {
+            case "Colors" or "Avalonia.Media.Colors" or "global::Avalonia.Media.Colors":
+                return typeof(Avalonia.Media.Colors).GetProperty(member, BindingFlags.Public | BindingFlags.Static) != null
+                    && !IsBlackWhiteBackdrop(file, access);
+            case "Brushes" or "Avalonia.Media.Brushes" or "global::Avalonia.Media.Brushes":
+                return typeof(Avalonia.Media.Brushes).GetProperty(member, BindingFlags.Public | BindingFlags.Static) != null;
+            case "Color" or "Avalonia.Media.Color" or "global::Avalonia.Media.Color":
+                return !IsColorProcessing(file, access);
+            default:
+                return false;
+        }
+    }
+
+    private static bool IsColorProcessing(string file, MemberAccessExpressionSyntax access)
+    {
+        if (access.Parent is not InvocationExpressionSyntax call || call.Expression != access) return false;
+        string method = access.Name.Identifier.ValueText;
+        string? enclosingMember = call.Ancestors().FirstOrDefault(node =>
+            node is MethodDeclarationSyntax or PropertyDeclarationSyntax or LocalFunctionStatementSyntax or AccessorDeclarationSyntax) switch
+        {
+            MethodDeclarationSyntax declaration => declaration.Identifier.ValueText,
+            PropertyDeclarationSyntax declaration => declaration.Identifier.ValueText,
+            LocalFunctionStatementSyntax declaration => declaration.Identifier.ValueText,
+            _ => null,
+        };
+        if (method == "TryParse")
+            return file == "Desktop/Theming/GtkCssColorValue.cs"
+                && enclosingMember == "Named"
+                && call.Parent is ConditionalExpressionSyntax { Condition: var condition } && condition == call
+                && call.ArgumentList.ToString() == "(name, out Color color)";
+
+        if (method is not ("FromRgb" or "FromArgb")) return false;
+        if (file == "Desktop/LinuxAppearancePortal.cs" && method == "FromRgb"
+            && call.Parent is SwitchExpressionArmSyntax { Parent: SwitchExpressionSyntax choices }
+            && choices.GoverningExpression.ToString() == "name?.Trim().ToLowerInvariant()"
+            && enclosingMember == "TryParseGnomeAccentName")
+            return true; // GNOME accent enum to its platform-defined RGB values.
+
+        // RGB conversions of incoming channels or palette colors carry data through to the result.
+        // Every RGB channel must read an input. An alpha literal is valid for an opacity conversion.
+        if (enclosingMember == null || !ChannelConversionMembers.Contains((file, enclosingMember))) return false;
+        SeparatedSyntaxList<ArgumentSyntax> arguments = call.ArgumentList.Arguments;
+        int alpha = method == "FromArgb" ? 1 : 0;
+        return arguments.Count == alpha + 3 && arguments.Skip(alpha).All(argument =>
+            argument.Expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(ReadChannelInput));
+    }
+
+    private static bool ReadChannelInput(IdentifierNameSyntax identifier) => identifier.Parent switch
+    {
+        InvocationExpressionSyntax invocation when invocation.Expression == identifier => false,
+        MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax invocation } access when invocation.Expression == access => false,
+        NameColonSyntax or QualifiedNameSyntax or AliasQualifiedNameSyntax => false,
+        _ => true,
+    };
+
+    private static bool IsBlackWhiteBackdrop(string file, MemberAccessExpressionSyntax access)
+    {
+        if (access.Parent is not ConditionalExpressionSyntax choice) return false;
+        string expression = choice.ToString();
+        return file == "Desktop/Theming/GtkCssColorExtractor.cs"
+                && expression == "dark ? Colors.Black : Colors.White"
+                && choice.Parent is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Identifier.ValueText: "backdrop" } }
+                && choice.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText == "Build"
+            || file == "Desktop/WindowMaterialPresentation.cs"
+                && choice.Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax call } }
+                && choice.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText == "UpdateTint"
+                && (call.ToString() is """ResolveColor("Workspace.Background", dark ? Colors.Black : Colors.White)"""
+                    or """ResolveColor("Workspace.Text", dark ? Colors.White : Colors.Black)""");
     }
 
     // ---- spacing ----------------------------------------------------------------------------------------------------
@@ -553,11 +706,46 @@ internal static class DesignLintScanner
             }
             return;
         }
+        SyntaxNode? root = null;
         foreach (Match m in CodeString.Matches(text))
         {
             string value = UnescapeCode(m.Groups["s"].Value);
-            if (IsGlyphLiteral(value)) found.Add(new DesignViolation(DesignRules.GlyphIcon, file, lines.LineOf(m.Index), Visible(value)));
+            if (!IsGlyphLiteral(value)) continue;
+            if (value is "⋯" or "␣")
+            {
+                root ??= CSharpSyntaxTree.ParseText(text).GetRoot();
+                if (root.FindToken(m.Index).Parent is LiteralExpressionSyntax literal && IsNonRenderingGlyph(file, literal, value))
+                    continue;
+            }
+            found.Add(new DesignViolation(DesignRules.GlyphIcon, file, lines.LineOf(m.Index), Visible(value)));
         }
+    }
+
+    private static bool IsNonRenderingGlyph(string file, LiteralExpressionSyntax literal, string value)
+    {
+        if (value == "⋯")
+            return file == "Desktop/ActionToolBar.Flyouts.cs"
+                && literal.Parent is ConstantPatternSyntax
+                && literal.FirstAncestorOrSelf<IsPatternExpressionSyntax>()?.Expression.ToString() == "item.Content"
+                && literal.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText == "IsMore";
+
+        // Shortcut display uses the Space symbol internally. The UI receives the localized key name.
+        return literal.Parent is ArgumentSyntax search
+            && search.Parent is ArgumentListSyntax { Arguments.Count: 3, Parent: InvocationExpressionSyntax replace } arguments
+            && arguments.Arguments[0] == search
+            && arguments.Arguments[1].Expression.ToString() == "Texts.T(\"key.space\")"
+            && arguments.Arguments[2].Expression.ToString() == "StringComparison.Ordinal"
+            && replace.Expression is MemberBindingExpressionSyntax { Name.Identifier.ValueText: "Replace" }
+            && replace.Parent is ConditionalAccessExpressionSyntax conditional
+            && conditional.WhenNotNull == replace
+            && conditional.Expression is InvocationExpressionSyntax
+            {
+                Expression: MemberAccessExpressionSyntax
+                {
+                    Expression: IdentifierNameSyntax { Identifier.ValueText: "CommandCatalog" },
+                    Name.Identifier.ValueText: "ShortcutTooltipDisplay",
+                },
+            };
     }
 
     /// <summary>True for a literal that is a symbol/arrow glyph used as an icon: 1-3 characters without letters or digits,
@@ -867,14 +1055,6 @@ internal static class DesignLintScanner
         int quotes = 0;
         for (int i = index - 1; i >= 0 && text[i] != '<' && text[i] != '>'; i--)
             if (text[i] == '"') quotes++;
-        return quotes % 2 == 1;
-    }
-
-    private static bool InsideCodeString(string text, int index)
-    {
-        int quotes = 0;
-        for (int i = index - 1; i >= 0 && text[i] != '\n'; i--)
-            if (text[i] == '"' && (i == 0 || text[i - 1] != '\\')) quotes++;
         return quotes % 2 == 1;
     }
 
