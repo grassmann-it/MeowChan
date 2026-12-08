@@ -63,13 +63,6 @@ public partial class ArchivePage
             if (ActionToolBar.IsActionSizeProperty(e.Property)) ReaderToolbar.InvalidateLabelWidths();
         };
         ReaderToolbar.UseLabelPlan(WorkViewPolicy.ReaderToolbarLabels);
-
-        // Fit to the posts column's arranged width, which changes during a splitter drag
-        // even while the host and window keep the same size.
-        ReaderToolbarRow.SizeChanged += (_, e) =>
-        {
-            if (e.WidthChanged) ReaderToolbar.MaxWidth = e.NewSize.Width;
-        };
     }
 
     private Button _readerSearchOptions = null!;

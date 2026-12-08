@@ -513,6 +513,9 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previousLanguage = Texts.Language;
         ToolbarLayoutSet originalLayouts = ToolbarCustomization.Current;
+        ILogSink? previousSink = Logger.Sink;
+        LayoutCycleLog log = new(previousSink);
+        Logger.Sink = log;
         try
         {
             await WithSeededShellAsync(1920, "en", async (window, thread, _) =>
@@ -521,6 +524,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 Click(Find<Button>(window, "ArchiveNavigationButton"));
                 ArchivePage archive = window.ArchivePage;
                 archive.ArchiveLayoutPreference = "List";
+                archive.ArchiveSplitPreference = 460;
                 ListBox threads = Find<ListBox>(archive, "ArchiveThreads");
                 await BooruTestSupport.WaitAsync(() => !archive.IsBusy && threads.Items.Count > 0, "the populated archive list");
                 await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
@@ -541,11 +545,10 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 ToolbarCustomization.Load(ToolbarCustomization.Current.With(barName, toolbarLayout).Format());
                 archive.ApplyToolbarLayouts();
 
-                const int startWidth = 320, endWidth = 900, steps = 10;
+                const int startWidth = 320, steps = 10;
                 const int minimum = ReaderDisplayPreferences.ContentWidthMinimum;
                 double gap = ReaderMediaSidebarRules.Gaps(largeReader: false) + ReaderMediaSidebarRules.SplitterWidth;
                 Grid pane = Find<Grid>(archive, "ArchiveReaderPane");
-                pane.Width = endWidth + minimum + gap;
                 archive.ApplyReaderMediaPreferences(archive.ReaderMedia with
                 {
                     Sidebar = true, SidebarAlways = true, SidebarRight = true, SidebarWidth = startWidth,
@@ -566,31 +569,48 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 ToggleButton threadsToggle = Find<ToggleButton>(archive, "ArchiveThreadListToggle");
                 ToggleButton mediaToggle = Find<ToggleButton>(archive, "ReaderMediaSidebarToggle");
                 double windowWidth = window.ClientSize.Width;
+                double paneWidth = pane.Bounds.Width;
+                double endWidth = paneWidth - minimum - gap;
                 CheckToolbar(startWidth);
                 Control[] initiallyInline = inline.Children.Where(item => item.IsEffectivelyVisible).ToArray();
 
+                var labelSteps = bar.Steps.Select((step, index) => (step, index))
+                    .Where(entry => entry.step.Operation == ToolbarSpaceOperation.Label).ToArray();
+                Control[] labelledActions = labelSteps.Select(entry => bar.GeneratedItems[entry.step.Item]).ToArray();
+                bool[] labels = labelledActions.Select(LabelShown).ToArray();
+                int[] changes = new int[labels.Length];
+                HashSet<Control> hidden = [], restored = [];
+                double criticalWidth = labelSteps.Select(entry => startWidth + bar.LabelDecisionWidth - bar.StepNeeds[entry.index + 1])
+                    .First(width => width > startWidth + ToolbarLabelTiers.LabelReturnRoom + 3 && width < endWidth - 3);
+                int criticalPixel = (int)Math.Round(criticalWidth);
+                // Sweep both hysteresis edges at one DIP per move, with a coarser sweep across the rest of the track.
+                double[] sweep = Enumerable.Range(0, steps + 1).Select(step => startWidth + (endWidth - startWidth) * step / steps)
+                    .Concat(Enumerable.Range(criticalPixel - (int)ToolbarLabelTiers.LabelReturnRoom - 2,
+                        (int)ToolbarLabelTiers.LabelReturnRoom + 5).Select(width => (double)width))
+                    .Distinct().Order().ToArray();
                 Point start = splitter.TranslatePoint(new Rect(splitter.Bounds.Size).Center, window)!.Value;
                 Point end = new(start.X - (endWidth - startWidth), start.Y);
                 window.MouseDown(start, MouseButton.Left);
+                window.LayoutUpdated += TrackLabels;
                 try
                 {
-                    for (int step = 1; step <= steps; step++)
-                    {
-                        double delta = (endWidth - startWidth) * step / (double)steps;
-                        window.MouseMove(new Point(start.X - delta, start.Y), RawInputModifiers.LeftMouseButton);
-                        Layout(window, $"media splitter (en): drag step {step}/{steps} (sidebar {startWidth + delta:0.#} DIP)");
-                        CheckToolbar(startWidth + delta);
-                    }
+                    foreach (double width in sweep.Skip(1)) Drag(width, wideningSidebar: true);
+                    foreach (double width in sweep.Reverse().Skip(1)) Drag(width, wideningSidebar: false);
+                    Assert.NotEmpty(hidden.Intersect(restored));
 
-                    // Continuing the same drag past the limit leaves the posts their full minimum width.
+                    // Continuing the drag past the limit leaves the posts their full minimum width.
                     window.MouseMove(new Point(end.X - 100, end.Y), RawInputModifiers.LeftMouseButton);
                     Layout(window, "media splitter (en): drag past limit");
                     CheckToolbar(endWidth);
                     Assert.Equal(minimum, posts.Bounds.Width, precision: 1);
                 }
-                finally { window.MouseUp(end, MouseButton.Left); }
+                finally
+                {
+                    window.LayoutUpdated -= TrackLabels;
+                    window.MouseUp(end, MouseButton.Left);
+                }
 
-                Assert.Equal(endWidth, archive.ReaderMedia.SidebarWidth);
+                Assert.Equal(ReaderMediaSidebarRules.ClampWidth(endWidth), archive.ReaderMedia.SidebarWidth);
                 Assert.True(more.IsEffectivelyVisible);
                 Control[] moved = initiallyInline.Where(item => item.IsVisible && bar.IsInOverflow(item)).ToArray();
                 Assert.NotEmpty(moved);
@@ -618,10 +638,44 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 Layout(window, "media splitter (en): sidebar toggled on");
                 CheckToolbar(endWidth - 80);
 
+                static bool LabelShown(Control item) => !item.Classes.Contains("bar-label-compact");
+
+                void TrackLabels(object? sender, EventArgs e)
+                {
+                    for (int i = 0; i < labels.Length; i++)
+                    {
+                        bool current = LabelShown(labelledActions[i]);
+                        if (current == labels[i]) continue;
+                        labels[i] = current;
+                        changes[i]++;
+                    }
+                }
+
+                void Drag(double width, bool wideningSidebar)
+                {
+                    Array.Clear(changes);
+                    window.MouseMove(new Point(start.X - (width - startWidth), start.Y), RawInputModifiers.LeftMouseButton);
+                    Layout(window, $"media splitter (en): sidebar {width:0.##} DIP");
+                    int fits = inline.FitPassCount;
+                    BooruComponentDispatcher.DrainJobs();
+                    window.UpdateLayout();
+                    Assert.Equal(fits, inline.FitPassCount);
+                    TrackLabels(null, EventArgs.Empty);
+                    for (int i = 0; i < labels.Length; i++)
+                    {
+                        Assert.True(changes[i] <= 1, $"{labelledActions[i].Name} changed labels {changes[i]} times at {width:0.##} DIP.");
+                        if (changes[i] == 0) continue;
+                        Assert.Equal(!wideningSidebar, labels[i]);
+                        (labels[i] ? restored : hidden).Add(labelledActions[i]);
+                    }
+                    CheckToolbar(width);
+                }
+
                 void CheckToolbar(double expectedSidebarWidth)
                 {
                     Assert.Equal(windowWidth, window.ClientSize.Width);
-                    Assert.Equal(pane.Width, pane.Bounds.Width, precision: 1);
+                    Assert.Equal(paneWidth, pane.Bounds.Width, precision: 1);
+                    Assert.True(threads.IsEffectivelyVisible);
                     if (expectedSidebarWidth > 0)
                     {
                         Assert.True(sidebar.IsEffectivelyVisible);
@@ -658,10 +712,12 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         }
         finally
         {
+            Logger.Sink = previousSink;
             ToolbarCustomization.Load(originalLayouts.Format());
             Texts.Initialize();
             Texts.SetLanguage(previousLanguage);
         }
+        Assert.True(log.Cycles.IsEmpty, string.Join("\n", log.Cycles));
     }, timeout: CaseDeadline);
 
     private static async Task WithSeededShellAsync(int width, string language,

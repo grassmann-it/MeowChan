@@ -84,7 +84,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     }
     private double _overflowHysteresis;
 
-    /// <summary>Use the full slot for actions while retaining the ranked label presentation.</summary>
+    /// <summary>Use the full slot supplied by the parent's measure constraint while retaining ranked labels.</summary>
     public bool FillAvailableWidth { get; set; }
 
     private double _headerActionWidth = double.PositiveInfinity;
@@ -776,12 +776,21 @@ public sealed class ActionToolBarPanel : StackPanel
         MeasurePassCount++;
         owner.DirectHost = this;
         _measureWidth = Math.Min(availableSize.Width, owner.HeaderActionWidth);
-        if (_slotCorrection is { } correction && correction.Constraint != _measureWidth) _slotCorrection = null;
-        double width = _slotCorrection?.Slot ?? _measureWidth;
-        // A probe may grant extra room while More still belongs to the arranged slot.
-        // A PageHeader supplies the actual slot itself, including on resize.
-        if (!double.IsFinite(width) || (owner.More?.IsChecked == true && !double.IsFinite(owner.HeaderActionWidth)))
-            width = Math.Min(width, _arrangedWidth);
+        double width = _measureWidth;
+        if (owner.FillAvailableWidth)
+        {
+            // The archive grids supply the action slot during measure. Keep that budget
+            // during unbounded probes so a projection cannot size its own input.
+            if (!double.IsFinite(width)) width = _lastFit?.Width ?? width;
+        }
+        else
+        {
+            if (_slotCorrection is { } correction && correction.Constraint != _measureWidth) _slotCorrection = null;
+            width = _slotCorrection?.Slot ?? width;
+            // An unbounded probe or an open More popup can still use the last arranged slot.
+            if (!double.IsFinite(width) || (owner.More?.IsChecked == true && !double.IsFinite(owner.HeaderActionWidth)))
+                width = Math.Min(width, _arrangedWidth);
+        }
         owner.MeasuringActions = true;
         try
         {
@@ -804,7 +813,7 @@ public sealed class ActionToolBarPanel : StackPanel
             if ((owner.FillAvailableWidth || measuredWidth > width + SlotTolerance)
                 && owner.RecordInlineActionWidths(owner.FillAvailableWidth)) QueueFitCorrection();
             _separatorLayer.Measure(Size.Infinity);
-            return new Size(_fittedWidth, height);
+            return new Size(owner.FillAvailableWidth && double.IsFinite(_measureWidth) ? _measureWidth : _fittedWidth, height);
         }
         finally { owner.MeasuringActions = false; }
     }
@@ -1033,7 +1042,8 @@ public sealed class ActionToolBarPanel : StackPanel
     private const double SlotTolerance = 0.5;
 
     private bool NeedsSlotCorrection() =>
-        _lastFit is { } fit && Owner is { } owner
+        _lastFit is { } fit && Owner is { FillAvailableWidth: false } owner
+        && (_slotCorrection is not { } correction || Math.Abs(_arrangedWidth - correction.Slot) > SlotTolerance)
         && (double.IsFinite(owner.HeaderActionWidth)
             ? _arrangedWidth + SlotTolerance < _fittedWidth
             : Math.Abs(_arrangedWidth - fit.Width) > SlotTolerance);
