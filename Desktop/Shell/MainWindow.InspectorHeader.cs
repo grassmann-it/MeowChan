@@ -33,7 +33,10 @@ public partial class MainWindow
         InspectorSelection.Margin = singleLine ? default : new Thickness(0, 0, InspectorHeadEndInset, WorkspaceMetrics.Space4);
         InspectorTitleRow.Margin = singleLine ? new Thickness(0, 0, WorkspaceMetrics.Space4, 0)
             : new Thickness(0, 0, Math.Max(0, buttonsWidth - InspectorHeadEndInset) + WorkspaceMetrics.Space4, 0);
-        InspectorSelectionHeader.RowDefinitions[0].MinHeight = singleLine ? 0 : Math.Max(buttons.Height, WorkspaceMetrics.InputHeight);
+        // The title and status share one chrome row. Their changing text must not move the
+        // actions and tabs below it. The buttons still determine the height at each UI scale.
+        InspectorSelectionHeader.RowDefinitions[0].Height = singleLine ? GridLength.Auto
+            : new GridLength(Math.Max(buttons.Height, WorkspaceMetrics.InputHeight));
         Grid.SetColumnSpan(InspectorTitleRow, singleLine ? 1 : 3);
         Grid.SetRow(InspectorActionRow, singleLine ? 0 : 1);
         Grid.SetColumn(InspectorActionRow, singleLine ? 2 : 0);

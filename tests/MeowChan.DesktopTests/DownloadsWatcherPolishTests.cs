@@ -50,7 +50,8 @@ public sealed class DownloadsWatcherPolishTests
         new Config
         {
             DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced",
-            ShowBooruTools = true, AutomaticUpdateChecks = false, DownloadsInspectorDockWidth = dockWidth, Language = language
+            ShowBooruTools = true, AutomaticUpdateChecks = false, DownloadsInspectorDockWidth = dockWidth, Language = language,
+            ThreadPreviewPlacement = dockWidth == 880 ? ThreadPreviewPlacement.Bottom : ThreadPreviewPlacement.Right
         }.SaveConfig(profile.Path);
         await using DesktopSessionHost session = new(profile.Path, [],
             updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
@@ -61,16 +62,13 @@ public sealed class DownloadsWatcherPolishTests
         BooruWatcherView active = BooruUiFixtures.Watcher("w-layout", query, clock: harness.Clock);
         harness.Watchers.Seed(active);
         session.BooruServices = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock) { Content = ReadyContent() };
-        await using MainWindow window = new(session) { Width = 1720, Height = 850, Classes = { MotionPolicy.OffClass } };
+        await using MainWindow window = new(session) { Width = dockWidth == 880 ? 904 : 1720, Height = 850, Classes = { MotionPolicy.OffClass } };
         await ShowAndRestoreAsync(window);
         Texts.SetLanguage(language);
-        if (dockWidth == 880)
-        {
-            await session.SaveViewPreferencesAsync(config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom);
-            BooruReviewTestPlatform.Resize(window, 904);
-        }
 
         string source = harness.Search.ProviderId;
+        BooruPostKey retryKey = new(source, harness.Search.InstanceId, "193");
+        harness.Watchers.OnOpenFinding = (watcherId, post) => watcherId == active.WatcherId && post == retryKey;
         await session.RecordBooruWatcherVisitAsync(new(source, harness.Search.InstanceId, active.WatcherId), []);
         BooruCatalogStore catalog = new(profile.Path, session.ProfileLeaseForTests);
         for (int id = 1; id <= 191; id++)
@@ -97,16 +95,27 @@ public sealed class DownloadsWatcherPolishTests
 
         Find<TabControl>("DownloadsTabs").SelectedItem = Find<TabItem>("BooruWatchersTab");
         await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 1, "the watcher row");
-        watchers.SelectedIndex = 0;
+        window.UpdateLayout();
+        ContextGestures.KeyStroke(Assert.IsType<ListBoxItem>(watchers.ContainerFromIndex(0)), Key.Enter, PhysicalKey.Enter);
         details.SelectedItem = info;
         await BooruTestSupport.WaitAsync(() => check.IsEffectivelyEnabled && Find<Grid>("DownloadsWatcherInfoMetrics").IsEffectivelyVisible,
             "the shared watcher header and Info metrics");
         Assert.Same(info, details.SelectedItem);
         Assert.False(findings.IsEffectivelyVisible);
-        details.SelectedItem = results;
-        await BooruTestSupport.WaitAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 194
-            && Find<TextBlock>("DownloadsWatcherNewFindingsText").Text == Texts.T("downloads.watcher.visit.onlyNew", 194),
-            "all virtualized findings");
+        ContextGestures.Click(results);
+        ToggleButton newFindings = Find<ToggleButton>("DownloadsWatcherNewFindings");
+        TextBlock newFindingsCount = Find<TextBlock>("DownloadsWatcherNewFindingsText");
+        try
+        {
+            await BooruTestSupport.WaitAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 194
+                && newFindings.IsEffectivelyVisible && newFindingsCount.Text == Texts.T("downloads.watcher.visit.onlyNew", 194),
+                "all virtualized findings and the new-findings count");
+        }
+        catch (TimeoutException error)
+        {
+            throw new InvalidOperationException($"Results visible={findings.IsEffectivelyVisible}, rows={findings.ItemCount}, "
+                + $"count visible={newFindings.IsEffectivelyVisible}, label={newFindingsCount.Text}", error);
+        }
         window.UpdateLayout();
         Assert.InRange(Find<Control>("InspectorLayout").Bounds.Width, dockWidth - 1, dockWidth + 1);
         Assert.Equal(query, ToolTip.GetTip(title));
@@ -119,9 +128,22 @@ public sealed class DownloadsWatcherPolishTests
         Assert.Contains(Texts.T("downloads.watcher.count.Pending", 54),
             Assert.IsType<string>(ToolTip.GetTip(Find<Control>("InspectorCondensedStatistics"))));
 
-        findings.SelectPost(BooruPostKey.FromLegacy(source, "180"), focus: true);
-        await BooruTestSupport.WaitAsync(() => findings.IsKeyboardFocusWithin && findings.FirstKeyedIndex > 0,
-            "keyboard focus and a viewport away from the top");
+        var retry = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(1));
+        Assert.Equal(retryKey, Assert.IsType<InspectorKeyedMediaItem>(retry.DataContext).Key);
+        ContextGestures.ShiftF10(retry);
+        ContextMenu menu = Assert.IsType<ContextMenu>(retry.ContextMenu);
+        ContextGestures.Click(Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "watch.retry-media")));
+        await BooruTestSupport.WaitAsync(() => harness.Queue.Retries.Count == 1, "retry of the cancelled original");
+        Assert.Equal(retryKey.PostId, Assert.Single(harness.Queue.Retries));
+
+        int pendingIndex = Enumerable.Range(0, findings.ItemCount)
+            .Single(index => findings.Items[index] is InspectorKeyedMediaItem { Key.PostId: "181" });
+        Assert.IsType<MediaTilePanel>(findings.ItemsPanelRoot).RestoreAnchor(pendingIndex, 0);
+        BooruPostKey target = BooruPostKey.FromLegacy(source, "180");
+        findings.SelectPost(target, focus: true);
+        await BooruTestSupport.WaitAsync(() => findings.SelectedPost == target && findings.FirstKeyedIndex > 0
+            && findings.ContainerFromIndex(findings.SelectedIndex) is ListBoxItem { IsFocused: true },
+            "keyboard focus on post 180 and a viewport away from the top");
         var chosen = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(findings.SelectedIndex));
         var pending = findings.Items.OfType<InspectorKeyedMediaItem>().Single(item => item.Key.PostId == "181");
         var pendingContainer = findings.ContainerFromIndex(Array.IndexOf(findings.Items.OfType<InspectorKeyedMediaItem>().ToArray(), pending));
@@ -135,8 +157,9 @@ public sealed class DownloadsWatcherPolishTests
         Rect[] initial = Measure();
 
         harness.Watchers.OnList = () => [active with { Status = BooruWatcherStatus.Checking, NextCheckAt = null }];
-        await session.GetBooruWatcherList(session.BooruServices!).RefreshAsync();
+        ContextGestures.KeyStroke(chosen, Key.F5, PhysicalKey.F5);
         await BooruTestSupport.WaitAsync(() => status.Text == Texts.T("downloads.watcher.state.Checking"), "watcher checking");
+        Assert.Equal("check:" + active.WatcherId, Assert.Single(harness.Watchers.Calls.Where(call => call.StartsWith("check:", StringComparison.Ordinal))));
         Assert.False(check.IsEnabled);
         AssertBounds(initial, Measure(), names);
         harness.Watchers.OnList = () => [active with { FindingsRevision = harness.Watchers.FindingsRevision }];
@@ -728,7 +751,10 @@ public sealed class DownloadsWatcherPolishTests
                     Assert.InRange(setup.Left, tabStrip.Right - 1, tabsHeader.Bounds.Width);
                     Assert.InRange(setup.Right, tabsHeader.Bounds.Width - 1, tabsHeader.Bounds.Width + 1);
                     if (filterPicker.IsEffectivelyVisible)
+                    {
                         Assert.True(BoundsIn(filterPicker, window).Top >= BoundsIn(browse, window).Bottom);
+                        Assert.InRange(Math.Abs(BoundsIn(filterPicker, filters).Right - filters.Bounds.Width), 0, 1);
+                    }
                     List<VisualClipGuard.Finding> clips = [];
                     VisualClipGuard.Inspect(window, clip =>
                     {

@@ -2,6 +2,7 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -355,10 +356,15 @@ internal static class DownloadsBooruWatcherChecks
             else await native.ClickAsync(Item(tileMenu, "watcher.show-media"));
             await Program.WaitUntilAsync(() => window.MediaPageForTests is { IsEffectivelyVisible: true } mediaPage
                 && mediaPage.CurrentFilter().Thread == MeowChan.Gallery.BooruMediaIdentity.Thread(first.Post)
-                && mediaPage.Grid.IsKeyboardFocusWithin
-                && window.FocusManager?.GetFocusedElement() is Control { DataContext: MediaLibraryTileRow tile }
-                && tile.Tile.Occurrences.Any(entry => MediaPage.IsSavedBooruEntry(entry, first.Post)),
-                () => "The saved watcher original did not receive focus on its exact media tile.");
+                && window.FocusManager?.GetFocusedElement() is ListBoxItem { DataContext: MediaLibraryTileRow tile } focused
+                && ReferenceEquals(mediaPage.Grid.ContainerFromIndex(tile.Index), focused)
+                && ReferenceEquals(mediaPage.Grid.SelectedItem, tile)
+                && MediaPage.IsSavedBooruEntry(tile.Entry, first.Post)
+                && focused.FindAncestorOfType<ScrollContentPresenter>() is { } viewport
+                && focused.TranslatePoint(default, viewport) is { } position
+                && new Rect(position, focused.Bounds.Size).Intersects(new Rect(viewport.Bounds.Size)),
+                () => $"Watcher original {first.Post} did not reach its selected and visible media tile. "
+                    + $"Focus={window.FocusManager?.GetFocusedElement()}, selection={window.MediaPageForTests?.Grid.SelectedIndex}.");
             Require(search.Requests == 2, "Opening the saved original contacted the provider.");
 
             SmokeActionClick.Execute(Find<Button>("DownloadsNavigationButton"));

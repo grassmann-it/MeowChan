@@ -163,9 +163,10 @@ public partial class MainWindow
             if (IsDownloadsWatcherTab) _downloadsWatcherDetailsMenu.Activate();
         };
         DownloadsWatcherFilterPicker[!ItemsControl.ItemTemplateProperty] = new DynamicResourceExtension("Workspace.CountedPopupOption");
+        DownloadsWatcherFilterPicker.HorizontalAlignment = HorizontalAlignment.Stretch;
         DownloadsWatcherFilterPicker.SelectionBoxItemTemplate = new FuncDataTemplate<CountedPopupOption>((_, _) => new TrimTipTextBlock
         {
-            [!TextBlock.TextProperty] = new Binding(nameof(CountedPopupOption.Label))
+            [!TextBlock.TextProperty] = new Binding(nameof(CountedPopupOption.Summary))
         });
         DownloadsWatcherFilterPicker.ItemsSource = _downloadsWatcherFilterOptions;
         DownloadsWatcherFilterPicker.SelectedIndex = (int)_downloadsWatcherFilter;
@@ -306,8 +307,8 @@ public partial class MainWindow
         bool compact = width is > 0 and < 620;
         bool watchers = IsDownloadsWatcherTab;
         bool stack = compact && !watchers;
-        DownloadsTabsHeaderGrid.ColumnDefinitions[0].Width = watchers ? GridLength.Star : GridLength.Auto;
-        DownloadsTabsHeaderGrid.ColumnDefinitions[1].Width = watchers ? GridLength.Auto : GridLength.Star;
+        // Keep the setup button in its own trailing column as the watcher toolbar appears and disappears.
+        WorkspaceListActions.HorizontalAlignment = watchers ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
         double setupWidth = width < 460 ? 88 : 160;
         // The watcher header fits both the setup action and the optional Details button beside the tabs.
         double tabSpace = width - (stack ? 32 : watchers ? setupWidth + 132 : 156);
