@@ -8555,6 +8555,27 @@
     "plugins.early.chanSourcesUnreadable": "Impossibile leggere il file salvato chan-sources.json. Gli interruttori delle fonti restano bloccati per evitare di sovrascrivere le impostazioni.",
     "plugins.early.sourcesLoading": "Caricamento delle fonti e verifica dei plugin…",
     "plugins.early.sourcesWaitSession": "Questa azione sulla fonte sarà disponibile quando l’avvio avrà completato la verifica dei plugin e della sessione.",
-    "plugins.early.savedWishStatus": "Preferenza salvata — la verifica dal vivo dei plugin è ancora in corso."
+    "plugins.early.savedWishStatus": "Preferenza salvata — la verifica dal vivo dei plugin è ancora in corso.",
+    "settings.early.savePending": "Il salvataggio sarà disponibile non appena la sessione sarà pronta. Le modifiche in bozza vengono conservate.",
+    "settings.early.actionPending": "Disponibile non appena la sessione sarà pronta.",
+    "settings.early.draftBanner": "La sessione si sta avviando — puoi già esplorare e modificare le impostazioni. Il salvataggio sarà disponibile quando sarà pronta.",
+    "settings.early.booruAccountsLoading": "Caricamento delle fonti degli account Booru…",
+    "settings.early.downloadStorageLoading": "La gestione dell’archiviazione dei download sarà disponibile non appena il catalogo sarà pronto.",
+    "settings.early.mediaFoldersLoading": "Le modifiche alle cartelle dei media saranno disponibili non appena la sessione sarà pronta.",
+    "settings.early.marketplaceLoading": "Le impostazioni del catalogo plugin saranno disponibili non appena i plugin saranno pronti.",
+    "settings.early.postFiltersLoading": "Caricamento del numero di filtri dei post attivi…",
+    "settings.early.booruTabSourcesLoading": "Le fonti Booru installate sono ancora in caricamento.",
+    "status.early.verifying": "Verifica: {0}",
+    "status.early.verifyingTooltip": "Verifica della sessione ({0}). Fai clic per aprire Stato.",
+    "status.early.recoveryFailed": "Avvio non riuscito",
+    "status.early.recoveryFailedTooltip": "Il ripristino della sessione non è riuscito. Fai clic per aprire Stato e Diagnostica.",
+    "status.early.phase.catalog": "Verifica del catalogo",
+    "status.early.phase.plugins": "Caricamento dei plugin",
+    "status.early.phase.downloads": "Ripristino dei download",
+    "status.early.phase.starting": "Avvio della sessione",
+    "status.early.diagnosticsPhase": "Fase di avvio: {0}",
+    "status.early.diagnosticsPhaseDetails": "MeowChan si sta ancora avviando ({0}). Le azioni di sessione saranno disponibili automaticamente al termine della verifica.",
+    "status.early.statisticsRecoveryUnavailable": "Le statistiche non sono disponibili dopo un ripristino della sessione non riuscito.",
+    "status.early.performanceRecoveryUnavailable": "Il monitor delle prestazioni non è disponibile dopo un ripristino della sessione non riuscito."
   }
 }

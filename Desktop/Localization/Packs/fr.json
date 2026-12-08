@@ -8549,6 +8549,27 @@
     "plugins.early.chanSourcesUnreadable": "Le fichier enregistré chan-sources.json n’a pas pu être lu. Les commutateurs de sources restent verrouillés afin d’éviter d’écraser les réglages.",
     "plugins.early.sourcesLoading": "Chargement des sources et vérification des extensions…",
     "plugins.early.sourcesWaitSession": "Cette action de source sera disponible une fois que le démarrage aura fini de vérifier les extensions et la session.",
-    "plugins.early.savedWishStatus": "Préférence enregistrée — la vérification en direct des extensions est toujours en cours."
+    "plugins.early.savedWishStatus": "Préférence enregistrée — la vérification en direct des extensions est toujours en cours.",
+    "settings.early.savePending": "L’enregistrement sera disponible dès que la session sera prête. Vos modifications en brouillon sont conservées.",
+    "settings.early.actionPending": "Disponible dès que la session sera prête.",
+    "settings.early.draftBanner": "La session démarre — vous pouvez déjà parcourir et modifier les paramètres. L’enregistrement sera disponible une fois prêt.",
+    "settings.early.booruAccountsLoading": "Chargement des sources de comptes Booru…",
+    "settings.early.downloadStorageLoading": "La gestion du stockage des téléchargements sera disponible dès que le catalogue sera prêt.",
+    "settings.early.mediaFoldersLoading": "Les modifications des dossiers de médias seront disponibles dès que la session sera prête.",
+    "settings.early.marketplaceLoading": "Les paramètres de la boutique seront disponibles dès que les extensions seront prêtes.",
+    "settings.early.postFiltersLoading": "Chargement du nombre de filtres de publications actifs…",
+    "settings.early.booruTabSourcesLoading": "Les sources Booru installées sont encore en cours de chargement.",
+    "status.early.verifying": "Vérification : {0}",
+    "status.early.verifyingTooltip": "Vérification de la session ({0}). Cliquez pour ouvrir État.",
+    "status.early.recoveryFailed": "Échec du démarrage",
+    "status.early.recoveryFailedTooltip": "La récupération de la session a échoué. Cliquez pour ouvrir État et Diagnostic.",
+    "status.early.phase.catalog": "Vérification du catalogue",
+    "status.early.phase.plugins": "Chargement des extensions",
+    "status.early.phase.downloads": "Restauration des téléchargements",
+    "status.early.phase.starting": "Démarrage de la session",
+    "status.early.diagnosticsPhase": "Phase de démarrage : {0}",
+    "status.early.diagnosticsPhaseDetails": "MeowChan est encore en cours de démarrage ({0}). Les actions de session deviendront automatiquement disponibles après la vérification.",
+    "status.early.statisticsRecoveryUnavailable": "Les statistiques ne sont pas disponibles après un échec de récupération de la session.",
+    "status.early.performanceRecoveryUnavailable": "Le moniteur de performances n’est pas disponible après un échec de récupération de la session."
   }
 }

@@ -135,7 +135,9 @@ public partial class SettingsEditor
     public decimal? PostFilterRuleLimit { get => _postFilterRuleLimit; set => SetField(ref _postFilterRuleLimit, value, nameof(PostFilterRuleLimit)); }
     public string PostFilterRuleLimitLabel => Texts.T("settings.limits.postFilterRules");
     private int? _enabledPostFilterRules;
-    public string PostFilterRuleLimitHint => (_enabledPostFilterRules is int count ? Texts.T("settings.limits.postFilterRules.active", count) + " " : string.Empty)
+    public string PostFilterRuleLimitHint => (_enabledPostFilterRules is int count
+            ? Texts.T("settings.limits.postFilterRules.active", count) + " "
+            : CanEditDraft && !CanApplySettings ? SettingsStatusEarlyCatalog.T("settings.early.postFiltersLoading") + " " : string.Empty)
         + Texts.T("settings.limits.postFilterRules.hint") + " " + Texts.T("settings.reader.range", Config.PostFilterRuleLimitMinimum, Config.PostFilterRuleLimitMaximum);
     public string PostFilterRuleLimitHelp => FieldHelp(nameof(PostFilterRuleLimitInput), PostFilterRuleLimitHint);
 

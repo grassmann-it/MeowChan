@@ -8407,6 +8407,27 @@
     "plugins.early.chanSourcesUnreadable": "저장된 chan-sources.json 파일을 읽을 수 없습니다. 설정 덮어쓰기를 방지하기 위해 소스 스위치가 잠긴 상태로 유지됩니다.",
     "plugins.early.sourcesLoading": "소스를 불러오고 플러그인을 검증하는 중…",
     "plugins.early.sourcesWaitSession": "이 소스 작업은 시작 과정에서 플러그인과 세션 검증을 마치면 사용할 수 있습니다.",
-    "plugins.early.savedWishStatus": "저장된 기본 설정 — 실시간 플러그인 검증이 아직 진행 중입니다."
+    "plugins.early.savedWishStatus": "저장된 기본 설정 — 실시간 플러그인 검증이 아직 진행 중입니다.",
+    "settings.early.savePending": "세션 준비가 완료되면 저장할 수 있습니다. 임시 변경 사항은 유지됩니다.",
+    "settings.early.actionPending": "세션 준비가 완료되면 사용할 수 있습니다.",
+    "settings.early.draftBanner": "세션을 시작하고 있습니다. 지금 설정을 탐색하고 편집할 수 있으며 준비가 끝나면 저장할 수 있습니다.",
+    "settings.early.booruAccountsLoading": "Booru 계정 소스를 불러오는 중…",
+    "settings.early.downloadStorageLoading": "다운로드 저장 공간 관리는 카탈로그 준비가 완료되면 사용할 수 있습니다.",
+    "settings.early.mediaFoldersLoading": "미디어 폴더 변경은 세션 준비가 완료되면 사용할 수 있습니다.",
+    "settings.early.marketplaceLoading": "마켓플레이스 설정은 플러그인 준비가 완료되면 사용할 수 있습니다.",
+    "settings.early.postFiltersLoading": "활성 게시물 필터 수를 불러오는 중…",
+    "settings.early.booruTabSourcesLoading": "설치된 Booru 소스를 아직 불러오고 있습니다.",
+    "status.early.verifying": "확인 중: {0}",
+    "status.early.verifyingTooltip": "세션 확인 중({0}). 클릭하여 상태를 엽니다.",
+    "status.early.recoveryFailed": "시작 실패",
+    "status.early.recoveryFailedTooltip": "세션 복구에 실패했습니다. 클릭하여 상태와 진단을 엽니다.",
+    "status.early.phase.catalog": "카탈로그 확인 중",
+    "status.early.phase.plugins": "플러그인 불러오는 중",
+    "status.early.phase.downloads": "다운로드 복원 중",
+    "status.early.phase.starting": "세션 시작 중",
+    "status.early.diagnosticsPhase": "시작 단계: {0}",
+    "status.early.diagnosticsPhaseDetails": "MeowChan이 아직 시작 중입니다({0}). 확인이 끝나면 세션 작업이 자동으로 활성화됩니다.",
+    "status.early.statisticsRecoveryUnavailable": "세션 복구에 실패하여 통계를 사용할 수 없습니다.",
+    "status.early.performanceRecoveryUnavailable": "세션 복구에 실패하여 성능 모니터를 사용할 수 없습니다."
   }
 }

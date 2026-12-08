@@ -8607,6 +8607,27 @@
     "plugins.early.chanSourcesUnreadable": "Не удалось прочитать сохранённый файл chan-sources.json. Переключатели источников остаются заблокированы, чтобы не перезаписать настройки.",
     "plugins.early.sourcesLoading": "Загрузка источников и проверка плагинов…",
     "plugins.early.sourcesWaitSession": "Это действие для источника станет доступно после того, как запуск завершит проверку плагинов и сеанса.",
-    "plugins.early.savedWishStatus": "Сохранённое предпочтение — живая проверка плагинов ещё выполняется."
+    "plugins.early.savedWishStatus": "Сохранённое предпочтение — живая проверка плагинов ещё выполняется.",
+    "settings.early.savePending": "Сохранение станет доступно, как только сеанс будет готов. Ваши изменения в черновике сохраняются.",
+    "settings.early.actionPending": "Доступно, как только сеанс будет готов.",
+    "settings.early.draftBanner": "Сеанс запускается — вы уже можете просматривать и изменять настройки. Сохранение станет доступно после готовности.",
+    "settings.early.booruAccountsLoading": "Загрузка источников учётных записей Booru…",
+    "settings.early.downloadStorageLoading": "Управление хранилищем загрузок станет доступно, как только каталог будет готов.",
+    "settings.early.mediaFoldersLoading": "Изменение папок с медиафайлами станет доступно, как только сеанс будет готов.",
+    "settings.early.marketplaceLoading": "Настройки магазина станут доступны, как только плагины будут готовы.",
+    "settings.early.postFiltersLoading": "Загрузка числа активных фильтров постов…",
+    "settings.early.booruTabSourcesLoading": "Установленные источники Booru ещё загружаются.",
+    "status.early.verifying": "Сверка: {0}",
+    "status.early.verifyingTooltip": "Сверка сеанса ({0}). Нажмите, чтобы открыть Состояние.",
+    "status.early.recoveryFailed": "Ошибка запуска",
+    "status.early.recoveryFailedTooltip": "Не удалось восстановить сеанс. Нажмите, чтобы открыть Состояние и Диагностику.",
+    "status.early.phase.catalog": "Проверка каталога",
+    "status.early.phase.plugins": "Загрузка плагинов",
+    "status.early.phase.downloads": "Восстановление загрузок",
+    "status.early.phase.starting": "Запуск сеанса",
+    "status.early.diagnosticsPhase": "Этап запуска: {0}",
+    "status.early.diagnosticsPhaseDetails": "MeowChan всё ещё запускается ({0}). Действия сеанса станут доступны автоматически после завершения сверки.",
+    "status.early.statisticsRecoveryUnavailable": "Статистика недоступна после сбоя восстановления сеанса.",
+    "status.early.performanceRecoveryUnavailable": "Монитор производительности недоступен после сбоя восстановления сеанса."
   }
 }

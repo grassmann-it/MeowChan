@@ -13,6 +13,66 @@ public partial class MainWindow
 {
     private ((int Done, int Total) Progress, string Language)? _statusProgressKey;
     private string _statusProgressText = string.Empty;
+    private StartupVerificationIndicator? _startupVerificationIndicator;
+    private bool? _startupCatalogReadableOverride;
+
+    internal StartupVerificationIndicator? StartupVerificationControl => _startupVerificationIndicator;
+
+    /// <summary>Seam for startup capability notifications (catalog readable, plugins ready) to advance header and Settings/Status indicators.</summary>
+    internal void SetStartupVerificationCapabilities(bool catalogReadable, bool pluginsReady)
+    {
+        _startupCatalogReadableOverride = catalogReadable;
+        _startupPluginsReadyOverride = pluginsReady;
+        if (!_isClosing)
+        {
+            SyncEarlySettingsReadiness();
+            RefreshStartupVerificationIndicator();
+        }
+    }
+
+    private void EnsureStartupVerificationIndicator()
+    {
+        if (_startupVerificationIndicator != null) return;
+        _startupVerificationIndicator = new StartupVerificationIndicator();
+        _startupVerificationIndicator.Click += OnStartupVerificationIndicatorClick;
+        int warningIndex = WorkspaceHeaderTools.Children.IndexOf(WorkspaceStoreWarningButton);
+        if (warningIndex >= 0) WorkspaceHeaderTools.Children.Insert(warningIndex, _startupVerificationIndicator);
+        else WorkspaceHeaderTools.Children.Add(_startupVerificationIndicator);
+    }
+
+    private void RefreshStartupVerificationIndicator()
+    {
+        EnsureStartupVerificationIndicator();
+        DesktopSessionView view = _session.Projection.View;
+        bool catalogReadable = _startupCatalogReadableOverride ?? _session.CatalogReadable;
+        bool pluginsReady = ArePluginsReadyForSettings;
+        string? startupError = _session.StartupError ?? view.StartupError;
+
+        StartupVerificationSnapshot snapshot = StartupVerificationIndicator.Resolve(
+            view.State, catalogReadable, pluginsReady, _isClosing, startupError);
+        bool visibilityChanged = _startupVerificationIndicator!.IsVisible != snapshot.IsVisible;
+        _startupVerificationIndicator.Apply(snapshot);
+
+        bool isRecoveryFailed = view.State == DesktopSessionState.RecoveryFailed;
+        _diagnosticsPage?.UpdateStartupPhase(view.State, catalogReadable, pluginsReady);
+        if (_statusPage != null)
+        {
+            _statusPage.ApplySessionStartupError(!string.IsNullOrWhiteSpace(startupError));
+            if (isRecoveryFailed)
+                _statusPage.ApplySegmentAvailability(false, false, recoveryFailed: true);
+        }
+        if (visibilityChanged)
+            WorkspaceHeaderTools.InvalidateMeasure();
+    }
+
+    private void OnStartupVerificationIndicatorClick(object? sender, RoutedEventArgs e)
+    {
+        if (_isClosing) return;
+        StatusSegment? target = _session.Projection.View.State == DesktopSessionState.RecoveryFailed
+            ? StatusSegment.Diagnostics
+            : (StatusSegment?)null;
+        ShowStatus(target);
+    }
 
     private string FormatStatusProgress((int Done, int Total) progress)
     {
@@ -24,6 +84,9 @@ public partial class MainWindow
 
     private void RefreshStatusDisplays()
     {
+        SyncEarlySettingsReadiness();
+        RefreshStartupVerificationIndicator();
+
         if (!_config.ShowTitleBarStatus)
         {
             SetTitleBarStorageProgress(string.Empty);

@@ -93,15 +93,27 @@ public partial class SettingsEditor
         if (id == null || expander.Content is not Control body || expander.GetLogicalParent() is not Panel parent) return null;
         ShortcutEditor? shortcuts = expander.FindLogicalAncestorOfType<ShortcutEditor>();
         // Template parts are not settings; the hidden compatibility switch of the gallery overlay is not one either.
-        Control[] inputs = shortcuts != null ? [] : body.GetSelfAndLogicalDescendants().OfType<Control>()
-            .Where(control => IsSettingInput(control) && control.TemplatedParent == null && (control.IsVisible || control.IsTabStop)).ToArray();
-        TextBlock[] errors = body.GetSelfAndLogicalDescendants().OfType<TextBlock>()
-            .Where(block => block.Classes.Contains("workspace-error") || block.Classes.Contains("error")).ToArray();
+        List<Control> inputs = [];
+        List<TextBlock> errors = [];
+        CollectSlotControls(body, shortcuts != null, inputs, errors);
         return new GroupSlot
         {
             Id = id, Expander = expander, Body = body, Parent = parent, Shortcuts = shortcuts,
-            Inputs = inputs, Errors = errors, Count = shortcuts != null ? CommandCatalog.All.Count() : inputs.Length
+            Inputs = inputs.ToArray(), Errors = errors.ToArray(), Count = shortcuts != null ? CommandCatalog.All.Count() : inputs.Count
         };
+    }
+
+    private static void CollectSlotControls(ILogical node, bool isShortcuts, List<Control> inputs, List<TextBlock> errors)
+    {
+        if (node is Control control)
+        {
+            if (!isShortcuts && IsSettingInput(control) && control.TemplatedParent == null && (control.IsVisible || control.IsTabStop))
+                inputs.Add(control);
+            if (control is TextBlock block && (block.Classes.Contains("workspace-error") || block.Classes.Contains("error")))
+                errors.Add(block);
+        }
+        foreach (ILogical child in node.GetLogicalChildren())
+            CollectSlotControls(child, isShortcuts, inputs, errors);
     }
 
     /// <summary>

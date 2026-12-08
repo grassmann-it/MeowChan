@@ -20,6 +20,8 @@ public partial class SettingsEditor
 {
     private SectionNavigationController? _sectionNavigation;
     private string _selectedCategoryId = "settings.interface";
+    private (string Id, string Title)[] _lastSectionSignature = Array.Empty<(string, string)>();
+    private string? _lastSectionLanguage;
 
     // Pages keep their editors and draft for this editor's entire lifetime.
     private IEnumerable<(string Id, Control Page)> CategoryPages()
@@ -54,6 +56,7 @@ public partial class SettingsEditor
         // A regular category entry is not WV12 Details: leave no stale diff, page or text restriction behind.
         if (id == "settings.workviews" && resetWorkViewOverview) _workViewOverview?.SetDifferenceFilter(null);
         if (changed) SettingsScrollViewer.Offset = default;
+        ApplyActiveCategoryLayoutIfNeeded();
         RefreshModifiedFilterOnCategoryChanged();
     }
 
@@ -247,8 +250,23 @@ public partial class SettingsEditor
         _sectionNavigation.SetSections(sections);
         SettingsSections.Refresh();
         SettingsSections.IsVisible = !SettingsCategories.IsVisible;
-        RefreshCategoryLinks(sections);
-        SearchLanguageRefreshed();
+        string language = MeowChan.Desktop.Localization.Texts.Language;
+        bool signatureChanged = !string.Equals(_lastSectionLanguage, language, StringComparison.Ordinal)
+            || _lastSectionSignature.Length != sections.Count
+            || sections.Where((section, index) => section.Id != _lastSectionSignature[index].Id
+                || !string.Equals(section.Title, _lastSectionSignature[index].Title, StringComparison.Ordinal)).Any();
+        if (signatureChanged || SettingsCategoryLinks.Children.Count != sections.Count)
+        {
+            _lastSectionLanguage = language;
+            _lastSectionSignature = sections.Select(section => (section.Id, section.Title)).ToArray();
+            RefreshCategoryLinks(sections);
+            if (signatureChanged) SearchLanguageRefreshed();
+        }
+        else
+        {
+            foreach (ToggleButton button in SettingsCategoryLinks.Children.OfType<ToggleButton>())
+                button.IsChecked = Equals(button.Tag, _selectedCategoryId);
+        }
 
         // The form starts at the scroll target while focus goes to the heading above the viewport.
         SectionDescriptor PinnedSection(string id, string title, Control heading, Action? open = null) =>

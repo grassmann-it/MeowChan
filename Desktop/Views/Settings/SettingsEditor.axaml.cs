@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -208,38 +209,202 @@ namespace MeowChan
         public event EventHandler? BusyChanged;
         public event EventHandler? Saved;
         public event EventHandler? Cancelled;
-        private bool _isAvailable = true;
+        private bool _canEditDraft = true;
+        private bool _canApplySettings = true;
+        private bool _saveButtonPendingApplied;
+        private readonly Dictionary<Control, IDisposable> _commitGateHandles = new();
+        private readonly Dictionary<string, Grid[]> _categorySettingsRows = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, bool> _appliedCategoryNarrow = new(StringComparer.Ordinal);
+        private double _lastContentWidth = double.NaN;
+        private bool? _lastLayoutNarrow;
         private string? _statusMessage;
         private Action? _returnToWorkspace;
         private string _settingsReturnLabelKey = "quicksettings.reader.return";
 
+        /// <summary>Shell opt-in so early startup keeps drafts editable while commit/apply waits for readiness.</summary>
+        internal Func<bool>? AllowEarlyDraftEditing { get; set; }
+
+        public bool CanEditDraft
+        {
+            get => _canEditDraft;
+            set => ApplyAvailability(value, _canApplySettings);
+        }
+
+        public bool CanApplySettings
+        {
+            get => _canApplySettings;
+            set => ApplyAvailability(_canEditDraft, value);
+        }
+
+        public bool CanCommit => CanApplySettings && !IsBusy;
+
         public bool IsAvailable
         {
-            get => _isAvailable;
-            set
+            get => _canEditDraft && _canApplySettings;
+            set => ApplyAvailability(value || (AllowEarlyDraftEditing?.Invoke() == true), value);
+        }
+
+        internal void SetStartupAvailability(bool canEditDraft, bool canApplySettings, bool? storageRelocationReady = null, bool? pluginsReady = null)
+        {
+            bool storageChanged = storageRelocationReady.HasValue && _downloadStorageReady != storageRelocationReady.Value;
+            if (storageRelocationReady.HasValue) _downloadStorageReady = storageRelocationReady.Value;
+            bool pluginsChanged = pluginsReady.HasValue && _pluginsReady != pluginsReady.Value;
+            if (pluginsReady.HasValue) _pluginsReady = pluginsReady.Value;
+            ApplyAvailability(canEditDraft, canApplySettings);
+            if (_isClosed) return;
+            if (storageChanged) UpdateDownloadStorageAvailability();
+            if (pluginsChanged) OnPluginsReadinessChanged();
+        }
+
+        private void ApplyAvailability(bool canEditDraft, bool canApplySettings)
+        {
+            bool oldAvailable = _canEditDraft && _canApplySettings;
+            bool newAvailable = canEditDraft && canApplySettings;
+            bool draftChanged = _canEditDraft != canEditDraft;
+            bool applyChanged = _canApplySettings != canApplySettings;
+            bool availableChanged = oldAvailable != newAvailable;
+            if (!draftChanged && !applyChanged)
             {
-                SetField(ref _isAvailable, value, nameof(IsAvailable));
-                if (!value)
+                if (!_isClosed) UpdateCommitControlsAvailability();
+                return;
+            }
+            _canEditDraft = canEditDraft;
+            _canApplySettings = canApplySettings;
+            if (draftChanged)
+            {
+                _draftRevision++;
+                RetireSavedStatus();
+                _destinationWait?.Cancel();
+                _destinationStatus = null;
+                if (!canEditDraft)
                 {
                     CloseOpenMenus();
                     _settingsExportCancellation?.Cancel();
                     _settingsImportCancellation?.Cancel();
                 }
-                if (!_isClosed)
+            }
+            if (!_isClosed)
+            {
+                if (draftChanged)
                 {
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanEditDraft)));
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
-                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanForgetReadingPosition)));
-                    RaiseAccentColorEditability();
-                    RaisePersonalAppearanceResetAvailability();
-                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanResetGalleryFrameDirectory)));
-                    UpdateResetControlsAvailability();
-                    UpdateGoToFieldButton();
+                    if (_config != null)
+                    {
+                        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NormalizedDestination)));
+                        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DestinationStatusText)));
+                    }
                 }
+                if (applyChanged)
+                {
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanApplySettings)));
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanCommit)));
+                }
+                if (availableChanged)
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsAvailable)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BusyStatusMessage)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanForgetReadingPosition)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PostFilterRuleLimitHint)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PostFilterRuleLimitHelp)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BooruTabSourcePrefixHint)));
+                RaiseAccentColorEditability();
+                RaisePersonalAppearanceResetAvailability();
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanResetGalleryFrameDirectory)));
+                UpdateResetControlsAvailability();
+                UpdateGoToFieldButton();
+                UpdateCommitControlsAvailability();
             }
         }
-        public bool IsEditable => IsAvailable && !IsBusy;
+
+        private void SetControlCommitGate(Control? control, bool blocked, string? blockedTooltip = null, bool clearTipOnRelease = true)
+        {
+            if (control == null || _isClosed) return;
+            if (blocked)
+            {
+                if (!_commitGateHandles.ContainsKey(control))
+                {
+                    if (control.SetValue(InputElement.IsEnabledProperty, false, BindingPriority.Animation) is { } handle)
+                        _commitGateHandles[control] = handle;
+                }
+                if (blockedTooltip != null)
+                {
+                    ToolTip.SetShowOnDisabled(control, true);
+                    ToolTip.SetTip(control, blockedTooltip);
+                }
+                else if (clearTipOnRelease)
+                {
+                    control.ClearValue(ToolTip.TipProperty);
+                }
+            }
+            else if (_commitGateHandles.Remove(control, out IDisposable? handle))
+            {
+                handle.Dispose();
+                if (clearTipOnRelease)
+                    control.ClearValue(ToolTip.TipProperty);
+            }
+        }
+
+        private void ReleaseAllCommitGates()
+        {
+            foreach (IDisposable handle in _commitGateHandles.Values)
+                handle.Dispose();
+            _commitGateHandles.Clear();
+        }
+
+        private void ApplySaveButtonPendingPresentation()
+        {
+            if (_isClosed) return;
+            bool pendingStartup = CanEditDraft && !CanApplySettings;
+            if (pendingStartup)
+            {
+                _saveButtonPendingApplied = true;
+                string reason = SettingsStatusEarlyCatalog.T("settings.early.savePending");
+                ToolTip.SetShowOnDisabled(SaveSettingsButton, true);
+                ToolTip.SetTip(SaveSettingsButton, reason);
+                AutomationProperties.SetHelpText(SaveSettingsButton, reason);
+            }
+            else if (_saveButtonPendingApplied)
+            {
+                _saveButtonPendingApplied = false;
+                CommandBindings.ApplyLabeled(SaveSettingsButton, "settings.save", SaveLabel, describe: null, wrapLabel: true);
+                if (CommandCatalog.ShortcutTooltipDisplay("settings.save") is null)
+                    SaveSettingsButton.ClearValue(ToolTip.TipProperty);
+                AutomationProperties.SetHelpText(SaveSettingsButton, SettingsSaveHint);
+            }
+        }
+
+        private void UpdateCommitControlsAvailability()
+        {
+            if (_isClosed) return;
+            bool startupPending = CanEditDraft && !CanApplySettings;
+            SetControlCommitGate(SaveSettingsButton, !CanCommit, blockedTooltip: null, clearTipOnRelease: false);
+            ApplySaveButtonPendingPresentation();
+
+            string? pendingReason = startupPending ? SettingsStatusEarlyCatalog.T("settings.early.actionPending") : null;
+            bool actionBlocked = !CanCommit;
+            SetControlCommitGate(ForgetReadingPositionButton, actionBlocked && _forgetReadingPosition != null, pendingReason);
+            SetControlCommitGate(ThemeColorsButton, actionBlocked, pendingReason);
+            SetControlCommitGate(CreateThemeButton, actionBlocked, pendingReason);
+            SetControlCommitGate(ImportThemeButton, actionBlocked, pendingReason);
+            SetControlCommitGate(ImportDesktopThemeButton, actionBlocked, pendingReason);
+            SetControlCommitGate(RemoveThemeButton, actionBlocked, pendingReason);
+            SetControlCommitGate(MascotLightButton, actionBlocked, pendingReason);
+            SetControlCommitGate(MascotDarkButton, actionBlocked, pendingReason);
+            SetControlCommitGate(MascotSingleButton, actionBlocked, pendingReason);
+            SetControlCommitGate(MascotSepiaButton, actionBlocked, pendingReason);
+            SetControlCommitGate(MascotTrayLightButton, actionBlocked, pendingReason);
+            SetControlCommitGate(MascotTrayDarkButton, actionBlocked, pendingReason);
+            SetControlCommitGate(MascotResetButton, actionBlocked, pendingReason);
+            UpdateDownloadStorageAvailability();
+            UpdateMarketplaceAvailability();
+            UpdateMediaFoldersAvailability();
+        }
+
+        public bool IsEditable => CanEditDraft && !IsBusy;
         public string? BusyStatusMessage => IsBusy ? Texts.T("feedback.working")
-            : StatusMessage ?? (HasDraftChangesForStatus() ? Texts.T("settings.unsaved") : null);
+            : StatusMessage ?? (HasDraftChangesForStatus()
+                ? (CanApplySettings ? Texts.T("settings.unsaved") : SettingsStatusEarlyCatalog.T("settings.early.savePending"))
+                : (CanEditDraft && !CanApplySettings ? SettingsStatusEarlyCatalog.T("settings.early.draftBanner") : null));
         public string? StatusMessage
         {
             get => _statusMessage;
@@ -832,7 +997,7 @@ namespace MeowChan
         public string VolumeHelp => Texts.T("settings.unitPercent");
         public string IncreaseNumericValueFormat => Texts.T("settings.increaseValue");
         public string DecreaseNumericValueFormat => Texts.T("settings.decreaseValue");
-        public bool CanForgetReadingPosition => _forgetReadingPosition != null && IsEditable;
+        public bool CanForgetReadingPosition => _forgetReadingPosition != null && CanCommit;
         public bool RememberReadingPosition { get => _rememberReadingPosition; set => SetField(ref _rememberReadingPosition, value, nameof(RememberReadingPosition)); }
         public string SupportedSources => Texts.T("settings.supportedSources");
 
@@ -1049,12 +1214,14 @@ namespace MeowChan
                 {
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BusyStatusMessage)));
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanCommit)));
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanForgetReadingPosition)));
                     RaiseAccentColorEditability();
                     RaisePersonalAppearanceResetAvailability();
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanResetGalleryFrameDirectory)));
                     UpdateResetControlsAvailability();
                     UpdateGoToFieldButton();
+                    UpdateCommitControlsAvailability();
                     BusyChanged?.Invoke(this, EventArgs.Empty);
                 }
             }
@@ -1125,6 +1292,8 @@ namespace MeowChan
         {
             if (!disposing || _isClosed) return;
             _isClosed = true;
+            _searchIndexGeneration++;
+            ReleaseAllCommitGates();
             SettingsConditional.RowAppeared -= OnConditionalRowAppeared;
             _destinationWait?.Cancel();
             _destinationWait?.Dispose();
@@ -1179,7 +1348,7 @@ namespace MeowChan
 
         internal void CancelChanges()
         {
-            if (IsBusy || !IsAvailable || _isClosed) return;
+            if (IsBusy || !CanEditDraft || _isClosed) return;
             using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
             _initialReaderColorScheme = _config.ReaderColorScheme;
             ShortcutsEditor.Load(_config.ShortcutBindings);
@@ -1314,26 +1483,9 @@ namespace MeowChan
                 QueueSectionNavigationFocus(focusOwner, focusOrigin, categories, selectedSection);
             PositionSearchPanelLater();
             bool narrow = width < 700;
-            foreach (Grid row in SettingsContent.GetLogicalDescendants().OfType<Grid>().Where(row => row.Classes.Contains("settings-row")))
-            {
-                Control editor = row.Children[1];
-                // A switch stays at the end of its row, also in a narrow page; every other control goes under the label.
-                bool inline = editor is ToggleSwitch;
-                bool below = narrow && !inline;
-                if (below && row.RowDefinitions.Count < 2)
-                    row.RowDefinitions = new RowDefinitions("Auto,Auto");
-                double editorWidth = 340;
-                row.ColumnDefinitions[1].Width = below ? new GridLength(0) : inline && narrow ? GridLength.Auto : new GridLength(editorWidth);
-                row.RowSpacing = below ? WorkspaceTokens.Space(8) : 0;
-                row.ColumnSpacing = below ? 0 : WorkspaceTokens.Space(narrow ? 12 : 24);
-                Grid.SetColumn(editor, below ? 0 : 1);
-                Grid.SetRow(editor, below ? 1 : 0);
-                row.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
-            }
-            DownloadPathRow.ColumnDefinitions[1].Width = new GridLength(Math.Min(width, 340));
-            DownloadPathRow.RowSpacing = narrow ? WorkspaceTokens.Space(8) : 0;
-            Grid.SetColumnSpan(DownloadPathInput, narrow ? 2 : 1);
-            Grid.SetRow(DownloadPathActions, narrow ? 1 : 0);
+            _lastContentWidth = width;
+            _lastLayoutNarrow = narrow;
+            ApplyCategoryRowLayout(_selectedCategoryId, narrow, width);
             // At least the value column (340), so Discard and Save line up with the editors above; a longer label (German "Entwurf verwerfen")
             // widens both equal columns instead of wrapping inside a fixed 136-dip half (polish 05.12.).
             SettingsFooterActions.MinWidth = Math.Min(width, 340);
@@ -1342,6 +1494,53 @@ namespace MeowChan
             Grid.SetColumnSpan(SettingsFooterActions, narrow ? 2 : 1);
             Grid.SetColumnSpan(SettingsFooter.Children[0], narrow ? 2 : 1);
             RevealErrorAfterLayout();
+        }
+
+        private void ApplyActiveCategoryLayoutIfNeeded()
+        {
+            if (_isClosed || _lastLayoutNarrow is not { } narrow || double.IsNaN(_lastContentWidth)) return;
+            ApplyCategoryRowLayout(_selectedCategoryId, narrow, _lastContentWidth);
+        }
+
+        private void ApplyCategoryRowLayout(string categoryId, bool narrow, double width)
+        {
+            if (!_appliedCategoryNarrow.TryGetValue(categoryId, out bool appliedNarrow) || appliedNarrow != narrow)
+            {
+                Control? page = CategoryPages().FirstOrDefault(item => item.Id == categoryId).Page;
+                if (page != null)
+                {
+                    if (!_categorySettingsRows.TryGetValue(categoryId, out Grid[]? rows))
+                    {
+                        rows = page.GetLogicalDescendants().OfType<Grid>()
+                            .Where(row => row.Classes.Contains("settings-row")).ToArray();
+                        _categorySettingsRows[categoryId] = rows;
+                    }
+                    foreach (Grid row in rows)
+                    {
+                        Control editor = row.Children[1];
+                        // A switch stays at the end of its row, also in a narrow page; every other control goes under the label.
+                        bool inline = editor is ToggleSwitch;
+                        bool below = narrow && !inline;
+                        if (below && row.RowDefinitions.Count < 2)
+                            row.RowDefinitions = new RowDefinitions("Auto,Auto");
+                        double editorWidth = 340;
+                        row.ColumnDefinitions[1].Width = below ? new GridLength(0) : inline && narrow ? GridLength.Auto : new GridLength(editorWidth);
+                        row.RowSpacing = below ? WorkspaceTokens.Space(8) : 0;
+                        row.ColumnSpacing = below ? 0 : WorkspaceTokens.Space(narrow ? 12 : 24);
+                        Grid.SetColumn(editor, below ? 0 : 1);
+                        Grid.SetRow(editor, below ? 1 : 0);
+                        row.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
+                    }
+                    _appliedCategoryNarrow[categoryId] = narrow;
+                }
+            }
+            if (categoryId == "settings.downloads")
+            {
+                DownloadPathRow.ColumnDefinitions[1].Width = new GridLength(Math.Min(width, 340));
+                DownloadPathRow.RowSpacing = narrow ? WorkspaceTokens.Space(8) : 0;
+                Grid.SetColumnSpan(DownloadPathInput, narrow ? 2 : 1);
+                Grid.SetRow(DownloadPathActions, narrow ? 1 : 0);
+            }
         }
 
         private void OnLanguageChanged(object? sender, EventArgs e)
@@ -1453,6 +1652,9 @@ namespace MeowChan
                 RefreshLocalizedMessages();
                 RefreshFieldErrorMessages();
                 ApplyCommandIcons();
+                UpdateCommitControlsAvailability();
+                RefreshBooruAccountsLoadingText();
+                RefreshMediaFoldersNoticeText();
                 RefreshSectionNavigation();
                 RefreshModifiedRowsLanguage();
 
@@ -1488,13 +1690,14 @@ namespace MeowChan
             ApplyFooterButton(SaveSettingsButton, "settings.save", SaveLabel);
         }
 
-        private static void ApplyFooterButton(Button button, string commandId, string visibleLabel)
+        private void ApplyFooterButton(Button button, string commandId, string visibleLabel)
         {
             void Refresh()
             {
                 CommandBindings.ApplyLabeled(button, commandId, visibleLabel, describe: null, wrapLabel: true);
                 // Rule 2.11 / E2: a labelled footer button gets no tooltip that only repeats its label; keep it only when a shortcut adds information.
                 if (CommandCatalog.ShortcutTooltipDisplay(commandId) is null) button.ClearValue(ToolTip.TipProperty);
+                if (ReferenceEquals(button, SaveSettingsButton)) ApplySaveButtonPendingPresentation();
             }
             Refresh();
             CommandBindings.ObservePresentation(button, Refresh);
@@ -1596,7 +1799,7 @@ namespace MeowChan
 
         private void OnCancelButtonClick(object? sender, RoutedEventArgs e)
         {
-            if (IsBusy || !IsAvailable || _isClosed) return;
+            if (IsBusy || !CanEditDraft || _isClosed) return;
             CancelChanges();
             Cancelled?.Invoke(this, EventArgs.Empty);
         }
@@ -1629,7 +1832,7 @@ namespace MeowChan
 
         private async void OnBrowseButtonClick(object? sender, RoutedEventArgs e)
         {
-            if (IsBusy || !IsAvailable || _isClosed)
+            if (IsBusy || !CanEditDraft || _isClosed)
             {
                 return;
             }
@@ -1643,7 +1846,7 @@ namespace MeowChan
             {
                 LocalFolderPickResult result = await LocalFolderPicker.PickAsync(
                     TopLevel.GetTopLevel(this)?.StorageProvider, Texts.T("settings.pickerTitle"));
-                if (_isClosed || !IsAvailable || pickerRevision != _draftRevision) return;
+                if (_isClosed || !CanEditDraft || pickerRevision != _draftRevision) return;
                 restorePickerFocus = true;
                 switch (result.Status)
                 {
@@ -1659,18 +1862,18 @@ namespace MeowChan
             finally
             {
                 IsBusy = false;
-                if (restorePickerFocus && !_isClosed && IsEffectivelyVisible && IsAvailable)
+                if (restorePickerFocus && !_isClosed && IsEffectivelyVisible && CanEditDraft)
                     BrowseButton.Focus();
             }
         }
 
         ShortcutDraftSession IShortcutDraftHost.ShortcutSession => ShortcutsEditor.Session;
-        bool IShortcutDraftHost.IsShortcutCommitBlocked => IsBusy || !IsAvailable || _isClosed;
+        bool IShortcutDraftHost.IsShortcutCommitBlocked => IsBusy || !CanApplySettings || _isClosed;
 
         /// <summary>The shortcuts window's Save: only the bindings, through the same commit path as Save here (KS2).</summary>
         async Task IShortcutDraftHost.CommitShortcutsAsync(ShortcutBindingsSection draft)
         {
-            if (IsBusy || !IsAvailable || _isClosed) throw new InvalidOperationException("The settings are busy or unavailable.");
+            if (IsBusy || !CanApplySettings || _isClosed) throw new InvalidOperationException("The settings are busy or unavailable.");
             IsBusy = true;
             try { await ShortcutBindingsCommit.CommitAsync(_config, draft, _applySettings); }
             finally { IsBusy = false; }
@@ -1678,7 +1881,7 @@ namespace MeowChan
 
         private async void OnSaveButtonClick(object? sender, RoutedEventArgs e)
         {
-            if (IsBusy || !IsAvailable || _isClosed)
+            if (IsBusy || !CanApplySettings || _isClosed)
             {
                 return;
             }
@@ -1857,7 +2060,7 @@ namespace MeowChan
                     if (confirmRoot)
                         candidate.StoredDownloadRoot = candidate.PendingDownloadRootBinding = check.VerifiedRoot;
                 }
-                if (_isClosed || !IsAvailable) return;
+                if (_isClosed || !CanApplySettings) return;
                 if (!await SaveWithDownloadStorageChoiceAsync(candidate)) return;
                 bool readingFilesCleanedUp = _applySettings != null || candidate.RememberReadingPosition
                     || await Task.Run(candidate.TryCleanUpReadingPositionAfterOptOut);
