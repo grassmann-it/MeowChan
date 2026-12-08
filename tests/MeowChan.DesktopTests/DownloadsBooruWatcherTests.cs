@@ -1272,13 +1272,13 @@ public sealed class DownloadsBooruWatcherTests
 
             void AssertCheckBlocked(string reason)
             {
-                ContextMenu menu = OpenBooruWatcherCardMenu(page, watcherId);
-                MenuItem item = WatcherMenuItem(menu, BooruWorkbenchView.MenuCheck);
+                ContextMenu blockedMenu = OpenBooruWatcherCardMenu(page, watcherId);
+                MenuItem item = WatcherMenuItem(blockedMenu, BooruWorkbenchView.MenuCheck);
                 Assert.False(item.IsEffectivelyEnabled);
                 Assert.Equal(reason, AutomationProperties.GetHelpText(item));
                 ContextGestures.Click(item);
                 Assert.DoesNotContain(harness.Watchers.Calls, call => call.StartsWith("check:", StringComparison.Ordinal));
-                menu.Close();
+                blockedMenu.Close();
             }
         }
 

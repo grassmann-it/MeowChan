@@ -138,13 +138,19 @@ public sealed class DownloadsWatcherPolishTests
 
         int pendingIndex = Enumerable.Range(0, findings.ItemCount)
             .Single(index => findings.Items[index] is InspectorKeyedMediaItem { Key.PostId: "181" });
-        Assert.IsType<MediaTilePanel>(findings.ItemsPanelRoot).RestoreAnchor(pendingIndex, 0);
+        findings.ScrollIntoView(findings.ItemCount - 1);
+        ContextGestures.Settle(window);
+        Assert.True(findings.FirstKeyedIndex > pendingIndex + 1);
         BooruPostKey target = BooruPostKey.FromLegacy(source, "180");
         findings.SelectPost(target, focus: true);
         await BooruTestSupport.WaitAsync(() => findings.SelectedPost == target && findings.FirstKeyedIndex > 0
-            && findings.ContainerFromIndex(findings.SelectedIndex) is ListBoxItem { IsFocused: true },
+            && findings.ContainerFromIndex(findings.SelectedIndex) is ListBoxItem { IsFocused: true } focused
+            && PopupContentAssertions.VisibleBounds(focused, window).Height > 0,
             "keyboard focus on post 180 and a viewport away from the top");
         var chosen = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(findings.SelectedIndex));
+        Assert.IsType<MediaTilePanel>(findings.ItemsPanelRoot).RestoreAnchor(pendingIndex, 0);
+        ContextGestures.Settle(window);
+        Assert.Same(chosen, window.FocusManager?.GetFocusedElement());
         var pending = findings.Items.OfType<InspectorKeyedMediaItem>().Single(item => item.Key.PostId == "181");
         var pendingContainer = findings.ContainerFromIndex(Array.IndexOf(findings.Items.OfType<InspectorKeyedMediaItem>().ToArray(), pending));
         Assert.NotNull(pendingContainer);
