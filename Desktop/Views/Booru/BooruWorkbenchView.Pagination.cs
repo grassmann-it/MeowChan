@@ -457,9 +457,11 @@ internal sealed partial class BooruWorkbenchView
         _pageStepper.Reserve(maximum, Texts.T("booru.toolbar.pageTotal", maximum), "/" + maximum);
         string? last = KnownLastPage(view)?.ToString("N0", Texts.Culture);
         string number = view.Page.ToString(Texts.Culture);
-        string pageName = last is null ? Texts.T("booru.toolbar.page", number) : Texts.T("booru.toolbar.pageOf", number, last);
+        string fieldName = Texts.T("booru.nav.pageField");
+        if (_canPage)
+            fieldName += " · " + (last is null ? Texts.T("booru.toolbar.page", number) : Texts.T("booru.toolbar.pageOf", number, last));
         _pageStepper.Present(number, last is null ? null : Texts.T("booru.toolbar.pageTotal", last), last is null ? null : "/" + last,
-            Texts.T("booru.nav.pageField") + " · " + pageName, Texts.T("booru.toolbar.pageNumberHint"));
+            fieldName, _canPage ? Texts.T("booru.toolbar.pageNumberHint") : null);
         bool previous = CanGoToPage(view, -1), next = CanGoToPage(view, 1);
         _pageStepper.First.IsEnabled = previous && view.Page > 1;
         string first = Texts.T("booru.toolbar.firstPage");

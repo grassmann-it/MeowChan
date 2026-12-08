@@ -81,6 +81,9 @@ public sealed class BooruPaginationTests
             TextBlock total = Find<TextBlock>("BooruPageTotal");
             Button first = Find<Button>("BooruFirstPage");
             Assert.True(number.IsEffectivelyVisible && pagerBounds.Contains(Bounds(number)));
+            if (width == 640) Assert.True(stepper.Compact);
+            if (width == 1920) Assert.False(stepper.Compact);
+            Assert.Equal(!stepper.Compact, first.IsEffectivelyVisible);
             if (first.IsEffectivelyVisible) Assert.True(pagerBounds.Contains(Bounds(first)) && !first.IsEnabled);
             Assert.Equal("1", number.Text);
             // An unknown last page leaves the total empty and keeps the next-page arrow active.
@@ -116,7 +119,7 @@ public sealed class BooruPaginationTests
             Layout();
             Assert.Equal(new[] { ("cat", 1), ("cat", 9), ("cat", 8), ("cat", 2) }, harness.Search.Searches);
             Assert.Equal("2", number.Text);
-            if (!first.IsEffectivelyVisible)
+            if (stepper.Compact)
             {
                 number.Text = "1";
                 PressEnter(number);
@@ -593,7 +596,10 @@ public sealed class BooruPaginationTests
             page.View.SetResultView(BooruResultView.Gallery, save: false);
             ContextGestures.Settle(window);
             Assert.Equal("42", page.View.Gallery.CurrentPostId);
-            Assert.False(SidePanelDesignTests.ById<PageStepper>(page, "BooruPageStepper").IsEffectivelyVisible);
+            PageStepper stepper = SidePanelDesignTests.ById<PageStepper>(page, "BooruPageStepper");
+            Assert.False(stepper.IsEffectivelyVisible);
+            Assert.Null(ToolTip.GetTip(stepper.Number));
+            Assert.Null(AutomationProperties.GetHelpText(stepper.Number));
             Assert.False(SidePanelDesignTests.ById<ItemStepper>(page, "BooruItemStepper").IsEffectivelyVisible);
             Assert.True(SidePanelDesignTests.ById<Button>(page, "BooruRefresh").IsEnabled);
             Assert.Empty(harness.Search.Searches);

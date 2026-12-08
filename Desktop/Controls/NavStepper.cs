@@ -181,7 +181,7 @@ internal sealed class PageStepper : NavStepper
         }
     }
 
-    internal void Present(string number, string? total, string? shortTotal, string numberName, string hint)
+    internal void Present(string number, string? total, string? shortTotal, string numberName, string? hint)
     {
         if (_number != number || !_editing || !Number.IsKeyboardFocusWithin)
         {
@@ -248,10 +248,10 @@ internal sealed class PageStepper : NavStepper
 
     private void UpdateHelp()
     {
-        string? help = _error ?? _summary;
-        string? tip = _error ?? (_summary is null ? _hint : _summary + Environment.NewLine + _hint);
+        string? help = _hint is null ? null : _error ?? _summary;
+        string? tip = _hint is null ? null : _error ?? (_summary is null ? _hint : _summary + Environment.NewLine + _hint);
         ToolTip.SetTip(Number, tip);
-        ToolTip.SetTip(ValueRow, _summary);
+        ToolTip.SetTip(ValueRow, _hint is null ? null : _summary);
         AutomationProperties.SetHelpText(Number, help);
     }
 

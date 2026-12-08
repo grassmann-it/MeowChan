@@ -257,7 +257,7 @@ internal sealed partial class BooruWorkbenchView
         string? executed = ExecutedSearchText(view);
         string? details = below && !empty ? BooruText.SearchStatus(view, paused: false) : null;
         string help = string.Join(Environment.NewLine, new[] { details, executed, summary }.OfType<string>());
-        _pageStepper.PresentSummary(help.Length > 0 ? help : null);
+        _pageStepper.PresentSummary(_canPage && help.Length > 0 ? help : null);
     }
 
     /// <summary>"12 hidden by the content rules" and "3 of 20 shown, filter: to download" for the visible results, or null.</summary>
