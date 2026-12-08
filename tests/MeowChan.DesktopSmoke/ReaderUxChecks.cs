@@ -16,7 +16,9 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.WorkViews;
 using Texts = MeowChan.Desktop.Localization.Texts;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
@@ -530,14 +532,19 @@ internal static class ReaderUxChecks
         Ursa.Controls.Pagination pager = page.FindControl<Ursa.Controls.Pagination>("ArchiveResultsPagination")!;
         int? listPage = pager.CurrentPage;
         double? originalSplit = page.ArchiveSplitPreference;
+        ToolbarLayoutSet originalLayouts = ToolbarCustomization.Current;
         try
         {
-            foreach (double width in new[] { 1000d, 270d })
+            foreach (var (width, fromMenu) in new[] { (1000d, true), (270d, true), (1000d, false) })
             {
                 page.ArchiveSplitPreference = width;
+                if (!fromMenu)
+                {
+                    ToolbarLayout layout = new(ToolbarLabels.Text, [], [new("archive.results.gallery", ToolbarPlacement.Bar, true)]);
+                    ToolbarCustomization.Load(originalLayouts.With("ArchiveResultActions", layout).Format());
+                    page.ApplyToolbarLayouts();
+                }
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                Require(ActionToolBar.IsOmitted(resultsGallery) && resultActions.OverflowHost?.Children.Contains(resultsGallery) != true,
-                    $"The {width}-DIP results pane duplicated the gallery action outside the Archive menu.");
 
                 var selected = (ArchiveThreadRow)results.Items[0]!;
                 results.SelectedItem = selected;
@@ -546,13 +553,33 @@ internal static class ReaderUxChecks
                 ScrollViewer scroll = results.Scroll as ScrollViewer
                     ?? throw new InvalidOperationException("The archive results have no scroll viewer.");
                 double listOffset = scroll.Offset.Y;
-                ItemsControl menu = SmokeActionClick.OpenArchiveMenu(page);
-                await Program.WaitUntilAsync(() => SmokeActionClick.IsOpen(menu));
-                MenuItem action = menu.Items.OfType<MenuItem>()
-                    .Single(item => AutomationProperties.GetAutomationId(item) == "gallery.open-results");
-                await Program.WaitUntilAsync(() => GalleryActionIsReachable(action),
-                    () => $"Gallery entry at {width} DIP: bounds={action.Bounds}, root={TopLevel.GetTopLevel(action)}");
-                GalleryViewer viewer = await EnterListGalleryAsync(window, gallery, menu, action, width);
+                ItemsControl? menu = null;
+                GalleryViewer viewer;
+                if (fromMenu)
+                {
+                    Require(ActionToolBar.IsOmitted(resultsGallery) && resultActions.OverflowHost?.Children.Contains(resultsGallery) != true,
+                        $"The {width}-DIP results pane duplicated the gallery action outside the Archive menu.");
+                    ItemsControl archiveMenu = SmokeActionClick.OpenArchiveMenu(page);
+                    menu = archiveMenu;
+                    await Program.WaitUntilAsync(() => SmokeActionClick.IsOpen(archiveMenu));
+                    MenuItem action = archiveMenu.Items.OfType<MenuItem>()
+                        .Single(item => AutomationProperties.GetAutomationId(item) == "gallery.open-results");
+                    await Program.WaitUntilAsync(() => GalleryActionIsReachable(action),
+                        () => $"Gallery entry at {width} DIP: bounds={action.Bounds}, root={TopLevel.GetTopLevel(action)}");
+                    viewer = await EnterListGalleryAsync(window, gallery, archiveMenu, action, width);
+                }
+                else
+                {
+                    await Program.WaitUntilAsync(() => !resultActions.IsInOverflow(resultsGallery)
+                        && resultActions.IsVisualAncestorOf(resultsGallery) && GalleryActionIsReachable(resultsGallery),
+                        () => $"Pinned results gallery at {width} DIP: bounds={resultsGallery.Bounds}, visible={resultsGallery.IsEffectivelyVisible}.");
+                    Require(resultsGallery.Focus(NavigationMethod.Tab) && resultsGallery.IsFocused,
+                        "The pinned results gallery button could not receive focus.");
+                    SmokeActionClick.Execute(resultsGallery);
+                    await Program.WaitUntilAsync(() => gallery is { IsVisible: true, Content: GalleryViewer }
+                        && gallery.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap));
+                    viewer = (GalleryViewer)gallery.Content!;
+                }
                 if (!viewer.CaptureState().ContextOpen) Click(GalleryButton(viewer, "GalleryToggleContext"));
                 await Program.WaitUntilAsync(() => viewer.CaptureState().ContextOpen
                     && viewer.GetGalleryVisualDescendants().OfType<Button>().Any(button => button.Name == "GalleryReadPost"
@@ -572,7 +599,7 @@ internal static class ReaderUxChecks
                     "List-origin gallery close changed the selected result.");
                 Require(Math.Abs(scroll.Offset.Y - listOffset) <= 1,
                     $"List-origin gallery close changed the results scroll position at {width} DIP: {listOffset} → {scroll.Offset.Y}.");
-                Require(!SmokeActionClick.IsOpen(menu), "Returning from the list-origin gallery reopened the Archive menu.");
+                Require(menu == null || !SmokeActionClick.IsOpen(menu), "Returning from the list-origin gallery reopened the Archive menu.");
                 Control? focus = window.FocusManager?.GetFocusedElement() as Control;
                 string focusState = $"type={focus?.GetType().Name}; id={focus?.Name}; bounds={focus?.Bounds}; "
                     + $"visible={focus?.IsEffectivelyVisible}; focusable={focus?.Focusable}; inResults={focus != null && results.IsVisualAncestorOf(focus)}";
@@ -585,10 +612,16 @@ internal static class ReaderUxChecks
                 RawKeyboardInput.Press(window, Key.Down);
                 await Program.WaitUntilAsync(() => results.SelectedItem is ArchiveThreadRow row && row.Summary.Id == next,
                     () => $"Down did not move the restored results selection at {width} DIP.");
-                Console.WriteLine($"SMOKE list-origin round trip: width={width}, Archive menu, focus={focus?.GetType().Name}, preserved search/page/selection and moved to the next result.");
+                Console.WriteLine($"SMOKE list-origin round trip: width={width}, origin={(fromMenu ? "Archive menu" : "results toolbar")}, "
+                    + $"focus={focus?.GetType().Name}, preserved search/page/selection and moved to the next result.");
             }
         }
-        finally { page.ArchiveSplitPreference = originalSplit; }
+        finally
+        {
+            page.ArchiveSplitPreference = originalSplit;
+            ToolbarCustomization.Load(originalLayouts.Format());
+            page.ApplyToolbarLayouts();
+        }
     }
 
     private static async Task<GalleryViewer> EnterListGalleryAsync(Window window, ContentControl gallery,
@@ -792,6 +825,7 @@ internal static class ReaderUxChecks
         var mediaBefore = window.SessionHost.GetFavorites().ToArray();
         var bookmarksBefore = await window.SessionHost.ReadPostBookmarksAsync();
         ResourceId id = page.CurrentThread!.Summary.Id;
+        const string favoriteCommand = "thread.favorite-toggle";
         Button threadMenu = page.FindControl<Button>("ReaderThreadOpen")!;
         ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderToolbar")!;
         bool Marked() => window.SessionHost.GetThreadFavorites().Contains(id);
@@ -809,20 +843,43 @@ internal static class ReaderUxChecks
                 await Program.WaitUntilAsync(() => !Marked());
             }
             Config customized = original.Clone();
-            customized.ShortcutBindings = customized.ShortcutBindings.Set("thread.favorite-toggle",
-                new[] { MeowChan.Desktop.Commands.ShortcutGesture.Parse("Primary+Shift+F9") });
-            long revision = MeowChan.Desktop.Commands.ShortcutService.Revision;
+            customized.ShortcutBindings = customized.ShortcutBindings.Set(favoriteCommand, [ShortcutGesture.Parse("Primary+Shift+F9")]);
+            long revision = ShortcutService.Revision;
             await window.SessionHost.ApplySettingsAsync(customized);
-            await Program.WaitUntilAsync(() => MeowChan.Desktop.Commands.ShortcutService.Revision > revision);
-            Button toolbarOrigin = page.FindControl<Button>("ArchiveOpenGallery")!;
-            KeyModifiers modifiers = (OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control) | KeyModifiers.Shift;
-            for (int attempt = 0; attempt < 2; attempt++)
+            await Program.WaitUntilAsync(() => ShortcutService.Revision > revision);
+            Grid pane = page.FindControl<Grid>("ArchiveReaderPane")!;
+            Button openGallery = page.FindControl<Button>("ArchiveOpenGallery")!;
+            Control? ToolbarAnchor() => bar.IsInOverflow(openGallery) ? bar.More : openGallery;
+            RawInputModifiers modifiers = (OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control) | RawInputModifiers.Shift;
+            KeyEventArgs? delivery = null;
+            void ObserveKeyDown(object? sender, KeyEventArgs args) { if (args.Key == Key.F9) delivery = args; }
+            pane.AddHandler(InputElement.KeyDownEvent, ObserveKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+            try
             {
-                toolbarOrigin.Focus();
-                toolbarOrigin.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F9, KeyModifiers = modifiers });
-                bool expected = attempt == 0;
-                await Program.WaitUntilAsync(() => Marked() == expected);
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    await Program.WaitUntilAsync(() => ToolbarAnchor() is { Focusable: true } anchor
+                        && pane.IsVisualAncestorOf(anchor) && GalleryActionIsReachable(anchor)
+                        && CommandRouter.IsRoutingContextActive(pane, anchor),
+                        () => $"Thread favorite toolbar: anchor={ToolbarAnchor()?.Name}, bounds={ToolbarAnchor()?.Bounds}, "
+                            + $"visible={ToolbarAnchor()?.IsEffectivelyVisible}, overflow={bar.IsInOverflow(openGallery)}, active={window.IsActive}, "
+                            + $"popup={CommandRouter.HasOpenPopup(window)}.");
+                    Control toolbarOrigin = ToolbarAnchor()!;
+                    Require(toolbarOrigin.Focus(NavigationMethod.Tab) && ReferenceEquals(window.FocusManager?.GetFocusedElement(), toolbarOrigin),
+                        $"The thread favorite shortcut anchor {toolbarOrigin.Name} did not receive focus.");
+                    delivery = null;
+                    RawKeyboardInput.Press(window, Key.F9, modifiers);
+                    string state = $"anchor={toolbarOrigin.Name}, bounds={toolbarOrigin.Bounds}, deliveredTo={(delivery?.Source as Control)?.Name}, "
+                        + $"modifiers={delivery?.KeyModifiers}, handled={delivery?.Handled}, binding={ShortcutService.Current.Display(favoriteCommand)}";
+                    Require(delivery != null && ReferenceEquals(delivery.Source, toolbarOrigin) && delivery.Handled,
+                        "The reader did not handle the remapped favorite key from its focused toolbar anchor. " + state);
+                    bool expected = attempt == 0;
+                    await Program.WaitUntilAsync(() => Marked() == expected,
+                        () => $"Thread {id}: expected marked={expected}, actual={Marked()}. {state}.");
+                    Console.WriteLine($"SMOKE thread favorite shortcut: thread={id}, marked={Marked()}, {state}.");
+                }
             }
+            finally { pane.RemoveHandler(InputElement.KeyDownEvent, ObserveKeyDown); }
             var bookmarksAfter = await window.SessionHost.ReadPostBookmarksAsync();
             Require(mediaBefore.SequenceEqual(window.SessionHost.GetFavorites()) && bookmarksBefore.Revision == bookmarksAfter.Revision
                 && bookmarksBefore.Bookmarks.SequenceEqual(bookmarksAfter.Bookmarks),
@@ -833,9 +890,9 @@ internal static class ReaderUxChecks
         {
             await SmokeCleanup.RunAsync(failureBeforeCleanup, async () =>
             {
-                long restoreRevision = MeowChan.Desktop.Commands.ShortcutService.Revision;
+                long restoreRevision = ShortcutService.Revision;
                 await window.SessionHost.ApplySettingsAsync(original);
-                await Program.WaitUntilAsync(() => MeowChan.Desktop.Commands.ShortcutService.Revision > restoreRevision);
+                await Program.WaitUntilAsync(() => ShortcutService.Revision > restoreRevision);
                 Texts.SetLanguage(originalLanguage);
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in ReaderUxChecks: " + exception));
@@ -859,7 +916,7 @@ internal static class ReaderUxChecks
             }
             await Program.WaitUntilAsync(() => SmokeActionClick.IsOpen(menu));
             MenuItem entry = menu.Items.OfType<MenuItem>()
-                .Single(item => AutomationProperties.GetAutomationId(item) == "thread.favorite-toggle");
+                .Single(item => AutomationProperties.GetAutomationId(item) == favoriteCommand);
             string label = Texts.T(labelKey);
             Require(Equals(entry.Header, label) && AutomationProperties.GetName(entry) == label && entry.IsEffectivelyEnabled,
                 $"The Thread menu favorite entry must offer '{label}' in {Texts.Language}.");
@@ -1324,10 +1381,20 @@ internal static class ReaderUxChecks
         Click(GalleryButton(viewer, "GalleryFit"));
         await ResizeGalleryAsync(new Size(2200, 1500), "bounded maximum fit");
         Require(MatchesFit(), "Fit did not follow the enlarged viewport.");
-        Click(GalleryButton(viewer, "GalleryActual"));
-        await Program.WaitUntilAsync(() => viewer.CaptureState().PhysicalZoom == 1
-            && viewer.GetGalleryVisualDescendants().OfType<Image>().Any(image => image.Name == "GalleryImage"
-            && image.Source is Bitmap bitmap && bitmap.PixelSize.Width == 1800));
+        Button actual = GalleryButton(viewer, "GalleryActual");
+        IEnumerable<Bitmap> GalleryBitmaps() => viewer.GetGalleryVisualDescendants().OfType<Image>()
+            .Where(image => image.Name == "GalleryImage").Select(image => image.Source).OfType<Bitmap>();
+        string ActualSizeState() => $"post={viewer.CaptureState().PostId}, physicalZoom={viewer.CaptureState().PhysicalZoom}, "
+            + $"renderScaling={TopLevel.GetTopLevel(viewer)?.RenderScaling}, bitmapPixels=[{string.Join(", ", GalleryBitmaps().Select(bitmap => bitmap.PixelSize))}], "
+            + $"viewport={viewport.Bounds.Size}, actualVisible={actual.IsEffectivelyVisible}, actualEnabled={actual.IsEffectivelyEnabled}.";
+        Console.WriteLine("SMOKE gallery zoom before Original size: " + ActualSizeState());
+        Click(actual);
+        try
+        {
+            await Program.WaitUntilAsync(() => viewer.CaptureState().PhysicalZoom == 1
+                && GalleryBitmaps().Any(bitmap => bitmap.PixelSize.Width == 1800), ActualSizeState);
+        }
+        finally { Console.WriteLine("SMOKE gallery zoom after Original size: " + ActualSizeState()); }
         Click(GalleryButton(viewer, "GalleryFit"));
         await ResizeGalleryAsync(originalSize, "original viewport restored");
         window.Position = originalPosition;

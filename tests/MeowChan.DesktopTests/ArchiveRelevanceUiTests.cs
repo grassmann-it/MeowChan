@@ -97,9 +97,10 @@ public sealed class ArchiveRelevanceUiTests : IDisposable
     {
         string xaml = File.ReadAllText(Path("Desktop/Views/Archive/ArchivePage.axaml"));
         // The list's item template: header first, then the thread row; the header is no item, takes no focus and swallows clicks.
-        Match list = Regex.Match(xaml, "<ListBox x:Name=\"ArchiveThreads\".*?</ListBox>", RegexOptions.Singleline);
+        Match list = Regex.Match(xaml, "<controls:MountedListBox x:Name=\"ArchiveThreads\".*?</controls:MountedListBox>", RegexOptions.Singleline);
         Assert.True(list.Success);
         Match template = Regex.Match(list.Value, "<ListBox.ItemTemplate>.*?</ListBox.ItemTemplate>", RegexOptions.Singleline);
+        Assert.True(template.Success);
         Assert.Contains("IsVisible=\"{Binding HasMatchGroupHeader}\"", template.Value);
         Assert.Contains("PointerPressed=\"OnArchiveMatchGroupHeaderPressed\"", template.Value);
         Assert.Contains("DoubleTapped=\"OnArchiveMatchGroupHeaderTapped\"", template.Value);
