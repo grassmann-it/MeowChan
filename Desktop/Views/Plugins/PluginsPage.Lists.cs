@@ -182,7 +182,7 @@ public partial class PluginsPage
         return new(GroupId(entry), actionEntry.Key, group, view.Name,
             string.Join(' ', members.SelectMany(member => new[] { member.Name, member.PluginId, member.Key, member.LoaderPath })
                 .Concat(sites.SelectMany(source => new[] { source.Name, source.SourceId, source.BaseUri.AbsoluteUri }.Concat(source.HttpHosts.Select(host => host.Host))))),
-            status ?? (view.HasExperimentalSources ? Texts.T("sources.maturity.experimental") : string.Empty),
+            status ?? SourceWording.PluginRowStatusText(view.SourceClassifications),
             view.Availability == PluginAvailability.Active, problem, sites.Any(site => site.Account?.Access == BooruAccountAccess.Required),
             entry.Activation?.Enabled, entry.Activation == null ? Texts.T("plugins.reason.noActivation") : null,
             Details: statusDetails ?? (warnings.Length > 0 ? string.Join(" · ", new[] { activation }.Concat(warnings)) : null),

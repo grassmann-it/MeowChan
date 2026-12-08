@@ -55,10 +55,31 @@ internal static class SourceListRows
                 PluginCatalogEntry entry = group.OrderBy(entry => entry.CandidateId != null && entry.CandidateId == entry.Activation?.Active?.CandidateId ? 0
                         : entry.CandidateId != null && entry.CandidateId == entry.Activation?.StartupCandidateId ? 1 : 2)
                     .ThenBy(entry => entry.Key, StringComparer.Ordinal).First();
-                PluginDescription description = entry.Activation?.Active?.Description ?? entry.Description!;
-                return (Entry: entry, Description: description);
+                PluginDescription description;
+                string? executionRevision;
+                string? candidateId;
+                string? candidatePath;
+                if (entry.Activation?.Active is { } activeRelease)
+                {
+                    description = activeRelease.Description;
+                    executionRevision = activeRelease.ExecutionRevision;
+                    candidateId = activeRelease.CandidateId;
+                    candidatePath = entry.Candidate is { } activeCandidate && activeCandidate.CandidateId == activeRelease.CandidateId
+                        ? activeCandidate.CandidatePath : null;
+                }
+                else
+                {
+                    description = entry.Description!;
+                    bool presentCandidate = entry.Candidate is { IsPresent: true, Problem: null, Description: not null, Artifact: not null };
+                    executionRevision = presentCandidate ? entry.Candidate!.Artifact!.ExecutionRevision : null;
+                    candidateId = presentCandidate ? entry.Candidate!.CandidateId : null;
+                    candidatePath = presentCandidate ? entry.Candidate!.CandidatePath : null;
+                }
+                return (Entry: entry, Description: description, ExecutionRevision: executionRevision,
+                    CandidateId: candidateId, CandidatePath: candidatePath);
             })
-            .SelectMany(item => item.Description.Sources.Select(source => (item.Entry, item.Description, Source: source))).ToArray();
+            .SelectMany(item => item.Description.Sources.Select(source => (item.Entry, item.Description,
+                item.ExecutionRevision, item.CandidateId, item.CandidatePath, Source: source))).ToArray();
         var bySource = described.ToLookup(item => item.Source.SourceId, StringComparer.Ordinal);
         var result = new List<SourceListRow>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -79,7 +100,8 @@ internal static class SourceListRows
         {
             if (!seen.Add(group.Key)) continue;
             var matches = group.ToArray();
-            var (entry, pluginDescription, source) = matches.OrderBy(item => item.Entry.PluginId, StringComparer.Ordinal)
+            var (entry, pluginDescription, executionRevision, candidateId, candidatePath, source) = matches
+                .OrderBy(item => item.Entry.PluginId, StringComparer.Ordinal)
                 .ThenBy(item => item.Entry.Key, StringComparer.Ordinal).First();
             var descriptor = new ProviderDescriptor(source.SourceId, source.Name, source.BaseUri,
                 Capabilities(source.Capabilities), source.HttpHosts.Select(host => host.Host).ToArray(), pluginDescription.PluginVersion, false);
@@ -91,9 +113,13 @@ internal static class SourceListRows
             string summary = !active ? "sources.inactiveHint"
                 : source.Capabilities.HasFlag(SourceCapabilities.ThreadRead) || !supportsBooruWatchers
                     ? "sources.noObservation" : "sources.booruWatchHint";
+            SourceWordingClassification? classification = matches.Length == 1
+                ? SourceWordingEvidence.DisplayClassifications(pluginDescription, executionRevision, candidateId, candidatePath)
+                    .FirstOrDefault(item => item.SourceId == source.SourceId)
+                : SourceWording.Classify(pluginDescription, source);
             var row = new SourceRow(descriptor, Desktop.Localization.Texts.T(summary),
                 Array.Empty<SourceWatchRow>())
-            { Classification = SourceWordingEvidence.DisplayClassifications(pluginDescription, null).FirstOrDefault(item => item.SourceId == source.SourceId) };
+            { Classification = classification };
             // Keep the source visible even if several plugins self-declare its ID, but never attach arbitrary plugin actions.
             result.Add(new(row, matches.Length == 1 ? entry : null, active)
             {

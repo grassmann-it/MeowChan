@@ -149,7 +149,7 @@ public partial class SourcesPage : UserControl
         string activationText = Texts.T(row.IsActive ? "plugins.list.filter.Active" : "plugins.list.filter.Inactive");
         return new(row.Id, row.Id, group, row.Name,
             string.Join(' ', new[] { row.Id, row.Name, row.Address, entry?.Name, entry?.PluginId }.Concat(row.Descriptor.SupportedHosts)),
-            status ?? (row.Classification?.Maturity == SourceWordingMaturity.Experimental ? Texts.T("sources.maturity.experimental") : string.Empty),
+            status ?? SourceWording.RowStatusText(row.Classification),
             row.IsActive, problem, row.AccountAccess == BooruAccountAccess.Required, enabled, help,
             Details: details ?? (warning != null ? activationText + " · " + warning.ChipText : null),
             Warning: problem, Dirty: dirty, CanToggle: entry != null || row.Ambiguous, Repair: repair);
@@ -308,14 +308,13 @@ public partial class SourcesPage : UserControl
     {
         SourceMediaIntegrityPolicyView? policy = row.MediaIntegrityPolicy;
         TextBlock classificationText = this.FindControl<TextBlock>("SourceExperimental")!;
-        // The meta line is always complete; the sentence below explains "Experimental" and is there only for it.
+        // The meta line is always complete; the note below explains Beta and Experimental sources only.
         TextBlock metaText = this.FindControl<TextBlock>("SourceMeta")!;
         metaText.Text = SourceWording.DescribeMeta(row.Badges);
         if (row.Ambiguous) metaText.Text += " · " + Texts.T("plugins.list.ambiguous");
         AutomationProperties.SetName(metaText, metaText.Text);
-        bool experimental = row.Classification?.Maturity == SourceWordingMaturity.Experimental;
-        string classification = experimental ? Texts.T("sources.experimentalNote") : string.Empty;
-        classificationText.IsVisible = experimental;
+        string classification = SourceWording.DetailNote(row.Classification);
+        classificationText.IsVisible = classification.Length > 0;
         classificationText.Text = classification;
         AutomationProperties.SetName(classificationText, classification);
         this.FindControl<StackPanel>("SourceMediaIntegrityPanel")!.IsVisible = policy != null

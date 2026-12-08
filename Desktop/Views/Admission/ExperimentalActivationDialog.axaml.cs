@@ -8,6 +8,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Plugins;
 
 namespace MeowChan;
 
@@ -17,6 +18,7 @@ public partial class ExperimentalActivationDialog : Window
 {
     private readonly ExperimentalSourceActivationTarget _original;
     private readonly Func<ExperimentalSourceActivationTarget, Task<ExperimentalSourceActivationResult>> _activate;
+    private readonly SourceWordingMaturity _maturity;
     private ExperimentalSourceActivationTarget? _next;
     private ExperimentalSourceActivationResult? _failure;
     private string? _unexpectedError;
@@ -25,9 +27,12 @@ public partial class ExperimentalActivationDialog : Window
     private T C<T>(string name) where T : Control => this.FindControl<T>(name)!;
 
     internal ExperimentalActivationDialog(ExperimentalSourceActivationTarget target,
-        Func<ExperimentalSourceActivationTarget, Task<ExperimentalSourceActivationResult>> activate)
+        Func<ExperimentalSourceActivationTarget, Task<ExperimentalSourceActivationResult>> activate,
+        SourceWordingMaturity? maturity = null)
     {
         _original = _next = target; _activate = activate;
+        _maturity = maturity ?? SourceWordingEvidence.ResolveDeliveredMaturity(
+            target.PluginOwnerId, target.SourceId, target.ExecutionRevision, target.AssemblySha256, target.CandidateId);
         AvaloniaXamlLoader.Load(this);
         // Modals plan MD3: a modal dialog on the M step (size, centring, screen fit, no taskbar entry, no minimize).
         // The height follows the content: a short question must not open with 350 dip of empty space.
@@ -78,8 +83,9 @@ public partial class ExperimentalActivationDialog : Window
 
     private void Localize()
     {
-        Title = Texts.T("activation.title", _original.SourceName);
-        C<TextBlock>("ActivationExplanation").Text = Texts.T(_original.RequestsMismatchPermission ? "activation.explanation" : "activation.strictExplanation", _original.SourceName);
+        Title = SourceWording.ActivationTitle(_maturity, _original.SourceName);
+        C<TextBlock>("ActivationExplanation").Text = SourceWording.ActivationExplanation(
+            _maturity, _original.RequestsMismatchPermission, _original.SourceName);
         C<TextBlock>("ActivationScope").Text = Texts.T(_original.RequestsMismatchPermission ? "activation.scope" : "activation.strictScope", _original.SourceId, _original.PluginOwnerId);
         string cancel = Texts.T(_failure != null || _unexpectedError != null ? "activation.close" : "wizard.cancel");
         C<Button>("ActivationCancel").Content = cancel;
