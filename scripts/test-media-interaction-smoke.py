@@ -118,6 +118,55 @@ def validate_trace(trace: dict, binding: dict) -> list[str]:
     return errors
 
 
+def retired_gesture_progress(trace: dict) -> dict:
+    """Report what was observed after the timeline drag began, including failure cleanup."""
+    progress = {"lastTransition": None, "navigationAttempts": [], "release": None, "samples": {}}
+    drag_started = False
+    video_b_selected = False
+    for event in trace.get("events", []):
+        if event.get("stage") != "retired-gesture-transition":
+            continue
+        kind, data = event.get("kind"), event.get("data", {})
+        post = data.get("post")
+        observed = {"ms": event.get("ms"), "post": post}
+        transition = None
+        if kind == "inject" and data.get("action") == "native-thumb-drag":
+            drag_started = True
+        if not drag_started:
+            continue
+        if kind == "pointer-PointerPressed" and post == "2000":
+            transition = "press-on-a"
+        elif kind == "sample" and data.get("label") == "native-drag-held" and post == "2000":
+            transition = "drag-on-a"
+        elif kind == "inject" and data.get("action") == "custom-next":
+            progress["navigationAttempts"].append({
+                "ms": event.get("ms"), "from": data.get("actualPost"), "to": data.get("expectedPost"),
+                "f8": [],
+            })
+        elif kind in {"key-tunnel", "key-bubble"} and data.get("key") == "F8" and progress["navigationAttempts"]:
+            routing = data.get("routing", {})
+            progress["navigationAttempts"][-1]["f8"].append({
+                **observed, "route": kind, "handled": data.get("Handled"), "sourceTop": routing.get("sourceTop"),
+                "hostActive": routing.get("IsActive"), "ownedWindows": routing.get("ownedWindows"),
+            })
+        elif kind == "selection" and post in {"2001", "2002"}:
+            video_b_selected = post == "2002"
+            transition = "video-b-selected" if video_b_selected else "image-selected"
+        elif kind == "pointer-PointerReleased" and progress["release"] is None:
+            progress["release"] = {**observed, "afterVideoB": video_b_selected}
+            if video_b_selected:
+                transition = "release"
+        elif kind == "sample" and post == "2002":
+            label = data.get("label")
+            if label in {"successor-ready", "successor-settled"}:
+                evidence = data.get("evidence", {})
+                progress["samples"][label] = {**observed, "time": evidence.get("Time"), "state": evidence.get("State")}
+                transition = label
+        if transition:
+            progress["lastTransition"] = {"name": transition, **observed}
+    return progress
+
+
 def main(argv=None) -> int:
     args = parse_args(argv)
     output = args.output.resolve()
@@ -157,6 +206,8 @@ def main(argv=None) -> int:
         # Only the stock runner creates the display/WM/DBus/profile and cleans its process group.
         result["runner_exit_code"] = subprocess.run(command, env=environment, check=False).returncode
         trace = json.loads((output / "interaction.json").read_text())
+        if binding["platform"] == "win32":
+            result["retiredGesture"] = retired_gesture_progress(trace)
         errors = validate_trace(trace, binding)
         runner = json.loads((output / "desktop/results.json").read_text())
         if result["runner_exit_code"] != 0 or not runner.get("results") or not all(r.get("passed") for r in runner["results"]):
