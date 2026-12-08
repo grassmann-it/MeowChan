@@ -56,7 +56,7 @@ public partial class SettingsEditor
     public string AccentColorContrast => _accentContrast;
     public bool HasAccentColorContrast => _accentContrast.Length > 0;
     public string AccentColorButtonName => Texts.T("settings.accentColor.choose", AccentTargetName(), _accentHex);
-    public bool CanEditAccentColor => IsEditable && !IsSelectedThemeFixed;
+    public bool CanEditAccentColor => CanCommit && !IsSelectedThemeFixed;
     public bool CanResetAccentColor => CanEditAccentColor && _accentIsCustom;
     public string ThemeColorsLabel => Texts.T("settings.themeColors.label");
     public string ThemeColorsHint => Texts.T(HasSelectedUserTheme ? UserThemeText + "editHint" : "settings.themeColors.hint");
@@ -99,10 +99,10 @@ public partial class SettingsEditor
     }
 
     internal ThemeColorsDialog? ThemeColorsWindow => _themeColorsDialog;
-    internal Flyout? AccentColorFlyout => _accentFlyout;
-    internal ThemeColorPicker? AccentColorPicker => _accentPicker;
-    internal Button? AccentColorApplyButton => _accentFlyoutApply;
-    internal TextBlock? AccentColorStatusText => _accentFlyoutStatus;
+    internal Flyout? AccentColorFlyout { get { EnsureAccentColorPicker(); return _accentFlyout; } }
+    internal ThemeColorPicker? AccentColorPicker { get { EnsureAccentColorPicker(); return _accentPicker; } }
+    internal Button? AccentColorApplyButton { get { EnsureAccentColorPicker(); return _accentFlyoutApply; } }
+    internal TextBlock? AccentColorStatusText { get { EnsureAccentColorPicker(); return _accentFlyoutStatus; } }
 
 
     private void RefreshThemeChoices(string preference)
@@ -150,6 +150,23 @@ public partial class SettingsEditor
 
     private void InitializeAccentColorPicker()
     {
+        AccentColorPickerButton.Click += OnAccentColorPickerButtonClick;
+        ThemeRuntime.FollowApplied(this, () =>
+        {
+            if (!_isClosed) RefreshAccentColorDisplay();
+        });
+        RefreshAccentColorDisplay();
+    }
+
+    private void OnAccentColorPickerButtonClick(object? sender, RoutedEventArgs e)
+    {
+        if (_isClosed || !CanEditAccentColor) return;
+        EnsureAccentColorPicker();
+    }
+
+    private void EnsureAccentColorPicker()
+    {
+        if (_accentFlyout != null || _isClosed) return;
         _accentPicker = new ThemeColorPicker { ShowDoneButton = false };
         _accentFlyoutStatus = new TextBlock
         {
@@ -242,10 +259,6 @@ public partial class SettingsEditor
             if (!_isClosed && AccentColorPickerButton.IsEffectivelyVisible) AccentColorPickerButton.Focus();
         };
         AccentColorPickerButton.Flyout = _accentFlyout;
-        ThemeRuntime.FollowApplied(this, () =>
-        {
-            if (!_isClosed) RefreshAccentColorDisplay();
-        });
         RefreshAccentColorDisplay();
     }
 
@@ -575,7 +588,7 @@ public partial class SettingsEditor
             bool dark = Application.Current?.PlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark;
             var entries = await PickThemeFileAsync(cancellation => Task.Run(() =>
                 DesktopThemeDiscovery.DiscoverCurrentAsync(dark, cancellation), cancellation));
-            if (_isClosed || !IsEditable) return;
+            if (_isClosed || !CanCommit) return;
             if (entries.Count == 0)
             {
                 await ShowThemeImportNoticeAsync(owner, "importDesktopEmpty", "NoDesktopThemes");
@@ -583,7 +596,7 @@ public partial class SettingsEditor
             }
 
             var entry = await ChooseDesktopThemeAsync(owner, entries);
-            if (entry == null || _isClosed || !IsEditable) return;
+            if (entry == null || _isClosed || !CanCommit) return;
             int limit = _config.GtkCssImportLimitKiB;
             ThemeFileData file = await PickThemeFileAsync(cancellation => Task.Run(() =>
                 DesktopThemeDiscovery.ReadAsync(entry, limit, cancellation), cancellation));
@@ -645,7 +658,7 @@ public partial class SettingsEditor
 
     internal async Task ReviewImportedThemeAsync(Window owner, ThemeFileData file)
     {
-        if (_isClosed || !IsEditable) return;
+        if (_isClosed || !CanCommit) return;
         if (file.Origin != null)
             file = ExternalThemeContrast.Fit(file, BuiltInPalette(file.BaseTheme));
         IReadOnlyList<ThemeTokenDiagnostic> notices = file.Diagnostics;
@@ -676,7 +689,7 @@ public partial class SettingsEditor
     {
         try
         {
-            if (GetThemeDialogOwner() is not { } owner || SelectedUserTheme is not { } theme) return;
+            if (GetThemeDialogOwner(requiresCommit: false) is not { } owner || SelectedUserTheme is not { } theme) return;
             bool exported;
             if (asPack)
             {
@@ -730,7 +743,7 @@ public partial class SettingsEditor
             string label = Texts.T(UserThemeText + "removeConfirm");
             bool confirmed = await DialogPrompt.ConfirmAsync(owner, label, Texts.T(UserThemeText + "removeQuestion", theme.Name),
                 label, Texts.T("action.cancel"), automationId: "RemoveUserTheme");
-            if (!confirmed || _isClosed || !IsEditable) return;
+            if (!confirmed || _isClosed || !CanCommit) return;
             Config candidate = _config.Clone();
             if (candidate.Theme == theme.Preference)
                 candidate.Theme = UserThemeBase(theme) == ThemeTokenTheme.Dark ? ThemePreference.Dark : ThemePreference.Light;
@@ -745,10 +758,11 @@ public partial class SettingsEditor
         }
     }
 
-    private Window? GetThemeDialogOwner()
+    private Window? GetThemeDialogOwner(bool requiresCommit = true)
     {
         if (_themeColorsDialog is { } open) { open.Activate(); return null; }
-        return IsEditable && !_isClosed ? TopLevel.GetTopLevel(this) as Window : null;
+        bool allowed = requiresCommit ? CanCommit : IsEditable;
+        return allowed && !_isClosed ? TopLevel.GetTopLevel(this) as Window : null;
     }
 
     private ThemeTokenTheme SelectedBase(Window? owner) => (SelectedTheme?.Value ?? _config.Theme) switch
@@ -934,7 +948,7 @@ public partial class SettingsEditor
 
     private void EnsureThemeCanBeSaved()
     {
-        if (!IsEditable || _isClosed) throw new InvalidOperationException("The settings are busy or unavailable.");
+        if (!CanCommit || _isClosed) throw new InvalidOperationException("The settings are busy or unavailable.");
     }
 
     private Task CommitUserThemeSettingsAsync(Config candidate) => CommitNamedThemeAsync(candidate, null);

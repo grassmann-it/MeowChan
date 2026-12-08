@@ -131,7 +131,7 @@ public partial class SettingsEditor
 
     private async Task<MascotStore.MascotPick?> PickMascotAsync()
     {
-        if (IsBusy || !IsEditable || _isClosed) return null;
+        if (!CanCommit || _isClosed) return null;
         if (TopLevel.GetTopLevel(this) is not Window owner) return null;
         using AsyncCancellationLink cancellation = new();
         _cancelMascotPicker = cancellation.RequestCancellation;
@@ -158,7 +158,7 @@ public partial class SettingsEditor
 
     private async Task StoreMascotAsync(MascotSlot? slot, MascotStore.MascotPick pick)
     {
-        if (_isClosed || !IsEditable) return;
+        if (_isClosed || !CanCommit) return;
         string license = MascotLicense.Trim();
         try
         {
@@ -216,7 +216,7 @@ public partial class SettingsEditor
 
     private async void OnMascotResetClick(object? sender, RoutedEventArgs e)
     {
-        if (IsBusy || !IsEditable || _isClosed) return;
+        if (!CanCommit || _isClosed) return;
         try
         {
             MascotStore.Reset();
@@ -253,7 +253,7 @@ public partial class SettingsEditor
     /// <summary>An import or a reset persists at once, like the theme dialog: its candidate leaves every other draft untouched.</summary>
     private async Task CommitMascotSettingsAsync(Config candidate)
     {
-        if (!IsEditable || _isClosed) throw new InvalidOperationException("The settings are busy or unavailable.");
+        if (!CanCommit || _isClosed) throw new InvalidOperationException("The settings are busy or unavailable.");
         IsBusy = true;
         try
         {

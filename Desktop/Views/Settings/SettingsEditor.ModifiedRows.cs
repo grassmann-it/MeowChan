@@ -36,6 +36,7 @@ public partial class SettingsEditor
         public TextBlock? BadgeText;
         public Button? ResetButton;
         public bool IsModified;
+        public required bool FeatureEnabled;
     }
 
     private sealed class ModifiedRefreshBatchScope(SettingsEditor owner) : IDisposable
@@ -71,31 +72,55 @@ public partial class SettingsEditor
     internal bool IsModifiedFilterActive => _modifiedOnlyToggle?.IsChecked == true;
     internal int ModifiedSettingsCount => _modifiedCount;
 
+    private readonly record struct IndexedInputMeta(Control Input, Border? DividerRow, StackPanel? WideRow, bool FeatureEnabled);
+
+    private void CollectModifiedRowInputs(ILogical node, Border? dividerRow, StackPanel? wideRow, bool underLocalTagger, bool underMarketplace,
+        Dictionary<string, IndexedInputMeta> inputsByName, Dictionary<Border, StackPanel> dividerLabelHosts)
+    {
+        if (node is Control control)
+        {
+            if (ReferenceEquals(control, SettingsLocalTaggerLimits)) underLocalTagger = true;
+            if (ReferenceEquals(control, MarketplaceSettingsRow)) underMarketplace = true;
+            if (control is Border border && border.Classes.Contains(SettingsRowFactory.DividerClass))
+                dividerRow = border;
+            else if (control is StackPanel panel)
+            {
+                if (dividerRow != null && panel.Classes.Contains(SettingsRowFactory.LabelClass))
+                    dividerLabelHosts.TryAdd(dividerRow, panel);
+                if (panel.Classes.Contains("settings-wide"))
+                    wideRow = panel;
+            }
+            if (!string.IsNullOrEmpty(control.Name) && IsSettingInput(control))
+            {
+                bool featureEnabled = (_localTaggerEnabled || !underLocalTagger) && (_marketplaceEnabled || !underMarketplace);
+                inputsByName.TryAdd(control.Name, new IndexedInputMeta(control, dividerRow, wideRow, featureEnabled));
+            }
+        }
+        foreach (ILogical child in node.GetLogicalChildren())
+            CollectModifiedRowInputs(child, dividerRow, wideRow, underLocalTagger, underMarketplace, inputsByName, dividerLabelHosts);
+    }
+
     private void InitializeModifiedRows()
     {
-        Dictionary<string, Control> inputsByName = new(StringComparer.Ordinal);
+        Dictionary<string, IndexedInputMeta> inputsByName = new(StringComparer.Ordinal);
+        Dictionary<Border, StackPanel> dividerLabelHosts = new();
         foreach ((string id, Control page) in CategoryPages())
         {
             if (id == "settings.workviews" || page is ShortcutEditor) continue;
-            foreach (Control control in page.GetSelfAndLogicalDescendants().OfType<Control>())
-                if (!string.IsNullOrEmpty(control.Name) && IsSettingInput(control))
-                    inputsByName.TryAdd(control.Name, control);
+            CollectModifiedRowInputs(page, null, null, underLocalTagger: false, underMarketplace: false, inputsByName, dividerLabelHosts);
         }
 
         foreach (DefaultSetting setting in DefaultSettings().Values)
         {
-            if (!inputsByName.TryGetValue(setting.Input, out Control? input)) continue;
-            Control? row = input.GetLogicalAncestors().OfType<Border>()
-                .FirstOrDefault(border => border.Classes.Contains(SettingsRowFactory.DividerClass));
+            if (!inputsByName.TryGetValue(setting.Input, out IndexedInputMeta meta)) continue;
+            Control? row = meta.DividerRow;
             StackPanel? labelHost = null;
             bool insertAfterFieldLabel = false;
-            if (row != null)
+            if (meta.DividerRow != null)
             {
-                labelHost = row.GetLogicalDescendants().OfType<StackPanel>()
-                    .FirstOrDefault(panel => panel.Classes.Contains(SettingsRowFactory.LabelClass));
+                dividerLabelHosts.TryGetValue(meta.DividerRow, out labelHost);
             }
-            else if (input.GetLogicalAncestors().OfType<StackPanel>()
-                .FirstOrDefault(panel => panel.Classes.Contains("settings-wide")) is { } wideRow)
+            else if (meta.WideRow is { } wideRow)
             {
                 row = wideRow;
                 labelHost = wideRow;
@@ -105,10 +130,11 @@ public partial class SettingsEditor
             var slot = new ModifiedRowSlot
             {
                 Setting = setting,
-                Input = input,
+                Input = meta.Input,
                 Row = row,
                 LabelHost = labelHost,
-                InsertAfterFieldLabel = insertAfterFieldLabel
+                InsertAfterFieldLabel = insertAfterFieldLabel,
+                FeatureEnabled = meta.FeatureEnabled
             };
             _modifiedRows.Add(slot);
             _modifiedRowsByContainer.TryAdd(row, slot);
@@ -174,7 +200,9 @@ public partial class SettingsEditor
         if (e.PropertyName is nameof(NormalizedDestination) or nameof(DestinationStatusText)
             or nameof(BusyStatusMessage) or nameof(StatusMessage) or nameof(ErrorMessage)
             or nameof(HasError) or nameof(ErrorDetails) or nameof(CanForgetReadingPosition)
-            or nameof(ParallelEffectiveText)) return;
+            or nameof(ParallelEffectiveText) or nameof(CanEditDraft) or nameof(CanApplySettings)
+            or nameof(CanCommit) or nameof(IsAvailable) or nameof(PostFilterRuleLimitHint)
+            or nameof(PostFilterRuleLimitHelp) or nameof(BooruTabSourcePrefixHint)) return;
         if (e.PropertyName == nameof(IsEditable))
         {
             UpdateModifiedResetAvailability();
@@ -206,7 +234,7 @@ public partial class SettingsEditor
         {
             bool modified = !slot.Setting.IsAtDefault(defaults);
             slot.IsModified = modified;
-            if (modified && IsRowFeatureEnabled(slot.Row))
+            if (modified && slot.FeatureEnabled)
                 count++;
             if (modified)
             {
@@ -225,13 +253,6 @@ public partial class SettingsEditor
         UpdateModifiedTogglePresentation();
         if (_modifiedFilterActive)
             ApplyModifiedFilter();
-    }
-
-    private bool IsRowFeatureEnabled(Control row)
-    {
-        if (!_localTaggerEnabled && row.GetLogicalAncestors().Contains(SettingsLocalTaggerLimits)) return false;
-        if (!_marketplaceEnabled && ReferenceEquals(row, MarketplaceSettingsRow)) return false;
-        return true;
     }
 
     private bool HasModifiedShortcuts() =>

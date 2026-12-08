@@ -171,7 +171,7 @@ public partial class SettingsEditor
                     TopLevel.GetTopLevel(this)?.StorageProvider, Texts.T("gallery.frame.pickFolder"));
                 path = result.Status == LocalFolderPickStatus.Selected ? result.Path : null;
             }
-            if (_isClosed || !IsAvailable || revision != _draftRevision) return;
+            if (_isClosed || !CanEditDraft || revision != _draftRevision) return;
             if (!string.IsNullOrWhiteSpace(path))
             {
                 GalleryFrameDirectory = path;

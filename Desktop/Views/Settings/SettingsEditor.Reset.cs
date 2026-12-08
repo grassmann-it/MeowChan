@@ -415,7 +415,7 @@ public partial class SettingsEditor
     // Internal for the tests (SettingsResetCoverageTests): they run every scope against the real controls.
     internal void ResetDraft(SettingsResetScope scope)
     {
-        if (_isClosed || IsBusy || !IsAvailable) return;
+        if (_isClosed || IsBusy || !CanEditDraft) return;
         using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
         bool sectionOrAll = true;
         switch (scope)

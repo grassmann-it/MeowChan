@@ -129,7 +129,7 @@ public partial class SettingsEditor
 
     private async void OnBrowseYtDlpExecutableClick(object? sender, RoutedEventArgs e)
     {
-        if (IsBusy || !IsAvailable || _isClosed) return;
+        if (IsBusy || !CanEditDraft || _isClosed) return;
         long pickerRevision = _draftRevision;
         bool restorePickerFocus = false;
         IsBusy = true;
@@ -159,7 +159,7 @@ public partial class SettingsEditor
             {
                 foreach (IStorageFile file in files) file.Dispose();
             }
-            if (_isClosed || !IsAvailable || pickerRevision != _draftRevision) return;
+            if (_isClosed || !CanEditDraft || pickerRevision != _draftRevision) return;
             restorePickerFocus = true;
             if (cancelled) return;
             if (string.IsNullOrWhiteSpace(picked))
@@ -171,7 +171,7 @@ public partial class SettingsEditor
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            if (!_isClosed && IsAvailable && pickerRevision == _draftRevision)
+            if (!_isClosed && CanEditDraft && pickerRevision == _draftRevision)
             {
                 restorePickerFocus = true;
                 SetErrorMessage("settings.pickerFailed", error.Message);
@@ -180,7 +180,7 @@ public partial class SettingsEditor
         finally
         {
             IsBusy = false;
-            if (restorePickerFocus && !_isClosed && IsEffectivelyVisible && IsAvailable)
+            if (restorePickerFocus && !_isClosed && IsEffectivelyVisible && CanEditDraft)
                 YtDlpExecutablePathBrowseButton.Focus();
         }
     }

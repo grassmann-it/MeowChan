@@ -90,7 +90,7 @@ public partial class SettingsEditor
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsCheckingDestination)));
             DownloadDestinationResult result = await DestinationValidator.CheckAsync(path,
                 _config.DownloadPathBaseDirectory, checked((long)reserveGiB * (1L << 30)), TimeSpan.FromSeconds(5), cancellation);
-            if (_isClosed || !IsAvailable || revision != _draftRevision) return null;
+            if (_isClosed || !CanEditDraft || revision != _draftRevision) return null;
             _destinationStatus = result.Status;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DestinationStatusText)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DestinationCleanupWarning)));
@@ -108,7 +108,7 @@ public partial class SettingsEditor
 
     private async void OnCheckDestinationClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (IsBusy || !IsAvailable || _isClosed) return;
+        if (IsBusy || !CanEditDraft || _isClosed) return;
         IsBusy = true;
         SetErrorMessage(null);
         SetStatusMessage(null);

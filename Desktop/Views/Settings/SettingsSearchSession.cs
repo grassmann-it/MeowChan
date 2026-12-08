@@ -74,6 +74,27 @@ internal sealed class SettingsSearchSession
         if (index >= 0 && index < Hits.Count) Highlight = index;
     }
 
+    /// <summary>Restores the highlight to the hit matching key, id, or label when results refresh in place.</summary>
+    internal void RestoreHighlight(string? key, string? id, string? label)
+    {
+        if (Hits.Count == 0) return;
+        int matched = -1;
+        if (!string.IsNullOrEmpty(key))
+            matched = FindHitIndex(hit => string.Equals(hit.Document.Key, key, StringComparison.Ordinal));
+        if (matched < 0 && !string.IsNullOrEmpty(id))
+            matched = FindHitIndex(hit => string.Equals(hit.Document.Id, id, StringComparison.Ordinal));
+        if (matched < 0 && !string.IsNullOrEmpty(label))
+            matched = FindHitIndex(hit => string.Equals(hit.Document.Label, label, StringComparison.Ordinal));
+        if (matched >= 0) Highlight = matched;
+    }
+
+    private int FindHitIndex(Predicate<SettingsSearchHit> match)
+    {
+        for (int index = 0; index < Hits.Count; index++)
+            if (match(Hits[index])) return index;
+        return -1;
+    }
+
     /// <summary>Enter: commits the highlighted hit (the first when none is). Returns false without hits.</summary>
     internal bool Commit()
     {

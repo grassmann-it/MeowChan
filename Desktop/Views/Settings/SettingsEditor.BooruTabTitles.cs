@@ -79,7 +79,10 @@ public partial class SettingsEditor
     public string BooruTabTitleFormatHint => Texts.T("settings.booru.tabTitleFormat.hint", "{source}", "{query}", "{count}", BooruTabTitleFormatMaximum);
     public int BooruTabTitleFormatMaximum => Config.BooruTabTitleFormatMaximum;
     public string BooruTabSourcePrefixLabel => Texts.T("settings.booru.tabSourcePrefix");
-    public string BooruTabSourcePrefixHint => Texts.T("settings.booru.tabSourcePrefix.hint", BooruTabSourcePrefixMaximum);
+    public string BooruTabSourcePrefixHint => (CanEditDraft && !CanApplySettings && !_pluginsReady
+            ? SettingsStatusEarlyCatalog.T("settings.early.booruTabSourcesLoading") + " "
+            : string.Empty)
+        + Texts.T("settings.booru.tabSourcePrefix.hint", BooruTabSourcePrefixMaximum);
     public int BooruTabSourcePrefixMaximum => Config.BooruTabSourcePrefixMaximum;
     public string BooruTabSourceLabel => Texts.T("booru.tabs.source");
 

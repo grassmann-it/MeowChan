@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -33,6 +34,7 @@ namespace MeowChan;
 public partial class SettingsEditor
 {
     private sealed record SearchTarget(string CategoryId, Control Element, IReadOnlyList<Expander> Expanders);
+    private sealed record RawSearchEntry(string Id, string CategoryId, string Group, string Label, string[] Hints, string? Key);
 
     private sealed class SearchEntryBuilder
     {
@@ -52,6 +54,7 @@ public partial class SettingsEditor
     private SettingsSearchIndex? _searchIndex;
     private string? _searchIndexLanguage;
     private bool _searchIndexPrepareQueued;
+    private long _searchIndexGeneration;
     private bool _searchJumping;
     private Dictionary<Control, bool>? _inputMemo;
     private SettingsSearchSession? _searchSession;
@@ -94,7 +97,11 @@ public partial class SettingsEditor
             if (wasArmed) e.Handled = true;
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         // The key-up of a held Enter is lost when the window is deactivated (Alt-Tab): follow the window, forget the press on deactivation.
-        AttachedToVisualTree += (_, _) => _searchEnterGuard.Follow(TopLevel.GetTopLevel(this) as Window);
+        AttachedToVisualTree += (_, _) =>
+        {
+            _searchEnterGuard.Follow(TopLevel.GetTopLevel(this) as Window);
+            QueueSearchIndexPreparation();
+        };
         DetachedFromVisualTree += (_, _) => { _searchEnterGuard.Follow(null); _searchEnterGuard.Reset(); };
         if (TopLevel.GetTopLevel(this) is Window attachedWindow) _searchEnterGuard.Follow(attachedWindow);
         LostFocus += (_, _) => { if (!IsKeyboardFocusWithin) _searchEnterGuard.Reset(); };
@@ -187,6 +194,13 @@ public partial class SettingsEditor
         AddHandler(KeyDownEvent, OnSearchShortcutKeyDown, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnSlashFocusesSearch, RoutingStrategies.Bubble);
         ApplySearchTexts();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsVisibleProperty && IsVisible)
+            QueueSearchIndexPreparation();
     }
 
     private void CloseSearchPanel()
@@ -294,20 +308,29 @@ public partial class SettingsEditor
     /// <summary>A language change or a rebuilt navigation: texts and the read index are stale.</summary>
     private void SearchLanguageRefreshed()
     {
+        bool panelWasOpen = _searchPanel?.IsVisible == true;
+        SettingsSearchHit? previousHit = _searchSession is { Highlight: >= 0 } session && session.Highlight < session.Hits.Count
+            ? session.Hits[session.Highlight]
+            : null;
+        string? previousKey = previousHit?.Document.Key;
+        string? previousId = previousHit?.Document.Id;
+        string? previousLabel = previousHit?.Document.Label;
         InvalidateSearchIndex();
         RefreshGroupHeaders();
         if (_searchBox == null) return;
         ApplySearchTexts();
-        if (_searchBox.HasText) OnSearchQueryChanged();
+        if (_searchBox.HasText)
+            OnSearchQueryChanged(showPanel: panelWasOpen, restoreKey: previousKey, restoreId: previousId, restoreLabel: previousLabel);
     }
 
     /// <summary>
     /// The page changed its structure or texts (a rebuilt navigation, a language or work-view change): the read index is stale.
-    /// It is rebuilt when the UI is idle, so the first keystroke after the change does not pay for the scan.
+    /// It is rebuilt incrementally on idle ticks and compiled off the UI thread, so the first keystroke does not stall.
     /// </summary>
     internal void InvalidateSearchIndex()
     {
         _searchIndexDirty = true;
+        _searchIndexGeneration++;
         QueueSearchIndexPreparation();
     }
 
@@ -315,13 +338,61 @@ public partial class SettingsEditor
     {
         if (_searchIndexPrepareQueued || _isClosed || !_searchIndexDirty && _searchIndex != null) return;
         _searchIndexPrepareQueued = true;
+        long generation = _searchIndexGeneration;
         Dispatcher.UIThread.Post(() =>
         {
             _searchIndexPrepareQueued = false;
-            // A hidden page is prepared on the field's first focus; the first keystroke is the fallback.
-            if (_isClosed || !IsEffectivelyVisible) return;
-            EnsureSearchIndex();
+            // A hidden page is prepared on visibility/attach or the field's first focus; the first keystroke is the fallback.
+            if (_isClosed || generation != _searchIndexGeneration) return;
+            if (!IsEffectivelyVisible && _searchBox?.IsKeyboardFocusWithin != true) return;
+            if (!_searchIndexDirty && _searchIndex != null && string.Equals(_searchIndexLanguage, Texts.Language, StringComparison.Ordinal)) return;
+            StartIncrementalSearchIndexBuild(generation);
         }, DispatcherPriority.Background);
+    }
+
+    private void StartIncrementalSearchIndexBuild(long generation)
+    {
+        (string Id, Control Page)[] pages = CategoryPages().ToArray();
+        string language = Texts.Language;
+        var collected = new List<SearchEntryBuilder>();
+        int pageIndex = 0;
+
+        void Step()
+        {
+            if (_isClosed || generation != _searchIndexGeneration || !string.Equals(language, Texts.Language, StringComparison.Ordinal))
+                return;
+            if (!IsEffectivelyVisible && _searchBox?.IsKeyboardFocusWithin != true)
+                return;
+            if (pageIndex < pages.Length)
+            {
+                (string id, Control page) = pages[pageIndex++];
+                _inputMemo = new Dictionary<Control, bool>();
+                try { ScanCategoryPage(id, page, collected); }
+                finally { _inputMemo = null; }
+                Dispatcher.UIThread.Post(Step, DispatcherPriority.Background);
+                return;
+            }
+
+            (RawSearchEntry[] rawEntries, Dictionary<string, SearchTarget> targets, Dictionary<string, SearchTarget> targetsById) =
+                ExtractSearchEntries(collected);
+            _ = Task.Run(() => BuildSearchIndexFromRaw(rawEntries, language)).ContinueWith(task =>
+            {
+                if (task.IsFaulted || task.IsCanceled) return;
+                SettingsSearchIndex built = task.Result;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_isClosed || generation != _searchIndexGeneration || !string.Equals(language, Texts.Language, StringComparison.Ordinal))
+                        return;
+                    _searchTargets = targets;
+                    _searchTargetsById = targetsById;
+                    _searchIndex = built;
+                    _searchIndexLanguage = language;
+                    _searchIndexDirty = false;
+                }, DispatcherPriority.Background);
+            }, TaskScheduler.Default);
+        }
+
+        Step();
     }
 
     private void ApplySearchTexts()
@@ -335,7 +406,7 @@ public partial class SettingsEditor
     }
 
     // The list follows the typed text (after the field's pause): no jump, no page switch, no group opened. That is Enter's job.
-    private void OnSearchQueryChanged()
+    private void OnSearchQueryChanged(bool showPanel = true, string? restoreKey = null, string? restoreId = null, string? restoreLabel = null)
     {
         if (_searchBox == null || _searchList == null || _searchPanel == null || _searchNone == null || _searchSession == null || _isClosed) return;
         string query = _searchBox.Text ?? string.Empty;
@@ -352,13 +423,16 @@ public partial class SettingsEditor
             return;
         }
         IReadOnlyList<SettingsSearchHit> hits = _searchSession.Search(query);
+        if (restoreKey != null || restoreId != null || restoreLabel != null)
+            _searchSession.RestoreHighlight(restoreKey, restoreId, restoreLabel);
         _searchNone.IsVisible = hits.Count == 0;
         _searchNone.Text = Texts.T("settings.search.none", query.Trim()) + " " + Texts.T("settings.search.noneHint");
         _searchList.IsVisible = hits.Count > 0;
         _searchBox.ResultText = hits.Count > 0 ? Texts.Count("search.count", hits.Count) : null;
         SetSearchItems(hits);
-        ShowSearchPanel();
-        if (hits.Count == 0) { ShowSearchAnnouncement(SettingsSearchAnnouncement.None(query)); return; }
+        if (showPanel) ShowSearchPanel();
+        else _searchPanel.IsVisible = false;
+        if (hits.Count == 0) { if (showPanel) ShowSearchAnnouncement(SettingsSearchAnnouncement.None(query)); return; }
         ApplySearchHighlight();
     }
 
@@ -612,55 +686,82 @@ public partial class SettingsEditor
     {
         // A language that changed since the read makes the index stale even when nobody marked it.
         if (_searchIndex != null && !_searchIndexDirty && string.Equals(_searchIndexLanguage, Texts.Language, StringComparison.Ordinal)) return;
-        var documents = new List<SettingsSearchDocument>();
-        var targets = new Dictionary<string, SearchTarget>(StringComparer.Ordinal);
-        var targetsById = new Dictionary<string, SearchTarget>(StringComparer.Ordinal);
+        _searchIndexGeneration++;
         List<SearchEntryBuilder> entries;
         _inputMemo = new Dictionary<Control, bool>();
         try { entries = ScanSearchEntries(); }
         finally { _inputMemo = null; }
-        foreach (SearchEntryBuilder entry in entries)
+        string language = Texts.Language;
+        (RawSearchEntry[] rawEntries, Dictionary<string, SearchTarget> targets, Dictionary<string, SearchTarget> targetsById) =
+            ExtractSearchEntries(entries);
+        _searchTargets = targets;
+        _searchTargetsById = targetsById;
+        _searchIndex = BuildSearchIndexFromRaw(rawEntries, language);
+        _searchIndexLanguage = language;
+        _searchIndexDirty = false;
+    }
+
+    private static (RawSearchEntry[] RawEntries, Dictionary<string, SearchTarget> Targets, Dictionary<string, SearchTarget> TargetsById)
+        ExtractSearchEntries(List<SearchEntryBuilder> entries)
+    {
+        var raw = new RawSearchEntry[entries.Count];
+        var targets = new Dictionary<string, SearchTarget>(entries.Count, StringComparer.Ordinal);
+        var targetsById = new Dictionary<string, SearchTarget>(StringComparer.Ordinal);
+        for (int index = 0; index < entries.Count; index++)
         {
-            string id = "s" + documents.Count;
-            string hint = string.Join(" · ", entry.Hints.Distinct(StringComparer.Ordinal));
+            SearchEntryBuilder entry = entries[index];
+            string id = "s" + index;
+            raw[index] = new RawSearchEntry(id, entry.CategoryId, entry.Group, entry.Label,
+                entry.Hints.Count == 0 ? Array.Empty<string>() : entry.Hints.ToArray(), entry.Key);
+            var target = new SearchTarget(entry.CategoryId, entry.Element, entry.Expanders);
+            targets[id] = target;
+            if (entry.Key != null) targetsById.TryAdd(entry.Key, target);
+        }
+        return (raw, targets, targetsById);
+    }
+
+    private static SettingsSearchIndex BuildSearchIndexFromRaw(IReadOnlyList<RawSearchEntry> entries, string language)
+    {
+        bool includeEnglish = !string.Equals(language, "en", StringComparison.OrdinalIgnoreCase);
+        var documents = new List<SettingsSearchDocument>(entries.Count);
+        foreach (RawSearchEntry entry in entries)
+        {
+            string hint = entry.Hints.Length == 0 ? string.Empty : string.Join(" · ", entry.Hints.Distinct(StringComparer.Ordinal));
             var english = new List<string>();
-            if (!string.Equals(Texts.Language, "en", StringComparison.OrdinalIgnoreCase))
+            if (includeEnglish)
             {
                 english.Add(string.Join(' ', Texts.EnglishEquivalents(entry.Label)));
                 foreach (string text in entry.Hints) english.AddRange(Texts.EnglishEquivalents(text));
             }
-            documents.Add(new SettingsSearchDocument(id, entry.Label, hint, entry.Group, entry.Key,
+            documents.Add(new SettingsSearchDocument(entry.Id, entry.Label, hint, entry.Group, entry.Key,
                 SettingsSearchAliases.For(entry.Key, entry.CategoryId), english));
-            targets[id] = new SearchTarget(entry.CategoryId, entry.Element, entry.Expanders);
-            if (entry.Key != null) targetsById.TryAdd(entry.Key, targets[id]);
         }
-        _searchTargets = targets;
-        _searchTargetsById = targetsById;
-        _searchIndex = SettingsSearchMatcher.Build(documents);
-        _searchIndexLanguage = Texts.Language;
-        _searchIndexDirty = false;
+        return SettingsSearchMatcher.Build(documents);
     }
 
     private List<SearchEntryBuilder> ScanSearchEntries()
     {
         var result = new List<SearchEntryBuilder>();
         foreach ((string id, Control page) in CategoryPages())
-        {
-            // The overview filters are not Config fields, even after its table has been built.
-            if (id == "settings.workviews") continue;
-            if (page is ShortcutEditor)
-            {
-                string title = Texts.T("shortcuts.title");
-                result.Add(new SearchEntryBuilder { Element = page, CategoryId = id, Group = SettingsTitle, Label = title, Key = "shortcuts",
-                    Expanders = ((ShortcutEditor)page).MoreGroup is { } shortcutGroup ? [shortcutGroup] : Array.Empty<Expander>() });
-                continue;
-            }
-            if (page is not Panel panel) continue;
-            Control[] rows = SettingsSectionHeaders.Children.Where(header => Equals(header.Tag, id)).Concat(panel.Children).ToArray();
-            string pageTitle = rows.Select(child => child as TextBlock ?? SectionHeadingOf(child)).FirstOrDefault(block => block != null && IsSearchHeading(block))?.Text ?? SettingsTitle;
-            ScanFlow(rows, id, pageTitle, pageTitle, Array.Empty<Expander>(), result, pageRoot: true);
-        }
+            ScanCategoryPage(id, page, result);
         return result;
+    }
+
+    private void ScanCategoryPage(string id, Control page, List<SearchEntryBuilder> result)
+    {
+        // The overview filters are not Config fields, even after its table has been built.
+        if (id == "settings.workviews") return;
+        if (page is ShortcutEditor shortcutEditor)
+        {
+            string title = Texts.T("shortcuts.title");
+            result.Add(new SearchEntryBuilder { Element = page, CategoryId = id, Group = SettingsTitle, Label = title, Key = "shortcuts",
+                Expanders = shortcutEditor.MoreGroup is { } shortcutGroup ? [shortcutGroup] : Array.Empty<Expander>() });
+            return;
+        }
+        if (page is not Panel panel) return;
+        Control[] rows = SettingsSectionHeaders.Children.Where(header => Equals(header.Tag, id)).Concat(panel.Children).ToArray();
+        string pageTitle = rows.Select(child => child as TextBlock ?? SectionHeadingOf(child)).FirstOrDefault(block => block != null && IsSearchHeading(block))?.Text ?? SettingsTitle;
+        ScanFlow(rows, id, pageTitle, pageTitle, Array.Empty<Expander>(), result, pageRoot: true);
     }
 
     private void ScanFlow(IEnumerable<Control> rows, string categoryId, string pageTitle, string group, IReadOnlyList<Expander> expanders,
@@ -731,24 +832,56 @@ public partial class SettingsEditor
 
     private static SearchEntryBuilder? BuildSearchLeaf(Control unit, string categoryId, string group, IReadOnlyList<Expander> expanders)
     {
-        Control[] parts = unit.GetSelfAndLogicalDescendants().OfType<Control>().ToArray();
-        Control[] inputs = parts.Where(IsSettingInput).ToArray();
-        string? label = inputs.Select(AutomationProperties.GetName).FirstOrDefault(name => !string.IsNullOrWhiteSpace(name));
-        TextBlock[] texts = parts.OfType<TextBlock>().Where(block => !IsStatusText(block) && !string.IsNullOrWhiteSpace(block.Text)).ToArray();
-        label ??= texts.FirstOrDefault(block => block.Classes.Contains("workspace-field-label"))?.Text;
-        label ??= parts.OfType<ContentControl>().Select(control => control.Content as string).FirstOrDefault(content => !string.IsNullOrWhiteSpace(content));
+        var inputs = new List<Control>();
+        var texts = new List<TextBlock>();
+        string? firstContentString = null;
+        CollectLeafParts(unit, inputs, texts, ref firstContentString);
+        string? label = null;
+        for (int i = 0; i < inputs.Count; i++)
+        {
+            string? candidate = AutomationProperties.GetName(inputs[i]);
+            if (!string.IsNullOrWhiteSpace(candidate)) { label = candidate; break; }
+        }
+        if (label == null)
+        {
+            for (int i = 0; i < texts.Count; i++)
+                if (texts[i].Classes.Contains("workspace-field-label")) { label = texts[i].Text; break; }
+        }
+        label ??= firstContentString;
         label ??= (unit as Expander)?.Header as string;
-        label ??= texts.FirstOrDefault()?.Text;
+        label ??= texts.Count > 0 ? texts[0].Text : null;
         if (string.IsNullOrWhiteSpace(label)) return null;
         var entry = new SearchEntryBuilder { Element = unit, CategoryId = categoryId, Group = group, Label = label, Expanders = expanders };
         if (unit is Expander own) entry.Expanders = expanders.Append(own).ToArray();
-        foreach (TextBlock block in texts)
-            if (!string.Equals(block.Text, label, StringComparison.Ordinal)) entry.Hints.Add(block.Text!);
-        foreach (Control input in inputs)
-            if (AutomationProperties.GetHelpText(input) is { Length: > 0 } help && !string.Equals(help, label, StringComparison.Ordinal)) entry.Hints.Add(help);
-        string? name = inputs.Select(control => control.Name).FirstOrDefault(n => !string.IsNullOrEmpty(n)) ?? unit.Name;
-        entry.Key = SettingsFieldId.FromInputName(name);
+        for (int i = 0; i < texts.Count; i++)
+        {
+            string text = texts[i].Text!;
+            if (!string.Equals(text, label, StringComparison.Ordinal)) entry.Hints.Add(text);
+        }
+        string? firstInputName = null;
+        for (int i = 0; i < inputs.Count; i++)
+        {
+            Control input = inputs[i];
+            if (firstInputName == null && !string.IsNullOrEmpty(input.Name)) firstInputName = input.Name;
+            if (AutomationProperties.GetHelpText(input) is { Length: > 0 } help && !string.Equals(help, label, StringComparison.Ordinal))
+                entry.Hints.Add(help);
+        }
+        entry.Key = SettingsFieldId.FromInputName(firstInputName ?? unit.Name);
         return entry;
+    }
+
+    private static void CollectLeafParts(ILogical node, List<Control> inputs, List<TextBlock> texts, ref string? firstContentString)
+    {
+        if (node is Control control)
+        {
+            if (IsSettingInput(control)) inputs.Add(control);
+            if (control is TextBlock block && !IsStatusText(block) && !string.IsNullOrWhiteSpace(block.Text))
+                texts.Add(block);
+            if (firstContentString == null && control is ContentControl content && content.Content is string text && !string.IsNullOrWhiteSpace(text))
+                firstContentString = text;
+        }
+        foreach (ILogical child in node.GetLogicalChildren())
+            CollectLeafParts(child, inputs, texts, ref firstContentString);
     }
 
     // The heading of a section or group header row (heading and "Reset" on one row): null for every other control.
