@@ -1204,8 +1204,12 @@ public sealed class WorkStateLifecycleTests
     public async Task EventOnlyConsumerSeesRestoredVerifiedMediaAfterWorkCacheRefresh()
     {
         using TempDirectory directory = new();
+        int requests = 0;
         using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
-            throw new InvalidOperationException("Verified media must restore without a network request."));
+        {
+            Interlocked.Increment(ref requests);
+            throw new InvalidOperationException("Verified media must restore without a network request.");
+        });
         string target = Path.Combine(directory.Path, "verified.bin");
         ProbeThread original = new(provider.Board, new Uri(ThreadUrl));
         DownloadItem item = new(new Uri("https://stub.test/media.bin"), target, provider, original, "verified", expectedSize: 3);
@@ -1238,6 +1242,7 @@ public sealed class WorkStateLifecycleTests
             ThreadSnapshot fresh = await observed.Task.WaitAsync(TestWait.Timeout);
             Assert.Equal(MediaWorkStatus.Succeeded, Assert.Single(fresh.Work!.Media).Status);
             Assert.Equal(1, fresh.Work.SavedMedia);
+            Assert.Equal(0, Volatile.Read(ref requests));
         }
         finally { store.ReleaseRefresh(); }
     }

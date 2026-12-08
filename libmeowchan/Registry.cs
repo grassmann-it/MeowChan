@@ -421,22 +421,20 @@ public sealed partial class Registry : IAsyncDisposable
             Dictionary<string, WorkResource> byUrl = durable.ToDictionary(item => item.Url, StringComparer.Ordinal);
             foreach (WorkResource saved in durable)
             {
-                if (Resolve(saved.Url, out Resource? resolved) == AdmissionStatus.Added && resolved != null)
-                    _workResources[resolved.Key] = saved;
-                RestoreLegacyTargets(saved, resolved?.Thread, admission, token);
+                AdmissionStatus status = Resolve(saved.Url, out Resource? resource);
+                if (status == AdmissionStatus.Added && resource != null)
+                    _workResources[resource.Key] = saved;
+                // Deferred storage checks must report verified originals to the instance we admit.
+                RestoreLegacyTargets(saved, resource?.Thread, admission, token);
+                // The journal is authoritative; the JSON document is an idempotent projection.
+                if (saved.Intent != WorkIntent.Repairing
+                    && (saved.Intent != WorkIntent.Watching || !(_persistSession || saved.ArchiveOnce))) continue;
+                if (resource == null) { warnings.Add($"Could not restore durable watch '{saved.Url}' ({status})."); continue; }
+                resources[resource.Key] = resource;
+                if (saved.IsThread) threads.Add(resource.Url); else boards.Add(resource.Url);
             }
             if (_workStore != null)
             {
-                // The journal is authoritative; the JSON document is an idempotent projection.
-                foreach (WorkResource saved in durable)
-                {
-                    if (saved.Intent != WorkIntent.Repairing
-                        && (saved.Intent != WorkIntent.Watching || !(_persistSession || saved.ArchiveOnce))) continue;
-                    AdmissionStatus status = Resolve(saved.Url, out Resource? resource);
-                    if (resource == null) { warnings.Add($"Could not restore durable watch '{saved.Url}' ({status})."); continue; }
-                    resources[resource.Key] = resource;
-                    if (saved.IsThread) threads.Add(resource.Url); else boards.Add(resource.Url);
-                }
                 foreach (Resource resource in resources.Values.ToArray())
                 {
                     if (byUrl.TryGetValue(resource.Url, out WorkResource? saved)
