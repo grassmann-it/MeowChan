@@ -96,8 +96,9 @@ public partial class MainWindow
         SetInspectorTip(InspectorStatusChip, statusText == selected.Next ? statusText
             : statusText + (selected.Next is null ? string.Empty : " · " + selected.Next));
         InspectorStatusChip.Classes.Set("workspace-status-success", false);
-        InspectorStatusChip.Classes.Set("workspace-status-accent", false);
-        InspectorStatusChip.Classes.Set("workspace-status-active", selected.State is DownloadsWatcherFilter.Waiting or DownloadsWatcherFilter.Checking);
+        bool active = selected.State is DownloadsWatcherFilter.Waiting or DownloadsWatcherFilter.Checking;
+        InspectorStatusChip.Classes.Set("workspace-status-active", active);
+        InspectorStatusChip.Classes.Set("workspace-status-accent", active);
         InspectorStatusChip.Classes.Set("workspace-status-warning", selected.State == DownloadsWatcherFilter.Paused || retrying);
         InspectorStatusChip.Classes.Set("workspace-status-error", selected.State == DownloadsWatcherFilter.Blocked && !retrying);
         var face = new Typeface(InspectorStatus.FontFamily, InspectorStatus.FontStyle, InspectorStatus.FontWeight, InspectorStatus.FontStretch);
