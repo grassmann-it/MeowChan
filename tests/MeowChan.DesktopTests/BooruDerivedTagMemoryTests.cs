@@ -124,7 +124,7 @@ public sealed class BooruDerivedTagMemoryTests
         static async Task<WeakReference<BooruCatalogSnapshot>> LoadOnceAsync(
             SourceTagSuggestions target, BooruCatalogStore sourceStore, BooruContentFilter filter)
         {
-            BooruCatalogSnapshot snapshot = sourceStore.Read() with { PresentationFilter = filter };
+            BooruCatalogSnapshot? snapshot = sourceStore.Read() with { PresentationFilter = filter };
             WeakReference<BooruCatalogSnapshot> weak = new(snapshot);
             target.Read = () => weak.TryGetTarget(out BooruCatalogSnapshot? current) ? current : null;
             target.Load();
@@ -132,6 +132,7 @@ public sealed class BooruDerivedTagMemoryTests
             GC.KeepAlive(snapshot);
             // Clear the reader closure so only SourceTagSuggestions could possibly retain snapshot.
             target.Read = null;
+            snapshot = null;
             return weak;
         }
     });
@@ -151,10 +152,14 @@ public sealed class BooruDerivedTagMemoryTests
 
     private static void CollectUntilDead<T>(WeakReference<T> reference) where T : class
     {
-        for (int i = 0; i < 5 && reference.TryGetTarget(out _); i++)
+        for (int i = 0; i < 5 && HasTarget(reference); i++)
         {
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
             GC.WaitForPendingFinalizers();
         }
     }
+
+    // The GC probe must release the temporary strong reference before the next collection.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool HasTarget<T>(WeakReference<T> reference) where T : class => reference.TryGetTarget(out _);
 }

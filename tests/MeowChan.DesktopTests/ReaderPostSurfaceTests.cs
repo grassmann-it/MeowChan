@@ -370,7 +370,8 @@ public sealed class ReaderPostSurfaceTests
         // Archive has several toolbars now; bind this contract to the reader toolbar instead of assuming it is the only one.
         XElement readerToolbar = Assert.Single(page.Descendants(Desktop + "ActionToolBar").Where(element =>
             (string?)element.Attribute(X + "Name") == "ReaderToolbar"));
-        XElement readerToolbarStyle = Assert.Single(readerToolbar.Descendants(Desktop + "ActionToolBar.Styles").Elements(A + "Style"));
+        XElement readerToolbarStyle = Assert.Single(readerToolbar.Descendants(Desktop + "ActionToolBar.Styles").Elements(A + "Style"),
+            style => style.Elements(A + "Setter").Any(setter => (string?)setter.Attribute("Property") == "Height"));
         Assert.Equal("{DynamicResource Workspace.Size.Input}", Setting(readerToolbarStyle, "Height"));
         Assert.False(IsWorkspaceSize("24"));
         Assert.False(IsWorkspaceSize("0.5"));

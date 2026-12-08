@@ -2235,7 +2235,7 @@
     </Style>
     <Style Selector="TextBlock.nav-stepper-value">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
-        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Text.Body}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.LineHeight.Body}" />
     </Style>
     <Style Selector="TextBlock.nav-stepper-marked"><Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" /></Style>
     <Style Selector="Button.icon-square.nav-stepper-arrow">
@@ -2251,7 +2251,7 @@
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Badge}" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
-        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Text.Body}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.LineHeight.Body}" />
         <Setter Property="FontFeatures" Value="tnum" />
     </Style>
     <Style Selector="TextBox.nav-stepper-field /template/ Border#PART_ContentPresenterBorder, TextBox.nav-stepper-field:pointerover /template/ Border#PART_ContentPresenterBorder">
@@ -2262,11 +2262,11 @@
     </Style>
     <Style Selector="Grid.nav-stepper-compact TextBlock.nav-stepper-value">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
-        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Text.Caption}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.LineHeight.Small}" />
     </Style>
     <Style Selector="Grid.nav-stepper-compact TextBox.nav-stepper-field">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
-        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Text.Caption}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.LineHeight.Small}" />
     </Style>
     <!-- Workspace segments share geometry and selection feedback across toolbar and sidebar groups. -->
     <Style Selector="ToggleButton.segment">

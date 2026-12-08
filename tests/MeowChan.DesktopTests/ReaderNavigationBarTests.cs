@@ -171,7 +171,8 @@ public sealed class ReaderNavigationBarTests : IDisposable
         Assert.Contains("ReaderNavigationShowPosition = config.ReaderNavigationShowPosition;", viewer);
         Assert.Contains("candidate.ReaderNavigationMode = SelectedReaderNavigationMode?.Value ?? _config.ReaderNavigationMode;", viewer);   // save
         Assert.Contains("candidate.ReaderNavigationShowPosition = ReaderNavigationShowPosition;", viewer);
-        Assert.Contains("nameof(SelectedReaderNavigationMode)", Source("Desktop/Views/Settings/SettingsEditor.axaml.cs")); // a language refresh is no edit
+        Assert.Contains("RefreshViewerChoices();", Source("Desktop/Views/Settings/SettingsEditor.axaml.cs"));
+        Assert.Contains("RefreshReaderNavigationModeChoices(SelectedReaderNavigationMode?.Value ?? _config.ReaderNavigationMode);", viewer);
 
         BooruComponentDispatcher.Run(() =>
         {

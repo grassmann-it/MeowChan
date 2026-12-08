@@ -213,7 +213,7 @@ public partial class MainWindow
         void AddAction(string key, Action invoke)
         {
             string label = Texts.T(key);
-            Button button = new() { Content = label, Classes = { "subtle" }, Padding = new Thickness(6, 2) };
+            Button button = new() { Content = label, Classes = { "subtle" }, Padding = new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space2) };
             AutomationProperties.SetName(button, label + " · " + problem.Name);
             button.Click += (_, _) => invoke();
             actions.Children.Add(button);

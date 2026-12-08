@@ -625,9 +625,16 @@ public sealed class BooruListLayoutTests
         Near(8, withdrawn.Bounds.Height - withdrawn.BorderThickness.Bottom - notice.Bottom);
         Assert.True(local.Focus());
         Press(fixture.Window, PhysicalKey.Enter);
-        Assert.Equal("101", Assert.Single(fixture.ShownLocally));
+        fixture.Settle();
+        Assert.Equal(BooruResultView.Gallery, fixture.View.ResultView);
+        Assert.Equal("101", fixture.View.Gallery.CurrentPostId);
+        Assert.Empty(fixture.ShownLocally);
+        Press(fixture.Window, PhysicalKey.Escape);
+        fixture.Settle();
+        Assert.Equal(BooruResultView.List, fixture.View.ResultView);
+        showInMedia = FindById<Button>(fixture.Card("101"), BooruWorkbenchView.ShowInMediaPrefix + "101");
         BooruResultActionsTests.Click(showInMedia);
-        Assert.Equal(new[] { "101", "101" }, fixture.ShownLocally);
+        Assert.Equal("101", Assert.Single(fixture.ShownLocally));
 
         foreach (MediaTileSize size in Enum.GetValues<MediaTileSize>())
         {

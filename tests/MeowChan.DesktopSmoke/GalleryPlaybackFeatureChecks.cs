@@ -172,18 +172,35 @@ internal static partial class GalleryPlaybackFeatureChecks
                 await UntilAsync(() => fixture.Viewer.IsOverflowOpen,
                     "Gallery playback overflow menu did not open for a menu-row action.");
             }
+            async Task ToggleMediaFocusAsync()
+            {
+                Button toggle = Find<Button>(fixture.Viewer, "GalleryToolsToggle");
+                if (!Visible(toggle))
+                {
+                    await OpenOverflowAsync();
+                    toggle = fixture.Viewer.GetGalleryVisualDescendants().OfType<Button>().Single(button =>
+                        AutomationProperties.GetAutomationId(button) == "gallery.tools-toggle" && Visible(button));
+                }
+                else if (fixture.Viewer.IsOverflowOpen)
+                {
+                    fixture.Viewer.SetOverflowOpen(false);
+                    await UntilAsync(() => !fixture.Viewer.IsOverflowOpen, "The playback menu obscures the toolbar toggle.");
+                }
+                Click(toggle);
+            }
+
             try
             {
                 var section = owner.SessionHost.Config.ShortcutBindings.Set("gallery.overlay-toggle", [ShortcutGesture.Parse("Primary+Shift+F6")]);
                 ShortcutService.Publish(section);
-                Click(Find<Button>(fixture.Viewer, "GalleryToolsToggle")); // Secondary overlay button now hidden.
+                await ToggleMediaFocusAsync(); // Secondary overlay button now hidden.
                 fixture.Viewer.Focus();
                 using MediaNativeInput native = new(fixture.Window);
                 await native.KeyAsync(MediaNativeInput.F6, modified: true);
                 Require(changed?.OverlayControls == true && changed.AutoHideControls, "Configured native shortcut did not enable the paired overlay action.");
                 await native.KeyAsync(MediaNativeInput.F6, modified: true);
                 Require(changed?.OverlayControls == false && !changed.AutoHideControls, "Repeated native shortcut did not disable both halves of the same choice.");
-                Click(Find<Button>(fixture.Viewer, "GalleryToolsToggle"));
+                await ToggleMediaFocusAsync();
                 Require(ToolTip.GetTip(Find<Button>(fixture.Viewer, "GalleryOverlayToggle"))?.ToString()?.Contains("F6") == true,
                     "Live shortcut change is missing from the effective tooltip.");
                 fixture.Viewer.SetInteractionAvailable(false);
@@ -212,7 +229,7 @@ internal static partial class GalleryPlaybackFeatureChecks
             await OpenOverflowAsync();
             Click(Find<Button>(fixture.Viewer, "GalleryPostOverlayToggle"));
             Require(changed?.OverlayPostContext == true, "Post overlay did not publish its own preference.");
-            Click(Find<Button>(fixture.Viewer, "GalleryToolsToggle"));
+            await ToggleMediaFocusAsync();
             Require(changed == expected, "UI preference changes lost another playback/display field.");
             Require(notifications >= 7, "Not all explicit UI changes reached the preference owner.");
         }

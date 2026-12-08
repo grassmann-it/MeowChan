@@ -234,14 +234,14 @@ public partial class MainWindow
         CommandBindings.EnsureIconBeforeText(_watcherSettings, "sliders", wrapLabel: true);
         _watcherRules.Click += (_, _) => RequestBooruContentChoice();
         _watcherSettings.Click += (_, _) => ShowSettingsAt(nameof(Config.BooruWatcherIntervalMinutes));
-        var facts = new StackPanel { Spacing = 6 };
+        var facts = new StackPanel { Spacing = WorkspaceMetrics.Space4 };
         for (int i = 0; i < _watcherFacts.Length; i++)
         {
             var label = new TextBlock { Classes = { "workspace-meta", "inspector-info-label" }, TextWrapping = TextWrapping.Wrap };
             var value = new SelectableTextBlock { Classes = { "media-fact-value" }, TextWrapping = TextWrapping.Wrap };
             _watcherFactLabels[i] = label;
             _watcherFacts[i] = value;
-            var fact = new Grid { Classes = { "inspector-info-fact" }, ColumnDefinitions = new("*,2*,Auto"), ColumnSpacing = 6,
+            var fact = new Grid { Classes = { "inspector-info-fact" }, ColumnDefinitions = new("*,2*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4,
                 Children = { label, value } };
             Grid.SetColumn(value, 1);
             AutomationProperties.SetLabeledBy(value, label);

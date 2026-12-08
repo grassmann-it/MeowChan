@@ -229,7 +229,7 @@ public partial class ArchivePage
         builder.Section();
         if (InResultsMenu("archive.results.gallery"))
             AddResultsCommand(builder, "gallery.open-results", () => ResultActionsReady && _listTotal > 0,
-                () => OpenActions.Start(() => OpenResultsGalleryAsync(ArchivePageMenuOrigin), "archive.results.gallery"));
+                () => OpenActions.Start(() => OpenResultsGalleryAsync(ArchiveResultsGallery), "archive.results.gallery"));
         if (InResultsMenu("archive.results.open-in-media"))
             AddResultsCommand(builder, "archive.open-results-in-media", () => CanOpenResultsInMedia,
                 () => OpenActions.Start(() => OpenResultsInMediaAsync(), "archive.results.media"));

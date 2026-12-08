@@ -165,7 +165,7 @@ public sealed class FireAndForgetHygieneTests
     public void TheSettingsEditorFollowsItsWindowWhileAttached()
     {
         string search = Source("Desktop/Views/Settings/SettingsEditor.Search.cs");
-        Assert.Contains("AttachedToVisualTree += (_, _) => _searchEnterGuard.Follow(TopLevel.GetTopLevel(this) as Window);", search);
+        Assert.Matches(@"AttachedToVisualTree \+= \(_, _\) =>\s*\{\s*_searchEnterGuard\.Follow\(TopLevel\.GetTopLevel\(this\) as Window\);", search);
         Assert.Contains("DetachedFromVisualTree += (_, _) => { _searchEnterGuard.Follow(null); _searchEnterGuard.Reset(); };", search);
         string guard = Source("Desktop/SettingsSearchEnterGuard.cs");
         Assert.Contains("_window.Deactivated += OnWindowDeactivated;", guard);

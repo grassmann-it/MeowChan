@@ -28,19 +28,14 @@ public partial class MainWindow
             : DialogPrompt.ConfirmAsync(this, plan.Title(), plan.Message(), plan.ConfirmLabel(),
                 Texts.T("action.cancel"), danger: false, automationId: "MassRetryConfirm");
 
-    private async void OnRetryMissingMediaClick(object? sender, RoutedEventArgs e)
+    private void OnRetryMissingMediaClick(object? sender, RoutedEventArgs e)
     {
         if (sender is MenuItem && (!ReferenceEquals(sender, InspectorRetryMenu) || SelectedThreads().Length > 1))
-        {
-            await CheckDownloadSelectionAsync(false, retry: true);
-            return;
-        }
-        if (ReferenceEquals(sender, InspectorMediaRetryButton) && IsDownloadsWatcherTab)
-        {
-            await RetryDownloadsWatcherProblemsAsync();
-            return;
-        }
-        if (_inspectorRetryWatch is { } watch) await RetryInspectorThreadMediaAsync(watch);
+            OpenActions.Start(() => CheckDownloadSelectionAsync(false, retry: true), "media.retry-selection");
+        else if (ReferenceEquals(sender, InspectorMediaRetryButton) && IsDownloadsWatcherTab)
+            OpenActions.Start(() => RetryDownloadsWatcherProblemsAsync(), "media.retry");
+        else if (_inspectorRetryWatch is { } watch)
+            OpenActions.Start(() => RetryInspectorThreadMediaAsync(watch), "media.retry-inspector");
     }
 
     private async Task RetryInspectorThreadMediaAsync(long watch, MediaWork? selectedFile = null)

@@ -615,9 +615,8 @@ internal static class SourcesChecks
     }
     private static void RequireIconLabel(Button button, string expected)
     {
-        Require(button.Content is StackPanel panel && panel.Children.Count == 2
-            && panel.Children[0] is Control
-            && panel.Children[1] is TextBlock label && label.Text == expected,
+        Require(button.Content is MeowChan.Desktop.Controls.IconLabel label
+            && label.Icon is Control && label.Label.Text == expected && AutomationProperties.GetName(button) == expected,
             $"{button.Name} lost its icon or translated action label.");
     }
 

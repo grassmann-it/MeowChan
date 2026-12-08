@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -424,7 +425,7 @@ internal static class MediaInteractionChecks
                     if (viewer.OverflowMenuContent.Bounds.Width <= 0 || viewer.OverflowMenuContent.Bounds.Height <= 0)
                         return Observe("content-empty-bounds");
                     target = viewer.OverflowMenuContent.GetVisualDescendants()
-                        .OfType<T>().FirstOrDefault(control => control.Name == name);
+                        .OfType<T>().FirstOrDefault(control => control.Name == name || AutomationProperties.GetAutomationId(control) == name);
                     if (target is null) return Observe("target-missing");
 
                     // Resolve the current row, then scroll it into the bounded viewport.
@@ -935,12 +936,20 @@ internal static class MediaInteractionChecks
                     await native!.MoveAsync(viewer, new Point(viewer.Bounds.Width * .45, viewer.Bounds.Height - 2),
                         requireHitTest: false);
                     await Program.WaitUntilAsync(() => Named<Border>("GalleryOverlayControls").IsEffectivelyVisible);
-                    // Navigation can expose the retained image toolbar before the
-                    // decoder has re-enabled its fit commands. Resolve the current
-                    // enabled presentation at delivery time; passing Named() here
-                    // pins a temporarily disabled button and makes macOS native input
-                    // fail with ArgumentException instead of retrying the transition.
-                    await native.ClickAsync(() => NativeTargetAsync<Button>("GalleryFit"));
+                    // The image fit action can move into More at this viewport width.
+                    // Keep the native pointer step and re-resolve its current presentation.
+                    if (Named<Button>("GalleryFit").IsEffectivelyVisible)
+                    {
+                        await native.ClickAsync(() => NativeTargetAsync<Button>("GalleryFit"));
+                    }
+                    else
+                    {
+                        const string fitAction = "gallery.fit";
+                        await OpenOverflowForNativeTargetAsync(fitAction);
+                        await native.ClickAsync(() => NativeOverflowTargetAsync<RadioButton>(fitAction));
+                        viewer.SetOverflowOpen(false);
+                        await Program.WaitUntilAsync(() => !viewer.IsOverflowOpen);
+                    }
                     await native.MoveAsync(viewer, new Point(viewer.Bounds.Width * .45, viewer.Bounds.Height * .30),
                         requireHitTest: false);
                     await Program.WaitUntilAsync(() => !Named<Border>("GalleryOverlayControls").IsEffectivelyVisible);

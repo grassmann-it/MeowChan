@@ -43,6 +43,13 @@ public partial class MainWindow
     {
         bool medium = !wide;
         Control[] tiles = grid.Children.Where(child => child.IsVisible).ToArray();
+        // Avalonia retains cells for hidden children. Reset their placement before removing definitions.
+        foreach (Control hidden in grid.Children.Where(child => !child.IsVisible))
+        {
+            Grid.SetRow(hidden, 0);
+            Grid.SetColumn(hidden, 0);
+            Grid.SetColumnSpan(hidden, 1);
+        }
         int checks = tiles.Count(tile => tile.Classes.Contains("inspector-info-check"));
         int measures = tiles.Length - checks;
         // The two rows share columns so both can fill the width with equal tiles.
@@ -89,8 +96,7 @@ public partial class MainWindow
 
     private static void SetInspectorInfoGridSize(Grid grid, int columns, int rows)
     {
-        // Keep explicit definitions even when every fact is hidden. Replacing the collection
-        // invalidates the cell structure without shrinking a collection used by a previous pass.
+        // Keep explicit definitions even when every fact is hidden.
         columns = System.Math.Max(1, columns);
         rows = System.Math.Max(1, rows);
         if (grid.ColumnDefinitions.Count != columns)

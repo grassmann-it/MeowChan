@@ -658,7 +658,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         if (HasPictureLayer)
         {
             Grid.SetColumn(_layerEscape, 1);
-            _layerHint = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6,
+            _layerHint = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4,
                 Children = { _layerActions, _layerEscape } };
             _fieldArea.Children.Add(_layerHint);
             _input.PropertyChanged += (_, e) =>

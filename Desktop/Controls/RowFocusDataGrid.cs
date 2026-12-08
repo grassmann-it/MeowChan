@@ -48,11 +48,9 @@ internal sealed class RowFocusDataGrid : DataGrid
     {
         // Arrow keys still navigate the grid. Tab can enter the action in the current cell.
         if (e.Key != Key.Tab || e.KeyModifiers != KeyModifiers.None
-            || (!ReferenceEquals(e.Source, this) && e.Source is not DataGridCell)) return;
-        DataGridRow? row = _realizedRows.FirstOrDefault(row => row.Classes.Contains(CurrentRowClass));
-        DataGridCell? cell = row?.GetVisualDescendants().OfType<DataGridCell>()
-            .FirstOrDefault(cell => cell.Classes.Contains(":current"));
-        Button? action = cell?.GetVisualDescendants().OfType<Button>()
+            || (!ReferenceEquals(e.Source, this) && e.Source is not (DataGridRow or DataGridCell))) return;
+        Control? cellContent = CurrentItem is { } item ? CurrentColumn?.GetCellContent(item) : null;
+        Button? action = cellContent?.GetSelfAndVisualDescendants().OfType<Button>()
             .FirstOrDefault(button => button.Classes.Contains("row-action") && button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
         if (action?.Focus(NavigationMethod.Tab) == true) e.Handled = true;
     }

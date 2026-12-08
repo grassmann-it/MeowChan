@@ -192,13 +192,10 @@ public sealed class SourceMaturityUpgradeTests
             Assert.Equal("gelbooru", host.TryParseInstalledBooruAddress("https://gelbooru.com/index.php?page=post&s=view&id=103")?.SourceId);
 
             DownloadLinkResolution?[] links = await host.ReadDownloadLinkTargetsAsync(
-                [SeededChanThreadUrl, "https://lainchan.org/demo/res/123.html",
-                 "https://kohlchan.net/demo/res/123.html", "https://bbw-chan.link/demo/res/123.html"],
-                CancellationToken.None);
-            Assert.Equal(DownloadLinkState.Ready, links[0]!.State);
-            Assert.Equal(DownloadLinkState.Ready, links[1]!.State);
-            Assert.Equal(DownloadLinkState.Unsupported, links[2]!.State);
-            Assert.Equal(DownloadLinkState.Unsupported, links[3]!.State);
+                [SeededChanThreadUrl, "https://lainchan.org/demo/res/123.html"], CancellationToken.None);
+            Assert.All(links, link => Assert.Equal(DownloadLinkState.Ready, link!.State));
+            AssertChanAdapter(host.Plugins!, "kohlchan", enabled: false, PluginSourceUnavailableReason.PluginDisabled);
+            AssertChanAdapter(host.Plugins!, "bbwchan", enabled: false, PluginSourceUnavailableReason.PluginDisabled);
 
             var bbwProjection = await host.ProjectExperimentalSourceActivationAsync("https://bbw-chan.link/demo/res/123.html");
             Assert.Equal(ExperimentalSourceActivationProjectionStatus.ConfirmationRequired, bbwProjection.Status);
@@ -705,11 +702,13 @@ public sealed class SourceMaturityUpgradeTests
 
         PluginDescription predecessorVichan = targetVichan with
         {
-            Sources = targetVichan.Sources.Where(source => source.SourceId != "dobrochan").ToArray()
+            Sources = targetVichan.Sources.Where(source => source.SourceId != "dobrochan").ToArray(),
+            Information = targetVichan.Information.Where(entry => entry.SourceId != "dobrochan").ToArray()
         };
         PluginDescription predecessorDanbooru = targetDanbooru with
         {
-            Sources = targetDanbooru.Sources.Where(source => source.SourceId != "aibooru").ToArray()
+            Sources = targetDanbooru.Sources.Where(source => source.SourceId != "aibooru").ToArray(),
+            Information = targetDanbooru.Information.Where(entry => entry.SourceId != "aibooru").ToArray()
         };
 
         using TempDirectory root = new();
@@ -1018,9 +1017,7 @@ public sealed class SourceMaturityUpgradeTests
                 Assert.Equal(v1ExecutionRevision, fork.LastGood?.ExecutionRevision);
                 Assert.Equal(PluginActivationProblems.InstalledBuildChanged, fork.Problem);
 
-                DownloadLinkResolution?[] links = await host.ReadDownloadLinkTargetsAsync(
-                    ["https://maturityfork.invalid/demo/res/123.html"], CancellationToken.None);
-                Assert.Equal(DownloadLinkState.Unsupported, links[0]!.State);
+                AssertChanAdapter(host.Plugins!, "maturityfork", enabled: false, PluginSourceUnavailableReason.NotActive);
                 Assert.Empty(restartTransport.Requests);
                 await StopAndDisposeAsync(host);
             }

@@ -97,6 +97,11 @@ internal sealed partial class BooruWorkbenchView
             if (CurrentGalleryTarget(postId) is null) return;
             SetCursor(postId);
             ShowInGallery(_model.Search.View, requestSample: true);
+            if (_mediaSidebar.IsVisible)
+            {
+                _sidebarPostMenu?.Close();
+                QueueSidebarRefresh();
+            }
             _galleryHitsDock.FollowCurrent();
         };
         _galleryHitsDock.AllowsMedia = _model.Search.IsMediaAllowed;

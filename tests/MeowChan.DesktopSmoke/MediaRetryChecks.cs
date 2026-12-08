@@ -52,7 +52,8 @@ internal static class MediaRetryChecks
                 TabItem problemsTab = window.FindControl<TabItem>("InspectorProblemsTab")!;
                 await Program.WaitUntilAsync(() => problemsTab.IsEffectivelyVisible);
                 window.FindControl<TabControl>("InspectorPreviewTabs")!.SelectedItem = problemsTab;
-                if (!problemsTab.Focus()) throw new InvalidOperationException("The Problems tab could not take focus.");
+                if (!problemsTab.Focus())
+                    throw new InvalidOperationException($"The Problems tab could not take focus (focusable={problemsTab.Focusable}, enabled={problemsTab.IsEffectivelyEnabled}, visible={problemsTab.IsEffectivelyVisible}, activeWindow={window.IsActive}).");
                 Button retry = window.FindControl<Button>("InspectorMediaRetryButton")!;
                 await Program.WaitUntilAsync(() => retry.IsEffectivelyVisible && retry.IsEnabled);
                 ListBox problems = window.FindControl<ListBox>("InspectorProblemList")!;

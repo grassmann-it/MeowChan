@@ -814,14 +814,18 @@ internal static class ReaderUxChecks
             long revision = MeowChan.Desktop.Commands.ShortcutService.Revision;
             await window.SessionHost.ApplySettingsAsync(customized);
             await Program.WaitUntilAsync(() => MeowChan.Desktop.Commands.ShortcutService.Revision > revision);
-            Button toolbarOrigin = page.FindControl<Button>("ArchiveOpenGallery")!;
+            window.UpdateLayout();
+            Button toolbarOrigin = bar.GetVisualDescendants().OfType<Button>()
+                .First(button => button.Focusable && GalleryActionIsReachable(button));
             KeyModifiers modifiers = (OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control) | KeyModifiers.Shift;
             for (int attempt = 0; attempt < 2; attempt++)
             {
-                toolbarOrigin.Focus();
+                Require(toolbarOrigin.Focus(NavigationMethod.Tab), "A visible reader toolbar action could not take keyboard focus.");
                 toolbarOrigin.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F9, KeyModifiers = modifiers });
+                toolbarOrigin.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.F9, KeyModifiers = modifiers });
                 bool expected = attempt == 0;
-                await Program.WaitUntilAsync(() => Marked() == expected);
+                await Program.WaitUntilAsync(() => Marked() == expected,
+                    () => $"The reader toolbar shortcut from {toolbarOrigin.Name} did not set the favorite to {expected}.");
             }
             var bookmarksAfter = await window.SessionHost.ReadPostBookmarksAsync();
             Require(mediaBefore.SequenceEqual(window.SessionHost.GetFavorites()) && bookmarksBefore.Revision == bookmarksAfter.Revision

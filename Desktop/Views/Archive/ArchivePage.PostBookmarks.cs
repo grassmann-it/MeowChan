@@ -367,10 +367,10 @@ public partial class ArchivePage
         ReaderCopyPostLink.IsEnabled = !_ended && !_busy && !IsReaderDialogOpen;
     }
 
-    private async void OnReaderCopyPostLinkClick(object? sender, RoutedEventArgs e)
+    private void OnReaderCopyPostLinkClick(object? sender, RoutedEventArgs e)
     {
         if (!_ended && !_busy && !IsReaderDialogOpen && ReaderShowsPosts && SelectedReaderPostLink() is { } link)
-            await CopyPostTextAsync(link, "post.copy.linkDone");
+            OpenActions.Start(() => CopyPostTextAsync(link, "post.copy.linkDone"), "reader.copy-post-link");
     }
 
     /// <summary>

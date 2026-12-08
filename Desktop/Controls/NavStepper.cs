@@ -161,8 +161,6 @@ internal abstract class NavStepper : Border
     protected static TextBlock ReserveText()
     {
         TextBlock reserve = ValueText();
-        // Match the vertical space used by the page field's border.
-        reserve.Margin = new Thickness(0, 1);
         reserve.Opacity = 0;
         reserve.IsHitTestVisible = false;
         AutomationProperties.SetAccessibilityView(reserve, AccessibilityView.Raw);

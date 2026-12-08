@@ -356,11 +356,14 @@ internal static class DownloadSearchChecks
             window.UpdateLayout();
             await native.KeyAsync(MediaNativeInput.Tab);
             window.UpdateLayout();
-            Require(action.IsFocused && action.Focusable && AutomationProperties.GetName(action) == first.PriorityActionDescription
-                && window.GetVisualDescendants().OfType<Border>().Any(border =>
+            Require(action.IsFocused && action.Focusable,
+                $"The priority action did not take Tab focus (focused={FocusName()}, focusable={action.Focusable}).");
+            Require(AutomationProperties.GetName(action) == first.PriorityActionDescription,
+                "The priority action has no accessible description of the current thread action.");
+            Require(window.GetVisualDescendants().OfType<Border>().Any(border =>
                     ReferenceEquals(border.GetValue(AdornerLayer.AdornedElementProperty), action)
                     && border.BorderThickness == new Thickness(2) && border.IsEffectivelyVisible),
-                "The priority action did not take Tab focus with an accessible name and its own visible ring.");
+                "The focused priority action has no visible 2 DIP ring.");
             AssertRowFocus(Row(first));
         }
         finally { first.ApplyUserPriority(false); }

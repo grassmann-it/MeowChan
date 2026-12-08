@@ -391,12 +391,12 @@ public partial class MainWindow
             .Any(name => name is ToastHost.RightPaneClass or ToastHost.TopBarClass or ToastHost.BottomBarClass) == true;
     }
 
-    // Failures from commands in the viewer need feedback there. Background faults still go to diagnostics.
+    // Explicit viewer commands need immediate feedback. Gallery preference autosave failures go to diagnostics.
     private static bool ShowFaultOverGallery(string operation) => operation is
         "session.shutdown" or "gallery.action" or "gallery.provider-post" or "video.snapshot"
         or "media.copy-path" or "media.copy-file" or "media.open-external" or "media.trash.move" or "media.trash.undo"
         or "media.queue.add" or "media.label" or "media.rating" or "media.tags"
-        or "preferences.gallery" or "preferences.gallery-background" or "preferences.gallery-wheel" or "preferences.tagging-cards";
+        or "preferences.gallery-background" or "preferences.gallery-wheel" or "preferences.tagging-cards";
 
     private bool GallerySuppressesFeedback => _gallery != null && !_gallerySuspended && _gallery.IsEffectivelyVisible;
 

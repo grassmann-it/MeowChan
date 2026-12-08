@@ -217,7 +217,7 @@ internal static class DiagnosticsScopedRetryChecks
         {
             pending?.TrySetCanceled(); page?.EndLifetime(); host.Content = previous;
             Texts.SetLanguage(language);
-            typeof(MainWindow).GetMethod("NavigateWorkspace", Private)!.Invoke(window, new object[] { previousPage, true });
+            await SmokeNavigation.GoToAsync(window, previousPage);
         }
     }
 

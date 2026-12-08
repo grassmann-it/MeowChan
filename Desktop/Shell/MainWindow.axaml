@@ -706,12 +706,12 @@
                                       VerticalAlignment="Top">
                                     <DockPanel x:Name="InspectorTitleRow" Grid.ColumnSpan="3" LastChildFill="True">
                                         <Border x:Name="InspectorStatusChip" Classes="workspace-status-chip status-pill status-neutral" DockPanel.Dock="Right"
-                                                Margin="6,0,0,0" VerticalAlignment="Center">
+                                                Margin="4,0,0,0" VerticalAlignment="Center">
                                             <SelectableTextBlock x:Name="InspectorStatus" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                                                  HorizontalAlignment="Center" TextAlignment="Center"
                                                                  Height="{DynamicResource Workspace.LineHeight.Small}" />
                                         </Border>
-                                        <TextBlock x:Name="InspectorSource" Classes="workspace-meta" DockPanel.Dock="Right" Margin="6,0,0,0"
+                                        <TextBlock x:Name="InspectorSource" Classes="workspace-meta" DockPanel.Dock="Right" Margin="4,0,0,0"
                                                    MaxWidth="112" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                                    Height="{DynamicResource Workspace.LineHeight.Small}" VerticalAlignment="Center"
                                                    AutomationProperties.HelpText="{Binding #InspectorInfoBoard.Text}" />
@@ -721,7 +721,7 @@
                                     </DockPanel>
                                     <TextBlock x:Name="InspectorInfoBoard" Classes="localized" Tag="detail.infoBoardSource" IsVisible="False" />
                                     <SelectableTextBlock x:Name="InspectorProgress" Classes="workspace-meta tnum" IsVisible="False" />
-                                    <Panel x:Name="InspectorBarStatistics" Grid.Row="1" Grid.Column="2" Margin="6,0,0,0" VerticalAlignment="Center">
+                                    <Panel x:Name="InspectorBarStatistics" Grid.Row="1" Grid.Column="2" Margin="4,0,0,0" VerticalAlignment="Center">
                                         <TextBlock x:Name="InspectorCondensedStatistics" Classes="workspace-meta tnum" TextAlignment="Right"
                                                    TextWrapping="NoWrap" TextTrimming="None" HorizontalAlignment="Right"
                                                    VerticalAlignment="Center" IsVisible="False" />
@@ -800,6 +800,7 @@
                                         <Style Selector="TabItem">
                                             <!-- Balance the shared TabItem theme's 2 DIP bottom border. -->
                                             <Setter Property="Padding" Value="8,3,8,1" />
+                                            <Setter Property="Focusable" Value="True" />
                                             <Setter Property="HorizontalContentAlignment" Value="Center" />
                                             <Setter Property="VerticalContentAlignment" Value="Center" />
                                         </Style>
@@ -1098,8 +1099,8 @@
                                             <Button x:Name="DownloadsWatcherAccount" Classes="subtle" IsVisible="False" />
                                         </StackPanel>
                                     </Border>
-                                    <Grid x:Name="DownloadsWatcherInfoMetrics" ColumnSpacing="8" RowSpacing="8" />
-                                    <Grid x:Name="DownloadsWatcherInfoSections" ColumnSpacing="12" RowSpacing="12" />
+                                    <Grid x:Name="DownloadsWatcherInfoMetrics" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.8}" />
+                                    <Grid x:Name="DownloadsWatcherInfoSections" ColumnSpacing="{StaticResource Workspace.Space.12}" RowSpacing="{StaticResource Workspace.Space.12}" />
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
@@ -1134,7 +1135,7 @@
                                               AutomationProperties.AccessibilityView="Raw" />
                                 <controls:WorkspaceEmptyState x:Name="DownloadsWatcherFindingsEmpty" IsHitTestVisible="False" IsVisible="False" />
                                 <Button x:Name="DownloadsWatcherNewArrivals" Classes="subtle" HorizontalAlignment="Right"
-                                        VerticalAlignment="Top" Margin="0,6,24,0" IsVisible="False" />
+                                        VerticalAlignment="Top" Margin="0,4,24,0" IsVisible="False" />
                             </Grid>
                         </Grid>
                     </Grid>

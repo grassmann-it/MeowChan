@@ -72,7 +72,8 @@ internal static class SettingsPageChecks
                 && File.ReadAllText(file) == original, "Navigation changed download state or persisted a draft.");
             Click(editor.FindControl<Button>("SaveSettingsButton")!);
             await Program.WaitUntilAsync(() => !editor.IsBusy && editor.HasError);
-            Require(File.ReadAllText(file) == original && timer.Text == raw, "Invalid raw number was saved or discarded.");
+            Require(File.ReadAllText(file) == original, "Saving an invalid draft changed the settings file.");
+            Require(timer.Text == raw, $"Saving an invalid draft replaced the timer input ('{raw}' became '{timer.Text}').");
             await RequireErrorVisibleAsync(editor, "RecheckTimerInput");
             Require(timer.Text == raw, "Revealing the field error replaced the invalid numeric draft.");
             Program.CaptureWindow(window, "smoke-settings-page-dark.png");

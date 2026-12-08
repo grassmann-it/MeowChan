@@ -771,10 +771,18 @@ public sealed class BooruGalleryInlineTests
             KeyPress(PhysicalKey.ArrowRight);
             Assert.Same(Tile("102"), window.FocusManager!.GetFocusedElement());
             KeyPress(PhysicalKey.Enter);
-            Assert.Equal("102", Assert.Single(media));
+            Assert.Equal(BooruResultView.Gallery, view.ResultView);
+            Assert.Equal("102", view.Gallery.CurrentPostId);
+            Assert.Empty(media);
+            KeyPress(PhysicalKey.Escape);
             Assert.Equal(BooruResultView.Grid, view.ResultView);
+            Assert.Same(Tile("102"), window.FocusManager!.GetFocusedElement());
 
             ContextMenu menu = BooruResultActionsTests.OpenContext(window, Tile("102"));
+            BooruResultActionsTests.Click(BooruResultActionsTests.Item(menu, BooruWorkbenchView.MenuShowInMedia));
+            Assert.Equal("102", Assert.Single(media));
+            Assert.Equal(BooruResultView.Grid, view.ResultView);
+            menu = BooruResultActionsTests.OpenContext(window, Tile("102"));
             BooruResultActionsTests.Click(Assert.Single(menu.Items.OfType<MenuItem>(),
                 item => AutomationProperties.GetAutomationId(item) == "gallery.open"));
             Assert.Equal("102", view.Gallery.CurrentPostId);

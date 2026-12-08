@@ -213,6 +213,7 @@ public sealed class SourcePolicyProjectionReuseTests(ITestOutputHelper output)
                 return adapter;
             }).ToArray();
             typeof(PluginSession).GetProperty(nameof(PluginSession.Sources), Fields)!.SetValue(Session, sources);
+            typeof(PluginSession).GetField("_liveInventoryReady", Fields)!.SetValue(Session, true);
             ((CountingInformation)description.Information).Serializations = 0;
         }
 
