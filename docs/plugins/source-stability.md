@@ -1,43 +1,66 @@
-# Source stability — when a bundled chan leaves "experimental"
+# Source maturity and stability — Stable, Beta and Experimental
 
-Reclassifying a source requires live acceptance for that source and a decision
-on how existing profiles retain their plugin selections and permissions.
+Reclassifying a bundled source requires documented evidence for that exact build
+and a decision on how existing profiles retain their plugin selections, site
+switches and permissions.
 
-Scope: sources that ship as bundled MeowChan plugins. "Stable" says MeowChan's adapter
-has been checked against the live site as described here. It is no promise about the
-provider's availability, content or completeness, and it grants no execution authority.
-Every source keeps running in the plugin worker; nothing moves into the app process.
+Scope: the 27 registerable sources across the 17 bundled source-plugin entries
+(12 Chan adapters with 18 sources and 5 Booru adapters with 9 sources), plus the
+separate Szurubooru instance template. **Stable** and **Beta** describe MeowChan's
+verified adapter coverage for the shipped build; neither is website-operator
+approval, a promise about provider availability, content or completeness, or a
+grant of execution authority. Every source keeps running in the plugin worker;
+nothing moves into the app process.
 
-## 1. What "experimental" is in the code today
+## 1. Maturity tiers and what the code switches control
 
-Three independent switches. A reclassification must change all of them on purpose and
-must not loosen anything else by accident.
+### Display maturity tiers (1.2.0)
+
+| Tier | Meaning for the user | Requirements and promotion / demotion boundary | 1.2.0 sources |
+| --- | --- | --- | --- |
+| **Stable** | Checked against the declared API and error contract for its offered scope. No Beta/Experimental warning badge. | **Boorus:** provider-specific fixtures plus verified worker, original-queue and restart paths with exact size and MD5 verification. **Chans:** existing unlabelled defaults (`4chan`, `8kun`, `Lainchan`) continue without a label; promoting any previously marked Chan requires the full S1–S6 packaged two-run protocol below. | **Boorus (4):** Danbooru, AIBooru, e621, e926. **Unlabelled Chans (3):** 4chan, 8kun, Lainchan. |
+| **Beta** | Intermediate tier: structured API/JSON parsing works for documented parts of the workflow, with a concise localized hint naming the concrete limit. | Uses a structured protocol/API contract (not HTML-only scraping and not blocked by mandatory challenge/login gates), has **no** observed provider size/MD5 contradiction requiring an integrity exception, and displays a source-specific scope/limit hint in all twelve UI languages. Remains **Beta** while either functional/verification limits remain (missing DAPI original file size, SHA-512 instead of MD5, withheld watchers, reconstructed fixture media hosts) or the full S1–S6 packaged two-run / real-process-restart Chan series is still open. | **Boorus (5):** Konachan, yande.re, Safebooru.org, Gelbooru.com, Derpibooru. **Chans (6):** SushiChan, Uboachan, Dobrochan Refuge, ZZZchan, BBW-Chan, CapybaraChan. |
+| **Experimental** | Not yet broadly verified, blocked by known integrity contradictions, fragile HTML scraping, active challenge gates, or user-configured external instances. | Kept for sources whose delivered originals contradict provider size/MD5 metadata (requiring an explicit personal exception), combined archive/transport gaps (`2ch`), young special backend paths (`Magrathea`), HTML-only parsers (`7chan`, `Fchan`), challenge-gated APIs (`8chan.moe`) or external self-hosted templates (`Szurubooru`). | **Chans (9):** 2ch / Двач, Kohlchan, Leftypol, Wizchan, Endchan, Magrathea, 7chan, 8chan.moe, Fchan. **Template (1):** Szurubooru. |
+
+A separate non-source function recommendation applies to `yt-dlp` single-video
+import (**Beta**: requires a separately installed `yt-dlp`, supported websites
+depend on its version). Local file/folder imports, native transfers, sidecars
+and the five bundled image filters carry no source maturity badge.
+
+### Three independent switches in code
+
+A reclassification must change presentation and policy intentionally and must
+not loosen integrity checks or alter existing profiles by accident.
 
 | Switch | Where | Effect today |
 | --- | --- | --- |
-| Declared maturity | `Maturity = SourceMaturity.Experimental` in the plugin's `SourceDescription` (13 plugins in `plugins/Examples/`) | UI label "experimentell"; changing it changes the assembly and therefore the execution revision |
-| Host opt-in list | `Desktop/ExperimentalSourceActivationPolicy.cs` (15 IDs) | Off on a profile's first sighting of the plugin, explicit activation flow, integrity policy below |
-| Integrity policy | same file: `IsStrictExperimentalSource` (2ch, Uboachan, ZZZchan, SushiChan) and `RequestsMismatchPermission` (the other 11) | strict: no size/MD5 exception can be granted, a saved grant is ignored; others: activation asks for the exception |
+| Declared maturity | `Maturity = SourceMaturity.Experimental` in `SourceDescription` (15 Chan IDs, 8 Booru IDs and the configured Szurubooru template; `4chan`, `8kun`, `Lainchan` and `Derpibooru` declare `Unspecified`) | Raw wire contract only knows `Unspecified = 0` and `Experimental = 1`; changing it changes the assembly and execution revision. For a display-only release, host-owned presentation evidence overrides the label for the exact delivered build without altering plugin bytes. |
+| Host opt-in list | `Desktop/ExperimentalSourceActivationPolicy.cs` (Chan owner/source IDs including family tables, Magrathea under Endchan, and historical single-site IDs) | Controls default off-state on profiles without bundled defaults, the URL activation dialog flow, and the strict/mismatch split below. Kept unchanged for display-only promotions so saved user choices and defaults stay identical. |
+| Integrity policy | Same file: `IsStrictExperimentalSource` (**2ch, Uboachan, ZZZchan, SushiChan, Dobrochan Refuge** — 5 strict sources) and `RequestsMismatchPermission` (the remaining listed Chans) | Strict: no size/MD5 exception can be granted, and any saved grant is ignored. Others: URL activation may ask for an explicit profile/source mismatch exception. |
 
-Two consequences for Q3:
+Two consequences for promotions and future adapter releases:
 
-- **Leaving the opt-in list also drops the strict lock.** `IsStrictExperimentalSource` is
-  only true for listed IDs; `DesktopSessionHost.SourcePolicy.cs` then accepts a saved or
-  new size/MD5 grant like for any unlisted source. A stable source must keep size and
-  hash checks at least as strict as before. Q3 has to move the strict lock to a separate
-  host list (or make strict the default for unlisted bundled sources) with a test.
-- **"Stabil" is a label nobody sets yet.** `SourceWordingMaturity.Stable` exists, but only
-  host evidence bound to the exact plugin ID, source ID, execution revision and
-  description hash can produce it (`SourceWording.Classify`, "Stable is never inferred").
-  No production code supplies that evidence. 4chan, 8kun and Lainchan are default-on
-  but are shown as "Nicht eingestuft". Q3 decides whether a promoted chan (and these
-  three) get the label; if so, through a host evidence table like
-  `Desktop/Plugins/SourceWordingEvidence.cs`, never from the plugin's own description.
+- **Decouple display promotion from host opt-in and strict locks.** `IsStrictExperimentalSource`
+  is only true for listed IDs; removing a source from `IsEligible` without a
+  separate strict-source guard would drop its size/MD5 lock and change old-profile
+  missing-key defaults. Display-only Stable/Beta promotions therefore keep the
+  existing `IsEligible` and strict-lock lists untouched, perform **no profile
+  write**, preserve every saved user switch, and keep all size/MD5 checks strict.
+- **Exact-build host evidence only.** Presentation maturity (`Stable`, `Beta`,
+  `Experimental`) and localized replacement texts for outdated raw declarations
+  bind to the exact bundled plugin ID, source ID, execution revision and complete
+  description SHA-256. Modified, local, stale or ambiguous candidates fail closed
+  to their own raw declaration, and every overridden raw description or
+  information entry stays inspectable verbatim under **Developer details →
+  Original declaration**.
 
-## 2. Criteria
+## 2. Criteria for promoting a Chan to Stable (S1–S6)
 
-All must hold for the exact build that is to ship. One failure keeps or puts the source
-back in "experimental".
+All six criteria must hold for the exact build that is to ship. One failure
+keeps the source in **Beta** or **Experimental** (or demotes a promoted source
+back to **Experimental**). A source may enter **Beta** earlier once it satisfies
+the Beta boundaries in Section 1; SushiChan, Uboachan and ZZZchan are the first
+Chan candidates for completing S1–S6.
 
 **S1 · Live path.** Catalog → thread → original → archive → reader/gallery → offline,
 on **three different boards**, in **two runs at least seven days apart**. Both runs use
@@ -71,10 +94,10 @@ challenge or age-gate bypass. The plugin never solves challenges or takes over c
 move/redirect: what the user sees, which state the thread keeps, and a fixture test
 for each. Observed real failures go into the evidence file.
 
-**S6 · Demotion without data loss.** A test moves the source from stable back to
-experimental: archived threads, media, tags, favorites and ratings stay readable, no
-saved state is deleted. What happens to the on/off switch of profiles that use the
-source is Q3's decision; the test pins whichever is chosen.
+**S6 · Demotion without data loss.** A test moves the source from Stable or Beta
+back to Experimental: archived threads, media, tags, favorites and ratings stay
+readable, no saved state is deleted, and saved enablement choices and strict
+integrity locks remain intact.
 
 ## 3. Live run protocol
 
@@ -139,5 +162,6 @@ names them with hashes.
 }
 ```
 
-Promotion (Q3) cites the two run files. A later release check that fails S1, S2 or S4
-demotes the source in the next release; the failing run file stays as evidence.
+Promotion to **Stable** cites the two run files. A later release check that fails
+S1, S2 or S4 demotes the source back to **Experimental** in the next release (or
+immediately via host presentation evidence); the failing run file stays as evidence.

@@ -227,5 +227,8 @@
   "booru.nav.item": {"text": "Item", "reason": "Item is also a Brazilian Portuguese noun for an entry."},
   "plugins.list.status": {"text": "Status", "reason": "Status is used for the current state in Brazilian Portuguese."},
   "bookmarks.flyout.count": {"text": "{0:N0} / {1:N0}", "reason": "The two tabular counts use the same slash format."},
-  "tagging.page.progress.compact": {"text": "{0:N0}/{1:N0}", "reason": "The compact progress counter uses the same slash format."}
+  "tagging.page.progress.compact": {"text": "{0:N0}/{1:N0}", "reason": "The compact progress counter uses the same slash format."},
+  "sources.beta": {"text": "Beta", "reason": "Same-spelling Brazilian Portuguese maturity label “Beta” in this context."},
+  "sources.maturity.beta": {"text": "Beta", "reason": "Same-spelling Brazilian Portuguese maturity label “Beta” in this context."},
+  "sources.tier.meowchanBeta": {"text": "MeowChan · beta", "reason": "Application name and same-spelling release channel label."}
 }

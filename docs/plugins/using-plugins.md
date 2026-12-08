@@ -16,9 +16,17 @@ are required for the corresponding plugin operations. See
    and [official authoring steps](../../plugins/Official/README.md#authoring-and-local-builds).
    **Danbooru**, **AIBooru**, **e621**, **e926**, **Safebooru.org**,
    **Gelbooru.com**, **Konachan**, **yande.re** and **Derpibooru** provide Booru post search.
-   Gelbooru.com requires an API key and numeric user ID for searches and
-   individual post lookups. Watchers for that source are withheld in 1.2.0;
-   no account action unlocks them. Filters include **Image dimensions (example)**
+   In 1.2.0, **Danbooru**, **AIBooru**, **e621** and **e926** are classified as
+   **Stable** (alongside **4chan**, **8kun** and **Lainchan**, which remain
+   without a Beta/Experimental badge). **Konachan**, **yande.re**, **Safebooru.org**,
+   **Gelbooru.com** and **Derpibooru** are classified as **Beta** with a short
+   scope hint: Safebooru.org and Gelbooru.com DAPI omit original file sizes
+   (preventing strict original verification), Derpibooru originals additionally
+   require an MD5 checksum, and Gelbooru.com requires an API key and numeric
+   user ID for searches and individual post lookups while watchers are withheld
+   in 1.2.0 (no account action unlocks them). The separate **Szurubooru**
+   instance template stays **Experimental** (requires your own HTTPS instance
+   with an anonymous API). Filters include **Image dimensions (example)**
    and the four [local media filters](local-media-filters.md).
    Use **Show** to switch between sources, image filters and all plugins.
    **Sources** groups sites under **Imageboards**, **Boorus** and, when applicable,
@@ -103,16 +111,31 @@ entries stay undisturbed (**Shared worker crashes before isolation**, default
 live isolation (**Runs in its own process after repeated crashes**) from
 pending isolation (**Scheduled to use its own process at the next start**).
 
-Expand **Developer details** for technical information, **Copy technical details**
+Expand **Developer details** for technical information (including the verbatim
+**Original declaration** whenever the UI shows localized text for a known
+bundled build), **Copy technical details**
 and source editing/testing tools. Ordinary plugin use does not require opening
 this section. To add or edit a trusted `.cs` source, follow the next sections.
 
 ## Experimental sources and media checks
 
-The supplied experimental board/thread sources are Kohlchan, Wizchan, Endchan,
-Magrathea (`magrathea.endchan.net`, a source of the Endchan plugin with its own
-source ID), Leftypol, 2ch / Двач, Uboachan, ZZZchan, SushiChan, Dobrochan Refuge, 7chan, BBW-Chan,
-CapybaraChan, 8chan.moe and Fchan. Setup lists these sites under **Bundled sources**. MeowChan 1.2 skips the old Anon Imageboards and Guro.cx registrations
+### Source maturity tiers (Stable, Beta, Experimental)
+
+MeowChan distinguishes three presentation tiers for verified bundled builds
+(see [source-stability.md](source-stability.md) for the full criteria):
+
+- **Stable:** Danbooru, AIBooru, e621 and e926 (4chan, 8kun and Lainchan continue without a maturity badge).
+- **Beta:** Konachan, yande.re, Safebooru.org, Gelbooru.com and Derpibooru (Boorus), plus **SushiChan**, **Uboachan**, **Dobrochan Refuge**, **ZZZchan**, **BBW-Chan** and **CapybaraChan** (imageboards). Each Beta source displays a localized short hint naming its boundary (for example, no archive retrieval on SushiChan/ZZZchan, per-file hash checks on Uboachan, `/vichan` path on Dobrochan Refuge, `.link` host and partial catalog pages on BBW-Chan, direct board input without webring on CapybaraChan, or missing original size/MD5 on DAPI/Derpibooru).
+- **Experimental:** **2ch / Двач**, **Kohlchan**, **Leftypol**, **Wizchan**, **Endchan**, **Magrathea** (`magrathea.endchan.net`, a source of the Endchan plugin with its own source ID), **7chan**, **8chan.moe**, **Fchan**, and the separate **Szurubooru** instance template.
+
+Display tiers do **not** rewrite existing profiles, disable active sources,
+override saved on/off switches, or relax size/MD5 integrity checks. Outdated
+raw plugin strings (such as “disabled by default” on Moebooru/Safebooru.org or
+fixed English status lines) are replaced from localized catalogs only for exact
+verified bundled builds, while the raw text stays readable under **Developer
+details → Original declaration**.
+
+Setup lists the bundled sites under **Bundled sources**. MeowChan 1.2 skips the old Anon Imageboards and Guro.cx registrations
 at startup when their bundles are absent.
 Existing profiles keep their saved enable/disable and permission choices; an
 upgrade does not reset them. Registration does not establish live service health;
@@ -142,7 +165,7 @@ Wizchan, Leftypol, Uboachan, SushiChan and Dobrochan Refuge (with Lainchan) are 
 plugin is on by default and is the master switch for all of its sites; each site
 also has its own switch (**Turn this site on/off** on the Sources page, saved in
 `chan-sources.json` in the profile). Profiles using bundled defaults start with
-these sites on; otherwise an experimental site without a saved choice starts off.
+these sites on; otherwise a Beta or experimental site without a saved choice starts off.
 The activation confirmation below turns on only the submitted site
 (and its plugin, if that was off). When a profile from 1.0.x is first opened, sites
 with a former single-site plugin take over its on/off state; the source IDs
@@ -158,7 +181,7 @@ starts strict again until you allow it once more on the Sources page.
 | Kohlchan, Wizchan, Endchan, Magrathea, Leftypol, 7chan, BBW-Chan, CapybaraChan, 8chan.moe, Fchan | **Activate and allow differences** | Explicit profile/source permission can allow provider size/MD5 differences. Raw provider values and measured local values remain separate. |
 | 2ch / Двач, Uboachan, ZZZchan, SushiChan, Dobrochan Refuge | **Activate source** | Exact provider hashes/sizes remain strict. There is no size/MD5 exception checkbox or automatic grant for these sources. 2ch is the one source here that reports no checksum expectation: its MD5 and size describe a different file than the one it serves (checked in live runs on 11.11.2026), so the MD5 is validated for format but not compared, and the size is kept only as a rounded annotation, never an exact byte expectation or a byte-limit substitute. After an update that dropped the 2ch MD5, the first re-check of an already archived 2ch thread downloads each original once more into the same files (no duplicate tile), and your tags on those media move to the new revision; favorites and ratings are unaffected. |
 
-Experimental describes the current support status. It grants no exception.
+Beta and Experimental describe the current support status. Neither grants an exception.
 For the strict sources in the second row, confirming enables the source only. URLs continue
 after successful activation; closing or retrying never adds a mismatch grant.
 Provider SHA-1 always remains strict, including Uboachan SHA-1 metadata; it is
@@ -447,7 +470,10 @@ catalog](../../Desktop/Localization/SourcesCatalog.cs).
 | Use last good saved build next start | Letzte gute gespeicherte Fassung beim nächsten Start verwenden |
 | Enable plugin / Disable plugin | Plugin aktivieren / Plugin deaktivieren |
 | Revoke access | Zugriff widerrufen |
+| Stable | Stabil |
+| Beta | Beta |
 | Experimental | Experimentell |
+| Original declaration | Originaldeklaration |
 | Allow provider size and MD5 mismatches | Abweichende Anbietergröße und MD5 zulassen |
 | Shared worker crashes before isolation | Abstürze im gemeinsamen Worker bis zur Isolation |
 | Runs in its own process after repeated crashes | Läuft nach wiederholten Abstürzen im eigenen Prozess |

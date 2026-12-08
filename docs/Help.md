@@ -115,6 +115,17 @@ or choose **Skip sources** to keep the defaults.
 Bundled sources may contain explicit content. You can change which sources are
 active later under **Plugins → Sources**.
 
+**Source maturity tiers (1.2.0):** **Danbooru**, **AIBooru**, **e621** and
+**e926** are classified as **Stable** (while **4chan**, **8kun** and **Lainchan**
+continue without a maturity badge). **Konachan**, **yande.re**, **Safebooru.org**,
+**Gelbooru.com** and **Derpibooru** carry a **Beta** badge with a short boundary
+note: Safebooru.org and Gelbooru.com DAPI omit verifiable original file sizes,
+Gelbooru.com also requires an API key and numeric user ID and withholds
+watchers in 1.2.0, and Derpibooru originals additionally require an MD5
+checksum. The separate **Szurubooru** template stays **Experimental**. Display
+tier updates never rewrite existing profiles, keep your saved switches active,
+and leave all size/MD5 checks strict.
+
 1. Open **Booru** from the footer or **More**, or press Ctrl+Shift+B
    (Command+Shift+B on macOS). On first opening, choose the profile's content
    ceiling and click **Save content rules**. **General and sensitive (g/s)** is
@@ -281,6 +292,18 @@ Dobrochan Refuge vorausgewählt. Gelbooru.com ist ausgeschaltet. Du kannst einze
 die Inhaltseinstellungen öffnen oder mit **Quellen überspringen** die Vorgaben
 übernehmen. Die Quellen können explizite Inhalte enthalten. Später kannst du
 aktive Quellen unter **Plugins → Quellen** ändern.
+
+**Reifegrade der Quellen (1.2.0):** **Danbooru**, **AIBooru**, **e621** und
+**e926** gelten als **Stabil** (**4chan**, **8kun** und **Lainchan** laufen
+weiter ohne Stufen-Label). **Konachan**, **yande.re**, **Safebooru.org**,
+**Gelbooru.com** und **Derpibooru** tragen **Beta** samt Kurzhinweis zur
+jeweiligen Grenze: Safebooru.org und Gelbooru.com liefern über DAPI keine
+prüfbare Originalgröße, Gelbooru.com braucht zudem API-Schlüssel und numerische
+Nutzer-ID und sperrt Suchbeobachtungen in 1.2.0, und Derpibooru-Originale
+erfordern zusätzlich eine MD5. Die separate **Szurubooru**-Vorlage bleibt
+**Experimentell**. Eine Anzeige-Hochstufung schreibt bestehende Profile nicht
+um, lässt deine gespeicherten Schalter unverändert und lockert keine
+Größen-/MD5-Prüfung.
 
 1. Öffne **Booru** über die Fußleiste oder **Mehr** oder mit Strg+Umschalt+B
    (⌘⇧B auf macOS). Beim ersten Öffnen
@@ -768,7 +791,9 @@ MeowChan. Some videos also need FFmpeg available to yt-dlp.
 
 The video must play without signing in. Playlist and channel links are not
 supported. Pasting into the Downloads URL field, using **Add**, or enabling
-clipboard monitoring does not start a video import.
+clipboard monitoring does not start a video import. Single-video import via
+`yt-dlp` is classified as **Beta**: supported websites depend on the installed
+`yt-dlp` version.
 
 ### Moving from GChan
 
@@ -1774,14 +1799,34 @@ sein. Kohlchan, BBW-Chan, CapybaraChan, 4chan und 8kun nutzen für archivierte
 Threads ihre reguläre Thread-URL (Kohlchan, BBW-Chan, CapybaraChan und 4chan
 beenden die Beobachtung bei gemeldetem Archivstatus automatisch).
 
-Adding a matching URL for a disabled experimental source offers activation.
+Adding a matching URL for a disabled Beta or experimental imageboard source
+offers activation (**Beta:** SushiChan, Uboachan, Dobrochan Refuge, ZZZchan,
+BBW-Chan, CapybaraChan; **Experimental:** 2ch / Двач, Kohlchan, Leftypol,
+Wizchan, Endchan, Magrathea, 7chan, 8chan.moe, Fchan).
 For Kohlchan, Wizchan, Endchan, Magrathea, Leftypol, 7chan, BBW-Chan, CapybaraChan, 8chan.moe and Fchan,
 **Activate and allow differences** also explicitly permits provider size/MD5
 mismatches for that profile and source. 2ch, Uboachan, ZZZchan, SushiChan and Dobrochan Refuge have
-strict checks and no mismatch permission. Manual **Enable plugin** grants no
+strict checks and no mismatch permission (confirming uses **Activate source** only).
+Manual **Enable plugin** or toggling a site switch grants no
 exception. Review or revoke the permission in the source details of **Plugins**; retry earlier failed
-media explicitly with **Retry missing media**. See the
+media explicitly with **Retry missing media**. Where MeowChan replaces outdated
+raw plugin text for a verified bundled build, the original wording remains
+readable under **Developer details → Original declaration**. See the
 [activation and integrity guide](plugins/using-plugins.md#experimental-sources-and-media-checks).
+
+**Deutsch (Quellenstufen und Aktivierung):** Beim Einfügen einer passenden URL
+für eine deaktivierte Beta- oder experimentelle Chan-Quelle bietet MeowChan die
+Aktivierung an (**Beta:** SushiChan, Uboachan, Dobrochan Refuge, ZZZchan,
+BBW-Chan, CapybaraChan; **Experimentell:** 2ch / Двач, Kohlchan, Leftypol,
+Wizchan, Endchan, Magrathea, 7chan, 8chan.moe, Fchan). Für Kohlchan, Wizchan,
+Endchan, Magrathea, Leftypol, 7chan, BBW-Chan, CapybaraChan, 8chan.moe und Fchan
+erlaubt **Aktivieren und Abweichungen erlauben** zusätzlich ausdrücklich
+abweichende Anbietergrößen/-MD5 in diesem Profil. 2ch, Uboachan, ZZZchan,
+SushiChan und Dobrochan Refuge prüfen strikt ohne Abweichungsfreigabe (nur
+**Quelle aktivieren**). Manuelles **Plugin aktivieren** oder der
+Website-Schalter erteilt keine Ausnahme. Bestehende Profilentscheidungen bleiben
+bei Stufenwechseln unverändert, und jede für einen geprüften Build ersetzte
+Rohangabe bleibt unter **Entwicklerdetails → Originaldeklaration** einsehbar.
 
 In **Rules**, choose an **Image filter**, set its parameters, grant the required
 access for that scope and Save. The five supplied filters cover dimensions,
