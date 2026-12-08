@@ -430,7 +430,7 @@ public sealed class MediaFocusFullscreenTests : IDisposable
     }
 
     [Fact]
-    public void FullscreenHeaderKeepsOneRevealAcrossPointerMovementAndOneHideAfterLeaving() => BooruComponentDispatcher.Run(async () =>
+    public void FullscreenHeaderStaysReachableAndHidesWhenHoverFocusAndMenusEnd() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using Profile profile = new();
@@ -444,16 +444,26 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         TextBox content = window.FindControl<TextBox>("UrlInput")!;
         Border strip = window.FindControl<Border>("MediaFocusHeaderStrip")!;
         Border frame = window.FindControl<Border>("WorkspaceTitleBarFrame")!;
+        Button fullscreen = window.FindControl<Button>("FullscreenButton")!;
+        Button theme = window.FindControl<Button>("ThemeToggleButton")!;
         Control[] targets =
         [
             window.FindControl<Button>("BrandAboutButton")!,
             window.FindControl<MenuItem>("WorkspaceMenuItem")!,
-            window.FindControl<Button>("FullscreenButton")!
+            fullscreen
         ];
-        Assert.True(content.Focus());
-        window.WindowState = WindowState.FullScreen;
         window.UpdateLayout();
+        Point fullscreenCenter = Center(fullscreen);
+        window.MouseMove(fullscreenCenter);
+        window.MouseDown(fullscreenCenter, MouseButton.Left);
+        Assert.Same(fullscreen, window.FocusManager!.GetFocusedElement());
+        window.MouseUp(fullscreenCenter, MouseButton.Left);
+        window.UpdateLayout();
+        Assert.Equal(WindowState.FullScreen, window.WindowState);
         Assert.False(frame.IsVisible);
+        Assert.True(strip.IsVisible);
+        Assert.False(frame.IsKeyboardFocusWithin);
+        Assert.True(content.Focus());
 
         List<bool> visibility = [];
         frame.PropertyChanged += (_, e) =>
@@ -473,8 +483,7 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         {
             window.MouseMove(edge);
             window.UpdateLayout();
-            Point center = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window)!.Value;
-            window.MouseMove(center);
+            window.MouseMove(Center(target));
             Assert.True(target.IsPointerOver && target.IsEffectivelyEnabled && target.IsEffectivelyVisible, target.Name);
         }
 
@@ -499,6 +508,46 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         Assert.Same(content, window.FocusManager.GetFocusedElement());
         await BooruTestSupport.WaitAsync(() => !frame.IsVisible, "the fullscreen header to hide after focus leaves");
         Assert.Equal(new[] { true, false, true, false }, visibility);
+
+        foreach (bool alreadyFocused in new[] { false, true })
+        {
+            window.MouseMove(edge);
+            window.UpdateLayout();
+            if (alreadyFocused) Assert.True(theme.Focus(NavigationMethod.Tab));
+            Point themeCenter = Center(theme);
+            window.MouseMove(themeCenter);
+            window.MouseDown(themeCenter, MouseButton.Left);
+            Assert.Same(theme, window.FocusManager.GetFocusedElement());
+            window.MouseUp(themeCenter, MouseButton.Left);
+            Assert.True(frame.IsKeyboardFocusWithin);
+            departure.Restart();
+            window.MouseMove(page);
+            Assert.True(frame.IsVisible);
+            await BooruTestSupport.WaitAsync(() => !frame.IsVisible, "the fullscreen header to hide after a button click");
+            Assert.True(departure.ElapsedMilliseconds >= delay - 20);
+            Assert.Same(content, window.FocusManager.GetFocusedElement());
+        }
+
+        window.MouseMove(edge);
+        window.UpdateLayout();
+        Point menuAnchor = Center(theme);
+        window.MouseMove(menuAnchor);
+        window.MouseDown(menuAnchor, MouseButton.Right);
+        window.MouseUp(menuAnchor, MouseButton.Right);
+        ContextMenu menu = Assert.IsType<ContextMenu>(window.HeaderThemeMenuHost!.OpenMenu);
+        window.MouseMove(page);
+        await Task.Delay(delay + 50, BooruComponentDispatcher.Cancellation);
+        Assert.True(menu.IsOpen);
+        Assert.True(frame.IsVisible);
+        menu.Close();
+        Assert.False(menu.IsOpen);
+        departure.Restart();
+        await BooruTestSupport.WaitAsync(() => !frame.IsVisible, "the fullscreen header to hide after the menu closes");
+        Assert.True(departure.ElapsedMilliseconds >= delay - 20);
+        Assert.True(strip.IsVisible);
+
+        Point Center(Control target) =>
+            target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window)!.Value;
     });
 
     [Fact]
