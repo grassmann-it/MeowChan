@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text;
@@ -7,7 +8,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
+using LibVLCSharp.Shared;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -252,56 +255,38 @@ internal static class VideoGalleryChecks
         // without changing the production platform selection or faking frame counts.
         string fixture = Environment.GetEnvironmentVariable("MEOWCHAN_VIDEO_FIXTURE")!;
         Image image = new() { Stretch = Avalonia.Media.Stretch.Uniform };
-        Window surfaceWindow = new() { Width = 400, Height = 260, Content = image, Title = "Software video surface proof" };
-        surfaceWindow.Show(owner);
-        Exception? failureBeforeCleanup = null;
+        Window surfaceWindow = new();
+        LibVLC? engine = null;
+        MediaPlayer? player = null;
+        Media? media = null;
         SoftwareVideoSurface? surface = null;
+        string? snapshot = null;
+        Exception? failureBeforeCleanup = null;
         try
         {
+            surfaceWindow.Width = 400;
+            surfaceWindow.Height = 260;
+            surfaceWindow.Content = image;
+            surfaceWindow.Title = "Software video surface proof";
+            surfaceWindow.Show(owner);
             NativeVideoRuntime.EnsureInitialized();
-            using var engine = new LibVLCSharp.Shared.LibVLC("--no-audio", "--avcodec-hw=none", "--no-video-title-show");
-            using var media = new LibVLCSharp.Shared.Media(engine, fixture, LibVLCSharp.Shared.FromType.FromPath);
-            using var player = new LibVLCSharp.Shared.MediaPlayer(engine);
+            engine = new LibVLC("--no-audio", "--avcodec-hw=none", "--no-video-title-show");
+            player = new MediaPlayer(engine);
+            media = new Media(engine, fixture, FromType.FromPath);
             surface = new SoftwareVideoSurface(image, player);
-            try { await ExerciseAsync(player, media, surface); }
-            catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
-            finally { await SmokeCleanup.RunAsync(failureBeforeCleanup, () => Task.Run(player.Stop), ReportCleanupFailure); }
-        }
-        catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
-        finally
-        {
-            try
-            {
-                // Free native callback state only after the MediaPlayer has joined its callbacks.
-                surface?.Dispose();
-                await Program.WaitUntilAsync(() => image.Source == null);
-            }
-            catch (Exception cleanup) when (failureBeforeCleanup != null) { ReportCleanupFailure(cleanup); }
-            finally { surfaceWindow.Close(); }
-        }
-
-        static void ReportCleanupFailure(Exception exception) =>
-            Console.Error.WriteLine("SMOKE cleanup failed in VideoGalleryChecks: " + exception);
-
-        async Task ExerciseAsync(LibVLCSharp.Shared.MediaPlayer player, LibVLCSharp.Shared.Media media, SoftwareVideoSurface surface)
-        {
             Require(player.Play(media), "Software video fixture was rejected.");
             await Program.WaitUntilAsync(() => surface.PresentedFrames >= 3 && surface.NonUniform && media.Statistics.DisplayedPictures >= 2);
             int first = surface.PresentedFrames;
             await Program.WaitUntilAsync(() => surface.PresentedFrames > first + 2);
             player.SetPause(true);
-            await Program.WaitUntilAsync(() => player.State == LibVLCSharp.Shared.VLCState.Paused);
+            await Program.WaitUntilAsync(() => player.State == VLCState.Paused);
             await Task.Delay(200);
             long paused = player.Time;
             await Task.Delay(250);
             Require(Math.Abs(player.Time - paused) <= 100, "Software surface Pause did not hold its native clock.");
-            string snapshot = Path.Combine(Path.GetTempPath(), "meowchan-software-video-" + Guid.NewGuid().ToString("N") + ".png");
-            try
-            {
-                Require(player.TakeSnapshot(0, snapshot, 0, 0), "Software surface rejected native snapshot.");
-                await Program.WaitUntilAsync(() => File.Exists(snapshot) && new FileInfo(snapshot).Length > 0);
-            }
-            finally { File.Delete(snapshot); }
+            snapshot = Path.Combine(Path.GetTempPath(), "meowchan-software-video-" + Guid.NewGuid().ToString("N") + ".png");
+            Require(player.TakeSnapshot(0, snapshot, 0, 0), "Software surface rejected native snapshot.");
+            await Program.WaitUntilAsync(() => File.Exists(snapshot) && new FileInfo(snapshot).Length > 0);
             player.SetPause(false);
             first = surface.PresentedFrames;
             await Program.WaitUntilAsync(() => surface.PresentedFrames > first + 2);
@@ -314,6 +299,39 @@ internal static class VideoGalleryChecks
                 await Program.WaitUntilAsync(() => surface.PresentedFrames > first + 2);
             }
             Console.WriteLine($"SMOKE production software surface: real frames={surface.PresentedFrames}, native displayed={media.Statistics.DisplayedPictures}, varied pixels, pause/resume and native snapshot passed.");
+        }
+        catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
+        finally
+        {
+            // Native stop and release can block. Continue on the pool, then return to the dispatcher for Avalonia.
+            await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            List<Exception> cleanupFailures = [];
+            try { player?.Stop(); }
+            catch (Exception exception) { cleanupFailures.Add(exception); }
+            try
+            {
+                player?.Dispose();
+                // A failed player release can leave callbacks live. The surface keeps itself rooted in that case.
+                surface?.Dispose();
+            }
+            catch (Exception exception) { cleanupFailures.Add(exception); }
+            // LibVLC holds its own media and engine references while the native player owns them.
+            try { media?.Dispose(); }
+            catch (Exception exception) { cleanupFailures.Add(exception); }
+            try { engine?.Dispose(); }
+            catch (Exception exception) { cleanupFailures.Add(exception); }
+
+            try { await Dispatcher.UIThread.InvokeAsync(() => Program.WaitUntilAsync(() => image.Source == null)); }
+            catch (Exception exception) { cleanupFailures.Add(exception); }
+            try { await Dispatcher.UIThread.InvokeAsync(() => surfaceWindow.Close()); }
+            catch (Exception exception) { cleanupFailures.Add(exception); }
+            try { if (snapshot != null) File.Delete(snapshot); }
+            catch (Exception exception) { cleanupFailures.Add(exception); }
+
+            foreach (Exception exception in cleanupFailures)
+                SmokeCleanup.Diagnose(() => Console.Error.WriteLine("SMOKE cleanup failed in VideoGalleryChecks: " + exception));
+            if (failureBeforeCleanup == null && cleanupFailures.Count != 0)
+                ExceptionDispatchInfo.Capture(cleanupFailures[0]).Throw();
         }
     }
     private static T Control<T>(GalleryViewer viewer, string name) where T : Control => viewer.GetGalleryVisualDescendants().OfType<T>().Single(control => control.Name == name);
