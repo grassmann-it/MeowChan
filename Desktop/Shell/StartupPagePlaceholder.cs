@@ -1,10 +1,13 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -12,9 +15,8 @@ using MeowChan.Desktop.Localization;
 namespace MeowChan.Desktop;
 
 /// <summary>
-/// Lightweight, neutral page shell shown while a page's real services are still starting.
-/// Never renders skeleton rows, saved hits, tab titles, counts or previews; always exposes a live
-/// Status action (and, for Booru, a neutral non-submitting search draft input).
+/// Lightweight page shell for startup and the first Settings visit.
+/// Startup service placeholders expose a Status action and Booru offers a non-submitting search draft.
 /// </summary>
 internal sealed class StartupPagePlaceholder : UserControl, IStartupCapabilityObserver, IDisposable
 {
@@ -108,17 +110,19 @@ internal sealed class StartupPagePlaceholder : UserControl, IStartupCapabilityOb
             bodyStack.Children.Add(draftRow);
         }
 
-        bodyStack.Children.Add(_statusButton);
-
         Grid layout = new()
         {
             RowDefinitions = new RowDefinitions("Auto,*"),
             RowSpacing = 12
         };
         Grid.SetRow(header, 0);
-        Grid.SetRow(bodyStack, 1);
         layout.Children.Add(header);
-        layout.Children.Add(bodyStack);
+        if (page != MainWindow.WorkspacePage.Settings)
+        {
+            bodyStack.Children.Add(_statusButton);
+            Grid.SetRow(bodyStack, 1);
+            layout.Children.Add(bodyStack);
+        }
 
         Border root = new()
         {
@@ -148,6 +152,27 @@ internal sealed class StartupPagePlaceholder : UserControl, IStartupCapabilityOb
         ApplyTexts();
     }
 
+    internal async Task WaitForLoadingFrameAsync(Compositor compositor, CancellationToken cancellationToken)
+    {
+        TaskCompletionSource<Task> queued = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        LayoutUpdated += ObserveLayout;
+        try
+        {
+            ObserveLayout(this, EventArgs.Empty);
+            Task rendered = await queued.Task.WaitAsync(cancellationToken);
+            await rendered.WaitAsync(cancellationToken);
+        }
+        finally { LayoutUpdated -= ObserveLayout; }
+
+        void ObserveLayout(object? sender, EventArgs args)
+        {
+            if (!_phase.IsEffectivelyVisible || !_phase.IsArrangeValid || _phase.Bounds is not { Width: > 0, Height: > 0 }) return;
+            LayoutUpdated -= ObserveLayout;
+            // This pending batch carries the already arranged loading line.
+            queued.TrySetResult(compositor.RequestCompositionBatchCommitAsync().Rendered);
+        }
+    }
+
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
         if (_disposed) return;
@@ -158,12 +183,16 @@ internal sealed class StartupPagePlaceholder : UserControl, IStartupCapabilityOb
     private void ApplyTexts()
     {
         string title = Texts.T(TitleKey(Page));
-        string phaseText = Texts.T("startup.shell.preparing", Texts.T(PhaseKey(_capabilities)));
+        string phaseText = Page == MainWindow.WorkspacePage.Settings ? Texts.T("startup.shell.settings.loading")
+            : Texts.T("startup.shell.preparing", Texts.T(PhaseKey(_capabilities)));
         _title.Text = title;
         _phase.Text = phaseText;
-        _body.Text = Texts.T(BodyKey(Page));
-        _statusButton.Content = Texts.T("startup.shell.openStatus");
-        AutomationProperties.SetName(_statusButton, Texts.T("startup.shell.openStatus"));
+        if (Page != MainWindow.WorkspacePage.Settings)
+        {
+            _body.Text = Texts.T(BodyKey(Page));
+            _statusButton.Content = Texts.T("startup.shell.openStatus");
+            AutomationProperties.SetName(_statusButton, Texts.T("startup.shell.openStatus"));
+        }
         if (_booruDraftInput != null)
         {
             string watermark = Texts.T("startup.shell.booruDraft.watermark");

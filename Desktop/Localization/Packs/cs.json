@@ -8609,6 +8609,7 @@
     "startup.shell.placeholder.booru": "Zdroje Booru a uložené karty se zobrazí až po ověření pluginů a nastavení obsahu.",
     "startup.shell.placeholder.sources": "Zdroje a pluginy se otevřou automaticky po dokončení kontroly pluginů.",
     "startup.shell.placeholder.rules": "Pravidla médií se zobrazí automaticky po načtení místního katalogu profilu.",
+    "startup.shell.settings.loading": "Načítání nastavení…",
     "startup.shell.booruDraft.watermark": "Návrh vyhledávacích štítků (neodesílá se automaticky)",
     "startup.shell.booruDraft.searchAction": "Hledat",
     "startup.shell.reason.booruPending": "K dispozici, jakmile budou zdroje Booru připraveny.",

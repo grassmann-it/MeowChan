@@ -8537,6 +8537,7 @@
     "startup.shell.placeholder.booru": "Le fonti Booru e le schede salvate compaiono solo dopo la verifica di plugin e impostazioni dei contenuti.",
     "startup.shell.placeholder.sources": "Fonti e plugin si aprono automaticamente al termine dei controlli sui plugin.",
     "startup.shell.placeholder.rules": "Le regole multimediali compaiono automaticamente al termine del caricamento del catalogo locale del profilo.",
+    "startup.shell.settings.loading": "Caricamento delle impostazioni…",
     "startup.shell.booruDraft.watermark": "Bozza di tag di ricerca (non inviata automaticamente)",
     "startup.shell.booruDraft.searchAction": "Cerca",
     "startup.shell.reason.booruPending": "Disponibile non appena le fonti Booru sono pronte.",

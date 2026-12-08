@@ -8588,6 +8588,7 @@
     "startup.shell.placeholder.booru": "Источники Booru и сохранённые вкладки появятся только после проверки плагинов и настроек содержимого.",
     "startup.shell.placeholder.sources": "Источники и плагины откроются автоматически после завершения проверки плагинов.",
     "startup.shell.placeholder.rules": "Правила медиа появятся автоматически после загрузки локального каталога профиля.",
+    "startup.shell.settings.loading": "Загрузка настроек…",
     "startup.shell.booruDraft.watermark": "Черновик тегов поиска (не отправляется автоматически)",
     "startup.shell.booruDraft.searchAction": "Искать",
     "startup.shell.reason.booruPending": "Доступно, как только источники Booru будут готовы.",

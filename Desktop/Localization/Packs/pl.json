@@ -8609,6 +8609,7 @@
     "startup.shell.placeholder.booru": "Źródła Booru i zapisane karty pojawią się dopiero po zweryfikowaniu wtyczek i ustawień treści.",
     "startup.shell.placeholder.sources": "Źródła i wtyczki otworzą się automatycznie po zakończeniu sprawdzania wtyczek.",
     "startup.shell.placeholder.rules": "Reguły mediów pojawią się automatycznie po wczytaniu lokalnego katalogu profilu.",
+    "startup.shell.settings.loading": "Wczytywanie ustawień…",
     "startup.shell.booruDraft.watermark": "Szkic tagów wyszukiwania (nie jest wysyłany automatycznie)",
     "startup.shell.booruDraft.searchAction": "Szukaj",
     "startup.shell.reason.booruPending": "Dostępne, gdy źródła Booru będą gotowe.",

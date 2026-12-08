@@ -8390,6 +8390,7 @@
     "startup.shell.placeholder.booru": "プラグインとコンテンツ設定が確認された後にのみ、Booru ソースと保存済みタブが表示されます。",
     "startup.shell.placeholder.sources": "プラグインの確認が完了すると、ソースとプラグインが自動的に開きます。",
     "startup.shell.placeholder.rules": "ローカルプロファイルのカタログを読み込み終えると、メディアルールが自動的に表示されます。",
+    "startup.shell.settings.loading": "設定を読み込んでいます…",
     "startup.shell.booruDraft.watermark": "検索タグの下書き（自動送信はされません）",
     "startup.shell.booruDraft.searchAction": "検索",
     "startup.shell.reason.booruPending": "Booru ソースの準備が整うと利用できます。",

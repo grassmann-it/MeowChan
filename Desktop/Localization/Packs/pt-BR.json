@@ -8537,6 +8537,7 @@
     "startup.shell.placeholder.booru": "Fontes do Booru e abas salvas aparecem somente após a verificação dos plugins e das regras de conteúdo.",
     "startup.shell.placeholder.sources": "Fontes e plugins abrem automaticamente quando a verificação de plugins terminar.",
     "startup.shell.placeholder.rules": "As regras de mídia aparecem automaticamente assim que o catálogo local do perfil for carregado.",
+    "startup.shell.settings.loading": "Carregando configurações…",
     "startup.shell.booruDraft.watermark": "Rascunho de tags de busca (não enviado automaticamente)",
     "startup.shell.booruDraft.searchAction": "Pesquisar",
     "startup.shell.reason.booruPending": "Disponível assim que as fontes do Booru estiverem prontas.",

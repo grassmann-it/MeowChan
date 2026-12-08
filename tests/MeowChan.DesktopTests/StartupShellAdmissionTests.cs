@@ -525,7 +525,8 @@ public sealed class StartupShellLocalizationTests : IDisposable
     {
         string[] expectedPacks = ["cs", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"];
         string[] keys = StartupShellCatalog.Entries.Select(entry => entry.Key).ToArray();
-        Assert.Equal(14, keys.Length);
+        Assert.Equal(15, keys.Length);
+        Assert.Contains("startup.shell.settings.loading", keys);
 
         foreach (string key in keys)
         {

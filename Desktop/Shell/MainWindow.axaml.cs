@@ -1386,11 +1386,6 @@ public partial class MainWindow : Window
         OpenWorkspaceDetails();
     }
 
-    private void OnSettingsMenuItemClick(object? sender, RoutedEventArgs e)
-    {
-        if (NavigateWorkspace(WorkspacePage.Settings)) RecordStartupInputAccepted(WorkspacePage.Settings);
-    }
-
     private async Task ApplySettingsAsync(Config candidate)
     {
         if (!_restoreCompleted || _isClosing || _applyingPreferences)

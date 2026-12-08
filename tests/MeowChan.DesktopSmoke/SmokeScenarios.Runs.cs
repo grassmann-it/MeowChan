@@ -319,6 +319,12 @@ internal static partial class SmokeScenarios
             Configure = MediaScaleBenchmark.Configure,
             Seed = MediaScaleBenchmark.SeedAsync
         },
+        ["settings-navigation-benchmark"] = new(SmokeStage.Ready, SettingsNavigationBenchmark.RunAsync)
+        {
+            Configure = SettingsNavigationBenchmark.Configure,
+            Seed = SettingsNavigationBenchmark.SeedAsync,
+            Precondition = SettingsNavigationBenchmark.Precondition
+        },
         ["media-ratings"] = new(SmokeStage.Ready, mainWindow => MediaRatingChecks.RunAsync(mainWindow))
         {
             Configure = config => config.WorkspaceMode = Environment.GetEnvironmentVariable("MEOWCHAN_RATINGS_MODE") ?? "Advanced",

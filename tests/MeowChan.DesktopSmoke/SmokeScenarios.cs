@@ -267,6 +267,7 @@ internal static partial class SmokeScenarios
         Branch("media-fit-benchmark", "MEOWCHAN_MEDIA_FIT_BENCHMARK") with { NightlySkip = "benchmark measurement, not a pass/fail check" },
         // Tier: MEOWCHAN_MEDIA_SCALE=S|M|L; report directory: MEOWCHAN_MEDIA_SCALE_REPORT (MediaScaleBenchmark.cs).
         Branch("media-scale-benchmark", "MEOWCHAN_MEDIA_SCALE_BENCHMARK") with { NightlySkip = "benchmark measurement on a large synthetic profile, not a pass/fail check" },
+        Branch("settings-navigation-benchmark", "MEOWCHAN_SETTINGS_NAVIGATION_BENCHMARK") with { NightlySkip = "paired Release measurements on the R25 fixture" },
         Root("media-ratings", "MEOWCHAN_MEDIA_RATINGS_ONLY", env => env("MEOWCHAN_RATINGS_LATE_ERROR_ONLY") == "1"
             ? "ratings: targeted direct/menu late failures and detached tile refresh; exact keys and store reopen"
             : env("MEOWCHAN_RATINGS_PRESENTATION_ONLY") == "1"
