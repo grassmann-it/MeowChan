@@ -99,22 +99,45 @@ internal sealed partial class BooruWorkbenchView
 
     private sealed class ToolbarLabel : IconLabel
     {
+        private readonly bool _opensMenu;
+        private bool _compactGap;
+
         internal ToolbarLabel(string icon, bool iconAfterLabel = false, bool opensMenu = false)
             : base(CommandBindings.IconFromKey(icon, deferMask: true), new TextBlock(),
                 trailingIcon: opensMenu ? WorkspaceIcons.CreateChevron(compact: true) : null)
         {
+            _opensMenu = opensMenu;
             TextFirst = iconAfterLabel;
-            this[!LabelGapProperty] = new DynamicResourceExtension("Workspace.Layout.Space.IconText");
+            this[!LabelGapProperty] = new DynamicResourceExtension(WorkspaceTokens.IconTextGap);
             AutomationProperties.SetAccessibilityView(Label, AccessibilityView.Raw);
         }
 
         internal void SetIcon(string icon) => Icon = CommandBindings.IconFromKey(icon, deferMask: true);
 
+        internal void SetShowLabel(bool show)
+        {
+            ShowLabel = show;
+            bool compactGap = _opensMenu && !show;
+            if (_compactGap == compactGap) return;
+            _compactGap = compactGap;
+            this[!LabelGapProperty] = new DynamicResourceExtension(
+                compactGap ? WorkspaceTokens.IconTextGapCompact : WorkspaceTokens.IconTextGap);
+        }
+
         internal double NaturalWidth(double square, bool labelled = true)
         {
-            double trailing = Children.Count > 2 && Children[2] is IconGlyph glyph ? glyph.SlotSize + LabelGap : 0;
-            double content = SlotWidth + trailing + (labelled ? MeasureLabelWidth() : 0);
+            double gap = GapFor(labelled);
+            double trailing = Children.Count > 2 && Children[2] is IconGlyph glyph ? glyph.SlotSize + gap : 0;
+            double label = labelled ? MeasureLabelWidth() - LabelGap + gap : 0;
+            double content = SlotWidth + trailing + label;
             return Math.Max(square, content + WorkspaceTokens.Space(labelled ? 16 : 8));
+        }
+
+        private double GapFor(bool labelled)
+        {
+            string token = _opensMenu && !labelled ? WorkspaceTokens.IconTextGapCompact : WorkspaceTokens.IconTextGap;
+            if (this.TryFindResource(token, out object? value) && value is double resolved) return resolved;
+            return _opensMenu && !labelled ? WorkspaceMetrics.IconTextGapCompact : WorkspaceMetrics.IconTextGap;
         }
     }
 
@@ -248,7 +271,10 @@ internal sealed partial class BooruWorkbenchView
                 if (_view._mode.IsKeyboardFocusWithin) _view.QueueSearchInputFocus(_view.SearchTabs.ActiveId);
             }
             _view._mode.IsVisible = showMode;
-            _view._submitLabel.ShowLabel = _view._cancelLabel.ShowLabel = _view._filterLabel.ShowLabel = _searchTier < IconSearchTier;
+            bool showSearchLabels = _searchTier < IconSearchTier;
+            _view._submitLabel.SetShowLabel(showSearchLabels);
+            _view._cancelLabel.SetShowLabel(showSearchLabels);
+            _view._filterLabel.SetShowLabel(showSearchLabels);
 
             double[] search = [slots.Source, slots.Mode, 0, slots.Submit, slots.Filter];
             ColumnDefinitions columns = _view._searchHead.ColumnDefinitions;

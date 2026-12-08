@@ -293,24 +293,27 @@ internal sealed partial class BooruWorkbenchView
         EffectiveShortcutBindings bindings = ShortcutService.Current;
         bool native = CommandRouter.IsNativeInput(e.Source, e.Key);
         bool searchInput = e.Source is Visual source && source.GetSelfAndVisualAncestors().Contains(_input);
+        bool allowFromSearchInput = searchInput && !_input.IsComposing;
         string context = e.Source is Visual visual && visual.GetSelfAndVisualAncestors().Contains(_gallery)
             ? CommandCatalog.BooruInlineGallery : "booru";
-        if ((!native || searchInput && !_input.IsComposing) && CanRefreshSearch(_model.Search.View)
+        if ((!native || allowFromSearchInput) && CanRefreshSearch(_model.Search.View)
             && bindings.Matches(e, RefreshSearchCommand, context))
         {
             e.Handled = true;
             OpenActions.Start(RefreshSearchAsync, RefreshSearchCommand);
             return;
         }
-        if (native) return;
+        if (native && !allowFromSearchInput) return;
         if (MatchesSearchShortcut(e, WatchSearchCommand, bindings))
         {
             e.Handled = true;
+            DismissLocalTags();
             OpenActions.Start(CreateCurrentWatcherAsync, WatchSearchCommand);
         }
         else if (MatchesSearchShortcut(e, DownloadAllCommand, bindings))
         {
             e.Handled = true;
+            DismissLocalTags();
             if (!CancelCurrentBulk(pageOnly: false))
                 OpenActions.Start(() => DownloadCurrentResultsAsync(pageOnly: false), DownloadAllCommand);
         }

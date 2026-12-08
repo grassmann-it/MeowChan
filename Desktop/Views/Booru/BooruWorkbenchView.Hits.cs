@@ -7,6 +7,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -113,7 +114,13 @@ internal sealed partial class BooruWorkbenchView
         });
         bool OwnsTarget() => card.IsAttachedToVisualTree() && card.IsEffectivelyVisible;
         bool Activate() => OwnsTarget() && result.IsCurrent() && CanOpenResultMedia(result) && OpenGallery(postId);
-        ContextMenuHost.InstallForMedia(card, () => BuildResultMediaMenu(result, OwnsTarget, Activate, otherSources: true, extendMenu: extendMenu), () =>
+        ContextMenuHost.InstallForMedia(card, () =>
+        {
+            ContextMenu built = BuildResultMediaMenu(result, OwnsTarget, Activate, otherSources: true, extendMenu: extendMenu);
+            built.Closed += (_, _) => Dispatcher.UIThread.Post(() => RestoreHitFocusAfterMenuClose(card, built, result, postId),
+                DispatcherPriority.Background);
+            return built;
+        }, () =>
         {
             if (result.IsCurrent()) FocusHit(postId);
         });
@@ -230,6 +237,20 @@ internal sealed partial class BooruWorkbenchView
             card.Focus(NavigationMethod.Directional);
         }
         else FocusSearchInput();
+    }
+
+    private void RestoreHitFocusAfterMenuClose(Border card, ContextMenu menu, ResultActions result, string postId)
+    {
+        // ContextMenuHost restores focus itself while the card remains mounted; if a menu action rebuilt
+        // the result panel, detaching the old card disposed its host before the fallback could run.
+        if (_closed || menu.IsOpen || card.IsAttachedToVisualTree() || !result.IsCurrent() || !IsCurrentSearchSurface()) return;
+        TopLevel? top = TopLevel.GetTopLevel(this);
+        if (top is Window owner && owner.OwnedWindows.Any(window => window.IsVisible)) return;
+        if (top?.FocusManager?.GetFocusedElement() is Control current && current is not TopLevel
+            && current.Focusable && current.IsAttachedToVisualTree() && current.IsEffectivelyVisible && current.IsEffectivelyEnabled
+            && !current.GetSelfAndVisualAncestors().OfType<ContextMenu>().Any())
+            return;
+        FocusHit(postId);
     }
 
     // ---- watcher cards ---------------------------------------------------------------------------------------
