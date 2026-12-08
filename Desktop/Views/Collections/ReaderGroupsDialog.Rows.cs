@@ -147,7 +147,7 @@ public partial class ReaderGroupsDialog
         {
             Name = "GroupMemberGrip", Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Stretch,
             Cursor = new Cursor(StandardCursorType.SizeAll), Padding = new Thickness(WorkspaceMetrics.Space4),
-            Child = new TextBlock { Text = "⠿", Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false }
+            Child = CommandBindings.IconFromKey("list", 12, deferMask: true)
         };
         grip.Bind(ToolTip.TipProperty, RowBinding(row, nameof(MemberRow.DragTip)));
         grip.PointerPressed += (_, e) => BeginMemberDrag(row, grip, e);

@@ -30,12 +30,13 @@ internal sealed partial class ThemeColorPreviewCard
     private readonly TextBlock[] _rowTexts = [new(), new(), new()];
     private readonly Border _dialog = new() { Name = "ThemeColorPreviewDialog", BorderThickness = new Thickness(1), Padding = new Thickness(12) };
     private readonly TextBlock _dialogTitle = new(), _dialogBody = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Border _dialogPrimary = new() { Padding = new Thickness(10, 3) }, _dialogSecondary = new() { Padding = new Thickness(10, 3), BorderThickness = new Thickness(1) };
+    private readonly Border _dialogPrimary = new() { Padding = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space4) };
+    private readonly Border _dialogSecondary = new() { Padding = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space4), BorderThickness = new Thickness(1) };
     private readonly TextBlock _dialogPrimaryText = new(), _dialogSecondaryText = new();
-    private readonly Border _post = new() { Name = "ThemeColorPreviewReaderPost", BorderThickness = new Thickness(1), Padding = new Thickness(10) };
+    private readonly Border _post = new() { Name = "ThemeColorPreviewReaderPost", BorderThickness = new Thickness(1), Padding = new Thickness(WorkspaceMetrics.Space12) };
     private readonly TextBlock _postAuthor = new(), _postText = new() { TextWrapping = TextWrapping.Wrap }, _postQuote = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Border _overlayScrim = new() { Name = "ThemeColorPreviewOverlay", Padding = new Thickness(10) };
-    private readonly Border _toast = new() { Name = "ThemeColorPreviewToast", BorderThickness = new Thickness(1), Padding = new Thickness(10, 6) };
+    private readonly Border _overlayScrim = new() { Name = "ThemeColorPreviewOverlay", Padding = new Thickness(WorkspaceMetrics.Space12) };
+    private readonly Border _toast = new() { Name = "ThemeColorPreviewToast", BorderThickness = new Thickness(1), Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8) };
     private readonly TextBlock _toastText = new();
     private readonly TextBlock _samplesTitle = new() { Name = "ThemeColorPreviewSamplesTitle" };
     private ThemeStudioDimensions _dimensions = ThemeStudioDimensions.Default;
@@ -65,11 +66,11 @@ internal sealed partial class ThemeColorPreviewCard
         _dialogPrimary.Child = _dialogPrimaryText; _dialogSecondary.Child = _dialogSecondaryText;
         _dialog.Child = new StackPanel
         {
-            Spacing = 6,
+            Spacing = WorkspaceMetrics.Space8,
             Children =
             {
                 _dialogTitle, _dialogBody,
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right, Children = { _dialogSecondary, _dialogPrimary } }
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8, HorizontalAlignment = HorizontalAlignment.Right, Children = { _dialogSecondary, _dialogPrimary } }
             }
         };
         _post.Child = new StackPanel { Spacing = 4, Children = { _postAuthor, _postQuote, _postText } };
@@ -115,10 +116,8 @@ internal sealed partial class ThemeColorPreviewCard
             text.FontSize = font;
         _dialogTitle.FontWeight = FontWeight.SemiBold;
         _postAuthor.FontWeight = FontWeight.SemiBold;
-        BoxShadows own = Shadow(_dimensions.OverlayDepth, _palette?.Theme ?? ThemeTokenTheme.Dark);
-        _dialog.BoxShadow = own; // shadows only on surfaces of their own (dialogs, toasts), never on cards, rows or in-window overlays
-        _toast.BoxShadow = own;
         if (_palette != null) PaintStudioSamples(_palette);
+        else ApplyStudioShadows(ThemeTokenTheme.Dark);
     }
 
     /// <summary>The row height of a density: preset (28 / 32 / 40) times the factor.</summary>
@@ -128,10 +127,12 @@ internal sealed partial class ThemeColorPreviewCard
         return preset * (dimensions.DensityPercent ?? ThemeStudioDimensions.DensityDefault) / 100d;
     }
 
-    private static BoxShadows Shadow(int depth, ThemeTokenTheme theme)
+    private void ApplyStudioShadows(ThemeTokenTheme theme)
     {
-        ElevationProfile profile = depth switch { 0 => ElevationProfile.Flat, 1 => ElevationProfile.Subtle, _ => ElevationProfile.Standard };
-        return DesignTokenCatalog.BuiltIn(theme).Elevation.E4ShadowSpec.Resolve(profile);
+        ElevationProfile profile = _dimensions.OverlayDepth switch { 0 => ElevationProfile.Flat, 1 => ElevationProfile.Subtle, _ => ElevationProfile.Standard };
+        BoxShadows shadow = DesignTokenCatalog.BuiltIn(theme).Elevation.E4ShadowSpec.Resolve(profile);
+        _dialog.BoxShadow = shadow;
+        _toast.BoxShadow = shadow;
     }
 
     private void PaintStudioSamples(ThemePalette palette)
@@ -153,9 +154,7 @@ internal sealed partial class ThemeColorPreviewCard
         _rowTexts[2].Foreground = Brush("Workspace.Text");
         _dialog.Background = Brush("Workspace.Overlay");
         _dialog.BorderBrush = Brush("Workspace.Border");
-        BoxShadows own = Shadow(_dimensions.OverlayDepth, palette.Theme);
-        _dialog.BoxShadow = own;
-        _toast.BoxShadow = own;
+        ApplyStudioShadows(palette.Theme);
         _dialogTitle.Foreground = Brush("Workspace.Text");
         _dialogBody.Foreground = Brush("Workspace.Muted");
         _dialogPrimary.Background = Brush("Workspace.Accent");

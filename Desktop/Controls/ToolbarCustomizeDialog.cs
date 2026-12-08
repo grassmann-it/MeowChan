@@ -12,6 +12,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 
@@ -156,11 +157,7 @@ internal sealed class ToolbarCustomizeDialog : Window
         {
             Classes = { "toolbar-customize-grip" }, VerticalAlignment = VerticalAlignment.Center,
             Cursor = new Cursor(StandardCursorType.SizeAll), Padding = new Thickness(WorkspaceMetrics.Space4),
-            Child = new TextBlock
-            {
-                Text = "⠿", Classes = { "workspace-meta" }, IsHitTestVisible = false,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-            }
+            Child = CommandBindings.IconFromKey("list", 12, deferMask: true)
         }.ControlSized();
         grip.SetValue(Border.BackgroundProperty, Brushes.Transparent, BindingPriority.Style);
         ToolTip.SetTip(grip, Texts.T("toolbar.customize.drag"));

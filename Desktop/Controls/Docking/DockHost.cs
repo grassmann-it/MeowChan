@@ -9,6 +9,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
 
@@ -36,10 +37,10 @@ internal sealed class DockHost : Decorator
         Place(_image, Middle, Middle);
         _grid.Children.Add(_image);
         _slots = [
-            CreateSlot(DockEdge.Top, "media.filters", "≡"),
-            CreateSlot(DockEdge.Left, "archive.filter.source", "▤"),
-            CreateSlot(DockEdge.Right, "detail.post", "◫"),
-            CreateSlot(DockEdge.Bottom, "gallery.layout.filmstrip", "▥")
+            CreateSlot(DockEdge.Top, "media.filters", "filter"),
+            CreateSlot(DockEdge.Left, "archive.filter.source", "panel-left"),
+            CreateSlot(DockEdge.Right, "detail.post", "panel-right"),
+            CreateSlot(DockEdge.Bottom, "gallery.layout.filmstrip", "film")
         ];
         Child = _grid;
         RefreshText();
@@ -118,7 +119,7 @@ internal sealed class DockHost : Decorator
         }
     }
 
-    private Slot CreateSlot(DockEdge edge, string titleKey, string glyph)
+    private Slot CreateSlot(DockEdge edge, string titleKey, string icon)
     {
         Border frame = new() { ClipToBounds = true, Name = $"Dock{edge}" };
         frame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel");
@@ -135,7 +136,7 @@ internal sealed class DockHost : Decorator
         // The rail button is deliberate; the same button sits *over* the image edge in auto-hide.
         Button trigger = new()
         {
-            Name = $"Dock{edge}Trigger", Content = glyph, ZIndex = 3,
+            Name = $"Dock{edge}Trigger", Content = CommandBindings.IconFromKey(icon, deferMask: true), ZIndex = 3,
             Width = DockPlan.RailSize, Height = DockPlan.RailSize,
             MinWidth = 0, MinHeight = 0, Padding = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center

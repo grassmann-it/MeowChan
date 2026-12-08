@@ -10,6 +10,7 @@ using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Shapes;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -424,13 +425,14 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(WorkspaceMetrics.Space4),
             Padding = new Thickness(WorkspaceMetrics.Space4, 0),
+            MinHeight = WorkspaceMetrics.Space16,
             BorderThickness = new Thickness(1),
             IsHitTestVisible = false,
             IsVisible = false
         };
         private readonly TextBlock _new = new()
         {
-            Name = "InspectorMediaTileNew", Text = "●", Classes = { "workspace-meta" }, HorizontalAlignment = HorizontalAlignment.Center,
+            Name = "InspectorMediaTileNew", HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
         };
         private GalleryEntry? _previewEntry;
@@ -460,7 +462,10 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             }
             AutomationProperties.SetAccessibilityView(_new, AccessibilityView.Raw);
             AutomationProperties.SetAccessibilityView(_newBadge, AccessibilityView.Raw);
-            _new[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Accent");
+            Ellipse newDot = new() { Width = WorkspaceMetrics.Space4, Height = WorkspaceMetrics.Space4, IsHitTestVisible = false };
+            newDot[!Shape.FillProperty] = new DynamicResourceExtension("Workspace.Accent");
+            AutomationProperties.SetAccessibilityView(newDot, AccessibilityView.Raw);
+            _new.Inlines = new InlineCollection { newDot };
             _newBadge[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.SelectionSurface");
             _newBadge[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.SelectionBorder");
             _newBadge[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Badge");

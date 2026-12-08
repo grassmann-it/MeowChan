@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Xml.Linq;
 
 namespace MeowChan.DesktopTests.DesignLint;
 
@@ -60,7 +61,20 @@ public sealed class DesignLintTests
         Assert.Contains(Lint.Violations, v => v.File.EndsWith(".axaml", StringComparison.Ordinal));
         Assert.Contains(Lint.Violations, v => v.File.EndsWith(".cs", StringComparison.Ordinal));
         Assert.DoesNotContain(Lint.Violations, v => v.File == DesignLintScanner.StylesFile);
-        Assert.Equal(new double[] { 10, 11, 12, 13, 14, 16, 20 }, DesignLintScanner.ReadTypeScale(Path.Combine(RepositoryRoot(), DesignLintScanner.StylesFile)));
+        string path = Path.Combine(RepositoryRoot(), DesignLintScanner.StylesFile);
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+        Dictionary<string, double> typography = XDocument.Load(path).Descendants(xaml + "Double")
+            .Where(element => ((string?)element.Attribute(xaml + "Key"))?.StartsWith("Workspace.Text.", StringComparison.Ordinal) == true)
+            .ToDictionary(element => ((string)element.Attribute(xaml + "Key")!)["Workspace.Text.".Length..],
+                element => double.Parse(element.Value, CultureInfo.InvariantCulture), StringComparer.Ordinal);
+        var expected = new Dictionary<string, double>(StringComparer.Ordinal)
+        {
+            ["HeaderMetricTitle"] = 10, ["Caption"] = 11, ["Small"] = 12, ["Meta"] = 12,
+            ["Body"] = 13, ["BodyStrong"] = 13, ["Section"] = 14, ["Subtitle"] = 15,
+            ["Title"] = 18, ["HeaderTitle"] = 18, ["Display"] = 24,
+        };
+        Assert.Equal(expected.OrderBy(pair => pair.Key, StringComparer.Ordinal), typography.OrderBy(pair => pair.Key, StringComparer.Ordinal));
+        Assert.Equal(typography.Values.Distinct().Order(), DesignLintScanner.ReadTypeScale(path));
     }
 
     [Theory]
@@ -73,10 +87,14 @@ public sealed class DesignLintTests
     [Theory]
     [InlineData("Desktop/Theming/IconCatalog.cs", """var path = "M2,4 L6,8 L10,4";""")]
     [InlineData("Desktop/Other.axaml", """<Path Data="M2,2 L6,8 L10,2 Z" />""")]
-    [InlineData("Desktop/Other.axaml", """<!-- <Path Data="M2,4 L6,8 L10,4" /> -->""")]
+    [InlineData("Desktop/Other.axaml", """<Panel><!-- <Path Data="M2,4 L6,8 L10,4" /> --></Panel>""")]
     [InlineData("Desktop/Other.cs", """var path = Geometry.Parse("M3,8.5 L6.5,12 L13,4.5");""")]
     public void CatalogGeometryAndOtherShapesPass(string file, string content) =>
         Assert.DoesNotContain(DesignLintScanner.ScanFile(file, content), v => v.Rule == DesignRules.ChevronGeometry);
+
+    [Fact]
+    public void CommentWithoutAnAxamlRootRemainsInvalid() =>
+        Assert.Throws<InvalidDataException>(() => DesignLintScanner.ScanFile("Desktop/Other.axaml", "<!-- no root -->"));
 
     [Fact]
     public void ScanIsFast()
@@ -149,17 +167,19 @@ public sealed class DesignLintTests
     {
         if (file.EndsWith(".axaml", StringComparison.Ordinal) && !content.StartsWith("<UserControl", StringComparison.Ordinal))
             content = "<UserControl>" + content + "</UserControl>";
-        return DesignLintScanner.ScanFile(file, content, new double[] { 11, 12, 13, 14, 16, 20 }).Select(v => v.Rule + "|" + v.Snippet).ToArray();
+        return DesignLintScanner.ScanFile(file, content).Select(v => v.Rule + "|" + v.Snippet).ToArray();
     }
 
     [Fact]
     public void FontSizeLiteralsAreSplitIntoOnScaleAndOffScale()
     {
-        string[] xaml = Run("Desktop/X.axaml", "<TextBlock FontSize=\"12\" /><TextBlock FontSize=\"23\" /><TextBlock FontSize=\"{StaticResource Workspace.Text.Meta}\" />"
+        string[] xaml = Run("Desktop/X.axaml", "<TextBlock FontSize=\"12\" /><TextBlock FontSize=\"23\" /><TextBlock FontSize=\"{DynamicResource Workspace.Text.Meta}\" />"
             + "<Style Selector=\"TextBlock.a\"><Setter Property=\"FontSize\" Value=\"15\" /></Style>");
-        Assert.Equal(new[] { "font-size-literal|FontSize=\"12\"", "font-size-off-scale|FontSize=\"23\"", "font-size-off-scale|FontSize=\"15\"" }, xaml);
-        string[] code = Run("Desktop/X.cs", "var a = new TextBlock { FontSize = 12, FontSize = 18d }; b.FontSize = Workspace.Size; // FontSize = 99");
-        Assert.Equal(new[] { "font-size-literal|FontSize=12", "font-size-off-scale|FontSize=18" }, code);
+        Assert.Equal(new[] { "font-size-literal|FontSize=\"12\"", "font-size-off-scale|FontSize=\"23\"", "font-size-literal|FontSize=\"15\"" }, xaml);
+        string[] code = Run("Desktop/X.cs", "var a = new TextBlock { FontSize = 18d }; b.FontSize = 19; c.FontSize = Workspace.Size; // FontSize = 99");
+        Assert.Equal(new[] { "font-size-literal|FontSize=18", "font-size-off-scale|FontSize=19" }, code);
+        Assert.Equal(new[] { "static-structural-token|StaticResource Workspace.Text.Meta" },
+            Run("Desktop/X.axaml", """<TextBlock FontSize="{StaticResource Workspace.Text.Meta}" />"""));
     }
 
     [Fact]
@@ -171,6 +191,75 @@ public sealed class DesignLintTests
         Assert.Contains("color-code|Brushes.Red", code);
         Assert.Contains("color-hex|#112233", code);
         Assert.DoesNotContain(code, c => c.Contains("Transparent", StringComparison.Ordinal) || c.Contains("Blue", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void PaletteHexIsDataOnlyInsideTheCanonicalPaletteColumns()
+    {
+        const string catalog = "Desktop/Theming/ThemeColorPalette.cs";
+        const string source = """
+            class ThemeColorPalette
+            {
+                internal static ThemeColorPalette Light { get; } = Create(["#112233"]);
+                internal static ThemeColorPalette Dark { get; } = Create(["#445566"]);
+            }
+            """;
+        Assert.Empty(Run(catalog, source));
+        Assert.Equal(new[] { "color-hex|#112233", "color-hex|#445566" }, Run("Desktop/Other.cs", source));
+        string uiInSameFile = source.Replace("static ThemeColorPalette Dark", """string UiColor => "#112233"; internal static ThemeColorPalette Dark""", StringComparison.Ordinal);
+        Assert.Equal(new[] { "color-hex|#112233" }, Run(catalog, uiInSameFile));
+    }
+
+    [Fact]
+    public void ColourProcessingAndCollectionAccessStayDistinctFromHardcodedUiColours()
+    {
+        const string parser = "Desktop/Theming/GtkCssColorValue.cs";
+        const string source = """
+            class GtkCssColorValue
+            {
+                Color Named(string name) =>
+                    Color.TryParse(name, out Color color) ? color : default;
+                Color Opaque => Color.FromRgb(Channel(R), Channel(G), Channel(B));
+                int Count(Palette palette) => palette.Colors.Count;
+                bool Cached(string key) => Brushes.TryGetValue(key, out var value);
+            }
+            """;
+        Assert.Empty(Run(parser, source));
+        Assert.Equal(new[] { "color-code|Color.TryParse", "color-code|Color.FromRgb" }, Run("Desktop/Ui.cs", source));
+        string literalInProcessingMember = source.Replace("Channel(R)", "Channel(1)", StringComparison.Ordinal);
+        Assert.Equal(new[] { "color-code|Color.FromRgb" }, Run(parser, literalInProcessingMember));
+        Assert.Equal(new[] { "color-code|Color.FromRgb", "color-code|Color.FromArgb", "color-code|Colors.Black", "color-code|Brushes.Red", "color-code|new Avalonia.Media.Color(" },
+            Run(parser, source + """
+                class Ui
+                {
+                    void Paint()
+                    {
+                        Border.Background = new SolidColorBrush(Color.FromRgb(Channel(1), Channel(2), Channel(3)));
+                        Border.Foreground = new SolidColorBrush(Color.FromArgb(255, input, 0, 0));
+                        Border.BorderBrush = new SolidColorBrush(Avalonia.Media.Colors.Black);
+                        Label.Foreground = Brushes.Red;
+                        var raw = new Avalonia.Media.Color(255, 20, 40, 60);
+                    }
+                }
+                """));
+    }
+
+    [Fact]
+    public void RecognisingAnExistingGlyphDoesNotPermitRenderingItAsAnIcon()
+    {
+        const string flyouts = "Desktop/ActionToolBar.Flyouts.cs";
+        const string recognition = """class ActionToolBar { bool IsMore(Button item) => item.Content is "⋯" or "…"; }""";
+        Assert.Empty(Run(flyouts, recognition));
+        Assert.Equal(new[] { "glyph-icon|\"⋯(U+22EF)\"" },
+            Run(flyouts, recognition + """ class Ui { Button Build() => new Button { Content = "⋯" }; }"""));
+
+        const string space = """
+            var label = CommandCatalog.ShortcutTooltipDisplay(command, context)
+                ?.Replace("␣", Texts.T("key.space"), StringComparison.Ordinal);
+            """;
+        Assert.Empty(Run("Desktop/Other.cs", space));
+        Assert.Equal(new[] { "glyph-icon|\"␣(U+2423)\"" },
+            Run("Desktop/Other.cs", space + """ var label = new TextBlock { Text = "␣" };"""));
     }
 
     [Fact]
@@ -357,8 +446,10 @@ partial class MainWindow
     {
         string stylesBefore = "<UserControl xmlns=\"https://github.com/avaloniaui\"><UserControl.Styles /><Grid Margin=\"12\" /></UserControl>";
         Assert.Equal(new[] { "page-inset|Grid Margin=\"12\"" }, Run("Desktop/Views/Plugins/PluginsPage.axaml", stylesBefore));
-        string ok = "<UserControl xmlns=\"https://github.com/avaloniaui\"><Grid Margin=\"{StaticResource Workspace.Inset.Page}\" /></UserControl>";
+        string ok = "<UserControl xmlns=\"https://github.com/avaloniaui\"><Grid Margin=\"{DynamicResource Workspace.Inset.Page}\" /></UserControl>";
         Assert.Empty(Run("Desktop/Views/Plugins/PluginsPage.axaml", ok));
+        Assert.Equal(new[] { "static-structural-token|StaticResource Workspace.Inset.Page" },
+            Run("Desktop/Views/Plugins/PluginsPage.axaml", ok.Replace("DynamicResource", "StaticResource", StringComparison.Ordinal)));
     }
 
     // ---- baseline and report storage -----------------------------------------------------------------------------------
