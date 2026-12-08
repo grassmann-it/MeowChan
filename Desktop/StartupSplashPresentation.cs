@@ -67,20 +67,6 @@ internal static class StartupSplashPresentation
         return HintKeys[random.Next(HintKeys.Count)];
     }
 
-    /// <summary>
-    /// The primary app logo is always shown. The companion cat appears only when mascots are enabled and not replaced
-    /// by a stored custom mascot package.
-    /// </summary>
-    internal static bool ShowsCompanionCat(string? mascotMode, bool hasOwnMascot) => Config.NormalizeMascotMode(mascotMode) switch
-    {
-        Config.MascotModeHidden => false,
-        Config.MascotModeCustom => !hasOwnMascot,
-        _ => true
-    };
-
-    internal static ThemeVariant ComplementaryBuiltInVariant(ThemeVariant? variant) =>
-        ThemePreference.IsDark(variant) ? ThemeVariant.Light : ThemeVariant.Dark;
-
     /// <summary>Clamps a known determinate ratio to [0, 1]; returns null for unknown or non-finite values.</summary>
     internal static double? NormalizeProgress(double? fraction)
     {

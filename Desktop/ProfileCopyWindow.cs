@@ -28,8 +28,7 @@ internal sealed class ProfileCopyWindow : Window
 {
     internal const double SplashWidth = 520;
     internal const double SplashHeight = 376;
-    private const double PrimaryLogoSize = 72;
-    private const double CompanionLogoSize = 44;
+    private const double MascotSize = 72;
     private const double ProgressBarHeight = 6;
 
     private readonly bool _isSplash;
@@ -50,8 +49,7 @@ internal sealed class ProfileCopyWindow : Window
         MinHeight = ProgressBarHeight,
         CornerRadius = new CornerRadius(ProgressBarHeight / 2)
     };
-    private readonly Image? _logo;
-    private readonly Image? _companionCat;
+    private readonly Image? _mascot;
     private readonly TextBlock? _versionText;
     private readonly TrimTipTextBlock? _taglineText;
     private readonly TrimTipTextBlock? _hintText;
@@ -118,42 +116,19 @@ internal sealed class ProfileCopyWindow : Window
         Control framedContent;
         if (_isSplash)
         {
-            _logo = new Image
+            _mascot = new Image
             {
-                Name = "SplashLogo",
-                Width = PrimaryLogoSize,
-                Height = PrimaryLogoSize,
+                Name = "SplashMascot",
+                Width = MascotSize,
+                Height = MascotSize,
                 Stretch = Stretch.Uniform,
                 VerticalAlignment = VerticalAlignment.Center,
                 IsHitTestVisible = false
             };
-            AutomationProperties.SetAutomationId(_logo, "SplashLogo");
-            AutomationProperties.SetAccessibilityView(_logo, AccessibilityView.Raw);
+            AutomationProperties.SetAutomationId(_mascot, "SplashMascot");
+            AutomationProperties.SetAccessibilityView(_mascot, AccessibilityView.Raw);
 
-            _companionCat = new Image
-            {
-                Name = "SplashCompanionCat",
-                Width = CompanionLogoSize,
-                Height = CompanionLogoSize,
-                Stretch = Stretch.Uniform,
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Opacity = 0.92,
-                IsHitTestVisible = false
-            };
-            AutomationProperties.SetAutomationId(_companionCat, "SplashCompanionCat");
-            AutomationProperties.SetAccessibilityView(_companionCat, AccessibilityView.Raw);
-
-            StackPanel logoCluster = new()
-            {
-                Name = "SplashLogoCluster",
-                Orientation = Orientation.Horizontal,
-                Spacing = 6,
-                VerticalAlignment = VerticalAlignment.Center,
-                Children = { _logo, _companionCat }
-            };
-            AutomationProperties.SetAccessibilityView(logoCluster, AccessibilityView.Raw);
-
-            TextBlock appName = new()
+            TextBlock wordmark = new()
             {
                 Name = "SplashAppName",
                 FontWeight = FontWeight.SemiBold,
@@ -164,10 +139,10 @@ internal sealed class ProfileCopyWindow : Window
                     new Run("Chan") { [!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.Accent") }
                 }
             };
-            appName[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Display");
-            AutomationProperties.SetAutomationId(appName, "SplashAppName");
-            AutomationProperties.SetName(appName, "MeowChan");
-            AutomationProperties.SetHeadingLevel(appName, 1);
+            wordmark[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Display");
+            AutomationProperties.SetAutomationId(wordmark, "SplashAppName");
+            AutomationProperties.SetName(wordmark, "MeowChan");
+            AutomationProperties.SetHeadingLevel(wordmark, 1);
 
             _versionText = new TextBlock
             {
@@ -181,16 +156,16 @@ internal sealed class ProfileCopyWindow : Window
             {
                 VerticalAlignment = VerticalAlignment.Center,
                 Spacing = WorkspaceMetrics.Space4,
-                Children = { appName, _versionText }
+                Children = { wordmark, _versionText }
             };
 
-            Grid hero = new()
+            StackPanel hero = new()
             {
-                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-                ColumnSpacing = WorkspaceMetrics.Space16,
-                Children = { logoCluster, identity }
+                Orientation = Orientation.Horizontal,
+                Spacing = WorkspaceMetrics.Space16,
+                MinHeight = MascotSize,
+                Children = { _mascot, identity }
             };
-            Grid.SetColumn(identity, 1);
 
             _taglineText = new TrimTipTextBlock
             {
@@ -261,14 +236,14 @@ internal sealed class ProfileCopyWindow : Window
         }
 
         DialogWindow.Frame(this, framedContent, modal);
-        if (_logo != null) ThemeLogo.Follow(_logo, ApplyLogos, owner: this);
+        if (_mascot != null) ThemeLogo.Follow(_mascot, ApplyMascot, owner: this);
         DialogEscape.Attach(this);
         RefreshLocalizedTexts();
         Texts.Changed += OnTextsChanged;
         Opened += (_, _) =>
         {
             if (_closed) return;
-            if (_isSplash) ApplyLogos(ActualThemeVariant);
+            if (_isSplash) ApplyMascot(ActualThemeVariant);
             if (_cancel.IsEnabled) _cancel.Focus();
         };
         _cancel.Click += (_, _) => Close();
@@ -299,7 +274,7 @@ internal sealed class ProfileCopyWindow : Window
     {
         if (!_isSplash) return;
         _startupMascotMode = mascotMode is null ? null : Config.NormalizeMascotMode(mascotMode);
-        ApplyLogos(ActualThemeVariant);
+        ApplyMascot(ActualThemeVariant);
     }
 
     internal void SetCheckingTitle(string title)
@@ -376,19 +351,17 @@ internal sealed class ProfileCopyWindow : Window
         Close();
     }
 
-    private void ApplyLogos(ThemeVariant? variant)
+    private void ApplyMascot(ThemeVariant? variant)
     {
-        if (!_isSplash || _logo == null || _companionCat == null) return;
-        bool hiddenByStartup = string.Equals(_startupMascotMode, Config.MascotModeHidden, StringComparison.Ordinal);
-        _logo.Source = hiddenByStartup ? ThemeLogo.BuiltInBitmapFor(variant) : ThemeLogo.BitmapFor(variant);
-        _logo.IsVisible = true;
-
+        if (_mascot == null) return;
         string effectiveMode = _startupMascotMode ?? MascotStore.Mode;
-        bool showCompanion = StartupSplashPresentation.ShowsCompanionCat(effectiveMode, MascotStore.HasOwnMascot);
-        _companionCat.IsVisible = showCompanion;
-        _companionCat.Source = showCompanion
-            ? ThemeLogo.BuiltInBitmapFor(StartupSplashPresentation.ComplementaryBuiltInVariant(variant))
-            : null;
+        _mascot.Source = effectiveMode switch
+        {
+            Config.MascotModeHidden => null,
+            Config.MascotModeCustom => ThemeLogo.BitmapFor(variant),
+            _ => ThemeLogo.BuiltInBitmapFor(variant)
+        };
+        _mascot.IsVisible = _mascot.Source != null;
     }
 
     private void OnTextsChanged(object? sender, EventArgs e)

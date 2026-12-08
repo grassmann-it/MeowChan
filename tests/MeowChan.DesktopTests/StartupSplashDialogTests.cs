@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
@@ -32,7 +34,7 @@ public sealed class StartupSplashDialogTests : IDisposable
     }
 
     [Fact]
-    public void StartupSplashShowsLargeLogoAppNameVersionTaglineHintAndClickOnlySupportLink() =>
+    public void StartupSplashShowsWordmarkLargeMascotVersionTaglineHintAndClickOnlySupportLink() =>
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -54,18 +56,16 @@ public sealed class StartupSplashDialogTests : IDisposable
                 Assert.Equal(WindowStartupLocation.CenterScreen, window.WindowStartupLocation);
                 Assert.Single(window.GetVisualDescendants().OfType<WindowChromeBar>());
 
-                Image logo = SidePanelDesignTests.ById<Image>(window, "SplashLogo");
-                Image companion = SidePanelDesignTests.ById<Image>(window, "SplashCompanionCat");
-                Assert.True(logo.IsVisible);
-                Assert.True(logo.Width >= 72 && logo.Height >= 72);
-                Assert.IsType<Bitmap>(logo.Source);
-                Assert.True(companion.IsVisible);
-                Assert.IsType<Bitmap>(companion.Source);
-                Assert.NotSame(logo.Source, companion.Source);
+                Image mascot = Assert.Single(VisibleSplashImages(window));
+                Assert.Equal("SplashMascot", AutomationProperties.GetAutomationId(mascot));
+                Assert.True(mascot.Width >= 72 && mascot.Height >= 72);
+                Assert.IsType<Bitmap>(mascot.Source);
 
-                TextBlock appName = SidePanelDesignTests.ById<TextBlock>(window, "SplashAppName");
-                Assert.Equal("MeowChan", AutomationProperties.GetName(appName));
-                Assert.Equal(1, AutomationProperties.GetHeadingLevel(appName));
+                TextBlock wordmark = SidePanelDesignTests.ById<TextBlock>(window, "SplashAppName");
+                Assert.True(wordmark.IsEffectivelyVisible);
+                Assert.Equal("MeowChan", string.Concat(wordmark.Inlines!.OfType<Run>().Select(run => run.Text)));
+                Assert.Equal("MeowChan", AutomationProperties.GetName(wordmark));
+                Assert.Equal(1, AutomationProperties.GetHeadingLevel(wordmark));
 
                 TextBlock version = SidePanelDesignTests.ById<TextBlock>(window, "SplashVersion");
                 Assert.Equal(Texts.T("shell.version", "1.2.0"), version.Text);
@@ -91,46 +91,77 @@ public sealed class StartupSplashDialogTests : IDisposable
             finally { window.Close(); }
         });
 
-    [Fact]
-    public void MascotHiddenKeepsPrimaryLogoAndHidesAdditionalCat() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SplashShowsOnlySimbaInLightAndOnlyMilaInDarkAndKeepsWordmarkWhenMascotIsHidden(bool initiallyDark) =>
         BooruComponentDispatcher.Run(() =>
         {
-            Assert.True(StartupSplashPresentation.ShowsCompanionCat(Config.MascotModeBuiltin, hasOwnMascot: false));
-            Assert.False(StartupSplashPresentation.ShowsCompanionCat(Config.MascotModeHidden, hasOwnMascot: false));
-            Assert.False(StartupSplashPresentation.ShowsCompanionCat(Config.MascotModeCustom, hasOwnMascot: true));
-            Assert.True(StartupSplashPresentation.ShowsCompanionCat(Config.MascotModeCustom, hasOwnMascot: false));
-
             using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Application app = Application.Current!;
+            app.RequestedThemeVariant = initiallyDark ? ThemeVariant.Dark : ThemeVariant.Light;
+            Bitmap simba = ThemeLogo.BuiltInBitmapFor(ThemeVariant.Light);
+            Bitmap mila = ThemeLogo.BuiltInBitmapFor(ThemeVariant.Dark);
+            Assert.NotSame(simba, mila);
             ProfileCopyWindow window = new("MeowChan", modal: false, openLink: null,
                 random: new Random(7), today: new DateOnly(2026, 6, 15), version: "1.2.0",
                 mascotMode: Config.MascotModeBuiltin);
             try
             {
-                window.RequestedThemeVariant = ThemeVariant.Light;
                 window.Show();
                 window.UpdateLayout();
-                Image logo = SidePanelDesignTests.ById<Image>(window, "SplashLogo");
-                Image companion = SidePanelDesignTests.ById<Image>(window, "SplashCompanionCat");
-                Assert.True(logo.IsVisible);
-                Assert.Same(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Light), logo.Source);
-                Assert.True(companion.IsVisible);
-                Assert.Same(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Dark), companion.Source);
+                TextBlock wordmark = SidePanelDesignTests.ById<TextBlock>(window, "SplashAppName");
+                Image mascot = SidePanelDesignTests.ById<Image>(window, "SplashMascot");
+                Assert.True(wordmark.IsEffectivelyVisible);
+                Assert.Same(mascot, Assert.Single(VisibleSplashImages(window)));
+                Assert.Same(initiallyDark ? mila : simba, mascot.Source);
 
-                window.RequestedThemeVariant = ThemeVariant.Dark;
-                Assert.Same(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Dark), logo.Source);
-                Assert.Same(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Light), companion.Source);
+                app.RequestedThemeVariant = initiallyDark ? ThemeVariant.Light : ThemeVariant.Dark;
+                Assert.Same(initiallyDark ? simba : mila, Assert.Single(VisibleSplashImages(window)).Source);
 
                 window.SetMascotMode(Config.MascotModeHidden);
-                Assert.True(logo.IsVisible);
-                Assert.Same(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Dark), logo.Source);
-                Assert.False(companion.IsVisible);
-                Assert.Null(companion.Source);
+                Assert.Empty(VisibleSplashImages(window));
+                app.RequestedThemeVariant = initiallyDark ? ThemeVariant.Dark : ThemeVariant.Light;
+                Assert.True(wordmark.IsEffectivelyVisible);
+                Assert.False(mascot.IsEffectivelyVisible);
+                Assert.Null(mascot.Source);
+                Assert.Empty(VisibleSplashImages(window));
 
                 window.SetMascotMode(Config.MascotModeBuiltin);
-                Assert.True(logo.IsVisible);
-                Assert.Same(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Dark), logo.Source);
-                Assert.True(companion.IsVisible);
-                Assert.Same(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Light), companion.Source);
+                Assert.True(wordmark.IsEffectivelyVisible);
+                Assert.Same(initiallyDark ? mila : simba, Assert.Single(VisibleSplashImages(window)).Source);
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
+    public void SplashUsesExactlyOneMascotWithOrWithoutACustomPackage() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory profile = new();
+            MascotStore.Bind(profile.Path, Config.MascotModeCustom);
+            ProfileCopyWindow window = new("MeowChan", modal: false, openLink: null, mascotMode: Config.MascotModeCustom)
+            {
+                RequestedThemeVariant = ThemeVariant.Light
+            };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                Bitmap simba = ThemeLogo.BuiltInBitmapFor(ThemeVariant.Light);
+                Image mascot = Assert.Single(VisibleSplashImages(window));
+                Assert.Same(simba, mascot.Source);
+
+                byte[] png = MascotStoreTests.Png(32, 32, new SkiaSharp.SKColor(40, 90, 160, 255));
+                await MascotStore.ImportAsync(MascotSlot.Light, _ => Task.FromResult<Stream>(new MemoryStream(png)),
+                    png.Length, Config.MascotFileLimitKiBDefault, Config.MascotSourceEdgePxDefault, "CC0-1.0", CancellationToken.None);
+                Bitmap custom = Assert.IsType<Bitmap>(MascotStore.TryBitmap(MascotSlot.Light));
+                await BooruTestSupport.WaitAsync(() => ReferenceEquals(custom, mascot.Source), "custom mascot to reach the splash");
+                Assert.Same(custom, Assert.Single(VisibleSplashImages(window)).Source);
+
+                window.SetMascotMode(Config.MascotModeBuiltin);
+                Assert.Same(simba, Assert.Single(VisibleSplashImages(window)).Source);
             }
             finally { window.Close(); }
         });
@@ -321,6 +352,9 @@ public sealed class StartupSplashDialogTests : IDisposable
             }
             finally { modal.Close(); }
         });
+
+    private static IEnumerable<Image> VisibleSplashImages(ProfileCopyWindow window) =>
+        window.GetVisualDescendants().OfType<Image>().Where(image => image.IsEffectivelyVisible && image.Source != null);
 
     private static string Source(string path, [CallerFilePath] string sourcePath = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", path));
