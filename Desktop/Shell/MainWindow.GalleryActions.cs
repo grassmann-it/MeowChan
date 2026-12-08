@@ -79,7 +79,9 @@ public partial class MainWindow
     {
         if (_gallery is not { AllowsMedia: not null } viewer) return false;
         if (_galleryContent?.Generation == GalleryContentGeneration()) return false;
-        GalleryEntry? parked = viewer.CurrentEntry is { } current && !AllowsLocalGalleryEntry(current) ? current : null;
+        GalleryEntry? unconfirmed = viewer.CurrentEntry is { } current && !AllowsLocalGalleryEntry(current) ? current : null;
+        bool withheldImage = unconfirmed is not null && viewer.WithholdImageForContentRefresh();
+        GalleryEntry? parked = withheldImage ? null : unconfirmed;
         bool reopenTagPanel = parked is not null && viewer.IsTagPanelOpen;
         if (parked is not null)
         {
@@ -112,6 +114,8 @@ public partial class MainWindow
                 OpenGalleryTagPanel();
         }
         else viewer.UpdateSpreadStage();
+        if (withheldImage && Current() && snapshot.Generation == GalleryContentGeneration())
+            viewer.RevealImageAfterContentRefresh();
         return removed;
     }
 

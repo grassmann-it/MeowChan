@@ -29,6 +29,7 @@ internal sealed record BooruBulkView(BooruBulkPhase Phase, string? Query = null,
 {
     internal int? TabId { get; init; }
     internal int HiddenCount { get; init; }
+    internal long OperationId { get; init; }
     internal long ResultId { get; init; }
     internal (string Source, string Instance) Scope { get; init; }
     internal BooruPagerLimits PagerLimits { get; init; } = BooruPagerLimits.Default;
@@ -76,10 +77,16 @@ internal sealed partial class BooruSearchModel
         && _view.Status == BooruSearchStatus.Results && !_view.Rows.IsEmpty && PauseEnd(_view) is null;
 
     /// <summary>Stops the running collection; what was queued before stays queued.</summary>
-    internal void CancelBulk(int? tabId = null)
+    internal bool CancelBulk(int? tabId = null, long? operationId = null)
     {
         lock (_gate)
-            if (_bulk.TabId == (tabId ?? _activeSearchTabId)) _cancelBulk?.Invoke();
+        {
+            if (_cancelBulk is not { } cancel || _bulk.TabId != (tabId ?? _activeSearchTabId)
+                || operationId is { } expected && _bulk.OperationId != expected)
+                return false;
+            cancel();
+            return true;
+        }
     }
 
     internal async Task DownloadAllAsync()
@@ -97,6 +104,7 @@ internal sealed partial class BooruSearchModel
             _bulk = state = new BooruBulkView(BooruBulkPhase.Running, _view.ExecutedQuery)
             {
                 TabId = _activeSearchTabId,
+                OperationId = _bulk.OperationId + 1,
                 Scope = (_view.ProviderId, _view.InstanceId),
                 ResultId = _view.ResultId,
                 PagerLimits = _view.PagerLimits
@@ -135,6 +143,7 @@ internal sealed partial class BooruSearchModel
             _bulk = state = new BooruBulkView(BooruBulkPhase.Running, _view.ExecutedQuery, PagesRead: 1)
             {
                 TabId = _activeSearchTabId,
+                OperationId = _bulk.OperationId + 1,
                 Scope = (_view.ProviderId, _view.InstanceId),
                 ResultId = _view.ResultId,
                 PagerLimits = _view.PagerLimits,

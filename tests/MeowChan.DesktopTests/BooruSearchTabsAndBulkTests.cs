@@ -43,11 +43,18 @@ public sealed class BooruSearchTabsAndBulkTests : IDisposable
         Submit(input, "cat");
         BooruComponentDispatcher.WaitUntil(() => search.View.Status == BooruSearchStatus.Results, "the cat search results");
         int tab = Assert.Single(view.SearchTabs.Ids);
+        long idleOperationId = search.Bulk.OperationId;
         TaskCompletionSource<BooruCallResult<BooruResultPage>> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
         CancellationToken ownerToken = default;
+        CancellationToken dogToken = default;
         harness.Search.OnSearch = (query, page, token) =>
         {
-            if (query == "dog") return Task.FromResult(BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(query, page, true)));
+            if (query == "dog")
+            {
+                dogToken = token;
+                return Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                    BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("201"))));
+            }
             ownerToken = token;
             return response.Task;
         };
@@ -72,12 +79,18 @@ public sealed class BooruSearchTabsAndBulkTests : IDisposable
             Assert.Equal(label, stop.Content);
             Assert.StartsWith(label, Assert.IsType<string>(ToolTip.GetTip(stop)), StringComparison.Ordinal);
             Assert.Equal(label, AutomationProperties.GetName(stop));
+            Assert.False(search.CancelBulk(tab, operationId: idleOperationId));
+            Assert.False(ownerToken.IsCancellationRequested);
             ContextGestures.Click(stop);
             Assert.True(ownerToken.IsCancellationRequested);
+            Assert.True(dogToken.CanBeCanceled);
+            Assert.False(dogToken.IsCancellationRequested);
+            Assert.Equal("201", Assert.Single(search.View.Rows).Post.PostId);
         }
         finally
         {
-            response.SetResult(BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page("cat", 1, true)));
+            response.SetResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page("cat", 1, true, BooruUiFixtures.Post("101"))));
             BooruComponentDispatcher.WaitUntil(() => !search.Bulk.IsRunning, "bulk collection to finish");
         }
         Assert.Equal(BooruBulkEnd.Canceled, search.Bulk.End);
@@ -273,6 +286,35 @@ public sealed class BooruSearchTabsAndBulkTests : IDisposable
         await _model.DownloadAllAsync();
         BooruBulkView bulk = _model.Bulk;
         Assert.Equal((BooruBulkEnd.Blocked, 1, 2, 1, 1), (bulk.End, bulk.PagesRead, bulk.Found, bulk.Queued, bulk.NoOriginal));
+    }
+
+    [Fact]
+    public async Task DownloadAllAppliesTheNewCeilingToAnInFlightPage()
+    {
+        BooruUiHarness harness = new();
+        BooruContentSettings initial = new(BooruPostClaimRating.Explicit, string.Empty, []);
+        BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, initial, new BooruContentFilter(1, initial)));
+        using BooruSearchModel model = new([new(harness.Search, harness.Queue, harness.Previews, null, content)], harness.Clock);
+        _ = new BooruSearchTabs(model);
+        harness.Serve(pages: 1, perPage: 2);
+        await BooruTestSupport.SearchAsync(model, "cat");
+
+        TaskCompletionSource<BooruCallResult<BooruResultPage>> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Search.OnSearch = (_, _, _) => response.Task;
+        Task download = model.DownloadAllAsync();
+        Assert.True(model.Bulk.IsRunning);
+        Assert.Equal(new[] { ("cat", 1), ("cat", 1) }, harness.Search.Searches);
+
+        BooruContentSettings stricter = initial with { MaximumRating = BooruPostClaimRating.General };
+        content.Publish(new(BooruContentProfileState.Ready, stricter, new BooruContentFilter(2, stricter)));
+        response.SetResult(BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page("cat", 1, true,
+            BooruUiFixtures.Post("1", rating: BooruRating.Explicit), BooruUiFixtures.Post("2", rating: BooruRating.General))));
+        await download.WaitAsync(TimeSpan.FromSeconds(5));
+
+        BooruBulkView bulk = model.Bulk;
+        Assert.Equal((BooruBulkEnd.SourceEnd, 2, 1, 1), (bulk.End, bulk.Found, bulk.HiddenCount, bulk.Queued));
+        Assert.Equal(("2", BooruLoadOrigin.Search), Assert.Single(harness.Queue.Loads));
+        Assert.Equal("cat", Assert.Single(harness.Queue.LoadQueries));
     }
 
     [Fact]

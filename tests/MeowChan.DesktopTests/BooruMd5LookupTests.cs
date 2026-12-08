@@ -198,6 +198,10 @@ public sealed class BooruMd5LookupTests
         Assert.True(notice.IsVisible);
         Assert.Equal(Texts.T("booru.tabs.limit", 2), ById<TextBlock>(notice, "BooruMd5TabLimit.message").Text);
         Assert.True(gallery.IsEffectivelyVisible);
+        BooruSearchTabs tabs = Assert.IsType<BooruPage>(main.BooruPageForTests).View.SearchTabs;
+        int[] tabIds = tabs.Ids.ToArray();
+        int? activeTab = tabs.ActiveId;
+        Assert.Equal(2, tabIds.Length);
         Click(ById<Button>(notice, "BooruMd5TabLimit.accept"));
         await request;
 
@@ -211,7 +215,8 @@ public sealed class BooruMd5LookupTests
         Assert.Equal(1, viewer.Filmstrip.Count);
         Assert.Equal(0, viewer.Filmstrip.CurrentIndex);
         Assert.Equal(allowed.EntryKey, viewer.Filmstrip.EntryAt(0)!.EntryKey);
-        Assert.Equal(2, Assert.IsType<BooruPage>(main.BooruPageForTests).View.SearchTabs.Ids.Count);
+        Assert.Equal(tabIds, tabs.Ids);
+        Assert.Equal(activeTab, tabs.ActiveId);
         Assert.Empty(search.Searches);
 
         Assert.Empty(Assert.IsType<GalleryMarks>(viewer.Marks).Snapshot());
@@ -343,6 +348,7 @@ public sealed class BooruMd5LookupTests
         Assert.True((await refreshedPanel.ApplyStampAsync()).Complete);
         PrivateTagStoreSnapshot tags = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);
         Assert.Equal("profile_stamp", Assert.Single(tags.TagsOf(MediaTagSubjects.Of(allowed)!)).Name.Display);
+        Assert.Empty(tags.TagsOf(MediaTagSubjects.Of(blocked)!));
         Assert.Equal("group_stamp", Assert.Single((await session.LoadTagQueueAsync()).Group(group.Id)!.Stamp));
     });
 
