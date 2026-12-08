@@ -403,8 +403,6 @@ internal static class DownloadsFeedbackChecks
         MethodInfo refresh = typeof(MainWindow).GetMethod("RefreshAdmissionResults", Instance)!;
         MethodInfo refreshSearch = typeof(MainWindow).GetMethod("RefreshDownloadSearchPresentation", Instance)!;
         MethodInfo noteStart = typeof(MainWindow).GetMethod("NoteAdmissionStart", Instance)!;
-        MethodInfo navigate = typeof(MainWindow).GetMethod("NavigateWorkspace", Instance)!;
-        FieldInfo page = typeof(MainWindow).GetField("_selectedPage", Instance)!;
         Config config = window.SessionHost.Config;
         bool seen = config.ArchiveBridgeHintSeen;
         string language = Texts.Language;
@@ -442,9 +440,9 @@ internal static class DownloadsFeedbackChecks
                     "The hint did not follow the language switch.");
                 Texts.SetLanguage("en");
                 SmokeActionClick.Execute(Part<Button>("ArchiveBridgeHintOpen"));
-                await Program.WaitUntilAsync(() => page.GetValue(window)?.ToString() == "Archive");
+                await SmokeNavigation.WaitForPageAsync(window, MainWindow.WorkspacePage.Archive);
                 Require(!hint.IsVisible && config.ArchiveBridgeHintSeen, "The hint stays after its action was used.");
-                navigate.Invoke(window, new object?[] { Enum.Parse(page.FieldType, "Downloads"), true });
+                await SmokeNavigation.GoToAsync(window, MainWindow.WorkspacePage.Downloads);
                 // Once answered it never returns, whatever the next Add reports.
                 noteStart.Invoke(window, null);
                 refresh.Invoke(window, null);

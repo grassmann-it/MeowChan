@@ -75,7 +75,6 @@ public sealed class CommandPaletteTests : IDisposable
         Window palette = await OpenFromShellAsync();
         Press(palette, PhysicalKey.Escape);
         await BooruTestSupport.WaitAsync(() => !palette.IsVisible, "Escape to close the palette");
-        window.PlatformImpl!.Activated?.Invoke();
         await BooruTestSupport.WaitAsync(() => ReferenceEquals(origin, window.FocusManager!.GetFocusedElement()),
             "Escape to restore the Downloads tab without an explicit Focus call");
 
@@ -108,6 +107,8 @@ public sealed class CommandPaletteTests : IDisposable
                 && AutomationProperties.GetAutomationId(dialog) == "CommandPalette"), "the shell to open the palette");
             Window opened = window.OwnedWindows.Single(dialog => dialog.IsVisible
                 && AutomationProperties.GetAutomationId(dialog) == "CommandPalette");
+            // Headless does not send the native owner's activation when a child closes.
+            opened.Closed += (_, _) => window.PlatformImpl!.Activated?.Invoke();
             window.PlatformImpl!.Deactivated?.Invoke();
             opened.PlatformImpl!.Activated?.Invoke();
             await BooruTestSupport.WaitAsync(() => opened.GetVisualDescendants().OfType<TextBox>()

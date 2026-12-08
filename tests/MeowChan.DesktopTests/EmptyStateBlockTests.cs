@@ -34,8 +34,9 @@ public sealed class EmptyStateBlockTests
                 Assert.Equal(VerticalAlignment.Center, state.VerticalAlignment);
                 Point centre = state.TranslatePoint(new Point(state.Bounds.Width / 2, state.Bounds.Height / 2), area)!.Value;
                 string layout = $"{state.Name} in {window.ActualThemeVariant}: bounds {state.Bounds}, area {area.Bounds}, clip {area.ClipToBounds}";
-                Assert.Equal(area.Bounds.Width / 2, centre.X, 1);
-                Assert.Equal(area.Bounds.Height / 2, centre.Y, 1);
+                double halfPixel = 0.5 / window.RenderScaling;
+                Assert.Equal(area.Bounds.Width / 2, centre.X, tolerance: halfPixel);
+                Assert.Equal(area.Bounds.Height / 2, centre.Y, tolerance: halfPixel);
                 Assert.True(state.Bounds.Width > 0 && state.Bounds.Width <= 400 + 0.5, layout);
 
                 state.Show("No collection matches the filters.", reset);

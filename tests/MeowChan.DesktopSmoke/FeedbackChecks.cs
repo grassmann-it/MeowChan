@@ -271,7 +271,8 @@ internal static class FeedbackChecks
             SmokeActionClick.Execute(((FeedbackToastContent)Cards()[0].Content!).DismissButton);
             Require(!banner.IsVisible && store.IsDismissed(Entry("toast-B")),
                 "Toast B's X did not acknowledge its matching banner.");
-            Publish("toast-expiry");
+            config.ShowWarningNotifications = true;
+            Publish("toast-expiry", NotificationType.Warning);
             SessionFeedback expiryEntry = Entry("toast-expiry");
             NotificationCard? expiring = null;
             Button? expiryDismiss = null;
@@ -295,7 +296,7 @@ internal static class FeedbackChecks
             await Program.WaitUntilAsync(() => !expiring!.IsAttachedToVisualTree(), TimeSpan.FromSeconds(15), () => "The normal toast expiry did not close the card.");
             Require(workGrid.IsKeyboardFocusWithin, "Passive toast expiry did not return focus to the previous work control.");
             Require(!store.IsDismissed(Entry("toast-expiry")), "Passive toast expiry acknowledged the underlying occurrence.");
-            Publish("toast-expiry");
+            Publish("toast-expiry", NotificationType.Warning);
             await Program.WaitUntilAsync(() => Cards().Length == 1 && Cards()[0].IsEffectivelyVisible);
             Require(Entry("toast-expiry").Count == 2, "An expired, unacknowledged failure did not remain repeatable.");
             SmokeActionClick.Execute(((FeedbackToastContent)Cards()[0].Content!).DismissButton);

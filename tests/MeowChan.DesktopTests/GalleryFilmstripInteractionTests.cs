@@ -79,7 +79,13 @@ public sealed class GalleryFilmstripInteractionTests
         RawInputModifiers primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
 
         if (useKeyboard)
+        {
             Press(main, Key.T, PhysicalKey.T, primary | RawInputModifiers.Shift);
+            Assert.True(oldSurface.Input.IsKeyboardFocusWithin);
+            Button close = Find<Button>(viewer, "GalleryReturnImage");
+            Assert.True(close.Focus(NavigationMethod.Tab));
+            Press(main, Key.Space, PhysicalKey.Space, RawInputModifiers.None);
+        }
         else
             viewer.CloseTagPanel();
         Settle(main);

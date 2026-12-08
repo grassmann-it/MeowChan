@@ -46,6 +46,7 @@ internal static partial class SmokeScenarios
     internal static Task RunReaderAlternativeAsync(string id, MainWindow window) => id switch
     {
         "video-lifecycle" => VideoLifecycleChecks.RunAsync(),
+        "dock-video-opening" => VideoGalleryChecks.RunAsync(window),
         "window-minimum" => WindowMinimumChecks.RunAsync(window),
         "reader-sidebar-header" => ReaderMediaSidebarChecks.RunAsync(window, headerOnly: true),
         "reader-owned-navigation" or "reader-gallery-roundtrip" or "reader-list-gallery-return"
@@ -390,6 +391,11 @@ internal static partial class SmokeScenarios
         }),
         ["diagnostic-feedback"] = new(SmokeStage.AfterCommandRefresh, mainWindow => DiagnosticsFeedbackChecks.RunAsync(mainWindow)),
         ["normal-core"] = new(SmokeStage.NormalHead, ShellPresentationChecks.CheckFullscreenFooterAsync),
+        ["fullscreen-header"] = new(SmokeStage.Ready, async window =>
+        {
+            await SmokeNavigation.GoToAsync(window, MainWindow.WorkspacePage.Settings);
+            await ShellPresentationChecks.CheckFullscreenFooterAsync(window);
+        }),
         ["normal-board-admission"] = new(SmokeStage.AfterCommandRefresh, mainWindow => BoardAdmissionChecks.RunAsync(mainWindow)),
         ["normal-grid"] = new(SmokeStage.AfterCommandRefresh, mainWindow => GridChecks.RunAsync(mainWindow)),
         ["normal-settings-page"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsPageChecks.RunAsync(mainWindow)),

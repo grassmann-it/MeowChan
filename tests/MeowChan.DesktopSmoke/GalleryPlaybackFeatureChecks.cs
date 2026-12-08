@@ -308,6 +308,7 @@ internal static partial class GalleryPlaybackFeatureChecks
             fixture.Window.Width = presentation.Width;
             await LayoutAsync(fixture.Window);
             viewer.Focus();
+            await native.MoveAsync(viewer, new Point(viewer.Bounds.Width * .45, viewer.Bounds.Height * .30));
             await UntilAsync(() => !Visible(chrome), "Idle edge overlay did not collapse with MediaFocus=false.");
             Require(focus.IsChecked == false && overlay.IsChecked == true,
                 "Effective auto-hide silently enabled MediaFocus or lost its independently requested overlay.");
@@ -346,6 +347,8 @@ internal static partial class GalleryPlaybackFeatureChecks
                 "Auto-hide removed a focused control or an open playback menu."));
             await native.KeyAsync(MediaNativeInput.Escape);
             Require(!mode.Row.IsSubMenuOpen && closes == 0, "Escape in the playback popup closed the gallery or failed to close its popup.");
+            viewer.SetOverflowOpen(false);
+            await UntilAsync(() => !viewer.IsOverflowOpen, "The playback overflow stayed open after closing its submenu.");
             Require(ReferenceEquals(pixels, Find<Image>(viewer, "GalleryImage").Source) && fixture.Decodes == decodes,
                 "Overlay idle/reveal, focus or locale changes restarted the real verified image decode.");
             Program.CaptureWindow(fixture.Window, $"smoke-gallery-feature-overlay-{presentation.Language}-{presentation.Theme}.png");
@@ -985,7 +988,7 @@ internal static partial class GalleryPlaybackFeatureChecks
             Require(!toolbar.IsVisible, "The tools action appears both on the toolbar and in More.");
             if (!viewer.IsOverflowOpen)
             {
-                Button more = await MediaInteractionSmokeHelpers.WaitForNativeTargetAsync(native, viewer, viewer.OverflowButton,
+                Button more = await MediaInteractionSmokeHelpers.WaitForNativeTargetAsync(native, viewer, () => viewer.OverflowButton,
                     "Gallery More was not reachable for the tools action.");
                 await native.ClickButtonAsync(more);
             }

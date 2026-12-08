@@ -131,8 +131,15 @@ public sealed class GalleryTagSidebarHierarchyTests
                     {
                         Assert.Equal(header.Left, rows[index].Left, 0.5);
                         Assert.Equal(header.Right, rows[index].Right, 0.5);
-                        Assert.InRange(rows[index].Height, 31.5, 40.5);
-                        Assert.IsType<string>(actions[index].Content);
+                        Button action = actions[index];
+                        TextBlock label = Assert.Single(action.GetVisualDescendants().OfType<TextBlock>(),
+                            text => text.Classes.Contains("panel-action-label"));
+                        Assert.Equal(2, label.MaxLines);
+                        double maximum = Math.Max(MediaStampBar.RowHeight,
+                            label.LineHeight * label.MaxLines + action.Padding.Top + action.Padding.Bottom
+                            + action.BorderThickness.Top + action.BorderThickness.Bottom);
+                        Assert.InRange(rows[index].Height, MediaStampBar.RowHeight - 0.5, maximum + 0.5);
+                        Assert.IsType<string>(action.Content);
                         Assert.True(ToolTip.GetShowOnDisabled(actions[index]));
                         if (index > 0) Assert.Equal(index == 2 ? 8 : 4, rows[index].Top - rows[index - 1].Bottom, 0.5);
                     }

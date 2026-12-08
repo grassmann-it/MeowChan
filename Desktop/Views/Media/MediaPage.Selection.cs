@@ -804,8 +804,14 @@ public sealed partial class MediaPage
         bool performersOnly = reason == QuickTagPopoverCloseReason.Performers;
         if (matches && (confirmStamp || reason == QuickTagPopoverCloseReason.Advanced || performersOnly))
         {
-            while (_presentPending && MatchQueryCurrent()) await PresentTask;
-            if (!MatchesCurrent()) return;
+            // User metadata can still be preparing before a new presentation reports itself pending.
+            while (MatchQueryCurrent())
+            {
+                Task present = PresentTask;
+                await present;
+                if (ReferenceEquals(present, PresentTask)) break;
+            }
+            if (_selectionBusy || QuickTagPopover.Current != null || !MatchesCurrent()) return;
             if (confirmStamp) StartMediaStampCommand(MediaStampBar.StampAll, _more);
             else await OpenSelectionTagDialogAsync(_taggableTiles, services, MatchesCurrent, matchQuery, performersOnly, origin, PersonCurrent);
             return;

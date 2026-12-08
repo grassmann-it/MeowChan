@@ -77,25 +77,30 @@ public sealed class ThemeFilePickerTests
         using TempDirectory freshProfile = new();
         string icons = bundledIcons ? "pack:icons/paper" : "builtin:feather";
         string mascot = bundledIcons ? "builtin:mila" : "pack:mascots/paper";
-        ThemeFileData source = ThemeFile.Parse(Encoding.UTF8.GetBytes($$$$"""
+        string manifest = $$$$"""
             {"format":"meowchan-theme","version":2,"tokens":1,
              "meta":{"id":"example.paper","name":"Paper","version":"2.0.0","license":"CC0-1.0"},
              "variants":{
-               "Dark":{"type":{"ui":{"source":"bundled","family":"Paper Sans",
-                   "asset":"pack:fonts/ui.ttf","fallback":["Inter"],"scale":1.1}}},
-               "Light":{"shape":{"scale":0},"type":{"mono":{"source":"bundled","family":"Paper Mono","asset":"pack:fonts/mono.otf"}}}
+               "Dark":{"type":{"ui":{"source":"bundled","family":"Noto Sans",
+                   "asset":"pack:fonts/NotoSans-Regular.ttf","license":"OFL-1.1","fallback":["Inter"],"scale":1.1}}},
+               "Light":{"shape":{"scale":0},"type":{"mono":{"source":"bundled","family":"Noto Sans",
+                   "asset":"pack:fonts/NotoSans-Bold.ttf","license":"OFL-1.1"}}}
              },
              "assets":{"icons":"{{{{icons}}}}","mascot":"{{{{mascot}}}}"}}
-            """));
-        var assets = new Dictionary<string, byte[]>
-        {
-            [bundledIcons ? "icons/paper/file.png" : "mascots/paper/light.png"] = [1],
-            ["fonts/ui.ttf"] = [2],
-            ["fonts/mono.otf"] = [3],
-        };
+            """;
+        const string iconManifest = """
+            {"format":"meowchan-icon-pack","version":1,"meta":{"id":"paper","name":"Paper symbols","author":"Example","license":"CC0-1.0"},
+             "icons":{"search":{"path":"M2,2 L14,2 L8,14 Z","viewBox":16}}}
+            """;
         Config config = new() { DownloadPath = Path.Combine(originalProfile.Path, "media"), ThemePackMiB = 2 };
-        using var package = new MemoryStream(ThemePackArchive.Serialize(source.Document!, assets, config.ThemeLimits, CancellationToken.None));
+        using var package = new MemoryStream(ThemeFontValidatorTests.Zip(manifest, extra: archive =>
+        {
+            using Stream asset = archive.CreateEntry(bundledIcons ? "icons/paper/icons.json" : "mascots/paper/light.png").Open();
+            if (bundledIcons) asset.Write(Encoding.UTF8.GetBytes(iconManifest));
+            else asset.Write(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf2sAAAAASUVORK5CYII="));
+        }));
         ThemePack original = await ThemePackArchive.ReadAsync(package, "paper.meowpack", config.ThemeLimits);
+        ThemeFileData source = original.Theme;
         Guid packageId = Guid.NewGuid();
         Assert.Equal(UserThemeError.None, config.UserThemes.TryAdd("Local paper", source.BaseTheme, source.Overrides,
             out UserThemeLibrary library, out UserTheme? theme, source.Document, packageId));
@@ -139,12 +144,12 @@ public sealed class ThemeFilePickerTests
         ThemeTypographySection dark = document.Variants[ThemeTokenTheme.Dark].Typography!;
         Assert.Equal(1.1d, dark.UiScale);
         Assert.Equal("family", dark.Ui!.Source);
-        Assert.Equal("Paper Sans", dark.Ui.Family);
+        Assert.Equal("Noto Sans", dark.Ui.Family);
         Assert.Equal(new[] { "Inter" }, dark.Ui.Fallback);
         ThemeVariantLayer light = document.Variants[ThemeTokenTheme.Light];
         Assert.Equal(0d, light.Shape!.Scale);
         Assert.Equal("family", light.Typography!.Mono!.Source);
-        Assert.Equal("Paper Mono", light.Typography.Mono.Family);
+        Assert.Equal("Noto Sans", light.Typography.Mono.Family);
     }
 
     [Fact]

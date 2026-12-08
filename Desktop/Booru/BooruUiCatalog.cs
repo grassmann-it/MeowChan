@@ -38,7 +38,7 @@ internal static class BooruUiCatalog
         ("booru.ui.query.hint.philomena", "Tag limit: {0}. For example, enter rainbow_dash -comic rating:safe.", "Tag-Limit: {0}. Gib zum Beispiel rainbow_dash -comic rating:safe ein."),
         ("booru.ui.post.sent", "Requested post #{0}", "Angefragter Post #{0}"),
         ("booru.ui.page.jump", "Go to page", "Gehe zu Seite"),
-        ("booru.ui.page.loadMore", "Load more …", "Weitere laden …"),
+        ("booru.ui.page.loadMore", "Load more…", "Weitere laden…"),
         ("booru.ui.page.providerLimit", "Without an account, the highest page number on {0} is {1}.", "{0} erlaubt ohne Konto höchstens {1} nummerierte Seiten."),
         ("booru.ui.page.previous", "Previous page", "Vorherige Seite"),
         ("booru.ui.page.next", "Next page", "Nächste Seite"),

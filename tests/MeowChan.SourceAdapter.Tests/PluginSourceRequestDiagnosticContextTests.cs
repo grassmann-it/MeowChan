@@ -51,7 +51,7 @@ public sealed class PluginSourceRequestDiagnosticContextTests
         LogEvent error = Assert.Single(sink.Events, e => e.Properties.ContainsKey("FailureStage"));
         Assert.Equal(LogEventLevel.Information, error.Level);
         Assert.Equal(new ScalarValue("123"), error.Properties["ThreadId"]);
-        Assert.Equal(new ScalarValue("Http"), error.Properties["FailureKind"]);
+        Assert.Equal(new ScalarValue(FailureKind.Http), error.Properties["FailureKind"]);
         Assert.Equal(new ScalarValue(429), error.Properties["HttpStatus"]);
         Assert.Equal(new ScalarValue("source_check_deferred"), error.Properties["DiagnosticCode"]);
     }

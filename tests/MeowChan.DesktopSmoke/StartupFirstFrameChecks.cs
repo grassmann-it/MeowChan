@@ -240,6 +240,15 @@ internal static class StartupFirstFrameChecks
         if (app.Transport.Requests != 0) throw new InvalidOperationException("Offline startup attempted HTTP.");
         if (window.UrlList.Count != 0 || window.BoardsList.Count != 0)
             throw new InvalidOperationException("A display-only historical cache became authoritative watches.");
+        Avalonia.Styling.ThemeVariant? expectedTheme = window.SessionHost.Config.Theme switch
+        {
+            "Light" => Avalonia.Styling.ThemeVariant.Light,
+            "Dark" => Avalonia.Styling.ThemeVariant.Dark,
+            _ => null
+        };
+        if (expectedTheme != null && window.ActualThemeVariant != expectedTheme)
+            throw new InvalidOperationException($"Startup used {window.ActualThemeVariant}; the profile requested {expectedTheme}.");
+        Console.WriteLine($"SMOKE startup theme: {window.ActualThemeVariant}.");
     }
 }
 

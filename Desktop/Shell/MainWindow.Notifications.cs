@@ -398,7 +398,7 @@ public partial class MainWindow
         "gallery.action" or "gallery.provider-post" or "video.snapshot"
         or "media.copy-path" or "media.copy-file" or "media.open-external" or "media.trash.move" or "media.trash.undo"
         or "media.queue.add" or "media.label" or "media.rating" or "media.tags"
-        or "preferences.gallery-background" or "preferences.gallery-wheel" or "preferences.tagging-cards";
+        or "preferences.gallery" or "preferences.gallery-background" or "preferences.gallery-wheel" or "preferences.tagging-cards";
 
     private bool GallerySuppressesFeedback => _gallery != null && !_gallerySuspended && _gallery.IsEffectivelyVisible;
 

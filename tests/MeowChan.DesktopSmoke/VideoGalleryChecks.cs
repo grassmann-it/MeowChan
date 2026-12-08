@@ -182,12 +182,8 @@ internal static class VideoGalleryChecks
             await Program.WaitUntilAsync(() => grid.ContainerFromIndex(index) is ListBoxItem { IsEffectivelyVisible: true } tile
                 && tile.GetVisualDescendants().OfType<VideoPlayMarkView>().Any(mark => mark.IsEffectivelyVisible));
             var origin = (ListBoxItem)grid.ContainerFromIndex(index)!;
-            using Pointer pointer = new(0, PointerType.Mouse, true);
-            void Tap(bool doubleTap) => origin.RaiseEvent(new TappedEventArgs(doubleTap ? InputElement.DoubleTappedEvent : InputElement.TappedEvent,
-                new PointerEventArgs(InputElement.PointerReleasedEvent, origin, pointer,
-                    null, default, 0, PointerPointProperties.None, KeyModifiers.None)));
-            Tap(doubleTap: false);
-            if (twice) Tap(doubleTap: true);
+            DownloadsInspectorChecks.Tap(origin);
+            if (twice) DownloadsInspectorChecks.Tap(origin, twice: true);
             await Program.WaitUntilAsync(() => host.IsVisible && host.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == selected.EntryKey
                 && viewer.GetVisualDescendants().OfType<GalleryVideoPlayer>().Any());
             var opened = (GalleryViewer)host.Content!;
@@ -258,13 +254,36 @@ internal static class VideoGalleryChecks
         Image image = new() { Stretch = Avalonia.Media.Stretch.Uniform };
         Window surfaceWindow = new() { Width = 400, Height = 260, Content = image, Title = "Software video surface proof" };
         surfaceWindow.Show(owner);
-        NativeVideoRuntime.EnsureInitialized();
-        var engine = new LibVLCSharp.Shared.LibVLC("--no-audio", "--avcodec-hw=none", "--no-video-title-show");
-        var player = new LibVLCSharp.Shared.MediaPlayer(engine);
-        var media = new LibVLCSharp.Shared.Media(engine, fixture, LibVLCSharp.Shared.FromType.FromPath);
-        var surface = new SoftwareVideoSurface(image, player);
         Exception? failureBeforeCleanup = null;
+        SoftwareVideoSurface? surface = null;
         try
+        {
+            NativeVideoRuntime.EnsureInitialized();
+            using var engine = new LibVLCSharp.Shared.LibVLC("--no-audio", "--avcodec-hw=none", "--no-video-title-show");
+            using var media = new LibVLCSharp.Shared.Media(engine, fixture, LibVLCSharp.Shared.FromType.FromPath);
+            using var player = new LibVLCSharp.Shared.MediaPlayer(engine);
+            surface = new SoftwareVideoSurface(image, player);
+            try { await ExerciseAsync(player, media, surface); }
+            catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
+            finally { await SmokeCleanup.RunAsync(failureBeforeCleanup, () => Task.Run(player.Stop), ReportCleanupFailure); }
+        }
+        catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
+        finally
+        {
+            try
+            {
+                // Free native callback state only after the MediaPlayer has joined its callbacks.
+                surface?.Dispose();
+                await Program.WaitUntilAsync(() => image.Source == null);
+            }
+            catch (Exception cleanup) when (failureBeforeCleanup != null) { ReportCleanupFailure(cleanup); }
+            finally { surfaceWindow.Close(); }
+        }
+
+        static void ReportCleanupFailure(Exception exception) =>
+            Console.Error.WriteLine("SMOKE cleanup failed in VideoGalleryChecks: " + exception);
+
+        async Task ExerciseAsync(LibVLCSharp.Shared.MediaPlayer player, LibVLCSharp.Shared.Media media, SoftwareVideoSurface surface)
         {
             Require(player.Play(media), "Software video fixture was rejected.");
             await Program.WaitUntilAsync(() => surface.PresentedFrames >= 3 && surface.NonUniform && media.Statistics.DisplayedPictures >= 2);
@@ -295,16 +314,6 @@ internal static class VideoGalleryChecks
                 await Program.WaitUntilAsync(() => surface.PresentedFrames > first + 2);
             }
             Console.WriteLine($"SMOKE production software surface: real frames={surface.PresentedFrames}, native displayed={media.Statistics.DisplayedPictures}, varied pixels, pause/resume and native snapshot passed.");
-        }
-        catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
-        finally
-        {
-            await SmokeCleanup.RunAsync(failureBeforeCleanup, async () =>
-            {
-                await Task.Run(() => { player.Stop(); player.Dispose(); surface.Dispose(); media.Dispose(); engine.Dispose(); });
-                await Program.WaitUntilAsync(() => image.Source == null);
-                surfaceWindow.Close();
-            }, exception => Console.Error.WriteLine("SMOKE cleanup failed in VideoGalleryChecks: " + exception));
         }
     }
     private static T Control<T>(GalleryViewer viewer, string name) where T : Control => viewer.GetGalleryVisualDescendants().OfType<T>().Single(control => control.Name == name);

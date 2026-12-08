@@ -128,8 +128,11 @@ public sealed class LegacyTrashWindowTests
             await page.PresentTask;
             Assert.Equal(MainWindow.WorkspacePage.Media, main.SelectedPage);
             Assert.Same(page, main.MediaPageForTests);
-            Assert.False(empty.IsEffectivelyVisible);
             string[] expected = keepSelection ? [keptName, restoredName] : [restoredName];
+            await BooruTestSupport.WaitAsync(() => !empty.IsEffectivelyVisible
+                && expected.SequenceEqual(page.ShownEntries.Select(entry => entry.Name).Order()),
+                "the restored media projection to replace the empty state");
+            Assert.False(empty.IsEffectivelyVisible);
             Assert.Equal(expected, page.ShownEntries.Select(entry => entry.Name).Order().ToArray());
             Assert.Equal(expected.Length, page.Grid.ItemCount);
             Assert.Equal(occurrence.Sha256, Assert.Single(page.ShownEntries, entry => entry.Name == restoredName).Sha256);
@@ -142,8 +145,22 @@ public sealed class LegacyTrashWindowTests
             async Task<(Window Managed, Window Bin, Button Restore)> OpenBinAsync()
             {
                 Button manager = Find<Button>(page, "MediaManagedImages");
-                Assert.True(manager.IsEffectivelyVisible && manager.IsEffectivelyEnabled);
-                Click(manager);
+                if (manager.IsEffectivelyVisible)
+                {
+                    Assert.True(manager.IsEffectivelyEnabled);
+                    Click(manager);
+                }
+                else
+                {
+                    Button more = Find<Button>(page, "MediaMore");
+                    Assert.True(more.IsEffectivelyVisible);
+                    MenuFlyout menu = Assert.IsType<MenuFlyout>(more.Flyout);
+                    menu.ShowAt(more);
+                    MenuItem entry = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == manager.Name);
+                    Assert.True(entry.Command?.CanExecute(entry.CommandParameter) == true);
+                    menu.Hide();
+                    entry.Command!.Execute(entry.CommandParameter);
+                }
                 Window managed = await PromptAsync(main, "ManagedMediaDialog");
                 Find<TabControl>(managed, "ManagedMediaTabs").SelectedIndex = 1;
                 Button open = Find<Button>(managed, "OpenLegacyTrash");

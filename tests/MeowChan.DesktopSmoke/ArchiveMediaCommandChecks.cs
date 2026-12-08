@@ -64,12 +64,15 @@ internal static class ArchiveMediaCommandChecks
             string[] expectedCommands =
             [
                 "gallery.open", "favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original",
-                "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details",
-                "gallery.show-in-thread", MediaSourceMenu.SearchId,
+                "media.copy-file", "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details",
+                "gallery.show-in-thread", "booru.media.openPost", "booru.media.copyPost", MediaSourceMenu.SearchId,
                 .. (md5Sources.Length > 0 ? new[] { MediaSourceMenu.Md5Id } : Array.Empty<string>()),
                 MediaSourceMenu.CopyId, PhotoSimilarityMenu.CommandId
             ];
-            string[] actualCommands = items.SkipLast(1).Select(item => AutomationProperties.GetAutomationId(item) ?? "").ToArray();
+            Require(items.Length == expectedCommands.Length + 2 && Equals(items[^1].Tag, "media.menu.unavailable"),
+                "The inline post bookmark and unavailable-actions help must follow the shared commands.");
+            MenuItem[] commands = items[..expectedCommands.Length];
+            string[] actualCommands = commands.Select(item => AutomationProperties.GetAutomationId(item) ?? "").ToArray();
             Require(actualCommands.SequenceEqual(expectedCommands),
                 "Inline media menu lacks the shared media actions or order: " + string.Join(", ", actualCommands));
             if (md5Sources.Length > 0)
@@ -79,7 +82,7 @@ internal static class ArchiveMediaCommandChecks
                     .Select(item => AutomationProperties.GetAutomationId(item)).SequenceEqual(md5Sources),
                     "Inline MD5 lookup did not offer the active sources that accept the original digest.");
             }
-            MenuItem bookmark = items[^1];
+            MenuItem bookmark = items[expectedCommands.Length];
             var editBookmark = page.EditPostBookmark;
             Require(editBookmark != null && bookmark.Tag == null
                 && Equals(bookmark.Header, CommandCatalog.Label("post-bookmarks.edit-post"))
@@ -97,7 +100,6 @@ internal static class ArchiveMediaCommandChecks
             finally { page.EditPostBookmark = editBookmark; }
             Require(invokedBookmark == expectedBookmark, "The inline bookmark did not target the clicked attachment's post.");
 
-            MenuItem[] commands = items.SkipLast(1).ToArray();
             MenuItem rating = commands.Single(item => AutomationProperties.GetAutomationId(item) == "media.rating.edit");
             Require(rating.IsEnabled && rating.Command?.CanExecute(rating.CommandParameter) == true,
                 "Saved inline media has no available shared rating action.");

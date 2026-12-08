@@ -458,7 +458,7 @@ public sealed class GalleryWheelModeTests : IDisposable
         Assert.Contains("RefreshGalleryWheelModeChoices(config.GalleryWheelMode);", viewer);                                     // start, discard, reset
         Assert.Contains("candidate.GalleryWheelMode = SelectedGalleryWheelMode?.Value ?? _config.GalleryWheelMode;", viewer);   // save
         Assert.Contains("nameof(GalleryWheelModeLabel), nameof(GalleryWheelModeHint)", viewer);                                  // a language change
-        Assert.Contains("nameof(SelectedGalleryWheelMode)", Source("Desktop/Views/Settings/SettingsEditor.axaml.cs"));          // and is no edit
+        Assert.Contains("nameof(SelectedGalleryWheelMode)", Source("Desktop/Views/Settings/SettingsEditor.GalleryWheel.cs"));   // and is no edit
         // The row's default in the reset menu is the default of the setting.
         Assert.Equal("Zoom", new Config().GalleryWheelMode);
     }

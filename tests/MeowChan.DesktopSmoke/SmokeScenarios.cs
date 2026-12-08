@@ -88,6 +88,7 @@ internal static partial class SmokeScenarios
         Alternative("reader-post-width", "MEOWCHAN_READER_POST_WIDTH_ONLY", "--reader-ux"),
         Alternative("typography", "MEOWCHAN_TYPOGRAPHY_ONLY", "--reader-ux") with { NightlyEnvironment = ["AVALONIA_GLOBAL_SCALE_FACTOR=1.5"] },
         Alternative("video-lifecycle", "MEOWCHAN_VIDEO_LIFECYCLE_ONLY", "--reader-ux"),
+        Alternative("dock-video-opening", "MEOWCHAN_DOCK_VIDEO_OPENING_ONLY", "--reader-ux") with { NightlyEnvironment = [Video, FunctionalAudio] },
         Alternative("window-minimum", "MEOWCHAN_WINDOW_MINIMUM_ONLY", "--reader-ux"),
         Alternative("reader-owned-navigation", "MEOWCHAN_READER_OWNED_NAVIGATION_ONLY", "--reader-ux"),
         Alternative("reader-gallery-roundtrip", "MEOWCHAN_READER_GALLERY_ROUNDTRIP_ONLY", "--reader-ux"),
@@ -314,6 +315,7 @@ internal static partial class SmokeScenarios
         Root("diagnostic-feedback", "MEOWCHAN_DIAGNOSTIC_FEEDBACK_ONLY"),
         // Independent normal-tail scenes: one failing page must not hide the next page's evidence.
         Root("normal-core", "MEOWCHAN_NORMAL_CORE_ONLY", "normal head through rendered bindings, synthetic row disposal and fullscreen footer roundtrip"),
+        Root("fullscreen-header", "MEOWCHAN_FULLSCREEN_HEADER_ONLY", "native fullscreen header hover, stable geometry and windowed focus restoration"),
         Root("normal-board-admission", "MEOWCHAN_NORMAL_BOARD_ADMISSION_ONLY"),
         Root("normal-grid", "MEOWCHAN_NORMAL_GRID_ONLY"),
         Root("normal-settings-page", "MEOWCHAN_NORMAL_SETTINGS_PAGE_ONLY"),

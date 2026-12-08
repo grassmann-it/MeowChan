@@ -456,7 +456,7 @@ internal static class DownloadsInspectorChecks
         return input;
     }
 
-    private static void Tap(Control target, bool twice = false)
+    internal static void Tap(Control target, bool twice = false)
     {
         using Pointer pointer = new(0, PointerType.Mouse, true);
         target.RaiseEvent(new TappedEventArgs(twice ? InputElement.DoubleTappedEvent : InputElement.TappedEvent,

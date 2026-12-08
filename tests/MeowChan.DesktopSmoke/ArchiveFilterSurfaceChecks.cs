@@ -70,13 +70,17 @@ internal static class ArchiveFilterSurfaceChecks
         Border surface = page.FindControl<Border>("ArchiveFilterSurface")!;
         Border results = page.FindControl<Border>("ArchiveResultsSurface")!;
         Grid listPane = page.FindControl<Grid>("ArchiveListPane")!;
+        GridSplitter splitter = page.FindControl<GridSplitter>("ArchiveSplitter")!;
+        bool expectSplit = width == 1520;
         TextBox search = page.FindControl<TextBox>("ArchiveSearchText")!;
         Button apply = page.FindControl<Button>("ArchiveFilterApply")!, close = surface.GetVisualDescendants().OfType<Button>()
             .Single(button => Avalonia.Automation.AutomationProperties.GetAutomationId(button) == "ArchiveFilterSurfaceClose");
         await Program.WaitUntilAsync(() =>
         {
             host.UpdateLayout();
-            return PresentationChecks.MatchesRequestedSize(host, width, height) && !page.IsBusy && results.Bounds.Height > 0;
+            // The archive applies the responsive split on a deferred layout turn after the native resize.
+            return PresentationChecks.MatchesRequestedSize(host, width, height) && !page.IsBusy
+                && splitter.IsEffectivelyVisible == expectSplit && results.IsArrangeValid && results.Bounds.Height > 0;
         });
         Rect Bounds(Control control) => new(control.TranslatePoint(default, host)
             ?? throw new InvalidOperationException(control.Name + " is detached."), control.Bounds.Size);

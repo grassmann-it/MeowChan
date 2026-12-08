@@ -49,14 +49,22 @@ internal static class ActionToolBarFocusChecks
             Require(gallery.Focus(NavigationMethod.Tab), "Could not focus the original overflow action.");
             Require(ReferenceEquals(fixture.FocusManager?.GetFocusedElement(), gallery), "Overflow action did not own actual focus.");
 
-            stage = "overflow to direct";
+            stage = "resize with open overflow";
             toolbar.Width = 360;
             fixture.UpdateLayout();
-            await Program.WaitUntilAsync(() => toolbar.OverflowHost!.Children.Contains(always)
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Require(toolbar.More.IsChecked == true && toolbar.OverflowHost!.Children.Contains(gallery)
+                && ReferenceEquals(fixture.FocusManager?.GetFocusedElement(), gallery),
+                "Resizing moved the focused action out of the open overflow.");
+
+            stage = "overflow to direct after Escape";
+            toolbar.OverflowHost!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            await Program.WaitUntilAsync(() => toolbar.OverflowHost.Children.Contains(always)
                 && !toolbar.OverflowHost.Children.Contains(gallery)
-                && ReferenceEquals(fixture.FocusManager?.GetFocusedElement(), gallery));
+                && ReferenceEquals(fixture.FocusManager?.GetFocusedElement(), toolbar.More));
             Require(toolbar.More.IsVisible && toolbar.More.IsChecked != true,
-                "Always overflow vanished or retained its popup after the focused action moved directly.");
+                "Closing overflow did not retain the More action for its remaining items.");
+            Require(gallery.Focus(NavigationMethod.Tab), "The newly direct action cannot take keyboard focus.");
             Require(ReferenceEquals(toolbar.Items[1], gallery) && ReferenceEquals(gallery.Command, command),
                 "Focus repair replaced the original action or command.");
             gallery.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
@@ -86,6 +94,7 @@ internal static class ActionToolBarFocusChecks
             await Program.WaitUntilAsync(() => PopupReady(gallery)
                 && ReferenceEquals(fixture.FocusManager?.GetFocusedElement(), gallery));
             toolbar.Width = 360;
+            toolbar.More.IsChecked = false;
             fixture.UpdateLayout();
             Require(outside.Focus(NavigationMethod.Tab), "Could not place the competing explicit focus.");
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
