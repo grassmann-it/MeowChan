@@ -129,6 +129,18 @@ public sealed class BooruMediaSidebarBooruDataTests
     public void FactsAndSummaryTakeTurnsShowingEachProviderValue(BooruRating rating, string? raw = null) =>
         InWindow((harness, model, view, window) =>
         {
+            Config config = new() { MediaSidebarInfo = "Always", MediaSidebarFacts = true };
+            List<bool> savedFacts = [];
+            view.MediaSidebarSettings = new QuickSettingsHost
+            {
+                CurrentConfig = () => config,
+                SaveAsync = update =>
+                {
+                    update(config);
+                    savedFacts.Add(config.SidebarFactsVisible);
+                    return Task.CompletedTask;
+                }
+            };
             BooruPost post = BooruUiFixtures.Post("101", rating: rating, rawRating: raw, score: -7).Post;
             BooruPostView row = BooruPostView.From(post with
             {
@@ -138,45 +150,78 @@ public sealed class BooruMediaSidebarBooruDataTests
             });
             harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
                 BooruUiFixtures.Page(query, page, true, row)));
+            window.Activate();
             Search(model, view);
             Settle(window);
             BooruMediaSidebar sidebar = Sidebar(view);
+            // Completing the decode can replace the facts grid even when the selected post stays the same.
+            BooruComponentDispatcher.Wait(sidebar.PreviewReady);
+            Settle(window);
             ToggleButton info = ById<ToggleButton>(sidebar, "BooruMediaInfo");
-            SelectableTextBlock ratingFact = ById<SelectableTextBlock>(sidebar, "BooruMediaRating");
-            SelectableTextBlock scoreFact = ById<SelectableTextBlock>(sidebar, "BooruMediaScore");
+            ScrollViewer facts = ById<ScrollViewer>(sidebar, "BooruMediaFacts");
             TextBlock summary = ById<TextBlock>(sidebar, "BooruMediaInfoSummary");
+            TextBlock size = ById<TextBlock>(sidebar, "BooruMediaInfoSize");
             string ratingText = BooruText.Rating(rating) + (raw is null ? "" : " (" + raw + ")");
             string scoreText = (-7).ToString(Texts.Culture);
             string ratingName = Texts.T("booru.rating.badge", ratingText);
             string scoreName = Texts.T("booru.media.provider.score", scoreText);
+            string dimensionsText = MediaFactGrid.FormatDimensions(1920, 1080);
+            string sizeText = SizeText.Format(1_234_567);
 
+            Assert.Empty(savedFacts);
             AssertFactsOpen();
+            ClickInfo();
+            Assert.False(info.IsChecked);
+            Assert.False(facts.IsEffectivelyVisible);
+            Assert.DoesNotContain(sidebar.GetVisualDescendants().OfType<SelectableTextBlock>(), fact =>
+                fact.IsEffectivelyVisible && (fact.Name is "BooruMediaRating" or "BooruMediaScore" or "BooruMediaDimensions" or "BooruMediaSize"));
+            Assert.True(summary.IsEffectivelyVisible);
+            Assert.Equal(string.Join(" · ", ratingText, Texts.T("booru.ui.result.short.score", scoreText), dimensionsText), summary.Text);
+            Assert.True(size.IsEffectivelyVisible);
+            Assert.Equal(sizeText, size.Text);
+            Assert.False(Assert.Single(savedFacts));
+
+            ClickInfo();
+            AssertFactsOpen();
+            Assert.Equal(new[] { false, true }, savedFacts);
+
             if (raw is not null)
             {
-                CopyFact(ratingFact, ratingText);
-                CopyFact(scoreFact, scoreText);
+                CopyFact(ById<SelectableTextBlock>(facts, "BooruMediaRating"), ratingText);
+                CopyFact(ById<SelectableTextBlock>(facts, "BooruMediaScore"), scoreText);
             }
-            ContextGestures.Click(info);
-            Assert.False(ratingFact.IsEffectivelyVisible);
-            Assert.False(scoreFact.IsEffectivelyVisible);
-            Assert.True(summary.IsEffectivelyVisible);
-            Assert.StartsWith(ratingText + " · " + Texts.T("booru.ui.result.short.score", scoreText), summary.Text);
-            ContextGestures.Click(info);
-            AssertFactsOpen();
+
+            void ClickInfo()
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                BooruComponentDispatcher.DrainJobs();
+                ContextGestures.Click(info);
+            }
 
             void AssertFactsOpen()
             {
-                Assert.True(ratingFact.IsEffectivelyVisible);
-                Assert.True(scoreFact.IsEffectivelyVisible);
-                Assert.Equal(ratingText, ratingFact.Text);
-                Assert.Equal(scoreText, scoreFact.Text);
-                AssertDescription(ratingFact, ratingName);
-                AssertDescription(scoreFact, scoreName);
+                Assert.True(info.IsChecked);
+                Assert.True(facts.IsEffectivelyVisible);
+                AssertDescription(AssertFact("BooruMediaRating", ratingText), ratingName);
+                AssertDescription(AssertFact("BooruMediaScore", scoreText), scoreName);
+                AssertFact("BooruMediaDimensions", dimensionsText);
+                AssertFact("BooruMediaSize", sizeText);
                 Assert.False(summary.IsEffectivelyVisible);
+                Assert.False(size.IsEffectivelyVisible);
+            }
+
+            SelectableTextBlock AssertFact(string id, string expected)
+            {
+                SelectableTextBlock fact = ById<SelectableTextBlock>(sidebar, id);
+                Assert.True(facts.IsVisualAncestorOf(fact));
+                Assert.True(fact.IsEffectivelyVisible);
+                Assert.Equal(expected, fact.Text);
+                return fact;
             }
 
             void CopyFact(SelectableTextBlock fact, string expected)
             {
+                Assert.True(fact.IsTabStop);
                 ContextGestures.ShiftF10(fact);
                 ContextMenu menu = Assert.IsType<ContextMenu>(fact.ContextMenu);
                 Assert.True(menu.IsOpen);
@@ -288,19 +333,22 @@ public sealed class BooruMediaSidebarBooruDataTests
     [InlineData(true)]
     public void QuietPillsUseReadableFillAndHaveDistinctSearchAndExclusionOutlines(bool dark) => InWindow((harness, model, view, window) =>
     {
-        window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        ThemeVariant theme = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        window.RequestedThemeVariant = theme;
         harness.Serve(pages: 1, perPage: 1);
         Search(model, view);
         Settle(window);
+        Assert.Equal(theme, window.ActualThemeVariant);
         BooruMediaSidebar sidebar = Sidebar(view);
         ChipOutline Outline(string tag) => Assert.IsType<ChipOutline>(ById<Button>(sidebar, "BooruPanelTag:" + tag).Content);
         ChipOutline neutral = Outline("blue_eyes");
+        Assert.True(neutral.IsEffectivelyVisible);
         TextBlock label = neutral.GetVisualDescendants().OfType<TextBlock>().Single();
         Color fill = ColorOf(neutral.Background);
         Color panel = ColorOf(window.FindResource(window.ActualThemeVariant, "Workspace.Panel"));
         Color text = ColorOf(label.Foreground);
-        Assert.True(ContrastRules.Contrast(ThemePalette.Hex(fill), ThemePalette.Hex(panel)) >= 1.5);
-        Assert.True(ContrastRules.Contrast(ThemePalette.Hex(text), ThemePalette.Hex(fill)) >= 4.5);
+        AssertContrast(fill, panel, 1.5, "pill fill / panel");
+        AssertContrast(text, fill, 4.5, "pill text / fill");
         Assert.Equal(22, neutral.Bounds.Height, precision: 0);
         Assert.Equal(12, label.FontSize, precision: 0);
         Assert.Contains("chip-quiet", neutral.Classes);
@@ -318,6 +366,16 @@ public sealed class BooruMediaSidebarBooruDataTests
         Assert.Contains(WorkspaceChips.Exclude, excluded.Classes);
         Assert.Equal(2, excluded.StrokeThickness);
         Assert.Equal(ColorOf(window.FindResource(window.ActualThemeVariant, "Workspace.ChipExcludeBorder")), ColorOf(excluded.Stroke));
+        Assert.NotEqual(ColorOf(selected.Stroke), ColorOf(excluded.Stroke));
+
+        void AssertContrast(Color foreground, Color background, double minimum, string surfaces)
+        {
+            string foregroundHex = ThemePalette.Hex(foreground);
+            string backgroundHex = ThemePalette.Hex(background);
+            double ratio = ContrastRules.Contrast(foregroundHex, backgroundHex);
+            Assert.True(ratio >= minimum,
+                $"{window.ActualThemeVariant}: {surfaces} ({foregroundHex} / {backgroundHex}) is {ratio:F2}:1, expected at least {minimum:F1}:1.");
+        }
 
         static Color ColorOf(object? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
     });
