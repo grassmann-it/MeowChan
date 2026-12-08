@@ -44,6 +44,8 @@ internal static class PluginTechnicalDetails
         Row("candidateProblem", entry.Candidate?.Problem);
         Row("worker", worker == null && string.IsNullOrEmpty(workerHost) ? null : string.Join(Environment.NewLine,
             new[] { worker?.State, workerHost, worker?.FailureCode, worker?.FailureMessage }.Where(value => !string.IsNullOrEmpty(value))));
+        Row("originalDeclaration", PluginCatalog.FormatOriginalDeclaration(
+            entry.Candidate?.Description ?? entry.Description ?? entry.Activation?.Active?.Description ?? entry.Activation?.LastGood?.Description));
         return rows;
     }
 

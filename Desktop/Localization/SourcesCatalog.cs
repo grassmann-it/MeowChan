@@ -1,3 +1,5 @@
+using System;
+
 namespace MeowChan.Desktop.Localization;
 
 internal static class SourcesCatalog
@@ -6,6 +8,11 @@ internal static class SourcesCatalog
     {
         ("sources.title", "Sources", "Quellen"),
         ("sources.experimental", "Experimental", "Experimentell"),
+        ("sources.beta", "Beta", "Beta"),
+        ("sources.tier.meowchanStable", "MeowChan · stable", "MeowChan · stabil"),
+        ("sources.tierClassification.meowchanStable", "Product tier: MeowChan · stable. This is not website-operator approval, and it does not relax integrity or activation checks.", "Produktstufe: MeowChan · stabil. Keine Zustimmung des Websitebetreibers; Integritäts- oder Aktivierungsprüfungen werden nicht gelockert."),
+        ("sources.tier.meowchanBeta", "MeowChan · beta", "MeowChan · Beta"),
+        ("sources.tierClassification.meowchanBeta", "Product tier: MeowChan · beta. Tested for documented parts of the workflow with known limits. This is not website-operator approval, and it does not relax integrity or activation checks.", "Produktstufe: MeowChan · Beta. Für dokumentierte Teilbereiche mit benannten Grenzen geprüft. Keine Zustimmung des Websitebetreibers; Integritäts- oder Aktivierungsprüfungen werden nicht gelockert."),
         ("sources.tier.meowchanExperimental", "MeowChan · experimental", "MeowChan · experimentell"),
         ("sources.tierClassification.meowchanExperimental", "Product tier: MeowChan · experimental. This is not website-operator approval, and it does not relax integrity or activation checks.", "Produktstufe: MeowChan · experimentell. Keine Zustimmung des Websitebetreibers; Integritäts- oder Aktivierungsprüfungen werden nicht gelockert."),
         ("sources.badge.type.builtin", "Built-in", "Eingebaut"),
@@ -14,6 +21,8 @@ internal static class SourcesCatalog
         ("sources.badge.status.inactive", "Not activated", "Nicht aktiviert"),
         ("sources.badge.maintenance.meowchan", "MeowChan", "MeowChan"),
         ("sources.metaLine", "Type: {0} · Maintenance: {1} · Maturity: {2} · Status: {3}", "Typ: {0} · Pflege: {1} · Reife: {2} · Status: {3}"),
+        ("sources.stableNote", "Stable means this bundled adapter build has been checked against its declared API and error contract. It is not website-operator approval, and it does not relax integrity or activation checks.", "Stabil heißt: Dieser mitgelieferte Adapter-Build wurde gegen seinen erklärten API- und Fehlervertrag geprüft. Das ist keine Zustimmung des Websitebetreibers und lockert keine Integritäts- oder Aktivierungsprüfung."),
+        ("sources.betaNote", "Beta means this source works for documented parts of the workflow, with stated limits or pending live-package evidence. It is not website-operator approval, and it does not relax integrity or activation checks.", "Beta heißt: Diese Quelle funktioniert für dokumentierte Teilbereiche, mit benannten Grenzen oder noch ausstehendem Paket-Livenachweis. Das ist keine Zustimmung des Websitebetreibers und lockert keine Integritäts- oder Aktivierungsprüfung."),
         ("sources.experimentalNote", "Experimental means this source is not yet well tested and may break. It is not website-operator approval, and it does not relax integrity or activation checks.", "Experimentell heißt: Diese Quelle ist noch nicht ausreichend erprobt und kann ausfallen. Das ist keine Zustimmung des Websitebetreibers und lockert keine Integritäts- oder Aktivierungsprüfung."),
         ("sources.maintenance.unverified", "Maintenance unverified", "Pflege ungeprüft"),
         ("sources.maintenance.unverifiedDetail", "unverified", "ungeprüft"),
@@ -21,8 +30,30 @@ internal static class SourcesCatalog
         ("sources.maintenance.thirdParty", "Third-party", "Drittanbieter"),
         ("sources.legacyDescriptionPrefix", "Source adapter {0}:", "Quelladapter {0}:"),
         ("sources.maturity.stable", "Stable", "Stabil"),
+        ("sources.maturity.beta", "Beta", "Beta"),
         ("sources.maturity.experimental", "Experimental", "Experimentell"),
         ("sources.maturity.unclassified", "Unclassified", "Nicht eingestuft"),
+        ("sources.maturityHint.konachan", "Public search. Originals must come from konachan.com.", "Öffentliche Suche. Originale müssen von konachan.com stammen."),
+        ("sources.maturityHint.yandere", "Public search. Previews and originals can come from different hosts.", "Öffentliche Suche. Vorschau und Original können von verschiedenen Hosts kommen."),
+        ("sources.maturityHint.safebooruorg", "Search and previews. The provider does not supply a verifiable original file size here.", "Suche und Vorschauen. Der Anbieter liefert hier keine prüfbare Originalgröße."),
+        ("sources.maturityHint.gelbooru", "API key and numeric user ID required for search. Automatic watchers are withheld. Original file size is missing.", "API-Schlüssel und numerische Nutzer-ID für die Suche erforderlich. Automatische Suchbeobachtungen sind gesperrt. Originalgröße fehlt."),
+        ("sources.maturityHint.derpibooru", "Search and previews work. Originals additionally require an MD5 checksum.", "Suche und Vorschau funktionieren. Originale erfordern zusätzlich eine MD5."),
+        ("sources.maturityHint.szurubooru", "Requires your own HTTPS instance with an anonymous API.", "Eigene HTTPS-Instanz mit anonymer API erforderlich."),
+        ("sources.maturityHint.sushichan", "Live threads and additional attachments are supported. No archive retrieval.", "Live-Threads und zusätzliche Anhänge unterstützt. Kein Archivabruf."),
+        ("sources.maturityHint.uboachan", "Originals are verified with the hash reported per file.", "Originale werden mit dem je Datei gemeldeten Hash geprüft."),
+        ("sources.maturityHint.dobrochan", "Dobrochan Refuge under /vichan. Your existing source switch stays valid.", "Dobrochan Refuge unter /vichan. Der bisherige Schalter bleibt gültig."),
+        ("sources.maturityHint.zzzchan", "Live threads with SHA-256 verification. No archive fallback.", "Live-Threads mit SHA-256-Prüfung. Kein Archiv-Fallback."),
+        ("sources.maturityHint.bbwchan", "Only the configured .link host. Catalog pages may be incomplete.", "Nur der konfigurierte .link-Host. Katalogseiten können unvollständig sein."),
+        ("sources.maturityHint.capybarachan", "Specify the board directly. No automatic webring.", "Board direkt angeben. Kein automatischer Webring."),
+        ("sources.maturityHint.2ch", "Active JSON threads are supported; old archived threads often no longer serve originals (thumbnails optional).", "Aktive JSON-Threads unterstützt; alte Archiv-Threads liefern oft keine Originale mehr (Vorschaubilder optional)."),
+        ("sources.maturityHint.kohlchan", "Provider file size can differ from the delivered file; strict checks block without an explicit exception.", "Die Anbieter-Dateigröße kann von der ausgelieferten Datei abweichen; strenge Prüfungen blockieren ohne ausdrückliche Ausnahme."),
+        ("sources.maturityHint.leftypol", "Provider MD5 can differ from the delivered file; strict checks block without an explicit exception.", "Die Anbieter-MD5 kann von der ausgelieferten Datei abweichen; strenge Prüfungen blockieren ohne ausdrückliche Ausnahme."),
+        ("sources.maturityHint.wizchan", "HTML archive fallback and provider size/MD5 mismatches are possible; strict checks block without an explicit exception.", "HTML-Archiv-Fallback und abweichende Anbietergröße/MD5 sind möglich; strenge Prüfungen blockieren ohne ausdrückliche Ausnahme."),
+        ("sources.maturityHint.endchan", "Provider file size can differ from the delivered file; strict checks block without an explicit exception.", "Die Anbieter-Dateigröße kann von der ausgelieferten Datei abweichen; strenge Prüfungen blockieren ohne ausdrückliche Ausnahme."),
+        ("sources.maturityHint.magrathea", "Separate Endchan host (port 8443); shares the Endchan plugin switch, but not its size/MD5 exception.", "Eigener Endchan-Host (Port 8443); teilt den Endchan-Pluginschalter, aber keine Größen-/MD5-Ausnahme."),
+        ("sources.maturityHint.sevenchan", "HTML-based parsing with rounded file sizes; layout changes can omit posts or attachments without notice.", "HTML-basierter Abruf mit gerundeten Dateigrößen; Layoutänderungen können Posts oder Anhänge unbemerkt auslassen."),
+        ("sources.maturityHint.eightchanmoe", "Live JSON is challenge-gated; MeowChan does not solve challenges or reuse browser cookies.", "Live-JSON ist durch eine Challenge geschützt; MeowChan löst keine Challenges und übernimmt keine Browser-Cookies."),
+        ("sources.maturityHint.fchan", "HTTP-only HTML parsing without automatic disclaimer-cookie handling.", "Reiner HTTP-HTML-Abruf ohne automatische Bestätigung von Hinweis-Cookies."),
         ("sources.classificationCompact", "{0} · {1}", "{0} · {1}"),
         ("sources.classificationCompactTierNamed", "{0}: {1}", "{0}: {1}"),
         ("sources.classificationCompactTierWithId", "{0} ({1}): {2}", "{0} ({1}): {2}"),
@@ -85,4 +116,37 @@ internal static class SourcesCatalog
         ("sources.familySite", "{0} is one site of the plugin {1}. This button turns only {0} on or off; the plugin's own switch turns all of its sites on or off together.", "{0} ist eine Website des Plugins {1}. Diese Schaltfläche schaltet nur {0} ein oder aus; der Schalter des Plugins schaltet alle seine Websites gemeinsam ein oder aus."),
         ("sources.site.saveFailed", "The site switch could not be saved. Check that the profile folder is writable and try again.", "Der Schalter der Website konnte nicht gespeichert werden. Prüfe, ob der Profilordner beschreibbar ist, und versuche es erneut.")
     };
+
+    /// <summary>Returns the localized short scope/limit hint key for a bundled Beta or experimental source, or null when none applies.</summary>
+    internal static string? MaturityHintKey(string? sourceId)
+    {
+        if (string.IsNullOrWhiteSpace(sourceId)) return null;
+        if (sourceId.StartsWith("szurubooru.", StringComparison.Ordinal))
+            return "sources.maturityHint.szurubooru";
+        return sourceId switch
+        {
+            "konachan" => "sources.maturityHint.konachan",
+            "yandere" => "sources.maturityHint.yandere",
+            "safebooruorg" => "sources.maturityHint.safebooruorg",
+            "gelbooru" => "sources.maturityHint.gelbooru",
+            "derpibooru" => "sources.maturityHint.derpibooru",
+            "szurubooru" => "sources.maturityHint.szurubooru",
+            "sushichan" => "sources.maturityHint.sushichan",
+            "uboachan" => "sources.maturityHint.uboachan",
+            "dobrochan" => "sources.maturityHint.dobrochan",
+            "zzzchan" => "sources.maturityHint.zzzchan",
+            "bbwchan" => "sources.maturityHint.bbwchan",
+            "capybarachan" => "sources.maturityHint.capybarachan",
+            "2ch" => "sources.maturityHint.2ch",
+            "kohlchan" => "sources.maturityHint.kohlchan",
+            "leftypol" => "sources.maturityHint.leftypol",
+            "wizchan" => "sources.maturityHint.wizchan",
+            "endchan" => "sources.maturityHint.endchan",
+            "magrathea" => "sources.maturityHint.magrathea",
+            "sevenchan" => "sources.maturityHint.sevenchan",
+            "eightchanmoe" => "sources.maturityHint.eightchanmoe",
+            "fchan" => "sources.maturityHint.fchan",
+            _ => null
+        };
+    }
 }

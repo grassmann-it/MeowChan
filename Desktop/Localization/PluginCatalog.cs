@@ -1,3 +1,7 @@
+using System;
+using System.Collections.Generic;
+using MeowChan.PluginSdk;
+
 namespace MeowChan.Desktop.Localization;
 
 internal static class PluginCatalog
@@ -130,7 +134,8 @@ internal static class PluginCatalog
         ("targets.nextCheck", "Next local target check: {0:g}", "Nächste lokale Zielprüfung: {0:g}"),
         ("targets.check", "Check download targets now", "Downloadziele jetzt prüfen"),
         ("nav.plugins", "Plugins", "Plugins"),
-        ("plugins.experimentalHint", "Experimental sources: {0}. Provider differences are possible; the first activation asks once. Permissions are managed in Plugins.", "Experimentelle Quellen: {0}. Anbieterabweichungen möglich; die erste Aktivierung fragt einmal nach. Freigaben stehen unter Plugins."),
+        ("plugins.experimentalHint", "Experimental sources: {0}. Behaviour or provider metadata can change without notice. Activation and any source permissions are managed under Plugins → Sources; integrity checks remain strict unless explicitly allowed for an eligible source.", "Experimentelle Quellen: {0}. Verhalten oder Anbieter-Metadaten können sich ohne Vorankündigung ändern. Aktivierung und etwaige Quellenfreigaben verwaltest du unter Plugins → Quellen; Integritätsprüfungen bleiben streng, sofern für eine berechtigte Quelle keine Ausnahme ausdrücklich erlaubt ist."),
+        ("plugins.betaHint", "Beta sources: {0}. Tested for documented parts of the workflow with stated limits. Activation and any source permissions are managed under Plugins → Sources; integrity checks remain strict unless explicitly allowed for an eligible source.", "Beta-Quellen: {0}. Für dokumentierte Teilbereiche mit benannten Grenzen geprüft. Aktivierung und etwaige Quellenfreigaben verwaltest du unter Plugins → Quellen; Integritätsprüfungen bleiben streng, sofern für eine berechtigte Quelle keine Ausnahme ausdrücklich erlaubt ist."),
         ("plugins.classificationTitle", "Source classification", "Quellenklassifikation"),
         ("plugins.subtitle", "Plugins provide the sources and image filters: enable, update, test. What you watch is shown with each source.", "Plugins stellen Quellen und Bildfilter bereit: aktivieren, aktualisieren, testen. Was du beobachtest, steht bei der jeweiligen Quelle."),
         ("plugins.count", "Plugins: {0}", "Plugins: {0}"),
@@ -275,6 +280,24 @@ internal static class PluginCatalog
         ("plugins.detail.activationProblem", "Activation problem", "Aktivierungsproblem"),
         ("plugins.detail.candidateProblem", "Candidate problem", "Kandidatenproblem"),
         ("plugins.detail.worker", "Production worker", "Produktionsworker"),
+        ("plugins.detail.originalDeclaration", "Original declaration", "Originaldeklaration"),
+        ("plugins.detail.originalDescription", "Declared description", "Deklarierte Beschreibung"),
+        ("plugins.detail.originalInformation", "Declared information", "Deklarierte Informationen"),
+        ("plugins.override.danbooru.description", "Source adapter Danbooru and AIBooru: typed post search and single-post metadata with original, sample and preview media claims.", "Quelladapter Danbooru und AIBooru: typisierte Post-Suche und Einzelpost-Metadaten mit Angaben zu Original-, Sample- und Vorschaumedien."),
+        ("plugins.override.e621.description", "Source adapter e621 and e926: typed post search and single-post metadata with original, sample and preview media claims.", "Quelladapter e621 und e926: typisierte Post-Suche und Einzelpost-Metadaten mit Angaben zu Original-, Sample- und Vorschaumedien."),
+        ("plugins.override.philomena.description", "Source adapter Philomena (Derpibooru): public or API-key post search and previews; originals additionally require an MD5 checksum.", "Quelladapter Philomena (Derpibooru): Post-Suche öffentlich oder mit API-Schlüssel sowie Vorschauen; Originale erfordern zusätzlich eine MD5-Prüfsumme."),
+        ("plugins.override.moebooru.description", "Source adapter Moebooru (yande.re, konachan.com): typed post search and single-post metadata with original, sample and preview media claims.", "Quelladapter Moebooru (yande.re, konachan.com): typisierte Post-Suche und Einzelpost-Metadaten mit Angaben zu Original-, Sample- und Vorschaumedien."),
+        ("plugins.override.moebooru.info.access", "Public read-only access: no account, login or API key is used. Tags are the provider’s source tags, never private tags. Ratings, scores, sizes and hashes are provider claims. Original files are acquired by MeowChan’s media queue, not by this plugin.", "Öffentlicher Lesezugriff: Es werden weder Konto noch Anmeldung oder API-Schlüssel verwendet. Tags sind die Quelltags des Anbieters, niemals eigene Tags. Einstufungen, Bewertungen, Größen und Prüfsummen sind Anbieterangaben. Originaldateien lädt MeowChans Medienwarteschlange, nicht dieses Plugin."),
+        ("plugins.override.moebooru.info.instance-yandere", "Moebooru instance yande.re (Beta). Public search. Previews and originals can come from different hosts.", "Moebooru-Instanz yande.re (Beta). Öffentliche Suche. Vorschau und Original können von verschiedenen Hosts kommen."),
+        ("plugins.override.moebooru.info.instance-konachan", "Moebooru instance konachan.com (Beta). Public search. Originals must come from konachan.com.", "Moebooru-Instanz konachan.com (Beta). Öffentliche Suche. Originale müssen von konachan.com stammen."),
+        ("plugins.override.gelbooru02.description", "Source adapter Gelbooru 0.2 family (Safebooru.org, Gelbooru.com): DAPI post search, single posts and media claims. The DAPI omits file size and tag categories.", "Quelladapter Gelbooru-0.2-Familie (Safebooru.org, Gelbooru.com): DAPI-Post-Suche, Einzelposts und Medienangaben. Die DAPI liefert weder Dateigröße noch Tag-Kategorien."),
+        ("plugins.override.gelbooru02.info.safebooruorg.scope", "MeowChan checks the provider’s rating before showing posts or requesting media. The provider does not supply a verifiable original file size here. Active state follows your profile settings.", "MeowChan prüft die Anbietereinstufung, bevor Posts gezeigt oder Medien angefordert werden. Der Anbieter liefert hier keine prüfbare Originalgröße. Der Aktivstatus richtet sich nach deinen Profileinstellungen."),
+        ("plugins.override.gelbooru02.info.gelbooru.scope", "Gelbooru has mixed ratings and starts disabled until you enable it. Use Settings → Sources / Accounts to approve an API key and numeric user ID for search and single posts. Automatic watchers are withheld in 1.2.0, and the DAPI omits original file sizes.", "Gelbooru enthält gemischte Einstufungen und startet deaktiviert, bis du die Quelle einschaltest. Unter Einstellungen → Quellen / Konten gibst du API-Schlüssel und numerische Nutzer-ID für Suche und Einzelposts frei. Automatische Suchbeobachtungen sind in 1.2.0 gesperrt, und die DAPI liefert keine Originalgröße."),
+        ("plugins.override.bbwchan.info.maturity", "MeowChan · beta. Only the configured .link host. Catalog pages may be incomplete.", "MeowChan · Beta. Nur der konfigurierte .link-Host. Katalogseiten können unvollständig sein."),
+        ("plugins.override.capybarachan.info.maturity", "MeowChan · beta. Specify the board directly. No automatic webring.", "MeowChan · Beta. Board direkt angeben. Kein automatischer Webring."),
+        ("plugins.override.sevenchan.info.maturity", "MeowChan · experimental. HTML parsing with rounded file sizes; current availability is not a stability promise.", "MeowChan · experimentell. HTML-Abruf mit gerundeten Dateigrößen; aktuelle Erreichbarkeit ist kein Stabilitätsversprechen."),
+        ("plugins.override.eightchanmoe.info.maturity", "MeowChan · experimental. Not live-verified; live JSON is currently challenge-gated.", "MeowChan · experimentell. Nicht live geprüft; Live-JSON ist derzeit durch eine Challenge geschützt."),
+        ("plugins.override.fchan.info.maturity", "MeowChan · experimental. HTTP-only HTML source without automatic disclaimer-cookie handling.", "MeowChan · experimentell. Reine HTTP-HTML-Quelle ohne automatische Bestätigung von Hinweis-Cookies."),
         ("plugins.developerDetails", "Developer details", "Entwicklerdetails"),
         ("plugins.copyTechnicalDetails", "Copy technical details", "Technische Details kopieren"),
         ("plugins.technicalDetailsCopied", "Technical details copied.", "Technische Details kopiert."),
@@ -446,4 +469,152 @@ internal static class PluginCatalog
     internal static string ApprovalSubmitLabel(int checkedRows) => checkedRows == 1
         ? Texts.T("plugins.approval.submitOne")
         : Texts.T("plugins.approval.submit", checkedRows);
+
+    private static readonly (string PluginId, string RawDescription, string Key)[] KnownDescriptionOverrides =
+    {
+        ("meowchan.official.danbooru",
+            "Official Danbooru and AIBooru sources: typed post search and single-post metadata with original, sample and preview media claims.",
+            "plugins.override.danbooru.description"),
+        ("meowchan.official.e621",
+            "Official e621 and e926 source: typed post search and single-post metadata with original, sample and preview media claims.",
+            "plugins.override.e621.description"),
+        ("meowchan.official.philomena",
+            "Official read-only source for Derpibooru.",
+            "plugins.override.philomena.description"),
+        ("meowchan.official.moebooru",
+            "Experimental official Moebooru family plugin (yande.re, konachan.com): typed post search and single-post metadata with original, sample and preview media claims. Disabled until you enable it.",
+            "plugins.override.moebooru.description"),
+        ("meowchan.official.gelbooru02",
+            "Official sources for Safebooru.org and Gelbooru.com, with DAPI post search, single posts and media claims. Experimental: the DAPI omits file size and tag categories.",
+            "plugins.override.gelbooru02.description")
+    };
+
+    private static readonly (string PluginId, string InfoKey, string? SourceId, string RawValue, string Key)[] KnownInformationOverrides =
+    {
+        ("meowchan.official.moebooru", "access", null,
+            "Experimental, public read-only access: no account, login or API key is used. Tags are the provider's source tags, never private tags. Ratings, scores, sizes and hashes are provider claims. Original files are acquired by MeowChan's media queue, not by this plugin.",
+            "plugins.override.moebooru.info.access"),
+        ("meowchan.official.moebooru", "instance-yandere", "yandere",
+            "Moebooru instance yande.re, experimental, disabled by default.",
+            "plugins.override.moebooru.info.instance-yandere"),
+        ("meowchan.official.moebooru", "instance-konachan", "konachan",
+            "Moebooru instance konachan.com, experimental, disabled by default.",
+            "plugins.override.moebooru.info.instance-konachan"),
+        ("meowchan.official.gelbooru02", "safebooruorg.scope", "safebooruorg",
+            "MeowChan checks the provider's rating before showing posts or requesting media. A new source of this plugin starts disabled until you enable it.",
+            "plugins.override.gelbooru02.info.safebooruorg.scope"),
+        ("meowchan.official.gelbooru02", "gelbooru.scope", "gelbooru",
+            "Gelbooru has mixed ratings. Use Settings → Sources / Accounts to approve account use for search and single posts. Automatic watchers are not available for this source in 1.2.0. A new source of this plugin starts disabled until you enable it.",
+            "plugins.override.gelbooru02.info.gelbooru.scope"),
+        ("meowchan.source.bbwchan", "maturity", null,
+            "MeowChan · experimental; the .link host is the only configured host.",
+            "plugins.override.bbwchan.info.maturity"),
+        ("meowchan.source.capybarachan", "maturity", null,
+            "MeowChan · experimental; the board menu is not treated as an automatic webring.",
+            "plugins.override.capybarachan.info.maturity"),
+        ("meowchan.source.sevenchan", "maturity", null,
+            "MeowChan · experimental; HTML contract and current availability are not a stability promise.",
+            "plugins.override.sevenchan.info.maturity"),
+        ("meowchan.source.eightchanmoe", "maturity", null,
+            "MeowChan · experimental · not live-verified; live JSON is currently challenge-gated.",
+            "plugins.override.eightchanmoe.info.maturity"),
+        ("meowchan.source.fchan", "maturity", null,
+            "MeowChan · experimental; HTTP-only source.",
+            "plugins.override.fchan.info.maturity")
+    };
+
+    /// <summary>
+    /// Resolves a localized catalog key for a known outdated description of an exact bundled build.
+    /// Modified, local or unverified builds always fail closed and retain their own declared description.
+    /// </summary>
+    internal static bool TryGetKnownDescriptionOverrideKey(PluginDescription? plugin, bool exactBundledBuild, out string key)
+    {
+        if (exactBundledBuild && plugin is not null)
+        {
+            foreach (var entry in KnownDescriptionOverrides)
+            {
+                if (string.Equals(plugin.PluginId, entry.PluginId, StringComparison.Ordinal)
+                    && string.Equals(plugin.Description, entry.RawDescription, StringComparison.Ordinal))
+                {
+                    key = entry.Key;
+                    return true;
+                }
+            }
+        }
+        key = string.Empty;
+        return false;
+    }
+
+    internal static bool TryDescribeKnownDescription(PluginDescription? plugin, bool exactBundledBuild, out string description)
+    {
+        if (TryGetKnownDescriptionOverrideKey(plugin, exactBundledBuild, out string key))
+        {
+            description = Texts.T(key);
+            return true;
+        }
+        description = string.Empty;
+        return false;
+    }
+
+    /// <summary>
+    /// Resolves a localized catalog key for a known outdated information entry of an exact bundled build.
+    /// Modified, local or unverified builds always fail closed and retain their own declared text.
+    /// </summary>
+    internal static bool TryGetKnownInformationOverrideKey(PluginDescription? plugin, InformationEntry? info, bool exactBundledBuild, out string key)
+    {
+        if (exactBundledBuild && plugin is not null && info is { Kind: InformationKind.Text })
+        {
+            foreach (var entry in KnownInformationOverrides)
+            {
+                if (string.Equals(plugin.PluginId, entry.PluginId, StringComparison.Ordinal)
+                    && string.Equals(info.Key, entry.InfoKey, StringComparison.Ordinal)
+                    && string.Equals(info.SourceId, entry.SourceId, StringComparison.Ordinal)
+                    && string.Equals(info.Value, entry.RawValue, StringComparison.Ordinal))
+                {
+                    key = entry.Key;
+                    return true;
+                }
+            }
+        }
+        key = string.Empty;
+        return false;
+    }
+
+    internal static bool TryDescribeKnownInformation(PluginDescription? plugin, InformationEntry? info, bool exactBundledBuild, out string value)
+    {
+        if (TryGetKnownInformationOverrideKey(plugin, info, exactBundledBuild, out string key))
+        {
+            value = Texts.T(key);
+            return true;
+        }
+        value = string.Empty;
+        return false;
+    }
+
+    /// <summary>
+    /// Formats the verbatim raw plugin description and information entries so any overridden or hidden
+    /// declaration text remains inspectable in Technical details.
+    /// </summary>
+    internal static string? FormatOriginalDeclaration(PluginDescription? description)
+    {
+        if (description is null) return null;
+        List<string> lines = new();
+        if (!string.IsNullOrWhiteSpace(description.Description))
+            lines.Add(Texts.T("plugins.detail.originalDescription") + ": " + description.Description);
+        if (description.Information is { Count: > 0 } information)
+        {
+            foreach (InformationEntry info in information)
+            {
+                string value = info.Kind == InformationKind.List
+                    ? string.Join(", ", info.Items ?? Array.Empty<string>())
+                    : info.Value ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(value)) continue;
+                string header = string.IsNullOrWhiteSpace(info.SourceId)
+                    ? info.Label
+                    : info.Label + " (" + info.SourceId + ")";
+                lines.Add(Texts.T("plugins.detail.originalInformation") + " [" + info.Key + "] " + header + ": " + value);
+            }
+        }
+        return lines.Count == 0 ? null : string.Join(Environment.NewLine, lines);
+    }
 }
