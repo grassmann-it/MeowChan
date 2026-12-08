@@ -22,6 +22,8 @@ internal sealed class DesktopStartup
 
     internal void Mark(string phase) => Record(phase, 0);
 
+    internal void Mark(string phase, double durationMs) => Record(phase, durationMs);
+
     private void Record(string phase, double durationMs)
     {
         var (utc, uptime) = Program.PerformanceClock.Read();

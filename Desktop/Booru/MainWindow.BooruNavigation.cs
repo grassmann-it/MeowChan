@@ -241,7 +241,7 @@ public partial class MainWindow
     private void OnBooruNavigationClick(object? sender, RoutedEventArgs e)
     {
         ToolsNavigationButton.Flyout?.Hide();
-        NavigateWorkspace(WorkspacePage.Booru);
+        if (NavigateWorkspace(WorkspacePage.Booru)) RecordStartupInputAccepted(WorkspacePage.Booru);
     }
 
     /// <summary>

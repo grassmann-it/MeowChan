@@ -59,5 +59,8 @@ public partial class MainWindow
     }
 
     // The header graph leads to the statistics segment of the Status page.
-    private void OnTransferSpeedClick(object? sender, RoutedEventArgs e) => ShowStatistics();
+    private void OnTransferSpeedClick(object? sender, RoutedEventArgs e)
+    {
+        if (ShowStatistics()) RecordStartupInputAccepted(WorkspacePage.Status);
+    }
 }

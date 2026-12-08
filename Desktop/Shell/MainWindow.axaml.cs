@@ -234,6 +234,9 @@ public partial class MainWindow : Window
         RecordStartupTiming(StartupTimingPoint.Opened);
         Opened -= OnMainWindowOpened;
         _hasOpened = true;
+        StartStartupUiGapSampling();
+        if (IsVisible && WindowState != WindowState.Minimized && !_startedInTrayPending)
+            RecordStartupPageShown(_selectedPage);
         StartArchiveIndex();
         UpdateShellHidden();
         UpdateSpeedSamplingState();
@@ -454,6 +457,8 @@ public partial class MainWindow : Window
         });
         // The restore body has returned from its existing UI continuation, independently of any
         // render observer. On an exception this remains unobserved, rather than inventing success.
+        FinishStartupUiGapSampling();
+        if (_restoreCompleted) RecordLivePromoted("downloads");
         RecordStartupTiming(StartupTimingPoint.ShellRestoreCompleted);
         _session.Startup?.Mark(_restoreCompleted ? "shell-session-ready" : "shell-session-not-ready");
     }
@@ -1197,8 +1202,17 @@ public partial class MainWindow : Window
     private async void OnRemoveThreadMenuItemClick(object? sender, RoutedEventArgs e) => await RemoveDownloadSelectionAsync(false);
     private async void OnRemoveBoardMenuItemClick(object? sender, RoutedEventArgs e) => await RemoveDownloadSelectionAsync(true);
 
-    private void OnThreadPointerPressed(object? sender, PointerPressedEventArgs e) => SelectDownloadContextRow(sender, e);
-    private void OnBoardPointerPressed(object? sender, PointerPressedEventArgs e) => SelectDownloadContextRow(sender, e);
+    private void OnThreadPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_selectedPage == WorkspacePage.Downloads) RecordStartupInputAccepted(WorkspacePage.Downloads);
+        SelectDownloadContextRow(sender, e);
+    }
+
+    private void OnBoardPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_selectedPage == WorkspacePage.Downloads) RecordStartupInputAccepted(WorkspacePage.Downloads);
+        SelectDownloadContextRow(sender, e);
+    }
     private async void OnThreadDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (_sessionRowsApplying) return;
@@ -1216,7 +1230,10 @@ public partial class MainWindow : Window
         OpenWorkspaceDetails();
     }
 
-    private void OnSettingsMenuItemClick(object? sender, RoutedEventArgs e) => NavigateWorkspace(WorkspacePage.Settings);
+    private void OnSettingsMenuItemClick(object? sender, RoutedEventArgs e)
+    {
+        if (NavigateWorkspace(WorkspacePage.Settings)) RecordStartupInputAccepted(WorkspacePage.Settings);
+    }
 
     private async Task ApplySettingsAsync(Config candidate)
     {

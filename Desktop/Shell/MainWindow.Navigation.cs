@@ -543,6 +543,7 @@ public partial class MainWindow
         }
         if (page == WorkspacePage.Booru) { _ = _booruPage?.ActivateAsync(); RequestBooruRepairRefresh(); }
         if (page == WorkspacePage.Tagging) ActivateTaggingPage();
+        RecordStartupPageShown(page);
         return true;
     }
 
@@ -868,7 +869,7 @@ public partial class MainWindow
     private void OnSourcesNavigationClick(object? sender, RoutedEventArgs e)
     {
         ToolsNavigationButton.Flyout?.Hide();
-        NavigateWorkspace(WorkspacePage.Sources);
+        if (NavigateWorkspace(WorkspacePage.Sources)) RecordStartupInputAccepted(WorkspacePage.Sources);
     }
 
     private bool OpenDiagnosticWatch(DiagnosticTarget target)
@@ -895,7 +896,7 @@ public partial class MainWindow
     private void OnMediaNavigationClick(object? sender, RoutedEventArgs e)
     {
         ToolsNavigationButton.Flyout?.Hide();
-        NavigateWorkspace(WorkspacePage.Media);
+        if (NavigateWorkspace(WorkspacePage.Media)) RecordStartupInputAccepted(WorkspacePage.Media);
     }
 
     // The page is built on first use (EnsureTaggingPage), so the footer, More and ⋯ entries go through ShowTaggingPage.
@@ -903,18 +904,19 @@ public partial class MainWindow
     {
         ToolsNavigationButton.Flyout?.Hide();
         ShowTaggingPage();
+        if (_selectedPage == WorkspacePage.Tagging) RecordStartupInputAccepted(WorkspacePage.Tagging);
     }
 
     private void OnArchiveNavigationClick(object? sender, RoutedEventArgs e)
     {
         ToolsNavigationButton.Flyout?.Hide();
-        NavigateWorkspace(WorkspacePage.Archive);
+        if (NavigateWorkspace(WorkspacePage.Archive)) RecordStartupInputAccepted(WorkspacePage.Archive);
     }
 
     private void OnRulesNavigationClick(object? sender, RoutedEventArgs e)
     {
         ToolsNavigationButton.Flyout?.Hide();
-        NavigateWorkspace(WorkspacePage.Rules);
+        if (NavigateWorkspace(WorkspacePage.Rules)) RecordStartupInputAccepted(WorkspacePage.Rules);
     }
 
     private void OnEditSelectionRules(object? sender, RoutedEventArgs e)

@@ -986,6 +986,7 @@ public partial class MainWindow
             {
                 bool enteringMedia = pageCommand == "navigation.media" && _selectedPage != WorkspacePage.Media;
                 e.Handled = NavigateByShellCommand(pageCommand);
+                if (e.Handled) RecordStartupInputAccepted(_selectedPage);
                 if (e.Handled && enteringMedia && _mediaPage is { } media)
                 {
                     Func<bool> current = CaptureMediaPageMenuGuard();
