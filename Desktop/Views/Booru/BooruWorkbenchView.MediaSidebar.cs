@@ -404,10 +404,10 @@ internal sealed partial class BooruWorkbenchView
         _mediaToggle.IsChecked = _mediaSidebarOpen;
         // Below 728 DIP the panel is an overlay instead of a disabled switch: the switch works at every width.
         bool overlay = OverlayWidth;
+        string label = Texts.T("action.details");
+        SetSearchCaption(_detailsLabel, label);
         if (supported)
         {
-            string label = Texts.T("action.details");
-            _detailsLabel.Text = label;
             string state = Texts.T(_mediaSidebarOpen ? "booru.toolbar.hideDetails" : "booru.toolbar.showDetails");
             string tip = CommandBindings.Tooltip("media.panel.toggle", null, state, keyContext: "booru");
             _panelSlot.Describe(_mediaToggle, label, tip);

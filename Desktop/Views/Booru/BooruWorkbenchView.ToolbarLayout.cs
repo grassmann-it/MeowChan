@@ -100,6 +100,7 @@ internal sealed partial class BooruWorkbenchView
     private sealed class ToolbarLabel : IconLabel
     {
         private readonly bool _opensMenu;
+        private readonly TextBlock _measure = new() { UseLayoutRounding = false };
         private bool _compactGap;
 
         internal ToolbarLabel(string icon, bool iconAfterLabel = false, bool opensMenu = false)
@@ -124,19 +125,32 @@ internal sealed partial class BooruWorkbenchView
                 compactGap ? WorkspaceTokens.IconTextGapCompact : WorkspaceTokens.IconTextGap);
         }
 
-        internal double NaturalWidth(double square, bool labelled = true)
+        internal double NaturalWidth(TemplatedControl button, double square, bool labelled = true, FontWeight? reserveWeight = null)
         {
-            double gap = GapFor(labelled);
+            double gap = GapFor(button, labelled);
             double trailing = Children.Count > 2 && Children[2] is IconGlyph glyph ? glyph.SlotSize + gap : 0;
-            double label = labelled ? MeasureLabelWidth() - LabelGap + gap : 0;
-            double content = SlotWidth + trailing + label;
+            double label = 0;
+            if (labelled)
+            {
+                // Hidden buttons may not have a content presenter yet. Measure with the owner's typography.
+                _measure.Text = Text;
+                _measure.FontFamily = button.FontFamily;
+                _measure.FontSize = button.FontSize;
+                _measure.FontWeight = reserveWeight ?? button.FontWeight;
+                _measure.FontStyle = button.FontStyle;
+                _measure.FontStretch = button.FontStretch;
+                _measure.FlowDirection = button.FlowDirection;
+                _measure.Measure(Size.Infinity);
+                label = _measure.DesiredSize.Width + gap;
+            }
+            double content = SlotForFont(button.FontSize) + trailing + label;
             return Math.Max(square, content + WorkspaceTokens.Space(labelled ? 16 : 8));
         }
 
-        private double GapFor(bool labelled)
+        private double GapFor(TemplatedControl button, bool labelled)
         {
             string token = _opensMenu && !labelled ? WorkspaceTokens.IconTextGapCompact : WorkspaceTokens.IconTextGap;
-            if (this.TryFindResource(token, out object? value) && value is double resolved) return resolved;
+            if (button.TryFindResource(token, out object? value) && value is double resolved) return resolved;
             return _opensMenu && !labelled ? WorkspaceMetrics.IconTextGapCompact : WorkspaceMetrics.IconTextGap;
         }
     }
@@ -164,7 +178,8 @@ internal sealed partial class BooruWorkbenchView
         private double _height;
         private double _tabBudget;
         private double _resultsWidth;
-        private double _groupGap = ToolbarGroupGap;
+        private double _itemGap;
+        private double _groupGap;
 
         internal SearchHeaderLayout(BooruWorkbenchView view)
         {
@@ -193,8 +208,8 @@ internal sealed partial class BooruWorkbenchView
             _actionTier = ToolbarLabelTiers.Resolve(width, _actionTier, [1476, 1056]);
             _view._watcherLabel.ShowLabel = _actionTier == 0;
             _view._privacyLabel.ShowLabel = _actionTier <= 1;
-            _view._openWatchers.Width = _actionTier == 0 ? Math.Min(_view._watcherLabel.NaturalWidth(_height), 136) : _height;
-            _view._previewPrivacyButton.Width = _actionTier <= 1 ? Math.Min(_view._privacyLabel.NaturalWidth(_height), 154) : _height;
+            _view._openWatchers.Width = _actionTier == 0 ? Math.Min(_view._watcherLabel.NaturalWidth(_view._openWatchers, _height), 136) : _height;
+            _view._previewPrivacyButton.Width = _actionTier <= 1 ? Math.Min(_view._privacyLabel.NaturalWidth(_view._previewPrivacyButton, _height), 154) : _height;
             _view._pageActions.Measure(Avalonia.Size.Infinity);
             _tabBudget = Math.Max(0, width - _view._pageActions.DesiredSize.Width - ToolbarGroupGap);
             _view._tabRow.Measure(new Size(_tabBudget, _height));
@@ -203,9 +218,8 @@ internal sealed partial class BooruWorkbenchView
             if (search)
             {
                 MeasureSearch(width);
-                double searchWidth = _wrap ? width : Math.Max(0, width - ToolbarGap - _height - _groupGap - _resultsWidth);
-                _view._searchHead.Measure(new Size(searchWidth, _height));
-                _view._refreshSlot.Measure(new Size(_height, _height));
+                _view._searchHead.Measure(new Size(SearchWidth(width), _height));
+                _view._refreshSlot.Measure(new Size(_view._refreshSlot.Width, _height));
                 _view._resultSlots.Measure(new Size(_resultsWidth, _height));
             }
             _view._title.Measure(new Size(width, 0));
@@ -215,37 +229,47 @@ internal sealed partial class BooruWorkbenchView
 
         private void MeasureSearch(double width)
         {
+            double scale = LayoutHelper.GetLayoutScale(this);
+            double Snap(double value) => UseLayoutRounding ? LayoutHelper.RoundLayoutValue(value, scale) : value;
+            double Reserve(double value) => UseLayoutRounding ? LayoutHelper.RoundLayoutValueUp(value, scale) : value;
+            // Snap the slots and gaps before summing them. Grid and StackPanel round their children independently.
+            _itemGap = Snap(ToolbarGap);
             double page = width + PageInset;
-            double h = _height;
+            double h = Reserve(_height);
             bool hasSource = _view._sourcePicker.IsVisible;
             double sourceNatural = hasSource ? Math.Clamp(NaturalSourceWidth(), 168, Math.Max(168, width / 3)) : 0;
-            double submitText = Math.Clamp(Math.Max(_view._submitLabel.NaturalWidth(h), _view._cancelLabel.NaturalWidth(h)), 80, 120);
-            double filterText = Math.Max(96, _view._filterLabel.NaturalWidth(h));
-            double compactFilter = _view._filterLabel.NaturalWidth(h, labelled: false);
+            // Search and the selected view use semibold in some states. Reserve that width across state changes.
+            double submit = _view._submitLabel.NaturalWidth(_view._submit, h, reserveWeight: FontWeight.SemiBold);
+            double cancel = _view._cancelLabel.NaturalWidth(_view._cancel, h);
+            double submitText = Reserve(Math.Clamp(Math.Max(submit, cancel), 80, 120));
+            double filterText = Reserve(Math.Max(96, _view._filterLabel.NaturalWidth(_view._searchOverflow, h)));
+            double compactFilter = Reserve(_view._filterLabel.NaturalWidth(_view._searchOverflow, h, labelled: false));
             var segments = _view.ResultSegments();
-            double[] segmentText = Array.ConvertAll(segments, item => Math.Clamp(item.Label.NaturalWidth(h), 92, 130));
+            double[] segmentText = Array.ConvertAll(segments, item =>
+                Reserve(Math.Clamp(item.Label.NaturalWidth(item.Button, h, reserveWeight: FontWeight.SemiBold), 92, 130)));
             double viewText = 0;
             foreach (double segment in segmentText) viewText += segment;
             double viewOverlap = (segments.Length - 1) * _view._viewToggle.SegmentOverlap;
-            double detailsText = Math.Clamp(_view._detailsLabel.NaturalWidth(h), 92, 134);
-            double wideGap = page < TightGapPage ? WorkspaceTokens.Space(8) : ToolbarGroupGap;
+            double detailsText = Reserve(Math.Clamp(_view._detailsLabel.NaturalWidth(_view._mediaToggle, h, reserveWeight: FontWeight.SemiBold), 92, 134));
+            double wideGap = Snap(page < TightGapPage ? WorkspaceTokens.Space(8) : ToolbarGroupGap);
 
-            _view._itemStepper.SyncCompact(h);
-            _view._pageStepper.SyncCompact(h);
-            double center = Math.Max(_view._itemStepper.NaturalCenter(), _view._pageStepper.NaturalCenter());
-            double navigation = 2 * _view._itemStepper.NaturalWidth(h, center, showGroupIcon: true) + ToolbarGap;
+            _view._itemStepper.SyncCompact(_height);
+            _view._pageStepper.SyncCompact(_height);
+            double center = Reserve(Math.Max(_view._itemStepper.NaturalCenter(), _view._pageStepper.NaturalCenter()));
+            double navigation = 2 * _view._itemStepper.NaturalWidth(h, center, showGroupIcon: true) + _itemGap;
 
             Slots SlotsFor(int tier) => new(
-                Source: !hasSource ? 0 : tier == 0 ? sourceNatural : tier >= ShortSourceTier ? 96 : 144,
-                Mode: tier >= ModeTier ? 0 : 136,
+                Source: !hasSource ? 0 : Reserve(tier == 0 ? sourceNatural : tier >= ShortSourceTier ? 96 : 144),
+                Mode: tier >= ModeTier ? 0 : Reserve(136),
                 Submit: tier >= IconSearchTier ? h : submitText,
                 Filter: tier >= IconSearchTier ? compactFilter : filterText,
                 Refresh: h,
                 Navigation: navigation,
-                Chip: tier >= CompactTier ? 56 : 80,
+                Chip: Reserve(tier >= CompactTier ? 56 : 80),
                 View: (tier >= IconViewTier ? segments.Length * h : viewText) - viewOverlap,
                 Details: tier >= IconDetailsTier ? h : detailsText,
-                Gap: tier >= CompactTier ? WorkspaceTokens.Space(8) : wideGap);
+                Gap: tier >= CompactTier ? Snap(WorkspaceTokens.Space(8)) : wideGap,
+                ItemGap: _itemGap);
 
             double[] needs = new double[ShortSourceTier];
             for (int tier = 0; tier < ShortSourceTier; tier++)
@@ -255,13 +279,14 @@ internal sealed partial class BooruWorkbenchView
                     : Math.Max(NarrowPage - PageInset, used + FieldMinimum);
             }
             _searchTier = ToolbarLabelTiers.Resolve(width, _searchTier, needs);
-            _wrap = page < WrapPage || width < SlotsFor(ShortSourceTier).Fixed - (hasSource ? 96 - h : 0) + CompactFieldMinimum;
+            Slots narrowest = SlotsFor(ShortSourceTier);
+            _wrap = page < WrapPage || width < narrowest.Fixed - (hasSource ? narrowest.Source - h : 0) + CompactFieldMinimum;
             Slots slots = SlotsFor(_searchTier);
             if (_searchTier >= ShortSourceTier && hasSource)
             {
-                double searchWidth = _wrap ? width : width - slots.ResultWidth - slots.Gap - ToolbarGap - slots.Refresh;
+                double searchWidth = _wrap ? width : width - slots.ResultWidth - slots.Gap - _itemGap - slots.Refresh;
                 double queryMinimum = page < NarrowPage && !_wrap ? CompactFieldMinimum : MinimumQueryWidth;
-                double sourceBudget = searchWidth - queryMinimum - slots.Submit - slots.Filter - 3 * ToolbarGap;
+                double sourceBudget = Snap(searchWidth - queryMinimum - slots.Submit - slots.Filter - 3 * _itemGap);
                 slots = slots with { Source = Math.Clamp(sourceBudget, Math.Min(h, slots.Source), slots.Source) };
             }
             bool showMode = slots.Mode > 0;
@@ -284,7 +309,7 @@ internal sealed partial class BooruWorkbenchView
             for (int i = 0; i < search.Length; i++)
             {
                 columns[2 * i].Width = i == 2 ? new GridLength(1, GridUnitType.Star) : new GridLength(search[i]);
-                if (i < search.Length - 1) columns[2 * i + 1].Width = new GridLength(i == 2 || search[i] > 0 ? ToolbarGap : 0);
+                if (i < search.Length - 1) columns[2 * i + 1].Width = new GridLength(i == 2 || search[i] > 0 ? _itemGap : 0);
             }
 
             // The result slots keep their widths whatever they show, so a view switch or the first mark moves nothing.
@@ -305,18 +330,21 @@ internal sealed partial class BooruWorkbenchView
             _view._mediaToggle.Width = _searchTier < IconDetailsTier ? detailsText : h;
 
             _view._refreshSlot.Width = _view._refresh.Width = h;
-            _view._pager.Spacing = ToolbarGap;
+            _view._pager.Spacing = _itemGap;
         }
 
         private readonly record struct Slots(double Source, double Mode, double Submit, double Filter, double Refresh, double Navigation, double Chip,
-            double View, double Details, double Gap)
+            double View, double Details, double Gap, double ItemGap)
         {
             internal double ResultWidth => Chip + Navigation + View + Gap + Details + 2 * Gap;
 
-            // Everything of row 2 but the field: the search group's 6 DIP gaps (including Refresh) and the result group gaps (including View to Details).
-            internal double Fixed => Source + (Source > 0 ? ToolbarGap : 0) + Mode + (Mode > 0 ? ToolbarGap : 0) + ToolbarGap + Submit
-                + ToolbarGap + Filter + ToolbarGap + Refresh + Gap + ResultWidth;
+            // Everything of row 2 but the field, including the gaps next to Refresh and Details.
+            internal double Fixed => Source + (Source > 0 ? ItemGap : 0) + Mode + (Mode > 0 ? ItemGap : 0) + ItemGap + Submit
+                + ItemGap + Filter + ItemGap + Refresh + Gap + ResultWidth;
         }
+
+        private double SearchWidth(double width) =>
+            _wrap ? width : Math.Max(0, width - _itemGap - _view._refreshSlot.Width - _groupGap - _resultsWidth);
 
         private double NaturalSourceWidth()
         {
@@ -342,19 +370,20 @@ internal sealed partial class BooruWorkbenchView
             if (_view._searchHead.IsVisible)
             {
                 double row = _height + WorkspaceTokens.Space(8);
-                double searchWidth = _wrap ? finalSize.Width : Math.Max(0, finalSize.Width - ToolbarGap - _height - _groupGap - _resultsWidth);
+                double searchWidth = SearchWidth(finalSize.Width);
+                double refreshWidth = _view._refreshSlot.Width;
                 _view._searchHead.Arrange(new Rect(0, row, searchWidth, _height));
                 double results = Math.Min(_resultsWidth, finalSize.Width);
                 if (_wrap)
                 {
                     double resultsLeft = finalSize.Width - results;
-                    double refreshLeft = Math.Max(0, resultsLeft - _groupGap - _height);
-                    _view._refreshSlot.Arrange(new Rect(refreshLeft, 2 * row, _height, _height));
+                    double refreshLeft = Math.Max(0, resultsLeft - _groupGap - refreshWidth);
+                    _view._refreshSlot.Arrange(new Rect(refreshLeft, 2 * row, refreshWidth, _height));
                     _view._resultSlots.Arrange(new Rect(resultsLeft, 2 * row, results, _height));
                 }
                 else
                 {
-                    _view._refreshSlot.Arrange(new Rect(searchWidth + ToolbarGap, row, _height, _height));
+                    _view._refreshSlot.Arrange(new Rect(searchWidth + _itemGap, row, refreshWidth, _height));
                     _view._resultSlots.Arrange(new Rect(finalSize.Width - results, row, results, _height));
                 }
             }

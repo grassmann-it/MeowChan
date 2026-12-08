@@ -117,8 +117,10 @@ internal static partial class BooruWorkbenchChecks
                 "A fresh tab must show its source and an example before the first search.");
             TextBox input = Find<TextBox>(page, BooruWorkbenchView.InputName);
             string searchNote = Texts.T("booru.ui.noFilterNote");
-            Require(!Text(page).Contains(searchNote) && AutomationProperties.GetHelpText(input)!.Contains(searchNote)
-                && (ToolTip.GetTip(input) as string)!.Contains(searchNote), "The no-rating-filter note belongs to the search field's help.");
+            Require(!Text(page).Contains(searchNote)
+                && AutomationProperties.GetHelpText(input)?.Contains(searchNote, StringComparison.Ordinal) == true,
+                "The no-rating-filter note belongs to the search field's help.");
+            Require(ToolTip.GetTip(input) is null, "The idle search field has a tooltip.");
             Require(!Text(page).Contains("18+"), "An 18+ notice appeared.");
             TextBlock heading = page.GetVisualDescendants().OfType<TextBlock>()
                 .Single(block => AutomationProperties.GetHeadingLevel(block) == 1);
@@ -269,9 +271,13 @@ internal static partial class BooruWorkbenchChecks
             Click(chips101[0]);
             Click(Find<Button>(page, BooruWorkbenchView.ResultTagPrefix + "101:cat"));
             await Program.WaitUntilAsync(() => input.Text == "sky cat" && page.Model.Search.View.Input == "sky cat", () => "chips did not fill the field: " + input.Text);
-            await Program.WaitUntilAsync(() => AutomationProperties.GetHelpText(input)!.Contains("Draft: sky cat")
-                && AutomationProperties.GetHelpText(input)!.Contains(Texts.T("booru.ui.query.sent", "cat blue_eyes")),
+            string submitted = Texts.T("booru.ui.query.sent", "cat blue_eyes");
+            string draft = Texts.T("booru.ui.query.draft", "sky cat");
+            await Program.WaitUntilAsync(() => AutomationProperties.GetHelpText(input) is { } help
+                && help.Contains(draft, StringComparison.Ordinal) && help.Contains(submitted, StringComparison.Ordinal),
                 () => "the draft replaced the executed query in search help");
+            Require(Equals(ToolTip.GetTip(input), submitted + Environment.NewLine + draft),
+                "The changed query tooltip must show both the submitted query and the draft.");
             Click(Find<Button>(page, BooruWorkbenchView.ResultTagPrefix + "101:cat"));
             await Program.WaitUntilAsync(() => Text(page).Contains("cat is already in the search."), () => "duplicate note missing");
             Require(h.Search.Requests == 1, "A tag chip sent a request.");
