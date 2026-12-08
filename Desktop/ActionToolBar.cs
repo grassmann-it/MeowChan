@@ -453,8 +453,8 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         || (WorkViewElement.GetId(item) is { } id && ToolbarCustomization.IsForcedMenu(ToolbarCustomization.Current, id));
 
     /// <summary>
-    /// UIX-11: minimum single-row width needed beside a <see cref="Controls.PageHeader"/> title without mutating overflow state:
-    /// required-inline visible items plus the "More" slot whenever another visible item can overflow.
+    /// UIX-11: minimum single-row width needed beside a <see cref="Controls.PageHeader"/> title without mutating overflow state.
+    /// Reserve the required items and room for the rest through More or a compact final action.
     /// </summary>
     double Controls.IPageHeaderOverflowActions.MeasureMinimumInlineWidth() => MeasureMinimumInlineWidth();
 
@@ -496,12 +496,10 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         int overflowable = 0;
         int singleIndex = -1;
         Control? single = null;
-        bool hasVisible = false;
         for (int i = 0; i < items.Length; i++)
         {
             Control item = items[i];
             if (!item.IsVisible || IsOmitted(item)) continue;
-            hasVisible = true;
             bool canReturnInline = ToolBar.GetOverflowMode(item) != OverflowMode.Always || item.GetValue(PreferOverflowProperty);
             if (IsRequiredInline(item) || (!requiredOnly && canReturnInline))
             {
@@ -515,18 +513,15 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
                 singleIndex = i;
             }
         }
-        if (!hasVisible) return 0;
+        if (overflowable == 0) return width;
+        double menuSlot = ActionOverflowLayout.MenuSlot(true, width, moreWidth);
         if (overflowable == 1 && single is { } action && !IsExplicitMenuAction(action))
         {
-            width += ActionToolBarPanel.LeadingGap(previous, action) + (requiredOnly ? widths[singleIndex].Icon : widths[singleIndex].Text);
+            ActionWidth singleWidth = widths[singleIndex];
+            double gap = ActionToolBarPanel.LeadingGap(previous, action);
+            return width + (requiredOnly ? Math.Min(menuSlot, gap + singleWidth.Icon) : gap + singleWidth.Text);
         }
-        else if (overflowable > 0)
-        {
-            double more = moreWidth;
-            if (previous == null) more = Math.Max(0, more - ActionToolBarPanel.ItemGap);
-            width += more;
-        }
-        return width;
+        return width + menuSlot;
     }
 
     private bool _overflowShown;

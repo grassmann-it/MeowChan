@@ -72,6 +72,7 @@ public sealed class ActionToolBarOverflowContractTests
         ToolBar.SetOverflowMode(copy, OverflowMode.AsNeeded);
 
         fixture.Layout(width: 149);
+        Assert.Equal(90 + fixture.Bar.MoreWidth(), fixture.Bar.MeasureMinimumInlineWidth());
         Assert.True(fixture.More.IsVisible);
         Assert.Equal("Copy", Avalonia.Automation.AutomationProperties.GetName(fixture.More));
         Assert.NotEqual(WorkspaceIcons.More, WorkspaceIcons.KeyOf(fixture.More.Content));
