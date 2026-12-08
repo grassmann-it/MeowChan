@@ -56,6 +56,8 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
             if (KeepHiddenMediaViewport) return;
             Rect previous = _viewport;
             _viewport = e.EffectiveViewport;
+            if (StageInitialMediaViewport && !_initialViewportReady && _viewport != previous)
+                InvalidateMeasure();
             if (previous != default && (Math.Abs(previous.Top - _viewport.Top) > 0.5 || Math.Abs(previous.Left - _viewport.Left) > 0.5))
                 Motion.CompositionMotion.NotifyGalleryScroll();
             ViewportChanged?.Invoke(this, EventArgs.Empty);
@@ -226,12 +228,18 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
 
     private void OnLayoutUpdated(object? sender, EventArgs e)
     {
-        if (_resizeAnchor is null || _resizeRestorePosted || _inLayout || _scrolling) return;
+        if (_resizeAnchor is not { } pending || _resizeRestorePosted || _inLayout || _scrolling) return;
         ScrollContentPresenter? presenter = this.FindAncestorOfType<ScrollContentPresenter>();
         // Measure can finish before the presenter publishes its new extent.
         // Clamping a restored offset to the previous extent loses deep anchors
         // when a narrower grid adds rows. Wait for completed ancestor layout.
         if (presenter is null || !IsExtentReady(presenter)) return;
+        if (StageInitialMediaViewport)
+        {
+            _resizeAnchor = null;
+            ApplyAnchorOffset(presenter, pending.Index, FitSquareCells ? Math.Max(pending.Offset, 1 - ItemHeight) : pending.Offset);
+            return;
+        }
         _resizeRestorePosted = true;
         int generation = _restoreGeneration;
         Dispatcher.UIThread.Post(() =>
@@ -340,6 +348,9 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
         }
         if (_inLayout || _scrolling || index < 0 || index >= Items.Count || !IsEffectivelyVisible) return null;
         CancelResizeRestore();
+        if (StageInitialMediaViewport && IsMeasureValid && IsArrangeValid
+            && ContainerFromIndex(index) is { IsArrangeValid: true } visible && _viewport.Contains(CellRect(index)))
+            return visible;
         _scrolling = true;
         try
         {
@@ -383,6 +394,17 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
     {
         if (_scrolling || Items.Count == 0) return;
         CancelResizeRestore();
+        if (StageInitialMediaViewport)
+        {
+            PerformanceDiagnostics.Record("media.grid.anchor", "requested", request: _restoreGeneration, revision: index);
+            // An ItemsSource swap invalidates the extent. Let the normal layout
+            // publish it, so restoring the offset cannot force two viewport passes.
+            if (!_inLayout && this.FindAncestorOfType<ScrollContentPresenter>() is { } mediaPresenter && IsExtentReady(mediaPresenter))
+                ApplyAnchorOffset(mediaPresenter, index, offset);
+            else
+                _resizeAnchor = (index, offset);
+            return;
+        }
         if (_inLayout)
         {
             _resizeAnchor = (index, offset);
@@ -399,15 +421,23 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
                 _resizeAnchor = (index, offset);
                 return;
             }
-            Point? origin = this.TranslatePoint(default, presenter);
-            if (origin is null) return;
-            double target = origin.Value.Y + presenter.Offset.Y
-                + Math.Clamp(index, 0, Items.Count - 1) / Columns * ItemHeight - offset;
-            presenter.SetCurrentValue(ScrollContentPresenter.OffsetProperty,
-                new Vector(presenter.Offset.X, Math.Clamp(target, 0, Math.Max(0, presenter.Extent.Height - presenter.Viewport.Height))));
-            this.UpdateLayout();
+            if (ApplyAnchorOffset(presenter, index, offset)) this.UpdateLayout();
         }
         finally { _scrolling = false; }
+    }
+
+    private bool ApplyAnchorOffset(ScrollContentPresenter presenter, int index, double offset)
+    {
+        if (Items.Count == 0 || this.TranslatePoint(default, presenter) is not { } origin) return false;
+        Vector previous = presenter.Offset;
+        int targetIndex = Math.Clamp(index, 0, Items.Count - 1);
+        double target = origin.Y + previous.Y + targetIndex / Columns * ItemHeight - offset;
+        target = Math.Clamp(target, 0, Math.Max(0, presenter.Extent.Height - presenter.Viewport.Height));
+        if (target != previous.Y)
+            presenter.SetCurrentValue(ScrollContentPresenter.OffsetProperty, new Vector(previous.X, target));
+        if (StageInitialMediaViewport && presenter.Offset.Y == target)
+            PerformanceDiagnostics.Record("media.grid.anchor", "offset-reached", request: _restoreGeneration, revision: targetIndex);
+        return presenter.Offset != previous;
     }
 
     protected override IInputElement? GetControl(NavigationDirection direction, IInputElement? from, bool wrap)
