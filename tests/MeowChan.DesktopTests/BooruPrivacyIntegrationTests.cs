@@ -44,7 +44,7 @@ public sealed class BooruPrivacyIntegrationTests
             ContentPresenter presenter = Assert.Single(toggle.GetVisualDescendants().OfType<ContentPresenter>(),
                 descendant => descendant.Name == "PART_ContentPresenter");
             Assert.Equal("image", IconButtons.KeyOf(toggle));
-            Assert.True(toggle.TryFindResource("Workspace.Text", out object? text));
+            Assert.True(toggle.TryFindResource("Workspace.Text", toggle.ActualThemeVariant, out object? text));
             Color foreground = Assert.IsAssignableFrom<ISolidColorBrush>(text).Color;
             AssertIconColor();
             Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color);
@@ -70,7 +70,7 @@ public sealed class BooruPrivacyIntegrationTests
                 Assert.Equal("eye-off", IconButtons.KeyOf(toggle));
                 Assert.Equal(Texts.T("booru.previewPrivacy.toggle"), AutomationProperties.GetName(toggle));
                 AssertIconColor();
-                Assert.True(toggle.TryFindResource("Workspace.AccentSurface", out object? surface));
+                Assert.True(toggle.TryFindResource("Workspace.AccentSurface", toggle.ActualThemeVariant, out object? surface));
                 Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(surface).Color,
                     Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color);
             }
@@ -93,11 +93,7 @@ public sealed class BooruPrivacyIntegrationTests
             await store.PinAsync(scope, FixturePin);
             await SubmitSearchAsync(page, PublicQuery);
             Assert.Equal(new[] { PublicQuery }, await store.ReadAsync(scope, pins: false));
-            Assert.True(ById<Button>(page, HistoryAction).IsEffectivelyVisible);
-
-            var pins = ById<Button>(page, PinsAction);
-            Assert.True(pins.IsEffectivelyVisible);
-            Click(pins);
+            OpenPinsFromOverflow(window, page);
             await BooruTestSupport.WaitAsync(() => PinDialog(window) is { IsVisible: true } dialog
                 && ById<ListBox>(dialog, PinsAction + "List").Items.Contains(FixturePin), "the seeded pin list");
 
@@ -106,8 +102,6 @@ public sealed class BooruPrivacyIntegrationTests
             content.SetPreviewPrivacy(true);
             ContextGestures.Settle(window);
             Assert.Null(PinDialog(window));
-            Assert.False(ById<Button>(page, PinsAction).IsEffectivelyVisible);
-            Assert.False(ById<Button>(page, HistoryAction).IsEffectivelyVisible);
 
             AssertNoOverflowMemory(window, page);
             await SubmitSearchAsync(page, "fixture_private");
@@ -116,7 +110,7 @@ public sealed class BooruPrivacyIntegrationTests
 
             BooruReviewTestPlatform.Resize(window, 1920);
             SetPrivacy(window, page, enabled: false);
-            Click(ById<Button>(page, PinsAction));
+            OpenPinsFromOverflow(window, page);
             await BooruTestSupport.WaitAsync(() => PinDialog(window) is { IsVisible: true } dialog
                 && ById<ListBox>(dialog, PinsAction + "List").Items.Contains(FixturePin), "the original pin after returning");
             PinDialog(window)!.Close();
@@ -299,7 +293,7 @@ public sealed class BooruPrivacyIntegrationTests
         BooruReviewTestPlatform.Resize(window, 760);
         var overflow = ById<Button>(page, BooruWorkbenchView.SearchOverflowName);
         var menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
-        if (!overflow.IsEffectivelyVisible) return;
+        Assert.True(overflow.IsEffectivelyVisible);
         ContextGestures.Click(overflow);
         Assert.True(menu.IsOpen);
         Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item =>
@@ -307,6 +301,22 @@ public sealed class BooruPrivacyIntegrationTests
                 || AutomationProperties.GetAutomationId(item) == HistoryAction + "Overflow"));
         menu.Hide();
         ContextGestures.Settle(window);
+    }
+
+    private static void OpenPinsFromOverflow(Window window, BooruPage page)
+    {
+        var overflow = ById<Button>(page, BooruWorkbenchView.SearchOverflowName);
+        ContextGestures.Click(overflow);
+        ContextGestures.Settle(window);
+        var menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
+        Assert.True(menu.IsOpen);
+        MenuItem history = Assert.Single(menu.Items.OfType<MenuItem>(),
+            item => AutomationProperties.GetAutomationId(item) == HistoryAction + "Overflow");
+        Assert.True(history.IsEffectivelyVisible && history.IsEffectivelyEnabled);
+        MenuItem pins = Assert.Single(menu.Items.OfType<MenuItem>(),
+            item => AutomationProperties.GetAutomationId(item) == PinsAction + "Overflow");
+        Assert.True(pins.IsEffectivelyVisible && pins.IsEffectivelyEnabled);
+        ContextGestures.ClickMenuItem(pins, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(pins)), moveFirst: true);
     }
 
     private static void SetPrivacy(Window window, BooruPage page, bool enabled)
