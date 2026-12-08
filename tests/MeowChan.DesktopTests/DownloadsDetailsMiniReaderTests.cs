@@ -195,11 +195,14 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         return Task.CompletedTask;
     });
 
-    [Fact]
-    public void TheReadingLayoutResizesAndOnlyItsPostsTabShowsTheSplitGrip() => RunWithGrid(async fixture =>
+    [Theory]
+    [InlineData(ThreadPreviewPlacement.Right)]
+    [InlineData(ThreadPreviewPlacement.Bottom)]
+    public void TheReadingLayoutResizesAndOnlyItsPostsTabShowsTheSplitGrip(ThreadPreviewPlacement placement) => RunWithGrid(async fixture =>
     {
         MainWindow window = fixture.Window;
         Config config = window.SessionHost.Config;
+        config.ThreadPreviewPlacement = placement;
         window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
         DesktopThreadEntry entry = Thread(1);
         ResourceId thread = entry.Snapshot.Id;
@@ -228,24 +231,33 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         }, "the opening post in the reading layout");
         Assert.True(list.SplitMode);
         Assert.Equal("1", list.OpenPostId);
-        Assert.Equal(880, width.ActualWidth, 0);
-        Assert.True(workspace.ColumnDefinitions[0].ActualWidth >= 480);
-        Assert.Equal(42, recent.ColumnDefinitions[0].Width.Value);
-        Assert.Equal(58, recent.ColumnDefinitions[2].Width.Value);
-        double available = recent.Bounds.Width - 6;
-        Assert.InRange(recent.ColumnDefinitions[0].ActualWidth, available * .42 - 1, available * .42 + 1);
+        if (placement == ThreadPreviewPlacement.Right)
+        {
+            Assert.Equal(880, width.ActualWidth, 0);
+            Assert.True(workspace.ColumnDefinitions[0].ActualWidth >= 480);
+        }
+        Assert.Same(fixture.Find<Grid>(placement == ThreadPreviewPlacement.Bottom ? "WorkspaceBody" : "WorkspaceContentGrid"),
+            fixture.Find<Border>("WorkspaceInspector").GetVisualParent());
+        Grid media = fixture.Find<Grid>("InspectorSplitPane");
+        Assert.True(media.Bounds.Right <= grip.Bounds.Left && grip.Bounds.Right <= list.Bounds.Left);
+        Assert.Equal(58, recent.ColumnDefinitions[0].Width.Value);
+        Assert.Equal(42, recent.ColumnDefinitions[2].Width.Value);
+        double available = recent.Bounds.Width - ThreadPreviewRules.SplitGrip;
+        Assert.InRange(list.Bounds.Width, available * .42 - 1, available * .42 + 1);
+        Assert.InRange(media.Bounds.Width, available * .58 - 1, available * .58 + 1);
 
         Point start = grip.TranslatePoint(new Rect(grip.Bounds.Size).Center, window)!.Value;
-        Point end = start + new Vector(available * .06, 0);
+        Point end = start - new Vector(available * .06, 0);
         window.MouseDown(start, MouseButton.Left);
         window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         fixture.Layout();
         Assert.Equal(48, config.InspectorSplitPostsPercent);
+        Assert.InRange(list.Bounds.Width, available * .48 - 1, available * .48 + 1);
         window.MouseUp(end, MouseButton.Left);
         await window.SessionHost.FlushPreferencesAsync();
         Assert.Equal(48, Config.LoadConfig(config.ProfileDirectory!).InspectorSplitPostsPercent);
         Assert.True(grip.Focus());
-        foreach ((Key key, int expected) in new[] { (Key.Left, 46), (Key.Right, 48), (Key.Home, 30), (Key.End, 70), (Key.Enter, 42) })
+        foreach ((Key key, int expected) in new[] { (Key.Right, 46), (Key.Left, 48), (Key.Home, 30), (Key.End, 70), (Key.Enter, 42) })
         {
             window.KeyPress(key, RawInputModifiers.None, PhysicalKey.None, null);
             window.KeyRelease(key, RawInputModifiers.None, PhysicalKey.None, null);
@@ -258,9 +270,12 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         Assert.False(grip.IsEffectivelyVisible);
         fixture.SelectInspectorTab("InspectorPostTab");
 
-        width.Width = new GridLength(320);
-        fixture.Layout();
-        Assert.False(list.SplitMode);
+        if (placement == ThreadPreviewPlacement.Right)
+        {
+            width.Width = new GridLength(320);
+            fixture.Layout();
+            Assert.False(list.SplitMode);
+        }
 
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
         BooruReviewTestPlatform.Resize(window, 800);

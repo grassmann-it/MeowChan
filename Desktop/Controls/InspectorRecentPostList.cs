@@ -759,10 +759,13 @@ internal sealed class InspectorRecentPostList : MountedListBox
         }
         if (direction > 0)
         {
-            if (at + 1 < stops.Count) return FocusStop(stops[at + 1], KeyModifiers.None);
+            for (int i = at + 1; i < stops.Count; i++)
+                if (FocusStop(stops[i], KeyModifiers.None)) return true;
             return TabOut?.Invoke() == true;
         }
-        return FocusStop(at > 0 ? stops[at - 1] : item, KeyModifiers.Shift);
+        for (int i = at - 1; i >= 0; i--)
+            if (FocusStop(stops[i], KeyModifiers.Shift)) return true;
+        return FocusStop(item, KeyModifiers.Shift);
     }
 
     private static bool FocusStop(Control control, KeyModifiers modifiers)
@@ -1062,6 +1065,10 @@ internal sealed class InspectorRecentPostList : MountedListBox
             SetRow(_details, 1);
             Children.Add(_summary);
             Children.Add(_details);
+            _summary.SizeChanged += (_, e) =>
+            {
+                if (_media.IsVisible && e.PreviousSize.Height != e.NewSize.Height) _media.Relayout();
+            };
         }
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -1097,7 +1104,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         }
 
         private (double MaxHeight, int Strip) MediaLimits() =>
-            _owner.MediaLimits(Math.Max(_summary.Bounds.Height, _summary.DesiredSize.Height) + _details.Margin.Top
+            _owner.MediaLimits(_summary.DesiredSize.Height + _details.Margin.Top
                 + (Item?.Padding.Top ?? 0) + (Item?.Padding.Bottom ?? 0));
 
         private ListBoxItem? Item => this.FindAncestorOfType<ReaderPostItem>();

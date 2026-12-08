@@ -119,7 +119,7 @@ public sealed class InspectorRecentPostPolishTests
             window.Show();
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
-            TextBlock Excerpt(int index, string text) => Assert.IsType<ListBoxItem>(list.ContainerFromIndex(index))
+            TextBlock Excerpt(int index, string text) => Assert.IsType<ReaderPostItem>(list.ContainerFromIndex(index))
                 .GetVisualDescendants().OfType<TextBlock>().Single(block => block.Text == text);
 
             Assert.Equal(3, Excerpt(0, post.Excerpt).MaxLines);
@@ -291,10 +291,11 @@ public sealed class InspectorRecentPostPolishTests
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
 
-            ListBoxItem row = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(0));
+            ReaderPostItem row = Assert.IsType<ReaderPostItem>(list.ContainerFromIndex(0));
             Panel disclosure = row.GetVisualDescendants().OfType<Panel>().Single(panel => panel.Name == "RecentPostDisclosure");
             Assert.Equal(VerticalAlignment.Center, disclosure.VerticalAlignment);
-            var chevron = Assert.IsType<Avalonia.Controls.Shapes.Path>(Assert.Single(disclosure.Children));
+            var glyph = Assert.IsType<IconGlyph>(Assert.Single(disclosure.Children));
+            var chevron = Assert.IsType<Avalonia.Controls.Shapes.Path>(glyph.Child);
 
             Assert.True(window.TryFindResource("Workspace.Muted", ThemeVariant.Light, out object? lightMuted));
             Assert.Equal(lightMuted, chevron.Stroke);

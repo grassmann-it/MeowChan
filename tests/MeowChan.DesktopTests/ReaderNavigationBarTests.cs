@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -130,8 +131,10 @@ public sealed class ReaderNavigationBarTests : IDisposable
         Assert.False((bool?)exported[nameof(Config.ReaderNavigationShowPosition)]);
     }
 
-    [Fact]
-    public void BothChoicesAreUniformRowsOfTheReadingAndMediaGroupBesideTheIdleTimeWithHelpTextsResetsAndAliases()
+    [Theory]
+    [InlineData(800)]
+    [InlineData(1280)]
+    public void BothChoicesAreUniformRowsOfTheReadingAndMediaGroupBesideTheIdleTimeWithHelpTextsResetsAndAliases(int width)
     {
         XDocument markup = Markup("Desktop/Views/Settings/SettingsEditor.axaml");
         XElement group = Named(markup, "SettingsReadingMediaGroup");
@@ -141,11 +144,14 @@ public sealed class ReaderNavigationBarTests : IDisposable
         Assert.Equal("{Binding ReaderNavigationModeChoices}", (string?)mode.Attribute("ItemsSource"));
         Assert.Equal("ToggleSwitch", position.Name.LocalName);
         Assert.Equal("{Binding ReaderNavigationShowPosition, Mode=TwoWay}", (string?)position.Attribute("IsChecked"));
+        XElement idleGrid = idle.Ancestors().First(ancestor => ancestor.Name.LocalName == "Grid"
+            && (string?)ancestor.Attribute("Classes") == "settings-row");
         foreach (XElement input in new[] { mode, position })
         {
             Assert.Contains(input.Ancestors(), ancestor => ReferenceEquals(ancestor, group));
             XElement row = Assert.Single(input.Ancestors().Where(ancestor => ancestor.Name.LocalName == "Grid" && ((string?)ancestor.Attribute("Classes"))?.Contains("settings-row") == true).Take(1));
-            Assert.Equal("*,280", (string?)row.Attribute("ColumnDefinitions"));
+            Assert.NotNull(idleGrid.Attribute("ColumnDefinitions"));
+            Assert.Equal((string?)idleGrid.Attribute("ColumnDefinitions"), (string?)row.Attribute("ColumnDefinitions"));
             Assert.Equal("settings-divider", (string?)row.Parent!.Attribute("Classes"));
             Assert.Contains("Hint", input.Attributes().Single(a => a.Name.LocalName == "AutomationProperties.HelpText").Value);
         }
@@ -166,6 +172,37 @@ public sealed class ReaderNavigationBarTests : IDisposable
         Assert.Contains("candidate.ReaderNavigationMode = SelectedReaderNavigationMode?.Value ?? _config.ReaderNavigationMode;", viewer);   // save
         Assert.Contains("candidate.ReaderNavigationShowPosition = ReaderNavigationShowPosition;", viewer);
         Assert.Contains("nameof(SelectedReaderNavigationMode)", Source("Desktop/Views/Settings/SettingsEditor.axaml.cs")); // a language refresh is no edit
+
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using SettingsEditor editor = new(new Config { ReaderNavigationMode = "Off", ReaderNavigationShowPosition = false })
+                { IsAvailable = true };
+            Window window = new() { Width = width, Height = 880, Content = editor, Classes = { MotionPolicy.OffClass } };
+            try
+            {
+                Control[] inputs = new[] { "ControlsIdleHideMsInput", "ReaderNavigationModeInput", "ReaderNavigationShowPositionInput" }
+                    .Select(name => Assert.Single(editor.GetLogicalDescendants().OfType<Control>(), control => control.Name == name)).ToArray();
+                foreach (Expander expander in inputs[0].GetLogicalAncestors().OfType<Expander>()) expander.IsExpanded = true;
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                inputs[1].BringIntoView();
+                ContextGestures.Settle(window);
+                Grid[] rows = inputs.Select(control => control.GetLogicalAncestors().OfType<Grid>()
+                    .First(grid => grid.Classes.Contains("settings-row"))).ToArray();
+                Assert.All(rows, row => Assert.True(row.IsEffectivelyVisible && row.Bounds.Width > 0));
+                Assert.All(rows.Skip(1), row => Assert.Equal(rows[0].ColumnDefinitions[1].ActualWidth, row.ColumnDefinitions[1].ActualWidth, 0));
+                foreach (Control input in inputs.Skip(1))
+                {
+                    Assert.True(input.Focus());
+                    Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetHelpText(input)));
+                    Assert.Single(editor.ComposeRowMenu(input)!.ToModel().Entries, entry => entry.CommandId == "settings.reset-default").Invoke!();
+                }
+                Assert.Equal("Auto", editor.SelectedReaderNavigationMode?.Value);
+                Assert.True(editor.ReaderNavigationShowPosition);
+            }
+            finally { window.Close(); }
+        });
     }
 
     [Fact]

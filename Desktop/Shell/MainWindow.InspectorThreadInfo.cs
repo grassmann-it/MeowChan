@@ -138,7 +138,6 @@ public partial class MainWindow
         InspectorInfoExcerpt.Text = _inspectorOpeningExcerpt;
         InspectorInfoExcerptSection.IsVisible = !string.IsNullOrWhiteSpace(_inspectorOpeningExcerpt);
         UpdateInspectorInfoMetricsLayout();
-        UpdateInspectorInfoSectionsLayout();
 
         static string? FormatCount(int? count) => count?.ToString("N0", Texts.Culture);
     }
