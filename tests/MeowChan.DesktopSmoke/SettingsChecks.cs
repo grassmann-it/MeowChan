@@ -621,35 +621,58 @@ internal static class SettingsChecks
         using SettingsEditor editor = new(config, async candidate => { await Task.Yield(); candidate.SaveConfig(); });
         Window host = new() { Width = 900, Height = 700, Content = editor };
         host.Show(owner);
+        string originalLanguage = Texts.Language;
         try
         {
             await WaitUntilAsync(() => editor.Bounds.Width > 0);
+            TextBlock status = editor.FindControl<TextBlock>("SettingsFooterStatusText")!;
+            Button save = editor.FindControl<Button>("SaveSettingsButton")!;
+
+            Task WaitForStatusAsync(string key, string language)
+            {
+                string expected = Texts.T(key);
+                return WaitUntilAsync(() => Texts.Language == language && !editor.IsBusy
+                    && editor.StatusMessage == expected && editor.BusyStatusMessage == expected
+                    && status.IsEffectivelyVisible && status.Bounds.Width > 0 && status.Bounds.Height > 0
+                    && status.Text == expected,
+                    () => $"language={Texts.Language} (expected {language}), busy={editor.IsBusy}, expected='{expected}', "
+                        + $"model='{editor.StatusMessage}', footer model='{editor.BusyStatusMessage}', "
+                        + $"footer visible={status.IsEffectivelyVisible}, bounds={status.Bounds}, footer text='{status.Text}'");
+            }
+
             Require(editor.StatusMessage != Texts.T("settings.saved"), "A fresh editor claims saved settings.");
             editor.RecheckTimer = 125;
             Require(editor.StatusMessage != Texts.T("settings.saved"), "An edit before any save claims saved settings.");
-            Click(editor.FindControl<Button>("SaveSettingsButton")!);
-            await WaitUntilAsync(() => !editor.IsBusy && editor.StatusMessage == Texts.T("settings.saved"));
-            TextBlock status = editor.FindControl<TextBlock>("SettingsFooterStatusText")!;
-            string originalLanguage = Texts.Language;
-            try
-            {
-                Texts.SetLanguage(originalLanguage == "de" ? "en" : "de");
-                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
-                await WaitUntilAsync(() => editor.StatusMessage == Texts.T("settings.saved")
-                    && status.IsEffectivelyVisible && status.Text == Texts.T("settings.saved"));
-            }
-            finally { Texts.SetLanguage(originalLanguage); }
+            Click(save);
+            await WaitForStatusAsync("settings.saved", originalLanguage);
+            Require(Config.LoadConfig(profile).RecheckTimer == 125, "Saved status without the first value on disk.");
+
+            string translatedLanguage = originalLanguage == "de" ? "en" : "de";
+            Texts.SetLanguage(translatedLanguage);
             await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
-            await WaitUntilAsync(() => editor.StatusMessage == Texts.T("settings.saved")
-                && status.IsEffectivelyVisible && status.Text == Texts.T("settings.saved"));
-            editor.RecheckTimer = 130;
-            Require(editor.StatusMessage == Texts.T("settings.unsaved"), "A follow-up edit left the old saved confirmation visible.");
+            await WaitForStatusAsync("settings.saved", translatedLanguage);
+            Texts.SetLanguage(originalLanguage);
+            await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+            await WaitForStatusAsync("settings.saved", originalLanguage);
+
+            await SettingsSectionChecks.OpenAsync(editor, "settings.downloads");
+            NumericUpDown timer = editor.FindControl<NumericUpDown>("RecheckTimerInput")!;
+            _ = SettingsSectionChecks.NumericEditingSurface(editor, timer);
+            await WaitForStatusAsync("settings.saved", originalLanguage);
+            timer.SetCurrentValue(NumericUpDown.ValueProperty, 130m);
+            await WaitUntilAsync(() => editor.RecheckTimer == 130m);
+            await WaitForStatusAsync("settings.unsaved", originalLanguage);
+            Require(Config.LoadConfig(profile).RecheckTimer == 125, "Editing the timer wrote the draft before Save.");
             editor.ShowShortcutHelp = !editor.ShowShortcutHelp;
-            Click(editor.FindControl<Button>("SaveSettingsButton")!);
-            await WaitUntilAsync(() => !editor.IsBusy && editor.StatusMessage == Texts.T("settings.saved"));
+            Click(save);
+            await WaitForStatusAsync("settings.saved", originalLanguage);
             Require(Config.LoadConfig(profile).RecheckTimer == 130, "Saved status without the persisted value.");
         }
-        finally { host.Close(); }
+        finally
+        {
+            Texts.SetLanguage(originalLanguage);
+            host.Close();
+        }
     }
 
     private static async Task CheckDirectSaveAsync(MainWindow owner, string profile)
@@ -864,13 +887,14 @@ internal static class SettingsChecks
             throw new InvalidOperationException(message);
     }
 
-    private static async Task WaitUntilAsync(Func<bool> condition)
+    private static async Task WaitUntilAsync(Func<bool> condition, Func<string>? describe = null)
     {
         DateTime deadline = DateTime.UtcNow.AddSeconds(5);
         while (!condition())
         {
             if (DateTime.UtcNow >= deadline)
-                throw new TimeoutException("Settings smoke condition was not met.");
+                throw new TimeoutException(describe == null ? "Settings smoke condition was not met."
+                    : "Settings smoke condition was not met. " + describe());
             await Task.Delay(20);
         }
     }

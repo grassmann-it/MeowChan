@@ -180,14 +180,33 @@ internal static class FirstRunSetupChecks
                     Apply visible/enabled={apply.IsEffectivelyVisible}/{apply.IsEnabled}; {Geometry()}
                     """));
             Expander details = Need<Expander>("SetupDetails");
-            foreach (Control target in new Control[] { Need<Button>("SetupBrowseButton"), check, rate, count, details, later, apply })
+            bool primaryLeft = PlatformManners.CurrentDialogButtonOrder == DialogButtonOrder.PrimaryLeft;
+            Button firstAction = primaryLeft ? apply : later;
+            Button secondAction = primaryLeft ? later : apply;
+            Point firstActionOrigin = firstAction.TranslatePoint(default, window)!.Value;
+            Point secondActionOrigin = secondAction.TranslatePoint(default, window)!.Value;
+            Require(firstActionOrigin.X + firstAction.Bounds.Width <= secondActionOrigin.X + 1,
+                $"Setup footer did not place {firstAction.Name} before {secondAction.Name}. {Geometry()}");
+
+            void TabTo(Control target, bool backward = false)
             {
-                RawKeyboardInput.Press(window, Key.Tab);
-                Require(target.IsFocused || ReferenceEquals(target, details) && details.IsKeyboardFocusWithin,
-                    $"Unexpected focus before {target.Name}.");
+                string from = FocusedControl();
+                RawKeyboardInput.Press(window, Key.Tab, backward ? RawInputModifiers.Shift : RawInputModifiers.None);
+                string actual = FocusedControl();
+                Require(target.IsFocused || target == details && details.IsKeyboardFocusWithin,
+                    $"{(backward ? "Shift+Tab" : "Tab")} from {from} reached {actual}, expected {target.Name}. {Geometry()}");
             }
-            RawKeyboardInput.Press(window, Key.Tab, RawInputModifiers.Shift);
-            Require(later.IsFocused, "Shift+Tab did not return from Apply to Later.");
+
+            string FocusedControl() => window.FocusManager?.GetFocusedElement() is Control focused
+                ? $"{focused.GetType().Name}#{focused.Name}" : "<none>";
+
+            foreach (Control target in new Control[] { Need<Button>("SetupBrowseButton"), check, rate, count, details, firstAction, secondAction })
+                TabTo(target);
+            TabTo(firstAction, backward: true);
+            TabTo(details, backward: true);
+            Console.WriteLine($"SMOKE first-run footer focus: {FocusedControl()} -> {firstAction.Name} -> {secondAction.Name}; Shift+Tab restored Details.");
+            TabTo(firstAction);
+            if (firstAction != later) TabTo(later);
             RawKeyboardInput.Press(window, Key.Space);
             Require((await showing.WaitAsync(TimeSpan.FromSeconds(5))).Outcome == FirstRunSetupOutcome.Deferred && attempts == 0,
                 "Using the footer from the keyboard did not defer the setup.");

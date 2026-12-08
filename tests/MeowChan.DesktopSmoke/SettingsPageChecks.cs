@@ -2,6 +2,7 @@ using MeowChan.Testing;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
@@ -192,20 +193,25 @@ internal static class SettingsPageChecks
         SettingsEditor editor = window.SettingsEditor;
         Navigate(window, true);
         await Program.WaitUntilAsync(() => editor.IsEffectivelyVisible);
-        editor.FindControl<ScrollViewer>("SettingsScrollViewer")!.Offset = new Vector(0, 0);
         window.Width = 1100;
         window.Height = 800;
         await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(window, 1100, 800));
+        await SettingsSectionChecks.OpenAsync(editor, "settings.interface");
         window.UpdateLayout();
 
         // Both library actions fill the colour editor's column and keep the import label on one line.
         Button create = editor.FindControl<Button>("CreateThemeButton")!;
         Button import = editor.FindControl<Button>("ImportThemeButton")!;
-        Require(create.IsEffectivelyVisible && import.IsEffectivelyVisible,
-            "Theme action buttons are not both visible.");
+        ScrollContentPresenter viewport = create.FindAncestorOfType<ScrollContentPresenter>()!;
+        editor.FindControl<Border>("UserThemes")!.BringIntoView();
+        await Program.WaitUntilAsync(() => FitsViewport(create) && FitsViewport(import),
+            () => $"section={editor.SelectedSectionId}, viewport={viewport.Viewport}, "
+                + $"create={create.TranslatePoint(default, viewport)}/{create.Bounds.Size}, "
+                + $"import={import.TranslatePoint(default, viewport)}/{import.Bounds.Size}");
         Rect createBox = Box(create, window), importBox = Box(import, window);
         Rect colorBox = Box(editor.FindControl<Button>("ThemeColorsButton")!, window);
-        Require(new[] { createBox, importBox }.All(action => Math.Abs(action.Left - colorBox.Left) <= 1
+        Require(Math.Abs(colorBox.Width - 340) <= 1
+            && new[] { createBox, importBox }.All(action => Math.Abs(action.Left - colorBox.Left) <= 1
                 && Math.Abs(action.Right - colorBox.Right) <= 1) && Math.Abs(importBox.Top - createBox.Bottom - 8) <= 1,
             "Theme action buttons do not fill the shared column on separate rows.");
 
@@ -222,6 +228,11 @@ internal static class SettingsPageChecks
         string firstPage = footer.ShownNumbering[0];
         Button firstUp = footer.MoveButtonOf(firstPage, up: true)!;
         Require(!firstUp.IsEnabled, "The first footer up button must be disabled for the pinned Downloads page.");
+
+        bool FitsViewport(Button button) => button.IsEffectivelyVisible && button.Bounds.Width > 0 && button.Bounds.Height > 0
+            && button.TranslatePoint(default, viewport) is Point point && point.X >= -1 && point.Y >= -1
+            && point.X + button.Bounds.Width <= viewport.Viewport.Width + 1
+            && point.Y + button.Bounds.Height <= viewport.Viewport.Height + 1;
     }
 
     private static Rect Box(Control control, Window window)
