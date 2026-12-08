@@ -318,7 +318,7 @@ internal sealed partial class BooruWorkbenchView
 
     private void RenderResultViewBar(BooruSearchView view)
     {
-        _viewBar.IsVisible = view.Rows.Any() || _pager.IsVisible;
+        _viewBar.IsVisible = !view.Rows.IsEmpty || CanPage(view);
         foreach ((ToggleButton button, ToolbarLabel content, string key) in ResultSegments())
         {
             string label = Texts.T(key);

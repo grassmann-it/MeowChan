@@ -9,6 +9,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginHost.Http;
 using MeowChan.PluginSdk;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 

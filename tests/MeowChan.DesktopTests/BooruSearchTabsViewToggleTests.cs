@@ -17,6 +17,31 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class BooruSearchTabsViewToggleTests
 {
+    [Fact]
+    public void EmptyTabKeepsRefreshAndShowsViewChoicesAfterSearching() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 1, perPage: 1);
+        using BooruPage page = new(harness.Services);
+        Window window = new() { Content = page, Width = 1280, Height = 750 };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            Button refresh = SidePanelDesignTests.ById<Button>(page, "BooruRefresh");
+            Assert.True(refresh.IsEffectivelyVisible);
+            Assert.False(refresh.IsEnabled);
+            Assert.False(page.View.ViewToggle.IsEffectivelyVisible);
+
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
+            ContextGestures.Settle(window);
+            Assert.True(refresh.IsEffectivelyVisible && refresh.IsEnabled);
+            Assert.True(page.View.ViewToggle.IsEffectivelyVisible);
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData(800, false, "de", 1.0, 1)]
     [InlineData(800, false, "de", 1.25, 30)]
@@ -81,6 +106,7 @@ public sealed class BooruSearchTabsViewToggleTests
             var counter = Find<TextBlock>("BooruItemStepperValue");
             var navigationSlot = Find<Control>("BooruNavigationSlot");
             var chipSlot = Find<Control>("BooruSelectionSlot");
+            var viewSlot = Find<Control>("BooruViewSlot");
             var source = Find<ComboBox>("BooruSourcePicker");
             var resultTools = Find<Control>("BooruResultSlots");
             var searchToolbar = Find<Control>("BooruSearchToolbar");
@@ -169,6 +195,7 @@ public sealed class BooruSearchTabsViewToggleTests
                 Near(4 + height + 8 + height / 2, Bounds(input).Center.Y);
                 Near(4 + height + 8 + height / 2, Bounds(pages).Center.Y);
                 Near(Bounds(pages).Center.Y, Bounds(itemsStepper).Center.Y);
+                Near(Bounds(pages).Center.Y, Bounds(refresh).Center.Y);
                 Near(4 + 2 * (height + 8), Bounds(view.Gallery.Stage).Top);
                 Near(page.Bounds.Width - 12, Bounds(toggle).Right);
                 Assert.True(input.Bounds.Width >= (width < 1000 ? 96 : 320) - tolerance, $"Field width: {input.Bounds.Width} DIP");
@@ -197,13 +224,22 @@ public sealed class BooruSearchTabsViewToggleTests
                 Near(Bounds(view.Tabs).Left, Bounds(searchToolbar).Left);
                 Assert.True(Bounds(previous).Right <= Bounds(number).Left + tolerance);
                 Assert.True(Bounds(number).Right <= Bounds(next).Left + tolerance);
-                Assert.True(Bounds(itemsStepper).Right < Bounds(pages).Left);
+                Assert.True(refresh.IsEffectivelyVisible && refresh.IsEnabled);
+                Near(height, refresh.Bounds.Width);
+                Near(height, refresh.Bounds.Height);
+                Near(itemsStepper.NaturalWidth(height), itemsStepper.Bounds.Width);
+                Near(pages.NaturalWidth(height, pages.Compact), pages.Bounds.Width);
+                Near(6, Bounds(pages).Left - Bounds(itemsStepper).Right);
+                Near(itemsStepper.NaturalWidth(height) + 6 + pages.NaturalWidth(height, pages.Compact), navigationSlot.Bounds.Width);
                 Near(Bounds(navigationSlot).Right, Bounds(pages).Right);
                 double groupGap = width < 900 ? 8 : 16;
                 Near(groupGap, Bounds(refresh).Left - Bounds(filter).Right);
                 Near(groupGap, Bounds(chipSlot).Left - Bounds(refresh).Right);
                 Near(groupGap, Bounds(navigationSlot).Left - Bounds(chipSlot).Right);
                 Near(groupGap, Bounds(view.ViewToggle).Left - Bounds(navigationSlot).Right);
+                Assert.True(Bounds(refresh).Right < Bounds(itemsStepper.Previous).Left);
+                Near(height + chipSlot.Bounds.Width + navigationSlot.Bounds.Width + viewSlot.Bounds.Width + 3 * groupGap,
+                    resultTools.Bounds.Width);
                 AssertStepper(pages, number, "booru.nav.page", "file-text");
                 AssertStepper(itemsStepper, counter, "booru.nav.item", "image");
                 AssertLabels(width >= 1920);
@@ -234,7 +270,8 @@ public sealed class BooruSearchTabsViewToggleTests
                 Assert.True(Bounds(value).Bottom <= Bounds(stepper).Bottom + tolerance);
             }
 
-            Rect[] Snapshot() => [Bounds(source), Bounds(input), Bounds(pages), Bounds(chipSlot), Bounds(toggle), Bounds(view.Gallery.Stage)];
+            Rect[] Snapshot() => [Bounds(source), Bounds(input), Bounds(refresh), Bounds(itemsStepper), Bounds(pages),
+                Bounds(chipSlot), Bounds(toggle), Bounds(view.Gallery.Stage)];
             Rect Bounds(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
             T Find<T>(string name) where T : Control => page.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
             void Near(double expected, double actual) => Assert.InRange(Math.Abs(expected - actual), 0, tolerance);
