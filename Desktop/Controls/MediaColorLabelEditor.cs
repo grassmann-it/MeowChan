@@ -87,7 +87,7 @@ internal sealed class MediaColorLabelEditor : Button
         Height = WorkspaceMetrics.Space8,
         VerticalAlignment = VerticalAlignment.Center,
         StrokeThickness = 1,
-        [!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.ControlBorder")
+        [!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.DividerStrong")
     };
 
     // Fills the editor's swatch and every menu swatch with its label colour as the resources resolve it now.

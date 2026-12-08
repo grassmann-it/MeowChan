@@ -123,7 +123,7 @@ public sealed partial class MediaPage
         _focusExit.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.IconTextGap, Children = { WorkspaceIcons.Create(WorkspaceIcons.ChevronLeft), _focusExitLabel } };
         Border separator = new() { Name = "MediaFocusExitSeparator", Width = FocusExitSeparatorThickness, HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Stretch, Margin = new Thickness(0, 8), IsHitTestVisible = false };
-        separator.Bind(Border.BackgroundProperty, separator.GetResourceObservable("Workspace.Border"));
+        separator.Bind(Border.BackgroundProperty, separator.GetResourceObservable("Workspace.Divider"));
         Border gap = new() { Name = "MediaFocusExitGap", Width = FocusExitGap, Child = separator };
         _focusRow.Children.Add(_focusExit); Avalonia.Controls.Grid.SetColumn(_focusExit, 0);
         _focusRow.Children.Add(gap); Avalonia.Controls.Grid.SetColumn(gap, 1);

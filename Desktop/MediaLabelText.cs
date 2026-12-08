@@ -27,7 +27,7 @@ internal static class MediaLabelText
     /// <summary>The colour of the mark (fixed, readable on the dark badge disc in both themes).</summary>
     internal static Color Of(Control surface, string color) =>
         MediaLabelColors.IsValid(color)
-        && surface.TryFindResource("Workspace.MediaLabel." + color, out object? resource)
+        && surface.TryFindResource("Workspace.MediaLabel." + color, surface.ActualThemeVariant, out object? resource)
         && resource is Color tone ? tone : default;
 
     /// <summary>The command id for a colour, and back: <c>media.label.red</c>.</summary>

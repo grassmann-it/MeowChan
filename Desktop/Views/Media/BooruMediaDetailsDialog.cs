@@ -343,8 +343,12 @@ internal sealed class BooruMediaDetailsDialog : Window
             // mark), and a marked tag turns solid with a 2-px accent outline. The item keeps the tag's exact name for screen readers.
             string category = BooruMessages.TagCategory(group.Key);
             string[] names = group.Select(tag => tag.Name).ToArray();
-            TextBlock title = new() { Name = "BooruSourceTagCategory", Text = category, VerticalAlignment = VerticalAlignment.Center,
-                FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
+            TextBlock title = new()
+            {
+                Name = "BooruSourceTagCategory", Text = category, VerticalAlignment = VerticalAlignment.Center,
+                FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap,
+                [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.TagCategory." + CategoryToken(group.Key))
+            };
             Button copyCategory = new() { Name = "BooruCopyCategory:" + group.Key, Content = Texts.T("booru.media.tags.copyCategory") };
             CommandBindings.EnsureIconBeforeText(copyCategory, "copy", wrapLabel: true);
             AutomationProperties.SetName(copyCategory, Texts.T("booru.media.tags.copyCategoryFor", category));
@@ -394,6 +398,15 @@ internal sealed class BooruMediaDetailsDialog : Window
         AutomationProperties.SetName(item, name);
         return item;
     }
+
+    private static string CategoryToken(BooruPostClaimTagCategory category) => category switch
+    {
+        BooruPostClaimTagCategory.Artist => "Artist",
+        BooruPostClaimTagCategory.Copyright => "Copyright",
+        BooruPostClaimTagCategory.Character => "Character",
+        BooruPostClaimTagCategory.Meta => "Meta",
+        _ => "General"
+    };
 
     private bool IsCopyGesture(KeyEventArgs e) =>
         Application.Current?.PlatformSettings?.HotkeyConfiguration.Copy.Any(gesture => gesture.Matches(e))
