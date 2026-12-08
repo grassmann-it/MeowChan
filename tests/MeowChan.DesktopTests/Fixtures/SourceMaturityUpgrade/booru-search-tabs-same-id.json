@@ -1,0 +1,60 @@
+{
+  "version": 3,
+  "state": {
+    "activeIndex": 1,
+    "tabs": [
+      {
+        "sourceId": "danbooru",
+        "instanceId": "default",
+        "postId": "42",
+        "query": null,
+        "page": 1,
+        "mode": 1,
+        "isEnd": true,
+        "empty": false,
+        "rows": null,
+        "maximumPage": 5,
+        "postsPerPage": 20
+      },
+      {
+        "sourceId": "aibooru",
+        "instanceId": "default",
+        "postId": "42",
+        "query": null,
+        "page": 1,
+        "mode": 1,
+        "isEnd": true,
+        "empty": false,
+        "rows": null,
+        "maximumPage": 5,
+        "postsPerPage": 20
+      },
+      {
+        "sourceId": "konachan",
+        "instanceId": "default",
+        "postId": null,
+        "query": "forest",
+        "page": 1,
+        "mode": 0,
+        "isEnd": true,
+        "empty": false,
+        "rows": null,
+        "maximumPage": 5,
+        "postsPerPage": 20
+      },
+      {
+        "sourceId": "gelbooru",
+        "instanceId": "default",
+        "postId": "103",
+        "query": null,
+        "page": 1,
+        "mode": 1,
+        "isEnd": true,
+        "empty": false,
+        "rows": null,
+        "maximumPage": 5,
+        "postsPerPage": 20
+      }
+    ]
+  }
+}
