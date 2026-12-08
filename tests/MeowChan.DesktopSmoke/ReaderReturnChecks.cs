@@ -11,6 +11,7 @@ using MeowChan.Desktop;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Testing;
+using Texts = MeowChan.Desktop.Localization.Texts;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -93,16 +94,38 @@ internal static class ReaderReturnChecks
 
             Action restoreGallery = page.CaptureGalleryOrigin();
             await page.LoadThreadAsync(b);
+            ArchivedThreadView shown = page.CurrentThread ?? throw new InvalidOperationException("Thread B did not load.");
+            long shownRevision = shown.Summary.Revision;
+            Require(shown.Summary.Id == b && shown.PostCount == 2,
+                $"Thread B must start from its two-post revision. Loaded {shown.Summary.Id}, revision={shownRevision}, posts={shown.PostCount}.");
             await catalog.CaptureAsync(Snapshot(b, 5));
+            long? savedRevision;
+            await using (ArchiveReader reader = await ArchiveReader.OpenAsync(profile))
+            {
+                savedRevision = await reader.ReadThreadRevisionAsync(b);
+            }
+            Require(savedRevision > shownRevision,
+                $"Thread B capture did not advance its revision. Shown={shownRevision}, saved={savedRevision}.");
+
             await page.CheckReaderUpdatesAsync();
             Button show = page.FindControl<Button>("ReaderShowNewPosts")!;
-            Require(show.IsVisible, "Gallery fixture did not create B's pending live update.");
+            TextBlock notice = page.FindControl<TextBlock>("ReaderNewPostsNotice")!;
+            string UpdateState() => $"thread={page.CurrentThread?.Summary.Id}, shownRevision={page.CurrentThread?.Summary.Revision}, savedBRevision={savedRevision}, "
+                + $"pending={page.HasPendingReaderUpdate}, notice='{notice.Text}', showVisible={show.IsEffectivelyVisible}, followLive={page.FollowLive}, "
+                + $"probes={page.ReaderRevisionProbes}, threadReads={page.ReaderThreadReads}, stale={page.ReaderSummaryStaleResults}.";
+            // The window's periodic check can already be in flight when the explicit poll starts.
+            await Program.WaitUntilAsync(() => page.HasPendingReaderUpdate && show.IsEffectivelyVisible,
+                () => "Gallery fixture did not show B's pending live update. " + UpdateState());
+            Require(notice.Text == Texts.Count("reader.newPostsCount", 3), "B's pending update did not report three added posts. " + UpdateState());
             await page.SetFollowLiveAsync(true);
+            Require(page.FollowLive, "Thread B did not enable follow-live before returning to A. " + UpdateState());
+            Console.WriteLine("SMOKE reader return F6 before restore: " + UpdateState());
             restoreGallery();
-            Require(page.CurrentThread?.Summary.Id == a && !show.IsVisible && !page.FollowLive,
-                "Gallery return retained another thread's pending update or live-follow state.");
+            Require(page.CurrentThread?.Summary.Id == a, "Gallery return did not restore thread A. " + UpdateState());
+            Require(!page.HasPendingReaderUpdate && !show.IsVisible, "Gallery return retained B's pending update. " + UpdateState());
+            Require(!page.FollowLive, "Gallery return retained B's live-follow state. " + UpdateState());
             await page.CheckReaderUpdatesAsync();
-            Require(!show.IsVisible, "Unchanged origin poll resurrected another thread's pending update.");
+            Require(!page.HasPendingReaderUpdate && !show.IsVisible, "Unchanged origin poll resurrected B's pending update. " + UpdateState());
             restored = Rows().Single(row => row.Id == "7100");
             Require(restored.RepliesExpanded && restored.Replies.Count == 35,
                 "Gallery return lost loaded reply pages.");

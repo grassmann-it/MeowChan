@@ -229,6 +229,7 @@ public partial class ArchivePage
         builder.Section();
         if (InResultsMenu("archive.results.gallery"))
             AddResultsCommand(builder, "gallery.open-results", () => ResultActionsReady && _listTotal > 0,
+                // The results action identifies the list when the shell restores focus, even when it is on the menu.
                 () => OpenActions.Start(() => OpenResultsGalleryAsync(ArchiveResultsGallery), "archive.results.gallery"));
         if (InResultsMenu("archive.results.open-in-media"))
             AddResultsCommand(builder, "archive.open-results-in-media", () => CanOpenResultsInMedia,
