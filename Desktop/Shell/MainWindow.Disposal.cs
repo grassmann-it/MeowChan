@@ -48,6 +48,8 @@ public partial class MainWindow : IAsyncDisposable
         _footerNavigationMenu?.Dispose();
         _ioUpdate?.Dispose();
         _titleBarStatusUpdate?.Dispose();
+        _startupUiGapTimer?.Dispose();
+        _startupUiGapTimer = null;
         _ioClaim?.Dispose();
         _perfUpdate?.Dispose();
         _perfClaim?.Dispose();

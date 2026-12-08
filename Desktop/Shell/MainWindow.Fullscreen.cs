@@ -1000,13 +1000,9 @@ public partial class MainWindow
             {
                 if (_gallery != null) CloseGallery(restoreOrigin: false);
                 if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
-                e.Handled = NavigateWorkspace(WorkspacePage.Sources);
+                e.Handled = NavigateWorkspace(WorkspacePage.Sources, sourcesFilter: SourcesPluginsFilter.AllPlugins);
                 if (e.Handled)
-                {
                     RecordStartupInputAccepted(WorkspacePage.Sources);
-                    if (_sourcesPage != null) _ = _sourcesPage?.ActivateAsync(SourcesPluginsFilter.AllPlugins);
-                    else _pendingSourcesFilter = SourcesPluginsFilter.AllPlugins;
-                }
                 return;
             }
             // The old Diagnostics and Statistics commands: no default gesture, a saved binding opens their segment.
@@ -1021,7 +1017,7 @@ public partial class MainWindow
             }
             if (CommandBindings.Matches(e, "session.pause"))
             {
-                if (_restoreCompleted && !_session.IsPauseTransitioning && PauseButton.IsEnabled)
+                if (!_session.IsPauseTransitioning && PauseButton.IsEnabled)
                 {
                     e.Handled = true;
                     OnPauseClick(sender, e);

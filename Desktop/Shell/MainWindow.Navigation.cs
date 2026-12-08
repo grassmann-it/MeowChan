@@ -355,7 +355,7 @@ public partial class MainWindow
         if (_session.Plugins is not null || BooruAccountsForTests is not null)
             _settingsEditor.SetBooruAccountsSource(GetBooruAccounts, _session.Plugins?.LocalBooruAccounts);
         _settingsEditor.BusyChanged += OnSettingsBusyChanged;
-        _settingsEditor.IsAvailable = WorkspaceEditorsAvailable;
+        SyncEarlySettingsReadiness();
         ForwardStartupCapabilitiesTo(_settingsEditor);
         _settingsEditor.ApplyWorkView(_workViews.Current, viewChanged: true);
         _workViews.Changed += OnSettingsWorkViewChanged;
@@ -403,14 +403,15 @@ public partial class MainWindow
     private void EnsureRulesPage()
     {
         if (_isClosing || _rulesPage != null) return;
-        _rulesPage = new RulesPage(() => _session.MediaRules, _session.SaveRulesAsync);
+        _rulesPage = new RulesPage(() => _session.TryGetConfirmedMediaRules()
+            ?? throw new InvalidOperationException("Rules have not been loaded."), _session.SaveRulesAsync, deferInitialLoad: true);
         _rulesPage.GetSuggestionContexts = GetRuleSuggestionContexts;
-        _rulesPage.AttachTemplateServices(_session.LoadRuleTemplatesAsync, _session.SaveRuleTemplatesAsync);
+        _rulesPage.AttachTemplateServices(() => _restoreCompleted ? _session.LoadRuleTemplatesAsync()
+            : _session.LoadRuleTemplatesReadOnlyAsync(), _session.SaveRuleTemplatesAsync);
         _rulesPage.BusyChanged += OnSettingsBusyChanged;
         _rulesPage.ApplyWorkView(ConfiguredWorkView, viewChanged: true);
-        _rulesPage.IsAvailable = WorkspaceEditorsAvailable;
-        ForwardStartupCapabilitiesTo(_rulesPage);
         if (CreatePluginManagementServices() is { } services) _rulesPage.AttachPluginServices(services);
+        SyncEarlyRulesReadiness(CurrentStartupCapabilities);
         RulesPageHost.Content = _rulesPage;
         RegisterRuleTemplateCommands();
     }
@@ -433,9 +434,29 @@ public partial class MainWindow
         _sourcesPage.ApplyWorkView(ConfiguredWorkView, viewChanged: true);
         SourcesPageHost.Content = _sourcesPage;
         InitializePluginPage();
-        ForwardStartupCapabilitiesTo(_sourcesPage);
-        ForwardStartupCapabilitiesTo(_pluginsPage);
+        SyncEarlySourcesReadiness(CurrentStartupCapabilities);
         RegisterPluginCommands();
+    }
+
+    private (bool Readable, bool Plugins, bool Editable, string? Error)? _rulesReadiness;
+    private (bool Readable, bool Plugins, bool Editable, bool Unreadable)? _sourcesReadiness;
+
+    private void SyncEarlyRulesReadiness(StartupCapabilities capabilities)
+    {
+        if (_rulesPage == null) return;
+        var state = (capabilities.RulesReadable, capabilities.PluginsReady, WorkspaceEditorsAvailable, _session.EarlyRulesLoadError);
+        if (_rulesReadiness == state) return;
+        _rulesReadiness = state;
+        _rulesPage.SetEarlyState(state.RulesReadable, state.PluginsReady, state.WorkspaceEditorsAvailable, state.EarlyRulesLoadError);
+    }
+
+    private void SyncEarlySourcesReadiness(StartupCapabilities capabilities)
+    {
+        if (_sourcesPage == null) return;
+        var state = (capabilities.RulesReadable, capabilities.PluginsReady, WorkspaceEditorsAvailable, _session.EarlyChanSourcesUnreadable);
+        if (_sourcesReadiness == state) return;
+        _sourcesReadiness = state;
+        _sourcesPage.SetEarlySourcesState(state.RulesReadable, state.PluginsReady, state.WorkspaceEditorsAvailable, state.EarlyChanSourcesUnreadable);
     }
 
     private void ApplyArchiveModePreferences()
@@ -572,9 +593,6 @@ public partial class MainWindow
             case WorkspacePage.Rules when _rulesPage == null && RulesPageHost.Content is StartupPagePlaceholder:
                 DisposeStartupPlaceholder(WorkspacePage.Rules);
                 EnsureRulesPage();
-                _rulesPage?.RefreshConfirmedRules();
-                if (_rulesPage is { } rules && (_session.PluginsReady || _restoreCompleted))
-                    OpenActions.Start(rules.RefreshPluginFiltersAsync, "rules.plugins.refresh");
                 RecordLivePromoted("rules");
                 break;
             case WorkspacePage.Media when _mediaPage == null && MediaPageHost.Content is StartupPagePlaceholder:
@@ -616,10 +634,10 @@ public partial class MainWindow
         }
     }
 
-    private bool NavigateWorkspace(WorkspacePage page, bool activateArchive = true) =>
-        NavigateWorkspaceCore(page, activateArchive, openDisabledBooru: false);
+    private bool NavigateWorkspace(WorkspacePage page, bool activateArchive = true, SourcesPluginsFilter? sourcesFilter = null) =>
+        NavigateWorkspaceCore(page, activateArchive, openDisabledBooru: false, sourcesFilter: sourcesFilter);
 
-    private bool NavigateWorkspaceCore(WorkspacePage page, bool activateArchive, bool openDisabledBooru, bool preserveReader = false)
+    private bool NavigateWorkspaceCore(WorkspacePage page, bool activateArchive, bool openDisabledBooru, bool preserveReader = false, SourcesPluginsFilter? sourcesFilter = null)
     {
         bool recoveryStatusRoute = page == WorkspacePage.Status && _session.Projection.View.State == DesktopSessionState.RecoveryFailed;
         if ((!CanSelectPage(page) && !(recoveryStatusRoute && !_isClosing && !_applyingPreferences && !HasBlockingProfileDecision))
@@ -681,9 +699,11 @@ public partial class MainWindow
             _pluginsPage?.Deactivate();
         }
         // Without a restored session only the diagnostics segment exists (the recovery-failure route).
-        if (page == WorkspacePage.Status) _statusSegment = EffectiveStatusSegment(CurrentStatusSegment);
-        if (page != WorkspacePage.Status || _statusSegment != StatusSegment.Statistics) _statisticsPage?.Deactivate();
-        if (page != WorkspacePage.Status || _statusSegment != StatusSegment.Performance) _performancePage?.Deactivate();
+        if (page != WorkspacePage.Status)
+        {
+            _statisticsPage?.Deactivate();
+            _performancePage?.Deactivate();
+        }
         if (page != WorkspacePage.Settings)
         {
             EndDownloadRecheckSettingsVisit();
@@ -732,7 +752,12 @@ public partial class MainWindow
         UpdatePageNavigation();
         RefreshReadingResumePresentation();
         if (page == WorkspacePage.Sources) RefreshSourcesPage();
-        if (page == WorkspacePage.Sources) _ = _sourcesPage?.ActivateAsync();
+        if (page == WorkspacePage.Sources)
+        {
+            _pendingSourcesFilter = usePlaceholder ? sourcesFilter : null;
+            if (_sourcesPage is { } sources && !usePlaceholder)
+                OpenActions.Start(() => sourcesFilter is { } filter ? sources.ActivateAsync(filter) : sources.ActivateAsync(), "sources.navigate");
+        }
         if (page != WorkspacePage.Status) { UpdateSpeedSamplingState(); UpdatePerformanceSamplingState(); RefreshStatusRates(); } // a page gives up its claim when left
         // The segment shown, its claim (statistics only), view, data and focus.
         if (page == WorkspacePage.Status) ActivateStatusSegment();
@@ -1062,8 +1087,12 @@ public partial class MainWindow
         // neither a snapshot nor a rebuilt presentation for background progress.
         // The Status page's line counts in both segments; the diagnostics table only while its segment is shown.
         if (_selectedPage != WorkspacePage.Status) return;
-        if (_galleryCoversWorkspace || _sessionRowsApplying) { _sessionDirtyWhileCovered = true; return; }
         DesktopSessionView current = view ?? _session.Projection.View;
+        if (_galleryCoversWorkspace || (_sessionRowsApplying && current.State == DesktopSessionState.Ready))
+        {
+            _sessionDirtyWhileCovered = true;
+            return;
+        }
         DiagnosticsSnapshot? snapshot = RefreshStatusCounts(current);
         if (DiagnosticsSegmentShown)
         {

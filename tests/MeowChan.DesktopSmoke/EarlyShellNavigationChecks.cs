@@ -148,15 +148,14 @@ internal static class EarlyShellNavigationChecks
             Require(!window.HasArchivePageForTests && !window.HasMediaPageForTests,
                 "ArchivePage or MediaPage was constructed eagerly on startup.");
             Require(!C<Button>(window, "AddUrlButton").IsEnabled
-                && !C<TextBox>(window, "UrlInput").IsEnabled
+                && C<TextBox>(window, "UrlInput").IsEnabled
                 && !C<Button>(window, "PauseButton").IsEnabled,
                 "Mutation gates opened during Starting.");
 
-            // Rules uses placeholder before CatalogReadable.
             Click(C<Button>(window, "RulesNavigationButton"));
             Require(window.SelectedPage == MainWindow.WorkspacePage.Rules
-                && C<ContentControl>(window, "RulesPageHost").Content is StartupPagePlaceholder,
-                "Rules did not mount its startup placeholder before CatalogReadable.");
+                && C<ContentControl>(window, "RulesPageHost").Content is StartupPagePlaceholder or RulesPage { CanPersistRules: false },
+                "Rules did not offer a startup surface before CatalogReadable.");
 
             // Booru placeholder exposes a neutral non-submitting draft and a live Status button.
             Click(C<Button>(window, "BooruNavigationButton"));
@@ -202,7 +201,6 @@ internal static class EarlyShellNavigationChecks
                 "RulesPage did not promote in read-only mode at CatalogReadable.");
             Require(C<ContentControl>(window, "MediaPageHost").Content is StartupPagePlaceholder
                 && C<ContentControl>(window, "TaggingPageHost").Content is StartupPagePlaceholder
-                && C<ContentControl>(window, "SourcesPageHost").Content is StartupPagePlaceholder
                 && C<ContentControl>(window, "BooruPageHost").Content is StartupPagePlaceholder,
                 "Deferred pages did not stay on startup placeholders while plugins/session were held.");
             Require(C<ContentControl>(window, "SettingsPageHost").Content is SettingsEditor { IsAvailable: false },
@@ -261,8 +259,8 @@ internal static class EarlyShellNavigationChecks
             Require(transferSpeed.IsEnabled && titleBarProblems.IsEnabled && titleBarDownloads.IsEnabled,
                 "Header deep-link buttons were disabled during Starting.");
             Click(transferSpeed);
-            Require(window.SelectedPage == MainWindow.WorkspacePage.Status && window.DiagnosticsSegmentShown,
-                "Header TransferSpeed click did not open Status › Diagnostics during Starting.");
+            Require(window.SelectedPage == MainWindow.WorkspacePage.Status && window.StatisticsSegmentShown,
+                "Header TransferSpeed click did not open Status › Statistics during Starting.");
             Click(titleBarDownloads);
             Require(window.SelectedPage == MainWindow.WorkspacePage.Downloads,
                 "Header TitleBarActiveDownloads click did not open Downloads during Starting.");
@@ -289,7 +287,7 @@ internal static class EarlyShellNavigationChecks
             // Still held in Starting with zero authoritative store loads and closed mutation gates.
             Require(window.SessionHost.State == DesktopSessionState.Starting && app.Store.Loads == 0,
                 "Navigation channels prematurely advanced startup.");
-            Require(!C<Button>(window, "AddUrlButton").IsEnabled && !C<TextBox>(window, "UrlInput").IsEnabled,
+            Require(!C<Button>(window, "AddUrlButton").IsEnabled && C<TextBox>(window, "UrlInput").IsEnabled,
                 "Mutation gates opened before Ready.");
 
             // ---- Phase 3: release startup and verify placeholder auto-promotion on Ready ----

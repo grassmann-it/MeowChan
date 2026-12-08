@@ -64,8 +64,8 @@ internal static class StartupPageAdmission
         MainWindow.WorkspacePage.Media => !capabilities.SessionReady,
         MainWindow.WorkspacePage.Tagging => !capabilities.SessionReady,
         MainWindow.WorkspacePage.Booru => !hasLiveBooruWorkbench,
-        MainWindow.WorkspacePage.Sources => !capabilities.SessionReady,
-        MainWindow.WorkspacePage.Rules => !capabilities.SessionReady && !capabilities.CatalogReadable && !capabilities.RulesReadable,
+        MainWindow.WorkspacePage.Sources => !capabilities.SessionReady && !capabilities.PluginsReady && !capabilities.ChanSourcesRead,
+        MainWindow.WorkspacePage.Rules => !capabilities.SessionReady && !capabilities.RulesReadable && !capabilities.RulesReadFailed,
         _ => false
     };
 

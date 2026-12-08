@@ -3,7 +3,6 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
@@ -15,11 +14,6 @@ using MeowChan.Persistence;
 
 namespace MeowChan.DesktopSmoke;
 
-// Standalone, opt-in entry so this disjoint fixture needs no Program/project/selector edits.
-// After building the application, build the smoke project in the same configuration
-// with -p:BuildProjectReferences=false -p:DefineConstants=DOWNLOAD_SEARCH_STARTUP_TRUTH
-// -p:StartupObject=MeowChan.DesktopSmoke.DownloadSearchStartupTruthChecks .
-// Run the resulting assembly with scripts/run-desktop-smoke.py --mode normal (private Xvfb).
 internal static class DownloadSearchStartupTruthChecks
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -27,48 +21,12 @@ internal static class DownloadSearchStartupTruthChecks
     private const string CachedTitle = "Ältere Sitzung — truncated…";
     private static string Cache(string profile) => Path.Combine(profile, "startup-preview.json");
 
-#if DOWNLOAD_SEARCH_STARTUP_TRUTH
-    [STAThread]
-    public static int Main(string[] args)
-    {
-        if (args.Length != 0 || !OperatingSystem.IsLinux()
-            || Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") != "1"
-            || Environment.GetEnvironmentVariable("MEOWCHAN_PROFILE") is not { Length: > 0 } profile)
-            throw new InvalidOperationException("CX03 fixture requires the disposable private-Xvfb smoke runner.");
-        Environment.SetEnvironmentVariable("MEOWCHAN_DISABLE_UPDATE_CHECK", "1");
-        Seed(profile, "truncated", live: true);
-        int result = 1;
-        Console.WriteLine("SMOKE SCENARIO: normal");
-        int exit = AppBuilder.Configure<StartupPreviewSmokeApp>().UsePlatformDetect().WithInterFont()
-            .With(new X11PlatformOptions { RenderingMode = [X11RenderingMode.Software] })
-            .AfterSetup(_ => Dispatcher.UIThread.Post(async () =>
-            {
-                var desktop = Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime
-                    ?? throw new InvalidOperationException("Desktop smoke requires a classic desktop lifetime.");
-                try
-                {
-                    await RunAsync((MainWindow)desktop.MainWindow!);
-                    result = 0;
-                    Console.WriteLine("SMOKE PASS: CX03 Downloads startup truth; offline, private Xvfb, programmatic focus/input only.");
-                }
-                catch (Exception error) { Console.Error.WriteLine("SMOKE FAIL: CX03 " + error); }
-                finally
-                {
-                    var app = (StartupPreviewSmokeApp)Application.Current!;
-                    app.Barrier.Release.TrySetResult(); app.ReadableBarrier.Release.TrySetResult();
-                    if (desktop.MainWindow is MainWindow main) await CloseAsync(main);
-                    desktop.Shutdown(result);
-                }
-            }, DispatcherPriority.Background))
-            .StartWithClassicDesktopLifetime([], ShutdownMode.OnExplicitShutdown);
-        return result == 0 ? exit : result;
-    }
-#endif
+    internal static void Prepare(string profile) => Seed(profile, "truncated", live: true);
 
     private static void Seed(string profile, string cache, bool live = false)
     {
         Directory.CreateDirectory(profile);
-        Require(!File.Exists(Path.Combine(profile, "settings.json")) && !File.Exists(Path.Combine(profile, "saved_urls.json")),
+        Require(!File.Exists(Path.Combine(profile, "saved_urls.json")),
             "Refusing to seed an existing profile: " + profile);
         Config config = new()
         {
@@ -202,9 +160,8 @@ internal static class DownloadSearchStartupTruthChecks
 
     private static void AssertPending(MainWindow window, string? terminalKey = null)
     {
-        string expected = terminalKey != null ? Texts.T(terminalKey)
-            : C<Border>(window, "StartupPreviewPanel").IsVisible
-                ? Texts.T("shell.startupPreview") + " · " + Texts.T("shell.starting") : Texts.T("shell.starting");
+        Require(!C<Border>(window, "StartupPreviewPanel").IsVisible, "A previous-session banner returned.");
+        string expected = Texts.T(terminalKey ?? "shell.starting");
         TextBlock summary = C<TextBlock>(window, "DownloadSearchSummary");
         Require(summary.Text == expected, "Pending search claims a result: " + summary.Text);
         Require(AutomationProperties.GetName(summary) == expected, "Automation summary disagrees with pending search.");

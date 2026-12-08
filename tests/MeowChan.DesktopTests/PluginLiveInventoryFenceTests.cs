@@ -57,7 +57,7 @@ public sealed class PluginLiveInventoryFenceTests
             await AssertRejectedAsync(() => session.SelectCandidateAsync("fixture.plugin", "cand-0", 0));
             await AssertRejectedAsync(() => session.SaveConfigurationAsync("fixture.plugin", "cand-0", dummyConfiguration, 0));
             await AssertRejectedAsync(() => session.SelectRollbackAsync("fixture.plugin", 0));
-            await AssertRejectedAsync(() => session.SetGrantAsync("fixture.plugin", "filter", dummyScope, FilterDataAccess.Metadata, 0));
+            await AssertRejectedAsync(() => session.SetGrantAsync("fixture.plugin", "filter", dummyScope, FilterDataAccess.CandidateMetadata, 0));
             await AssertRejectedAsync(() => session.ObserveCandidateAsync(dummyObservation, 0));
             await AssertRejectedAsync(() => session.ConfirmBundledRepairAsync(dummyRepair, 0));
             await AssertRejectedAsync(() => session.ReauthorizeBundledRepairAsync(dummyRepair, 0));

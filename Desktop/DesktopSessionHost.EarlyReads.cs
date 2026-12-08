@@ -112,6 +112,7 @@ internal sealed partial class DesktopSessionHost
         if (token.IsCancellationRequested || _disposed || State is not (DesktopSessionState.Starting or DesktopSessionState.Ready))
             return;
 
+        StartupTimingRegistry.Current?.MarkNamed("early-local-reads-started");
         Task rulesTask = Task.Run(() => LoadEarlyMediaRulesAsync(token), token);
         Task templatesTask = Task.Run(() => LoadEarlyRuleTemplatesAsync(token), token);
         Task chanSourcesTask = Task.Run(() => LoadEarlyChanSourcesAsync(token), token);
@@ -135,6 +136,7 @@ internal sealed partial class DesktopSessionHost
                 Volatile.Write(ref _rulesReadable, 1);
             }
             Startup?.Mark("rules-readable");
+            StartupTimingRegistry.Current?.MarkNamed("rules-readable");
             NotifyObservers(RulesReadableChanged, "Rules readable observer failed.");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -204,6 +206,7 @@ internal sealed partial class DesktopSessionHost
                 Volatile.Write(ref _chanSourcesEarlyReadable, unreadable ? 0 : 1);
             }
             Startup?.Mark("chan-sources-readable");
+            if (!unreadable) StartupTimingRegistry.Current?.MarkNamed("chan-sources-readable");
             NotifyObservers(RulesReadableChanged, "Chan sources early observer failed.");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -242,7 +245,6 @@ internal sealed partial class DesktopSessionHost
             }
         }
         if (!published) return;
-        Startup?.Mark("plugins-ready");
         NotifyObservers(EarlyPluginsRegisteredChanged, "Early plugins registered observer failed.");
     }
 

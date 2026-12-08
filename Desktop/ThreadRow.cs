@@ -25,12 +25,14 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     /// <summary>Display-only row from the last session's cache. Never in the handle maps, never a command target.</summary>
     public bool IsHistorical { get; private set; }
 
-    internal static ThreadRow CreateHistorical(StartupPreviewRow cached, int index)
+    private DateTimeOffset? _legacyCapturedAt;
+
+    internal static ThreadRow CreateHistorical(StartupPreviewRow cached, int index, DateTimeOffset? capturedAt = null)
     {
         ThreadSnapshot snapshot = new(new ResourceId(cached.Source, cached.Board, cached.ThreadId), cached.Url, cached.Title,
             string.Empty, ThreadActivity.Pending, ThreadSourceState.Active, null, cached.KnownMedia, cached.CompletedMedia,
             new Dictionary<string, FailureInfo>(), null, default);
-        ThreadRow row = new(new DesktopThreadEntry(-(long)index - 1, snapshot, cached.Source, cached.Board)) { IsHistorical = true };
+        ThreadRow row = new(new DesktopThreadEntry(-(long)index - 1, snapshot, cached.Source, cached.Board)) { IsHistorical = true, _legacyCapturedAt = capturedAt };
         // Honest placeholders: the cache holds no live state, so none is shown.
         row.ThreadId = cached.ThreadId.Length == 0 ? "—" : cached.ThreadId; row.ThreadNumber = null;
         row.Status = row.CompactStatus = Texts.T("shell.lastKnownStatus");
@@ -346,8 +348,8 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     public string NextCheckText { get; private set; } = string.Empty;
 
     /// <summary>The status cell's tooltip: the status details and, while waiting, the time to the next automatic check.</summary>
-    public string StatusTip => Warmstart is { } saved
-        ? DownloadsEarlyCatalog.T("snapshotStatus", TimestampText.Detail(saved.ConfirmedAtUtc))
+    public string StatusTip => (Warmstart?.ConfirmedAtUtc ?? _legacyCapturedAt) is { } capturedAt
+        ? DownloadsEarlyCatalog.T("snapshotStatus", TimestampText.Detail(capturedAt))
         : NextCheckText.Length == 0 ? StatusDetails : StatusDetails + Environment.NewLine + NextCheckText;
 
     /// <summary>

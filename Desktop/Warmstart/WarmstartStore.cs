@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Threading;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
@@ -160,7 +161,7 @@ internal sealed class WarmstartStore : IWarmstartReader
 
         lock (_state)
             return generation == CurrentGeneration(section) && Allows(section)
-                ? new WarmstartRead(header, payload, default) : Miss(WarmstartMissReason.Disabled);
+                ? WarmstartRead.Hit(header, payload) : Miss(WarmstartMissReason.Disabled);
     }
 
     internal void Publish(string section, int schema, string revision, long generation, DateTimeOffset capturedAtUtc,
@@ -502,5 +503,5 @@ internal sealed class WarmstartStore : IWarmstartReader
         or InvalidOperationException or NotSupportedException or OperationCanceledException
         or DllNotFoundException or EntryPointNotFoundException;
 
-    private static WarmstartRead Miss(WarmstartMissReason reason) => new(null, default, reason);
+    private static WarmstartRead Miss(WarmstartMissReason reason) => WarmstartRead.Miss(reason);
 }

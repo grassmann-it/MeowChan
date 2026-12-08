@@ -90,6 +90,27 @@ internal static partial class SmokeScenarios
             App = AppBuilder.Configure<StartupPreviewSmokeApp>,
             Seed = profile => { StartupPreviewChecks.Prepare(profile); return Task.CompletedTask; }
         },
+        ["downloads-warmstart"] = new(SmokeStage.BeforeSession, DownloadsWarmstartChecks.RunAsync)
+        {
+            App = AppBuilder.Configure<DownloadsWarmstartSmokeApp>,
+            Seed = DownloadsWarmstartChecks.SeedAsync
+        },
+        ["download-search-startup-truth"] = new(SmokeStage.BeforeSession, DownloadSearchStartupTruthChecks.RunAsync)
+        {
+            App = AppBuilder.Configure<StartupPreviewSmokeApp>,
+            Seed = profile => { DownloadSearchStartupTruthChecks.Prepare(profile); return Task.CompletedTask; }
+        },
+        ["early-rules-sources"] = new(SmokeStage.BeforeSession, window =>
+        {
+            var app = (EarlyShellNavigationSmokeApp)Avalonia.Application.Current!;
+            app.PreCatalogBarrier.Release.TrySetResult();
+            return EarlyRulesSourcesChecks.RunHeldAsync(window, app.PostCatalogBarrier);
+        })
+        {
+            App = AppBuilder.Configure<EarlyShellNavigationSmokeApp>,
+            Seed = profile => { EarlyRulesSourcesChecks.Seed(profile); return Task.CompletedTask; }
+        },
+        ["early-settings-status"] = new(SmokeStage.BeforeSession, EarlySettingsStatusChecks.RunAsync),
         ["early-shell-navigation"] = new(SmokeStage.BeforeSession, mainWindow => EarlyShellNavigationChecks.RunAsync(mainWindow))
         {
             App = AppBuilder.Configure<EarlyShellNavigationSmokeApp>,

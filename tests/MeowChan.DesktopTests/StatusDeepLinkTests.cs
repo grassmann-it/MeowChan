@@ -36,9 +36,8 @@ public sealed class StatusDeepLinkTests : IDisposable
     {
         string status = File.ReadAllText(Source("Desktop/Shell/MainWindow.Status.cs"));
         Assert.Contains("if (sourceId != null && target == StatusSegment.Diagnostics) _diagnosticsPage?.FilterSource(sourceId);", status);
-        Assert.Contains("(requested == StatusSegment.Statistics && !StatisticsSegmentAvailable)", status);
-        Assert.Contains("|| (requested == StatusSegment.Performance && !PerformanceSegmentAvailable)", status);
-        Assert.Contains("if (StatisticsSegmentAvailable) RememberStatusSegment(target);", status);
+        Assert.Contains("StatusPage.ResolveEffectiveSegment(requested, StatisticsSegmentAvailable, PerformanceSegmentAvailable)", status);
+        Assert.Contains("if (StatisticsSegmentAvailable && target == desired) RememberStatusSegment(desired);", status);
         // The recovery route: the gate admits Status without a completed restore, only after a failed recovery.
         string navigation = File.ReadAllText(Source("Desktop/Shell/MainWindow.Navigation.cs"));
         Assert.Contains("page == WorkspacePage.Status && _session.Projection.View.State == DesktopSessionState.RecoveryFailed", navigation);
@@ -48,7 +47,7 @@ public sealed class StatusDeepLinkTests : IDisposable
     public void TheTrayLinesOpenTheStatisticsSegment()
     {
         string tray = File.ReadAllText(Source("Desktop/Shell/MainWindow.StatisticsTray.cs"));
-        Assert.Contains("ShowStatus(StatusSegment.Statistics);", tray);
+        Assert.Contains("ShowStatistics();", tray);
         Assert.Contains("OpenStatistics: () => { RestoreWindow(); ShowStatisticsFromTray(); }", File.ReadAllText(Source("Desktop/Shell/MainWindow.TrayStats.cs")));
     }
 

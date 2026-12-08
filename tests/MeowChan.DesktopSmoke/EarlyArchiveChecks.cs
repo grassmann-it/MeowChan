@@ -26,13 +26,15 @@ internal static class EarlyArchiveChecks
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
 
-    internal static void Seed(string profile)
+    internal static void Seed(string profile, bool includeThirdThread = false)
     {
         using ProfileLease lease = ProfileLease.Acquire(profile);
         MeowChan.Archive.ArchiveCatalog catalog = MeowChan.Archive.ArchiveCatalog.OpenAsync(profile, lease).GetAwaiter().GetResult();
         try
         {
-            foreach ((string thread, string title) in new[] { ("1", "alpha early archive fixture"), ("2", "beta early archive fixture") })
+            (string Thread, string Title)[] rows = [("1", "alpha early archive fixture"), ("2", "beta early archive fixture")];
+            if (includeThirdThread) rows = [.. rows, ("3", "gamma early archive fixture")];
+            foreach ((string thread, string title) in rows)
                 catalog.RegisterThreadAsync(new ArchiveThreadRegistration(new ResourceId("early", "b", thread),
                     "https://offline.invalid/early/" + thread, title, Path.Combine(profile, "Downloads"), true)).GetAwaiter().GetResult();
         }
@@ -47,13 +49,13 @@ internal static class EarlyArchiveChecks
         await Program.WaitUntilAsync(() => archive.IsEnabled);
         Require(window.SessionHost.State == DesktopSessionState.Starting && sessionLoads() == 0 && window.SessionHost.CatalogReadable,
             "The readable hold is not a pending startup.");
-        Require(!C<Button>(window, "AddUrlButton").IsEnabled && !C<TextBox>(window, "UrlInput").IsEnabled && !C<Button>(window, "PauseButton").IsEnabled,
-            "Early page choice enabled a session command.");
-        Require(!C<Button>(window, "RulesNavigationButton").IsEnabled
-            && !C<Button>(window, "SourcesNavigationButton").IsEnabled, "A page that needs plugins or the registry was offered early.");
+        Require(!C<Button>(window, "AddUrlButton").IsEnabled && C<TextBox>(window, "UrlInput").IsEnabled
+            && !C<Button>(window, "PauseButton").IsEnabled, "Starting must accept a URL draft and protect Add and Resume.");
+        Require(C<Button>(window, "RulesNavigationButton").IsEnabled
+            && C<Button>(window, "SourcesNavigationButton").IsEnabled, "Early navigation hid Rules or Sources.");
         Require(window.FindControl<Button>("PluginsNavigationButton") == null && window.FindControl<ContentControl>("PluginsPageHost") == null,
             "The removed Plugins workspace was recreated during startup.");
-        Require(C<Border>(window, "StartupPreviewPanel").IsVisible && window.HistoricThreads.Count == 1, "The historical rows are not on the Downloads page before navigation.");
+        Require(!C<Border>(window, "StartupPreviewPanel").IsVisible && window.HistoricThreads.Count == 1, "Legacy display rows must remain visible without a startup banner.");
 
         archive.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         ArchivePage page = window.ArchivePage;

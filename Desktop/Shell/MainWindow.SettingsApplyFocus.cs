@@ -22,8 +22,7 @@ public partial class MainWindow
         !_isClosing && !_applyingPreferences && !_restoreCompleted && _session.State == DesktopSessionState.Starting;
 
     private bool ArePluginsReadyForSettings =>
-        _startupPluginsReadyOverride ?? (_restoreCompleted || _session.State == DesktopSessionState.Ready
-            || (_session.Plugins is { Sources.Count: > 0 }));
+        _startupPluginsReadyOverride ?? (_restoreCompleted || _session.PluginsReady);
 
     /// <summary>
     /// Synchronizes SettingsEditor draft-editability vs. commit-readiness without disturbing active focus,

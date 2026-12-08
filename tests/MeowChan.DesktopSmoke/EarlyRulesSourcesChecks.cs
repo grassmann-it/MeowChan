@@ -3,6 +3,8 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Persistence;
@@ -63,8 +65,13 @@ internal static class EarlyRulesSourcesChecks
             "Early read-only template load did not return seeded templates.");
 
         // Local draft editing before Ready must work while writes stay refused.
+        window.FindControl<Button>("SourcesNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(window.SelectedPage == MainWindow.WorkspacePage.Sources
+            && window.FindControl<ContentControl>("SourcesPageHost")!.Content is SourcesPage,
+            "The shell did not open Sources after reading authoritative local settings.");
+        window.FindControl<Button>("RulesNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(window.SelectedPage == MainWindow.WorkspacePage.Rules, "The shell did not open Rules during startup.");
         RulesPage rules = window.RulesPage;
-        rules.SetEarlyState(rulesReadable: true, pluginsReady: false, sessionReady: false);
         Require(rules.IsEditable && !rules.CanPersistRules && !rules.CanSave,
             "RulesPage did not separate local draft editing from Ready persistence.");
 
@@ -99,7 +106,7 @@ internal static class EarlyRulesSourcesChecks
         if (host.Plugins is { } readyPlugins)
             Require(readyPlugins.IsLiveInventoryReady, "PluginSession did not open its live-inventory fence at Ready.");
 
-        rules.SetEarlyState(rulesReadable: true, pluginsReady: true, sessionReady: true);
+        await Program.WaitUntilAsync(() => rules.CanPersistRules);
         Require(rules.ExtensionsText == "webp" && rules.CanSave,
             "Ready did not preserve the early rule draft or enable Save.");
         Require(await rules.SaveCurrentAsync(), "RulesPage could not save the preserved draft after Ready.");

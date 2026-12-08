@@ -101,7 +101,7 @@ internal sealed partial class DesktopSessionHost
                 _logger.Debug(error, "Downloads warmstart unavailable.");
             }
             finally { reservation?.Dispose(); }
-        });
+        }, CancellationToken.None);
     }
 
     private void RetireLegacyDownloadsCache(string section, ProfileAdmissionToken admission)

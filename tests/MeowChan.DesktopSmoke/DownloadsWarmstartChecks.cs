@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -5,82 +6,46 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Warmstart;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 
 namespace MeowChan.DesktopSmoke;
 
-// Standalone opt-in entry. Select DOWNLOADS_WARMSTART_CHECKS and this StartupObject in the smoke project.
+internal sealed class DownloadsWarmstartSmokeApp : App
+{
+    internal StartupPreviewBarrier Restoration { get; } = new();
+    internal StartupPreviewNoNetwork Transport { get; } = new();
+
+    protected override MainWindow CreateMainWindow()
+    {
+        HttpClient http = new(Transport);
+        ((IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!).Exit += (_, _) => http.Dispose();
+        DesktopSessionHost host = new(Config.GetConfigDirectory(), [new FourChanImageBoard(http)]);
+        host.AfterCatalogReadableForTests = Restoration.HoldAsync;
+        return new MainWindow(host);
+    }
+}
+
 internal static class DownloadsWarmstartChecks
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(20);
+    private static int FixtureThreads => Environment.GetEnvironmentVariable("MEOWCHAN_DOWNLOADS_WARMSTART_LARGE") == "1" ? 800 : 320;
     private static string Url(int id) => FormattableString.Invariant($"https://boards.4chan.org/g/thread/{900000 + id}");
 
-#if DOWNLOADS_WARMSTART_CHECKS
-    [STAThread]
-    public static int Main(string[] args)
+    internal static async Task RunAsync(MainWindow window)
     {
-        if (args.Length != 0 || !OperatingSystem.IsLinux()
-            || Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") != "1"
-            || Environment.GetEnvironmentVariable("MEOWCHAN_PROFILE") is not { Length: > 0 } profile)
-            throw new InvalidOperationException("Downloads warmstart requires the disposable private-Xvfb smoke runner.");
-        Environment.SetEnvironmentVariable("MEOWCHAN_DISABLE_UPDATE_CHECK", "1");
-        Seed(profile);
-        int result = 1;
-        Console.WriteLine("SMOKE SCENARIO: normal");
-        int exit = AppBuilder.Configure<WarmstartApp>().UsePlatformDetect().WithInterFont()
-            .With(new X11PlatformOptions { RenderingMode = [X11RenderingMode.Software] })
-            .AfterSetup(_ => Dispatcher.UIThread.Post(async () =>
-            {
-                var app = (WarmstartApp)Application.Current!;
-                var desktop = (IClassicDesktopStyleApplicationLifetime)app.ApplicationLifetime!;
-                var window = (MainWindow)desktop.MainWindow!;
-                try
-                {
-                    await RunAsync(window, app.Restoration, app.Transport);
-                    result = 0;
-                    Console.WriteLine("SMOKE PASS: Downloads warmstart, offline.");
-                }
-                catch (Exception error) { Console.Error.WriteLine("SMOKE FAIL: " + error); }
-                finally
-                {
-                    app.Restoration.Release.TrySetResult();
-                    window.Close();
-                    await Program.WaitUntilAsync(() => window.SessionHost.IsProfileReleased);
-                    desktop.Shutdown(result);
-                }
-            }, DispatcherPriority.Background))
-            .StartWithClassicDesktopLifetime([], ShutdownMode.OnExplicitShutdown);
-        return result == 0 ? exit : result;
-    }
-
-    private sealed class WarmstartApp : App
-    {
-        internal StartupPreviewBarrier Restoration { get; } = new();
-        internal StartupPreviewNoNetwork Transport { get; } = new();
-
-        protected override MainWindow CreateMainWindow()
-        {
-            HttpClient http = new(Transport);
-            ((IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!).Exit += (_, _) => http.Dispose();
-            DesktopSessionHost host = new(Config.GetConfigDirectory(), [new FourChanImageBoard(http)]);
-            host.SeedDownloadsWarmstartForTests(CreatePayload());
-            host.AfterCatalogReadableForTests = Restoration.HoldAsync;
-            return new MainWindow(host);
-        }
-    }
-#endif
-
-    internal static async Task RunAsync(MainWindow window, StartupPreviewBarrier restoration, StartupPreviewNoNetwork transport)
-    {
+        var app = (DownloadsWarmstartSmokeApp)Application.Current!;
+        StartupPreviewBarrier restoration = app.Restoration;
         await restoration.Entered.Task.WaitAsync(Deadline);
         DataGrid threads = Control<DataGrid>(window, "ThreadsDataGrid");
         DataGrid boards = Control<DataGrid>(window, "BoardsDataGrid");
         object threadSource = threads.ItemsSource!, boardSource = boards.ItemsSource!;
-        await Program.WaitUntilAsync(() => window.VisibleThreads.Count > 300 && window.VisibleBoards.Count == 10);
+        await Program.WaitUntilAsync(() => window.VisibleThreads.Count == FixtureThreads && window.VisibleBoards.Count == 10);
         Require(ReferenceEquals(threadSource, window.VisibleThreads) && ReferenceEquals(boardSource, window.VisibleBoards),
             "The warmstart replaced a grid source.");
         Require(window.UrlList.Count == 0 && window.BoardsList.Count == 0, "Warmstart rows entered the live lists.");
+        Require(!Control<Border>(window, "StartupPreviewPanel").IsVisible, "A previous-session banner covers the Downloads page.");
         TabControl tabs = Control<TabControl>(window, "DownloadsTabs");
         tabs.SelectedIndex = 1;
         Require(window.VisibleBoards.Count == 10, "Boards lost their independent budget.");
@@ -90,7 +55,7 @@ internal static class DownloadsWarmstartChecks
         search.Text = "900000";
         await Program.WaitUntilAsync(() => window.VisibleThreads.Count == 1);
         search.Text = string.Empty;
-        await Program.WaitUntilAsync(() => window.VisibleThreads.Count > 300);
+        await Program.WaitUntilAsync(() => window.VisibleThreads.Count == FixtureThreads);
         ThreadRow same = window.VisibleThreads.Single(row => row.Url == Url(0));
         ThreadRow changed = window.VisibleThreads.Single(row => row.Url == Url(1));
         ThreadRow suppressed = window.VisibleThreads.Single(row => row.Url == Url(2));
@@ -107,9 +72,19 @@ internal static class DownloadsWarmstartChecks
         pause.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Program.WaitUntilAsync(() => window.SessionHost.EarlyPause == EarlyDownloadPause.Confirmed);
 
-        restoration.Release.TrySetResult();
-        await window.StartupTimingRestoreTask.WaitAsync(Deadline);
-        await Program.WaitUntilAsync(() => !window.SessionRowsApplying && window.VisibleThreads.Count == 2);
+        using CancellationTokenSource sampling = new();
+        Task<double> gap = Task.Run(() => SamplePromotionGapAsync(sampling.Token));
+        long released = Stopwatch.GetTimestamp();
+        try
+        {
+            restoration.Release.TrySetResult();
+            await window.StartupTimingRestoreTask.WaitAsync(Deadline);
+            await Program.WaitUntilAsync(() => !window.SessionRowsApplying && window.VisibleThreads.Count == FixtureThreads - 1);
+        }
+        finally { await sampling.CancelAsync(); }
+        double elapsed = Stopwatch.GetElapsedTime(released).TotalMilliseconds;
+        Console.WriteLine(FormattableString.Invariant(
+            $"SMOKE downloads-warmstart promotion of {FixtureThreads} cached rows in {elapsed:F1} ms, max input-priority queue gap {await gap:F1} ms"));
         Require(ReferenceEquals(threadSource, threads.ItemsSource) && ReferenceEquals(boardSource, boards.ItemsSource),
             "Live promotion replaced a grid source.");
         Require(window.VisibleThreads.Contains(same) && !same.IsHistorical && threads.SelectedItems.Contains(same),
@@ -119,34 +94,63 @@ internal static class DownloadsWarmstartChecks
         Require(threads.SelectedItems.OfType<ThreadRow>().SequenceEqual([same]), "A removed selection landed on a different row.");
         Require(Control<Border>(window, "StartupPreviewPanel").IsVisible, "A removed selection lacked feedback.");
         Require(input.Text == Url(999) && search.IsKeyboardFocusWithin, "Live promotion changed the draft or focus.");
-        Require(transport.Requests == 0, "The confirmed early pause allowed HTTP.");
+        Require(app.Transport.Requests == 0, "The confirmed early pause allowed HTTP.");
     }
 
-    private static void Seed(string profile)
+    private static async Task<double> SamplePromotionGapAsync(CancellationToken token)
+    {
+        double largest = 0;
+        try
+        {
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                long posted = Stopwatch.GetTimestamp();
+                double queueMs = await Dispatcher.UIThread.InvokeAsync(
+                    () => Stopwatch.GetElapsedTime(posted).TotalMilliseconds, DispatcherPriority.Input, token);
+                largest = Math.Max(largest, queueMs);
+                await Task.Delay(TimeSpan.FromMilliseconds(5), token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return largest; }
+    }
+
+    internal static async Task SeedAsync(string profile)
     {
         Directory.CreateDirectory(profile);
-        Require(!File.Exists(Path.Combine(profile, "settings.json")), "The fixture requires an unused profile.");
+        Require(!File.Exists(Path.Combine(profile, "saved_urls.json")), "The fixture requires an unused session store.");
         string media = Path.Combine(profile, "Downloads");
-        new Config
+        Config config = new()
         {
             DownloadPath = media, SaveUrlsOnExit = true, FirstRunSetupVersion = 1, FirstRunSetupPending = false,
-            CloseToTray = false, MinimizeToTray = false, MonitorClipboardUrls = false, AutomaticUpdateChecks = false
-        }.SaveConfig(profile);
+            CloseToTray = false, MinimizeToTray = false, MonitorClipboardUrls = false, AutomaticUpdateChecks = false,
+            WarmstartSectionLimitKiB = FixtureThreads == 800 ? 512 : Config.WarmstartSectionLimitKiBDefault
+        };
+        config.SaveConfig(profile);
         using ProfileLease lease = ProfileLease.Acquire(profile);
         WorkStateStore work = new(profile, lease);
-        for (int id = 0; id < 3; id++)
+        string[] urls = Enumerable.Range(0, FixtureThreads).Select(Url).ToArray();
+        for (int id = 0; id < urls.Length; id++)
             work.CommitIntent(new WorkResource { Url = Url(id), OutputRoot = media, IsThread = true,
                 Generation = id == 1 ? 4 : 3, Intent = id == 2 ? WorkIntent.Suppressed : WorkIntent.Watching });
-        new SessionStore(profile, lease).SaveAsync(new SessionSnapshot
+        await new SessionStore(profile, lease).SaveAsync(new SessionSnapshot
         {
-            ThreadUrls = [Url(0), Url(1), Url(2)],
-            DownloadDirectories = new() { [Url(0)] = media, [Url(1)] = media, [Url(2)] = media }
-        }).GetAwaiter().GetResult();
+            ThreadUrls = urls,
+            DownloadDirectories = urls.ToDictionary(url => url, _ => media, StringComparer.Ordinal)
+        });
+        ProfileManifest manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, ProfileManifest.Inspect(lease), []);
+        manifest.Write(profile);
+        lease.Admission.CompleteStartup();
+        WarmstartStore store = new(lease, manifest.ProfileId, manifest.Generation, config);
+        store.Writer.Offer(DownloadsWarmstartSection.Name, DownloadsWarmstartSection.Schema, "fixture", () => CreatePayload(config.WarmstartSectionLimitKiB * 1024));
+        await store.Writer.FlushAsync(CancellationToken.None);
+        Require(store.TryRead(DownloadsWarmstartSection.Name, DownloadsWarmstartSection.Schema, CancellationToken.None).IsHit,
+            "The fixture warmstart was not committed to disk.");
     }
 
-    private static ReadOnlyMemory<byte> CreatePayload()
+    private static ReadOnlyMemory<byte> CreatePayload(int byteLimit)
     {
-        DesktopThreadEntry[] threads = Enumerable.Range(0, 320).Select(id =>
+        DesktopThreadEntry[] threads = Enumerable.Range(0, FixtureThreads).Select(id =>
         {
             string thread = FormattableString.Invariant($"{900000 + id}");
             ThreadSnapshot snapshot = new(new ResourceId("4chan", "g", thread), Url(id), "Cached " + thread, "",
@@ -163,9 +167,9 @@ internal static class DownloadsWarmstartChecks
         DesktopSessionProjection projection = new(1, 1, new(threads, boards, [], DesktopSessionState.Ready, null),
             false, false, 0, null);
         ReadOnlyMemory<byte> payload = DownloadsWarmstartSection.Capture(projection, DownloadsWarmstartView.Default,
-            256 * 1024, DateTimeOffset.UtcNow);
-        Require(payload.Length <= 256 * 1024 && DownloadsWarmstartSection.Decode(payload, default) is { } decoded
-            && decoded.Threads.Length > 300 && decoded.Boards.Length == 10, "The warmstart fixture does not fit its budget.");
+            byteLimit, DateTimeOffset.UtcNow);
+        Require(payload.Length <= byteLimit && DownloadsWarmstartSection.Decode(payload, default) is { } decoded
+            && decoded.Threads.Length == FixtureThreads && decoded.Boards.Length == 10, "The warmstart fixture does not fit its budget.");
         Require(DownloadsWarmstartSection.Decode("{"u8.ToArray(), default) == null, "A malformed payload was accepted.");
         return payload;
     }

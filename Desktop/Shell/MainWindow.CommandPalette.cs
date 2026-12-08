@@ -124,7 +124,7 @@ public partial class MainWindow
                 shellActions.TryAdd(id, action);
         }
 
-        if (_restoreCompleted && !WorkspaceEditorBusy && !_session.Projection.IsPauseTransitioning && PauseButton.IsEnabled)
+        if (!WorkspaceEditorBusy && !_session.Projection.IsPauseTransitioning && PauseButton.IsEnabled)
             Add("session.pause", () => OnPauseClick(this, new RoutedEventArgs()));
         if (CanSizeDownloadsDetails)
             foreach (string command in DownloadsDetailsSizeCommands) Add(command, () => RunDownloadsDetailsSizeCommand(command));
@@ -160,14 +160,8 @@ public partial class MainWindow
                 if (!CanNavigateByShellCommand("navigation.sources")) return;
                 if (_gallery != null) CloseGallery(restoreOrigin: false);
                 if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
-                if (NavigateWorkspace(WorkspacePage.Sources))
-                {
+                if (NavigateWorkspace(WorkspacePage.Sources, sourcesFilter: SourcesPluginsFilter.AllPlugins))
                     RecordStartupInputAccepted(WorkspacePage.Sources);
-                    if (_sourcesPage is { } sources)
-                        OpenActions.Start(() => sources.ActivateAsync(SourcesPluginsFilter.AllPlugins), "navigation.plugins");
-                    else
-                        _pendingSourcesFilter = SourcesPluginsFilter.AllPlugins;
-                }
             });
         foreach (string id in MainPageOrder.StatusSegmentCommandIds)
         {

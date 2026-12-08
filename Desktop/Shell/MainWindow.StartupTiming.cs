@@ -229,8 +229,8 @@ public partial class MainWindow
     private void StopStartupUiGapSampling()
     {
         Closed -= OnStartupUiGapWindowClosed;
-        System.Threading.Timer? timer = Interlocked.Exchange(ref _startupUiGapTimer, null);
-        timer?.Dispose();
+        _startupUiGapTimer?.Dispose();
+        _startupUiGapTimer = null;
     }
 
     private void FinishStartupUiGapSampling()

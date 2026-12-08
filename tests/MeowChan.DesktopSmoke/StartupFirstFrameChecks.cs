@@ -179,8 +179,17 @@ internal static class StartupFirstFrameChecks
         config.AutomaticUpdateChecks = false;
         config.FirstRunSetupPending = false;
         config.FirstRunSetupVersion = 1;
-        config.WorkspaceMode = "Advanced"; // expose every existing navigation entry
+        config.WorkspaceMode = "Advanced";
+        config.ShowBooruTools = true;
+        config.LastWorkspacePage = Config.LastWorkspacePageDownloads;
+        config.FooterPages = ["downloads", "archive", "media", "tagging", "booru", "rules", "sources", "status"];
         config.SaveConfig(profile);
+        bool large = Environment.GetEnvironmentVariable("MEOWCHAN_STARTUP_FIRST_FRAME_LARGE") == "1";
+        if (!File.Exists(Path.Combine(profile, "archive.db")))
+        {
+            if (large) MediaScaleFixture.WriteAsync(profile, MediaScaleTier.R25).GetAwaiter().GetResult();
+            else EarlyArchiveChecks.Seed(profile, includeThirdThread: true);
+        }
         using ProfileLease lease = ProfileLease.Acquire(profile);
         new SessionStore(profile, lease).SaveAsync(new SessionSnapshot()).GetAwaiter().GetResult();
         new StartupPreviewStore(profile, lease).Save(new(new DateTimeOffset(2026, 10, 31, 12, 0, 0, TimeSpan.Zero), 1, 0,
@@ -200,6 +209,7 @@ internal static class StartupFirstFrameChecks
         await measurement.FirstFrame;
         Console.WriteLine("SMOKE render scaling: actual=" + window.RenderScaling.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
             + "; requested=" + (Environment.GetEnvironmentVariable("AVALONIA_GLOBAL_SCALE_FACTOR") ?? "unset") + ";");
+        await measurement.ProbeStartupNavigationAsync();
         await window.StartupTimingRestoreTask;
         if (window.SessionHost.State != DesktopSessionState.Ready)
             throw new InvalidOperationException("Startup did not reach Ready: " + window.SessionHost.StartupError);
@@ -220,11 +230,8 @@ internal static class StartupFirstFrameChecks
 
 internal sealed class StartupFirstFrameMeasurement : IDisposable
 {
-    // MainPageOrder owns workspace order; Settings remains the unnumbered destination. Tagging and Booru are left out: StartupTimingPoint has no
-    // slot for either, and Booru is no startup page (it needs the Danbooru plugin, is hidden in the footer by default since F1 and is not offered by
-    // this offline profile). Every other page is reached through its footer button or the More entry, the same gates the probes read.
+    // MainPageOrder owns workspace order; Settings remains the unnumbered destination.
     private static readonly (string Page, string Button, string Host)[] Pages = MainPageOrder.CommandIds
-        .Where(id => id is not ("navigation.tagging" or "navigation.booru"))
         .Select(id => (Page: MainPageOrder.ControlStem(id), Button: MainPageOrder.ControlStem(id) + "NavigationButton",
             Host: id == "navigation.downloads" ? "WorkspaceBody" : MainPageOrder.ControlStem(id) + "PageHost"))
         .Append(("Settings", "SettingsNavigationButton", "SettingsPageHost")).ToArray();
@@ -243,6 +250,7 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
     private readonly object _writeLock = new();
     private readonly ConcurrentQueue<NavigationObservation> _navigation = new();
     private readonly ConcurrentQueue<object> _probes = new();
+    private readonly ConcurrentQueue<object> _startupProbes = new();
     private readonly TaskCompletionSource _firstFrame = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly HashSet<string> _offeredPages = new(StringComparer.Ordinal);
     private MainWindow? _window;
@@ -370,7 +378,8 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
         "Downloads" => StartupTimingPoint.DownloadsOffered, "Archive" => StartupTimingPoint.ArchiveOffered,
         "Media" => StartupTimingPoint.MediaOffered, "Rules" => StartupTimingPoint.RulesOffered,
         "Sources" => StartupTimingPoint.SourcesOffered, "Status" => StartupTimingPoint.DiagnosticsOffered, // the Status page (its Diagnostics segment is the recovery route)
-        "Settings" => StartupTimingPoint.SettingsOffered,
+        "Settings" => StartupTimingPoint.SettingsOffered, "Booru" => StartupTimingPoint.BooruOffered,
+        "Tagging" => StartupTimingPoint.TaggingOffered,
         _ => throw new ArgumentOutOfRangeException(nameof(page))
     };
 
@@ -395,9 +404,7 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
                 bool shell = window.IsVisible && window.Bounds.Width > 0 && window.Bounds.Height > 0
                     && Control<Grid>("WorkspaceBody").IsEffectivelyVisible;
                 DataGrid grid = Control<DataGrid>("ThreadsDataGrid");
-                bool historical = shell && Control<Border>("StartupPreviewPanel").IsEffectivelyVisible
-                    && ReferenceEquals(grid.ItemsSource, window.HistoricThreads)
-                    && grid.GetVisualDescendants().OfType<DataGridRow>().Any(row =>
+                bool historical = shell && grid.GetVisualDescendants().OfType<DataGridRow>().Any(row =>
                     {
                         Point? at = row.TranslatePoint(default, grid);
                         return row.DataContext is ThreadRow { IsHistorical: true } && row.IsEffectivelyVisible
@@ -466,12 +473,79 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
         }
     }
 
+    internal async Task ProbeStartupNavigationAsync()
+    {
+        MainWindow window = _window!;
+        TextBox input = Control<TextBox>("UrlInput");
+        long submitted = Stopwatch.GetTimestamp();
+        bool starting = window.SessionHost.State == DesktopSessionState.Starting;
+        if (input.IsEffectivelyEnabled && input.Focus())
+        {
+            const string draft = "https://offline.invalid/draft";
+            input.Text = draft;
+            await ObserveStartupProbeAsync(MainWindow.WorkspacePage.Downloads, submitted, starting,
+                () => input.Text == draft && input.IsKeyboardFocusWithin);
+            input.Text = string.Empty;
+        }
+        else
+            RecordStartupProbe("Downloads", submitted, starting, rendered: false, accepted: false);
+
+        foreach (var page in Pages.Where(page => page.Page != "Downloads"))
+        {
+            submitted = Stopwatch.GetTimestamp();
+            starting = window.SessionHost.State == DesktopSessionState.Starting;
+            Button button = Control<Button>(page.Button);
+            if (button.IsEffectivelyEnabled && button.IsEffectivelyVisible)
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            else if (OverflowItem(page.Page) is { IsEnabled: true, IsVisible: true } item
+                && Control<Button>("ToolsNavigationButton") is { IsEffectivelyEnabled: true, IsEffectivelyVisible: true } tools)
+            {
+                tools.Flyout!.ShowAt(tools);
+                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                tools.Flyout.Hide();
+            }
+            MainWindow.WorkspacePage target = Enum.Parse<MainWindow.WorkspacePage>(page.Page);
+            await ObserveStartupProbeAsync(target, submitted, starting,
+                () => window.SelectedPage == target && Control<Control>(page.Host).IsEffectivelyVisible);
+        }
+        Control<Button>("DownloadsNavigationButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    private async Task ObserveStartupProbeAsync(MainWindow.WorkspacePage page, long submitted, bool starting, Func<bool> effect)
+    {
+        bool accepted = effect();
+        bool rendered = false;
+        if (accepted && ElementComposition.GetElementVisual(_window!)?.Compositor is { } compositor)
+        {
+            try
+            {
+                await compositor.RequestCompositionBatchCommitAsync().Rendered.WaitAsync(TimeSpan.FromSeconds(1));
+                rendered = true;
+            }
+            catch (TimeoutException) { }
+        }
+        RecordStartupProbe(page.ToString(), submitted, starting, rendered, accepted && effect());
+    }
+
+    private void RecordStartupProbe(string page, long submitted, bool starting, bool rendered, bool accepted)
+    {
+        long completed = Stopwatch.GetTimestamp();
+        _startupProbes.Enqueue(new
+        {
+            page, starting, rendered, accepted,
+            submittedMs = Stopwatch.GetElapsedTime(_entryTimestamp, submitted).TotalMilliseconds,
+            completedMs = Stopwatch.GetElapsedTime(_entryTimestamp, completed).TotalMilliseconds,
+            durationMs = Stopwatch.GetElapsedTime(submitted, completed).TotalMilliseconds
+        });
+    }
+
     internal async Task ProbeNavigationAsync()
     {
         PerformanceDiagnostics.Record("harness.startup.navigation-probes", "begin");
         foreach (var page in Pages)
         {
             while (_window!.ReadStartupTimingGates().CommandBusy) await Task.Delay(20);
+            if (page.Page == "Booru" && !Control<Button>(page.Button).IsEnabled) continue;
             Button button = Control<Button>(page.Button);
             bool offered = button.IsEffectivelyEnabled && button.IsEffectivelyVisible;
             string route = "direct-button";
@@ -540,6 +614,7 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
                 ("historical rows realized/visible in composition update", StartupTimingPoint.HistoricalRowsObserved),
                 ("observed rendered historical rows composition batch", StartupTimingPoint.HistoricalBatchRendered),
                 ("CatalogReadable observer", StartupTimingPoint.CatalogReadable),
+                ("PluginsReady observer", StartupTimingPoint.PluginsReady),
                 ("first observed published Ready projection", StartupTimingPoint.ReadyProjection),
                 ("shell restore body completed", StartupTimingPoint.ShellRestoreCompleted)
             }.Select(point => new
@@ -579,9 +654,13 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
                     page = page.Page, timestamp = At(PagePoint(page.Page)),
                     sinceManagedEntryMs = StartupTimingTrace.Milliseconds(_entryTimestamp, At(PagePoint(page.Page)), Stopwatch.Frequency)
                 }).ToArray(),
-                navigation = _navigation.ToArray(), readyHandlerProbes = _probes.ToArray(), diagnostics,
+                navigation = _navigation.ToArray(), startupHandlerProbes = _startupProbes.ToArray(),
+                readyHandlerProbes = _probes.ToArray(),
+                namedMilestones = _trace.SnapshotNamed().ToDictionary(mark => mark.Key,
+                    mark => Stopwatch.GetElapsedTime(_entryTimestamp, mark.Value).TotalMilliseconds),
+                startupUiMaxGapMs = _trace.UiMaxGapMs, diagnostics,
                 writeError = _writeError, renderError = Volatile.Read(ref _renderError),
-                limits = "measurement only; no SLO, no cold OS-cache or physical-presentation claim. Rendered is an observed Avalonia batch-completion continuation, not physical presentation or an OS screenshot. Historical rows can retire before a frame: null means unobserved, not zero latency. Startup navigation samples are offered UI gates (including eligible entries in the closed responsive Tools menu); actual managed Click handlers are probed only after startup, not keyboard/AT-SPI/host writer acceptance. The default host is constructed before MainWindow to inject a fail-closed HTTP transport; its separate interval and combined host+window interval are reported, not silently charged to the supplied-session MainWindow constructor. No hold or tray substitution; periodic report IO and composition observation add instrumentation overhead. Essential one-shot timestamps use independent atomic slots, not the lossy diagnostic ring. Ring dropped count applies only to diagnostics. Missing observations remain null and negative separations are retained. The Ready observer may see a stale projection and runs after publication; shell restore is the body completion, not a render barrier. An observing/stale report after external timeout is incomplete, never PASS."
+                limits = "measurement only; no SLO, no cold OS-cache or physical-presentation claim. Rendered is an observed Avalonia batch-completion continuation, not physical presentation or an OS screenshot. Historical rows can retire before a frame: null means unobserved, not zero latency. Startup navigation samples are offered UI gates (including eligible entries in the closed responsive Tools menu); managed draft and navigation probes report whether they started before Ready and observed a rendered effect; they do not prove physical input or host writer acceptance. The default host is constructed before MainWindow to inject a fail-closed HTTP transport; its separate interval and combined host+window interval are reported, not silently charged to the supplied-session MainWindow constructor. No hold or tray substitution; periodic report IO and composition observation add instrumentation overhead. Essential one-shot timestamps use independent atomic slots, not the lossy diagnostic ring. Ring dropped count applies only to diagnostics. Missing observations remain null and negative separations are retained. The Ready observer may see a stale projection and runs after publication; shell restore is the body completion, not a render barrier. An observing/stale report after external timeout is incomplete, never PASS."
             };
             string pending = _path + ".pending";
             File.WriteAllText(pending, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));

@@ -60,12 +60,12 @@ public sealed class StartupShellAdmissionTests
         Assert.Equal(0, captureCalls);
 
         WarmstartHeader header = new(
-            Format: "meowchan.warmstart",
+            Format: WarmstartEnvelope.Format,
             Section: "downloads",
             Schema: 1,
             AppVersion: "1.2.0",
-            ProfileId: "profile-1",
-            ProfileGeneration: "gen-1",
+            ProfileId: Guid.NewGuid(),
+            ProfileGeneration: Guid.NewGuid(),
             ProfileDirIdentity: "dir-1",
             SourceRevision: "rev-1",
             CapturedAtUtc: new DateTimeOffset(2026, 12, 8, 5, 0, 0, TimeSpan.Zero),
@@ -247,11 +247,15 @@ public sealed class StartupShellAdmissionTests
             Assert.False(StartupPageAdmission.UsesStartupPlaceholder(direct, ready, hasLiveBooruWorkbench: true));
         }
 
-        // Rules uses a placeholder only before CatalogReadable/RulesReadable/SessionReady.
+        // Rules needs its own authoritative read. The page also opens to show a read failure.
         Assert.True(StartupPageAdmission.UsesStartupPlaceholder(MainWindow.WorkspacePage.Rules, preCatalog, hasLiveBooruWorkbench: false));
-        Assert.False(StartupPageAdmission.UsesStartupPlaceholder(MainWindow.WorkspacePage.Rules, catalogOnly, hasLiveBooruWorkbench: false));
+        Assert.True(StartupPageAdmission.UsesStartupPlaceholder(MainWindow.WorkspacePage.Rules, catalogOnly, hasLiveBooruWorkbench: false));
+        Assert.False(StartupPageAdmission.UsesStartupPlaceholder(MainWindow.WorkspacePage.Rules, preCatalog with { RulesReadable = true }, hasLiveBooruWorkbench: false));
+        Assert.False(StartupPageAdmission.UsesStartupPlaceholder(MainWindow.WorkspacePage.Rules, preCatalog with { RulesReadFailed = true }, hasLiveBooruWorkbench: false));
+        Assert.False(StartupPageAdmission.UsesStartupPlaceholder(MainWindow.WorkspacePage.Sources, preCatalog with { ChanSourcesRead = true }, hasLiveBooruWorkbench: false));
+        Assert.False(StartupPageAdmission.UsesStartupPlaceholder(MainWindow.WorkspacePage.Sources, preCatalog with { PluginsReady = true }, hasLiveBooruWorkbench: false));
 
-        // Media, Tagging, Sources wait for SessionReady; Booru waits for live workbench.
+        // Media and Tagging wait for SessionReady; Booru waits for the live workbench.
         foreach (MainWindow.WorkspacePage deferred in new[]
         {
             MainWindow.WorkspacePage.Media, MainWindow.WorkspacePage.Tagging, MainWindow.WorkspacePage.Sources
@@ -418,8 +422,10 @@ public sealed class StartupShellAdmissionTests
 
             Assert.Equal(DesktopSessionState.Starting, host.State);
             Assert.True(host.CatalogReadable);
+            await host.WaitForEarlyLocalReadsAsync().WaitAsync(Deadline);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             Assert.False(main.FindControl<Button>("AddUrlButton")!.IsEnabled);
-            Assert.False(main.FindControl<TextBox>("UrlInput")!.IsEnabled);
+            Assert.True(main.FindControl<TextBox>("UrlInput")!.IsEnabled);
 
             // Footer More button is enabled during Starting even though Media/Tagging are in overflow.
             Button tools = main.FindControl<Button>("ToolsNavigationButton")!;
@@ -432,15 +438,15 @@ public sealed class StartupShellAdmissionTests
             RulesPage rulesPage = Assert.IsType<RulesPage>(main.FindControl<ContentControl>("RulesPageHost")!.Content);
             Assert.False(rulesPage.IsAvailable);
 
-            // Sources mounts a StartupPagePlaceholder while Starting.
+            // This host has no plugin session. Sources admits navigation while its catalog is still pending.
             main.FindControl<Button>("SourcesNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(MainWindow.WorkspacePage.Sources, main.SelectedPage);
             Assert.IsType<StartupPagePlaceholder>(main.FindControl<ContentControl>("SourcesPageHost")!.Content);
 
-            // Status opens on Diagnostics during Starting.
+            // The chosen Status segment is also available while Starting.
             main.FindControl<Button>("StatusNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(MainWindow.WorkspacePage.Status, main.SelectedPage);
-            Assert.True(main.DiagnosticsSegmentShown);
+            Assert.True(main.StatisticsSegmentShown);
 
             // Keyboard shortcut navigates to Media placeholder during Starting.
             ShortcutGesture mediaGesture = Assert.Single(ShortcutService.Current.For("navigation.media").Take(1));

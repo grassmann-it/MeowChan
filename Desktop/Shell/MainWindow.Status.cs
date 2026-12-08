@@ -17,11 +17,11 @@ namespace MeowChan;
 // Status page (plan "Diagnose und Statistik", SM1/SM2): one main page with the segments Statistics and Diagnostics. The
 // footer button and the menu entries open the segment used last (per profile, Config.StatusPageSegment); deep links (header
 // graph, tray, Sources page, the recovery route, the old segment commands) choose their segment. The statistics segment needs
-// a restored session; the diagnostics segment is reachable after a failed recovery too.
+// an active session; the diagnostics segment is reachable after a failed recovery too.
 public partial class MainWindow
 {
     private StatusPage? _statusPage;
-    private StatusSegment _statusSegment;
+    private StatusSegment _desiredStatusSegment;
     private bool _statusSegmentLoaded;
 
     /// <summary>The Status page and its Diagnostics segment.</summary>
@@ -48,13 +48,15 @@ public partial class MainWindow
     internal bool PerformanceSegmentShown => _selectedPage == WorkspacePage.Status && CurrentStatusSegment == StatusSegment.Performance;
 
     // The saved choice is read once, lazily: the window's config is final by the time a page can be opened.
-    private StatusSegment CurrentStatusSegment
+    private StatusSegment CurrentStatusSegment => EffectiveStatusSegment(DesiredStatusSegment);
+
+    private StatusSegment DesiredStatusSegment
     {
         get
         {
             if (!_statusSegmentLoaded)
             {
-                _statusSegment = _config.StatusPageSegment switch
+                _desiredStatusSegment = _config.StatusPageSegment switch
                 {
                     Config.StatusPageSegmentDiagnostics => StatusSegment.Diagnostics,
                     Config.StatusPageSegmentPerformance => StatusSegment.Performance,
@@ -62,22 +64,15 @@ public partial class MainWindow
                 };
                 _statusSegmentLoaded = true;
             }
-            return _statusSegment;
+            return _desiredStatusSegment;
         }
     }
 
-    /// <summary>Statistics needs the restored session (its hub and the sampling claim); until then only Diagnostics can be shown.</summary>
-    private bool StatisticsSegmentAvailable => _restoreCompleted;
+    private bool StatisticsSegmentAvailable => StatusPage.ResolveSegmentAvailability(_session.State, _isClosing).Statistics;
+    private bool PerformanceSegmentAvailable => StatusPage.ResolveSegmentAvailability(_session.State, _isClosing).Performance;
 
-    /// <summary>Performance monitoring needs the restored session; until then only Diagnostics can be shown.</summary>
-    private bool PerformanceSegmentAvailable => _restoreCompleted;
-
-    /// <summary>The segment a request ends on: the requested one, or Diagnostics while the restored session is not available yet.</summary>
     private StatusSegment EffectiveStatusSegment(StatusSegment requested) =>
-        (requested == StatusSegment.Statistics && !StatisticsSegmentAvailable)
-        || (requested == StatusSegment.Performance && !PerformanceSegmentAvailable)
-            ? StatusSegment.Diagnostics
-            : requested;
+        StatusPage.ResolveEffectiveSegment(requested, StatisticsSegmentAvailable, PerformanceSegmentAvailable);
 
     // The statistics segment is attached when first used.
     private void InitializeStatusPage()
@@ -86,7 +81,7 @@ public partial class MainWindow
         _statusPage.SegmentRequested += segment => SelectStatusSegment(segment, focusContent: false);
         _statusPage.CopySummaryRequested += summary => OpenActions.Start(() => CopyUrlsAsync([summary], message =>
             ShowNotification(Texts.T("nav.status"), message, NotificationType.Warning, operation: "status.copySummary")), "status.copySummary");
-        _statusPage.ShowSegment(CurrentStatusSegment);
+        _statusPage.ShowSegment(CurrentStatusSegment, DesiredStatusSegment);
         StatusPageHost.Content = _statusPage;
     }
 
@@ -96,19 +91,19 @@ public partial class MainWindow
     /// </summary>
     internal bool ShowStatus(StatusSegment? segment = null, string? sourceId = null)
     {
-        StatusSegment target = EffectiveStatusSegment(segment ?? CurrentStatusSegment);
+        StatusSegment desired = segment ?? DesiredStatusSegment;
+        StatusSegment target = EffectiveStatusSegment(desired);
         if (_selectedPage == WorkspacePage.Status)
         {
             if (WorkspaceCommandBusy || !CanSelectPage(WorkspacePage.Status)) return false;
-            SelectStatusSegment(target, focusContent: true);
+            SelectStatusSegment(desired, focusContent: true);
         }
         else
         {
-            StatusSegment previous = CurrentStatusSegment;
-            _statusSegment = target;
-            if (!NavigateWorkspace(WorkspacePage.Status)) { _statusSegment = previous; return false; }
-            // The recovery route falls back to Diagnostics without a restored session: that is no choice to remember.
-            if (StatisticsSegmentAvailable) RememberStatusSegment(target);
+            StatusSegment previous = DesiredStatusSegment;
+            if (StatisticsSegmentAvailable) _desiredStatusSegment = desired;
+            if (!NavigateWorkspace(WorkspacePage.Status)) { _desiredStatusSegment = previous; return false; }
+            if (StatisticsSegmentAvailable && target == desired) RememberStatusSegment(desired);
         }
         if (sourceId != null && target == StatusSegment.Diagnostics) _diagnosticsPage?.FilterSource(sourceId);
         return true;
@@ -122,19 +117,20 @@ public partial class MainWindow
         StatusSegment target = EffectiveStatusSegment(segment);
         if (_selectedPage != WorkspacePage.Status || WorkspaceCommandBusy)
         {
-            _statusPage?.ShowSegment(CurrentStatusSegment);
+            _statusPage?.ShowSegment(CurrentStatusSegment, DesiredStatusSegment);
             return;
         }
-        if (target == CurrentStatusSegment)
+        if (StatisticsSegmentAvailable)
         {
-            _statusPage?.ShowSegment(target);
+            _desiredStatusSegment = segment;
+            if (target == segment) RememberStatusSegment(segment);
+        }
+        if (_statusPage?.EffectiveSegment == target)
+        {
+            _statusPage.ShowSegment(target, DesiredStatusSegment);
             if (focusContent) FocusStatusSegment();
             return;
         }
-        if (target != StatusSegment.Statistics) _statisticsPage?.Deactivate();
-        if (target != StatusSegment.Performance) _performancePage?.Deactivate();
-        _statusSegment = target;
-        RememberStatusSegment(target);
         ActivateStatusSegment(focusContent);
     }
 
@@ -143,9 +139,10 @@ public partial class MainWindow
     private void ActivateStatusSegment(bool focusContent = true)
     {
         StatusSegment segment = CurrentStatusSegment;
-        _statusPage?.ShowSegment(segment);
-        _statusPage?.SetStatisticsAvailable(StatisticsSegmentAvailable);
-        _statusPage?.SetPerformanceAvailable(PerformanceSegmentAvailable);
+        _statusPage?.ShowSegment(segment, DesiredStatusSegment);
+        if (segment != StatusSegment.Statistics) _statisticsPage?.Deactivate();
+        if (segment != StatusSegment.Performance) _performancePage?.Deactivate();
+        SyncStatusSegmentAvailability();
         UpdateSpeedSamplingState(); // the statistics segment claims samples while it is shown, and gives them up when left
         UpdatePerformanceSamplingState(); // the performance segment activates monitoring only while open (or hidden in tray)
         RefreshStatusRates();
@@ -168,6 +165,15 @@ public partial class MainWindow
             ShowStatisticsPage(focusContent: false);
         }
         if (focusContent) FocusStatusSegment();
+    }
+
+    private void SyncStatusSegmentAvailability()
+    {
+        if (_statusPage == null) return;
+        bool changed = _statusPage.EffectiveSegment != CurrentStatusSegment;
+        _statusPage.ApplySegmentAvailability(StatisticsSegmentAvailable, PerformanceSegmentAvailable,
+            recoveryFailed: _session.State == DesktopSessionState.RecoveryFailed);
+        if (changed && _selectedPage == WorkspacePage.Status) ActivateStatusSegment(focusContent: false);
     }
 
     // The content of the shown segment takes the focus: the diagnostics table, or the statistics/performance page's own choice (after
@@ -219,7 +225,7 @@ public partial class MainWindow
     {
         if (_statusPage == null) return null;
         DiagnosticsSnapshot snapshot = DiagnosticsSnapshot.From(view, _session.GetTargetWaitStates());
-        _statusPage.ApplyCounts(snapshot.Active, snapshot.Queued, snapshot.Entries.Count(entry => entry.IsProblem));
+        _statusPage.ApplyCounts(snapshot.Active, snapshot.Queued, DiagnosticsPage.CountPrimaryProblems(snapshot));
         return snapshot;
     }
 

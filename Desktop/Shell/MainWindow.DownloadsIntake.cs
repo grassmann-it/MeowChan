@@ -51,8 +51,6 @@ public partial class MainWindow
         };
         UrlInput.TextChanged += (_, _) => OnUrlInputTextChangedForDisabledSource();
         UrlInput.PastingFromClipboard += OnUrlInputPaste;
-        PauseButton.Click += OnEarlyDownloadsPauseClick;
-        PauseMenuItem.Click += OnEarlyDownloadsPauseClick;
         AdmissionStatusButton.AddHandler(KeyDownEvent, OnAdmissionStatusKeyDown, RoutingStrategies.Tunnel);
         AdmissionStatusButton.GotFocus += (_, _) => StopAdmissionStatusTimeout();
         AdmissionStatusButton.LostFocus += (_, _) =>
@@ -193,9 +191,9 @@ public partial class MainWindow
             }
             return;
         }
-        if (_session.StartupDownloadsWarmstart != null)
+        UrlInput.IsEnabled = CanSelectPage(WorkspacePage.Downloads);
+        if (UrlInput.IsEnabled)
         {
-            UrlInput.IsEnabled = !WorkspaceCommandBusy;
             if (!_draftTipApplied) _addUrlTipBeforeDraft = ToolTip.GetTip(AddUrlButton);
             _draftTipApplied = true;
             ToolTip.SetTip(AddUrlButton, DownloadsEarlyCatalog.T("awaiting"));
@@ -217,7 +215,7 @@ public partial class MainWindow
         if (!canPause) PauseMenuItem.Header = label;
     }
 
-    private async void OnEarlyDownloadsPauseClick(object? sender, RoutedEventArgs e)
+    private async Task PauseDownloadsDuringStartupAsync()
     {
         if (_restoreCompleted || _isClosing || WorkspaceEditorBusy || _session.State != DesktopSessionState.Starting)
             return;

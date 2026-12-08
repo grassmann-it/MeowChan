@@ -53,7 +53,6 @@ public partial class MainWindow
         {
             DesktopSessionState.RecoveryFailed => Texts.T("shell.recoveryFailed"),
             DesktopSessionState.Stopping or DesktopSessionState.Stopped => Texts.T("shell.stopping"),
-            _ when _startupPreviewShown => Texts.T("shell.startupPreview") + " · " + Texts.T("shell.starting"),
             _ when _restoreCompleted => Texts.T("menu.unavailable.restoring"),
             _ => Texts.T("shell.starting")
         };

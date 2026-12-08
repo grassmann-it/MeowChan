@@ -289,25 +289,21 @@ public partial class MainWindow
                 || (state == DesktopSessionState.Ready && (!_restoreCompleted || _sessionRowsApplying)));
         DataGrid grid = ThreadsDataGrid;
         Border panel = StartupPreviewPanel;
-        panel.IsVisible = !_isClosing && (show || _warmstartSelectionLost);
-        if (_warmstartSelectionLost && !show)
+        panel.IsVisible = !_isClosing && _warmstartSelectionLost;
+        if (_warmstartSelectionLost)
         {
             StartupPreviewTitle.Text = DownloadsEarlyCatalog.T("gone");
-            StartupPreviewDetails.Text = string.Empty;
         }
         if (show)
         {
-            StartupPreviewTitle.Text = Texts.T("shell.startupPreview");
-            StartupPreviewDetails.Text = Texts.T("shell.startupPreviewDetails",
-                TimestampText.Detail(preview!.CapturedAtUtc), preview.ThreadCount, preview.BoardCount, preview.Rows.Count);
             if (!ReferenceEquals(_historicSource, preview))
             {
                 _historicSource = preview;
                 foreach (ThreadRow stale in HistoricThreads) stale.Dispose();
                 HistoricThreads.Clear();
                 int index = 0;
-                foreach (StartupPreviewRow cached in preview.Rows.Where(row => !row.IsBoard))
-                    HistoricThreads.Add(ThreadRow.CreateHistorical(cached, index++));
+                foreach (StartupPreviewRow cached in preview!.Rows.Where(row => !row.IsBoard))
+                    HistoricThreads.Add(ThreadRow.CreateHistorical(cached, index++, preview.CapturedAtUtc));
             }
             if (!ReferenceEquals(grid.ItemsSource, HistoricThreads)) grid.ItemsSource = HistoricThreads;
         }

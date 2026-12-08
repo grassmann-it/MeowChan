@@ -22,12 +22,12 @@ internal enum WarmstartMissReason
 /// <see cref="CapturedAtUtc"/> is display-only and never decides trust or freshness.
 /// </summary>
 internal sealed record WarmstartHeader(
-    string Format,
+    int Format,
     string Section,
     int Schema,
     string AppVersion,
-    string ProfileId,
-    string ProfileGeneration,
+    Guid ProfileId,
+    Guid ProfileGeneration,
     string ProfileDirIdentity,
     string SourceRevision,
     DateTimeOffset CapturedAtUtc,

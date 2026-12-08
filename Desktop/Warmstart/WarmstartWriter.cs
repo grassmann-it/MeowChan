@@ -9,6 +9,8 @@ using MeowChan.Persistence;
 namespace MeowChan.Desktop.Warmstart;
 
 /// <summary>Coalesces Ready projections and runs captures and disk work on a worker.</summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001",
+    Justification = "The publication gate never allocates a native wait handle and remains usable while a delayed worker exits after terminal flush.")]
 internal sealed class WarmstartWriter(WarmstartStore store, TimeProvider clock) : IWarmstartWriter
 {
     private static readonly TimeSpan QuietPeriod = TimeSpan.FromSeconds(1);

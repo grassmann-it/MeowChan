@@ -198,14 +198,8 @@ public partial class MainWindow
         {
             if (_gallery != null) CloseGallery(restoreOrigin: false);
             if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
-            if (NavigateWorkspace(WorkspacePage.Sources))
-            {
+            if (NavigateWorkspace(WorkspacePage.Sources, sourcesFilter: SourcesPluginsFilter.AllPlugins))
                 RecordStartupInputAccepted(WorkspacePage.Sources);
-                if (_sourcesPage is { } sources)
-                    OpenActions.Start(() => sources.ActivateAsync(SourcesPluginsFilter.AllPlugins), "navigation.plugins");
-                else
-                    _pendingSourcesFilter = SourcesPluginsFilter.AllPlugins;
-            }
             return;
         }
         if (node.CommandId != null && MainPageOrder.StatusSegmentCommandIds.Contains(node.CommandId)

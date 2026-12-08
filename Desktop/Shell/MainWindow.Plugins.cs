@@ -58,6 +58,11 @@ public partial class MainWindow
         _pluginsPage.OpenBooruAccount = OpenBooruAccount;
         _sourcesPage.GetSourceSiteEnabled = _session.GetSourceSiteEnabled;
         _sourcesPage.SetSourceSiteEnabled = _session.SetSourceSiteEnabledAsync;
+        _pluginsPage.CatalogChanged += (_, _) =>
+        {
+            if (_session.PluginsReady && _pluginsPage?.HasPluginInventory == true)
+                StartupTimingRegistry.Current?.MarkNamed("plugins-list-bound");
+        };
         if (CreatePluginManagementServices() is { } services) _pluginsPage.Attach(services);
     }
     internal Func<IReadOnlyList<BooruAccountManagement>>? BooruAccountsForTests { get; set; }
@@ -89,8 +94,8 @@ public partial class MainWindow
     private PluginManagementServices? CreatePluginManagementServices()
     {
         if (_session.Plugins is not { } plugins) return null;
-        return new PluginManagementServices(plugins.ProfileStore, plugins.CompilationService, plugins.Inventory,
-            plugins.PluginDirectory, plugins.DescribeTestAsync, plugins.StartTestWorkerAsync, PluginProbe.ReadAsync)
+        return new PluginManagementServices(plugins.ManagementProfileStore, plugins.ManagementCompilationService, plugins.Inventory,
+            plugins.PluginDirectory, plugins.DescribeForManagementAsync, plugins.StartTestWorkerAsync, PluginProbe.ReadAsync)
         {
             Marketplace = DesktopFeatureFlags.MarketplaceEnabled ? plugins.Marketplace : null,
             LocalTaggerModels = DesktopFeatureFlags.LocalTaggerEnabled ? plugins.LocalTaggerModels : null,
@@ -102,7 +107,7 @@ public partial class MainWindow
             SetPluginEnabledAsync = plugins.SetPluginEnabledAsync,
             SetSourceEnabledAsync = _session.SetSourceEnabledAtRevisionAsync,
             GetSourceSiteEnabled = _session.GetSourceSiteEnabled,
-            GetRuleScopes = () => _session.MediaRules.Rules.Select(rule => rule.Scope).ToArray()
+            GetRuleScopes = () => _session.TryGetConfirmedMediaRules()?.Rules.Select(rule => rule.Scope).ToArray() ?? []
         };
     }
 

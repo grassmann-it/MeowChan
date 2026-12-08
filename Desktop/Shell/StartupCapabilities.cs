@@ -9,7 +9,9 @@ internal sealed record StartupCapabilities(
     bool RulesReadable,
     bool PluginsReady,
     bool SessionReady,
-    bool RecoveryFailed)
+    bool RecoveryFailed,
+    bool ChanSourcesRead = false,
+    bool RulesReadFailed = false)
 {
     internal static readonly StartupCapabilities Initial = new(false, false, false, false, false);
 }

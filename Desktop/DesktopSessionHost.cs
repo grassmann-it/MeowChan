@@ -1174,7 +1174,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         await CaptureProjectionAsync().ConfigureAwait(false);
     }
 
-    internal IReadOnlyList<ProviderDescriptor> GetProviderDescriptors() => Projection.Providers;
+    internal IReadOnlyList<ProviderDescriptor> GetProviderDescriptors() => GetEarlyOrLiveProviderDescriptors();
     internal IReadOnlyList<DownloadTargetWaitState> GetTargetWaitStates() => Projection.TargetWaitStates;
     internal Task CheckTargetsAsync(CancellationToken cancellationToken = default)
         => RunControlAsync("check-targets", "all", () => _downloadQueue.CheckTargetsAsync(cancellationToken));
@@ -1264,7 +1264,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             {
                 CaptureStartupPreviewCheckpoint();
                 plan = BeginFinalWriteShutdown(Task.WhenAll(_startTask ?? Task.CompletedTask,
-                    _downloadsWarmstartRead, CloseStartupPauseAdmissionAsync()));
+                    _downloadsWarmstartRead, WaitForEarlyLocalReadsAsync(), CloseStartupPauseAdmissionAsync()));
                 _state = DesktopSessionState.Stopping;
                 _acceptedDrain = CloseInteractiveAdmission();
                 _registry.CloseProducerIngress();

@@ -276,10 +276,7 @@
                        AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1" />
             <StackPanel x:Name="DownloadsIntakeSection" Spacing="{StaticResource Workspace.Space.8}">
                 <Border x:Name="StartupPreviewPanel" Classes="workspace-section" Padding="12,8" IsVisible="False">
-                    <StackPanel Spacing="{StaticResource Workspace.Space.2}">
-                        <TextBlock x:Name="StartupPreviewTitle" FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <TextBlock x:Name="StartupPreviewDetails" Classes="workspace-meta" TextWrapping="Wrap" />
-                    </StackPanel>
+                    <TextBlock x:Name="StartupPreviewTitle" Classes="workspace-meta" TextWrapping="Wrap" />
                 </Border>
                 <Grid x:Name="DownloadsIntake" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                     <TextBox x:Name="UrlInput" AutomationProperties.AutomationId="UrlInput" AcceptsReturn="True" TextWrapping="NoWrap"

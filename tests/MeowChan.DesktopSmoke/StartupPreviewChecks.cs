@@ -187,12 +187,12 @@ internal static class StartupPreviewChecks
         StartupPreviewObservedStore store, string capture)
     {
         await barrier.Entered.Task.WaitAsync(Deadline);
-        await Program.WaitUntilAsync(() => Control<Border>(window, "StartupPreviewPanel").IsEffectivelyVisible);
+        await Program.WaitUntilAsync(() => window.HistoricThreads.Count == 1);
         Require(window.IsVisible && window.SessionHost.State == DesktopSessionState.Starting, "Preview accidentally marked session Ready or has no native shell.");
         Require(store.Loads == 0 && !window.SessionHost.StartAsync().IsCompleted, "Authoritative restore passed the held preview boundary.");
         AssertCommandControlsClosed(window);
         AssertEmptyAuthority(window);
-        Require(Control<TextBlock>(window, "StartupPreviewTitle").Text == Texts.T("shell.startupPreview"), "Unverified label missing.");
+        Require(!Control<Border>(window, "StartupPreviewPanel").IsEffectivelyVisible, "A legacy preview showed the previous-session banner.");
         byte[] originalCache = File.ReadAllBytes(CachePath(window.SessionHost.ProfileDirectory));
         // The cached session now fills the NORMAL Downloads table (same columns/layout), marked as last known.
         DataGrid grid = Control<DataGrid>(window, "ThreadsDataGrid");
@@ -223,7 +223,7 @@ internal static class StartupPreviewChecks
         AssertCommandControlsClosed(window);
         Require(originalCache.SequenceEqual(File.ReadAllBytes(CachePath(window.SessionHost.ProfileDirectory))),
             "Held startup/selection/rejected commands rewrote the preview cache.");
-        Require(Control<Border>(window, "StartupPreviewPanel").IsEffectivelyVisible, "Held preview disappeared.");
+        Require(window.HistoricThreads.Count == 1, "Held preview disappeared.");
         Program.CaptureWindow(window, "smoke-startup-cached-" + capture + ".png");
         Console.WriteLine("SMOKE startup held " + capture + ": native template/counts visible, three background dispatcher pulses, store loads=0, command rejection and empty authority.");
     }
@@ -485,7 +485,8 @@ internal static class StartupPreviewChecks
 
     private static void AssertCommandControlsClosed(MainWindow window)
         => Require(!Control<Button>(window, "AddUrlButton").IsEnabled && !Control<Button>(window, "PauseButton").IsEnabled
-            && !Control<TextBox>(window, "UrlInput").IsEnabled, "Non-Ready preview enabled actions/input.");
+            && Control<TextBox>(window, "UrlInput").IsEnabled == (window.SessionHost.State == DesktopSessionState.Starting),
+            "Only a URL draft should be editable in an already-paused startup.");
 
     private static void AssertEmptyAuthority(MainWindow window)
         => Require(window.UrlList.Count == 0 && window.BoardsList.Count == 0

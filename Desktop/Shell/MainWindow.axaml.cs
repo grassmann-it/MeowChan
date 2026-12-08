@@ -128,6 +128,7 @@ public partial class MainWindow : Window
             _session.StartupPreviewChanged += OnStartupPreviewChanged;
             _session.CatalogReadableChanged += OnCatalogReadableChanged;
             _session.PluginsReadyChanged += OnPluginsReadyChanged;
+            _session.RulesReadableChanged += OnRulesReadableChanged;
             Closed += OnMainWindowPluginsReadyDetach;
             DataContext = this;
             Activated += OnGalleryActivationChanged;
@@ -203,6 +204,7 @@ public partial class MainWindow : Window
                 _session.StartupPreviewChanged -= OnStartupPreviewChanged;
                 _session.CatalogReadableChanged -= OnCatalogReadableChanged;
                 _session.PluginsReadyChanged -= OnPluginsReadyChanged;
+                _session.RulesReadableChanged -= OnRulesReadableChanged;
                 Closed -= OnMainWindowPluginsReadyDetach;
                 DisposeWorkspace();
                 DisposeWorkspacePages();
@@ -364,12 +366,19 @@ public partial class MainWindow : Window
         if (_isClosing) return;
         SyncBooruNavigation();
         UpdateInteractionState();
-        if (_selectedPage == WorkspacePage.Rules && _rulesPage is { } rules)
-            OpenActions.Start(rules.RefreshPluginFiltersAsync, "rules.plugins.refresh");
+        RefreshStartupVerificationIndicator();
     });
 
-    private void OnMainWindowPluginsReadyDetach(object? sender, EventArgs args) =>
+    private void OnRulesReadableChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_isClosing) UpdateInteractionState();
+    });
+
+    private void OnMainWindowPluginsReadyDetach(object? sender, EventArgs args)
+    {
         _session.PluginsReadyChanged -= OnPluginsReadyChanged;
+        _session.RulesReadableChanged -= OnRulesReadableChanged;
+    }
 
     private bool HasBlockingProfileDecision =>
         _profileDialog != null
@@ -390,11 +399,13 @@ public partial class MainWindow : Window
 
     internal StartupCapabilities CurrentStartupCapabilities => new(
         CatalogReadable: _session.CatalogReadable,
-        RulesReadable: _session.CatalogReadable,
+        RulesReadable: _session.RulesReadable,
         PluginsReady: _session.PluginsReady,
         SessionReady: _restoreCompleted,
         RecoveryFailed: _session.State == DesktopSessionState.RecoveryFailed
-            || _session.Projection.View.State == DesktopSessionState.RecoveryFailed);
+            || _session.Projection.View.State == DesktopSessionState.RecoveryFailed,
+        ChanSourcesRead: _session.ChanSourcesEarlyReadable || _session.EarlyChanSourcesUnreadable,
+        RulesReadFailed: _session.RulesLoadFailed);
 
     private bool CanSelectPage(WorkspacePage page) =>
         StartupPageAdmission.CanSelectPage(page, CurrentShellNavigationContext);
@@ -422,9 +433,8 @@ public partial class MainWindow : Window
         ForwardStartupCapabilitiesTo(_mediaPage, capabilities);
         ForwardStartupCapabilitiesTo(_taggingPage, capabilities);
         ForwardStartupCapabilitiesTo(_booruPage, capabilities);
-        ForwardStartupCapabilitiesTo(_rulesPage, capabilities);
-        ForwardStartupCapabilitiesTo(_sourcesPage, capabilities);
-        ForwardStartupCapabilitiesTo(_pluginsPage, capabilities);
+        SyncEarlyRulesReadiness(capabilities);
+        SyncEarlySourcesReadiness(capabilities);
         ForwardStartupCapabilitiesTo(_statusPage, capabilities);
         ForwardStartupCapabilitiesTo(_diagnosticsPage, capabilities);
         ForwardStartupCapabilitiesTo(_settingsEditor, capabilities);
@@ -462,18 +472,17 @@ public partial class MainWindow : Window
         RefreshTray();
         if (_postBookmarksMenu != null) _postBookmarksMenu.IsEnabled = navigationReady;
 
-        if (_settingsEditor != null) _settingsEditor.IsAvailable = ready;
-        if (_rulesPage != null) _rulesPage.IsAvailable = ready;
+        SyncEarlySettingsReadiness();
         if (_archivePage != null)
         {
             _archivePage.IsAvailable = ready;
             _archivePage.IsReadable = !_isClosing && _session.CatalogReadable;
         }
         AddUrlButton.IsEnabled = ready && !_importing;
+        UrlInput.IsEnabled = ready;
         UpdateIntakeSettingsAvailability();
         ThreadsEmptyImportButton.IsEnabled = ready && !_importing;
         BoardsEmptyImportButton.IsEnabled = ready && !_importing;
-        UrlInput.IsEnabled = ready;
         SettingsMenuItem.IsEnabled = canSettings;
         DownloadsNavigationButton.IsEnabled = canDownloads;
         SettingsNavigationButton.IsEnabled = canSettings;
@@ -499,8 +508,7 @@ public partial class MainWindow : Window
         TitleBarActiveDownloads.IsEnabled = TitleBarStorageProgress.IsEnabled = canDownloads;
         SetMoreMenuItemEnabled("nav.status", canStatus);
         ToolsNavigationButton.IsEnabled = HasSelectableMoreMenuItem();
-        _statusPage?.SetStatisticsAvailable(StatisticsSegmentAvailable);
-        _statusPage?.SetPerformanceAvailable(PerformanceSegmentAvailable);
+        SyncStatusSegmentAvailability();
         if (_clipboardMenuItem != null)
         {
             _clipboardMenuItem.IsEnabled = navigationReady && !_importing;
@@ -1210,7 +1218,8 @@ public partial class MainWindow : Window
         {
             string header = TrayMenuModel.PauseHeader(paused, CommandCatalog.ShortcutDisplay("session.pause"));
             if (!Equals(pause.Header, header)) pause.Header = header;
-            bool enabled = TrayMenuModel.PauseEnabled(_restoreCompleted, WorkspaceEditorBusy, _session.Projection.IsPauseTransitioning);
+            bool enabled = TrayMenuModel.PauseEnabled(_restoreCompleted, WorkspaceEditorBusy, _session.Projection.IsPauseTransitioning)
+                || (!WorkspaceEditorBusy && _session.CanPauseBeforeReady);
             if (pause.IsEnabled != enabled) pause.IsEnabled = enabled;
             if (_trayPauseIconPaused != paused)
             {
@@ -1588,6 +1597,11 @@ public partial class MainWindow : Window
 
     private async void OnPauseClick(object? sender, RoutedEventArgs e)
     {
+        if (_session.State == DesktopSessionState.Starting)
+        {
+            await PauseDownloadsDuringStartupAsync();
+            return;
+        }
         if (!_restoreCompleted || WorkspaceEditorBusy || _session.Projection.IsPauseTransitioning) return;
         _applyingPreferences = true;
         try { UpdateInteractionState(); await _session.SetPausedAsync(!_session.Projection.IsPaused); }

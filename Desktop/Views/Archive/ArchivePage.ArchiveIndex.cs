@@ -1,6 +1,7 @@
 using System.Linq;
 using Avalonia.Controls;
 using MeowChan.Archive;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Diagnostics;
 using MeowChan.Gallery;
