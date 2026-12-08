@@ -270,7 +270,7 @@ public sealed partial class TaggingPage
         if (names.Count > StampPreviewCount)
             _stampPreview.Children.Add(new TextBlock { Text = "+" + (names.Count - StampPreviewCount).ToString(Texts.Culture), VerticalAlignment = VerticalAlignment.Center });
 
-        _header.InvalidateMeasure();
+        _header.InvalidateMetrics();
         _stampChips.Children.Clear();
         foreach (string name in names) _stampChips.Children.Add(StampChip(name));
         _stampChips.IsVisible = names.Count > 0;

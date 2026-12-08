@@ -78,6 +78,6 @@ public sealed partial class TaggingPage
         WorkViewGate.Apply(_stampButton, _workView);
         UpdateStampPinState();
         UpdateSelectionBar();
-        _header.InvalidateMeasure();
+        _header.InvalidateProjection();
     }
 }

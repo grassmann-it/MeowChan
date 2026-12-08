@@ -159,7 +159,7 @@ public sealed partial class TaggingPage
         DescribeView(GridViewAction, grid, Texts.T("tagging.page.view.grid.hint"));
         SetHeaderContent(ListViewAction, "list", list);
         SetHeaderContent(GridViewAction, "grid", grid);
-        _header.InvalidateMeasure();
+        _header.InvalidateProjection();
         AutomationProperties.SetName(_grid, Texts.T("tagging.page.listName"));
     }
 

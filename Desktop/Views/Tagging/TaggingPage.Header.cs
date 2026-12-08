@@ -21,8 +21,14 @@ public sealed partial class TaggingPage
 {
     private static readonly Thickness HeaderLabelPadding = new(8, 4);
     private static readonly Thickness HeaderIconPadding = new(0, 4);
+    private bool _headerMetricsValid;
+    private double _startNaturalWidth, _progressTextNaturalWidth, _helpNaturalWidth, _panelSlotNaturalWidth,
+        _selectionEndNaturalWidth, _groupNaturalWidth, _filterNaturalWidth;
+    private (double Count, double Label, double Preview) _stampNaturalWidths;
     private Button[] QueueActions { get; }
     private Button[] SelectionActions { get; }
+
+    private void InvalidateHeaderMetrics() => _headerMetricsValid = false;
     internal bool SelectionStampOnBar => _selectionStampOffered && IsInline(_header.Plan?.SelectionInline ?? 0, 2);
     internal int QueueOverflowCount => System.Numerics.BitOperations.PopCount((uint)(_header.Plan?.QueueMenu ?? 0));
     internal bool IsQueueOverflowed(Button action) => IsInline(_header.Plan?.QueueMenu ?? 0, Array.IndexOf(QueueActions, action));
@@ -52,6 +58,12 @@ public sealed partial class TaggingPage
             button.VerticalAlignment = VerticalAlignment.Center;
         }
         _help.MinWidth = WorkspaceMetrics.InputHeight + WorkspaceMetrics.ChevronCompact;
+        _viewSwitch.TabIndex = 0;
+        ListViewAction.TabIndex = 0;
+        GridViewAction.TabIndex = 1;
+        _columnsButton.TabIndex = 2;
+        _panelSlot.TabIndex = 3;
+        _panelToggle.TabIndex = 3;
         KeyboardNavigation.SetTabNavigation(_header, KeyboardNavigationMode.Local);
     }
 
@@ -67,8 +79,10 @@ public sealed partial class TaggingPage
     private static void SetHeaderLabel(Button button, bool show)
     {
         if (button.Content is not IconLabel content) return;
+        Thickness padding = show ? HeaderLabelPadding : HeaderIconPadding;
+        if (content.ShowLabel == show && button.Padding == padding) return;
         content.ShowLabel = show;
-        button.Padding = show ? HeaderLabelPadding : HeaderIconPadding;
+        button.Padding = padding;
     }
 
     private static void SetHeaderContent(Button button, string icon, string label, bool opensMenu = false)
@@ -101,15 +115,27 @@ public sealed partial class TaggingPage
     private static double GroupWidth(double first, double second, double gap = WorkspaceMetrics.Space8) =>
         first + second + (first > 0 && second > 0 ? gap : 0);
 
+    private double NaturalWidth(Control control, ref double cached)
+    {
+        if (!control.IsVisible) return 0;
+        if (_headerMetricsValid && cached > 0 && control.IsMeasureValid) return cached;
+        control.Measure(Size.Infinity);
+        cached = control.DesiredSize.Width;
+        return cached;
+    }
+
     private TaggingHeaderMetrics ReadHeaderMetrics()
     {
-        _start.Measure(Size.Infinity);
-        _progressText.Measure(Size.Infinity);
-        _help.Measure(Size.Infinity);
-        _panelSlot.Measure(Size.Infinity);
-        _selectionEnd.Measure(Size.Infinity);
-        _group.Measure(Size.Infinity);
-        _filter.Measure(Size.Infinity);
+        double startWidth = NaturalWidth(_start, ref _startNaturalWidth);
+        double progressTextWidth = NaturalWidth(_progressText, ref _progressTextNaturalWidth);
+        double helpWidth = NaturalWidth(_help, ref _helpNaturalWidth);
+        double panelSlotWidth = NaturalWidth(_panelSlot, ref _panelSlotNaturalWidth);
+        double selectionEndWidth = NaturalWidth(_selectionEnd, ref _selectionEndNaturalWidth);
+        double groupWidth = NaturalWidth(_group, ref _groupNaturalWidth);
+        double filterWidth = NaturalWidth(_filter, ref _filterNaturalWidth);
+        if (!_headerMetricsValid || _stampNaturalWidths.Label <= 0)
+            _stampNaturalWidths = (StampWidth(TaggingStampTier.Count), StampWidth(TaggingStampTier.Label), StampWidth(TaggingStampTier.Preview));
+        _headerMetricsValid = true;
         TaggingHeaderWidths add = HeaderButtonWidths(_add);
         ToolbarLayout addLayout = ToolbarCustomization.Current.For(_addAndHelp.Name!);
         if (addLayout.LabelFor(WorkViewElement.GetId(_add)) == ToolbarItemLabel.Icon) add = add with { Text = add.Icon };
@@ -117,18 +143,18 @@ public sealed partial class TaggingPage
         TaggingHeaderWidths list = HeaderButtonWidths(ListViewAction), grid = HeaderButtonWidths(GridViewAction);
         TaggingHeaderWidths columns = _columnsButton.IsVisible ? HeaderButtonWidths(_columnsButton) : default;
         double overlap = LayoutHelper.RoundLayoutValue(ListViewAction.BorderThickness.Right, LayoutHelper.GetLayoutScale(_viewSwitch));
-        double EndWidth(double view, double column) => GroupWidth(GroupWidth(view - overlap, column), _panelSlot.DesiredSize.Width);
+        double EndWidth(double view, double column) => GroupWidth(GroupWidth(view - overlap, column), panelSlotWidth);
         double filterMinimum = TaggingHeaderSettings.GroupMinWidth + WorkspaceMetrics.Space8 + TaggingHeaderSettings.FilterMinWidth;
-        double filterPreferred = Math.Max(TaggingHeaderSettings.GroupMinWidth, _group.DesiredSize.Width) + WorkspaceMetrics.Space8
-            + Math.Max(TaggingHeaderSettings.FilterMinWidth, _filter.DesiredSize.Width);
+        double filterPreferred = Math.Max(TaggingHeaderSettings.GroupMinWidth, groupWidth) + WorkspaceMetrics.Space8
+            + Math.Max(TaggingHeaderSettings.FilterMinWidth, filterWidth);
         Thickness selectionPadding = _selectionBar.Padding, selectionBorder = _selectionBar.BorderThickness;
-        double selectionEnd = _selectionEnd.DesiredSize.Width + selectionPadding.Left + selectionPadding.Right
+        double selectionEnd = selectionEndWidth + selectionPadding.Left + selectionPadding.Right
             + selectionBorder.Left + selectionBorder.Right;
         int openQueueMenu = OpenSelectionMenu != null ? _header.Plan?.QueueMenu ?? 0 : 0;
         int openSelectionMenu = OpenSelectionMenu != null && _selectionBar.IsVisible ? _header.Plan?.SelectionMenu ?? 0 : 0;
-        return new(_start.DesiredSize.Width, _progressText.DesiredSize.Width + WorkspaceMetrics.Space4, WorkspaceMetrics.Space8,
-            _progress.IsVisible, new(GroupWidth(add.Icon, _help.DesiredSize.Width), GroupWidth(add.Text, _help.DesiredSize.Width)),
-            new(StampWidth(TaggingStampTier.Count), StampWidth(TaggingStampTier.Label)), StampWidth(TaggingStampTier.Preview),
+        return new(startWidth, progressTextWidth + WorkspaceMetrics.Space4, WorkspaceMetrics.Space8,
+            _progress.IsVisible, new(GroupWidth(add.Icon, helpWidth), GroupWidth(add.Text, helpWidth)),
+            new(_stampNaturalWidths.Count, _stampNaturalWidths.Label), _stampNaturalWidths.Preview,
             new(filterMinimum, filterPreferred), new(EndWidth(list.Icon + grid.Icon, columns.Icon), EndWidth(list.Text + grid.Text, columns.Text)),
             selectionEnd, WorkspaceMetrics.InputHeight,
             QueueActions.Select((button, index) => ReadAction(button, _actions.Name!, !ActionToolBar.GetOmitted(button),
@@ -168,11 +194,12 @@ public sealed partial class TaggingPage
         if (OpenSelectionMenu is { IsOpen: true } && _openHeaderMenuOverflow != CurrentHeaderMenuOverflow())
             SyncOpenHeaderMenu();
 
-        foreach (var (group, index) in plan.Placements.Select((slot, index) => (slot.Group, index)))
-        {
-            int tab = 16 * index;
-            foreach (Control control in HeaderTabStops(group)) control.TabIndex = tab++;
-        }
+        int[] order = new int[_header.Children.Count];
+        Array.Fill(order, int.MaxValue);
+        for (int i = 0; i < plan.Placements.Length; i++)
+            order[(int)plan.Placements[i].Group] = 16 * i;
+        for (int i = 0; i < _header.Children.Count; i++)
+            if (_header.Children[i].TabIndex != order[i]) _header.Children[i].TabIndex = order[i];
         if (focusedHeader && focused?.IsEffectivelyVisible == false)
         {
             if (!_selMore.IsEffectivelyVisible || !_selMore.Focus()) FocusContent();
@@ -183,23 +210,11 @@ public sealed partial class TaggingPage
     {
         for (int i = 0; i < buttons.Length; i++)
         {
-            if (IsInline(shown, i)) SetHeaderLabel(buttons[i], IsInline(labelled, i));
-            buttons[i].IsVisible = IsInline(shown, i);
+            bool visible = IsInline(shown, i);
+            if (visible) SetHeaderLabel(buttons[i], IsInline(labelled, i));
+            if (buttons[i].IsVisible != visible) buttons[i].IsVisible = visible;
         }
     }
-
-    private IEnumerable<Control> HeaderTabStops(TaggingHeaderGroup group) => group switch
-    {
-        TaggingHeaderGroup.Walk => [_start],
-        TaggingHeaderGroup.AddAndHelp => _addAndHelp.Children,
-        TaggingHeaderGroup.Stamp => [_stampButton],
-        TaggingHeaderGroup.Filters => [_group, _filter],
-        TaggingHeaderGroup.Queue => _actions.Children.Where(control => control.IsVisible),
-        TaggingHeaderGroup.Selection => [..SelectionActions.Where(control => control.IsVisible), _selClear],
-        TaggingHeaderGroup.End => [ListViewAction, GridViewAction, _columnsButton, _panelToggle],
-        TaggingHeaderGroup.More => [_selMore],
-        _ => throw new ArgumentOutOfRangeException(nameof(group)),
-    };
 
     private void DescribeHeaderMore()
     {

@@ -178,7 +178,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             TaggingHeaderSettings.GroupMinWidth, TaggingHeaderSettings.FilterMinWidth) { Name = "TaggingResultFilters" };
         filters.Initialize();
         return new TaggingHeader([walk, _addAndHelp, BuildStamp(), filters, _actions, BuildSelectionBar(), _listPresentation, _selMore],
-            ReadHeaderMetrics, ProjectHeader) { Name = "TaggingHeader" };
+            ReadHeaderMetrics, ProjectHeader, InvalidateHeaderMetrics) { Name = "TaggingHeader" };
     }
 
     private long _focusWalkInputRevision;
@@ -577,7 +577,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         string filter = TaggingQueueView.FilterText(Filter);
         ToolTip.SetTip(_filter, filter);
         AutomationProperties.SetHelpText(_filter, filter);
-        _header.InvalidateMeasure();
+        _header.InvalidateMetrics();
         bool empty = _rows.Count == 0;
         _emptyState.IsVisible = empty && _queueWork.Loaded && _queueWork.ErrorText == null;
         _list.IsVisible = !empty && _viewMode == TaggingViewMode.List;
@@ -652,6 +652,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             return tip;
         }, keyContext: "tagging", wrapLabel: true);
         if (_start.Content is IconLabel startLabel) startLabel.Label.TextTrimming = TextTrimming.None;
+        _header.InvalidateMetrics();
     }
 
     private void ShowStatus(string? text)

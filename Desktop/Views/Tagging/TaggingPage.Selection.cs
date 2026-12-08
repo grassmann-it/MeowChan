@@ -337,7 +337,7 @@ public sealed partial class TaggingPage
         WorkViewGate.Apply(_selectionBar, _workView, stateVisible: hasSelection);
         _selClear.IsEnabled = hasSelection;
         if (hadFocus && !hasSelection) FocusContent();
-        _header.InvalidateMeasure();
+        _header.InvalidateProjection();
     }
 
     private void UpdateSelectionStampAction(TaggingCommandContext context)

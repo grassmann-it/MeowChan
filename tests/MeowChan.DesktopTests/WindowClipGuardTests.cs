@@ -319,13 +319,55 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 {
                     BooruReviewTestPlatform.Resize(window, viewport);
                     RenderToolbar(tagging.Header, viewport);
+                    Assert.False(tagging.Header.HasPendingProjection);
+                    int settledProjections = tagging.Header.ProjectionCount;
                     var first = ReadProjection(tagging.Header);
                     RenderToolbar(tagging.Header, viewport);
+                    Assert.False(tagging.Header.HasPendingProjection);
+                    Assert.Equal(settledProjections, tagging.Header.ProjectionCount);
                     var next = ReadProjection(tagging.Header);
                     Assert.Equal(first.Placements, next.Placements);
                     Assert.Equal(first.Labels, next.Labels);
                     Assert.Equal(first.Controls, next.Controls);
                 }
+                BooruReviewTestPlatform.Resize(window, 1600);
+                tagging.RestorePanelEnabled(true);
+                RenderToolbar(tagging.Header, 1600);
+                GridSplitter handle = tagging.GetVisualDescendants().OfType<GridSplitter>()
+                    .Single(control => control.Name == "TaggingPanelHandle");
+                Assert.True(handle.IsEffectivelyVisible);
+                Point dragStart = handle.TranslatePoint(new Rect(handle.Bounds.Size).Center, window)!.Value;
+                TaggingHeaderProjection previousProjection = tagging.Header.Plan!.Projection;
+                int sameProjectionSteps = 0;
+                window.MouseDown(dragStart, MouseButton.Left);
+                foreach (double dx in new[] { -6d, -12, -18, -32, -80, -160, -240, -360, -240, -80, -18, 0 })
+                {
+                    int projectionsBefore = tagging.Header.ProjectionCount;
+                    window.MouseMove(new Point(dragStart.X + dx, dragStart.Y), RawInputModifiers.LeftMouseButton);
+                    Layout(window);
+                    Assert.False(tagging.Header.HasPendingProjection);
+                    TaggingHeaderProjection currentProjection = tagging.Header.Plan!.Projection;
+                    if (currentProjection == previousProjection)
+                    {
+                        sameProjectionSteps++;
+                        Assert.Equal(projectionsBefore, tagging.Header.ProjectionCount);
+                    }
+                    else
+                    {
+                        Assert.Equal(projectionsBefore + 1, tagging.Header.ProjectionCount);
+                        previousProjection = currentProjection;
+                    }
+                }
+                window.MouseUp(dragStart, MouseButton.Left);
+                Layout(window);
+                Assert.True(sameProjectionSteps > 0, "Expected splitter drag steps without redundant header projections.");
+                Assert.False(tagging.Header.HasPendingProjection);
+                int settledAfterDrag = tagging.Header.ProjectionCount;
+                var afterDrag = ReadProjection(tagging.Header);
+                Layout(window);
+                Assert.False(tagging.Header.HasPendingProjection);
+                Assert.Equal(settledAfterDrag, tagging.Header.ProjectionCount);
+                Assert.Equal(afterDrag.Placements, ReadProjection(tagging.Header).Placements);
                 BooruReviewTestPlatform.Resize(window, width);
 
                 await window.OpenGalleryAsync(thread.Summary.Id).WaitAsync(Deadline);

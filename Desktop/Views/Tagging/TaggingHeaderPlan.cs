@@ -16,11 +16,24 @@ internal sealed record TaggingHeaderMetrics(double Start, double Counter, double
     TaggingHeaderWidths Stamp, double StampPreview, TaggingHeaderWidths Filters, TaggingHeaderWidths End,
     double SelectionEnd, double More, TaggingHeaderAction[] Queue, TaggingHeaderAction[] Selection, bool HasSelection, bool HasSelectionMenu);
 
+internal readonly record struct TaggingHeaderProjection(bool AddLabel, TaggingStampTier StampTier, bool ViewLabels,
+    int QueueInline, int QueueLabels, int SelectionInline, int SelectionLabels, int QueueMenu, int SelectionMenu, uint GroupOrder);
+
 internal sealed record TaggingHeaderPlan(TaggingHeaderKind Kind, bool AddLabel, TaggingStampTier StampTier, bool ViewLabels,
     int QueueInline, int QueueLabels, int SelectionInline, int SelectionLabels, int QueueMenu, int SelectionMenu,
     double Track, TaggingHeaderPlan.TaggingHeaderPlacement[] Placements)
 {
     internal readonly record struct TaggingHeaderPlacement(TaggingHeaderGroup Group, int Row, double Left, double Width);
+
+    internal TaggingHeaderProjection Projection => new(AddLabel, StampTier, ViewLabels,
+        QueueInline, QueueLabels, SelectionInline, SelectionLabels, QueueMenu, SelectionMenu, GroupOrderKey());
+
+    private uint GroupOrderKey()
+    {
+        uint order = 0;
+        foreach (TaggingHeaderPlacement slot in Placements) order = (order << 4) | ((uint)slot.Group + 1);
+        return order;
+    }
 
     internal static TaggingHeaderPlan Resolve(TaggingHeaderMetrics sizes, double width, TaggingHeaderPlan? previous)
     {

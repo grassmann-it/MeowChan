@@ -19,18 +19,22 @@ internal sealed class TaggingHeader : Panel, ILabelFitHost
     internal const double LineSpacing = WorkspaceMetrics.Space8;
     private readonly Func<TaggingHeaderMetrics> _readMetrics;
     private readonly Action<TaggingHeaderPlan> _project;
+    private readonly Action? _invalidateMetrics;
     private TaggingHeaderPlan? _pending;
+    private TaggingHeaderProjection? _applied;
     private bool _projectionPosted;
     private TopLevel? _scaleOwner;
     private (Control Child, Rect Bounds)[] _bounds = [];
 
-    internal TaggingHeader(Control[] groups, Func<TaggingHeaderMetrics> readMetrics, Action<TaggingHeaderPlan> project)
+    internal TaggingHeader(Control[] groups, Func<TaggingHeaderMetrics> readMetrics, Action<TaggingHeaderPlan> project,
+        Action? invalidateMetrics = null)
     {
         _readMetrics = readMetrics;
         _project = project;
+        _invalidateMetrics = invalidateMetrics;
         Children.AddRange(groups);
-        ActualThemeVariantChanged += (_, _) => InvalidateMeasure();
-        ThemeRuntime.FollowApplied(this, InvalidateMeasure);
+        ActualThemeVariantChanged += (_, _) => InvalidateMetrics();
+        ThemeRuntime.FollowApplied(this, InvalidateMetrics);
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -38,7 +42,7 @@ internal sealed class TaggingHeader : Panel, ILabelFitHost
         base.OnAttachedToVisualTree(e);
         _scaleOwner = TopLevel.GetTopLevel(this);
         if (_scaleOwner != null) _scaleOwner.ScalingChanged += OnScalingChanged;
-        InvalidateMeasure();
+        InvalidateMetrics();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -48,18 +52,41 @@ internal sealed class TaggingHeader : Panel, ILabelFitHost
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void OnScalingChanged(object? sender, EventArgs e) => InvalidateMeasure();
+    private void OnScalingChanged(object? sender, EventArgs e) => InvalidateMetrics();
 
     internal TaggingHeaderPlan? Plan { get; private set; }
+    internal int ProjectionCount { get; private set; }
+    internal bool HasPendingProjection => _projectionPosted;
+
+    internal void InvalidateMetrics()
+    {
+        _invalidateMetrics?.Invoke();
+        InvalidateMeasure();
+    }
+
+    internal void InvalidateProjection()
+    {
+        _applied = null;
+        InvalidateMetrics();
+    }
 
     protected override Size MeasureOverride(Size availableSize)
     {
         TaggingHeaderPlan plan = TaggingHeaderPlan.Resolve(_readMetrics(), availableSize.Width, _pending ?? Plan);
-        _pending = plan;
-        if (!_projectionPosted)
+        TaggingHeaderProjection projection = plan.Projection;
+        if (_applied != projection)
         {
-            _projectionPosted = true;
-            Dispatcher.UIThread.Post(Project, DispatcherPriority.Loaded);
+            _pending = plan;
+            if (!_projectionPosted)
+            {
+                _projectionPosted = true;
+                Dispatcher.UIThread.Post(Project, DispatcherPriority.Loaded);
+            }
+        }
+        else
+        {
+            _pending = null;
+            Plan = plan;
         }
 
         foreach (var slot in plan.Placements)
@@ -88,7 +115,15 @@ internal sealed class TaggingHeader : Panel, ILabelFitHost
         _projectionPosted = false;
         if (_pending is not { } plan) return;
         _pending = null;
+        TaggingHeaderProjection projection = plan.Projection;
+        if (_applied == projection)
+        {
+            Plan = plan;
+            return;
+        }
+        _applied = projection;
         Plan = plan;
+        ProjectionCount++;
         _project(plan);
     }
 
