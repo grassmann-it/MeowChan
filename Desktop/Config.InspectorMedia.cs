@@ -84,15 +84,17 @@ public partial class Config
         set => _inspectorPostLimit = Math.Clamp(value, InspectorPostLimitMinimum, InspectorPostLimitMaximum);
     }
 
-    public InspectorDetailTab InspectorStartupTab { get; set; }
-    public InspectorDetailTab LastInspectorTab { get; set; }
-    public InspectorDetailTab LastWatcherInspectorTab { get; set; }
+    public InspectorDetailTab InspectorStartupTab { get; set; } = InspectorDetailTab.Posts;
+    public InspectorDetailTab LastInspectorTab { get; set; } = InspectorDetailTab.Posts;
+    [JsonConverter(typeof(WatcherInspectorDetailTabConverter))]
+    public InspectorDetailTab LastWatcherInspectorTab { get; set; } = InspectorDetailTab.Info;
 
     internal InspectorDetailTab GetInspectorStartupTab(bool watcher)
     {
         InspectorDetailTab tab = InspectorStartupTab == InspectorDetailTab.Last
             ? (watcher ? LastWatcherInspectorTab : LastInspectorTab) : InspectorStartupTab;
-        return tab is InspectorDetailTab.Posts or InspectorDetailTab.Media ? tab : InspectorDetailTab.Info;
+        if (tab is InspectorDetailTab.Info or InspectorDetailTab.Posts or InspectorDetailTab.Media) return tab;
+        return watcher ? InspectorDetailTab.Info : InspectorDetailTab.Posts;
     }
 
     public InspectorSplitMode InspectorSplitMode
@@ -185,6 +187,24 @@ internal sealed class InspectorSplitModeConverter : JsonConverter<InspectorSplit
 }
 
 internal sealed class InspectorDetailTabConverter : JsonConverter<InspectorDetailTab>
+{
+    public override bool HandleNull => true;
+
+    public override InspectorDetailTab Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String && Enum.TryParse(reader.GetString(), ignoreCase: true, out InspectorDetailTab mode)
+            && Enum.IsDefined(mode)) return mode;
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value)
+            && Enum.IsDefined((InspectorDetailTab)value)) return (InspectorDetailTab)value;
+        reader.Skip();
+        return InspectorDetailTab.Posts;
+    }
+
+    public override void Write(Utf8JsonWriter writer, InspectorDetailTab value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.ToString());
+}
+
+internal sealed class WatcherInspectorDetailTabConverter : JsonConverter<InspectorDetailTab>
 {
     public override bool HandleNull => true;
 

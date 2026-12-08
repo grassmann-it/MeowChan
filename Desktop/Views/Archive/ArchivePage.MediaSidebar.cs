@@ -219,8 +219,13 @@ public partial class ArchivePage
         };
         sidebar.Open.Click += (_, e) => { e.Handled = true; OpenMediaSidebarMedia(); };
         sidebar.StripTargetIsCurrent = target => CurrentSidebarStripPost(target) != null;
-        sidebar.StripSelected += (_, index) => SelectMediaSidebarIndex(index);
+        sidebar.StripSelected += (_, index) => SelectMediaSidebarIndex(index, autoplay: true);
         sidebar.StripActivated += (_, index) => { SelectMediaSidebarIndex(index); OpenMediaSidebarMedia(); };
+        sidebar.StripViewportChanged += (_, _) =>
+        {
+            if (_mediaSidebarShown && !ArchiveMediaTab.IsSelected && ArchivePosts.SelectedItem is ArchivePostRow { ShowsMedia: true } post)
+                StartSidebarStripDecode(sidebar, post);
+        };
         sidebar.PictureActivated += (_, _) => OnMediaSidebarPictureActivated();
         sidebar.GalleryRequested += (_, _) => OpenMediaSidebarMedia();
         CreateSidebarVideo(sidebar);
@@ -668,11 +673,13 @@ public partial class ArchivePage
     }
 
     /// <summary>A click, Enter or an arrow key on a thumbnail of the strip: that file of the focused post is shown.</summary>
-    internal void SelectMediaSidebarIndex(int index)
+    internal void SelectMediaSidebarIndex(int index, bool autoplay = false)
     {
         if (_ended || !_mediaSidebarShown || IsReaderDialogOpen || ArchivePosts.SelectedItem is not ArchivePostRow { ShowsMedia: true } post) return;
         int target = ReaderMediaSidebarRules.ClampIndex(index, post.Attachments.Count);
         if (target == _sidebarIndex && _displayedSidebarMedium is { } shown && ReferenceEquals(shown.Post, post)) return;
+        if (autoplay && ReaderInlineVideoRules.CanOffer(_inlineVideo.Options, post.Attachments[target]))
+            _sidebarPlayRequested = true;
         _sidebarPendingAttachment = (post, target);
         RefreshMediaSidebar();
     }
@@ -1145,8 +1152,8 @@ public partial class ArchivePage
         // The running task owns disposal, including non-cooperative decodes after cancellation.
     }
 
-    // The strip shows the files of the focused post (at most the configured number at once); only a new layout (another post, another
-    // window) loads thumbnails, and only the missing ones. They are decoded small, through the reader's thumbnail gate and cache.
+    // The strip shows all files of the focused post in a horizontal virtualized filmstrip; only thumbnails inside the visible viewport
+    // window are decoded through the reader's thumbnail gate and cache, and scrolled-out thumbnails release their leases automatically.
     private void UpdateSidebarStrip(ReaderMediaSidebar sidebar, ArchivePostRow post, bool samePost)
     {
         Func<int, ReaderMediaSidebar.StripTarget>? targetOf = _thread is { } thread
@@ -1154,13 +1161,22 @@ public partial class ArchivePage
             : null;
         int count = post.Attachments.Count;
         bool rebuilt = sidebar.ShowStrip(count, _sidebarIndex, ReaderMedia.Clamped().StripLimit,
-            index => CapturedAttachmentText.Of(post.Attachments[index]).Name, samePost, targetOf);
+            index => CapturedAttachmentText.Of(post.Attachments[index]).Name, samePost, targetOf,
+            isVideoOf: index => ReaderInlineVideoRules.IsVideo(post.Attachments[index].Attachment.OriginalFileName ?? post.Attachments[index].Attachment.MediaId));
         if (!sidebar.StripVisible) { CancelSidebarStripLoad(); return; }
         // A selection rebuild can retire the previous load without changing this post's strip geometry. Resume its missing thumbnails.
         if (!rebuilt && _sidebarStripLoading != null) return;
-        CancelSidebarStripLoad();
-        List<int> missing = sidebar.StripIndexes.Where(index => !sidebar.HasStripPicture(index)).ToList();
+        StartSidebarStripDecode(sidebar, post);
+    }
+
+    private void StartSidebarStripDecode(ReaderMediaSidebar sidebar, ArchivePostRow post)
+    {
+        if (!sidebar.StripVisible) { CancelSidebarStripLoad(); return; }
+        List<int> missing = sidebar.VisibleStripIndexes
+            .Where(index => index >= 0 && index < post.Attachments.Count && !sidebar.HasStripPicture(index))
+            .ToList();
         if (missing.Count == 0) return;
+        CancelSidebarStripLoad();
         CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _sidebarStripLoading = loading;
         MediaSidebarStripTask = CancellationWork.RunAsync(loading,

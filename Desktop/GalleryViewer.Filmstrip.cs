@@ -357,6 +357,8 @@ internal sealed partial class GalleryViewer
 
     private void RetireFilmstrip()
     {
+        _contextPostMedia?.Release();
+        _contextPostMedia = null;
         GalleryControlTransfer.Cancel(_filmstrip);
         _filmstripPeek = false;
         _filmstripActivationTarget = null;

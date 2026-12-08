@@ -742,7 +742,12 @@ internal sealed class InspectorRecentPostList : MountedListBox
         IReadOnlyList<Control> stops = row.TabStops();
         int at = -1;
         for (int i = 0; i < stops.Count; i++)
-            if (ReferenceEquals(stops[i], source)) at = i;
+        {
+            if (ReferenceEquals(stops[i], source)
+                || (source is Visual visual && stops[i] is ListBoxItem && stops[i].FindAncestorOfType<PostMediaFilmstrip>() is { } strip
+                    && (ReferenceEquals(visual, strip) || strip.IsVisualAncestorOf(visual))))
+                at = i;
+        }
         if (direction > 0)
         {
             if (at + 1 < stops.Count) return FocusStop(stops[at + 1], KeyModifiers.None);
@@ -763,11 +768,12 @@ internal sealed class InspectorRecentPostList : MountedListBox
         HideQuotePreview();
         // The follow flag belongs to one key (it is cleared again when this key's route ends).
         _followSelection = false;
-        if (e.Source is Visual source && source.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { } item
+        if (e.Source is Visual source && source.FindAncestorOfType<ReaderPostItem>(includeSelf: true) is { } item
             && item.DataContext is InspectorRecentPost post)
         {
             bool open = IsPostExpanded(post.Id);
             bool opening = post.Id == _openingPostId;
+            bool inFilmstrip = source.FindAncestorOfType<PostMediaFilmstrip>(includeSelf: true) != null;
             // The row itself has the focus. (Inside an opened reply only its button is focusable; a button keeps its own Space and Enter.)
             bool onRow = ReferenceEquals(e.Source, item);
             switch (e.Key, e.KeyModifiers)
@@ -807,6 +813,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     e.Handled = StepStop(back, item, e.Source, -1);
                     return;
             }
+            // Home and End stay with the post filmstrip while it holds keyboard focus.
+            if (inFilmstrip && e.Key is Key.Home or Key.End) return;
             // Follow mode (MR-04): the list's own navigation moves the selection; OnRecentSelectionChanged moves the opening with it.
             if (_expandedReply != null && e.KeyModifiers == KeyModifiers.None
                 && e.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
@@ -869,9 +877,9 @@ internal sealed class InspectorRecentPostList : MountedListBox
             Name = "RecentPostSubject", Classes = { "card-title" }, TextWrapping = TextWrapping.Wrap, IsVisible = false
         };
         private readonly ReaderBodyTextBlock _body = new() { Name = "RecentPostText", TextWrapping = TextWrapping.Wrap, Focusable = false };
-        private readonly InspectorPostMediaView _media = new()
+        private readonly PostMediaView _media = new()
         {
-            Name = "RecentPostMedia", IsVisible = false, FitInlineWidth = true
+            Name = "RecentPostMedia", IsVisible = false, FitInlineWidth = true, AutoplayOnSwap = true
         };
         private readonly Grid _summary;
         private readonly Button _read, _gallery, _queue;
@@ -942,9 +950,13 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 if (Item is { } item) _owner.LinkInvoked?.Invoke(e, item);
             };
             // MR-04: a click on an image of the opened reply shows the gallery at that image.
-            _media.OpenRequested += entry =>
+            _media.OpenGalleryRequested += entry =>
             {
                 if (Item is { } item) _owner.MediaOpenRequested?.Invoke(entry, item);
+            };
+            _media.OpenReaderRequested += _ =>
+            {
+                if (DataContext is InspectorRecentPost post && Item is { } item) _owner.OpenPost(post, item);
             };
             _media.MediaAction = (action, entry) =>
             {
@@ -1080,8 +1092,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _owner.MediaLimits(Math.Max(_summary.Bounds.Height, _summary.DesiredSize.Height) + _details.Margin.Top
                 + (Item?.Padding.Top ?? 0) + (Item?.Padding.Bottom ?? 0));
 
-        private ListBoxItem? Item => this.FindAncestorOfType<ListBoxItem>();
-        internal InspectorPostMediaView Media => _media;
+        private ListBoxItem? Item => this.FindAncestorOfType<ReaderPostItem>();
+        internal PostMediaView Media => _media;
         internal void RelayoutMedia() => _media.Relayout();
         internal void RefreshExcerptLines()
         {

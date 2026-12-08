@@ -1177,7 +1177,7 @@ public sealed class ConfigTests
         Assert.Equal((InspectorSplitMode.On, 70, 8), (config.InspectorSplitMode, config.InspectorSplitPostsPercent, config.InspectorExcerptLines));
         Assert.Equal(InspectorDetailTab.Media, imported.InspectorStartupTab);
         Assert.Equal(InspectorDetailTab.Media, config.InspectorStartupTab);
-        Assert.Equal(InspectorDetailTab.Info, imported.LastInspectorTab);
+        Assert.Equal(InspectorDetailTab.Posts, imported.LastInspectorTab);
         Assert.Equal(InspectorDetailTab.Info, imported.LastWatcherInspectorTab);
         Assert.Equal(InspectorSplitMode.Off, imported.GetLayoutProfile("Simple").InspectorSplitModeOverride);
     }
@@ -1187,7 +1187,7 @@ public sealed class ConfigTests
     [InlineData(4, "Last", true)]
     [InlineData(5, "Last", false)]
     [InlineData(5, "Expanded", true)]
-    public void LegacyPreviewProfilesStartInInfoAndKeepTheirPlacement(int revision, string startup, bool wasExpanded)
+    public void LegacyPreviewProfilesStartInPostsAndKeepTheirPlacement(int revision, string startup, bool wasExpanded)
     {
         using TempDirectory directory = new();
         File.WriteAllText(SettingsPath(directory), $$"""
@@ -1209,9 +1209,9 @@ public sealed class ConfigTests
             """);
 
         Config config = Config.LoadConfig(directory.Path);
-        Assert.Equal(6, config.PreferenceDefaultsRevision);
-        Assert.Equal(InspectorDetailTab.Info, config.InspectorStartupTab);
-        Assert.Equal(InspectorDetailTab.Info, config.LastInspectorTab);
+        Assert.Equal(Config.CurrentPreferenceDefaultsRevision, config.PreferenceDefaultsRevision);
+        Assert.Equal(InspectorDetailTab.Posts, config.InspectorStartupTab);
+        Assert.Equal(InspectorDetailTab.Posts, config.LastInspectorTab);
         Assert.Equal(ThreadPreviewPlacement.Bottom, config.ThreadPreviewPlacement);
         Assert.Equal(InspectorSplitMode.Off, config.GetLayoutProfile("Advanced").InspectorSplitModeOverride);
 
@@ -1220,7 +1220,7 @@ public sealed class ConfigTests
         foreach (string key in new[] { "InspectorPreviewExpanded", "InspectorShowsMedia", "InspectorPreviewStartup",
             "InspectorHeaderPercent", "DownloadsPreviewDockHeight" })
             Assert.DoesNotContain(key, saved);
-        Assert.Equal(InspectorDetailTab.Info, Config.LoadConfig(directory.Path).InspectorStartupTab);
+        Assert.Equal(InspectorDetailTab.Posts, Config.LoadConfig(directory.Path).InspectorStartupTab);
     }
 
     [Fact]
@@ -1230,8 +1230,8 @@ public sealed class ConfigTests
             {"ThreadPreviewPlacement":"old", "InspectorStartupTab":{}, "LastInspectorTab":42, "LastWatcherInspectorTab":null}
             """, ConfigJsonContext.Default.Config)!;
         Assert.Equal(ThreadPreviewPlacement.Auto, config.ThreadPreviewPlacement);
-        Assert.Equal(InspectorDetailTab.Info, config.InspectorStartupTab);
-        Assert.Equal(InspectorDetailTab.Info, config.LastInspectorTab);
+        Assert.Equal(InspectorDetailTab.Posts, config.InspectorStartupTab);
+        Assert.Equal(InspectorDetailTab.Posts, config.LastInspectorTab);
         Assert.Equal(InspectorDetailTab.Info, config.LastWatcherInspectorTab);
     }
 

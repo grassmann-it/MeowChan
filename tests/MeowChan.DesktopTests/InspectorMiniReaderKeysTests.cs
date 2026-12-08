@@ -100,18 +100,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0, 0, new int[0])]
-    [InlineData(1, 0, new[] { 0 })]
-    [InlineData(2, 0, new[] { 0, 1 })]
-    [InlineData(2, 1, new[] { 0, 1 })]     // two equally large images keep their places: the current one only carries the bar
-    [InlineData(3, 0, new[] { 0, 1, 2 })]
-    [InlineData(3, 1, new[] { 1, 2, 0 })]
-    [InlineData(3, 2, new[] { 2, 0, 1 })]
-    [InlineData(9, 4, new[] { 4, 5, 6, 7, 8, 0, 1, 2, 3 })]
-    [InlineData(3, 9, new[] { 2, 0, 1 })]  // outside the post: clamped
-    [InlineData(3, -1, new[] { 0, 1, 2 })]
-    public void TheCurrentImageIsFirstAndTheOthersFollowAroundTheEnd(int count, int current, int[] expected) =>
-        Assert.Equal(expected, InspectorPostMediaView.DisplayOrder(count, current));
+    [InlineData(0, new int[0])]
+    [InlineData(1, new[] { 0 })]
+    [InlineData(2, new[] { 0, 1 })]
+    [InlineData(3, new[] { 0, 1, 2 })]
+    [InlineData(5, new[] { 0, 1, 2, 3, 4 })]
+    public void TheFilmstripListsEveryMediumOfThePostInOrder(int count, int[] expected) =>
+        Assert.Equal(expected, PostMediaView.FilmstripOrder(count));
 
     [Fact]
     public void ClickingRepliesKeepsTheOpeningImageLargeAndRemembersTheReplyPerThread() =>
@@ -225,7 +220,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             MenuProbe.Entries(overflow)[0].Activate();
             Assert.Equal("https://boards.4chan.org/g/thread/43#p104", copied);
 
-            InspectorPostMediaView media = Media(reply);
+            PostMediaView media = Media(reply);
             Assert.True(media.Step(1));
             GalleryEntry expected = media.Current!;
             queue.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -329,7 +324,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Null(ToolTip.GetTip(row));
         Assert.StartsWith("Space expands the post. Enter opens it in the reader.", AutomationProperties.GetHelpText(row) ?? string.Empty,
             StringComparison.Ordinal);
-        InspectorPostMediaView media = Media(row);
+        PostMediaView media = Media(row);
 
         Press(window, Key.Space);
         Assert.True(panel.IsVisible);
@@ -385,7 +380,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         ListBoxItem row = Row(recent, "104");
         Assert.True(row.IsFocused);
         Press(window, Key.Space);
-        InspectorPostMediaView media = Media(row);
+        PostMediaView media = Media(row);
         await UntilAsync(downloads, () => media.ImageCount == 3, "the three images of the opened reply");
         GalleryEntryKey first = media.Current!.EntryKey;
         Press(window, Key.Right);
@@ -427,11 +422,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await UntilAsync(downloads, () => Details(row).IsEffectivelyVisible && media.ImageCount == 3, "the reply opened again");
         Assert.Equal(first, media.Current!.EntryKey);   // a reopened reply starts at its first image
 
-        foreach (Control picture in media.GetVisualDescendants().OfType<Control>().Where(control => control.Name == "InspectorPostMediaPicture"))
-        {
-            Press(window, Key.Tab);
-            Assert.True(picture.IsFocused);
-        }
+        Control largePicture = Assert.Single(media.GetVisualDescendants().OfType<Control>(), control => control.Name == "PostMediaPicture");
+        Press(window, Key.Tab);
+        Assert.True(largePicture.IsFocused);
+        Press(window, Key.Tab);
+        Assert.True(media.Filmstrip.IsKeyboardFocusWithin);
         // Tab follows the post actions before leaving for the tabs.
         foreach (string name in new[] { "RecentPostRead", "RecentPostGallery", "RecentPostQueue", "RecentPostMore" })
         {
@@ -788,11 +783,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Press(window, Key.Down);
         ListBoxItem reply = Row(recent, "104");
         Press(window, Key.Space);
-        InspectorPostMediaView media = Media(reply);
+        PostMediaView media = Media(reply);
         await UntilAsync(downloads, () => media.ImageCount == 3, "the three attachments of the expanded post");
         ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
         GalleryEntryKey expected = media.Current!.EntryKey;
-        Control Picture() => media.GetVisualDescendants().OfType<Control>().First(control => control.Name == "InspectorPostMediaPicture");
+        Control Picture() => media.GetVisualDescendants().OfType<Control>().First(control => control.Name == "PostMediaPicture");
         bool AtExpected() => gallery.IsVisible && gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == expected;
 
         using Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
@@ -857,7 +852,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await UntilAsync(downloads, () => recent.ContainerFromIndex(Index(recent, "105")) is ListBoxItem row
                 && Media(row).Cells.Count == 1 && Media(row).Bounds.Width > 0, "the opened post media cell");
             ListBoxItem post = Row(recent, "105");
-            InspectorPostMediaView media = Media(post);
+            PostMediaView media = Media(post);
             Rect frame = Assert.Single(media.Cells).Bounds;
             StackPanel details = Details(post);
             Control text = Part<Control>(post, "RecentPostText");
@@ -979,7 +974,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     }
 
     private static StackPanel Details(ListBoxItem row) => Part<StackPanel>(row, "RecentPostDetails");
-    private static InspectorPostMediaView Media(ListBoxItem row) => Part<InspectorPostMediaView>(row, "RecentPostMedia");
+    private static PostMediaView Media(ListBoxItem row) => Part<PostMediaView>(row, "RecentPostMedia");
 
     private static T Part<T>(ListBoxItem row, string name) where T : Control =>
         row.GetVisualDescendants().OfType<T>().Single(part => part.Name == name);

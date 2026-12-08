@@ -4,85 +4,95 @@ using Avalonia;
 
 namespace MeowChan.Desktop;
 
-/// <summary>One image of an opened post: its place inside the media area and, on the last strip tile, how many images stay hidden.</summary>
+/// <summary>One image of an opened post: its place inside the media area and, on legacy truncated strips, how many images stay hidden.</summary>
 internal readonly record struct InspectorMediaCell(int Index, Rect Bounds, int HiddenAfter);
 
 /// <summary>
-/// MR-02: places the images of one opened post. One image takes the full width in its aspect ratio; two share two columns;
-/// from three on the first is large and the rest sit in a strip of square tiles ("+n" on the last when more exist).
+/// Places the media of one post: one medium takes the full width in its aspect ratio; from two media on, one large medium spans the
+/// full post width above a horizontal scrollable filmstrip containing all media of the post (including the first).
 /// Pure geometry, so the rules are testable without a window.
 /// </summary>
 internal static class InspectorPostMediaLayout
 {
     internal const double Gap = 4, StripTileMaximum = 88, DefaultAspect = 4d / 3d, DefaultVideoAspect = 16d / 9d;
+    internal const double FilmstripHeightDefault = 48, FilmstripHeightMinimum = 32, FilmstripHeightMaximum = 96;
+    internal const double FilmstripTileAspect = 4d / 3d, FilmstripItemPadding = 2;
+    internal const int FilmstripPreload = 2, FilmstripFallbackVisible = 8;
     private const double AspectMinimum = .5, AspectMaximum = 2.4;
 
-    /// <param name="aspects">Width divided by height per image; null or not positive means unknown.</param>
-    /// <param name="width">Available width.</param>
-    /// <param name="maxHeight">Upper bound for the large image (share of the visible list).</param>
-    /// <param name="stripLimit">Tiles in the strip, at least one.</param>
-    /// <param name="isVideo">Whether a cell keeps the video aspect ratio inside its allocated area.</param>
-    internal static IReadOnlyList<InspectorMediaCell> Arrange(IReadOnlyList<double?> aspects, double width, double maxHeight, int stripLimit,
-        Func<int, bool>? isVideo = null)
+    internal static double ClampFilmstripHeight(double height) => double.IsFinite(height)
+        ? Math.Clamp(Math.Round(height), FilmstripHeightMinimum, FilmstripHeightMaximum)
+        : FilmstripHeightDefault;
+
+    internal static double FilmstripTileWidth(double tileHeight) =>
+        Math.Round(ClampFilmstripHeight(tileHeight) * FilmstripTileAspect);
+
+    internal static double FilmstripBandHeight(double tileHeight) =>
+        ClampFilmstripHeight(tileHeight) + 2 * FilmstripItemPadding;
+
+    internal static double FilmstripTilePitch(double tileHeight) =>
+        FilmstripTileWidth(tileHeight) + 2 * FilmstripItemPadding + Gap;
+
+    /// <summary>
+    /// Computes the inclusive-start and length of filmstrip thumbnail indices that should hold decoded bitmaps for the current
+    /// horizontal viewport. Offscreen thumbnails stay undecoded and release their memory budget leases.
+    /// </summary>
+    internal static (int Start, int Count) VisibleFilmstripRange(int total, double scrollOffset, double viewportWidth,
+        double tileHeight, int selectedIndex, int preload = FilmstripPreload, int fallbackVisible = FilmstripFallbackVisible)
     {
+        if (total <= 0) return (0, 0);
+        int clampedSelected = Math.Clamp(selectedIndex, 0, total - 1);
+        double pitch = FilmstripTilePitch(tileHeight);
+        if (!(viewportWidth > 0) || !double.IsFinite(viewportWidth) || !(pitch > 0))
+        {
+            int count = Math.Min(total, Math.Max(1, fallbackVisible));
+            int start = Math.Clamp(clampedSelected - count / 2, 0, total - count);
+            return (start, count);
+        }
+        double offset = Math.Max(0, double.IsFinite(scrollOffset) ? scrollOffset : 0);
+        int extra = Math.Max(0, preload);
+        int first = Math.Clamp((int)Math.Floor(offset / pitch) - extra, 0, total - 1);
+        int last = Math.Clamp((int)Math.Ceiling((offset + viewportWidth) / pitch) + extra - 1, first, total - 1);
+        return (first, last - first + 1);
+    }
+
+    /// <param name="aspects">Width divided by height per medium; null or not positive means unknown.</param>
+    /// <param name="width">Available width.</param>
+    /// <param name="maxHeight">Upper bound for the large medium (share of the visible list).</param>
+    /// <param name="stripLimit">Retained for caller compatibility; the horizontal filmstrip holds all media of the post.</param>
+    /// <param name="isVideo">Whether a cell keeps the video aspect ratio inside its allocated area.</param>
+    /// <param name="filmstripHeight">Height of each filmstrip thumbnail in DIPs.</param>
+    internal static IReadOnlyList<InspectorMediaCell> Arrange(IReadOnlyList<double?> aspects, double width, double maxHeight,
+        int stripLimit = Config.InspectorMediaStripDefault, Func<int, bool>? isVideo = null, double filmstripHeight = FilmstripHeightDefault)
+    {
+        _ = stripLimit;
         int count = aspects.Count;
         if (count == 0 || !(width > 0) || !(maxHeight > 0)) return Array.Empty<InspectorMediaCell>();
-        List<InspectorMediaCell> cells = new(Math.Min(count, Math.Max(1, stripLimit) + 1));
-        if (count == 1)
-        {
-            cells.Add(new(0, LargeCell(), 0));
-            return cells;
-        }
-        if (count == 2)
-        {
-            double column = Math.Max(0, (width - Gap) / 2);
-            double height = Math.Min(maxHeight, column / Math.Clamp(Mean(aspects[0], aspects[1]), 1, 1.6));
-            for (int i = 0; i < count; i++)
-            {
-                double left = i * (column + Gap);
-                Rect bounds = isVideo?.Invoke(i) == true
-                    ? FitVideo(new Rect(left, 0, column, maxHeight), aspects[i])
-                    : new Rect(left, 0, column, height);
-                cells.Add(new(i, bounds, 0));
-            }
-            return cells;
-        }
-        Rect large = LargeCell();
-        cells.Add(new(0, large, 0));
-        AddStrip(cells, count, width, double.PositiveInfinity, stripLimit, large.Height);
-        if (isVideo != null)
-            for (int i = 1; i < cells.Count; i++)
-                if (isVideo(i)) cells[i] = cells[i] with { Bounds = FitVideo(cells[i].Bounds, aspects[i]) };
-        return cells;
-
-        Rect LargeCell() => isVideo?.Invoke(0) == true
+        Rect large = isVideo?.Invoke(0) == true
             ? FitVideo(new Rect(0, 0, width, maxHeight), aspects[0])
             : new Rect(0, 0, width, FitHeight(width, aspects[0], maxHeight));
+        if (count == 1) return [new(0, large, 0)];
+
+        List<InspectorMediaCell> cells = new(1 + count) { new(0, large, 0) };
+        AddFilmstrip(cells, count, large.Bottom, ClampFilmstripHeight(filmstripHeight));
+        return cells;
     }
 
     internal static IReadOnlyList<InspectorMediaCell> ArrangeInline(IReadOnlyList<double?> aspects, double width, double height,
-        int stripLimit, Func<int, bool> isVideo)
+        int stripLimit, Func<int, bool> isVideo, double filmstripHeight = FilmstripHeightDefault)
     {
-        if (aspects.Count == 0 || width <= 0 || height <= 0) return Array.Empty<InspectorMediaCell>();
-        List<InspectorMediaCell> cells = new();
-        int largeCount = aspects.Count == 2 ? 2 : 1;
-        double columnWidth = Math.Max(0, (width - Gap * (largeCount - 1)) / largeCount);
-        double x = 0;
-        for (int i = 0; i < largeCount; i++)
-        {
-            double aspect = aspects[i] ?? (isVideo(i) ? DefaultVideoAspect : DefaultAspect);
-            double fittedWidth = Math.Min(columnWidth, height * aspect);
-            cells.Add(new(i, new Rect(x, 0, fittedWidth, fittedWidth / aspect), 0));
-            x += fittedWidth + Gap;
-        }
-        if (aspects.Count > 2)
-        {
-            Rect large = cells[0].Bounds;
-            AddStrip(cells, aspects.Count, Math.Min(width, Math.Max(large.Width, StripTileMaximum)),
-                StripTileMaximum, stripLimit, large.Height);
-            for (int i = 1; i < cells.Count; i++)
-                if (isVideo(i)) cells[i] = cells[i] with { Bounds = FitVideo(cells[i].Bounds, aspects[i]) };
-        }
+        _ = stripLimit;
+        int count = aspects.Count;
+        if (count == 0 || width <= 0 || height <= 0) return Array.Empty<InspectorMediaCell>();
+        double aspect = aspects[0] ?? (isVideo(0) ? DefaultVideoAspect : DefaultAspect);
+        double fittedWidth = Math.Min(width, height * aspect);
+        if (count == 1) return [new(0, new Rect(0, 0, fittedWidth, fittedWidth / aspect), 0)];
+
+        Rect large = isVideo(0)
+            ? FitVideo(new Rect(0, 0, width, height), aspects[0])
+            : new Rect(0, 0, width, Math.Min(height, width / Clamp(aspects[0])));
+        List<InspectorMediaCell> cells = new(1 + count) { new(0, large, 0) };
+        AddFilmstrip(cells, count, large.Bottom, ClampFilmstripHeight(filmstripHeight));
         return cells;
     }
 
@@ -90,28 +100,28 @@ internal static class InspectorPostMediaLayout
         Math.Max(0, viewport - header) * Math.Clamp(percent,
             Config.InspectorMediaHeightPercentMinimum, Config.InspectorMediaHeightPercentMaximum) / 100;
 
-    internal static IReadOnlyList<InspectorMediaCell> ArrangeInPane(int count, Size available, int stripLimit)
+    internal static IReadOnlyList<InspectorMediaCell> ArrangeInPane(int count, Size available, int stripLimit = Config.InspectorMediaStripDefault,
+        double filmstripHeight = FilmstripHeightDefault)
     {
+        _ = stripLimit;
         if (count == 0 || available.Width <= 0 || available.Height <= 0) return Array.Empty<InspectorMediaCell>();
-        List<InspectorMediaCell> cells = new(Math.Min(count, Math.Max(1, stripLimit) + 1));
-        int tiles = Math.Min(count - 1, Math.Max(1, stripLimit));
-        double stripHeight = tiles == 0 || available.Height <= Gap ? 0
-            : Math.Min(StripTileHeight(available.Width, tiles), (available.Height - Gap) / 3);
-        double large = stripHeight > 0 ? Math.Max(0, available.Height - stripHeight - Gap) : available.Height;
-        cells.Add(new(0, new Rect(0, 0, available.Width, large), 0));
-        if (stripHeight > 0) AddStrip(cells, count, available.Width, stripHeight, stripLimit, large);
+        if (count == 1) return [new(0, new Rect(0, 0, available.Width, available.Height), 0)];
+
+        double tileHeight = ClampFilmstripHeight(filmstripHeight);
+        double stripHeight = available.Height <= Gap ? 0 : Math.Min(tileHeight, (available.Height - Gap) / 3);
+        double largeHeight = stripHeight > 0 ? Math.Max(0, available.Height - stripHeight - Gap) : available.Height;
+        List<InspectorMediaCell> cells = new(1 + count) { new(0, new Rect(0, 0, available.Width, largeHeight), 0) };
+        if (stripHeight > 0) AddFilmstrip(cells, count, largeHeight, stripHeight);
         return cells;
     }
 
-    private static double StripTileHeight(double width, int tiles) =>
-        Math.Min(StripTileMaximum, Math.Max(0, (width - Gap * (tiles - 1)) / tiles));
-
-    private static void AddStrip(List<InspectorMediaCell> cells, int count, double width, double maxHeight, int stripLimit, double large)
+    private static void AddFilmstrip(List<InspectorMediaCell> cells, int count, double largeBottom, double tileHeight)
     {
-        int tiles = Math.Min(count - 1, Math.Max(1, stripLimit));
-        double tile = Math.Min(maxHeight, StripTileHeight(width, tiles));
-        for (int i = 0; i < tiles; i++)
-            cells.Add(new(i + 1, new Rect(i * (tile + Gap), large + Gap, tile, tile), i == tiles - 1 ? count - 1 - tiles : 0));
+        double height = Math.Max(1, double.IsFinite(tileHeight) ? tileHeight : FilmstripHeightDefault);
+        double tileWidth = Math.Round(height * FilmstripTileAspect);
+        double y = largeBottom + Gap;
+        for (int i = 0; i < count; i++)
+            cells.Add(new(i, new Rect(i * (tileWidth + Gap), y, tileWidth, height), 0));
     }
 
     /// <summary>Total height the cells need.</summary>
@@ -134,8 +144,6 @@ internal static class InspectorPostMediaLayout
 
     private static double FitHeight(double width, double? aspect, double maxHeight) =>
         Math.Min(maxHeight, width / Clamp(aspect));
-
-    private static double Mean(double? a, double? b) => (Clamp(a) + Clamp(b)) / 2;
 
     private static double Clamp(double? aspect) =>
         aspect is > 0 && double.IsFinite(aspect.Value) ? Math.Clamp(aspect.Value, AspectMinimum, AspectMaximum) : DefaultAspect;

@@ -8356,6 +8356,10 @@
     "settings.platform.systemAccent.source.portal": "デスクトップの設定（ポータル）",
     "settings.platform.systemFont": "システムフォントを使う",
     "settings.platform.systemFont.hint": "同梱の Inter の代わりに、お使いのシステムのインターフェースフォントを使います。足りない文字は Inter で補い、読み取りテキストは Noto Sans のままです。",
-    "booru.tabs.watchersSummary": "{0} · 合計 {1}、有効 {2}"
+    "booru.tabs.watchersSummary": "{0} · 合計 {1}、有効 {2}",
+    "postMedia.filmstrip": "この投稿のメディアフィルムストリップ",
+    "postMedia.filmstripItem": "{1}件中{0}件目のメディアを表示: {2}",
+    "postMedia.filmstripVideoItem": "{1}件中{0}件目の動画を表示: {2}",
+    "gallery.post.media": "この投稿のメディア ({0})"
   }
 }

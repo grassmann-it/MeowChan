@@ -8356,6 +8356,10 @@
     "settings.platform.systemAccent.source.portal": "데스크톱 설정(포털)",
     "settings.platform.systemFont": "시스템 글꼴 사용",
     "settings.platform.systemFont.hint": "함께 제공되는 Inter 대신 시스템의 인터페이스 글꼴을 사용합니다. 없는 글자는 Inter로 대체하며, 읽기 텍스트는 Noto Sans를 유지합니다.",
-    "booru.tabs.watchersSummary": "{0} · 전체 {1}개, 활성 {2}개"
+    "booru.tabs.watchersSummary": "{0} · 전체 {1}개, 활성 {2}개",
+    "postMedia.filmstrip": "이 게시물의 미디어 필름스트립",
+    "postMedia.filmstripItem": "{1}개 중 {0}번째 미디어 표시: {2}",
+    "postMedia.filmstripVideoItem": "{1}개 중 {0}번째 동영상 표시: {2}",
+    "gallery.post.media": "이 게시물의 미디어 ({0})"
   }
 }

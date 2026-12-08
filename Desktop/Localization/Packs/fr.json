@@ -8498,6 +8498,10 @@
     "settings.platform.systemAccent.source.macos": "les réglages système de macOS",
     "settings.platform.systemAccent.source.portal": "les paramètres du bureau (portail)",
     "settings.platform.systemFont": "Utiliser la police du système",
-    "settings.platform.systemFont.hint": "Utilise la police d’interface de votre système au lieu d’Inter, fournie avec l’application. Inter reste en secours pour les caractères manquants ; le texte de lecture reste en Noto Sans."
+    "settings.platform.systemFont.hint": "Utilise la police d’interface de votre système au lieu d’Inter, fournie avec l’application. Inter reste en secours pour les caractères manquants ; le texte de lecture reste en Noto Sans.",
+    "postMedia.filmstrip": "Bande de médias de ce message",
+    "postMedia.filmstripItem": "Afficher le média {0} sur {1} : {2}",
+    "postMedia.filmstripVideoItem": "Afficher la vidéo {0} sur {1} : {2}",
+    "gallery.post.media": "Médias dans ce message ({0})"
   }
 }

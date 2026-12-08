@@ -203,7 +203,7 @@ public partial class MainWindow
             InspectorPreviewTabs.SelectedItem = tab switch
             {
                 InspectorDetailTab.Problems when InspectorProblemsTab.IsVisible => InspectorProblemsTab,
-                InspectorDetailTab.Posts => watcher ? InspectorMediaTab : InspectorPostTab,
+                InspectorDetailTab.Posts => watcher ? InspectorInfoTab : InspectorPostTab,
                 InspectorDetailTab.Media => InspectorMediaTab,
                 _ => InspectorInfoTab
             };

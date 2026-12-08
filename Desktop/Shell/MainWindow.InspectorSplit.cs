@@ -92,12 +92,13 @@ public partial class MainWindow
                 OpenActions.Start(() => InspectorSplitVideo.PlayAsync(), "downloads.inspector.split.video.play");
             else OpenCurrentInspectorSplitGallery();
         };
-        InspectorSplitMedia.StripSelected += (_, index) => SelectInspectorSplitMedia(index);
+        InspectorSplitMedia.StripSelected += (_, index) => SelectInspectorSplitMedia(index, autoplay: true);
         InspectorSplitMedia.StripActivated += (_, index) =>
         {
             SelectInspectorSplitMedia(index);
             OpenCurrentInspectorSplitGallery();
         };
+        InspectorSplitMedia.StripViewportChanged += (_, _) => LoadInspectorSplitStripThumbnails();
         InspectorSplitMedia.StripTargetIsCurrent = target => InspectorSplitEntryFor(target) != null;
         InspectorSplitMedia.OpenTagsAsync = EditInspectorSplitTagsAsync;
         InstallInspectorSplitMediaMenus();
@@ -303,7 +304,7 @@ public partial class MainWindow
         }
     }
 
-    private void RenderInspectorSplitMedia()
+    private void RenderInspectorSplitMedia(bool autoplay = false)
     {
         InspectorSplitMedia.FrameArea.ContextMenu?.Close();
         InspectorSplitMedia.Strip.ContextMenu?.Close();
@@ -325,6 +326,8 @@ public partial class MainWindow
             DescribeInspectorSplitMedia(entry);
             UpdateInspectorSplitStrip(previous?.PostId == entry.Post?.PostId);
             LoadInspectorSplitPicture();
+            if (autoplay && InspectorSplitVideo.IsOffered)
+                OpenActions.Start(() => InspectorSplitVideo.PlayAsync(), "downloads.inspector.split.video.play");
             _inspectorSplitAnnouncementTimer.Stop();
             _inspectorSplitAnnouncementTimer.Start();
         }
@@ -473,12 +476,26 @@ public partial class MainWindow
         IReadOnlyList<GalleryEntry> entries = _shownInspectorSplitEntries;
         bool rebuilt = InspectorSplitMedia.ShowStrip(entries.Count, _inspectorSplitIndex, _config.InspectorMediaStrip,
             index => InspectorSplitFileName(entries[index]), samePost,
-            index => new(entries[index].Key.Thread, entries[index].Post?.PostId ?? string.Empty, index, InspectorSplitKey(entries[index])));
-        if (!rebuilt) return;
+            index => new(entries[index].Key.Thread, entries[index].Post?.PostId ?? string.Empty, index, InspectorSplitKey(entries[index])),
+            isVideoOf: index => entries[index].Kind == SavedMediaKind.Video);
+        if (rebuilt) LoadInspectorSplitStripThumbnails();
+    }
+
+    private void LoadInspectorSplitStripThumbnails()
+    {
+        IReadOnlyList<GalleryEntry> entries = _shownInspectorSplitEntries;
+        if (!InspectorSplitMedia.StripVisible || entries.Count < 2)
+        {
+            _inspectorSplitStripLoad?.Cancel();
+            _inspectorSplitStripLoad = null;
+            return;
+        }
+        int[] missing = InspectorSplitMedia.VisibleStripIndexes
+            .Where(index => index >= 0 && index < entries.Count && !InspectorSplitMedia.HasStripPicture(index))
+            .ToArray();
+        if (missing.Length == 0) return;
         _inspectorSplitStripLoad?.Cancel();
         _inspectorSplitStripLoad = null;
-        int[] missing = InspectorSplitMedia.StripIndexes.Where(index => !InspectorSplitMedia.HasStripPicture(index)).ToArray();
-        if (missing.Length == 0) return;
         CancellationTokenSource request = _inspectorSplitStripLoad = new();
         OpenActions.Start(async () =>
         {
@@ -498,7 +515,7 @@ public partial class MainWindow
             CancellationToken token = request.Token;
             bool video = entry.Kind == SavedMediaKind.Video;
             Action<Bitmap> release = video ? InspectorVideoPosters.Release : MediaTileThumbnails.Release;
-            PixelSize size = InspectorVideoPosters.Target(new Size(ReaderMediaMultiRules.ThumbnailWidth, ReaderMediaMultiRules.ThumbnailHeight), RenderScaling);
+            PixelSize size = InspectorVideoPosters.Target(new Size(InspectorSplitMedia.Filmstrip.TileWidth, InspectorSplitMedia.Filmstrip.TileHeight), RenderScaling);
             Bitmap? bitmap = video
                 ? (await InspectorRecentList.VideoPosters.LoadAsync(entry, size, ThumbnailDecodePriority.Poster, token)).Bitmap
                 : await Task.Run(() => ArchiveListThumbnails.LoadAsync(new(entry.Manifest, entry.Asset),
@@ -555,11 +572,11 @@ public partial class MainWindow
         ClearInspectorSplitPresentation();
     }
 
-    private bool SelectInspectorSplitMedia(int index)
+    private bool SelectInspectorSplitMedia(int index, bool autoplay = false)
     {
         if (index < 0 || index >= InspectorSplitMediaCount || index == _inspectorSplitIndex) return false;
         _inspectorSplitIndex = index;
-        RenderInspectorSplitMedia();
+        RenderInspectorSplitMedia(autoplay);
         return true;
     }
 

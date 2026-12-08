@@ -8498,6 +8498,10 @@
     "settings.platform.systemAccent.source.macos": "los ajustes del sistema de macOS",
     "settings.platform.systemAccent.source.portal": "los ajustes del escritorio (portal)",
     "settings.platform.systemFont": "Usar la fuente del sistema",
-    "settings.platform.systemFont.hint": "Usa la fuente de interfaz de tu sistema en lugar de Inter, que viene incluida. Inter queda como respaldo para caracteres que falten; el texto de lectura sigue en Noto Sans."
+    "settings.platform.systemFont.hint": "Usa la fuente de interfaz de tu sistema en lugar de Inter, que viene incluida. Inter queda como respaldo para caracteres que falten; el texto de lectura sigue en Noto Sans.",
+    "postMedia.filmstrip": "Tira de medios de esta publicación",
+    "postMedia.filmstripItem": "Mostrar medio {0} de {1}: {2}",
+    "postMedia.filmstripVideoItem": "Mostrar vídeo {0} de {1}: {2}",
+    "gallery.post.media": "Medios en esta publicación ({0})"
   }
 }

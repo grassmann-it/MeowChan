@@ -38,38 +38,39 @@ public sealed class InspectorPostMediaLayoutTests
     }
 
     [Fact]
-    public void TwoImagesShareTwoColumns()
+    public void TwoImagesShowOneLargeAcrossThePostWidthAndAFilmstripOfBoth()
     {
         IReadOnlyList<InspectorMediaCell> cells = InspectorPostMediaLayout.Arrange(Aspects(2), 400, 600, 4);
-        Assert.Equal(2, cells.Count);
-        Assert.Equal(cells[0].Bounds.Width, cells[1].Bounds.Width);
-        Assert.Equal(cells[0].Bounds.Height, cells[1].Bounds.Height);
-        Assert.Equal(400, cells[1].Bounds.Right, 3);
-        Assert.Equal(InspectorPostMediaLayout.Gap, cells[1].Bounds.Left - cells[0].Bounds.Right, 3);
+        Assert.Equal(3, cells.Count);
+        Assert.Equal(400, cells[0].Bounds.Width);
+        Assert.All(cells.Skip(1), cell => Assert.True(cell.Bounds.Top >= cells[0].Bounds.Bottom && cell.Bounds.Width > 0 && cell.HiddenAfter == 0));
+        Assert.Equal(new[] { 0, 1 }, cells.Skip(1).Select(cell => cell.Index).ToArray());
+        Assert.Equal(InspectorPostMediaLayout.Gap, cells[2].Bounds.Left - cells[1].Bounds.Right, 3);
     }
 
     [Fact]
-    public void ThreeImagesShowAllThreeALargeOneAndAStrip()
+    public void ThreeImagesShowOneLargeAndAFilmstripOfAllThree()
     {
         IReadOnlyList<InspectorMediaCell> cells = InspectorPostMediaLayout.Arrange(Aspects(3), 456, 600, 4);
-        Assert.Equal(3, cells.Count);
+        Assert.Equal(4, cells.Count);
         Assert.Equal(456, cells[0].Bounds.Width);
         Assert.All(cells.Skip(1), cell => Assert.True(cell.Bounds.Top >= cells[0].Bounds.Bottom && cell.Bounds.Width > 0 && cell.HiddenAfter == 0));
-        Assert.Equal(cells[1].Bounds.Width, cells[1].Bounds.Height);
+        Assert.Equal(new[] { 0, 1, 2 }, cells.Skip(1).Select(cell => cell.Index).ToArray());
+        Assert.Equal(InspectorPostMediaLayout.FilmstripHeightDefault, cells[1].Bounds.Height, 3);
     }
 
     [Theory]
-    [InlineData(9, 4, 4, 4)]   // 8 more than the large one: the strip holds 4 and the last tile says "+4"
-    [InlineData(6, 4, 4, 1)]
-    [InlineData(5, 4, 4, 0)]
-    [InlineData(9, 2, 2, 6)]
-    public void TheStripIsLimitedAndCountsTheRest(int images, int strip, int tiles, int hidden)
+    [InlineData(2)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(9)]
+    public void TheFilmstripIncludesEveryMediumOfThePostWithoutTruncation(int images)
     {
-        IReadOnlyList<InspectorMediaCell> cells = InspectorPostMediaLayout.Arrange(Aspects(images), 456, 600, strip);
-        Assert.Equal(1 + tiles, cells.Count);
-        Assert.Equal(hidden, cells[^1].HiddenAfter);
-        Assert.All(cells.Take(cells.Count - 1), cell => Assert.Equal(0, cell.HiddenAfter));
-        Assert.True(cells[^1].Bounds.Right <= 456 + .001);
+        IReadOnlyList<InspectorMediaCell> cells = InspectorPostMediaLayout.Arrange(Aspects(images), 456, 600, 4);
+        Assert.Equal(1 + images, cells.Count);
+        Assert.Equal(456, cells[0].Bounds.Width);
+        Assert.All(cells, cell => Assert.Equal(0, cell.HiddenAfter));
+        Assert.Equal(Enumerable.Range(0, images).ToArray(), cells.Skip(1).Select(cell => cell.Index).ToArray());
     }
 
     [Fact]

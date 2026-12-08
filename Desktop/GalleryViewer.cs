@@ -1933,8 +1933,14 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         }
     }
 
+    private PostMediaView? _contextPostMedia;
+    private ThumbnailDecodeGate? _postMediaDecodeGate;
+    private InspectorVideoPosters? _postMediaVideoPosters;
+
     private void ClearPostSections()
     {
+        _contextPostMedia?.Release();
+        _contextPostMedia = null;
         _context.Rating = null;
         _context.Tags = null;
         _context.Info = null;
@@ -1942,6 +1948,23 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     }
 
     private readonly record struct GalleryPostParts(StackPanel Info, PanelActionStack Actions);
+
+    private IReadOnlyList<(GalleryEntry Entry, int GalleryIndex)> SiblingPostMedia(GalleryEntry entry)
+    {
+        if (entry.Post is not { } post || _filmstrip.Count < 2) return Array.Empty<(GalleryEntry, int)>();
+        Dictionary<int, (GalleryEntry Entry, int GalleryIndex)> byPosition = new();
+        for (int i = 0; i < _filmstrip.Count; i++)
+        {
+            if (_filmstrip.EntryAt(i) is not { } candidate || candidate.Key.Thread != entry.Key.Thread
+                || candidate.Post?.PostId != post.PostId) continue;
+            int position = candidate.Attachment?.Position ?? i;
+            if (!byPosition.ContainsKey(position) || candidate.EntryKey == entry.EntryKey)
+                byPosition[position] = (candidate, i);
+        }
+        return byPosition.Count < 2
+            ? Array.Empty<(GalleryEntry, int)>()
+            : byPosition.OrderBy(pair => pair.Key).Select(pair => pair.Value).ToArray();
+    }
 
     private GalleryPostParts BuildPostParts(GalleryEntry entry, Func<Panel, string, string, Action, Button> command)
     {
@@ -1998,6 +2021,58 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                     chip.Tag = quote.Target;
                 }
                 if (quotes.Children.Count > 0) info.Children.Add(quotes);
+            }
+            IReadOnlyList<(GalleryEntry Entry, int GalleryIndex)> siblings = SiblingPostMedia(entry);
+            if (siblings.Count >= 2)
+            {
+                _contextPostMedia?.Release();
+                _postMediaDecodeGate ??= new ThumbnailDecodeGate(ThumbnailDecodeGate.ArchiveSlots);
+                _postMediaVideoPosters ??= new InspectorVideoPosters(_postMediaDecodeGate);
+                int currentSibling = 0;
+                for (int i = 0; i < siblings.Count; i++)
+                    if (siblings[i].Entry.EntryKey == entry.EntryKey) { currentSibling = i; break; }
+                GalleryEntry[] siblingEntries = siblings.Select(item => item.Entry).ToArray();
+                AddContext(info, Texts.T("gallery.post.media", siblings.Count), "workspace-meta", "GalleryPostMediaHeading");
+                PostMediaView postMedia = new()
+                {
+                    Name = "GalleryPostMedia",
+                    ShowLargeField = false,
+                    AutoplayOnSwap = false,
+                    PixelOwner = PreviewOwner.GalleryFilmstrip,
+                    PosterCacheDirectory = PosterCacheDirectory ?? _filmstrip.PosterCacheDirectory,
+                    PreviewAllowed = AllowsMedia,
+                    VideoPosters = _postMediaVideoPosters,
+                    ShortcutContext = "gallery"
+                };
+                postMedia.Configure(_postMediaDecodeGate, null, null);
+                postMedia.Items = siblingEntries;
+                postMedia.SelectedIndex = currentSibling;
+                postMedia.SetDecodePaused(false);
+                int postMediaGeneration = _contextGeneration;
+                void NavigateSibling(int index)
+                {
+                    if (postMediaGeneration != _contextGeneration || index < 0 || index >= siblings.Count) return;
+                    PauseSlideshow();
+                    OnFilmstripTileActivated(siblings[index].GalleryIndex);
+                }
+                postMedia.SelectedIndexChanged += NavigateSibling;
+                postMedia.OpenGalleryRequested += target =>
+                {
+                    for (int i = 0; i < siblings.Count; i++)
+                        if (ReferenceEquals(siblings[i].Entry, target) || siblings[i].Entry.EntryKey == target.EntryKey)
+                        {
+                            NavigateSibling(i);
+                            break;
+                        }
+                };
+                postMedia.OpenReaderRequested += target =>
+                {
+                    if (postMediaGeneration != _contextGeneration) return;
+                    PauseSlideshow();
+                    ReadPostRequested?.Invoke(target);
+                };
+                _contextPostMedia = postMedia;
+                info.Children.Add(postMedia);
             }
             Button show = command(actions, "GalleryReadPost", Texts.T("gallery.viewer10"),
                 () => { PauseSlideshow(); ReadPostRequested?.Invoke(entry); });

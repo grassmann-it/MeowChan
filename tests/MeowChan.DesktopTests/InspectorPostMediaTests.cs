@@ -95,7 +95,7 @@ public sealed class InspectorPostMediaTests
     {
         Assert.Equal(0, InspectorPostMedia.LargeSlotCount(0));
         Assert.Equal(1, InspectorPostMedia.LargeSlotCount(1));
-        Assert.Equal(2, InspectorPostMedia.LargeSlotCount(2));
+        Assert.Equal(1, InspectorPostMedia.LargeSlotCount(2));
         Assert.Equal(1, InspectorPostMedia.LargeSlotCount(3));
         Assert.Equal(1, InspectorPostMedia.LargeSlotCount(9));
     }
@@ -108,16 +108,18 @@ public sealed class InspectorPostMediaTests
     }
 
     [Fact]
-    public void TheReadingPaneGivesTheFullWidthToTheCurrentImageAndReservesSpaceForTheStrip()
+    public void TheReadingPaneGivesTheFullWidthToTheCurrentImageAndReservesSpaceForTheFilmstrip()
     {
         Size pane = new(450, 490);
         IReadOnlyList<InspectorMediaCell> cells = InspectorPostMediaLayout.ArrangeInPane(2, pane, 4);
-        Assert.Equal(new Rect(0, 0, 450, 398), cells[0].Bounds);
-        Assert.Equal(new Rect(0, 402, 88, 88), cells[1].Bounds);
-        Assert.Equal(new[] { 1, 0 }, InspectorPostMediaView.DisplayOrder(2, 1, singleLargeImage: true));
+        Assert.Equal(3, cells.Count);
+        Assert.Equal(new Rect(0, 0, 450, 438), cells[0].Bounds);
+        Assert.Equal(new Rect(0, 442, 64, 48), cells[1].Bounds);
+        Assert.Equal(new Rect(68, 442, 64, 48), cells[2].Bounds);
+        Assert.Equal(new[] { 0, 1 }, PostMediaView.FilmstripOrder(2));
         cells = InspectorPostMediaLayout.ArrangeInPane(8, new Size(300, 58), 4);
-        Assert.Equal(5, cells.Count);
-        Assert.Equal(3, cells[^1].HiddenAfter);
+        Assert.Equal(9, cells.Count);
+        Assert.All(cells, cell => Assert.Equal(0, cell.HiddenAfter));
         Assert.Equal(58, InspectorPostMediaLayout.Height(cells), 5);
     }
 
