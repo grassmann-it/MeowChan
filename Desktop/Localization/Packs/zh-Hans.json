@@ -8360,6 +8360,15 @@
     "postMedia.filmstrip": "此帖子的媒体胶片条",
     "postMedia.filmstripItem": "显示第 {0}/{1} 个媒体：{2}",
     "postMedia.filmstripVideoItem": "显示第 {0}/{1} 个视频：{2}",
-    "gallery.post.media": "此帖子中的媒体 ({0})"
+    "gallery.post.media": "此帖子中的媒体 ({0})",
+    "profile.startup.loadingSettings": "正在加载设置…",
+    "profile.startup.preparingSession": "正在准备会话…",
+    "startup.splash.support": "支持开发",
+    "startup.splash.hint.toolbars": "1.2.0 新功能：右键点击工具栏即可自定义并固定常用操作。",
+    "startup.splash.hint.themes": "1.2.0 新功能：支持主题工作室、主题导入与可选窗口材质。",
+    "startup.splash.hint.dragDrop": "1.2.0 新功能：可将链接、文件和文件夹直接拖放到 MeowChan。",
+    "startup.splash.hint.markDelete": "1.2.0 新功能：可为已保存文件标记待删除，稍后统一核对。",
+    "startup.splash.hint.whatsNew": "提示：在关于 → 此版本的新功能中可随时离线查看更新说明。",
+    "startup.splash.hint.notifications": "1.2.0 新功能：可在设置中启用后台通知与可选免打扰时段。"
   }
 }

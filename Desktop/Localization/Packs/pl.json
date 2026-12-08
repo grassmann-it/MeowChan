@@ -8581,6 +8581,15 @@
     "postMedia.filmstrip": "Taśma mediów tego wpisu",
     "postMedia.filmstripItem": "Pokaż medium {0} z {1}: {2}",
     "postMedia.filmstripVideoItem": "Pokaż wideo {0} z {1}: {2}",
-    "gallery.post.media": "Media w tym wpisie ({0})"
+    "gallery.post.media": "Media w tym wpisie ({0})",
+    "profile.startup.loadingSettings": "Wczytywanie ustawień…",
+    "profile.startup.preparingSession": "Przygotowywanie sesji…",
+    "startup.splash.support": "Wesprzyj rozwój",
+    "startup.splash.hint.toolbars": "Nowość w 1.2.0: kliknij prawym przyciskiem pasek narzędzi, aby dostosować akcje.",
+    "startup.splash.hint.themes": "Nowość w 1.2.0: Studio motywów, import motywów i opcjonalny materiał okna.",
+    "startup.splash.hint.dragDrop": "Nowość w 1.2.0: przeciągaj linki, pliki i foldery bezpośrednio do MeowChan.",
+    "startup.splash.hint.markDelete": "Nowość w 1.2.0: oznaczaj zapisane pliki do usunięcia i przeglądaj je później.",
+    "startup.splash.hint.whatsNew": "Wskazówka: otwórz O programie → Nowości w tej wersji, aby przeczytać opis zmian offline.",
+    "startup.splash.hint.notifications": "Nowość w 1.2.0: powiadomienia w tle z opcjonalnymi godzinami ciszy w Ustawieniach."
   }
 }

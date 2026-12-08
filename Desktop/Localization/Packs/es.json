@@ -8502,6 +8502,15 @@
     "postMedia.filmstrip": "Tira de medios de esta publicación",
     "postMedia.filmstripItem": "Mostrar medio {0} de {1}: {2}",
     "postMedia.filmstripVideoItem": "Mostrar vídeo {0} de {1}: {2}",
-    "gallery.post.media": "Medios en esta publicación ({0})"
+    "gallery.post.media": "Medios en esta publicación ({0})",
+    "profile.startup.loadingSettings": "Cargando configuración…",
+    "profile.startup.preparingSession": "Preparando la sesión…",
+    "startup.splash.support": "Apoyar el desarrollo",
+    "startup.splash.hint.toolbars": "Nuevo en 1.2.0: Haz clic derecho en una barra para personalizar y fijar acciones.",
+    "startup.splash.hint.themes": "Nuevo en 1.2.0: Estudio de temas, importación de temas y material de ventana opcional.",
+    "startup.splash.hint.dragDrop": "Nuevo en 1.2.0: Arrastra enlaces, archivos y carpetas directamente a MeowChan.",
+    "startup.splash.hint.markDelete": "Nuevo en 1.2.0: Marca archivos guardados para eliminar y revísalos más tarde.",
+    "startup.splash.hint.whatsNew": "Consejo: Abre Acerca de → Novedades de esta versión para ver las notas sin conexión.",
+    "startup.splash.hint.notifications": "Nuevo en 1.2.0: Notificaciones en segundo plano con horario de silencio en Configuración."
   }
 }

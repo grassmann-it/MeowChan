@@ -2224,21 +2224,64 @@ namespace MeowChan
 
         public static Config LoadConfig() => LoadConfig(GetConfigDirectory());
 
-        internal static string? ReadStartupLanguage(string profileDirectory)
+        internal static string? ReadStartupLanguage(string profileDirectory) =>
+            ReadStartupAppearance(profileDirectory).Language;
+
+        internal static StartupAppearance ReadStartupAppearance(string profileDirectory)
         {
             string path = Path.Combine(profileDirectory, SettingsFileName);
             string? text = RegularProfileFile.ReadBoundedText(path, SettingsFileCeilingBytes);
-            if (text is null) return null;
+            if (text is null) return StartupAppearance.Empty;
             try
             {
                 using JsonDocument document = JsonDocument.Parse(text);
-                if (document.RootElement.ValueKind != JsonValueKind.Object) return null;
+                if (document.RootElement.ValueKind != JsonValueKind.Object) return StartupAppearance.Empty;
+                string? language = null;
+                string? theme = null;
+                ThemeColorOverrides overrides = ThemeColorOverrides.Empty;
+                bool followSystemAccent = false;
+                string mascotMode = MascotModeBuiltin;
                 foreach (JsonProperty property in document.RootElement.EnumerateObject())
+                {
                     if (property.NameEquals(nameof(Language)) && property.Value.ValueKind == JsonValueKind.String)
-                        return property.Value.GetString();
-                return null;
+                        language ??= property.Value.GetString();
+                    else if (property.NameEquals(nameof(Theme)) && property.Value.ValueKind == JsonValueKind.String)
+                    {
+                        string? rawTheme = property.Value.GetString();
+                        if (!ThemePreference.TryGetUserId(rawTheme?.Trim(), out _))
+                            theme = ThemePreference.Normalize(rawTheme);
+                    }
+                    else if (property.NameEquals(nameof(ThemeOverrides)) && property.Value.ValueKind == JsonValueKind.Object)
+                        overrides = ReadStartupThemeOverrides(property.Value);
+                    else if (property.NameEquals(nameof(FollowSystemAccent))
+                        && property.Value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                        followSystemAccent = property.Value.GetBoolean();
+                    else if (property.NameEquals(nameof(MascotMode)) && property.Value.ValueKind == JsonValueKind.String)
+                        mascotMode = NormalizeMascotMode(property.Value.GetString());
+                }
+                return new StartupAppearance(language, theme, overrides, followSystemAccent, mascotMode);
             }
-            catch (JsonException) { return null; }
+            catch (JsonException) { return StartupAppearance.Empty; }
+        }
+
+        private static ThemeColorOverrides ReadStartupThemeOverrides(JsonElement element)
+        {
+            List<KeyValuePair<string, string?>>? light = null, dark = null;
+            foreach (JsonProperty variant in element.EnumerateObject())
+            {
+                if (variant.Value.ValueKind != JsonValueKind.Object) continue;
+                List<KeyValuePair<string, string?>>? target = variant.Name switch
+                {
+                    ThemeColorOverrides.LightKey => light = [],
+                    ThemeColorOverrides.DarkKey => dark = [],
+                    _ => null
+                };
+                if (target == null) continue;
+                foreach (JsonProperty entry in variant.Value.EnumerateObject())
+                    if (entry.Value.ValueKind == JsonValueKind.String)
+                        target.Add(new(entry.Name, entry.Value.GetString()));
+            }
+            return ThemeColorOverrides.Create(light, dark);
         }
 
         /// <summary>Loads an isolated profile. Loading never changes existing files.</summary>

@@ -7,14 +7,35 @@ using Serilog;
 
 namespace MeowChan.Desktop;
 
+// One real interactive startup phase reported to the startup progress dialog.
+// Progress is determinate ([0, 1]) only when genuinely known; null stays indeterminate.
+internal readonly record struct StartupProgressPhase(string Key, double? Progress);
+
 // One interactive startup attempt. The shell can be displayed before the profile's writers are ready.
 internal sealed class DesktopStartup
 {
     private readonly TaskCompletionSource<bool> _handoff = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly object _phaseGate = new();
     private readonly Guid _id = Guid.NewGuid();
     private readonly ILogger _log = Log.Logger;
+    private StartupProgressPhase? _currentPhase;
 
     internal Task<bool> Handoff => _handoff.Task;
+
+    internal event Action<StartupProgressPhase>? PhaseChanged;
+
+    internal StartupProgressPhase? CurrentPhase
+    {
+        get { lock (_phaseGate) return _currentPhase; }
+    }
+
+    internal void ReportPhase(string localizationKey, double? progress = null)
+    {
+        if (string.IsNullOrWhiteSpace(localizationKey)) return;
+        StartupProgressPhase phase = new(localizationKey, StartupSplashPresentation.NormalizeProgress(progress));
+        lock (_phaseGate) _currentPhase = phase;
+        PhaseChanged?.Invoke(phase);
+    }
 
     internal void ReleaseHandoff(bool shown) => _handoff.TrySetResult(shown);
 

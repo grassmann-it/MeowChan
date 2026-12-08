@@ -8360,6 +8360,15 @@
     "postMedia.filmstrip": "この投稿のメディアフィルムストリップ",
     "postMedia.filmstripItem": "{1}件中{0}件目のメディアを表示: {2}",
     "postMedia.filmstripVideoItem": "{1}件中{0}件目の動画を表示: {2}",
-    "gallery.post.media": "この投稿のメディア ({0})"
+    "gallery.post.media": "この投稿のメディア ({0})",
+    "profile.startup.loadingSettings": "設定を読み込んでいます…",
+    "profile.startup.preparingSession": "セッションを準備しています…",
+    "startup.splash.support": "開発を支援する",
+    "startup.splash.hint.toolbars": "1.2.0の新機能: ツールバーを右クリックして操作の配置や固定をカスタマイズできます。",
+    "startup.splash.hint.themes": "1.2.0の新機能: テーマスタジオ、テーマのインポート、ウィンドウの素材に対応しました。",
+    "startup.splash.hint.dragDrop": "1.2.0の新機能: リンク・ファイル・フォルダーをMeowChanへ直接ドラッグ＆ドロップできます。",
+    "startup.splash.hint.markDelete": "1.2.0の新機能: 保存済みファイルに削除予定マークを付けて後から確認できます。",
+    "startup.splash.hint.whatsNew": "ヒント: 情報 → このバージョンの新機能から変更履歴をオフラインで読めます。",
+    "startup.splash.hint.notifications": "1.2.0の新機能: 設定から通知の静音時間付きバックグラウンド通知を利用できます。"
   }
 }

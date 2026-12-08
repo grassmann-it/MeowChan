@@ -8560,6 +8560,15 @@
     "postMedia.filmstrip": "Лента медиафайлов этого поста",
     "postMedia.filmstripItem": "Показать медиафайл {0} из {1}: {2}",
     "postMedia.filmstripVideoItem": "Показать видео {0} из {1}: {2}",
-    "gallery.post.media": "Медиа в этом посте ({0})"
+    "gallery.post.media": "Медиа в этом посте ({0})",
+    "profile.startup.loadingSettings": "Загрузка настроек…",
+    "profile.startup.preparingSession": "Подготовка сеанса…",
+    "startup.splash.support": "Поддержать разработку",
+    "startup.splash.hint.toolbars": "Новое в 1.2.0: нажмите правой кнопкой по панели инструментов для настройки кнопок.",
+    "startup.splash.hint.themes": "Новое в 1.2.0: студия тем, импорт цветовых схем и необязательный материал окна.",
+    "startup.splash.hint.dragDrop": "Новое в 1.2.0: перетаскивайте ссылки, файлы и папки прямо в MeowChan.",
+    "startup.splash.hint.markDelete": "Новое в 1.2.0: помечайте сохранённые файлы на удаление и проверяйте их позже.",
+    "startup.splash.hint.whatsNew": "Совет: откройте О программе → Что нового в этой версии для офлайн-списка изменений.",
+    "startup.splash.hint.notifications": "Новое в 1.2.0: фоновые уведомления с тихими часами в разделе «Настройки»."
   }
 }
