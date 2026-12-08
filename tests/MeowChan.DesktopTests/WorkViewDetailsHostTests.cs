@@ -89,12 +89,41 @@ public sealed class WorkViewDetailsHostTests
         Assert.Contains("WorkViewSwitchNoticeSeconds = defaults.WorkViewSwitchNoticeSeconds", reset, StringComparison.Ordinal);
         Assert.Contains("WorkViewNoticeNumericFields", validation, StringComparison.Ordinal);
         Assert.Contains("WorkViewSwitchNoticeSecondsHelp", notice, StringComparison.Ordinal);
-        Assert.Contains("if (id == \"settings.workviews\") continue;", search, StringComparison.Ordinal);
+        Assert.Contains("ScanCategoryPage(id, page, result);", search, StringComparison.Ordinal);
+        Assert.Contains("ScanCategoryPage(id, page, collected);", search, StringComparison.Ordinal);
+        Assert.Contains("if (id == \"settings.workviews\") return;", search, StringComparison.Ordinal);
         Assert.Contains("WorkViewSwitchNoticeSecondsInput", markup, StringComparison.Ordinal);
         Assert.Contains("WorkViewSwitchNoticeSecondsHint", notice, StringComparison.Ordinal);
         Assert.Contains("WorkViewSwitchNoticeSecondsMinimum", notice, StringComparison.Ordinal);
         Assert.Contains("WorkViewSwitchNoticeSecondsMaximum", notice, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void SettingsSearchExcludesWorkViewOverviewEvenAfterItIsLoaded() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using SettingsEditor editor = new(new Config());
+        editor.ShowWorkViewOverview();
+        MeowChan.Desktop.Views.Settings.WorkViewOverviewControl overview =
+            Field<MeowChan.Desktop.Views.Settings.WorkViewOverviewControl>(editor, "_workViewOverview");
+        Assert.NotNull(overview);
+        Assert.True(overview.IsOverviewLoaded);
+
+        editor.InvalidateSearchIndex();
+        Assert.True(editor.HasSetting(nameof(Config.WorkViewSwitchNoticeSeconds)));
+        Assert.False(editor.HasSetting("WorkViewOverviewTextFilter"));
+        Assert.False(editor.HasSetting("WorkViewOverviewPageFilter"));
+
+        System.Collections.IDictionary targets = Field<System.Collections.IDictionary>(editor, "_searchTargets");
+        Assert.NotEmpty(targets);
+        PropertyInfo categoryProperty = targets.Values.Cast<object>().First().GetType().GetProperty("CategoryId")!;
+        Assert.DoesNotContain(targets.Values.Cast<object>(), target => Equals(categoryProperty.GetValue(target), "settings.workviews"));
+
+        System.Collections.IDictionary targetsById = Field<System.Collections.IDictionary>(editor, "_searchTargetsById");
+        object? noticeTarget = targetsById[nameof(Config.WorkViewSwitchNoticeSeconds)];
+        Assert.NotNull(noticeTarget);
+        Assert.Equal("settings.notifications", (string?)categoryProperty.GetValue(noticeTarget));
+    });
 
     private static IEnumerable<string> Ids(MeowChan.Desktop.Views.Settings.WorkViewOverviewControl overview)
     {
