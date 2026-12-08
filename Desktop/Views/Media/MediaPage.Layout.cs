@@ -41,6 +41,7 @@ public sealed partial class MediaPage
     private readonly Button _layoutButton = new() { Name = "MediaLayout" };
     private readonly Flyout _layoutFlyout = new() { Placement = PlacementMode.BottomEdgeAlignedRight };
     private LayoutMenuPanel _layoutPanel = null!;
+    private bool _layoutPanelBuilt;
     private bool _layoutMenuHadFocus, _layoutMenuKeyboard;
     private readonly TextBlock _layoutLabel = new() { Name = "MediaLayoutLabel", VerticalAlignment = VerticalAlignment.Center };
     private readonly GridSplitter _tagHandle = new() { Name = "MediaTagListHandle", IsVisible = false };
@@ -72,45 +73,32 @@ public sealed partial class MediaPage
     /// <summary>The flyout of the "Layout ▾" button (smokes and tests).</summary>
     internal Flyout LayoutFlyout => _layoutFlyout;
     /// <summary>The rows of that flyout (smokes and tests).</summary>
-    internal LayoutMenuPanel LayoutMenuRows => _layoutPanel;
+    internal LayoutMenuPanel LayoutMenuRows => EnsureLayoutPanel();
     /// <summary>The drag handle on the edge of the tag list (smokes).</summary>
     internal GridSplitter TagListHandle => _tagHandle;
     /// <summary>What the tiles look like now.</summary>
     internal MediaTileAppearance TileAppearance => _tileAppearance;
 
-    // Called once by the constructor, before the toolbar is built.
+    // Called once by the constructor, before the toolbar is built. The flyout content is created on first open.
     private void InitializeLayoutButton()
     {
         _layoutButton.Content = new IconLabel(CommandBindings.ButtonIcon(GalleryLayoutMenu.OpenCommandId, 16, _layoutLabel),
             _layoutLabel, trailingIcon: WorkspaceIcons.CreateMenuChevron(_layoutLabel));
-        _layoutPanel = new LayoutMenuPanel("MediaLayoutMenu", () => MediaLayoutMenu.Rows(_layout, PanelHint()), ApplyLayoutRow);
-        _layoutPanel.CloseRequested += () => _layoutFlyout.Hide();
         _layoutFlyout.FlyoutPresenterClasses.Add("gallery-overflow");
-        _layoutFlyout.Content = new ScrollViewer
-        {
-            Content = _layoutPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-        };
         PopupToggle.BindFlyout(_layoutButton, _layoutFlyout);
         _layoutButton.Focusable = true; // the toolbar stays on the keyboard path (Tab, and the focus returns here when the menu closes)
-        _layoutPanel.AddHandler(KeyDownEvent, (_, e) =>
-        {
-            _layoutMenuKeyboard = true;
-            if (_layoutPanel.HandleMenuKey(e)) e.Handled = true;
-        }, RoutingStrategies.Tunnel);
-        _layoutPanel.GotFocus += (_, _) => _layoutMenuHadFocus = true;
         _layoutFlyout.Opening += (_, _) =>
         {
+            LayoutMenuPanel panel = EnsureLayoutPanel();
             _layoutMenuHadFocus = false;
             _layoutMenuKeyboard = WorkspaceFocusInput.IsKeyboard(WorkspaceFocusInput.ForTransfer(_layoutButton));
             if (_layoutFlyout.Content is ScrollViewer scroller) scroller.MaxHeight = Math.Max(160, Bounds.Height - 72);
-            _layoutPanel.Refresh(); // the rows show the layout as it is at this moment
+            panel.Refresh(); // the rows show the layout as it is at this moment
         };
-        _layoutPanel.AddHandler(PointerPressedEvent, (_, _) => _layoutMenuKeyboard = false,
-            RoutingStrategies.Tunnel, handledEventsToo: true);
         _layoutFlyout.Opened += (_, _) =>
         {
             NavigationMethod method = _layoutMenuKeyboard ? NavigationMethod.Tab : NavigationMethod.Pointer;
-            Dispatcher.UIThread.Post(() => { if (_layoutFlyout.IsOpen) _layoutPanel.FocusFirst(method); }, DispatcherPriority.Loaded);
+            Dispatcher.UIThread.Post(() => { if (_layoutFlyout.IsOpen && _layoutPanelBuilt) _layoutPanel.FocusFirst(method); }, DispatcherPriority.Loaded);
         };
         _layoutFlyout.Closed += (_, _) =>
         {
@@ -120,6 +108,27 @@ public sealed partial class MediaPage
             _layoutButton.Focus(_layoutMenuKeyboard && WorkspaceFocusInput.Current != NavigationMethod.Pointer
                 ? NavigationMethod.Tab : NavigationMethod.Pointer);
         };
+    }
+
+    private LayoutMenuPanel EnsureLayoutPanel()
+    {
+        if (_layoutPanelBuilt) return _layoutPanel;
+        _layoutPanelBuilt = true;
+        _layoutPanel = new LayoutMenuPanel("MediaLayoutMenu", () => MediaLayoutMenu.Rows(_layout, PanelHint()), ApplyLayoutRow);
+        _layoutPanel.CloseRequested += () => _layoutFlyout.Hide();
+        _layoutFlyout.Content = new ScrollViewer
+        {
+            Content = _layoutPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        _layoutPanel.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            _layoutMenuKeyboard = true;
+            if (_layoutPanel.HandleMenuKey(e)) e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        _layoutPanel.GotFocus += (_, _) => _layoutMenuHadFocus = true;
+        _layoutPanel.AddHandler(PointerPressedEvent, (_, _) => _layoutMenuKeyboard = false,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+        return _layoutPanel;
     }
 
     // A row was chosen (flyout, submenu or right-click): the layout it asks for is applied and saved.
@@ -214,7 +223,12 @@ public sealed partial class MediaPage
         if (_lifetime.IsCancellationRequested) return;
         MediaPageLayout layout = next.Normalized();
         bool tagListChanged = layout.TagList != _booruModeOn;
-        if (layout == _layout && !tagListChanged) return;
+        if (layout == _layout && !tagListChanged)
+        {
+            if (_panelMountDeferred && layout.Panel) MountDeferredPanel();
+            return;
+        }
+        _panelDeferOnColdStart = false;
         _layout = layout;
         SyncPanelToggle();
         if (tagListChanged) SetBooruMode(layout.TagList, save: false);
@@ -336,7 +350,17 @@ public sealed partial class MediaPage
             rightBlock ? density.SpaceControlGap : density.SpacePageInset, density.MediaGridGap);
         _panelCollapsed = panelColumns.CollapsedByWidth;
         bool focusLost = !panelShown && _panelShown && _panel?.IsKeyboardFocusWithin == true;
-        if (panelShown) { ReaderMediaSidebar created = EnsurePanel(); if (!content.Children.Contains(created)) content.Children.Add(created); }
+        bool wasDeferredMount = _panelMountDeferred;
+        bool deferPanel = _panel == null && panelShown && _grid.Selection.Count == 0 && _panelWanted == null
+            && (_panelDeferOnColdStart || _snapshot is { Complete: false });
+        if (panelShown && !deferPanel)
+        {
+            _panelMountDeferred = false;
+            _panelDeferOnColdStart = false;
+            ReaderMediaSidebar created = EnsurePanel();
+            if (!content.Children.Contains(created)) content.Children.Add(created);
+        }
+        else _panelMountDeferred = deferPanel;
         if (_panel is { } panel)
         {
             bool wasVisible = panel.IsVisible;
@@ -349,11 +373,12 @@ public sealed partial class MediaPage
             else if (!panelShown && wasVisible)
                 MeowChan.Desktop.Motion.CompositionMotion.ResetDock(panel);
         }
-        if (panelShown != _panelShown)
+        if (panelShown != _panelShown || (panelShown && !deferPanel && wasDeferredMount))
         {
             _panelShown = panelShown;
-            OnPanelShownChanged(panelShown);
+            if (!deferPanel) OnPanelShownChanged(panelShown);
         }
+        if (deferPanel) ScheduleDeferredPanelMount();
         if (_panel is { } aligned)
         {
             AlignPanel(aligned, panelRight, edge);

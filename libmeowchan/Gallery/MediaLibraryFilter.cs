@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Diagnostics;
 using MeowChan.Favorites;
 using MeowChan.Ratings;
 using MeowChan.Tags;
@@ -329,11 +330,47 @@ internal sealed class MediaLibraryFilterException : Exception
 }
 
 /// <summary>
+/// Immutable published store snapshots that <see cref="MediaLibraryUserData"/> indexes. Comparing these references
+/// before constructing lookup dictionaries avoids rebuilding tag/favorite/rating/label indexes when nothing changed.
+/// </summary>
+internal readonly record struct MediaLibraryUserDataSources(
+    PrivateTagStoreSnapshot? TagSnapshot,
+    IReadOnlyList<FavoriteEntry>? FavoriteSource,
+    IReadOnlyList<MediaRatingEntry>? RatingSource,
+    IReadOnlyList<MediaLabelEntry>? LabelSource = null,
+    MediaPersonSnapshot? PersonSnapshot = null)
+{
+    internal bool SameAs(MediaLibraryUserData? other) => other != null
+        && ReferenceEquals(TagSnapshot, other.TagSnapshot)
+        && ReferenceEquals(FavoriteSource, other.FavoriteSource)
+        && ReferenceEquals(RatingSource, other.RatingSource)
+        && ReferenceEquals(LabelSource, other.LabelSource)
+        && ReferenceEquals(PersonSnapshot, other.PersonSnapshot);
+
+    internal bool SameAs(in MediaLibraryUserDataSources other) =>
+        ReferenceEquals(TagSnapshot, other.TagSnapshot)
+        && ReferenceEquals(FavoriteSource, other.FavoriteSource)
+        && ReferenceEquals(RatingSource, other.RatingSource)
+        && ReferenceEquals(LabelSource, other.LabelSource)
+        && ReferenceEquals(PersonSnapshot, other.PersonSnapshot);
+
+    internal int TagAssignmentCount => TagSnapshot == null ? 0
+        : TagSnapshot.ThreadAssignments.Count + TagSnapshot.MediaAssignments.Count + TagSnapshot.LocalAssignments.Count;
+}
+
+/// <summary>
 /// The profile's own data the filter reads: tags, favorites, ratings and labels. Null means unavailable, which is
 /// different from empty: an unavailable store refuses a filter that needs it.
 /// </summary>
 internal sealed class MediaLibraryUserData
 {
+    private static readonly Dictionary<ResourceId, HashSet<Guid>> EmptyThreadTags = new();
+    private static readonly Dictionary<PrivateMediaTagTarget, HashSet<Guid>> EmptyMediaTags = new();
+    private static readonly Dictionary<LocalMediaTagTarget, HashSet<Guid>> EmptyLocalTags = new();
+    private static readonly HashSet<FavoriteAssetKey> EmptyFavorites = new();
+    private static readonly Dictionary<FavoriteAssetKey, int> EmptyRatings = new();
+    private static readonly Dictionary<FavoriteAssetKey, string> EmptyLabels = new();
+
     private readonly Dictionary<ResourceId, HashSet<Guid>>? _threadTags;
     private readonly Dictionary<PrivateMediaTagTarget, HashSet<Guid>>? _mediaTags;
     private readonly Dictionary<LocalMediaTagTarget, HashSet<Guid>>? _localTags;
@@ -346,28 +383,146 @@ internal sealed class MediaLibraryUserData
     {
         PersonSnapshot = people;
         LabelSource = labels;
-        if (labels != null) _labels = labels.ToDictionary(entry => entry.Key, entry => entry.Color);
         TagSnapshot = tags;
         FavoriteSource = favorites;
         RatingSource = ratings;
-        if (tags != null)
+        _labels = BuildLabels(labels, CancellationToken.None);
+        (_threadTags, _mediaTags, _localTags) = BuildTags(tags, CancellationToken.None);
+        _favorites = BuildFavorites(favorites, CancellationToken.None);
+        _ratings = BuildRatings(ratings, CancellationToken.None);
+    }
+
+    private MediaLibraryUserData(in MediaLibraryUserDataSources sources,
+        Dictionary<ResourceId, HashSet<Guid>>? threadTags,
+        Dictionary<PrivateMediaTagTarget, HashSet<Guid>>? mediaTags,
+        Dictionary<LocalMediaTagTarget, HashSet<Guid>>? localTags,
+        HashSet<FavoriteAssetKey>? favorites,
+        Dictionary<FavoriteAssetKey, int>? ratings,
+        Dictionary<FavoriteAssetKey, string>? labels)
+    {
+        TagSnapshot = sources.TagSnapshot;
+        FavoriteSource = sources.FavoriteSource;
+        RatingSource = sources.RatingSource;
+        LabelSource = sources.LabelSource;
+        PersonSnapshot = sources.PersonSnapshot;
+        _threadTags = threadTags;
+        _mediaTags = mediaTags;
+        _localTags = localTags;
+        _favorites = favorites;
+        _ratings = ratings;
+        _labels = labels;
+    }
+
+    /// <summary>
+    /// Builds a lookup view from immutable source snapshots, returning <paramref name="previous"/> unchanged when
+    /// every source reference matches and reusing sub-lookups for any store whose snapshot did not change.
+    /// </summary>
+    internal static MediaLibraryUserData Create(in MediaLibraryUserDataSources sources, MediaLibraryUserData? previous = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (sources.SameAs(previous)) return previous!;
+        using var phase = PerformanceDiagnostics.Measure("media.userdata.build");
+        (Dictionary<ResourceId, HashSet<Guid>>? threadTags,
+            Dictionary<PrivateMediaTagTarget, HashSet<Guid>>? mediaTags,
+            Dictionary<LocalMediaTagTarget, HashSet<Guid>>? localTags) =
+            previous != null && ReferenceEquals(sources.TagSnapshot, previous.TagSnapshot)
+                ? (previous._threadTags, previous._mediaTags, previous._localTags)
+                : BuildTags(sources.TagSnapshot, cancellationToken);
+        HashSet<FavoriteAssetKey>? favorites = previous != null && ReferenceEquals(sources.FavoriteSource, previous.FavoriteSource)
+            ? previous._favorites
+            : BuildFavorites(sources.FavoriteSource, cancellationToken);
+        Dictionary<FavoriteAssetKey, int>? ratings = previous != null && ReferenceEquals(sources.RatingSource, previous.RatingSource)
+            ? previous._ratings
+            : BuildRatings(sources.RatingSource, cancellationToken);
+        Dictionary<FavoriteAssetKey, string>? labels = previous != null && ReferenceEquals(sources.LabelSource, previous.LabelSource)
+            ? previous._labels
+            : BuildLabels(sources.LabelSource, cancellationToken);
+        return new MediaLibraryUserData(sources, threadTags, mediaTags, localTags, favorites, ratings, labels);
+    }
+
+    private static (Dictionary<ResourceId, HashSet<Guid>>? Thread,
+        Dictionary<PrivateMediaTagTarget, HashSet<Guid>>? Media,
+        Dictionary<LocalMediaTagTarget, HashSet<Guid>>? Local) BuildTags(PrivateTagStoreSnapshot? tags, CancellationToken token)
+    {
+        if (tags == null) return (null, null, null);
+        Dictionary<ResourceId, HashSet<Guid>> threadTags;
+        if (tags.ThreadAssignments.Count == 0) threadTags = EmptyThreadTags;
+        else
         {
-            _threadTags = new();
+            threadTags = new(tags.ThreadAssignments.Count);
+            int i = 0;
             foreach (PrivateThreadTagAssignment item in tags.ThreadAssignments)
-                (_threadTags.TryGetValue(item.Thread, out var set) ? set : _threadTags[item.Thread] = new()).Add(item.TagId.Value);
-            _mediaTags = new();
-            foreach (PrivateMediaTagAssignment item in tags.MediaAssignments)
-                (_mediaTags.TryGetValue(item.Target, out var set) ? set : _mediaTags[item.Target] = new()).Add(item.TagId.Value);
-            _localTags = new();
-            foreach (PrivateLocalMediaTagAssignment item in tags.LocalAssignments)
-                (_localTags.TryGetValue(item.Target, out var set) ? set : _localTags[item.Target] = new()).Add(item.TagId.Value);
+            {
+                if (((++i) & MediaLibraryFilterEngine.CancellationCheckMask) == 0) token.ThrowIfCancellationRequested();
+                (threadTags.TryGetValue(item.Thread, out var set) ? set : threadTags[item.Thread] = new()).Add(item.TagId.Value);
+            }
         }
-        if (favorites != null) _favorites = favorites.Select(entry => entry.Key).ToHashSet();
-        if (ratings != null)
+        Dictionary<PrivateMediaTagTarget, HashSet<Guid>> mediaTags;
+        if (tags.MediaAssignments.Count == 0) mediaTags = EmptyMediaTags;
+        else
         {
-            _ratings = new();
-            foreach (MediaRatingEntry entry in ratings) _ratings[entry.Key] = entry.Value;
+            mediaTags = new(tags.MediaAssignments.Count);
+            int i = 0;
+            foreach (PrivateMediaTagAssignment item in tags.MediaAssignments)
+            {
+                if (((++i) & MediaLibraryFilterEngine.CancellationCheckMask) == 0) token.ThrowIfCancellationRequested();
+                (mediaTags.TryGetValue(item.Target, out var set) ? set : mediaTags[item.Target] = new()).Add(item.TagId.Value);
+            }
         }
+        Dictionary<LocalMediaTagTarget, HashSet<Guid>> localTags;
+        if (tags.LocalAssignments.Count == 0) localTags = EmptyLocalTags;
+        else
+        {
+            localTags = new(tags.LocalAssignments.Count);
+            int i = 0;
+            foreach (PrivateLocalMediaTagAssignment item in tags.LocalAssignments)
+            {
+                if (((++i) & MediaLibraryFilterEngine.CancellationCheckMask) == 0) token.ThrowIfCancellationRequested();
+                (localTags.TryGetValue(item.Target, out var set) ? set : localTags[item.Target] = new()).Add(item.TagId.Value);
+            }
+        }
+        return (threadTags, mediaTags, localTags);
+    }
+
+    private static HashSet<FavoriteAssetKey>? BuildFavorites(IReadOnlyList<FavoriteEntry>? favorites, CancellationToken token)
+    {
+        if (favorites == null) return null;
+        if (favorites.Count == 0) return EmptyFavorites;
+        HashSet<FavoriteAssetKey> set = new(favorites.Count);
+        for (int i = 0; i < favorites.Count; i++)
+        {
+            if (((i + 1) & MediaLibraryFilterEngine.CancellationCheckMask) == 0) token.ThrowIfCancellationRequested();
+            set.Add(favorites[i].Key);
+        }
+        return set;
+    }
+
+    private static Dictionary<FavoriteAssetKey, int>? BuildRatings(IReadOnlyList<MediaRatingEntry>? ratings, CancellationToken token)
+    {
+        if (ratings == null) return null;
+        if (ratings.Count == 0) return EmptyRatings;
+        Dictionary<FavoriteAssetKey, int> map = new(ratings.Count);
+        for (int i = 0; i < ratings.Count; i++)
+        {
+            if (((i + 1) & MediaLibraryFilterEngine.CancellationCheckMask) == 0) token.ThrowIfCancellationRequested();
+            MediaRatingEntry entry = ratings[i];
+            map[entry.Key] = entry.Value;
+        }
+        return map;
+    }
+
+    private static Dictionary<FavoriteAssetKey, string>? BuildLabels(IReadOnlyList<MediaLabelEntry>? labels, CancellationToken token)
+    {
+        if (labels == null) return null;
+        if (labels.Count == 0) return EmptyLabels;
+        Dictionary<FavoriteAssetKey, string> map = new(labels.Count);
+        for (int i = 0; i < labels.Count; i++)
+        {
+            if (((i + 1) & MediaLibraryFilterEngine.CancellationCheckMask) == 0) token.ThrowIfCancellationRequested();
+            MediaLabelEntry entry = labels[i];
+            map[entry.Key] = entry.Color;
+        }
+        return map;
     }
 
     internal static MediaLibraryUserData Unavailable { get; } = new(null, null, null);
@@ -394,6 +549,9 @@ internal sealed class MediaLibraryUserData
     internal bool SameSourcesAs(MediaLibraryUserData? other) => other != null && ReferenceEquals(TagSnapshot, other.TagSnapshot)
         && ReferenceEquals(FavoriteSource, other.FavoriteSource) && ReferenceEquals(RatingSource, other.RatingSource)
         && ReferenceEquals(LabelSource, other.LabelSource) && ReferenceEquals(PersonSnapshot, other.PersonSnapshot);
+
+    /// <summary>True when this view was built from the exact same immutable source references.</summary>
+    internal bool SameSourcesAs(in MediaLibraryUserDataSources sources) => sources.SameAs(this);
 
     internal bool CarriesPeople(MediaLibraryEntry entry, IReadOnlySet<Guid> people)
     {

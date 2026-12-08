@@ -1,6 +1,7 @@
 using System;
 using Avalonia.Styling;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
@@ -25,6 +26,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.Theming;
+using MeowChan.Diagnostics;
 using MeowChan.FolderSources;
 using MeowChan.Gallery;
 using MeowChan.Storage;
@@ -98,6 +100,10 @@ public sealed partial class MediaPage : UserControl
     private long _mediaMenuSerial;
     private readonly PressOpenedContextGate _sharedPointerContext = new();
     private MediaLibraryUserOrder? _userOrder;
+    private readonly bool _deferSetup;
+    private bool _deferSetupPending;
+    private bool _firstLayoutArmed, _firstLayoutRecorded;
+    private long _firstBindTimestamp;
 
     /// <summary>Opens the gallery for a window of shown entries; the int is the chosen entry inside it.</summary>
     internal Func<IReadOnlyList<MediaLibraryEntry>, int, Task>? OpenGallery { get; set; }
@@ -184,9 +190,14 @@ public sealed partial class MediaPage : UserControl
     internal ListBox Grid => _grid;
 
     internal MediaPage(Func<CancellationToken, Task<ArchiveReader>> openReader,
-        Func<string, CancellationToken, Task<MediaAssetSnapshot>>? openManifest = null, string? cachePath = null, string? profileDirectory = null)
+        Func<string, CancellationToken, Task<MediaAssetSnapshot>>? openManifest = null, string? cachePath = null,
+        string? profileDirectory = null, bool deferSetup = false)
     {
+        using var ctorPhase = PerformanceDiagnostics.Measure("media.page.ctor");
         _openReader = openReader ?? throw new ArgumentNullException(nameof(openReader));
+        _deferSetup = deferSetup;
+        _deferSetupPending = deferSetup;
+        _panelDeferOnColdStart = deferSetup;
         _lifetime = _lifetimeSource.Token;
         // Every key of the page runs in the "media" context, as the gallery's keys do in theirs: a default that a saved binding took away only elsewhere
         // (a partial yield) stays active here (EffectiveShortcutBindings.EnterKeyContext).
@@ -229,7 +240,7 @@ public sealed partial class MediaPage : UserControl
             // Keep a small buffer and the existing spare row instead of measuring a viewport of offscreen cards.
             CacheLength = .125, NavigateAcrossRowEdges = true
         });
-        _grid.ItemTemplate = new FuncDataTemplate<MediaLibraryTileRow>((_, _) => new MediaLibraryTileView
+        _grid.ItemTemplate = new FuncDataTemplate<MediaLibraryTileRow>((_, _) => new MediaLibraryTileView(_tileAppearance, stretchToCell: true)
         {
             ThumbnailLoader = LoadThumbnailAsync,
             ThumbnailCached = tile => tile.Occurrences.Any(IsProviderThumbnail) ? null : MediaTileThumbnails.TryGetCached(tile),
@@ -237,7 +248,7 @@ public sealed partial class MediaPage : UserControl
             ThumbnailTreatment = BooruPreviewTreatmentForTile, HoverPreview = _tileHoverPreview, ThumbnailRelease = MediaTileThumbnails.Release,
             ThumbnailHandover = TakeHandedOverThumbnail, ThreadFilter = FilterToThread, TagFilter = FilterToTag, TagExclude = ExcludeTag,
             ShowOccurrences = ShowOccurrences, FavoriteToggle = ToggleTileFavoriteAsync, CanToggleFavorite = () => ExecuteMediaMenuActionAsync != null,
-            InTagQueue = IsInTagQueue, Appearance = _tileAppearance, StretchToCell = true, EditTags = EditTagsOfTile,
+            InTagQueue = IsInTagQueue, EditTags = EditTagsOfTile,
             OpenTagging = () => OpenTaggingPage?.Invoke(), CanOpenTagging = () => OpenTaggingPage != null
         });
         RecycledListContent.Install(_grid, content =>
@@ -276,7 +287,7 @@ public sealed partial class MediaPage : UserControl
         // Both sidebar and divider span the page host independently of that column's chrome.
         _contentGrid!.Children.Add(_pageHeader);
         Content = bodyRow;
-        InstallLayout(); // MP5: finds the rows the layout shows or hides
+        if (!deferSetup) InstallLayout(); // MP5: finds the rows the layout shows or hides
 
         _sort.SelectionChanged += (_, _) => OnSortChanged();
         _sortDirection.Click += (_, _) => { if (!_localizing) ToggleSortDirection(); };
@@ -295,6 +306,7 @@ public sealed partial class MediaPage : UserControl
         _grid.SelectionChanged += (_, e) =>
         {
             if (_restoring) return;
+            using var selectionPhase = PerformanceDiagnostics.Measure("media.selection.changed");
             // A new selection owns the page even without a routed pointer/key event (e.g. accessibility).
             // Do not let an earlier gallery return overwrite it while the next gallery is resolving.
             EndPendingReturn();
@@ -306,7 +318,19 @@ public sealed partial class MediaPage : UserControl
         };
         InstallReturnInterruption();
         RegisterWorkViewIds();
+        if (deferSetup) _workViewRegistered = false;
         Texts.Changed += OnLanguageChanged;
+        if (!deferSetup) Localize();
+    }
+
+    /// <summary>Finishes deferred shell setup in one layout + localize + work-view pass after host preferences are wired.</summary>
+    internal void CompleteInitialSetup()
+    {
+        if (!_deferSetupPending || _lifetime.IsCancellationRequested) return;
+        using var setupPhase = PerformanceDiagnostics.Measure("media.page.setup");
+        _deferSetupPending = false;
+        _workViewRegistered = true;
+        InstallLayout();
         Localize();
     }
 
@@ -383,7 +407,7 @@ public sealed partial class MediaPage : UserControl
         if (_building == null || _snapshot != null || _lifetime.IsCancellationRequested) return;
         SetSnapshot(first, providerEntries: 0);
         _archiveCachePreview = fromCache;
-        Present(keepView: true, background: true);
+        Present(keepView: true, background: false);
     }
 
     private async Task BuildAsync(bool force, bool refresh = false)
@@ -529,6 +553,15 @@ public sealed partial class MediaPage : UserControl
                 if (!ReferenceEquals(_building, building)) return;
             }
             if (_snapshot is { } current && (changed || _audioScan == null)) StartAudioProbe(current);
+            Task userData = _userDataTask;
+            if (!userData.IsCompleted) await userData.WaitAsync(building.Token);
+            if (_deferSetup && !_filterFieldsBuilt && _snapshot is { Complete: true } && ReferenceEquals(_building, building) && !building.IsCancellationRequested)
+            {
+                Task pendingPresent = PresentTask;
+                if (!pendingPresent.IsCompleted) await pendingPresent.WaitAsync(building.Token);
+                if (ReferenceEquals(_building, building) && !building.IsCancellationRequested && !_filterFieldsBuilt)
+                    await Dispatcher.UIThread.InvokeAsync(() => { EnsureFilterFieldsBuilt(); }, DispatcherPriority.Background, building.Token);
+            }
         }
         catch (OperationCanceledException) when (building.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
@@ -559,7 +592,7 @@ public sealed partial class MediaPage : UserControl
             {
                 if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return Task.CompletedTask;
                 SetSnapshot(first, providerEntries: 0);
-                Present(keepView: true, background: true);
+                Present(keepView: true, background: false);
                 return PresentTask;
             }, DispatcherPriority.Background, building.Token);
             await presentation.ConfigureAwait(false);
@@ -668,6 +701,7 @@ public sealed partial class MediaPage : UserControl
         int ReusedRows = 0, bool PatchedTagDelta = false)
     {
         internal IReadOnlySet<Guid>? ManagedMatchingIds { get; init; }
+        internal MediaLibraryTile[]? TaggableTiles { get; init; }
     }
 
     /// <param name="keepView">
@@ -704,7 +738,7 @@ public sealed partial class MediaPage : UserControl
             // A small synchronous presentation must not wait on a worker that is restoring its options.
             if (filterOptions != null)
                 PublishFilterOptions(filterOptions, filterOptions.IsValueCreated ? filterOptions.Value : new FilterOptions(inputs.Holder!.Visible.Entries));
-            ApplyPresent(inputs, result);
+            ApplyPresent(inputs, result, revision);
             NotePublished(revision);
             return;
         }
@@ -758,7 +792,7 @@ public sealed partial class MediaPage : UserControl
                 return;
             }
             _presentPending = false;
-            ApplyPresent(inputs, result);
+            ApplyPresent(inputs, result, revision);
             NotePublished(revision);
             published = true;
             // The filter pickers use the same admitted entries, but their catalogs can be prepared
@@ -834,6 +868,7 @@ public sealed partial class MediaPage : UserControl
     private static PresentResult ComputePresent(PresentInputs input, CancellationToken token,
         ScopedAlbumMembers? album = null)
     {
+        using var computePhase = PerformanceDiagnostics.Measure("media.present.compute");
         // P-058: a change of the own tags alone is patched onto the published presentation when that is exact (MediaPage.RasterRows.cs).
         if (album is null && TryPatchTagDelta(input, input.RowStates, token) is { } patched) return patched;
         (IReadOnlyList<MediaLibraryEntry> all, int boundaryHidden) = input.Holder?.Visible ?? (input.All, 0);
@@ -983,11 +1018,29 @@ public sealed partial class MediaPage : UserControl
         // The display group keeps all admitted duplicates. Filter-scoped tag actions use the actual matching occurrences.
         IReadOnlySet<MediaLibraryEntry>? passingTagOccurrences = filterActive && !ReferenceEquals(passing, all) && tiles.Any(tile => tile.IsGroup)
             ? passing.ToHashSet<MediaLibraryEntry>(ReferenceEqualityComparer.Instance) : null;
+        MediaLibraryTile[] taggableTiles = ComputeTaggableTiles(tiles, passingTagOccurrences, token);
         return new PresentResult(tiles, shown, MediaLibraryView.PresentIndex(shown), rows, missing, unfiltered, filterActive, errorKey,
             audioUnknown, untaggedTiles, untagged, restored, userOrder ?? input.UserOrder, boundaryHidden,
             stampScopeCount is int scope ? Math.Max(0, scope - tiles.Count) : unsavedOmitted, passingTagOccurrences, passing, breakdown,
             album?.Unavailable ?? 0)
-        { ReusedRows = reusedRows, ManagedMatchingIds = errorKey == null ? managedMatchingIds : null };
+        { ReusedRows = reusedRows, ManagedMatchingIds = errorKey == null ? managedMatchingIds : null, TaggableTiles = taggableTiles };
+    }
+
+    private static MediaLibraryTile[] ComputeTaggableTiles(IReadOnlyList<MediaLibraryTile> tiles,
+        IReadOnlySet<MediaLibraryEntry>? passingTagOccurrences, CancellationToken token)
+    {
+        if (tiles.Count == 0) return Array.Empty<MediaLibraryTile>();
+        List<MediaLibraryTile> result = new(tiles.Count);
+        for (int i = 0; i < tiles.Count; i++)
+        {
+            if (((i + 1) & MediaLibraryFilterEngine.CancellationCheckMask) == 0) token.ThrowIfCancellationRequested();
+            MediaLibraryTile tile = tiles[i];
+            MediaLibraryTile candidate = passingTagOccurrences is { } passing && tile.IsGroup
+                ? tile with { Occurrences = tile.Occurrences.Where(passing.Contains).ToArray() }
+                : tile;
+            if (CanTagTile(candidate)) result.Add(candidate);
+        }
+        return result.Count == 0 ? Array.Empty<MediaLibraryTile>() : result.ToArray();
     }
 
     // The entries of the tally the page-side terms kept. Both lists follow the order of the index (the terms only remove), so one pass pairs them.
@@ -1012,8 +1065,9 @@ public sealed partial class MediaPage : UserControl
         return MediaLibrarySelection.Restore(selected, tiles);
     }
 
-    private void ApplyPresent(PresentInputs input, PresentResult result)
+    private void ApplyPresent(PresentInputs input, PresentResult result, long revision = 0)
     {
+        using var applyPhase = PerformanceDiagnostics.Measure("media.present.apply", revision: revision);
         // A presentation the data asked for keeps the view: where the grid stands is taken before anything of the old rows changes
         // (MediaPage.ViewKeep.cs); the previews they show are taken right before the swap.
         ViewKeep? keep = input.KeepView ? CaptureView() : null;
@@ -1049,6 +1103,11 @@ public sealed partial class MediaPage : UserControl
             : MediaLibrarySelection.Restore(SelectedTiles.Select(MediaLibraryTileKey.Of).ToArray(), result.Tiles);
         _tiles = result.Tiles;
         _passingTagOccurrences = result.PassingTagOccurrences;
+        if (result.TaggableTiles is { } taggable)
+        {
+            _stampProjection = _tiles;
+            Volatile.Write(ref _taggableTiles, taggable);
+        }
         _sizeMatches = result.MatchingOccurrences;
         _sizeIncludesMissing = input.IncludeMissing;
         _presentedQueryVersion = _queryVersion;
@@ -1067,13 +1126,26 @@ public sealed partial class MediaPage : UserControl
         _restoring = true;
         try
         {
+            using var bindPhase = PerformanceDiagnostics.Measure("media.present.bind", revision: revision);
             _grid.ItemsSource = result.Rows;
             if (allRequested) _grid.Selection.SelectAll();
             else SelectIndexes(restored);
-            if (keep != null) { HoldListScroll(); RestoreView(keep); }
+            if (keep != null)
+            {
+                HoldListScroll();
+                if (!AlreadyAtKeptTop(keep)) RestoreView(keep);
+            }
         }
         finally { _restoring = false; }
-        RefreshWorkView(); // the shuffle button follows the random order (state) and the view (placement)
+        if (result.Rows.Length > 0 && !_firstLayoutRecorded)
+        {
+            _firstBindTimestamp = Stopwatch.GetTimestamp();
+            if (!_firstLayoutArmed)
+            {
+                _firstLayoutArmed = true;
+                _grid.LayoutUpdated += OnFirstGridLayoutUpdated;
+            }
+        }
         UpdateSortDirection();
         UpdateStatus();
         RefreshTagSidebar(); // MP4: the tag list counts the tiles now shown
@@ -1084,11 +1156,33 @@ public sealed partial class MediaPage : UserControl
         if (focusedTile is { } key) QueueVisibleTileFocus(key, NavigationMethod.Unspecified);
     }
 
+    private bool AlreadyAtKeptTop(ViewKeep keep) =>
+        keep.Pivot == 0 && Math.Abs(keep.Offset) < 0.5
+        && _tiles.Count > 0 && keep.OldTiles.Count > 0
+        && MediaLibraryTileKey.Of(keep.OldTiles[0]) == MediaLibraryTileKey.Of(_tiles[0])
+        && TilePanel()?.CaptureAnchor() is { } anchor && anchor.Index == 0 && Math.Abs(anchor.Offset) < 0.5;
+
+    private void OnFirstGridLayoutUpdated(object? sender, EventArgs e)
+    {
+        if (!_firstLayoutArmed || _lifetime.IsCancellationRequested)
+        {
+            _firstLayoutArmed = false;
+            _grid.LayoutUpdated -= OnFirstGridLayoutUpdated;
+            return;
+        }
+        if (!_grid.GetRealizedContainers().Any()) return;
+        _firstLayoutArmed = false;
+        _firstLayoutRecorded = true;
+        _grid.LayoutUpdated -= OnFirstGridLayoutUpdated;
+        PerformanceDiagnostics.Record("media.grid.firstLayout", "end", value: Stopwatch.GetTimestamp() - _firstBindTimestamp);
+    }
+
     private Button? EmptyPrimaryAction => _emptyActions.Children.OfType<Button>()
         .FirstOrDefault(button => button.IsEffectivelyVisible && button.Classes.Contains("primary"));
 
     private void UpdateStatus()
     {
+        if (_deferSetupPending) return;
         UpdateSizeOverview();
         UpdateStatusText();
         UpdateManagedMatchesLink();
@@ -2119,6 +2213,7 @@ public sealed partial class MediaPage : UserControl
 
     private void Localize()
     {
+        using var localizePhase = PerformanceDiagnostics.Measure("media.page.localize");
         if (_more.Flyout?.IsOpen == true)
         {
             bool menuFocused = HeaderFocusedAction() != null;
@@ -2126,39 +2221,48 @@ public sealed partial class MediaPage : UserControl
             if (menuFocused) _more.Focus(WorkspaceFocusInput.Current);
         }
         CloseSelectionMenu();
-        _localizing = true;
+        bool workViewWasRegistered = _workViewRegistered;
+        _workViewRegistered = false;
         try
         {
-            LocalizeSortControls();
-            UpdateAlbumScope();
+            _localizing = true;
+            try
+            {
+                LocalizeSortControls();
+                UpdateAlbumScope();
+            }
+            finally { _localizing = false; }
+            string pageName = Texts.T("nav.media");
+            _mediaTitleBar.PageName = pageName;
+            _mediaAccessibleHeading.Text = pageName;
+            AutomationProperties.SetName(_mediaAccessibleHeading, pageName);
+            AutomationProperties.SetName(this, pageName);
+            LocalizeManagedImages();
+            // The tools of the row beside the order are icons (M1); the name is the tooltip and the accessible name.
+            IconButtons.Apply(_shuffle, "shuffle", Texts.T("media.shuffle"));
+            _missing.Content = Texts.T("media.showMissing");
+            IconButtons.Apply(_refresh, "refresh-cw", Texts.T("media.refresh"));
+            LocalizeFocus();
+            LocalizeBooruMode();
+            LocalizeLayout();
+            SyncPanelToggle();
+            LocalizePanel();
+            LocalizeQueueTools();
+            LocalizeWorkView();
+            CommandBindings.ApplyLabeled(_goDownloads, "navigation.downloads", Texts.T("nav.goDownloads"));
+            CommandBindings.Apply(_importFiles, "import.open", iconWithLabel: true);
+            CommandBindings.Apply(_linkFolder, "media.link-folder", iconWithLabel: true);
+            _emptyHelp.Text = Texts.T("media.empty.copyOrLink");
+            AutomationProperties.SetName(_grid, Texts.T("media.title"));
+            LocalizeFilters();
+            LocalizeFilterSurface();
+            LocalizeSelection();
+            _sizeOverviewTool.Content = Texts.T("media.sizes.title");
         }
-        finally { _localizing = false; }
-        string pageName = Texts.T("nav.media");
-        _mediaTitleBar.PageName = pageName;
-        _mediaAccessibleHeading.Text = pageName;
-        AutomationProperties.SetName(_mediaAccessibleHeading, pageName);
-        AutomationProperties.SetName(this, pageName);
-        LocalizeManagedImages();
-        // The tools of the row beside the order are icons (M1); the name is the tooltip and the accessible name.
-        IconButtons.Apply(_shuffle, "shuffle", Texts.T("media.shuffle"));
-        _missing.Content = Texts.T("media.showMissing");
-        IconButtons.Apply(_refresh, "refresh-cw", Texts.T("media.refresh"));
-        LocalizeFocus();
-        LocalizeBooruMode();
-        LocalizeLayout();
-        SyncPanelToggle();
-        LocalizePanel();
-        LocalizeQueueTools();
-        LocalizeWorkView();
-        CommandBindings.ApplyLabeled(_goDownloads, "navigation.downloads", Texts.T("nav.goDownloads"));
-        CommandBindings.Apply(_importFiles, "import.open", iconWithLabel: true);
-        CommandBindings.Apply(_linkFolder, "media.link-folder", iconWithLabel: true);
-        _emptyHelp.Text = Texts.T("media.empty.copyOrLink");
-        AutomationProperties.SetName(_grid, Texts.T("media.title"));
-        LocalizeFilters();
-        LocalizeFilterSurface();
-        LocalizeSelection();
-        _sizeOverviewTool.Content = Texts.T("media.sizes.title");
+        finally
+        {
+            _workViewRegistered = workViewWasRegistered;
+        }
         if (_grid.ItemsSource != null) Present(keepView: true); else UpdateStatus();
     }
 
@@ -2174,6 +2278,12 @@ public sealed partial class MediaPage : UserControl
     {
         if (_lifetime.IsCancellationRequested) return;
         _tileHoverPreview.Configure(false);
+        if (_firstLayoutArmed)
+        {
+            _firstLayoutArmed = false;
+            _grid.LayoutUpdated -= OnFirstGridLayoutUpdated;
+        }
+        CancelUserDataPreparation();
         _lifetimeSource.Cancel();
         _lifetimeSource.Dispose();
         _pageKeyContext.Dispose();

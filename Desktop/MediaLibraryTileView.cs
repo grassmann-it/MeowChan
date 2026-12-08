@@ -3,6 +3,8 @@ using MeowChan.Archive;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -15,11 +17,13 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using MeowChan.Tags;
 
@@ -140,6 +144,10 @@ internal sealed partial class MediaLibraryTileView : UserControl
     private int _request;
     private bool _visible;
     private bool _thumbnailSuppressed;
+    private bool _sourcePresented, _detailsPresented;
+    private string? _lastDescription, _lastHelpText;
+    private bool _wasHiddenForBoundRow;
+    private WindowThumbnailResume? _resumeOwner;
     private readonly Action _resetThumbnailViewport;
 
     private Func<Bitmap?>? _readHoverThumbnail;
@@ -246,16 +254,21 @@ internal sealed partial class MediaLibraryTileView : UserControl
         // A gap-only change is pure layout: the badge view replans from the new slot, but text, tooltips and the accessible sentence stay untouched.
         if (_appliedCaption == a.Caption) return;
         _appliedCaption = a.Caption;
-        Present(); // the badges and the tile's name follow; the preview and its bitmap stay
+        if (DataContext is MediaLibraryTileRow) Present(); // the badges and the tile's name follow; the preview and its bitmap stay
     }
 
     /// <summary>Taller than an archive cell: preview, name, thread, footer and the favorite/tag row plus margins. The page's panel uses it as cell height.</summary>
     internal const double TileHeight = MediaTileMetrics.MediumPreviewHeight + MediaTileMetrics.BaseBelowPreview - MediaTileMetrics.DetailsLine;
 
-    public MediaLibraryTileView()
+    public MediaLibraryTileView() : this(MediaTileMetrics.Standard, stretchToCell: false) { }
+
+    internal MediaLibraryTileView(MediaTileAppearance appearance, bool stretchToCell)
     {
+        _appearance = appearance;
+        _stretchToCell = stretchToCell;
         Height = _appearance.CellHeight;
         AutomationProperties.SetAutomationId(_placeholder, "MediaTilePreviewStatus");
+        _favoriteToggle.IsVisible = false;
         _favoriteToggle.Focusable = false;
         AutomationProperties.SetAutomationId(_favoriteToggle, "MediaTileFavoriteToggle");
         _favoriteToggle.IsTabStop = false;
@@ -342,8 +355,78 @@ internal sealed partial class MediaLibraryTileView : UserControl
             visible &= !_thumbnailSuppressed;
             if (visible == _visible) return;
             _visible = visible;
-            if (visible) _ = LoadAsync(); else Reset();
+            if (visible)
+            {
+                if (_wasHiddenForBoundRow && DataContext is MediaLibraryTileRow)
+                {
+                    _wasHiddenForBoundRow = false;
+                    EnqueueWindowResume();
+                }
+                else StartLoad();
+            }
+            else
+            {
+                if (DataContext is MediaLibraryTileRow) _wasHiddenForBoundRow = true;
+                CancelWindowResume();
+                Reset();
+            }
         }, resumeAfterInput: true);
+    }
+
+    private void StartLoad() => _ = LoadAsync();
+
+    private void EnqueueWindowResume()
+    {
+        if (TopLevel.GetTopLevel(this) is { } top) WindowResumes.GetOrCreateValue(top).Enqueue(this);
+        else StartLoad();
+    }
+
+    private void CancelWindowResume()
+    {
+        _resumeOwner?.Remove(this);
+        _resumeOwner = null;
+    }
+
+    private static readonly ConditionalWeakTable<TopLevel, WindowThumbnailResume> WindowResumes = new();
+
+    // Coalesces thumbnail restoration per window on taskbar/page restore so input runs first without a per-tile burst.
+    private sealed class WindowThumbnailResume
+    {
+        private readonly List<MediaLibraryTileView> _tiles = new();
+        private bool _posted;
+
+        internal void Enqueue(MediaLibraryTileView tile)
+        {
+            if (ReferenceEquals(tile._resumeOwner, this)) return;
+            tile._resumeOwner = this;
+            _tiles.Add(tile);
+            if (_posted) return;
+            _posted = true;
+            Dispatcher.UIThread.Post(Flush, DispatcherPriority.Background);
+        }
+
+        internal void Remove(MediaLibraryTileView tile)
+        {
+            if (!ReferenceEquals(tile._resumeOwner, this)) return;
+            tile._resumeOwner = null;
+            _tiles.Remove(tile);
+        }
+
+        private void Flush()
+        {
+            _posted = false;
+            if (_tiles.Count == 0) return;
+            using var phase = PerformanceDiagnostics.Measure("media.tile.restore");
+            MediaLibraryTileView[] pending = _tiles.ToArray();
+            _tiles.Clear();
+            for (int i = 0; i < pending.Length; i++)
+            {
+                MediaLibraryTileView tile = pending[i];
+                if (ReferenceEquals(tile._resumeOwner, this)) tile._resumeOwner = null;
+                if (tile._visible && tile._bitmap == null && tile._loading == null && tile.DataContext is MediaLibraryTileRow)
+                    tile.StartLoad();
+            }
+        }
     }
 
     internal void ResetThumbnailViewport() => _resetThumbnailViewport();
@@ -367,8 +450,11 @@ internal sealed partial class MediaLibraryTileView : UserControl
 
     private void OnRowChanged()
     {
+        using var bindPhase = PerformanceDiagnostics.Measure("media.tile.bind");
         MediaLibraryTileRow? before = _boundRow, next = DataContext as MediaLibraryTileRow;
         _boundRow = next;
+        _wasHiddenForBoundRow = false;
+        CancelWindowResume();
         RebindCount++;
         if (_bitmap != null && _loading == null && before != null && next != null && ReferenceEquals(before.Entry, next.Entry)
             && next.Entry.Presence == MediaLibraryPresence.Present && StillAllowed(next))
@@ -413,38 +499,94 @@ internal sealed partial class MediaLibraryTileView : UserControl
         MediaLibraryTileRow? row = DataContext as MediaLibraryTileRow;
         _tile.Title.Text = row?.Name;
         _savedIntegrity.Describe(_tile.Title.IsVisible && row?.Entry.IsDifferentSavedVersion == true);
-        string? thread = row?.ThreadLabel;
-        _thread.Text = thread;
-        string? threadHint = thread is null ? null : Texts.T("media.filter.threadHint", thread);
-        ToolTip.SetTip(_threadLink, threadHint);
-        AutomationProperties.SetName(_threadLink, threadHint);
-        _detail.Text = row?.DetailWithState;
-        string duplicates = row?.Duplicates ?? string.Empty;
-        _duplicates.Text = duplicates;
-        _duplicatesLink.IsVisible = duplicates.Length > 0;
-        _favorite.Text = row?.FavoriteLabelShown;
-        _favorite.IsVisible = !string.IsNullOrEmpty(_favorite.Text);
-        PresentTags(row);
-        string duplicatesHint = row == null || duplicates.Length == 0 ? string.Empty : Texts.T("media.tile.duplicatesHint", row.Tile.Occurrences.Count);
-        ToolTip.SetTip(_duplicatesLink, duplicatesHint);
-        AutomationProperties.SetName(_duplicatesLink, duplicatesHint);
+        string? thread = null;
+        if (_appearance.Shows(MediaTileCaption.Source))
+        {
+            _sourcePresented = true;
+            thread = row?.ThreadLabel;
+            _thread.Text = thread;
+            string? threadHint = thread is null ? null : Texts.T("media.filter.threadHint", thread);
+            ToolTip.SetTip(_threadLink, threadHint);
+            AutomationProperties.SetName(_threadLink, threadHint);
+        }
+        else if (_sourcePresented)
+        {
+            _sourcePresented = false;
+            _thread.Text = null;
+            ToolTip.SetTip(_threadLink, null);
+            AutomationProperties.SetName(_threadLink, null);
+        }
+        string? duplicates = null;
+        if (_appearance.Shows(MediaTileCaption.Details))
+        {
+            _detailsPresented = true;
+            _detail.Text = row?.DetailWithState;
+            duplicates = row?.Duplicates ?? string.Empty;
+            _duplicates.Text = duplicates;
+            _duplicatesLink.IsVisible = duplicates.Length > 0;
+            _favorite.Text = row?.FavoriteLabelShown;
+            _favorite.IsVisible = !string.IsNullOrEmpty(_favorite.Text);
+            PresentTags(row);
+            string duplicatesHint = row == null || duplicates.Length == 0 ? string.Empty : Texts.T("media.tile.duplicatesHint", row.Tile.Occurrences.Count);
+            ToolTip.SetTip(_duplicatesLink, duplicatesHint);
+            AutomationProperties.SetName(_duplicatesLink, duplicatesHint);
+        }
+        else if (_detailsPresented)
+        {
+            _detailsPresented = false;
+            _detail.Text = null;
+            _duplicates.Text = string.Empty;
+            _duplicatesLink.IsVisible = false;
+            _favorite.Text = null;
+            _favorite.IsVisible = false;
+            PresentTags(null);
+            ToolTip.SetTip(_duplicatesLink, string.Empty);
+            AutomationProperties.SetName(_duplicatesLink, string.Empty);
+        }
         _placeholder.Text = row?.Entry.Presence == MediaLibraryPresence.Missing ? Texts.T("media.tile.missing") : string.Empty;
         PresentCorners(row);
         UpdateBadges(row);
-        UpdateName(row);
+        UpdateName(row, thread, duplicates);
     }
 
     // The tile's name (screen reader and tooltip): every fact of the row, shown on the tile or not. GIF and video are said by the badge sentence;
     // only "file" (neither a picture nor a video) is added here.
-    private void UpdateName(MediaLibraryTileRow? row)
+    private void UpdateName(MediaLibraryTileRow? row, string? thread = null, string? duplicates = null)
     {
-        string? description = row == null ? null : string.Join(Environment.NewLine, new[] { row.Name,
-            MediaLibraryFilterEngine.KindOf(row.Entry) == MediaLibraryKindFilter.Other ? Texts.T("media.tile.kind.other") : string.Empty,
-            _sentence, _thread.Text ?? string.Empty, _duplicates.Text ?? string.Empty, row.FavoriteLabel, row.Detail, row.StateDescription }
-            .Where(static part => part.Length > 0));
-        ToolTip.SetTip(this, description);
-        AutomationProperties.SetName(this, description);
-        AutomationProperties.SetHelpText(this, _sentence);
+        string? description;
+        if (row == null) description = null;
+        else
+        {
+            StringBuilder builder = new();
+            AppendPart(builder, row.Name);
+            if (MediaLibraryFilterEngine.KindOf(row.Entry) == MediaLibraryKindFilter.Other)
+                AppendPart(builder, Texts.T("media.tile.kind.other"));
+            AppendPart(builder, _sentence);
+            AppendPart(builder, thread ?? row.ThreadLabel);
+            AppendPart(builder, duplicates ?? row.Duplicates);
+            AppendPart(builder, row.FavoriteLabel);
+            AppendPart(builder, row.Detail);
+            AppendPart(builder, row.StateDescription);
+            description = builder.ToString();
+        }
+        if (!string.Equals(_lastDescription, description, StringComparison.Ordinal))
+        {
+            _lastDescription = description;
+            ToolTip.SetTip(this, description);
+            AutomationProperties.SetName(this, description);
+        }
+        if (!string.Equals(_lastHelpText, _sentence, StringComparison.Ordinal))
+        {
+            _lastHelpText = _sentence;
+            AutomationProperties.SetHelpText(this, _sentence);
+        }
+
+        static void AppendPart(StringBuilder builder, string? part)
+        {
+            if (string.IsNullOrEmpty(part)) return;
+            if (builder.Length > 0) builder.Append(Environment.NewLine);
+            builder.Append(part);
+        }
     }
 
     // The badges follow the row. The view is told the picture's size; the letterbox panel repeats that on every layout. Nothing is allocated when
@@ -500,6 +642,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _rejectRow = null;
+        CancelWindowResume();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -628,6 +771,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
             _tile.Thumbnail = cached;
             _placeholder.Text = string.Empty;
             ThumbnailWasCached = true;
+            PerformanceDiagnostics.Record("media.tile.thumbnail", "cache");
             return;
         }
         using CancellationTokenSource loading = BeginThumbnailRequest();
@@ -662,6 +806,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
             }
             ThumbnailWasCached = false;
             _tile.ShowThumbnail(_bitmap, arrivedAsync: true);
+            if (_bitmap != null) PerformanceDiagnostics.Record("media.tile.thumbnail", "decoded");
             _placeholder.Text = _bitmap == null ? Texts.T("archive.previewUnavailable") : string.Empty;
         }
         catch (OperationCanceledException) { }
@@ -717,7 +862,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         {
             if (_bitmap != null || _loading != null) Reset();
         }
-        else if (wasHidden && resetReveal && _visible) _ = LoadAsync();
+        else if (wasHidden && resetReveal && _visible) StartLoad();
     }
 
     /// <summary>
