@@ -11,8 +11,8 @@ namespace MeowChan.Desktop.Controls;
 /// </summary>
 internal static class InspectorPostMedia
 {
-    /// <summary>One image, or two columns, need panel-sized decodes; from three on only the first cell is large.</summary>
-    internal static int LargeSlotCount(int total) => total <= 2 ? total : 1;
+    /// <summary>Every post with at least one medium has one large preview field; additional media sit in the horizontal filmstrip below it.</summary>
+    internal static int LargeSlotCount(int total) => total > 0 ? 1 : 0;
 
     internal static GalleryDecodeRequest.Fit Request(Size box, double scaling)
     {

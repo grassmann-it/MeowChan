@@ -350,20 +350,16 @@ internal sealed partial class ReaderMediaSidebar : Border
     private bool? _imageVerified = true;
     private GalleryEntry? _verifiedImage;
     private readonly Dictionary<IPointer, int> _decisionPresses = new();
-    // R11: the thumbnail strip of a post with several files: a single tab stop, ← → move, the counter beside it.
-    private readonly ListBox _strip = new()
+    // R11: shared horizontal filmstrip of all files of the post (single tab stop, ← → move, virtualized thumbnail decode, video play badge).
+    private readonly PostMediaFilmstrip _strip = new()
     {
-        Name = "ReaderMediaSidebarStrip", SelectionMode = SelectionMode.Single, Background = Brushes.Transparent,
-        Padding = new Thickness(0), BorderThickness = new Thickness(0),
-        ItemsPanel = new Avalonia.Controls.Templates.FuncTemplate<Panel?>(() => new StackPanel
-        { Orientation = Orientation.Horizontal, Spacing = ReaderMediaMultiRules.ThumbnailSpacing })
+        Name = "ReaderMediaSidebarStrip",
+        TileNamePrefix = "ReaderMediaSidebarThumbnail",
+        PixelOwner = PreviewOwner.ReaderSidebar
     };
     private readonly TextBlock _stripCounter = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap }.MetaText();
     private readonly Grid _stripRow = new() { Name = "ReaderMediaSidebarStripRow", ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, IsVisible = false };
-    private readonly List<StripThumbnail> _thumbnails = new();
-    private readonly Dictionary<int, (Bitmap Bitmap, Action<Bitmap> Release)> _stripBitmaps = new();
-    private int _stripStart = -1, _stripCount, _stripCurrent;
-    private bool _stripSyncing;
+    private PreviewOwner _pixelOwner = PreviewOwner.ReaderSidebar;
     private Bitmap? _bitmap;
     private Action<Bitmap>? _release;
 
@@ -384,16 +380,6 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal string CloseKey { get; set; } = "reader.sidebar.close";
     /// <summary>The command whose shortcut the cross's tip names; null for a host whose cross has no command.</summary>
     internal string? ToggleCommandId { get; set; } = "reader.sidebar.toggle";
-
-    /// <summary>One thumbnail of the strip: the list item, its frame (the current one has the accent edge) and its picture.</summary>
-    private sealed class StripThumbnail
-    {
-        internal required int Index;
-        internal required ListBoxItem Item;
-        internal required Border Frame;
-        internal required Image Picture;
-        internal required Border Placeholder;
-    }
 
     internal sealed record StripTarget(ResourceId Thread, string PostId, int Index, string AttachmentKey);
 
@@ -472,7 +458,11 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     internal Func<string, CancellationToken, Task>? BeforePreviewDecodeForTests { get; set; }
     internal Bitmap? Shown => _bitmap;
-    internal PreviewOwner PixelOwner { get; init; } = PreviewOwner.ReaderSidebar;
+    internal PreviewOwner PixelOwner
+    {
+        get => _pixelOwner;
+        init { _pixelOwner = value; _strip.PixelOwner = value; }
+    }
     /// <summary>
     /// The load state of the picture (which load is the latest, which medium is shown and how large): the host asks it before it decodes, the view
     /// tells it what it shows, so the picture never flashes back to "Loading…" (<see cref="ReaderMediaSidebarLoadState"/>).
@@ -490,19 +480,24 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// <summary>The strip is on screen (a post with several shown files).</summary>
     internal bool StripVisible => _stripRow.IsVisible;
     internal ListBox Strip => _strip;
+    internal PostMediaFilmstrip Filmstrip => _strip;
     /// <summary>The counter beside the strip ("2 of 4"); empty while the strip is hidden.</summary>
     internal string StripCounterText => _stripRow.IsVisible ? _stripCounter.Text ?? string.Empty : string.Empty;
-    /// <summary>The files (0-based, within the post) the strip shows now, in order.</summary>
-    internal IReadOnlyList<int> StripIndexes => _thumbnails.ConvertAll(thumbnail => thumbnail.Index);
+    /// <summary>All files (0-based, within the post) in the horizontal filmstrip, in order.</summary>
+    internal IReadOnlyList<int> StripIndexes => _strip.AllIndexes;
+    /// <summary>Indices currently inside the visible horizontal viewport plus preload (for virtualized thumbnail decode).</summary>
+    internal IReadOnlyList<int> VisibleStripIndexes => _strip.VisibleIndexes;
     /// <summary>The current file as the strip marks it (-1 without a strip).</summary>
-    internal int StripCurrent => _stripRow.IsVisible ? _stripCurrent : -1;
+    internal int StripCurrent => _stripRow.IsVisible ? _strip.CurrentIndex : -1;
     /// <summary>Whether the thumbnail of this file already holds a picture.</summary>
-    internal bool HasStripPicture(int index) => _stripBitmaps.ContainsKey(index);
+    internal bool HasStripPicture(int index) => _strip.HasPicture(index);
 
     /// <summary>A thumbnail was chosen (click, Enter, Space or an arrow key): the file's index within the post.</summary>
     internal event EventHandler<int>? StripSelected;
     /// <summary>A thumbnail was opened by a double click (interaction audit 1.1.0): the page shows it and opens it in the gallery.</summary>
     internal event EventHandler<int>? StripActivated;
+    /// <summary>The visible horizontal thumbnail window changed (scroll or resize).</summary>
+    internal event EventHandler? StripViewportChanged;
     internal Func<StripTarget, bool>? StripTargetIsCurrent { get; set; }
 
     // The video row shows while one of its parts does. The strip's top margin supplies the 8 dip gap when both rows are visible.
@@ -632,22 +627,11 @@ internal sealed partial class ReaderMediaSidebar : Border
         AutomationProperties.SetAutomationId(_image, "ReaderMediaSidebarPicture");
         AutomationProperties.SetAutomationId(_status, "ReaderMediaSidebarStatus");
 
-        ScrollViewer.SetHorizontalScrollBarVisibility(_strip, Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
-        ScrollViewer.SetVerticalScrollBarVisibility(_strip, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
-        KeyboardNavigation.SetTabNavigation(_strip, KeyboardNavigationMode.Once);
-        _strip.SelectionChanged += OnStripSelectionChanged;
-        _strip.AddHandler(KeyDownEvent, OnStripKeyDown, RoutingStrategies.Tunnel);
-        // Audit V6: the vertical wheel over the strip scrolls it sideways, like the gallery filmstrip (nothing happens while all thumbnails fit).
-        MeowChan.Desktop.Controls.StripWheel.Attach(_strip, ReaderMediaMultiRules.ThumbnailWidth + ReaderMediaMultiRules.ThumbnailSpacing);
-        _strip.DoubleTapped += (_, e) =>
-        {
-            if (!_stripRow.IsVisible || !MeowChan.Desktop.Controls.ItemActivation.IsItemDoubleClick(e, _strip)
-                || ItemActivation.ContainerAt(e.Source, _strip) is not ListBoxItem { Tag: StripTarget target }) return;
-            e.Handled = true;
-            if (StripTargetIsCurrent?.Invoke(target) != true) return;
-            int index = target.Index;
-            StripActivated?.Invoke(this, index);
-        };
+        _strip.TargetIsCurrent = tag => tag is not StripTarget target || StripTargetIsCurrent?.Invoke(target) != false;
+        _strip.ItemSelected += (_, index) => StripSelected?.Invoke(this, index);
+        _strip.CurrentActivated += (_, index) => StripActivated?.Invoke(this, index);
+        _strip.ItemDoubleClicked += (_, index) => StripActivated?.Invoke(this, index);
+        _strip.ViewportWindowChanged += (_, _) => StripViewportChanged?.Invoke(this, EventArgs.Empty);
         _stripRow.Children.Add(_strip);
         Grid.SetColumn(_stripCounter, 1);
         // The strip's position text ("2 of 4") stays for readers (name and tooltip) without a visible counter.
@@ -1388,166 +1372,46 @@ internal sealed partial class ReaderMediaSidebar : Border
         else ShowPlaceholder(text);
     }
 
-    // ---- the thumbnail strip (R11) ---------------------------------------------------------------------------------------------
+    // ---- the thumbnail strip (shared PostMediaFilmstrip) -----------------------------------------------------------------------
 
     /// <summary>
-    /// Shows the strip for a post with <paramref name="count"/> files, marking <paramref name="current"/>. Returns true when the thumbnails
-    /// were laid out anew (another post, another window): the caller then loads the pictures of <see cref="StripIndexes"/> that
-    /// <see cref="HasStripPicture"/> does not have. Stepping within the window only moves the mark. One file or none hides the strip.
+    /// Shows the horizontal filmstrip for a post with <paramref name="count"/> files (including the first), marking <paramref name="current"/>.
+    /// Returns true when the thumbnails were laid out anew (another post) so the caller can decode the visible thumbnails in
+    /// <see cref="VisibleStripIndexes"/>. One file or none hides the strip.
     /// </summary>
-    internal bool ShowStrip(int count, int current, int limit, Func<int, string> nameOf, bool samePost, Func<int, StripTarget>? targetOf = null)
+    internal bool ShowStrip(int count, int current, int limit, Func<int, string> nameOf, bool samePost,
+        Func<int, StripTarget>? targetOf = null, Func<int, bool>? isVideoOf = null)
     {
+        _ = limit;
         if (!ReaderMediaMultiRules.ShowsStrip(count)) { ClearStrip(); return false; }
-        if (!samePost) ReleaseStripPictures();
-        samePost = samePost && _thumbnails.All(thumbnail =>
-            thumbnail.Index < count && Equals(thumbnail.Item.Tag, targetOf?.Invoke(thumbnail.Index)));
         current = ReaderMediaSidebarRules.ClampIndex(current, count);
-        (int start, int length) = ReaderMediaMultiRules.Window(current, count, limit, samePost && _stripCount == count ? _stripStart : -1);
-        bool rebuilt = !_stripRow.IsVisible || !samePost || count != _stripCount || start != _stripStart || length != _thumbnails.Count;
-        bool hadFocus = _strip.IsKeyboardFocusWithin;
-        _stripSyncing = true;
-        try
-        {
-            if (rebuilt) RebuildStrip(start, length, count, nameOf, targetOf);
-            _stripCount = count;
-            _stripCurrent = current;
-            _stripCounter.Text = ReaderMediaMultiRules.CounterText(current, count);
-            _stripRow.IsVisible = true;
-            MarkStripCurrent();
-        }
-        finally { _stripSyncing = false; }
-        if (hadFocus && _strip.SelectedItem is Control selected) selected.Focus();
-        return rebuilt;
+        bool wasVisible = _stripRow.IsVisible;
+        bool rebuilt = _strip.Show(count, current, nameOf, samePost,
+            tagOf: targetOf == null ? null : index => targetOf(index),
+            isVideoOf: isVideoOf,
+            labelOf: index => ReaderMediaMultiRules.ItemName(index, count, nameOf(index)));
+        _stripCounter.Text = ReaderMediaMultiRules.CounterText(current, count);
+        _stripRow.IsVisible = true;
+        return rebuilt || !wasVisible;
     }
 
-    private void RebuildStrip(int start, int length, int count, Func<int, string> nameOf, Func<int, StripTarget>? targetOf)
-    {
-        // A thumbnail lease carries over only while its attachment revision stays in the window.
-        foreach (StripThumbnail thumbnail in _thumbnails)
-        {
-            int index = thumbnail.Index;
-            if (index >= start && index < start + length && Equals(thumbnail.Item.Tag, targetOf?.Invoke(index))) continue;
-            if (!_stripBitmaps.Remove(index, out var lease)) continue;
-            thumbnail.Picture.Source = null;
-            PreviewPixelBudget.Shared.Withdraw(lease.Bitmap, PixelOwner);
-            lease.Release(lease.Bitmap);
-        }
-        _strip.Items.Clear();
-        _thumbnails.Clear();
-        for (int index = start; index < start + length; index++)
-        {
-            Border placeholder = new() { IsHitTestVisible = false };
-            placeholder[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
-            Image picture = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false, IsVisible = false };
-            Grid content = new() { ClipToBounds = true };
-            content.Children.Add(placeholder);
-            content.Children.Add(picture);
-            Border frame = new()
-            {
-                Name = "ReaderMediaSidebarThumbnail" + (index + 1), Width = ReaderMediaMultiRules.ThumbnailWidth,
-                Height = ReaderMediaMultiRules.ThumbnailHeight, Child = content, ClipToBounds = true
-            };
-            frame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
-            string name = ReaderMediaMultiRules.ItemName(index, count, nameOf(index));
-            ListBoxItem item = new() { Content = frame, Padding = new Thickness(2), MinWidth = 0, MinHeight = 0, Tag = targetOf?.Invoke(index) };
-            AutomationProperties.SetName(item, name);
-            ToolTip.SetTip(item, name);
-            if (_stripBitmaps.TryGetValue(index, out (Bitmap Bitmap, Action<Bitmap> Release) held))
-            {
-                picture.Source = held.Bitmap;
-                picture.IsVisible = true;
-                placeholder.IsVisible = false;
-            }
-            _thumbnails.Add(new StripThumbnail { Index = index, Item = item, Frame = frame, Picture = picture, Placeholder = placeholder });
-            _strip.Items.Add(item);
-        }
-        _stripStart = start;
-    }
-
-    // The current thumbnail has the accent edge and is the list's selection; the others have the quiet card edge.
-    private void MarkStripCurrent()
-    {
-        foreach (StripThumbnail thumbnail in _thumbnails)
-        {
-            bool current = thumbnail.Index == _stripCurrent;
-            thumbnail.Frame.BorderThickness = new Thickness(current ? 2 : 1);
-            thumbnail.Frame[!Border.BorderBrushProperty] = new DynamicResourceExtension(current ? "Workspace.Accent" : "Workspace.CardEdge");
-            thumbnail.Item.Opacity = current ? 1 : 0.8;
-        }
-        int at = _thumbnails.FindIndex(thumbnail => thumbnail.Index == _stripCurrent);
-        _strip.SelectedIndex = at;
-        if (at >= 0) _thumbnails[at].Item.BringIntoView();
-    }
-
-    /// <summary>The picture of one thumbnail; given back at once when that file is no longer in the strip.</summary>
+    /// <summary>The picture of one thumbnail; given back at once when that file is outside the visible window or the strip is hidden.</summary>
     internal void SetStripPicture(int index, Bitmap bitmap, Action<Bitmap> release)
     {
-        StripThumbnail? thumbnail = _thumbnails.Find(candidate => candidate.Index == index);
-        if (thumbnail == null || !_stripRow.IsVisible || _stripBitmaps.ContainsKey(index)
-            || !PreviewPixelBudget.Shared.TryShow(bitmap, PixelOwner, direct: PreviewPixelBudget.IsDirect(bitmap)))
+        if (!_stripRow.IsVisible)
         {
             release(bitmap);
             return;
         }
-        _stripBitmaps[index] = (bitmap, release);
-        thumbnail.Picture.Source = bitmap;
-        thumbnail.Picture.IsVisible = true;
-        thumbnail.Placeholder.IsVisible = false;
+        _strip.SetPicture(index, bitmap, release);
     }
 
     /// <summary>Hides the strip and gives every thumbnail back.</summary>
     internal void ClearStrip()
     {
-        ReleaseStripPictures();
-        _thumbnails.Clear();
-        _stripSyncing = true;
-        try { _strip.Items.Clear(); }
-        finally { _stripSyncing = false; }
+        _strip.Clear();
         _stripRow.IsVisible = false;
-        _stripStart = -1;
-        _stripCount = 0;
-        _stripCurrent = 0;
         _stripCounter.Text = string.Empty;
-    }
-
-    // Every thumbnail's picture is given back (the thumbnails themselves stay until they are laid out anew).
-    private void ReleaseStripPictures()
-    {
-        foreach (StripThumbnail thumbnail in _thumbnails) thumbnail.Picture.Source = null;
-        foreach ((Bitmap bitmap, Action<Bitmap> release) in _stripBitmaps.Values)
-        {
-            PreviewPixelBudget.Shared.Withdraw(bitmap, PixelOwner);
-            release(bitmap);
-        }
-        _stripBitmaps.Clear();
-    }
-
-    private void OnStripSelectionChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (_stripSyncing || _strip.SelectedItem is not ListBoxItem { Tag: StripTarget target } || target.Index == _stripCurrent
-            || StripTargetIsCurrent?.Invoke(target) != true) return;
-        StripSelected?.Invoke(this, target.Index);
-    }
-
-    // ← → move to the neighbouring file of the whole post (also beyond the window), Home and End to its ends; Enter and Space choose
-    // the focused thumbnail or open it in the gallery. A single selection model, so the list's own arrow handling steps aside.
-    private void OnStripKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.KeyModifiers != KeyModifiers.None || !_stripRow.IsVisible) return;
-        if (e.Key is Key.Left or Key.Right or Key.Home or Key.End)
-        {
-            e.Handled = true;
-            int target = ReaderMediaMultiRules.KeyTarget(_stripCurrent, _stripCount, e.Key);
-            if (target != _stripCurrent && _strip.SelectedItem is ListBoxItem { Tag: StripTarget selected } && StripTargetIsCurrent?.Invoke(selected) == true)
-                StripSelected?.Invoke(this, target);
-        }
-        else if (e.Key is Key.Enter or Key.Space && e.Source is ListBoxItem { Tag: StripTarget origin })
-        {
-            e.Handled = true;
-            if (StripTargetIsCurrent?.Invoke(origin) != true) return;
-            if (e.Key == Key.Enter) StripActivated?.Invoke(this, origin.Index);
-            else if (origin.Index != _stripCurrent) StripSelected?.Invoke(this, origin.Index);
-        }
     }
 
     /// <summary>The polite announcement of the shown medium (and the region's name).</summary>

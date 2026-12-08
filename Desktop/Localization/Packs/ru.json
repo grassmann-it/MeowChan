@@ -8556,6 +8556,10 @@
     "settings.platform.systemAccent.source.macos": "системных настроек macOS",
     "settings.platform.systemAccent.source.portal": "настроек рабочего стола (портал)",
     "settings.platform.systemFont": "Использовать системный шрифт",
-    "settings.platform.systemFont.hint": "Использует шрифт интерфейса вашей системы вместо встроенного Inter. Inter остаётся запасным для недостающих символов; текст для чтения остаётся в Noto Sans."
+    "settings.platform.systemFont.hint": "Использует шрифт интерфейса вашей системы вместо встроенного Inter. Inter остаётся запасным для недостающих символов; текст для чтения остаётся в Noto Sans.",
+    "postMedia.filmstrip": "Лента медиафайлов этого поста",
+    "postMedia.filmstripItem": "Показать медиафайл {0} из {1}: {2}",
+    "postMedia.filmstripVideoItem": "Показать видео {0} из {1}: {2}",
+    "gallery.post.media": "Медиа в этом посте ({0})"
   }
 }

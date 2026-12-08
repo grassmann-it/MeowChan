@@ -8577,6 +8577,10 @@
     "settings.platform.systemAccent.source.macos": "ustawień systemowych macOS",
     "settings.platform.systemAccent.source.portal": "ustawień pulpitu (portal)",
     "settings.platform.systemFont": "Użyj czcionki systemowej",
-    "settings.platform.systemFont.hint": "Używa czcionki interfejsu systemu zamiast dołączonej czcionki Inter. Inter zostaje jako zapas dla brakujących znaków; tekst do czytania pozostaje w Noto Sans."
+    "settings.platform.systemFont.hint": "Używa czcionki interfejsu systemu zamiast dołączonej czcionki Inter. Inter zostaje jako zapas dla brakujących znaków; tekst do czytania pozostaje w Noto Sans.",
+    "postMedia.filmstrip": "Taśma mediów tego wpisu",
+    "postMedia.filmstripItem": "Pokaż medium {0} z {1}: {2}",
+    "postMedia.filmstripVideoItem": "Pokaż wideo {0} z {1}: {2}",
+    "gallery.post.media": "Media w tym wpisie ({0})"
   }
 }

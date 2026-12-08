@@ -8356,6 +8356,10 @@
     "settings.platform.systemAccent.source.portal": "桌面设置（门户）",
     "settings.platform.systemFont": "使用系统字体",
     "settings.platform.systemFont.hint": "使用你系统的界面字体，而不是内置的 Inter。缺少的字符仍由 Inter 补充；阅读文本仍使用 Noto Sans。",
-    "booru.tabs.watchersSummary": "{0} · 共 {1} 个，活动 {2} 个"
+    "booru.tabs.watchersSummary": "{0} · 共 {1} 个，活动 {2} 个",
+    "postMedia.filmstrip": "此帖子的媒体胶片条",
+    "postMedia.filmstripItem": "显示第 {0}/{1} 个媒体：{2}",
+    "postMedia.filmstripVideoItem": "显示第 {0}/{1} 个视频：{2}",
+    "gallery.post.media": "此帖子中的媒体 ({0})"
   }
 }
