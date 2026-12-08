@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;

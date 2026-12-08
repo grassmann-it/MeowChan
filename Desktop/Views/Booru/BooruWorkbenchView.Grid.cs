@@ -188,7 +188,7 @@ internal sealed partial class BooruWorkbenchView
             new(Color.FromArgb(180, 0, 0, 0), 0.4),
             new(Color.FromArgb(220, 0, 0, 0), 1)
         }
-    };
+    }.ToImmutable();
 
     private readonly ThreeWayToggle _viewToggle = new() { Name = "BooruViewToggle" };
     private readonly ToggleButton _sizeSmall = new() { Name = "BooruTileSmall", Classes = { "segment", "segment-first" } };

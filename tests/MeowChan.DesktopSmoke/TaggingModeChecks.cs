@@ -101,7 +101,8 @@ internal static class TaggingModeChecks
                 var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers, KeySymbol = symbol };
                 focused.RaiseEvent(args);
                 focused.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = key, KeyModifiers = modifiers });
-                Require(args.Handled, $"{key} did not reach the queue from {focused.GetType().Name}.");
+                Require(args.Handled, $"{key} did not reach the queue from {focused.GetType().Name}. "
+                    + $"Window active={window.IsActive}, open popup={MeowChan.Desktop.Commands.CommandRouter.HasOpenPopup(window)}.");
             }
 
             PressFocused(Key.T);
@@ -113,6 +114,9 @@ internal static class TaggingModeChecks
                 "The blocked shortcut was not explained.");
             PressFocused(Key.Enter);
             await UntilAsync(() => viewer.TagSurface?.Input.IsKeyboardFocusWithin == true, "Enter did not focus the tag field.");
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            await UntilAsync(() => viewer.TagSurface?.Input is { IsKeyboardFocusWithin: true, HasSuggestionList: false, IsComposing: false } input
+                && string.IsNullOrEmpty(input.Text), "The empty tag field did not settle with its suggestions closed.");
             PressFocused(Key.D4, KeyModifiers.Shift, "$");
             await UntilAsync(() => host.GetMediaRating(firstAsset) == 4 && viewer.DecisionRow?.View.Rating == 4, "Shift+4 did not rate from the empty field.");
             CheckOnlyTagsChanged(4);

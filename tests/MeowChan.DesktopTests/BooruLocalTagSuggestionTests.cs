@@ -223,11 +223,12 @@ public sealed class BooruLocalTagSuggestionTests(ITestOutputHelper output)
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
+        BooruCompositionHostTests.SaveTestConfig(profile.Path, paused: true);
         await File.WriteAllTextAsync(Path.Combine(profile.Path, BooruContentProfileStore.FileName),
             """{"schemaVersion":1,"revision":1,"settings":{"maximumRating":"explicit","globalBlacklist":"","sourceBlacklists":[]}}""");
         using DanbooruStub transport = new();
         using DanbooruTestBinding binding = new(transport);
-        await using DesktopSessionHost host = await BooruCompositionHostTests.StartAsync(profile.Path, transport, () => binding.Binding, paused: true);
+        await using DesktopSessionHost host = await BooruCompositionHostTests.StartAsync(profile.Path, transport, () => binding.Binding, paused: true, writeConfig: false);
         BooruSessionComposition composition = Assert.IsType<BooruSessionComposition>(host.BooruComposition);
         await host.SaveBooruContentAsync(new(await host.ReadBooruContentForEditAsync(), BooruPostClaimRating.General, ""));
         var source = Danbooru with { InstanceId = composition.Services.Search.InstanceId };
