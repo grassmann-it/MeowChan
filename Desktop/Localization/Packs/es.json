@@ -8498,6 +8498,17 @@
     "settings.platform.systemAccent.source.macos": "los ajustes del sistema de macOS",
     "settings.platform.systemAccent.source.portal": "los ajustes del escritorio (portal)",
     "settings.platform.systemFont": "Usar la fuente del sistema",
-    "settings.platform.systemFont.hint": "Usa la fuente de interfaz de tu sistema en lugar de Inter, que viene incluida. Inter queda como respaldo para caracteres que falten; el texto de lectura sigue en Noto Sans."
+    "settings.platform.systemFont.hint": "Usa la fuente de interfaz de tu sistema en lugar de Inter, que viene incluida. Inter queda como respaldo para caracteres que falten; el texto de lectura sigue en Noto Sans.",
+    "rules.early.loading": "Cargando reglas locales…",
+    "rules.early.saveWhenReady": "Los borradores ya se pueden editar; guardar, activar, eliminar y guardar plantillas estará disponible cuando la sesión esté lista.",
+    "rules.early.draftPreservedConflict": "Las reglas guardadas cambiaron mientras editabas. Tu borrador se conservó y no se sobrescribió nada. Revisa las reglas actuales, adopta la nueva revisión o descarta el borrador.",
+    "rules.early.filtersLoading": "Los filtros de complementos y los permisos estarán disponibles en cuanto se hayan verificado los complementos.",
+    "rules.early.templatesReadOnly": "Las plantillas se pueden explorar y aplicar a un borrador. Guardar o eliminar plantillas espera hasta que la sesión esté lista.",
+    "plugins.early.waitLiveInventory": "Espera a que el inicio verifique el inventario real de complementos antes de cambiar, probar, añadir o reparar complementos.",
+    "plugins.early.loading": "Verificando complementos…",
+    "plugins.early.chanSourcesUnreadable": "No se pudo leer el archivo guardado chan-sources.json. Los interruptores de fuentes permanecen bloqueados para evitar sobrescribir los ajustes.",
+    "plugins.early.sourcesLoading": "Cargando fuentes y verificando complementos…",
+    "plugins.early.sourcesWaitSession": "Esta acción de fuente estará disponible cuando el inicio haya terminado de verificar los complementos y la sesión.",
+    "plugins.early.savedWishStatus": "Preferencia guardada — la verificación en vivo de complementos sigue en curso."
   }
 }

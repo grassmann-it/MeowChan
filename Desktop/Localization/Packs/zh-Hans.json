@@ -8356,6 +8356,17 @@
     "settings.platform.systemAccent.source.portal": "桌面设置（门户）",
     "settings.platform.systemFont": "使用系统字体",
     "settings.platform.systemFont.hint": "使用你系统的界面字体，而不是内置的 Inter。缺少的字符仍由 Inter 补充；阅读文本仍使用 Noto Sans。",
-    "booru.tabs.watchersSummary": "{0} · 共 {1} 个，活动 {2} 个"
+    "booru.tabs.watchersSummary": "{0} · 共 {1} 个，活动 {2} 个",
+    "rules.early.loading": "正在加载本地规则…",
+    "rules.early.saveWhenReady": "现在就可以编辑草稿；保存、启用、删除以及保存模板将在会话就绪后可用。",
+    "rules.early.draftPreservedConflict": "在你编辑期间，已保存的规则发生了变化。你的草稿已保留，没有任何内容被覆盖。请查看当前规则、采用新修订版本或放弃草稿。",
+    "rules.early.filtersLoading": "插件过滤器和权限授予将在插件验证完成后可用。",
+    "rules.early.templatesReadOnly": "现在可以浏览模板并将其应用到草稿。保存或删除模板需等待会话就绪。",
+    "plugins.early.waitLiveInventory": "在更改、测试、添加或修复插件之前，请等待启动流程完成实时插件清单的验证。",
+    "plugins.early.loading": "正在验证插件…",
+    "plugins.early.chanSourcesUnreadable": "无法读取已保存的 chan-sources.json 文件。为避免覆盖设置，来源开关将保持锁定。",
+    "plugins.early.sourcesLoading": "正在加载来源并验证插件…",
+    "plugins.early.sourcesWaitSession": "启动流程完成插件和会话验证后，此来源操作即可使用。",
+    "plugins.early.savedWishStatus": "已保存偏好 — 插件实时验证仍在进行中。"
   }
 }

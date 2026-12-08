@@ -8504,6 +8504,17 @@
     "settings.platform.systemAccent.source.macos": "as configurações do sistema do macOS",
     "settings.platform.systemAccent.source.portal": "as configurações da área de trabalho (portal)",
     "settings.platform.systemFont": "Usar a fonte do sistema",
-    "settings.platform.systemFont.hint": "Usa a fonte de interface do seu sistema em vez da Inter incluída. A Inter continua como reserva para caracteres ausentes; o texto de leitura permanece em Noto Sans."
+    "settings.platform.systemFont.hint": "Usa a fonte de interface do seu sistema em vez da Inter incluída. A Inter continua como reserva para caracteres ausentes; o texto de leitura permanece em Noto Sans.",
+    "rules.early.loading": "Carregando regras locais…",
+    "rules.early.saveWhenReady": "Os rascunhos já podem ser editados; salvar, ativar, excluir e salvar modelos ficará disponível quando a sessão estiver pronta.",
+    "rules.early.draftPreservedConflict": "As regras salvas mudaram enquanto você editava. Seu rascunho foi mantido e nada foi sobrescrito. Revise as regras atuais, adote a nova revisão ou descarte o rascunho.",
+    "rules.early.filtersLoading": "Filtros de plugins e permissões ficarão disponíveis assim que os plugins forem verificados.",
+    "rules.early.templatesReadOnly": "Os modelos podem ser consultados e aplicados a um rascunho. Salvar ou excluir modelos aguarda a sessão ficar pronta.",
+    "plugins.early.waitLiveInventory": "Aguarde a inicialização verificar o inventário real de plugins antes de alterar, testar, adicionar ou reparar plugins.",
+    "plugins.early.loading": "Verificando plugins…",
+    "plugins.early.chanSourcesUnreadable": "Não foi possível ler o arquivo salvo chan-sources.json. Os interruptores de fontes permanecem bloqueados para evitar sobrescrever configurações.",
+    "plugins.early.sourcesLoading": "Carregando fontes e verificando plugins…",
+    "plugins.early.sourcesWaitSession": "Esta ação da fonte ficará disponível assim que a inicialização terminar de verificar os plugins e a sessão.",
+    "plugins.early.savedWishStatus": "Preferência salva — a verificação ao vivo dos plugins ainda está em andamento."
   }
 }

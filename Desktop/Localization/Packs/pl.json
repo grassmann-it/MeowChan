@@ -8577,6 +8577,17 @@
     "settings.platform.systemAccent.source.macos": "ustawień systemowych macOS",
     "settings.platform.systemAccent.source.portal": "ustawień pulpitu (portal)",
     "settings.platform.systemFont": "Użyj czcionki systemowej",
-    "settings.platform.systemFont.hint": "Używa czcionki interfejsu systemu zamiast dołączonej czcionki Inter. Inter zostaje jako zapas dla brakujących znaków; tekst do czytania pozostaje w Noto Sans."
+    "settings.platform.systemFont.hint": "Używa czcionki interfejsu systemu zamiast dołączonej czcionki Inter. Inter zostaje jako zapas dla brakujących znaków; tekst do czytania pozostaje w Noto Sans.",
+    "rules.early.loading": "Wczytywanie lokalnych reguł…",
+    "rules.early.saveWhenReady": "Szkice można już edytować; zapisywanie, włączanie, usuwanie oraz zapisywanie szablonów będzie dostępne, gdy sesja będzie gotowa.",
+    "rules.early.draftPreservedConflict": "Zapisane reguły zmieniły się podczas edycji. Twój szkic został zachowany i nic nie zostało nadpisane. Sprawdź bieżące reguły, przyjmij nową wersję lub odrzuć szkic.",
+    "rules.early.filtersLoading": "Filtry wtyczek i uprawnienia będą dostępne po zweryfikowaniu wtyczek.",
+    "rules.early.templatesReadOnly": "Szablony można przeglądać i stosować do szkicu. Zapisywanie lub usuwanie szablonów czeka, aż sesja będzie gotowa.",
+    "plugins.early.waitLiveInventory": "Poczekaj, aż uruchamianie zweryfikuje bieżący stan wtyczek, zanim zmienisz, przetestujesz, dodasz lub naprawisz wtyczki.",
+    "plugins.early.loading": "Weryfikowanie wtyczek…",
+    "plugins.early.chanSourcesUnreadable": "Nie udało się odczytać zapisanego pliku chan-sources.json. Przełączniki źródeł pozostają zablokowane, aby nie nadpisać ustawień.",
+    "plugins.early.sourcesLoading": "Wczytywanie źródeł i weryfikowanie wtyczek…",
+    "plugins.early.sourcesWaitSession": "Ta akcja źródła będzie dostępna, gdy uruchamianie zakończy weryfikację wtyczek i sesji.",
+    "plugins.early.savedWishStatus": "Zapisane ustawienie — weryfikacja wtyczek na żywo nadal trwa."
   }
 }
