@@ -110,9 +110,16 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private readonly record struct ThumbnailTarget(int Edge, bool Crop);
 
-    private sealed record ResultPreview(Border Frame, Image Image, BooruPreviewPresentation Presentation, Panel PlaceholderHost,
-        TileLoadingSkeleton Skeleton, TextBlock Placeholder, ThumbnailTarget Target)
+    private sealed class ResultPreview(Border frame, Image image, BooruPreviewPresentation presentation, Panel placeholderHost,
+        TileLoadingSkeleton skeleton, TextBlock placeholder, ThumbnailTarget target)
     {
+        internal Border Frame { get; } = frame;
+        internal Image Image { get; } = image;
+        internal BooruPreviewPresentation Presentation { get; } = presentation;
+        internal Panel PlaceholderHost { get; } = placeholderHost;
+        internal TileLoadingSkeleton Skeleton { get; } = skeleton;
+        internal TextBlock Placeholder { get; } = placeholder;
+        internal ThumbnailTarget Target { get; set; } = target;
         internal BooruResultRowView? Row { get; set; }
         internal bool IsInViewport { get; set; }
         internal Action<BooruPreviewTreatment>? TreatmentChanged { get; set; }
@@ -344,6 +351,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         foreach (var source in _model.Sources) source.Queue.LocalStatesChanged += OnSuggestionEvidenceChanged;
         LayoutUpdated += OnListLayoutUpdated;
         LayoutUpdated += OnClockLayoutUpdated;
+        AttachGridPreviewLayout();
         // Keep subscriptions through transient detaches: late results remain in the model and are
         // rendered here too, even if their queued notification ran while no host was attached.
         Render(force: true);
@@ -359,6 +367,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         LayoutUpdated -= OnClockLayoutUpdated;
         DismissResultViewer();
         LayoutUpdated -= OnListLayoutUpdated;
+        DetachGridPreviewLayout();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -1599,6 +1608,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             && preview.IsInViewport && !_bitmapsHidden && IsCurrentSearchSurface())
             _model.Search.RequestVisiblePreview(_renderedResultRevision, row.Post.Identity);
         if (previous is not null && previous.Preview == row.Preview && ReferenceEquals(previous.PreviewBytes, row.PreviewBytes)) return;
+        BindPreviewBitmap(row, preview, limits);
+    }
+
+    private void BindPreviewBitmap(BooruResultRowView row, ResultPreview preview, BooruGallerySampleLimits limits)
+    {
         var key = (Post: row.Post.Identity, preview.Target);
         if (_bitmapsHidden)
         {
@@ -1612,6 +1626,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             ShowPreview(preview, null, row.Preview == BooruPreviewState.Ready ? BooruPreviewState.None : row.Preview);
             if (_bitmaps.Remove(key, out CachedBitmap? removed)) removed.Dispose();
+            return;
+        }
+        if (key.Target.Edge == 0)
+        {
+            // Grid thumbnails wait for the first arranged image frame.
+            ShowPreview(preview, null, BooruPreviewState.Loading);
             return;
         }
 
@@ -2178,6 +2198,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _clock.Stop();
         _clock.Tick -= OnClockTick;
         LayoutUpdated -= OnClockLayoutUpdated;
+        DetachGridPreviewLayout();
         _keyContextHost.Dispose();
         DisposeResultTagMenus();
         foreach (SearchTabControl tab in _searchItems.Values) tab.Dispose();

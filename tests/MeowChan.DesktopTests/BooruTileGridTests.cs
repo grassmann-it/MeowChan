@@ -144,7 +144,7 @@ public sealed class BooruTileGridTests
     {
         const double width = 3440;
         const double spacing = 8;
-        BooruTilePanel panel = new() { MinimumColumnWidth = 150, FillSingleRow = fullPage };
+        BooruTilePanel panel = new() { MinimumColumnWidth = 150, FillSingleRow = fullPage, UseLayoutRounding = false };
         for (int i = 0; i < count; i++) panel.Children.Add(new Border());
 
         panel.Measure(new Size(width, double.PositiveInfinity));
@@ -604,7 +604,7 @@ public sealed class BooruTileGridTests
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
         harness.Serve(pages: 1, perPage: 1);
-        byte[] imageBytes = StripedPreview(smallSource ? 120 : 480);
+        byte[] imageBytes = StripedPreview(smallSource ? 120 : 512);
         harness.Previews.OnPreview = _ => imageBytes;
         using BooruWorkbenchModel model = new(harness.Services);
         using BooruWorkbenchView view = new(model, ownsModel: false);
@@ -625,27 +625,98 @@ public sealed class BooruTileGridTests
             }, "the ready grid thumbnail");
             Border tile = Assert.IsAssignableFrom<Border>(Assert.Single(view.TilePanel!.Children));
             Border slot = Find<Border>(tile, "BooruPreviewFrame:101");
-            Assert.Equal(new Size(190, 190), tile.Bounds.Size);
-            Assert.Equal(new Size(188, 188), slot.Bounds.Size);
-            PixelSize decoded = smallSource ? new(120, 60) : new(crop ? 376 : 188, crop ? 188 : 94);
+            Assert.InRange(tile.Bounds.Width - tile.Bounds.Height, -1, 1);
+            Assert.InRange(slot.Bounds.Width - slot.Bounds.Height, -1, 1);
+            Assert.InRange(slot.Bounds.Width - (tile.Bounds.Width - tile.BorderThickness.Left - tile.BorderThickness.Right), -1, 1);
+            int edge = (int)Math.Ceiling(Math.Max(slot.Bounds.Width, slot.Bounds.Height) * window.RenderScaling);
+            Assert.InRange(edge, 120, 256);
+            PixelSize decoded = smallSource ? new(120, 60) : new(crop ? 2 * edge : edge, crop ? edge : (edge + 1) / 2);
             Assert.Equal(decoded, Assert.IsAssignableFrom<Bitmap>(preview!.Source).PixelSize);
             using WriteableBitmap rendered = Assert.IsType<WriteableBitmap>(window.CaptureRenderedFrame());
             using MemoryStream png = new();
             rendered.Save(png, PngBitmapEncoderOptions.Default);
             png.Position = 0;
             using SKBitmap pixels = SKBitmap.Decode(png);
-            Assert.Equal(crop ? SKColors.Cyan : SKColors.Red, Pixel(12, 94));
-            Assert.Equal(crop ? SKColors.Green : SKColors.Red, Pixel(176, 94));
-            if (crop) Assert.Equal(SKColors.Cyan, Pixel(12, 12));
-            else Assert.NotEqual(SKColors.Red, Pixel(12, 12));
+            Assert.Equal(crop ? SKColors.Cyan : SKColors.Red, Pixel(0.06, 0.5));
+            Assert.Equal(crop ? SKColors.Green : SKColors.Red, Pixel(0.94, 0.5));
+            if (crop) Assert.Equal(SKColors.Cyan, Pixel(0.06, 0.06));
+            else Assert.NotEqual(SKColors.Red, Pixel(0.06, 0.06));
 
             SKColor Pixel(double x, double y)
             {
-                Point point = slot.TranslatePoint(new Point(x, y), window)!.Value;
+                Point point = slot.TranslatePoint(new Point(x * slot.Bounds.Width, y * slot.Bounds.Height), window)!.Value;
                 return pixels.GetPixel((int)(point.X * window.RenderScaling), (int)(point.Y * window.RenderScaling));
             }
         }
         finally { window.Close(); }
+    });
+
+    [Fact]
+    public void StretchedTileThumbnailsFollowTheFrameAndScalingWithinThePixelBudget() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        BooruPostView[] posts = Enumerable.Range(101, 20)
+            .Select(id => BooruUiFixtures.Post(id.ToString(), tags: [], preview: id is 101 or 120)).ToArray();
+        harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, page, true, posts)));
+        using SKBitmap source = new(1024, 1024);
+        source.Erase(SKColors.Cyan);
+        using SKImage image = SKImage.FromBitmap(source);
+        using SKData png = image.Encode(SKEncodedImageFormat.Png, 100);
+        byte[] bytes = png.ToArray();
+        harness.Previews.OnPreview = _ => bytes;
+        using BooruWorkbenchModel model = new(harness.Services);
+        using BooruWorkbenchView view = new(model, ownsModel: false);
+        view.RestoreResultView(BooruResultView.Grid, MediaTileSize.Medium);
+        Config.MediaDecoderOptions prior = Config.MediaDecoderOptions.Current;
+        Window window = new() { Content = view, Width = 1280, Height = 750 };
+        try
+        {
+            Config.MediaDecoderOptions.Configure(prior with { ActivePreviewMiB = 32 });
+            window.Show();
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
+            BooruComponentDispatcher.WaitUntil(() => view.TilePanel?.Children.Count == 20, "the full grid");
+            BooruTilePanel panel = view.TilePanel!;
+            Border first = Find<Border>(panel, "BooruPreviewFrame:101");
+            Border last = Find<Border>(panel, "BooruPreviewFrame:120");
+
+            int originalEdge = WaitForThumbnail(last);
+            BooruReviewTestPlatform.Resize(window, 1920);
+            int stretchedEdge = WaitForThumbnail(last);
+            Assert.True(stretchedEdge > originalEdge);
+            Assert.True(stretchedEdge > WaitForThumbnail(first));
+            Assert.True(stretchedEdge > BooruTileMetrics.PictureSize(MediaTileSize.Medium));
+
+            window.SetRenderScaling(2);
+            BooruReviewTestPlatform.Resize(window, 1920);
+            ContextGestures.Settle(window);
+            Assert.Equal(2, window.RenderScaling);
+            const int budgetEdge = 457; // floor(sqrt(32 MiB / (20 tiles * 8 bytes per crop slot pixel)))
+            Assert.True(Math.Max(last.Bounds.Width, last.Bounds.Height) * window.RenderScaling > budgetEdge);
+            Assert.Equal(budgetEdge, WaitForThumbnail(last, budgetEdge));
+            Assert.Same(panel, view.TilePanel);
+            Assert.Equal(2, harness.Previews.Requests);
+            Assert.Single(harness.Search.Searches);
+        }
+        finally
+        {
+            window.Close();
+            Config.MediaDecoderOptions.Configure(prior);
+        }
+
+        int WaitForThumbnail(Border frame, int budgetEdge = int.MaxValue)
+        {
+            int expected = 0;
+            BooruComponentDispatcher.WaitUntil(() =>
+            {
+                window.UpdateLayout();
+                expected = (int)Math.Min(Math.Ceiling(Math.Max(frame.Bounds.Width, frame.Bounds.Height) * window.RenderScaling), budgetEdge);
+                return frame.GetVisualDescendants().OfType<Image>()
+                    .Any(preview => preview.Source is Bitmap bitmap && bitmap.PixelSize == new PixelSize(expected, expected));
+            }, $"the fitted thumbnail for {frame.Name}");
+            return expected;
+        }
     });
 
     private static byte[] StripedPreview(int width)
