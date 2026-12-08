@@ -666,25 +666,6 @@
                             <Style Selector="Border.status-pill.status-success TextBlock, Border.status-pill.status-success SelectableTextBlock">
                                 <Setter Property="Foreground" Value="{DynamicResource Workspace.Status.Success.Foreground}" />
                             </Style>
-                            <Style Selector="Button#InspectorProblemsChip">
-                                <Setter Property="Background" Value="{DynamicResource Workspace.Status.Paused.Background}" />
-                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Paused.Border}" />
-                                <Setter Property="BorderThickness" Value="1" />
-                                <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ChipCompact}" />
-                            </Style>
-                            <Style Selector="Button#InspectorProblemsChip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-                                <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
-                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Paused.Border}" />
-                            </Style>
-                            <Style Selector="Button#InspectorProblemsChip:pressed /template/ ContentPresenter#PART_ContentPresenter">
-                                <Setter Property="Background" Value="{DynamicResource Workspace.Status.Paused.Background}" />
-                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Paused.Border}" />
-                                <Setter Property="BorderThickness" Value="2" />
-                            </Style>
-                            <Style Selector="Button#InspectorProblemsChip:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
-                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.FocusRing}" />
-                                <Setter Property="BorderThickness" Value="2" />
-                            </Style>
                             <Style Selector="ListBox.inspector-recent-posts > ListBoxItem:pointerover">
                                 <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
                             </Style>
@@ -728,7 +709,7 @@
                                       VerticalAlignment="Top">
                                     <DockPanel x:Name="InspectorTitleRow" Grid.ColumnSpan="3" LastChildFill="True">
                                         <Border x:Name="InspectorStatusChip" Classes="workspace-status-chip status-pill status-neutral" DockPanel.Dock="Right"
-                                                MaxWidth="180" Margin="6,0,0,0" VerticalAlignment="Center">
+                                                Margin="6,0,0,0" VerticalAlignment="Center">
                                             <SelectableTextBlock x:Name="InspectorStatus" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                                                  HorizontalAlignment="Center" TextAlignment="Center"
                                                                  Height="{DynamicResource Workspace.LineHeight.Small}" />
@@ -742,15 +723,11 @@
                                                              LineHeight="{DynamicResource Workspace.LineHeight.Body}" />
                                     </DockPanel>
                                     <TextBlock x:Name="InspectorInfoBoard" Classes="localized" Tag="detail.infoBoardSource" IsVisible="False" />
+                                    <SelectableTextBlock x:Name="InspectorProgress" Classes="workspace-meta tnum" IsVisible="False" />
                                     <Panel x:Name="InspectorBarStatistics" Grid.Row="1" Grid.Column="2" Margin="6,0,0,0" VerticalAlignment="Center">
-                                        <controls:ShrinkRowPanel x:Name="InspectorStatistics" FillFirst="True" Spacing="{StaticResource Workspace.Space.4}">
-                                            <SelectableTextBlock x:Name="InspectorProgress" Classes="workspace-meta tnum" IsVisible="False" />
-                                            <TextBlock x:Name="InspectorCondensedStatistics" Classes="workspace-meta tnum" TextAlignment="Right"
-                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="False" />
-                                            <Button x:Name="InspectorProblemsChip" Classes="subtle" Padding="8,2" MinHeight="0"
-                                                    FontSize="{DynamicResource Workspace.Text.Meta}" Foreground="{DynamicResource Workspace.Status.Paused.Foreground}"
-                                                    Click="OnInspectorProblemsClick" IsVisible="False" />
-                                        </controls:ShrinkRowPanel>
+                                        <TextBlock x:Name="InspectorCondensedStatistics" Classes="workspace-meta tnum" TextAlignment="Right"
+                                                   TextWrapping="NoWrap" TextTrimming="None" HorizontalAlignment="Right"
+                                                   VerticalAlignment="Center" IsVisible="False" />
                                     </Panel>
                             <controls:ActionLabelRow x:Name="InspectorActionRow"
                                                      AutomationProperties.AutomationId="InspectorActionRow" Grid.Row="1" Grid.ColumnSpan="2" VerticalAlignment="Center">

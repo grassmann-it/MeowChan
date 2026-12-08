@@ -9,7 +9,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Controls.Templates;
-using Avalonia.Interactivity;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
@@ -44,13 +43,6 @@ public partial class MainWindow
         });
     }
 
-    private void OnInspectorProblemsClick(object? sender, RoutedEventArgs e)
-    {
-        if (!InspectorProblemsTab.IsVisible) return;
-        InspectorPreviewTabs.SelectedItem = InspectorProblemsTab;
-        FocusInspectorPreviewTabs();
-    }
-
     private void ShowInspectorProblems(InspectorProblem[] problems, string? guidance = null, bool canRetry = false,
         bool watcherDetailsCurrent = true)
     {
@@ -73,11 +65,6 @@ public partial class MainWindow
         InspectorProblemsTabCount.Text = problems.Length.ToString(Texts.Culture);
         AutomationProperties.SetName(InspectorProblemsTab, tabName);
         ToolTip.SetTip(InspectorProblemsTab, tabName);
-        Button chip = InspectorProblemsChip;
-        chip.IsVisible = hasProblems;
-        chip.Content = watcher ? "⚠ " + problems.Length.ToString(Texts.Culture) : Texts.Count("detail.problemCount", problems.Length);
-        SetInspectorTip(chip, tabName);
-        AutomationProperties.SetName(chip, tabName);
         InspectorProblemsBody.IsVisible = !_downloadsDetailsBar && hasProblems && ActiveInspectorTab == InspectorDetailTab.Problems;
 
         ApplyInspectorContentDensity();

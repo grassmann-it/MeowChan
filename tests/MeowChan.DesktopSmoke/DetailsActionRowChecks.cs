@@ -134,10 +134,12 @@ internal static class DetailsActionRowChecks
                 await SmokeDispatcher.SettleAsync(2);
                 window.UpdateLayout();
                 Require(synthetic.Threads[0].CanRetryMedia, "Retryable fixture row did not project CanRetryMedia.");
-                Button problemsChip = window.FindControl<Button>("InspectorProblemsChip")!;
-                Require(problemsChip.IsEffectivelyVisible && !problemsRetry.IsEffectivelyVisible,
-                    "The retryable thread did not show a compact link to Problems.");
-                SmokeActionClick.Execute(problemsChip);
+                TabItem problemsTab = window.FindControl<TabItem>("InspectorProblemsTab")!;
+                TabControl previewTabs = window.FindControl<TabControl>("InspectorPreviewTabs")!;
+                Require(problemsTab.IsEffectivelyVisible && !problemsRetry.IsEffectivelyVisible,
+                    "The retryable thread did not show the Problems tab.");
+                previewTabs.SelectedItem = problemsTab;
+                Require(problemsTab.Focus(), "The Problems tab could not take focus.");
                 await SmokeDispatcher.SettleAsync(2);
                 Require(problemsRetry.IsEffectivelyVisible && !retryOption.IsEffectivelyVisible,
                     "The single retryable thread did not offer the Retry action on the Problems tab.");

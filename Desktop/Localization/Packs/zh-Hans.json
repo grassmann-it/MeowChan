@@ -1871,7 +1871,6 @@
     "detail.infoRetry": "重试",
     "detail.infoProblems": "问题",
     "detail.problemsTab": "问题（{0}）",
-    "detail.problemCount": "{0} 个问题",
     "detail.problemsRetry": "重新下载缺失的媒体",
     "detail.problemsHelp": "为每个受影响的文件选择操作。",
     "detail.problemAttempts": "尝试次数：{0}",

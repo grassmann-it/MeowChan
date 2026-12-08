@@ -73,6 +73,13 @@ public sealed class DownloadsDetailsDockTests
             Assert.False(fixture.Find<TextBlock>("InspectorHeading").IsHitTestVisible);
             Assert.True(fixture.Find<TabItem>("InspectorInfoTab").Bounds.Width < dock.Bounds.Width / 4);
             Assert.True(fixture.Find<Button>("InspectorMediaSettings").IsEffectivelyVisible);
+            Panel statistics = fixture.Find<Panel>("InspectorTabStatistics");
+            TextBlock progress = fixture.Find<TextBlock>("InspectorCondensedStatistics");
+            Assert.Same(statistics, progress.Parent);
+            Assert.True(progress.IsEffectivelyVisible);
+            Assert.StartsWith("0/0", progress.Text);
+            Assert.False(Assert.Single(progress.TextLayout.TextLines).HasCollapsed);
+            Assert.InRange(progress.Bounds.Right, statistics.Bounds.Width - 1, statistics.Bounds.Width);
             foreach (string name in new[] { "InspectorStatusChip", "InspectorActionRow", "InspectorCloseButton",
                 "InspectorReadPosts", "InspectorPauseButton", "InspectorCheckButton" })
             {
@@ -129,6 +136,11 @@ public sealed class DownloadsDetailsDockTests
         Assert.True(collapse.IsFocused);
         Assert.False(fixture.Find<Control>("InspectorPreviewHeader").IsEffectivelyVisible);
         Assert.False(fixture.Find<Control>("InspectorPreviewSlot").IsEffectivelyVisible);
+        TextBlock progress = fixture.Find<TextBlock>("InspectorCondensedStatistics");
+        Assert.Same(fixture.Find<Panel>("InspectorBarStatistics"), progress.Parent);
+        Assert.True(progress.IsEffectivelyVisible);
+        Assert.StartsWith("0/0", progress.Text);
+        Assert.False(Assert.Single(progress.TextLayout.TextLines).HasCollapsed);
         Assert.Equal(44, dock.Bounds.Height + grip.Bounds.Height, 1);
         Click(collapse);
         fixture.Layout();

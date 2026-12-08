@@ -7,6 +7,8 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -277,18 +279,30 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.True(Assert.Single(title.TextLayout.TextLines).HasCollapsed);
         Assert.Equal("/a/ #22487243", source.Text);
         Assert.Equal("Offline fixture · /a/ · #22487243", ToolTip.GetTip(source));
-        Assert.False(Assert.Single(source.TextLayout.TextLines).HasCollapsed);
         Assert.Equal(Texts.T("work.watching"), status.Text);
         Assert.False(Assert.Single(status.TextLayout.TextLines).HasCollapsed);
         double pillChrome = pill.Padding.Left + pill.Padding.Right + pill.BorderThickness.Left + pill.BorderThickness.Right;
         Assert.InRange(pill.Bounds.Width - pillChrome - status.TextLayout.Width, -1, 1);
-        Assert.All(new Control[] { title, source, pill, close }, control =>
+        Assert.All(new Control[] { title, pill, close }, control =>
         {
             Assert.True(control.IsEffectivelyVisible, control.Name);
             Assert.True(control.Bounds.Width > 0);
             Assert.InRange(Math.Abs(In(control).Center.Y - In(close).Center.Y), 0, 2);
         });
-        Assert.True(In(title).Right <= In(source).Left && In(source).Right <= In(pill).Left && In(pill).Right <= In(close).Left);
+        if (source.IsEffectivelyVisible)
+        {
+            Assert.False(Assert.Single(source.TextLayout.TextLines).HasCollapsed);
+            Assert.True(source.Bounds.Width > 0);
+            Assert.InRange(Math.Abs(In(source).Center.Y - In(close).Center.Y), 0, 2);
+            Assert.True(In(title).Right <= In(source).Left && In(source).Right <= In(pill).Left);
+        }
+        else
+        {
+            Assert.Equal(320, width);
+            Assert.True(title.Bounds.Width >= 120);
+            Assert.True(In(title).Right <= In(pill).Left);
+        }
+        Assert.True(In(pill).Right <= In(close).Left);
         Assert.True(In(close).Right <= width);
         Assert.True(progress.IsEffectivelyVisible);
         Assert.StartsWith("151/151", progress.Text);
@@ -303,6 +317,151 @@ public sealed class InspectorMiniReaderHeaderTests
         });
         Assert.Empty(findings);
         return Task.CompletedTask;
+    }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), language: language);
+
+    [Theory]
+    [InlineData(360, "en", 2487, 2518)]
+    [InlineData(520, "en", 2487, 2518)]
+    [InlineData(800, "en", 2487, 2518)]
+    [InlineData(360, "de", 2487, 2518)]
+    [InlineData(520, "de", 2487, 2518)]
+    [InlineData(800, "de", 2487, 2518)]
+    [InlineData(360, "ru", 2487, 2518)]
+    [InlineData(520, "ru", 2487, 2518)]
+    [InlineData(800, "ru", 2487, 2518)]
+    [InlineData(360, "en", 123456, 130000)]
+    [InlineData(360, "en", 1234567, 2000000)]
+    [InlineData(360, "en", 12345678, 123456789)]
+    public void DetailsProgressFitsBesideActionsWithoutAProblemsPill(int width, string language, int saved, int total) => Run(fixture =>
+    {
+        MainWindow window = fixture.Window;
+        window.PlatformImpl!.Resize(new Size(1820, 980), WindowResizeReason.User);
+        window.SessionHost.Config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+        string directory = Path.Combine(window.SessionHost.ProfileDirectory, "fixture-media");
+        DesktopThreadEntry thread = Thread(22487243, directory: directory);
+        ThreadSnapshot snapshot = thread.Snapshot with
+        {
+            Id = new("offline", "wide-board-label", "22487243"),
+            Title = string.Join(" ", Enumerable.Repeat("Long thread title", 16))
+        };
+        ShowProgress(saved);
+        fixture.Select(thread.WatchId);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+
+        Grid layout = fixture.Find<Grid>("InspectorLayout");
+        Border inspector = fixture.Find<Border>("WorkspaceInspector");
+        Grid host = fixture.Find<Grid>("WorkspaceContentGrid");
+        host.ColumnDefinitions[2].Width = new GridLength(width + inspector.Bounds.Width - layout.Bounds.Width);
+        fixture.Layout();
+        Assert.Equal(width, layout.Bounds.Width, 0);
+
+        Grid header = fixture.Find<Grid>("InspectorSelectionHeader");
+        TextBlock progress = fixture.Find<TextBlock>("InspectorCondensedStatistics");
+        ActionLabelRow actions = fixture.Find<ActionLabelRow>("InspectorActionRow");
+        Border pill = fixture.Find<Border>("InspectorStatusChip");
+        TextBlock status = fixture.Find<TextBlock>("InspectorStatus");
+        TabItem problems = fixture.Find<TabItem>("InspectorProblemsTab");
+        Rect In(Control control) => new(control.TranslatePoint(default, header)!.Value, control.Bounds.Size);
+
+        Assert.Null(window.FindControl<Control>("InspectorProblemsChip"));
+        Assert.True(problems.IsEffectivelyVisible);
+        Assert.Equal("31", fixture.Find<TextBlock>("InspectorProblemsTabCount").Text);
+        Assert.Equal(Texts.T("detail.problemsTab", 31), AutomationProperties.GetName(problems));
+        Assert.Equal(Texts.T("detail.mediaCount", saved.ToString("N0", Texts.Culture)),
+            fixture.Find<TextBlock>("InspectorMediaTabLabel").Text);
+        foreach (ThemeVariant variant in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+        {
+            window.RequestedThemeVariant = variant;
+            fixture.Layout();
+            Assert.Equal(variant, window.ActualThemeVariant);
+            Assert.Equal(window.FindResource(variant, "Workspace.Muted"), progress.Foreground);
+            AssertProgress(saved);
+            Assert.True(new Rect(header.Bounds.Size).Inflate(0.5).Contains(In(progress)), In(progress).ToString());
+            Assert.InRange(header.Bounds.Width - In(progress).Right, 0, 1);
+            Assert.True(fixture.Find<Button>("InspectorMoreActions").IsEffectivelyVisible);
+            Assert.All(actions.Children.Where(action => action.IsEffectivelyVisible), action =>
+            {
+                Assert.True(action.Bounds.Width <= action.DesiredSize.Width + 0.5, action.Name);
+                Assert.True(In(actions).Inflate(0.5).Contains(In(action)), action.Name);
+                Assert.True(In(action).Right <= In(progress).Left, action.Name);
+            });
+
+            Assert.True(pill.IsEffectivelyVisible);
+            if (total == 2518) Assert.Equal(Texts.T("work.intervention"), status.Text);
+            Assert.False(Assert.Single(status.TextLayout.TextLines).HasCollapsed);
+            double pillChrome = pill.Padding.Left + pill.Padding.Right + pill.BorderThickness.Left + pill.BorderThickness.Right;
+            Assert.InRange(pill.Bounds.Width - pillChrome - NaturalWidth(status), -0.5, 1);
+            if (width == 360)
+            {
+                if (total == 2518) Assert.False(fixture.Find<TextBlock>("InspectorSource").IsEffectivelyVisible);
+                Assert.True(fixture.Find<SelectableTextBlock>("InspectorTitle").Bounds.Width >= 120);
+            }
+            else
+            {
+                TextBlock source = fixture.Find<TextBlock>("InspectorSource");
+                Assert.True(source.IsEffectivelyVisible);
+                Assert.True(Assert.Single(source.TextLayout.TextLines).HasCollapsed);
+            }
+        }
+
+        if (total == 2518)
+        {
+            var before = actions.Children.Where(action => action.IsEffectivelyVisible).Select(action => (action.Name, In(action).X)).ToArray();
+            ShowProgress(saved + 1);
+            AssertProgress(saved + 1);
+            Assert.Equal(before, actions.Children.Where(action => action.IsEffectivelyVisible).Select(action => (action.Name, In(action).X)));
+        }
+        return Task.CompletedTask;
+
+        void ShowProgress(int savedMedia)
+        {
+            ThreadSnapshot current = snapshot with { KnownMedia = total, CompletedMedia = savedMedia };
+            if (total == 2518)
+            {
+                MediaWork[] media = Enumerable.Range(0, total).Select(index => new MediaWork
+                {
+                    ResourceUrl = snapshot.Url, Generation = 1, MediaIdentifier = $"image-{index}",
+                    DestinationPath = Path.Combine(directory, $"image-{index}.png"),
+                    DownloadUrl = $"https://downloads.invalid/image-{index}.png", TargetVolume = "fixture:known",
+                    Status = index < savedMedia ? MediaWorkStatus.Succeeded : MediaWorkStatus.NeedsIntervention,
+                    FailureReason = index < savedMedia ? null : MediaWorkFailureReason.ResponseEnded
+                }).ToArray();
+                current = current with { Work = new(snapshot.Url, WorkIntent.Watching, ThreadSourceStateValue.Active, null, false, media) };
+            }
+            else
+            {
+                current = current with
+                {
+                    Activity = ThreadActivity.Error,
+                    MediaFailures = Enumerable.Range(0, 31).ToDictionary(index => $"image-{index}",
+                        _ => new FailureInfo(FailureKind.Network, "Fixture download failed"))
+                };
+            }
+            fixture.ShowThreads([thread with { Snapshot = current }]);
+        }
+
+        void AssertProgress(int savedMedia)
+        {
+            string savedText = savedMedia.ToString("N0", Texts.Culture), totalText = total.ToString("N0", Texts.Culture);
+            string ratio = savedText + "/" + totalText;
+            string full = Texts.T("detail.statistics", savedText, totalText, (total - savedMedia).ToString("N0", Texts.Culture), "0", "0");
+            string[] phrases = full.Split(" · ");
+            Assert.True(progress.IsEffectivelyVisible);
+            Assert.Equal(TextWrapping.NoWrap, progress.TextWrapping);
+            Assert.Contains(progress.FontFeatures!, feature => feature.Tag == "tnum");
+            Assert.Contains(ratio, Assert.IsType<string>(ToolTip.GetTip(progress)));
+            Assert.False(Assert.Single(progress.TextLayout.TextLines).HasCollapsed);
+            double lineHeight = Assert.IsType<double>(window.FindResource(window.ActualThemeVariant, "Workspace.LineHeight.Small"));
+            Assert.InRange(progress.Bounds.Height, 1, lineHeight + 1);
+            Assert.True(NaturalWidth(progress) <= progress.Bounds.Width + 0.5, progress.Bounds.ToString());
+            if (width < 800) Assert.Equal(ratio, progress.Text);
+            else if (language == "en") Assert.Equal(full, progress.Text);
+            else Assert.Contains(progress.Text, new[] { string.Join(" · ", phrases.Take(2)), full });
+        }
+
+        static double NaturalWidth(TextBlock block) => new FormattedText(block.Text!, Texts.Culture, block.FlowDirection,
+            new Typeface(block.FontFamily, block.FontStyle, block.FontWeight, block.FontStretch), block.FontSize, Brushes.Transparent).Width;
     }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), language: language);
 
     [Fact]
