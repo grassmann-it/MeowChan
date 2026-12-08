@@ -211,15 +211,20 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.Equal(CommandCatalog.Get(TaggingCommands.ApplyStamp).Icon, MenuIcons.KeyOf(Assert.IsAssignableFrom<IconLabel>(page.SelectionStampButton.Content).Icon));
 
         // Clicking the pinned stamp applies its tags only to the displayed selection.
-        page.SelectionStampButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        BooruComponentDispatcher.WaitUntil(() =>
+        Assert.Equal(items[0].Key, Assert.IsType<TaggingQueueRow>(Assert.Single(page.ShownList.Selection.SelectedItems)).Key);
+        Assert.All(items, item => Assert.Empty(TagNames(item)));
+        ContextGestures.Click(page.SelectionStampButton);
+        BooruComponentDispatcher.WaitUntil(() => TagNames(items[0]).Length == 2,
+            "pinned stamp writes private tags to the selected row");
+        Assert.Equal(new[] { "forest", "river" }, TagNames(items[0]));
+        Assert.All(items.Skip(1), item => Assert.Empty(TagNames(item)));
+
+        string[] TagNames(TagQueueItem item)
         {
-            MediaLibraryUserData data = new(host.GetPublishedPrivateTagSnapshot().Snapshot, [], []);
-            return data.OwnTagCount(MediaTagSubjects.Of(items[0].ToLibraryEntry())) == 2;
-        }, "pinned stamp writes private tags to the selected row");
-        MediaLibraryUserData afterStamp = new(host.GetPublishedPrivateTagSnapshot().Snapshot, [], []);
-        Assert.Equal(2, afterStamp.OwnTagCount(MediaTagSubjects.Of(items[0].ToLibraryEntry())));
-        Assert.Equal(0, afterStamp.OwnTagCount(MediaTagSubjects.Of(items[1].ToLibraryEntry())));
+            var subject = Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(item.ToLibraryEntry()));
+            var snapshot = Assert.IsType<PrivateTagStoreSnapshot>(host.GetPublishedPrivateTagSnapshot().Snapshot);
+            return snapshot.TagsOf(subject).Select(tag => tag.Name.Display).Order(StringComparer.Ordinal).ToArray();
+        }
 
         // Reload round-trip preserves the pin state.
         ToolbarCustomization.Load(string.Empty);
@@ -261,7 +266,7 @@ public sealed class TaggingResponsiveSelectionBarTests
         Settle(window);
         Assert.False(page.IsSelectionStampPinned);
         Assert.False(page.SelectionStampButton.IsVisible);
-    });
+    }, savedEntries: true);
 
     [Theory]
     [InlineData("en")]
@@ -368,13 +373,23 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.False(page.SelectionBar.IsVisible);
         Assert.True(page.StartButton.Classes.Contains("primary"));
 
-        // Empty queue state: Add media owns primary, Start loses primary.
+        // Clearing the queue preserves the selected named group and its way back to All.
         BooruComponentDispatcher.Wait(host.ClearTagQueueAsync());
         page.Refresh();
-        Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.WaitUntil(() => page.EmptyKind == TaggingEmptyKind.GroupEmpty, "the selected empty group");
+        Settle(window);
+        Assert.Equal(group, page.GroupBox.SelectedItem);
+        Assert.Contains(group.Label, page.EmptyText.Text, StringComparison.Ordinal);
+        Assert.True(page.EmptyShowAllButton.Classes.Contains("primary"));
+        Assert.False(page.EmptyMediaButton.IsEffectivelyVisible);
+        ContextGestures.Click(page.EmptyShowAllButton);
         Assert.Equal(TaggingEmptyKind.QueueEmpty, page.EmptyKind);
         Assert.False(page.StartButton.Classes.Contains("primary"));
         Assert.True(page.EmptyMediaButton.Classes.Contains("primary"));
+        bool addRequested = false;
+        page.AddRequested = () => addRequested = true;
+        ContextGestures.Click(page.EmptyMediaButton);
+        Assert.True(addRequested);
     });
 
     [Fact]
@@ -445,6 +460,7 @@ public sealed class TaggingResponsiveSelectionBarTests
     {
         Texts.SetLanguage(language);
         Dispatcher.UIThread.RunJobs();
+        page.RestorePanelEnabled(true);
 
         page.ShownList.Selection.Select(0);
         page.ShownList.Selection.Select(1);
@@ -455,6 +471,8 @@ public sealed class TaggingResponsiveSelectionBarTests
         // 800: Start + Progress stay together on one row; Group + Filter sit together below them.
         BooruReviewTestPlatform.Resize(window, 800);
         Settle(window);
+        Assert.False(page.IsPanelShown);
+        AssertQueueActions();
         Rect start800 = BoundsIn(page.StartButton, page.Header);
         Rect progress800 = BoundsIn(page.ProgressText, page.Header);
         Rect group800 = BoundsIn(page.GroupBox, page.Header);
@@ -471,6 +489,8 @@ public sealed class TaggingResponsiveSelectionBarTests
         // 1280: Both Group and Filter remain fully legible side-by-side with full minimum widths.
         BooruReviewTestPlatform.Resize(window, 1280);
         Settle(window);
+        AssertSidebarSlot();
+        AssertQueueActions();
         Rect group1280 = BoundsIn(page.GroupBox, page.Header);
         Rect filter1280 = BoundsIn(page.FilterBox, page.Header);
         Assert.True(page.GroupBox.IsEffectivelyVisible && page.FilterBox.IsEffectivelyVisible);
@@ -491,13 +511,27 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.True(Math.Abs(start1920.Center.Y - filter1920.Center.Y) <= 6, $"{language}/1920 start={start1920}, filter={filter1920}");
         Assert.True(progress1920.Right < group1920.Left, $"{language}/1920 progress={progress1920}, group={group1920}");
         Assert.True(actions.Bounds.Right <= selectionEnd.Bounds.Left);
+        AssertSidebarSlot();
+        AssertQueueActions();
+        Assert.Equal(TaggingHeaderKind.A, page.Header.Plan?.Kind);
+        Assert.Equal(1, Assert.Single(page.Header.Plan!.Placements, slot => slot.Group == TaggingHeaderGroup.More).Row);
+        double withSidebar = page.Header.Bounds.Width;
+        ContextGestures.Click(page.PanelToggle);
+        Assert.False(page.IsPanelShown);
+        Assert.True(page.Header.Bounds.Width > withSidebar);
         Assert.Equal(7, page.Header.Plan?.QueueLabels);
         Assert.Equal(0, page.QueueOverflowCount);
-        Assert.Equal(1, Assert.Single(page.Header.Plan!.Placements, slot => slot.Group == TaggingHeaderGroup.More).Row);
+        AssertQueueActions();
+        ContextGestures.Click(page.PanelToggle);
+        AssertSidebarSlot();
+        Assert.Equal(withSidebar, page.Header.Bounds.Width, precision: 1);
+        AssertQueueActions();
 
         // Return 1920 -> 800: reproduces the exact initial 800 arrangement.
         BooruReviewTestPlatform.Resize(window, 800);
         Settle(window);
+        Assert.False(page.IsPanelShown);
+        AssertQueueActions();
         Rect startReturn = BoundsIn(page.StartButton, page.Header);
         Rect groupReturn = BoundsIn(page.GroupBox, page.Header);
         Rect filterReturn = BoundsIn(page.FilterBox, page.Header);
@@ -507,6 +541,37 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.Equal(filter800.Top, filterReturn.Top, precision: 1);
         Assert.True(actions.Bounds.Right <= selectionEnd.Bounds.Left);
         Assert.Equal(selectionRow.Bounds.Width, selectionEnd.Bounds.Right, precision: 1);
+
+        void AssertSidebarSlot()
+        {
+            Assert.True(page.IsPanelShown);
+            var sidebar = Assert.IsType<ReaderMediaSidebar>(page.PanelForTests);
+            Rect header = BoundsIn(page.Header, page);
+            Assert.InRange(header.Right, 1, BoundsIn(sidebar, page).Left);
+            Assert.True(header.Width + sidebar.Bounds.Width <= page.Bounds.Width);
+        }
+
+        void AssertQueueActions()
+        {
+            TaggingHeaderPlan plan = Assert.IsType<TaggingHeaderPlan>(page.Header.Plan);
+            Assert.Equal(7, plan.QueueInline | plan.QueueMenu);
+            Assert.Equal(0, plan.QueueInline & plan.QueueMenu);
+            Button[] buttons = [page.GroupManageButton, page.ClearDoneButton, page.ClearButton];
+            string[] ids = ["tagging.toolbar.groups", "tagging.clear-done", "tagging.clear"];
+            string[] entries = page.HeaderMenuModel()?.Entries.Select(entry => entry.Id).ToArray() ?? [];
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                bool inline = (plan.QueueInline & (1 << i)) != 0;
+                Assert.Equal(inline, buttons[i].IsEffectivelyVisible);
+                Assert.Equal(inline ? 0 : 1, entries.Count(id => id == ids[i]));
+                if (inline)
+                {
+                    Rect button = BoundsIn(buttons[i], page.Header);
+                    Assert.InRange(button.Left, 0, page.Header.Bounds.Width);
+                    Assert.InRange(button.Right, button.Left, page.Header.Bounds.Width + 1);
+                }
+            }
+        }
     }, width: 800);
 
     [Fact]
@@ -618,7 +683,7 @@ public sealed class TaggingResponsiveSelectionBarTests
     }
 
     private static void WithConfiguredPage(Action<TaggingPage, Window, DesktopSessionHost, TagQueueItem[]> check,
-        int itemCount = 3, int width = 1100) => BooruComponentDispatcher.Run(() =>
+        int itemCount = 3, int width = 1100, bool savedEntries = false) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable state = PreserveGlobalState();
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -626,17 +691,19 @@ public sealed class TaggingResponsiveSelectionBarTests
         using TempDirectory media = new();
         string mediaDir = media.Path;
         new Config { AutomaticUpdateChecks = false, SaveUrlsOnExit = false, DownloadPath = mediaDir }.SaveConfig(profile.Path);
-        DesktopSessionHost host = new(profile.Path, []);
+        DesktopSessionHost? host = null;
+        List<ArchiveAttachmentMatchingTests.Fixture> originals = [];
         TaggingPage? page = null;
         Window window = new() { Width = width, Height = 640 };
         try
         {
-            BooruComponentDispatcher.Wait(host.StartAsync());
-            TagQueueItem[] items = Enumerable.Range(1, itemCount).Select(index => new TagQueueItem(
+            TagQueueItem[] items = Enumerable.Range(1, itemCount).Select(index => savedEntries ? SavedItem(index) : new TagQueueItem(
                 new ResourceId("4chan", "g", "123"), mediaDir, "asset-" + index,
                 (index % 16).ToString("x") + new string('a', 63), 100 + index, "media-" + index, "original",
                 null, null, null, null, false, $"file-{index}.png", $"file-{index}.png",
                 SavedMediaKind.Image, TagQueueState.Open, DateTimeOffset.UnixEpoch.AddSeconds(index))).ToArray();
+            host = new(profile.Path, []);
+            BooruComponentDispatcher.Wait(host.StartAsync());
             BooruComponentDispatcher.Wait(host.EnqueueTagQueueAsync(items));
             if (itemCount >= 3)
                 BooruComponentDispatcher.Wait(host.SetTagQueueStatesAsync([KeyValuePair.Create(items[2].Key, TagQueueState.Done)]));
@@ -663,7 +730,19 @@ public sealed class TaggingResponsiveSelectionBarTests
         {
             window.Close();
             page?.End();
-            BooruComponentDispatcher.Wait(host.DisposeAsync().AsTask());
+            if (host != null) BooruComponentDispatcher.Wait(host.DisposeAsync().AsTask());
+            foreach (var original in originals) original.Dispose();
+        }
+
+        TagQueueItem SavedItem(int index)
+        {
+            var original = BooruComponentDispatcher.Wait(ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false,
+                fileName: $"file-{index}.png", resource: new ResourceId("4chan", "g", (100 + index).ToString(System.Globalization.CultureInfo.InvariantCulture))));
+            originals.Add(original);
+            ArchivedThreadView capture = RateAndTagWindowFixture.View(original);
+            BooruComponentDispatcher.Wait(RateAndTagWindowFixture.SeedAsync(profile.Path, capture));
+            GalleryEntry entry = Assert.Single(GallerySelection.Build(capture, [original.Snapshot]).Entries);
+            return Assert.IsType<TagQueueItem>(TagQueueItem.From(entry, DateTimeOffset.UnixEpoch.AddSeconds(index)));
         }
     });
 

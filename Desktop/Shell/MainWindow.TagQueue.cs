@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using MeowChan.Desktop;
@@ -93,14 +94,18 @@ public partial class MainWindow
             IReadOnlyList<GalleryEntry> entries = await MediaLibraryGallery.ResolveAsync(indexed, _session.OpenArchiveReaderAsync,
                 _session.OpenMediaManifestAsync, readBooruCatalog: _session.ReadBooruCatalog, readImportCatalog: _session.ReadManualImportCatalog);
             if (_isClosing || _gallery != null || isCurrent?.Invoke() == false) return;
-            GalleryEntry? first = entries.FirstOrDefault(entry => MatchesSavedTaggingEntry(indexed[0], entry))
-                ?? entries.FirstOrDefault();
+            GalleryEntry? first = entries.FirstOrDefault(entry => MatchesSavedTaggingEntry(indexed[0], entry));
+            if (first == null && !scope.RequireStart) first = entries.FirstOrDefault();
             if (first == null)
             {
                 ShowNotification(Texts.T("queue.title"), Texts.T("queue.unavailable"), NotificationType.Warning, operation: "media.queue.open");
                 return;
             }
-            await OpenTaggingWalkAsync(queue, walk, entries, first.EntryKey, group?.Name, groupId, ungrouped, isCurrent, returnToQueue);
+            if (scope.RequireStart)
+                await OpenTaggingWalkAsync(queue, walk, entries, first.EntryKey, group?.Name, groupId, ungrouped,
+                    isCurrent, returnToQueue, startAtFirstAllowed: false);
+            else
+                await OpenTaggingWalkAsync(queue, walk, entries, first.EntryKey, group?.Name, groupId, ungrouped, isCurrent, returnToQueue);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
@@ -143,10 +148,10 @@ public partial class MainWindow
     /// </summary>
     internal async Task OpenTaggingWalkAsync(TagQueueSnapshot queue, IReadOnlyList<TagQueueItem> walk, IReadOnlyList<GalleryEntry> resolved,
         GalleryEntryKey start, string? groupName = null, string? groupId = null, bool ungrouped = false,
-        Func<bool>? isCurrent = null, Action? returnToQueue = null)
+        Func<bool>? isCurrent = null, Action? returnToQueue = null, bool startAtFirstAllowed = true)
     {
         IReadOnlyList<GalleryEntry>? entries = await OpenMediaGalleryAsync(resolved, start,
-            stillRequested: () => !_isClosing && _gallery == null && isCurrent?.Invoke() != false, startAtFirstAllowed: true);
+            stillRequested: () => !_isClosing && _gallery == null && isCurrent?.Invoke() != false, startAtFirstAllowed: startAtFirstAllowed);
         if (entries == null) return;
         (IReadOnlyList<TaggingWalkItem> items, int unavailable) = TaggingWalk.Pair(walk, entries);
         // TG1 source seam: new HostTaggingQueueWriter(_session), TaggingSettings.UndoDepth(_config))
@@ -155,6 +160,29 @@ public partial class MainWindow
         _galleryFocusWalkReturn = returnToQueue;
         // Opening the queue shows Tags while keeping the gallery's shortcut focus.
         StartGalleryTagging(tagging, entries, focusTagField: false);
+        if (returnToQueue != null && _galleryTagging == tagging && _taggingPage is { } page && _gallery is { } viewer)
+            SuspendTaggingPageInput(page, viewer);
+    }
+
+    private void SuspendTaggingPageInput(TaggingPage page, GalleryViewer viewer)
+    {
+        // The covered page stays in the visual tree. Keep it out of focus traversal until the gallery is hidden.
+        ContentControl host = GalleryHost;
+        bool wasEnabled = page.IsEnabled;
+        host.PropertyChanged += OnHostChanged;
+        Apply();
+
+        void Apply() => page.SetCurrentValue(IsEnabledProperty, wasEnabled && (!ReferenceEquals(host.Content, viewer) || !host.IsVisible));
+
+        void OnHostChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (!ReferenceEquals(host.Content, viewer))
+            {
+                host.PropertyChanged -= OnHostChanged;
+                Apply();
+            }
+            else if (e.Property == IsVisibleProperty) Apply();
+        }
     }
 
     // Starts the mode on the gallery that now shows exactly the walk's list; otherwise (closed meanwhile, another list) the walk ends unused.

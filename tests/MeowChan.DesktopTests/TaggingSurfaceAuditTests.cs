@@ -12,6 +12,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -21,8 +22,8 @@ using MeowChan.Tags;
 namespace MeowChan.DesktopTests;
 
 // Audit of the tagging surface (16.11.2026, "every function that is shown has to work"): the tagging page's buttons, keys and double-click, and the
-// keys of the "Rate and tag" popover that its own tooltips name. Everything here runs without a window: the page is built over a profile host that
-// was never started, the popover over the same fixtures as QuickTagPopoverTests.
+// keys of the "Rate and tag" popover that its own tooltips name. The double-click test opens a window so the actual hit target and
+// gesture routing through both list presentations are covered.
 [Collection("Gallery viewer construction")]
 public sealed class TaggingSurfaceAuditTests : IDisposable
 {
@@ -71,18 +72,80 @@ public sealed class TaggingSurfaceAuditTests : IDisposable
     });
 
     [Fact]
-    public void BothDoubleClicksReachTheExplainingPathInsteadOfBeingGatedOnTheCommandsAvailability()
+    public void BothDoubleClicksReachTheExplainingPathInsteadOfBeingGatedOnTheCommandsAvailability() => BooruComponentDispatcher.Run(() =>
     {
-        foreach (string file in new[] { "Desktop/Views/Tagging/TaggingPage.Commands.cs", "Desktop/Views/Tagging/TaggingPage.Grid.cs" })
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        new Config { AutomaticUpdateChecks = false, SaveUrlsOnExit = false, DownloadPath = Path.Combine(profile.Path, "media") }.SaveConfig(profile.Path);
+        DesktopSessionHost host = new(profile.Path, []);
+        using TaggingPage page = new(host);
+        page.RestorePanelEnabled(false);
+        Window window = new() { Width = 1280, Height = 640, Content = page };
+        try
         {
-            string text = File.ReadAllText(Path.Combine(Root(), file));
-            int at = text.IndexOf(".DoubleTapped += (_, e) =>", StringComparison.Ordinal);
-            Assert.True(at >= 0, file);
-            string handler = text[at..text.IndexOf("};", at, StringComparison.Ordinal)];
-            Assert.Contains("explain: true", handler);
-            Assert.DoesNotContain("CanRowCommand", handler);
+            BooruComponentDispatcher.Wait(host.StartAsync());
+            TagQueueItem first = TaggingLayoutRhythmTests.Item();
+            const string post = "42", file = "booru.png";
+            string directory = Path.Combine(profile.Path, "media");
+            string mediaId = BooruMediaIdentity.MediaIdentifier(post);
+            byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAABEAAAALCAIAAAAWQvFQAAAAE0lEQVR4nGNgmMlAMhrVM6oHiADlWm/EglqV/gAAAABJRU5ErkJggg==");
+            BooruComponentDispatcher.Wait(ArchiveCleanupFixtures.AssetsAsync(directory,
+                new ArchiveCleanupFixtures.Asset(mediaId, "original", file, file, png)));
+            MediaAssetReference asset = Assert.Single(BooruComponentDispatcher.Wait(MediaAssetReader.OpenAsync(directory)).GetPage());
+            BooruContentProfileStore rules = new(host.ProfileLeaseForTests);
+            host.LocalMediaContent.Publish(SaveCeiling(BooruPostClaimRating.Explicit));
+            BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
+            catalog.UpsertPost(new("danbooru", post, BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.Explicit, RawRating: "e"),
+                DateTimeOffset.UnixEpoch);
+            catalog.LinkLocalAsset("danbooru", post, asset.AssetId, asset.Path);
+            TagQueueItem second = new(BooruMediaIdentity.Thread(post), directory, asset.AssetId, asset.Sha256!, asset.Length,
+                mediaId, asset.Variant, null, null, null, post, false, file, file, SavedMediaKind.Image, TagQueueState.Open,
+                DateTimeOffset.UnixEpoch.AddSeconds(1));
+            BooruComponentDispatcher.Wait(host.EnqueueTagQueueAsync([first, second]));
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            BooruComponentDispatcher.Wait(page.ActivateAsync());
+            List<TagQueueKey> opened = [];
+            foreach (TaggingViewMode mode in new[] { TaggingViewMode.List, TaggingViewMode.Grid })
+            {
+                page.RestoreViewMode(mode);
+                page.OpenGallery = (items, start) =>
+                {
+                    opened.Add(items[start].Key);
+                    return Task.CompletedTask;
+                };
+                ContextGestures.Settle(window);
+                ListBox list = page.ShownList;
+                list.SelectedIndex = 0;
+                ContextGestures.Settle(window);
+                ContextGestures.DoubleClick(Assert.IsType<ListBoxItem>(list.ContainerFromIndex(1)));
+                Assert.Equal(second.Key, opened[^1]);
+                Assert.Equal(mode == TaggingViewMode.List ? 1 : 2, opened.Count);
+
+                // Persist the new boundary while the row is still arranged under the previous publication.
+                SaveCeiling(BooruPostClaimRating.General);
+                ContextGestures.Click(Assert.IsType<ListBoxItem>(list.ContainerFromIndex(0)));
+                ContextGestures.DoubleClick(Assert.IsType<ListBoxItem>(list.ContainerFromIndex(1)));
+                Assert.True(page.StatusText.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("tagging.page.openGallery.missing"), page.StatusText.Text);
+                Assert.Equal(mode == TaggingViewMode.List ? 1 : 2, opened.Count);
+                host.LocalMediaContent.Publish(SaveCeiling(BooruPostClaimRating.Explicit));
+                BooruComponentDispatcher.WaitUntil(() => page.Rows.Count == 2, "both visible rows under the restored boundary");
+            }
+
+            BooruContentProfileSnapshot SaveCeiling(BooruPostClaimRating ceiling)
+            {
+                using ProfileAdmissionToken writer = host.ProfileLeaseForTests.Admission.EnterOrdinaryWriter();
+                return rules.SaveAdmitted(new(ceiling, string.Empty, []), rules.Load().Revision, writer);
+            }
         }
-    }
+        finally
+        {
+            window.Close();
+            page.End();
+            BooruComponentDispatcher.Wait(host.DisposeAsync().AsTask());
+        }
+    });
 
     [Fact]
     public void EveryKeyOfTheTaggingPageRunsInTheTaggingContextSoAPartialYieldKeepsItsDefaults() => WithPage(page =>
@@ -229,7 +292,4 @@ public sealed class TaggingSurfaceAuditTests : IDisposable
         }
         finally { popover.Close(); }
     }
-
-    private static string Root([System.Runtime.CompilerServices.CallerFilePath] string sourcePath = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../.."));
 }

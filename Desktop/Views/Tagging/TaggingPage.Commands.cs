@@ -200,7 +200,7 @@ public sealed partial class TaggingPage
         Dictionary<MediaMenuAction, Func<Task>> handlers = new();
         TaggingCommandContext context = CommandContext();
         if (OpenGallery != null && (panel == null || _panelFileAvailable == true && !_tagBusy))
-            handlers[MediaMenuAction.Open] = panel == null ? () => OpenRowGalleryAsync(row) : OpenPanelGalleryAsync;
+            handlers[MediaMenuAction.Open] = panel == null ? () => OpenRowGalleryAsync(row, explain: false) : OpenPanelGalleryAsync;
         void Add(MediaMenuAction action, string id)
         {
             if (Lead?.Key == row.Key && TaggingRowCommands.Evaluate(id, context).Available)
@@ -233,9 +233,16 @@ public sealed partial class TaggingPage
         OpenActions.Start(() => OpenRowGalleryAsync(row), "tagging.row.gallery");
     }
 
-    private Task OpenRowGalleryAsync(TaggingQueueRow row) =>
-        _queueWork.Ended || !ReferenceEquals(RowForPanel(row.Key), row) || !RowsAllowed([row])
-            ? Task.CompletedTask : OpenGalleryAsync([row], row);
+    private Task OpenRowGalleryAsync(TaggingQueueRow row, bool explain = true)
+    {
+        if (_queueWork.Ended || !ReferenceEquals(RowForPanel(row.Key), row)) return Task.CompletedTask;
+        if (OpenGallery == null || !RowsAllowed([row]))
+        {
+            if (explain) ShowStatus(Texts.T(OpenGallery == null ? "tagging.menu.reason.notReady" : "tagging.page.openGallery.missing"));
+            return Task.CompletedTask;
+        }
+        return OpenGalleryAsync([row], row);
+    }
 
     private ContextMenuBuilder? ComposeRowMenu()
     {
@@ -519,9 +526,10 @@ public sealed partial class TaggingPage
             e.Handled = true;
             // The Tag key over several entries is "Tag together…" (the entry of one medium is off for a selection).
             string command = id == TaggingCommands.Tag && Selected.Count > 1 ? TaggingCommands.TagTogether : id;
-            if (id == TaggingCommands.ContinueHere && Lead == null && ResultItem(e.Source)?.DataContext is TaggingQueueRow focused)
+            if (id == TaggingCommands.ContinueHere && ResultItem(e.Source)?.DataContext is TaggingQueueRow focused)
             {
-                if (focused.Item.State == TagQueueState.Open)
+                if (!CanChange || StartTagging == null) ShowStatus(Texts.T("tagging.menu.reason.busy"));
+                else if (focused.Item.State == TagQueueState.Open)
                     OpenActions.Start(() => StartAsync(focused.Key), "tagging.list.key");
                 else ShowStatus(Texts.T("tagging.page.continue.notOpen"));
             }

@@ -560,7 +560,11 @@ public sealed partial class TaggingPage
         CancellationToken stopped = loading.Token;
         Action cancel = loading.Cancel;
         _cancelPanelLoading = cancel;
-        bool Current() => IsPanelShown && panel.Load.IsCurrent(ticket.Request) && TaggingPreviewTreatment(entry) == treatment;
+        long boundaryRevision = Volatile.Read(ref _booruPreviewRevision);
+        bool providerPreview = entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread);
+        bool Current() => IsPanelShown && panel.Load.IsCurrent(ticket.Request)
+            && (!providerPreview || boundaryRevision == Volatile.Read(ref _booruPreviewRevision))
+            && TaggingPreviewTreatment(entry) == treatment;
         ReaderMediaSidebarImageLoad request = new(panel, key, ticket, _panelFit, Current, stopped);
         try
         {
