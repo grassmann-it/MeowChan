@@ -354,11 +354,13 @@ public sealed partial class MediaPage : UserControl
     internal void CompleteInitialSetup(ContentControl? host = null)
     {
         if (!_deferSetupPending || _lifetime.IsCancellationRequested) return;
-        using var setupPhase = PerformanceDiagnostics.Measure("media.page.setup");
-        _deferSetupPending = false;
-        _workViewRegistered = true;
-        InstallLayout();
-        Localize();
+        using (PerformanceDiagnostics.Measure("media.page.setup"))
+        {
+            _deferSetupPending = false;
+            _workViewRegistered = true;
+            InstallLayout();
+            Localize();
+        }
         if (host == null) MountPageSections();
         else AttachToHost(host);
     }
