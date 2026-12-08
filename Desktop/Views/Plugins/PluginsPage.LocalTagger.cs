@@ -15,6 +15,7 @@ public partial class PluginsPage
         {
             if (_ended || _localTaggerOpen || _services?.LocalTaggerModels is not LocalTaggerModelStore models ||
                 TopLevel.GetTopLevel(this) is not Window owner) return;
+            if (!IsLiveInventoryReady) { ErrorLocalized("plugins.early.waitLiveInventory"); return; }
 
             _localTaggerOpen = true;
             try

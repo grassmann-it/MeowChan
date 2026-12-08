@@ -34,7 +34,8 @@ internal static class RulesRowMenu
     /// <param name="editable">False while the page is busy or has no rule store; the actions are then listed and say why they are off.</param>
     /// <param name="unavailableReason">The sentence shown for an action that is off.</param>
     internal static ContextMenuBuilder Compose(RuleOverviewRow row, bool isDraftRow, MediaRuleScope? parent, string? parentLabel, bool editable,
-        string? unavailableReason, Action edit, Action openParent, Action toggle, Action copySummary, Action removeOrDiscard)
+        string? unavailableReason, Action edit, Action openParent, Action toggle, Action copySummary, Action removeOrDiscard,
+        bool? canPersist = null, string? persistUnavailableReason = null)
     {
         ArgumentNullException.ThrowIfNull(row);
         ArgumentNullException.ThrowIfNull(edit);
@@ -42,19 +43,21 @@ internal static class RulesRowMenu
         ArgumentNullException.ThrowIfNull(toggle);
         ArgumentNullException.ThrowIfNull(copySummary);
         ArgumentNullException.ThrowIfNull(removeOrDiscard);
+        bool persistAllowed = canPersist ?? editable;
+        string? persistReason = persistAllowed ? null : (persistUnavailableReason ?? unavailableReason);
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(Texts.T("nav.rules") + ": " + row.ScopeLabel)
             .Command(Ids.Edit, edit, editable, editable ? null : unavailableReason, Texts.T(row.HasDraft ? "rules.overview.continue" : "rules.overview.edit"));
         if (parent != null)
             menu.Command(Ids.Parent, openParent, editable, editable ? null : unavailableReason,
                 CommandCatalogLabel(Ids.Parent) + " · " + (parentLabel ?? string.Empty));
         if (row.Saved && !row.HasDraft)
-            menu.Section().Command(Ids.Toggle, toggle, editable, editable ? null : unavailableReason,
+            menu.Section().Command(Ids.Toggle, toggle, persistAllowed, persistReason,
                 Texts.T(row.Enabled ? "rules.overview.disable" : "rules.overview.enable"));
         menu.Section().Command(Ids.Copy, copySummary);
         menu.Section();
         return isDraftRow
             ? menu.Command(Ids.Discard, removeOrDiscard, editable, editable ? null : unavailableReason, Texts.T("rules.discard"))
-            : menu.Command(Ids.Delete, removeOrDiscard, editable, editable ? null : unavailableReason);
+            : menu.Command(Ids.Delete, removeOrDiscard, persistAllowed, persistReason);
     }
 
     private static string CommandCatalogLabel(string id) => MeowChan.Desktop.Commands.CommandCatalog.Label(id);

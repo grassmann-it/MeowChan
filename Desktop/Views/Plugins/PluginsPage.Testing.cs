@@ -43,12 +43,12 @@ public partial class PluginsPage
         if (_testStatusKey == null)
             C<TextBlock>("PluginTestStatus").Text = working ? Texts.T("feedback.working") : reviewOpen ? Texts.T("plugins.repair.reviewOpen") : string.Empty;
         bool source = Selected?.SourcePath != null;
-        SetAction("PluginBuild", source ? "plugins.unavailable" : "plugins.reason.noSource", source && _services != null);
+        SetAction("PluginBuild", !IsLiveInventoryReady ? "plugins.early.waitLiveInventory" : source ? "plugins.unavailable" : "plugins.reason.noSource", IsLiveInventoryReady && source && _services != null);
         SetAction("PluginEdit", "plugins.reason.noSource", source);
         SetAction("PluginDefaultEditor", "plugins.reason.noSource", source);
         C<Button>("PluginCancel").IsEnabled = _busy && !reviewOpen;
         C<Button>("PluginCancel").IsVisible = _busy && !reviewOpen;
-        SetAction("PluginProbe", "plugins.reason.noTest", _tested is { } tested && IsCurrentTestedCandidate(tested) && tested.Description.Sources.Count > 0);
+        SetAction("PluginProbe", !IsLiveInventoryReady ? "plugins.early.waitLiveInventory" : "plugins.reason.noTest", IsLiveInventoryReady && _tested is { } tested && IsCurrentTestedCandidate(tested) && tested.Description.Sources.Count > 0);
         C<TextBox>("PluginProbeUrl").IsEnabled = !_busy;
         SetAction("PluginEditorSave", "plugins.reason.noEditorStore", SaveEditorOptionsAsync != null);
         ShowReasons("PluginSourceReasons", "PluginBuild", "PluginEdit", "PluginDefaultEditor", "PluginProbe", "PluginEditorSave");
@@ -57,6 +57,7 @@ public partial class PluginsPage
     private async void OnSaveClick(object? sender, RoutedEventArgs e)
     {
         if (_ended || _busy || _services == null || CurrentDraft is not { } draft || Selected is not { } entry || entry.PluginId == null) return;
+        if (!IsLiveInventoryReady) { ErrorLocalized("plugins.early.waitLiveInventory"); return; }
         PluginConfiguration configuration = draft.Configuration(out IReadOnlyList<PluginConfigurationFieldError> errors);
         ShowFieldErrors(errors, focusFirstError: true);
         if (errors.Count > 0) return;
@@ -129,6 +130,7 @@ public partial class PluginsPage
     internal async Task BuildAndTestAsync()
     {
         if (_ended || _busy || _services == null || Selected is not { SourcePath: { } sourcePath } entry) return;
+        if (!IsLiveInventoryReady) { ErrorLocalized("plugins.early.waitLiveInventory"); return; }
         (long generation, CancellationToken token) = BeginOperation();
         _tested = null;
         RenderDiagnostics(Array.Empty<PluginBuildDiagnostic>(), entry);
@@ -202,6 +204,7 @@ public partial class PluginsPage
     internal async Task ProbeAsync()
     {
         if (_ended || _busy || _services == null || _tested is not { } tested || !IsCurrentTestedCandidate(tested)) return;
+        if (!IsLiveInventoryReady) { ErrorLocalized("plugins.early.waitLiveInventory"); return; }
         string url = C<TextBox>("PluginProbeUrl").Text?.Trim() ?? string.Empty;
         if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? parsed) || parsed.Scheme is not ("https" or "http"))
         { ErrorLocalized("plugins.invalidUrl"); return; }

@@ -104,10 +104,12 @@ public partial class PluginsPage
     internal void SetFilter(SourcesPluginsFilter filter)
     {
         if (_ended || _busy || IsDiscardConfirmationOpen) return;
+        bool unchanged = Filter == filter && !_showDetails && _olderBuildsGroup == null;
         ClosePluginActionMenu();
         ClosePluginSurfaceMenu();
         _showDetails = false;
         _olderBuildsGroup = null;
+        if (unchanged) return;
         C<ComboBox>("PluginCategory").SelectedIndex = (int)filter;
         RenderList(); RenderDetails();
     }

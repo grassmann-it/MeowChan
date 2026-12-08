@@ -184,7 +184,8 @@ public partial class PluginsPage
                 .Concat(sites.SelectMany(source => new[] { source.Name, source.SourceId, source.BaseUri.AbsoluteUri }.Concat(source.HttpHosts.Select(host => host.Host))))),
             status ?? (view.HasExperimentalSources ? Texts.T("sources.maturity.experimental") : string.Empty),
             view.Availability == PluginAvailability.Active, problem, sites.Any(site => site.Account?.Access == BooruAccountAccess.Required),
-            entry.Activation?.Enabled, entry.Activation == null ? Texts.T("plugins.reason.noActivation") : null,
+            entry.Activation?.Enabled, !IsLiveInventoryReady ? RulesPluginsEarlyCatalog.T("plugins.early.savedWishStatus")
+                : entry.Activation == null ? Texts.T("plugins.reason.noActivation") : null,
             Details: statusDetails ?? (warnings.Length > 0 ? string.Join(" · ", new[] { activation }.Concat(warnings)) : null),
             Warning: problem, Dirty: dirty, Repair: problem && actionView.NeedsRepairReview);
     }
@@ -254,19 +255,24 @@ public partial class PluginsPage
         ToolTip.SetTip(search, count);
         AutomationProperties.SetHelpText(search, count);
         FitListTools();
-        C<TextBlock>("PluginsEmpty").Text = Texts.T(filtered ? "diagnostics.noMatch" : _catalog?.Entries.Count == 0 ? "plugins.noPlugins" : Filter switch
-        { SourcesPluginsFilter.Sources => "plugins.emptySources", SourcesPluginsFilter.ImageFilters => "plugins.emptyFilters", _ => "plugins.empty" });
-        bool empty = list == PluginList && _catalog != null && matches.Length == 0;
+        bool waitingForPlugins = !IsLiveInventoryReady && _catalog == null;
+        C<TextBlock>("PluginsEmpty").Text = waitingForPlugins
+            ? RulesPluginsEarlyCatalog.T("plugins.early.loading")
+            : Texts.T(filtered ? "diagnostics.noMatch" : _catalog?.Entries.Count == 0 ? "plugins.noPlugins" : Filter switch
+            { SourcesPluginsFilter.Sources => "plugins.emptySources", SourcesPluginsFilter.ImageFilters => "plugins.emptyFilters", _ => "plugins.empty" });
+        bool empty = list == PluginList && (_catalog != null || waitingForPlugins) && matches.Length == 0;
         WorkspaceEmptyState emptyState = C<WorkspaceEmptyState>("PluginsEmptyState");
         emptyState.IsVisible = empty;
         if (empty)
         {
-            emptyState.Title = Texts.T(filtered ? "emptyState.filtered.title" : "emptyState.plugins.title");
+            emptyState.Title = waitingForPlugins
+                ? RulesPluginsEarlyCatalog.T("plugins.early.loading")
+                : Texts.T(filtered ? "emptyState.filtered.title" : "emptyState.plugins.title");
             emptyState.RefreshAutomation();
         }
         PluginList.IsVisible = !empty;
         UpdateListEmptySpan();
-        C<Button>("PluginsEmptyAdd").IsVisible = !filtered;
+        C<Button>("PluginsEmptyAdd").IsVisible = !filtered && !waitingForPlugins;
         SetLabel("PluginsEmptyReset", "plugins.list.reset", "media.filter.reset-all", filtered);
         SetLabel("PluginListReset", "plugins.list.reset", "media.filter.reset-all");
         string selectionCommand = _bulkMode ? "plugins.list.done" : "plugins.list.selection";

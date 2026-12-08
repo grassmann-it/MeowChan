@@ -20,7 +20,7 @@ public partial class PluginsPage
     private void SetAction(string name, string unavailableKey, bool available)
     {
         Button button = C<Button>(name);
-        string? reason = _busy ? Texts.T("plugins.reason.busy") : !available ? Texts.T(unavailableKey) : null;
+        string? reason = _busy ? Texts.T("plugins.reason.busy") : !available ? RulesPluginsEarlyCatalog.T(unavailableKey) : null;
         button.IsEnabled = reason == null;
         AutomationProperties.SetHelpText(button, reason ?? ToolTip.GetTip(button)?.ToString() ?? string.Empty);
         _actionReasons[name] = reason;
@@ -39,7 +39,9 @@ public partial class PluginsPage
         foreach (Button revoke in C<StackPanel>("PluginGrants").Children.OfType<Button>())
         {
             if (revoke.Tag is not PluginGrantSnapshot grant) continue;
-            string? reason = _busy ? Texts.T("plugins.reason.busy") : grant.Access == FilterDataAccess.None ? Texts.T("plugins.reason.noGrant") : null;
+            string? reason = _busy ? Texts.T("plugins.reason.busy")
+                : !IsLiveInventoryReady ? RulesPluginsEarlyCatalog.T("plugins.early.waitLiveInventory")
+                : grant.Access == FilterDataAccess.None ? Texts.T("plugins.reason.noGrant") : null;
             revoke.IsEnabled = reason == null;
             AutomationProperties.SetHelpText(revoke, reason ?? string.Empty);
             if (revoke.Parent is StackPanel panel && panel.Children.IndexOf(revoke) + 1 is int index && index < panel.Children.Count && panel.Children[index] is SelectableTextBlock help)

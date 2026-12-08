@@ -17,10 +17,16 @@ namespace MeowChan;
 
 public partial class PluginsPage
 {
+    private readonly object _catalogWatchSync = new();
     private readonly List<FileSystemWatcher> _catalogWatchers = new();
     private readonly DispatcherTimer _catalogRefreshTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private CatalogWatchBatch? _catalogWatchBatch;
-    private sealed class CatalogWatchBatch { internal int Signals; }
+    private sealed class CatalogWatchBatch
+    {
+        internal int Signals;
+        internal bool Stopped;
+    }
+    private IReadOnlyDictionary<string, DateTimeOffset> _fileLastWriteUtc = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
     private const int CatalogChangedSignal = 1;
     private const int CatalogRebindSignal = 2;
     private long _catalogInvalidation;
@@ -58,6 +64,7 @@ public partial class PluginsPage
         _selectedKey = _renderedKey = _settingsEntryKey = _renderedGrantsKey = _savedNoticeKey = _filesSignature = _olderBuildsGroup = null;
         _bulkMarks.Clear(); _bulkMode = false; _listSelection.Clear(); _selectionGroup = null;
         _pluginRows = null;
+        _fileLastWriteUtc = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
         _listPresentations.Clear(); _workerStates.Clear(); _sdkProblems.Clear();
         _allWorkers = Array.Empty<PluginProductionWorkerSnapshot>();
         _workers = Array.Empty<PluginProductionWorkerSnapshot>().ToLookup(worker => worker.PluginId);
@@ -69,21 +76,58 @@ public partial class PluginsPage
         RenderList(); RenderDetails();
     }
 
+    private static string? TryGetProfileStorePath(IPluginProfileStore store) => store switch
+    {
+        PluginProfileStore profileStore => profileStore.StorePath,
+        MeowChan.Desktop.PluginSession.FencedPluginProfileStore fenced => fenced.StorePath,
+        _ => null
+    };
+
     private void StartCatalogWatchers()
     {
-        if (_catalogWatchBatch != null || _services is not { } services) return;
+        if (_ended || _catalogWatchBatch != null || _services is not { } services) return;
         var batch = _catalogWatchBatch = new CatalogWatchBatch();
-        WatchDirectory(services.PluginDirectory, "*");
-        if (services.ProfileStore is PluginProfileStore store && Path.GetDirectoryName(store.StorePath) is { } directory)
-            WatchDirectory(directory, Path.GetFileName(store.StorePath));
+        string pluginDirectory = services.PluginDirectory;
+        string? storePath = TryGetProfileStorePath(services.ProfileStore);
+        // F11: perform Directory.Exists probing and FileSystemWatcher creation off the UI thread.
+        _ = Task.Run(() => InstallCatalogWatchersCore(batch, pluginDirectory, storePath));
+    }
+
+    private void InstallCatalogWatchersCore(CatalogWatchBatch batch, string pluginDirectory, string? storePath)
+    {
+        List<FileSystemWatcher> created = new();
+        try
+        {
+            if (IsBatchStopped(batch)) return;
+            WatchDirectory(pluginDirectory, "*");
+            if (storePath != null && Path.GetDirectoryName(storePath) is { } directory)
+                WatchDirectory(directory, Path.GetFileName(storePath));
+
+            lock (_catalogWatchSync)
+            {
+                if (batch.Stopped || !ReferenceEquals(batch, _catalogWatchBatch) || _ended)
+                {
+                    DisposeWatchers(created);
+                    return;
+                }
+                _catalogWatchers.AddRange(created);
+                created.Clear();
+            }
+        }
+        finally
+        {
+            DisposeWatchers(created);
+        }
 
         void WatchDirectory(string directory, string filter)
         {
+            if (IsBatchStopped(batch)) return;
             directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
             string child = directory;
             string? parent = Path.GetDirectoryName(child);
             while (parent != null && !Directory.Exists(parent))
             {
+                if (IsBatchStopped(batch)) return;
                 child = parent;
                 parent = Path.GetDirectoryName(child);
             }
@@ -94,9 +138,10 @@ public partial class PluginsPage
             if (child != directory && Directory.Exists(child)) Signal(CatalogRebindSignal);
         }
 
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000", Justification = "The page owns and disposes the watchers in StopCatalogWatchers.")]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000", Justification = "Watchers are added to created and either transferred to _catalogWatchers or disposed in finally.")]
         void Watch(string directory, string filter, bool topology)
         {
+            if (IsBatchStopped(batch)) return;
             FileSystemWatcher? watcher = null;
             try
             {
@@ -112,12 +157,16 @@ public partial class PluginsPage
                 watcher.Renamed += (_, _) => Signal(signal);
                 watcher.Error += (_, _) => Signal(CatalogRebindSignal);
                 watcher.EnableRaisingEvents = true;
-                _catalogWatchers.Add(watcher);
+                created.Add(watcher);
+                watcher = null;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException or ArgumentException)
             {
-                watcher?.Dispose();
                 Serilog.Log.Debug(error, "Could not watch plugin inventory or profile changes.");
+            }
+            finally
+            {
+                watcher?.Dispose();
             }
         }
 
@@ -136,6 +185,22 @@ public partial class PluginsPage
                 InvalidateCatalog();
             }, DispatcherPriority.Background);
         }
+    }
+
+    private bool IsBatchStopped(CatalogWatchBatch batch)
+    {
+        lock (_catalogWatchSync)
+            return batch.Stopped || !ReferenceEquals(batch, _catalogWatchBatch) || _ended;
+    }
+
+    private static void DisposeWatchers(List<FileSystemWatcher> watchers)
+    {
+        foreach (FileSystemWatcher watcher in watchers)
+        {
+            try { watcher.Dispose(); }
+            catch (ObjectDisposedException) { }
+        }
+        watchers.Clear();
     }
 
     internal void InvalidateCatalog()
@@ -161,9 +226,15 @@ public partial class PluginsPage
 
     private void StopCatalogWatchers()
     {
-        _catalogWatchBatch = null;
-        foreach (var watcher in _catalogWatchers) watcher.Dispose();
-        _catalogWatchers.Clear();
+        List<FileSystemWatcher> toDispose;
+        lock (_catalogWatchSync)
+        {
+            if (_catalogWatchBatch is { } active) active.Stopped = true;
+            _catalogWatchBatch = null;
+            toDispose = new List<FileSystemWatcher>(_catalogWatchers);
+            _catalogWatchers.Clear();
+        }
+        DisposeWatchers(toDispose);
     }
 
     internal Task RefreshAsync() => RefreshAsync(operationGeneration: null);
@@ -199,8 +270,14 @@ public partial class PluginsPage
         try
         {
             PluginCatalogSnapshot catalog = await services.ReadCatalogAsync(_lifetime.Token);
+            // F11: collect file timestamps off the UI thread so RenderDetails/BuildFactsText perform zero disk I/O.
+            IReadOnlyDictionary<string, DateTimeOffset> fileLastWriteUtc = await Task.Run(
+                () => CollectFileLastWriteTimesUtc(catalog), _lifetime.Token);
             if (IsCatalogOperationCurrent(operationGeneration) && CanApplyCatalogSnapshot(services, generation, catalog))
+            {
+                _fileLastWriteUtc = fileLastWriteUtc;
                 ApplyCatalogSnapshot(catalog, invalidation);
+            }
         }
         catch (OperationCanceledException) when (_ended) { }
         catch (Exception exception)
@@ -216,6 +293,33 @@ public partial class PluginsPage
         {
             if (generation == _refreshGeneration && invalidation != Volatile.Read(ref _catalogInvalidation))
                 ScheduleCatalogRefresh();
+        }
+    }
+
+    private static IReadOnlyDictionary<string, DateTimeOffset> CollectFileLastWriteTimesUtc(PluginCatalogSnapshot catalog)
+    {
+        Dictionary<string, DateTimeOffset> timestamps = new(StringComparer.Ordinal);
+        foreach (PluginCatalogEntry entry in catalog.Entries)
+        {
+            Record(entry.LoaderPath);
+            Record(entry.Candidate?.Artifact?.AssemblyPath);
+            Record(entry.EditableRelease?.Artifact.AssemblyPath);
+            Record(entry.Activation?.Active?.Artifact.AssemblyPath);
+            Record(entry.Activation?.Pending?.Artifact.AssemblyPath);
+        }
+        return timestamps;
+
+        void Record(string? path)
+        {
+            if (string.IsNullOrEmpty(path) || timestamps.ContainsKey(path)) return;
+            try
+            {
+                if (File.Exists(path))
+                    timestamps[path] = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+            }
         }
     }
 

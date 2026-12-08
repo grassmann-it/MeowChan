@@ -33,6 +33,10 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
     private EffectiveMediaRule? _preview;
     private bool _hasConfirmed;
     private bool _available;
+    private bool _rulesReadable;
+    private bool _pluginsReady = true;
+    private bool _earlyStateActive;
+    private string? _earlyRulesLoadError;
     private bool _busy;
     private bool _ended;
     private string? _validationKey;
@@ -51,10 +55,12 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
     public RulesPage() : this(() => MediaRuleSet.Default,
         (_, _) => Task.FromException<MediaRuleSet>(new InvalidOperationException("No rule store is attached."))) { }
 
-    internal RulesPage(Func<MediaRuleSet> getRules, Func<IEnumerable<MediaRule>, string, Task<MediaRuleSet>> saveRules)
+    internal RulesPage(Func<MediaRuleSet> getRules, Func<IEnumerable<MediaRule>, string, Task<MediaRuleSet>> saveRules,
+        bool deferInitialLoad = false)
     {
         _getRules = getRules ?? throw new ArgumentNullException(nameof(getRules));
         _saveRules = saveRules ?? throw new ArgumentNullException(nameof(saveRules));
+        _earlyStateActive = deferInitialLoad;
         // Every key of the page runs in the "rules" context (S3 P2-4): a default that a saved binding took away only elsewhere (a partial yield) stays
         // active here (EffectiveShortcutBindings.EnterKeyContext).
         _pageKeyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "rules");
@@ -81,7 +87,7 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
             else if (_wizard.IsOpen && IsEditable) { CloseWizard(); e.Handled = true; }
         };
         RefreshChoiceLabels();
-        RefreshConfirmedRules();
+        if (!deferInitialLoad) RefreshConfirmedRules();
         DataContext = this;
         ApplyCommandIcons();
         SynchronizeModeSelections();
@@ -101,15 +107,19 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
         {
             if (_ended || _available == value) return;
             _available = value;
-            if (value) { RefreshConfirmedRules(); _ = LoadTemplatesAsync(); }
+            if (value) { _rulesReadable = true; _pluginsReady = true; RefreshConfirmedRules(); _ = LoadTemplatesAsync(); }
             RaiseAll();
         }
     }
+    /// <summary>True once local <c>media_rules.json</c> loaded cleanly (full authoritative rule set with revision).</summary>
+    public bool IsRulesReadable => _rulesReadable && _hasConfirmed;
+    /// <summary>True when saving, toggling, deleting rules, or saving templates is admitted (session Ready).</summary>
+    public bool CanPersistRules => !_ended && _available && _hasConfirmed && !_busy;
     public bool IsBusy => _busy;
-    public bool IsEditable => !_ended && _available && _hasConfirmed && !_busy;
+    public bool IsEditable => !_ended && (_available || _rulesReadable) && _hasConfirmed && !_busy;
     // Save stays available while a field is invalid: the click validates, moves focus to the first invalid
     // field and explains in the footer. A silently disabled button gave no reason and no way to the field.
-    public bool CanSave => IsEditable && _draft.Dirty && !_draft.Stale;
+    public bool CanSave => CanPersistRules && _draft.Dirty && !_draft.Stale;
     public bool HasPreview => _preview != null && !_draft.Stale;
     public bool HasValidationError => _draft.Stale || _validationKey != null;
     /// <summary>The banner below "Effective after saving" is only for errors that belong to no single field.</summary>
@@ -117,17 +127,73 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
     public bool HasPreviewBlocked => !_draft.Stale && FieldErrorLabel != null;
     public string PreviewBlockedLabel => FieldErrorLabel is { } label ? Texts.T("rules.previewBlocked", label) : string.Empty;
     public string GoToFieldLabel => Texts.T("rules.goToField");
-    public string? ValidationMessage => _draft.Stale ? Texts.T("rules.stale") : _validationKey == null ? null : Texts.T(_validationKey);
-    public string? ErrorMessage => _operationErrorKey == null ? null : Texts.T(_operationErrorKey, _operationErrorDetail);
+    public string? ValidationMessage => _draft.Stale ? RulesPluginsEarlyCatalog.T("rules.early.draftPreservedConflict") : _validationKey == null ? null : Texts.T(_validationKey);
+    public string? ErrorMessage => _operationErrorKey == null ? null : RulesPluginsEarlyCatalog.T(_operationErrorKey, _operationErrorDetail);
     public bool HasError => ErrorMessage != null;
     public bool HasStatus => !HasError;
     public string StatusMessage => !_wizard.IsOpen ? OverviewStatusMessage
-        // Step 1 has no draft yet; its saved-rules count lives in "Rules and drafts", so the footer only speaks for unavailable or saving.
-        : !_wizard.HasScope ? (!_available || !_hasConfirmed ? Texts.T("rules.unavailable") : _busy ? Texts.T("rules.saving") : string.Empty)
+        // Step 1 has no draft yet; its saved-rules count lives in "Rules and drafts", so the footer only speaks for unavailable, early draft mode, or saving.
+        : !_wizard.HasScope ? (!_hasConfirmed ? RulesLoadingOrUnavailableText() : _busy ? Texts.T("rules.saving") : !_available ? RulesPluginsEarlyCatalog.T("rules.early.saveWhenReady") : string.Empty)
         : SaveRejected && InvalidFieldLabel is { } invalid ? Texts.T("rules.saveRejected", invalid)
-        : Texts.T(!_available || !_hasConfirmed ? "rules.unavailable" : _busy ? "rules.saving"
-        : _draft.Stale ? "rules.stale" : _statusKey ?? (_draft.Dirty ? "rules.unsaved" :
+        : !_hasConfirmed ? RulesLoadingOrUnavailableText()
+        : _busy ? Texts.T("rules.saving")
+        : _draft.Stale ? RulesPluginsEarlyCatalog.T("rules.early.draftPreservedConflict")
+        : !_available ? RulesPluginsEarlyCatalog.T("rules.early.saveWhenReady")
+        : Texts.T(_statusKey ?? (_draft.Dirty ? "rules.unsaved" :
             FindRule(_confirmed, _draft.Scope) == null ? "rules.inherited" : "rules.confirmed"));
+
+    /// <summary>
+    /// Updates early startup readiness without dropping in-progress drafts. A corrupt rules file enters an explicit
+    /// error state and never fabricates an empty saveable rule set.
+    /// </summary>
+    internal void SetEarlyState(bool rulesReadable, bool pluginsReady, bool sessionReady, string? rulesLoadError = null)
+    {
+        if (_ended) return;
+        bool becamePluginsReady = !_pluginsReady && pluginsReady;
+        bool hadRulesReadable = _rulesReadable && _hasConfirmed;
+        _earlyStateActive = true;
+        _earlyRulesLoadError = string.IsNullOrWhiteSpace(rulesLoadError) ? null : rulesLoadError;
+        _rulesReadable = _earlyRulesLoadError == null && (rulesReadable || sessionReady);
+        _pluginsReady = pluginsReady || sessionReady;
+        _available = sessionReady;
+
+        if (_earlyRulesLoadError != null)
+        {
+            _hasConfirmed = false;
+            _operationErrorKey = "rules.loadFailed";
+            _operationErrorDetail = _earlyRulesLoadError;
+            UpdatePreview();
+            RefreshScopeChoices();
+            RaiseAll();
+            return;
+        }
+
+        if (_rulesReadable || _available)
+        {
+            RefreshConfirmedRules();
+            if (!hadRulesReadable || _templates == null) _ = LoadTemplatesAsync();
+            if (_pluginsReady && (becamePluginsReady || _pluginProfile == null) && _pluginServices != null)
+                _ = RefreshPluginFiltersAsync();
+            else
+            {
+                _filterRenderedDraft = null;
+                RaiseAll();
+            }
+        }
+        else
+        {
+            _hasConfirmed = false;
+            if (_operationErrorKey == "rules.loadFailed") ClearOperationError();
+            UpdatePreview();
+            RefreshScopeChoices();
+            RaiseAll();
+        }
+    }
+
+    private string RulesLoadingOrUnavailableText() =>
+        _earlyStateActive && !_rulesReadable && !_available && _earlyRulesLoadError == null
+            ? RulesPluginsEarlyCatalog.T("rules.early.loading")
+            : Texts.T("rules.unavailable");
     // A refused save is announced assertively once; ordinary status changes stay polite.
     public Avalonia.Automation.AutomationLiveSetting StatusLiveSetting => SaveRejected && InvalidFieldLabel != null
         ? Avalonia.Automation.AutomationLiveSetting.Assertive : Avalonia.Automation.AutomationLiveSetting.Polite;
@@ -317,6 +383,8 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
         EndRuleSuggestions();
         IsEnabled = false;
         _available = false;
+        _rulesReadable = false;
+        _pluginsReady = false;
         Texts.Changed -= OnLanguageChanged;
         _filterLifetime.Cancel(); _filterLifetime.Dispose();
     }
@@ -325,9 +393,28 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
     public void RefreshConfirmedRules()
     {
         if (_ended || _busy) return;
+        if (_earlyRulesLoadError != null)
+        {
+            _hasConfirmed = false;
+            _operationErrorKey = "rules.loadFailed";
+            _operationErrorDetail = _earlyRulesLoadError;
+            UpdatePreview();
+            RefreshScopeChoices();
+            RaiseAll();
+            return;
+        }
+        if (_earlyStateActive && !_rulesReadable && !_available)
+        {
+            _hasConfirmed = false;
+            UpdatePreview();
+            RefreshScopeChoices();
+            RaiseAll();
+            return;
+        }
         try
         {
-            AcceptConfirmed(_getRules());
+            MediaRuleSet live = _getRules() ?? throw new InvalidOperationException("Rules are not loaded.");
+            AcceptConfirmed(live);
             if (_operationErrorKey == "rules.loadFailed") ClearOperationError();
         }
         catch (Exception exception)
@@ -339,6 +426,25 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
         UpdatePreview();
         RefreshScopeChoices();
         RaiseAll();
+    }
+
+    /// <summary>
+    /// Explicitly adopts the current confirmed revision for a conflicted stale draft while preserving
+    /// every user-edited field so the user can review and save consciously.
+    /// </summary>
+    internal bool RebaseStaleDraftToConfirmed()
+    {
+        if (_ended || !IsEditable || !_hasConfirmed || !_draft.Stale) return false;
+        _draft.Baseline = _confirmed;
+        _draft.Stale = false;
+        _draft.Dirty = true;
+        _draft.Generation++;
+        ClearOperationError();
+        _statusKey = null;
+        UpdatePreview();
+        RefreshScopeChoices();
+        RaiseAll();
+        return true;
     }
 
     /// <summary>Opens the same retained editor (wizard step 2) from a thread, board or source context action or the overview.</summary>
@@ -460,10 +566,10 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
     /// <summary>Saves the current draft. True only when the catalog took it; a refusal or failure stays in the editor.</summary>
     internal async Task<bool> SaveCurrentAsync()
     {
-        if (!IsEditable) return false;
+        if (!CanPersistRules) return false;
         RuleExtensionsInput.FlushPendingText();
         RefreshConfirmedRules();
-        if (!IsEditable || _draft.Stale) return false;
+        if (!CanPersistRules || _draft.Stale) return false;
         MediaRule rule;
         try { rule = BuildDraft(); }
         catch (RuleInputException exception)

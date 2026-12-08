@@ -35,6 +35,10 @@ public partial class SourcesPage : UserControl
     private PluginSelectionList SourceList => this.FindControl<PluginSelectionList>("SourceCards")!;
     private string? _selectedId;
     private bool _available;
+    private bool _rulesReadable;
+    private bool _pluginsReady = true;
+    private bool _chanSourcesUnreadable;
+    private bool _earlySourcesStateActive;
     private bool _busy;
     private bool _ended;
     private bool _showDetails;
@@ -100,8 +104,33 @@ public partial class SourcesPage : UserControl
     {
         if (_ended) return;
         _available = available;
+        if (available)
+        {
+            _rulesReadable = true;
+            _pluginsReady = true;
+            SourcePluginManagement.SetLiveInventoryReady(true);
+        }
         _registeredRows = SourcesSnapshot.From(providers, view, GetSourceMediaIntegrityPolicies?.Invoke());
         RefreshSourceRows();
+    }
+
+    /// <summary>
+    /// Updates early startup readiness for Sources and its embedded Plugins view. When <c>chan-sources.json</c>
+    /// is unreadable, switches remain fail-closed with an explicit error notice instead of showing an empty state.
+    /// </summary>
+    internal void SetEarlySourcesState(bool rulesReadable, bool pluginsReady, bool sessionReady, bool chanSourcesUnreadable)
+    {
+        if (_ended) return;
+        _earlySourcesStateActive = true;
+        _rulesReadable = rulesReadable || sessionReady;
+        _pluginsReady = pluginsReady || sessionReady;
+        _available = sessionReady;
+        _chanSourcesUnreadable = chanSourcesUnreadable;
+        SourcePluginManagement.SetLiveInventoryReady(_pluginsReady);
+        if (_chanSourcesUnreadable)
+            SetActionError(RulesPluginsEarlyCatalog.T("plugins.early.chanSourcesUnreadable"));
+        PresentSourceRows();
+        RenderDetails();
     }
 
     private void RefreshSourceRows()
@@ -117,8 +146,12 @@ public partial class SourcesPage : UserControl
     {
         bool empty = _rows.Count == 0;
         Grid.SetColumnSpan(this.FindControl<Grid>("SourcesListPane")!, empty && !_narrow ? 2 : 1);
-        this.FindControl<TextBlock>("SourcesEmpty")!.Text = Texts.T(SourcePluginManagement.HasPluginInventory && SourcePluginManagement.CatalogEntries.Count == 0
-            ? "plugins.noPlugins" : "sources.empty");
+        this.FindControl<TextBlock>("SourcesEmpty")!.Text = _chanSourcesUnreadable
+            ? RulesPluginsEarlyCatalog.T("plugins.early.chanSourcesUnreadable")
+            : _earlySourcesStateActive && !_pluginsReady
+                ? RulesPluginsEarlyCatalog.T("plugins.early.sourcesLoading")
+                : Texts.T(SourcePluginManagement.HasPluginInventory && SourcePluginManagement.CatalogEntries.Count == 0
+                    ? "plugins.noPlugins" : "sources.empty");
         SourceList.IsVisible = !empty;
         this.FindControl<Desktop.Controls.WorkspaceEmptyState>("SourcesEmptyState")!.IsVisible = empty;
         _sourceListRows = _rows.OrderBy(row => row.Name, StringComparer.Create(Texts.Culture, ignoreCase: true))
@@ -217,8 +250,13 @@ public partial class SourcesPage : UserControl
         AutomationProperties.SetHelpText(addToDownloads, addToDownloadsTip);
         AutomationProperties.SetName(this.FindControl<Button>("SourcesMediaFoldersLink")!, Texts.T("sources.mediaFoldersLink"));
         Button emptyAdd = this.FindControl<Button>("SourcesEmptyAdd")!;
-        string emptyAddHelp = Texts.T("plugins.add.help");
-        emptyAdd.Content = PluginsPage.IconAndLabel("plus", Texts.T("plugins.add")); AutomationProperties.SetName(emptyAdd, Texts.T("plugins.add")); ToolTip.SetTip(emptyAdd, emptyAddHelp); AutomationProperties.SetHelpText(emptyAdd, emptyAddHelp);
+        string emptyAddHelp = SourcePluginManagement.IsLiveInventoryReady
+            ? Texts.T("plugins.add.help")
+            : RulesPluginsEarlyCatalog.T("plugins.early.waitLiveInventory");
+        emptyAdd.Content = PluginsPage.IconAndLabel("plus", Texts.T("plugins.add"));
+        emptyAdd.IsEnabled = SourcePluginManagement.IsLiveInventoryReady && !IsBusy;
+        ToolTip.SetShowOnDisabled(emptyAdd, true);
+        AutomationProperties.SetName(emptyAdd, Texts.T("plugins.add")); ToolTip.SetTip(emptyAdd, emptyAddHelp); AutomationProperties.SetHelpText(emptyAdd, emptyAddHelp);
         if (row == null || !details.IsVisible) { RefreshWatchSelection(); return; }
         this.FindControl<TextBlock>("SourceHeading")!.Text = row.Name;
         RenderSourceAttention(row);
@@ -298,7 +336,8 @@ public partial class SourcesPage : UserControl
         allWatches.IsVisible = row.Watches.Count > shownWatches.Count;
         CommandBindings.ApplyLabeled(allWatches, "navigation.downloads", Texts.T("sources.showAll", row.Watches.Count));
         allWatches.IsEnabled = _available && !IsBusy && _openDownloads != null;
-        foreach (string name in new[] { "SourceRulesButton", "SourceDiagnosticsButton", "SourceAddToDownloadsButton" })
+        this.FindControl<Button>("SourceRulesButton")!.IsEnabled = (_available || _rulesReadable) && !IsBusy;
+        foreach (string name in new[] { "SourceDiagnosticsButton", "SourceAddToDownloadsButton" })
             this.FindControl<Button>(name)!.IsEnabled = _available && !IsBusy;
         RefreshWatchSelection();
         RefreshWorkViewPresentation();
@@ -331,7 +370,7 @@ public partial class SourcesPage : UserControl
         CheckBox permission = this.FindControl<CheckBox>("SourceAllowProviderMismatch")!;
         AutomationProperties.SetName(permission, label);
         permission.IsChecked = policy.IsGranted;
-        permission.IsEnabled = _available && !IsBusy && SetSourceMediaIntegrityPermission != null && (policy.IsActive || policy.IsGranted);
+        permission.IsEnabled = _available && _pluginsReady && !IsBusy && SetSourceMediaIntegrityPermission != null && (policy.IsActive || policy.IsGranted);
         TextBlock timing = this.FindControl<TextBlock>("SourceMediaIntegrityTiming")!;
         timing.Text = Texts.T("sources.providerMismatchImmediate");
         timing.IsVisible = policy.IsActive;
@@ -517,7 +556,7 @@ public partial class SourcesPage : UserControl
         RenderDetails();
         FocusSourceControlAfterLayout(this.FindControl<TextBlock>("SourceHeading")!);
     }
-    private void OnRulesClick(object? sender, RoutedEventArgs e) { if (_available && !IsBusy && Selected is SourceListRow row) _editRules?.Invoke(row.Id); }
+    private void OnRulesClick(object? sender, RoutedEventArgs e) { if ((_available || _rulesReadable) && !IsBusy && Selected is SourceListRow row) _editRules?.Invoke(row.Id); }
     private void OnPageSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         Control? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;

@@ -95,7 +95,7 @@ public partial class SourcesPage
         if (InMenu(this.FindControl<Button>("SourceWebsiteButton")!))
             Add("location.open-source", "sources.website", () => OpenActions.Start(() => OpenFrozenSourceAsync(row), "sources.website.open"), requiresSession: false);
         if (InMenu(SourceRulesButton))
-            Add("rules.edit-scope", "sources.rules", () => _editRules?.Invoke(row.Id), _editRules != null);
+            Add("rules.edit-scope", "sources.rules", () => _editRules?.Invoke(row.Id), _editRules != null, requiresSession: false, requiresRules: true);
         if (InMenu(SourceDiagnosticsButton))
             Add("navigation.diagnostics", "sources.diagnostics", () => _openDiagnostics?.Invoke(row.Id), _openDiagnostics != null);
         if (!row.IsBooruOnly && InMenu(SourceAddToDownloadsButton))
@@ -103,9 +103,9 @@ public partial class SourcesPage
 
         bool InMenu(Button button) => fromList || WorkViewGate.HiddenByView(button);
 
-        void Add(string id, string label, Action run, bool hasHandler = true, bool requiresSession = true)
+        void Add(string id, string label, Action run, bool hasHandler = true, bool requiresSession = true, bool requiresRules = false)
         {
-            bool Available() => Current() && hasHandler && (!requiresSession || _available);
+            bool Available() => Current() && hasHandler && (!requiresSession || _available) && (!requiresRules || _available || _rulesReadable);
             string? Reason() => Available() ? null : IsBusy ? Texts.T("menu.unavailable.busy") : UnavailableReason();
             menu.Command(id, run, Available(), Reason(), Texts.T(label), availableWhen: Available, reasonWhen: Reason);
         }
