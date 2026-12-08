@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -130,31 +131,21 @@ internal sealed class BooruGalleryHitsDock : Grid
         {
             _scaleOwner = TopLevel.GetTopLevel(this);
             if (_scaleOwner != null) _scaleOwner.ScalingChanged += OnScalingChanged;
-            if (_scaleOwner is Window window) window.PropertyChanged += OnWindowChanged;
-            _panel.InvalidateMeasure();
         };
         DetachedFromVisualTree += (_, _) =>
         {
             if (_scaleOwner != null) _scaleOwner.ScalingChanged -= OnScalingChanged;
-            if (_scaleOwner is Window window) window.PropertyChanged -= OnWindowChanged;
             _scaleOwner = null;
             Clear();
         };
-        IsEffectivelyVisibleChanged += (_, _) => RefreshSurfaceAvailability();
+        ThumbnailViewport.TrackWindow(this, visible =>
+        {
+            if (!visible) ClearCells();
+            _panel.InvalidateMeasure();
+        });
     }
 
     private bool SurfaceAvailable => IsEffectivelyVisible && _scaleOwner is not Window { WindowState: WindowState.Minimized };
-
-    private void OnWindowChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
-    {
-        if (e.Property == Window.WindowStateProperty) RefreshSurfaceAvailability();
-    }
-
-    private void RefreshSurfaceAvailability()
-    {
-        if (!SurfaceAvailable) ClearCells();
-        _panel.InvalidateMeasure();
-    }
 
     private static ToggleButton ViewButton(string name, string icon)
     {

@@ -83,10 +83,10 @@ public sealed partial class BooruPreviewHttp
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
             try
             {
-                var (bytes, freshUntil, _) = await FetchAsync(url, maximumBytes, linked.Token).ConfigureAwait(false);
+                var (preview, freshUntil) = await FetchAsync(url, maximumBytes, linked.Token).ConfigureAwait(false);
                 linked.Token.ThrowIfCancellationRequested();
-                if (bytes != null) RememberSample(key, bytes, freshUntil, revision);
-                return new BooruSampleResult(bytes);
+                if (preview.Bytes is { } bytes) RememberSample(key, bytes, freshUntil, revision);
+                return new BooruSampleResult(preview.Bytes);
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {

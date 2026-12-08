@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -256,7 +257,7 @@ internal sealed class TaggingStampFace : Panel
 
     internal void Initialize(params Control[] faces)
     {
-        Avalonia.Automation.AutomationProperties.SetAccessibilityView(this, Avalonia.Automation.Peers.AccessibilityView.Raw);
+        AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
         IsHitTestVisible = false;
         for (int i = 0; i < faces.Length; i++) Children.Add(new Border { Child = faces[i], IsVisible = i == (int)Tier });
     }
