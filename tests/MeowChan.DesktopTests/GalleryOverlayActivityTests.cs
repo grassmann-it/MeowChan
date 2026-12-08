@@ -1,14 +1,25 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
+using MeowChan.Storage;
+using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
 
@@ -453,4 +464,210 @@ public sealed class GalleryOverlayActivityTests
     private static void SetField(GalleryViewer viewer, string name, object value) =>
         typeof(GalleryViewer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(viewer, value);
 
+}
+
+[Collection("Avalonia global state")]
+public sealed class GalleryOverlayPointerPerformanceTests
+{
+    private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [Fact]
+    public void FiveHundredMouseMovesArmIndicatorTimerOnceWithZeroPopupOrSelectionTreeWalksAndExpireAfterLastMove() =>
+        WithHostedGallery((viewer, host) =>
+        {
+            long baseTicks = Stopwatch.GetTimestamp();
+            long ticksPerMs = Stopwatch.Frequency / 1000;
+            long now = baseTicks;
+            SetField(viewer, "_indicatorTimestampForTests", (Func<long>)(() => now));
+
+            // Prime initial TopLevel seeds once before measuring the 500-event hot path.
+            host.MouseMove(new Point(280, 200));
+            Layout(host);
+            Invoke(viewer, "ReleaseTransientOverlays", false);
+
+            CommandRouter.OpenPopups.TreeWalks = 0;
+            GalleryTextSelectionTracker.TreeWalks = 0;
+            int startsBefore = viewer.IndicatorExpiryTimerStarts;
+
+            for (int i = 0; i < 500; i++)
+            {
+                now = baseTicks + i * ticksPerMs;
+                host.MouseMove(new Point(300 + (i % 200), 200 + (i / 200) * 10));
+            }
+
+            Assert.Equal(1, viewer.IndicatorExpiryTimerStarts - startsBefore);
+            Assert.Equal(0, CommandRouter.OpenPopups.TreeWalks);
+            Assert.Equal(0, GalleryTextSelectionTracker.TreeWalks);
+            Assert.NotNull(GetField(viewer, "_lastIndicatorMotion"));
+
+            // First scheduled tick at 700 ms (only 201 ms after the 500th move at 499 ms): must reschedule, not clear early.
+            now = baseTicks + 700 * ticksPerMs;
+            Invoke(viewer, "OnIndicatorExpiry", null!, EventArgs.Empty);
+            Assert.NotNull(GetField(viewer, "_lastIndicatorMotion"));
+            Assert.Equal(2, viewer.IndicatorExpiryTimerStarts - startsBefore);
+
+            // A fresh move right before a queued tick runs must not be dropped by the stale tick.
+            now = baseTicks + 1198 * ticksPerMs;
+            host.MouseMove(new Point(420, 260));
+            now = baseTicks + 1199 * ticksPerMs;
+            Invoke(viewer, "OnIndicatorExpiry", null!, EventArgs.Empty);
+            Assert.NotNull(GetField(viewer, "_lastIndicatorMotion"));
+
+            // 700 ms after the last move: clears deterministically.
+            now = baseTicks + (1198 + 700) * ticksPerMs;
+            Invoke(viewer, "OnIndicatorExpiry", null!, EventArgs.Empty);
+            Assert.Null(GetField(viewer, "_lastIndicatorMotion"));
+            Assert.Equal(0, CommandRouter.OpenPopups.TreeWalks);
+            Assert.Equal(0, GalleryTextSelectionTracker.TreeWalks);
+        });
+
+    [Fact]
+    public void DetachedNativeOverlaySkipsPopupWalksWhileAttachedOverlayPopupStillReportsOpen() =>
+        WithHostedGallery((viewer, host) =>
+        {
+            // Seed main window once.
+            _ = GetProperty<bool>(viewer, "HasGalleryPopup");
+            CommandRouter.OpenPopups.TreeWalks = 0;
+
+            // Normal image mode: _nativeVideoOverlay is detached, so repeated queries perform zero walks.
+            for (int i = 0; i < 100; i++)
+                Assert.False(GetProperty<bool>(viewer, "HasGalleryPopup"));
+            Assert.Equal(0, CommandRouter.OpenPopups.TreeWalks);
+
+            // When _nativeVideoOverlay is actually attached to an overlay window with an open popup, it is detected.
+            Grid overlay = (Grid)GetField(viewer, "_nativeVideoOverlay")!;
+            ComboBox combo = new() { ItemsSource = new[] { "1x", "2x" } };
+            Window overlayWindow = new() { Width = 320, Height = 240, Content = overlay };
+            try
+            {
+                overlay.Children.Add(combo);
+                SetField(viewer, "_nativeOverlayActive", true);
+                overlayWindow.Show();
+                Layout(overlayWindow);
+                combo.IsDropDownOpen = true;
+                Layout(overlayWindow);
+
+                Assert.True(GetProperty<bool>(viewer, "HasGalleryPopup"));
+            }
+            finally
+            {
+                combo.IsDropDownOpen = false;
+                overlay.Children.Remove(combo);
+                SetField(viewer, "_nativeOverlayActive", false);
+                overlayWindow.Content = null;
+                overlayWindow.Close();
+            }
+        });
+
+    [Fact]
+    public void SelectionTrackerPreservesVisibleControlSelectionGuardWithoutRepeatedTreeWalks() =>
+        WithHostedGallery((viewer, host) =>
+        {
+            Border infoOverlay = (Border)GetField(viewer, "_infoOverlay")!;
+            SelectableTextBlock caption = new() { Text = "gallery caption" };
+            TextBox editor = new() { Text = "10" };
+            StackPanel content = new() { Children = { caption, editor } };
+            infoOverlay.Child = content;
+            infoOverlay.IsVisible = true;
+            Layout(host);
+
+            // Seed selection tracker once on this TopLevel.
+            Assert.False(GalleryTextSelectionTracker.HasSelection(infoOverlay));
+            GalleryTextSelectionTracker.TreeWalks = 0;
+
+            for (int i = 0; i < 200; i++)
+                Assert.False(GalleryTextSelectionTracker.HasSelection(infoOverlay));
+            Assert.Equal(0, GalleryTextSelectionTracker.TreeWalks);
+
+            // Visible controls with selected text must still block clock renewal on mouse motion.
+            caption.SelectionStart = 0;
+            caption.SelectionEnd = 7;
+            Assert.True(GalleryTextSelectionTracker.HasSelection(infoOverlay));
+            Assert.Equal(0, GalleryTextSelectionTracker.TreeWalks);
+
+            Assert.False((bool)GetField(viewer, "_overlayHidden")!);
+            const long sentinel = 12345L;
+            SetField(viewer, "_lastOverlayActivity", sentinel);
+            Invoke(viewer, "RevealControlsOnMotion");
+            Assert.Equal(sentinel, (long)GetField(viewer, "_lastOverlayActivity")!);
+
+            // Hiding the selected control removes the hold; TextBox selection is tracked identically.
+            caption.IsVisible = false;
+            Assert.False(GalleryTextSelectionTracker.HasSelection(infoOverlay));
+            editor.SelectionStart = 0;
+            editor.SelectionEnd = 2;
+            Assert.True(GalleryTextSelectionTracker.HasSelection(infoOverlay));
+            editor.SelectionEnd = 0;
+            Assert.False(GalleryTextSelectionTracker.HasSelection(infoOverlay));
+
+            // Without selection, motion renews the visible controls' idle clock again.
+            Invoke(viewer, "RevealControlsOnMotion");
+            Assert.NotEqual(sentinel, (long)GetField(viewer, "_lastOverlayActivity")!);
+            Assert.Equal(0, GalleryTextSelectionTracker.TreeWalks);
+        });
+
+    private static void WithHostedGallery(Action<GalleryViewer, Window> test) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TransientPopupPolicy.Install();
+        BooruComponentDispatcher.Wait(ExerciseAsync());
+
+        async Task<bool> ExerciseAsync()
+        {
+            string directory = TemporaryWorkspacePaths.CreateDirectory("gallery-overlay-perf-");
+            try
+            {
+                await using GalleryViewer viewer = new();
+                viewer.ApplyWorkView(WorkView.Advanced);
+                viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: true, AutoHideControls: true));
+                viewer.SetPosition("1 of 1", false, false);
+                Window host = new() { Width = 1280, Height = 800, Content = viewer, Classes = { MotionPolicy.OffClass } };
+                try
+                {
+                    host.Show();
+                    host.PlatformImpl!.Activated?.Invoke();
+                    Layout(host);
+                    Assert.True(host.IsActive);
+                    GalleryEntry entry = ImageEntry(directory);
+                    await viewer.ShowAsync(entry, [entry], 1, CancellationToken.None);
+                    Layout(host);
+                    test(viewer, host);
+                }
+                finally { host.Close(); }
+            }
+            finally { Directory.Delete(directory, recursive: true); }
+            return true;
+        }
+    });
+
+    private static GalleryEntry ImageEntry(string directory)
+    {
+        using SKBitmap bitmap = new(320, 180);
+        bitmap.Erase(SKColors.SteelBlue);
+        using SKData png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        byte[] bytes = png.ToArray();
+        string path = Path.Combine(directory, "picture.png");
+        File.WriteAllBytes(path, bytes);
+        MediaAssetReference asset = new("picture", "picture", "original", "picture.png", path, bytes.Length,
+            Convert.ToHexString(SHA256.HashData(bytes)), "", "picture.png", true);
+        MediaAssetSnapshot manifest = new(directory, MediaManifestStatus.Available, 1, "fixture", [asset]);
+        return new(new(new("fixture", "g", "42"), directory, asset.AssetId), manifest, asset, null, null, false, false);
+    }
+
+    private static void Layout(Window host)
+    {
+        Dispatcher.UIThread.RunJobs();
+        host.UpdateLayout();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static object? Invoke(GalleryViewer viewer, string name, params object[] args) =>
+        typeof(GalleryViewer).GetMethod(name, Private)!.Invoke(viewer, args);
+    private static object? GetField(GalleryViewer viewer, string name) =>
+        typeof(GalleryViewer).GetField(name, Private)!.GetValue(viewer);
+    private static void SetField(GalleryViewer viewer, string name, object? value) =>
+        typeof(GalleryViewer).GetField(name, Private)!.SetValue(viewer, value);
+    private static T GetProperty<T>(GalleryViewer viewer, string name) =>
+        (T)typeof(GalleryViewer).GetProperty(name, Private)!.GetValue(viewer)!;
 }
