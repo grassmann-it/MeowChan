@@ -55,7 +55,8 @@ public partial class MainWindow
         {
             // P-090: a poll every two seconds (also in the tray, where the opt-in keeps monitoring) must not rebuild
             // texts nobody sees; the next refresh that shows the panel writes them, in the current language.
-            ClipboardSuggestionAccept.IsEnabled = false;
+            // Clear any stale suggestion text/state once so opt-out, dismissal and hidden transitions never retain offered URLs.
+            ClearHiddenClipboardSuggestionUi();
             ClipboardHiddenRefreshes++;
             return;
         }
@@ -108,6 +109,23 @@ public partial class MainWindow
         if (_clipboardUrlTimer != null) _clipboardUrlTimer.Tick -= OnClipboardMonitorTick;
         _clipboardUrlTimer = null;
         _clipboardUrlMonitor.SetEnabled(false); // Invalidates any outstanding native clipboard read.
+        var panel = this.FindControl<Border>("ClipboardSuggestionPanel");
+        if (panel != null)
+        {
+            panel.IsVisible = false;
+            ClearHiddenClipboardSuggestionUi();
+        }
+    }
+
+    private void ClearHiddenClipboardSuggestionUi()
+    {
+        if (ClipboardSuggestionAccept.IsEnabled) ClipboardSuggestionAccept.IsEnabled = false;
+        if (ClipboardSuggestionAccept.IsVisible) ClipboardSuggestionAccept.IsVisible = false;
+        if (!string.IsNullOrEmpty(ClipboardSuggestionUrls.Text)) ClipboardSuggestionUrls.Text = string.Empty;
+        if (ClipboardSuggestionUrls.IsVisible) ClipboardSuggestionUrls.IsVisible = false;
+        if (!string.IsNullOrEmpty(ClipboardSuggestionTitle.Text)) ClipboardSuggestionTitle.Text = string.Empty;
+        if (ClipboardSuggestionNotice.Text != null) ClipboardSuggestionNotice.Text = null;
+        if (ClipboardSuggestionNotice.IsVisible) ClipboardSuggestionNotice.IsVisible = false;
     }
 
     private void OnClipboardSuggestionDismiss(object? sender, RoutedEventArgs e)

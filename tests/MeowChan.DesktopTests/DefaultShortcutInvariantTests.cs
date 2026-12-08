@@ -150,7 +150,9 @@ public sealed class DefaultShortcutInvariantTests
             "video.play-pause", "video.loop", "video.step-back", "video.step-forward",
             "gallery.context-toggle", "gallery.tools-toggle", "gallery.overlay-toggle", "gallery.layout.info", "gallery.layout.hints",
             // Revision 38 (K1): macOS Ctrl+1..9 suggestions, four newly bound tagging commands, and copy-previous.
-            "tagging.start", "tagging.mark-open", "tagging.tag-together", "media.next-untagged", "tags.quick.copy-previous", "tags.quick.suggestion-1" })
+            "tagging.start", "tagging.mark-open", "tagging.tag-together", "media.next-untagged", "tags.quick.copy-previous", "tags.quick.suggestion-1",
+            // Archive refresh default yields to saved overrides across all platforms.
+            "archive.refresh" })
             Assert.Contains(id, EffectiveShortcutBindings.YieldingDefaultCommandIds);
     }
 
@@ -243,7 +245,7 @@ public sealed class DefaultShortcutInvariantTests
         {
             ("S", new[] { "tagging.mark-skipped", "tags.queue.skip" }),
             ("Primary+Enter", new[] { "tagging.continue-here", "tags.queue.done-next", "tags.quick.commit-next" }),
-            ("Enter", new[] { "booru.search.submit", "gallery.open", "reader.media.activate", "thread.read" }),
+            ("Enter", new[] { "booru.search.submit", "gallery.open", "reader.media.activate", QuickTagCommands.FocusField, "thread.read" }),
             ("Shift+Enter", new[] { "booru.search.alternate", "gallery.open" })
         })
         {
@@ -252,6 +254,19 @@ public sealed class DefaultShortcutInvariantTests
                 new KeyEventArgs { Key = key.Key, KeyModifiers = key.KeyModifiers }, command.Id))
                 .Select(command => command.Id).Order(StringComparer.Ordinal));
         }
+        // tags.quick.focus-field owns Enter only in the tagging walk's picture layer and does not overlap other Enter owners.
+        Assert.Equal(new[] { TagKeyScope.WalkContext }, EffectiveShortcutBindings.ExecutionContexts(QuickTagCommands.FocusField));
+        foreach (string other in new[] { "booru.search.submit", "gallery.open", "reader.media.activate", "thread.read" })
+            Assert.False(EffectiveShortcutBindings.ContextsOverlap(QuickTagCommands.FocusField, other), other);
+        // archive.refresh keeps a valid, conflict-free default that yields to saved user bindings on every platform.
+        ShortcutGesture archiveRefresh = Assert.Single(bindings.For("archive.refresh"));
+        Assert.Null(EffectiveShortcutBindings.InvalidReason(archiveRefresh, platform));
+        var overridden = EffectiveShortcutBindings.Build(
+            new ShortcutBindingsSection().Set("archive.select-page", [archiveRefresh]), platform);
+        Assert.Empty(overridden.For("archive.refresh"));
+        Assert.Contains(overridden.For("archive.select-page"),
+            g => EffectiveShortcutBindings.Equivalent(g, archiveRefresh, platform));
+        Assert.DoesNotContain(overridden.Issues, issue => issue.BlocksSave);
     }
 
     /// <summary>The nine video commands the gallery shares with the reader and the Media page's panel (revision 18).</summary>
