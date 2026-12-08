@@ -6,6 +6,21 @@ namespace MeowChan.DesktopTests;
 public sealed class ActionOverflowLayoutTests
 {
     [Theory]
+    [InlineData(156, true, 44)]
+    [InlineData(155, false, 120)]
+    [InlineData(232, true, 120)]
+    public void ALastActionUsesTheReleasedMenuSlotWithItsOwnGroupGap(int available, bool restored, int lastWidth)
+    {
+        double[] widths = [96, 120];
+        bool[] parked = [false, true];
+        double width = ActionOverflowLayout.RestoreSingle(2, 1, 44, available, widths,
+            [0, 1], [false, false], [true, true], parked);
+        Assert.Equal(!restored, parked[1]);
+        Assert.Equal(lastWidth, widths[1]);
+        if (restored) Assert.Equal(96 + ActionToolBarPanel.GroupGap + lastWidth, width);
+    }
+
+    [Theory]
     [InlineData(144, 104, false, true)]
     [InlineData(188, 148, false, false)]
     [InlineData(376, 376, true, false)]

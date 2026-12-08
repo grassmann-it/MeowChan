@@ -238,6 +238,20 @@ public sealed partial class MediaPage
             }
         }
         else Array.Fill(scratch.Parked, true, candidates.Length, count - candidates.Length);
+        int last = Array.IndexOf(scratch.Parked, true, 0, count);
+        if (last >= 0 && last < candidates.Length && Array.IndexOf(scratch.Parked, true, last + 1, count - last - 1) < 0)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var widths = ToolbarActionWidths(ranked[i], primary: ranked[i] == primary);
+                scratch.Compact[i] = i == last || scratch.Labels[i] ? widths.Labelled : widths.Compact;
+            }
+            double compactWidth = ToolbarActionWidths(ranked[last], primary: ranked[last] == primary).Compact;
+            double room = space - (scratch.Returning[last] ? returnRoom : 0);
+            ActionOverflowLayout.RestoreSingle(count, last, compactWidth, room, scratch.Compact,
+                scratch.Groups, scratch.Flags, scratch.Shown, scratch.Parked);
+            if (!scratch.Parked[last]) scratch.Labels[last] = scratch.Compact[last] > compactWidth;
+        }
         List<Button> direct = [.. ranked.Where((_, i) => !scratch.Parked[i])];
         List<Control> overflow = [.. available.Except(direct).OrderBy(SelectionMoreGroup)];
         _clearLabel.IsVisible = !compact;

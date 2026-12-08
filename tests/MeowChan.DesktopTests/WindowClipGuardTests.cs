@@ -94,7 +94,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 Assert.Equal("post.copy-link", CommandBindings.ActionId(copy));
                 Assert.Equal("archive.post-link", CommandBindings.ActionId(postLink));
                 output.WriteLine(TableHeader);
-                foreach (int width in new[] { 1280, 1366, 1500, 940, 760, 940, 1280 })
+                foreach (int width in new[] { 1280, 1366, 1500, 1920, 940, 760, 940, 1280 })
                 {
                     BooruReviewTestPlatform.Resize(window, width);
                     Layout(window, $"embedded reader (en): resize {width} DIP");
@@ -116,17 +116,25 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     Assert.All(bar.GeneratedItems.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item)),
                         item => Assert.NotEqual(direct.Contains(item), bar.IsInOverflow(item)));
 
-                    Assert.True(bar.IsInOverflow(copy), "Copy post link must remain available under More.");
+                    if (width == 1920)
+                    {
+                        Assert.Contains(copy, direct);
+                        if (entries.Length == 1)
+                        {
+                            Assert.True(bar.IsInOverflow(archiveMenu));
+                            Assert.True(ActionToolBar.IsExplicitMenuAction(archiveMenu));
+                        }
+                    }
                     string[] commands = direct.Concat(entries).Select(CommandBindings.ActionId).OfType<string>().ToArray();
                     Assert.Single(commands, id => id == "post.copy-link");
                     Assert.Single(commands, id => id == "archive.post-link");
                     Assert.Equal(commands.Length, commands.Distinct(StringComparer.Ordinal).Count());
+                    var nestedCommands = archive.BuildArchivePageMenu()!.Items.OfType<MenuItem>().Select(item => item.Tag);
+                    Assert.DoesNotContain("archive.post-link", nestedCommands);
+                    Assert.DoesNotContain("post.copy-link", nestedCommands);
                     if (width is 760 or 940)
                     {
                         Assert.True(bar.IsInOverflow(archiveMenu));
-                        var nestedCommands = archive.BuildArchivePageMenu()!.Items.OfType<MenuItem>().Select(item => item.Tag);
-                        Assert.DoesNotContain("archive.post-link", nestedCommands);
-                        Assert.DoesNotContain("post.copy-link", nestedCommands);
                     }
 
                     Assert.All(direct.Append(more).Where(item => item.IsEffectivelyVisible), item =>
@@ -554,6 +562,19 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
             BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP, {language}): inspecting {page} · {state}");
             Assert.Equal(width, window.ClientSize.Width, precision: 1);
             Assert.Equal(language, Texts.Language);
+            if (width >= 1920)
+            {
+                foreach (ActionToolBar bar in window.GetVisualDescendants().OfType<ActionToolBar>().Where(bar => bar.IsEffectivelyVisible))
+                {
+                    Control[] offered = bar.GeneratedItems.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item)).ToArray();
+                    Control[] parked = offered.Where(bar.IsInOverflow).ToArray();
+                    Assert.All(offered, item => Assert.NotEqual(bar.DirectHost!.Children.Contains(item), bar.IsInOverflow(item)));
+                    if (parked is [Control single] && WorkspaceIcons.KeyOf(bar.More?.Content) == WorkspaceIcons.More)
+                        Assert.True(ActionToolBar.IsExplicitMenuAction(single), $"{bar.Name}: {single.Name} is alone under More.");
+                    string[] inlineIds = offered.Except(parked).Select(CommandBindings.ActionId).OfType<string>().ToArray();
+                    Assert.DoesNotContain(parked.Select(CommandBindings.ActionId).OfType<string>(), inlineIds.Contains);
+                }
+            }
             int before = findings.Count;
             VisualClipGuard.Inspect(window, finding =>
             {

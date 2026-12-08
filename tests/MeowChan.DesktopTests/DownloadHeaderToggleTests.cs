@@ -873,7 +873,9 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         var intake = Assert.IsType<MenuFlyout>(fixture.Find<Button>("DownloadsIntakeMenuButton").Flyout);
         Assert.DoesNotContain(intake.Items.OfType<MenuItem>(), item => CommandBindings.ActionId(item) == "watch.copy-all-links");
 
-        // Constrain the list slot independently of font metrics and the widths of its tabs.
+        // Make even the compact action wider than the slot reserved for the single-action opener.
+        double copyMinWidth = copy.MinWidth;
+        copy.MinWidth = 72;
         toolbar.MaxWidth = Math.Ceiling(toolbar.MeasureMinimumInlineWidth()) + 2;
         BooruReviewTestPlatform.Resize(window, 800);
         fixture.Layout();
@@ -883,7 +885,8 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Assert.Equal(new[] { columns, details }, toolbar.DirectHost.Children.TakeLast(2));
         Assert.True(columns.Bounds.Right <= details.Bounds.Left);
         Assert.True(toolbar.More.IsEffectivelyVisible && toolbar.More.Focus(NavigationMethod.Tab));
-        Assert.Equal(ActionToolBar.OverflowAccessibleName(1), AutomationProperties.GetName(toolbar.More));
+        Assert.Equal(label, AutomationProperties.GetName(toolbar.More));
+        Assert.NotEqual(WorkspaceIcons.More, WorkspaceIcons.KeyOf(toolbar.More.Content));
         Press(fixture, window, new KeyGesture(Key.Space));
         await BooruTestSupport.WaitAsync(() => copy.IsEffectivelyVisible && copy.IsKeyboardFocusWithin, "copy action in the list overflow");
         TextBlock caption = Assert.Single(copy.GetVisualDescendants().OfType<TextBlock>(),
@@ -895,6 +898,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Assert.True(toolbar.More.IsKeyboardFocusWithin);
 
         toolbar.MaxWidth = double.PositiveInfinity;
+        copy.MinWidth = copyMinWidth;
         BooruReviewTestPlatform.Resize(window, 1280);
         fixture.Layout();
         Assert.Equal(new[] { copy, columns, details }, toolbar.DirectHost.Children.TakeLast(3));

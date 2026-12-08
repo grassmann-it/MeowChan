@@ -242,6 +242,15 @@ public sealed partial class ActionToolBar
     internal static double FittedActionWidth(Control item, ActionWidth width) =>
         IsCompactLabel(item) ? width.Icon : width.Text;
 
+    internal bool CanCompactSingleAction(Control item, ActionWidth width) => width.Adaptive
+        && _labelLayout.LabelFor(WorkViewElement.GetId(item)) != ToolbarItemLabel.Text;
+
+    internal static void CompactSingleAction(Control item)
+    {
+        item.Classes.Set(CompactLabelClass, true);
+        ToolbarBarPresenter.UpdateIconOnlyName(item, true);
+    }
+
     // Record the mounted variant and let the dispatcher coalesce a new fit.
     internal bool RecordInlineActionWidths(bool includeNarrower)
     {

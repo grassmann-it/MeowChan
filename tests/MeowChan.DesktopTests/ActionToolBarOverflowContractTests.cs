@@ -59,6 +59,30 @@ public sealed class ActionToolBarOverflowContractTests
         Assert.True(fixture.Popup.IsOpen);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheLastAutomaticActionUsesTheToolbarAtWideWidths(bool labelPlan) => Run(fixture =>
+    {
+        if (labelPlan) fixture.Bar.UseLabelPlan(new("FixtureToolbar", [], [], []));
+        Button leading = fixture.AddAction();
+        ToolBar.SetOverflowMode(leading, OverflowMode.Never);
+        Button copy = fixture.AddAction();
+        copy.Content = "Copy";
+        ToolBar.SetOverflowMode(copy, OverflowMode.AsNeeded);
+
+        fixture.Layout(width: 149);
+        Assert.True(fixture.More.IsVisible);
+        Assert.Equal("Copy", Avalonia.Automation.AutomationProperties.GetName(fixture.More));
+        Assert.NotEqual(WorkspaceIcons.More, WorkspaceIcons.KeyOf(fixture.More.Content));
+        Assert.Same(copy, Assert.Single(fixture.Bar.OverflowHost!.Children));
+        Assert.DoesNotContain(copy, fixture.Bar.DirectHost!.Children);
+
+        fixture.Layout(width: 1280);
+        fixture.AssertEmpty();
+        Assert.Equal(new[] { leading, copy }, fixture.Bar.DirectHost.Children.OfType<Button>());
+    });
+
     [Fact]
     public void TheOverflowToggleDrawsTheSameHorizontalMoreIconAsEveryOtherMoreButton() => Run(fixture =>
     {
