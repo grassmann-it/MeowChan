@@ -114,10 +114,10 @@ public sealed class ArchiveSearchAndQuoteTests
         MeowChan.Archive.CandidateDecision decision = Assert.Single(await catalog.GetDecisionsAsync(Id));
         Assert.Equal(MeowChan.Rules.MediaSelectionOutcome.Excluded, decision.Selection.Outcome);
         Assert.Equal("legacy-rules", decision.Selection.EffectiveRule.Revision);
-        byte[] indexedBefore = await File.ReadAllBytesAsync(path);
+        byte[] indexedBefore = await TestFileSnapshot.ReadAsync(path);
         await indexed.SearchThreadsAsync(new ArchiveThreadQuery("legacyneedle"));
         await indexed.GetQuotesAsync(new ArchivePostId(Id, "124"));
-        Assert.Equal(indexedBefore, await File.ReadAllBytesAsync(path));
+        Assert.Equal(indexedBefore, await TestFileSnapshot.ReadAsync(path));
     }
 
     [Fact]

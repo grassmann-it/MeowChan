@@ -1021,7 +1021,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         try
         {
             ProfileSnapshot.CheckProfileEntry(path);
-            using FileStream stream = RegularProfileFile.OpenRead(path);
+            using FileStream stream = RegularProfileFile.OpenSqliteRead(path);
             Span<byte> header = stackalloc byte[16];
             return RegularProfileFile.HasSingleLink(stream.SafeFileHandle)
                 && stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length

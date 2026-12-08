@@ -519,14 +519,14 @@ public sealed class ArchiveCatalogTests
         Assert.Empty(Directory.GetFileSystemEntries(missing.Path));
         await using Harness fixture = await Harness.OpenAsync();
         await fixture.Catalog.CaptureAsync(fixture.Snapshot(Post("1", 0, "post")));
-        byte[] before = await File.ReadAllBytesAsync(fixture.Catalog.DatabasePath);
+        byte[] before = await TestFileSnapshot.ReadAsync(fixture.Catalog.DatabasePath);
         string[] files = Directory.GetFiles(fixture.Directory.Path).Order().ToArray();
 
         await using ArchiveReader fresh = await ArchiveReader.OpenAsync(fixture.Directory.Path);
         await fresh.ListThreadsAsync();
         await fresh.ReadThreadAsync(ThreadId);
 
-        Assert.Equal(before, await File.ReadAllBytesAsync(fixture.Catalog.DatabasePath));
+        Assert.Equal(before, await TestFileSnapshot.ReadAsync(fixture.Catalog.DatabasePath));
         Assert.Equal(files, Directory.GetFiles(fixture.Directory.Path).Order().ToArray());
     }
 

@@ -673,7 +673,7 @@ public sealed class NativeMediaImportTests
         // SQLite's shared-memory read marks can change under a read. The database and WAL stay byte-checked.
         .Where(p => !Path.GetFileName(p).EndsWith(".lock", StringComparison.Ordinal)
             && Path.GetFileName(p) != "archive.db-shm")
-        .OrderBy(p => p, StringComparer.Ordinal).ToDictionary(p => Path.GetRelativePath(directory, p), p => Hash(File.ReadAllBytes(p)), StringComparer.Ordinal);
+        .OrderBy(p => p, StringComparer.Ordinal).ToDictionary(p => Path.GetRelativePath(directory, p), p => Hash(TestFileSnapshot.Read(p)), StringComparer.Ordinal);
     internal sealed class Workspace : IDisposable
     {
         private readonly string _root = TemporaryWorkspacePaths.CreateDirectory("meowchan-native-media-tests-");

@@ -242,10 +242,10 @@ public sealed class WorkStateSqliteSessionTests
                 Assert.Equal(1L, read.ExecuteScalar());
                 write.CommandText = "INSERT INTO saved VALUES('second')";
                 write.ExecuteNonQuery();
-                byte[] committedWal = File.ReadAllBytes(path + "-wal");
+                byte[] committedWal = TestFileSnapshot.Read(path + "-wal");
                 Assert.NotEmpty(committedWal);
                 Assert.Throws<IOException>(() => ProfileUpgrade.Open(profile, temp.Path).Dispose());
-                Assert.Equal(committedWal, File.ReadAllBytes(path + "-wal"));
+                Assert.Equal(committedWal, TestFileSnapshot.Read(path + "-wal"));
                 Assert.Equal(1L, read.ExecuteScalar());
                 snapshot.Commit();
             }
@@ -285,7 +285,7 @@ public sealed class WorkStateSqliteSessionTests
         using (ProfileLease first = ProfileLease.Acquire(profile)) ProfileUpgrade.Complete(first, []);
         string path = DatabasePath(profile);
         CopyCrashWal(temp.Path, path, 1);
-        byte[] wal = File.ReadAllBytes(path + "-wal");
+        byte[] wal = TestFileSnapshot.Read(path + "-wal");
         string rollback = Path.Combine(temp.Path, "rollback.sqlite");
         using (SqliteConnection db = new(new SqliteConnectionStringBuilder { DataSource = rollback, Pooling = false }.ToString()))
         {
@@ -298,7 +298,7 @@ public sealed class WorkStateSqliteSessionTests
         Assert.Throws<InvalidDataException>(() => ProfileUpgrade.Open(profile, temp.Path).Dispose());
         using ProfileLease direct = ProfileLease.Acquire(profile);
         Assert.Throws<InvalidDataException>(() => new WorkStateStore(profile, direct));
-        Assert.Equal(wal, File.ReadAllBytes(path + "-wal"));
+        Assert.Equal(wal, TestFileSnapshot.Read(path + "-wal"));
         Assert.Equal(File.ReadAllBytes(rollback), File.ReadAllBytes(path));
     }
 

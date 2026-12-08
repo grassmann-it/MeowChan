@@ -15,6 +15,26 @@ internal sealed class TempDirectory : IDisposable
     public void Dispose() => TestDirectoryCleanup.Delete(Path);
 }
 
+internal static class TestFileSnapshot
+{
+    // The test takes snapshots at quiescent points, including while SQLite owns a write handle.
+    internal static byte[] Read(string path)
+    {
+        using FileStream source = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using MemoryStream bytes = new();
+        source.CopyTo(bytes);
+        return bytes.ToArray();
+    }
+
+    internal static async Task<byte[]> ReadAsync(string path)
+    {
+        await using FileStream source = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 4096, useAsync: true);
+        using MemoryStream bytes = new();
+        await source.CopyToAsync(bytes);
+        return bytes.ToArray();
+    }
+}
+
 internal static class TestDirectoryCleanup
 {
     public static void Delete(string path)
