@@ -150,7 +150,7 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         try
         {
             using JsonDocument document = JsonDocument.Parse(response.Body);
-            CatalogSnapshot snapshot = ParseCatalog(site, request.Board, document.RootElement, response.Validators);
+            CatalogSnapshot snapshot = ParseCatalog(site, request.Board, document.RootElement, response.Validators, cancellationToken);
             if (SdkValidation.ValidateCatalogResult(request, snapshot, description).Count != 0)
                 return new CatalogFailure(request.Board, InvalidPayload());
             return snapshot;
@@ -190,7 +190,7 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         try
         {
             using JsonDocument document = JsonDocument.Parse(response.Body);
-            SdkThreadSnapshot snapshot = ParseThread(site, request.Thread, document.RootElement, response.Validators);
+            SdkThreadSnapshot snapshot = ParseThread(site, request.Thread, document.RootElement, response.Validators, cancellationToken);
             if (SdkValidation.ValidateThreadResult(request, snapshot, description).Count != 0)
                 return new ThreadFailure(request.Thread, InvalidPayload());
             return snapshot;
@@ -262,7 +262,7 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         try
         {
             string html = Encoding.UTF8.GetString(response.Body);
-            SdkThreadSnapshot snapshot = ParseArchiveHtmlThread(site, request.Thread, html, response.Validators);
+            SdkThreadSnapshot snapshot = ParseArchiveHtmlThread(site, request.Thread, html, response.Validators, cancellationToken);
             if (SdkValidation.ValidateThreadResult(request, snapshot, description).Count != 0)
                 return new ThreadFailure(request.Thread, InvalidPayload());
             return snapshot;
@@ -270,37 +270,40 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         catch (Exception error) when (PayloadError(error)) { return new ThreadFailure(request.Thread, InvalidPayload()); }
     }
 
-    private static SdkThreadSnapshot ParseArchiveHtmlThread(Site site, SourceThreadId thread, string html, SourceValidators? validators)
+    private static SdkThreadSnapshot ParseArchiveHtmlThread(Site site, SourceThreadId thread, string html,
+        SourceValidators? validators, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         Match threadMatch = ArchiveThreadStart.Match(html);
         if (!threadMatch.Success || threadMatch.Groups["id"].Value != thread.ThreadId)
             throw new InvalidDataException("Archive HTML does not contain the requested thread.");
         Match boardMatch = ArchiveDataBoard.Match(threadMatch.Value);
         if (boardMatch.Success && WebUtility.HtmlDecode(boardMatch.Groups["board"].Value) != thread.BoardId)
             throw new InvalidDataException("Archive HTML belongs to a different board.");
-        string threadInner = ExtractDivInnerHtml(html, threadMatch.Index, threadMatch.Length);
-        MatchCollection postMatches = ArchivePostStart.Matches(threadInner);
-        if (postMatches.Count == 0 || postMatches.Count > SdkLimits.MaximumCollectionCount)
-            throw new InvalidDataException("Archive HTML contains no valid posts or exceeds the SDK post limit.");
-        if (!postMatches[0].Groups["kind"].Value.Equals("op", StringComparison.OrdinalIgnoreCase)
-            || postMatches[0].Groups["id"].Value != thread.ThreadId)
+        string threadInner = ExtractDivInnerHtml(html, threadMatch.Index, threadMatch.Length, cancellationToken);
+        Match current = ArchivePostStart.Match(threadInner);
+        if (!current.Success || !current.Groups["kind"].Value.Equals("op", StringComparison.OrdinalIgnoreCase)
+            || current.Groups["id"].Value != thread.ThreadId)
             throw new InvalidDataException("Archive HTML opening post does not match the requested thread.");
 
-        List<SourcePost> posts = new List<SourcePost>(postMatches.Count);
+        List<SourcePost> posts = new List<SourcePost>();
         HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
         string? title = null;
-        string opPreFiles = threadInner.Substring(0, postMatches[0].Index);
-        for (int index = 0; index < postMatches.Count; index++)
+        string opPreFiles = threadInner.Substring(0, current.Index);
+        while (current.Success)
         {
-            Match current = postMatches[index];
+            cancellationToken.ThrowIfCancellationRequested();
+            if (posts.Count >= SdkLimits.MaximumCollectionCount)
+                throw new InvalidDataException("Archive HTML exceeds the SDK post limit.");
             string postId = current.Groups["id"].Value;
             if (!DecimalIdValid(site, postId) || !seen.Add(postId))
                 throw new InvalidDataException("Archive HTML contains an invalid or duplicate post identity.");
-            int sliceEnd = index + 1 < postMatches.Count ? postMatches[index + 1].Index : threadInner.Length;
+            Match next = current.NextMatch();
+            int sliceEnd = next.Success ? next.Index : threadInner.Length;
             string postSlice = threadInner.Substring(current.Index, sliceEnd - current.Index);
             Match bodyMatch = ArchiveBodyStart.Match(postSlice);
             string headerPart = bodyMatch.Success ? postSlice.Substring(0, bodyMatch.Index) : postSlice;
-            string? bodyHtml = bodyMatch.Success ? ExtractDivInnerHtml(postSlice, bodyMatch.Index, bodyMatch.Length) : null;
+            string? bodyHtml = bodyMatch.Success ? ExtractDivInnerHtml(postSlice, bodyMatch.Index, bodyMatch.Length, cancellationToken) : null;
 
             SourceFieldPresence fields = SourceFieldPresence.None;
             string? subject = null;
@@ -309,7 +312,7 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
             {
                 subject = WebUtility.HtmlDecode(subjectMatch.Groups["value"].Value);
                 fields |= SourceFieldPresence.Subject;
-                if (index == 0) title = subject;
+                if (posts.Count == 0) title = subject;
             }
             string? author = null;
             Match authorMatch = ArchiveAuthor.Match(headerPart);
@@ -329,23 +332,25 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
             if (bodyHtml is not null) fields |= SourceFieldPresence.Text;
 
             List<SourceAttachment> attachments = new List<SourceAttachment>();
-            if (index == 0) ParseArchiveFileBlocks(site, thread, postId, opPreFiles, attachments);
-            ParseArchiveFileBlocks(site, thread, postId, headerPart, attachments);
+            if (posts.Count == 0) ParseArchiveFileBlocks(site, thread, postId, opPreFiles, attachments, cancellationToken);
+            ParseArchiveFileBlocks(site, thread, postId, headerPart, attachments, cancellationToken);
             if (attachments.Count > 0) fields |= SourceFieldPresence.Attachments;
             posts.Add(new SourcePost(postId, 0, fields, postedAt, subject, author, bodyHtml, SourceTextFormat.Html,
                 Attachments: attachments.Count > 0 ? attachments.AsReadOnly() : null));
+            current = next;
         }
         return new SdkThreadSnapshot(new SourceThreadSnapshot(thread, ThreadUri(site, thread), title,
             SourceThreadState.Archived, posts.AsReadOnly(), validators));
     }
 
     private static void ParseArchiveFileBlocks(Site site, SourceThreadId thread, string postId, string html,
-        List<SourceAttachment> attachments)
+        List<SourceAttachment> attachments, CancellationToken cancellationToken)
     {
         foreach (Match fileMatch in ArchiveFileStart.Matches(html))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (attachments.Count >= 1024) throw new InvalidDataException("Archive post attachment count exceeds SDK limit.");
-            string block = ExtractDivInnerHtml(html, fileMatch.Index, fileMatch.Length);
+            string block = ExtractDivInnerHtml(html, fileMatch.Index, fileMatch.Length, cancellationToken);
             Match infoMatch = ArchiveFileInfo.Match(block);
             if (!infoMatch.Success)
             {
@@ -358,6 +363,7 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
             Uri? originalUrl = null;
             foreach (Match anchor in ArchiveAnchorHref.Matches(info))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 string href = WebUtility.HtmlDecode(anchor.Groups["href"].Value).Trim();
                 if (href.Length == 0) continue;
                 if (href.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
@@ -434,12 +440,13 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         return extension.Length <= 33 && extension.Skip(1).All(char.IsAsciiLetterOrDigit) ? extension : null;
     }
 
-    private static string ExtractDivInnerHtml(string html, int openIndex, int openLength)
+    private static string ExtractDivInnerHtml(string html, int openIndex, int openLength, CancellationToken cancellationToken)
     {
         int contentStart = openIndex + openLength;
         int depth = 1;
         for (Match tag = DivTag.Match(html, contentStart); tag.Success; tag = tag.NextMatch())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (tag.Groups["close"].Success)
             {
                 depth--;
@@ -450,19 +457,22 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         throw new InvalidDataException("Unclosed archive HTML container.");
     }
 
-    private static CatalogSnapshot ParseCatalog(Site site, SourceBoardId board, JsonElement root, SourceValidators? validators)
+    private static CatalogSnapshot ParseCatalog(Site site, SourceBoardId board, JsonElement root,
+        SourceValidators? validators, CancellationToken cancellationToken)
     {
         List<SourceThreadReference> threads = new List<SourceThreadReference>();
         HashSet<long> pages = new HashSet<long>();
         ArrayBudget(root, SdkLimits.MaximumCollectionCount);
         foreach (JsonElement page in root.EnumerateArray())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             long pageNumber = page.GetProperty("page").GetInt64();
             if (pageNumber < 0 || !pages.Add(pageNumber)) throw new JsonException("Invalid catalog page.");
             JsonElement pageThreads = page.GetProperty("threads");
             ArrayBudget(pageThreads, SdkLimits.MaximumCollectionCount - threads.Count);
             foreach (JsonElement entry in pageThreads.EnumerateArray())
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (site.Quirks.HasFlag(Quirks.BoardField) && Text(entry, "board") is string observedBoard && observedBoard != board.BoardId)
                     throw new JsonException("Catalog thread belongs to a different board.");
                 SourceThreadId thread = new SourceThreadId(site.SourceId, board.BoardId, Id(site, entry, "no"));
@@ -475,7 +485,8 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         return new CatalogSnapshot(new SourceCatalogSnapshot(board, threads.AsReadOnly(), IsComplete: false, Validators: validators));
     }
 
-    private static SdkThreadSnapshot ParseThread(Site site, SourceThreadId thread, JsonElement root, SourceValidators? validators)
+    private static SdkThreadSnapshot ParseThread(Site site, SourceThreadId thread, JsonElement root,
+        SourceValidators? validators, CancellationToken cancellationToken)
     {
         List<SourcePost> posts = new List<SourcePost>();
         string? title = null;
@@ -483,6 +494,7 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         ArrayBudget(postArray, SdkLimits.MaximumCollectionCount);
         foreach (JsonElement entry in postArray.EnumerateArray())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string postId = Id(site, entry, "no");
             if (site.Quirks.HasFlag(Quirks.BoardField) && Text(entry, "board") is string observedBoard && observedBoard != thread.BoardId)
                 throw new JsonException("Post belongs to a different board.");
@@ -494,7 +506,8 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
                 | Present(entry, "sub", SourceFieldPresence.Subject) | Present(entry, "name", SourceFieldPresence.Author)
                 | Present(entry, "com", SourceFieldPresence.Text);
             List<SourceAttachment>? attachments = site.Quirks.HasFlag(Quirks.FilesArray)
-                ? FilesArrayAttachments(site, thread, entry) : ClassicAttachments(site, thread, entry, postId);
+                ? FilesArrayAttachments(site, thread, entry, cancellationToken)
+                : ClassicAttachments(site, thread, entry, postId, cancellationToken);
             if (attachments is not null) fields |= SourceFieldPresence.Attachments;
             // Decimal ID ordering survives partial updates; no response-local array index becomes identity.
             posts.Add(new SourcePost(postId, 0, fields, PostedAt(entry), Text(entry, "sub"), Text(entry, "name"),
@@ -506,7 +519,8 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
     }
 
     // tim/ext primary file at position 0, extra_files from position 1 (kept even without a primary file).
-    private static List<SourceAttachment>? ClassicAttachments(Site site, SourceThreadId thread, JsonElement entry, string postId)
+    private static List<SourceAttachment>? ClassicAttachments(Site site, SourceThreadId thread, JsonElement entry,
+        string postId, CancellationToken cancellationToken)
     {
         bool primary = entry.TryGetProperty("tim", out _) || entry.TryGetProperty("ext", out _);
         bool deletedPrimary = site.Quirks.HasFlag(Quirks.DeletedFileFlag) && DeletedFile(entry);
@@ -519,7 +533,11 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         {
             ArrayBudget(extraFiles, primary ? 1023 : 1024);
             int position = 1;
-            foreach (JsonElement file in extraFiles.EnumerateArray()) attachments.Add(ClassicAttachment(site, thread, file, postId, position++));
+            foreach (JsonElement file in extraFiles.EnumerateArray())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                attachments.Add(ClassicAttachment(site, thread, file, postId, position++));
+            }
         }
         return attachments;
     }
@@ -571,7 +589,8 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
 
     // files[] schema: id is a stable opaque provider token; tim can contain suffixes,
     // and array position is not file identity.
-    private static List<SourceAttachment>? FilesArrayAttachments(Site site, SourceThreadId thread, JsonElement entry)
+    private static List<SourceAttachment>? FilesArrayAttachments(Site site, SourceThreadId thread, JsonElement entry,
+        CancellationToken cancellationToken)
     {
         if (!entry.TryGetProperty("files", out JsonElement files)) return null;
         ArrayBudget(files, 1024);
@@ -579,6 +598,7 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         HashSet<string> fileIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (JsonElement file in files.EnumerateArray())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string id = FileId(file.GetProperty("id"));
             string path = file.GetProperty("file_path").GetString() ?? throw new JsonException("Missing original path.");
             Uri url = MediaUri(site, thread.BoardId, path);

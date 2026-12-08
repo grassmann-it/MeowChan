@@ -1,4 +1,7 @@
+using System.Buffers;
+using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using MeowChan.PluginSdk;
 using MeowChan.Plugins.Examples.JschanFamily;
 using MeowChan.Plugins.Examples.Kohlchan;
@@ -208,6 +211,16 @@ public sealed class EngineFamilyPluginTests
         Assert.True(files[2].IsDeleted);
     }
 
+    [Fact]
+    public void VichanStopsBetweenExtraFilesWhenCancelledDuringTheFirstFile()
+    {
+        SourceThreadId thread = new("uboachan", "demo", "123");
+        AssertCancellationInsideParser(typeof(VichanFamilyPlugin), thread.SourceId, "ClassicAttachments",
+            """{"extra_files":[{"tim":"../","ext":".png"},{"tim":"../","ext":".png"}]}"""u8,
+            """{"extra_files":[{"tim":"123","ext":".png"},{"tim":"../","ext":".png"}]}"""u8,
+            (root, token) => [thread, root, thread.ThreadId, token]);
+    }
+
     [Theory]
     [InlineData("kohlchan")]
     [InlineData("4chan")]
@@ -238,6 +251,56 @@ public sealed class EngineFamilyPluginTests
     }
 
     private static string Fixture(string sourceId, string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", sourceId + "-" + name + ".json");
+
+    internal static void AssertCancellationInsideParser(Type pluginType, string sourceId, string methodName,
+        ReadOnlySpan<byte> invalidFirstItem, ReadOnlySpan<byte> invalidSecondItem,
+        Func<JsonElement, CancellationToken, object?[]> arguments)
+    {
+        const BindingFlags privateStatic = BindingFlags.NonPublic | BindingFlags.Static;
+        Array sites = (Array)pluginType.GetField("Sites", privateStatic)!.GetValue(null)!;
+        object site = sites.Cast<object>().Single(candidate =>
+            (string)candidate.GetType().GetProperty("SourceId")!.GetValue(candidate)! == sourceId);
+        MethodInfo method = pluginType.GetMethod(methodName, privateStatic)!;
+        void Parse(JsonElement root, CancellationToken token) =>
+            method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [site, .. arguments(root, token)], null);
+
+        using ObservedJsonMemory control = new(invalidFirstItem.ToArray());
+        using JsonDocument controlDocument = JsonDocument.Parse(control.Memory);
+        int readsBeforeParsing = control.Reads;
+        Assert.Throws<JsonException>(() => Parse(controlDocument.RootElement, CancellationToken.None));
+        int readsUntilCancellation = control.Reads - readsBeforeParsing;
+        Assert.True(readsUntilCancellation > 0);
+
+        // The control fails while reading the first item. The second input repairs just that
+        // value, so the same read cancels during the first item, before the invalid second item.
+        using CancellationTokenSource cancellation = new();
+        using ObservedJsonMemory observed = new(invalidSecondItem.ToArray());
+        using JsonDocument document = JsonDocument.Parse(observed.Memory);
+        observed.OnRead = () =>
+        {
+            if (--readsUntilCancellation == 0) cancellation.Cancel();
+        };
+        OperationCanceledException error = Assert.Throws<OperationCanceledException>(
+            () => Parse(document.RootElement, cancellation.Token));
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+    }
+
+    private sealed class ObservedJsonMemory(byte[] bytes) : MemoryManager<byte>
+    {
+        internal int Reads { get; private set; }
+        internal Action? OnRead { get; set; }
+
+        public override Span<byte> GetSpan()
+        {
+            Reads++;
+            OnRead?.Invoke();
+            return bytes;
+        }
+
+        public override MemoryHandle Pin(int elementIndex = 0) => throw new NotSupportedException();
+        public override void Unpin() => throw new NotSupportedException();
+        protected override void Dispose(bool disposing) { }
+    }
 
     private static PluginCallContext Context(string sourceId, IHostHttp http)
     {
