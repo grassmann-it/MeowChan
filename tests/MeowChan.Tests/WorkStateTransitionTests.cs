@@ -577,9 +577,13 @@ public sealed class WorkStateTransitionTests
     {
         using CancellationTokenSource cancellation = new();
         Task<IDisposable> probe = access.EnterAsync(Url, cancellation.Token).AsTask();
+        // An available permit is acquired synchronously. A queued probe may acquire
+        // after publication returns, while SemaphoreSlim is still processing cancellation.
+        bool fenced = !probe.IsCompletedSuccessfully;
         cancellation.Cancel();
-        try { using IDisposable fence = await probe.ConfigureAwait(false); return false; }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return true; }
+        try { using IDisposable fence = await probe.ConfigureAwait(false); }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        return fenced;
     }
 
     private static WorkResource Owner(IWorkStateStore store, string root) => store.CommitIntent(new()
