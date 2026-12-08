@@ -74,14 +74,7 @@ internal sealed class TaggerJobRunner(TaggerRegistry registry, TagSuggestionStor
         TagSuggestionSettings settings = store.Settings;
         TagSuggestionSnapshot snapshot = store.Load();
         if (!snapshot.CanWrite) return new(TaggerJobStatus.StoreFailed, total, 0, 0, 0, 0, 0, 0);
-        List<TaggerJobItem> work = new();
-        int skipped = 0, excluded = 0;
-        foreach (TaggerJobItem item in job.Items)
-        {
-            if (!job.Rerun && AlreadyTagged(snapshot, registration, item.MediaSha256)) skipped++;
-            else if (!item.IsReleased || !Accepts(tagger, settings, item)) excluded++;
-            else work.Add(item);
-        }
+        var (work, skipped, excluded) = SelectWork(job, settings, snapshot.Runs);
 
         int completed = 0, failed = 0, tagged = 0, rejected = 0, suggestions = 0;
         int batchSize = Math.Min(settings.BatchSize, tagger.MaximumBatchItems);
@@ -260,23 +253,61 @@ internal sealed class TaggerJobRunner(TaggerRegistry registry, TagSuggestionStor
         return new BatchOutcome(runs);
     }
 
-    /// <summary>Resume requires the declared model revision (or plugin version without models) and the same verified manifest, if present.</summary>
-    private static bool AlreadyTagged(TagSuggestionSnapshot snapshot, TaggerRegistration registration, string mediaSha256)
+    internal static (List<TaggerJobItem> Work, int Skipped, int Excluded) SelectWork(TaggerJob job,
+        TagSuggestionSettings settings, IReadOnlyList<TagSuggestionRun> runs)
     {
+        HashSet<string>? completed = CompletedMediaHashes(job, runs);
+        TaggerDescription tagger = job.Tagger.Tagger;
+        List<TaggerJobItem> work = new();
+        int skipped = 0, excluded = 0;
+        foreach (TaggerJobItem item in job.Items)
+        {
+            if (completed?.Contains(item.MediaSha256) == true) skipped++;
+            else if (!item.IsReleased || !Accepts(tagger, settings, item)) excluded++;
+            else work.Add(item);
+        }
+        return (work, skipped, excluded);
+    }
+
+    /// <summary>Resume is based on the runs loaded when this job began.</summary>
+    private static HashSet<string>? CompletedMediaHashes(TaggerJob job, IReadOnlyList<TagSuggestionRun> runs)
+    {
+        if (job.Rerun || job.Items.Count == 0 || runs.Count == 0) return null;
+
+        TaggerRegistration registration = job.Tagger;
         TaggerDescription tagger = registration.Tagger;
-        if (tagger.Models.Count == 0)
-            return snapshot.Runs.Any(run => run.Outcome == TagSuggestionStore.TaggedOutcome
-                && string.Equals(run.MediaSha256, mediaSha256, StringComparison.Ordinal) && run.Provenance.PluginId == registration.PluginId
-                && run.Provenance.TaggerKey == tagger.Key && run.Provenance.PluginVersion == registration.PluginVersion
-                && run.Provenance.ManifestSha256 == registration.Binding.ManifestSha256);
-        if (registration.Binding.RequireVerifiedModelHash)
-            return snapshot.Runs.Any(run => run.Outcome == TagSuggestionStore.TaggedOutcome && run.MediaSha256 == mediaSha256
-                && run.Provenance.PluginId == registration.PluginId && run.Provenance.TaggerKey == tagger.Key
-                && run.Provenance.ManifestSha256 == registration.Binding.ManifestSha256
-                && tagger.Models.Any(model => model.ModelId == run.Provenance.ModelId && model.Revision == run.Provenance.ModelRevision
-                    && model.Sha256 is not null && string.Equals(model.Sha256, run.Provenance.ModelSha256, StringComparison.OrdinalIgnoreCase)));
-        return tagger.Models.Any(model => snapshot.HasCompletedRun(mediaSha256, new TagSuggestionProvenance(registration.PluginId,
-            tagger.Key, registration.PluginVersion, model.ModelId, model.Revision, ManifestSha256: registration.Binding.ManifestSha256)));
+        var declaredModels = tagger.Models.Count == 0 ? null
+            : tagger.Models.ToDictionary(model => (model.ModelId, model.Revision), model => model.Sha256);
+        // Keep only hashes requested by this job and stop reading history once they all match.
+        HashSet<string>? pendingHashes = job.Items.Count == 1 ? null
+            : job.Items.Select(item => item.MediaSha256).ToHashSet(StringComparer.Ordinal);
+        string? onlyMediaHash = pendingHashes is null ? job.Items[0].MediaSha256 : null;
+        HashSet<string>? completed = null;
+        foreach (TagSuggestionRun run in runs)
+        {
+            if (run.Outcome != TagSuggestionStore.TaggedOutcome || (pendingHashes is null && run.MediaSha256 != onlyMediaHash))
+                continue;
+            TagSuggestionProvenance provenance = run.Provenance;
+            if (provenance.PluginId != registration.PluginId || provenance.TaggerKey != tagger.Key
+                || provenance.ManifestSha256 != registration.Binding.ManifestSha256) continue;
+
+            if (declaredModels is null)
+            {
+                if (provenance.PluginVersion != registration.PluginVersion) continue;
+            }
+            else
+            {
+                // RunKey joins these ordinal identities with newlines, which both the SDK and store forbid in identities.
+                if (!declaredModels.TryGetValue((provenance.ModelId, provenance.ModelRevision), out string? modelSha256)) continue;
+                if (registration.Binding.RequireVerifiedModelHash && (modelSha256 is null
+                    || !string.Equals(modelSha256, provenance.ModelSha256, StringComparison.OrdinalIgnoreCase))) continue;
+            }
+
+            if (pendingHashes is not null && !pendingHashes.Remove(run.MediaSha256)) continue;
+            (completed ??= new(StringComparer.Ordinal)).Add(run.MediaSha256);
+            if (pendingHashes is null || pendingHashes.Count == 0) break;
+        }
+        return completed;
     }
 
     private static bool Accepts(TaggerDescription tagger, TagSuggestionSettings settings, TaggerJobItem item)
