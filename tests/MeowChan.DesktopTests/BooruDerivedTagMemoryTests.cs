@@ -96,6 +96,7 @@ public sealed class BooruDerivedTagMemoryTests
             BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags,
             Rating: BooruPostClaimRating.General, RawRating: "g",
             Tags: [new BooruPostClaimTag("cat_ears", BooruPostClaimTagCategory.General)]), Observed);
+        store.UpsertPost(Post("31", "blue_sky").Post, Observed);
 
         BooruWorkspaceContent workspaceContent = BooruWorkspaceContent.ForProfile(lease);
         BooruContentSettings initialSettings = new(BooruPostClaimRating.General, "", []);
@@ -115,21 +116,29 @@ public sealed class BooruDerivedTagMemoryTests
         // Advancing content rules immediately revokes Current until reloaded (content boundary intact).
         BooruContentSettings stricter = new(BooruPostClaimRating.General, "cat_ears", []);
         BooruContentFilter stricterFilter = new(11, stricter);
+        Task previousLoad = suggestions.LoadTask;
+        suggestions.Read = () => store.Read() with { PresentationFilter = stricterFilter };
         workspaceContent.Publish(new BooruContentProfileSnapshot(BooruContentProfileState.Ready, stricter, stricterFilter));
         Assert.Null(suggestions.Current);
 
+        await BooruTestSupport.WaitAsync(() => suggestions.LoadTask != previousLoad, "the suggestion reload under the stricter filter");
+        await suggestions.LoadTask;
+        TagSuggestionIndex rebuilt = Assert.IsType<TagSuggestionIndex>(suggestions.Current);
+        Assert.Empty(rebuilt.Match("cat"));
+        Assert.Single(rebuilt.Match("blue"));
         suggestions.End();
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static async Task<WeakReference<BooruCatalogSnapshot>> LoadOnceAsync(
             SourceTagSuggestions target, BooruCatalogStore sourceStore, BooruContentFilter filter)
         {
-            BooruCatalogSnapshot snapshot = sourceStore.Read() with { PresentationFilter = filter };
+            BooruCatalogSnapshot? snapshot = sourceStore.Read() with { PresentationFilter = filter };
             WeakReference<BooruCatalogSnapshot> weak = new(snapshot);
             target.Read = () => weak.TryGetTarget(out BooruCatalogSnapshot? current) ? current : null;
             target.Load();
             await target.LoadTask;
             GC.KeepAlive(snapshot);
+            snapshot = null; // The completed async state machine may still be reachable during the probe.
             // Clear the reader closure so only SourceTagSuggestions could possibly retain snapshot.
             target.Read = null;
             return weak;
@@ -151,10 +160,15 @@ public sealed class BooruDerivedTagMemoryTests
 
     private static void CollectUntilDead<T>(WeakReference<T> reference) where T : class
     {
-        for (int i = 0; i < 5 && reference.TryGetTarget(out _); i++)
+        for (int i = 0; i < 5; i++)
         {
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
             GC.WaitForPendingFinalizers();
+            if (!HasTarget(reference)) return;
         }
     }
+
+    // Keep the temporary strong reference created by TryGetTarget out of the collection frame.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool HasTarget<T>(WeakReference<T> reference) where T : class => reference.TryGetTarget(out _);
 }
