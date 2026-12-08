@@ -304,6 +304,7 @@ public sealed class PostBookmarksDialogValidationTests
 
                 editor.Note.Text = "first line";
                 editor.Note.CaretIndex = editor.Note.Text.Length;
+                Assert.Same(editor.Note, popupRoot.FocusManager!.GetFocusedElement());
                 popupRoot.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
                 popupRoot.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
                 Assert.Equal("first line\n", editor.Note.Text);
@@ -329,8 +330,14 @@ public sealed class PostBookmarksDialogValidationTests
             {
                 await editor.ShowAsync();
                 Assert.True(editor.Note.Focus());
-                editor.Note.Text = "first line\nsecond line";
-                editor.Note.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                TopLevel popupRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(editor.Note));
+                popupRoot.KeyTextInput("first line");
+                popupRoot.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
+                popupRoot.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
+                popupRoot.KeyTextInput("second line");
+                Assert.Equal("first line\nsecond line", editor.Note.Text);
+                popupRoot.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                popupRoot.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
                 Assert.True(await editor.Result.WaitAsync(token));
                 Assert.True(trigger.IsFocused);
                 Assert.Equal("first line\nsecond line", Assert.Single((await host.ReadPostBookmarksAsync(token)).Bookmarks).Note);

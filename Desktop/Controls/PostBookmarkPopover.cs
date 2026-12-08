@@ -187,6 +187,12 @@ internal sealed class PostBookmarkPopover : Border, IDisposable
             e.Handled = true;
             _ = RequestCloseAsync();
         }
+        else if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Shift
+            && _answer == null && Note.IsKeyboardFocusWithin && !Note.IsReadOnly)
+        {
+            e.Handled = true;
+            Note.SelectedText = Note.NewLine;
+        }
         else if (e.Key == Key.Enter && _answer == null
             && (e.KeyModifiers == KeyModifiers.Control
                 || (e.KeyModifiers == KeyModifiers.Meta && ShortcutService.Current.Platform == ShortcutPlatform.MacOS)
