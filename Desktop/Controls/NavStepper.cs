@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
@@ -9,24 +10,28 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 
 namespace MeowChan.Desktop.Controls;
 
-/// <summary>A labelled pair of navigation buttons with a static or editable value between them.</summary>
+/// <summary>A labelled pair of navigation buttons with a leading button-sized group icon and a centred value between them.</summary>
 internal abstract class NavStepper : Border
 {
     private readonly TextBlock _label = new()
     {
         Classes = { "nav-stepper-label" }, HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false
     };
-    private readonly Grid _segments = new() { ColumnDefinitions = new("Auto,Auto,*,Auto"), RowDefinitions = new("Auto,*") };
+    private readonly Grid _segments = new() { ColumnDefinitions = new("Auto,Auto,*,Auto") };
+    private readonly Border _iconHost;
     private readonly IconGlyph _icon;
-    protected readonly StackPanel ValueRow = new()
+    protected readonly Border CenterHost;
+    protected readonly Grid ValueHost = new()
     {
-        Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        Spacing = WorkspaceMetrics.IconTextGapCompact
+        HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center
     };
+    private bool _showGroupIcon = true;
+    private double _centerWidth = double.NaN;
 
     protected NavStepper(string name, string icon, string previous, string next)
     {
@@ -35,19 +40,48 @@ internal abstract class NavStepper : Border
         AutomationProperties.SetAutomationId(this, name);
         AutomationProperties.SetControlTypeOverride(this, AutomationControlType.Group);
         AutomationProperties.SetAccessibilityView(_label, AccessibilityView.Raw);
+
+        _icon = new IconGlyph { Role = icon, SlotSize = WorkspaceMetrics.IconNormal, Classes = { "nav-stepper-glyph" } };
+        _iconHost = new Border
+        {
+            Classes = { "nav-stepper-icon" }, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Stretch,
+            [!WidthProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl),
+            Child = _icon
+        };
+        AutomationProperties.SetAccessibilityView(_iconHost, AccessibilityView.Raw);
+
         Previous = Arrow(previous, WorkspaceIcons.ChevronLeft, "segment-first");
+        Previous.Classes.Remove("segment-first");
         Next = Arrow(next, WorkspaceIcons.ChevronRight, "segment-last");
-        _icon = new IconGlyph { Role = icon, SlotSize = WorkspaceMetrics.IconCompact };
-        ValueRow.Children.Add(_icon);
-        Grid.SetColumnSpan(_label, 4);
-        Grid.SetRow(ValueRow, 1);
+
+        StackPanel stack = new()
+        {
+            Orientation = Orientation.Vertical, Spacing = 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center,
+            Children = { _label, ValueHost }
+        };
+        CenterHost = new Border
+        {
+            Classes = { "nav-stepper-center" },
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+            Child = stack
+        };
+
+        Grid.SetColumn(_iconHost, 0);
         Grid.SetColumn(Previous, 1);
-        Grid.SetColumn(ValueRow, 2);
+        Grid.SetColumn(CenterHost, 2);
         Grid.SetColumn(Next, 3);
-        Grid.SetRowSpan(Previous, 2);
-        Grid.SetRowSpan(Next, 2);
-        _segments.Children.AddRange([Previous, ValueRow, Next, _label]);
-        Child = new Border { Classes = { "nav-stepper" }, Child = _segments };
+        _segments.Children.AddRange([_iconHost, Previous, CenterHost, Next]);
+
+        Child = new Grid
+        {
+            Children =
+            {
+                new Border { Classes = { "nav-stepper" }, IsHitTestVisible = false },
+                _segments,
+                new Border { Classes = { "nav-stepper-frame" }, IsHitTestVisible = false }
+            }
+        };
         Previous.Click += (_, _) => Step?.Invoke(-1);
         Next.Click += (_, _) => Step?.Invoke(1);
     }
@@ -56,24 +90,61 @@ internal abstract class NavStepper : Border
     internal Button Next { get; }
     internal event Action<int>? Step;
 
-    protected void AddLeadingButton(Button button)
+    internal bool ShowGroupIcon
     {
-        Grid.SetRowSpan(button, 2);
-        _segments.Children.Insert(0, button);
+        get => _showGroupIcon;
+        set
+        {
+            if (_showGroupIcon == value) return;
+            _showGroupIcon = value;
+            _iconHost.IsVisible = value;
+            Previous.Classes.Set("segment-first", !value);
+        }
+    }
+
+    internal double CenterWidth
+    {
+        get => _centerWidth;
+        set
+        {
+            if (_centerWidth == value || (double.IsNaN(_centerWidth) && double.IsNaN(value))) return;
+            _centerWidth = value;
+            _segments.ColumnDefinitions[2].Width = double.IsNaN(value) ? GridLength.Star : new GridLength(value);
+        }
+    }
+
+    internal void SyncCompact(double height) =>
+        _segments.Classes.Set("nav-stepper-compact", !double.IsNaN(height) && height <= 28);
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == HeightProperty) SyncCompact(Height);
     }
 
     internal void PresentLabel(string label)
     {
-        _label.Text = label;
+        if (_label.Text != label)
+        {
+            _label.Text = label;
+            InvalidateMeasure();
+        }
         AutomationProperties.SetName(this, label);
     }
 
-    protected double NaturalWidth(double height, double valueWidth)
+    protected abstract double MeasureReserveWidth();
+
+    internal double NaturalCenter()
     {
         _label.Measure(Size.Infinity);
-        double value = _icon.SlotSize + ValueRow.Spacing + valueWidth;
-        return Math.Ceiling(Math.Max(_label.DesiredSize.Width, 2 * height + value) + 2);
+        return Math.Ceiling(Math.Max(_label.DesiredSize.Width, MeasureReserveWidth()) + 2 * WorkspaceMetrics.Space4);
     }
+
+    internal double NaturalWidth(double height) =>
+        NaturalWidth(height, double.IsNaN(_centerWidth) ? NaturalCenter() : _centerWidth, _showGroupIcon);
+
+    internal double NaturalWidth(double height, double centerWidth, bool showGroupIcon) =>
+        (showGroupIcon ? 3 : 2) * height + centerWidth;
 
     protected static Button Arrow(string name, string icon, string segment)
     {
@@ -101,7 +172,8 @@ internal abstract class NavStepper : Border
 
     protected static TextBlock ValueText(string? name = null) => new()
     {
-        Name = name, Classes = { "nav-stepper-value", "tnum" }, VerticalAlignment = VerticalAlignment.Center
+        Name = name, Classes = { "nav-stepper-value", "tnum" },
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
     };
 
     protected static TextBlock ReserveText()
@@ -116,17 +188,14 @@ internal abstract class NavStepper : Border
 
 internal sealed class PageStepper : NavStepper
 {
-    private readonly TextBlock _numberReserve = ReserveText();
-    private readonly TextBlock _totalReserve = ReserveText();
-    private readonly TextBlock _shortTotalReserve = ReserveText();
-    private readonly TextBlock _measureTotal = ValueText();
-    private readonly TextBlock _total;
-    private bool _compact;
+    internal const int MaximumDisplayLength = 7;
+
+    private readonly TextBlock _reserve = ReserveText();
+    private readonly TextBlock _display;
     private bool _editing;
     private bool _writing;
     private string? _number;
-    private string? _longTotal;
-    private string? _shortTotal;
+    private string? _description;
     private string? _hint;
     private string? _error;
     private string? _summary;
@@ -134,55 +203,66 @@ internal sealed class PageStepper : NavStepper
     internal PageStepper(string prefix, string previous, string next)
         : base(prefix + "PageStepper", "file-text", previous, next)
     {
-        First = Arrow(prefix + "FirstPage", WorkspaceIcons.ChevronsLeft, "segment-first");
-        AddLeadingButton(First);
-        Previous.Classes.Remove("segment-first");
-        First.Click += (_, _) => FirstRequested?.Invoke();
+        CenterHost.Classes.Add("nav-stepper-editable");
+        _display = ValueText(prefix + "PageValue");
+        _display.IsHitTestVisible = false;
+        AutomationProperties.SetAccessibilityView(_display, AccessibilityView.Raw);
 
         Number = new TextBox
         {
             Name = prefix + "PageNumber", Classes = { "nav-stepper-field", "tnum" }, TextAlignment = TextAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, MaxLength = 6
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Center, MaxLength = 6, Opacity = 0
         };
-        _total = ValueText(prefix + "PageTotal");
-        _shortTotalReserve.IsVisible = false;
-        AutomationProperties.SetAccessibilityView(_total, AccessibilityView.Raw);
-        foreach (Control control in new Control[] { Number, _total })
-            AutomationProperties.SetAutomationId(control, control.Name);
+        AutomationProperties.SetAutomationId(Number, Number.Name);
 
-        ValueRow.Children.Add(new Grid { Children = { _numberReserve, Number } });
-        ValueRow.Children.Add(new Grid { Children = { _totalReserve, _shortTotalReserve, _total } });
+        ValueHost.Children.AddRange([_reserve, _display, Number]);
+
+        CenterHost.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(CenterHost).Properties.IsLeftButtonPressed || Number.IsFocused) return;
+            if (e.Source is Visual source && source.GetSelfAndVisualAncestors().Contains(Number)) return;
+            Number.Focus(NavigationMethod.Pointer);
+            e.Handled = true;
+        };
 
         Number.TextChanging += (_, _) =>
         {
             if (!_writing) _editing = true;
             SetError(null);
         };
-        Number.GotFocus += (_, _) => Dispatcher.UIThread.Post(() => { if (Number.IsFocused) Number.SelectAll(); }, DispatcherPriority.Input);
-        Number.LostFocus += (_, _) => RestoreNumber();
+        Number.GotFocus += (_, _) =>
+        {
+            UpdateEditVisuals();
+            Dispatcher.UIThread.Post(() => { if (Number.IsFocused) Number.SelectAll(); }, DispatcherPriority.Input);
+        };
+        Number.LostFocus += (_, _) =>
+        {
+            RestoreNumber();
+            UpdateEditVisuals();
+        };
         Number.AddHandler(KeyDownEvent, OnNumberKeyDown, RoutingStrategies.Tunnel);
     }
 
-    internal Button First { get; }
     internal TextBox Number { get; }
-    internal event Action? FirstRequested;
+    internal string DisplayText => _display.Text ?? string.Empty;
     internal event Action<int>? Jump;
     internal Func<string?, (int? Target, string? Error)>? EvaluateJump { get; set; }
-    internal bool Compact
+
+    internal static string FormatDisplay(string number, string? total) =>
+        total is { Length: > 0 } && number.Length + 1 + total.Length <= MaximumDisplayLength
+            ? number + "/" + total
+            : number;
+
+    internal void Reserve(string maximum) => _reserve.Text = maximum;
+
+    protected override double MeasureReserveWidth()
     {
-        get => _compact;
-        set
-        {
-            if (_compact == value) return;
-            _compact = value;
-            First.IsVisible = _totalReserve.IsVisible = !value;
-            Previous.Classes.Set("segment-first", value);
-            _shortTotalReserve.IsVisible = value;
-            PresentTotal();
-        }
+        _reserve.Measure(Size.Infinity);
+        return _reserve.DesiredSize.Width;
     }
 
-    internal void Present(string number, string? total, string? shortTotal, string numberName, string? hint)
+    internal void Present(string number, string? total, string numberName, string? hint, string? description = null)
     {
         if (_number != number || !_editing || !Number.IsKeyboardFocusWithin)
         {
@@ -191,32 +271,11 @@ internal sealed class PageStepper : NavStepper
             RestoreNumber();
             if (selected) Number.SelectAll();
         }
-        (_longTotal, _shortTotal, _hint) = (total, shortTotal, hint);
-        PresentTotal();
+        _display.Text = FormatDisplay(number, total);
+        _hint = hint;
+        _description = description ?? (total is { Length: > 0 } ? number + "/" + total : null);
         AutomationProperties.SetName(Number, numberName);
         UpdateHelp();
-    }
-
-    internal void Reserve(string number, string total, string shortTotal)
-    {
-        _numberReserve.Text = number;
-        _totalReserve.Text = total;
-        _shortTotalReserve.Text = shortTotal;
-    }
-
-    internal double NaturalWidth(double height, bool compact)
-    {
-        _numberReserve.Measure(Size.Infinity);
-        TextBlock total = compact ? _shortTotalReserve : _totalReserve;
-        // The two sample strings are measured independently of the currently displayed tier.
-        _measureTotal.FontFamily = total.FontFamily;
-        _measureTotal.FontSize = total.FontSize;
-        _measureTotal.FontFeatures = total.FontFeatures;
-        _measureTotal.Text = total.Text;
-        _measureTotal.Measure(Size.Infinity);
-        double field = Math.Max(WorkspaceMetrics.IconTitle * 2, _numberReserve.DesiredSize.Width);
-        double value = field + ValueRow.Spacing + _measureTotal.DesiredSize.Width;
-        return NaturalWidth(height, value) + (compact ? 0 : height);
     }
 
     internal void PresentSummary(string? summary)
@@ -225,10 +284,11 @@ internal sealed class PageStepper : NavStepper
         UpdateHelp();
     }
 
-    private void PresentTotal()
+    private void UpdateEditVisuals()
     {
-        _total.Text = Compact ? _shortTotal : _longTotal;
-        _total.IsVisible = _total.Text is not null;
+        bool editing = Number.IsFocused || _error is not null;
+        Number.Opacity = editing ? 1 : 0;
+        _display.Opacity = editing ? 0 : 1;
     }
 
     private void RestoreNumber()
@@ -244,15 +304,34 @@ internal sealed class PageStepper : NavStepper
     {
         _error = error;
         Number.Classes.Set("workspace-invalid", error is not null);
+        UpdateEditVisuals();
         UpdateHelp();
     }
 
     private void UpdateHelp()
     {
-        string? help = _hint is null ? null : _error ?? _summary;
-        string? tip = _hint is null ? null : _error ?? (_summary is null ? _hint : _summary + Environment.NewLine + _hint);
+        if (_hint is null)
+        {
+            ToolTip.SetTip(Number, null);
+            ToolTip.SetTip(CenterHost, null);
+            AutomationProperties.SetHelpText(Number, null);
+            return;
+        }
+        string? help = _error ?? _summary;
+        string tip;
+        if (_error is not null)
+        {
+            tip = _error;
+        }
+        else
+        {
+            string? lead = _description is { Length: > 0 }
+                && (_summary is null || !_summary.Contains(_description, StringComparison.Ordinal))
+                ? _description : null;
+            tip = string.Join(Environment.NewLine, new[] { lead, _summary, _hint }.Where(part => !string.IsNullOrWhiteSpace(part)));
+        }
         ToolTip.SetTip(Number, tip);
-        ToolTip.SetTip(ValueRow, _hint is null ? null : _summary);
+        ToolTip.SetTip(CenterHost, tip);
         AutomationProperties.SetHelpText(Number, help);
     }
 
@@ -290,15 +369,19 @@ internal sealed class ItemStepper : NavStepper
         _value = ValueText(name + "Value");
         AutomationProperties.SetAutomationId(_value, _value.Name);
         AutomationProperties.SetLiveSetting(_value, AutomationLiveSetting.Off);
-        ValueRow.Children.Add(new Grid { Children = { _reserve, _value } });
+        ValueHost.Children.Add(new Border
+        {
+            BorderThickness = new Thickness(0, 1), BorderBrush = Brushes.Transparent,
+            Child = new Grid { Children = { _reserve, _value } }
+        });
     }
 
     internal void Reserve(string maximum) => _reserve.Text = maximum;
 
-    internal double NaturalWidth(double height)
+    protected override double MeasureReserveWidth()
     {
         _reserve.Measure(Size.Infinity);
-        return NaturalWidth(height, _reserve.DesiredSize.Width);
+        return _reserve.DesiredSize.Width;
     }
 
     internal void Present(int index, int count, string description, bool marked, bool more = false)
@@ -307,5 +390,6 @@ internal sealed class ItemStepper : NavStepper
         _value.Classes.Set("nav-stepper-marked", marked);
         AutomationProperties.SetName(_value, description);
         ToolTip.SetTip(_value, description);
+        ToolTip.SetTip(CenterHost, description);
     }
 }
