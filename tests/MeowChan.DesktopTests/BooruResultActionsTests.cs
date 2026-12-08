@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -10,18 +12,208 @@ using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Downloader;
+using MeowChan.Persistence;
+using MeowChan.PluginHost.Sources.Booru;
 using MeowChan.Tests.Shared;
+using Xunit.Abstractions;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Localization")]
-public sealed class BooruResultActionsTests
+public sealed class BooruResultActionsTests(ITestOutputHelper output)
 {
+    [Fact]
+    public void ListActionsUseOneWorkerReadAndNoUiProbesForOneHundredResults() => Run(() =>
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        lease.Admission.CompleteStartup();
+        BooruCatalogStore catalog = new(profile.Path, lease);
+        DownloadQueue downloads = new(2, 1L << 30);
+        try
+        {
+            BooruContentSettings settings = new(BooruPostClaimRating.General, string.Empty, []);
+            BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, settings, new(1, settings)));
+            BooruOriginalQueue originals = new(downloads, catalog, profile.Path, allowsContent: content.Allows);
+            using BooruOriginalQueuePort port = new(originals, catalog, BooruUiFixtures.Source);
+            BooruPostView[] posts = Enumerable.Range(101, 100).Select(id => BooruUiFixtures.Post(id.ToString(),
+                original: id >= 161 && id <= 180 ? BooruOriginalAccess.NotOffered
+                    : id >= 141 && id <= 160 ? BooruOriginalAccess.Restricted : BooruOriginalAccess.Available,
+                tags: id == 101 ? ["revoked_at_click"] : ["cat"], preview: false)).ToArray();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            foreach (BooruPostView post in posts.Take(40))
+            {
+                catalog.UpsertPost(BooruClaimMapper.Map(post.Post), now);
+                string extension = int.Parse(post.PostId) <= 120 ? ".png" : ".mp4";
+                catalog.LinkLocalAsset(post.SourceId, post.PostId, "asset-" + post.PostId,
+                    Path.Combine(profile.Path, "media", post.PostId + extension));
+            }
+            catalog.UpsertWatcher(new("watcher", BooruUiFixtures.Source, "cat", "Active", now));
+
+            Dictionary<BooruPostView, BooruResultMediaStatus> media = new(ReferenceEqualityComparer.Instance);
+            long before = Reads(catalog);
+            var states = BooruComponentDispatcher.Wait(port.ReadResultLocalStatesAsync(posts, default, media, content.Snapshot.Filter));
+            long workerReads = Reads(catalog) - before;
+            Assert.Equal(1, workerReads);
+            Assert.Equal(100, states.Count);
+            Assert.Equal(40, media.Count);
+            Assert.Equal(BooruResultMediaStatus.SavedPhoto, media[posts[0]]);
+            Assert.Equal(BooruResultMediaStatus.SavedNotPhoto, media[posts[20]]);
+            Assert.False(media.ContainsKey(posts[40]));
+            Assert.False(media.ContainsKey(posts[60]));
+            media.Clear();
+            BooruPostView otherInstance = BooruPostView.From(posts[0].Post, "other");
+            BooruComponentDispatcher.Wait(port.ReadResultLocalStatesAsync([otherInstance], default, media, content.Snapshot.Filter));
+            Assert.Empty(media);
+
+            int showReads = 0, similarityReads = 0, similarityInvocations = 0;
+            void SetHosts(Fixture fixture)
+            {
+                fixture.View.RestoreMediaSidebar(false);
+                fixture.View.ShowInMedia = (identity, _) =>
+                {
+                    fixture.LocallyOpened.Add(identity.PostId);
+                    return Task.FromResult(true);
+                };
+                fixture.View.FindSimilar = (_, _) =>
+                {
+                    similarityInvocations++;
+                    return Task.FromResult(true);
+                };
+                fixture.View.IsPostSavedInMedia = identity =>
+                {
+                    showReads++;
+                    return catalog.Read().VisiblePost(identity) is { LocalAssetId.Length: > 0 };
+                };
+                fixture.View.CanFindSimilar = identity =>
+                {
+                    similarityReads++;
+                    BooruPostRecord? record = catalog.Read().VisiblePost(identity);
+                    return record is { LocalAssetId.Length: > 0 }
+                        && BooruOriginalQueuePort.ClassifySavedMedia(record) == BooruResultMediaStatus.SavedPhoto
+                        ? (true, null) : (false, Texts.T("phash.menu.reason.notPhoto"));
+                };
+            }
+
+            using (Fixture fallback = new(grid: false))
+            {
+                foreach (BooruPostView post in posts.Take(40)) fallback.Queue.States[post.PostId] = BooruLocalState.Loaded;
+                SetHosts(fallback);
+                fallback.RestoreResults(posts);
+                fallback.Until(() => fallback.Row("140").Load == BooruRowLoad.AlreadyLoaded, "alternate host local states");
+                showReads = similarityReads = 0;
+                Assert.True(fallback.View.ChooseTileSize(MediaTileSize.Small));
+                Assert.Equal(120, showReads);
+                Assert.Equal(40, similarityReads);
+                output.WriteLine($"UI catalog probes per 100-card list render, legacy hosts: {showReads} media, {similarityReads} similarity");
+                MeasureWatcherCommits(fallback, catalog, now, firstId: 300, label: "legacy probes");
+                ContextMenu menu = OpenContext(fallback.Window, fallback.Hit("101"));
+                Assert.True(Item(menu, BooruWorkbenchView.MenuShowInMedia).IsEnabled);
+                Assert.True(Item(menu, BooruWorkbenchView.MenuFindSimilar).IsEnabled);
+            }
+
+            using Fixture production = new(grid: false, queue: port, content: content);
+            SetHosts(production);
+            production.RestoreResults(posts);
+            production.Until(() => production.View.Model.Search.ResultMediaEvidenceCurrent(production.View.Model.Search.View),
+                "production result media facts");
+            showReads = similarityReads = 0;
+            Assert.True(production.View.ChooseTileSize(MediaTileSize.Small));
+            Assert.Equal(0, showReads);
+            Assert.Equal(0, similarityReads);
+            output.WriteLine($"UI catalog probes per 100-card list render, production: {showReads} media, {similarityReads} similarity; worker reads per refresh: {workerReads}");
+            MeasureWatcherCommits(production, catalog, now, firstId: 400, label: "published facts");
+            Assert.Equal(0, showReads);
+            Assert.Equal(0, similarityReads);
+
+            ContextMenu OpenResultMenu(string postId)
+            {
+                Border hit = production.Hit(postId);
+                hit.BringIntoView();
+                production.Settle();
+                return OpenContext(production.Window, hit);
+            }
+
+            ContextMenu video = OpenResultMenu("121");
+            Assert.True(Item(video, BooruWorkbenchView.MenuShowInMedia).IsEnabled);
+            MenuItem videoSimilarity = Item(video, BooruWorkbenchView.MenuFindSimilar);
+            Assert.False(videoSimilarity.IsEnabled);
+            Assert.Contains(Texts.T("phash.menu.reason.notPhoto"), AutomationProperties.GetHelpText(videoSimilarity));
+            video.Close();
+            ContextMenu missing = OpenResultMenu("161");
+            Assert.DoesNotContain(missing.Items.OfType<MenuItem>(), item => Equals(item.Tag, BooruWorkbenchView.MenuShowInMedia));
+            Assert.False(Item(missing, BooruWorkbenchView.MenuFindSimilar).IsEnabled);
+            missing.Close();
+            ContextMenu photo = OpenResultMenu("101");
+            MenuItem show = Item(photo, BooruWorkbenchView.MenuShowInMedia);
+            MenuItem similar = Item(photo, BooruWorkbenchView.MenuFindSimilar);
+            Assert.True(show.IsEnabled);
+            Assert.True(similar.IsEnabled);
+            Assert.Equal(Texts.T("booru.ui.post.title", "101"), AutomationProperties.GetName(photo));
+            BooruContentSettings stricter = settings with { GlobalBlacklist = "revoked_at_click" };
+            content.Publish(new(BooruContentProfileState.Ready, stricter, new(2, stricter)));
+            foreach (MenuItem item in new[] { show, similar })
+            {
+                Assert.False(item.Command!.CanExecute(item.CommandParameter));
+                item.Command.Execute(item.CommandParameter);
+            }
+            Assert.Empty(production.LocallyOpened);
+            Assert.Equal(0, similarityInvocations);
+        }
+        finally { BooruComponentDispatcher.Wait(downloads.DisposeAsync().AsTask()); }
+    }, timeout: TimeSpan.FromMinutes(2));
+
+    private static long Reads(BooruCatalogStore catalog)
+    {
+        BooruCatalogStoreCounters counters = catalog.Counters;
+        return counters.FullReads + counters.CachedReads;
+    }
+
+    private void MeasureWatcherCommits(Fixture fixture, BooruCatalogStore catalog, DateTimeOffset now, int firstId, string label)
+    {
+        double[] gaps = new double[20];
+        for (int index = 0; index < gaps.Length; index++)
+        {
+            BooruCatalogPageBatch batch = catalog.BeginPageBatch();
+            catalog.RecordObservation(BooruClaimMapper.Map(BooruUiFixtures.Post((firstId + index).ToString()).Post),
+                now, BooruFindingKind.Watcher, "watcher", "cat", batch: batch);
+            using ManualResetEventSlim committing = new();
+            using ManualResetEventSlim renderStarted = new();
+            catalog.BeforeAdmittedMutationForTests = _ =>
+            {
+                committing.Set();
+                Assert.True(renderStarted.Wait(TimeSpan.FromSeconds(5)));
+            };
+            Task<bool> commit = Task.Run(() => catalog.CommitPageBatch(batch, admission: null));
+            try
+            {
+                Assert.True(committing.Wait(TimeSpan.FromSeconds(5)));
+                long started = Stopwatch.GetTimestamp();
+                renderStarted.Set();
+                Assert.True(fixture.View.ChooseTileSize(index % 2 == 0 ? MediaTileSize.Large : MediaTileSize.Small));
+                fixture.Settle();
+                gaps[index] = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            }
+            finally
+            {
+                renderStarted.Set();
+                catalog.BeforeAdmittedMutationForTests = null;
+                Assert.True(BooruComponentDispatcher.Wait(commit));
+            }
+        }
+        Array.Sort(gaps);
+        output.WriteLine($"UI gap during watcher commit ({label}, {gaps.Length} samples): p95 {gaps[18]:F2} ms, max {gaps[^1]:F2} ms");
+    }
+
     [Fact]
     public void ClickingPlusAtCapacityLeavesEnterInTheSearchField() => Run(() =>
     {
@@ -492,11 +684,11 @@ public sealed class BooruResultActionsTests
         window.KeyReleaseQwerty(key, modifiers);
     }
 
-    private static void Run(Action test) => BooruComponentDispatcher.Run(() =>
+    private static void Run(Action test, TimeSpan? timeout = null) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         test();
-    });
+    }, timeout: timeout);
 
     private sealed class Fixture : IDisposable
     {
@@ -507,10 +699,12 @@ public sealed class BooruResultActionsTests
         internal Window Window { get; }
         internal BooruWorkbenchView View { get; }
 
-        internal Fixture(bool separate = false, int perPage = 3, bool grid = true)
+        internal Fixture(bool separate = false, int perPage = 3, bool grid = true,
+            IBooruQueuePort? queue = null, BooruWorkspaceContent? content = null)
         {
             Harness.Serve(pages: 1, perPage: perPage);
-            BooruWorkbenchServices services = new(Harness.Search, Queue, Harness.Watchers, Harness.Previews, Harness.Clock, Harness.Links.Actions);
+            BooruWorkbenchServices services = new(Harness.Search, queue ?? Queue, Harness.Watchers, Harness.Previews,
+                Harness.Clock, Harness.Links.Actions) { Content = content };
             if (separate)
             {
                 BooruWorkbenchWindow workbench = new(services);
@@ -530,6 +724,18 @@ public sealed class BooruResultActionsTests
             Window.PlatformImpl!.Resize(new Size(780, 620), Avalonia.Controls.WindowResizeReason.User);
             if (grid) View.RestoreResultView(BooruResultView.Grid, MediaTileSize.Large);
             Settle();
+        }
+
+        internal void RestoreResults(BooruPostView[] posts)
+        {
+            // Exercise 100 card renders in one sample while leaving the provider page limit in force.
+            BooruSearchModel search = View.Model.Search;
+            search.Restore(search.View with
+            {
+                Status = BooruSearchStatus.Results, ExecutedQuery = "cat",
+                Rows = posts.Select(post => new BooruResultRowView(post)).ToImmutableArray()
+            }, View.SearchTabs.ActiveId);
+            Until(() => View.GetVisualDescendants().OfType<Border>().Count(IsHit) == posts.Length, "all result cards");
         }
 
         internal void Search(string query)

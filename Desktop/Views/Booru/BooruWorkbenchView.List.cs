@@ -82,7 +82,7 @@ internal sealed partial class BooruWorkbenchView
         Border selectionBar = new()
         {
             Name = "BooruListSelectionBar:" + postId, Classes = { "booru-tile-bar" },
-            IsVisible = _selectedResults.Contains(postId), IsHitTestVisible = false
+            IsHitTestVisible = false
         };
         AutomationProperties.SetAccessibilityView(selectionBar, AccessibilityView.Raw);
 
@@ -104,8 +104,10 @@ internal sealed partial class BooruWorkbenchView
             });
 
         BooruListTagFlow tags = CreateTags(post, result, card);
-        card.Child = new BooruListCardLayout(card, ListLayout, picture, preview, frame, new BooruListFacts(postId, title, facts),
-            CreateListActionRow(row, result, gallery, card), tags, notices, selectionBar);
+        BooruListCardLayout layout = new(card, ListLayout, picture, preview, frame, new BooruListFacts(postId, title, facts),
+            CreateListActionRow(row, result, gallery, card), tags, notices, select, selectionBar);
+        layout.ShowSelection(_selectedResults.Contains(postId));
+        card.Child = layout;
         ConfigureHitCard(card, row, result, tags.AddFoldAction);
         return card;
     }
@@ -256,11 +258,13 @@ internal sealed class BooruListCardLayout : Panel
     private readonly BooruResultActionRow _actions;
     private readonly BooruListTagFlow _tags;
     private readonly Panel _notices;
+    private readonly CheckBox _select;
     private readonly Border _selectionBar;
     private Rect _pictureSlot, _factsSlot, _actionsSlot, _tagsSlot, _noticesSlot;
 
     internal BooruListCardLayout(Border card, BooruListLayoutSettings settings, Control picture, Control preview,
-        Control frame, Control facts, BooruResultActionRow actions, BooruListTagFlow tags, Panel notices, Border selectionBar)
+        Control frame, Control facts, BooruResultActionRow actions, BooruListTagFlow tags, Panel notices, CheckBox select,
+        Border selectionBar)
     {
         _card = card;
         _settings = settings;
@@ -271,9 +275,16 @@ internal sealed class BooruListCardLayout : Panel
         _actions = actions;
         _tags = tags;
         _notices = notices;
+        _select = select;
         _selectionBar = selectionBar;
         this[!RowHeightAdjustmentProperty] = new DynamicResourceExtension("Workspace.Layout.ListRowHeightAdjustment");
         Children.AddRange([picture, facts, actions, tags, notices, selectionBar]);
+    }
+
+    internal void ShowSelection(bool selected)
+    {
+        _select.IsChecked = selected;
+        _selectionBar.IsVisible = selected;
     }
 
     protected override Size MeasureOverride(Size availableSize)

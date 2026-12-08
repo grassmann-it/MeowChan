@@ -20,6 +20,19 @@ internal sealed partial class BooruWorkbenchView
 {
     private readonly BooruResultActionRow.LabelWidths _listActionWidths = new();
 
+    private void ShowListSelection(string postId, bool selected)
+    {
+        string cardName = "BooruResult:" + postId;
+        foreach (Control child in _results.Children)
+        {
+            if (child is not Border { Child: BooruListCardLayout layout } card || card.Name != cardName) continue;
+            layout.ShowSelection(selected);
+            break;
+        }
+        if (_mediaSidebar.IsVisible && _sidebarContent is { } content && content.Row.Post.PostId == postId)
+            _mediaSidebar.PresentSelection(selected, postId);
+    }
+
     private BooruResultActionRow CreateListActionRow(BooruResultRowView row, ResultActions result, Button gallery, Border card)
     {
         string postId = result.PostId;

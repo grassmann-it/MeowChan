@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -387,6 +388,75 @@ public sealed class BooruListLayoutTests
         Assert.True(tags.Top > actions.Bottom);
         Assert.True(card.Bounds.Height - card.BorderThickness.Bottom - tags.Bottom >= 7);
         Assert.Same(select, fixture.Window.FocusManager.GetFocusedElement());
+        Assert.Empty(fixture.Harness.Queue.Loads);
+    });
+
+    [Fact]
+    public void FiftySelectionChangesPreserveListCardsPreviewsFocusAndScroll() => Run(() =>
+    {
+        using Fixture fixture = new(tagCount: 0);
+        fixture.ResizeViewport(1152, 520);
+        ScrollViewer scroll = Find<ScrollViewer>(fixture.Window, "BooruResultScroll");
+        scroll.Offset = new Vector(0, 100);
+        fixture.Settle();
+        Border[] cards = fixture.Results.Children.Cast<Border>().ToArray();
+        Border card = fixture.Card("102");
+        CheckBox select = FindById<CheckBox>(card, "BooruSelect:102");
+        Border mark = Find<Border>(card, "BooruListSelectionBar:102");
+        Image preview = Assert.Single(fixture.Frame("102").GetVisualDescendants().OfType<Image>(), image => image.Source is Bitmap);
+        var bitmap = preview.Source;
+        int previewRequests = fixture.Harness.Previews.Requests;
+        Button selection = Find<Button>(fixture.Window, "BooruSelectionBar");
+        string accessibleName = AutomationProperties.GetName(select)!;
+        Assert.Contains(Texts.T("booru.ui.post.title", "102"), accessibleName);
+        Assert.True(card.Focus());
+        fixture.Settle();
+        Vector offset = scroll.Offset;
+        Assert.True(offset.Y > 0);
+
+        for (int step = 0; step < 50; step++)
+        {
+            bool selected = step % 2 == 0;
+            if (selected)
+            {
+                Assert.True(card.Focus());
+                Press(fixture.Window, PhysicalKey.Space);
+                Assert.Same(card, fixture.Window.FocusManager!.GetFocusedElement());
+            }
+            else
+            {
+                Assert.True(select.Focus());
+                Point point = Bounds(select, fixture.Window).Center;
+                fixture.Window.MouseDown(point, MouseButton.Left);
+                fixture.Window.MouseUp(point, MouseButton.Left);
+                Assert.Same(select, fixture.Window.FocusManager!.GetFocusedElement());
+            }
+            Assert.Equal(selected, select.IsChecked);
+            Assert.Equal(selected, mark.IsVisible);
+            Assert.Equal(selected, selection.IsVisible);
+            Assert.Equal(MediaLibraryCatalog.SelectionCount(selected ? 1 : 0), AutomationProperties.GetName(selection));
+            Assert.Equal(accessibleName, AutomationProperties.GetName(select));
+            fixture.Settle();
+            Assert.Equal(offset, scroll.Offset);
+            Assert.Equal(cards, fixture.Results.Children.Cast<Border>().ToArray());
+            Assert.Same(bitmap, preview.Source);
+            Assert.Equal(previewRequests, fixture.Harness.Previews.Requests);
+        }
+
+        Assert.True(card.Focus());
+        Press(fixture.Window, PhysicalKey.ArrowDown);
+        Border next = fixture.Card("103");
+        Assert.Same(next, fixture.Window.FocusManager!.GetFocusedElement());
+        Press(fixture.Window, PhysicalKey.Space);
+        Assert.True(FindById<CheckBox>(next, "BooruSelect:103").IsChecked);
+        Assert.False(select.IsChecked);
+        ContextGestures.Click(selection);
+        ContextMenu menu = Assert.IsType<ContextMenu>(selection.ContextMenu);
+        MenuItem download = Assert.Single(menu.Items.OfType<MenuItem>(),
+            item => AutomationProperties.GetAutomationId(item) == "booru.selection.download");
+        Assert.Equal(Texts.Count("booru.selection.download", 1), download.Header);
+        Assert.True(download.Command!.CanExecute(download.CommandParameter));
+        menu.Close();
         Assert.Empty(fixture.Harness.Queue.Loads);
     });
 

@@ -637,13 +637,18 @@ internal sealed partial class BooruWorkbenchView
     {
         bool selected = _selectedResults.Add(postId);
         if (!selected) _selectedResults.Remove(postId);
+        BooruSearchView view = _model.Search.View;
         if (_tiles is { } tiles)
         {
             foreach (Control child in tiles.Children)
                 if (child is ResultTile tile && tile.PostId == postId) { tile.ShowSelection(selected); break; }
-            RenderResultSelection(_model.Search.View);
-            // Only the check box and the pill of the panel follow; no tag tree is rebuilt for a selection change.
-            RenderMediaSidebar(_model.Search.View);
+            RenderResultSelection(view);
+            RenderMediaSidebar(view);
+        }
+        else if (_resultView == BooruResultView.List)
+        {
+            ShowListSelection(postId, selected);
+            RenderResultSelection(view);
         }
         else Render(force: true);
     }

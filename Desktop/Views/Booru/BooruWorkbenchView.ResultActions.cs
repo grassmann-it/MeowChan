@@ -88,6 +88,16 @@ internal sealed partial class BooruWorkbenchView
         internal (bool Available, string? Reason) EvaluateFindSimilar(BooruResultRowView row)
         {
             if (owner._findSimilar == null) return (false, MediaMenuReasons.Unavailable);
+            if (owner._model.Search.PublishedResultMedia(target, row) is { } media)
+                return media switch
+                {
+                    _ when row.LocalState == BooruLocalState.ContentBlocked => (false, MediaMenuReasons.Unavailable),
+                    _ when row.Load != BooruRowLoad.AlreadyLoaded => (false, MediaMenuReasons.NotSaved),
+                    BooruResultMediaStatus.Unavailable => (false, MediaMenuReasons.Unavailable),
+                    BooruResultMediaStatus.SavedPhoto => (true, null),
+                    BooruResultMediaStatus.SavedNotPhoto => (false, Texts.T("phash.menu.reason.notPhoto")),
+                    _ => (false, MediaMenuReasons.NotSaved)
+                };
             if (!owner._model.Search.IsMediaAllowed(row.Post)) return (false, MediaMenuReasons.Unavailable);
             if (row.Load != BooruRowLoad.AlreadyLoaded) return (false, MediaMenuReasons.NotSaved);
             if (owner._canFindSimilar is { } probe) return probe(target.Post.Identity);
@@ -99,6 +109,18 @@ internal sealed partial class BooruWorkbenchView
 
         internal bool MayOfferFindSimilar(BooruResultRowView row) =>
             HasFindSimilarHost && (owner._canFindSimilar != null || SupportsSimilarity(row));
+
+        private bool CanShowInMedia(BooruResultRowView row)
+        {
+            if (row.Load != BooruRowLoad.AlreadyLoaded || owner._showInMedia is null) return false;
+            return owner._model.Search.PublishedResultMedia(target, row) switch
+            {
+                null => owner._isPostSavedInMedia?.Invoke(target.Post.Identity) != false,
+                BooruResultMediaStatus.SavedWithoutDirectory or BooruResultMediaStatus.SavedNotPhoto
+                    or BooruResultMediaStatus.SavedPhoto => true,
+                _ => false
+            };
+        }
 
         private static bool SupportsSimilarity(BooruResultRowView row)
         {
@@ -114,8 +136,7 @@ internal sealed partial class BooruWorkbenchView
             ResultAction.Load => row.CanLoad && !row.CanRetry,
             ResultAction.Cancel => row.CanCancel,
             ResultAction.Retry => row.CanRetry,
-            ResultAction.ShowInMedia => row.Load == BooruRowLoad.AlreadyLoaded && owner._showInMedia != null
-                && (owner._isPostSavedInMedia == null || owner._isPostSavedInMedia(target.Post.Identity)),
+            ResultAction.ShowInMedia => CanShowInMedia(row),
             ResultAction.FindSimilar => EvaluateFindSimilar(row).Available,
             ResultAction.Open or ResultAction.Copy => _url != null,
             _ => false

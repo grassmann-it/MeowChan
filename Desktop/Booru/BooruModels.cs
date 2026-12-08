@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -138,6 +139,12 @@ internal enum BooruLocalState
 
 internal readonly record struct BooruResultLocalState(BooruLocalState State, long? SavedLength = null);
 
+internal enum BooruResultMediaStatus { Unavailable, NotSaved, SavedWithoutDirectory, SavedNotPhoto, SavedPhoto }
+
+internal sealed record BooruResultMediaEvidence(BooruResultRevision Result, BooruOriginalQueuePort Port,
+    BooruContentFilter? Rules, (long Queue, long Content, long Observations) Revision,
+    IReadOnlyDictionary<BooruPostView, BooruResultMediaStatus> Posts);
+
 internal enum BooruLoadFilter { All, ToLoad, Saved }
 
 internal enum BooruPreviewState { None, Pending, Loading, Ready, Unavailable, ByteLimit, PixelLimit }
@@ -151,6 +158,7 @@ internal sealed record BooruResultRowView(
     byte[]? PreviewBytes = null)
 {
     internal BooruResultLocalState Local { get; init; }
+    internal BooruResultMediaStatus Media { get; init; }
     internal BooruPreviewBodies.Handle StoredPreview { get; init; }
     // Keep retry eligibility when the in-memory tab snapshot is parked and restored.
     internal int PreviewFailures { get; init; }
