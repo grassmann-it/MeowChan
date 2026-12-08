@@ -16,6 +16,27 @@ namespace MeowChan.DesktopTests;
 public sealed class PerformanceMonitorHubTests
 {
     private static readonly DateTimeOffset BaseUtc = new(2026, 12, 5, 14, 0, 0, TimeSpan.Zero);
+    private static readonly string[] ExportColumns =
+    [
+        "zeit", "uptime_s", "kind", "elapsed_s",
+        "recheck_files", "recheck_mib", "legacy_files", "legacy_mib", "first_checks",
+        "captures", "capture_read_mib", "capture_write_mib",
+        "dl_done", "dl_ok", "dl_fail", "dl_reused", "dl_mib", "dl_active", "dl_pending", "dl_wait",
+        "net_down_mib", "net_up_mib", "disk_write_mib", "disk_read_mib", "http_req", "http_err",
+        "gc_heap_mib", "gc_committed_mib", "gc_live_mib", "gc_alloc_mib", "gc_frag_mib", "gc_loh_mib",
+        "gc_g0", "gc_g1", "gc_g2", "gc_pause_ms", "trim_runs", "trim_post",
+        "proc_rss_mib", "proc_cpu_pct", "proc_threads", "tp_threads", "tp_queue",
+        "workers", "worker_slots", "worker_rss_mib", "worker_cpu_ms", "worker_temp_mib",
+        "worker_calls", "worker_err", "worker_starts",
+        "diag_events", "diag_proj_count", "diag_proj_ms", "diag_work_cache_count", "diag_work_cache_ms",
+        "diag_work_sql_count", "diag_work_sql_ms", "diag_queue_count", "diag_queue_ms",
+        "diag_hashes", "diag_manifests", "diag_top",
+        "phase", "receipt_read_mib", "legacy_block_read_mib", "folder_phash_read_mib", "original_sha_read_mib",
+        "image_read_mib", "poster_read_mib", "native_input_read_mib", "native_staged_mib",
+        "catalog_read_mib", "archive_pager_est_mib", "proc_rchar_mib",
+        "proc_disk_read_mib", "disk_read_unattributed_mib", "proc_disk_read_source",
+        "proc_cpu_display_pct", "proc_cpu_display_basis", "logical_cores"
+    ];
 
     [Fact]
     public void ProbeClockKeepsUptimeMonotonicAcrossABackwardUtcChange()
@@ -102,29 +123,42 @@ public sealed class PerformanceMonitorHubTests
         using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
         using Meter meter = new("Avalonia.Diagnostic.Meter");
         Histogram<double> render = meter.CreateHistogram<double>("avalonia.comp.render.time", "ms");
+        CaptureBaseline(hub, clock, probe);
         hub.SetWindowMaterialLevel(WindowTransparencyLevel.Mica);
 
+        // The listener discards its first interval, then needs four quiet seconds at 10% CPU.
         for (int i = 0; i < 3; i++)
-            Step(cpuMs: 200, renderMs: 2);
+            Step(cpuMs: 200, renderMs: 2, expectedCpuPercent: 10);
         for (int i = 0; i < 3; i++)
-            Step(cpuMs: 200, renderMs: 120);
+            Step(cpuMs: 200, renderMs: 120, expectedCpuPercent: 10);
         Assert.False(hub.Snapshot().HasSustainedWindowMaterialLoad);
-        Step(cpuMs: 600, renderMs: 120);
-        Step(cpuMs: 600, renderMs: 120);
+
+        // At 30% CPU, 20 ms of rendering in two seconds is still below the render threshold.
+        for (int i = 0; i < 3; i++)
+            Step(cpuMs: 600, renderMs: 20, expectedCpuPercent: 30);
         Assert.False(hub.Snapshot().HasSustainedWindowMaterialLoad);
-        Step(cpuMs: 600, renderMs: 120);
+
+        Step(cpuMs: 600, renderMs: 120, expectedCpuPercent: 30);
+        Step(cpuMs: 600, renderMs: 120, expectedCpuPercent: 30);
+        Assert.False(hub.Snapshot().HasSustainedWindowMaterialLoad);
+        Step(cpuMs: 600, renderMs: 120, expectedCpuPercent: 30);
         Assert.True(hub.Snapshot().HasSustainedWindowMaterialLoad);
 
         sub.Mode = PerformanceMonitorMode.Hidden;
+        Assert.Equal(PerformanceMonitorMode.Hidden, hub.CurrentMode);
         Assert.False(hub.Snapshot().HasSustainedWindowMaterialLoad);
         Assert.Equal(1, hub.ActiveTimerCount);
 
-        void Step(long cpuMs, double renderMs)
+        void Step(long cpuMs, double renderMs, double expectedCpuPercent)
         {
             render.Record(renderMs);
             var interval = TimeSpan.FromSeconds(2);
             probe.Step(interval, cpuMs, diskReadDelta: 0, diskWriteDelta: 0, recheckDelta: 0);
             clock.Advance(interval);
+            PerformanceMonitorSnapshot snapshot = hub.Snapshot();
+            Assert.True(snapshot.HasRates);
+            Assert.Equal(2.0, snapshot.Latest.ElapsedSeconds);
+            Assert.Equal(expectedCpuPercent, snapshot.Latest.CpuPct);
         }
     }
 
@@ -437,18 +471,28 @@ public sealed class PerformanceMonitorHubTests
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
             IoManualClock clock = new(BaseUtc);
-            FakePerformanceProbe probe = new(BaseUtc) { ProcessReadSource = ProcessDiskReadSource.LinuxReadBytes };
+            FakePerformanceProbe probe = new(BaseUtc)
+            {
+                ProcessReadSource = ProcessDiskReadSource.LinuxReadBytes,
+                ProcessLogicalRead = new ProcessDiskReadCounter(ProcessDiskReadSource.LinuxRchar, 50UL << 20)
+            };
             using PerformanceMonitorHub hub = new(
                 probe,
                 clock,
                 new PerformanceMonitorOptions { SampleIntervalMs = 2000, HistorySamples = 60, ExportMinutes = 10 },
                 activateGlobalCounters: true);
             using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
-            clock.Advance(TimeSpan.Zero);
+            CaptureBaseline(hub, clock, probe);
 
             // Advance 70 seconds => 1 completed minute row + 10-second partial final row
             for (int i = 0; i < 35; i++)
             {
+                long block = (i + 1) * (256L << 10);
+                probe.Phase = i < 30 ? "initial" : "steady";
+                probe.MediaReads = new MediaReadTotals(block, 2 * block, 3 * block, 4 * block, 5 * block,
+                    6 * block, 7 * block, 8 * block, 9 * block, 10 * block);
+                probe.ProcessLogicalRead = new ProcessDiskReadCounter(ProcessDiskReadSource.LinuxRchar,
+                    (50UL << 20) + (ulong)(2 * block));
                 probe.Step(TimeSpan.FromSeconds(2), cpuDeltaMs: 250, diskReadDelta: 2L << 20, diskWriteDelta: 1L << 20,
                     recheckDelta: 1L << 20, processReadDelta: 2560UL << 10);
                 clock.Advance(TimeSpan.FromSeconds(2));
@@ -468,33 +512,43 @@ public sealed class PerformanceMonitorHubTests
 
             string[] lines = tsv1.Split('\n', StringSplitOptions.RemoveEmptyEntries);
             Assert.Equal(3, lines.Length);
-            Assert.Equal(PerformanceMinuteFormatter.ExportTsvHeader, lines[0]);
+            string[] columns = lines[0].Split('\t');
+            Assert.Equal(ExportColumns, columns);
+            Dictionary<string, string> minute = ReadTsvRow(columns, lines[1]);
+            Dictionary<string, string> final = ReadTsvRow(columns, lines[2]);
 
-            int expectedCols = PerformanceMinuteFormatter.ExportTsvHeader.Split('\t').Length;
-            Assert.Equal(69, expectedCols);
-            string[] minuteCols = lines[1].Split('\t');
-            string[] finalCols = lines[2].Split('\t');
-            Assert.Equal(expectedCols, minuteCols.Length);
-            Assert.Equal(expectedCols, finalCols.Length);
-            Assert.Equal("minute", minuteCols[2]);
-            Assert.Equal("final", finalCols[2]);
-            Assert.Equal("60.0", minuteCols[3]);
-            Assert.Equal("10.0", finalCols[3]);
-            Assert.DoesNotContain(",", minuteCols[3]);
-            Assert.DoesNotContain(",", finalCols[3]);
-            Assert.Equal(new[] { "proc_disk_read_mib", "disk_read_unattributed_mib", "proc_disk_read_source" }, lines[0].Split('\t')[^6..^3]);
-            Assert.Equal(new[] { "75", "15", "linux_read_bytes" }, minuteCols[^6..^3]);
-            Assert.Equal(new[] { "12.5", "2.5", "linux_read_bytes" }, finalCols[^6..^3]);
-            Assert.Equal(new[] { "proc_cpu_display_pct", "proc_cpu_display_basis", "logical_cores" }, lines[0].Split('\t')[^3..]);
-            string expected = (12.5 / Environment.ProcessorCount).ToString("0.0#", CultureInfo.InvariantCulture);
+            string allCorePercent = (12.5 / Environment.ProcessorCount).ToString("0.0#", CultureInfo.InvariantCulture);
             string logicalCores = Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture);
-            Assert.Equal(new[] { expected, "all_cores", logicalCores }, minuteCols[^3..]);
+            AssertTsvValues(minute,
+                ("zeit", "14:01:10"), ("uptime_s", "70"), ("kind", "minute"), ("elapsed_s", "60.0"),
+                ("recheck_files", "30"), ("recheck_mib", "30"), ("proc_cpu_pct", "12.5"),
+                ("disk_write_mib", "30"), ("disk_read_mib", "60"),
+                ("phase", "initial"), ("receipt_read_mib", "7.5"), ("legacy_block_read_mib", "15"),
+                ("folder_phash_read_mib", "22.5"), ("original_sha_read_mib", "30"), ("image_read_mib", "37.5"),
+                ("poster_read_mib", "45"), ("native_input_read_mib", "52.5"), ("native_staged_mib", "60"),
+                ("catalog_read_mib", "67.5"), ("archive_pager_est_mib", "75"), ("proc_rchar_mib", "15"),
+                ("proc_disk_read_mib", "75"), ("disk_read_unattributed_mib", "15"), ("proc_disk_read_source", "linux_read_bytes"),
+                ("proc_cpu_display_pct", allCorePercent), ("proc_cpu_display_basis", "all_cores"), ("logical_cores", logicalCores));
+            AssertTsvValues(final,
+                ("zeit", "14:01:20"), ("uptime_s", "80"), ("kind", "final"), ("elapsed_s", "10.0"),
+                ("recheck_files", "5"), ("recheck_mib", "5"), ("proc_cpu_pct", "12.5"),
+                ("disk_write_mib", "5"), ("disk_read_mib", "10"),
+                ("phase", "steady"), ("receipt_read_mib", "1.25"), ("legacy_block_read_mib", "2.5"),
+                ("folder_phash_read_mib", "3.75"), ("original_sha_read_mib", "5"), ("image_read_mib", "6.25"),
+                ("poster_read_mib", "7.5"), ("native_input_read_mib", "8.75"), ("native_staged_mib", "10"),
+                ("catalog_read_mib", "11.25"), ("archive_pager_est_mib", "12.5"), ("proc_rchar_mib", "2.5"),
+                ("proc_disk_read_mib", "12.5"), ("disk_read_unattributed_mib", "2.5"), ("proc_disk_read_source", "linux_read_bytes"),
+                ("proc_cpu_display_pct", allCorePercent), ("proc_cpu_display_basis", "all_cores"), ("logical_cores", logicalCores));
             Assert.Equal((12.5, false), hub.CurrentCpu!.Value);
 
             hub.Configure(hub.Options with { CpuSingleCore = true });
             Assert.Equal((12.5, true), hub.CurrentCpu!.Value);
-            Assert.Equal(new[] { "12.5", "one_core", logicalCores },
-                hub.BuildExportTsv().Content.Split('\n')[1].Split('\t')[^3..]);
+            string[] oneCoreLines = hub.BuildExportTsv().Content.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(3, oneCoreLines.Length);
+            Assert.Equal(columns, oneCoreLines[0].Split('\t'));
+            AssertTsvValues(ReadTsvRow(columns, oneCoreLines[1]),
+                ("proc_cpu_pct", "12.5"), ("proc_cpu_display_pct", "12.5"),
+                ("proc_cpu_display_basis", "one_core"), ("logical_cores", logicalCores));
         }
         finally
         {
@@ -511,71 +565,95 @@ public sealed class PerformanceMonitorHubTests
         using PerformanceMonitorHub hub = new(probe, clock, new PerformanceMonitorOptions { SampleIntervalMs = 60_000 },
             activateGlobalCounters: false);
         using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
-        clock.Advance(TimeSpan.Zero);
+        CaptureBaseline(hub, clock, probe);
 
-        void Minute(long app, ulong process)
+        PerformanceMonitorSnapshot Minute(long app, ulong process)
         {
             probe.Step(TimeSpan.FromMinutes(1), 0, app, 0, 0, process);
             clock.Advance(TimeSpan.FromMinutes(1));
+            return hub.Snapshot();
         }
 
-        Minute(2 * MiB, (ulong)MiB);
-        Assert.Equal<double?>(MiB, hub.Snapshot().Latest.ProcessDiskReadBytesPerMinute);
-        Assert.Equal<double?>(0, hub.Snapshot().Latest.UnattributedDiskReadBytesPerMinute);
-        Assert.False(hub.Snapshot().HasSustainedUnattributedDiskRead);
+        PerformanceMonitorSnapshot sample = Minute(2 * MiB, (ulong)MiB);
+        Assert.Equal(2 * MiB, sample.Latest.DiskReadBytesPerMinute);
+        AssertReadSample(sample, elapsedSeconds: 60, processBytes: MiB, processRate: MiB, unattributedRate: 0);
+        AssertReadDiagnosis(sample, completeMinutes: 1, consecutiveHighMinutes: 0, diagnosed: false);
 
-        Minute(0, 64UL << 20);
-        Assert.False(hub.Snapshot().HasSustainedUnattributedDiskRead);
-        Minute(0, 74UL << 20);
-        Assert.True(hub.Snapshot().HasSustainedUnattributedDiskRead);
+        sample = Minute(0, 64UL << 20);
+        AssertReadSample(sample, elapsedSeconds: 60, processBytes: 64 * MiB, processRate: 64 * MiB, unattributedRate: 64 * MiB);
+        AssertReadDiagnosis(sample, completeMinutes: 2, consecutiveHighMinutes: 1, diagnosed: false);
+        sample = Minute(0, 74UL << 20);
+        AssertReadSample(sample, elapsedSeconds: 60, processBytes: 74 * MiB, processRate: 74 * MiB, unattributedRate: 74 * MiB);
+        AssertReadDiagnosis(sample, completeMinutes: 3, consecutiveHighMinutes: 2, diagnosed: true);
 
         probe.ProcessReadSource = ProcessDiskReadSource.LinuxRchar;
-        Minute(0, 74UL << 20);
-        Assert.Null(hub.Snapshot().Latest.UnattributedDiskReadBytesPerMinute);
-        Assert.False(hub.Snapshot().HasSustainedUnattributedDiskRead);
+        sample = Minute(0, 74UL << 20);
+        AssertReadSample(sample, elapsedSeconds: 60, processBytes: null, processRate: null, unattributedRate: null);
+        AssertReadDiagnosis(sample, completeMinutes: 4, consecutiveHighMinutes: 0, diagnosed: false);
         string[] lines = hub.BuildExportTsv().Content.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal("0", lines[1].Split('\t')[^2]);
-        Assert.Equal(new[] { "", "", "" }, lines[^1].Split('\t')[^3..]);
+        Assert.Equal(5, lines.Length);
+        string[] columns = lines[0].Split('\t');
+        AssertTsvValues(ReadTsvRow(columns, lines[1]),
+            ("kind", "minute"), ("elapsed_s", "60.0"), ("proc_disk_read_mib", "1"),
+            ("disk_read_unattributed_mib", "0"), ("proc_disk_read_source", "linux_read_bytes"));
+        AssertTsvValues(ReadTsvRow(columns, lines[^1]),
+            ("kind", "minute"), ("elapsed_s", "60.0"), ("proc_disk_read_mib", ""),
+            ("disk_read_unattributed_mib", ""), ("proc_disk_read_source", ""));
     }
 
     [Fact]
     public void UnattributedDiskReadDiagnosedAfterSingleMinuteWhenConfiguredToOne()
     {
+        const long MiB = 1L << 20;
         IoManualClock clock = new(BaseUtc);
         FakePerformanceProbe probe = new(BaseUtc) { ProcessReadSource = ProcessDiskReadSource.LinuxReadBytes };
         using PerformanceMonitorHub hub = new(probe, clock,
-            new PerformanceMonitorOptions { SampleIntervalMs = 60_000, UnattributedReadMinutes = 1 },
+            new PerformanceMonitorOptions { SampleIntervalMs = 30_000, UnattributedReadMinutes = 1 },
             activateGlobalCounters: false);
         using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+        CaptureBaseline(hub, clock, probe);
 
-        probe.Step(TimeSpan.FromMinutes(1), 0, 0, 0, 0, 64UL << 20);
-        clock.Advance(TimeSpan.FromMinutes(1));
+        TimeSpan halfMinute = TimeSpan.FromSeconds(30);
+        probe.Step(halfMinute, 0, 0, 0, 0, 32UL << 20);
+        clock.Advance(halfMinute);
+        PerformanceMonitorSnapshot sample = hub.Snapshot();
+        AssertReadSample(sample, elapsedSeconds: 30, processBytes: 32 * MiB, processRate: 64 * MiB, unattributedRate: 64 * MiB);
+        AssertReadDiagnosis(sample, completeMinutes: 0, consecutiveHighMinutes: 0, diagnosed: false);
 
-        Assert.True(hub.Snapshot().HasSustainedUnattributedDiskRead);
+        probe.Step(halfMinute, 0, 0, 0, 0, 32UL << 20);
+        clock.Advance(halfMinute);
+        sample = hub.Snapshot();
+        AssertReadSample(sample, elapsedSeconds: 30, processBytes: 32 * MiB, processRate: 64 * MiB, unattributedRate: 64 * MiB);
+        AssertReadDiagnosis(sample, completeMinutes: 1, consecutiveHighMinutes: 1, diagnosed: true);
     }
 
     [Fact]
     public void UnattributedDiskReadWaitsForConfiguredConsecutiveMinutes()
     {
+        const long MiB = 1L << 20;
         IoManualClock clock = new(BaseUtc);
         FakePerformanceProbe probe = new(BaseUtc) { ProcessReadSource = ProcessDiskReadSource.LinuxReadBytes };
         using PerformanceMonitorHub hub = new(probe, clock,
             new PerformanceMonitorOptions { SampleIntervalMs = 60_000, UnattributedReadMinutes = 3 },
             activateGlobalCounters: false);
         using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+        CaptureBaseline(hub, clock, probe);
 
-        void HighMinute()
+        void CheckMinute(int completeMinutes, long processBytes, int consecutiveHighMinutes, bool diagnosed)
         {
-            probe.Step(TimeSpan.FromMinutes(1), 0, 0, 0, 0, 64UL << 20);
+            probe.Step(TimeSpan.FromMinutes(1), 0, 0, 0, 0, (ulong)processBytes);
             clock.Advance(TimeSpan.FromMinutes(1));
+            PerformanceMonitorSnapshot sample = hub.Snapshot();
+            AssertReadSample(sample, elapsedSeconds: 60, processBytes, processRate: processBytes, unattributedRate: processBytes);
+            AssertReadDiagnosis(sample, completeMinutes, consecutiveHighMinutes, diagnosed);
         }
 
-        HighMinute();
-        Assert.False(hub.Snapshot().HasSustainedUnattributedDiskRead);
-        HighMinute();
-        Assert.False(hub.Snapshot().HasSustainedUnattributedDiskRead);
-        HighMinute();
-        Assert.True(hub.Snapshot().HasSustainedUnattributedDiskRead);
+        CheckMinute(1, 64 * MiB, consecutiveHighMinutes: 1, diagnosed: false);
+        CheckMinute(2, 64 * MiB, consecutiveHighMinutes: 2, diagnosed: false);
+        CheckMinute(3, 64 * MiB - 1, consecutiveHighMinutes: 0, diagnosed: false);
+        CheckMinute(4, 64 * MiB, consecutiveHighMinutes: 1, diagnosed: false);
+        CheckMinute(5, 64 * MiB, consecutiveHighMinutes: 2, diagnosed: false);
+        CheckMinute(6, 64 * MiB, consecutiveHighMinutes: 3, diagnosed: true);
     }
 
     [Fact]
@@ -665,6 +743,47 @@ public sealed class PerformanceMonitorHubTests
         Assert.Equal("1\u00A0h\u00A005\u00A0min", PerformanceUnits.Duration(3900, en));
     }
 
+    private static void CaptureBaseline(PerformanceMonitorHub hub, IoManualClock clock, FakePerformanceProbe probe)
+    {
+        Assert.Equal(0, probe.CaptureCount);
+        clock.Advance(TimeSpan.Zero);
+        Assert.Equal(1, probe.CaptureCount);
+        PerformanceMonitorSnapshot sample = hub.Snapshot();
+        Assert.True(sample.HasBaseline);
+        Assert.False(sample.HasRates);
+        AssertReadDiagnosis(sample, completeMinutes: 0, consecutiveHighMinutes: 0, diagnosed: false);
+    }
+
+    private static void AssertReadSample(PerformanceMonitorSnapshot sample, double elapsedSeconds, long? processBytes,
+        double? processRate, double? unattributedRate)
+    {
+        Assert.True(sample.HasRates);
+        Assert.Equal(elapsedSeconds, sample.Latest.ElapsedSeconds);
+        ProcessDiskReadDelta? delta = processBytes is long bytes
+            ? new ProcessDiskReadDelta(ProcessDiskReadSource.LinuxReadBytes, bytes) : null;
+        Assert.Equal(delta, sample.Latest.RawProcessDiskRead);
+        Assert.Equal(processRate, sample.Latest.ProcessDiskReadBytesPerMinute);
+        Assert.Equal(unattributedRate, sample.Latest.UnattributedDiskReadBytesPerMinute);
+    }
+
+    private static void AssertReadDiagnosis(PerformanceMonitorSnapshot sample, int completeMinutes,
+        int consecutiveHighMinutes, bool diagnosed)
+    {
+        Assert.Equal(completeMinutes, sample.CompletedMinutesCount);
+        Assert.Equal(consecutiveHighMinutes, sample.ConsecutiveHighUnattributedReadMinutes);
+        Assert.Equal(diagnosed, sample.HasSustainedUnattributedDiskRead);
+    }
+
+    private static Dictionary<string, string> ReadTsvRow(string[] columns, string row)
+    {
+        string[] fields = row.Split('\t');
+        Assert.Equal(columns.Length, fields.Length);
+        return columns.Zip(fields).ToDictionary(field => field.First, field => field.Second, StringComparer.Ordinal);
+    }
+
+    private static void AssertTsvValues(Dictionary<string, string> row, params (string Column, string Value)[] expected) =>
+        Assert.Equal(expected, expected.Select(field => (field.Column, row[field.Column])));
+
     private sealed class FakePerformanceProbe(DateTimeOffset startUtc) : IPerformanceProbe
     {
         private TimeSpan _uptime = TimeSpan.FromSeconds(10);
@@ -680,7 +799,9 @@ public sealed class PerformanceMonitorHubTests
         internal Action? AfterCapture { get; set; }
         internal TimeSpan WallClockOffset { get; set; }
         internal ProcessDiskReadSource? ProcessReadSource { get; set; }
+        internal ProcessDiskReadCounter? ProcessLogicalRead { get; set; }
         internal MediaReadTotals? MediaReads { get; set; }
+        internal string? Phase { get; set; }
 
         internal void Step(TimeSpan delta, long cpuDeltaMs, long diskReadDelta, long diskWriteDelta, long recheckDelta,
             ulong processReadDelta = 0)
@@ -710,7 +831,9 @@ public sealed class PerformanceMonitorHubTests
                 Workers: new PluginWorkerResourceSample(2, 3, 96L << 20, 1_500, 4L << 20),
                 ProcessDiskRead: ProcessReadSource is { } source ? new ProcessDiskReadCounter(source, _processRead) : null)
             {
-                MediaReads = MediaReads
+                MediaReads = MediaReads,
+                ProcessLogicalRead = ProcessLogicalRead,
+                Phase = Phase
             };
             VerificationDiagnosticsSnapshot verification = new(
                 PendingScheduledVerifications: 12,

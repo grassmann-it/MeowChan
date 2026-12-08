@@ -57,6 +57,8 @@ internal sealed class PerformanceMonitorSnapshot
     internal long PeakRssBytes { get; init; }
     internal double PeakDiskReadBytesPerMinute { get; init; }
     internal double PeakRecheckBytesPerMinute { get; init; }
+    // The streak saturates at the configured number of minutes required for the diagnosis.
+    internal int ConsecutiveHighUnattributedReadMinutes { get; init; }
     internal bool HasSustainedUnattributedDiskRead { get; init; }
     internal bool HasSustainedWindowMaterialLoad { get; init; }
 }
@@ -312,6 +314,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 PeakRssBytes = _peakRssBytes,
                 PeakDiskReadBytesPerMinute = _peakDiskReadPerMin,
                 PeakRecheckBytesPerMinute = _peakRecheckPerMin,
+                ConsecutiveHighUnattributedReadMinutes = _highUnattributedMinutes,
                 HasSustainedUnattributedDiskRead = _highUnattributedMinutes >= _options.UnattributedReadMinutes,
                 HasSustainedWindowMaterialLoad = _windowMaterialLoad?.HasSustainedLoad == true
             };
