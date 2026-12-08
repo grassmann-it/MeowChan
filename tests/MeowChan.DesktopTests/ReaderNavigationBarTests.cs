@@ -349,6 +349,121 @@ public sealed class ReaderNavigationBarTests : IDisposable
     }
 
     [Fact]
+    public async Task PointerMovesUseSingleTunnelPhaseArmIdleTimerOnceAcrossFiveHundredEventsAndHideAfterLastMove()
+    {
+        string readerSource = Source("Desktop/Views/Archive/ArchivePage.Reader.cs");
+        Assert.Contains("ReaderContentSurface.AddHandler(PointerMovedEvent, OnReaderSurfacePointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);", readerSource);
+        Assert.DoesNotContain("OnReaderSurfacePointerMoved, RoutingStrategies.Tunnel | RoutingStrategies.Bubble", readerSource);
+
+        using ReaderArchiveTestFixture archive = new();
+        ArchivedThreadView thread = await archive.CaptureAsync(new ResourceId("offline", "reader", "2"), "Pointer perf fixture",
+            [new("1", 0, PostFieldPresence.All, Html: "First post"), new("2", 1, PostFieldPresence.All, Html: "Second post")]);
+        archive.Run(page =>
+        {
+            Window window = new() { Content = page, Width = 1100, Height = 750, Classes = { MotionPolicy.OffClass } };
+            try
+            {
+                window.Show();
+                ReaderArchiveTestFixture.Load(page, thread);
+                page.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(new Config { ReaderMediaSidebar = false }));
+                page.SetReaderScope([thread.Summary.Id]);
+                page.ReaderNavigationIdleDelayMs = ReaderNavigationLayout.IdleHideDelayMsMinimum;
+                page.ReaderNavigationMode = Config.ReaderNavigationModeAuto;
+
+                window.Content = page.DetachReader();
+                window.PlatformImpl!.Activated?.Invoke();
+                Settle();
+
+                WrapPanel navigation = Assert.Single(window.GetVisualDescendants().OfType<WrapPanel>(),
+                    control => AutomationProperties.GetAutomationId(control) == "ReaderNavigation");
+                Grid surface = Assert.Single(window.GetVisualDescendants().OfType<Grid>(),
+                    control => control.Name == "ReaderContentSurface");
+                Point surfaceOrigin = surface.TranslatePoint(default, window)!.Value;
+
+                // Start from an idle-hidden bar with the timer stopped.
+                page.ShowReaderNavigation();
+                BooruComponentDispatcher.WaitUntil(() => !navigation.IsHitTestVisible, "reader navigation to hide before pointer burst");
+                Assert.Equal(0, navigation.Opacity);
+
+                // Configure a generous delay so the 500-event burst stays in one activity phase.
+                page.ReaderNavigationIdleDelayMs = 2000;
+                int movesBefore = page.ReaderSurfacePointerMoveCount;
+                int startsBefore = page.ReaderNavigationIdleTimerStarts;
+
+                for (int i = 0; i < 500; i++)
+                    window.MouseMove(new Point(surfaceOrigin.X + 40 + (i % 150), surfaceOrigin.Y + 40 + (i / 150) * 10));
+
+                Assert.Equal(500, page.ReaderSurfacePointerMoveCount - movesBefore);
+                Assert.Equal(1, page.ReaderNavigationIdleTimerStarts - startsBefore);
+                Assert.True(navigation.IsVisible && navigation.IsHitTestVisible);
+                Assert.Equal(1, navigation.Opacity);
+
+                // Handled events still reach the single Tunnel handler via handledEventsToo: true.
+                EventHandler<PointerEventArgs> swallow = (_, e) => e.Handled = true;
+                window.AddHandler(InputElement.PointerMovedEvent, swallow, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+                try
+                {
+                    window.MouseMove(new Point(surfaceOrigin.X + 45, surfaceOrigin.Y + 45));
+                    Assert.Equal(501, page.ReaderSurfacePointerMoveCount - movesBefore);
+                    Assert.Equal(1, page.ReaderNavigationIdleTimerStarts - startsBefore);
+                }
+                finally { window.RemoveHandler(InputElement.PointerMovedEvent, swallow); }
+
+                // Changing the idle delay while the timer is active immediately reschedules it.
+                page.ReaderNavigationIdleDelayMs = ReaderNavigationLayout.IdleHideDelayMsMinimum;
+                Assert.Equal(2, page.ReaderNavigationIdleTimerStarts - startsBefore);
+                BooruComponentDispatcher.WaitUntil(() => !navigation.IsHitTestVisible, "shortened idle delay to hide reader navigation");
+                Assert.Equal(0, navigation.Opacity);
+
+                // An already-queued tick right after a fresh pointer reveal must not prematurely hide the bar.
+                window.MouseMove(new Point(surfaceOrigin.X + 55, surfaceOrigin.Y + 55));
+                Assert.True(navigation.IsVisible && navigation.IsHitTestVisible);
+                page.TickReaderNavigationIdle();
+                Assert.True(navigation.IsVisible && navigation.IsHitTestVisible);
+                Assert.Equal(1, navigation.Opacity);
+
+                // Deterministic clock check: idle expiry counts from the last pointer move, not the first,
+                // and a fresh move restores IsVisible + Opacity + IsHitTestVisible after collapse.
+                long now = 10_000;
+                page.UseManualReaderTicks(() => now);
+                page.ReaderNavigationIdleDelayMs = 1_000;
+                for (int i = 0; i < 500; i++)
+                {
+                    now = 10_000 + i * 2;
+                    page.NotifyReaderPointerMoved(new Point(60 + (i % 100), 60));
+                }
+                now = 11_000; // 1000 ms after first move, only 2 ms after last move (10_998).
+                page.TickReaderNavigationIdle();
+                Assert.True(navigation.IsHitTestVisible);
+                Assert.Equal(1, navigation.Opacity);
+
+                now = 11_996; // 998 ms after last move.
+                page.TickReaderNavigationIdle();
+                Assert.True(navigation.IsHitTestVisible);
+                Assert.Equal(1, navigation.Opacity);
+
+                now = 11_998; // Exactly 1000 ms after last move.
+                page.TickReaderNavigationIdle();
+                Assert.False(navigation.IsHitTestVisible);
+                Assert.Equal(0, navigation.Opacity);
+
+                navigation.IsVisible = false;
+                now = 12_500;
+                page.NotifyReaderPointerMoved(new Point(70, 70));
+                Assert.True(navigation.IsVisible && navigation.IsHitTestVisible);
+                Assert.Equal(1, navigation.Opacity);
+            }
+            finally { window.Close(); }
+
+            void Settle()
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+        }, hosted: true);
+    }
+
+    [Fact]
     public void TheFadeStyleStaysAndThe108DipCrossIsGone()
     {
         string styles = Source("Desktop/WorkspaceStyles.axaml");
