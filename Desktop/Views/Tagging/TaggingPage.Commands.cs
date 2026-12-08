@@ -19,7 +19,6 @@ using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 using MeowChan.Tags;
-using Ursa.Controls;
 
 namespace MeowChan;
 
@@ -38,8 +37,6 @@ public sealed partial class TaggingPage
     private bool _clearResetsDamagedQueue;
     private ContextMenuHost? _menuHost;
     private ListBoxItem? _spaceRow;
-    private ToggleButton? _trackedQueueMore;
-    private bool _updatingQueueMoreName;
 
     internal bool ClearQuestionOpen => _clearConfirm.IsVisible;
     internal Button ClearButton => _clear;
@@ -47,7 +44,7 @@ public sealed partial class TaggingPage
     internal Button ClearDoneButton => _clearDone;
     internal Button AddButton => _add;
     internal HelpButton HelpButton => _help;
-    internal ActionToolBar Actions => _actions;
+    internal StackPanel Actions => _actions;
 
     // The seams of the commands that leave the page (the shell wires them; a page without it has none and those entries are off).
     /// <summary>Opens the gallery over these entries (queue order) starting at the given index of the list.</summary>
@@ -75,37 +72,16 @@ public sealed partial class TaggingPage
         _clearDone.Command = new DelegateCommand(() => _ = ClearFinishedAsync(), () => CanChange && _queueWork.Queue.Done > 0);
         _clear.Command = new DelegateCommand(AskClear, () => !_queueWork.Ended && !_queueWork.Busy && !_queueWork.Loading && _queueWork.Loaded
             && (_queueWork.Queue.Count > 0 && _queueWork.Queue.CanWrite || _queueWork.LoadError != null));
-        _addAndHelp.Items.Add(_add);
-        _addAndHelp.Items.Add(_help);
-        foreach (Control item in new Control[] { _groupManage, _clearDone, _clear })
-            _actions.Items.Add(item);
-        _actions.UseOverflowSubmenu(_groupManage, () => Texts.T("tagging.page.group.manage"),
-            () => ComposeGroupManageMenu().ComposeItems(), TaggingCommands.GroupMenuIcon);
-        ToolBar.SetOverflowMode(_viewSwitch, OverflowMode.Never);
-        _listPresentation.Items.Add(_viewSwitch);
-        _listPresentation.Items.Add(_columnsButton);
-        _panelSlot.Children.Add(_panelToggle);
-        ActionToolBar.SetPanelSlot(_panelSlot, ToolBarPanelSlot.Right);
-        _listPresentation.Items.Add(_panelSlot);
+        InitializeHeaderControls();
         InitializePanel();
-
-        // Keep tab order local to the header across its wrapped lines.
-        KeyboardNavigation.SetTabNavigation(_header, KeyboardNavigationMode.Local);
-        Control[] stops = [_start, _add, _help, _stampButton, _group, _filter, _groupManage, _clearDone, _clear,
-            ListViewAction, GridViewAction, _columnsButton, _panelToggle];
-        for (int i = 0; i < stops.Length; i++) stops[i].TabIndex = 2 * i;
-        _actions.TemplateApplied += (_, _) =>
+        _header.KeyDown += (_, e) =>
         {
-            if (_actions.More is not { } more) return;
-            more.TabIndex = ListViewAction.TabIndex - 1;
-            AutomationProperties.SetAutomationId(more, "tagging.actions.more");
-            if (!ReferenceEquals(_trackedQueueMore, more))
-            {
-                if (_trackedQueueMore != null) _trackedQueueMore.PropertyChanged -= OnQueueMorePropertyChanged;
-                _trackedQueueMore = more;
-                more.PropertyChanged += OnQueueMorePropertyChanged;
-            }
-            RefreshQueueOverflowName();
+            if (e.Handled || e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None
+                || OpenSelectionMenu != null || OpenListMenu != null) return;
+            if (DismissStampByEscape() || TryDismissClearQuestion()) { e.Handled = true; return; }
+            if (SelectedCount == 0) return;
+            e.Handled = true;
+            ClearSelection();
         };
         // The error banner's "Retry" reads the queue file again (RetryLoadAsync is a no-op unless the page may reload now).
         AutomationProperties.SetAutomationId(_retryLoad, "tagging.retry");
@@ -123,17 +99,6 @@ public sealed partial class TaggingPage
         _list.DoubleTapped += OnRowGalleryDoubleTapped;
         _list.SelectionChanged += OnSelectionChanged;
         InstallMiddleClick(_list);
-    }
-
-    private void SetViewCompact(bool compact)
-    {
-        bool visible = !compact;
-        if (_viewSwitch.SetLabelsVisible(visible)) _listPresentation.InvalidateLabelWidths();
-        if (_columnsButton.Content is StackPanel { Children: [_, Control thumbnails] } && thumbnails.IsVisible != visible)
-        {
-            thumbnails.IsVisible = visible;
-            TaggingHeader.InvalidateGroupMeasure(thumbnails);
-        }
     }
 
     // A middle click opens the clicked entry's file with the default program.
@@ -336,27 +301,6 @@ public sealed partial class TaggingPage
         PopupToggle.Close(_emptyMore);
     }
 
-    private void OnQueueMorePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
-    {
-        if ((e.Property == AutomationProperties.NameProperty || e.Property == ToolTip.TipProperty) && !_updatingQueueMoreName)
-            RefreshQueueOverflowName();
-    }
-
-    private void RefreshQueueOverflowName()
-    {
-        if (_updatingQueueMoreName || _actions.More is not { } more) return;
-        int count = _actions.OverflowCount;
-        string scoped = Texts.T("tagging.page.title") + " · " + ActionToolBar.OverflowAccessibleName(count);
-        _updatingQueueMoreName = true;
-        try
-        {
-            ToolTip.SetTip(more, scoped);
-            AutomationProperties.SetName(more, scoped);
-            AutomationProperties.SetHelpText(more, scoped);
-        }
-        finally { _updatingQueueMoreName = false; }
-    }
-
     private TaggingCapabilities Capabilities => new(CanChange, StartTagging != null && CanChange, CanTag, _queueWork.StampNames.Count > 0,
         OpenGallery != null, ShowInThread != null, ShowInMedia != null, ShowInFolder != null, CopyPath != null, FindSimilar != null);
 
@@ -389,8 +333,8 @@ public sealed partial class TaggingPage
                 Shortcut("tagging.continue-here"), Shortcut("tagging.remove"),
                 Shortcut("tagging.move-up"), Shortcut("tagging.move-down"))).ToArray() };
         };
-        _actions.RefreshOverflowLabel();
-        RefreshQueueOverflowName();
+        foreach (Button button in new[] { _add, _clearDone, _clear }) PrepareHeaderLabel(button);
+        DescribeHeaderMore();
     }
 
     private static string Shortcut(string id) => CommandCatalog.ShortcutDisplay(id) ?? CommandCatalog.Label(id);
@@ -840,7 +784,7 @@ public sealed partial class TaggingPage
     /// <summary>Waits for one controller command, then shows the queue it committed (or kept) and the sentence it left.</summary>
     private async Task AfterAsync(Task<bool> command, TagQueueKey? select = null)
     {
-        bool hadFocus = ActiveList.IsKeyboardFocusWithin || _selectionBar.IsKeyboardFocusWithin;
+        bool hadFocus = ActiveList.IsKeyboardFocusWithin || _selectionBar.IsKeyboardFocusWithin || _selMore.IsFocused;
         UpdateActions();
         bool done = await command;
         if (_queueWork.Ended) return;

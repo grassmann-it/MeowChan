@@ -34,16 +34,15 @@ public sealed class InlineConfirmationFullscreenTests
         await BooruTestSupport.WaitAsync(() => window.TaggingPage is { IsBusy: false, Queue.Count: 1 }, "the tagging queue");
         TaggingPage page = window.TaggingPage!;
         await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-        ToggleButton more = Assert.IsAssignableFrom<ToggleButton>(page.Actions.More);
+        Button more = page.SelectionMoreButton;
         Assert.True(more.IsEffectivelyVisible);
-        more.IsChecked = true;
-        await BooruTestSupport.WaitAsync(() => page.Actions.OverflowHost is { } overflow
-            && FindButton(overflow, "tagging.clear") is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, "the clear action in More");
-        Button clear = FindButton(page.Actions.OverflowHost!, "tagging.clear")!;
-        Assert.True(clear.Command!.CanExecute(null));
-        ((IInvokeProvider)new ButtonAutomationPeer(clear)).Invoke();
+        page.ShowSelectionMenu();
+        ContextMenu menu = Assert.IsType<ContextMenu>(page.OpenSelectionMenu);
+        MenuItem clear = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "tagging.clear"));
+        Assert.True(clear.IsEffectivelyEnabled && clear.Command!.CanExecute(null));
+        ContextGestures.Click(clear);
         window.UpdateLayout();
-        Assert.False(more.IsChecked);
+        Assert.Null(page.OpenSelectionMenu);
         Assert.True(page.ClearQuestionOpen);
         Button cancel = Assert.IsAssignableFrom<Button>(FindButton(page, "tagging.clear-cancel"));
         await BooruTestSupport.WaitAsync(() => cancel.IsFocused, "focus on Cancel clear queue");

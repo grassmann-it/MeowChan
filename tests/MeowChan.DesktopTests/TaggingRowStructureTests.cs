@@ -52,9 +52,17 @@ public sealed class TaggingRowStructureTests
     public void ExactSectionAndRowOrderHasNoStandaloneProgressStatusSecondaryToolbarOrFooter() => WithPage(page =>
     {
         Grid root = Assert.IsType<Grid>(page.Content);
-        Assert.Equal(2, root.RowDefinitions.Count);
+        Assert.Equal(3, root.ColumnDefinitions.Count);
         Assert.Equal(2, root.Children.Count);
+        Grid column = Assert.IsType<Grid>(root.Children[0]);
+        Assert.Equal("TaggingListColumn", column.Name);
+        Assert.Equal(2, column.RowDefinitions.Count);
+        Assert.Equal("TaggingPanelHandle", root.Children[1].Name);
         StackPanel sections = Find<StackPanel>(page, "TaggingSections");
+        Assert.Same(sections, column.Children[0]);
+        Assert.Equal(0, Grid.GetRow(sections));
+        Assert.Equal(1, Grid.GetRow(column.Children[1]));
+        Assert.Equal(1, Grid.GetRow(column.Children[2]));
         Assert.Equal(new[] { "TaggingQueueControls", "TaggingError" }, sections.Children.Select(c => c.Name));
         StackPanel queue = Find<StackPanel>(page, "TaggingQueueControls");
         TaggingHeader header = page.Header;
@@ -64,34 +72,34 @@ public sealed class TaggingRowStructureTests
         Assert.Equal(new Control[] { header, feedback, confirmation }, queue.Children);
         Assert.Contains(page.ClearYesButton, ((ILogical)confirmation).GetLogicalDescendants());
         Assert.Equal(new Control[] { page.StatusText, Find<Button>(page, "TaggingStampUndo") }, feedback.Children);
-        Assert.Equal(new[] { "TaggingWalk", "TaggingAddAndHelp", "TaggingStamp", "TaggingResultFilters", "TaggingActions", "TaggingListPresentation" },
+        Assert.Equal(new[] { "TaggingWalk", "TaggingAddAndHelp", "TaggingStamp", "TaggingResultFilters", "TaggingActions", "TaggingSelectionBar", "TaggingListPresentation", "TaggingSelectionMore" },
             header.Children.Select(c => c.Name));
-        Assert.Same(page.Actions, header.Children[^2]);
-        Grid walk = Assert.IsType<Grid>(header.Children[0]);
+        Assert.Same(page.Actions, header.Children[(int)TaggingHeaderGroup.Queue]);
+        TaggingHeaderPair walk = Assert.IsType<TaggingHeaderPair>(header.Children[0]);
         Assert.Equal(new[] { "TaggingStart", "TaggingProgress" }, walk.Children.Select(c => c.Name));
         Assert.Equal(new[] { "TaggingProgressText", "TaggingProgressBar" }, Find<DockPanel>(page, "TaggingProgress").Children.Select(c => c.Name));
         Assert.Contains(page.ProgressText, ((ILogical)header).GetLogicalDescendants());
-        ActionToolBar quickActions = Assert.IsType<ActionToolBar>(header.Children[1]);
-        Assert.Equal(new Control[] { page.AddButton, page.HelpButton }, quickActions.Items.Cast<Control>());
-        Assert.Equal(new Control[] { page.GroupManageButton, page.ClearDoneButton, page.ClearButton }, page.Actions.Items.Cast<Control>());
+        StackPanel quickActions = Assert.IsType<StackPanel>(header.Children[1]);
+        Assert.Equal(new Control[] { page.AddButton, page.HelpButton }, quickActions.Children);
+        Assert.Equal(new Control[] { page.GroupManageButton, page.ClearDoneButton, page.ClearButton }, page.Actions.Children);
         Assert.DoesNotContain(((ILogical)header).GetLogicalDescendants().OfType<Control>(), control => control.Name == "TaggingResultCount");
         Assert.DoesNotContain(((ILogical)page).GetLogicalDescendants().OfType<Control>(), c => c.Name is "TaggingKeysHint" or "TaggingBrowseHint" or "TaggingSecondaryToolbar");
-        Grid listArea = Find<Grid>(page, "TaggingListArea");
-        Assert.Equal(new[] { "TaggingSelectionBar", "TaggingListSurface" }, listArea.Children.Select(c => c.Name));
-        Assert.Equal(new[] { 0, 1 }, listArea.Children.Select(Grid.GetRow));
-        Grid filters = Find<Grid>(page, "TaggingResultFilters");
+        Panel listArea = Find<Panel>(page, "TaggingListArea");
+        Assert.Equal("TaggingListSurface", Assert.Single(listArea.Children).Name);
+        Assert.Same(page.SelectionBar, header.Children[(int)TaggingHeaderGroup.Selection]);
+        Assert.Same(page.SelectionMoreButton, header.Children[(int)TaggingHeaderGroup.More]);
+        TaggingHeaderPair filters = Find<TaggingHeaderPair>(page, "TaggingResultFilters");
         Assert.Equal(new Control[] { page.GroupBox, page.FilterBox }, filters.Children);
-        Assert.Equal(8, filters.ColumnSpacing);
+        Assert.Equal(8, filters.Gap);
         Assert.Equal(OverflowMode.Always, ToolBar.GetOverflowMode(page.GroupManageButton));
         Assert.True(page.GroupManageButton.GetValue(ActionToolBar.PreferOverflowProperty));
-        ActionToolBar presentation = Find<ActionToolBar>(page, "TaggingListPresentation");
-        var slot = Assert.IsType<SidebarToggleGroup>(presentation.Items[^1]);
-        Assert.Equal(new Control[] { page.ViewSwitch, page.ColumnsButton, slot }, presentation.Items.Cast<Control>());
-        Assert.Equal(ToolBarPanelSlot.Right, ActionToolBar.GetPanelSlot(slot));
+        StackPanel presentation = Find<StackPanel>(page, "TaggingListPresentation");
+        var slot = Assert.IsType<SidebarToggleGroup>(presentation.Children[^1]);
+        Assert.Equal(new Control[] { page.ViewSwitch, page.ColumnsButton, slot }, presentation.Children);
         Assert.Same(page.PanelToggle, Assert.Single(slot.Children));
         page.ReadPanelLayout = () => MediaPageLayout.Standard with { PanelSide = MediaPanelSide.Left };
         page.ApplyPanelLayout();
-        Assert.Same(slot, presentation.Items[^1]);
+        Assert.Same(slot, presentation.Children[^1]);
         Assert.Same(page.PanelToggle, Assert.Single(slot.Children));
     });
 
@@ -218,133 +226,92 @@ public sealed class TaggingRowStructureTests
         finally { root.Child = null; }
     });
 
-    [Fact]
-    public void IdenticalGroupsWrapAccordingToTheirOwnMeasuredSizesNotAWindowBreakpoint() => BooruComponentDispatcher.Run(() =>
+    private static TaggingHeaderMetrics HeaderMetrics(bool selected = false) => new(204, 48, 8, true,
+        new(76, 114), new(64, 118), 0, new(240, 312), new(105, 193), 132, 32,
+        [new(new(46, 135), ToolbarItemLabel.Default, false, false, 15, Core: true),
+            new(new(32, 132), ToolbarItemLabel.Default, false, false, 20),
+            new(new(32, 136), ToolbarItemLabel.Default, false, false, 30)],
+        [new(new(46, 126), ToolbarItemLabel.Default, false, false, 0),
+            new(new(32, 130), ToolbarItemLabel.Default, false, false, 1)], selected, selected);
+
+    [Theory]
+    [InlineData(1896, "A", 1)]
+    [InlineData(1530, "A", 1)]
+    [InlineData(1250, "A", 1)]
+    [InlineData(1210, "A", 1)]
+    [InlineData(890, "B", 2)]
+    [InlineData(926, "B", 2)]
+    [InlineData(776, "B", 2)]
+    [InlineData(616, "C", 2)]
+    public void HeaderUsesTheListColumnWidthAndKeepsTheEndGroupOnTop(double width, string kind, int rows)
     {
-        TaggingControlRow row = new();
-        Border first = new() { Width = 240, Height = 32 };
-        Border second = new() { Width = 180, Height = 32 };
-        Border presentation = new() { Width = 160, Height = 32 };
-        row.Children.Add(first); row.Children.Add(second); row.Children.Add(presentation);
-        Layout(row, 620);
-        Assert.Equal(0, presentation.Bounds.Y);
-        Assert.Equal(612, presentation.Bounds.Right);
-        row.TrailingChild = presentation;
-        Layout(row, 620);
-        Assert.Equal(620, presentation.Bounds.Right);
-        Layout(row, 600);
-        Assert.Equal(40, presentation.Bounds.Y); // sum = 612: wrap, even far below the old 1100 threshold.
-        first.Width = 280;
-        Layout(row, 640);
-        Assert.Equal(40, presentation.Bounds.Y); // same controls, same viewport, different content size.
-        first.Width = 200;
-        Layout(row, 640);
-        Assert.Equal(0, presentation.Bounds.Y);
-        Layout(row, 580);
-        Assert.Equal(0, presentation.Bounds.Y); // measured total is now 572.
-        Assert.Equal(new Control[] { first, second, presentation }, row.Children);
-    });
-
-    [Fact]
-    public void HeaderKeepsTheViewControlsRightAndRestoresLabelsWithEightDipToSpare() => BooruComponentDispatcher.Run(() =>
-    {
-        Border walk = new() { MinWidth = 330, Height = 32 };
-        Border actions = new() { Width = 120, Height = 32 };
-        Border stamp = new() { Height = 32 };
-        Border filters = new() { Width = 240, MinWidth = 240, Height = 32 };
-        Border more = new() { Width = 32, Height = 32 };
-        Border views = new() { Height = 32 };
-        TaggingHeader header = new(walk, actions, stamp, filters, more, views,
-            compact => stamp.Width = compact ? 100 : 130, compact => views.Width = compact ? 80 : 180, _ => { });
-
-        Layout(header, 652);
-        Assert.Equal(180, views.Bounds.Width);
-        Assert.Equal(652, views.Bounds.Right);
-        Assert.Equal(40, views.Bounds.Top);
-        Assert.Equal(330, walk.Bounds.Width);
-        Assert.Equal(346, actions.Bounds.Left);
-
-        Layout(header, 629);
-        Assert.Equal(80, views.Bounds.Width);
-        Assert.Equal(130, stamp.Bounds.Width);
-        Layout(header, 637);
-        Assert.Equal(80, views.Bounds.Width);
-        Layout(header, 638);
-        Assert.Equal(180, views.Bounds.Width);
-
-        walk.MinWidth = 548;
-        Layout(header, 648);
-        Assert.Equal(40, actions.Bounds.Top);
-        Assert.Equal(actions.Bounds.Top, stamp.Bounds.Top);
-        Assert.Equal(actions.Bounds.Top, views.Bounds.Top);
-        Assert.Equal(648, views.Bounds.Right);
-
-        walk.MinWidth = 330;
-        Layout(header, 416);
-        Assert.Equal(100, stamp.Bounds.Width);
-        Assert.Equal(40, actions.Bounds.Top);
-        Assert.Equal(40, stamp.Bounds.Top);
-        Assert.Equal(80, filters.Bounds.Top);
-        Assert.Equal(filters.Bounds.Top, views.Bounds.Top);
-        Assert.Equal(416, views.Bounds.Right);
-        Assert.True(more.Bounds.Right + TaggingHeader.GroupSpacing <= views.Bounds.Left);
-        Assert.Equal(new Control[] { walk, actions, stamp, filters, more, views }, header.Children);
-    });
-
-    [Fact]
-    public void TheResumeLabelYieldsBeforeAddAndHelpLeaveTheFirstLine() => BooruComponentDispatcher.Run(() =>
-    {
-        Border walk = new() { Height = 32 };
-        Border actions = new() { Width = 150, Height = 32 };
-        Border stamp = new() { Width = 130, Height = 32 };
-        Border filters = new() { Width = 240, MinWidth = 240, Height = 32 };
-        Border more = new() { Width = 32, Height = 32 };
-        Border views = new() { Width = 125, Height = 32 };
-        TaggingHeader header = new(walk, actions, stamp, filters, more, views,
-            _ => { }, _ => { }, excess => walk.MinWidth = Math.Max(400, 630 - excess));
-
-        Layout(header, 736);
-        Assert.Equal(570, walk.Bounds.Width);
-        Assert.Equal(0, actions.Bounds.Top);
-        Assert.Equal(40, stamp.Bounds.Top);
-        Assert.Equal(40, views.Bounds.Top);
-
-        Layout(header, 520);
-        Assert.Equal(520, walk.Bounds.Width);
-        Assert.Equal(40, actions.Bounds.Top);
-    });
-
-    [Fact]
-    public void WrapHysteresisPreventsOnePixelResizeFlickerWithoutReparentingOrOverlap() => BooruComponentDispatcher.Run(() =>
-    {
-        TaggingControlRow row = new();
-        Border first = new() { Width = 300, Height = 32 };
-        Border second = new() { Width = 200, Height = 32 };
-        row.Children.Add(first); row.Children.Add(second);
-        Layout(row, 600);
-        Assert.Equal(0, second.Bounds.Y);
-        Layout(row, 515);
-        Assert.Equal(40, second.Bounds.Y);
-        foreach (double width in new double[] { 516, 517, 515, 531, 516, 531 })
+        TaggingHeaderMetrics metrics = HeaderMetrics();
+        TaggingHeaderPlan plan = TaggingHeaderPlan.Resolve(metrics, width, null);
+        Assert.Equal(kind, plan.Kind.ToString());
+        Assert.Equal(rows, plan.Placements.Select(slot => slot.Row).Distinct().Count());
+        Assert.InRange(plan.Track, 120, 360);
+        var end = Slot(plan, TaggingHeaderGroup.End);
+        Assert.Equal(0, end.Row);
+        Assert.Equal(width, end.Left + end.Width);
+        if (width == 1896)
         {
-            Layout(row, width);
-            Assert.Equal(40, second.Bounds.Y);
-            Assert.Same(row, second.Parent);
+            Assert.Equal(360, plan.Track);
+            Assert.Equal(7, plan.QueueLabels);
+            Assert.Equal(0, plan.QueueMenu);
         }
-        Layout(row, 532); // measured 516 + a 16-dip group-gap of hysteresis.
-        Assert.Equal(0, second.Bounds.Y);
-        foreach (double width in new double[] { 531, 517, 516 })
-        {
-            Layout(row, width);
-            Assert.Equal(0, second.Bounds.Y);
-            Assert.True(first.Bounds.Right + row.GroupSpacing <= second.Bounds.Left);
-        }
-    });
-
-    private static void Layout(Panel row, double width)
-    {
-        row.InvalidateMeasure();
-        row.Measure(new Size(width, double.PositiveInfinity));
-        row.Arrange(new Rect(0, 0, width, row.DesiredSize.Height));
+        TaggingHeaderPlan selection = TaggingHeaderPlan.Resolve(HeaderMetrics(selected: true), width, plan);
+        Assert.Equal(kind, selection.Kind.ToString());
+        Assert.Equal(2, selection.Placements.Select(slot => slot.Row).Distinct().Count());
+        Assert.Equal(Slot(plan, TaggingHeaderGroup.Filters), Slot(selection, TaggingHeaderGroup.Filters));
+        Assert.Equal(1, Slot(selection, TaggingHeaderGroup.Selection).Row);
+        Assert.Equal(1, Slot(selection, TaggingHeaderGroup.More).Row);
+        Assert.Equal(0, selection.QueueInline & selection.QueueMenu);
+        Assert.Equal(7, selection.QueueInline | selection.QueueMenu);
     }
+
+    [Fact]
+    public void HeaderRestoresLabelsAndRowsWithHysteresisAndWrapsIntactGroupsAtTheFloor()
+    {
+        TaggingHeaderMetrics metrics = HeaderMetrics();
+        TaggingHeaderPlan compact = TaggingHeaderPlan.Resolve(metrics, 700, null);
+        Assert.Equal(TaggingHeaderKind.B, compact.Kind);
+        Assert.False(compact.ViewLabels);
+        const double labelledEndFits = 204 + 48 + 8 + 120 + 114 + 118 + 193 + 48;
+        TaggingHeaderPlan near = TaggingHeaderPlan.Resolve(metrics, labelledEndFits + 15, compact);
+        Assert.False(near.ViewLabels);
+        Assert.True(TaggingHeaderPlan.Resolve(metrics, labelledEndFits + 16, near).ViewLabels);
+        const double singleRowFits = 204 + 48 + 8 + 120 + 114 + 118 + 240 + 105 + 32 + 80;
+        Assert.Equal(TaggingHeaderKind.B, TaggingHeaderPlan.Resolve(metrics, singleRowFits + 7, near).Kind);
+        Assert.Equal(TaggingHeaderKind.A, TaggingHeaderPlan.Resolve(metrics, singleRowFits + 8, near).Kind);
+        foreach (double width in new[] { 440d, 220d })
+        {
+            TaggingHeaderPlan wrapped = TaggingHeaderPlan.Resolve(metrics, width, near);
+            Assert.Equal(TaggingHeaderKind.Wrapped, wrapped.Kind);
+            Assert.Equal(64, wrapped.Track);
+            Assert.Equal(0, Slot(wrapped, TaggingHeaderGroup.End).Row);
+            Assert.All(wrapped.Placements, slot => Assert.InRange(slot.Left + slot.Width, 0, width));
+        }
+    }
+
+    [Theory]
+    [InlineData(1069, 0, 0)]
+    [InlineData(1123, 1, 0)]
+    [InlineData(1212, 1, 1)]
+    [InlineData(1252, 3, 1)]
+    [InlineData(1260, 7, 1)]
+    [InlineData(1360, 7, 3)]
+    [InlineData(1456, 7, 7)]
+    public void TheQueueRestoresManageGroupsBeforeTheOtherActionsAndLabels(double width, int inline, int labels)
+    {
+        TaggingHeaderMetrics metrics = HeaderMetrics();
+        metrics.Queue[2] = metrics.Queue[2] with { Widths = new(40, 136) };
+        TaggingHeaderPlan plan = TaggingHeaderPlan.Resolve(metrics, width, null);
+        Assert.Equal(TaggingHeaderKind.A, plan.Kind);
+        Assert.Equal(inline, plan.QueueInline);
+        Assert.Equal(labels, plan.QueueLabels);
+        Assert.Equal(7 & ~inline, plan.QueueMenu);
+    }
+
+    private static TaggingHeaderPlan.TaggingHeaderPlacement Slot(TaggingHeaderPlan plan, TaggingHeaderGroup group) =>
+        Assert.Single(plan.Placements, slot => slot.Group == group);
 }

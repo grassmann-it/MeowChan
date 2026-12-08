@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Threading;
@@ -37,7 +39,6 @@ public sealed partial class TaggingPage
         WorkViewElement.SetId(_groupManage, "tagging.toolbar.groups");
         WorkViewElement.SetId(_clearDone, "tagging.toolbar.clear-done");
         WorkViewElement.SetId(_clear, "tagging.toolbar.clear");
-        _actions.UseLabelPlan(WorkViewPolicy.TaggingToolbarLabels);
         ToolbarCustomization.Changed += OnToolbarCustomizationChanged;
     }
 
@@ -59,25 +60,24 @@ public sealed partial class TaggingPage
     private void RefreshWorkView()
     {
         if (_queueWork.Ended) return;
-        WorkViewPresenter.ApplyToolBar(_addAndHelp, _workView);
-        if (WorkViewPresenter.ApplyToolBar(_actions, _workView))
+        Button[] queue = QueueActions;
+        foreach (Button action in queue) WorkViewPresenter.ApplyToolBarItem(action, _workView);
+        string?[] ids = queue.Select(WorkViewElement.GetId).ToArray();
+        var order = ToolbarCustomization.ArrangeOrder(ids.Select(id => (id, 0)).ToArray(),
+            ToolbarCustomization.Current.For(_actions.Name!).Order);
+        for (int i = 0; i < order.Count; i++)
         {
-            int index = _filter.TabIndex;
-            foreach (Control action in _actions.Items)
-            {
-                index += 2;
-                action.TabIndex = index;
-            }
+            int item = Array.IndexOf(ids, order[i]);
+            if (item < 0) continue;
+            int current = _actions.Children.IndexOf(queue[item]);
+            if (current != i) _actions.Children.Move(current, i);
         }
-        WorkViewPresenter.ApplyToolBar(_listPresentation, _workView);
-        _actions.RefreshOverflowLabel();
-        RefreshQueueOverflowName();
-        WorkViewGate.Apply(_selectionBar, _workView, stateVisible: SelectedCount > 0);
         WorkViewGate.Apply(_progress, _workView, stateVisible: _queueWork.Queue.Count > 0);
         WorkViewGate.Apply(_error, _workView, stateVisible: !string.IsNullOrEmpty(_errorText.Text));
         WorkViewGate.Apply(_clearConfirm, _workView, stateVisible: _clearConfirm.IsVisible);
         WorkViewGate.Apply(_stampButton, _workView);
         UpdateStampPinState();
         UpdateSelectionBar();
+        _header.InvalidateMeasure();
     }
 }

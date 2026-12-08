@@ -398,7 +398,7 @@ public sealed class PageHeaderContractTests
     [InlineData(800, true)]
     [InlineData(760, true)]
     [InlineData(640, true)]
-    public void TaggingStartsWithThePrimaryActionAndCompactProgressAndWrapsWhenNarrow(double width, bool wraps) =>
+    public void TaggingStartsWithThePrimaryActionAndKeepsTheEndGroupOnTheFirstLine(double width, bool wraps) =>
         WithTaggingPage(width, async (host, page, window) =>
         {
             TagQueueItem reviewed = Item(1), pending = Item(2);
@@ -419,7 +419,7 @@ public sealed class PageHeaderContractTests
             Assert.DoesNotContain(page.GetVisualDescendants().OfType<Control>(), child => child.Name == "TaggingTitle");
             TaggingHeader header = page.Header;
             BoundsWithin(header, page);
-            Grid walk = Assert.IsType<Grid>(header.Children[0]);
+            TaggingHeaderPair walk = Assert.IsType<TaggingHeaderPair>(header.Children[0]);
             Assert.Equal(new[] { "TaggingStart", "TaggingProgress" }, walk.Children.Select(child => child.Name));
             Assert.Same(page.StartButton, walk.Children[0]);
             string startText = Texts.T("tagging.page.continue", 2);
@@ -430,24 +430,24 @@ public sealed class PageHeaderContractTests
             AssertTextFits(startLabel, BoundsWithin(startLabel, page.StartButton));
             Assert.InRange(startBounds.Left, 0, 0.5);
             Assert.True(startBounds.Right <= progressBounds.Left + 0.5);
-            Assert.InRange(progressBounds.Width, TaggingHeaderSettings.ProgressWidth - 1, TaggingHeaderSettings.ProgressWidth + 1);
 
             ProgressBar track = Assert.Single(progress.Children.OfType<ProgressBar>(),
                 control => AutomationProperties.GetAutomationId(control) == "TaggingProgressBar");
             Assert.Equal(50d, track.Value);
             Assert.Equal("1/2", page.ProgressText.Text);
             Rect trackBounds = BoundsWithin(track, progress), countBounds = BoundsWithin(page.ProgressText, progress);
-            Assert.True(trackBounds.Width >= TaggingHeaderSettings.ProgressMinWidth - 1 && trackBounds.Right <= countBounds.Left + 0.5);
+            Assert.InRange(trackBounds.Width, TaggingHeaderSettings.ProgressTrackMin - 1, TaggingHeaderSettings.ProgressTrackMax + 1);
+            Assert.InRange(countBounds.Left - trackBounds.Right, 3, 5);
             AssertTextFits(page.ProgressText, countBounds);
 
             Control presentation = Assert.Single(header.Children, group => group.Name == "TaggingListPresentation");
             Rect last = BoundsWithin(presentation, header);
-            Assert.Equal(wraps, last.Top >= walk.Bounds.Bottom - 0.5);
+            Assert.InRange(Math.Abs(last.Center.Y - startBounds.Center.Y), 0, 1);
+            Assert.Equal(wraps, page.GroupBox.TranslatePoint(default, header)!.Value.Y >= walk.Bounds.Bottom - 1);
             Assert.InRange(BoundsWithin(page.PanelToggle, header).Right, header.Bounds.Width - 1, header.Bounds.Width + 1);
-            Rect[] groups = header.Children.Select(group => BoundsWithin(group, header)).ToArray();
-            foreach ((Rect before, Rect after) in groups.Zip(groups.Skip(1)))
-                Assert.True(after.Top >= before.Bottom - 0.5 || (after.Bottom > before.Top && after.Left >= before.Right - 0.5),
-                    $"Tagging groups overlap or are out of order at {width} DIP: {before}, {after}.");
+            Rect[] groups = header.Children.Where(group => group.IsEffectivelyVisible).Select(group => BoundsWithin(group, header)).ToArray();
+            for (int i = 0; i < groups.Length; i++)
+                Assert.All(groups.Skip(i + 1), after => Assert.False(after.Intersects(groups[i]), $"Tagging groups overlap at {width} DIP: {groups[i]}, {after}."));
 
             TagQueueItem Item(int number) => new(new ResourceId("4chan", "g", "123"), host.ProfileDirectory,
                 "asset-" + number, number.ToString("x64"), 100, "media-" + number, "original", "1",
@@ -484,6 +484,7 @@ public sealed class PageHeaderContractTests
         await host.StartAsync();
         Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
         using TaggingPage page = new(host) { StartTagging = _ => Task.CompletedTask };
+        page.RestorePanelEnabled(false);
         Window window = new() { Width = width, Height = 640, Content = page };
         try
         {

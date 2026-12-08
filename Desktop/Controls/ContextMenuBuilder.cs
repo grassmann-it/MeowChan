@@ -119,6 +119,15 @@ internal sealed class ContextMenuBuilder
     internal ContextMenuBuilder GroupHeading(string id, string text) =>
         Add(new(ContextMenuEntryKind.GroupHeading, id, text, null, null, false, false, null, null, false));
 
+    internal void Include(ContextMenuModel model)
+    {
+        for (int i = 0; i < model.Sections.Count; i++)
+        {
+            if (i > 0) Section();
+            foreach (ContextMenuEntry entry in model.Sections[i]) Add(entry);
+        }
+    }
+
     private ContextMenuBuilder Add(ContextMenuEntry entry)
     {
         if (!_ids.Add(entry.Id)) throw new ArgumentException("The context menu already has an entry \"" + entry.Id + "\".", nameof(entry));

@@ -191,11 +191,11 @@ internal static class TaggingPageChecks
             Require(!tagging.SelectionBar.IsVisible, "The selection bar shows without a selection.");
             tagging.List.SelectedItems.Add(tagging.Rows[0]);
             await SettleAsync(window);
-            Require(tagging.SelectionBar.IsVisible && tagging.SelectionText.Text == "1 selected" && (string?)tagging.SelectionTagButton.Content == "Edit tags…"
+            Require(tagging.SelectionBar.IsVisible && tagging.SelectionText.Text == "1 selected" && tagging.SelectionTagButton.Content is IconLabel { Text: "Edit tags…" }
                 && tagging.SelectionTagButton.IsEnabled, "Selection bar for one entry: '" + tagging.SelectionText.Text + "' / " + tagging.SelectionTagButton.Content);
             tagging.List.SelectedItems.Add(tagging.Rows[1]);
             await SettleAsync(window);
-            Require(tagging.SelectionText.Text == "2 selected" && (string?)tagging.SelectionTagButton.Content == "Tag together…",
+            Require(tagging.SelectionText.Text == "2 selected" && tagging.SelectionTagButton.Content is IconLabel { Text: "Tag together…" },
                 "Selection bar for two entries: '" + tagging.SelectionText.Text + "' / " + tagging.SelectionTagButton.Content);
             var selectionMenu = tagging.SelectionMenuModel() ?? throw new InvalidOperationException("No actions menu for a selection.");
             Require(selectionMenu.Entries.Select(entry => entry.Id).SequenceEqual(new[]
@@ -473,11 +473,14 @@ internal static class TaggingPageChecks
         double originalMaxWidth = tagging.MaxWidth;
         TaggingViewMode mode = tagging.ViewMode;
         QuickTagStamp? originalStamp = tagging.Stamp;
+        bool originalPanelEnabled = tagging.PanelToggle.IsChecked == true;
+        Func<MediaPageLayout>? originalPanelLayout = tagging.ReadPanelLayout;
         ProgressBar bar = ProgressTrack(tagging);
         Exception? checkFailure = null;
         try
         {
             tagging.Stamp = null;
+            tagging.RestorePanelEnabled(false);
             await ResizeAsync(window, 1280);
             Program.CaptureWindow(window, "smoke-tagging-page-1280-de.png");
             CheckHeaderGeometry(tagging, 1, "1280 DIP");
@@ -488,12 +491,31 @@ internal static class TaggingPageChecks
             Program.CaptureWindow(window, "smoke-tagging-page-1920-de.png");
             CheckHeaderGeometry(tagging, 1, "1920 DIP");
             CheckViewActions(tagging);
-            Require(Math.Abs(bar.Bounds.Width - trackAt1280) <= 1, "The progress track grew with the window.");
-            Require(InlineQueueActions(tagging).Count() == 3 && tagging.Actions.More is { IsEffectivelyVisible: false },
+            Require(Math.Abs(bar.Bounds.Width - 360) <= 1 && bar.Bounds.Width > trackAt1280 + 1,
+                "The progress track did not grow to 360 DIP at 1920.");
+            Require(InlineQueueActions(tagging).Count() == 3 && !tagging.SelectionMoreButton.IsEffectivelyVisible,
                 "The wide header still puts queue actions in More.");
-            Require(InlineQueueActions(tagging).All(button => !button.Classes.Contains("bar-label-compact")),
+            Require(InlineQueueActions(tagging).All(button => button.Content is IconLabel { ShowLabel: true }),
                 "The wide header lost a queue action label.");
 
+            int dockWidth = 360;
+            tagging.ReadPanelLayout = () => MediaPageLayout.Standard with { PanelWidth = dockWidth, PanelSide = MediaPanelSide.Right };
+            tagging.RestorePanelEnabled(true);
+            foreach ((int width, int panelWidth, int lines) in new[] { (1920, 360, 1), (1920, 640, 1), (1600, 360, 1), (1280, 360, 2), (1280, 640, 2) })
+            {
+                dockWidth = panelWidth;
+                tagging.ApplyPanelLayout();
+                await ResizeAsync(window, width);
+                CheckHeaderGeometry(tagging, lines, $"{width} DIP, panel {panelWidth} DIP");
+                Require(tagging.IsPanelShown && Math.Abs(tagging.PanelForTests!.TranslatePoint(default, tagging)!.Value.Y) <= .5,
+                    "The sidebar does not start at the top of Tagging.");
+                Point alignment = tagging.PanelForTests!.HeaderRow.TranslatePoint(new Point(0, WorkspaceMetrics.InputHeight / 2), tagging.PanelToggle)!.Value;
+                Require(Math.Abs(alignment.Y - tagging.PanelToggle.Bounds.Height / 2) <= .5, "The sidebar and toolbar controls do not align.");
+            }
+            await ResizeAsync(window, 950);
+            CheckHeaderGeometry(tagging, 2, "950 DIP, panel automatically collapsed");
+            Require(!tagging.IsPanelShown && bar.Bounds.Width >= 119, "950 DIP lost space for the progress track.");
+            tagging.RestorePanelEnabled(false);
             tagging.Stamp = originalStamp;
             await ResizeAsync(window, 1280);
             CheckHeaderGeometry(tagging, 1, "before resize");
@@ -504,7 +526,8 @@ internal static class TaggingPageChecks
             await ResizeAsync(window, 800);
             CheckHeaderGeometry(tagging, 2, "800 DIP, stamp open");
             double tableShift = tagging.ColumnHeader.TranslatePoint(default, tagging)!.Value.Y - tableTop;
-            Require(Math.Abs(tableShift - 40) <= 1, "The table did not move by one 32-DIP control row plus its 8-DIP gap.");
+            Require(Math.Abs(tableShift - WorkspaceMetrics.InputHeight - TaggingHeader.LineSpacing) <= 1,
+                "The table did not move by one control row plus its gap.");
             await ResizeAsync(window, 1280);
             CheckHeaderGeometry(tagging, 1, "back at 1280 DIP");
             Require(tagging.StampOpen && tagging.StampInput.IsFocused && tagging.StampInput.Text == "resize draft",
@@ -519,8 +542,8 @@ internal static class TaggingPageChecks
             CheckViewActions(tagging);
             CheckHeaderGeometry(tagging, null, "440 DIP page");
             Require(tagging.ViewMode == mode && Config.LoadConfig().TaggingPageView == mode.ToString(), "Resizing changed the saved view.");
-            Require(tagging.StampButton.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "TaggingStampSummary").Text
-                == Texts.T("tagging.page.stamp.summary", tagging.StampChips.Children.Count), "The narrow stamp did not switch to a count.");
+            Require(tagging.StampButton.GetVisualDescendants().OfType<TextBlock>().Any(text => text.IsEffectivelyVisible
+                && text.Text == tagging.StampChips.Children.Count.ToString("N0", Texts.Culture)), "The narrow stamp did not switch to a count.");
             tagging.Filter = TaggingQueueFilter.Skipped;
             await SettleAsync(window);
             Require(tagging.Rows.Count == 0 && Equals(ToolTip.GetTip(tagging.FilterBox), TaggingQueueView.FilterText(tagging.Filter)),
@@ -537,6 +560,8 @@ internal static class TaggingPageChecks
             await SmokeCleanup.RunAsync(checkFailure, async () =>
             {
                 tagging.Stamp = originalStamp;
+                tagging.ReadPanelLayout = originalPanelLayout;
+                tagging.RestorePanelEnabled(originalPanelEnabled);
                 tagging.Filter = TaggingQueueFilter.All;
                 tagging.MaxWidth = originalMaxWidth;
                 await ResizeAsync(window, originalWidth);
@@ -556,23 +581,29 @@ internal static class TaggingPageChecks
         tagging.Header.GetVisualDescendants().OfType<ProgressBar>().Single(control => control.Name == "TaggingProgressBar");
 
     private static IEnumerable<Button> InlineQueueActions(TaggingPage tagging) =>
-        tagging.Actions.DirectHost!.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible);
+        tagging.Actions.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible);
 
     private static void CheckHeaderGeometry(TaggingPage tagging, int? expectedLines, string stage)
     {
         TaggingHeader header = tagging.Header;
         Control[] groups = header.Children.Where(child => child.IsEffectivelyVisible).ToArray();
-        double lineCenter = double.NegativeInfinity;
+        Control[] stops = [tagging.StartButton, tagging.ProgressText, tagging.AddButton, tagging.HelpButton, tagging.StampButton,
+            tagging.GroupBox, tagging.FilterBox, .. InlineQueueActions(tagging), tagging.ViewSwitch, tagging.ColumnsButton,
+            tagging.PanelToggle, tagging.SelectionTagButton, tagging.SelectionDoneButton, tagging.SelectionStampButton,
+            tagging.SelectionText, tagging.SelectionClearButton, tagging.SelectionMoreButton];
+        Rect[] controls = stops.Where(control => control.IsEffectivelyVisible).Select(BoundsInHeader)
+            .OrderBy(bounds => bounds.Top).ToArray();
         int lines = 0;
-        foreach (Control group in groups)
+        double overlapEnd = double.NegativeInfinity;
+        foreach (Rect bounds in controls)
         {
-            if (Math.Abs(group.Bounds.Center.Y - lineCenter) <= 1) continue;
-            lineCenter = group.Bounds.Center.Y;
-            lines++;
+            if (bounds.Top >= overlapEnd - 1) { lines++; overlapEnd = bounds.Bottom; }
+            else overlapEnd = Math.Min(overlapEnd, bounds.Bottom);
         }
         Require(expectedLines == null || lines == expectedLines,
             $"{stage}: expected {expectedLines} lines, got {lines} at {header.Bounds.Width} DIP. "
             + string.Join(", ", groups.Select(group => $"{group.Name}={group.Bounds}")));
+        Rect BoundsInHeader(Control control) => new(control.TranslatePoint(default, header)!.Value, control.Bounds.Size);
         Rect area = new Rect(header.Bounds.Size).Inflate(1);
         for (int i = 0; i < groups.Length; i++)
         {
@@ -585,30 +616,13 @@ internal static class TaggingPageChecks
         Point count = tagging.ProgressText.TranslatePoint(default, track) ?? throw new InvalidOperationException("Progress number and track are detached.");
         Require(track.IsEffectivelyVisible && track.Bounds.Width >= 63 && Math.Abs(count.X - track.Bounds.Width - 4) <= 1,
             $"{stage}: the number does not follow a visible progress track.");
-        Require(Math.Abs(count.X + tagging.ProgressText.Bounds.Width - TaggingHeaderSettings.ProgressWidth) <= 1,
-            $"{stage}: the progress group does not fit its fixed width.");
-        Point countOrigin = tagging.ProgressText.TranslatePoint(default, header)!.Value;
-        Require(area.Contains(new Rect(countOrigin, tagging.ProgressText.Bounds.Size)), $"{stage}: the progress count is outside the header.");
-        Require(Math.Abs(groups[^1].Bounds.Right - header.Bounds.Width) <= 1, $"{stage}: view controls are not docked at the right edge.");
-        ToggleButton more = tagging.Actions.More ?? throw new InvalidOperationException("The page has no More button.");
-        Control[] stops = [tagging.StartButton, tagging.AddButton, tagging.HelpButton, tagging.StampButton,
-            tagging.GroupBox, tagging.FilterBox, .. InlineQueueActions(tagging), .. (more.IsEffectivelyVisible ? new[] { more } : []),
-            tagging.ViewSwitch, tagging.ColumnsButton, tagging.PanelToggle];
-        Require(InlineQueueActions(tagging).Count() + tagging.Actions.OverflowCount == 3, $"{stage}: a queue action was lost.");
-        for (int i = 0; i < stops.Length; i++)
-        {
-            Control stop = stops[i];
-            Point origin = stop.TranslatePoint(default, header) ?? throw new InvalidOperationException(stop.Name + " is detached.");
-            Rect bounds = new(origin, stop.Bounds.Size);
-            Require(stop.IsEffectivelyVisible && area.Contains(bounds), $"{stage}: {stop.Name} is hidden or outside the header at {bounds}.");
-            if (i == 0) continue;
-            Control previous = stops[i - 1];
-            Point before = previous.TranslatePoint(default, header)!.Value;
-            bool nextLine = origin.Y >= before.Y + previous.Bounds.Height - 1;
-            bool nextOnLine = bounds.Bottom > before.Y && origin.X >= before.X + previous.Bounds.Width - 1;
-            Require(nextLine || nextOnLine,
-                $"{stage}: {stop.Name} at {bounds} is not after {previous.Name} at {before}.");
-        }
+        Require(track.Bounds.Width <= TaggingHeaderSettings.ProgressTrackMax + 1, $"{stage}: track exceeds 360 DIP.");
+        Require(area.Contains(BoundsInHeader(tagging.ProgressText)), $"{stage}: the progress count is outside the header.");
+        Require(Math.Abs(BoundsInHeader(tagging.PanelToggle).Center.Y - BoundsInHeader(tagging.StartButton).Center.Y) <= 1
+            || header.Plan?.Kind == TaggingHeaderKind.Wrapped, $"{stage}: the panel toggle left the first row.");
+        Button more = tagging.SelectionMoreButton;
+        Require(InlineQueueActions(tagging).Count() + tagging.QueueOverflowCount == 3, $"{stage}: a queue action was lost.");
+        foreach (Rect bounds in controls) Require(area.Contains(bounds), $"{stage}: a control is outside the header at {bounds}.");
         Require(!string.IsNullOrEmpty(AutomationProperties.GetName(more))
             && ToolTip.GetTip(more) is string { Length: > 0 }, $"{stage}: More lost its accessible name or tooltip.");
         Point panelToggle = tagging.PanelToggle.TranslatePoint(default, header)!.Value;
@@ -630,19 +644,17 @@ internal static class TaggingPageChecks
         Require(AutomationProperties.GetName(tagging.GroupBox) == Texts.T("tagging.page.group")
             && AutomationProperties.GetName(tagging.FilterBox) == Texts.T("tagging.page.filter"), "Missing accessible filter names.");
         Require(((TaggingGroupChoice)tagging.GroupBox.SelectedItem!).Label == Texts.T("tagging.page.group.all"), "Missing All groups default.");
-        Require(tagging.Actions.Items.Contains(tagging.GroupManageButton), "Group management is missing from the queue toolbar.");
-        ToggleButton pageMore = tagging.Actions.More ?? throw new InvalidOperationException("The page has no More button.");
-        if (tagging.Actions.IsInOverflow(tagging.GroupManageButton))
+        Require(tagging.Actions.Children.Contains(tagging.GroupManageButton), "Group management is missing from the queue toolbar.");
+        if (tagging.IsQueueOverflowed(tagging.GroupManageButton))
         {
-            pageMore.IsChecked = true;
-            await SettleAsync(window);
-            var groupMenu = (CascadingMenu)tagging.Actions.OverflowPresentation(tagging.GroupManageButton);
-            Require(groupMenu.Row.IsAttachedToVisualTree() && groupMenu.Row.IsEffectivelyVisible,
-                "Group management is missing from page More.");
-            Press(groupMenu.Row, Key.Right);
-            await Program.WaitUntilAsync(() => groupMenu.Row.IsSubMenuOpen);
-            groupMenu.Row.Close();
-            pageMore.IsChecked = false;
+            tagging.ShowSelectionMenu();
+            ContextMenu menu = tagging.OpenSelectionMenu ?? throw new InvalidOperationException("The page has no More menu.");
+            MenuItem groups = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "tagging.toolbar.groups"));
+            Require(groups.IsAttachedToVisualTree() && groups.IsEffectivelyVisible, "Group management is missing from page More.");
+            groups.Focus();
+            Press(groups, Key.Right);
+            await Program.WaitUntilAsync(() => groups.IsSubMenuOpen);
+            menu.Close();
         }
         else
         {
@@ -700,7 +712,7 @@ internal static class TaggingPageChecks
         string originalLanguage = Texts.Language;
         await window.SessionHost.EnqueueTagQueueAsync(Enumerable.Range(4, 201 - tagging.Queue.Count).Select(Item).ToArray());
         await window.SessionHost.SetTagQueueStatesAsync(tagging.Queue.Items.Select(item => KeyValuePair.Create(item.Key, TagQueueState.Open)).ToArray());
-        TagQueueSnapshot queue = await window.SessionHost.SetTagQueueCursorAsync(37);
+        TagQueueSnapshot queue = await window.SessionHost.SetTagQueueCursorAsync(25);
         string groupName = "Reise nach Kyoto · Путешествие в Киото · 京都への長い旅の記録";
         string group = (await window.SessionHost.CreateTagQueueGroupAsync(groupName, queue.Items.Select(item => item.Key).ToArray())).Groups[^1].Id;
         await window.SessionHost.SetTagQueueGroupStampAsync(group, ["Waldlichtung", "Morgennebel", "Wanderweg"]);
@@ -721,7 +733,7 @@ internal static class TaggingPageChecks
                     foreach (WorkView view in WorkViewSetting.All)
                     {
                         await PresentationChecks.SwitchModeAsync(window, view.ToString());
-                        foreach (int width in new[] { 1920, 1280, 800 })
+                        foreach (int width in new[] { 800, 950, 1280, 1600, 1920, 950 })
                         {
                             string stage = $"{view}/{language}/{theme}/{width}";
                             TagQueueKey focusKey = selected[1]; // A fallback to the first selected row must be observable.
@@ -734,10 +746,10 @@ internal static class TaggingPageChecks
                                 $"{stage}: could not establish focus on queue row {focusKey} before resizing (focus: {window.FocusManager?.GetFocusedElement()}).");
                             CheckSelection(tagging, selected, stage + " before resize");
                             await ResizeAsync(window, width);
-                            CheckHeaderGeometry(tagging, width == 800 ? 2 : 1, stage);
+                            CheckHeaderGeometry(tagging, 2, stage);
                             CheckProgress(tagging, open: 201, finished: 0);
-                            Require(AutomationProperties.GetName(tagging.StartButton) == Texts.T("tagging.page.continue", 38),
-                                stage + ": Start did not preserve queue position 38.");
+                            Require(AutomationProperties.GetName(tagging.StartButton) == Texts.T("tagging.page.continue", 26),
+                                stage + ": Start did not preserve queue position 26.");
                             Require(tagging.GroupBox.Bounds.Width is >= 119 and <= 161
                                 && tagging.FilterBox.Bounds.Width is >= 111 and <= 145
                                 && Equals(ToolTip.GetTip(tagging.GroupBox), groupName)
@@ -748,14 +760,14 @@ internal static class TaggingPageChecks
                                 stage + ": the selected group label did not show an ellipsis.");
                             CheckSelection(tagging, selected, stage);
                             CheckSelectionAction(tagging.SelectionTagButton, tagging.SelectionDoneButton);
-                            CheckSelectionAction(tagging.SelectionDoneButton, tagging.SelectionMoreButton);
+                            CheckSelectionAction(tagging.SelectionDoneButton, tagging.SelectionClearButton);
                             Require(FocusedQueueKey(window, tagging) == focusKey,
                                 $"{stage}: resizing lost queue row {focusKey} (focus: {window.FocusManager?.GetFocusedElement()}).");
                             TaggingQueueRowView focusedView = tagging.ShownList.GetVisualDescendants().OfType<TaggingQueueRowView>()
                                 .Single(row => row.IsEffectivelyVisible && row.Row?.Key == focusKey);
                             Require(focusedView.ColumnDefinitions[3].MinWidth == tagging.ColumnHeader.ColumnDefinitions[3].MinWidth,
                                 stage + ": the focused row did not adopt the header's file-column width.");
-                            CheckSelectionAction(tagging.SelectionMoreButton, tagging.SelectionClearButton);
+                            CheckSelectionAction(tagging.SelectionClearButton, tagging.SelectionMoreButton);
                             CheckViewActions(tagging);
                             Program.CaptureWindow(window, $"smoke-tagging-{view}-{language}-{theme}-{width}.png");
                             Console.WriteLine($"SMOKE tagging geometry: {stage}, track {ProgressTrack(tagging).Bounds.Width} DIP, " +
@@ -771,7 +783,7 @@ internal static class TaggingPageChecks
                     Program.CaptureWindow(window, $"smoke-tagging-header-{language}-440.png");
                     CheckHeaderGeometry(tagging, null, language + "/440");
                     CheckProgress(tagging, open: 201, finished: 0);
-                    Require(AutomationProperties.GetName(tagging.StartButton) == Texts.T("tagging.page.continue", 38),
+                    Require(AutomationProperties.GetName(tagging.StartButton) == Texts.T("tagging.page.continue", 26),
                         language + "/440: the resume action lost its full accessible name.");
                 }
                 finally { tagging.MaxWidth = pageMaxWidth; }
@@ -812,10 +824,11 @@ internal static class TaggingPageChecks
 
         void CheckSelectionAction(Control first, Control next)
         {
-            Point a = first.TranslatePoint(default, tagging.SelectionBar) ?? new Point(-1, -1);
-            Point b = next.TranslatePoint(default, tagging.SelectionBar) ?? new Point(-1, -1);
+            Point a = first.TranslatePoint(default, tagging.Header) ?? new Point(-1, -1);
+            Point b = next.TranslatePoint(default, tagging.Header) ?? new Point(-1, -1);
             Require(first.IsEffectivelyVisible && next.IsEffectivelyVisible && a.X >= 0 && a.X + first.Bounds.Width <= b.X
-                && b.X + next.Bounds.Width <= tagging.SelectionBar.Bounds.Width + 1 && Math.Abs(a.Y - b.Y) <= 1,
+                && b.X + next.Bounds.Width <= tagging.Header.Bounds.Width + 1
+                && Math.Abs(a.Y + first.Bounds.Height / 2 - b.Y - next.Bounds.Height / 2) <= 1,
                 "The selection actions overlapped, wrapped, or ran outside the available width.");
         }
     }
@@ -832,12 +845,15 @@ internal static class TaggingPageChecks
         Require(track.Background is ISolidColorBrush background && background.Color.A > 0
             && window.Background is ISolidColorBrush surface && background.Color != surface.Color,
             theme + ": the empty progress track does not stand out from the page.");
-        ToggleButton more = tagging.Actions.More ?? throw new InvalidOperationException("The page has no More button.");
+        Button more = tagging.SelectionMoreButton;
         Require(!tagging.HelpButton.Focusable && !tagging.StampButton.Focusable, "A popup opener is a tab stop.");
-        Control[] stops = [tagging.AddButton, tagging.GroupBox, tagging.FilterBox,
-            .. InlineQueueActions(tagging).Where(button => button.Focusable && button.IsEffectivelyEnabled),
-            .. (more.IsEffectivelyVisible ? new[] { more } : []),
-            tagging.ListViewAction, tagging.ColumnsButton, tagging.PanelToggle, tagging.SelectionTagButton];
+        Control[] candidates = [tagging.AddButton, tagging.GroupBox, tagging.FilterBox, .. InlineQueueActions(tagging),
+            tagging.ListViewAction, tagging.ColumnsButton, tagging.PanelToggle, tagging.SelectionTagButton,
+            tagging.SelectionDoneButton, tagging.SelectionStampButton, tagging.SelectionClearButton, more];
+        Control[] stops = candidates.Where(control => control.IsEffectivelyVisible && control.IsEffectivelyEnabled && control.Focusable && control.IsTabStop)
+            .OrderBy(control => control.TranslatePoint(default, tagging.Header)!.Value.Y + control.Bounds.Height / 2)
+            .GroupBy(control => Math.Round(control.TranslatePoint(default, tagging.Header)!.Value.Y + control.Bounds.Height / 2))
+            .SelectMany(row => row.OrderBy(control => control.TranslatePoint(default, tagging.Header)!.Value.X)).ToArray();
         foreach (Control stop in stops)
         {
             await native.KeyAsync(MediaNativeInput.Tab);
@@ -850,10 +866,9 @@ internal static class TaggingPageChecks
             if (ReferenceEquals(stop, more))
             {
                 await native.KeyAsync(MediaNativeInput.Space);
-                await Program.WaitUntilAsync(() => more.IsChecked == true
-                    && tagging.Actions.OverflowHost!.Children.Any(button => button.IsFocused));
+                await Program.WaitUntilAsync(() => tagging.OpenSelectionMenu is { IsOpen: true });
                 await native.KeyAsync(MediaNativeInput.Escape);
-                await Program.WaitUntilAsync(() => more.IsChecked == false && more.IsFocused);
+                await Program.WaitUntilAsync(() => tagging.OpenSelectionMenu == null && more.IsFocused);
             }
 
         }
@@ -863,8 +878,8 @@ internal static class TaggingPageChecks
     {
         Require(tagging.ListViewAction.IsChecked != tagging.GridViewAction.IsChecked
             && tagging.ViewSwitch.IsEffectivelyVisible
-            && !tagging.Actions.Items.Contains(tagging.ListViewAction)
-            && !tagging.Actions.Items.Contains(tagging.GridViewAction), "The Tagging toolbar lost the exclusive view switch.");
+            && !tagging.Actions.Children.Contains(tagging.ListViewAction)
+            && !tagging.Actions.Children.Contains(tagging.GridViewAction), "The Tagging toolbar lost the exclusive view switch.");
         Require(AutomationProperties.GetName(tagging.ListViewAction) == Texts.T("tagging.page.view.list")
             && AutomationProperties.GetName(tagging.GridViewAction) == Texts.T("tagging.page.view.grid"),
             "Tagging view choices lost their localized names.");

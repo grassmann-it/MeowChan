@@ -314,6 +314,19 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 TaggingPage tagging = Assert.IsType<TaggingPage>(window.TaggingPage);
                 await BooruTestSupport.WaitAsync(() => !tagging.IsBusy && tagging.Queue.Count == 1, "the populated tagging queue");
                 RenderToolbar(tagging.Header);
+                tagging.ShownList.SelectedIndex = 0;
+                foreach (double viewport in new[] { 800d, 950, 1280, 1600, 1920, 950 })
+                {
+                    BooruReviewTestPlatform.Resize(window, viewport);
+                    RenderToolbar(tagging.Header, viewport);
+                    var first = ReadProjection(tagging.Header);
+                    RenderToolbar(tagging.Header, viewport);
+                    var next = ReadProjection(tagging.Header);
+                    Assert.Equal(first.Placements, next.Placements);
+                    Assert.Equal(first.Labels, next.Labels);
+                    Assert.Equal(first.Controls, next.Controls);
+                }
+                BooruReviewTestPlatform.Resize(window, width);
 
                 await window.OpenGalleryAsync(thread.Summary.Id).WaitAsync(Deadline);
                 ContentControl galleryHost = Find<ContentControl>(window, "GalleryHost");
@@ -327,10 +340,19 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     Assert.Equal(page, window.SelectedPage);
                 }
 
-                void RenderToolbar(Control toolbar)
+                static (TaggingHeaderPlan.TaggingHeaderPlacement[] Placements, (int, int, bool, bool, TaggingStampTier) Labels,
+                    (string?, Rect)[] Controls) ReadProjection(TaggingHeader header)
+                {
+                    TaggingHeaderPlan plan = header.Plan!;
+                    return (plan.Placements, (plan.QueueLabels, plan.SelectionLabels, plan.AddLabel, plan.ViewLabels, plan.StampTier),
+                        header.GetVisualDescendants().OfType<Control>().Where(control => control.IsEffectivelyVisible && control.Name != null)
+                            .Select(control => (control.Name, control.Bounds)).ToArray());
+                }
+
+                void RenderToolbar(Control toolbar, double? viewport = null)
                 {
                     Layout(window);
-                    Assert.Equal(width, window.ClientSize.Width, precision: 1);
+                    Assert.Equal(viewport ?? width, window.ClientSize.Width, precision: 1);
                     Assert.True(toolbar.IsEffectivelyVisible, toolbar.Name);
                     Assert.True(toolbar.Bounds.Width > 0 && toolbar.Bounds.Height > 0, toolbar.Name);
                 }
@@ -727,15 +749,15 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         Assert.Equal("0/1", tagging.ProgressText.Text);
         double panelRight = tagging.PanelToggle.TranslatePoint(new Point(tagging.PanelToggle.Bounds.Width, 0), tagging.Header)!.Value.X;
         Assert.InRange(panelRight, tagging.Header.Bounds.Width - 1, tagging.Header.Bounds.Width + 1);
-        ActionToolBar queueActions = tagging.Actions;
-        Assert.Equal(3, queueActions.DirectHost!.Children.OfType<Button>().Count() + queueActions.OverflowCount);
+        StackPanel queueActions = tagging.Actions;
+        Assert.Equal(3, queueActions.Children.OfType<Button>().Count(action => action.IsEffectivelyVisible) + tagging.QueueOverflowCount);
         if (width == 1920)
         {
-            Assert.False(queueActions.More!.IsEffectivelyVisible);
-            Assert.All(queueActions.Items.OfType<Button>(), action =>
+            Assert.False(tagging.SelectionMoreButton.IsEffectivelyVisible);
+            Assert.All(queueActions.Children.OfType<Button>(), action =>
             {
                 Assert.True(action.IsEffectivelyVisible);
-                Assert.DoesNotContain("bar-label-compact", action.Classes);
+                Assert.True(Assert.IsAssignableFrom<IconLabel>(action.Content).ShowLabel);
             });
         }
         Assert.True(tagging.SelectKey(queueItem.Key));

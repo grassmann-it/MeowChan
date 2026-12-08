@@ -361,7 +361,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             await page.ActivateAsync();
             Layout(window);
             Button groupOpener = page.GroupManageButton;
-            Assert.Contains(groupOpener, page.Actions.DirectHost!.Children);
+            Assert.True(groupOpener.IsEffectivelyVisible);
             VerifyPopup(window, groupOpener, () => groupOpener.ContextMenu?.IsOpen == true, logRoute: output.WriteLine);
 
             ToolbarCustomization.Load(originalLayouts.With("TaggingActions", ToolbarLayout.Default with
@@ -369,12 +369,19 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
                 Items = [new("tagging.toolbar.groups", ToolbarPlacement.Menu, false)]
             }).Format());
             Layout(window);
-            ToggleButton more = Assert.IsAssignableFrom<ToggleButton>(page.Actions.More);
-            Assert.Contains(groupOpener, page.Actions.OverflowHost!.Children);
+            Button more = page.SelectionMoreButton;
+            Assert.False(groupOpener.IsEffectivelyVisible);
+            Assert.True(page.IsQueueOverflowed(groupOpener));
+            VerifyPopup(window, more, () => page.OpenSelectionMenu?.IsOpen == true, logRoute: output.WriteLine);
             Click(window, more);
-            VerifyPopup(window, groupOpener, () => groupOpener.ContextMenu?.IsOpen == true,
-                logRoute: output.WriteLine, reopenParent: () => Click(window, more));
-            more.IsChecked = false;
+            ContextMenu overflow = Assert.IsType<ContextMenu>(page.OpenSelectionMenu);
+            MenuItem cascade = Assert.Single(overflow.Items.OfType<MenuItem>(), item => Equals(item.Tag, "tagging.toolbar.groups"));
+            Assert.True(cascade.Focus());
+            PressAtFocus(window, Key.Right);
+            Layout(window);
+            Assert.True(cascade.IsSubMenuOpen);
+            Assert.Contains(cascade.Items.OfType<MenuItem>(), item => Equals(item.Tag, "tagging.group.new"));
+            overflow.Close();
             Layout(window);
 
             ComboBox groups = Find<ComboBox>(window, "tagging.group");

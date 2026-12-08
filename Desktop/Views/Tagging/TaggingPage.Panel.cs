@@ -198,8 +198,7 @@ public sealed partial class TaggingPage
         bool reclaimFocus = !visible && (_taggingPanel?.IsKeyboardFocusWithin == true || _panelHandle.IsKeyboardFocusWithin);
         bool right = layout.PanelSide == MediaPanelSide.Right;
         int pane = right ? 2 : 0, list = right ? 0 : 2;
-        Grid.SetColumn(_panelBody.Children[0], list);
-        Grid.SetColumn(_emptyState, list);
+        Grid.SetColumn(_listColumn, list);
         Grid.SetColumn(_panelHandle, 1);
         _panelHandle.IsVisible = visible;
         ColumnDefinitions columns = _panelBody.ColumnDefinitions;
@@ -248,7 +247,9 @@ public sealed partial class TaggingPage
             Name = "TaggingPanel", IsVisible = false, TitleKey = "media.layout.panel", EmptyKey = "tagging.page.panel.empty",
             CloseKey = "media.panel.close", ToggleCommandId = PanelCommand, DecisionKeyContext = "tagging",
             ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.title", SingleClickActs = true, PixelOwner = PreviewOwner.TaggingSidebar,
-            Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8)
+            // The sidebar adds Space4 inside its own header. Together these match the shared page heading inset.
+            Padding = new Thickness(WorkspaceMetrics.Space12, PageHeader.PageTopOffset - WorkspaceMetrics.Space4,
+                WorkspaceMetrics.Space12, WorkspaceMetrics.Space8)
         };
         panel[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge");
         panel.ConfigureInfo(_panelInfo);

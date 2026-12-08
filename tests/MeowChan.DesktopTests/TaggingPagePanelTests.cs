@@ -570,7 +570,13 @@ public sealed class TaggingPagePanelTests
         Control listArea = fixture.Find<Control>(fixture.Window, "TaggingListArea");
         Rect list = BoundsIn(listArea, fixture.Window), panel = BoundsIn(fixture.Panel, fixture.Window);
         Assert.InRange(panel.Width, Math.Min(panelWidth, width - 646) - .5, Math.Min(panelWidth, width - 646) + .5);
-        Assert.InRange(panel.Top - list.Top, -.5, .5);
+        Assert.InRange(panel.Top, -.5, .5);
+        Assert.True(panel.Top < list.Top);
+        Control handleTop = fixture.Find<Control>(fixture.Window, HandleId);
+        Assert.InRange(BoundsIn(handleTop, fixture.Window).Top - panel.Top, -.5, .5);
+        Rect sidebarHeading = BoundsIn(fixture.Panel.HeaderRow, fixture.Window);
+        Rect panelToggle = BoundsIn(fixture.Page.PanelToggle, fixture.Window);
+        Assert.InRange(sidebarHeading.Top + WorkspaceMetrics.InputHeight / 2 - panelToggle.Center.Y, -.5, .5);
         Assert.InRange(panel.Bottom - fixture.Page.Bounds.Height, -.5, .5);
         Assert.True(left ? panel.Right < list.Left : panel.Left > list.Right);
         Control state = fixture.Find<Control>(fixture.Entry(1), "TaggingQueueRowState");
@@ -650,7 +656,7 @@ public sealed class TaggingPagePanelTests
     [Fact]
     public void ToggleAndCloseSupportKeyboardInputAndNarrowingKeepsTheChoice() => WithPage(false, async fixture =>
     {
-        Rect header = fixture.Find<Control>(fixture.Window, "TaggingHeader").Bounds;
+        Control header = fixture.Find<Control>(fixture.Window, "TaggingHeader");
         BooruReviewTestPlatform.Resize(fixture.Window, 900);
         ToggleButton toggle = fixture.Find<ToggleButton>(fixture.Window, ToggleId);
         Assert.False(fixture.Panel.IsEffectivelyVisible);
@@ -661,10 +667,13 @@ public sealed class TaggingPagePanelTests
             Assert.IsType<string>(ToolTip.GetTip(toggle)));
         BooruReviewTestPlatform.Resize(fixture.Window, 1400);
         await fixture.WaitAsync(() => fixture.Panel.IsEffectivelyVisible, "sidebar after widening");
+        double openWidth = header.Bounds.Width;
         Assert.True(toggle.IsTabStop && toggle.Focus(NavigationMethod.Tab));
         fixture.Key(PhysicalKey.Space);
         Assert.False(fixture.Panel.IsEffectivelyVisible);
-        Assert.Equal(header, fixture.Find<Control>(fixture.Window, "TaggingHeader").Bounds);
+        fixture.Window.UpdateLayout();
+        Assert.True(header.Bounds.Width > openWidth + MediaPage.HandleWidth);
+        Assert.True(toggle.IsFocused);
         fixture.Click(toggle);
         await fixture.ShowsAsync(1);
         Button close = fixture.Find<Button>(fixture.Panel, CloseId);

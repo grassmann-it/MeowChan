@@ -27,14 +27,15 @@ public sealed class TaggingPageSelectionTests
         {
             page.ApplyWorkView(view);
             window.UpdateLayout();
-            Assert.DoesNotContain(page.ListViewAction, page.Actions.Items);
-            Assert.DoesNotContain(page.GridViewAction, page.Actions.Items);
+            Assert.DoesNotContain(page.ListViewAction, page.Actions.Children);
+            Assert.DoesNotContain(page.GridViewAction, page.Actions.Children);
             Assert.True(page.ListViewAction.IsEffectivelyVisible && page.GridViewAction.IsEffectivelyVisible);
             Assert.True(KeyboardNavigation.GetIsTabStop(page.ListViewAction));
             Assert.False(KeyboardNavigation.GetIsTabStop(page.GridViewAction));
             Assert.False(page.SelectionBar.IsEffectivelyVisible);
 
             page.ShownList.SelectedIndex = 0;
+            ContextGestures.Settle(window);
             Assert.All(controls, control => Assert.True(control.IsEffectivelyVisible, control.Name));
             Assert.Equal(Texts.T("media.selection.count", "1"), page.SelectionText.Text);
             page.SelectionClearButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -60,6 +61,9 @@ public sealed class TaggingPageSelectionTests
         BooruComponentDispatcher.WaitUntil(() => OffersSuggestions(page.SelectionMenuModel()), "the selection menu offers stored suggestions");
         Action previousRowAction = Assert.Single(page.ListMenuModel()!.Entries, entry => entry.Id == suggestionsId).Invoke!;
         Action previousSelectionAction = Assert.Single(page.SelectionMenuModel()!.Entries, entry => entry.Id == suggestionsId).Invoke!;
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
         ContextGestures.Click(page.SelectionMoreButton);
         ContextMenu menu = Assert.IsType<ContextMenu>(page.OpenSelectionMenu);
         MenuItem suggestions = Find<MenuItem>(menu, suggestionsId);

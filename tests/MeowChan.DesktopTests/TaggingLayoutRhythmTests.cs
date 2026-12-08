@@ -68,8 +68,8 @@ public sealed class TaggingLayoutRhythmTests
         TaggingHeader heading = page.Header;
         Assert.Equal(Token(heading, "Workspace.Space.16"), TaggingHeader.GroupSpacing);
         Assert.Equal(Token(heading, "Workspace.Space.8"), TaggingHeader.LineSpacing);
-        Grid walk = Find<Grid>(page, "TaggingWalk");
-        Assert.Equal(Token(walk, "Workspace.Space.8"), walk.ColumnSpacing);
+        TaggingHeaderPair walk = Find<TaggingHeaderPair>(page, "TaggingWalk");
+        Assert.Equal(Token(walk, "Workspace.Space.8"), walk.Gap);
         DockPanel progress = Find<DockPanel>(page, "TaggingProgress");
         Assert.Equal(Token(progress, "Workspace.Space.4"), progress.HorizontalSpacing);
         StackPanel error = Assert.IsType<StackPanel>(page.ErrorPanel.Child);
@@ -311,23 +311,22 @@ public sealed class TaggingLayoutRhythmTests
     });
 
     [Fact]
-    public void ThePreviewColumnIsADirectToggleThatFollowsTheColumnStateAndRemoveFinishedIsLabelled() => WithPage(page =>
+    public void TheColumnsMenuFollowsThePreviewStateAndRemoveFinishedIsLabelled() => WithPage(page =>
     {
-        // U05: "Thumbnails" is a toggle in the list controls, named by its catalog command; U06: "Remove finished" shows its words.
-        Assert.Equal("Thumbnails", Avalonia.Automation.AutomationProperties.GetName(page.ColumnsButton));
+        Assert.Equal("Choose columns…", AutomationProperties.GetName(page.ColumnsButton));
         Assert.NotNull(ToolTip.GetTip(page.ColumnsButton));
-        Assert.True(page.ColumnsButton.IsChecked);
+        Assert.True(Assert.Single(page.ColumnMenuModel()!.Entries).Checked);
         page.RestorePreviewColumn(false);
         Assert.False(page.ShowPreviewColumn);
-        Assert.False(page.ColumnsButton.IsChecked);
-        page.ColumnsButton.IsChecked = true;
-        page.ColumnsButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        ContextMenuEntry preview = Assert.Single(page.ColumnMenuModel()!.Entries);
+        Assert.False(preview.Checked);
+        preview.Invoke!();
         Assert.True(page.ShowPreviewColumn);
-        Assert.Equal("Remove finished", Avalonia.Automation.AutomationProperties.GetName(page.ClearDoneButton));
+        Assert.Equal("Remove finished", AutomationProperties.GetName(page.ClearDoneButton));
         Assert.Equal(OverflowMode.Always, ToolBar.GetOverflowMode(page.ClearDoneButton));
         Texts.SetLanguage("de");
-        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-        Assert.Equal("Vorschaubilder", Avalonia.Automation.AutomationProperties.GetName(page.ColumnsButton));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Spalten auswählen…", AutomationProperties.GetName(page.ColumnsButton));
         Assert.Equal("Erledigte entfernen", Avalonia.Automation.AutomationProperties.GetName(page.ClearDoneButton));
     });
 
@@ -346,7 +345,7 @@ public sealed class TaggingLayoutRhythmTests
         TextBlock summary = Find<TextBlock>(page, "TaggingStampSummary");
         StackPanel preview = Find<StackPanel>(page, "TaggingStampPreview");
         Assert.Equal(Texts.T("tagging.page.stamp.summary", 0), summary.Text);
-        Assert.False(preview.IsVisible);
+        Assert.Empty(preview.Children);
         foreach (WorkView view in WorkViewSetting.All)
         {
             page.ApplyWorkView(view);
@@ -356,7 +355,6 @@ public sealed class TaggingLayoutRhythmTests
         RenderSnapshot(page, new TagQueueSnapshot(1, 0, new[] { "review" }, Array.Empty<TagQueueItem>(), TagQueueLoadState.Ready));
         Assert.Single(preview.Children);
         RenderSnapshot(page, new TagQueueSnapshot(1, 0, new[] { "review", "later", "third" }, Array.Empty<TagQueueItem>(), TagQueueLoadState.Ready));
-        Assert.True(preview.IsVisible);
         Assert.Equal(2, preview.Children.OfType<Border>().Count());
         Assert.Equal("+1", Assert.Single(preview.Children.OfType<TextBlock>()).Text);
         Assert.Contains("review", Assert.IsType<string>(ToolTip.GetTip(page.StampButton)), StringComparison.Ordinal);

@@ -558,7 +558,7 @@ public sealed class TaggingPageTests : IDisposable
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal(new[] { "reviewed" }, Assert.Single(page.Queue.Groups).Stamp);
                 Assert.Equal(new[] { "general" }, page.Queue.Stamp);
-                Button clear = page.Actions.Items.OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "tagging.clear");
+                Button clear = page.Actions.Children.OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "tagging.clear");
                 Assert.True(clear.Command!.CanExecute(null));
                 clear.Command.Execute(null);
                 window.UpdateLayout();
@@ -625,7 +625,7 @@ public sealed class TaggingPageTests : IDisposable
                 window.PlatformImpl!.Activated?.Invoke();
                 await page.ActivateAsync();
                 Dispatcher.UIThread.RunJobs();
-                Button clear = page.Actions.Items.OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "tagging.clear");
+                Button clear = page.Actions.Children.OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "tagging.clear");
                 Button confirm = FindByAutomationId<Button>(page, "tagging.clear-confirm-action");
                 Assert.True(clear.Command!.CanExecute(null));
                 clear.Command.Execute(null);
@@ -701,7 +701,7 @@ public sealed class TaggingPageTests : IDisposable
                     long revision = host.GetTagQueue()!.Revision;
                     Button cancel = FindByAutomationId<Button>(page, "tagging.clear-cancel");
                     Button clear = FindByAutomationId<Button>(page, "tagging.clear-confirm-action");
-                    ToggleButton more = FindByAutomationId<ToggleButton>(page, "tagging.actions.more");
+                    Button more = FindByAutomationId<Button>(page, "tagging.actions.more");
                     ComboBox filter = FindByAutomationId<ComboBox>(page, "tagging.filter");
                     ListBox list = FindByAutomationId<ListBox>(page, "tagging.list");
                     Control feedback = page.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "TaggingFeedback");
@@ -735,14 +735,21 @@ public sealed class TaggingPageTests : IDisposable
                     async Task AskAsync()
                     {
                         Assert.Equal(overflow, more.IsEffectivelyVisible);
-                        if (overflow) more.IsChecked = true;
-                        Panel actionHost = (overflow ? page.Actions.OverflowHost : page.Actions.DirectHost)!;
-                        Button action = FindByAutomationId<Button>(actionHost, "tagging.clear");
-                        await BooruTestSupport.WaitAsync(() => action.IsEffectivelyVisible && action.IsEffectivelyEnabled,
-                            "the clear action");
-                        ((IInvokeProvider)new ButtonAutomationPeer(action)).Invoke();
+                        if (overflow)
+                        {
+                            page.ShowSelectionMenu();
+                            ContextMenu menu = Assert.IsType<ContextMenu>(page.OpenSelectionMenu);
+                            MenuItem action = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "tagging.clear"));
+                            Assert.True(action.IsEffectivelyEnabled && action.Command!.CanExecute(null));
+                            ContextGestures.Click(action);
+                        }
+                        else
+                        {
+                            Assert.True(page.ClearButton.IsEffectivelyVisible && page.ClearButton.IsEffectivelyEnabled);
+                            ((IInvokeProvider)new ButtonAutomationPeer(page.ClearButton)).Invoke();
+                        }
                         window.UpdateLayout();
-                        Assert.False(more.IsChecked);
+                        Assert.Null(page.OpenSelectionMenu);
                         Assert.True(page.ClearQuestionOpen);
                         Assert.True(confirmation.IsEffectivelyVisible);
                         Assert.False(feedback.IsEffectivelyVisible);

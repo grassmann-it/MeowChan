@@ -7,7 +7,10 @@ using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -23,20 +26,21 @@ public sealed partial class TaggingPage
     internal const string SelectionBarKey = "TaggingSelectionBar";
     internal const string SelectionStampPolicyId = "tagging.selection.stamp";
 
-    private readonly Border _selectionBar = new() { Name = "TaggingSelectionBar", Classes = { "tagging-selection" }, IsVisible = false,
-        Margin = new Thickness(0, 0, 0, WorkspaceMetrics.Space8) };
-    private readonly TextBlock _selectionText = new() { Name = "TaggingSelectionStatus", Classes = { "tnum" }, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border _selectionBar = new() { Name = "TaggingSelectionBar", Classes = { "tagging-selection" }, IsVisible = false };
+    private readonly TaggingHeaderCounter _selectionText = new() { Name = "TaggingSelectionStatus", Classes = { "tnum" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _selTag = new TaggingActivationButton() { Name = "TaggingSelectionTag", Classes = { "bar-button" } };
     private readonly Button _selDone = new TaggingActivationButton() { Name = "TaggingSelectionDone", Classes = { "bar-button" } };
     private readonly Button _selStamp = new TaggingActivationButton() { Name = "TaggingSelectionStamp", IsVisible = false, Classes = { "bar-button" } };
     // Model suggestions and similarity live in the selection and row menus (A-TA); keep these detached fields for source compatibility.
     private readonly Button _selSimilar = new TaggingActivationButton() { Name = "TaggingSelectionSimilar", IsVisible = false, Classes = { "bar-button" } };
     private readonly Button _selSuggestions = new TaggingActivationButton() { Name = "TaggingSelectionSuggestions", IsVisible = false, Classes = { "bar-button" } };
-    private readonly Button _selMore = new TaggingActivationButton() { Name = "TaggingSelectionMore", Classes = { "bar-button" } };
-    private readonly TaggingControlRow _selectionRow = new() { Name = "TaggingSelectionRow" };
-    private readonly StackPanel _selectionEnd = new() { Name = "TaggingSelectionEnd", Classes = { "workspace-tool-group" } };
+    private readonly Button _selMore = new TaggingActivationButton() { Name = "TaggingSelectionMore", Classes = { "bar-flat" }, IsVisible = false };
+    private readonly Grid _selectionRow = new() { Name = "TaggingSelectionRow", ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+    private bool _selectionStampOffered, _selectionMenuAllowed;
+    private readonly StackPanel _selectionEnd = HeaderGroup("TaggingSelectionEnd");
     private readonly Button _selClear = new TaggingActivationButton() { Name = "TaggingSelectionClear", Classes = { "bar-button" } };
     private ContextMenuHost? _selectionMenuHost;
+    private TagQueueKey? _pointerMenuReturn;
     private TagQueueKey[] _lastSelectionKeys = Array.Empty<TagQueueKey>();
     private TagQueueKey? _lastSelectionLead;
 
@@ -60,32 +64,37 @@ public sealed partial class TaggingPage
         _selDone.Click += (_, _) => OpenActions.Start(() => ExecuteRowCommandAsync(TaggingCommands.MarkDone), "tagging.selection.done");
         _selStamp.Click += (_, _) => OpenActions.Start(() => ExecuteRowCommandAsync(TaggingCommands.ApplyStamp, explain: true), "tagging.selection.stamp");
         AutomationProperties.SetAutomationId(_selStamp, SelectionStampPolicyId);
-        CommandBindings.ShowIconBeforeText(_selStamp, CommandCatalog.Get(TaggingCommands.ApplyStamp).Icon,
-            showLabel: _selectionRow.GetObservable(TaggingControlRow.ShowActionLabelsProperty));
         AutomationProperties.SetAutomationId(_selSimilar, "tagging.selection.similar");
         AutomationProperties.SetAutomationId(_selSuggestions, "tagging.selection.suggestions");
         PopupToggle.Prepare(_selMore);
-        _selectionMenuHost = new ContextMenuHost(_selMore, ComposeSelectionMenu, fallbackFocus: () => FocusContent(), toggle: true);
+        _selMore.Focusable = true;
+        _selectionMenuHost = new ContextMenuHost(_selMore, ComposeHeaderMenu, fallbackFocus: () => FocusContent(), toggle: true);
         _selMore.Click += (_, _) => ShowSelectionMenu();
-        CommandBindings.ShowIconBeforeText(_selMore, CommandCatalog.Get("menu.context-open").Icon,
-            showLabel: _selectionRow.GetObservable(TaggingControlRow.ShowActionLabelsProperty));
-        _selClear.Click += (_, _) => ClearSelection();
-        _selectionBar.KeyDown += (_, e) =>
+        _selMore.AddHandler(PointerPressedEvent, (_, _) =>
+            _pointerMenuReturn = _selectionBar.IsVisible ? FocusedResultKey() ?? Lead?.Key : null, RoutingStrategies.Tunnel);
+        _selMore.AddHandler(KeyDownEvent, (_, _) => _pointerMenuReturn = null, RoutingStrategies.Tunnel);
+        _selMore.PropertyChanged += (_, e) =>
         {
-            if (e.Handled || e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None
-                || OpenSelectionMenu != null || OpenListMenu != null) return;
-            if (DismissStampByEscape() || TryDismissClearQuestion()) { e.Handled = true; return; }
-            e.Handled = true;
-            ClearSelection();
+            if (e.Property != ContextMenuProperty || e.OldValue is not ContextMenu closed || e.NewValue != null) return;
+            _header.InvalidateMeasure();
+            if (_pointerMenuReturn is not { } key) return;
+            _pointerMenuReturn = null;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (OpenSelectionMenu != null || !SelectedKeys().Contains(key)) return;
+                var focus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+                // A pointer-opened selection menu returns to its row. Keyboard users return to the shared button.
+                if (focus == null || ReferenceEquals(focus, _selMore) || focus is Visual visual && closed.IsVisualAncestorOf(visual))
+                    FocusContent(key);
+            }, DispatcherPriority.Background);
         };
-
-        StackPanel actions = new() { Name = "TaggingSelectionActions", Classes = { "workspace-tool-group" },
-            Children = { _selTag, _selDone, _selStamp, _selMore } };
+        _selClear.Click += (_, _) => ClearSelection();
+        StackPanel actions = HeaderGroup("TaggingSelectionActions");
+        actions.Children.AddRange(SelectionActions);
         AutomationProperties.SetControlTypeOverride(_selectionEnd, AutomationControlType.Group);
         _selectionEnd.Children.AddRange([_selectionText, _selClear]);
+        Grid.SetColumn(_selectionEnd, 1);
         _selectionRow.Children.AddRange([actions, _selectionEnd]);
-        _selectionRow.CompactActions = actions;
-        _selectionRow.TrailingChild = _selectionEnd;
         _selectionBar.Child = _selectionRow;
         CommandBindings.ObservePresentation(_selectionBar, UpdateSelectionBar);
         return _selectionBar;
@@ -95,7 +104,7 @@ public sealed partial class TaggingPage
     {
         AutomationProperties.SetName(_selectionBar, Texts.T("tagging.page.selection.name"));
         AutomationProperties.SetName(_selectionEnd, Texts.T("media.selection.exportScope"));
-        _selMore.Content = Texts.T("workview.more");
+        WorkspaceIcons.MakeSquare(_selMore, WorkspaceIcons.More, Texts.T("workview.more"));
         string clear = Texts.T("media.selection.clear");
         WorkspaceIcons.MakeSquare(_selClear, WorkspaceIcons.CloseSmall, clear);
         string tip = clear + " · " + ShortcutGesture.Parse("Escape").Display(EffectiveShortcutBindings.CurrentPlatform);
@@ -119,7 +128,7 @@ public sealed partial class TaggingPage
         ? Texts.T("tagging.page.selection.name") + " · " + MediaLibraryCatalog.SelectionCount(count)
         : Texts.T("tagging.page.selection.name");
 
-    private ContextMenuBuilder? ComposeSelectionMenu()
+    private ContextMenuBuilder? ComposeSelectionMenu(bool forHeader = false)
     {
         TaggingCommandContext context = CommandContext();
         if (context.Lead is not { } lead || !RowsAllowed(context.Selected)) return null;
@@ -136,11 +145,22 @@ public sealed partial class TaggingPage
         string menuName = SelectionMenuName(context.Selected.Count);
         bool singleSuggestions = context.Selected.Count == 1 && HasSuggestions(lead.Item);
         bool singleSimilar = context.Selected.Count == 1 && FindSimilar != null;
-        if (!singleSuggestions && !singleSimilar)
+        bool TagOrDoneInMenu(int index) => forHeader && IsInline(_header.Plan?.SelectionMenu ?? 0, index);
+        bool omitStamp = forHeader && SelectionStampOnBar;
+        if (!singleSuggestions && !singleSimilar && !TagOrDoneInMenu(0) && !TagOrDoneInMenu(1) && !omitStamp)
             return TaggingQueueMenu.ComposeSelection(context, Invoke).Named(menuName);
 
         ContextMenuModel baseModel = TaggingQueueMenu.ComposeSelection(context, Invoke).ToModel();
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(menuName);
+        if (TagOrDoneInMenu(0)) AddSelectionCommand(SelectionTagCommand);
+        if (TagOrDoneInMenu(1)) AddSelectionCommand(TaggingCommands.MarkDone);
+
+        void AddSelectionCommand(string command)
+        {
+            TaggingCommandState state = TaggingRowCommands.Evaluate(command, context);
+            menu.Command(command, Invoke(command), state.Available, state.Reason, keyContext: "tagging");
+        }
+
         for (int section = 0; section < baseModel.Sections.Count; section++)
         {
             if (section > 0) menu.Section();
@@ -160,6 +180,7 @@ public sealed partial class TaggingPage
             }
             foreach (ContextMenuEntry entry in baseModel.Sections[section])
             {
+                if (omitStamp && entry.Id == TaggingCommands.ApplyStamp) continue;
                 if (entry.Kind == ContextMenuEntryKind.Submenu)
                 {
                     if (entry.Children is { } children && children.Any(section => section.Count > 0))
@@ -177,6 +198,34 @@ public sealed partial class TaggingPage
         return menu;
     }
 
+    private ContextMenuBuilder? ComposeHeaderMenu()
+    {
+        ContextMenuBuilder? selection = ComposeSelectionMenu(forHeader: true);
+        Button[] queue = _actions.Children.OfType<Button>().Where(IsQueueOverflowed).ToArray();
+        if (queue.Length == 0) return selection;
+        ContextMenuBuilder menu = new ContextMenuBuilder().Named(AutomationProperties.GetName(_selMore) ?? Texts.T("workview.more"));
+        if (selection != null)
+        {
+            menu.GroupHeading("tagging.menu.selection-heading", Texts.T("tagging.page.selection.name"));
+            menu.Include(selection.ToModel());
+            menu.Section().GroupHeading("tagging.menu.queue-heading", Texts.T("queue.title"));
+        }
+        foreach (Button button in queue)
+        {
+            if (ReferenceEquals(button, _groupManage))
+                menu.Submenu("tagging.toolbar.groups", Texts.T("tagging.page.group.manage"), ComposeGroupManageMenu().ToModel(),
+                    CanChange, Texts.T("tagging.menu.reason.busy"), icon: TaggingCommands.GroupMenuIcon);
+            else if (button.Command is DelegateCommand command)
+            {
+                string id = ReferenceEquals(button, _clearDone) ? "tagging.clear-done" : "tagging.clear";
+                menu.Command(id, () => { if (command.CanExecute(null)) command.Execute(null); }, command.CanExecute(null),
+                    availableWhen: () => command.CanExecute(null), dangerous: ReferenceEquals(button, _clear), keyContext: "tagging");
+            }
+        }
+        return menu;
+    }
+
+    internal ContextMenuModel? HeaderMenuModel() => ComposeHeaderMenu()?.ToModel();
     internal ContextMenuModel? SelectionMenuModel() => ComposeSelectionMenu()?.ToModel();
     internal void ShowSelectionMenu()
     {
@@ -206,25 +255,15 @@ public sealed partial class TaggingPage
         int count = SelectedCount;
         bool hasSelection = count > 0;
         _selectionText.Text = hasSelection ? MediaLibraryCatalog.SelectionCount(count) : string.Empty;
+        _selectionText.Reserve(MediaLibraryCatalog.SelectionCount(_rows.Count));
         TaggingCommandContext context = CommandContext();
         bool allowed = hasSelection && context.Selected.All(row => TaggingItemAllowedForDisplay(row.Item));
         SetSelectionAction(_selTag, SelectionTagCommand, context, allowed);
         SetSelectionAction(_selDone, TaggingCommands.MarkDone, context, allowed);
 
-        bool stampVisible = allowed && CanShowPinnedSelectionStamp(context) && IsSelectionStampPinned;
-        if (!stampVisible && _selStamp.IsFocused)
-        {
-            if (_selTag.IsEffectivelyVisible && _selTag.IsEffectivelyEnabled) _selTag.Focus();
-            else ActiveList.Focus();
-        }
-        _selStamp.IsVisible = stampVisible;
-        if (stampVisible) UpdateSelectionStampAction(context);
-
-        string moreName = SelectionMenuName(count);
-        ToolTip.SetTip(_selMore, moreName);
-        AutomationProperties.SetName(_selMore, moreName);
-        AutomationProperties.SetHelpText(_selMore, moreName);
-        _selMore.IsEnabled = !hasSelection || allowed;
+        _selectionStampOffered = allowed && CanShowPinnedSelectionStamp(context) && IsSelectionStampPinned;
+        if (_selectionStampOffered) UpdateSelectionStampAction(context);
+        _selectionMenuAllowed = allowed;
 
         // One primary goal per state: walkthrough leads without selection, tagging leads when rows are selected.
         _start.Classes.Set("primary", _emptyKind == TaggingEmptyKind.None && !hasSelection);
@@ -232,10 +271,11 @@ public sealed partial class TaggingPage
         _selDone.Classes.Set("primary", false);
         _selStamp.Classes.Set("primary", false);
 
-        if (!hasSelection) _selectionMenuHost?.Close();
+        bool hadFocus = _selectionBar.IsKeyboardFocusWithin || _selMore.IsFocused && _selectionBar.IsVisible;
         WorkViewGate.Apply(_selectionBar, _workView, stateVisible: hasSelection);
         _selClear.IsEnabled = hasSelection;
-        _selectionRow.InvalidateMeasure();
+        if (hadFocus && !hasSelection) FocusContent();
+        _header.InvalidateMeasure();
     }
 
     private void UpdateSelectionStampAction(TaggingCommandContext context)
@@ -245,10 +285,7 @@ public sealed partial class TaggingPage
         string label = Texts.T("media.selection.stampCount", names.Count.ToString("N0", Texts.Culture));
         string tip = CommandBindings.Tooltip(TaggingCommands.ApplyStamp, state.Reason, visibleLabel: label, keyContext: "tagging");
         if (names.Count > 0) tip += "\n" + string.Join(Texts.Culture.TextInfo.ListSeparator + " ", names);
-        _selStamp.Content = label;
-        string icon = CommandCatalog.Get(TaggingCommands.ApplyStamp).Icon;
-        if (IconButtons.KeyOf(_selStamp) != icon)
-            CommandBindings.ShowIconBeforeText(_selStamp, icon, showLabel: _selectionRow.GetObservable(TaggingControlRow.ShowActionLabelsProperty));
+        SetHeaderContent(_selStamp, CommandCatalog.Get(TaggingCommands.ApplyStamp).Icon, label);
         _selStamp.IsEnabled = state.Available;
         ToolTip.SetTip(_selStamp, tip);
         ToolTip.SetShowOnDisabled(_selStamp, true);
@@ -263,11 +300,7 @@ public sealed partial class TaggingPage
             : new TaggingCommandState(false, MediaMenuReasons.Unavailable);
         string label = CommandCatalog.Label(id);
         string tip = CommandBindings.Tooltip(id, state.Reason, keyContext: "tagging");
-        button.Content = label;
-        string icon = CommandCatalog.Get(id).Icon;
-        if (IconButtons.KeyOf(button) != icon)
-            CommandBindings.ShowIconBeforeText(button, icon, showLabel: _selectionRow.GetObservable(TaggingControlRow.ShowActionLabelsProperty),
-                opensMenu: id == SelectionTagCommand);
+        SetHeaderContent(button, CommandCatalog.Get(id).Icon, label, opensMenu: id == SelectionTagCommand);
         button.IsEnabled = state.Available;
         ToolTip.SetTip(button, tip);
         ToolTip.SetShowOnDisabled(button, true);

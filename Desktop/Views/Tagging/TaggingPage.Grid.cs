@@ -154,10 +154,20 @@ public sealed partial class TaggingPage
     private void LocalizeView()
     {
         AutomationProperties.SetName(_viewSwitch, Texts.T("tagging.page.view"));
-        _viewSwitch.SetLabeledIconItems("list", Texts.T("tagging.page.view.list"), Texts.T("tagging.page.view.list.hint"),
-            "grid", Texts.T("tagging.page.view.grid"), Texts.T("tagging.page.view.grid.hint"));
-        _listPresentation.InvalidateLabelWidths();
+        string list = Texts.T("tagging.page.view.list"), grid = Texts.T("tagging.page.view.grid");
+        DescribeView(ListViewAction, list, Texts.T("tagging.page.view.list.hint"));
+        DescribeView(GridViewAction, grid, Texts.T("tagging.page.view.grid.hint"));
+        SetHeaderContent(ListViewAction, "list", list);
+        SetHeaderContent(GridViewAction, "grid", grid);
+        _header.InvalidateMeasure();
         AutomationProperties.SetName(_grid, Texts.T("tagging.page.listName"));
+    }
+
+    private static void DescribeView(ToggleButton button, string name, string hint)
+    {
+        AutomationProperties.SetName(button, name);
+        AutomationProperties.SetHelpText(button, hint);
+        ToolTip.SetTip(button, hint);
     }
 
     /// <summary>Restores the saved view (the shell, when the page is built); nothing is saved back.</summary>
