@@ -32,14 +32,13 @@ internal static class DownloadsInspectorChecks
             var tiles = window.FindControl<InspectorMediaGrid>("InspectorMediaGrid")!;
             if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
             var previews = window.FindControl<TabControl>("InspectorPreviewTabs")!;
-            Require(ReferenceEquals(previews.SelectedItem, window.FindControl<TabItem>("InspectorInfoTab")),
-                "Info was not the default detail tab.");
-            previews.SelectedItem = window.FindControl<TabItem>("InspectorPostTab");
+            Require(ReferenceEquals(previews.SelectedItem, window.FindControl<TabItem>("InspectorPostTab")),
+                "Posts was not the default detail tab.");
             var recent = window.FindControl<InspectorRecentPostList>("InspectorRecentList")!;
             Require(ReferenceEquals(previews.SelectedItem, window.FindControl<TabItem>("InspectorPostTab"))
                 && inspector.IsVisualAncestorOf(recent), "The right Details panel must show the selected Posts tab.");
             await Program.WaitUntilAsync(() => recent.ItemCount == 10 && OpeningRow() is { } row && HasBitmap(row), Details);
-            var openingMedia = Part<InspectorPostMediaView>(OpeningRow()!, "RecentPostMedia");
+            var openingMedia = Part<PostMediaView>(OpeningRow()!, "RecentPostMedia");
             Require(openingMedia.IsEffectivelyVisible && openingMedia.Bounds.Width >= OpeningRow()!.Bounds.Width * .8 - 1,
                 "The opening post did not display media across the panel.");
             var workspace = window.FindControl<Grid>("WorkspaceContentGrid")!;
@@ -146,7 +145,7 @@ internal static class DownloadsInspectorChecks
             Require(!reader.IsVisible && recent.SelectedItem is InspectorRecentPost { Id: ShowcaseData.InspectorImageReply },
                 "Tapping the image reply did not select that reply without leaving the inspector.");
             // MR-02: the opened reply shows its image across the panel, not as a 104 px thumbnail.
-            InspectorPostMediaView openMedia = Part<InspectorPostMediaView>(imageReply, "RecentPostMedia");
+            PostMediaView openMedia = Part<PostMediaView>(imageReply, "RecentPostMedia");
             await Program.WaitUntilAsync(() => ReadyImageRow() && imageDetails.IsEffectivelyVisible && openMedia.IsEffectivelyVisible
                 && openMedia.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap)
                 && openMedia.Bounds.Width >= imageReply.Bounds.Width * .8 - 1,
@@ -155,7 +154,7 @@ internal static class DownloadsInspectorChecks
 
             bool ReadyImageRow() => imageReply.IsFocused && ReferenceEquals(recent.ContainerFromIndex(3), imageReply)
                 && imageReply.DataContext is InspectorRecentPost { Id: ShowcaseData.InspectorImageReply };
-            Border picture = Part<Border>(openMedia, "InspectorPostMediaPicture");
+            Border picture = Part<Border>(openMedia, "PostMediaPicture");
             ReaderBodyTextBlock imageText = Part<ReaderBodyTextBlock>(imageReply, "RecentPostText");
             Require(!imageText.IsEffectivelyVisible && !imageText.Focusable, "The image-only reply exposed an empty text block.");
             Button readImage = Part<Button>(imageReply, "RecentPostRead");

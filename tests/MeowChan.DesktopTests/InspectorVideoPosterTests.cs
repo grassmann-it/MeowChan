@@ -39,7 +39,7 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
         ThumbnailDecodeGate gate = new(ThumbnailDecodeGate.InspectorPostMediaSlots);
         ReaderInlineVideoController controller = new();
         await controller.ConfigureAsync(ReaderInlineVideoOptions.Default with { Enabled = true });
-        InspectorPostMediaView media = new() { VideoPosters = new(gate), VideoController = controller, Width = 480 };
+        PostMediaView media = new() { VideoPosters = new(gate), VideoController = controller, Width = 480 };
         media.Configure(gate, () => (320, 4), null);
         media.SetEntries([video]);
         media.SetInViewport(false);
@@ -129,7 +129,7 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
         }
         else
         {
-            InspectorPostMediaView post = new() { VideoController = controller };
+            PostMediaView post = new() { VideoController = controller };
             post.Configure(null, () => (280, 4), null);
             post.SetEntries([video]);
             post.SetDecodePaused(false);
@@ -210,7 +210,7 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false, fileName: "clip.webm");
         ThumbnailDecodeGate gate = new(ThumbnailDecodeGate.InspectorPostMediaSlots);
-        InspectorPostMediaView media = new()
+        PostMediaView media = new()
         {
             VideoPosters = new(gate, (_, _, _) => Task.FromResult(new InspectorVideoPoster(null, TimeSpan.FromSeconds(83)))),
             Width = 400

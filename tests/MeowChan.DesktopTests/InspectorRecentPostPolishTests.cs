@@ -174,7 +174,7 @@ public sealed class InspectorRecentPostPolishTests
             Layout();
             Assert.Equal(openedId, list.OpenPostId);
             var row = Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromIndex(openedIndex));
-            InspectorPostMediaView media = row.GetVisualDescendants().OfType<InspectorPostMediaView>().Single();
+            PostMediaView media = row.GetVisualDescendants().OfType<PostMediaView>().Single();
             double reservedHeight = Assert.Single(media.Cells).Bounds.Height;
             Assert.True(reservedHeight > 120);
             Assert.DoesNotContain(media.GetVisualDescendants().OfType<Image>(), image => image.Source is Bitmap);

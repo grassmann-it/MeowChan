@@ -180,8 +180,7 @@ internal static class ReaderMediaSidebarChecks
                 await page.MediaSidebarTask;
                 await page.MediaSidebarStripTask;
                 int count = several.Attachments.Count;
-                int shownFiles = Math.Min(count, page.ReaderMedia.Clamped().StripLimit);
-                Require(sidebar.StripVisible && sidebar.StripIndexes.Count == shownFiles, "The strip does not show the files of a post with several media.");
+                Require(sidebar.StripVisible && sidebar.StripIndexes.Count == count, "The strip does not show all files of a post with several media.");
                 Require(sidebar.StripCurrent == page.MediaSidebarIndex && sidebar.Strip.SelectedIndex >= 0, "The strip does not mark the current file.");
                 // No overlay arrows and no "2 / 3" counter over the medium, also for a post with several media (the strip and Alt+Shift+Left/Right step).
                 Require(!HasOverlayNavigation(sidebar), "A post with several media shows overlay arrows or a counter over the medium.");
