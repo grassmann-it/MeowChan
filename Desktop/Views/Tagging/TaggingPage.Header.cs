@@ -22,7 +22,7 @@ public sealed partial class TaggingPage
     private static readonly Thickness HeaderLabelPadding = new(8, 4);
     private static readonly Thickness HeaderIconPadding = new(0, 4);
     private bool _headerMetricsValid;
-    private double _startNaturalWidth, _progressTextNaturalWidth, _helpNaturalWidth, _panelSlotNaturalWidth,
+    private double _startNaturalWidth, _progressNaturalWidth, _helpNaturalWidth, _panelSlotNaturalWidth,
         _selectionEndNaturalWidth, _groupNaturalWidth, _filterNaturalWidth;
     private (double Count, double Label, double Preview) _stampNaturalWidths;
     private Button[] QueueActions { get; }
@@ -64,7 +64,12 @@ public sealed partial class TaggingPage
         _columnsButton.TabIndex = 2;
         _panelSlot.TabIndex = 3;
         _panelToggle.TabIndex = 3;
+        // Keep the header first within the page and use the plan's group indices only inside the header.
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Local);
+        _header.TabIndex = 0;
         KeyboardNavigation.SetTabNavigation(_header, KeyboardNavigationMode.Local);
+        foreach (Control group in _header.Children)
+            if (!ReferenceEquals(group, _selMore)) KeyboardNavigation.SetTabNavigation(group, KeyboardNavigationMode.Local);
     }
 
     private static void PrepareHeaderLabel(Button button)
@@ -127,11 +132,12 @@ public sealed partial class TaggingPage
     private TaggingHeaderMetrics ReadHeaderMetrics()
     {
         double startWidth = NaturalWidth(_start, ref _startNaturalWidth);
-        double progressTextWidth = NaturalWidth(_progressText, ref _progressTextNaturalWidth);
+        double progressOverhead = NaturalWidth(_progress, ref _progressNaturalWidth) - TaggingHeaderSettings.ProgressTrackFloor;
         double helpWidth = NaturalWidth(_help, ref _helpNaturalWidth);
         double panelSlotWidth = NaturalWidth(_panelSlot, ref _panelSlotNaturalWidth);
         double selectionEndWidth = NaturalWidth(_selectionEnd, ref _selectionEndNaturalWidth);
-        double groupWidth = NaturalWidth(_group, ref _groupNaturalWidth);
+        if (!_headerMetricsValid)
+            _groupNaturalWidth = PreferredGroupWidth();
         double filterWidth = NaturalWidth(_filter, ref _filterNaturalWidth);
         if (!_headerMetricsValid || _stampNaturalWidths.Label <= 0)
             _stampNaturalWidths = (StampWidth(TaggingStampTier.Count), StampWidth(TaggingStampTier.Label), StampWidth(TaggingStampTier.Preview));
@@ -145,14 +151,14 @@ public sealed partial class TaggingPage
         double overlap = LayoutHelper.RoundLayoutValue(ListViewAction.BorderThickness.Right, LayoutHelper.GetLayoutScale(_viewSwitch));
         double EndWidth(double view, double column) => GroupWidth(GroupWidth(view - overlap, column), panelSlotWidth);
         double filterMinimum = TaggingHeaderSettings.GroupMinWidth + WorkspaceMetrics.Space8 + TaggingHeaderSettings.FilterMinWidth;
-        double filterPreferred = Math.Max(TaggingHeaderSettings.GroupMinWidth, groupWidth) + WorkspaceMetrics.Space8
+        double filterPreferred = _groupNaturalWidth + WorkspaceMetrics.Space8
             + Math.Max(TaggingHeaderSettings.FilterMinWidth, filterWidth);
         Thickness selectionPadding = _selectionBar.Padding, selectionBorder = _selectionBar.BorderThickness;
         double selectionEnd = selectionEndWidth + selectionPadding.Left + selectionPadding.Right
             + selectionBorder.Left + selectionBorder.Right;
         int openQueueMenu = OpenSelectionMenu != null ? _header.Plan?.QueueMenu ?? 0 : 0;
         int openSelectionMenu = OpenSelectionMenu != null && _selectionBar.IsVisible ? _header.Plan?.SelectionMenu ?? 0 : 0;
-        return new(startWidth, progressTextWidth + WorkspaceMetrics.Space4, WorkspaceMetrics.Space8,
+        return new(startWidth, progressOverhead, WorkspaceMetrics.Space8,
             _progress.IsVisible, new(GroupWidth(add.Icon, helpWidth), GroupWidth(add.Text, helpWidth)),
             new(_stampNaturalWidths.Count, _stampNaturalWidths.Label), _stampNaturalWidths.Preview,
             new(filterMinimum, filterPreferred), new(EndWidth(list.Icon + grid.Icon, columns.Icon), EndWidth(list.Text + grid.Text, columns.Text)),
@@ -161,6 +167,20 @@ public sealed partial class TaggingPage
                 IsInline(openQueueMenu, index))).ToArray(),
             SelectionActions.Select((button, index) => ReadAction(button, SelectionBarKey,
                 index != 2 || _selectionStampOffered, IsInline(openSelectionMenu, index))).ToArray(), _selectionBar.IsVisible, _selectionMenuAllowed);
+    }
+
+    private double PreferredGroupWidth()
+    {
+        if (_group.SelectedItem is not TaggingGroupChoice choice) return TaggingHeaderSettings.GroupMinWidth;
+
+        // The selection box can already be trimmed when measured. Shape the full choice label to get its preferred width.
+        double textWidth = new FormattedText(choice.Label, Texts.Culture, _group.FlowDirection,
+            new Typeface(_group.FontFamily, _group.FontStyle, _group.FontWeight, _group.FontStretch),
+            _group.FontSize, _group.Foreground).Width;
+        Thickness padding = _group.Padding;
+        double chrome = padding.Left + padding.Right + WorkspaceMetrics.ChevronNormal + WorkspaceMetrics.Space12
+            + WorkspaceMetrics.IconTextGap;
+        return Math.Clamp(Math.Ceiling(textWidth + chrome), TaggingHeaderSettings.GroupMinWidth, TaggingHeaderSettings.GroupMaxWidth);
     }
 
     private static TaggingHeaderAction ReadAction(Button button, string layoutKey, bool offered, bool inOpenMenu = false)

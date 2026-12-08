@@ -322,19 +322,18 @@ public sealed class TaggingPageSelectionTests
         using TempDirectory profile = new();
         new Config { AutomaticUpdateChecks = false, SaveUrlsOnExit = false, FirstRunSetupVersion = 1,
             DownloadPath = Path.Combine(profile.Path, "media"), TaggingPageView = "List", TaggingPreviewColumn = true,
-            WorkspaceMode = "Advanced" }.SaveConfig(profile.Path);
+            WorkspaceMode = "Advanced",
+            ShortcutBindings = new ShortcutBindingsSection().Set("tagging.preview-column", [ShortcutGesture.Parse("F8")])
+        }.SaveConfig(profile.Path);
         ShortcutBindingsSection originalShortcuts = ShortcutService.CurrentSection;
-        try
-        {
-            ShortcutService.Publish(originalShortcuts.Set("tagging.preview-column", [ShortcutGesture.Parse("F8")]));
-            BooruComponentDispatcher.Wait(ExerciseAsync());
-        }
+        try { BooruComponentDispatcher.Wait(ExerciseAsync()); }
         finally { ShortcutService.Publish(originalShortcuts); }
 
         async Task ExerciseAsync()
         {
             await using DesktopSessionHost host = new(profile.Path, []);
             await host.StartAsync();
+            await host.EnqueueTagQueueAsync([TaggingLayoutRhythmTests.Item()]);
             await using MainWindow window = new(host);
             window.Show();
             window.PlatformImpl!.Activated?.Invoke();
@@ -342,8 +341,10 @@ public sealed class TaggingPageSelectionTests
             await BooruTestSupport.WaitAsync(() => footer.IsEffectivelyEnabled, "Tagging navigation is enabled");
             Assert.True(window.ShowTaggingPage());
             TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
-            await BooruTestSupport.WaitAsync(() => !page.IsBusy && page.ColumnsButton.IsEffectivelyVisible, "Tagging page is ready");
+            await BooruTestSupport.WaitAsync(() => !page.IsBusy && page.Rows.Count == 1 && page.ColumnsButton.IsEffectivelyVisible,
+                "Tagging page is ready with a queue result");
             ContextGestures.Settle(window);
+            Assert.True(ShortcutService.Current.Matches(new KeyEventArgs { Key = Key.F8 }, "tagging.preview-column", "tagging"));
 
             IconLabel triggerFace = Assert.IsAssignableFrom<IconLabel>(page.ColumnsButton.Content);
             Assert.Equal("columns", MenuIcons.KeyOf(triggerFace.Icon));
@@ -369,7 +370,7 @@ public sealed class TaggingPageSelectionTests
             Assert.False(Config.LoadConfig(profile.Path).TaggingPreviewColumn);
 
             // The rebound shortcut toggles through the same state path in list view and persists.
-            ContextGestures.KeyStroke(page.ListViewAction, Key.F8, PhysicalKey.F8, RawInputModifiers.None);
+            PressPreviewShortcut();
             Assert.True(page.ShowPreviewColumn);
             Assert.True(Assert.Single(page.ColumnMenuModel()!.Entries).Checked);
             await BooruTestSupport.WaitAsync(() => host.Config.TaggingPreviewColumn, "shortcut restoring preview column is saved");
@@ -380,7 +381,7 @@ public sealed class TaggingPageSelectionTests
             await BooruTestSupport.WaitAsync(() => host.Config.TaggingPageView == "Grid", "grid preference is saved");
             ContextGestures.Settle(window);
             Assert.Equal(TaggingViewMode.Grid, page.ViewMode);
-            ContextGestures.KeyStroke(page.GridViewAction, Key.F8, PhysicalKey.F8, RawInputModifiers.None);
+            PressPreviewShortcut();
             Assert.True(page.ShowPreviewColumn);
             Assert.True(Config.LoadConfig(profile.Path).TaggingPreviewColumn);
 
@@ -388,10 +389,18 @@ public sealed class TaggingPageSelectionTests
             page.ListViewAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await BooruTestSupport.WaitAsync(() => host.Config.TaggingPageView == "List", "list preference is saved");
             ContextGestures.Settle(window);
-            ContextGestures.KeyStroke(page.ListViewAction, Key.F8, PhysicalKey.F8, RawInputModifiers.None);
+            PressPreviewShortcut();
             Assert.False(page.ShowPreviewColumn);
             await BooruTestSupport.WaitAsync(() => !host.Config.TaggingPreviewColumn, "shortcut hiding preview column is saved");
             Assert.False(Config.LoadConfig(profile.Path).TaggingPreviewColumn);
+
+            void PressPreviewShortcut()
+            {
+                page.FocusContent();
+                Assert.True(page.ShownList.IsKeyboardFocusWithin);
+                Control target = Assert.IsAssignableFrom<Control>(window.FocusManager!.GetFocusedElement());
+                ContextGestures.KeyStroke(target, Key.F8, PhysicalKey.F8, RawInputModifiers.None);
+            }
         }
     });
 

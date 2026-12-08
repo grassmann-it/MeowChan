@@ -272,6 +272,23 @@ public sealed class TaggingRowStructureTests
     }
 
     [Fact]
+    public void FullProgressTrackAndLabelledQueueActionsTakePriorityOverViewLabels()
+    {
+        TaggingHeaderMetrics metrics = HeaderMetrics() with { End = new(167, 392) };
+        TaggingHeaderPlan narrow = TaggingHeaderPlan.Resolve(metrics, 1256, null);
+        TaggingHeaderPlan wide = TaggingHeaderPlan.Resolve(metrics, 1896, narrow);
+
+        Assert.Equal(360, wide.Track);
+        Assert.True(wide.Track > narrow.Track);
+        Assert.Equal(7, wide.QueueLabels);
+        Assert.Equal(0, wide.QueueMenu);
+        Assert.False(wide.ViewLabels);
+        var filters = Slot(wide, TaggingHeaderGroup.Filters);
+        Assert.Equal(metrics.Filters.Text, filters.Width);
+        Assert.True(filters.Left + filters.Width <= Slot(wide, TaggingHeaderGroup.Queue).Left);
+    }
+
+    [Fact]
     public void HeaderRestoresLabelsAndRowsWithHysteresisAndWrapsIntactGroupsAtTheFloor()
     {
         TaggingHeaderMetrics metrics = HeaderMetrics();
@@ -533,6 +550,7 @@ public sealed class TaggingRowStructureTests
             page.Filter = TaggingQueueFilter.All;
             ContextGestures.Settle(window);
 
+            var plans = new HashSet<TaggingHeaderKind>();
             foreach (TaggingViewMode mode in new[] { TaggingViewMode.List, TaggingViewMode.Grid })
             {
                 page.RestoreViewMode(mode);
@@ -540,10 +558,11 @@ public sealed class TaggingRowStructureTests
                 {
                     if (selected) page.ShownList.SelectedIndex = 0;
                     else page.ClearSelection();
-                    foreach (double width in new[] { 1920d, 950, 640, 440, 360 })
+                    foreach (double width in new[] { 1920d, 950, 760, 640, 580, 520, 460, 440, 360 })
                     {
                         BooruReviewTestPlatform.Resize(window, width);
                         ContextGestures.Settle(window);
+                        plans.Add(page.Header.Plan!.Kind);
 
                         ToggleButton activeView = mode == TaggingViewMode.Grid ? page.GridViewAction : page.ListViewAction;
                         ToggleButton inactiveView = mode == TaggingViewMode.Grid ? page.ListViewAction : page.GridViewAction;
@@ -569,6 +588,10 @@ public sealed class TaggingRowStructureTests
                             Assert.True(stop.IsFocused || stop.IsKeyboardFocusWithin,
                                 $"{mode}/sel={selected}/{width}: Next expected {stop.Name}, found {(window.FocusManager.GetFocusedElement() as Control)?.Name ?? "<none>"}.");
                         }
+                        Assert.True(window.FocusManager!.TryMoveFocus(NavigationDirection.Next));
+                        Assert.True(page.ShownList.IsKeyboardFocusWithin, $"{mode}/sel={selected}/{width}: Tab after the header missed the results.");
+                        Assert.True(window.FocusManager.TryMoveFocus(NavigationDirection.Previous));
+                        Assert.True(stops[^1].IsKeyboardFocusWithin, $"{mode}/sel={selected}/{width}: Shift+Tab from the results missed {stops[^1].Name}.");
                         for (int i = stops.Length - 2; i >= 0; i--)
                         {
                             Control stop = stops[i];
@@ -582,6 +605,7 @@ public sealed class TaggingRowStructureTests
                     }
                 }
             }
+            Assert.All(Enum.GetValues<TaggingHeaderKind>(), kind => Assert.Contains(kind, plans));
         }
         finally
         {

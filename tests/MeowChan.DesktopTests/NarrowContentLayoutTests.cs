@@ -345,7 +345,7 @@ public sealed class NarrowContentLayoutTests
             string expectedFilterTip = TaggingQueueView.FilterText(page.Filter);
 
             double narrowGroupWidth = 0;
-            foreach ((double hostWidth, bool expectMinimum) in new[] { (560d, true), (1600d, false) })
+            foreach ((double hostWidth, bool expectMinimum) in new[] { (560d, true), (1600d, false), (560d, true) })
             {
                 BooruReviewTestPlatform.Resize(window, hostWidth);
                 window.UpdateLayout();
@@ -354,6 +354,7 @@ public sealed class NarrowContentLayoutTests
 
                 Rect group = BoundsIn(page.GroupBox, page.Header);
                 Rect filter = BoundsIn(page.FilterBox, page.Header);
+                var planned = Assert.Single(page.Header.Plan!.Placements, slot => slot.Group == TaggingHeaderGroup.Filters);
                 Assert.InRange(group.Width, 119, 161);
                 Assert.InRange(filter.Width, 111, 145);
                 if (expectMinimum)
@@ -368,6 +369,8 @@ public sealed class NarrowContentLayoutTests
                         $"Expected wider group box at {hostWidth} DIP (narrow={narrowGroupWidth}, wide={group.Width}).");
                 }
                 Assert.InRange(filter.Left - group.Right, WorkspaceMetrics.Space8 - 1, WorkspaceMetrics.Space8 + 1);
+                Assert.InRange(Math.Abs(group.Left - planned.Left), 0, 1);
+                Assert.InRange(Math.Abs(filter.Right - planned.Left - planned.Width), 0, 1);
                 Assert.InRange(Math.Abs(group.Center.Y - filter.Center.Y), 0, 1);
                 Assert.Equal(longGroup, ToolTip.GetTip(page.GroupBox));
                 Assert.Equal(expectedFilterTip, ToolTip.GetTip(page.FilterBox));

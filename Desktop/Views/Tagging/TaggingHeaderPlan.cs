@@ -90,11 +90,18 @@ internal sealed record TaggingHeaderPlan(TaggingHeaderKind Kind, bool AddLabel, 
                 }
                 if (sizes.HasSelection) FillActions(selection: true);
                 if (!sizes.HasSelection || _kind == TaggingHeaderKind.A) FillActions(selection: false);
-                _viewLabels = true;
-                if (!FitsGroup(TaggingHeaderGroup.End, LabelReserve(previous?.ViewLabels == true))) _viewLabels = false;
+
+                // Once the queue actions fit, give a full-length track priority over the optional view labels.
+                if (_kind == TaggingHeaderKind.A && sizes.Progress && _queueInline == Inlineable(sizes.Queue)
+                    && _queueLabels == Labelable(sizes.Queue, _queueInline)
+                    && Spare(_rows[0]) >= TaggingHeaderSettings.ProgressTrackMax - _track)
+                    _track = TaggingHeaderSettings.ProgressTrackMax;
+
                 // Reserve the mix of actions that needs more room, so switching selection leaves the fields in place.
                 _filters = Math.Clamp(_filters + Math.Max(0, FilterSpare()), sizes.Filters.Icon,
                     Math.Max(sizes.Filters.Icon, sizes.Filters.Text));
+                _viewLabels = true;
+                if (!FitsGroup(TaggingHeaderGroup.End, LabelReserve(previous?.ViewLabels == true))) _viewLabels = false;
                 TaggingStampTier oldTier = _stampTier;
                 if (sizes.StampPreview > sizes.Stamp.Text && oldTier == TaggingStampTier.Label)
                 {

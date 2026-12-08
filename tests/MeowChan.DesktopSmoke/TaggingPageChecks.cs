@@ -490,14 +490,15 @@ internal static class TaggingPageChecks
             Program.CaptureWindow(window, "smoke-tagging-page-1280-de.png");
             CheckHeaderGeometry(tagging, 1, "1280 DIP");
             CheckViewActions(tagging);
-            double trackAt1280 = bar.Bounds.Width;
+            double trackAt1280 = CheckArrangedTrack(1280);
 
             await ResizeAsync(window, 1920);
             Program.CaptureWindow(window, "smoke-tagging-page-1920-de.png");
             CheckHeaderGeometry(tagging, 1, "1920 DIP");
             CheckViewActions(tagging);
-            Require(Math.Abs(bar.Bounds.Width - 360) <= 1 && bar.Bounds.Width > trackAt1280 + 1,
-                $"The progress track did not grow to 360 DIP at 1920 (rendered {bar.Bounds.Width} DIP, 1280 rendered {trackAt1280} DIP).");
+            double trackAt1920 = CheckArrangedTrack(1920);
+            Require(Math.Abs(trackAt1920 - 360) <= 1 && trackAt1920 > trackAt1280 + 1,
+                $"The progress track did not grow to 360 DIP at 1920 (rendered {trackAt1920} DIP, 1280 rendered {trackAt1280} DIP).");
             Require(InlineQueueActions(tagging).Count() == 3 && !tagging.SelectionMoreButton.IsEffectivelyVisible,
                 "The wide header still puts queue actions in More.");
             Require(InlineQueueActions(tagging).All(button => button.Content is IconLabel { ShowLabel: true }),
@@ -573,6 +574,15 @@ internal static class TaggingPageChecks
             }, error => Console.Error.WriteLine("SMOKE tagging header cleanup failed: " + error));
         }
         CheckViewActions(tagging);
+
+        double CheckArrangedTrack(int width)
+        {
+            double planned = tagging.Header.Plan?.Track ?? throw new InvalidOperationException("Tagging header has no plan.");
+            double arranged = bar.Bounds.Width;
+            Console.WriteLine($"SMOKE tagging header at {width} DIP: header {tagging.Header.Bounds.Width} DIP, progress track planned {planned} DIP, arranged {arranged} DIP.");
+            Require(Math.Abs(planned - arranged) <= 1, $"{width} DIP: progress track differed from the plan by more than 1 DIP.");
+            return arranged;
+        }
     }
 
     private static async Task ResizeAsync(MainWindow window, double width)
