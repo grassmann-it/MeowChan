@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -280,15 +281,51 @@ internal static partial class BooruWorkbenchChecks
             await CaptureNavigationMatrixAsync(window, page, shots);
 
             IInputElement? FocusedControl() => window.FocusManager?.GetFocusedElement();
+            string[] expectedHits = ["BooruResult:101", "BooruResult:102", "BooruResult:103", "BooruResult:104"];
             Task Picture(string id, bool focused = true) => Program.WaitUntilAsync(
-                () => gallery.CurrentPostId == id && (!focused || gallery.Stage.IsFocused),
-                () => $"Expected gallery post {id}, got {gallery.CurrentPostId}. Focus: {Describe(FocusedControl())}.");
+                () => page.View.ResultView == BooruResultView.Gallery && gallery.CurrentPostId == id && (!focused || gallery.Stage.IsFocused),
+                () => $"Expected gallery post {id}, view={page.View.ResultView}, got {gallery.CurrentPostId}. Focus: {Describe(FocusedControl())}.");
+            Task GridVisible() => Program.WaitUntilAsync(
+                () => page.View.ResultView == BooruResultView.Grid
+                    && toggle.Second.IsChecked == true
+                    && page.View.TilePanel is { IsEffectivelyVisible: true, Bounds.Width: > 0, Bounds.Height: > 0 } tiles
+                    && tiles.Children.Count == expectedHits.Length
+                    && tiles.Children.Select(child => child.Name).SequenceEqual(expectedHits)
+                    && tiles.Children.All(child => child.IsEffectivelyVisible && child.Bounds.Width > 0 && child.Bounds.Height > 0),
+                () => $"Expected visible grid with 4 hits, view={page.View.ResultView}, checked={toggle.Second.IsChecked}, "
+                    + $"tilePanel={(page.View.TilePanel is { } panel ? $"{panel.IsEffectivelyVisible}/{panel.Bounds}/{panel.Children.Count}" : "null")}, "
+                    + $"cards=[{string.Join(", ", Cards(page, "BooruResult:").Select(card => $"{card.Name}:{card.IsEffectivelyVisible}:{card.Bounds.Width:0}x{card.Bounds.Height:0}"))}].");
+            Task ListVisible() => Program.WaitUntilAsync(
+                () => page.View.ResultView == BooruResultView.List
+                    && toggle.First.IsChecked == true
+                    && page.View.TilePanel is null
+                    && Cards(page, "BooruResult:") is { Count: 4 } listCards
+                    && listCards.Select(card => card.Name).SequenceEqual(expectedHits)
+                    && listCards.All(card => card.IsEffectivelyVisible && card.Bounds.Width > 0 && card.Bounds.Height > 0),
+                () => $"Expected visible list with 4 hits, view={page.View.ResultView}, checked={toggle.First.IsChecked}, "
+                    + $"tilePanel={page.View.TilePanel is not null}, "
+                    + $"cards=[{string.Join(", ", Cards(page, "BooruResult:").Select(card => $"{card.Name}:{card.IsEffectivelyVisible}:{card.Bounds.Width:0}x{card.Bounds.Height:0}"))}].");
             Task GridFocus(string id) => Program.WaitUntilAsync(
-                () => page.View.ResultView == BooruResultView.Grid && FocusedControl() is Border card && card.Name == "BooruResult:" + id,
-                () => $"Expected grid focus on {id}. Focus: {Describe(FocusedControl())}.");
+                () => page.View.ResultView == BooruResultView.Grid
+                    && toggle.Second.IsChecked == true
+                    && page.View.TilePanel is { IsEffectivelyVisible: true } tiles
+                    && FocusedControl() is Border card && card.Name == "BooruResult:" + id
+                    && ReferenceEquals(card.Parent, tiles),
+                () => $"Expected grid focus on {id}, view={page.View.ResultView}, checked={toggle.Second.IsChecked}, "
+                    + $"tilePanel={page.View.TilePanel is not null}. Focus: {Describe(FocusedControl())}.");
+            Task ListFocus(string id) => Program.WaitUntilAsync(
+                () => page.View.ResultView == BooruResultView.List
+                    && toggle.First.IsChecked == true
+                    && page.View.TilePanel is null
+                    && FocusedControl() is Border card && card.Name == "BooruResult:" + id
+                    && card.Parent is not BooruTilePanel,
+                () => $"Expected list focus on {id}, view={page.View.ResultView}, checked={toggle.First.IsChecked}, "
+                    + $"tilePanel={page.View.TilePanel is not null}. Focus: {Describe(FocusedControl())}.");
 
-            await native.ClickAsync(toggle.Second);
-            await native.ClickAsync(toggle.Third);
+            await ListVisible();
+            await ClickViewSegmentAsync(window, native, toggle.Second, "grid");
+            await GridVisible();
+            await ClickViewSegmentAsync(window, native, toggle.Third, "gallery-from-grid");
             await Picture("101");
             await native.KeyAsync(MediaNativeInput.Right);
             await Picture("102");
@@ -307,6 +344,18 @@ internal static partial class BooruWorkbenchChecks
             await Picture("104");
             await native.KeyAsync(MediaNativeInput.Escape);
             await GridFocus("104");
+
+            // Counter-probe: entering the gallery from List returns to List with the moved hit focused.
+            await ClickViewSegmentAsync(window, native, toggle.First, "list");
+            await ListVisible();
+            await ClickViewSegmentAsync(window, native, toggle.Third, "gallery-from-list");
+            await Picture("104");
+            await native.KeyAsync(MediaNativeInput.Left);
+            await Picture("103");
+            await native.KeyAsync(MediaNativeInput.Escape);
+            await ListFocus("103");
+            await native.KeyAsync(MediaNativeInput.Down);
+            await ListFocus("104");
             await native.KeyAsync(MediaNativeInput.Enter);
             await Picture("104");
 
@@ -430,6 +479,7 @@ internal static partial class BooruWorkbenchChecks
     {
         string language = Texts.Language;
         double width = window.Width;
+        double height = window.ClientSize.Height > 0 ? window.ClientSize.Height : window.Height;
         string? cursor = page.View.CursorPostId;
         string firstPost = Cards(page, "BooruResult:")[0].Name!["BooruResult:".Length..];
         try
@@ -440,7 +490,7 @@ internal static partial class BooruWorkbenchChecks
                 foreach (int size in new[] { 1280, 1920 })
                 {
                     window.Width = size;
-                    await Program.WaitUntilAsync(() => Math.Abs(window.ClientSize.Width - size) <= 1);
+                    await WaitForWindowGeometryAsync(window, size, height);
                     page.View.RestoreMediaSidebar(open: true);
                     foreach (BooruResultView view in new[] { BooruResultView.Grid, BooruResultView.Gallery, BooruResultView.List })
                     {
@@ -466,10 +516,132 @@ internal static partial class BooruWorkbenchChecks
             page.View.RestoreMediaSidebar(open: false);
             page.View.OpenGallery(cursor ?? firstPost);
             page.View.SetResultView(BooruResultView.List, save: false);
-            window.Width = width;
-            await SettleAsync(window);
             page.View.SetCursor(cursor);
+            window.Width = width;
+            if (window.IsVisible) await WaitForWindowGeometryAsync(window, width, height);
+            else await SettleAsync(window);
         }
+    }
+
+    private static async Task WaitForWindowGeometryAsync(Window window, double width, double height)
+    {
+        bool Matches() => window.WindowState == WindowState.Normal
+            && Math.Abs(window.ClientSize.Width - width) <= 1
+            && Math.Abs(window.ClientSize.Height - height) <= 1
+            && Math.Abs(window.Bounds.Width - window.ClientSize.Width) <= 1
+            && Math.Abs(window.Bounds.Height - window.ClientSize.Height) <= 1;
+
+        await SettleAsync(window);
+        await Program.WaitUntilAsync(Matches,
+            () => $"Window geometry did not settle to {width}x{height}: state={window.WindowState}, client={window.ClientSize}, bounds={window.Bounds}, pos={window.Position}.");
+        await SettleAsync(window);
+        await Program.WaitUntilAsync(Matches,
+            () => $"Window geometry drifted after settling to {width}x{height}: state={window.WindowState}, client={window.ClientSize}, bounds={window.Bounds}, pos={window.Position}.");
+    }
+
+    private static async Task ClickViewSegmentAsync(Window window, MediaNativeInput native, ToggleButton segment, string label)
+    {
+        bool HitReady(out Rect segmentBounds, out PixelPoint segmentPixel, out string hitDescription)
+        {
+            segmentBounds = default;
+            segmentPixel = default;
+            hitDescription = "none";
+            if (!window.IsVisible || !segment.IsAttachedToVisualTree() || !segment.IsArrangeValid
+                || !segment.IsEffectivelyVisible || !segment.IsEffectivelyEnabled
+                || segment.Bounds.Width <= 0 || segment.Bounds.Height <= 0)
+                return false;
+            Point localCenter = new(segment.Bounds.Width / 2, segment.Bounds.Height / 2);
+            Point? windowCenter = segment.TranslatePoint(localCenter, window);
+            if (windowCenter is not { } center) return false;
+            segmentBounds = SearchLayoutBounds(segment, window);
+            if (!new Rect(window.ClientSize).Contains(center)) return false;
+            segmentPixel = segment.PointToScreen(localCenter);
+            PixelPoint rootPixel = window.PointToScreen(center);
+            Visual? hitVisual = window.InputHitTest(center) as Visual;
+            hitDescription = Describe(hitVisual);
+            return Math.Abs(segmentPixel.X - rootPixel.X) <= 1 && Math.Abs(segmentPixel.Y - rootPixel.Y) <= 1
+                && hitVisual is not null && hitVisual.GetSelfAndVisualAncestors().Contains(segment);
+        }
+
+        Rect targetBounds = default;
+        PixelPoint targetPixel = default;
+        string targetRootHit = "none";
+        PixelPoint? stablePixel = null;
+        await Program.WaitUntilAsync(() =>
+            {
+                if (!HitReady(out Rect bounds, out PixelPoint pixel, out string hit))
+                {
+                    stablePixel = null;
+                    return false;
+                }
+                bool stable = stablePixel == pixel;
+                stablePixel = pixel;
+                targetBounds = bounds;
+                targetPixel = pixel;
+                targetRootHit = hit;
+                return stable;
+            },
+            () =>
+            {
+                HitReady(out Rect bounds, out PixelPoint pixel, out string hit);
+                return $"Booru view segment '{label}' did not reach a stable native target at window state={window.WindowState}, "
+                    + $"client={window.ClientSize}, bounds={window.Bounds}, pos={window.Position}, scale={window.RenderScaling}; "
+                    + $"segmentBounds={bounds}, screen={pixel}, rootHit={hit}, visible={segment.IsEffectivelyVisible}, enabled={segment.IsEffectivelyEnabled}.";
+            });
+
+        int pressCount = 0, releaseCount = 0, clicks = 0;
+        bool pressWithin = false, releaseWithin = false;
+        string pressSource = "none", releaseSource = "none";
+        PixelPoint? pressPixel = null, releasePixel = null;
+
+        EventHandler<PointerPressedEventArgs> onPressed = (_, args) =>
+        {
+            pressCount++;
+            pressSource = Describe(args.Source);
+            pressPixel = window.PointToScreen(args.GetPosition(window));
+            if (args.Source is Visual source && source.GetSelfAndVisualAncestors().Contains(segment)) pressWithin = true;
+        };
+        EventHandler<PointerReleasedEventArgs> onReleased = (_, args) =>
+        {
+            releaseCount++;
+            releaseSource = Describe(args.Source);
+            releasePixel = window.PointToScreen(args.GetPosition(window));
+            if (args.Source is Visual source && source.GetSelfAndVisualAncestors().Contains(segment)) releaseWithin = true;
+        };
+        EventHandler<RoutedEventArgs> onClicked = (_, args) =>
+        {
+            if (ReferenceEquals(args.Source, segment)) clicks++;
+        };
+
+        window.AddHandler(InputElement.PointerPressedEvent, onPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        window.AddHandler(InputElement.PointerReleasedEvent, onReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        segment.AddHandler(Button.ClickEvent, onClicked, RoutingStrategies.Bubble, handledEventsToo: true);
+        try
+        {
+            await native.ClickAsync(segment);
+            await Program.WaitUntilAsync(() => pressCount > 0 && releaseCount > 0,
+                () => $"Native pointer press/release did not reach window for Booru view segment '{label}': "
+                    + $"press={pressCount}, release={releaseCount}, clicks={clicks}.");
+            if (pressWithin && releaseWithin)
+                await Program.WaitUntilAsync(() => clicks > 0,
+                    () => $"Native pointer hit Booru view segment '{label}' without raising Click: "
+                        + $"press=({pressCount}, src={pressSource}, pixel={pressPixel}), "
+                        + $"release=({releaseCount}, src={releaseSource}, pixel={releasePixel}).");
+        }
+        finally
+        {
+            window.RemoveHandler(InputElement.PointerPressedEvent, onPressed);
+            window.RemoveHandler(InputElement.PointerReleasedEvent, onReleased);
+            segment.RemoveHandler(Button.ClickEvent, onClicked);
+            Console.WriteLine($"SMOKE booru view-segment '{label}': window=({window.WindowState}, client={window.ClientSize}, bounds={window.Bounds}, pos={window.Position}, scale={window.RenderScaling}), "
+                + $"switch=({targetBounds}, screen={targetPixel}, rootHit={targetRootHit}), "
+                + $"native=(press={pressCount}/within={pressWithin}/{pressSource}@{pressPixel}, release={releaseCount}/within={releaseWithin}/{releaseSource}@{releasePixel}, clicks={clicks}).");
+        }
+        Require(pressWithin && releaseWithin && clicks == 1,
+            $"Native click on Booru view segment '{label}' missed its target: "
+            + $"press=(within={pressWithin}, src={pressSource}, pixel={pressPixel}), "
+            + $"release=(within={releaseWithin}, src={releaseSource}, pixel={releasePixel}), clicks={clicks}, "
+            + $"switch=({targetBounds} @ {targetPixel}), window=(client={window.ClientSize}, bounds={window.Bounds}, pos={window.Position}).");
     }
 
     private static async Task CheckLoadedSearchTabsAsync(Window window, BooruPage page, MediaNativeInput native,
