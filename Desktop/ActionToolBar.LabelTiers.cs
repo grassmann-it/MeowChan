@@ -156,7 +156,8 @@ public sealed partial class ActionToolBar
                 item.Classes.Contains(ActionToolBarPanel.SegmentClass), mode, PrioritizedOverflow ? GetOverflowPriority(item) : i,
                 labelClass, rank, widths[i].Adaptive ? _labelLayout.LabelFor(id) : ToolbarItemLabel.Icon, choice?.Pinned == true);
         }
-        ToolbarSpacePlan plan = ToolbarSpacePlan.Build(items, moreWidth, ActionToolBarPanel.ItemGap, ActionToolBarPanel.GroupGap);
+        ToolbarSpacePlan plan = ToolbarSpacePlan.Build(items, moreWidth, ActionToolBarPanel.ItemGap, ActionToolBarPanel.GroupGap,
+            _labelPlan!.ShowIconsBeforeLabels);
         _spacePlan = plan;
         _spacePlanKey = key;
         return plan;

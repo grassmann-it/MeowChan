@@ -72,6 +72,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 Assert.Equal(WorkspacePage.Archive, window.SelectedPage);
                 ArchivePage archive = window.ArchivePage;
                 archive.ArchiveLayoutPreference = "List";
+                archive.ArchiveThreadListHiddenPreference = false;
                 ListBox threads = Find<ListBox>(archive, "ArchiveThreads");
                 await BooruTestSupport.WaitAsync(() => !archive.IsBusy && threads.Items.Count > 0, "the populated archive list");
                 archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = false });
@@ -91,10 +92,13 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 Button copy = Find<Button>(archive, "ReaderCopyPostLink");
                 Button postLink = Find<Button>(archive, "ArchivePostLinkOpen");
                 Button archiveMenu = Find<Button>(archive, "ArchiveReaderPageMenu");
+                Button bookmarks = archive.PostBookmarksButton;
+                Button display = Find<Button>(archive, "ReaderSettingsOpen");
+                Button threadMenu = Find<Button>(archive, "ReaderThreadOpen");
                 Assert.Equal("post.copy-link", CommandBindings.ActionId(copy));
                 Assert.Equal("archive.post-link", CommandBindings.ActionId(postLink));
                 output.WriteLine(TableHeader);
-                foreach (int width in new[] { 1280, 1366, 1500, 1920, 940, 760, 940, 1280 })
+                foreach (int width in new[] { 1280, 1366, 1500, 1600, 1920, 940, 760, 940, 1280 })
                 {
                     BooruReviewTestPlatform.Resize(window, width);
                     Layout(window, $"embedded reader (en): resize {width} DIP");
@@ -116,14 +120,15 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     Assert.All(bar.GeneratedItems.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item)),
                         item => Assert.NotEqual(direct.Contains(item), bar.IsInOverflow(item)));
 
-                    if (width == 1920)
+                    Assert.Contains(bookmarks, entries);
+                    Assert.True(ActionToolBar.IsExplicitMenuAction(bookmarks));
+                    if (width is 1280 or 1600 or 1920)
                     {
+                        Assert.True(Find<Grid>(archive, "ArchiveListPane").IsEffectivelyVisible);
+                        Assert.Contains(display, direct);
+                        Assert.Contains(threadMenu, direct);
                         Assert.Contains(copy, direct);
-                        if (entries.Length == 1)
-                        {
-                            Assert.True(bar.IsInOverflow(archiveMenu));
-                            Assert.True(ActionToolBar.IsExplicitMenuAction(archiveMenu));
-                        }
+                        Assert.Same(bookmarks, Assert.Single(entries));
                     }
                     string[] commands = direct.Concat(entries).Select(CommandBindings.ActionId).OfType<string>().ToArray();
                     Assert.Single(commands, id => id == "post.copy-link");
@@ -135,6 +140,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     if (width is 760 or 940)
                     {
                         Assert.True(bar.IsInOverflow(archiveMenu));
+                        Assert.True(ActionToolBar.IsExplicitMenuAction(archiveMenu));
                     }
 
                     Assert.All(direct.Append(more).Where(item => item.IsEffectivelyVisible), item =>
@@ -158,8 +164,11 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                         {
                             Assert.True(popup.IsOpen);
                             AssertProjection();
+                            Assert.Equal(fits, inline.FitPassCount);
                             Assert.Equal(entries, menu.Children.Where(item => item.IsEffectivelyVisible));
                             Assert.All(entries, item => Assert.True(item.Bounds.Width > 0 && item.Bounds.Height > 0, item.Name));
+                            Assert.Contains(bookmarks.GetVisualDescendants().OfType<TextBlock>(), label =>
+                                label.IsEffectivelyVisible && label.Text == CommandCatalog.Label("post-bookmarks.open-manager"));
                             CheckClips("Posts · Werkzeugleistenmenü offen");
                         }
                         finally { more.IsChecked = false; }
@@ -182,7 +191,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                         void AssertProjection()
                         {
                             Assert.Equal(step, bar.SpaceStep);
-                            Assert.Equal(fits, inline.FitPassCount);
+                            Assert.InRange(bar.LabelDecisionWidth, inline.Bounds.Width - 0.5, inline.Bounds.Width + 0.5);
                             Assert.Equal(entries, menu.Children.Where(item => item.IsVisible));
                             Assert.Equal(buttons, ButtonPositions());
                             Assert.Equal(labels, Labels());

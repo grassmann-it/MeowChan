@@ -78,6 +78,8 @@ public partial class ArchivePage
             CommandBindings.Apply(ArchivePostLinkOpen, "archive.post-link", iconWithLabel: true, keyContext: "archive");
             CommandBindings.Apply(RefreshArchiveButton, "archive.refresh", iconWithLabel: true, keyContext: "archive");
             CommandBindings.Apply(ReaderCopyPostLink, "post.copy-link", iconWithLabel: true, keyContext: "reader");
+            if (_postBookmarksButton != null)
+                CommandBindings.Apply(_postBookmarksButton, "post-bookmarks.open-manager", iconWithLabel: true);
             ApplyArchivePageMenu();
             ReaderToolbar.InvalidateLabelWidths();
         }

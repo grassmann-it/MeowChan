@@ -3,7 +3,8 @@ using MeowChan.Desktop.Controls;
 
 namespace MeowChan.Desktop.WorkViews;
 
-internal sealed record ToolbarLabelPlan(string Key, string[] Core, string[] Secondary, string[] Never)
+internal sealed record ToolbarLabelPlan(string Key, string[] Core, string[] Secondary, string[] Never,
+    bool ShowIconsBeforeLabels = false)
 {
     internal (ToolbarLabelClass Class, int Rank) RankOf(string? id)
     {

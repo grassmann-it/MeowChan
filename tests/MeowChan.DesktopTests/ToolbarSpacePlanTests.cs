@@ -78,6 +78,46 @@ public sealed class ToolbarSpacePlanTests
     }
 
     [Fact]
+    public void TheReaderCompactsLabelsBeforeMovingCopyAndKeepsThreadAndDisplayLonger()
+    {
+        ToolbarLabelPlan labels = WorkViewPolicy.ReaderToolbarLabels;
+        ToolbarSpacePlan plan = ToolbarSpacePlan.Build(
+            [
+                new(32, 32, 0, false, ToolbarSpaceMode.Required, 0, ToolbarLabelClass.Never),
+                Tool("reader.toolbar.gallery", 36, 90, 1),
+                Tool("reader.toolbar.thread", 44, 120, 3),
+                Tool("reader.toolbar.settings", 44, 100, 3),
+                Tool("reader.toolbar.copy-post-link", 32, 120, 4),
+                new(32, 100, 2, false, ToolbarSpaceMode.Menu, 0)
+            ],
+            moreWidth: 40, itemGap: 8, groupGap: 16, showIconsBeforeLabels: labels.ShowIconsBeforeLabels);
+        bool[] shown = new bool[6], labelled = new bool[6];
+        int step = plan.Steps.Count;
+
+        Check(plan.Needs[step], [true, true, true, true, true, false]);
+        Assert.All(labelled[1..5], label => Assert.True(label));
+        Check(plan.Needs[4], [true, true, true, true, true, false]);
+        Assert.DoesNotContain(true, labelled);
+        Check(plan.Needs[4] - 1, [true, true, true, true, false, false]);
+        Assert.DoesNotContain(true, labelled);
+        Check(plan.Needs[3] - 1, [true, true, true, false, false, false]);
+        Check(plan.Needs[2] - 1, [true, true, false, false, false, false]);
+
+        ToolbarSpaceItem Tool(string id, double icon, double text, int group)
+        {
+            var (labelClass, rank) = labels.RankOf(id);
+            return new(icon, text, group, false, ToolbarSpaceMode.Optional, WorkViewPolicy.Get(id).OverflowOrder, labelClass, rank);
+        }
+
+        void Check(double available, bool[] expected)
+        {
+            step = plan.Resolve(available, step);
+            plan.Project(step, available, shown, labelled);
+            Assert.Equal(expected, shown);
+        }
+    }
+
+    [Fact]
     public void TheLastShowCanFitEvenWhenItsPredecessorNeedsMoreRoomForTheMenu()
     {
         ToolbarSpacePlan plan = Build(

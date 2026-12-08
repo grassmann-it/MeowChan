@@ -32,6 +32,11 @@ internal static class ReaderWorkViewChecks
                     throw new InvalidOperationException($"{view}: {item.Name} is assigned to a separate menu but stayed on the toolbar: " + describe());
                 continue;
             }
+            if (WorkViewElement.GetId(item) == null && ActionToolBar.IsExplicitMenuAction(item))
+            {
+                if (!under) throw new InvalidOperationException($"{view}: {item.Name} must stay under More: " + describe());
+                continue;
+            }
             if (PresenceOf(item) == Presence.Required && under)
                 throw new InvalidOperationException($"{view}: Required {item.Name} moved under More: " + describe());
             bool singleArchiveMenu = Id(item) == "archive.header.reader-menu"
@@ -39,7 +44,8 @@ internal static class ReaderWorkViewChecks
             if (PresenceOf(item) == Presence.Overflow && !under && !item.GetValue(ActionToolBar.PreferOverflowProperty) && !singleArchiveMenu)
                 throw new InvalidOperationException($"{view}: {item.Name} belongs under More in this view: " + describe());
         }
-        Control[] racing = items.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item) && PresenceOf(item) is Presence.Direct)
+        Control[] racing = items.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item)
+                && !ActionToolBar.IsExplicitMenuAction(item) && PresenceOf(item) is Presence.Direct)
             .OrderBy(item => WorkViewPolicy.Get(Id(item)).OverflowOrder).ToArray();
         if (toolbar.UsesLabelPlan && toolbar.DirectHost is { } inline)
         {
