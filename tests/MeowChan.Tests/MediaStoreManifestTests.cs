@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using MeowChan.Diagnostics;
 using MeowChan.Downloader;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 using Xunit.Abstractions;
 
@@ -168,15 +169,13 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
 
         var firstCommit = await Commit(store, first);
         string path = Path.Combine(directory.Path, MediaStore.ManifestFileName);
-        // Windows (USN) and local Linux/macOS filesystems with nanosecond times provide the file version;
-        // network, FUSE and whole-second filesystems must verify bytes.
+        // Windows requires USN evidence. Other platforms fall back to byte verification
+        // when the original or manifest cannot supply a native version.
         bool canProve = OperatingSystem.IsWindows()
             || MediaReceiptFile.Read(first.DestinationPath) != null && MediaReceiptFile.Read(path) != null;
         if (canProve)
         {
-            VerifiedOriginalStamp firstProof = Assert.IsType<VerifiedOriginalStamp>(firstCommit.Verification);
-            Assert.True(firstProof.Matches(null, out bool originalChanged),
-                $"First receipt after the commit returned. Original evidence changed: {originalChanged}.");
+            AssertReceipt(firstCommit, true, "First receipt after the commit returned");
         }
         var secondCommit = await Commit(store, second);
         if (!canProve)
@@ -187,18 +186,52 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
             Assert.Null((await store.TryRestoreAsync(first, default))!.Verification);
             return;
         }
-        VerifiedOriginalStamp previous = Assert.IsType<VerifiedOriginalStamp>(firstCommit.Verification);
-        VerifiedOriginalStamp secondProof = Assert.IsType<VerifiedOriginalStamp>(secondCommit.Verification);
-        Assert.True(previous.Matches(null, out bool firstOriginalChanged),
-            $"First receipt after a second owned publication. Original evidence changed: {firstOriginalChanged}.");
-        Assert.True(secondProof.Matches());
+        AssertReceipt(firstCommit, true, "First receipt after a second owned publication");
+        AssertReceipt(secondCommit, true, "Second receipt after the commit returned");
         await File.AppendAllTextAsync(path, "\n");
-        Assert.False(previous.Matches());
+        AssertReceipt(firstCommit, false, "First receipt after the external edit");
 
-        VerifiedOriginalStamp current = Assert.IsType<VerifiedOriginalStamp>((await Commit(store, third)).Verification);
-        Assert.True(current.Matches());
-        Assert.False(previous.Matches());
-        Assert.False(secondProof.Matches());
+        var thirdCommit = await Commit(store, third);
+        AssertReceipt(thirdCommit, true, "Third receipt after the commit returned");
+        AssertReceipt(firstCommit, false, "First receipt after publication following the external edit");
+        AssertReceipt(secondCommit, false, "Second receipt after publication following the external edit");
+
+        void AssertReceipt(MediaCommitResult commit, bool expected, string step)
+        {
+            var proof = commit.Verification;
+            bool originalChanged = false;
+            bool matches = proof != null && proof.Matches(null, out originalChanged);
+            output.WriteLine($"{step}. Matches: {matches}; original changed: {originalChanged}.");
+            output.WriteLine($"Original: saved {proof?.File}; current {MediaReceiptFile.Read(commit.Path) ?? RegularProfileFile.TryGetIdentity(commit.Path)}.");
+            output.WriteLine($"Manifest: saved {proof?.Manifest}; current {MediaReceiptFile.Read(path) ?? RegularProfileFile.TryGetIdentity(path)}.");
+            Assert.IsType<VerifiedOriginalStamp>(proof);
+            Assert.Equal(expected, matches);
+        }
+    }
+
+    [Fact]
+    public async Task RepairRefusesAnOriginalReplacedAtPublicationAuthorization()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        DownloadItem item = Item(board, directory.Path, 0, bound: true);
+        item = item.WithWorkAuthority(item.Thread.Url, 1);
+        MediaStore store = new();
+        MediaCommitResult original = await Commit(store, item);
+        string manifest = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        byte[] manifestBefore = await File.ReadAllBytesAsync(manifest);
+        await File.WriteAllBytesAsync(original.Path, new byte[] { 1, 2, 3 });
+        byte[] externalBytes = [4, 5, 6];
+        string external = Path.Combine(directory.Path, "external.bin");
+        await File.WriteAllBytesAsync(external, externalBytes);
+        var repair = item.WithPublicationAuthorization(() => File.Move(external, original.Path, overwrite: true));
+
+        var failure = await Assert.ThrowsAsync<InvalidDataException>(() => Commit(store, repair));
+
+        Assert.Equal("The damaged bound asset changed during repair.", failure.Message);
+        Assert.Equal(externalBytes, await File.ReadAllBytesAsync(original.Path));
+        Assert.Equal(manifestBefore, await File.ReadAllBytesAsync(manifest));
+        Assert.Empty(Directory.GetFiles(directory.Path, "*.corrupt-*"));
     }
 
     [Theory]
