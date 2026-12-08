@@ -207,8 +207,32 @@ public sealed class TaggingPageShellTests
             TypeTag(window, Key.F, "f");
             TypeTag(window, Key.S, "s");
             TypeTag(window, Key.D6, "6");
+            Assert.Equal("1girltfs6", Assert.IsType<TextBox>(window.FocusManager?.GetFocusedElement()).Text);
             TypeTag(window, Key.D4, "$", KeyModifiers.Shift);
             await WaitAsync(window, () => panel.Input.Text == "1girltfs6$", "typed text in the gallery's tag input");
+            CheckUnchanged(4);
+
+            TaggingWalk walk = viewer.Tagging!;
+            string position = viewer.PositionText;
+            var controller = viewer.TagPanelController;
+            var editor = window.FocusManager?.GetFocusedElement();
+            ContextGestures.Click(viewer.SidePanel.PostButton);
+            Assert.Equal(GallerySidePanelSegment.Post, viewer.SidePanel.Segment);
+            Assert.False(viewer.IsTagPanelOpen);
+            Assert.False(panel.IsEffectivelyVisible || panel.IsKeyboardFocusWithin);
+            Assert.False(panel.CanEditTarget!.Invoke());
+            Assert.True(viewer.IsKeyboardFocusWithin);
+            viewer.RefreshMediaDetails();
+            ContextGestures.Click(viewer.SidePanel.TagsButton);
+            await WaitAsync(window, () => viewer is { IsTagPanelOpen: true, TagSurface.Session.Ready: true }
+                && panel.Input.IsKeyboardFocusWithin && panel.CanEditTarget!.Invoke(), "the current queue editor after switching back from Post");
+            Assert.Equal(GallerySidePanelSegment.Tags, viewer.SidePanel.Segment);
+            Assert.Same(walk, viewer.Tagging);
+            Assert.Same(panel, viewer.TagSurface);
+            Assert.Same(controller, viewer.TagPanelController);
+            Assert.Same(editor, window.FocusManager?.GetFocusedElement());
+            Assert.Equal("1girltfs6$", panel.Input.Text);
+            Assert.Equal(position, viewer.PositionText);
             CheckUnchanged(4);
 
             panel.Input.Dismiss();
@@ -375,10 +399,12 @@ public sealed class TaggingPageShellTests
                     reload = page.ActivateAsync();
                     Assert.True(page.IsBusy);
                     Assert.False(start.IsEffectivelyEnabled);
+                    Assert.True(viewer.IsKeyboardFocusWithin);
                     CloseWalk();
                     await WaitAsync(window, () => !host.IsVisible, "the gallery closed while the queue is loading");
                     await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                     Assert.NotSame(list, window.FocusManager!.GetFocusedElement());
+                    Assert.False(page.IsKeyboardFocusWithin);
                 }
                 finally { gate.Release(); }
                 await reload;

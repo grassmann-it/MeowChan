@@ -497,8 +497,8 @@ internal sealed partial class GalleryViewer
     private async Task TaggingStampAsync()
     {
         if (_tagging == null || _navigationPending || _terminalRetirement) return;
-        if (_tagSurface == null && _taggingOwner != null) ShowTagPanel(_taggingOwner);
-        if (_tagSurface is not { } surface) return;
+        if (!_tagPanelOpen && _taggingOwner != null) ShowTagPanel(_taggingOwner);
+        if (!_tagPanelOpen || _tagSurface is not { } surface) return;
         try
         {
             await surface.ApplyStampAsync(reportAlreadyComplete: true);
@@ -521,10 +521,10 @@ internal sealed partial class GalleryViewer
         if (_tagging is not { } walk || _entry is not { } entry || !TaggingActionsAvailable) return;
         try
         {
-            if (_tagSurface is { } surface && !string.IsNullOrWhiteSpace(surface.Input.Text))
+            if (_taggingSurface is { } surface && !string.IsNullOrWhiteSpace(surface.Input.Text))
             {
                 IQuickTagTarget target = surface.Session.Target;
-                if (!await surface.CommitTypedAsync() || !ReferenceEquals(surface, _tagSurface)
+                if (!await surface.CommitTypedAsync() || !ReferenceEquals(surface, _taggingSurface)
                     || !ReferenceEquals(target, surface.Session.Target)) return;
             }
             if (ReferenceEquals(walk, _tagging) && ReferenceEquals(entry, _entry) && TaggingActionsAvailable)

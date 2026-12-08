@@ -504,7 +504,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         media.Children.Add(_overflowButton);
         _readPosts = Command(view, "GalleryReadPosts", Texts.T("gallery.read"), () => { PauseSlideshow(); ReadPostsRequested?.Invoke(); });
         _readPosts.IsVisible = false;
-        view.Children.Add(_layoutButton); // GL3 (Tom's E2): the Layout menu is a button of its own beside "More" (GalleryViewer.LayoutMenu.cs)
         _zoomIn = Command(_overflowPanel, "GalleryPlus", "+", () => Zoom(1.1), overflow: true, keepOpen: true);
         _zoomOut = Command(_overflowPanel, "GalleryMinus", "−", () => Zoom(1 / 1.1), overflow: true, keepOpen: true);
         // The 1:1 action remains available here when the zoom group moves off the toolbar.
@@ -539,6 +538,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         StackPanel toggleGroup = ToolGroup("GalleryToolsToggleGroup", view);
         _toolsToggle = (ToggleButton)Command(toggleGroup, "GalleryToolsToggle", string.Empty, () => SetMediaFocus(!_mediaFocus));
         toggleGroup.Bind(IsVisibleProperty, _toolsToggle.GetObservable(IsVisibleProperty));
+        view.Children.Add(_layoutButton); // Layout is the last view action before the side panel.
         InitializeCompactTools();
         InitializePlaybackControls(toolbar, _focusTools);
         InitializeGifControls(_focusTools);
@@ -1286,6 +1286,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             if (open) OnFooterWorkChanged();
             return;
         }
+        if (!open && hadFocus) FocusGallerySurface();
         _contextOpen = open;
         bool tagOnly = !open && ReleaseTagPanel(); // the slot closed under the tag panel: it goes, the post panel's preference stays
         // Deliberate reading stops automatic progression until explicit restart;
@@ -2200,6 +2201,18 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         // stays active in the gallery, where nothing else has it (EffectiveShortcutBindings.YieldedContexts).
         using var keyContext = EffectiveShortcutBindings.EnterKeyContext(_shortcutContext);
         ForgetContextKeyUp(e);
+        if (_focusWalk && _tagPanelOpen && !_terminalRetirement && !_helpOpen && !IsFavoriteConfirmOpen
+            && !ShortcutService.IsCapturing && !e.Handled && e is { Key: Key.Tab, KeyModifiers: KeyModifiers.Shift }
+            && _decisionRow?.FavoriteButton is { IsFocused: true } favorite && ReferenceEquals(e.Source, favorite)
+            && !HasAnchoredGalleryPopup(includeToolTips: false) && !HasGalleryDialog)
+        {
+            // This focus transfer belongs to the walk even while the covered queue is replacing controls.
+            _keyboardInteraction = true;
+            RevealOverlayControls();
+            if (!_close.Focus(NavigationMethod.Tab, e.KeyModifiers)) FocusGallerySurface();
+            e.Handled = true;
+            return;
+        }
         if (ReferenceEquals(sender, _nativeVideoOverlay)) _tagSurface?.ObserveChordKey(e);
         RouteKeyDown(sender, e);
     }
@@ -2237,7 +2250,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (QuickTagFieldOwnsKey(e)) return;
         TagKeyLayer tagLayer = TagLayer;
         IdentitySuggestionBox? tagInput = FocusedTagInput;
-        TagKeyDecision tagKey = TagKeyScope.Classify(TagScopeActive, tagLayer, string.IsNullOrEmpty(tagInput?.Text),
+        TagKeyDecision tagKey = TagKeyScope.Classify(TagScopeActive, tagLayer, TagFieldIsEmpty(tagInput, e.Source),
             tagInput?.IsComposing == true, tagInput?.HasSuggestionList == true, e, ShortcutService.Current,
             _shortcutContext, walkActive: _tagging != null);
         if ((!TagScopeActive || tagLayer == TagKeyLayer.Picture) && RevealForKeyboard(e)) return;
@@ -2248,10 +2261,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         { RequestShortcutHelp(); e.Handled = true; return; }
         if (_helpOpen) return;
         if (IsFavoriteConfirmOpen) { RouteFavoriteConfirmKey(e); return; }
-        if (_focusWalk && e is { Key: Key.Tab, KeyModifiers: KeyModifiers.Shift }
-            && _decisionRow?.FavoriteButton.IsFocused == true && _close.IsEffectivelyVisible && _close.IsEffectivelyEnabled
-            && _close.Focus(NavigationMethod.Tab, e.KeyModifiers))
-        { e.Handled = true; return; }
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && IsGalleryShortcutInput(e) && TryDismissTagScope())
         { e.Handled = true; return; }
         // The Menu key and Shift+F10 open the same media menu as a right-click, for the medium shown now.

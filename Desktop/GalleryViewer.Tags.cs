@@ -40,7 +40,8 @@ internal sealed partial class GalleryViewer
         if (_entry is { } entry && _tagNames != null && CanRequestFavorite)
         {
             PauseSlideshow();
-            TagsRequested?.Invoke(entry);
+            if (_taggingOwner is { } owner) ShowTagPanel(owner);
+            else TagsRequested?.Invoke(entry);
         }
     }
 
