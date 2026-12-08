@@ -152,17 +152,13 @@ public partial class MainWindow
         if (_isClosing || !identity.IsValid) return (false, MediaMenuReasons.Unavailable);
         BooruCatalogSnapshot? catalog = SafeReadBooruCatalog();
         BooruPostRecord? record = catalog?.VisiblePost(identity);
-        if (record is not { LocalAssetId.Length: > 0 } || BooruMediaProjection.DirectoryOf(record) == null)
-            return (false, MediaMenuReasons.NotSaved);
-        string? fileName = record.LocalPath == null ? null : Path.GetFileName(record.LocalPath);
-        if (string.IsNullOrWhiteSpace(fileName))
+        if (record is not { LocalAssetId.Length: > 0 }) return (false, MediaMenuReasons.NotSaved);
+        return BooruOriginalQueuePort.ClassifySavedMedia(record) switch
         {
-            string? ext = record.Post.Media.FirstOrDefault(media => media.Role == BooruPostClaimMediaRole.Original)?.Extension;
-            if (!string.IsNullOrWhiteSpace(ext)) fileName = "original." + ext.TrimStart('.');
-        }
-        SavedMediaKind kind = SavedMediaTypes.Classify(fileName ?? string.Empty);
-        return PhotoSimilarityMenu.IsSupportedKind(kind)
-            ? (true, null) : (false, Texts.T("phash.menu.reason.notPhoto"));
+            BooruResultMediaStatus.SavedPhoto => (true, null),
+            BooruResultMediaStatus.SavedNotPhoto => (false, Texts.T("phash.menu.reason.notPhoto")),
+            _ => (false, MediaMenuReasons.NotSaved)
+        };
     }
 
     private async Task<bool> FindSimilarBooruPostAsync(BooruWorkbenchView origin, BooruPostKey identity, Func<bool> isCurrent)

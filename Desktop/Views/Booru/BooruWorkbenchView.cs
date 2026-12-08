@@ -225,6 +225,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         int TagsShown, int HiddenTagTooltipLimit, int DecodeEdge, int PreviewBytes, int PreviewPixels)? _resultsLayout;
     private ImmutableArray<BooruResultRowView> _renderedRows;
     private BooruResultRevision _renderedResultRevision;
+    private bool _renderedMediaEvidenceCurrent;
     private readonly HashSet<BooruPostKey> _visiblePreviewAttempts = new();
     // The cards are rebuilt on every change; their newest state is repeated in the persistent notice lines (live regions).
     private BooruLiveMirror<(BooruRowLoad, string?)?> _loadMirror = new();
@@ -1091,7 +1092,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         bool hasThumbnails = _resultView != BooruResultView.Gallery;
         var layout = (Texts.Language, view.Status, view.Page, view.ExecutedPostId, ListLayout, TagsShown(),
             HiddenTagTooltipLimit, decodeEdge, hasThumbnails ? previews.Bytes : 0, hasThumbnails ? previews.MaximumPixels : 0);
-        bool rebuild = force || layout != _resultsLayout || _renderedResultRevision != view.ResultRevision
+        bool mediaEvidenceCurrent = model.ResultMediaEvidenceCurrent(view);
+        bool mediaActionsChanged = _renderedMediaEvidenceCurrent != mediaEvidenceCurrent
+            && shown.Any(row => row.Load == BooruRowLoad.AlreadyLoaded);
+        _renderedMediaEvidenceCurrent = mediaEvidenceCurrent;
+        bool rebuild = force || layout != _resultsLayout || _renderedResultRevision != view.ResultRevision || mediaActionsChanged
             || ResultActionsChanged(shown);
         if (rebuild)
         {
@@ -1168,7 +1173,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             BooruResultRowView previous = _renderedRows[i], current = rows[i];
             if (!ReferenceEquals(previous.Post, current.Post) || previous.Load != current.Load || previous.LoadCode != current.LoadCode
-                || previous.Local != current.Local)
+                || previous.Local != current.Local || previous.Media != current.Media)
                 return true;
         }
         return false;

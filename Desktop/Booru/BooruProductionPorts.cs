@@ -8,6 +8,8 @@ using System.Threading.Tasks;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
+using MeowChan.Gallery;
 using MeowChan.PluginHost.Http;
 using MeowChan.PluginHost.Sources.Booru;
 using Serilog;
@@ -31,6 +33,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
     private readonly string _instanceId;
     private readonly BooruPortAvailabilityGate _availability;
     private int _disposed;
+    private long _resultMediaRevision;
 
     internal BooruOriginalQueuePort(BooruOriginalQueue originals, BooruCatalogStore catalog, string sourceId,
         BooruPortAvailabilityGate? availability = null, string instanceId = BooruPostKey.DefaultInstance, BooruSourceProfile? profile = null)
@@ -42,7 +45,10 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         _instanceId = instanceId;
         _availability = availability ?? new BooruPortAvailabilityGate();
         _originals.OutcomeChanged += OnOutcomeChanged;
-        _originals.ContentChangedForResults += RaiseLocalStatesChanged;
+        _originals.ContentChangedForResults += OnResultContentChanged;
+        _catalog.LocalRatingChanged += OnResultMediaEvidenceChanged;
+        _catalog.ObservedPageStarted += OnResultMediaEvidenceChanged;
+        _catalog.ObservedPageFinished += OnResultMediaEvidenceChanged;
     }
 
     public IDisposable BeginContentRequest(string? postId = null) => _catalog.BeginContentRequest(_sourceId, _instanceId, postId);
@@ -50,6 +56,14 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         posts.Select(MapObservedPost).OfType<BooruPostClaim>().ToArray());
 
     public event Action? LocalStatesChanged;
+    internal event Action<BooruOriginalQueuePort>? ResultMediaEvidenceChanged;
+
+    internal (long Queue, long Content, long Observations) ResultMediaRevision =>
+        (Volatile.Read(ref _resultMediaRevision), _catalog.LocalRatingRevision, _catalog.ObservationsInProgressRevision);
+
+    internal bool IsResultMediaCurrent((long Queue, long Content, long Observations) revision) =>
+        Volatile.Read(ref _disposed) == 0 && _catalog.ProfileLease.IsHeld && _availability.IsAvailable
+        && revision == ResultMediaRevision;
 
     public Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, CancellationToken cancellationToken) =>
         LoadOriginalAsync(post, origin, null, cancellationToken);
@@ -305,14 +319,19 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
     }
 
     public Task<IReadOnlyDictionary<string, BooruResultLocalState>> GetResultLocalStatesAsync(IReadOnlyList<BooruPostView> posts,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) => ReadResultLocalStatesAsync(posts, cancellationToken);
+
+    internal Task<IReadOnlyDictionary<string, BooruResultLocalState>> ReadResultLocalStatesAsync(IReadOnlyList<BooruPostView> posts,
+        CancellationToken cancellationToken, Dictionary<BooruPostView, BooruResultMediaStatus>? media = null,
+        BooruContentFilter? rules = null)
     {
         Dictionary<string, BooruPostView> byId = posts.ToDictionary(post => post.PostId, StringComparer.Ordinal);
-        return ReadLocalStatesAsync(byId.Keys, byId, cancellationToken);
+        return ReadLocalStatesAsync(byId.Keys, byId, cancellationToken, media, rules);
     }
 
     private Task<IReadOnlyDictionary<string, BooruResultLocalState>> ReadLocalStatesAsync(IEnumerable<string> postIds,
-        IReadOnlyDictionary<string, BooruPostView>? posts, CancellationToken cancellationToken) =>
+        IReadOnlyDictionary<string, BooruPostView>? posts, CancellationToken cancellationToken,
+        Dictionary<BooruPostView, BooruResultMediaStatus>? media = null, BooruContentFilter? rules = null) =>
         Task.Run<IReadOnlyDictionary<string, BooruResultLocalState>>(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -325,8 +344,10 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
             {
                 BooruPostRecord? record = catalog.TryGetPost(new BooruPostKey(_sourceId, _instanceId, postId));
                 if (posts is null && record is null) continue;
-                if (posts?.GetValueOrDefault(postId) is { } candidate
-                    ? ResolveContent(candidate, record?.Post) is null
+                BooruPostView? result = posts?.GetValueOrDefault(postId);
+                BooruPostView? resolved = result is null ? null : ResolveContent(result, record?.Post);
+                if (result is not null
+                    ? resolved is null
                     : record is not null && !_originals.AllowsContent(record.Post))
                 {
                     states[postId] = new(BooruLocalState.ContentBlocked, null);
@@ -341,7 +362,6 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                 }
                 BooruLocalState state = LocalState(record, outcome);
                 bool knownUnavailable = state == BooruLocalState.Unavailable;
-                BooruPostView? result = posts?.GetValueOrDefault(postId);
                 // A failed attempt against metadata alone did not revoke the result's original.
                 // Project it as retryable; admission will recheck the record under the queue's gate.
                 if (knownUnavailable && record is not null && result is not null
@@ -359,9 +379,27 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                     && outcome.AssetId == assetId && outcome.LocalPath == path
                     ? outcome.Length : null;
                 states[postId] = new(state, savedLength);
+                if (media is not null && state == BooruLocalState.Loaded && result is not null
+                    && record is { LocalAssetId.Length: > 0 } && record.Identity == result.Identity
+                    && _originals.AllowsContent(record.Post)
+                    && (rules is null || rules.Evaluate(record.Post).IsAllowed && BooruWorkspaceContent.Allows(rules, resolved!)))
+                    media.Add(result, ClassifySavedMedia(record));
             }
             return states;
         }, cancellationToken);
+
+    internal static BooruResultMediaStatus ClassifySavedMedia(BooruPostRecord record)
+    {
+        if (BooruMediaProjection.DirectoryOf(record) is null) return BooruResultMediaStatus.SavedWithoutDirectory;
+        string? fileName = Path.GetFileName(record.LocalPath);
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            string? extension = record.Post.Media.FirstOrDefault(media => media.Role == BooruPostClaimMediaRole.Original)?.Extension;
+            if (!string.IsNullOrWhiteSpace(extension)) fileName = "original." + extension.TrimStart('.');
+        }
+        return PhotoSimilarityMenu.IsSupportedKind(SavedMediaTypes.Classify(fileName ?? string.Empty))
+            ? BooruResultMediaStatus.SavedPhoto : BooruResultMediaStatus.SavedNotPhoto;
+    }
 
     private bool CanPlanOriginal(BooruPostView post)
     {
@@ -439,6 +477,18 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
 
     private void OnOutcomeChanged(BooruOriginalDownloadOutcome outcome) => RaiseLocalStatesChanged();
 
+    private void OnResultContentChanged()
+    {
+        Interlocked.Increment(ref _resultMediaRevision);
+        RaiseLocalStatesChanged();
+    }
+
+    private void OnResultMediaEvidenceChanged()
+    {
+        Interlocked.Increment(ref _resultMediaRevision);
+        if (Volatile.Read(ref _disposed) == 0) ResultMediaEvidenceChanged?.Invoke(this);
+    }
+
     private void RaiseLocalStatesChanged()
     {
         if (Volatile.Read(ref _disposed) != 0) return;
@@ -455,7 +505,10 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _originals.OutcomeChanged -= OnOutcomeChanged;
-        _originals.ContentChangedForResults -= RaiseLocalStatesChanged;
+        _originals.ContentChangedForResults -= OnResultContentChanged;
+        _catalog.LocalRatingChanged -= OnResultMediaEvidenceChanged;
+        _catalog.ObservedPageStarted -= OnResultMediaEvidenceChanged;
+        _catalog.ObservedPageFinished -= OnResultMediaEvidenceChanged;
     }
 }
 

@@ -67,6 +67,7 @@ internal sealed record BooruSearchView(
     bool NeedsLoad = false)
 {
     internal BooruResultRevision ResultRevision { get; init; }
+    internal BooruResultMediaEvidence? ResultMediaEvidence { get; init; }
     internal long ResultId { get; init; }
     internal BooruPagerLimits PagerLimits { get; init; } = BooruPagerLimits.Default;
     internal int? LastResultPage { get; init; }
@@ -143,8 +144,16 @@ internal sealed partial class BooruSearchModel : IDisposable
         _clock = clock;
         _content = _defaultBinding.Content;
         _view = NewDefaultSourceView();
-        if (_content is not null) _content.Changed += OnContentChanged;
-        foreach (Binding binding in _bindings) binding.Queue.LocalStatesChanged += OnLocalStatesChanged;
+        if (_content is not null)
+        {
+            _content.Changed += OnContentChanged;
+            _content.Changed += OnResultMediaRulesChanged;
+        }
+        foreach (Binding binding in _bindings)
+        {
+            binding.Queue.LocalStatesChanged += OnLocalStatesChanged;
+            if (binding.Queue is BooruOriginalQueuePort port) port.ResultMediaEvidenceChanged += OnResultMediaEvidenceChanged;
+        }
     }
 
     /// <summary>Raised after every state change, from whatever thread caused it.</summary>
@@ -635,11 +644,49 @@ internal sealed partial class BooruSearchModel : IDisposable
         {
             if (_disposed) return;
             BooruSearchView filtered = RedactObservedRows(_view);
-            changed = !ReferenceEquals(_view, filtered);
+            changed = !ReferenceEquals(_view, filtered)
+                || _view.ResultMediaEvidence is not null && !ResultMediaEvidenceCurrent(_view);
             _view = filtered;
         }
         if (changed) RaiseChanged();
         OpenActions.Start(() => RefreshLocalStatesAsync(), "booru.search.local-states");
+    }
+
+    private void OnResultMediaRulesChanged() => OnResultMediaEvidenceChanged(null);
+
+    private void OnResultMediaEvidenceChanged(BooruOriginalQueuePort? changedPort)
+    {
+        long generation;
+        lock (_gate)
+        {
+            if (_disposed || _view.Rows.IsEmpty || BindingFor(_view)?.Queue is not BooruOriginalQueuePort port
+                || changedPort is not null && !ReferenceEquals(port, changedPort)) return;
+            generation = _requestId;
+        }
+        RaiseChanged();
+        OpenActions.Start(() => RefreshLocalStatesAsync(generation), "booru.search.result-media");
+    }
+
+    internal bool ResultMediaEvidenceCurrent(BooruSearchView view) =>
+        view.ResultMediaEvidence is { } evidence && evidence.Result == view.ResultRevision
+        && ReferenceEquals(evidence.Rules, _content?.Snapshot.Filter)
+        && evidence.Port.IsResultMediaCurrent(evidence.Revision);
+
+    // Null delegates presentation to a host without the production queue.
+    internal BooruResultMediaStatus? PublishedResultMedia(BooruResultTarget target, BooruResultRowView row)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _view.ResultRevision != target.Revision || !ReferenceEquals(row.Post, target.Post))
+                return BooruResultMediaStatus.Unavailable;
+            if (BindingFor(target.Post.SourceId, target.Post.Identity.InstanceId) is not { } binding)
+                return BooruResultMediaStatus.Unavailable;
+            if (binding.Queue is not BooruOriginalQueuePort port) return null;
+            if (_view.ResultMediaEvidence is not { } evidence || !ReferenceEquals(evidence.Port, port)
+                || !ResultMediaEvidenceCurrent(_view))
+                return BooruResultMediaStatus.Unavailable;
+            return evidence.Posts.GetValueOrDefault(row.Post, BooruResultMediaStatus.NotSaved);
+        }
     }
 
     internal async Task RefreshLocalStatesAsync(long? generation = null)
@@ -648,12 +695,24 @@ internal sealed partial class BooruSearchModel : IDisposable
         RequestLifetime request;
         BooruPostView[] posts;
         IBooruQueuePort queue;
+        BooruResultMediaEvidence? evidence;
+        Dictionary<BooruPostView, BooruResultMediaStatus>? media;
         lock (_gate)
         {
             if (_disposed || _request is null || _view.Rows.IsEmpty || (generation.HasValue && generation != _requestId)
                 || BindingFor(_view) is not { } binding) return;
             id = _requestId;
             queue = binding.Queue;
+            if (queue is BooruOriginalQueuePort port)
+            {
+                media = new(ReferenceEqualityComparer.Instance);
+                evidence = new(_view.ResultRevision, port, _content?.Snapshot.Filter, port.ResultMediaRevision, media);
+            }
+            else
+            {
+                media = null;
+                evidence = null;
+            }
             posts = _view.Rows.Select(row => row.Post).ToArray();
             version = ++_localStateReadVersion;
             request = _request.Acquire();
@@ -661,13 +720,22 @@ internal sealed partial class BooruSearchModel : IDisposable
         using RequestLifetime read = request;
         CancellationToken token = read.Token;
         IReadOnlyDictionary<string, BooruResultLocalState>? states;
-        try { states = await queue.GetResultLocalStatesAsync(posts, token).ConfigureAwait(false); }
+        try
+        {
+            states = evidence is null
+                ? await queue.GetResultLocalStatesAsync(posts, token).ConfigureAwait(false)
+                : await evidence.Port.ReadResultLocalStatesAsync(posts, token, media, evidence.Rules).ConfigureAwait(false);
+        }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
         catch (Exception exception) when (exception is not OutOfMemoryException) { states = null; }
         bool changed = false;
         lock (_gate)
         {
             if (id != _requestId || _disposed || version != _localStateReadVersion) return;
+            if (states is null) evidence = null;
+            changed = _view.ResultMediaEvidence?.Revision != evidence?.Revision
+                || _view.ResultMediaEvidence?.Result != evidence?.Result
+                || !ReferenceEquals(_view.ResultMediaEvidence?.Rules, evidence?.Rules);
             ImmutableArray<BooruResultRowView>.Builder rows = _view.Rows.ToBuilder();
             for (int index = 0; index < rows.Count; index++)
             {
@@ -695,11 +763,13 @@ internal sealed partial class BooruSearchModel : IDisposable
                         => (BooruRowLoad.Idle, null),
                     _ => (row.Load, row.LoadCode)
                 };
-                if (load == row.Load && code == row.LoadCode && local == row.Local) continue;
-                rows[index] = row with { Load = load, LoadCode = code, Local = local };
+                BooruResultMediaStatus saved = evidence?.Posts.GetValueOrDefault(row.Post) ?? default;
+                if (load == row.Load && code == row.LoadCode && local == row.Local && saved == row.Media) continue;
+                rows[index] = row with { Load = load, LoadCode = code, Local = local, Media = saved };
                 changed = true;
             }
-            if (changed) _view = _view with { Rows = rows.ToImmutable() };
+            if (changed)
+                _view = _view with { Rows = rows.ToImmutable(), ResultMediaEvidence = evidence };
         }
         if (changed) RaiseChanged();
     }
@@ -933,8 +1003,16 @@ internal sealed partial class BooruSearchModel : IDisposable
             _disposed = true;
             ReplaceRequest(needsRequest: false);
         }
-        if (_content is not null) _content.Changed -= OnContentChanged;
-        foreach (Binding binding in _bindings) binding.Queue.LocalStatesChanged -= OnLocalStatesChanged;
+        if (_content is not null)
+        {
+            _content.Changed -= OnContentChanged;
+            _content.Changed -= OnResultMediaRulesChanged;
+        }
+        foreach (Binding binding in _bindings)
+        {
+            binding.Queue.LocalStatesChanged -= OnLocalStatesChanged;
+            if (binding.Queue is BooruOriginalQueuePort port) port.ResultMediaEvidenceChanged -= OnResultMediaEvidenceChanged;
+        }
         Task retirement = _lifetime.RetireAsync();
         OpenActions.Start(() => retirement, "booru.search.retire");
         Changed = null;
