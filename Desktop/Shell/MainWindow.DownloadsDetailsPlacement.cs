@@ -68,6 +68,7 @@ public partial class MainWindow
                 WorkspaceContentGrid.Children.Remove(WorkspaceInspector);
                 WorkspaceBody.RowDefinitions.Add(new RowDefinition(new GridLength(0)));
                 WorkspaceBody.RowDefinitions.Add(new RowDefinition(new GridLength(0)));
+                Grid.SetRow(DownloadsDetailsGrip, 2);
                 Grid.SetRow(WorkspaceInspector, 3);
                 Grid.SetColumn(WorkspaceInspector, 0);
                 Grid.SetColumnSpan(WorkspaceInspector, 1);
@@ -78,6 +79,7 @@ public partial class MainWindow
                 _downloadsDetailsFullHeight = false;
                 _downloadsDetailsDrag = null;
                 WorkspaceBody.Children.Remove(WorkspaceInspector);
+                Grid.SetRow(DownloadsDetailsGrip, 0);
                 WorkspaceBody.RowDefinitions.RemoveAt(3);
                 WorkspaceBody.RowDefinitions.RemoveAt(2);
                 Grid.SetRow(WorkspaceInspector, 0);

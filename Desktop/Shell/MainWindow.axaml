@@ -1105,7 +1105,7 @@
                         </ScrollViewer>
                         <Grid x:Name="DownloadsWatcherResultsBody" Grid.Row="3" Margin="12,4,12,8"
                               ColumnDefinitions="0,*" RowDefinitions="Auto,*" IsVisible="False">
-                            <Grid x:Name="DownloadsWatcherFindingFilters" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
+                            <Grid x:Name="DownloadsWatcherFindingFilters" Grid.Column="1" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
                                 <Panel x:Name="DownloadsWatcherStateFilterHost" MinHeight="{DynamicResource Workspace.Size.Input}">
                                     <ComboBox x:Name="DownloadsWatcherStateFilter" HorizontalAlignment="Left"
                                               MaxWidth="190" MinWidth="120" Classes="tnum" />
@@ -1124,7 +1124,7 @@
                                                TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                 </StackPanel>
                             </Grid>
-                            <Grid Grid.Row="1" x:Name="DownloadsWatcherTileViewport">
+                            <Grid Grid.Row="1" Grid.Column="1" x:Name="DownloadsWatcherTileViewport">
                                 <controls:InspectorMediaGrid x:Name="DownloadsWatcherFindingGrid" Classes="inspector-media-grid"
                                                             AutomationProperties.AutomationId="DownloadsWatcherFindingGrid"
                                                             KeyboardNavigation.TabNavigation="Once"
@@ -1141,7 +1141,7 @@
                     </Border>
                 </Border>
             </Grid>
-            <docking:PanelResizeGrip x:Name="DownloadsDetailsGrip" Grid.Row="2" IsVisible="False"
+            <docking:PanelResizeGrip x:Name="DownloadsDetailsGrip" IsVisible="False"
                                      Orientation="Horizontal" Background="Transparent" />
             <TextBlock x:Name="DownloadsDetailsAnnouncement" Classes="visually-hidden" AutomationProperties.LiveSetting="Polite" />
         </Grid>
