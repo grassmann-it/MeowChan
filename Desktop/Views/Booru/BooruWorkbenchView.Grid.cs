@@ -349,7 +349,7 @@ internal sealed partial class BooruWorkbenchView
             string label = Texts.T(key);
             string hint = Texts.T(button == _viewToggle.First ? "booru.ui.view.listHint"
                 : button == _viewToggle.Second ? "booru.ui.view.gridHint" : "booru.gallery.hint");
-            content.Text = label;
+            SetSearchCaption(content, label);
             AutomationProperties.SetName(button, label);
             ToolTip.SetTip(button, label + " · " + hint);
             AutomationProperties.SetHelpText(button, hint);
