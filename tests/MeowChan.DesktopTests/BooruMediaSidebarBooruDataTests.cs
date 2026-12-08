@@ -16,12 +16,13 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
+using Xunit.Abstractions;
 using static MeowChan.DesktopTests.BooruMediaSidebarTests;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Booru exact navigation")]
-public sealed class BooruMediaSidebarBooruDataTests
+public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
 {
     [Fact]
     public void OpenFactsAndCollapsedSummaryShowWhatTheProviderDelivered() => InWindow((harness, model, view, window) =>
@@ -373,6 +374,7 @@ public sealed class BooruMediaSidebarBooruDataTests
             string foregroundHex = ThemePalette.Hex(foreground);
             string backgroundHex = ThemePalette.Hex(background);
             double ratio = ContrastRules.Contrast(foregroundHex, backgroundHex);
+            output.WriteLine($"{theme} · {surfaces} · {foregroundHex} / {backgroundHex} · {ratio:F2}:1");
             Assert.True(ratio >= minimum,
                 $"{window.ActualThemeVariant}: {surfaces} ({foregroundHex} / {backgroundHex}) is {ratio:F2}:1, expected at least {minimum:F1}:1.");
         }
@@ -631,6 +633,8 @@ public sealed class BooruMediaSidebarBooruDataTests
             Button open = ById<Button>(sidebar, "BooruPanelBooruOpenPost:101");
             Button more = ById<Button>(sidebar, "BooruPanelPostActions:101");
             Button[] shown = actions.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
+            output.WriteLine($"{window.ActualThemeVariant} · {language} · {width} DIP · " +
+                string.Join(", ", shown.Select(button => $"{button.Name} {button.Bounds.Width:F0} DIP")));
             Assert.Same(load, shown[0]);
             Assert.Same(more, shown[^1]);
             Assert.Single(shown.Select(button => In(button, actions).Y).Distinct());
@@ -664,13 +668,29 @@ public sealed class BooruMediaSidebarBooruDataTests
             Settle(window);
             ContextGestures.Click(more);
             ContextMenu popup = Assert.IsType<ContextMenu>(more.ContextMenu);
-            string?[] ids = popup.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId).ToArray();
-            Assert.True(ids.Length >= 2);
-            Assert.Equal(!ActionLabelRow.OnRow(copy), ids.Contains(BooruWorkbenchView.MenuCopyLink));
-            Assert.Equal(!ActionLabelRow.OnRow(open), ids.Contains(BooruWorkbenchView.MenuOpenPost));
+            Assert.True(popup.IsOpen);
+            MenuItem[] entries = popup.Items.OfType<MenuItem>().ToArray();
+            Assert.True(entries.Length >= 2);
+            AssertPresentation(copy, BooruWorkbenchView.MenuCopyLink);
+            AssertPresentation(open, BooruWorkbenchView.MenuOpenPost);
             popup.Close();
             return shown.Select(button => button.Content is GalleryToolbarActionContent content && content.ShowLabel
                 ? content.Text : button.Name!).ToArray();
+
+            void AssertPresentation(Button button, string id)
+            {
+                var matching = entries.Where(item => AutomationProperties.GetAutomationId(item) == id);
+                if (ActionLabelRow.OnRow(button))
+                {
+                    Assert.True(button.IsEffectivelyEnabled && button.Focusable && button.IsTabStop);
+                    Assert.Empty(matching);
+                }
+                else
+                {
+                    MenuItem entry = Assert.Single(matching);
+                    Assert.True(entry.IsEffectivelyEnabled && entry.Focusable);
+                }
+            }
         }
 
         void AssertNoClipping()

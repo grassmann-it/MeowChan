@@ -860,14 +860,14 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Button copy = fixture.Find<Button>("CopyListUrlsButton");
         Button columns = fixture.Find<Button>("DownloadsColumnsButton");
         Button details = fixture.Find<Button>("DetailsToggleButton");
+        var detailsSlot = Assert.IsType<SidebarToggleGroup>(details.Parent);
+        Assert.Same(details, Assert.Single(detailsSlot.Children));
         DesktopThreadEntry[] threads = [Thread(1), Thread(2), Thread(5, ""), Thread(6, " ")];
         fixture.ShowThreads(threads);
 
         BooruReviewTestPlatform.Resize(window, 1280);
         fixture.Layout();
-        Assert.Equal(new[] { copy, columns, details }, toolbar.DirectHost!.Children.TakeLast(3));
-        Assert.True(copy.Bounds.Right <= columns.Bounds.Left && columns.Bounds.Right <= details.Bounds.Left);
-        Assert.Equal(toolbar.DirectHost.Bounds.Width, details.Bounds.Right, precision: 1);
+        AssertTrailingActions(copy, columns, detailsSlot);
         Assert.False(toolbar.More!.IsVisible);
         Assert.Equal(label, AutomationProperties.GetName(copy));
         var intake = Assert.IsType<MenuFlyout>(fixture.Find<Button>("DownloadsIntakeMenuButton").Flyout);
@@ -880,8 +880,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Assert.Equal(800, window.ClientSize.Width);
         Assert.Same(copy, Assert.Single(toolbar.OverflowHost!.Children));
         Assert.DoesNotContain(copy, toolbar.DirectHost.Children);
-        Assert.Equal(new[] { columns, details }, toolbar.DirectHost.Children.TakeLast(2));
-        Assert.True(columns.Bounds.Right <= details.Bounds.Left);
+        AssertTrailingActions(columns, detailsSlot);
         Assert.True(toolbar.More.IsEffectivelyVisible && toolbar.More.Focus(NavigationMethod.Tab));
         Assert.Equal(ActionToolBar.OverflowAccessibleName(1), AutomationProperties.GetName(toolbar.More));
         Press(fixture, window, new KeyGesture(Key.Space));
@@ -897,7 +896,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         toolbar.MaxWidth = double.PositiveInfinity;
         BooruReviewTestPlatform.Resize(window, 1280);
         fixture.Layout();
-        Assert.Equal(new[] { copy, columns, details }, toolbar.DirectHost.Children.TakeLast(3));
+        AssertTrailingActions(copy, columns, detailsSlot);
         Assert.Empty(toolbar.OverflowHost.Children);
         Assert.False(toolbar.More.IsVisible);
 
@@ -908,10 +907,21 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
                 ["downloads.toolbar.copy-urls"],
                 [new ToolbarItemChoice("downloads.toolbar.copy-urls", ToolbarPlacement.Bar, true)])).Format());
             fixture.Layout();
-            Assert.Equal(new[] { copy, columns, details }, toolbar.DirectHost.Children.TakeLast(3));
+            AssertTrailingActions(copy, columns, detailsSlot);
             Assert.Equal(label, AutomationProperties.GetName(copy));
         }
         finally { ToolbarCustomization.Load(original.Format()); }
+
+        void AssertTrailingActions(params Control[] expected)
+        {
+            ActionToolBarPanel host = toolbar.DirectHost!;
+            Assert.Equal(expected, host.Children.TakeLast(expected.Length));
+            Assert.True(details.IsEffectivelyVisible && details.Focusable);
+            foreach (var (left, right) in expected.Zip(expected.Skip(1)))
+                Assert.True(left.Bounds.Right <= right.Bounds.Left);
+            Assert.Equal(host.Bounds.Width, detailsSlot.Bounds.Right, precision: 1);
+            Assert.Equal(detailsSlot.Bounds.Width, details.Bounds.Right, precision: 1);
+        }
     }, mode, language);
 
     [Theory]

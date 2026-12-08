@@ -172,12 +172,14 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
             bar.More!.IsChecked = true;
             Layout(partialWidth - 1);
             Assert.True(info.Focus(NavigationMethod.Tab));
+            Assert.True(bar.More.IsChecked);
+            Assert.Same(info, window.FocusManager!.GetFocusedElement());
 
             Layout(partialWidth);
             Assert.Contains(info, bar.DirectHost!.Children);
             Assert.Equal(new Control[] { date, fixedAction, fixedPeer }, bar.OverflowHost.Children);
             Assert.True(bar.More.IsVisible);
-            Assert.Same(info, window.FocusManager!.GetFocusedElement());
+            Assert.Same(info, window.FocusManager.GetFocusedElement());
 
             fixedAction.IsVisible = false;
             fixedPeer.IsVisible = false;

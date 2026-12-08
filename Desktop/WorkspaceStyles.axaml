@@ -463,6 +463,8 @@
                     <SolidColorBrush x:Key="Workspace.ChipSurface">#2A2A2F</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipFill">#313135</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipHoverFill">#3C3C40</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.QuietChipFill">#535358</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.QuietChipHoverFill">#5F5F65</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipSelectedFill">#1B2F4D</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipForeground">#ECECEE</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipMutedForeground">#A9A9B2</SolidColorBrush>
@@ -865,6 +867,8 @@
                     <SolidColorBrush x:Key="Workspace.ChipSurface">#FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipFill">#E1E0DC</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipHoverFill">#D3D1CD</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.QuietChipFill">#C1BEBA</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.QuietChipHoverFill">#BCB9B4</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipSelectedFill">#EDDECA</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipForeground">#1D1C1A</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipMutedForeground">#5C5A55</SolidColorBrush>
@@ -3644,6 +3648,7 @@
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
     </Style>
     <Style Selector="controls|ChipOutline.chip-source.chip-quiet">
+        <Setter Property="Background" Value="{DynamicResource Workspace.QuietChipFill}" />
         <Setter Property="StrokeThickness" Value="0" /><Setter Property="IsDashed" Value="False" />
         <Setter Property="MinHeight" Value="22" /><Setter Property="Padding" Value="8,0" />
     </Style>
@@ -3724,6 +3729,9 @@
     <Style Selector="Button.chip-source-button:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
     <Style Selector="Button.chip-source-button:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
     <Style Selector="Button.chip-source-button:pointerover controls|ChipOutline.chip-source"><Setter Property="Background" Value="{DynamicResource Workspace.ChipHoverFill}" /></Style>
+    <Style Selector="Button.chip-source-button:pointerover controls|ChipOutline.chip-source.chip-quiet">
+        <Setter Property="Background" Value="{DynamicResource Workspace.QuietChipHoverFill}" />
+    </Style>
     <Style Selector="Button.chip-source-button:pressed controls|ChipOutline.chip-source">
         <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
         <Setter Property="Stroke" Value="{DynamicResource Workspace.ChipSelectedBorder}" />

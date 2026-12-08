@@ -45,7 +45,7 @@ public sealed partial class ActionToolBar
             if (control.Parent is ActionToolBar owner && control.GetValue(IsActionItemProperty)) return (owner, control);
             if (control.TemplatedParent is ActionToolBar toolbar && ReferenceEquals(control, toolbar.More))
                 return (toolbar, control);
-            // A cascaded submenu lives in a separate popup tree. Its parent More popup already holds the projection.
+            // CascadingMenu reports its submenu state separately from the popup tree.
             if (control is ActionToolBar or TopLevel) break;
         }
         return null;
@@ -71,10 +71,12 @@ public sealed partial class ActionToolBar
         InvalidateMeasure();
     }
 
-    internal bool HoldsActionProjection => _popup?.IsOpen == true
-        || (_pressedFlyoutAction is { IsEffectivelyVisible: true, IsPressed: true } button
+    internal bool HoldsAnchoredActionProjection =>
+        (_pressedFlyoutAction is { IsEffectivelyVisible: true, IsPressed: true } button
             && FindActionAnchor(button) is { } pressed && !IsOmitted(pressed.Action))
-        || _openActionPopups.Values.Any(action => action.IsEffectivelyVisible && !IsOmitted(action));
+        || _openActionPopups.Values.Any(action => action.IsEffectivelyVisible && !IsOmitted(action))
+        || _overflowMenus.Any(entry => entry.Value is { IsEffectivelyVisible: true, Row.IsSubMenuOpen: true }
+            && !IsOmitted(entry.Key));
 
     private bool HasPopupAtMore => _openActionPopups.Any(entry => entry.Key.IsOpen && ReferenceEquals(entry.Value, More));
 
