@@ -509,6 +509,84 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.Equal(selectionRow.Bounds.Width, selectionEnd.Bounds.Right, precision: 1);
     }, width: 800);
 
+    [Fact]
+    public void OpenMoreMenuRefreshesOverflowCommandsAndKeepsFocusWhenListColumnShrinks() => WithConfiguredPage((page, window, _, _) =>
+    {
+        TransientPopupPolicy.Install();
+        page.RestorePanelEnabled(false);
+
+        // Find a width with a partially filled queue menu (Manage groups inline, other queue actions in More).
+        int partialWidth = 0;
+        for (int candidate = 1480; candidate >= 600; candidate -= 15)
+        {
+            BooruReviewTestPlatform.Resize(window, candidate);
+            ContextGestures.Settle(window);
+            if (page.GroupManageButton.IsEffectivelyVisible && page.QueueOverflowCount > 0 && page.SelectionMoreButton.IsEffectivelyVisible)
+            {
+                partialWidth = candidate;
+                break;
+            }
+        }
+        Assert.True(partialWidth > 0, "Expected a width where Manage groups stays inline while other queue actions overflow.");
+
+        ContextGestures.Click(page.SelectionMoreButton);
+        ContextMenu queueMenu = Assert.IsType<ContextMenu>(page.OpenSelectionMenu);
+        Assert.True(queueMenu.IsOpen);
+        Assert.DoesNotContain(queueMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "tagging.toolbar.groups"));
+        MenuItem clearBefore = Assert.Single(queueMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "tagging.clear"));
+        Assert.True(clearBefore.Focus(NavigationMethod.Directional));
+        Assert.True(clearBefore.IsFocused);
+
+        // Shrinking the list column moves Manage groups into overflow while keeping the menu open and focused on Clear.
+        BooruReviewTestPlatform.Resize(window, 420);
+        ContextGestures.Settle(window);
+        Assert.False(page.GroupManageButton.IsEffectivelyVisible);
+        Assert.False(page.ClearDoneButton.IsEffectivelyVisible);
+        Assert.False(page.ClearButton.IsEffectivelyVisible);
+        Assert.Same(queueMenu, page.OpenSelectionMenu);
+        Assert.True(queueMenu.IsOpen);
+        Popup queuePopup = Assert.Single(window.OpenedPopups, popup => ReferenceEquals(popup.Child, queueMenu));
+        Assert.Same(page.SelectionMoreButton, queuePopup.PlacementTarget);
+        MenuItem[] updatedQueueItems = queueMenu.Items.OfType<MenuItem>().ToArray();
+        Assert.Contains(updatedQueueItems, item => Equals(item.Tag, "tagging.toolbar.groups") && item.IsEffectivelyEnabled);
+        Assert.Contains(updatedQueueItems, item => Equals(item.Tag, "tagging.clear-done") && item.IsEffectivelyEnabled);
+        MenuItem clearAfter = Assert.Single(updatedQueueItems, item => Equals(item.Tag, "tagging.clear"));
+        Assert.True(clearAfter.IsEffectivelyEnabled);
+        Assert.True(clearAfter.IsFocused);
+        queueMenu.Close();
+        ContextGestures.Settle(window);
+
+        // With selection active, shrinking moves direct selection actions into the still-open menu while preserving focus.
+        BooruReviewTestPlatform.Resize(window, 900);
+        page.ShownList.Selection.Select(0);
+        page.ShownList.Selection.Select(1);
+        ContextGestures.Settle(window);
+        Assert.True(page.SelectionTagButton.IsEffectivelyVisible && page.SelectionDoneButton.IsEffectivelyVisible);
+
+        ContextGestures.Click(page.SelectionMoreButton);
+        ContextMenu selectionMenu = Assert.IsType<ContextMenu>(page.OpenSelectionMenu);
+        Assert.True(selectionMenu.IsOpen);
+        Assert.DoesNotContain(selectionMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, TaggingCommands.TagTogether));
+        Assert.DoesNotContain(selectionMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, TaggingCommands.MarkDone));
+        MenuItem removeBefore = Assert.Single(selectionMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, TaggingCommands.Remove));
+        Assert.True(removeBefore.Focus(NavigationMethod.Directional));
+        Assert.True(removeBefore.IsFocused);
+
+        BooruReviewTestPlatform.Resize(window, 220);
+        ContextGestures.Settle(window);
+        Assert.False(page.SelectionTagButton.IsEffectivelyVisible);
+        Assert.False(page.SelectionDoneButton.IsEffectivelyVisible);
+        Assert.Same(selectionMenu, page.OpenSelectionMenu);
+        Assert.True(selectionMenu.IsOpen);
+        MenuItem[] updatedSelectionItems = selectionMenu.Items.OfType<MenuItem>().ToArray();
+        Assert.Contains(updatedSelectionItems, item => Equals(item.Tag, TaggingCommands.TagTogether));
+        Assert.Contains(updatedSelectionItems, item => Equals(item.Tag, TaggingCommands.MarkDone));
+        MenuItem removeAfter = Assert.Single(updatedSelectionItems, item => Equals(item.Tag, TaggingCommands.Remove));
+        Assert.True(removeAfter.IsFocused);
+        selectionMenu.Close();
+        ContextGestures.Settle(window);
+    }, width: 1480);
+
     private static void Settle(Window window)
     {
         window.UpdateLayout();

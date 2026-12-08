@@ -40,6 +40,7 @@ public sealed partial class TaggingPage
     private readonly StackPanel _selectionEnd = HeaderGroup("TaggingSelectionEnd");
     private readonly Button _selClear = new TaggingActivationButton() { Name = "TaggingSelectionClear", Classes = { "bar-button" } };
     private ContextMenuHost? _selectionMenuHost;
+    private (int QueueMenu, int SelectionMenu, bool SelectionStampOnBar)? _openHeaderMenuOverflow;
     private TagQueueKey? _pointerMenuReturn;
     private TagQueueKey[] _lastSelectionKeys = Array.Empty<TagQueueKey>();
     private TagQueueKey? _lastSelectionLead;
@@ -75,7 +76,14 @@ public sealed partial class TaggingPage
         _selMore.AddHandler(KeyDownEvent, (_, _) => _pointerMenuReturn = null, RoutingStrategies.Tunnel);
         _selMore.PropertyChanged += (_, e) =>
         {
-            if (e.Property != ContextMenuProperty || e.OldValue is not ContextMenu closed || e.NewValue != null) return;
+            if (e.Property != ContextMenuProperty) return;
+            if (e.NewValue is ContextMenu)
+            {
+                _openHeaderMenuOverflow = CurrentHeaderMenuOverflow();
+                return;
+            }
+            if (e.OldValue is not ContextMenu closed) return;
+            _openHeaderMenuOverflow = null;
             _header.InvalidateMeasure();
             if (_pointerMenuReturn is not { } key) return;
             _pointerMenuReturn = null;
@@ -233,6 +241,60 @@ public sealed partial class TaggingPage
         _selectionMenuHost?.Activate();
     }
     internal ContextMenu? OpenSelectionMenu => _selectionMenuHost?.OpenMenu;
+
+    private (int QueueMenu, int SelectionMenu, bool SelectionStampOnBar) CurrentHeaderMenuOverflow() =>
+        (_header.Plan?.QueueMenu ?? 0, _selectionBar.IsVisible ? _header.Plan?.SelectionMenu ?? 0 : 0, SelectionStampOnBar);
+
+    private void SyncOpenHeaderMenu()
+    {
+        if (OpenSelectionMenu is not { IsOpen: true } menu) return;
+        (string? topId, string? leafId, bool submenuOpen) = CaptureFocusedMenuEntry(menu);
+        ContextMenuBuilder? builder = ComposeHeaderMenu();
+        if (builder == null || !builder.Populate(menu))
+        {
+            _openHeaderMenuOverflow = null;
+            _selectionMenuHost?.Close();
+            return;
+        }
+        _openHeaderMenuOverflow = CurrentHeaderMenuOverflow();
+        if (topId != null) RestoreFocusedMenuEntry(menu, topId, leafId, submenuOpen);
+    }
+
+    private static (string? TopId, string? LeafId, bool SubmenuOpen) CaptureFocusedMenuEntry(ContextMenu menu)
+    {
+        foreach (MenuItem item in menu.Items.OfType<MenuItem>())
+        {
+            if (item.IsFocused) return (MenuEntryId(item), null, item.IsSubMenuOpen);
+            if (!item.IsKeyboardFocusWithin && !item.IsSubMenuOpen) continue;
+            MenuItem? leaf = item.Items.OfType<MenuItem>().FirstOrDefault(child => child.IsFocused);
+            if (leaf != null || item.IsKeyboardFocusWithin)
+                return (MenuEntryId(item), leaf != null ? MenuEntryId(leaf) : null, item.IsSubMenuOpen);
+        }
+        return default;
+    }
+
+    private static string? MenuEntryId(MenuItem item) => item.Tag as string ?? AutomationProperties.GetAutomationId(item);
+
+    private static void RestoreFocusedMenuEntry(ContextMenu menu, string topId, string? leafId, bool submenuOpen)
+    {
+        MenuItem? target = menu.Items.OfType<MenuItem>().FirstOrDefault(item => string.Equals(MenuEntryId(item), topId, StringComparison.Ordinal));
+        if (target == null) return;
+        bool Apply()
+        {
+            if (!menu.IsOpen) return true;
+            if (!target.IsAttachedToVisualTree()) menu.UpdateLayout();
+            if (!target.Focus(NavigationMethod.Directional)) return false;
+            if (!submenuOpen) return true;
+            target.IsSubMenuOpen = true;
+            if (leafId == null) return true;
+            MenuItem? leaf = target.Items.OfType<MenuItem>().FirstOrDefault(child => string.Equals(MenuEntryId(child), leafId, StringComparison.Ordinal));
+            if (leaf != null && !leaf.Focus(NavigationMethod.Directional))
+                Dispatcher.UIThread.Post(() => { if (menu.IsOpen && target.IsSubMenuOpen) leaf.Focus(NavigationMethod.Directional); },
+                    DispatcherPriority.Input);
+            return true;
+        }
+        if (!Apply()) Dispatcher.UIThread.Post(() => Apply(), DispatcherPriority.Input);
+    }
 
     private bool CanShowPinnedSelectionStamp(TaggingCommandContext context) =>
         _queueWork.StampNames.Count > 0

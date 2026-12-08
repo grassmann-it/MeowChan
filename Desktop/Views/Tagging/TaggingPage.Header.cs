@@ -125,6 +125,7 @@ public sealed partial class TaggingPage
         double selectionEnd = _selectionEnd.DesiredSize.Width + selectionPadding.Left + selectionPadding.Right
             + selectionBorder.Left + selectionBorder.Right;
         int openQueueMenu = OpenSelectionMenu != null ? _header.Plan?.QueueMenu ?? 0 : 0;
+        int openSelectionMenu = OpenSelectionMenu != null && _selectionBar.IsVisible ? _header.Plan?.SelectionMenu ?? 0 : 0;
         return new(_start.DesiredSize.Width, _progressText.DesiredSize.Width + WorkspaceMetrics.Space4, WorkspaceMetrics.Space8,
             _progress.IsVisible, new(GroupWidth(add.Icon, _help.DesiredSize.Width), GroupWidth(add.Text, _help.DesiredSize.Width)),
             new(StampWidth(TaggingStampTier.Count), StampWidth(TaggingStampTier.Label)), StampWidth(TaggingStampTier.Preview),
@@ -133,7 +134,7 @@ public sealed partial class TaggingPage
             QueueActions.Select((button, index) => ReadAction(button, _actions.Name!, !ActionToolBar.GetOmitted(button),
                 IsInline(openQueueMenu, index))).ToArray(),
             SelectionActions.Select((button, index) => ReadAction(button, SelectionBarKey,
-                index != 2 || _selectionStampOffered)).ToArray(), _selectionBar.IsVisible, _selectionMenuAllowed);
+                index != 2 || _selectionStampOffered, IsInline(openSelectionMenu, index))).ToArray(), _selectionBar.IsVisible, _selectionMenuAllowed);
     }
 
     private static TaggingHeaderAction ReadAction(Button button, string layoutKey, bool offered, bool inOpenMenu = false)
@@ -164,6 +165,8 @@ public sealed partial class TaggingPage
         _selectionRow.ColumnSpacing = plan.SelectionInline != 0 ? WorkspaceMetrics.Space8 : 0;
         _selMore.IsVisible = _selectionMenuAllowed || plan.QueueMenu != 0;
         DescribeHeaderMore();
+        if (OpenSelectionMenu is { IsOpen: true } && _openHeaderMenuOverflow != CurrentHeaderMenuOverflow())
+            SyncOpenHeaderMenu();
 
         foreach (var (group, index) in plan.Placements.Select((slot, index) => (slot.Group, index)))
         {
