@@ -537,7 +537,14 @@ public sealed class SidePanelDesignTests
         {
             Rect rect = In(button, header);
             Near(32, rect.Height);
-            if (!single || button == panel.Close || button == panel.SettingsButton) Near(32, rect.Width);
+            if (button == panel.SettingsButton)
+            {
+                Near(WorkspaceMetrics.InputHeight + WorkspaceMetrics.ChevronCompact, rect.Width);
+                var content = Assert.IsType<StackPanel>(button.Content);
+                var chevron = Assert.IsType<IconGlyph>(content.Children[1]);
+                Near(WorkspaceMetrics.ChevronCompact, chevron.Bounds.Width);
+            }
+            else if (!single || button == panel.Close) Near(32, rect.Width);
             else Assert.True(rect.Width >= 32);
             if (previous.HasValue) Near(previous.Value.Right + 4, rect.Left);
             previous = rect;

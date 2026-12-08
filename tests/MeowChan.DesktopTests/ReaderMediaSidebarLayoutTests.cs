@@ -93,19 +93,25 @@ public sealed class ReaderMediaSidebarLayoutTests
         try
         {
             window.Show();
-            Layout(panel, size);
-            Assert.All(new[] { panel.Title, header.Meta, header.Position }, text =>
+            foreach ((int width, bool single) in new[] { (720, true), (360, false) })
             {
-                Assert.True(text.Bounds.Height > 32);
-                Assert.True(text.Bounds.Height + 1 >= text.TextLayout.Height);
-            });
-            bool single = header.UsesSingleRow;
-            double[] actionWidths = [panel.FavoriteButton.Width, panel.InfoToggle.Width, panel.Open.Width];
-            for (int pass = 0; pass < 3; pass++)
-            {
-                Layout(panel, size);
+                BooruReviewTestPlatform.Resize(window, width);
+                ContextGestures.Settle(window);
                 Assert.Equal(single, header.UsesSingleRow);
-                Assert.Equal(actionWidths, new[] { panel.FavoriteButton.Width, panel.InfoToggle.Width, panel.Open.Width });
+                Button[] actions = [panel.FavoriteButton, panel.InfoToggle, panel.Open, panel.SettingsButton, panel.Close];
+                Rect[] bounds = actions.Select(action => action.Bounds).ToArray();
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    header.InvalidateMeasure();
+                    ContextGestures.Settle(window);
+                    Assert.Equal(single, header.UsesSingleRow);
+                    Assert.Equal(bounds, actions.Select(action => action.Bounds));
+                    Assert.All(new[] { panel.Title, header.Meta, header.Position }, text =>
+                    {
+                        Assert.True(text.IsEffectivelyVisible && text.Bounds.Height > 32);
+                        Assert.True(text.Bounds.Height + 1 >= text.TextLayout.Height);
+                    });
+                }
             }
         }
         finally { window.Close(); }
@@ -296,12 +302,16 @@ public sealed class ReaderMediaSidebarLayoutTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public void SidebarUsesItsHostHeightIndependentlyOfPosts(bool largeReader, bool right) => OnDispatcher(() =>
+    public void SidebarUsesItsHostHeightIndependentlyOfPosts(bool largeReader, bool right) => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        Texts.SetLanguage("en");
         ArchivePage page = Page();
         FieldInfo large = typeof(ArchivePage).GetField("_largeReader", BindingFlags.Instance | BindingFlags.NonPublic)!;
         Grid pane = page.FindControl<Grid>("ArchiveReaderPane")!;
-        Control root = page.FindControl<Grid>("ArchiveRoot")!;
+        Control root = page;
+        Window window = new() { Width = 1440, Height = 720 };
         try
         {
             page.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(new Config
@@ -318,7 +328,9 @@ public sealed class ReaderMediaSidebarLayoutTests
                 root = (Control)typeof(ArchivePage).GetMethod("WrapLargeReader", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(page, new object[] { pane })!;
             }
             Size[] geometries = { new(1440, 720), new(1440, 900), new(1920, 1080) };
-            Layout(root, geometries[0]);
+            window.Content = root;
+            window.Show();
+            LayoutHost(geometries[0]);
             Assert.True(page.IsMediaSidebarShown);
             ReaderMediaSidebar sidebar = page.MediaSidebar!;
             WorkspaceEmptyState empty = Assert.Single(sidebar.GetVisualDescendants().OfType<WorkspaceEmptyState>());
@@ -355,11 +367,11 @@ public sealed class ReaderMediaSidebarLayoutTests
                     // Its content, scroll extent and header rows must not size the media.
                     page.ReaderBox.MaxHeight = double.PositiveInfinity;
                     page.ReaderBox.VerticalAlignment = VerticalAlignment.Stretch;
-                    Layout(root, size);
+                    LayoutHost(size);
                     double independentFrameHeight = sidebar.Frame.Bounds.Height;
                     page.ReaderBox.MaxHeight = size.Height / 2;
                     page.ReaderBox.VerticalAlignment = VerticalAlignment.Top;
-                    Layout(root, size);
+                    LayoutHost(size);
                     Assert.True(page.ReaderBox.Bounds.Height < host.Bounds.Height / 2);
                     Assert.Equal(independentFrameHeight, sidebar.Frame.Bounds.Height);
                     Assert.True(host.Bounds.Height > 0);
@@ -392,7 +404,7 @@ public sealed class ReaderMediaSidebarLayoutTests
                 SidebarWidth = ReaderDisplayPreferences.MediaSidebarWidthMaximum,
                 SidebarMinimumReaderWidth = ReaderDisplayPreferences.MediaSidebarReaderWidthMaximum
             });
-            Layout(root, geometries[0]);
+            LayoutHost(geometries[0]);
             Assert.False(page.IsMediaSidebarShown);
             Assert.True(toggle.IsVisible);
             Assert.True(toggle.IsEnabled);
@@ -403,7 +415,7 @@ public sealed class ReaderMediaSidebarLayoutTests
             Assert.False(toggle.IsChecked);
             Assert.False(page.IsMediaSidebarShown);
             page.ApplyReaderMediaPreferences(saved with { SidebarWidth = 620 });
-            Layout(root, geometries[0]);
+            LayoutHost(geometries[0]);
             Assert.True(page.IsMediaSidebarShown);
             Assert.True(toggle.IsEnabled);
             Assert.Same(group, toggle.Parent);
@@ -412,7 +424,19 @@ public sealed class ReaderMediaSidebarLayoutTests
             Assert.Equal(ReaderMediaSidebarRules.EffectiveWidth(620, host.Bounds.Width, largeReader ? 0 : 2 * ReaderMediaSidebarRules.ArchiveViewGap), sidebar.Bounds.Width);
             Assert.Equal(host.Bounds.Height, sidebar.Bounds.Height);
         }
-        finally { large.SetValue(page, false); page.EndLifetime(); }
+        finally
+        {
+            window.Close();
+            large.SetValue(page, false);
+            page.EndLifetime();
+            Texts.SetLanguage(previousLanguage);
+        }
+
+        void LayoutHost(Size size)
+        {
+            if (window.ClientSize != size) window.PlatformImpl!.Resize(size, WindowResizeReason.User);
+            ContextGestures.Settle(window);
+        }
     });
 
     [Theory]
