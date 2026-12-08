@@ -8523,6 +8523,20 @@
     "warmstart.sectionLimit": "Dados de início rápido por página",
     "warmstart.sectionLimitHint": "Tamanho máximo dos dados salvos de uma página. Valor padrão de {0} KiB. Faixa de {1} a {2} KiB.",
     "warmstart.memoryLimit": "Modelos de início rápido na memória",
-    "warmstart.memoryLimitHint": "Memória para os modelos de início rápido por perfil. Valor padrão de {0} MiB. Faixa de {1} a {2} MiB."
+    "warmstart.memoryLimitHint": "Memória para os modelos de início rápido por perfil. Valor padrão de {0} MiB. Faixa de {1} a {2} MiB.",
+    "startup.shell.preparing": "Preparando – {0}",
+    "startup.shell.phase.catalog": "Carregando catálogo",
+    "startup.shell.phase.plugins": "Verificando plugins",
+    "startup.shell.phase.downloads": "Restaurando downloads",
+    "startup.shell.phase.recoveryFailed": "Recuperação de inicialização necessária",
+    "startup.shell.openStatus": "Abrir status",
+    "startup.shell.placeholder.media": "A biblioteca de mídia abre automaticamente assim que a sessão estiver pronta.",
+    "startup.shell.placeholder.tagging": "A fila de marcação abre automaticamente assim que a sessão estiver pronta.",
+    "startup.shell.placeholder.booru": "Fontes do Booru e abas salvas aparecem somente após a verificação dos plugins e das regras de conteúdo.",
+    "startup.shell.placeholder.sources": "Fontes e plugins abrem automaticamente quando a verificação de plugins terminar.",
+    "startup.shell.placeholder.rules": "As regras de mídia aparecem automaticamente assim que o catálogo local do perfil for carregado.",
+    "startup.shell.booruDraft.watermark": "Rascunho de tags de busca (não enviado automaticamente)",
+    "startup.shell.booruDraft.searchAction": "Pesquisar",
+    "startup.shell.reason.booruPending": "Disponível assim que as fontes do Booru estiverem prontas."
   }
 }

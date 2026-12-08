@@ -74,49 +74,55 @@ public partial class MainWindow
                 () => VisiblePlugins()?.PluginActionDisabledReason(id), Priority: 100));
     }
 
+    private bool _archiveTagAndFilterCommandsRegistered;
+
     // Tags and the archive filter surface act on a target that exists several times (list rows, reader thread,
     // tiles, gallery): each is resolved when the key is pressed, not taken from a visible button.
     private void RegisterTagAndFilterCommands()
     {
         if (_shortcutRouter == null) return;
-        if (_archivePage is { } archive)
-        {
-            bool ArchiveActive() => _selectedPage == WorkspacePage.Archive && _gallery == null;
-            _shortcutRouter.RegisterOwned(new CommandRegistration("thread.tags", archive, ArchiveActive,
-                () => archive.ThreadTagsShortcutTarget != null, archive.OpenThreadTagsByShortcut, Priority: 100));
-            _shortcutRouter.RegisterOwned(new CommandRegistration("archive.filters-toggle", archive,
-                () => ArchiveActive() && !_largeReaderOpen, () => !archive.IsReaderDialogOpen,
-                archive.ToggleFilterSurfaceByShortcut, Priority: 100, AllowInTextInput: true));
-            // The reader toolbar's thread list switch has no default gesture; a gesture the user gives it runs here.
-            _archiveCommandRegistrations.Add(_shortcutRouter.Register(new CommandRegistration("archive.thread-list.toggle", archive,
-                () => ArchiveActive() && !_largeReaderOpen, () => !archive.IsReaderDialogOpen && archive.CanToggleThreadList,
-                archive.ToggleThreadListByShortcut, Priority: 100)));
-        }
+        RegisterArchiveTagAndFilterCommands();
+        RegisterMediaPageCommands();
+    }
+
+    private void RegisterArchiveTagAndFilterCommands()
+    {
+        if (_shortcutRouter == null || _archivePage is not { } archive || _archiveTagAndFilterCommandsRegistered) return;
+        _archiveTagAndFilterCommandsRegistered = true;
+        bool ArchiveActive() => _selectedPage == WorkspacePage.Archive && _gallery == null;
+        _shortcutRouter.RegisterOwned(new CommandRegistration("thread.tags", archive, ArchiveActive,
+            () => archive.ThreadTagsShortcutTarget != null, archive.OpenThreadTagsByShortcut, Priority: 100));
+        _shortcutRouter.RegisterOwned(new CommandRegistration("archive.filters-toggle", archive,
+            () => ArchiveActive() && !_largeReaderOpen, () => !archive.IsReaderDialogOpen,
+            archive.ToggleFilterSurfaceByShortcut, Priority: 100, AllowInTextInput: true));
+        // The reader toolbar's thread list switch has no default gesture; a gesture the user gives it runs here.
+        _archiveCommandRegistrations.Add(_shortcutRouter.Register(new CommandRegistration("archive.thread-list.toggle", archive,
+            () => ArchiveActive() && !_largeReaderOpen, () => !archive.IsReaderDialogOpen && archive.CanToggleThreadList,
+            archive.ToggleThreadListByShortcut, Priority: 100)));
         // Following live and showing the new posts belong to the open thread, in the embedded and in the large reader.
-        if (_archivePage is { } live && live.FindControl<Control>("ArchiveReaderPane") is { } readerPane)
+        if (archive.FindControl<Control>("ArchiveReaderPane") is { } readerPane)
         {
             bool ReaderShown() => _gallery == null && !HasBlockingPageDecision()
                 && (_largeReaderOpen || _selectedPage == WorkspacePage.Archive);
             // The thread's tags (Primary+T) in the large reader: it can be open over any page (Downloads, Media, the gallery's thread), where the archive's
             // own registration above has an invisible owner and an inactive page; the pane is the owner that is always on the screen with it.
             _shortcutRouter.RegisterOwned(new CommandRegistration("thread.tags", readerPane, () => ReaderShown() && _largeReaderOpen,
-                () => live.ThreadTagsShortcutTarget != null, live.OpenThreadTagsByShortcut, Priority: 100));
+                () => archive.ThreadTagsShortcutTarget != null, archive.OpenThreadTagsByShortcut, Priority: 100));
             _shortcutRouter.RegisterOwned(new CommandRegistration("watch.follow-live", readerPane, ReaderShown,
-                () => live.CanToggleFollowLiveByShortcut, live.ToggleFollowLiveByShortcut, Priority: 100));
+                () => archive.CanToggleFollowLiveByShortcut, archive.ToggleFollowLiveByShortcut, Priority: 100));
             _shortcutRouter.RegisterOwned(new CommandRegistration("reader.show-new-posts", readerPane, ReaderShown,
-                () => live.CanShowNewPostsByShortcut, () => _ = live.ShowReaderUpdatesAsync(), Priority: 100));
+                () => archive.CanShowNewPostsByShortcut, () => _ = archive.ShowReaderUpdatesAsync(), Priority: 100));
             // R8: the media sidebar switch works in both readers and switches the sidebar of the view it is used in (the archive view shows it
             // with "Always"); its steps act wherever it is shown (CanStepMediaSidebar).
             _shortcutRouter.RegisterOwned(new CommandRegistration("reader.sidebar.toggle", readerPane, ReaderShown,
-                () => live.CanToggleMediaSidebar, live.ToggleMediaSidebar, Priority: 100));
+                () => archive.CanToggleMediaSidebar, archive.ToggleMediaSidebar, Priority: 100));
             _shortcutRouter.RegisterOwned(new CommandRegistration("reader.sidebar.previous-media", readerPane, ReaderShown,
-                () => live.CanStepMediaSidebar(-1), () => live.StepMediaSidebar(-1), Priority: 100));
+                () => archive.CanStepMediaSidebar(-1), () => archive.StepMediaSidebar(-1), Priority: 100));
             _shortcutRouter.RegisterOwned(new CommandRegistration("reader.sidebar.next-media", readerPane, ReaderShown,
-                () => live.CanStepMediaSidebar(1), () => live.StepMediaSidebar(1), Priority: 100));
+                () => archive.CanStepMediaSidebar(1), () => archive.StepMediaSidebar(1), Priority: 100));
             _shortcutRouter.RegisterOwned(new CommandRegistration(PhotoSimilarityMenu.CommandId, readerPane, ReaderShown,
-                () => live.CanFindSimilarCurrentMedium(), live.FindSimilarCurrentMedium, Priority: 100));
+                () => archive.CanFindSimilarCurrentMedium(), archive.FindSimilarCurrentMedium, Priority: 100));
         }
-        RegisterMediaPageCommands();
     }
 
     private void RegisterMediaPageCommands()

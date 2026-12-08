@@ -8375,6 +8375,20 @@
     "warmstart.sectionLimit": "ページごとの高速起動用データ",
     "warmstart.sectionLimitHint": "1 ページ分の保存データの最大サイズです。既定値は {0} KiB、範囲は {1}～{2} KiB です。",
     "warmstart.memoryLimit": "高速起動用モデルのメモリ",
-    "warmstart.memoryLimitHint": "プロファイルごとに高速起動用モデルが使用するメモリです。既定値は {0} MiB、範囲は {1}～{2} MiB です。"
+    "warmstart.memoryLimitHint": "プロファイルごとに高速起動用モデルが使用するメモリです。既定値は {0} MiB、範囲は {1}～{2} MiB です。",
+    "startup.shell.preparing": "準備中 – {0}",
+    "startup.shell.phase.catalog": "カタログを読み込み中",
+    "startup.shell.phase.plugins": "プラグインを確認中",
+    "startup.shell.phase.downloads": "ダウンロードを復元中",
+    "startup.shell.phase.recoveryFailed": "起動時の復旧が必要です",
+    "startup.shell.openStatus": "ステータスを開く",
+    "startup.shell.placeholder.media": "セッションの準備が整うと、メディアライブラリが自動的に開きます。",
+    "startup.shell.placeholder.tagging": "セッションの準備が整うと、タグ付けキューが自動的に開きます。",
+    "startup.shell.placeholder.booru": "プラグインとコンテンツ設定が確認された後にのみ、Booru ソースと保存済みタブが表示されます。",
+    "startup.shell.placeholder.sources": "プラグインの確認が完了すると、ソースとプラグインが自動的に開きます。",
+    "startup.shell.placeholder.rules": "ローカルプロファイルのカタログを読み込み終えると、メディアルールが自動的に表示されます。",
+    "startup.shell.booruDraft.watermark": "検索タグの下書き（自動送信はされません）",
+    "startup.shell.booruDraft.searchAction": "検索",
+    "startup.shell.reason.booruPending": "Booru ソースの準備が整うと利用できます。"
   }
 }

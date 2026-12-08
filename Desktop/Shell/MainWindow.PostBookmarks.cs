@@ -24,6 +24,9 @@ public partial class MainWindow
     private bool CanOpenPostBookmarks => _archivePage?.IsFilenameSearchOpen != true && !_isClosing && _session.State == DesktopSessionState.Ready
         && (_gallery == null || _gallerySuspended) && _postBookmarkEditor == null;
 
+    private bool _archivePostBookmarksAttached;
+    private bool _archivePostBookmarkCommandRegistered;
+
     private void InitializePostBookmarks()
     {
         _postBookmarksMenu = CommandBindings.CreateMenuItem("post-bookmarks.open-manager",
@@ -31,9 +34,7 @@ public partial class MainWindow
         // Tools group: behind Continue reading and its reading-history submenu (which sits directly behind it) when they exist,
         // else at the start of the menu (MenuToolsAnchor).
         WorkspaceMenuItem.Items.Insert(InsertIndexBehind(WorkspaceMenuItem.Items, MenuToolsAnchor, _readingHistoryMenu, _resumeReadingMenu), _postBookmarksMenu);
-        ArchivePage.EditPostBookmark = EditPostBookmarkAsync;
-        ArchivePage.SavePostBookmarkText = _session.SavePostBookmarkTextAsync;
-        ArchivePage.OpenPostBookmarks = async () => await ShowPostBookmarksAsync();
+        if (_archivePage != null) AttachArchivePostBookmarks();
         Closed += (_, _) =>
         {
             foreach (IDisposable registration in _postBookmarkRegistrations) registration.Dispose();
@@ -41,6 +42,16 @@ public partial class MainWindow
             _postBookmarksDialog?.Dispose();
             _postBookmarkEditor?.Dispose();
         };
+    }
+
+    private void AttachArchivePostBookmarks()
+    {
+        if (_archivePostBookmarksAttached || _archivePage == null) return;
+        _archivePostBookmarksAttached = true;
+        ArchivePage.EditPostBookmark = EditPostBookmarkAsync;
+        ArchivePage.SavePostBookmarkText = _session.SavePostBookmarkTextAsync;
+        ArchivePage.OpenPostBookmarks = async () => await ShowPostBookmarksAsync();
+        RegisterArchivePostBookmarkCommands();
     }
 
     /// <summary>The index behind the first of <paramref name="anchors"/> that is in <paramref name="items"/>, else behind <paramref name="fallbackAnchor"/>.</summary>
@@ -62,7 +73,14 @@ public partial class MainWindow
             "post-bookmarks.open-manager", this, () => !_isClosing && (_gallery == null || _gallerySuspended)
                 && _postBookmarkEditor == null, () => CanOpenPostBookmarks,
             async () => await ShowPostBookmarksAsync())));
-        _postBookmarkRegistrations.Add(_shortcutRouter!.Register(new CommandRegistration(
+        RegisterArchivePostBookmarkCommands();
+    }
+
+    private void RegisterArchivePostBookmarkCommands()
+    {
+        if (_shortcutRouter == null || _archivePage == null || _archivePostBookmarkCommandRegistered) return;
+        _archivePostBookmarkCommandRegistered = true;
+        _postBookmarkRegistrations.Add(_shortcutRouter.Register(new CommandRegistration(
             "post-bookmarks.edit-post", ArchivePage.BookmarkCommandOwner,
             () => !_isClosing && _gallery == null && _postBookmarkEditor == null && ArchivePage.ReaderShowsPosts,
             () => _session.State == DesktopSessionState.Ready && ArchivePage.FocusedBookmarkPost != null,

@@ -986,6 +986,7 @@ public partial class MainWindow
             {
                 bool enteringMedia = pageCommand == "navigation.media" && _selectedPage != WorkspacePage.Media;
                 e.Handled = NavigateByShellCommand(pageCommand);
+                if (e.Handled) RecordStartupInputAccepted(_selectedPage);
                 if (e.Handled && enteringMedia && _mediaPage is { } media)
                 {
                     Func<bool> current = CaptureMediaPageMenuGuard();
@@ -1000,7 +1001,12 @@ public partial class MainWindow
                 if (_gallery != null) CloseGallery(restoreOrigin: false);
                 if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
                 e.Handled = NavigateWorkspace(WorkspacePage.Sources);
-                if (e.Handled) _ = _sourcesPage?.ActivateAsync(SourcesPluginsFilter.AllPlugins);
+                if (e.Handled)
+                {
+                    RecordStartupInputAccepted(WorkspacePage.Sources);
+                    if (_sourcesPage != null) _ = _sourcesPage?.ActivateAsync(SourcesPluginsFilter.AllPlugins);
+                    else _pendingSourcesFilter = SourcesPluginsFilter.AllPlugins;
+                }
                 return;
             }
             // The old Diagnostics and Statistics commands: no default gesture, a saved binding opens their segment.
@@ -1010,6 +1016,7 @@ public partial class MainWindow
                 if (_gallery != null) CloseGallery(restoreOrigin: false);
                 if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
                 e.Handled = ShowStatus(segment);
+                if (e.Handled) RecordStartupInputAccepted(WorkspacePage.Status);
                 return;
             }
             if (CommandBindings.Matches(e, "session.pause"))
@@ -1021,8 +1028,8 @@ public partial class MainWindow
                 }
                 return;
             }
-            if (RouteDownloadsWatcherKey(e)) return;
-            if (!IsDownloadsWatcherTab && InspectorLayout.IsKeyboardFocusWithin
+            if (_restoreCompleted && RouteDownloadsWatcherKey(e)) return;
+            if (_restoreCompleted && !IsDownloadsWatcherTab && InspectorLayout.IsKeyboardFocusWithin
                 && InspectorMediaRetryButton.IsEffectivelyVisible && InspectorMediaRetryButton.IsEffectivelyEnabled
                 && DownloadsMatches(e, "watch.retry-media"))
             {
@@ -1057,12 +1064,12 @@ public partial class MainWindow
             e.Handled = true;
             if (_gallery != null) CloseGallery(restoreOrigin: false);
             if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
-            if (NavigateWorkspace(WorkspacePage.Downloads)) UrlInput.Focus();
+            if (NavigateWorkspace(WorkspacePage.Downloads) && UrlInput.IsEnabled) UrlInput.Focus();
         }
         else if (CommandBindings.Matches(e, "navigation.settings"))
         {
             e.Handled = true;
-            NavigateByShellCommand("navigation.settings");
+            if (NavigateByShellCommand("navigation.settings")) RecordStartupInputAccepted(WorkspacePage.Settings);
         }
         // RD-02: with the focus inside the reader (embedded, or its sidebar) the same key finds in the thread; the list and the search fields keep the archive search.
         else if ((_selectedPage == WorkspacePage.Archive || _largeReaderOpen) && (_gallery == null || _gallerySuspended) && _archivePage?.TryOpenReaderFindByKey(e) == true)
@@ -1087,7 +1094,9 @@ public partial class MainWindow
 
     internal bool CanExecuteShellPowerCommand(object? source, Key key) => CanExecuteShellPowerCommand(source, key, allowTextInput: false);
 
-    private bool CanExecuteShellPowerCommand(object? source, Key key, bool allowTextInput) => _workspaceInitialized && _restoreCompleted
+    private bool CanExecuteShellPowerCommand(object? source, Key key, bool allowTextInput) => _workspaceInitialized
+        && _session.State is DesktopSessionState.Starting or DesktopSessionState.Ready or DesktopSessionState.RecoveryFailed
+        && !HasBlockingProfileDecision
         && !_isClosing && IsEnabled && !WorkspaceCommandBusy && !HasVisibleShellDialog() && !HasBlockingPageDecision()
         && (allowTextInput || !CommandRouter.IsNativeInput(source, key)) && !ShellHelpOverlay.IsVisible
         && _archivePage?.IsReaderDialogOpen != true && !(_gallery is { } blocking && GalleryBlocksShellPowerCommands(blocking.BlocksUnfocusedHostKeys, _gallerySuspended))

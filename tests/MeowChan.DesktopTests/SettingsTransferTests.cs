@@ -23,6 +23,7 @@ public sealed class SettingsTransferTests
         nameof(Config.GalleryThreadDockExpanded),
         nameof(Config.ArchiveBridgeHintSeen),
         nameof(Config.StatusPageSegment),
+        nameof(Config.LastWorkspacePage),
         nameof(Config.LastTaglineVersion),
         nameof(Config.HeaderTaglineHistory),
     ];

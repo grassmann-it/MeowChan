@@ -30,6 +30,7 @@ public partial class MainWindow
     private MediaPage? _mediaPage;
     private bool _mediaCommandsRegistered;
     private bool _mediaSidebarInfoCommandsRegistered;
+    private bool _archiveMediaSidebarInfoCommandsRegistered;
     private volatile bool _mediaWorkspaceSelected;
     private int _mediaRefreshPending;
     private int _boundaryRefreshState;
@@ -52,6 +53,15 @@ public partial class MainWindow
     private void RegisterMediaSidebarInfoCommands()
     {
         if (_shortcutRouter == null) return;
+        RegisterArchiveMediaSidebarInfoCommands();
+        RegisterMediaPageSidebarInfoCommands();
+    }
+
+    private void RegisterArchiveMediaSidebarInfoCommands()
+    {
+        if (_shortcutRouter == null || _archivePage is not { } archive || _archiveMediaSidebarInfoCommandsRegistered) return;
+        if (archive.FindControl<Control>("ArchiveReaderPane") is not { } readerPane) return;
+        _archiveMediaSidebarInfoCommandsRegistered = true;
         foreach (string id in new[] { "media.sidebar.info", "media.sidebar.autohide" })
         {
             void Report(string? hint)
@@ -59,13 +69,11 @@ public partial class MainWindow
                 if (!string.IsNullOrWhiteSpace(hint))
                     ShowNotification(CommandCatalog.Label(id), hint, NotificationType.Information, operation: id);
             }
-            if (_archivePage is { } archive && archive.FindControl<Control>("ArchiveReaderPane") is { } readerPane)
-                _shortcutRouter.RegisterOwned(new CommandRegistration(id, readerPane,
-                    () => _gallery == null && !HasBlockingPageDecision() && (_largeReaderOpen || _selectedPage == WorkspacePage.Archive),
-                    () => archive.CanToggleMediaSidebar,
-                    () => Report(archive.RunSidebarCommand(id)), Priority: 100));
+            _shortcutRouter.RegisterOwned(new CommandRegistration(id, readerPane,
+                () => _gallery == null && !HasBlockingPageDecision() && (_largeReaderOpen || _selectedPage == WorkspacePage.Archive),
+                () => archive.CanToggleMediaSidebar,
+                () => Report(archive.RunSidebarCommand(id)), Priority: 100));
         }
-        RegisterMediaPageSidebarInfoCommands();
     }
 
     private void RegisterMediaPageSidebarInfoCommands()
@@ -291,6 +299,7 @@ public partial class MainWindow
                 _mediaPage?.ResumeVisiblePanel();
             }
         };
+        ForwardStartupCapabilitiesTo(_mediaPage);
         AttachBooruOverflow(_mediaPage);
         _mediaPage.CompleteInitialSetup();
         using (PerformanceDiagnostics.Measure("media.host.attach"))

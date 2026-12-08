@@ -8575,6 +8575,20 @@
     "warmstart.sectionLimit": "Данные быстрого запуска на страницу",
     "warmstart.sectionLimitHint": "Максимальный размер сохранённых данных для одной страницы. По умолчанию {0} KiB. Диапазон {1}–{2} KiB.",
     "warmstart.memoryLimit": "Модели быстрого запуска в памяти",
-    "warmstart.memoryLimitHint": "Память для моделей быстрого запуска на один профиль. По умолчанию {0} MiB. Диапазон {1}–{2} MiB."
+    "warmstart.memoryLimitHint": "Память для моделей быстрого запуска на один профиль. По умолчанию {0} MiB. Диапазон {1}–{2} MiB.",
+    "startup.shell.preparing": "Подготовка – {0}",
+    "startup.shell.phase.catalog": "Загрузка каталога",
+    "startup.shell.phase.plugins": "Проверка плагинов",
+    "startup.shell.phase.downloads": "Восстановление загрузок",
+    "startup.shell.phase.recoveryFailed": "Требуется восстановление при запуске",
+    "startup.shell.openStatus": "Открыть состояние",
+    "startup.shell.placeholder.media": "Медиатека откроется автоматически, как только сеанс будет готов.",
+    "startup.shell.placeholder.tagging": "Очередь тегирования откроется автоматически, как только сеанс будет готов.",
+    "startup.shell.placeholder.booru": "Источники Booru и сохранённые вкладки появятся только после проверки плагинов и настроек содержимого.",
+    "startup.shell.placeholder.sources": "Источники и плагины откроются автоматически после завершения проверки плагинов.",
+    "startup.shell.placeholder.rules": "Правила медиа появятся автоматически после загрузки локального каталога профиля.",
+    "startup.shell.booruDraft.watermark": "Черновик тегов поиска (не отправляется автоматически)",
+    "startup.shell.booruDraft.searchAction": "Искать",
+    "startup.shell.reason.booruPending": "Доступно, как только источники Booru будут готовы."
   }
 }

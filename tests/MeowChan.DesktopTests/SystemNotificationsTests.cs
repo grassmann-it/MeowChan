@@ -357,7 +357,7 @@ public sealed class SystemNotificationsTests : IDisposable
     [Fact]
     public void SessionUiRefreshDoesNotScanThreadsForDownloadCompletions()
     {
-        string shell = File.ReadAllText(Path.Combine(FindRepository(), "Desktop", "Shell", "MainWindow.axaml.cs"));
+        string shell = File.ReadAllText(Path.Combine(FindRepository(), "Desktop", "Shell", "MainWindow.DownloadsRows.cs"));
         int start = shell.IndexOf("private void RefreshSession()", StringComparison.Ordinal);
         int end = shell.IndexOf("private const int MaxAbandonedRowFrameRetries", StringComparison.Ordinal);
         Assert.True(start >= 0 && end > start);

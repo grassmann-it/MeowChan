@@ -8596,6 +8596,20 @@
     "warmstart.sectionLimit": "Dane szybkiego uruchamiania na stronę",
     "warmstart.sectionLimitHint": "Maksymalny rozmiar danych zapisanych dla jednej strony. Wartość domyślna {0} KiB. Zakres {1}–{2} KiB.",
     "warmstart.memoryLimit": "Modele szybkiego uruchamiania w pamięci",
-    "warmstart.memoryLimitHint": "Pamięć na modele szybkiego uruchamiania na profil. Wartość domyślna {0} MiB. Zakres {1}–{2} MiB."
+    "warmstart.memoryLimitHint": "Pamięć na modele szybkiego uruchamiania na profil. Wartość domyślna {0} MiB. Zakres {1}–{2} MiB.",
+    "startup.shell.preparing": "Przygotowywanie – {0}",
+    "startup.shell.phase.catalog": "Wczytywanie katalogu",
+    "startup.shell.phase.plugins": "Sprawdzanie wtyczek",
+    "startup.shell.phase.downloads": "Przywracanie pobrań",
+    "startup.shell.phase.recoveryFailed": "Wymagane odzyskiwanie przy uruchomieniu",
+    "startup.shell.openStatus": "Otwórz stan",
+    "startup.shell.placeholder.media": "Biblioteka mediów otworzy się automatycznie, gdy sesja będzie gotowa.",
+    "startup.shell.placeholder.tagging": "Kolejka tagowania otworzy się automatycznie, gdy sesja będzie gotowa.",
+    "startup.shell.placeholder.booru": "Źródła Booru i zapisane karty pojawią się dopiero po zweryfikowaniu wtyczek i ustawień treści.",
+    "startup.shell.placeholder.sources": "Źródła i wtyczki otworzą się automatycznie po zakończeniu sprawdzania wtyczek.",
+    "startup.shell.placeholder.rules": "Reguły mediów pojawią się automatycznie po wczytaniu lokalnego katalogu profilu.",
+    "startup.shell.booruDraft.watermark": "Szkic tagów wyszukiwania (nie jest wysyłany automatycznie)",
+    "startup.shell.booruDraft.searchAction": "Szukaj",
+    "startup.shell.reason.booruPending": "Dostępne, gdy źródła Booru będą gotowe."
   }
 }

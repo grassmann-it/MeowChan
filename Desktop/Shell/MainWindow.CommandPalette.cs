@@ -55,9 +55,9 @@ public partial class MainWindow
 
     private bool CanNavigateByShellCommand(string id) => id switch
     {
-        "navigation.settings" => _readerSettingsVisit == null,
-        "navigation.booru" => CanOpenBooru,
-        _ => MainPageOrder.CommandIds.Contains(id)
+        "navigation.settings" => _readerSettingsVisit == null && CanSelectPage(WorkspacePage.Settings),
+        "navigation.booru" => CanOpenBooru && CanSelectPage(WorkspacePage.Booru),
+        _ => MainPageOrder.CommandIds.Contains(id) && CanSelectPage(PageFor(id))
     };
 
     private bool NavigateByShellCommand(string id)
@@ -106,7 +106,10 @@ public partial class MainWindow
         }
         if (selected == null || page != _selectedPage || reader != _largeReaderOpen || !CanOpenCommandPalette()) return;
         if (registered.TryGetValue(selected, out var registration)) _shortcutRouter?.TryExecuteAvailable(registration);
-        else if (navigation.Contains(selected)) NavigateByShellCommand(selected);
+        else if (navigation.Contains(selected))
+        {
+            if (NavigateByShellCommand(selected)) RecordStartupInputAccepted(_selectedPage);
+        }
         else if (shellActions.TryGetValue(selected, out Action? shellAction)) shellAction();
     }
 
@@ -143,10 +146,10 @@ public partial class MainWindow
                 if (_gallery == null || _gallerySuspended)
                     ShowShellHelp();
             });
-        if (CanNavigateByShellCommand("navigation.downloads"))
+        if (CanNavigateByShellCommand("navigation.downloads") && UrlInput.IsEnabled)
             Add("input.focus-url", () =>
             {
-                if (!CanNavigateByShellCommand("navigation.downloads")) return;
+                if (!CanNavigateByShellCommand("navigation.downloads") || !UrlInput.IsEnabled) return;
                 if (_gallery != null) CloseGallery(restoreOrigin: false);
                 if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
                 if (NavigateWorkspace(WorkspacePage.Downloads)) UrlInput.Focus();
@@ -157,17 +160,23 @@ public partial class MainWindow
                 if (!CanNavigateByShellCommand("navigation.sources")) return;
                 if (_gallery != null) CloseGallery(restoreOrigin: false);
                 if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
-                if (NavigateWorkspace(WorkspacePage.Sources) && _sourcesPage is { } sources)
-                    OpenActions.Start(() => sources.ActivateAsync(SourcesPluginsFilter.AllPlugins), "navigation.plugins");
+                if (NavigateWorkspace(WorkspacePage.Sources))
+                {
+                    RecordStartupInputAccepted(WorkspacePage.Sources);
+                    if (_sourcesPage is { } sources)
+                        OpenActions.Start(() => sources.ActivateAsync(SourcesPluginsFilter.AllPlugins), "navigation.plugins");
+                    else
+                        _pendingSourcesFilter = SourcesPluginsFilter.AllPlugins;
+                }
             });
         foreach (string id in MainPageOrder.StatusSegmentCommandIds)
         {
-            if (StatusSegmentFor(id) is not { } segment) continue;
+            if (!CanSelectPage(WorkspacePage.Status) || StatusSegmentFor(id) is not { } segment) continue;
             Add(id, () =>
             {
                 if (_gallery != null) CloseGallery(restoreOrigin: false);
                 if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
-                ShowStatus(segment);
+                if (ShowStatus(segment)) RecordStartupInputAccepted(WorkspacePage.Status);
             });
         }
         if (_config.RememberReadingPosition && CanResumeReading && _readingHistoryMenu?.IsEnabled == true)

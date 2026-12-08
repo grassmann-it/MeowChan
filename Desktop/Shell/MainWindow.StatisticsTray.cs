@@ -8,6 +8,6 @@ public partial class MainWindow
     {
         if (_isClosing || _shutdownRunning) return;
         RestoreWindow();
-        ShowStatistics();
+        if (ShowStatistics()) RecordStartupInputAccepted(WorkspacePage.Status);
     }
 }

@@ -162,19 +162,11 @@ public partial class MainWindow
         if (!_isClosing && target is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }) target.Focus(NavigationMethod.Tab);
     }
 
+    private bool _archiveReadingResumeAttached;
+
     private void InitializeReadingResume()
     {
-        ArchivePage.ReadingPositionCaptureAllowed = () => !_isClosing && !_readingPositionForgetPending
-            && _config.RememberReadingPosition;
-        ArchivePage.ConsciousReadingPositionChanged += SaveConsciousReadingPosition;
-        // The archive list's thread menu offers "Continue reading at post No. n" for a thread that has a saved place (RH1).
-        ArchivePage.ReadingPlaceFor = thread =>
-        {
-            if (!_config.RememberReadingPosition || _readingPositionForgetPending) return null;
-            _ = RefreshReadingHistorySnapshotAsync(); // Current for the next opening of a menu.
-            return _readingHistorySnapshot.FirstOrDefault(entry => entry.Position.ThreadId == thread)?.Position;
-        };
-        ArchivePage.ResumeReadingPlace = place => ResumeReadingPlaceAsync(place);
+        if (_archivePage != null) AttachArchiveReadingResume();
         WorkViewElement.SetId(ContinueReadingButton, "shell.header.continue-reading");
         _resumeReadingMenu = new MenuItem();
         _resumeReadingMenu.Click += (_, _) => ActivateReadingResume(keyboard: false);
@@ -190,6 +182,26 @@ public partial class MainWindow
         };
         InitializeReadingHistoryMenus();
         RefreshReadingResumeLabels();
+    }
+
+    private void AttachArchiveReadingResume()
+    {
+        if (_archiveReadingResumeAttached || _archivePage == null) return;
+        _archiveReadingResumeAttached = true;
+        ArchivePage.ReadingPositionCaptureAllowed = () => !_isClosing && !_readingPositionForgetPending
+            && _config.RememberReadingPosition;
+        ArchivePage.ConsciousReadingPositionChanged += SaveConsciousReadingPosition;
+        // The archive list's thread menu offers "Continue reading at post No. n" for a thread that has a saved place (RH1).
+        ArchivePage.ReadingPlaceFor = thread =>
+        {
+            if (!_config.RememberReadingPosition || _readingPositionForgetPending) return null;
+            _ = RefreshReadingHistorySnapshotAsync(); // Current for the next opening of a menu.
+            return _readingHistorySnapshot.FirstOrDefault(entry => entry.Position.ThreadId == thread)?.Position;
+        };
+        ArchivePage.ResumeReadingPlace = place => ResumeReadingPlaceAsync(place);
+        bool showReadingPlaces = _config.RememberReadingPosition && !_readingPositionForgetPending;
+        ArchivePage.SetArchiveReadingPlaces(_config.RememberReadingPosition,
+            showReadingPlaces ? _readingHistorySnapshot : Array.Empty<LocalReadingHistoryEntry>());
     }
 
     private void RefreshReadingResumeLabels()

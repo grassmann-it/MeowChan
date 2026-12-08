@@ -90,6 +90,11 @@ internal static partial class SmokeScenarios
             App = AppBuilder.Configure<StartupPreviewSmokeApp>,
             Seed = profile => { StartupPreviewChecks.Prepare(profile); return Task.CompletedTask; }
         },
+        ["early-shell-navigation"] = new(SmokeStage.BeforeSession, mainWindow => EarlyShellNavigationChecks.RunAsync(mainWindow))
+        {
+            App = AppBuilder.Configure<EarlyShellNavigationSmokeApp>,
+            Seed = profile => { EarlyShellNavigationChecks.Prepare(profile); return Task.CompletedTask; }
+        },
         ["interrupted-startup"] = new(SmokeStage.BeforeSession,
             mainWindow => InterruptedStartupChecks.RunAsync(mainWindow, condition => Program.WaitUntilAsync(condition)))
         {

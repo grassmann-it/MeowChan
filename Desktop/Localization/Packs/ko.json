@@ -8375,6 +8375,20 @@
     "warmstart.sectionLimit": "페이지별 빠른 시작 데이터",
     "warmstart.sectionLimitHint": "페이지 하나에 저장하는 데이터의 최대 크기입니다. 기본값은 {0} KiB이며 범위는 {1}~{2} KiB입니다.",
     "warmstart.memoryLimit": "메모리에 있는 빠른 시작 모델",
-    "warmstart.memoryLimitHint": "프로필별 빠른 시작 모델에 사용하는 메모리입니다. 기본값은 {0} MiB이며 범위는 {1}~{2} MiB입니다."
+    "warmstart.memoryLimitHint": "프로필별 빠른 시작 모델에 사용하는 메모리입니다. 기본값은 {0} MiB이며 범위는 {1}~{2} MiB입니다.",
+    "startup.shell.preparing": "준비 중 – {0}",
+    "startup.shell.phase.catalog": "카탈로그 불러오는 중",
+    "startup.shell.phase.plugins": "플러그인 확인 중",
+    "startup.shell.phase.downloads": "다운로드 복원 중",
+    "startup.shell.phase.recoveryFailed": "시작 복구가 필요합니다",
+    "startup.shell.openStatus": "상태 열기",
+    "startup.shell.placeholder.media": "세션이 준비되면 미디어 라이브러리가 자동으로 열립니다.",
+    "startup.shell.placeholder.tagging": "세션이 준비되면 태깅 대기열이 자동으로 열립니다.",
+    "startup.shell.placeholder.booru": "플러그인과 콘텐츠 설정이 확인된 후에만 Booru 소스와 저장된 탭이 표시됩니다.",
+    "startup.shell.placeholder.sources": "플러그인 확인이 끝나면 소스와 플러그인이 자동으로 열립니다.",
+    "startup.shell.placeholder.rules": "로컬 프로필 카탈로그를 불러오면 미디어 규칙이 자동으로 표시됩니다.",
+    "startup.shell.booruDraft.watermark": "검색 태그 초안(자동으로 전송되지 않음)",
+    "startup.shell.booruDraft.searchAction": "검색",
+    "startup.shell.reason.booruPending": "Booru 소스가 준비되면 사용할 수 있습니다."
   }
 }

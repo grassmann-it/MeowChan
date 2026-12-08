@@ -126,6 +126,7 @@ namespace MeowChan
         private Dictionary<string, PresentationProfile>? _deserializedLayoutProfiles;
         private string _lastExportDirectory = string.Empty;
         private string _statusPageSegment = StatusPageSegmentStatistics;
+        private string _lastWorkspacePage = LastWorkspacePageDownloads;
         private string _galleryFrameDirectory = string.Empty;
 
         public Desktop.Commands.ShortcutBindingsSection ShortcutBindings { get; set; } = new();
@@ -569,6 +570,21 @@ namespace MeowChan
         /// <summary>Combined JSON file sizes of parsed manifests kept by each media writer.</summary>
         public int WriterManifestCacheMiB { get; set; } = Storage.MediaStore.WriterManifestCacheDefaultMiB;
         public int JournalStartupCacheMiB { get; set; } = WorkStateStore.JournalStartupCacheDefaultMiB;
+        /// <summary>Total disk budget in MiB for per-profile warmstart section files (0 disables and cleans up under lease).</summary>
+        public int WarmstartCacheLimitMiB { get; set; } = WarmstartCacheLimitMiBDefault;
+        internal const int WarmstartCacheLimitMiBDefault = 16;
+        internal const int WarmstartCacheLimitMiBMinimum = 0;
+        internal const int WarmstartCacheLimitMiBMaximum = 256;
+        /// <summary>Maximum encoded size in KiB of a single warmstart section file.</summary>
+        public int WarmstartSectionLimitKiB { get; set; } = WarmstartSectionLimitKiBDefault;
+        internal const int WarmstartSectionLimitKiBDefault = 256;
+        internal const int WarmstartSectionLimitKiBMinimum = 32;
+        internal const int WarmstartSectionLimitKiBMaximum = 2048;
+        /// <summary>Maximum decoded warmstart view-model memory budget in MiB.</summary>
+        public int WarmstartMemoryLimitMiB { get; set; } = WarmstartMemoryLimitMiBDefault;
+        internal const int WarmstartMemoryLimitMiBDefault = 8;
+        internal const int WarmstartMemoryLimitMiBMinimum = 1;
+        internal const int WarmstartMemoryLimitMiBMaximum = 64;
         /// <summary>Most entries each favorite and rating list (favorite media, favorite threads, ratings) may hold. Lowering it below the current number keeps every entry readable; only new entries are refused until the count is below the limit again.</summary>
         public int FavoriteEntryLimit { get; set; } = FavoriteEntryLimitDefault;
         internal const int FavoriteEntryLimitDefault = Persistence.ProfileStoreLimits.DefaultFavoriteEntries;
@@ -2094,6 +2110,37 @@ namespace MeowChan
             };
         }
 
+        internal const string LastWorkspacePageDownloads = "downloads";
+        internal const string LastWorkspacePageArchive = "archive";
+        internal const string LastWorkspacePageMedia = "media";
+        internal const string LastWorkspacePageTagging = "tagging";
+        internal const string LastWorkspacePageBooru = "booru";
+        internal const string LastWorkspacePageRules = "rules";
+        internal const string LastWorkspacePageSources = "sources";
+        internal const string LastWorkspacePageStatus = "status";
+        internal const string LastWorkspacePageSettings = "settings";
+        /// <summary>The workspace page opened last for this profile. Profile-local view preference; unknown values read as Downloads.</summary>
+        [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+        public string LastWorkspacePage
+        {
+            get => _lastWorkspacePage;
+            set => _lastWorkspacePage = NormalizeLastWorkspacePage(value);
+        }
+
+        internal static string NormalizeLastWorkspacePage(string? value) =>
+            value?.Trim().ToLowerInvariant() switch
+            {
+                LastWorkspacePageArchive => LastWorkspacePageArchive,
+                LastWorkspacePageMedia => LastWorkspacePageMedia,
+                LastWorkspacePageTagging => LastWorkspacePageTagging,
+                LastWorkspacePageBooru => LastWorkspacePageBooru,
+                LastWorkspacePageRules => LastWorkspacePageRules,
+                LastWorkspacePageSources => LastWorkspacePageSources,
+                LastWorkspacePageStatus => LastWorkspacePageStatus,
+                LastWorkspacePageSettings => LastWorkspacePageSettings,
+                _ => LastWorkspacePageDownloads
+            };
+
         /// <summary>English, path-free description of a failed load for the log; the window shows <see cref="LocalizedLoadWarning"/>.</summary>
         [JsonIgnore]
         public string? LoadWarning { get; private set; }
@@ -2555,6 +2602,15 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(WriterManifestCacheMiB));
             if (JournalStartupCacheMiB is < WorkStateStore.JournalStartupCacheMinMiB or > WorkStateStore.JournalStartupCacheMaxMiB)
                 throw new ArgumentOutOfRangeException(nameof(JournalStartupCacheMiB));
+            if (WarmstartCacheLimitMiB is < WarmstartCacheLimitMiBMinimum or > WarmstartCacheLimitMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(WarmstartCacheLimitMiB),
+                    $"The warmstart cache limit must be between {WarmstartCacheLimitMiBMinimum} and {WarmstartCacheLimitMiBMaximum} MiB.");
+            if (WarmstartSectionLimitKiB is < WarmstartSectionLimitKiBMinimum or > WarmstartSectionLimitKiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(WarmstartSectionLimitKiB),
+                    $"The warmstart section limit must be between {WarmstartSectionLimitKiBMinimum} and {WarmstartSectionLimitKiBMaximum} KiB.");
+            if (WarmstartMemoryLimitMiB is < WarmstartMemoryLimitMiBMinimum or > WarmstartMemoryLimitMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(WarmstartMemoryLimitMiB),
+                    $"The warmstart memory limit must be between {WarmstartMemoryLimitMiBMinimum} and {WarmstartMemoryLimitMiBMaximum} MiB.");
             if (MediaIndexCacheLimitMiB is < MediaIndexCacheMinimumLimitMiB or > MediaIndexCacheMaximumLimitMiB)
                 throw new ArgumentOutOfRangeException(nameof(MediaIndexCacheLimitMiB), "The media index cache limit must be between 16 and 1024 MiB.");
             if (FavoriteEntryLimit is < FavoriteEntryLimitMinimum or > FavoriteEntryLimitMaximum)
@@ -3054,6 +3110,9 @@ namespace MeowChan
                 MediaIndexCacheLimitMiB = MediaIndexCacheLimitMiB,
                 WriterManifestCacheMiB = WriterManifestCacheMiB,
                 JournalStartupCacheMiB = JournalStartupCacheMiB,
+                WarmstartCacheLimitMiB = WarmstartCacheLimitMiB,
+                WarmstartSectionLimitKiB = WarmstartSectionLimitKiB,
+                WarmstartMemoryLimitMiB = WarmstartMemoryLimitMiB,
                 FavoriteEntryLimit = FavoriteEntryLimit,
                 FavoriteFileLimitMiB = FavoriteFileLimitMiB,
                 PostBookmarkLimit = PostBookmarkLimit,
@@ -3440,6 +3499,7 @@ namespace MeowChan
                 ArchiveBridgeHintSeen = ArchiveBridgeHintSeen,
                 ArchiveThreadListHidden = ArchiveThreadListHidden,
                 StatusPageSegment = StatusPageSegment,
+                LastWorkspacePage = LastWorkspacePage,
                 LoadWarning = LoadWarning,
                 LoadProblem = LoadProblem,
                 LoadDisabledSourceGrants = LoadDisabledSourceGrants,
@@ -3602,6 +3662,9 @@ namespace MeowChan
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB;
             WriterManifestCacheMiB = source.WriterManifestCacheMiB;
             JournalStartupCacheMiB = source.JournalStartupCacheMiB;
+            WarmstartCacheLimitMiB = source.WarmstartCacheLimitMiB;
+            WarmstartSectionLimitKiB = source.WarmstartSectionLimitKiB;
+            WarmstartMemoryLimitMiB = source.WarmstartMemoryLimitMiB;
             FavoriteEntryLimit = source.FavoriteEntryLimit;
             FavoriteFileLimitMiB = source.FavoriteFileLimitMiB;
             PostBookmarkLimit = source.PostBookmarkLimit;
@@ -3899,6 +3962,7 @@ namespace MeowChan
             ArchiveBridgeHintSeen = source.ArchiveBridgeHintSeen;
             ArchiveThreadListHidden = source.ArchiveThreadListHidden;
             StatusPageSegment = source.StatusPageSegment;
+            LastWorkspacePage = source.LastWorkspacePage;
             PluginEditorExecutable = source.PluginEditorExecutable;
             PluginEditorArguments = (string[])source.PluginEditorArguments.Clone();
             TagStamp = (string[])source.TagStamp.Clone();
@@ -4028,6 +4092,9 @@ namespace MeowChan
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB;
             WriterManifestCacheMiB = source.WriterManifestCacheMiB;
             JournalStartupCacheMiB = source.JournalStartupCacheMiB;
+            WarmstartCacheLimitMiB = source.WarmstartCacheLimitMiB;
+            WarmstartSectionLimitKiB = source.WarmstartSectionLimitKiB;
+            WarmstartMemoryLimitMiB = source.WarmstartMemoryLimitMiB;
             FavoriteEntryLimit = source.FavoriteEntryLimit;
             FavoriteFileLimitMiB = source.FavoriteFileLimitMiB;
             PostBookmarkLimit = source.PostBookmarkLimit;
@@ -4655,6 +4722,12 @@ namespace MeowChan
                     Storage.VerifiedManifestStamp.HistoryMinimum, Storage.VerifiedManifestStamp.HistoryMaximum);
                 config.WriterManifestCacheMiB = Math.Clamp(config.WriterManifestCacheMiB,
                     Storage.MediaStore.WriterManifestCacheMinMiB, Storage.MediaStore.WriterManifestCacheMaxMiB);
+                config.WarmstartCacheLimitMiB = Math.Clamp(config.WarmstartCacheLimitMiB,
+                    WarmstartCacheLimitMiBMinimum, WarmstartCacheLimitMiBMaximum);
+                config.WarmstartSectionLimitKiB = Math.Clamp(config.WarmstartSectionLimitKiB,
+                    WarmstartSectionLimitKiBMinimum, WarmstartSectionLimitKiBMaximum);
+                config.WarmstartMemoryLimitMiB = Math.Clamp(config.WarmstartMemoryLimitMiB,
+                    WarmstartMemoryLimitMiBMinimum, WarmstartMemoryLimitMiBMaximum);
                 config.ShutdownTimeLimitSeconds = Math.Clamp(config.ShutdownTimeLimitSeconds,
                     ShutdownTimeLimitSecondsMinimum, ShutdownTimeLimitSecondsMaximum);
                 config.BulkRetryConfirmTargets = Math.Clamp(config.BulkRetryConfirmTargets,

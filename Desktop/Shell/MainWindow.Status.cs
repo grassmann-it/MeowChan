@@ -99,7 +99,7 @@ public partial class MainWindow
         StatusSegment target = EffectiveStatusSegment(segment ?? CurrentStatusSegment);
         if (_selectedPage == WorkspacePage.Status)
         {
-            if (WorkspaceCommandBusy) return false;
+            if (WorkspaceCommandBusy || !CanSelectPage(WorkspacePage.Status)) return false;
             SelectStatusSegment(target, focusContent: true);
         }
         else
@@ -234,14 +234,14 @@ public partial class MainWindow
     private void OnStatusNavigationClick(object? sender, RoutedEventArgs e)
     {
         ToolsNavigationButton.Flyout?.Hide();
-        ShowStatus();
+        if (ShowStatus()) RecordStartupInputAccepted(WorkspacePage.Status);
     }
 
     // The standard feedback action and the Sources page lead to the diagnostics segment.
     private void OnDiagnosticsNavigationClick(object? sender, RoutedEventArgs e)
     {
         ToolsNavigationButton.Flyout?.Hide();
-        ShowStatus(StatusSegment.Diagnostics);
+        if (ShowStatus(StatusSegment.Diagnostics)) RecordStartupInputAccepted(WorkspacePage.Status);
     }
 
     private void DisposeStatusPage() => _statusPage?.EndLifetime();

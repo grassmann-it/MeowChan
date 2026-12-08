@@ -8596,6 +8596,20 @@
     "warmstart.sectionLimit": "Data pro rychlý start na stránku",
     "warmstart.sectionLimitHint": "Maximální velikost uložených dat pro jednu stránku. Výchozí hodnota {0} KiB. Rozsah {1}–{2} KiB.",
     "warmstart.memoryLimit": "Modely pro rychlý start v paměti",
-    "warmstart.memoryLimitHint": "Paměť pro modely rychlého startu na jeden profil. Výchozí hodnota {0} MiB. Rozsah {1}–{2} MiB."
+    "warmstart.memoryLimitHint": "Paměť pro modely rychlého startu na jeden profil. Výchozí hodnota {0} MiB. Rozsah {1}–{2} MiB.",
+    "startup.shell.preparing": "Připravuje se – {0}",
+    "startup.shell.phase.catalog": "Načítání katalogu",
+    "startup.shell.phase.plugins": "Kontrola pluginů",
+    "startup.shell.phase.downloads": "Obnovování stahování",
+    "startup.shell.phase.recoveryFailed": "Je vyžadováno obnovení při spuštění",
+    "startup.shell.openStatus": "Otevřít stav",
+    "startup.shell.placeholder.media": "Knihovna médií se otevře automaticky, jakmile bude relace připravena.",
+    "startup.shell.placeholder.tagging": "Fronta štítkování se otevře automaticky, jakmile bude relace připravena.",
+    "startup.shell.placeholder.booru": "Zdroje Booru a uložené karty se zobrazí až po ověření pluginů a nastavení obsahu.",
+    "startup.shell.placeholder.sources": "Zdroje a pluginy se otevřou automaticky po dokončení kontroly pluginů.",
+    "startup.shell.placeholder.rules": "Pravidla médií se zobrazí automaticky po načtení místního katalogu profilu.",
+    "startup.shell.booruDraft.watermark": "Návrh vyhledávacích štítků (neodesílá se automaticky)",
+    "startup.shell.booruDraft.searchAction": "Hledat",
+    "startup.shell.reason.booruPending": "K dispozici, jakmile budou zdroje Booru připraveny."
   }
 }

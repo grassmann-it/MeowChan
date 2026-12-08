@@ -8517,6 +8517,20 @@
     "warmstart.sectionLimit": "Données de démarrage rapide par page",
     "warmstart.sectionLimitHint": "Taille maximale des données enregistrées pour une page. Valeur par défaut de {0} KiB. Plage de {1} à {2} KiB.",
     "warmstart.memoryLimit": "Modèles de démarrage rapide en mémoire",
-    "warmstart.memoryLimitHint": "Mémoire consacrée aux modèles de démarrage rapide par profil. Valeur par défaut de {0} MiB. Plage de {1} à {2} MiB."
+    "warmstart.memoryLimitHint": "Mémoire consacrée aux modèles de démarrage rapide par profil. Valeur par défaut de {0} MiB. Plage de {1} à {2} MiB.",
+    "startup.shell.preparing": "Préparation – {0}",
+    "startup.shell.phase.catalog": "Chargement du catalogue",
+    "startup.shell.phase.plugins": "Vérification des extensions",
+    "startup.shell.phase.downloads": "Restauration des téléchargements",
+    "startup.shell.phase.recoveryFailed": "Récupération au démarrage requise",
+    "startup.shell.openStatus": "Ouvrir l’état",
+    "startup.shell.placeholder.media": "La médiathèque s’ouvre automatiquement dès que la session est prête.",
+    "startup.shell.placeholder.tagging": "La file d’étiquetage s’ouvre automatiquement dès que la session est prête.",
+    "startup.shell.placeholder.booru": "Les sources Booru et les onglets enregistrés n’apparaissent qu’après vérification des extensions et des règles de contenu.",
+    "startup.shell.placeholder.sources": "Les sources et extensions s’ouvrent automatiquement une fois la vérification des extensions terminée.",
+    "startup.shell.placeholder.rules": "Les règles multimédias apparaissent automatiquement une fois le catalogue local du profil chargé.",
+    "startup.shell.booruDraft.watermark": "Brouillon de mots-clés de recherche (non envoyé automatiquement)",
+    "startup.shell.booruDraft.searchAction": "Rechercher",
+    "startup.shell.reason.booruPending": "Disponible dès que les sources Booru sont prêtes."
   }
 }

@@ -46,6 +46,8 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _trayHostLifetime = new();
     private int _trayMinimizeRequest;
     private bool _hasOpened;
+    private bool _archiveIndexDeferredForTray;
+    internal static bool? TrayAvailableOverrideForTests { get; set; }
     private ThemeOverridesApplyResult? _startupThemeColors;
     private bool _restoreCompleted;
     private bool _isClosing;
@@ -125,6 +127,8 @@ public partial class MainWindow : Window
             _session.ThreadDownloadsCompleted += OnThreadDownloadsCompleted;
             _session.StartupPreviewChanged += OnStartupPreviewChanged;
             _session.CatalogReadableChanged += OnCatalogReadableChanged;
+            _session.PluginsReadyChanged += OnPluginsReadyChanged;
+            Closed += OnMainWindowPluginsReadyDetach;
             DataContext = this;
             Activated += OnGalleryActivationChanged;
             Deactivated += OnGalleryActivationChanged;
@@ -175,6 +179,7 @@ public partial class MainWindow : Window
             InitializeHiddenShell();
             InitializeWindowMaterialActivity();
             Opened += OnMainWindowOpened;
+            ApplyInitialWorkspacePage();
             UpdateInteractionState();
             UpdateWindowMaterial();
             _restoreTask = RestoreSessionAsync();
@@ -197,6 +202,8 @@ public partial class MainWindow : Window
                 DisposeSystemNotifications();
                 _session.StartupPreviewChanged -= OnStartupPreviewChanged;
                 _session.CatalogReadableChanged -= OnCatalogReadableChanged;
+                _session.PluginsReadyChanged -= OnPluginsReadyChanged;
+                Closed -= OnMainWindowPluginsReadyDetach;
                 DisposeWorkspace();
                 DisposeWorkspacePages();
                 _sessionRefresh?.Dispose();
@@ -234,7 +241,17 @@ public partial class MainWindow : Window
         RecordStartupTiming(StartupTimingPoint.Opened);
         Opened -= OnMainWindowOpened;
         _hasOpened = true;
-        StartArchiveIndex();
+        StartStartupUiGapSampling();
+        bool hiddenForTray = _startedInTrayPending || ShellHiddenNow || IsStartingInTrayNow();
+        if (hiddenForTray)
+            _archiveIndexDeferredForTray = true;
+        else
+        {
+            StartArchiveIndex();
+            ActivateDeferredInitialWorkspacePage();
+            if (IsVisible && WindowState != WindowState.Minimized)
+                RecordStartupPageShown(_selectedPage);
+        }
         UpdateShellHidden();
         UpdateSpeedSamplingState();
         _mainWindowOpened.TrySetResult();
@@ -293,6 +310,21 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ResumeDeferredTrayStartup()
+    {
+        if (_isClosing || _shutdownRunning) return;
+        if (_archiveIndexDeferredForTray)
+        {
+            _archiveIndexDeferredForTray = false;
+            StartArchiveIndex();
+        }
+        bool hadDeferredPage = _deferredInitialPageActivation;
+        ActivateDeferredInitialWorkspacePage();
+        PromoteStartupPlaceholderIfNeeded();
+        if (hadDeferredPage && IsVisible && WindowState != WindowState.Minimized)
+            RecordStartupPageShown(_selectedPage);
+    }
+
     private async Task OpenLogDirectoryForCrashNoticeAsync(string logDirectory)
     {
         try { await ExternalLauncher.OpenAsync(logDirectory); }
@@ -316,11 +348,96 @@ public partial class MainWindow : Window
         else _sessionRefresh.Request();
     }
 
-    // Starting only: a failed or closing session keeps its existing, narrower navigation.
-    private bool EarlyPageChoice => !_restoreCompleted && !_isClosing && !_applyingPreferences && !WorkspaceCommandBusy
-        && _session.State == DesktopSessionState.Starting;
-    private static bool IsEarlyPage(WorkspacePage page) =>
-        page is WorkspacePage.Downloads or WorkspacePage.Archive or WorkspacePage.Settings;
+    private bool TrayIconAvailableForStartup => TrayAvailableOverrideForTests ?? (_trayIcon?.IsVisible == true);
+
+    private bool IsStartingInTrayNow() =>
+        _startedInTrayPending
+        || (!_startupDialogForcedVisible && StartInTrayPolicy.ShouldStartInTray(
+            _config.StartInTray,
+            ProfileStartup.StartMinimized,
+            TemporaryFolderSession,
+            HasBlockingStartupDialogBeforeOpen(),
+            TrayIconAvailableForStartup));
+
+    private void OnPluginsReadyChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (_isClosing) return;
+        SyncBooruNavigation();
+        UpdateInteractionState();
+        if (_selectedPage == WorkspacePage.Rules && _rulesPage is { } rules)
+            OpenActions.Start(rules.RefreshPluginFiltersAsync, "rules.plugins.refresh");
+    });
+
+    private void OnMainWindowPluginsReadyDetach(object? sender, EventArgs args) =>
+        _session.PluginsReadyChanged -= OnPluginsReadyChanged;
+
+    private bool HasBlockingProfileDecision =>
+        _profileDialog != null
+        || !_startupProfileDecision.IsCompleted
+        || InterruptedTransfersDialogForTests != null
+        || _folderDiscardPromptOpen;
+
+    private ShellNavigationContext CurrentShellNavigationContext => new(
+        IsClosing: _isClosing,
+        ApplyingPreferences: _applyingPreferences,
+        WorkspaceCommandBusy: WorkspaceCommandBusy,
+        HasBlockingProfileDecision: HasBlockingProfileDecision,
+        SessionState: _session.State,
+        RestoreCompleted: _restoreCompleted,
+        CanOpenBooru: CanOpenBooru,
+        LargeReaderOpen: _largeReaderOpen,
+        GalleryOpen: _gallery != null);
+
+    internal StartupCapabilities CurrentStartupCapabilities => new(
+        CatalogReadable: _session.CatalogReadable,
+        RulesReadable: _session.CatalogReadable,
+        PluginsReady: _session.PluginsReady,
+        SessionReady: _restoreCompleted,
+        RecoveryFailed: _session.State == DesktopSessionState.RecoveryFailed
+            || _session.Projection.View.State == DesktopSessionState.RecoveryFailed);
+
+    private bool CanSelectPage(WorkspacePage page) =>
+        StartupPageAdmission.CanSelectPage(page, CurrentShellNavigationContext);
+
+    private bool HasSelectableMoreMenuItem()
+    {
+        if (ToolsNavigationButton.Flyout is not MenuFlyout flyout) return false;
+        ShellNavigationContext context = CurrentShellNavigationContext;
+        List<WorkspacePage> visibleOverflow = new();
+        foreach (MenuItem item in flyout.Items.OfType<MenuItem>())
+        {
+            if (!item.IsVisible || item.Tag is not string tag) continue;
+            string? commandId = MainPageOrder.CommandIds.FirstOrDefault(id => MainPageOrder.Tag(id) == tag);
+            if (commandId != null) visibleOverflow.Add(PageFor(commandId));
+        }
+        return StartupPageAdmission.CanOpenToolsMenu(context, visibleOverflow);
+    }
+
+    private void ForwardStartupCapabilities()
+    {
+        StartupCapabilities capabilities = CurrentStartupCapabilities;
+        foreach (StartupPagePlaceholder placeholder in _startupPlaceholders.Values)
+            placeholder.UpdateStartupCapabilities(capabilities);
+        ForwardStartupCapabilitiesTo(_archivePage, capabilities);
+        ForwardStartupCapabilitiesTo(_mediaPage, capabilities);
+        ForwardStartupCapabilitiesTo(_taggingPage, capabilities);
+        ForwardStartupCapabilitiesTo(_booruPage, capabilities);
+        ForwardStartupCapabilitiesTo(_rulesPage, capabilities);
+        ForwardStartupCapabilitiesTo(_sourcesPage, capabilities);
+        ForwardStartupCapabilitiesTo(_pluginsPage, capabilities);
+        ForwardStartupCapabilitiesTo(_statusPage, capabilities);
+        ForwardStartupCapabilitiesTo(_diagnosticsPage, capabilities);
+        ForwardStartupCapabilitiesTo(_settingsEditor, capabilities);
+    }
+
+    private void ForwardStartupCapabilitiesTo(object? target) =>
+        ForwardStartupCapabilitiesTo(target, CurrentStartupCapabilities);
+
+    private static void ForwardStartupCapabilitiesTo(object? target, StartupCapabilities capabilities)
+    {
+        if (target is IStartupCapabilityObserver observer)
+            observer.UpdateStartupCapabilities(capabilities);
+    }
 
     private bool WorkspaceEditorsAvailable => _restoreCompleted && !_isClosing && !_applyingPreferences;
 
@@ -330,9 +447,17 @@ public partial class MainWindow : Window
         RefreshClipboardMonitor();
         bool ready = WorkspaceEditorsAvailable;
         bool navigationReady = ready && !WorkspaceCommandBusy;
-        // Choosing a page is not engine readiness. While the session is still being prepared the pages that
-        // need neither plugins nor the registry can already be chosen; their own actions stay gated.
-        bool earlyPages = navigationReady || EarlyPageChoice;
+        ShellNavigationContext navContext = CurrentShellNavigationContext;
+        bool canDownloads = StartupPageAdmission.CanSelectPage(WorkspacePage.Downloads, navContext);
+        bool canArchive = StartupPageAdmission.CanSelectPage(WorkspacePage.Archive, navContext);
+        bool canMedia = StartupPageAdmission.CanSelectPage(WorkspacePage.Media, navContext);
+        bool canTagging = StartupPageAdmission.CanSelectPage(WorkspacePage.Tagging, navContext);
+        bool canTaggingSurface = StartupPageAdmission.CanSelectTaggingSurface(navContext);
+        bool canBooru = StartupPageAdmission.CanSelectPage(WorkspacePage.Booru, navContext);
+        bool canRules = StartupPageAdmission.CanSelectPage(WorkspacePage.Rules, navContext);
+        bool canSources = StartupPageAdmission.CanSelectPage(WorkspacePage.Sources, navContext);
+        bool canStatus = StartupPageAdmission.CanSelectPage(WorkspacePage.Status, navContext);
+        bool canSettings = StartupPageAdmission.CanSelectPage(WorkspacePage.Settings, navContext);
         UpdatePauseControls(ready && !WorkspaceEditorBusy);
         RefreshTray();
         if (_postBookmarksMenu != null) _postBookmarksMenu.IsEnabled = navigationReady;
@@ -349,35 +474,31 @@ public partial class MainWindow : Window
         ThreadsEmptyImportButton.IsEnabled = ready && !_importing;
         BoardsEmptyImportButton.IsEnabled = ready && !_importing;
         UrlInput.IsEnabled = ready;
-        SettingsMenuItem.IsEnabled = earlyPages;
-        DownloadsNavigationButton.IsEnabled = earlyPages;
-        SettingsNavigationButton.IsEnabled = earlyPages;
-        ArchiveNavigationButton.IsEnabled = earlyPages;
-        // Media reads the catalog and media folders like Archive, but its index build waits for a ready session.
-        MediaNavigationButton.IsEnabled = navigationReady;
-        BooruNavigationButton.IsEnabled = navigationReady && CanOpenBooru;
-        // The tagging page needs a ready session like the queue it shows; ShowTaggingPage also refuses while a reader or gallery is open.
-        TaggingNavigationButton.IsEnabled = navigationReady && _session.State == DesktopSessionState.Ready;
+        SettingsMenuItem.IsEnabled = canSettings;
+        DownloadsNavigationButton.IsEnabled = canDownloads;
+        SettingsNavigationButton.IsEnabled = canSettings;
+        ArchiveNavigationButton.IsEnabled = canArchive;
+        MediaNavigationButton.IsEnabled = canMedia;
+        BooruNavigationButton.IsEnabled = canBooru;
+        TaggingNavigationButton.IsEnabled = canTagging;
         if (_mediaPage != null) _mediaPage.IsAvailable = ready;
-        RulesNavigationButton.IsEnabled = navigationReady;
-        SourcesNavigationButton.IsEnabled = navigationReady;
+        RulesNavigationButton.IsEnabled = canRules;
+        SourcesNavigationButton.IsEnabled = canSources;
         RefreshReadingResumeState();
         // The pages' entries of the footer's More menu (the ⋯ menu holds none): they follow their footer buttons.
-        SetMoreMenuItemEnabled("nav.sources", navigationReady);
-        SetMoreMenuItemEnabled("nav.archive", earlyPages);
-        SetMoreMenuItemEnabled("nav.media", navigationReady);
-        SetMoreMenuItemEnabled("nav.tagging", TaggingNavigationButton.IsEnabled && CanShowTaggingPage);
-        SetMoreMenuItemEnabled("nav.booru", BooruNavigationButton.IsEnabled);
+        SetMoreMenuItemEnabled("nav.sources", canSources);
+        SetMoreMenuItemEnabled("nav.archive", canArchive);
+        SetMoreMenuItemEnabled("nav.media", canMedia);
+        SetMoreMenuItemEnabled("nav.tagging", canTaggingSurface);
+        SetMoreMenuItemEnabled("nav.booru", canBooru);
         RefreshReaderGroupsEntry(); // URSA-12 shared session-readiness refresh.
-        SetMoreMenuItemEnabled("nav.rules", navigationReady);
-        bool diagnosticsReady = !WorkspaceCommandBusy
-            && (_restoreCompleted || _session.Projection.View.State == DesktopSessionState.RecoveryFailed);
-        // Status opens after a failed recovery too (its Diagnostics segment); its Statistics segment waits for the restore.
-        StatusNavigationButton.IsEnabled = diagnosticsReady;
-        TitleBarProblems.IsEnabled = diagnosticsReady;
-        TitleBarActiveDownloads.IsEnabled = TitleBarStorageProgress.IsEnabled = earlyPages;
-        ToolsNavigationButton.IsEnabled = diagnosticsReady;
-        SetMoreMenuItemEnabled("nav.status", diagnosticsReady);
+        SetMoreMenuItemEnabled("nav.rules", canRules);
+        StatusNavigationButton.IsEnabled = canStatus;
+        TitleBarProblems.IsEnabled = canStatus;
+        TransferSpeed.IsEnabled = canStatus;
+        TitleBarActiveDownloads.IsEnabled = TitleBarStorageProgress.IsEnabled = canDownloads;
+        SetMoreMenuItemEnabled("nav.status", canStatus);
+        ToolsNavigationButton.IsEnabled = HasSelectableMoreMenuItem();
         _statusPage?.SetStatisticsAvailable(StatisticsSegmentAvailable);
         _statusPage?.SetPerformanceAvailable(PerformanceSegmentAvailable);
         if (_clipboardMenuItem != null)
@@ -387,184 +508,11 @@ public partial class MainWindow : Window
         WorkspaceModeComboBox.IsEnabled = navigationReady;
         ThemeToggleButton.IsEnabled = navigationReady;
         RefreshWorkViewMenu();
+        ForwardStartupCapabilities();
+        PromoteStartupPlaceholderIfNeeded();
         RefreshDiagnosticPage();
         RefreshSourcesPage();
         RefreshWorkspace();
-    }
-
-    private bool _sessionRowsApplying;
-    private bool _rowSlicePosted;
-    private DesktopSessionProjection? _applyingSessionProjection;
-    private DesktopSessionProjection? _pendingSessionProjection;
-    private DesktopSessionProjection? _appliedSessionProjection;
-    private IncrementalRowReconciliation<long, DesktopThreadEntry, ThreadRow>? _threadReconciliation;
-    private IncrementalRowReconciliation<long, DesktopBoardEntry, BoardRow>? _boardReconciliation;
-    private TaskCompletionSource? _sessionRowsApplied;
-    private IReadOnlyList<LanguageInfo>? _appliedRowLanguages;
-    private IReadOnlyList<LanguageInfo>? _applyingRowLanguages;
-    internal bool SessionRowsApplying => _sessionRowsApplying;
-
-    private Task AwaitSessionRowsAsync() => _sessionRowsApplied?.Task ?? Task.CompletedTask;
-
-    private void RefreshSession()
-    {
-        if (_isClosing) return;
-        RefreshStartupPreview();
-        DesktopSessionProjection projection = _session.Projection;
-        if (MeowChan.Diagnostics.PerformanceDiagnostics.Enabled)
-            MeowChan.Diagnostics.PerformanceDiagnostics.Record("ui.session.age-us", "observed",
-                epoch: projection.Epoch, revision: projection.Version,
-                value: (long)System.Diagnostics.Stopwatch.GetElapsedTime(projection.CapturedAtTimestamp).TotalMicroseconds);
-        UpdatePauseControls(_restoreCompleted && !WorkspaceEditorBusy);
-        _booruPage?.View.SetWatcherSessionPaused(projection.IsPaused);
-        RefreshTray();
-        NotifyNewWarnings(projection.View);
-        RefreshDownloadTargetWaitBanner(projection.TargetWaitStates);
-        SyncCompletedThreadsEpoch(projection);
-        // P-008: hidden in the tray or minimized only the tray and urgent notices stay current; restore applies once.
-        if (DeferSessionWhileHidden()) return;
-        NotifyCompletedThreads(projection);
-        RefreshWorkspaceStatusText();
-        if (_galleryCoversWorkspace)
-        {
-            _sessionDirtyWhileCovered = true;
-            _pendingSessionProjection = projection;
-            return;
-        }
-        if (_sessionRowsApplying)
-        {
-            if (_applyingSessionProjection!.Version != projection.Version || _applyingSessionProjection.Epoch != projection.Epoch
-                || _applyingDownloadSearchRevision != _downloadSearchQueryRevision || !ReferenceEquals(_applyingRowLanguages, Texts.Languages))
-                _pendingSessionProjection = projection;
-            PostSessionRowSlice();
-            return;
-        }
-        // Pure presentation invalidations (language, navigation and uncovering) still refresh a complete frame.
-        if (_appliedSessionProjection?.Epoch == projection.Epoch && _appliedSessionProjection.Version == projection.Version
-            && !DownloadSearchNeedsReconciliation && ReferenceEquals(_appliedRowLanguages, Texts.Languages))
-        {
-            RefreshWorkspaceForSessionProgress(); RefreshDiagnosticPage(projection.View); RefreshSourcesPage(projection.View);
-            return;
-        }
-        _pendingSessionProjection = null;
-        SessionRowFramesBegun++;
-        try { BeginSessionRows(projection); }
-        catch (Exception error)
-        {
-            AbandonSessionRows();
-            if (!UnhandledErrors.TryRecover(error, "session.rows")) throw;
-            return;
-        }
-        ContinueSessionRows();
-    }
-
-    private const int MaxAbandonedRowFrameRetries = 3;
-    private int _abandonedRowFramesInARow;
-
-    // A failing frame (a row that cannot be built or updated) must not keep _sessionRowsApplying set: every row command
-    // (RowCommandBusy) and every list click guarded by it would stay a silent no-op for the rest of the session. The frame is
-    // dropped and the next projection rebuilds the rows from scratch.
-    private void AbandonSessionRows()
-    {
-        _applyingSessionProjection = null;
-        _appliedSessionProjection = null;
-        _threadReconciliation = null; _boardReconciliation = null;
-        _sessionRowsApplying = false;
-        _sessionRowsApplied?.TrySetResult();
-        _sessionRowsApplied = null;
-        if (_isClosing) return;
-        // Nothing else asks for the next frame: an idle session would keep the half-applied lists until the next engine event.
-        // The newest projection is read again by that frame, so the pending one is consumed. A frame that keeps failing is retried a few
-        // times only (a deterministic failure must not spin the UI thread); the next engine event starts a fresh frame anyway.
-        _pendingSessionProjection = null;
-        if (++_abandonedRowFramesInARow <= MaxAbandonedRowFrameRetries) _sessionRefresh.RequestImmediate();
-        try { RefreshClipboardMonitor(); RefreshWorkspace(); }
-        catch (Exception error) { Log.Warning(error, "The download lists could not be refreshed after a failed row update."); }
-    }
-
-    private void BeginSessionRows(DesktopSessionProjection projection)
-    {
-        _sessionRowsApplying = true;
-        _sessionRowsApplied = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _applyingSessionProjection = projection;
-        _applyingRowLanguages = Texts.Languages;
-        CaptureDownloadSearchInput();
-        _threadReconciliation = new(projection.View.Threads, _threadRows, UrlList,
-            entry => entry.WatchId, row => row.WatchId,
-            entry => { ThreadRow row = new(entry); row.SetPaused(projection.IsPaused); row.StatusColumnVisible = _statusColumnVisible; return row; },
-            (row, entry) => { row.UpdateSnapshot(entry); row.SetPaused(projection.IsPaused); },
-            row => { _threadFilterExclusions.Remove(row.WatchId); row.Dispose(); },
-            projection.Epoch, projection.Version);
-        _boardReconciliation = new(projection.View.Boards, _boardRows, BoardsList,
-            entry => entry.WatchId, row => row.WatchId, entry => new BoardRow(entry),
-            (row, entry) => row.UpdateSnapshot(entry),
-            row => { _boardFilterExclusions.Remove(row.WatchId); row.Dispose(); }, projection.Epoch, projection.Version);
-        // Existing selection and focus stay owned by the grids; commands/filter/inspector cannot consume a partial frame.
-        RefreshClipboardMonitor();
-    }
-
-    private void PostSessionRowSlice()
-    {
-        if (_rowSlicePosted || _isClosing || _galleryCoversWorkspace) return;
-        _rowSlicePosted = true;
-        Dispatcher.UIThread.Post(() =>
-        {
-            _rowSlicePosted = false;
-            ContinueSessionRows();
-        }, DispatcherPriority.Background);
-    }
-
-    private void ContinueSessionRows()
-    {
-        if (_isClosing || !_sessionRowsApplying) return;
-        try { ContinueSessionRowsCore(); }
-        catch (Exception error)
-        {
-            AbandonSessionRows();
-            if (!UnhandledErrors.TryRecover(error, "session.rows")) throw;
-        }
-    }
-
-    private void ContinueSessionRowsCore()
-    {
-        if (_galleryCoversWorkspace) { _sessionDirtyWhileCovered = true; return; }
-        // Exactly one bounded plan step per callback, including filtering/reorder after both source plans.
-        if (!_threadReconciliation!.IsCompleted)
-        {
-            _threadReconciliation.Step(64, TimeSpan.FromMilliseconds(4)); PostSessionRowSlice(); return;
-        }
-        if (!_boardReconciliation!.IsCompleted)
-        {
-            _boardReconciliation.Step(64, TimeSpan.FromMilliseconds(4)); PostSessionRowSlice(); return;
-        }
-        if (!StepDownloadSearch(_applyingSessionProjection!)) { PostSessionRowSlice(); return; }
-
-        DesktopSessionProjection complete = _applyingSessionProjection!;
-        _appliedSessionProjection = complete;
-        _appliedRowLanguages = _applyingRowLanguages;
-        _applyingSessionProjection = null;
-        _threadReconciliation = null; _boardReconciliation = null;
-        _sessionRowsApplying = false;
-        _abandonedRowFramesInARow = 0;
-        // Re-enable an already offered batch when its row-command guard clears;
-        // waiting for another clipboard poll would leave a stale disabled action.
-        RefreshClipboardMonitor();
-        RefreshStartupPreview();
-        if (!SelectedThreads().Any(row => row.WatchId == _threadLeadId)) _threadLeadId = SelectedThreads().FirstOrDefault()?.WatchId;
-        if (!SelectedBoards().Any(row => row.WatchId == _boardLeadId)) _boardLeadId = SelectedBoards().FirstOrDefault()?.WatchId;
-        _sessionRowsApplied?.TrySetResult();
-        _sessionRowsApplied = null;
-        RefreshWorkspaceForSessionProgress();
-        TryRevealAdmittedWatch(); // DL-02: a watch that was added a moment ago may only now have its row
-        _archivePage?.NotifyArchiveMediaCountsChanged();
-        RefreshDiagnosticPage(complete.View); RefreshSourcesPage(complete.View);
-        // Keep only the newest pending frame. Yield at a completed frame before beginning it, so inputs can
-        // consume complete rows even when progress continues faster than a large reconciliation can finish.
-        if (_pendingSessionProjection != null || DownloadSearchNeedsReconciliation || !ReferenceEquals(_appliedRowLanguages, Texts.Languages))
-        {
-            _pendingSessionProjection = null;
-            _sessionRefresh.RequestImmediate();
-        }
     }
 
     private void NotifyNewWarnings(DesktopSessionView view)
@@ -621,6 +569,7 @@ public partial class MainWindow : Window
             if (_session.BoardAdmissionRecovered)
                 ShowNotification(Texts.T("notification.session"), Texts.T("boardAdmission.recoveredBackup"),
                     NotificationType.Warning, operation: "session.warning");
+            SyncBooruNavigation();
             UpdateInteractionState();
             RefreshWorkViewNotice();
             OfferWhatsNewAfterUpgradeIfNeeded();
@@ -629,12 +578,35 @@ public partial class MainWindow : Window
         });
         // The restore body has returned from its existing UI continuation, independently of any
         // render observer. On an exception this remains unobserved, rather than inventing success.
+        FinishStartupUiGapSampling();
+        if (_restoreCompleted) RecordLivePromoted("downloads");
         RecordStartupTiming(StartupTimingPoint.ShellRestoreCompleted);
         _session.Startup?.Mark(_restoreCompleted ? "shell-session-ready" : "shell-session-not-ready");
     }
 
     private bool _firstRunSetupScheduled;
-    internal Task StartupProfileDecision { get; set; } = Task.CompletedTask;
+    private Task _startupProfileDecision = Task.CompletedTask;
+    internal Task StartupProfileDecision
+    {
+        get => _startupProfileDecision;
+        set
+        {
+            Task decision = value ?? Task.CompletedTask;
+            _startupProfileDecision = decision;
+            if (!_isClosing) UpdateInteractionState();
+            if (!decision.IsCompleted)
+            {
+                _ = decision.ContinueWith(
+                    _ => Dispatcher.UIThread.Post(() =>
+                    {
+                        if (!_isClosing) UpdateInteractionState();
+                    }),
+                    CancellationToken.None,
+                    TaskContinuationOptions.None,
+                    TaskScheduler.Default);
+            }
+        }
+    }
 
     private void TryOfferFirstRunSetup()
     {
@@ -866,7 +838,7 @@ public partial class MainWindow : Window
             if (NavigateWorkspace(WorkspacePage.Downloads)) urlInput.Focus();
             return;
         }
-        if (CommandBindings.Matches(e, "watch.import-clipboard") && _selectedPage == WorkspacePage.Downloads
+        if (CommandBindings.Matches(e, "watch.import-clipboard") && _restoreCompleted && _selectedPage == WorkspacePage.Downloads
             && CanExecuteShellPowerCommand(e.Source, e.Key))
         {
             e.Handled = true;
@@ -1078,6 +1050,7 @@ public partial class MainWindow : Window
         }
 
         Activate();
+        ResumeDeferredTrayStartup();
     }
 
     private async void MinimizeWindow(bool toTray = true)
@@ -1141,6 +1114,9 @@ public partial class MainWindow : Window
             _trayClipboardOutcome = null;
             RefreshTray();
         }
+        if ((e.Property == IsVisibleProperty || e.Property == WindowStateProperty)
+            && TrayWindowShown && !_startedInTrayPending)
+            ResumeDeferredTrayStartup();
     }
 
     private void DisposeTrayIcon()
@@ -1261,6 +1237,7 @@ public partial class MainWindow : Window
             }
             if (updateItem.IsVisible != available) updateItem.IsVisible = available;
         }
+        RefreshTrayNavigationAvailability();
         // Tooltip text (with the statistics when set), the statistics claim and the menu lines: MainWindow.TrayStats.cs.
         _trayStats?.Refresh();
     }
@@ -1372,8 +1349,17 @@ public partial class MainWindow : Window
     private async void OnRemoveThreadMenuItemClick(object? sender, RoutedEventArgs e) => await RemoveDownloadSelectionAsync(false);
     private async void OnRemoveBoardMenuItemClick(object? sender, RoutedEventArgs e) => await RemoveDownloadSelectionAsync(true);
 
-    private void OnThreadPointerPressed(object? sender, PointerPressedEventArgs e) => SelectDownloadContextRow(sender, e);
-    private void OnBoardPointerPressed(object? sender, PointerPressedEventArgs e) => SelectDownloadContextRow(sender, e);
+    private void OnThreadPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_selectedPage == WorkspacePage.Downloads) RecordStartupInputAccepted(WorkspacePage.Downloads);
+        SelectDownloadContextRow(sender, e);
+    }
+
+    private void OnBoardPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_selectedPage == WorkspacePage.Downloads) RecordStartupInputAccepted(WorkspacePage.Downloads);
+        SelectDownloadContextRow(sender, e);
+    }
     private async void OnThreadDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (_sessionRowsApplying) return;
@@ -1391,7 +1377,10 @@ public partial class MainWindow : Window
         OpenWorkspaceDetails();
     }
 
-    private void OnSettingsMenuItemClick(object? sender, RoutedEventArgs e) => NavigateWorkspace(WorkspacePage.Settings);
+    private void OnSettingsMenuItemClick(object? sender, RoutedEventArgs e)
+    {
+        if (NavigateWorkspace(WorkspacePage.Settings)) RecordStartupInputAccepted(WorkspacePage.Settings);
+    }
 
     private async Task ApplySettingsAsync(Config candidate)
     {

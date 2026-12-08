@@ -616,7 +616,7 @@ public partial class MainWindow
     private long? _inspectorSelectionWatch;
     private ResourceId? _inspectorSelectionThread;
     private InspectorThreadStamp? _inspectorCountStamp;
-    private CompiledPostFilters InspectorPostFilters => _archivePage?.PostFilter.Filters ?? CompiledPostFilters.Empty;
+    private CompiledPostFilters InspectorPostFilters => _archivePage?.PostFilter.Filters ?? _inspectorPostFilters;
 
     private bool AllowsInspectorThread(ResourceId thread) => InspectorBooruTreatment(thread) != BooruPreviewTreatment.Hide;
     private bool AllowsInspectorPixels(ResourceId thread) => InspectorBooruTreatment(thread) == BooruPreviewTreatment.Show;

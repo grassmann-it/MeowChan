@@ -30,10 +30,23 @@ public partial class MainWindow
         {
             if (_isClosing) return;
             RestoreWindow();
-            NavigateWorkspace(WorkspacePage.Settings);
+            if (NavigateWorkspace(WorkspacePage.Settings)) RecordStartupInputAccepted(WorkspacePage.Settings);
         };
         menu.Items.Add(_traySettingsItem);
         menu.Items.Add(new NativeMenuItemSeparator());
+        RefreshTrayNavigationAvailability();
+    }
+
+    private void RefreshTrayNavigationAvailability()
+    {
+        bool canStatus = CanSelectPage(WorkspacePage.Status);
+        bool canSettings = CanSelectPage(WorkspacePage.Settings);
+        if (_trayStatusItem != null && _trayStatusItem.IsEnabled != canStatus)
+            _trayStatusItem.IsEnabled = canStatus;
+        if (LinuxTrayStatisticsShortcut is { } shortcut && shortcut.IsEnabled != canStatus)
+            shortcut.IsEnabled = canStatus;
+        if (_traySettingsItem != null && _traySettingsItem.IsEnabled != canSettings)
+            _traySettingsItem.IsEnabled = canSettings;
     }
 
     private void RefreshTrayNavigationIcons()

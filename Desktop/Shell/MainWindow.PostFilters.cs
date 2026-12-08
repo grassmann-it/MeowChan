@@ -10,7 +10,9 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private PostFilterSession? _postFilterSession;
+    private CompiledPostFilters _inspectorPostFilters = CompiledPostFilters.Empty;
     private bool _postFiltersLoading;
+    private bool _archivePostFiltersAttached;
 
     private bool InspectorPostFiltersReady => _postFilterSession == null
         || _postFilterSession.CurrentForSettings is { State: PostFilterStoreState.Ready };
@@ -19,19 +21,29 @@ public partial class MainWindow
     {
         PostFilterSession filters = new(_session.PostFilterService);
         _postFilterSession = filters;
-        ArchivePage.PostFilters = filters;
         filters.Changed += OnPostFiltersChanged;
-        ArchivePage.ReaderView.Changed += OnInspectorReaderViewChanged;
-        ArchivePage.PostFilter.Changed += OnInspectorPostFiltersChanged;
         _session.StateChanged += OnPostFilterSessionStateChanged;
+        if (_archivePage != null) AttachArchivePostFilters();
         Closed += (_, _) =>
         {
             _session.StateChanged -= OnPostFilterSessionStateChanged;
             filters.Changed -= OnPostFiltersChanged;
-            ArchivePage.ReaderView.Changed -= OnInspectorReaderViewChanged;
-            ArchivePage.PostFilter.Changed -= OnInspectorPostFiltersChanged;
+            if (_archivePostFiltersAttached && _archivePage is { } archive)
+            {
+                archive.ReaderView.Changed -= OnInspectorReaderViewChanged;
+                archive.PostFilter.Changed -= OnInspectorPostFiltersChanged;
+            }
         };
         LoadPostFiltersWhenReady();
+    }
+
+    private void AttachArchivePostFilters()
+    {
+        if (_archivePostFiltersAttached || _archivePage == null || _postFilterSession == null) return;
+        _archivePostFiltersAttached = true;
+        ArchivePage.PostFilters = _postFilterSession;
+        ArchivePage.ReaderView.Changed += OnInspectorReaderViewChanged;
+        ArchivePage.PostFilter.Changed += OnInspectorPostFiltersChanged;
     }
 
     private void OnInspectorReaderViewChanged(object? sender, EventArgs e)
@@ -53,6 +65,7 @@ public partial class MainWindow
 
     private void ApplyPostFilterChange()
     {
+        _inspectorPostFilters = CompiledPostFilters.Compile(_postFilterSession?.Current);
         if (_postFilterSession?.Current != null)
             _session.StateChanged -= OnPostFilterSessionStateChanged;
         if (_workspaceInitialized && !_isClosing && !InspectorPostFiltersReady) ClearInspectorPreviews();

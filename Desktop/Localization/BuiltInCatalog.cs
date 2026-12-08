@@ -783,6 +783,8 @@ internal static class BuiltInCatalog
             .Concat(EmptyStateCatalog.Entries)
             .Concat(PlatformMannersCatalog.Entries)
             .Concat(StartupSplashCatalog.Entries)
+            .Concat(StartupShellCatalog.Entries)
+            .Concat(WarmstartCatalog.Entries)
             .ToDictionary(entry => entry.Key, entry => entry.English, StringComparer.Ordinal));
     public static IReadOnlyDictionary<string, string> German { get; } = new ReadOnlyDictionary<string, string>(
         Entries
@@ -946,5 +948,7 @@ internal static class BuiltInCatalog
             .Concat(EmptyStateCatalog.Entries)
             .Concat(PlatformMannersCatalog.Entries)
             .Concat(StartupSplashCatalog.Entries)
+            .Concat(StartupShellCatalog.Entries)
+            .Concat(WarmstartCatalog.Entries)
             .ToDictionary(entry => entry.Key, entry => entry.German, StringComparer.Ordinal));
 }

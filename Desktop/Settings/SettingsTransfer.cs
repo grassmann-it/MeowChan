@@ -270,6 +270,7 @@ public static class SettingsTransfer
         nameof(Config.GalleryThreadDockExpanded),
         nameof(Config.ArchiveBridgeHintSeen),
         nameof(Config.StatusPageSegment),
+        nameof(Config.LastWorkspacePage),
         nameof(Config.LastTaglineVersion),
         nameof(Config.HeaderTaglineHistory),
     ];
@@ -421,6 +422,9 @@ public static class SettingsTransfer
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB,
             WriterManifestCacheMiB = source.WriterManifestCacheMiB,
             JournalStartupCacheMiB = source.JournalStartupCacheMiB,
+            WarmstartCacheLimitMiB = source.WarmstartCacheLimitMiB,
+            WarmstartSectionLimitKiB = source.WarmstartSectionLimitKiB,
+            WarmstartMemoryLimitMiB = source.WarmstartMemoryLimitMiB,
             FavoriteEntryLimit = source.FavoriteEntryLimit,
             FavoriteFileLimitMiB = source.FavoriteFileLimitMiB,
             PostBookmarkLimit = source.PostBookmarkLimit,
