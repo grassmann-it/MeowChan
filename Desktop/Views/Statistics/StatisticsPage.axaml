@@ -7,7 +7,7 @@
              x:Class="MeowChan.StatisticsPage">
     <UserControl.Styles>
         <Style Selector="DataGridCell TextBlock"><Setter Property="TextWrapping" Value="NoWrap" /></Style>
-        <Style Selector="DataGridRow.stats-total-row DataGridCell"><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" /><Setter Property="BorderThickness" Value="0,1,0,0" /></Style>
+        <Style Selector="DataGridRow.stats-total-row DataGridCell"><Setter Property="BorderBrush" Value="{DynamicResource Workspace.DividerStrong}" /><Setter Property="BorderThickness" Value="0,1,0,0" /></Style>
     </UserControl.Styles>
     <Grid>
     <ScrollViewer x:Name="StatisticsScroll" HorizontalScrollBarVisibility="Disabled">
@@ -91,8 +91,8 @@
                         <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                 <Panel Width="24" Height="12" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
-                                    <Path Data="M 0,11 L 0,3 L 24,3 L 24,11 Z" Fill="{DynamicResource Workspace.AccentSurface}" />
-                                    <Path Data="M 0,3 L 24,3" Stroke="{DynamicResource Workspace.Accent}" StrokeThickness="1.5" />
+                                    <Path Data="M 0,11 L 0,3 L 24,3 L 24,11 Z" Fill="{DynamicResource Workspace.Stats.NetworkSurface}" />
+                                    <Path Data="M 0,3 L 24,3" Stroke="{DynamicResource Workspace.Stats.Network}" StrokeThickness="1.5" />
                                 </Panel>
                                 <TextBlock x:Name="NetTitle" Grid.Column="1" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                 <TextBlock x:Name="NetScale" Grid.Column="2" Classes="muted stats-num" />
@@ -104,12 +104,12 @@
                                     <TextBlock x:Name="ScaleHalf" Grid.Row="1" Classes="workspace-meta tnum stats-num" VerticalAlignment="Center" />
                                 </Grid>
                                 <controls:IoGraph x:Name="NetGraph" Grid.Column="1" Source="NetDown" ShowDisk="False" Height="56" HorizontalAlignment="Stretch" LineThickness="1.5"
-                                                  Stroke="{DynamicResource Workspace.Accent}" Fill="{DynamicResource Workspace.AccentSurface}" GuideStroke="{DynamicResource Workspace.Border}"
+                                                  Stroke="{DynamicResource Workspace.Stats.Network}" Fill="{DynamicResource Workspace.Stats.NetworkSurface}" GuideStroke="{DynamicResource Workspace.Stats.Guide}"
                                                   Focusable="False" />
                                 <Border Grid.Column="1" Background="{DynamicResource Workspace.Panel}" CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}"
                                         Padding="{StaticResource Workspace.Inset.Chip}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                         IsHitTestVisible="False" IsVisible="{Binding #HistoryEmpty.IsVisible}">
-                                    <TextBlock x:Name="HistoryEmpty" Classes="muted" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="HistoryEmpty" Classes="muted" Foreground="{DynamicResource Workspace.EmptyStateText}" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                                 <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
                                     <TextBlock x:Name="HistoryStart" Classes="workspace-meta tnum" />
@@ -133,7 +133,7 @@
                                     <TextBlock x:Name="WriteScaleHalf" Grid.Row="1" Classes="workspace-meta tnum stats-num" VerticalAlignment="Center" />
                                 </Grid>
                                 <controls:IoGraph x:Name="DiskWriteGraph" Grid.Column="1" Source="DiskWrite" ShowDisk="False" Height="56" HorizontalAlignment="Stretch" LineThickness="1.5"
-                                                  Stroke="{DynamicResource Workspace.Stats.Disk}" Fill="{DynamicResource Workspace.Stats.DiskSurface}" GuideStroke="{DynamicResource Workspace.Border}"
+                                                  Stroke="{DynamicResource Workspace.Stats.Disk}" Fill="{DynamicResource Workspace.Stats.DiskSurface}" GuideStroke="{DynamicResource Workspace.Stats.Guide}"
                                                   Focusable="False" />
                                 <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
                                     <TextBlock x:Name="WriteHistoryStart" Classes="workspace-meta tnum" />
@@ -157,7 +157,7 @@
                                     <TextBlock x:Name="ReadScaleHalf" Grid.Row="1" Classes="workspace-meta tnum stats-num" VerticalAlignment="Center" />
                                 </Grid>
                                 <controls:IoGraph x:Name="DiskReadGraph" Grid.Column="1" Source="DiskRead" ShowDisk="False" Height="56" HorizontalAlignment="Stretch" LineThickness="1.5"
-                                                  Stroke="{DynamicResource Workspace.Stats.Read}" Fill="{DynamicResource Workspace.Stats.ReadSurface}" GuideStroke="{DynamicResource Workspace.Border}"
+                                                  Stroke="{DynamicResource Workspace.Stats.Read}" Fill="{DynamicResource Workspace.Stats.ReadSurface}" GuideStroke="{DynamicResource Workspace.Stats.Guide}"
                                                   Focusable="False" />
                                 <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
                                     <TextBlock x:Name="ReadHistoryStart" Classes="workspace-meta tnum" />
@@ -175,7 +175,7 @@
                         <TextBlock x:Name="SourcesTitle" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
                         <controls:HelpButton x:Name="StatisticsHelpButton" Grid.Column="1" HelpKey="help.stats" ShowFlyoutChevron="True" />
                     </Grid>
-                    <TextBlock x:Name="SourcesEmpty" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
+                    <TextBlock x:Name="SourcesEmpty" Classes="muted" Foreground="{DynamicResource Workspace.EmptyStateText}" TextWrapping="Wrap" IsVisible="False" />
                     <controls:RowFocusDataGrid x:Name="StatisticsGrid" Classes="row-focus" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
                               CanUserSortColumns="False" CanUserReorderColumns="False" CanUserResizeColumns="False"
                               GridLinesVisibility="Horizontal" HeadersVisibility="Column" ColumnHeaderHeight="72"

@@ -7,6 +7,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using MeowChan.Desktop;
@@ -14,6 +16,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Performance;
+using MeowChan.Desktop.Theming;
 using MeowChan.Downloader;
 
 namespace MeowChan;
@@ -29,7 +32,7 @@ public partial class PerformancePage : UserControl, IDisposable
     private const double BytesPerMiB = 1048576.0;
 
     private readonly IDisposable _pageKeyContext;
-    private readonly Thickness _pageMargin;
+    private bool _hosted;
     private PerformanceMonitorHub? _hub;
     private Func<bool>? _canApplySnapshot;
     private PerformanceMonitorSnapshot? _last;
@@ -47,7 +50,6 @@ public partial class PerformancePage : UserControl, IDisposable
     {
         _pageKeyContext = KeyContextHost.Install(this, _ => "performance");
         InitializeComponent();
-        _pageMargin = PerformanceContent.Margin;
         PerformanceHelpButton.Source = () => new HelpContent(Texts.T("nav.performance"),
             [Texts.T("perf.footnote"), Texts.T("perf.windowMaterial.help")], []);
         ToolTip.SetShowOnDisabled(ExportTsvButton, true);
@@ -56,8 +58,16 @@ public partial class PerformancePage : UserControl, IDisposable
         ApplyIcons();
         ApplyLanguage();
         ApplyEmptyValues();
-        AttachedToVisualTree += (_, _) => Texts.Changed += OnLanguageChanged;
+        AttachedToVisualTree += (_, _) =>
+        {
+            Texts.Changed += OnLanguageChanged;
+            if (_hosted) ApplyHostedMargin();
+        };
         DetachedFromVisualTree += (_, _) => Texts.Changed -= OnLanguageChanged;
+        ThemeRuntime.FollowApplied(this, () =>
+        {
+            if (!_ended && _hosted) ApplyHostedMargin();
+        });
         CpuGraph.SizeChanged += (_, e) =>
         {
             if (!e.WidthChanged || _resizeChartsQueued) return;
@@ -98,8 +108,21 @@ public partial class PerformancePage : UserControl, IDisposable
     /// <summary>Hosted in the Status page: hides the duplicate page title and keeps the horizontal page inset aligned.</summary>
     internal void SetHosted(bool hosted)
     {
+        _hosted = hosted;
         PerformanceHeader.IsVisible = !hosted;
-        PerformanceContent.Margin = hosted ? new Thickness(_pageMargin.Left, 8, _pageMargin.Right, _pageMargin.Bottom) : _pageMargin;
+        ApplyHostedMargin();
+    }
+
+    private void ApplyHostedMargin()
+    {
+        if (!_hosted)
+        {
+            PerformanceContent[!Layoutable.MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPage);
+            return;
+        }
+        Thickness inset = this.TryFindResource(WorkspaceTokens.InsetPage, out object? raw) && raw is Thickness value
+            ? value : new Thickness(WorkspaceMetrics.Space12);
+        PerformanceContent.Margin = new Thickness(inset.Left, WorkspaceMetrics.Space8, inset.Right, inset.Bottom);
     }
 
     /// <summary>Connects the session's <see cref="PerformanceMonitorHub"/> for TSV export and history clearing.</summary>
@@ -445,9 +468,9 @@ public partial class PerformancePage : UserControl, IDisposable
     private void SetVerificationBadge(string text, BadgeTone tone)
     {
         SetText(VerificationStateText, text);
-        VerificationStateBadge.Classes.Set("workspace-status-active", tone == BadgeTone.Active);
-        VerificationStateBadge.Classes.Set("workspace-status-success", tone == BadgeTone.Success);
-        VerificationStateBadge.Classes.Set("workspace-status-warning", tone == BadgeTone.Warning);
+        VerificationStateBadge.Classes.Set("status-watching", tone == BadgeTone.Active);
+        VerificationStateBadge.Classes.Set("status-success", tone == BadgeTone.Success);
+        VerificationStateBadge.Classes.Set("status-paused", tone == BadgeTone.Warning);
     }
 
     private void ApplyGraphs(PerformanceSeries series, bool singleCore, int logicalCores)

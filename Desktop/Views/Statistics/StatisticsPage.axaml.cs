@@ -8,6 +8,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -15,6 +17,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
 
@@ -39,7 +42,7 @@ public partial class StatisticsPage : UserControl, IDisposable
     private bool _restoreResetFocus;
     private long _resetFocusGeneration;
     private long _layoutFocusGeneration;
-    private readonly Thickness _pageMargin;
+    private bool _hosted;
 
     public StatisticsPage()
     {
@@ -47,7 +50,6 @@ public partial class StatisticsPage : UserControl, IDisposable
         _pageKeyContext = KeyContextHost.Install(this, _ => "statistics");
         InitializeComponent();
         NetGraph.FitHistoryToSamples = DiskWriteGraph.FitHistoryToSamples = DiskReadGraph.FitHistoryToSamples = true;
-        _pageMargin = StatisticsContent.Margin;
         StatisticsGrid.ItemsSource = _rows;
         StatisticsCompactList.ItemsSource = _rows;
         // The total row is set off by a rule above it (style stats-total-row in the markup).
@@ -62,8 +64,16 @@ public partial class StatisticsPage : UserControl, IDisposable
         ConfirmPopover.Track(ResetStatisticsButton, ResetConfirmation);
         ApplyLanguage();
         ApplyCurrentRates(null);
-        AttachedToVisualTree += (_, _) => Texts.Changed += OnLanguageChanged;
+        AttachedToVisualTree += (_, _) =>
+        {
+            Texts.Changed += OnLanguageChanged;
+            if (_hosted) ApplyHostedMargin();
+        };
         DetachedFromVisualTree += (_, _) => Texts.Changed -= OnLanguageChanged;
+        ThemeRuntime.FollowApplied(this, () =>
+        {
+            if (!_ended && _hosted) ApplyHostedMargin();
+        });
     }
 
     /// <summary>Hosted in the Status page, which already has the page title, hint and status line: the page then shows no title
@@ -71,8 +81,21 @@ public partial class StatisticsPage : UserControl, IDisposable
     /// container's head and bar.</summary>
     internal void SetHosted(bool hosted)
     {
+        _hosted = hosted;
         StatisticsHeader.IsVisible = !hosted;
-        StatisticsContent.Margin = hosted ? new Thickness(_pageMargin.Left, 8, _pageMargin.Right, _pageMargin.Bottom) : _pageMargin;
+        ApplyHostedMargin();
+    }
+
+    private void ApplyHostedMargin()
+    {
+        if (!_hosted)
+        {
+            StatisticsContent[!Layoutable.MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPage);
+            return;
+        }
+        Thickness inset = this.TryFindResource(WorkspaceTokens.InsetPage, out object? raw) && raw is Thickness value
+            ? value : new Thickness(WorkspaceMetrics.Space12);
+        StatisticsContent.Margin = new Thickness(inset.Left, WorkspaceMetrics.Space8, inset.Right, inset.Bottom);
     }
 
     /// <summary>Raised when an error count of the table is chosen: the source id the diagnostics should show the problems of,

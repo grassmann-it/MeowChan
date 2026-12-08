@@ -14,7 +14,7 @@
             <Setter Property="BorderBrush" Value="Transparent" />
             <!-- D4: the chosen category carries a 3-px accent bar besides the tint; the bar's width is always reserved. -->
             <Setter Property="BorderThickness" Value="3,0,0,0" />
-            <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Normal}" />
+            <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" />
             <Setter Property="Padding" Value="12,8" />
         </Style>
         <Style Selector="ToggleButton.settings-category:pointerover:not(:checked) /template/ ContentPresenter#PART_ContentPresenter">
@@ -26,15 +26,37 @@
             <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
             <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
         </Style>
+        <Style Selector="ToggleButton.settings-category:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Workspace.SelectionSurface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.SelectionBorder}" />
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+        </Style>
+        <Style Selector="ToggleButton.settings-category:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Workspace.SelectionSurface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.SelectionBorder}" />
+        </Style>
+        <Style Selector=":is(TopLevel).high-contrast ToggleButton.settings-category:pointerover:not(:checked) /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="BorderThickness" Value="3,1,1,1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        </Style>
+        <Style Selector=":is(TopLevel).high-contrast ToggleButton.settings-category:checked /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="BorderThickness" Value="4,1,1,1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.FocusRing}" />
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.SelectionForeground}" />
+        </Style>
         <!-- The setting the search jumped to. -->
         <Style Selector="Panel.settings-search-hit">
-            <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+            <Setter Property="Background" Value="{DynamicResource Workspace.SelectionSurface}" />
         </Style>
         <Style Selector="Border.settings-search-hit">
-            <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+            <Setter Property="Background" Value="{DynamicResource Workspace.SelectionSurface}" />
         </Style>
         <Style Selector="ToggleSwitch.settings-search-hit">
-            <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+            <Setter Property="Background" Value="{DynamicResource Workspace.SelectionSurface}" />
+        </Style>
+        <Style Selector=":is(TopLevel).high-contrast Border.settings-search-hit">
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.FocusRing}" />
+            <Setter Property="BorderThickness" Value="2" />
         </Style>
         <!-- SP1: the section header is one row (heading at the start, "Reset" at the end); a row that only applies under a condition is indented
              under the row it depends on (a second level once more), it is not greyed out. -->
@@ -104,7 +126,7 @@
             <TextBlock x:Name="SettingsConditionalAnnouncement" Height="0" Opacity="0" IsHitTestVisible="False" Focusable="False" AutomationProperties.LiveSetting="Polite" />
             <TextBlock x:Name="SettingsResetStatus" IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" HorizontalAlignment="Right" Margin="{x:Static local:SettingsHeaderLayout.ResetStatusMargin}" />
         </StackPanel>
-        <Grid x:Name="SettingsFormLayout" Grid.Row="1" ColumnDefinitions="176,*" RowDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.16}" Margin="16,0,16,16" MaxWidth="1088" HorizontalAlignment="Center">
+        <Grid x:Name="SettingsFormLayout" Grid.Row="1" ColumnDefinitions="176,*" RowDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.16}" Margin="{DynamicResource Workspace.Inset.DialogBody}" MaxWidth="1088" HorizontalAlignment="Center">
             <desktop:SectionNavigationControl x:Name="SettingsSections" Grid.ColumnSpan="2" Margin="0,0,0,12" />
             <ScrollViewer x:Name="SettingsCategories" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" IsVisible="False">
                 <StackPanel x:Name="SettingsCategoryLinks" Spacing="{StaticResource Workspace.Space.4}" IsEnabled="{Binding IsEditable}" />
@@ -4332,7 +4354,7 @@
             </StackPanel>
         </ScrollViewer>
                 <Border Grid.Row="1" Height="1" VerticalAlignment="Top" IsHitTestVisible="False"
-                        Background="{DynamicResource Workspace.Border}" />
+                        Background="{DynamicResource Workspace.Divider}" />
             </Grid>
         </Grid>
         <Border Grid.Row="2" Classes="workspace-dialog-footer">
@@ -4340,7 +4362,7 @@
                 <!-- A DockPanel, not a horizontal StackPanel: the stack measured the busy line at infinite width, so a long status never wrapped
                      and ran under the footer's buttons or out of a narrow window. -->
                 <DockPanel x:Name="SettingsFooterStatus" VerticalAlignment="Center">
-                    <ursa:LoadingIcon DockPanel.Dock="Left" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center" IsVisible="{Binding IsBusy}" IsLoading="{Binding IsBusy}" Focusable="False" />
+                    <ursa:LoadingIcon DockPanel.Dock="Left" Width="{StaticResource Workspace.Size.Icon}" Height="{StaticResource Workspace.Size.Icon}" Margin="0,0,8,0" VerticalAlignment="Center" IsVisible="{Binding IsBusy}" IsLoading="{Binding IsBusy}" Focusable="False" />
                     <Button x:Name="CancelDestinationCheckButton" DockPanel.Dock="Right" Classes="subtle" Margin="8,0,0,0" Content="{Binding CancelDestinationCheckLabel}" AutomationProperties.Name="{Binding CancelDestinationCheckLabel}" Click="OnCancelDestinationCheckClick" IsVisible="{Binding IsCheckingDestination}" />
                     <TextBlock x:Name="SettingsFooterStatusText" Text="{Binding BusyStatusMessage}" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap"
                                IsVisible="{Binding BusyStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" AutomationProperties.LiveSetting="Polite" />

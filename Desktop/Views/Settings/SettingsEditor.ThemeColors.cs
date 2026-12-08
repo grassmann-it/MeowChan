@@ -12,6 +12,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Styling;
@@ -613,7 +614,11 @@ public partial class SettingsEditor
         AutomationProperties.SetAutomationId(list, "DesktopThemeChoices");
         Button cancel = new() { Content = Texts.T("action.cancel") };
         Button preview = new() { Content = Texts.T(UserThemeText + "importDesktopPreview"), Classes = { "primary" }, IsDefault = true };
-        StackPanel body = new() { Margin = new Thickness(16, 0, 16, 16), Children = { list } };
+        StackPanel body = new()
+        {
+            [!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody"),
+            Children = { list }
+        };
         DialogWindow.Frame(dialog, DialogFrame.Build(header: null, body, DialogFooter.Build(preview, [cancel])), modal: true);
         preview.Click += (_, _) =>
         {
@@ -712,7 +717,12 @@ public partial class SettingsEditor
         AutomationProperties.SetLabeledBy(input, label);
         Button accept = new() { Content = ExportThemePackLabel, IsEnabled = false, Classes = { "primary" } };
         Button cancel = new() { Content = Texts.T("action.cancel") };
-        StackPanel body = new() { Margin = new Thickness(16, 0, 16, 16), Spacing = 8, Children = { label, input } };
+        StackPanel body = new()
+        {
+            [!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody"),
+            Spacing = 8,
+            Children = { label, input }
+        };
         DialogWindow.Frame(dialog, DialogFrame.Build(header: null, body, DialogFooter.Build(accept, [cancel])), modal: true);
         input.TextChanged += (_, _) => accept.IsEnabled = UserThemeLibrary.IsPackLicense(input.Text?.Trim());
         accept.Click += (_, _) => dialog.Close(input.Text?.Trim());

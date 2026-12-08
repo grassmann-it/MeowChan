@@ -56,8 +56,8 @@
                                     <TextBlock x:Name="CpuAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
                                 </Grid>
                                 <controls:MetricSparkline x:Name="CpuGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="0.2"
-                                                          Stroke="{DynamicResource Workspace.Accent}"
-                                                          GuideStroke="{DynamicResource Workspace.Border}" Focusable="False" />
+                                                          Stroke="{DynamicResource Workspace.Stats.Network}"
+                                                          GuideStroke="{DynamicResource Workspace.Stats.Guide}" Focusable="False" />
                                 <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
                                     <TextBlock x:Name="CpuAxisStart" Classes="workspace-meta tnum" />
                                     <TextBlock x:Name="CpuAxisEnd" Grid.Column="1" Classes="workspace-meta tnum" />
@@ -87,7 +87,7 @@
                                 <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.2}">
                                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.4}">
                                         <Panel Width="24" Height="12" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
-                                            <Path Data="M 0,6 L 6,6 M 9,6 L 15,6 M 18,6 L 24,6" Stroke="{DynamicResource Workspace.Accent}" StrokeThickness="1.5" />
+                                            <Path Data="M 0,6 L 6,6 M 9,6 L 15,6 M 18,6 L 24,6" Stroke="{DynamicResource Workspace.Stats.Network}" StrokeThickness="1.5" />
                                         </Panel>
                                         <TextBlock x:Name="MemoryHeapCaption" Grid.Column="1" Classes="muted" TextTrimming="CharacterEllipsis" />
                                     </Grid>
@@ -103,8 +103,8 @@
                                 </Grid>
                                 <controls:MetricSparkline x:Name="MemoryGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="64"
                                                           Stroke="{DynamicResource Workspace.Stats.Disk}"
-                                                          SecondaryStroke="{DynamicResource Workspace.Accent}"
-                                                          GuideStroke="{DynamicResource Workspace.Border}" Focusable="False" />
+                                                          SecondaryStroke="{DynamicResource Workspace.Stats.Network}"
+                                                          GuideStroke="{DynamicResource Workspace.Stats.Guide}" Focusable="False" />
                                 <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
                                     <TextBlock x:Name="MemoryAxisStart" Classes="workspace-meta tnum" />
                                     <TextBlock x:Name="MemoryAxisEnd" Grid.Column="1" Classes="workspace-meta tnum" />
@@ -158,7 +158,7 @@
                                 <controls:MetricSparkline x:Name="DiskGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="0.015625"
                                                           Stroke="{DynamicResource Workspace.Stats.Read}"
                                                           SecondaryStroke="{DynamicResource Workspace.Stats.Disk}"
-                                                          GuideStroke="{DynamicResource Workspace.Border}" Focusable="False" />
+                                                          GuideStroke="{DynamicResource Workspace.Stats.Guide}" Focusable="False" />
                                 <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
                                     <TextBlock x:Name="DiskAxisStart" Classes="workspace-meta tnum" />
                                     <TextBlock x:Name="DiskAxisEnd" Grid.Column="1" Classes="workspace-meta tnum" />
@@ -194,8 +194,8 @@
                                     <TextBlock x:Name="WorkersAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
                                 </Grid>
                                 <controls:MetricSparkline x:Name="WorkersGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="16"
-                                                          Stroke="{DynamicResource Workspace.Warning}"
-                                                          GuideStroke="{DynamicResource Workspace.Border}" Focusable="False" />
+                                                          Stroke="{DynamicResource Workspace.Stats.Warning}"
+                                                          GuideStroke="{DynamicResource Workspace.Stats.Guide}" Focusable="False" />
                                 <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
                                     <TextBlock x:Name="WorkersAxisStart" Classes="workspace-meta tnum" />
                                     <TextBlock x:Name="WorkersAxisEnd" Grid.Column="1" Classes="workspace-meta tnum" />
@@ -211,7 +211,7 @@
                         <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                             <ContentControl x:Name="VerificationCardIcon" Width="16" Height="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
                             <TextBlock x:Name="VerificationCardTitle" Grid.Column="1" Classes="section-title" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                            <Border x:Name="VerificationStateBadge" Grid.Column="2" Classes="workspace-status-chip" VerticalAlignment="Center">
+                            <Border x:Name="VerificationStateBadge" Grid.Column="2" Classes="status-pill" VerticalAlignment="Center">
                                 <TextBlock x:Name="VerificationStateText" Classes="workspace-meta" FontWeight="SemiBold" />
                             </Border>
                         </Grid>
@@ -249,7 +249,7 @@
                             </Grid>
                             <controls:MetricSparkline x:Name="RecheckGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="0.015625"
                                                       Stroke="{DynamicResource Workspace.Stats.Read}"
-                                                      GuideStroke="{DynamicResource Workspace.Border}" Focusable="False" />
+                                                      GuideStroke="{DynamicResource Workspace.Stats.Guide}" Focusable="False" />
                             <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
                                 <TextBlock x:Name="RecheckAxisStart" Classes="workspace-meta tnum" />
                                 <TextBlock x:Name="RecheckAxisEnd" Grid.Column="1" Classes="workspace-meta tnum" />
@@ -279,8 +279,8 @@
                                     <TextBlock x:Name="DownloadsAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
                                 </Grid>
                                 <controls:MetricSparkline x:Name="DownloadsGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="4"
-                                                          Stroke="{DynamicResource Workspace.Success}"
-                                                          GuideStroke="{DynamicResource Workspace.Border}" Focusable="False" />
+                                                          Stroke="{DynamicResource Workspace.Stats.Success}"
+                                                          GuideStroke="{DynamicResource Workspace.Stats.Guide}" Focusable="False" />
                                 <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
                                     <TextBlock x:Name="DownloadsAxisStart" Classes="workspace-meta tnum" />
                                     <TextBlock x:Name="DownloadsAxisEnd" Grid.Column="1" Classes="workspace-meta tnum" />
@@ -308,8 +308,8 @@
                                     <TextBlock x:Name="ThreadsAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
                                 </Grid>
                                 <controls:MetricSparkline x:Name="ThreadsGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="16"
-                                                          Stroke="{DynamicResource Workspace.Accent}"
-                                                          GuideStroke="{DynamicResource Workspace.Border}" Focusable="False" />
+                                                          Stroke="{DynamicResource Workspace.Stats.Network}"
+                                                          GuideStroke="{DynamicResource Workspace.Stats.Guide}" Focusable="False" />
                                 <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
                                     <TextBlock x:Name="ThreadsAxisStart" Classes="workspace-meta tnum" />
                                     <TextBlock x:Name="ThreadsAxisEnd" Grid.Column="1" Classes="workspace-meta tnum" />
