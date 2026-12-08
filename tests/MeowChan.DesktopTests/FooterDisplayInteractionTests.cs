@@ -52,7 +52,7 @@ public sealed class FooterDisplayInteractionTests
         var expected = new FooterDisplayPreferences(IconsOnly: true, TitleBarDisk: false);
         Config loaded = Config.LoadConfig(profile.Path);
         Assert.Null(loaded.LoadWarning);
-        Assert.Equal(5, loaded.PreferenceDefaultsRevision);
+        Assert.Equal(Config.CurrentPreferenceDefaultsRevision, loaded.PreferenceDefaultsRevision);
         Assert.Equal(120, loaded.RecheckTimer);
         Assert.Equal(expected, FooterDisplayPreferences.FromConfig(loaded));
         Assert.Equal(json, File.ReadAllText(file));
@@ -79,7 +79,7 @@ public sealed class FooterDisplayInteractionTests
         }
         Assert.Equal(expected, FooterDisplayPreferences.FromConfig(Config.LoadConfig(profile.Path)));
         using JsonDocument saved = JsonDocument.Parse(File.ReadAllText(file));
-        Assert.Equal(5, saved.RootElement.GetProperty("PreferenceDefaultsRevision").GetInt32());
+        Assert.Equal(Config.CurrentPreferenceDefaultsRevision, saved.RootElement.GetProperty("PreferenceDefaultsRevision").GetInt32());
         foreach (string key in new[] { "ShowFooterNetwork", "ShowFooterDisk", "FooterIoMode", "ShowFooterStatus",
             "FooterStatisticsDetailed", "FooterStatusMinWidth" })
             Assert.False(saved.RootElement.TryGetProperty(key, out _), key);
@@ -114,8 +114,10 @@ public sealed class FooterDisplayInteractionTests
             ContextClick.MacOSForTests = previousMacOS;
             window.UseMacFooterContextClick = OperatingSystem.IsMacOS();
         }
+        int iconPlans = window.PageNavigationPlans;
         Choose(navigation, "footer.iconsOnly");
-        await BooruTestSupport.WaitAsync(() => session.Config.FooterIconsOnly, "icon-only navigation saved");
+        await BooruTestSupport.WaitAsync(() => session.Config.FooterIconsOnly && window.PageNavigationPlans > iconPlans,
+            "icon-only navigation saved");
         foreach (double width in new[] { 760d, 1400d })
         {
             BooruReviewTestPlatform.Resize(window, width);
@@ -124,22 +126,23 @@ public sealed class FooterDisplayInteractionTests
 
         OpenWithKey(window, navigation, Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
         AssertIconChoice(navigation, true);
+        int labelPlans = window.PageNavigationPlans;
         Choose(navigation, "footer.iconsOnly");
-        await BooruTestSupport.WaitAsync(() => !session.Config.FooterIconsOnly, "labelled navigation saved");
+        await BooruTestSupport.WaitAsync(() => !session.Config.FooterIconsOnly && window.PageNavigationPlans > labelPlans,
+            "labelled navigation saved");
 
         Button media = Find<Button>(window, "MediaNavigationButton");
-        Point mediaCenter = BoundsIn(media, window).Center;
-        Click(window, mediaCenter, MouseButton.Right);
+        ClickControl(window, media, MouseButton.Right);
         Assert.Null(navigation.ContextMenu);
         Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
         ContextMenu childMenu = new() { Items = { new MenuItem { Header = "Child action" } } };
         media.ContextMenu = childMenu;
-        Click(window, mediaCenter, MouseButton.Right);
+        ClickControl(window, media, MouseButton.Right);
         Assert.True(childMenu.IsOpen);
         Assert.Null(navigation.ContextMenu);
         childMenu.Close();
         media.ContextMenu = null;
-        Click(window, mediaCenter, MouseButton.Left);
+        ClickControl(window, media, MouseButton.Left);
         Assert.Equal(MainWindow.WorkspacePage.Media, window.SelectedPage);
 
         MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
@@ -339,7 +342,7 @@ public sealed class FooterDisplayInteractionTests
         Button downloads = Find<Button>(window, "TitleBarActiveDownloads");
         Button problems = Find<Button>(window, "TitleBarProblems");
         StackPanel monitor = Find<StackPanel>(window, "TitleBarMonitor");
-        Click(window, BoundsIn(downloads, window).Center, MouseButton.Right);
+        ClickControl(window, downloads, MouseButton.Right);
         Assert.True(monitor.ContextMenu?.IsOpen);
         MenuItem[] switches = monitor.ContextMenu!.Items.OfType<MenuItem>()
             .Where(item => item.ToggleType == MenuItemToggleType.CheckBox).ToArray();
@@ -348,6 +351,7 @@ public sealed class FooterDisplayInteractionTests
         Choose(monitor, "header.io.show.downloads");
         await BooruTestSupport.WaitAsync(() => !session.Config.ShowTitleBarDownloads && !downloads.IsVisible,
             "downloads hidden from the title bar menu");
+        ContextGestures.Settle(window);
         Assert.True(problems.IsEffectivelyVisible && Find<Button>(window, "TransferSpeed").IsEffectivelyVisible);
 
         Find<Button>(window, "SettingsNavigationButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -361,11 +365,12 @@ public sealed class FooterDisplayInteractionTests
         await BooruTestSupport.WaitAsync(() => !editor.IsBusy && downloads.IsVisible
             && !Find<Control>(window, "TransferSpeedGraph").IsVisible && !Find<Control>(window, "TransferDiskText").IsVisible,
             "title bar switches saved in Appearance");
+        ContextGestures.Settle(window);
         Assert.True(Find<Control>(window, "TransferSpeedText").IsEffectivelyVisible);
         Config persisted = Config.LoadConfig(session.ProfileDirectory);
         Assert.False(persisted.ShowTitleBarGraph || persisted.ShowTitleBarDisk);
         Assert.True(persisted.ShowTitleBarDownloads && persisted.ShowTitleBarNetwork && persisted.ShowTitleBarProblems);
-        Click(window, BoundsIn(problems, window).Center, MouseButton.Right);
+        ClickControl(window, problems, MouseButton.Right);
         Assert.True(monitor.ContextMenu?.IsOpen);
         Assert.Equal(new[] { false, true, false, true, true }, monitor.ContextMenu!.Items.OfType<MenuItem>()
             .Where(item => item.ToggleType == MenuItemToggleType.CheckBox).Select(item => item.IsChecked));
@@ -477,6 +482,18 @@ public sealed class FooterDisplayInteractionTests
         new(control.TranslatePoint(default, root)!.Value, control.Bounds.Size);
 
     private static T Find<T>(Control parent, string name) where T : Control => parent.FindControl<T>(name)!;
+
+    private static void ClickControl(Window window, Control target, MouseButton button, RawInputModifiers modifiers = RawInputModifiers.None)
+    {
+        ContextGestures.Settle(window);
+        Assert.True(target.IsEffectivelyVisible && target.Bounds.Width > 0 && target.Bounds.Height > 0,
+            $"Target {target.Name ?? target.GetType().Name} is not arranged and visible.");
+        Point center = BoundsIn(target, window).Center;
+        Visual hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(center));
+        Assert.True(ReferenceEquals(hit, target) || target.IsVisualAncestorOf(hit),
+            $"Hit test at {center} landed on {hit.Name ?? hit.GetType().Name} instead of {target.Name ?? target.GetType().Name}.");
+        Click(window, center, button, modifiers);
+    }
 
     private static void Click(TopLevel top, Point point, MouseButton button, RawInputModifiers modifiers = RawInputModifiers.None)
     {
