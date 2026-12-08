@@ -2024,7 +2024,6 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         Localize();
         ApplyFooterMode();
         UpdateSidebarDockTheme();
-        UpdateSidebarDockTheme();
         Refresh();
         if (!FocusOnAttach) return;
         var focus = TopLevel.GetTopLevel(this)?.FocusManager;
