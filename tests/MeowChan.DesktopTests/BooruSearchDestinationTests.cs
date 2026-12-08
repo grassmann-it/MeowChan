@@ -193,7 +193,8 @@ public sealed class BooruSearchDestinationTests
             Assert.True(label.IsEffectivelyVisible);
             Assert.Equal(name, label.Text);
             Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, label.TextTrimming);
-            Assert.True(label.MaxWidth < double.PositiveInfinity);
+            Assert.True(label.Bounds.Width > 0 && label.Bounds.Width < tab.Bounds.Width);
+            Assert.True(Assert.Single(label.TextLayout.TextLines).HasCollapsed);
             Assert.Equal("Danb: New search", AutomationProperties.GetName(otherTab));
 
             OpenRename();

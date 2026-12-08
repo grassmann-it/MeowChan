@@ -427,7 +427,24 @@ public sealed class BooruGalleryInlineTests
             await SearchAsync(harness, model, view);
             Assert.True(view.OpenGallery("101"));
             Window host = Assert.IsType<Window>(TopLevel.GetTopLevel(view));
-            await CheckTagsAsync(host, view.Gallery, () => view.Gallery.CurrentPostId);
+            host.PlatformImpl!.Activated?.Invoke();
+            view.RestoreMediaSidebar(true);
+            ContextGestures.Settle(host);
+            ScrollViewer sidebarTags = SidePanelDesignTests.ById<ScrollViewer>(view, "BooruMediaTags");
+            Button[] chips = sidebarTags.GetVisualDescendants().OfType<Button>()
+                .Where(chip => chip.Name?.StartsWith("BooruPanelTag:", StringComparison.Ordinal) == true).ToArray();
+            Assert.Equal(tags.Length, chips.Length);
+            Assert.True(sidebarTags.Extent.Height > sidebarTags.Viewport.Height);
+            Assert.True(chips[0].Focus(NavigationMethod.Tab));
+            double before = sidebarTags.Offset.Y;
+            for (int step = 0; step < chips.Length - 1 && sidebarTags.Offset.Y <= before; step++)
+            {
+                ContextGestures.KeyStroke(chips[step], Key.Tab, PhysicalKey.Tab);
+                Assert.Same(chips[step + 1], host.FocusManager!.GetFocusedElement());
+                Assert.Equal("101", view.Gallery.CurrentPostId);
+            }
+            Assert.True(sidebarTags.Offset.Y > before, "Tab navigation must scroll the tags into view.");
+            view.RestoreMediaSidebar(false);
 
             TextBox input = new() { Text = "Editable text" };
             view.Gallery.SetDock(BooruGalleryDock.Left, input);
@@ -771,8 +788,17 @@ public sealed class BooruGalleryInlineTests
             KeyPress(PhysicalKey.ArrowRight);
             Assert.Same(Tile("102"), window.FocusManager!.GetFocusedElement());
             KeyPress(PhysicalKey.Enter);
+            Assert.Equal("102", view.Gallery.CurrentPostId);
+            KeyPress(PhysicalKey.Escape);
+            Assert.Same(Tile("102"), window.FocusManager!.GetFocusedElement());
+
+            ContextMenu mediaMenu = BooruResultActionsTests.OpenContext(window, Tile("102"));
+            BooruResultActionsTests.Click(BooruResultActionsTests.Item(mediaMenu, BooruWorkbenchView.MenuShowInMedia));
+            await BooruTestSupport.WaitAsync(() => media.Count == 1, "the Media action for post 102");
             Assert.Equal("102", Assert.Single(media));
             Assert.Equal(BooruResultView.Grid, view.ResultView);
+            mediaMenu.Close();
+            ContextGestures.Settle(window);
 
             ContextMenu menu = BooruResultActionsTests.OpenContext(window, Tile("102"));
             BooruResultActionsTests.Click(Assert.Single(menu.Items.OfType<MenuItem>(),

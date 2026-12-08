@@ -128,7 +128,7 @@ internal sealed partial class BooruWorkbenchView
         _watcherHeader = MakeClosableHeader(_watchersTab, CloseWatchers, CloseWatchersName);
         _searchTabs.Changed += SyncSearchTabs;
         _tabs.SelectionChanged += OnTabsSelectionChanged;
-        _tabs.KeyDown += OnTabHeaderKeyDown;
+        _tabs.AddHandler(KeyDownEvent, OnTabHeaderKeyDown, RoutingStrategies.Tunnel);
         _tabs.AddHandler(PointerPressedEvent, OnTabPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         _tabs.AddHandler(PointerReleasedEvent, OnTabPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         SyncSearchTabs();

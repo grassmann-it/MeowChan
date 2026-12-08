@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Logging;
@@ -131,11 +132,16 @@ public sealed class BooruPageGeometryMatrixTests
                             Assert.True(previousBounds.Right <= bounds.Left + overlap + 0.5,
                                 $"{part}: {previousControl.Name} {previousBounds} ↔ {bounds}");
                         }
-                        if (control is NavStepper)
+                        if (control is NavStepper stepper)
                         {
-                            TextBlock value = Find<TextBlock>(control is ItemStepper ? "BooruItemStepperValue" : "BooruPageValue");
+                            TextBlock value = Find<TextBlock>(stepper is ItemStepper ? "BooruItemStepperValue" : "BooruPageValue");
                             Near(bounds.Center.Y, Bounds(value).Center.Y, 0.5, part);
                             CheckValue(value, part, findings);
+                            string description = Assert.IsType<string>(AutomationProperties.GetName(stepper));
+                            Assert.False(string.IsNullOrWhiteSpace(description), part);
+                            Control tooltipTarget = stepper is PageStepper pageStepper ? pageStepper.Number : value;
+                            Assert.Contains(description, Assert.IsType<string>(AutomationProperties.GetName(tooltipTarget)), StringComparison.Ordinal);
+                            Assert.Contains(description, Assert.IsType<string>(ToolTip.GetTip(tooltipTarget)), StringComparison.Ordinal);
                         }
                     }
                     if (previous is not null) Assert.Equal(previous, row);

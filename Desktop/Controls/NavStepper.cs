@@ -155,6 +155,8 @@ internal abstract class NavStepper : Border
     protected static TextBlock ValueText(string? name = null) => new()
     {
         Name = name, Classes = { "nav-stepper-value", "tnum" },
+        // Use the font's natural line height so the compact value has room for its full glyphs.
+        LineHeight = double.NaN,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
     };
 

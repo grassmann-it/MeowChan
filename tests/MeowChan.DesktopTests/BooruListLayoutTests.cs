@@ -403,7 +403,8 @@ public sealed class BooruListLayoutTests
         Border card = fixture.Card("102");
         CheckBox select = FindById<CheckBox>(card, "BooruSelect:102");
         Border mark = Find<Border>(card, "BooruListSelectionBar:102");
-        Image preview = Assert.Single(fixture.Frame("102").GetVisualDescendants().OfType<Image>(), image => image.Source is Bitmap);
+        BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(() => DecodedPreviews().Any(), "the displayed preview of post 102"));
+        Image preview = Assert.Single(DecodedPreviews());
         var bitmap = preview.Source;
         int previewRequests = fixture.Harness.Previews.Requests;
         Button selection = Find<Button>(fixture.Window, "BooruSelectionBar");
@@ -413,6 +414,9 @@ public sealed class BooruListLayoutTests
         fixture.Settle();
         Vector offset = scroll.Offset;
         Assert.True(offset.Y > 0);
+
+        IEnumerable<Image> DecodedPreviews() => fixture.Frame("102").GetVisualDescendants().OfType<Image>()
+            .Where(image => image.Source is Bitmap);
 
         for (int step = 0; step < 50; step++)
         {
@@ -625,9 +629,15 @@ public sealed class BooruListLayoutTests
         Near(8, withdrawn.Bounds.Height - withdrawn.BorderThickness.Bottom - notice.Bottom);
         Assert.True(local.Focus());
         Press(fixture.Window, PhysicalKey.Enter);
-        Assert.Equal("101", Assert.Single(fixture.ShownLocally));
+        fixture.Settle();
+        Assert.Equal(BooruResultView.Gallery, fixture.View.ResultView);
+        Assert.Equal("101", fixture.View.Gallery.CurrentPostId);
+        Press(fixture.Window, PhysicalKey.Escape);
+        fixture.Settle();
+        Assert.Same(fixture.Card("101"), fixture.Window.FocusManager!.GetFocusedElement());
+        showInMedia = FindById<Button>(fixture.Card("101"), BooruWorkbenchView.ShowInMediaPrefix + "101");
         BooruResultActionsTests.Click(showInMedia);
-        Assert.Equal(new[] { "101", "101" }, fixture.ShownLocally);
+        Assert.Equal("101", Assert.Single(fixture.ShownLocally));
 
         foreach (MediaTileSize size in Enum.GetValues<MediaTileSize>())
         {
