@@ -200,6 +200,7 @@ public sealed partial class MediaPage : UserControl
         _deferSetup = deferSetup;
         _deferSetupPending = deferSetup;
         _panelDeferOnColdStart = deferSetup;
+        if (deferSetup) _onPanelThumbnailAssigned = OnFirstPanelThumbnailAssigned;
         _lifetime = _lifetimeSource.Token;
         // Every key of the page runs in the "media" context, as the gallery's keys do in theirs: a default that a saved binding took away only elsewhere
         // (a partial yield) stays active here (EffectiveShortcutBindings.EnterKeyContext).
@@ -217,6 +218,7 @@ public sealed partial class MediaPage : UserControl
         // Search, order, view tools and the page menu share the one header row. Status details sit below it.
         _pageHeader.Children.Add(BuildToolbar()); _pageHeader.Children.Add(_headerBody);
         // Navigation feedback must survive an empty selection and the fully hidden empty-library header.
+        AutomationProperties.SetLiveSetting(_selectionNote, AutomationLiveSetting.Polite);
         _pageHeader.Children.Add(_selectionNote);
         _headerBody.Children.Add(_searchCarryOffer);
         // The filter fields open as an inline section under the status line that pushes the grid down (S1, MediaPage.FilterSurface.cs);
@@ -226,14 +228,17 @@ public sealed partial class MediaPage : UserControl
         _albumScope.HorizontalAlignment = HorizontalAlignment.Left;
         _albumScope.Click += (_, _) => ChangeAlbumScope(null);
         _headerBody.Children.Add(_albumScope);
-        _pageHeader.Children.Add(_dropDestinations);
         _headerBody.Children.Add(BuildFilterChipRow()); _headerBody.Children.Add(_filterError); _headerBody.Children.Add(_filterRetry); _headerBody.Children.Add(BuildQueryHint()); _headerBody.Children.Add(BuildStatusRow(_status));
-        _headerBody.Children.Add(BuildManagedMatchesLink());
+        if (!deferSetup) _headerBody.Children.Add(BuildManagedMatchesLink());
         _headerBody.Children.Add(filterSurface);
-        _headerBody.Children.Add(BuildExportAllAsk());
-        StackPanel selectionBar = BuildSelectionBar();
-        TrackHeaderGroupVisibility(selectionBar);
-        _headerBody.Children.Add(selectionBar);
+        _exportAll.Click += async (_, _) => await ExportAllAsync();
+        AddHandler(KeyDownEvent, OnPageEscape, RoutingStrategies.Bubble);
+        if (!deferSetup)
+        {
+            EnsureExportAllAsk();
+            EnsureSelectionBar();
+            MountDropDestinations();
+        }
         _pageHeader.Children.Add(BuildMediaStampFeedback());
         _grid.ItemsPanel = new FuncTemplate<Panel?>(() => new MediaTilePanel
         {
@@ -243,16 +248,22 @@ public sealed partial class MediaPage : UserControl
             CacheLength = .125, NavigateAcrossRowEdges = true,
             StageInitialMediaViewport = ArchiveIndex != null
         });
-        _grid.ItemTemplate = new FuncDataTemplate<MediaLibraryTileRow>((_, _) => new MediaLibraryTileView(_tileAppearance, stretchToCell: true)
+        _grid.ItemTemplate = new FuncDataTemplate<MediaLibraryTileRow>((_, _) =>
         {
-            ThumbnailLoader = LoadThumbnailAsync,
-            ThumbnailCached = tile => tile.Occurrences.Any(IsProviderThumbnail) ? null : MediaTileThumbnails.TryGetCached(tile),
-            ThumbnailAllowed = AllowsThumbnail,
-            ThumbnailTreatment = BooruPreviewTreatmentForTile, HoverPreview = _tileHoverPreview, ThumbnailRelease = MediaTileThumbnails.Release,
-            ThumbnailHandover = TakeHandedOverThumbnail, ThreadFilter = FilterToThread, TagFilter = FilterToTag, TagExclude = ExcludeTag,
-            ShowOccurrences = ShowOccurrences, FavoriteToggle = ToggleTileFavoriteAsync, CanToggleFavorite = () => ExecuteMediaMenuActionAsync != null,
-            InTagQueue = IsInTagQueue, EditTags = EditTagsOfTile,
-            OpenTagging = () => OpenTaggingPage?.Invoke(), CanOpenTagging = () => OpenTaggingPage != null
+            MediaLibraryTileView tile = new(_tileAppearance, stretchToCell: true)
+            {
+                ThumbnailLoader = LoadThumbnailAsync,
+                ThumbnailCached = item => item.Occurrences.Any(IsProviderThumbnail) ? null : MediaTileThumbnails.TryGetCached(item),
+                ThumbnailAllowed = AllowsThumbnail,
+                ThumbnailTreatment = BooruPreviewTreatmentForTile, HoverPreview = _tileHoverPreview, ThumbnailRelease = MediaTileThumbnails.Release,
+                ThumbnailHandover = TakeHandedOverThumbnail, ThreadFilter = FilterToThread, TagFilter = FilterToTag, TagExclude = ExcludeTag,
+                ShowOccurrences = ShowOccurrences, FavoriteToggle = ToggleTileFavoriteAsync, CanToggleFavorite = () => ExecuteMediaMenuActionAsync != null,
+                InTagQueue = IsInTagQueue, EditTags = EditTagsOfTile,
+                OpenTagging = () => OpenTaggingPage?.Invoke(), CanOpenTagging = () => OpenTaggingPage != null
+            };
+            if (tile.Content is MediaTileView content)
+                content.ThumbnailAssigned = _onPanelThumbnailAssigned;
+            return tile;
         });
         RecycledListContent.Install(_grid, content =>
         {
@@ -288,7 +299,7 @@ public sealed partial class MediaPage : UserControl
         ActualThemeVariantChanged += (_, _) => ApplyBodyDensity();
         // The header belongs to the grid/filter column, not above the media sidebar.
         // Both sidebar and divider span the page host independently of that column's chrome.
-        _contentGrid!.Children.Add(_pageHeader);
+        if (!deferSetup) _contentGrid!.Children.Add(_pageHeader);
         Content = bodyRow;
         if (!deferSetup) InstallLayout(); // MP5: finds the rows the layout shows or hides
 
@@ -302,6 +313,8 @@ public sealed partial class MediaPage : UserControl
         _linkFolder.Click += (_, _) => { if (!_lifetime.IsCancellationRequested) LinkFolderRequested?.Invoke(); };
         InstallTileEnter(); // Enter on a focused tile (MediaPage.TileEnter.cs); registered first, so it runs after the other tunnel handlers
         InstallTileInteraction(); // double click on a tile, Ctrl+wheel and Ctrl+Plus/Minus for the tile size (MediaPage.Interaction.cs)
+        if (deferSetup)
+            _grid.AddHandler(PointerPressedEvent, OnDeferredPanelTilePress, RoutingStrategies.Bubble, handledEventsToo: true);
         _grid.KeyDown += OnGridKeyDown;
         _grid.AddHandler(KeyDownEvent, OnGridPageShortcut, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnPageRateAndTagKey, RoutingStrategies.Tunnel);
@@ -326,15 +339,46 @@ public sealed partial class MediaPage : UserControl
         if (!deferSetup) Localize();
     }
 
+    private void EnsureSelectionBar()
+    {
+        if (_selectionBar != null) return;
+        using var phase = PerformanceDiagnostics.Measure("media.header.selection.mount");
+        StackPanel selectionBar = BuildSelectionBar();
+        _selectionBar = selectionBar;
+        TrackHeaderGroupVisibility(selectionBar);
+        _headerBody.Children.Add(selectionBar);
+        if (_deferSetup && !_deferSetupPending) LocalizeSelectionActions();
+    }
+
     /// <summary>Finishes deferred shell setup in one layout + localize + work-view pass after host preferences are wired.</summary>
-    internal void CompleteInitialSetup()
+    internal void CompleteInitialSetup(ContentControl? host = null)
     {
         if (!_deferSetupPending || _lifetime.IsCancellationRequested) return;
-        using var setupPhase = PerformanceDiagnostics.Measure("media.page.setup");
-        _deferSetupPending = false;
-        _workViewRegistered = true;
-        InstallLayout();
-        Localize();
+        using (PerformanceDiagnostics.Measure("media.page.setup"))
+        {
+            _deferSetupPending = false;
+            _workViewRegistered = true;
+            InstallLayout();
+            Localize();
+        }
+        if (host == null) MountPageSections();
+        else AttachToHost(host);
+    }
+
+    private void AttachToHost(ContentControl host)
+    {
+        using var attach = PerformanceDiagnostics.Measure("media.host.attach");
+        using (PerformanceDiagnostics.Measure("media.host.attach.rest"))
+            host.Content = this;
+        MountPageSections();
+    }
+
+    private void MountPageSections()
+    {
+        using (PerformanceDiagnostics.Measure("media.host.attach.grid"))
+            _contentGrid!.Children.Insert(0, _bodySurface!);
+        using (PerformanceDiagnostics.Measure("media.host.attach.header"))
+            _contentGrid!.Children.Add(_pageHeader);
     }
 
     internal bool IsAvailable
@@ -361,6 +405,7 @@ public sealed partial class MediaPage : UserControl
     /// </summary>
     internal Task ActivateAsync(bool rebuild = false)
     {
+        using var phase = PerformanceDiagnostics.Measure("media.page.activate");
         bool restoreFilterOptions = _filterOptionsHidden;
         _filterOptionsHidden = false;
         if (restoreFilterOptions) TilePanel()?.ResumeInitialMediaViewport();
@@ -390,6 +435,7 @@ public sealed partial class MediaPage : UserControl
     internal void ArchiveIndexChanged(MediaLibrarySnapshot? snapshot, bool visible)
     {
         if (_lifetime.IsCancellationRequested) return;
+        using var phase = PerformanceDiagnostics.Measure("media.page.dataCallback.archiveIndex");
         _cacheWrite = ArchiveIndex?.CacheWrite;
         if (snapshot == null)
         {
@@ -408,6 +454,7 @@ public sealed partial class MediaPage : UserControl
 
     internal void ShowEarlyArchiveTiles(MediaLibrarySnapshot first, bool fromCache = false)
     {
+        using var phase = PerformanceDiagnostics.Measure("media.page.dataCallback.firstTiles");
         if (_building == null || _snapshot != null || _lifetime.IsCancellationRequested) return;
         SetSnapshot(first, providerEntries: 0);
         _archiveCachePreview = fromCache;
@@ -489,12 +536,15 @@ public sealed partial class MediaPage : UserControl
                     MediaLibrarySnapshot display = _manifests.ForCachedDisplay(loaded);
                     return (display, CountProviderEntries(display));
                 }, building.Token);
-                if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
                 bool canValidateInBackground = (refresh || archive != null) && visible.Complete;
                 bool replacesPreview = _archiveCachePreview;
-                SetSnapshot(visible, providerEntries);
-                _validatingIndex = canValidateInBackground && !replacesPreview;
-                Present(keepView: true, background: archive != null);
+                using (PerformanceDiagnostics.Measure("media.page.dataCallback.cached"))
+                {
+                    if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
+                    SetSnapshot(visible, providerEntries);
+                    _validatingIndex = canValidateInBackground && !replacesPreview;
+                    Present(keepView: true, background: archive != null);
+                }
                 if (replacesPreview)
                 {
                     await PresentTask.WaitAsync(building.Token);
@@ -544,15 +594,18 @@ public sealed partial class MediaPage : UserControl
                 (built, changed, providers) = (MediaLibrarySnapshot.Empty, !ReferenceEquals(displayed, MediaLibrarySnapshot.Empty), 0);
             }
             bool managedChanged = await managed;
-            if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
-            _progress = null;
-            if (archive != null)
+            using (PerformanceDiagnostics.Measure("media.page.dataCallback.publish"))
             {
-                _archiveIndexShown = usedArchive == null ? null : new(usedArchive);
-                _cacheWrite = archive.CacheWrite;
+                if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
+                _progress = null;
+                if (archive != null)
+                {
+                    _archiveIndexShown = usedArchive == null ? null : new(usedArchive);
+                    _cacheWrite = archive.CacheWrite;
+                }
+                if (changed) SetSnapshot(built, providers);
+                if (changed || managedChanged) Present(keepView: true, background: archive != null);
             }
-            if (changed) SetSnapshot(built, providers);
-            if (changed || managedChanged) Present(keepView: true, background: archive != null);
             if (_cacheFile is { } file)
             {
                 long limit = CacheLimitBytes?.Invoke() ?? MediaLibraryIndexCache.DefaultLimitBytes;
@@ -570,13 +623,6 @@ public sealed partial class MediaPage : UserControl
             if (_snapshot is { } current && (changed || _audioScan == null)) StartAudioProbe(current);
             Task userData = _userDataTask;
             if (!userData.IsCompleted) await userData.WaitAsync(building.Token);
-            if (_deferSetup && !_filterFieldsBuilt && _snapshot is { Complete: true } && ReferenceEquals(_building, building) && !building.IsCancellationRequested)
-            {
-                Task pendingPresent = PresentTask;
-                if (!pendingPresent.IsCompleted) await pendingPresent.WaitAsync(building.Token);
-                if (ReferenceEquals(_building, building) && !building.IsCancellationRequested && !_filterFieldsBuilt)
-                    await Dispatcher.UIThread.InvokeAsync(() => { EnsureFilterFieldsBuilt(); }, DispatcherPriority.Background, building.Token);
-            }
         }
         catch (OperationCanceledException) when (building.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
@@ -605,6 +651,7 @@ public sealed partial class MediaPage : UserControl
         {
             Task presentation = await Dispatcher.UIThread.InvokeAsync<Task>(() =>
             {
+                using var callback = PerformanceDiagnostics.Measure("media.page.dataCallback.firstTiles");
                 if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return Task.CompletedTask;
                 SetSnapshot(first, providerEntries: 0);
                 Present(keepView: true, background: false);
@@ -2308,6 +2355,7 @@ public sealed partial class MediaPage : UserControl
     internal void EndLifetime()
     {
         if (_lifetime.IsCancellationRequested) return;
+        EndFilterOpenMeasurement();
         _tileHoverPreview.Configure(false);
         if (_firstLayoutArmed)
         {
@@ -2335,6 +2383,7 @@ public sealed partial class MediaPage : UserControl
         _selectionTableDialog?.Close();
         _panelFollowTimer?.Stop();
         _panelAnnounceTimer?.Stop();
+        StopPanelThumbnailWait();
         _panelAutoplay?.Stop();
         CancelPanelLoad();
         _ = ReleasePanelVideosForShutdown();

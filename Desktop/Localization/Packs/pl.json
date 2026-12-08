@@ -7280,6 +7280,8 @@
     "settings.limits.mediaPanelWidth.hint": "Szerokość panelu bocznego mediów obok siatki na stronie Media. Można ją zmienić także przeciągając krawędź panelu.",
     "settings.limits.mediaPanelMinimumPageWidth": "Ukryj panel boczny mediów poniżej tej szerokości strony (DIP)",
     "settings.limits.mediaPanelMinimumPageWidth.hint": "Węższa strona Media pokazuje tylko siatkę; panel wraca, gdy strona znów jest wystarczająco szeroka. Twój wybór w menu Układ zostaje zachowany.",
+    "settings.limits.mediaPanelThumbnailWait": "Panel boczny multimediów: oczekiwanie na pierwszą miniaturę (ms)",
+    "settings.limits.mediaPanelThumbnailWaitHint": "Maksymalny czas oczekiwania przy otwieraniu multimediów. Wartość 0 wyłącza oczekiwanie. Domyślnie {0} ms, zakres {1}–{2} ms.",
     "media.layout.panel.collapsed": "Ukryty, dopóki strona jest węższa niż {0} DIP. Twój wybór zostaje zachowany.",
     "command.thread.show-in-media": "Pokaż w Mediach",
     "command.thread.tag-media": "Oznacz wszystkie multimedia tagami…",

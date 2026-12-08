@@ -183,7 +183,12 @@ public sealed partial class MediaPage
         };
         _filters.IsCheckedChanged += (_, _) =>
         {
-            if (_filters.IsChecked == true) EnsureFilterFieldsBuilt();
+            if (_filters.IsChecked == true)
+            {
+                BeginFilterOpenMeasurement();
+                EnsureFilterFieldsBuilt();
+            }
+            else EndFilterOpenMeasurement();
         };
         if (!_deferSetup) return EnsureFilterFieldsBuilt();
         return _filterFieldsSlot;
@@ -260,6 +265,11 @@ public sealed partial class MediaPage
         if (_deferSetup)
         {
             _filterFieldsSlot.Child = row;
+            if (_filterSurface is { Child: null } surface)
+            {
+                MountFilterSurfaceContent(surface, _filterFieldsSlot);
+                LocalizeFilterSurfaceContent();
+            }
             if (Bounds.Height > 0) ApplyFilterSurfaceHeight(Bounds.Height);
             if (_filterFieldsLocalized) LocalizeFilterFields();
             if (_filterFieldsSyncPending)

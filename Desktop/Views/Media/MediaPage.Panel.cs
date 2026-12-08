@@ -40,6 +40,9 @@ public sealed partial class MediaPage
     private readonly ReaderInlineVideoController _panelVideoController = new();
     private bool _panelShown, _panelCollapsed;
     private bool _panelDeferOnColdStart, _panelMountDeferred, _panelMountPosted;
+    private bool _panelThumbnailWaitFinished;
+    private Action? _onPanelThumbnailAssigned;
+    private DispatcherTimer? _panelThumbnailDeadline;
     private bool _panelRestorePending, _panelRestorePosted, _panelResumeBooruPreviews;
     private MediaLibraryTileRow? _panelRow, _panelWanted;
     private MediaLibraryTileRow? _pendingPanelSelection;
@@ -77,6 +80,7 @@ public sealed partial class MediaPage
     internal GridSplitter PanelHandle => _panelHandle;
     /// <summary>The page width below which the panel hides (the setting); the shell binds it. Null: the default.</summary>
     internal Func<int>? PanelMinimumPageWidthSource { get; set; }
+    internal Func<int>? PanelThumbnailWaitMsSource { get; set; }
 
     internal int PanelMinimumPageWidth => Math.Clamp(PanelMinimumPageWidthSource?.Invoke() ?? MeowChan.Config.MediaPanelMinimumPageWidthDefault,
         MeowChan.Config.MediaPanelMinimumPageWidthMinimum, MeowChan.Config.MediaPanelMinimumPageWidthMaximum);
@@ -128,17 +132,58 @@ public sealed partial class MediaPage
     private void ScheduleDeferredPanelMount()
     {
         if (_panelMountPosted || _lifetime.IsCancellationRequested) return;
-        _panelMountPosted = true;
-        Dispatcher.UIThread.Post(() =>
+        int waitMs = Math.Clamp(PanelThumbnailWaitMsSource?.Invoke() ?? Config.MediaPanelThumbnailWaitMsDefault,
+            Config.MediaPanelThumbnailWaitMsMinimum, Config.MediaPanelThumbnailWaitMsMaximum);
+        if (!_panelThumbnailWaitFinished && waitMs > 0)
         {
-            _panelMountPosted = false;
-            if (_panelMountDeferred && _panelShown && _panel == null && !_lifetime.IsCancellationRequested)
-                MountDeferredPanel();
-        }, DispatcherPriority.Background);
+            _panelThumbnailDeadline ??= DispatcherTimer.RunOnce(OnPanelThumbnailDeadline, TimeSpan.FromMilliseconds(waitMs),
+                DispatcherPriority.Background);
+            return;
+        }
+        _panelMountPosted = true;
+        Dispatcher.UIThread.Post(FlushDeferredPanelMount, DispatcherPriority.Background);
+    }
+
+    private void OnFirstPanelThumbnailAssigned()
+    {
+        if (_onPanelThumbnailAssigned == null || _lifetime.IsCancellationRequested) return;
+        _onPanelThumbnailAssigned = null;
+        using var phase = PerformanceDiagnostics.Measure("media.panel.firstThumbnailAssigned");
+        StopPanelThumbnailWait();
+        if (_panelMountDeferred) ScheduleDeferredPanelMount();
+    }
+
+    private void OnPanelThumbnailDeadline()
+    {
+        StopPanelThumbnailWait();
+        FlushDeferredPanelMount();
+    }
+
+    private void FlushDeferredPanelMount()
+    {
+        _panelMountPosted = false;
+        if (_panelMountDeferred && _panelShown && _panel == null && !_lifetime.IsCancellationRequested)
+            MountDeferredPanel();
+    }
+
+    private void StopPanelThumbnailWait()
+    {
+        if (_panelThumbnailWaitFinished) return;
+        _panelThumbnailWaitFinished = true;
+        _panelThumbnailDeadline?.Stop();
+        _panelThumbnailDeadline = null;
+    }
+
+    private void OnDeferredPanelTilePress(object? sender, PointerPressedEventArgs e)
+    {
+        if (_panelMountDeferred && e.GetCurrentPoint(_grid).Properties.IsLeftButtonPressed && RowAt(e.Source) != null)
+            MountDeferredPanel();
     }
 
     private void MountDeferredPanel()
     {
+        using var phase = PerformanceDiagnostics.Measure("media.panel.mountDeferred");
+        StopPanelThumbnailWait();
         _panelMountDeferred = false;
         _panelDeferOnColdStart = false;
         if (_lifetime.IsCancellationRequested || !_panelShown || _panel != null) return;

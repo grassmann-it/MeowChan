@@ -181,7 +181,8 @@ public sealed partial class MediaPage
         Grid content = _contentGrid = new() { Name = "MediaContentRow", RowDefinitions = new RowDefinitions("Auto,*"), ColumnDefinitions = new ColumnDefinitions("*,0,0") };
         Avalonia.Controls.Grid.SetRow(surface, 1);
         Avalonia.Controls.Grid.SetRowSpan(_panelHandle, 2);
-        content.Children.Add(surface); content.Children.Add(_panelHandle);
+        if (!_deferSetup) content.Children.Add(surface);
+        content.Children.Add(_panelHandle);
         Grid row = new() { Name = "MediaBodyRow", ColumnDefinitions = new ColumnDefinitions("0,0,*") };
         row.Children.Add(tagList); row.Children.Add(_tagHandle); row.Children.Add(content);
         _bodyRow = row;
@@ -361,6 +362,7 @@ public sealed partial class MediaPage
             && (_panelDeferOnColdStart || _snapshot is { Complete: false });
         if (panelShown && !deferPanel)
         {
+            if (wasDeferredMount) StopPanelThumbnailWait();
             _panelMountDeferred = false;
             _panelDeferOnColdStart = false;
             ReaderMediaSidebar created = EnsurePanel();

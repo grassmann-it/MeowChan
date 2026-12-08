@@ -7094,6 +7094,8 @@
     "settings.limits.mediaPanelWidth.hint": "媒体页面中网格旁媒体侧栏的宽度。也可以拖动侧栏边缘来调整。",
     "settings.limits.mediaPanelMinimumPageWidth": "页面宽度小于此值时隐藏媒体侧栏（DIP）",
     "settings.limits.mediaPanelMinimumPageWidth.hint": "媒体页面较窄时只显示网格；页面宽度再次足够时侧栏会恢复。你在“布局”菜单中的选择会保留。",
+    "settings.limits.mediaPanelThumbnailWait": "媒体侧栏：等待首张缩略图的时间（毫秒）",
+    "settings.limits.mediaPanelThumbnailWaitHint": "打开媒体页面时的最长等待时间。设为 0 可关闭等待。默认值为 {0} 毫秒，范围为 {1} 至 {2} 毫秒。",
     "media.layout.panel.collapsed": "页面宽度小于 {0} DIP 时隐藏。你的选择会保留。",
     "command.thread.show-in-media": "在媒体中显示",
     "command.thread.tag-media": "为所有媒体添加标签…",

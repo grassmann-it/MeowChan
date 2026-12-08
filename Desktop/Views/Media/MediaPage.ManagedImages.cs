@@ -101,6 +101,8 @@ public sealed partial class MediaPage
             && _managedMatchingIds is { Count: > 0 };
         _managedMatches.IsEnabled = _available;
         if (!_managedMatches.IsVisible) return;
+        if (_managedMatches.Parent == null)
+            _headerBody.Children.Insert(_headerBody.Children.IndexOf(_filterRetry) + 1, BuildManagedMatchesLink());
         string label = Texts.T("media.filter.sourceKind.count", Texts.T("media.managed.open"), _managedMatchingIds!.Count);
         _managedMatches.Content = label;
         AutomationProperties.SetName(_managedMatches, label);

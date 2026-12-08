@@ -7212,6 +7212,8 @@
     "settings.limits.mediaPanelWidth.hint": "Ancho de la barra lateral de medios junto a la cuadrícula de la página Medios. También se cambia arrastrando el borde de la barra lateral.",
     "settings.limits.mediaPanelMinimumPageWidth": "Ocultar la barra lateral de medios por debajo de este ancho de página (DIP)",
     "settings.limits.mediaPanelMinimumPageWidth.hint": "Una página Medios más estrecha muestra solo la cuadrícula; la barra lateral vuelve en cuanto la página vuelve a ser lo bastante ancha. Su elección en el menú Diseño se conserva.",
+    "settings.limits.mediaPanelThumbnailWait": "Panel multimedia: espera de la primera miniatura (ms)",
+    "settings.limits.mediaPanelThumbnailWaitHint": "Espera máxima al abrir Multimedia. El valor 0 desactiva la espera. Valor predeterminado: {0} ms. Intervalo: {1}–{2} ms.",
     "media.layout.panel.collapsed": "Oculto mientras la página sea más estrecha que {0} DIP. Su elección se conserva.",
     "command.thread.show-in-media": "Mostrar en Medios",
     "command.thread.tag-media": "Etiquetar todos los archivos multimedia…",

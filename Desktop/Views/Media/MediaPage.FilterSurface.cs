@@ -8,6 +8,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Diagnostics;
 
 namespace MeowChan;
 
@@ -30,11 +31,30 @@ public sealed partial class MediaPage
     private readonly Button _filterSurfaceClose = new() { Name = "MediaFilterSurfaceClose" };
     private Border? _filterSurface;
     private FilterSurfaceController? _filterSurfaceController;
+    private PerformanceDiagnostics.Measurement _firstFilterOpen;
+    private bool _measuringFirstFilterOpen, _firstFilterOpenMeasured;
 
     internal bool IsFilterSurfaceOpen => _filters.IsChecked == true;
 
     /// <summary>The inline section in the header; its visibility follows the toggle. Holds the unchanged filter row.</summary>
     private Border BuildFilterSurface(Control fields)
+    {
+        Border surface = new()
+        {
+            Name = "MediaFilterSurface",
+            Padding = new Thickness(WorkspaceMetrics.Space12),
+            Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, WorkspaceMetrics.Space4),
+            IsVisible = false, Classes = { "workspace-section" }
+        };
+        KeyboardNavigation.SetTabNavigation(surface, KeyboardNavigationMode.Cycle);
+        surface.GotFocus += (_, _) => MeasureVisibleFilterSurface(surface);
+        surface.LayoutUpdated += (_, _) => MeasureVisibleFilterSurface(surface);
+        _filterSurfaceController = new FilterSurfaceController(this, _filters, surface, () => _lifetime.IsCancellationRequested, drivesVisibility: true, overlay: false);
+        if (!_deferSetup) MountFilterSurfaceContent(surface, fields);
+        return _filterSurface = surface;
+    }
+
+    private void MountFilterSurfaceContent(Border surface, Control fields)
     {
         ScrollViewer.SetHorizontalScrollBarVisibility(_filterScroll, ScrollBarVisibility.Disabled);
         StackPanel body = new() { Spacing = WorkspaceMetrics.Space8, Children = { fields, _savedFilters } };
@@ -55,16 +75,30 @@ public sealed partial class MediaPage
         };
         _filterSurfaceClose.Click += (_, _) => CloseFilterSurface(restoreFocus: true);
         Avalonia.Controls.Grid.SetRow(_filterScroll, 1);
-        Border surface = new()
-        {
-            Name = "MediaFilterSurface", Child = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { header, _filterScroll } },
-            Padding = new Thickness(WorkspaceMetrics.Space12),
-            Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, WorkspaceMetrics.Space4),
-            IsVisible = false, Classes = { "workspace-section" }
-        };
-        KeyboardNavigation.SetTabNavigation(surface, KeyboardNavigationMode.Cycle);
-        _filterSurfaceController = new FilterSurfaceController(this, _filters, surface, () => _lifetime.IsCancellationRequested, drivesVisibility: true, overlay: false);
-        return _filterSurface = surface;
+        surface.Child = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { header, _filterScroll } };
+    }
+
+    private void BeginFilterOpenMeasurement()
+    {
+        if (!PerformanceDiagnostics.Enabled || _firstFilterOpenMeasured || _measuringFirstFilterOpen) return;
+        _firstFilterOpen = PerformanceDiagnostics.Measure("media.filter.firstOpen");
+        _measuringFirstFilterOpen = true;
+    }
+
+    private void MeasureVisibleFilterSurface(Border surface)
+    {
+        if (!_measuringFirstFilterOpen || !IsFilterSurfaceOpen || !surface.IsEffectivelyVisible
+            || surface.Bounds is not { Width: > 0, Height: > 0 } || !FocusWithin(surface)) return;
+        _firstFilterOpenMeasured = true;
+        EndFilterOpenMeasurement();
+        PerformanceDiagnostics.Record("media.filter.firstOpen", "visible-focused");
+    }
+
+    private void EndFilterOpenMeasurement()
+    {
+        if (!_measuringFirstFilterOpen) return;
+        _measuringFirstFilterOpen = false;
+        _firstFilterOpen.Dispose();
     }
 
     /// <summary>The most the section may take now (tests and smokes).</summary>
@@ -89,6 +123,7 @@ public sealed partial class MediaPage
     private void UpdateFilterToggle()
     {
         int count = ActiveFilterCount;
+        if (count > 0) EnsureFilterFieldsBuilt();
         string label = Texts.T("media.filters");
         _filters.Show(label, count, count > 0 ? Texts.Count("media.filters.countName", count) : label);
         _filterSurfaceReset.IsVisible = count > 0;
@@ -96,14 +131,19 @@ public sealed partial class MediaPage
 
     private void LocalizeFilterSurface()
     {
-        _savedFilters.Content = Texts.T("media.savedFilters.title");
         AutomationProperties.SetName(_filterSurface!, Texts.T("media.filters"));
+        if (_filterSurface!.Child != null) LocalizeFilterSurfaceContent();
+        UpdateFilterToggle();
+    }
+
+    private void LocalizeFilterSurfaceContent()
+    {
+        _savedFilters.Content = Texts.T("media.savedFilters.title");
         _filterSurfaceTitle.Text = Texts.T("media.filters");
         _filterSurfaceReset.Content = Texts.T("media.filter.resetAll");
         CommandBindings.EnsureIconBeforeText(_filterSurfaceReset, CommandCatalog.Get("media.filter.reset-all").Icon);
         ToolTip.SetTip(_filterSurfaceReset, Texts.T("media.filter.resetAllHint"));
         AutomationProperties.SetName(_filterSurfaceReset, Texts.T("media.filter.resetAllHint"));
         OverlayFrame.MakeClose(_filterSurfaceClose, Texts.T("action.close"));
-        UpdateFilterToggle();
     }
 }
