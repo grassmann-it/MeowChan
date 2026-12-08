@@ -11,6 +11,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
@@ -325,12 +326,20 @@ public sealed class MediaDialogsUx14Tests : IDisposable
             fixture.Grid.SelectedIndex = 0;
             Dispatcher.UIThread.RunJobs();
 
-            foreach (string disabledName in new[] { "MediaSelectionTag", "MediaSelectionExport", "MediaSelectionQueue" })
+            Assert.Single(page.SelectedTiles);
+            string unavailable = Texts.T("media.selection.reason.unavailable");
+            (string Name, string? Command)[] disabled =
+                [("MediaSelectionTag", "media.tags.edit"), ("MediaSelectionExport", null), ("MediaSelectionQueue", "media.queue.add")];
+            foreach (var (name, command) in disabled)
             {
-                Button button = page.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == disabledName);
+                Button button = page.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == name);
                 Assert.False(button.IsEnabled);
                 Assert.True(ToolTip.GetShowOnDisabled(button));
-                Assert.Equal(Texts.T("media.selection.reason.unavailable"), ToolTip.GetTip(button));
+                string? shortcut = command is null ? null : CommandCatalog.ShortcutTooltipDisplay(command, "media");
+                string tip = shortcut is null ? unavailable : unavailable + " · " + shortcut;
+                Assert.Equal(unavailable, button.Tag);
+                Assert.Equal(tip, ToolTip.GetTip(button));
+                Assert.Equal(tip, AutomationProperties.GetHelpText(button));
             }
             foreach (string name in new[] { "MediaSelectionGallery", "MediaSelectionContactSheet", "MediaSelectionCopyTable" })
             {

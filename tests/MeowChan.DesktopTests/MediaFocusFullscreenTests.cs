@@ -142,8 +142,10 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         Assert.Contains("AutomationProperties.SetName(_sort, Texts.T(\"media.sort.by\"));", sorting);
         Assert.DoesNotContain("MediaSortLabel", sorting + toolbar + page);
         // The prefix goes with the Compact stage (N6) and whenever the row has no room for it; it is muted and not read twice by a screen reader.
-        Assert.Contains("if (!Fits()) ApplySortPrefix(false);", toolbar);
-        Assert.Contains("ApplySortPrefix(MediaToolbarLayout.ShowsSortLabel(_toolbarLevel));", toolbar);
+        Assert.Contains("if (!Fits()) ApplySortPrefix(false, _toolbarLevel);", toolbar);
+        Assert.Contains("ApplySortPrefix(MediaToolbarLayout.ShowsSortLabel(_toolbarLevel), _toolbarLevel);", toolbar);
+        Assert.Contains("_sort.ShowsPrefix = show;", toolbar);
+        Assert.Contains("PrefixedComboBox.MinWidthFor(MediaToolbarLayout.SortMin(level), show, _sort.PrefixRoom)", toolbar);
         Assert.Contains("new DynamicResourceExtension(\"Workspace.Muted\")", box);
         Assert.Contains("AutomationProperties.SetAccessibilityView(_prefix, AccessibilityView.Raw);", box);
         Assert.Contains("SelectionBoxItemTemplate = new FuncDataTemplate<object?>", box); // the closed box only; the list shows the values
