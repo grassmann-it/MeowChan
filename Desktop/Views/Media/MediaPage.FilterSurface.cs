@@ -8,6 +8,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Diagnostics;
 
 namespace MeowChan;
 
@@ -30,6 +31,8 @@ public sealed partial class MediaPage
     private readonly Button _filterSurfaceClose = new() { Name = "MediaFilterSurfaceClose" };
     private Border? _filterSurface;
     private FilterSurfaceController? _filterSurfaceController;
+    private PerformanceDiagnostics.Measurement _firstFilterOpen;
+    private bool _measuringFirstFilterOpen, _firstFilterOpenMeasured;
 
     internal bool IsFilterSurfaceOpen => _filters.IsChecked == true;
 
@@ -63,8 +66,33 @@ public sealed partial class MediaPage
             IsVisible = false, Classes = { "workspace-section" }
         };
         KeyboardNavigation.SetTabNavigation(surface, KeyboardNavigationMode.Cycle);
+        surface.GotFocus += (_, _) => MeasureVisibleFilterSurface(surface);
+        surface.LayoutUpdated += (_, _) => MeasureVisibleFilterSurface(surface);
         _filterSurfaceController = new FilterSurfaceController(this, _filters, surface, () => _lifetime.IsCancellationRequested, drivesVisibility: true, overlay: false);
         return _filterSurface = surface;
+    }
+
+    private void BeginFilterOpenMeasurement()
+    {
+        if (!PerformanceDiagnostics.Enabled || _firstFilterOpenMeasured || _measuringFirstFilterOpen) return;
+        _firstFilterOpen = PerformanceDiagnostics.Measure("media.filter.firstOpen");
+        _measuringFirstFilterOpen = true;
+    }
+
+    private void MeasureVisibleFilterSurface(Border surface)
+    {
+        if (!_measuringFirstFilterOpen || !IsFilterSurfaceOpen || !surface.IsEffectivelyVisible
+            || surface.Bounds is not { Width: > 0, Height: > 0 } || !FocusWithin(surface)) return;
+        _firstFilterOpenMeasured = true;
+        EndFilterOpenMeasurement();
+        PerformanceDiagnostics.Record("media.filter.firstOpen", "visible-focused");
+    }
+
+    private void EndFilterOpenMeasurement()
+    {
+        if (!_measuringFirstFilterOpen) return;
+        _measuringFirstFilterOpen = false;
+        _firstFilterOpen.Dispose();
     }
 
     /// <summary>The most the section may take now (tests and smokes).</summary>

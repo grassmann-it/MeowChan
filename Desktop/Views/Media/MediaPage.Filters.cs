@@ -183,7 +183,12 @@ public sealed partial class MediaPage
         };
         _filters.IsCheckedChanged += (_, _) =>
         {
-            if (_filters.IsChecked == true) EnsureFilterFieldsBuilt();
+            if (_filters.IsChecked == true)
+            {
+                BeginFilterOpenMeasurement();
+                EnsureFilterFieldsBuilt();
+            }
+            else EndFilterOpenMeasurement();
         };
         if (!_deferSetup) return EnsureFilterFieldsBuilt();
         return _filterFieldsSlot;

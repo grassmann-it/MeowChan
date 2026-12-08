@@ -288,7 +288,7 @@ public sealed partial class MediaPage : UserControl
         ActualThemeVariantChanged += (_, _) => ApplyBodyDensity();
         // The header belongs to the grid/filter column, not above the media sidebar.
         // Both sidebar and divider span the page host independently of that column's chrome.
-        _contentGrid!.Children.Add(_pageHeader);
+        if (!deferSetup) _contentGrid!.Children.Add(_pageHeader);
         Content = bodyRow;
         if (!deferSetup) InstallLayout(); // MP5: finds the rows the layout shows or hides
 
@@ -327,7 +327,7 @@ public sealed partial class MediaPage : UserControl
     }
 
     /// <summary>Finishes deferred shell setup in one layout + localize + work-view pass after host preferences are wired.</summary>
-    internal void CompleteInitialSetup()
+    internal void CompleteInitialSetup(ContentControl? host = null)
     {
         if (!_deferSetupPending || _lifetime.IsCancellationRequested) return;
         using var setupPhase = PerformanceDiagnostics.Measure("media.page.setup");
@@ -335,6 +335,24 @@ public sealed partial class MediaPage : UserControl
         _workViewRegistered = true;
         InstallLayout();
         Localize();
+        if (host == null) MountPageSections();
+        else AttachToHost(host);
+    }
+
+    private void AttachToHost(ContentControl host)
+    {
+        using var attach = PerformanceDiagnostics.Measure("media.host.attach");
+        using (PerformanceDiagnostics.Measure("media.host.attach.rest"))
+            host.Content = this;
+        MountPageSections();
+    }
+
+    private void MountPageSections()
+    {
+        using (PerformanceDiagnostics.Measure("media.host.attach.grid"))
+            _contentGrid!.Children.Insert(0, _bodySurface!);
+        using (PerformanceDiagnostics.Measure("media.host.attach.header"))
+            _contentGrid!.Children.Add(_pageHeader);
     }
 
     internal bool IsAvailable
@@ -361,6 +379,7 @@ public sealed partial class MediaPage : UserControl
     /// </summary>
     internal Task ActivateAsync(bool rebuild = false)
     {
+        using var phase = PerformanceDiagnostics.Measure("media.page.activate");
         bool restoreFilterOptions = _filterOptionsHidden;
         _filterOptionsHidden = false;
         if (restoreFilterOptions) TilePanel()?.ResumeInitialMediaViewport();
@@ -390,6 +409,7 @@ public sealed partial class MediaPage : UserControl
     internal void ArchiveIndexChanged(MediaLibrarySnapshot? snapshot, bool visible)
     {
         if (_lifetime.IsCancellationRequested) return;
+        using var phase = PerformanceDiagnostics.Measure("media.page.dataCallback.archiveIndex");
         _cacheWrite = ArchiveIndex?.CacheWrite;
         if (snapshot == null)
         {
@@ -408,6 +428,7 @@ public sealed partial class MediaPage : UserControl
 
     internal void ShowEarlyArchiveTiles(MediaLibrarySnapshot first, bool fromCache = false)
     {
+        using var phase = PerformanceDiagnostics.Measure("media.page.dataCallback.firstTiles");
         if (_building == null || _snapshot != null || _lifetime.IsCancellationRequested) return;
         SetSnapshot(first, providerEntries: 0);
         _archiveCachePreview = fromCache;
@@ -489,12 +510,15 @@ public sealed partial class MediaPage : UserControl
                     MediaLibrarySnapshot display = _manifests.ForCachedDisplay(loaded);
                     return (display, CountProviderEntries(display));
                 }, building.Token);
-                if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
                 bool canValidateInBackground = (refresh || archive != null) && visible.Complete;
                 bool replacesPreview = _archiveCachePreview;
-                SetSnapshot(visible, providerEntries);
-                _validatingIndex = canValidateInBackground && !replacesPreview;
-                Present(keepView: true, background: archive != null);
+                using (PerformanceDiagnostics.Measure("media.page.dataCallback.cached"))
+                {
+                    if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
+                    SetSnapshot(visible, providerEntries);
+                    _validatingIndex = canValidateInBackground && !replacesPreview;
+                    Present(keepView: true, background: archive != null);
+                }
                 if (replacesPreview)
                 {
                     await PresentTask.WaitAsync(building.Token);
@@ -605,6 +629,7 @@ public sealed partial class MediaPage : UserControl
         {
             Task presentation = await Dispatcher.UIThread.InvokeAsync<Task>(() =>
             {
+                using var callback = PerformanceDiagnostics.Measure("media.page.dataCallback.firstTiles");
                 if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return Task.CompletedTask;
                 SetSnapshot(first, providerEntries: 0);
                 Present(keepView: true, background: false);
@@ -2308,6 +2333,7 @@ public sealed partial class MediaPage : UserControl
     internal void EndLifetime()
     {
         if (_lifetime.IsCancellationRequested) return;
+        EndFilterOpenMeasurement();
         _tileHoverPreview.Configure(false);
         if (_firstLayoutArmed)
         {

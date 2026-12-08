@@ -159,11 +159,13 @@ public partial class MainWindow
             return;
         }
         using var phase = PerformanceDiagnostics.Measure("media.host.ensure");
+        var prepare = PerformanceDiagnostics.Measure("media.host.ensure.prepare");
         // A first Media visit needs the shared index. Start its bounded prefix
         // read while the dispatcher builds the page and applies its preferences.
         if (warmArchiveIndex && _restoreCompleted)
             OpenActions.Start(WarmArchiveIndexForListAsync, "media.archive-index");
         InitializeMediaHostAutomation();
+        prepare.Dispose();
         _mediaPage = new MediaPage(_session.OpenArchiveReaderAsync, profileDirectory: _session.ProfileDirectory, deferSetup: true)
         {
             ArchiveIndex = _archiveIndex,
@@ -239,6 +241,7 @@ public partial class MainWindow
             },
             PanelMinimumPageWidthSource = () => _session.Config.MediaPanelMinimumPageWidth
         };
+        var configure = PerformanceDiagnostics.Measure("media.host.ensure.configure");
         _mediaPage.AttachCollections(_session.MediaCollections);
         _mediaPage.AttachAlbums(_session.MediaAlbums, (entries, start, current, token) =>
             OpenMediaLibraryGalleryAsync(entries, start, current, useThreadCount: false, fromAlbum: true, cancellationToken: token),
@@ -289,6 +292,7 @@ public partial class MainWindow
         MediaPageHost.PropertyChanged += (_, e) =>
         {
             if (e.Property != Avalonia.Visual.IsVisibleProperty) return;
+            using var visibility = PerformanceDiagnostics.Measure("media.host.visibility");
             if (e.NewValue is false)
             {
                 _mediaPage?.CloseSizeOverview();
@@ -301,9 +305,9 @@ public partial class MainWindow
         };
         ForwardStartupCapabilitiesTo(_mediaPage);
         AttachBooruOverflow(_mediaPage);
-        _mediaPage.CompleteInitialSetup();
-        using (PerformanceDiagnostics.Measure("media.host.attach"))
-            MediaPageHost.Content = _mediaPage;
+        configure.Dispose();
+        _mediaPage.CompleteInitialSetup(MediaPageHost);
+        using var commands = PerformanceDiagnostics.Measure("media.host.ensure.commands");
         RegisterMediaPageCommands();
         RegisterMediaPageSidebarInfoCommands();
     }
