@@ -1,4 +1,5 @@
 using System.Net;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -109,6 +110,12 @@ public sealed class BooruPreviewRestoreTests
                 page.View.RestoreMediaSidebar(open: true);
             }
             ContextGestures.Settle(window);
+            if (!gallery)
+            {
+                ScrollViewer scroll = SidePanelDesignTests.ById<ScrollViewer>(page, "BooruResultScroll");
+                Border hit = FindByName<Border>(page, "BooruResult:" + postId);
+                Assert.True(hit.TranslatePoint(default, scroll)!.Value.Y >= scroll.Viewport.Height);
+            }
             BooruResultRevision revision = page.Model.Search.View.ResultRevision;
             Assert.Equal(BooruPreviewState.Pending, page.Model.Search.View.Rows[^1].Preview);
             Assert.Equal(0, harness.Previews.Requests);
@@ -134,7 +141,9 @@ public sealed class BooruPreviewRestoreTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
-        harness.Serve(pages: 1, perPage: 2);
+        harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, page, true, Enumerable.Range(101, 12)
+                .Select(id => BooruUiFixtures.Post(id.ToString(), preview: id == 101)).ToArray())));
         TaskCompletionSource<byte[]?> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
         harness.Previews.OnPreviewAsync = (_, token) => response.Task.WaitAsync(token);
         using BooruPage page = new(harness.Services);
@@ -146,11 +155,10 @@ public sealed class BooruPreviewRestoreTests
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
             ContextGestures.Settle(window);
             response.SetResult(null);
-            BooruComponentDispatcher.WaitUntil(() => page.Model.Search.View.Rows is
-                [{ Preview: BooruPreviewState.Unavailable }, { Preview: BooruPreviewState.Unavailable }],
-                "both list previews failed");
+            BooruComponentDispatcher.WaitUntil(() => page.Model.Search.View.Rows[0].Preview == BooruPreviewState.Unavailable,
+                "the failed list preview");
             ContextGestures.Settle(window);
-            Assert.Equal(2, harness.Previews.Requests);
+            Assert.Equal(1, harness.Previews.Requests);
 
             for (int i = 0; i < 4; i++)
             {
@@ -158,17 +166,22 @@ public sealed class BooruPreviewRestoreTests
                 select.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 ContextGestures.Settle(window);
                 Assert.Equal(i % 2 == 0, SidePanelDesignTests.ById<CheckBox>(page, "BooruSelect:101").IsChecked);
-                Assert.All(page.Model.Search.View.Rows, row => Assert.Equal(BooruPreviewState.Unavailable, row.Preview));
-                Assert.Equal(2, harness.Previews.Requests);
+                Assert.Equal(BooruPreviewState.Unavailable, page.Model.Search.View.Rows[0].Preview);
+                Assert.Equal(1, harness.Previews.Requests);
             }
 
             harness.Previews.OnPreviewAsync = null;
-            page.IsVisible = false;
+            ScrollViewer scroll = SidePanelDesignTests.ById<ScrollViewer>(page, "BooruResultScroll");
+            Assert.True(scroll.ScrollBarMaximum.Y > scroll.Viewport.Height);
+            scroll.Offset = new Vector(0, scroll.ScrollBarMaximum.Y);
             ContextGestures.Settle(window);
-            page.IsVisible = true;
-            BooruComponentDispatcher.WaitUntil(() => page.Model.Search.View.Rows is
-                [{ Preview: BooruPreviewState.Ready }, { Preview: BooruPreviewState.Ready }], "one retry per visible hit");
-            Assert.Equal(4, harness.Previews.Requests);
+            Assert.True(scroll.Offset.Y > scroll.Viewport.Height);
+            Assert.Equal(1, harness.Previews.Requests);
+            scroll.Offset = default;
+            ContextGestures.Settle(window);
+            BooruComponentDispatcher.WaitUntil(() => page.Model.Search.View.Rows[0].Preview == BooruPreviewState.Ready,
+                "one retry after the failed hit reenters the viewport");
+            Assert.Equal(2, harness.Previews.Requests);
             Assert.Single(harness.Search.Searches);
         }
         finally { window.Close(); }
