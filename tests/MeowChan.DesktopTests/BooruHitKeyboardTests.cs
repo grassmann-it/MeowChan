@@ -151,79 +151,120 @@ public sealed class BooruHitKeyboardTests
     [Fact]
     public void EnterAndDoubleClickOpenTheExactHitWhetherItIsSavedOrRemote() => OnDispatcher(async () =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view);
         using (model) using (view)
         {
-            harness.Queue.States["101"] = BooruLocalState.Loaded;
-            List<string> shown = new();
-            view.ShowInMedia = (identity, _) => { shown.Add(identity.PostId); return Task.FromResult(true); };
-            List<Border> cards = await SearchAsync(harness, model, view);
+            Window window = new() { Content = view, Width = 1152, Height = 700, Classes = { MotionPolicy.OffClass } };
+            try
+            {
+                window.Show();
+                window.Activate();
+                ContextGestures.Settle(window);
+                harness.Queue.States["101"] = BooruLocalState.Loaded;
+                List<string> shown = new();
+                view.ShowInMedia = (identity, _) => { shown.Add(identity.PostId); return Task.FromResult(true); };
+                List<Border> cards = await SearchAsync(harness, model, view);
+                ContextGestures.Settle(window);
+                cards = Cards(view);
 
-            TextBlock savedTitle = cards[0].GetLogicalDescendants().OfType<TextBlock>().First();
-            KeyEventArgs enter = Press(Avalonia.Input.Key.Enter, savedTitle);
-            Raise(savedTitle, enter);
-            Assert.True(enter.Handled);
-            Assert.Equal(BooruResultView.Gallery, view.ResultView);
-            Assert.Equal("101", view.Gallery.CurrentPostId);
-            view.SetResultView(BooruResultView.List, save: false);
-            cards = Cards(view);
+                TextBlock savedTitle = cards[0].GetLogicalDescendants().OfType<TextBlock>().First();
+                KeyEventArgs enter = Press(Avalonia.Input.Key.Enter, savedTitle);
+                Raise(savedTitle, enter);
+                Assert.True(enter.Handled);
+                Assert.Equal(BooruResultView.Gallery, view.ResultView);
+                Assert.Equal("101", view.Gallery.CurrentPostId);
+                view.SetResultView(BooruResultView.List, save: false);
+                ContextGestures.Settle(window);
+                cards = Cards(view);
 
-            // No local copy: Enter and a double click open the inline gallery on the hit (F13a), in particular no download (decision 95).
-            TextBlock title = cards[1].GetLogicalDescendants().OfType<TextBlock>().First();
-            KeyEventArgs without = Press(Avalonia.Input.Key.Enter, title);
-            Raise(title, without);
-            Assert.True(without.Handled);
-            Assert.Equal(BooruResultView.Gallery, view.ResultView);
-            Assert.Equal("102", view.Gallery.CurrentPostId);
-            view.SetResultView(BooruResultView.List, save: false);
-            cards = Cards(view);
-            TappedEventArgs doubleTap = DoubleTap(cards[1], cards[1]);
-            Raise(cards[1], doubleTap);
-            Assert.True(doubleTap.Handled);
-            Assert.Equal(BooruResultView.Gallery, view.ResultView);
-            view.SetResultView(BooruResultView.List, save: false);
-            await Task.Delay(20);
-            Assert.Empty(harness.Queue.Loads);
-            Assert.Equal(0, harness.ProviderRequests - harness.Search.Requests);
-            Assert.Empty(shown);
-            cards = Cards(view);
+                // No local copy: Enter and a double click open the inline gallery on the hit (F13a), in particular no download (decision 95).
+                TextBlock title = cards[1].GetLogicalDescendants().OfType<TextBlock>().First();
+                KeyEventArgs without = Press(Avalonia.Input.Key.Enter, title);
+                Raise(title, without);
+                Assert.True(without.Handled);
+                Assert.Equal(BooruResultView.Gallery, view.ResultView);
+                Assert.Equal("102", view.Gallery.CurrentPostId);
+                view.SetResultView(BooruResultView.List, save: false);
+                ContextGestures.Settle(window);
+                cards = Cards(view);
+                TappedEventArgs doubleTap = DoubleTap(cards[1], cards[1]);
+                Raise(cards[1], doubleTap);
+                Assert.True(doubleTap.Handled);
+                Assert.Equal(BooruResultView.Gallery, view.ResultView);
+                Assert.Equal("102", view.Gallery.CurrentPostId);
+                view.SetResultView(BooruResultView.List, save: false);
+                ContextGestures.Settle(window);
+                await Task.Delay(20);
+                Assert.Empty(harness.Queue.Loads);
+                Assert.Equal(0, harness.ProviderRequests - harness.Search.Requests);
+                Assert.Empty(shown);
+                cards = Cards(view);
 
-            // A double click on the saved hit is the same action; on its button it is not.
-            Button showButton = Button(cards[0], BooruWorkbenchView.ShowInMediaPrefix + "101");
-            TappedEventArgs onShow = DoubleTap(cards[0], showButton);
-            Raise(showButton, onShow);
-            Assert.False(onShow.Handled);
-            TappedEventArgs onCard = DoubleTap(cards[0], cards[0]);
-            Raise(cards[0], onCard);
-            Assert.True(onCard.Handled);
-            Assert.Equal(BooruResultView.Gallery, view.ResultView);
-            Assert.Equal("101", view.Gallery.CurrentPostId);
-            Assert.Empty(shown);
+                // A double click on the saved hit is the same action; on its button it is not.
+                Button showButton = Button(cards[0], BooruWorkbenchView.ShowInMediaPrefix + "101");
+                TappedEventArgs onShow = DoubleTap(cards[0], showButton);
+                Raise(showButton, onShow);
+                Assert.False(onShow.Handled);
+                TappedEventArgs onCard = DoubleTap(cards[0], cards[0]);
+                Raise(cards[0], onCard);
+                Assert.True(onCard.Handled);
+                Assert.Equal(BooruResultView.Gallery, view.ResultView);
+                Assert.Equal("101", view.Gallery.CurrentPostId);
+                Assert.Empty(shown);
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
         }
     });
 
     [Fact]
     public void ArrowKeysOnTheCardAreHandledAndTheContextKeysBelongToTheMenuHost() => OnDispatcher(async () =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view);
         using (model) using (view)
         {
-            List<Border> cards = await SearchAsync(harness, model, view);
-            foreach (Key key in new[] { Avalonia.Input.Key.Down, Avalonia.Input.Key.Up, Avalonia.Input.Key.Home, Avalonia.Input.Key.End })
+            Window window = new() { Content = view, Width = 1152, Height = 700, Classes = { MotionPolicy.OffClass } };
+            try
             {
-                KeyEventArgs arrow = Press(key, cards[1]);
-                Raise(cards[1], arrow);
-                Assert.True(arrow.Handled, key.ToString());
+                window.Show();
+                window.Activate();
+                ContextGestures.Settle(window);
+                List<Border> cards = await SearchAsync(harness, model, view);
+                ContextGestures.Settle(window);
+                cards = Cards(view);
+                foreach (Key key in new[] { Avalonia.Input.Key.Down, Avalonia.Input.Key.Up, Avalonia.Input.Key.Home, Avalonia.Input.Key.End })
+                {
+                    KeyEventArgs arrow = Press(key, cards[1]);
+                    Raise(cards[1], arrow);
+                    Assert.True(arrow.Handled, key.ToString());
+                }
+                // The Menu key and Shift+F10 reach the menu host from the card and from a button inside it.
+                foreach (Interactive source in new Interactive[] { cards[0], Button(cards[0], BooruWorkbenchView.LoadPrefix + "101") })
+                {
+                    KeyEventArgs apps = Press(Avalonia.Input.Key.Apps, source);
+                    Raise(source, apps);
+                    Assert.True(apps.Handled);
+                    Assert.True(cards[0].ContextMenu?.IsOpen);
+                    cards[0].ContextMenu?.Close();
+                    ContextGestures.Settle(window);
+
+                    KeyEventArgs shiftF10 = Press(Avalonia.Input.Key.F10, source, KeyModifiers.Shift);
+                    Raise(source, shiftF10);
+                    Assert.True(shiftF10.Handled);
+                    Assert.True(cards[0].ContextMenu?.IsOpen);
+                    cards[0].ContextMenu?.Close();
+                    ContextGestures.Settle(window);
+                }
             }
-            // The Menu key and Shift+F10 reach the menu host from the card and from a button inside it.
-            foreach (Interactive source in new Interactive[] { cards[0], Button(cards[0], BooruWorkbenchView.LoadPrefix + "101") })
+            finally
             {
-                KeyEventArgs apps = Press(Avalonia.Input.Key.Apps, source);
-                Raise(source, apps);
-                Assert.True(apps.Handled);
-                KeyEventArgs shiftF10 = Press(Avalonia.Input.Key.F10, source, KeyModifiers.Shift);
-                Raise(source, shiftF10);
-                Assert.True(shiftF10.Handled);
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
             }
         }
     });
@@ -279,8 +320,13 @@ public sealed class BooruHitKeyboardTests
                     Button close = view.GetVisualDescendants().OfType<Button>().First(button =>
                         button.Name == BooruWorkbenchView.CloseSearchTabName && button.IsEffectivelyVisible);
                     Assert.True(close.Bounds.Width >= 28 && close.Bounds.Height >= 28, $"Density {density}: {close.Bounds}");
-                    var glyph = Assert.IsAssignableFrom<Control>(close.Content);
-                    Assert.Equal(new Size(12, 12), glyph.Bounds.Size);
+                    // r19-booru-tabs / iconalign: CloseSmall uses the shared 10 DIP IconSmall slot and raster.
+                    IconGlyph glyph = Assert.IsType<IconGlyph>(close.Content);
+                    Assert.Equal(WorkspaceIcons.CloseSmall, glyph.Role);
+                    Assert.Equal(MeowChan.Desktop.WorkspaceMetrics.IconSmall, glyph.SlotSize);
+                    Size expectedGlyph = new(MeowChan.Desktop.WorkspaceMetrics.IconSmall, MeowChan.Desktop.WorkspaceMetrics.IconSmall);
+                    Assert.Equal(expectedGlyph, glyph.Bounds.Size);
+                    Assert.Equal(expectedGlyph, Assert.IsType<Avalonia.Controls.Shapes.Path>(glyph.Child).Bounds.Size);
                 }
             }
             finally { window.Close(); }
@@ -290,45 +336,61 @@ public sealed class BooruHitKeyboardTests
     [Fact]
     public void ADoubleClickOnAWatcherShowsItsQueryInTheSearchBoxWithoutSubmitting() => OnDispatcher(async () =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
         harness.Previews.OnPreview = _ => null;
         harness.Watchers.Seed(BooruUiFixtures.Watcher("w1", "cat blue_eyes", clock: harness.Clock));
         using BooruWorkbenchModel model = new(harness.Services);
         using BooruWorkbenchView view = new(model, ownsModel: false);
-        await view.ActivateAsync();
-        await BooruTestSupport.WaitAsync(() => Field<StackPanel>(view, "_watchers").Children.Count == 1, "the watcher card");
-        Border card = (Border)Field<StackPanel>(view, "_watchers").Children[0];
-        SearchBox input = Field<SearchBox>(view, "_input");
-        TabControl tabs = Field<TabControl>(view, "_tabs");
-        view.ShowWatchers();
-        int requests = harness.ProviderRequests;
+        Window window = new() { Content = view, Width = 1080, Height = 700, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            window.Show();
+            window.Activate();
+            await view.ActivateAsync();
+            view.ShowWatchers();
+            StackPanel watchers = Field<StackPanel>(view, "_watchers");
+            await BooruTestSupport.WaitAsync(() => watchers.Children.Count == 1, "the watcher card");
+            ContextGestures.Settle(window);
+            Border card = (Border)watchers.Children[0];
+            Assert.True(card.IsAttachedToVisualTree() && card.IsEffectivelyVisible);
+            SearchBox input = Field<SearchBox>(view, "_input");
+            TabControl tabs = Field<TabControl>(view, "_tabs");
+            int requests = harness.ProviderRequests;
 
-        // A button or the selectable query keeps its own double click.
-        Button check = card.GetLogicalDescendants().OfType<Button>().First();
-        TappedEventArgs onButton = DoubleTap(card, check);
-        Raise(check, onButton);
-        Assert.False(onButton.Handled);
-        Assert.False(onButton.Handled);
-        TappedEventArgs onText = DoubleTap(card, card.GetLogicalDescendants().OfType<SelectableTextBlock>().First());
-        Raise(card.GetLogicalDescendants().OfType<SelectableTextBlock>().First(), onText);
-        Assert.False(onText.Handled);
-        Assert.Equal(string.Empty, input.Text ?? string.Empty);
+            // A button or the selectable query keeps its own double click.
+            Button check = card.GetLogicalDescendants().OfType<Button>().First();
+            TappedEventArgs onButton = DoubleTap(card, check);
+            Raise(check, onButton);
+            Assert.False(onButton.Handled);
+            TappedEventArgs onText = DoubleTap(card, card.GetLogicalDescendants().OfType<SelectableTextBlock>().First());
+            Raise(card.GetLogicalDescendants().OfType<SelectableTextBlock>().First(), onText);
+            Assert.False(onText.Handled);
+            Assert.Equal(string.Empty, input.Text ?? string.Empty);
 
-        TappedEventArgs onCard = DoubleTap(card, card);
-        Raise(card, onCard);
-        Assert.True(onCard.Handled);
-        Assert.NotNull(view.SearchTabs.ActiveId);
-        Assert.Equal(view.SearchTabs.ActiveId, Assert.IsType<TabItem>(tabs.SelectedItem).Tag);
-        Assert.Equal("cat blue_eyes", input.Text);
-        Assert.Equal("cat blue_eyes", model.Search.View.Input);
-        // Settled once the tab is laid out: the caret sits behind the query, nothing is selected.
-        await Task.Delay(30);
-        Assert.Equal("cat blue_eyes".Length, input.CaretIndex);
-        Assert.Equal(input.SelectionStart, input.SelectionEnd);
-        // Nothing was requested: no search, no check, no load.
-        Assert.Equal(requests, harness.ProviderRequests);
-        Assert.Empty(harness.Search.Searches);
-        Assert.Equal(0, harness.Watchers.Checks);
+            TappedEventArgs onCard = DoubleTap(card, card);
+            Raise(card, onCard);
+            Assert.True(onCard.Handled);
+            ContextGestures.Settle(window);
+            Assert.NotNull(view.SearchTabs.ActiveId);
+            Assert.Equal(view.SearchTabs.ActiveId, Assert.IsType<TabItem>(tabs.SelectedItem).Tag);
+            Assert.Equal("cat blue_eyes", input.Text);
+            Assert.Equal("cat blue_eyes", model.Search.View.Input);
+            // Settled once the tab is laid out: the caret sits behind the query, nothing is selected.
+            await Task.Delay(30);
+            ContextGestures.Settle(window);
+            Assert.Equal("cat blue_eyes".Length, input.CaretIndex);
+            Assert.Equal(input.SelectionStart, input.SelectionEnd);
+            // Nothing was requested: no search, no check, no load.
+            Assert.Equal(requests, harness.ProviderRequests);
+            Assert.Empty(harness.Search.Searches);
+            Assert.Equal(0, harness.Watchers.Checks);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
     });
 
     // ---- dead-affordance review 15.11.: source-tag chips, "+N more", middle click, watcher keyboard ------------------------------
@@ -390,44 +452,66 @@ public sealed class BooruHitKeyboardTests
     [Fact]
     public void AWatcherCardIsAKeyboardStopWhoseEnterShowsItsQueryAndWhoseMenuKeyOpensItsMenu() => OnDispatcher(async () =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
         harness.Previews.OnPreview = _ => null;
         harness.Watchers.Seed(BooruUiFixtures.Watcher("w1", "cat blue_eyes", clock: harness.Clock), BooruUiFixtures.Watcher("w2", "sky", clock: harness.Clock));
         using BooruWorkbenchModel model = new(harness.Services);
         using BooruWorkbenchView view = new(model, ownsModel: false);
-        await view.ActivateAsync();
-        StackPanel watchers = Field<StackPanel>(view, "_watchers");
-        await BooruTestSupport.WaitAsync(() => watchers.Children.Count == 2, "the watcher cards");
-        Border first = (Border)watchers.Children[0];
-        Assert.True(first.Focusable);
-        Assert.True(first.IsTabStop);
-        Assert.Contains("workspace-card-focusable", first.Classes);
-        Assert.Equal("cat blue_eyes", AutomationProperties.GetName(first));
-        Assert.Equal(new[] { 1, 2 }, watchers.Children.Select(AutomationProperties.GetPositionInSet));
-        Assert.Equal(AutomationControlType.List, AutomationProperties.GetControlTypeOverride(watchers));
+        Window window = new() { Content = view, Width = 1080, Height = 700, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            window.Show();
+            window.Activate();
+            await view.ActivateAsync();
+            view.ShowWatchers();
+            StackPanel watchers = Field<StackPanel>(view, "_watchers");
+            await BooruTestSupport.WaitAsync(() => watchers.Children.Count == 2, "the watcher cards");
+            ContextGestures.Settle(window);
+            Border first = (Border)watchers.Children[0];
+            Assert.True(first.IsAttachedToVisualTree() && first.IsEffectivelyVisible);
+            Assert.True(first.Focusable);
+            Assert.True(first.IsTabStop);
+            Assert.Contains("workspace-card-focusable", first.Classes);
+            Assert.Equal("cat blue_eyes", AutomationProperties.GetName(first));
+            Assert.Equal(new[] { 1, 2 }, watchers.Children.Select(AutomationProperties.GetPositionInSet));
+            Assert.Equal(AutomationControlType.List, AutomationProperties.GetControlTypeOverride(watchers));
 
-        // Down is handled on the card itself; a button inside it keeps its own keys.
-        KeyEventArgs down = Press(Avalonia.Input.Key.Down, first);
-        Raise(first, down);
-        Assert.True(down.Handled);
-        Button check = first.GetLogicalDescendants().OfType<Button>().First();
-        Assert.Equal(BooruHitKey.None, BooruHitKeys.Route(Press(Avalonia.Input.Key.Enter, check), first));
+            // Down is handled on the card itself; a button inside it keeps its own keys.
+            KeyEventArgs down = Press(Avalonia.Input.Key.Down, first);
+            Raise(first, down);
+            Assert.True(down.Handled);
+            Button check = first.GetLogicalDescendants().OfType<Button>().First();
+            Assert.Equal(BooruHitKey.None, BooruHitKeys.Route(Press(Avalonia.Input.Key.Enter, check), first));
 
-        TabControl tabs = Field<TabControl>(view, "_tabs");
-        view.ShowWatchers();
-        int requests = harness.ProviderRequests;
-        KeyEventArgs enter = Press(Avalonia.Input.Key.Enter, first);
-        Raise(first, enter);
-        Assert.True(enter.Handled);
-        Assert.NotNull(view.SearchTabs.ActiveId);
-        Assert.Equal(view.SearchTabs.ActiveId, Assert.IsType<TabItem>(tabs.SelectedItem).Tag);
-        Assert.Equal("cat blue_eyes", Field<SearchBox>(view, "_input").Text);
-        Assert.Equal(requests, harness.ProviderRequests);
-        Assert.Equal(0, harness.Watchers.Checks);
+            TabControl tabs = Field<TabControl>(view, "_tabs");
+            int requests = harness.ProviderRequests;
+            KeyEventArgs enter = Press(Avalonia.Input.Key.Enter, first);
+            Raise(first, enter);
+            Assert.True(enter.Handled);
+            ContextGestures.Settle(window);
+            Assert.NotNull(view.SearchTabs.ActiveId);
+            Assert.Equal(view.SearchTabs.ActiveId, Assert.IsType<TabItem>(tabs.SelectedItem).Tag);
+            Assert.Equal("cat blue_eyes", Field<SearchBox>(view, "_input").Text);
+            Assert.Equal(requests, harness.ProviderRequests);
+            Assert.Equal(0, harness.Watchers.Checks);
 
-        KeyEventArgs apps = Press(Avalonia.Input.Key.Apps, first);
-        Raise(first, apps);
-        Assert.True(apps.Handled);
+            view.ShowWatchers();
+            ContextGestures.Settle(window);
+            first = (Border)watchers.Children[0];
+            Assert.True(first.IsAttachedToVisualTree() && first.IsEffectivelyVisible);
+            KeyEventArgs apps = Press(Avalonia.Input.Key.Apps, first);
+            Raise(first, apps);
+            Assert.True(apps.Handled);
+            Assert.True(first.ContextMenu?.IsOpen);
+            first.ContextMenu?.Close();
+            ContextGestures.Settle(window);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
     });
 
     [Theory]
@@ -448,8 +532,14 @@ public sealed class BooruHitKeyboardTests
             view.ShowWatchers();
             StackPanel watchers = Field<StackPanel>(view, "_watchers");
             await BooruTestSupport.WaitAsync(() => watchers.Children.Count == 1, "the watcher card");
+            ContextGestures.Settle(window);
+            await BooruTestSupport.WaitAsync(() => watchers.Children.Count == 1
+                && watchers.Children[0].IsAttachedToVisualTree()
+                && watchers.Children[0].IsEffectivelyVisible, "the mounted watcher card");
+            ContextGestures.Settle(window);
             Border card = Assert.IsType<Border>(Assert.Single(watchers.Children));
             Button trigger = Button(card, "BooruWatcherActions:w1");
+            Assert.True(trigger.IsAttachedToVisualTree() && trigger.IsEffectivelyVisible);
 
             ContextGestures.Click(trigger);
             ContextMenu first = Assert.IsType<ContextMenu>(card.ContextMenu);
@@ -471,7 +561,11 @@ public sealed class BooruHitKeyboardTests
             Assert.Null(card.ContextMenu);
             Assert.Equal(0, harness.Watchers.Checks);
         }
-        finally { window.Close(); }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
     });
 
     // ---- helpers ----------------------------------------------------------------------------------------------------

@@ -162,8 +162,10 @@ public sealed class BooruResultActionsTests
         Assert.Equal(Texts.T("booru.media.copyPost"), Item(pointerMenu, BooruWorkbenchView.MenuCopyLink).Header);
         Click(Item(pointerMenu, BooruWorkbenchView.MenuCopyLink));
 
-        ContextMenu more = fixture.OpenMore();
-        Click(MoreCopy(more, "101"));
+        Assert.False(Find<Button>(fixture.View, "BooruMore").IsVisible);
+        ContextMenu firstMenu = OpenContext(fixture.Window, first);
+        Assert.Equal(Texts.T("booru.ui.post.title", "101"), AutomationProperties.GetName(firstMenu));
+        Click(Item(firstMenu, BooruWorkbenchView.MenuCopyLink));
         Assert.Equal(new[] { Url("102"), Url("101") }, fixture.Harness.Links.Copied);
         Assert.Empty(fixture.Queue.Loads);
         Assert.Single(fixture.Harness.Search.Searches);
@@ -184,8 +186,8 @@ public sealed class BooruResultActionsTests
 
         TaskCompletionSource copy = new();
         fixture.Harness.Links.OnCopy = url => url == Url("101") ? copy.Task : Task.CompletedTask;
-        ContextMenu more = fixture.OpenMore();
-        MenuItem oldCopy = MoreCopy(more, "101");
+        ContextMenu copyMenu = OpenContext(fixture.Window, fixture.Hit("101"));
+        MenuItem oldCopy = Item(copyMenu, BooruWorkbenchView.MenuCopyLink);
         Click(oldCopy);
         Assert.Equal(Url("101"), Assert.Single(fixture.Harness.Links.Copied));
 
@@ -222,7 +224,8 @@ public sealed class BooruResultActionsTests
         Click(Item(current, BooruWorkbenchView.MenuLoad));
         fixture.Until(() => fixture.Row("102").Load == BooruRowLoad.Queued, "the current admission");
         Assert.Equal(("102", BooruLoadOrigin.Search, "blue_eyes"), fixture.Queue.Loads[1]);
-        Click(MoreCopy(fixture.OpenMore(), "102"));
+        ContextMenu currentCopy = OpenContext(fixture.Window, fixture.Hit("102"));
+        Click(Item(currentCopy, BooruWorkbenchView.MenuCopyLink));
         Assert.Equal(Url("102"), fixture.Harness.Links.Copied[1]);
         Assert.True(Find<TextBlock>(fixture.View.Footer, BooruWorkbenchView.LinkNoteName).IsVisible);
     });
@@ -307,23 +310,30 @@ public sealed class BooruResultActionsTests
         TabControl tabs = ByAutomationId<TabControl>(fixture.View, BooruWorkbenchView.TabsName);
         object? searchTab = tabs.SelectedItem;
         Button more = Find<Button>(fixture.View, "BooruMore");
-        Assert.Equal(withResults, more.IsVisible);
+        // A-BO: BooruMore carries only page-level actions; hit and watcher actions stay on their own cards.
+        Assert.False(more.IsVisible);
 
         fixture.View.ShowWatchers();
         fixture.Settle();
         TabItem watchersTab = ByAutomationId<TabItem>(fixture.View, BooruWorkbenchView.WatchersTabName);
         Assert.Same(watchersTab, tabs.SelectedItem);
-        ContextMenu watcherMenu = fixture.OpenMore();
-        string copyName = Texts.T("booru.ui.watcher.latestCopyFor", "999", "watcher_query");
-        string restartName = Texts.T("booru.ui.watcher.restartFor", "watcher_query");
-        MenuItem oldCopy = Entry(watcherMenu, copyName);
-        MenuItem oldRestart = Entry(watcherMenu, restartName);
+        Assert.False(more.IsVisible);
+        Border watcherCard = Find<Border>(fixture.View, "BooruWatcher:w1");
+        Button watcherTrigger = Find<Button>(watcherCard, "BooruWatcherActions:w1");
+        Click(watcherTrigger);
+        fixture.Settle();
+        ContextMenu watcherMenu = Assert.IsType<ContextMenu>(watcherCard.ContextMenu);
+        Assert.True(watcherMenu.IsOpen);
+        PopupContentAssertions.Rendered(watcherMenu, "Booru watcher actions");
+        Assert.Equal("watcher_query", AutomationProperties.GetName(watcherMenu));
+        MenuItem oldCopy = Item(watcherMenu, BooruWorkbenchView.MenuCopyLink);
+        MenuItem oldRestart = Item(watcherMenu, BooruWorkbenchView.MenuRestart);
         Assert.True(oldRestart.IsEnabled);
 
         tabs.SelectedItem = searchTab;
         fixture.Settle();
         Assert.False(watcherMenu.IsOpen);
-        Assert.Equal(withResults, more.IsVisible);
+        Assert.False(more.IsVisible);
         foreach (MenuItem stale in new[] { oldCopy, oldRestart })
         {
             Assert.False(stale.Command!.CanExecute(stale.CommandParameter));
@@ -332,22 +342,24 @@ public sealed class BooruResultActionsTests
         Assert.Empty(fixture.Harness.Links.Copied);
         if (withResults)
         {
-            ContextMenu searchMenu = fixture.OpenMore();
-            Assert.DoesNotContain(searchMenu.Items.OfType<MenuItem>(), item => AutomationProperties.GetName(item) == copyName
-                || AutomationProperties.GetName(item) == restartName);
-            Click(MoreCopy(searchMenu, "101"));
+            ContextMenu searchMenu = OpenContext(fixture.Window, fixture.Hit("101"));
+            Assert.DoesNotContain(searchMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, BooruWorkbenchView.MenuRestart));
+            Click(Item(searchMenu, BooruWorkbenchView.MenuCopyLink));
             Assert.Equal(Url("101"), Assert.Single(fixture.Harness.Links.Copied));
         }
 
         tabs.SelectedItem = watchersTab;
         fixture.Settle();
-        ContextMenu returnedMenu = fixture.OpenMore();
-        Assert.True(Entry(returnedMenu, restartName).IsEnabled);
-        Click(Entry(returnedMenu, copyName));
+        watcherCard = Find<Border>(fixture.View, "BooruWatcher:w1");
+        watcherTrigger = Find<Button>(watcherCard, "BooruWatcherActions:w1");
+        Click(watcherTrigger);
+        fixture.Settle();
+        ContextMenu returnedMenu = Assert.IsType<ContextMenu>(watcherCard.ContextMenu);
+        Assert.True(returnedMenu.IsOpen);
+        PopupContentAssertions.Rendered(returnedMenu, "Booru watcher actions");
+        Assert.True(Item(returnedMenu, BooruWorkbenchView.MenuRestart).IsEnabled);
+        Click(Item(returnedMenu, BooruWorkbenchView.MenuCopyLink));
         Assert.Equal(Url("999"), fixture.Harness.Links.Copied.Last());
-
-        static MenuItem Entry(ContextMenu menu, string name) => Assert.Single(menu.Items.OfType<MenuItem>(),
-            item => AutomationProperties.GetName(item) == name);
     });
 
     [Fact]
@@ -446,15 +458,24 @@ public sealed class BooruResultActionsTests
     {
         TopLevel root = TopLevel.GetTopLevel(control)!;
         root.UpdateLayout();
+        if (control is MenuItem)
+        {
+            control.BringIntoView();
+            Dispatcher.UIThread.RunJobs();
+            root.UpdateLayout();
+        }
         Point point = Bounds(control, root).Center;
         Assert.True(control.Bounds.Width > 0 && control.Bounds.Height > 0);
+        if (control is MenuItem)
+        {
+            Visual? hit = root.InputHitTest(point) as Visual;
+            Assert.True(hit is not null && hit.GetSelfAndVisualAncestors().Contains(control),
+                $"MenuItem {AutomationProperties.GetAutomationId(control) ?? control.Name} at {point} was not hit-tested (hit {hit?.GetType().Name ?? "null"}).");
+        }
         root.MouseDown(point, MouseButton.Left);
         root.MouseUp(point, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
     }
-
-    private static MenuItem MoreCopy(ContextMenu menu, string id) =>
-        Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetName(item) == Texts.T("booru.ui.post.copyFor", id));
 
     private static bool IsHit(Border card) => card.Name?.StartsWith("BooruResult:", StringComparison.Ordinal) == true;
     private static string Url(string id) => "https://danbooru.donmai.us/posts/" + id;
@@ -527,15 +548,6 @@ public sealed class BooruResultActionsTests
             card => AutomationProperties.GetAutomationId(card) == "BooruResult:" + id);
         internal Point Picture(string id) => Bounds(Find<Border>(Hit(id), "BooruPreviewFrame:" + id), Window).Center;
         internal BooruResultRowView Row(string id) => View.Model.Search.View.Rows.Single(row => row.Post.PostId == id);
-        internal ContextMenu OpenMore()
-        {
-            Button more = Find<Button>(View, "BooruMore");
-            Click(more);
-            ContextMenu menu = Assert.IsType<ContextMenu>(more.ContextMenu);
-            Assert.True(menu.IsOpen);
-            PopupContentAssertions.Rendered(menu, "Booru page actions");
-            return menu;
-        }
 
         internal void Until(Func<bool> predicate, string description)
         {

@@ -255,6 +255,8 @@ internal static partial class BooruWorkbenchChecks
                     .Single(item => AutomationProperties.GetAutomationId(item) == actionId);
                 string label = Texts.T(actionId == BooruWorkbenchView.MenuOpenPost ? "booru.media.openPost" : "booru.media.copyPost");
                 Require(action.IsEffectivelyEnabled && Equals(action.Header, label), "The card menu link action is unavailable: " + label);
+                action.BringIntoView();
+                await SettleAsync(owner);
                 await native.ClickAsync(action);
             }
 
@@ -801,14 +803,17 @@ internal static partial class BooruWorkbenchChecks
                     await ResizeAsync(requestedWidth);
                     await Program.WaitUntilAsync(() => AutomationProperties.GetName(submit) == Texts.T(submitKey),
                         () => $"Search action after language change to {nextLanguage}: {AutomationProperties.GetName(submit)}");
-                    bool showMode = requestedWidth >= 800;
+                    // r30-booru-nav-unified: row 2 reserves the unified item/page navigation alongside Search;
+                    // mode stays inline at 1920 DIP and moves into Filter at 800/420 DIP (CompactFieldMinimum = 96 at single-row 800 DIP).
+                    bool showMode = requestedWidth >= 1920;
+                    double minInputWidth = requestedWidth >= 1920 ? 320 : requestedWidth == 800 ? 96 : 160;
                     Rect inputBounds = SearchLayoutBounds(input, window);
                     Rect submitBounds = SearchLayoutBounds(submit, window);
                     Rect filterBounds = SearchLayoutBounds(overflow, window);
                     Rect rowBounds = SearchLayoutBounds(row, window).Inflate(1);
                     string measured = $"{nextLanguage}/{requestedWidth} (pass {pass}, first wide input={wideWidth}): "
                         + $"row={rowBounds}, input={inputBounds}, search={submitBounds}, filter={filterBounds}";
-                    Require(input.IsEffectivelyVisible && inputBounds.Width >= 160
+                    Require(input.IsEffectivelyVisible && inputBounds.Width >= minInputWidth
                         && submit.IsEffectivelyEnabled && AutomationProperties.GetName(submit) == Texts.T(submitKey)
                         && mode.IsEffectivelyVisible == showMode && !alternate.IsEffectivelyVisible, measured);
                     Require(rowBounds.Contains(inputBounds) && rowBounds.Contains(submitBounds) && rowBounds.Contains(filterBounds)
